@@ -515,6 +515,32 @@ pub fn dep_at(wins: &[RampWin], v: f64) -> f64 {
 }
 
 impl StreetWorld {
+    pub(crate) fn traffic_ribbon(&self, entry: usize, start: f64, end: f64) -> Option<eo_data::sim_source::TrafficRibbon> {
+        use eo_data::sim_source::TrafficRibbon;
+
+        let geom = &self.geoms[entry];
+        let half = self.plan.entries[entry].half;
+        let offsets = geom.section_offsets(&self.o, half);
+        let row = |i| {
+            let frame = geom.paving_frame(i);
+            offsets.iter().map(move |&u| p3(frame.at(u), geom.pavement_y(&self.o, i, u, half)).map(|v| v as f32))
+        };
+        let mut runs: Vec<Vec<[f32; 3]>> = Vec::new();
+        let mut previous = None;
+        for (i, _) in geom.stations.windows(2).zip(&geom.keep).enumerate().filter(|&(_, (stations, &keep))| {
+            keep && stations[0].s < end && stations[1].s > start
+        }) {
+            if previous != i.checked_sub(1) || runs.is_empty() {
+                runs.push(row(i).collect());
+            }
+            // Retain an entire drawn span when it crosses a source-way
+            // split. Cutting its rows again would move the quad diagonal.
+            runs.last_mut().unwrap().extend(row(i + 1));
+            previous = Some(i);
+        }
+        (!runs.is_empty()).then_some(TrafficRibbon { columns: offsets.len(), runs })
+    }
+
     /// a run's carriageway tint (class hex x segment jitter x the
     /// street's age bleach, street-surface-age.js) and its footway tint (the
     /// per-street pour jitter), as `emitSegment` writes them.
@@ -1996,6 +2022,59 @@ impl StreetWorld {
         let start = app.trim + self.o.crosswalk_clearance;
         let end = start + node.band_depth;
         (node.earns_paint && app.crossing_painted && end + 0.4 <= available).then_some([start, end])
+    }
+
+    fn approach_limit_line(&self, node: &Node, app: &Approach) -> Option<([f64; 2], [f64; 2])> {
+        let o = &self.o;
+        let e = &self.plan.entries[app.entry];
+        let available = app.run_length - if app.at_start { e.trim_end } else { e.trim_start };
+        let band1 = app.trim + o.crosswalk_clearance + node.band_depth;
+        if !(app.flows_toward && band1 + o.stop_bar_clearance + o.stop_bar_depth + 0.2 <= available) {
+            return None;
+        }
+        let d0 = band1 + o.stop_bar_clearance;
+        let d1 = d0 + o.stop_bar_depth;
+        let sgn = if app.at_start { 1.0 } else { -1.0 };
+        let inset = o.stop_bar_edge_inset;
+        let boundary = if app.oneway {
+            app.half
+        } else {
+            self.lines[app.entry]
+                .iter()
+                .find(|l| matches!(l.role, "centre" | "unpainted-centre" | "centre-turn-boundary"))
+                .map_or(0.0, |l| l.u * sgn)
+        };
+        let across = [-app.half + inset, boundary.min(app.half - inset)];
+        (across[1] - across[0] > 0.5).then_some(([d0, d1], across))
+    }
+
+    pub(crate) fn traffic_limit_line_edges(&self, node: &Node, app: &Approach) -> Option<[[[f64; 2]; 2]; 2]> {
+        let (along, across) = self.approach_limit_line(node, app)?;
+        let e = &self.plan.entries[app.entry];
+        let stations = along.map(|d| if app.at_start { d } else { e.length - d });
+        let offsets = across.map(|u| if app.at_start { u } else { -u });
+        if !self.o.pavement_repairs {
+            return Some(stations.map(|s| offsets.map(|u| e.frame(s, false).at(u))));
+        }
+        // Repaired paint follows the interpolated road ribbon. A stripe cut
+        // by a break in that ribbon does not provide a full-width stop line.
+        let g = &self.geoms[app.entry];
+        let lo = stations[0].min(stations[1]);
+        let hi = stations[0].max(stations[1]);
+        if lo < g.stations.first()?.s || hi > g.stations.last()?.s {
+            return None;
+        }
+        let span = |s: f64| g.stations.partition_point(|f| f.s <= s).saturating_sub(1);
+        let end = g.stations.partition_point(|f| f.s < hi);
+        let covered = g.keep.get(span(lo)..end)?;
+        if covered.is_empty() || covered.iter().any(|&keep| !keep) {
+            return None;
+        }
+        Some(stations.map(|s| {
+            let i = span(s).min(end - 1);
+            let frame = g.stations[i].split(g.stations[i + 1], s);
+            offsets.map(|u| frame.at(u))
+        }))
     }
 
     fn emit_approach_paint(&self, m: &mut TileMesh, node: &Node, app: &Approach, _d_end: f64) {
