@@ -895,6 +895,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "eo-streetscape"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "earcut",
+ "eo-data",
+ "flate2",
+ "glam 0.34.3",
+ "rstar",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "eo-structures"
 version = "0.1.0"
 dependencies = [
