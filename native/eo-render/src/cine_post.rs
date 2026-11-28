@@ -312,7 +312,23 @@ pub const CAM_BIT_RESOLVE: u32 = 32;
 /// the golden hours' grade keeps no cool push in the shadows (`print_key`: the camera
 /// balanced for daylight; the shade's colour is the scene's light).
 pub const CAM_BIT_PRINT: u32 = 64;
-pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT;
+/// (`--camera-hue`) the filmic curve on the luminance alone (look_cine_camera.wgsl
+/// `cam_hue_tone`, CPU reference `hue_tone`): a grey lands exactly where the
+/// per-channel curve (`cam_agx`) puts it, and a colour keeps its scene
+/// chromaticity under `CAM_HUE_EV[0]` and runs to white along its Oklab hue over
+/// it. The per-channel curve multiplied a colour's log chroma by about 1.8 two
+/// stops under grey (a shaded street's blue/red 1.15 in the scene drew as 1.31:
+/// the navy shade) and by 1.2 at grey with `CAM_SATURATION` on top (lime
+/// leaves). No colour is added: `CAM_SATURATION`, the hour preset's saturation
+/// (`wb_preset_sat`) and the grade keys' (`hue_key`) are 1 under it. Off: the
+/// per-channel curve, as before.
+pub const CAM_BIT_HUE: u32 = 128;
+pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE;
+/// (`--camera-hue`) the highlights' roll to white: the Oklab chroma fades from
+/// `[0]` EV over middle grey (scene luminance, exposed) and is gone at `[1]`
+/// (a film's highlights desaturate as its layers saturate; under the knee a
+/// colour is the scene's).
+pub const CAM_HUE_EV: [f64; 2] = [2.0, 4.5];
 
 /// (`--camera-tone`) the display gamut's soft edge (display linear): the knee a
 /// channel is held under, where the rational curve reaches 1, and the share of
@@ -489,6 +505,99 @@ pub const CAM_TONE_GRADE_KEYS: [grade::GradeKey; grade::KEY_COUNT] = [
 /// place of the hour's tints (they move into the white balance: `wb_preset`).
 pub fn show_key(k: &grade::GradeKey) -> grade::GradeKey {
     grade::GradeKey { shadow_balance: CAM_SHOW_BALANCE[0], highlight_balance: CAM_SHOW_BALANCE[1], sat_shadow: CAM_SHOW_SAT[0], sat_highlight: CAM_SHOW_SAT[1], gain: [1.0; 3], ..*k }
+}
+
+/// (`--camera-hue`) a camera key with no saturation of its own (its balances and
+/// curve kept): under the hue-preserving curve a colour's chroma is the scene's.
+pub fn hue_key(k: &grade::GradeKey) -> grade::GradeKey {
+    grade::GradeKey { sat_shadow: 1.0, sat_highlight: 1.0, ..*k }
+}
+
+/// CPU reference of look_cine_camera.wgsl `cam_agx` (the per-channel filmic
+/// curve; `lo` the toe's deep-shadow slope, `CAM_TOE[0]`, or the print's by the
+/// hour): the AgX inset, the camera's response about grey (`tone_log_at`) in
+/// log2, the range `CAM_AGX_EV`, the sigmoid's sixth-order fit,
+/// `CAM_SATURATION` on the encoded values, the 2.2 power and the outset. Scene
+/// value (grey 0.18) -> display linear.
+pub fn agx_per_channel(x: [f64; 3], lo: f64) -> [f64; 3] {
+    // (column-major, as the shader's constructors)
+    const M_IN: [[f64; 3]; 3] = [
+        [0.842479062253094, 0.0423282422610123, 0.0423756549057051],
+        [0.0784335999999992, 0.878468636469772, 0.0784336],
+        [0.0792237451477643, 0.0791661274605434, 0.879142973793104],
+    ];
+    const M_OUT: [[f64; 3]; 3] = [
+        [1.19687900512017, -0.0528968517574562, -0.0529716355144438],
+        [-0.0980208811401368, 1.15190312990417, -0.0980434501171241],
+        [-0.0990297440797205, -0.0989611768448433, 1.15107367264116],
+    ];
+    let mul = |m: &[[f64; 3]; 3], v: [f64; 3]| [0, 1, 2].map(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2]);
+    let g = 0.18f64.log2();
+    let [lo_ev, hi_ev] = CAM_AGX_EV;
+    let v = mul(&M_IN, x.map(|c| c.max(0.0))).map(|c| {
+        let u = (g + tone_log_at(c.max(1e-10).log2() - g, lo)).clamp(lo_ev, hi_ev);
+        let v = (u - lo_ev) / (hi_ev - lo_ev);
+        let (v2, v4) = (v * v, v * v * v * v);
+        (15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232).clamp(0.0, 1.0)
+    });
+    let l = luma(v);
+    let v = v.map(|c| (l + (c - l) * CAM_SATURATION).clamp(0.0, 1.0).powf(2.2));
+    mul(&M_OUT, v).map(|c| c.clamp(0.0, 1.0))
+}
+
+/// Rec. 709 luminance of a linear colour.
+fn luma(c: [f64; 3]) -> f64 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// Linear sRGB -> Oklab (L, a, b; Ottosson 2020).
+pub fn oklab(c: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = c.map(|v| v.max(0.0));
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+/// Oklab -> linear sRGB (`oklab`'s inverse).
+pub fn oklab_inv(c: [f64; 3]) -> [f64; 3] {
+    let [ll, a, b] = c;
+    let l = (ll + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+    let m = (ll - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+    let s = (ll - 0.0894841775 * a - 1.2914855480 * b).powi(3);
+    [
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    ]
+}
+
+/// (`--camera-hue`) CPU reference of look_cine_camera.wgsl `cam_hue_tone`: the
+/// per-channel curve on a grey of the colour's luminance (so a grey lands where
+/// `agx_per_channel` puts it), the colour scaled by the display over the scene
+/// luminance (its chromaticity kept), over `CAM_HUE_EV[0]` its Oklab chroma
+/// faded to none at `CAM_HUE_EV[1]` (hue kept), then the display gamut's soft
+/// edge (`gamut`): never a channel clipped alone.
+pub fn hue_tone(x: [f64; 3], lo: f64) -> [f64; 3] {
+    let x = x.map(|v| v.max(0.0));
+    let y = luma(x);
+    if !(y > 1e-10) {
+        return [0.0; 3];
+    }
+    let yd = luma(agx_per_channel([y; 3], lo));
+    let mut d = x.map(|v| v * yd / y);
+    let ev = (y / 0.18).log2();
+    if ev > CAM_HUE_EV[0] {
+        let t = ((ev - CAM_HUE_EV[0]) / (CAM_HUE_EV[1] - CAM_HUE_EV[0])).clamp(0.0, 1.0);
+        let k = 1.0 - t * t * (3.0 - 2.0 * t);
+        let lab = oklab(d);
+        d = oklab_inv([lab[0], lab[1] * k, lab[2] * k]);
+    }
+    gamut(d)
 }
 
 /// (`--white-balance`) the camera's white-balance preset for the hour (the keys'
@@ -1140,6 +1249,12 @@ fn later_wgsl() -> String {
         f(CAM_TONE_SHADE_EV[1]),
     );
     o += &format!(
+        "const SF_CAM_HUE: bool = {};\nconst CAM_HUE_EV: vec2<f32> = vec2<f32>({}, {});\n",
+        bits & CAM_BIT_HUE != 0,
+        f(CAM_HUE_EV[0]),
+        f(CAM_HUE_EV[1]),
+    );
+    o += &format!(
         "const CAM_FLARE_SOURCES: u32 = {}u;\nconst CAM_FLARE_DETECT: f32 = {};\nconst CAM_FLARE_POINT: f32 = {};\nconst CAM_FLARE_RING_PX: f32 = {};\nconst CAM_FLARE_ORB: f32 = {};\nconst CAM_FLARE_FLUX_FLOOR: f32 = {};\nconst CAM_FLARE_FLUX_CAP: f32 = {};\nconst CAM_FLARE_SPIKE: vec4<f32> = vec4<f32>({}, {}, {}, {});\nconst CAM_FLARE_SPIKE_MAX_PX: f32 = {};\nconst CAM_FLARE_SPIKE_MIN_PX: f32 = {};\nconst CAM_FLARE_WIDTH: vec2<f32> = vec2<f32>({}, {});\nconst CAM_FLARE_DISPERSION: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_FLARE_ANGLE: f32 = {};\nconst CAM_FLARE_GHOST_GAIN: f32 = {};\n{}",
         CAM_FLARE_SOURCES,
         f(CAM_FLARE_DETECT),
@@ -1489,13 +1604,19 @@ impl CineGpu {
         // (`--cine-camera`) the camera's keys for its curve; (`--white-balance`) with the one grade's
         // balances; (`--camera-tone`) its own keys, the table open at the top.
         let bits = crate::look::shader_features().camera_bits;
-        let (wb, tone, print) = (bits & CAM_BIT_WB != 0, bits & CAM_BIT_TONE != 0, bits & CAM_BIT_PRINT != 0);
+        let (wb, tone, print, hue) = (bits & CAM_BIT_WB != 0, bits & CAM_BIT_TONE != 0, bits & CAM_BIT_PRINT != 0, bits & CAM_BIT_HUE != 0);
         let cam_keys = if !camera_in {
             Vec::new()
         } else {
             let keys = if tone { &CAM_TONE_GRADE_KEYS } else { &CAM_GRADE_KEYS };
-            // (`--camera-print`) the golden hours' shadows balanced as the day's (`print_key`).
-            keys.iter().map(|k| if print { print_key(k) } else { *k }).map(|k| if wb { show_key(&k) } else { k }).map(|k| if tone { cam_bake_lut_open(&k) } else { cam_bake_lut(&k) }).collect()
+            // (`--camera-print`) the golden hours' shadows balanced as the day's (`print_key`);
+            // (`--camera-hue`) no saturation in the grade (`hue_key`).
+            keys.iter()
+                .map(|k| if print { print_key(k) } else { *k })
+                .map(|k| if wb { show_key(&k) } else { k })
+                .map(|k| if hue { hue_key(&k) } else { k })
+                .map(|k| if tone { cam_bake_lut_open(&k) } else { cam_bake_lut(&k) })
+                .collect()
         };
         let camera = camera_in.then(|| CameraGpu::new(device));
         Self { pipeline, bgl, uniform, uniform_upstream, photo, lut, lut_view, sampler, keys, cam_keys, last: Mutex::new(None), uploads: Default::default(), camera }
@@ -1579,7 +1700,9 @@ impl CineGpu {
         if camera && crate::look::shader_features().camera_bits & CAM_BIT_WB != 0 {
             // (`--white-balance`) the hour's preset, in the scene before the curve.
             let p = wb_preset(&w);
-            u.cam7 = [p[0] as f32, p[1] as f32, p[2] as f32, wb_preset_sat(&w) as f32];
+            // (`--camera-hue`) the hour's balance kept, its saturation not (the colour is the scene's).
+            let sat = if crate::look::shader_features().camera_bits & CAM_BIT_HUE != 0 { 1.0 } else { wb_preset_sat(&w) };
+            u.cam7 = [p[0] as f32, p[1] as f32, p[2] as f32, sat as f32];
         }
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         queue.write_buffer(&self.uniform_upstream, 0, bytemuck::bytes_of(&CineUniform { bloom: [u.bloom[0], 1.0, 0.0, 0.0], ..u }));
@@ -1698,6 +1821,147 @@ mod tests {
         }
     }
 
+    /// A colour of luminance `y` (scene, exposed) with the chromaticity of `c`.
+    fn at_luma(c: [f64; 3], y: f64) -> [f64; 3] {
+        let l = luma(c);
+        c.map(|v| v * y / l)
+    }
+
+    fn srgb8(c: [f64; 3]) -> [f64; 3] {
+        c.map(|v| 255.0 * if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 })
+    }
+
+    fn hue_deg(c: [f64; 3]) -> f64 {
+        let l = oklab(c);
+        l[2].atan2(l[1]).to_degrees()
+    }
+
+    fn chroma(c: [f64; 3]) -> f64 {
+        let l = oklab(c);
+        l[1].hypot(l[2])
+    }
+
+    /// (`--camera-hue`) the diagnosis it fixes: the per-channel curve multiplies a
+    /// shade's log chroma (blue/red 1.15 two stops under grey: open-sky shade on
+    /// asphalt) by well over 1.5, the navy shade of the play look.
+    #[test]
+    fn the_per_channel_curve_inflates_shade_chroma() {
+        let shade = at_luma([1.0, 1.04, 1.15], 0.18 * 0.25);
+        let d = agx_per_channel(shade, CAM_TOE[0]);
+        let gain = (d[2] / d[0]).ln() / 1.15f64.ln();
+        assert!(gain > 1.6, "the per-channel curve's log chroma gain at -2 EV: {gain:.2}");
+        let h = hue_tone(shade, CAM_TOE[0]);
+        assert!(((h[2] / h[0]) / 1.15 - 1.0).abs() < 0.01, "the hue curve keeps the scene's 1.15: {:.3}", h[2] / h[0]);
+    }
+
+    /// The CPU port of `cam_agx` puts greys where `CAM_CONTRAST` documents the
+    /// shader does: -3 EV at sRGB 31, grey at 127, +2 EV at 201.
+    #[test]
+    fn the_cpu_curve_matches_the_documented_greys() {
+        for (ev, want) in [(-3.0, 31.0), (0.0, 127.0), (2.0, 201.0)] {
+            let got = srgb8(agx_per_channel([0.18 * 2f64.powf(ev); 3], CAM_TOE[0]))[1];
+            assert!((got - want).abs() < 4.0, "{ev} EV: sRGB {got:.1}, documented {want}");
+        }
+    }
+
+    /// (`--camera-hue`) a grey lands where the per-channel curve puts it, from the deep
+    /// shadows to past white (metering and exposure do not move).
+    #[test]
+    fn hue_tone_greys_match_the_per_channel_curve() {
+        for lo in [CAM_TOE[0], CAM_PRINT_TOE_DAY] {
+            for i in 0..=32 {
+                let ev = -10.0 + 0.5 * i as f64;
+                let y = 0.18 * 2f64.powf(ev);
+                let (a, h) = (srgb8(agx_per_channel([y; 3], lo)), srgb8(hue_tone([y; 3], lo)));
+                for c in 0..3 {
+                    assert!((a[c] - h[c]).abs() < 0.5, "{ev} EV (toe {lo}): {a:?} vs {h:?}");
+                }
+            }
+        }
+    }
+
+    /// (`--camera-hue`) under the knee a colour keeps its scene chromaticity (its
+    /// channels' ratios and its Oklab hue), wherever the display gamut leaves it be.
+    #[test]
+    fn hue_tone_keeps_chromaticity_below_the_knee() {
+        for c in [[1.0, 1.0, 0.6], [1.0, 0.95, 0.85], [1.0, 1.04, 1.15], [1.0, 1.12, 1.6], [0.55, 1.0, 0.45], [1.0, 0.45, 0.3]] {
+            for i in 0..=16 {
+                let ev = -6.0 + 0.5 * i as f64;
+                let x = at_luma(c, 0.18 * 2f64.powf(ev));
+                let d = hue_tone(x, CAM_TOE[0]);
+                if d.iter().cloned().fold(0.0, f64::max) > CAM_TONE_GAMUT[0] {
+                    continue; // the gamut's soft edge takes it (its own test)
+                }
+                for k in [0, 2] {
+                    let (want, got) = (x[k] / x[1], d[k] / d[1]);
+                    assert!((got / want - 1.0).abs() < 0.01, "{c:?} at {ev} EV: channel {k} ratio {got:.4} vs {want:.4}");
+                }
+                assert!((hue_deg(d) - hue_deg(x)).abs() < 0.5, "{c:?} at {ev} EV: hue {:.2} vs {:.2}", hue_deg(d), hue_deg(x));
+            }
+        }
+    }
+
+    /// (`--camera-hue`) over the knee a colour runs to white along its own hue:
+    /// its Oklab chroma over lightness never rises, it is white by `CAM_HUE_EV[1]`,
+    /// and its hue holds while it has any colour.
+    #[test]
+    fn hue_tone_runs_to_white_on_its_hue() {
+        for c in [[1.0, 0.55, 0.25], [0.5, 1.0, 0.4], [0.45, 0.7, 1.0], [1.0, 0.3, 0.6]] {
+            let mut last = f64::INFINITY;
+            for i in 0..=24 {
+                let ev = CAM_HUE_EV[0] + 0.25 * i as f64;
+                let x = at_luma(c, 0.18 * 2f64.powf(ev));
+                let d = hue_tone(x, CAM_TOE[0]);
+                let lab = oklab(d);
+                let cl = chroma(d) / lab[0].max(1e-9);
+                assert!(cl <= last + 1e-6, "{c:?}: C/L rose at {ev} EV ({cl:.4} after {last:.4})");
+                last = cl;
+                if chroma(d) > 0.02 {
+                    let dh = (hue_deg(d) - hue_deg(x) + 540.0) % 360.0 - 180.0;
+                    assert!(dh.abs() < 2.0, "{c:?} at {ev} EV: hue moved {dh:.2} deg");
+                }
+                if ev >= CAM_HUE_EV[1] {
+                    assert!(chroma(d) < 0.01, "{c:?} at {ev} EV: still coloured ({:.3})", chroma(d));
+                }
+            }
+        }
+    }
+
+    /// (`--camera-hue`) brighter in the scene is never darker on the display, and
+    /// nothing leaves the display's range or comes out NaN.
+    #[test]
+    fn hue_tone_is_monotone_and_in_gamut() {
+        let mut seed = 0x9e37_79b9_u32;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as f64 / u32::MAX as f64
+        };
+        for _ in 0..400 {
+            let c = [rnd() + 0.02, rnd() + 0.02, rnd() + 0.02];
+            let mut last = -1.0;
+            for i in 0..=40 {
+                let ev = -12.0 + 0.5 * i as f64;
+                let d = hue_tone(at_luma(c, 0.18 * 2f64.powf(ev)), CAM_TOE[0]);
+                assert!(d.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)), "{c:?} at {ev} EV: {d:?}");
+                let l = luma(d);
+                assert!(l >= last - 1e-9, "{c:?}: display luminance fell at {ev} EV ({l} after {last})");
+                last = l;
+            }
+        }
+    }
+
+    /// (`--camera-hue`) no saturation is added after the curve: the grade keys' and
+    /// the hour preset's are 1, their balances kept.
+    #[test]
+    fn hue_keys_add_no_saturation() {
+        for k in CAM_TONE_GRADE_KEYS.iter().map(show_key).map(|k| hue_key(&k)) {
+            assert_eq!((k.sat_shadow, k.sat_highlight), (1.0, 1.0), "{}", k.name);
+            assert_eq!(k.shadow_balance, CAM_SHOW_BALANCE[0]);
+        }
+    }
+
     /// The sky's effects (sky_fx.wgsl, with the lamp glare) compose and validate
     /// with the look compiled in and out.
     #[test]
@@ -1727,7 +1991,7 @@ mod tests {
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
             module
         };
-        for bits in [0, CAM_BIT_TONE, CAM_BIT_WB, CAM_BIT_HALATION, CAM_BIT_SHARPEN, CAM_BIT_FLARE, CAM_BIT_RESOLVE, CAM_BIT_PRINT, CAM_BITS_ALL] {
+        for bits in [0, CAM_BIT_TONE, CAM_BIT_WB, CAM_BIT_HALATION, CAM_BIT_SHARPEN, CAM_BIT_FLARE, CAM_BIT_RESOLVE, CAM_BIT_PRINT, CAM_BIT_HUE, CAM_BITS_ALL] {
         let on = crate::look::ShaderFeatures { cinematic: true, camera: true, camera_bits: bits, ..crate::look::ShaderFeatures::NONE };
         crate::look::with_shader_features(on, || {
             let m = validate("look_cine.wgsl + camera", &shader_source());
@@ -1756,6 +2020,7 @@ mod tests {
             assert!(post.contains(&format!("const SF_CAM_SHARPEN: bool = {};", bits & CAM_BIT_SHARPEN != 0)));
             assert!(post.contains(&format!("const SF_CAM_FLARE: bool = {};", bits & CAM_BIT_FLARE != 0)));
             assert!(post.contains(&format!("const SF_CAM_PRINT: bool = {};", bits & CAM_BIT_PRINT != 0)));
+            assert!(post.contains(&format!("const SF_CAM_HUE: bool = {};", bits & CAM_BIT_HUE != 0)));
             // (`--lens-flare`) the source list is bound in the meter and the pass only with its bit.
             let flare = bits & CAM_BIT_FLARE != 0;
             assert_eq!(post.contains("var<storage, read> cam_stars"), flare);
