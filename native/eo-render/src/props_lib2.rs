@@ -144,6 +144,13 @@ pub struct LibExtras<'a> {
     /// mass inside their cards, so a crown past 70 m reads full. Off (the
     /// default): the forms as before. `PropLibrary::key_with` hashes it only when on.
     pub tree_crowns: bool,
+    /// (`--species-lod`, `eo_props::eztree::species_lod_enabled`) each street
+    /// species' window and far forms are its own (the cook bakes every species
+    /// at every ring); off, they are the export's silhouette 0 (street-ash) for
+    /// every species, so every tree past 70 m and every tree's sun shadow (the
+    /// cascades draw the window and far forms) was one tree. `key_with` hashes it
+    /// only when on.
+    pub species_lod: bool,
     /// The moored boats' bodies (`eo_props::boats`; eo-app `--no-boats` leaves them out):
     /// render models `BOAT_BASE + i`, the three levels from the body's three GLBs.
     pub boats: Option<&'a [eo_props::boats::Body]>,
@@ -984,7 +991,8 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         let mut cache: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
         let crowns = x.tree_crowns.then(|| CrownCores::new(repo, js, alpha_test, out.materials));
         for (si, sp) in species.iter().enumerate().take(MAX_TREE_SPECIES as usize) {
-            let sil = eo_props::eztree::street_tree_silhouette_for(si, mode).unwrap_or(0);
+            // (`--species-lod`) the species' own window and far forms; else the export's silhouette.
+            let sil = if x.species_lod { si } else { eo_props::eztree::street_tree_silhouette_for(si, mode).unwrap_or(0) };
             let forms = [ez.street_tree(si, false, false, mode), ez.street_tree(sil, true, false, mode), ez.street_tree(sil, true, true, mode)];
             let mut ids = [NONE; 3];
             let mut ok = true;

@@ -951,7 +951,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--low-camera" | "--default-camera" => {}
             // read by `roofs_flags` (main) into the environment switches.
             "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {}
-            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--no-ground-beach-fit" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" => {} // `roofs_flags`
+            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--no-ground-beach-fit" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // `roofs_flags`
             "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // `roofs_flags` (eo_street::ground, mesh, plan, seams)
             "--no-external" => {} // read by `external_flag` (main): the optional sets only from their variables
             "--no-far-facade" => {} // `roofs_flags`: the far boxes as before (eo-render far_box.rs)
@@ -2188,6 +2188,12 @@ fn roofs_flags() {
     if a.iter().any(|x| x == "--tree-crowns") && !a.iter().any(|x| x == "--no-tree-crowns") {
         // SAFETY: as above.
         unsafe { std::env::set_var("EO_TREE_CROWNS", "on") };
+    }
+    // `--species-lod` (off by default): each street species' window and far forms are its
+    // own (eo-render props_lib2.rs), not street-ash for all; `--no-species-lod` wins.
+    if a.iter().any(|x| x == "--species-lod") && !a.iter().any(|x| x == "--no-species-lod") {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("EO_SPECIES_LOD", "on") };
     }
 }
 

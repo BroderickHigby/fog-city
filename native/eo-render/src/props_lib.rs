@@ -662,6 +662,10 @@ impl PropLibrary {
         }
         // The crown cores (`LibExtras::tree_crowns`) likewise only when on, with the code that
         // builds them from the cooked forms (props_lib2.rs `crown_core`, not in the ez cook's key).
+        // (`--species-lod`) each species' own window and far forms, only when on.
+        if x.species_lod {
+            h.update(b"species-lod");
+        }
         if x.tree_crowns {
             h.update(b"tree-crowns");
             h.update(include_bytes!("../../eo-props/src/eztree/crown.rs"));
