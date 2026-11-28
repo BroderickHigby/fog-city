@@ -6,6 +6,15 @@ use crate::Chain;
 use anyhow::Result;
 use eo_data::CaStandards;
 
+/// A shared upper headwall retains the island above the intermediate slab.
+pub fn stacked_portal_cover() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::args().any(|a| a == "--stacked-portal-cover")
+            && !std::env::args().any(|a| matches!(a.as_str(), "--no-stacked-portal-cover" | "--no-yerba-buena-section"))
+    })
+}
+
 /// The mapped upper transition viaduct leaves the east portal on a
 /// cast-in-place concrete structure above eastbound traffic. Bare-earth
 /// elevations along the cut are not an embankment supporting this deck.
@@ -23,7 +32,7 @@ pub(crate) struct Dimensions {
 
 impl Dimensions {
     pub fn read(ca: &CaStandards) -> Result<Option<Self>> {
-        let mut enabled = false;
+        let mut enabled = stacked_portal_cover();
         for arg in std::env::args() {
             match arg.as_str() {
                 "--yerba-buena-section" => enabled = true,

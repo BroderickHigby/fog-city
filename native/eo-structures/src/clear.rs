@@ -135,6 +135,7 @@ pub(crate) struct ClearIndex {
     reach: Vec<f64>,
     barrier_h: f64,
     barrier_base: f64,
+    barrier_top: f64,
 }
 
 fn drawn(sw: &Option<Sweep>) -> Option<&Sweep> {
@@ -259,8 +260,15 @@ impl ClearIndex {
         self.abutments.entry((cell_of(x), cell_of(z))).or_default().push((chain, tri));
     }
 
-    pub fn build(chains: &[Chain], sweeps: &[Option<Sweep>], barrier_h: f64, barrier_base: f64) -> Self {
-        let mut ix = ClearIndex { barrier_h, barrier_base, reach: vec![0.0; chains.len()], ..Default::default() };
+    pub fn build(chains: &[Chain], sweeps: &[Option<Sweep>], dims: &crate::section::Dims) -> Self {
+        let mut ix = ClearIndex {
+            barrier_h: dims.barrier_h,
+            barrier_base: dims.barrier_base,
+            barrier_top: dims.barrier_top,
+            reach: vec![0.0; chains.len()],
+            ..Default::default()
+        };
+        let barrier_base = dims.barrier_base;
         for (ci, c) in chains.iter().enumerate() {
             let Some(sw) = drawn(&sweeps[ci]) else { continue };
             if c.kind != ChainKind::Deck || c.landmark.is_some() {
@@ -498,12 +506,15 @@ impl StructureWorld {
         }
         let st = sw.lerp(s);
         let ix = &self.clear;
+        // Centre a barrier-mounted pole on the flat top cap past the sloped
+        // traffic face when the cap is narrower than the base.
+        let mount = (ix.barrier_base - ix.barrier_top / 2.0).max(ix.barrier_base / 2.0);
         let mut out = vec![];
         for (k, sgn) in [(0usize, 1.0f64), (1, -1.0)] {
             if !st.barrier[k] {
                 continue;
             }
-            let p = st.at(sgn * (st.half + ix.barrier_base / 2.0), 0.0);
+            let p = st.at(sgn * (st.half + mount), 0.0);
             let deck_y = sw.top(&st, sgn * st.half);
             out.push(BarrierPoint { chain, s, side: sgn as i8, x: p[0], z: p[2], deck_y, top_y: deck_y + ix.barrier_h, inward: [-sgn * st.nx, -sgn * st.nz] });
         }

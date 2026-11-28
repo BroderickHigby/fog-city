@@ -1095,7 +1095,7 @@ mod tests {
             mn = [mn[0].min(q[0]), mn[1].min(q[1])];
             mx = [mx[0].max(q[0]), mx[1].max(q[1])];
         }
-        TerrainCut { chain: 0, s0: 0.0, s1: 0.0, ring, floor, min: mn, max: mx, canopy }
+        TerrainCut { chain: 0, s0: 0.0, s1: 0.0, ring, floor, min: mn, max: mx, canopy, buried_roof: None }
     }
 
     /// Stage A8: an open cut (x 0..40, z -6..6, its portal face at x 40)

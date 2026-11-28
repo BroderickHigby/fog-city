@@ -203,35 +203,42 @@ pub(crate) fn strip(b: &mut Builder, sw: &Sweep, idx: &[usize], class: Structure
 fn outline(sw: &Sweep, st: &Station, dims: &Dims, lod: u8) -> Vec<P> {
     let h = st.half;
     let bw = dims.barrier_base;
+    let distant_surface = crate::sweep::distant_road_surfaces();
     let hb_full = dims.barrier_h;
     let lean = bw - dims.barrier_top;
     let g = girder(h, bw, st.depth.max(1e-3));
     let te = EDGE_THICK_M.min(g.depth * 0.5);
-    // At paved ends and merges the actual asphalt can dip below the profile
-    // datum. Keep the underside beneath the lowest drawn part of the section.
-    let pavement_min = if st.crown == [0.0; 2] && !st.meet.iter().any(|v| v.is_finite()) {
+    // The crown, a merge warp or the bank of the shared pavement can lower
+    // the deck below the centreline. Keep the web below its lowest point.
+    let banked_overlap = st.bank != 0.0 && st.merge_inside.contains(&true);
+    let pavement_min = if !banked_overlap && st.crown == [0.0; 2] && !st.meet.iter().any(|v| v.is_finite()) {
         st.y
     } else {
-        deck_top(sw, st, lod, sw.cross[1], bw).iter().map(|q| q.y).fold(st.y, f64::min)
+        deck_top(sw, st, if distant_surface { 0 } else { lod }, sw.cross[1], bw).iter().map(|q| q.y).fold(st.y, f64::min)
     };
     let soffit_y = (st.y - st.depth).min(pavement_min - te);
-    let below = st.ground_min - EMBED_M;
+    // An embankment can meet an excavated tunnel mouth with original
+    // terrain above the deck. Keep the bottom of the fill below the asphalt.
+    let below = (st.ground_min - EMBED_M).min(pavement_min - te);
     let wear_under = 0.3 + 0.35 * st.joint;
     let mut half_side: Vec<P> = vec![];
     for (side, sgn) in [(0usize, 1.0f64), (1, -1.0)] {
         // (an edge a merged major covers sinks under its surface.)
         let covered = if side == 0 { st.clip[1] < h - 1e-6 } else { st.clip[0] > -h + 1e-6 };
-        let ye = (if lod == 2 { st.y } else { sw.top(st, sw.clamp_u(st, sgn * h)) }) - if covered { GORE_SINK_M } else { 0.0 };
+        let inside = st.merge_inside[side];
+        let fascia = if inside { h } else { h + bw };
+        let ye = (if lod == 2 && !inside && !distant_surface { st.y } else { sw.top(st, sw.clamp_u(st, sgn * h)) }) - if covered || inside { GORE_SINK_M } else { 0.0 };
         let hb = if st.barrier[side] { hb_full } else { 0.0 };
         let off = if hb_full > 0.0 { lean * hb / hb_full } else { 0.0 };
-        let ground_side = st.ground[if side == 0 { 2 } else { 0 }] - EMBED_M;
+        let ground_side = (st.ground[if side == 0 { 2 } else { 0 }] - EMBED_M).min(ye - te);
         let streak = 0.4 * st.streak[side];
         let mut pts: Vec<P> = match lod {
             0 | 1 => {
                 let inner = if lod == 0 { h + off } else { h };
-                vec![p(h, ye, 0.45), p(inner, ye + hb, 0.18), p(h + bw, ye + hb, 0.18)]
+                vec![p(h, ye, 0.45), p(inner, ye + hb, 0.18), p(fascia, ye + hb, 0.18)]
             }
-            _ => vec![p(h + bw, ye, 0.2)],
+            _ if distant_surface => vec![p(h, ye, 0.2), p(fascia, ye, 0.2)],
+            _ => vec![p(fascia, ye, 0.2)],
         };
         if st.fill {
             let n_under = match lod {
@@ -239,9 +246,9 @@ fn outline(sw: &Sweep, st: &Station, dims: &Dims, lod: u8) -> Vec<P> {
                 1 => 2,
                 _ => 0,
             };
-            pts.push(p(h + bw, ground_side, 0.55));
+            pts.push(p(fascia, ground_side, 0.55));
             let us: Vec<f64> = match lod {
-                0 => vec![h + bw - DRIP_IN_M, h + bw - DRIP_IN_M, h + bw - DRIP_IN_M - DRIP_W_M, h + bw - DRIP_IN_M - DRIP_W_M, g.web_top, g.soffit],
+                0 => vec![fascia - DRIP_IN_M, fascia - DRIP_IN_M, fascia - DRIP_IN_M - DRIP_W_M, fascia - DRIP_IN_M - DRIP_W_M, g.web_top, g.soffit],
                 1 => vec![(g.web_top + g.soffit) / 2.0, (g.web_top + g.soffit) / 2.0],
                 _ => vec![],
             };
@@ -252,22 +259,22 @@ fn outline(sw: &Sweep, st: &Station, dims: &Dims, lod: u8) -> Vec<P> {
             match lod {
                 0 => {
                     let yb = ye - te;
-                    pts.push(p(h + bw, yb, 0.45 + streak));
-                    pts.push(p(h + bw - DRIP_IN_M, yb, 0.5 + streak));
-                    pts.push(p(h + bw - DRIP_IN_M, yb + DRIP_D_M, 0.5));
-                    pts.push(p(h + bw - DRIP_IN_M - DRIP_W_M, yb + DRIP_D_M, 0.5));
-                    pts.push(p(h + bw - DRIP_IN_M - DRIP_W_M, yb, 0.45));
+                    pts.push(p(fascia, yb, 0.45 + streak));
+                    pts.push(p(fascia - DRIP_IN_M, yb, 0.5 + streak));
+                    pts.push(p(fascia - DRIP_IN_M, yb + DRIP_D_M, 0.5));
+                    pts.push(p(fascia - DRIP_IN_M - DRIP_W_M, yb + DRIP_D_M, 0.5));
+                    pts.push(p(fascia - DRIP_IN_M - DRIP_W_M, yb, 0.45));
                     pts.push(p(g.web_top, (st.y - WEB_TOP_THICK_M).min(pavement_min - te), wear_under));
                     pts.push(p(g.soffit, soffit_y, wear_under + 0.05));
                 }
                 1 => {
                     let um = (g.web_top + g.soffit) / 2.0;
-                    pts.push(p(h + bw, ye - te, 0.45));
+                    pts.push(p(fascia, ye - te, 0.45));
                     pts.push(p(um, ye - te, wear_under));
                     pts.push(p(um, soffit_y, wear_under));
                 }
                 _ => {
-                    pts.push(p(h + bw, soffit_y, 0.4));
+                    pts.push(p(fascia, soffit_y, 0.4));
                 }
             }
         }
@@ -294,7 +301,92 @@ pub(crate) fn deck_top(sw: &Sweep, st: &Station, lod: u8, gutter: f64, barrier: 
         1 => vec![st.clip[0], st.clip[1]],
         _ => vec![if clipped[0] { st.clip[0] } else { -(h + barrier) }, if clipped[1] { st.clip[1] } else { h + barrier }],
     };
-    us.into_iter().map(|u| p(u, if lod == 2 && !clipped[0] && !clipped[1] { st.y } else { sw.top(st, u) }, 0.0)).collect()
+    us.into_iter().map(|u| p(u, if lod == 2 && !clipped[0] && !clipped[1] && st.bank == 0.0 { st.y } else { sw.top(st, u) }, 0.0)).collect()
+}
+
+/// Far pavement still ends at the drivable edge and uses one lateral
+/// layout for the sweep, including across tile boundaries.
+fn pavement_lod(sw: &Sweep, lod: u8) -> u8 {
+    if lod == 0 || !crate::sweep::distant_road_surfaces() {
+        return lod;
+    }
+    if sw.far_crossfall { 0 } else { 1 }
+}
+
+/// Draw the pavement in runs of its source tint.
+pub(crate) fn pavement(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8, dims: &Dims) {
+    let span = |i: usize| {
+        let (a, b) = (&sw.st[idx[i]], &sw.st[idx[i + 1]]);
+        piece_index(c, (a.s + b.s) / 2.0)
+    };
+    let profile = pavement_lod(sw, lod);
+    let first_vertex = b.m.colors.len();
+    let mut start = 0;
+    while start + 1 < idx.len() {
+        let piece = span(start);
+        let mut end = start + 1;
+        while end + 1 < idx.len() && span(end) == piece {
+            end += 1;
+        }
+        let begin = b.m.colors.len();
+        strip(b, sw, &idx[start..=end], StructureClass::DeckSurface, sw.asphalt[piece],
+            &|st| deck_top(sw, st, profile, sw.cross[1], dims.barrier_base));
+        if sw.east_pavement && sw.draw != Draw::Tunnel {
+            for color in &mut b.m.colors[begin..] {
+                *color = (*color & 0x00ff_ffff) | (u32::from(crate::EAST_SPAN_PAVING_ALPHA) << 24);
+            }
+        }
+        start = end;
+    }
+    if lod == 0 && idx.iter().any(|&i| sw.st[i].merge_inside.contains(&true)) {
+        crate::shared_ramp_joints::tag_pavement_interior(b, sw, idx, first_vertex);
+    }
+}
+
+/// Weld area-weighted vertex normals across shared edges of all `DeckSurface`
+/// triangles in a tile mesh (eliminating normal discontinuities across crests,
+/// dips, merge seams, and Bridge <-> Tunnel portal thresholds).
+pub(crate) fn weld_carriageway_normals(m: &mut StructureMesh) {
+    let mut accum: std::collections::HashMap<[i64; 3], [f64; 3]> = std::collections::HashMap::new();
+    let quant = |p: [f32; 3]| -> [i64; 3] {
+        [
+            (f64::from(p[0]) * 1000.0).round() as i64,
+            (f64::from(p[1]) * 1000.0).round() as i64,
+            (f64::from(p[2]) * 1000.0).round() as i64,
+        ]
+    };
+    let deck_cls = StructureClass::DeckSurface as u8;
+    for tri in m.indices.chunks_exact(3) {
+        let ids = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        if m.classes[ids[0]] != deck_cls || m.classes[ids[1]] != deck_cls || m.classes[ids[2]] != deck_cls {
+            continue;
+        }
+        let a = m.positions[ids[0]].map(f64::from);
+        let b = m.positions[ids[1]].map(f64::from);
+        let c = m.positions[ids[2]].map(f64::from);
+        let mut n = cross(sub(b, a), sub(c, a));
+        if n[1] < 0.0 {
+            n = scale(n, -1.0);
+        }
+        if dot(n, n) < 1e-14 {
+            continue;
+        }
+        for &id in &ids {
+            let entry = accum.entry(quant(m.positions[id])).or_insert([0.0; 3]);
+            entry[0] += n[0];
+            entry[1] += n[1];
+            entry[2] += n[2];
+        }
+    }
+    for i in 0..m.positions.len() {
+        if m.classes[i] != deck_cls {
+            continue;
+        }
+        if let Some(&sum) = accum.get(&quant(m.positions[i])) {
+            let u = norm(sum);
+            m.normals[i] = [u[0] as f32, u[1] as f32, u[2] as f32];
+        }
+    }
 }
 
 /// How far a minor deck's slab edge sinks under a merged major's surface
@@ -344,13 +436,14 @@ impl DeckGrid<'_> {
         let st = self.sw.lerp(s);
         let q = self.step(s);
         let (a, b) = (&self.sw.st[self.idx[q]], &self.sw.st[self.idx[q + 1]]);
+        let profile = pavement_lod(self.sw, self.lod);
         if (s - a.s).abs() < 1e-9 || (b.s - a.s).abs() < 1e-9 {
-            return deck_y(self.sw, a, self.lod, self.gutter, self.barrier, u);
+            return deck_y(self.sw, a, profile, self.gutter, self.barrier, u);
         }
         if (s - b.s).abs() < 1e-9 {
-            return deck_y(self.sw, b, self.lod, self.gutter, self.barrier, u);
+            return deck_y(self.sw, b, profile, self.gutter, self.barrier, u);
         }
-        let (pa, pb) = (deck_top(self.sw, a, self.lod, self.gutter, self.barrier), deck_top(self.sw, b, self.lod, self.gutter, self.barrier));
+        let (pa, pb) = (deck_top(self.sw, a, profile, self.gutter, self.barrier), deck_top(self.sw, b, profile, self.gutter, self.barrier));
         let p = st.at(u, 0.0);
         let n = pa.len().min(pb.len());
         for j in 0..n - 1 {
@@ -362,7 +455,7 @@ impl DeckGrid<'_> {
                 }
             }
         }
-        deck_y(self.sw, &st, self.lod, self.gutter, self.barrier, u)
+        deck_y(self.sw, &st, profile, self.gutter, self.barrier, u)
     }
 
     /// Stations between `s0` and `s1` (one step) where offset `u` crosses a
@@ -373,7 +466,7 @@ impl DeckGrid<'_> {
         if b.s - a.s < 1e-9 {
             return vec![];
         }
-        let pa = deck_top(self.sw, a, self.lod, self.gutter, self.barrier);
+        let pa = deck_top(self.sw, a, pavement_lod(self.sw, self.lod), self.gutter, self.barrier);
         let mut out = vec![];
         for w in pa.windows(2) {
             if u > w[0].u && u < w[1].u {
@@ -409,13 +502,7 @@ pub(crate) fn near_deck_height(sw: &Sweep, s: f64, x: f64, z: f64) -> Option<f64
     let last_span = rows.len().checked_sub(2)?;
     let span = rows.partition_point(|&row| sw.st[row].s <= s).saturating_sub(1).min(last_span);
     let candidates = [Some(span), span.checked_sub(1), (span < last_span).then_some(span + 1)];
-    let row = |index| {
-        let st: &Station = &sw.st[index];
-        crate::sweep::deck_offsets(st.half, sw.cross[1]).map(move |u| {
-            let u = sw.clamp_u(st, u);
-            st.at(u, sw.top(st, u))
-        })
-    };
+    let row = |index: usize| sw.carriageway_row(&sw.st[index]);
     for q in candidates.into_iter().flatten() {
         let (a, b) = (rows[q], rows[q + 1]);
         if (sw.st[a].s - sw.st[b].s).abs() < 1e-6 {
@@ -498,8 +585,9 @@ pub(crate) fn paint(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], dims:
                 let mut prev: Option<(u32, u32)> = None;
                 for s in all {
                     let st = sw.lerp(s);
+                    let interior = line.edge && st.merge_inside[usize::from(line.u < 0.0)];
                     // (not over a merged major's surface: the major paints its own.)
-                    if ul < st.clip[0] - 1e-6 || ur > st.clip[1] + 1e-6 {
+                    if (interior && prev.is_none()) || ul < st.clip[0] - 1e-6 || ur > st.clip[1] + 1e-6 {
                         prev = None;
                         continue;
                     }
@@ -509,7 +597,7 @@ pub(crate) fn paint(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], dims:
                     if let Some((pl, pr)) = prev {
                         b.quad([pl, il, ir, pr], n);
                     }
-                    prev = Some((il, ir));
+                    prev = (!interior).then_some((il, ir));
                 }
             }
         }
@@ -550,25 +638,7 @@ fn joints(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], last: bool) {
 
 /// One stretch of a chain at one level: deck, paint, joints, concrete.
 pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8, dims: &Dims, last: bool) {
-    let gutter = sw.cross[1];
-    let bw = dims.barrier_base;
-    // deck surface: one strip per piece's tint (pieces change at stations).
-    let mut start = 0;
-    while start + 1 < idx.len() {
-        let pi = piece_index(c, (sw.st[idx[start]].s + sw.st[idx[start + 1]].s) / 2.0);
-        let mut end = start + 1;
-        while end + 1 < idx.len() && piece_index(c, (sw.st[idx[end]].s + sw.st[idx[end + 1]].s) / 2.0) == pi {
-            end += 1;
-        }
-        let begin = b.m.colors.len();
-        strip(b, sw, &idx[start..=end], StructureClass::DeckSurface, sw.asphalt[pi], &|st| deck_top(sw, st, lod, gutter, bw));
-        if sw.east_pavement {
-            for color in &mut b.m.colors[begin..] {
-                *color = (*color & 0x00ff_ffff) | (u32::from(crate::EAST_SPAN_PAVING_ALPHA) << 24);
-            }
-        }
-        start = end;
-    }
+    pavement(b, sw, c, idx, lod, dims);
     if sw.draw == Draw::Landmark {
         return;
     }
@@ -593,13 +663,14 @@ fn end_face(b: &mut Builder, sw: &Sweep, st: &Station, dims: &Dims, lod: u8, out
     // deck edge round to the -n deck edge, then back along the deck top.
     let h = st.half;
     let bw = dims.barrier_base;
-    let skip = if lod < 2 { 3 } else { 1 };
+    let distant_surface = crate::sweep::distant_road_surfaces();
+    let skip = if lod < 2 { 3 } else if distant_surface { 2 } else { 1 };
     let n = ring.len();
     let body: Vec<P> = if n > 2 * skip { ring.drain(skip..n - skip).collect() } else { ring };
     let mut poly = vec![p(h + bw, sw.top(st, h), 0.3)];
     poly.extend(body);
     poly.push(p(-(h + bw), sw.top(st, -h), 0.3));
-    let deck = deck_top(sw, st, lod, sw.cross[1], bw);
+    let deck = deck_top(sw, st, if distant_surface { 0 } else { lod }, sw.cross[1], bw);
     let lowest = deck.iter().map(|q| q.y).fold(st.y, f64::min);
     // Close the concrete against the actual pavement, including its crown
     // and gutters. A chord across the edges can stand above the driven lane.
@@ -630,7 +701,7 @@ fn end_face(b: &mut Builder, sw: &Sweep, st: &Station, dims: &Dims, lod: u8, out
 
 /// The face closing a chain's end (Free, Landmark and Paved ends).
 pub(crate) fn end(b: &mut Builder, sw: &Sweep, e: usize, lod: u8, dims: &Dims) {
-    if sw.ends[e] == EndKind::Shared || sw.draw == Draw::Landmark {
+    if sw.ends[e] == EndKind::Shared || sw.bridge_tunnel_handoff[e] || sw.draw == Draw::Landmark {
         return;
     }
     let st = if e == 0 { sw.st[0] } else { *sw.st.last().unwrap() };

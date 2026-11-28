@@ -3,7 +3,7 @@
 //! barrier on each edge, and the box girder under it (deck overhang, sloped
 //! exterior webs, flat soffit).
 //!
-//! Lateral offsets `u` run along the chain's frame normal (+n, the left of
+//! Lateral offsets `u` run along the chain's frame normal (+n, the right of
 //! increasing station); heights are relative to the deck top at the
 //! centreline.
 
@@ -49,6 +49,9 @@ pub(crate) const WIDTH_TAPER_M: f64 = 30.0;
 /// The table's values the meshes read.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Dims {
+    /// Local and freeway clear heights from the bridge design standards.
+    pub exposed_clearance: Option<[f64; 2]>,
+    pub plaza_soffit: Option<f64>,
     pub island: Option<crate::island_section::Dimensions>,
     /// `concrete-barrier-type-60m-height` and `-base-width`; the top width
     /// follows from the 9.1-degree traffic face and a vertical back.
@@ -65,6 +68,9 @@ pub(crate) struct Dims {
     pub lane_state: f64,
     pub ramp_shoulder: [f64; 2],
     pub conv_shoulder: [f64; 2],
+    /// Clear heights read directly from standards (local, freeway).
+    pub clearance_local: f64,
+    pub clearance_freeway: f64,
 }
 
 impl Dims {
@@ -72,7 +78,16 @@ impl Dims {
         let barrier_h = ca.metric("concrete-barrier-type-60m-height").context("eo-structures: barrier height")?;
         let barrier_base = ca.metric("concrete-barrier-type-60m-base-width").context("eo-structures: barrier base width")?;
         let barrier_top = (barrier_base - barrier_h * BARRIER_FACE_DEG.to_radians().tan()).max(0.05);
+        let clearance_local = ca.metric("structure-vertical-clearance-local").context("eo-structures: local vertical clearance")?;
+        let clearance_freeway = ca.metric("structure-vertical-clearance-freeway").context("eo-structures: freeway vertical clearance")?;
         Ok(Self {
+            plaza_soffit: if eo_data::toll_plaza::enabled() {
+                Some(eo_data::toll_plaza::highest_covered_pavement()
+                    + ca.metric("golden-gate-toll-undercrossing-clearance")?)
+            } else { None },
+            exposed_clearance: if crate::highway_rock_clearance() {
+                Some([clearance_local, clearance_freeway])
+            } else { None },
             island: crate::island_section::Dimensions::read(ca)?,
             barrier_h,
             barrier_base,
@@ -89,6 +104,8 @@ impl Dims {
                 ca.metric_key("shoulder-width-conventional-highway", "leftCurbedMedianUrbanLe45").context("eo-structures: shoulder")?,
                 ca.metric_key("shoulder-width-conventional-highway", "right").context("eo-structures: shoulder")?,
             ],
+            clearance_local,
+            clearance_freeway,
         })
     }
 }
@@ -115,11 +132,35 @@ pub(crate) struct Section {
     pub fallback: bool,
 }
 
+/// Use the California edge-line colors in the driver's direction of travel.
+pub(crate) fn travel_edge_colors() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::args().any(|s| s == "--structure-edge-lines")
+            && !std::env::args().any(|s| s == "--no-structure-edge-lines")
+    })
+}
+
 /// The section of piece `p` (segment `seg`) in its chain's frame. `class_lane`
 /// is the class-model lane width of its way (`CaStandards::class_lane_width`),
 /// `scale` the ground scale the street contract's widths carry.
-pub(crate) fn section(seg: &Segment, p: &Piece, class: RoadClass, dims: &Dims, class_lane: f64, scale: f64) -> Section {
+pub(crate) fn section(seg: &Segment, p: &Piece, class: RoadClass, dims: &Dims, class_lane: f64, scale: f64, travel_colors: bool) -> Section {
+    section_for_driving_side(seg, p, class, dims, class_lane, scale, travel_colors, 1)
+}
+
+/// Build a section mirrored for `driving_side_sign` (`+1` RHT / `-1` LHT).
+pub(crate) fn section_for_driving_side(
+    seg: &Segment,
+    p: &Piece,
+    class: RoadClass,
+    dims: &Dims,
+    class_lane: f64,
+    scale: f64,
+    travel_colors: bool,
+    driving_side_sign: i8,
+) -> Section {
     let flip = if p.reversed { -1.0 } else { 1.0 };
+    let drive_sign = if driving_side_sign < 0 { -1_i8 } else { 1_i8 };
     // (direction along increasing station, centre, width) of each motor lane.
     let mut lanes: Vec<(i8, f64, f64)> = seg
         .lane_layout
@@ -140,8 +181,8 @@ pub(crate) fn section(seg: &Segment, p: &Piece, class: RoadClass, dims: &Dims, c
         let [sl, sr] = if p.highway.ends_with("_link") { dims.ramp_shoulder } else { dims.conv_shoulder };
         let dir = if seg.is_oneway() { if seg.oneway == "decreasing" { -1 } else { 1 } } else { 0 };
         let dir = (dir as f64 * flip) as i8;
-        // the shoulders by the direction of travel: its left one on +n when it runs +s.
-        let (s_plus, s_minus) = if dir < 0 { (sr * scale, sl * scale) } else { (sl * scale, sr * scale) };
+        // Legacy fallback section offsets. Measured lane layouts provide their own offsets.
+        let (s_plus, s_minus) = if dir * drive_sign < 0 { (sr * scale, sl * scale) } else { (sl * scale, sr * scale) };
         let travel = n as f64 * w;
         // the lanes centred between the shoulders, inside the piece's own half width.
         let mid = ((p.half - s_plus) + (-p.half + s_minus)) / 2.0;
@@ -149,8 +190,8 @@ pub(crate) fn section(seg: &Segment, p: &Piece, class: RoadClass, dims: &Dims, c
         let left = right + travel;
         for k in 0..n {
             let u = right + w * (k as f64 + 0.5);
-            // a two-way fallback: the left half one way, the right half the other.
-            let d = if dir != 0 { dir } else if u > (left + right) / 2.0 { -1 } else { 1 };
+            // a two-way fallback: mirrored cleanly by `drive_sign`.
+            let d = if dir != 0 { dir } else if u > (left + right) / 2.0 { -drive_sign } else { drive_sign };
             lanes.push((d, u, w));
         }
     }
@@ -160,12 +201,13 @@ pub(crate) fn section(seg: &Segment, p: &Piece, class: RoadClass, dims: &Dims, c
     let lw = dims.line_w;
     let mut lines = vec![];
     let one_way = lanes.iter().all(|l| l.0 == lanes[0].0) && lanes[0].0 != 0;
-    // CA MUTCD line colours: yellow on the left edge of a one-way roadway
-    // (left of travel), white on the right edge and between lanes of one
-    // direction; a double yellow between opposite directions.
-    let left_of_travel_is_plus = lanes[0].0 > 0;
-    lines.push(Line { u: left_edge - lw / 2.0, w: lw, dashed: false, yellow: one_way && left_of_travel_is_plus, edge: true });
-    lines.push(Line { u: right_edge + lw / 2.0, w: lw, dashed: false, yellow: one_way && !left_of_travel_is_plus, edge: true });
+    // Edge line colours: yellow on the median side of a one-way roadway
+    // (driver's left in RHT, driver's right in LHT), white on the curb edge
+    // and between lanes of one direction; double yellow between opposite directions.
+    // With x east and z south, +n is the driver's right along +station.
+    let yellow_on_plus = if travel_colors { lanes[0].0 * drive_sign < 0 } else { lanes[0].0 * drive_sign > 0 };
+    lines.push(Line { u: left_edge - lw / 2.0, w: lw, dashed: false, yellow: one_way && yellow_on_plus, edge: true });
+    lines.push(Line { u: right_edge + lw / 2.0, w: lw, dashed: false, yellow: one_way && !yellow_on_plus, edge: true });
     for w in lanes.windows(2) {
         let b = ((w[0].1 + w[0].2 / 2.0) + (w[1].1 - w[1].2 / 2.0)) / 2.0;
         if w[0].0 == w[1].0 {
@@ -240,19 +282,46 @@ mod tests {
             pedestrian_eligible: false,
         };
         let piece = Piece { segment: 0, key: "k".into(), way: "1".into(), name: String::new(), highway: "motorway".into(), half: 5.49, s0: 0.0, s1: 10.0, reversed: false };
-        let s = section(&seg, &piece, RoadClass::Motorway, &dims, 3.05, 1.0);
+        let s = section(&seg, &piece, RoadClass::Motorway, &dims, 3.05, 1.0, false);
         assert!(!s.fallback);
         let edges: Vec<&Line> = s.lines.iter().filter(|l| l.edge).collect();
         assert_eq!(edges.len(), 2);
-        // one-way, travelling +s: the left edge (+n) yellow, the right white.
+        // Legacy palette, travelling +s: yellow on +n.
         assert!(edges.iter().any(|l| l.u > 0.0 && l.yellow) && edges.iter().any(|l| l.u < 0.0 && !l.yellow));
         assert_eq!(s.lines.iter().filter(|l| l.dashed).count(), 2);
         // reversed along the chain: mirrored, the yellow edge now on -n.
-        let rev = section(&seg, &Piece { reversed: true, ..piece.clone() }, RoadClass::Motorway, &dims, 3.05, 1.0);
+        let rev = section(&seg, &Piece { reversed: true, ..piece.clone() }, RoadClass::Motorway, &dims, 3.05, 1.0, false);
         assert!(rev.lines.iter().filter(|l| l.edge).any(|l| l.u < 0.0 && l.yellow));
         seg.lane_layout = None;
-        let fb = section(&seg, &piece, RoadClass::Motorway, &dims, 3.05, 1.25);
+        let fb = section(&seg, &piece, RoadClass::Motorway, &dims, 3.05, 1.25, false);
         assert!(fb.fallback && fb.lines.iter().filter(|l| l.dashed).count() == 2);
+        // Physical left/right verification in world coordinates, for both RHT (+1) and LHT (-1).
+        for mapped in [false, true] {
+            for dir in [-1_i8, 1] {
+                seg.oneway = if dir > 0 { "increasing" } else { "decreasing" }.into();
+                seg.lane_layout = mapped.then(|| vec![eo_street::city::Lane {
+                    dir, role: "through".into(), width: 3.66, lateral: 0.0, motor: true,
+                }]);
+                for reversed in [false, true] {
+                    let piece = Piece { reversed, ..piece.clone() };
+                    let fresh = section(&seg, &piece, RoadClass::Motorway, &dims, 3.05, 1.0, true);
+                    let lht = section_for_driving_side(&seg, &piece, RoadClass::Motorway, &dims, 3.05, 1.0, true, -1);
+                    let mut points = seg.points.clone();
+                    if reversed { points.reverse(); }
+                    let arc = eo_street::plan::arc_table(&points);
+                    let frame = eo_street::plan::frame_at(&points, &arc, arc[1] / 2.0, false);
+                    let edges: Vec<_> = fresh.lines.iter().filter(|line| line.edge).collect();
+                    let lht_edges: Vec<_> = lht.lines.iter().filter(|line| line.edge).collect();
+                    assert_eq!(edges.len(), 2);
+                    assert_eq!(lht_edges.len(), 2);
+                    for (line, lht_line) in edges.iter().zip(&lht_edges) {
+                        let z = frame.at(line.u)[1];
+                        assert_eq!(line.yellow, z * f64::from(dir) < 0.0);
+                        assert_eq!(lht_line.yellow, !line.yellow);
+                    }
+                }
+            }
+        }
         let g = girder(5.49, dims.barrier_base, 1.3);
         assert!(g.fascia > g.web_top && g.web_top > g.soffit && g.soffit > 0.0);
     }

@@ -4,7 +4,7 @@
 //! The model keeps the solved roadway, crown height and existing feed of
 //! luminous flux per longitudinal station. Four apertures share that flux
 //! and each emits from the underside of its own housing.
-use super::{BORE_CLEAR_M, Builder, Chain, LIGHT_DROP_M, LIGHT_PITCH_M, LUMINAIRE_RGB, StructureClass, Station, Sweep, V3, light_groups};
+use super::{BORE_CLEAR_M, Builder, Chain, LIGHT_PITCH_M, Station, Sweep, light_groups};
 use std::sync::OnceLock;
 
 pub(super) fn applies(chain: &Chain) -> bool {
@@ -40,25 +40,7 @@ pub(super) fn ceiling_lights(b: &mut Builder, chain: &Chain, sw: &Sweep, idx: &[
         // photograph. Dimensions follow the local bore and the existing pitch.
         let half_length = LIGHT_PITCH_M * 0.055;
         for u in fixture_offsets(&st, &light) {
-            // A housing stays rigid where the segmented road changes heading.
-            // Sweeping its two ends separately can twist the lens off its lamp.
-            let centre = st.at(u, st.y + BORE_CLEAR_M);
-            let ring = |drop: f64| [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)].map(|(end, side)| {
-                let along = end * half_length;
-                let across = side * LIGHT_DROP_M;
-                [centre[0] + along * st.tx + across * st.nx, centre[1] + along * st.slope - drop, centre[2] + along * st.tz + across * st.nz]
-            });
-            let top = ring(0.0);
-            let lens = ring(LIGHT_DROP_M);
-            let face = |b: &mut Builder, points: [V3; 4], normal: V3, tint| {
-                let verts = points.map(|point| b.v(point, normal, tint, 0.0, [light.s, u], StructureClass::Metal));
-                b.quad(verts, normal);
-            };
-            for (k, normal) in [[-st.tx, 0.0, -st.tz], [st.nx, 0.0, st.nz], [st.tx, 0.0, st.tz], [-st.nx, 0.0, -st.nz]].into_iter().enumerate() {
-                let j = (k + 1) % 4;
-                face(b, [top[k], top[j], lens[j], lens[k]], normal, [64, 64, 62]);
-            }
-            face(b, lens, super::mesh::normal3(&st, [0.0, -1.0]), LUMINAIRE_RGB);
+            super::ceiling_fixture(b, &st, st.at(u, st.y + BORE_CLEAR_M), u, half_length);
         }
     }
 }

@@ -64,6 +64,41 @@ pub(crate) fn registered_xz(readings: &[[f64; 3]]) -> impl Fn(f64) -> Option<[f6
     }
 }
 
+/// Full-width shoulders on the surveyed five-lane decks. The western tie-in
+/// eases into the existing adjoining roadway. The map ends on the Oakland
+/// side, where there is no narrower road to join.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ShoulderSection {
+    pub width: f64,
+    taper: [bool; 2],
+}
+
+impl ShoulderSection {
+    pub(crate) fn for_chain(c: &Chain, width: f64) -> Option<Self> {
+        let profile = readings(c)?;
+        let start = profile[0];
+        let scale = eo_data::groundscale::scale();
+        let west = [start[0] * scale, start[1] * scale];
+        let taper = [c.points.first()?, c.points.last()?].map(|p|
+            (p[0] - west[0]).hypot(p[1] - west[1]) <= 5.0 * scale);
+        Some(Self { width, taper })
+    }
+
+    pub(crate) fn at(&self, s: f64, len: f64) -> f64 {
+        let mut share = 1.0_f64;
+        for (join, distance) in self.taper.into_iter().zip([s, len - s]) {
+            if join { share = share.min((distance / crate::section::WIDTH_TAPER_M).clamp(0., 1.)); }
+        }
+        self.width * share
+    }
+}
+
+pub fn shoulders_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::args().any(|s| s == "--no-east-span-shoulders")
+        && std::env::args().any(|s| s == "--east-span-shoulders"))
+}
+
 /// A transverse joint on the two registered carriageways, as an east-facing
 /// line (nx, nz, n · point). The left and right edges of each road share
 /// the same joint location at every mesh detail level.

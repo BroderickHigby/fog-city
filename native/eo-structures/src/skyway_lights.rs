@@ -23,6 +23,13 @@ pub fn enabled() -> bool {
     })
 }
 
+/// Aim and shield the combined bank to the measured pavement footprint.
+pub fn optic_distribution() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| enabled() && !std::env::args().any(|s| s == "--no-east-span-optics")
+        && std::env::args().any(|s| s == "--east-span-optics"))
+}
+
 /// Source coverage ends with the registered way. The suspension system
 /// west of pier E2 has a separate lighting installation.
 pub fn coverage(c: &Chain) -> Option<[f64; 2]> {
@@ -44,7 +51,15 @@ pub struct Standard {
     pub foot: V3,
     pub road_y: f64,
     pub top: f64,
-    forward: V3,
+    pub forward: V3,
+    /// Axis of the projected beam along the chord between the two shafts.
+    pub throw_dir: [f64; 2],
+    /// Distance to the next shaft along the traffic direction, and signed
+    /// width from the shaft to the far parapet (positive to the right of the
+    /// forward x/z vector rotated toward positive z).
+    pub pitch: f64,
+    pub signed_width: f64,
+    pub grade: f64,
     inward: V3,
     family: usize,
 }
@@ -94,7 +109,16 @@ pub(crate) fn place(chains: &[Chain], sweeps: &[Option<Sweep>], dims: &Dims) -> 
                     && crate::east_span::readings(c).is_some()
             })
             .collect();
-        for &(xz, top, family) in readings {
+        let start = result.len();
+        for (index, &(xz, top, family)) in readings.iter().enumerate() {
+            // At either end the adjacent interval supplies the last pitch.
+            let other = if direction < 0. && index > 0 || index + 1 == readings.len() {
+                index - 1
+            } else {
+                index + 1
+            };
+            let next = readings[other].0;
+            let pitch = plan * (next[0] - xz[0]).hypot(next[1] - xz[1]);
             let [x, z] = xz.map(|v| v * plan);
             let nearest = sections
                 .iter()
@@ -115,16 +139,37 @@ pub(crate) fn place(chains: &[Chain], sweeps: &[Option<Sweep>], dims: &Dims) -> 
                 road_y + dims.barrier_h,
             );
             let along = direction * st.tx.signum();
+            let forward = [along * st.tx, 0., along * st.tz];
+            let inward = [-side * st.nx, 0., -side * st.nz];
+            let hand = (forward[0] * inward[2] - forward[2] * inward[0]).signum();
             result.push(Standard {
                 chain: c.id,
                 station: s,
                 foot,
                 road_y,
                 top: road_y + top,
-                forward: [along * st.tx, 0., along * st.tz],
-                inward: [-side * st.nx, 0., -side * st.nz],
+                forward, inward, pitch, throw_dir: [forward[0], forward[2]],
+                signed_width: hand * (2. * st.half + dims.barrier_base / 2.),
+                grade: along * st.slope,
                 family,
             });
+        }
+        // On the bend a tangent at this shaft can miss the outer lane by
+        // the following shaft. Aim the bank along the measured interval.
+        let poles = &mut result[start..];
+        if poles.len() > 1 {
+            for i in 0..poles.len() {
+                let j = if (direction < 0. && i > 0) || i + 1 == poles.len() { i - 1 } else { i + 1 };
+                let delta = sub(poles[j].foot, poles[i].foot);
+                let pitch = delta[0].hypot(delta[2]);
+                if pitch > 0.0 {
+                    let sign = (delta[0] * poles[i].forward[0] + delta[2] * poles[i].forward[2]).signum();
+                    let scale = sign / pitch;
+                    poles[i].throw_dir = [delta[0] * scale, delta[2] * scale];
+                    poles[i].grade = (poles[j].road_y - poles[i].road_y) * scale;
+                    poles[i].pitch = pitch;
+                }
+            }
         }
     }
     result
@@ -224,7 +269,7 @@ mod tests {
                     road_y: 0.,
                     forward: [forward, 0., 0.],
                     inward: [0., 0., forward],
-                    family,
+                    pitch: 50., signed_width: 22., grade: 0., throw_dir: [forward, 0.], family,
                 };
                 let optics: Vec<_> = p.optics().collect();
                 assert_eq!(optics.len(), skyway_readings::LAMP_FAMILIES[family].0);
