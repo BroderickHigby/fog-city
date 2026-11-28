@@ -15,6 +15,26 @@ use eo_props::{JsProps, MODEL_COUNT, Model};
 use std::path::Path;
 
 pub const PROPS_LIB_VERSION: &str = "eo-props-lib-v2";
+/// The vegetation atlas's provenance (its digest, written by its script): in
+/// the library's key, so a new atlas re-keys the cache, and the atlas read at
+/// load is checked against it (`atlas_digest_note`).
+const VEGETATION_PROVENANCE: &str = include_str!("../../../public/assets/vegetation/ez-vegetation-v1.provenance.json");
+
+/// The SHA-256 the provenance records for the atlas file `name`, if it is that file.
+fn provenance_atlas_digest(name: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(VEGETATION_PROVENANCE).ok()?;
+    let a = &v["atlas"];
+    (a["file"].as_str()? == name).then(|| a["sha256"].as_str().map(str::to_string)).flatten()
+}
+
+/// A warning when the atlas's bytes are not the ones its provenance records (the
+/// cache key follows the provenance, so a stale library would hide the change).
+fn atlas_digest_note(path: &Path, bytes: &[u8]) -> Option<String> {
+    use sha2::Digest;
+    let want = provenance_atlas_digest(path.file_name()?.to_str()?)?;
+    let got: String = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    (got != want).then(|| format!("vegetation atlas {}: sha256 {got} is not its provenance's {want} (regenerate the provenance with its script)", path.display()))
+}
 /// Texture size of the albedo array: the GLB maps are 512 px (two are 1024 x 512). // props2
 pub const ALBEDO_RES: u32 = 512;
 /// Normal / ORM arrays. // props2
@@ -569,6 +589,10 @@ impl PropLibrary {
         // the procedural furniture kinds (and whether they draw: `--no-furniture-models`).
         h.update(include_bytes!("props_lib2/furniture_models.rs"));
         h.update(include_bytes!("props_lib2/vegetation_models.rs"));
+        // the vegetation atlas (big layer 0, cooked into the library): its provenance's digest
+        // and the export's entry naming it, so a new atlas re-keys the library.
+        h.update(VEGETATION_PROVENANCE.as_bytes());
+        h.update(js.consts["vegetationAtlas"].to_string().as_bytes());
         h.update([crate::props_lib2::furniture_models::enabled() as u8]);
         // the meadow's materials follow `--no-blade-shading` (vegetation_models.rs).
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
@@ -636,9 +660,11 @@ impl PropLibrary {
         if x.luminaires {
             h.update(b"luminaires");
         }
-        // The crown cores (`LibExtras::tree_crowns`) likewise only when on.
+        // The crown cores (`LibExtras::tree_crowns`) likewise only when on, with the code that
+        // builds them from the cooked forms (props_lib2.rs `crown_core`, not in the ez cook's key).
         if x.tree_crowns {
             h.update(b"tree-crowns");
+            h.update(include_bytes!("../../eo-props/src/eztree/crown.rs"));
         }
         // The boats only when drawn (`--no-boats`: the key over the inputs before them).
         if let Some(bodies) = x.boats {
@@ -774,7 +800,11 @@ impl PropLibrary {
         // Vegetation atlas (albedo + alpha) at its own 2048 px: big layer 0. // props2
         let atlas = &js.consts["vegetationAtlas"];
         let atlas_path = repo.join("public").join(atlas["url"].as_str().unwrap_or("assets/vegetation/ez-vegetation-atlas-v1.png"));
-        let atlas_ok = match std::fs::read(&atlas_path).map_err(anyhow::Error::from).and_then(|b| decode_png(&b)) {
+        let atlas_bytes = std::fs::read(&atlas_path).map_err(anyhow::Error::from);
+        if let Some(note) = atlas_bytes.as_ref().ok().and_then(|b| atlas_digest_note(&atlas_path, b)) {
+            missing.push(note);
+        }
+        let atlas_ok = match atlas_bytes.and_then(|b| decode_png(&b)) {
             Ok((w, h, rgba)) => {
                 let mut l = if w == BIG_RES as usize && h == BIG_RES as usize { rgba } else { resample(w, h, &rgba, 4, BIG_RES) };
                 dilate_colour(&mut l, BIG_RES as usize, 16); // no pale fringes in the mips
@@ -1372,5 +1402,24 @@ impl PropLibrary {
             face_count,
             dome,
         })
+    }
+}
+
+#[cfg(test)]
+mod atlas_tests {
+    use super::*;
+
+    /// The shipped vegetation atlas is the one its provenance records: the
+    /// library's key follows the provenance, so a mismatch would keep a stale
+    /// library (the load also warns).
+    #[test]
+    fn the_shipped_vegetation_atlas_matches_its_provenance() {
+        let name = "ez-vegetation-atlas-v1.png";
+        assert!(provenance_atlas_digest(name).is_some());
+        assert_eq!(provenance_atlas_digest("another-atlas.png"), None);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/assets/vegetation").join(name);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(atlas_digest_note(&path, &bytes), None);
+        assert!(atlas_digest_note(&path, b"not the atlas").is_some());
     }
 }
