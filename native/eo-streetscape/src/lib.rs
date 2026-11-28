@@ -10,7 +10,11 @@
 
 pub mod geom2d;
 pub mod hardset;
+pub mod ingest;
+pub mod network;
 pub mod report;
+pub mod section;
+pub mod structures_handoff;
 
 use bytemuck::{Pod, Zeroable};
 use serde::{Deserialize, Serialize};
