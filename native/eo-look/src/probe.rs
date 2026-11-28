@@ -13,6 +13,9 @@
 //! or where the set's fog is thick. The aerial perspective is applied after
 //! the probe (the post pass), so terms 16 (none: what remains is the aerial
 //! in-scatter) and 17 (a unit white: transmittance plus in-scatter) recover it.
+//! Term 18 is the surface's diffuse albedo, the critic tools' material mask.
+//! Under the cinematic look the cinematic pass (look_cine.wgsl
+//! `cn_probe_encode`) writes the same encoding of the raw scene texel.
 
 /// The encoding's floor, log2 of the darkest radiance it keeps.
 pub const LOG2_MIN: f64 = -14.0;
@@ -28,6 +31,8 @@ pub const TERM_SKY_SPECULAR: u32 = 14;
 pub const TERM_BOUNCE: u32 = 15;
 pub const TERM_NONE: u32 = 16;
 pub const TERM_UNIT: u32 = 17;
+/// The surface's diffuse albedo as shaded (a material mask, not a light).
+pub const TERM_ALBEDO: u32 = 18;
 
 /// One channel's encoded value (0..1), as `cam_probe_encode`.
 pub fn encode(radiance: f64) -> f64 {

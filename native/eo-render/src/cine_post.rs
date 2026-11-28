@@ -1677,6 +1677,27 @@ mod tests {
         }
     }
 
+    /// The radiance probe reads back under the cinematic look: the pass's copy
+    /// of the encoding is look_camera.wgsl's, with eo-look's numbers, and it
+    /// runs before the camera model, the bloom and the grade.
+    #[test]
+    fn the_probe_reads_back_under_the_cinematic_look() {
+        let body = |src: &str, name: &str| {
+            let at = src.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("{name}"));
+            let open = at + src[at..].find('{').unwrap();
+            src[open..open + src[open..].find('}').unwrap()].to_string()
+        };
+        let cine = include_str!("look_cine.wgsl");
+        assert_eq!(body(cine, "cn_probe_encode"), body(include_str!("look_camera.wgsl"), "cam_probe_encode"), "one encoding");
+        let expr = format!("+ {:.1}) / {:.1}", -eo_look::probe::LOG2_MIN, eo_look::probe::LOG2_SPAN);
+        assert!(body(cine, "cn_probe_encode").contains(&expr), "eo-look's span: {expr}");
+        let fs = &cine[cine.find("fn cine_fs(").unwrap()..];
+        let probe = fs.find("look.ao_params.z > 9.5").expect("the probe's early out");
+        for later in ["cine_camera(", "bloom_tex", "cine_lut"] {
+            assert!(fs.find(later).is_some_and(|at| at > probe), "the probe returns before {later}");
+        }
+    }
+
     /// The sky's effects (sky_fx.wgsl, with the lamp glare) compose and validate
     /// with the look compiled in and out.
     #[test]

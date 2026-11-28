@@ -1311,7 +1311,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     lit = mix(lit, look.fog_color.xyz, fog);
     // the radiance probe (`lk_probe`): one term of the light in place of the whole
     if (look.ao_params.z > 9.5) {
-        lit = lk_probe(i32(round(look.ao_params.z)), lit, direct_d, direct_s, indirect_d, indirect_s, bounce + m.emissive.rgb + rm_emit);
+        lit = lk_probe(i32(round(look.ao_params.z)), lit, direct_d, direct_s, indirect_d, indirect_s, bounce + m.emissive.rgb + rm_emit, s.albedo);
     }
 // sf:AAA_BUILDINGS+
     aaa_bldg_on = false;
@@ -1331,11 +1331,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // irradiance), 14 the sky's specular, 15 the bounce (the scene's and the
 // sea's reflected light, emission), 16 none (what is left is the aerial
 // in-scatter over the surface), 17 a unit white (the aerial transmittance
-// plus the in-scatter). Not split: the street lamps and headlamps
+// plus the in-scatter), 18 the surface's diffuse albedo as shaded (the critic
+// tools' material mask: a green-dominant albedo is vegetation, a grey one
+// asphalt or stone). Not split: the street lamps and headlamps
 // (`sky_local_lights`), the glass clearcoat and the set's capped-sight fog are
 // in term 10 only, so the single terms do not add up to it at night, on glass,
 // or under thick set fog.
-fn lk_probe(term: i32, all: vec3<f32>, sun_d: vec3<f32>, sun_s: vec3<f32>, sky_d: vec3<f32>, sky_s: vec3<f32>, bounce: vec3<f32>) -> vec3<f32> {
+fn lk_probe(term: i32, all: vec3<f32>, sun_d: vec3<f32>, sun_s: vec3<f32>, sky_d: vec3<f32>, sky_s: vec3<f32>, bounce: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
     switch (term) {
         case 11: { return sun_d; }
         case 12: { return sun_s; }
@@ -1344,6 +1346,7 @@ fn lk_probe(term: i32, all: vec3<f32>, sun_d: vec3<f32>, sun_s: vec3<f32>, sky_d
         case 15: { return bounce; }
         case 16: { return vec3<f32>(0.0); }
         case 17: { return vec3<f32>(1.0); }
+        case 18: { return albedo; }
         default: { return all; }
     }
 }

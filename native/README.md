@@ -908,11 +908,13 @@ three channels instead of its spectrum; `--no-meter-highlights` restores the
 scene meter's 2 % highlight hold and its centre weighting (by default the
 meter averages the whole frame, ISO 2720's K = 12.5). `--no-sky-calibration`,
 `--no-camera-style` and `--no-haze-visibility` are reserved and change
-nothing. `EO_LOOK_DEBUG=10..17` (also read as `EO_AO_DEBUG`) draws one term
+nothing. `EO_LOOK_DEBUG=10..18` (also read as `EO_AO_DEBUG`) draws one term
 of a surface's scene radiance, log2-encoded over 2^-14..2^4: 10 all, 11 sun
 diffuse, 12 sun specular, 13 sky diffuse, 14 sky specular, 15 bounce, 16
-none (aerial in-scatter only), 17 unit white; decode with eo-look
-`probe::decode_level`. (The colour track's ACES 1.3 option is not in this
+none (aerial in-scatter only), 17 unit white, 18 the surface's diffuse albedo
+(a material mask: green-dominant is vegetation); decode with eo-look
+`probe::decode_level`. Under `--look cinematic` the cinematic pass writes the
+same encoding of the raw scene texel, before its bloom, camera model and grade. (The colour track's ACES 1.3 option is not in this
 build until its licence text is approved.)
 
 The terrain surface (`--no-gg3-ground`, eo-landmarks `features::gg3_ground`;
