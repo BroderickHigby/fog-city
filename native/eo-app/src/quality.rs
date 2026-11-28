@@ -523,9 +523,16 @@ impl Switches {
             | "--skyline-bounce" | "--no-skyline-bounce"
             | "--skyline-aerial" | "--no-skyline-aerial"
             | "--skyline-detail" | "--no-skyline-detail"
-            | "--skyline-field" | "--no-skyline-field" => {
+            | "--skyline-field" | "--no-skyline-field"
+            | "--shade-fill" | "--no-shade-fill"
+            | "--night-indigo" | "--no-night-indigo" => {
                 let (bit, on) = match flag {
-                    "--skyline-brdf" => (eo_render::look::AAA_BRDF, true),
+                    "--shade-fill" => (eo_render::look::AAA_SHADE_FILL, true),
+                    "--no-shade-fill" => (eo_render::look::AAA_SHADE_FILL, false),
+                    "--night-indigo" => (eo_render::look::AAA_NIGHT_INDIGO, true),
+                    "--no-night-indigo" => (eo_render::look::AAA_NIGHT_INDIGO, false),
+                    // (the shade fill and the night indigo were part of the BRDF's block: with it, as before)
+                    "--skyline-brdf" => (eo_render::look::AAA_BRDF | eo_render::look::AAA_SHADE_FILL | eo_render::look::AAA_NIGHT_INDIGO, true),
                     "--no-skyline-brdf" => (eo_render::look::AAA_BRDF, false),
                     "--building-clouds" => (eo_render::look::AAA_CLOUD_REFL, true),
                     "--no-building-clouds" => (eo_render::look::AAA_CLOUD_REFL, false),
@@ -1432,9 +1439,12 @@ mod tests {
             (&["--aaa-buildings", "--quality", "low"], AAA_ALL),
             (&["--quality", "high", "--no-skyline-aerial"], AAA_ALL & !AAA_AERIAL),
             (&["--no-building-clouds", "--quality", "high"], AAA_ALL & !AAA_CLOUD_REFL),
-            (&["--skyline-brdf", "--skyline-bounce"], AAA_BRDF | AAA_BOUNCE),
+            (&["--skyline-brdf", "--skyline-bounce"], AAA_BRDF | eo_render::look::AAA_SHADE_FILL | eo_render::look::AAA_NIGHT_INDIGO | AAA_BOUNCE),
             (&["--aaa-buildings", "--no-skyline-detail"], AAA_ALL & !AAA_DETAIL),
             (&["--quality", "high", "--no-skyline-field"], AAA_ALL & !AAA_SKYLINE_FIELD),
+            (&["--quality", "high", "--no-shade-fill"], AAA_ALL & !eo_render::look::AAA_SHADE_FILL),
+            (&["--no-night-indigo", "--quality", "hyper"], AAA_ALL & !eo_render::look::AAA_NIGHT_INDIGO),
+            (&["--skyline-brdf", "--no-shade-fill"], AAA_BRDF | eo_render::look::AAA_NIGHT_INDIGO),
         ] {
             let a = parse(line);
             assert_eq!(a.look.aaa_buildings, want, "{line:?}");

@@ -827,7 +827,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // prevents ambient volume + SSAO from double-crushing urban courtyards & canyons into
         // muddy dark brown/black (`04`, `05a`, `05b`) while keeping tight contact crevices crisp.
         let day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75);
-        if (day_cool > 0.001) {
+        // (`--shade-fill`, `SF_AAA_SHADE_FILL`; look.rs `AAA_SHADE_FILL`)
+        if (SF_AAA_SHADE_FILL && day_cool > 0.001) {
             let sun_hit = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(look.key.xyz), 1e-4));
             let in_shade = 1.0 - sun_hit;
             let up_sky = 0.42 + 0.58 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
@@ -847,7 +848,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // Subtle cool midnight-indigo skylight ambient at night so unlit upper facades, roofs & asphalt
         // read photographic midnight-navy instead of flat brown-black (`06a`, `06b`).
         let night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y));
-        if (night_cool > 0.001) {
+        // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
+        if (SF_AAA_NIGHT_INDIGO && night_cool > 0.001) {
             let n_up = 0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
             let n_sky = vec3<f32>(0.018, 0.044, 0.125) / max(look.key.w, 0.25);
             indirect_d = indirect_d + n_sky * (n_up * night_cool) * (diffuse / LK_PI) * ao_d;
