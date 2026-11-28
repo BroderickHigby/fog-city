@@ -65,7 +65,7 @@ PERSONAS = [
     ("vegetation-artist", "a senior vegetation artist who builds trees, shrubs and ground cover for open-world productions"),
     ("lighting-lead", "a lighting and colour lead who judges sun, sky, shade and exposure"),
     ("photographer", "a street photographer and colourist who knows how cameras record San Francisco daylight"),
-    ("technical-artist", "a technical artist who hunts rendering artefacts: aliasing, popping, seams, broken shadows"),
+    ("technical-artist", "a technical artist who hunts image artefacts: aliasing, popping, seams, broken shadows"),
     ("urban-forester", "a San Francisco urban forester who knows the city's street and park trees by species"),
 ]
 
@@ -148,6 +148,14 @@ def prepare(src_path, aspect, out_dir, quality, long_edge):
                          "crop_box": list(cbox), "crop_veg_density": round(density, 3)}
 
 
+def photo_rank(p):
+    """The set's photo: a scene near the card's place in landscape first, then species photos, then leaf close-ups."""
+    kind = {"scene": 0, "species": 1, "leaf": 2}.get(p.get("kind"), 3)
+    w, h = p.get("file_size") or [p.get("width") or 1, p.get("height") or 1]
+    portrait = 1 if h > w else 0
+    return (kind, portrait, p.get("distance_m") if p.get("distance_m") is not None else 1e9, p["id"])
+
+
 def brief_text(persona, n_sets):
     rub = "\n".join(f"- `{k}`: {d}" for k, d in ITEMS)
     return f"""# Image review
@@ -205,6 +213,7 @@ def cmd_pack(a):
         photos = [p for p in lib.get("photos", []) if p.get("card") == card and p.get("approved") is True and p.get("file")]
         if card in chosen:
             photos = [p for p in photos if p["id"] == chosen[card]]
+        photos.sort(key=photo_rank)
         if not photos:
             print(f"skip {card}: no approved reference photo")
             continue

@@ -503,6 +503,12 @@ class BlindTests(TempDirs):
             self.assertEqual(len(sizes), 1)
         self.assertGreater(len(seen_orders), 1)  # labels are shuffled
 
+    def test_photo_choice_prefers_a_near_landscape_scene(self):
+        ps = [{"id": "a", "kind": "leaf", "file_size": [3000, 2000]}, {"id": "b", "kind": "scene", "file_size": [2000, 3000], "distance_m": 10},
+              {"id": "c", "kind": "scene", "file_size": [3000, 2000], "distance_m": 250}, {"id": "d", "kind": "scene", "file_size": [3000, 2000], "distance_m": 40},
+              {"id": "e", "kind": "species", "file_size": [3000, 2000]}]
+        self.assertEqual([p["id"] for p in sorted(ps, key=blind_pack.photo_rank)], ["d", "c", "b", "e", "a"])
+
     def test_audit_catches_leaks(self):
         d = os.path.join(self.tmp, "packet")
         os.makedirs(os.path.join(d, "images"))
@@ -623,6 +629,11 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(ok(None, "http://creativecommons.org/publicdomain/zero/1.0/"))
         self.assertFalse(ok(None, "http://creativecommons.org/licenses/by-nc/4.0/"))
         self.assertEqual(pl.licence_verdict("CC BY 3.0 de")[1], "CC BY 3.0 (de)")
+
+    def test_rendition_url(self):
+        import photoref_fetch
+        u = "https://upload.wikimedia.org/wikipedia/commons/1/1e/Name_%27A%27.jpg?utm_source=commons.wikimedia.org&utm_content=original"
+        self.assertEqual(photoref_fetch.rendition_url(u, 3840), "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Name_%27A%27.jpg/3840px-Name_%27A%27.jpg")
 
     def test_game_time(self):
         summer = pl.to_game_time(dt.datetime(2019, 6, 2, 13, 5))  # PDT is UTC-7: the game's clock

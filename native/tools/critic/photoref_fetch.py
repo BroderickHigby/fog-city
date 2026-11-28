@@ -72,6 +72,13 @@ def _fetch_once(url, dst):
     return ctype, n
 
 
+def rendition_url(original, width):
+    """Wikimedia's standard-width rendition of an original (`.../commons/a/ab/Name.jpg` -> `.../commons/thumb/a/ab/Name.jpg/3840px-Name.jpg`): the size Wikimedia asks automated clients to fetch."""
+    head, name = original.split("?", 1)[0].rsplit("/", 1)  # the API's URLs carry a tracking query
+    i = head.index("/commons/") + len("/commons/")
+    return f"{head[:i]}thumb/{head[i:]}/{name}/{width}px-{name}"
+
+
 def check_image(path, ctype):
     with Image.open(path) as img:
         fmt = img.format
@@ -88,6 +95,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--batch", required=True)
     ap.add_argument("--retry-failed", action="store_true")
+    ap.add_argument("--rendition", type=int, default=0, help="a Wikimedia standard width (e.g. 3840): originals wider than it come as that rendition (no SHA-1 check then)")
     a = ap.parse_args(argv)
     ref = common.photoref_dir()
     man = pl.load_manifest(ref)
@@ -107,8 +115,12 @@ def main(argv=None):
         if pid not in allowed or p.get("status") == "downloaded" or (p.get("status") == "failed" and not a.retry_failed):
             continue
         tmp = os.path.join(incoming, f"{len(os.listdir(incoming)):04d}.part")
+        url = p["url"]
+        if a.rendition and p["source"] == "wikimedia-commons" and (p.get("width") or 0) > a.rendition and p.get("original_url"):
+            url = rendition_url(p["original_url"], a.rendition)
+            p.update({"url": url, "url_is_original": False, "rendition_px": a.rendition})
         try:
-            ctype, n = fetch(p["url"], tmp)
+            ctype, n = fetch(url, tmp)
             size = check_image(tmp, ctype)
             if p.get("url_is_original") and p.get("original_sha1"):
                 import hashlib
@@ -122,11 +134,11 @@ def main(argv=None):
             p.update({"status": "downloaded", "file": os.path.relpath(dst, ref), "sha256": common.sha256_file(dst), "bytes": n,
                       "file_size": list(size), "downloaded_at": common.now_iso(), "fetch_error": None})
             ok += 1
-            print(f"ok   {pid} {n / 1e6:.2f} MB {size}")
+            print(f"ok   {pid} {n / 1e6:.2f} MB {size}", flush=True)
         except Exception as e:
             p.update({"status": "failed", "fetch_error": str(e)[:300]})
             bad += 1
-            print(f"FAIL {pid}: {e}")
+            print(f"FAIL {pid}: {e}", flush=True)
             if os.path.exists(tmp):
                 os.unlink(tmp)
         pl.save_manifest(man, ref)
