@@ -44,6 +44,7 @@ use anyhow::Result;
 use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficDeckLane, TrafficDeckSurface, TrafficPlan, TrafficSection, TrafficStop, TrafficTurn};
 
 use crate::consts::{PERSON_CAPSULE_R_M, WALKER_LATERAL_LIMIT_M};
+use crate::contract::{DrivingSide, EmergencyCorridorRule};
 use crate::geom::{self, LaneRole, P2};
 use crate::network::*;
 use crate::signals::{AxisInput, JunctionInput, MemberInput, cluster_axes};
@@ -108,6 +109,10 @@ pub struct NativeSource {
     /// each street end is crossed on its drawn zebra, and not where none is
     /// drawn. None: the class band and the rules above, as before.
     zebras: Option<std::sync::Arc<CrossingIndex>>,
+    /// Regional driving side (Right default; Left mirrors lane offsets, passing, turns & parking).
+    driving_side: DrivingSide,
+    /// Regional emergency-vehicle yielding rulebook.
+    emergency_rule: EmergencyCorridorRule,
 }
 
 /// One straight piece of a drawn carriageway's centreline (`--crowd`;
@@ -782,7 +787,17 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver }
+    }
+
+    pub fn with_driving_side(mut self, side: DrivingSide) -> Self {
+        self.driving_side = side;
+        self
+    }
+
+    pub fn with_emergency_rule(mut self, rule: EmergencyCorridorRule) -> Self {
+        self.emergency_rule = rule;
+        self
     }
 
     pub fn with_model_footprints(mut self, report: std::sync::Arc<crate::vehicle_catalogue::ScaleReport>) -> Self {
@@ -793,6 +808,8 @@ impl NativeSource {
     /// Build a network whose vehicle IDs select the same models as the game feed.
     pub fn new_network(&self) -> crate::Network {
         let net = crate::Network::new(self.timing.clone())
+            .with_driving_side(self.driving_side)
+            .with_emergency_rule(self.emergency_rule)
             .with_turn_restrictions(self.turn_restrictions.clone());
         match &self.model_footprints {
             Some(report) => net.with_model_footprints(report.clone(), Some(crate::vehicle_catalogue::RENDERED_SEED)),
@@ -1382,6 +1399,8 @@ impl NativeSource {
             continuous_lane_heading: true,
             bend_braking: self.bend_braking,
             contain_walk_corners: !self.traffic_sections.is_empty(),
+            driving_side: Some(self.driving_side),
+            emergency_rule: Some(self.emergency_rule),
             ..Default::default()
         };
         let paved: Vec<_> = segs.iter().map(|s| self.paved_registration(s)).collect();
@@ -1415,12 +1434,13 @@ impl NativeSource {
                 let passing = paved_lanes.filter(|_| self.passing && count > 1)
                     .and_then(|p| p.passing_span(centreline, dir_decreasing).map(|span| (p, span)));
                 let mut adjacent = None;
+                let side_sign = self.driving_side.sign();
                 for k in 0..count {
                     let offset = if s.forward > 0 && s.backward > 0 {
-                        (k as f64 + 0.5) * s.lane_w * if dir_decreasing { 1.0 } else { -1.0 }
+                        (k as f64 + 0.5) * s.lane_w * side_sign * if dir_decreasing { 1.0 } else { -1.0 }
                     } else {
-                        // One-way: lanes spread about the centreline, rightmost first.
-                        let centred = (k as f64 - (count as f64 - 1.0) / 2.0) * s.lane_w;
+                        // One-way: k = 0 is the median/passing side, k = count - 1 is the curb side.
+                        let centred = (k as f64 - (count as f64 - 1.0) / 2.0) * s.lane_w * side_sign;
                         if dir_decreasing { centred } else { -centred }
                     };
                     let (offset, mut width) = paved_lanes.and_then(|p| p.lane(dir_decreasing, k)).unwrap_or((offset, s.lane_w));
@@ -1495,6 +1515,13 @@ impl NativeSource {
                             }
                         }
                         adjacent = Some((index, offset));
+                    }
+                    if count >= 3 {
+                        if k == 0 {
+                            build.lane_outer_side.push((index, -1));
+                        } else if k + 1 == count {
+                            build.lane_outer_side.push((index, 1));
+                        }
                     }
                     build.lanes.push(LaneBuild {
                         key: format!("{}-{}-{}", s.key, if dir_decreasing { "reverse" } else { "forward" }, k + 1),

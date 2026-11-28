@@ -171,16 +171,20 @@ pub enum LaneRole {
     ThroughOnly,
     ThroughLeft,
     ThroughRight,
+    BusOnly,
+    BikeOnly,
 }
 
 impl LaneRole {
     pub fn parse(s: &str) -> Self {
         match s {
-            "left-turn" | "center-turn" => LaneRole::LeftTurn,
-            "right-turn" => LaneRole::RightTurn,
+            "left-turn" | "center-turn" | "left-turn-only" => LaneRole::LeftTurn,
+            "right-turn" | "right-turn-only" => LaneRole::RightTurn,
             "through-only" => LaneRole::ThroughOnly,
             "through-left" => LaneRole::ThroughLeft,
             "through-right" => LaneRole::ThroughRight,
+            "bus-only" | "transit-only" => LaneRole::BusOnly,
+            "bike-only" | "cycle-lane" => LaneRole::BikeOnly,
             _ => LaneRole::Through,
         }
     }
@@ -194,7 +198,25 @@ impl LaneRole {
             LaneRole::ThroughOnly => m == Through,
             LaneRole::ThroughLeft => matches!(m, Through | Left),
             LaneRole::ThroughRight => matches!(m, Through | Right),
-            LaneRole::Through => true,
+            LaneRole::Through | LaneRole::BusOnly | LaneRole::BikeOnly => true,
+        }
+    }
+
+    /// True when this role restricts traffic strictly to one movement class
+    /// (turn-only pocket or through-only lane).
+    #[inline]
+    pub const fn is_turn_only(self) -> bool {
+        matches!(self, LaneRole::LeftTurn | LaneRole::RightTurn)
+    }
+
+    /// Vehicle-kind bitmask permitted to occupy this lane (`1 << kind`).
+    #[inline]
+    pub const fn allows_vehicle_kind(self, kind: u16) -> bool {
+        use crate::output::*;
+        match self {
+            LaneRole::BikeOnly => kind == KIND_BICYCLE,
+            LaneRole::BusOnly => matches!(kind, KIND_BUS | KIND_POLICE | KIND_AMBULANCE | KIND_TOW_TRUCK),
+            _ => kind != KIND_BICYCLE,
         }
     }
 
@@ -223,7 +245,7 @@ impl LaneRole {
                 Right => 1.6,
                 _ => 0.0,
             },
-            LaneRole::Through => match m {
+            LaneRole::Through | LaneRole::BusOnly | LaneRole::BikeOnly => match m {
                 Through => 4.0,
                 Left | Right => 1.6,
                 UTurn => 0.25,
@@ -559,9 +581,10 @@ pub(crate) fn smooth_through_bend(
 
 /// A mid-block transition between parallel lanes, tangent at both ends.
 pub(crate) fn passing_plan(from: P2, to: P2, heading: P2, entry_setback: f64, exit_arc: f64) -> Option<Plan> {
+    let lateral_step = (to[0] - from[0]) * heading[1] - (to[1] - from[1]) * heading[0];
     let template = Plan {
         kind: PlanKind::Merge,
-        turn_side: 1,
+        turn_side: if lateral_step >= 0.0 { 1 } else { -1 },
         theta: 0.0,
         radius: 0.0,
         arc_len: 0.0,
@@ -570,7 +593,7 @@ pub(crate) fn passing_plan(from: P2, to: P2, heading: P2, entry_setback: f64, ex
         entry_setback,
         exit_arc,
         speed_cap: 0.0,
-        lateral_step: (to[0] - from[0]) * heading[1] - (to[1] - from[1]) * heading[0],
+        lateral_step,
         g: [0.0; 8],
         lengths: None,
         junction_grade_seams: Default::default(),

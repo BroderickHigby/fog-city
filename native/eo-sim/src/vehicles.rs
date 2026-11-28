@@ -279,7 +279,7 @@ impl Landing {
     }
 
     pub(crate) fn unfit(self, net: &Network, lane: LaneId, arc: f64, speed: f64) -> bool {
-        if arc < self.len / 2.0 || !net.any_reachable_for(lane, arc, self.len, self.wid) {
+        if arc < self.len / 2.0 || !net.any_reachable_for_kind(lane, arc, u16::from(self.kind), self.len, self.wid) {
             return true;
         }
         let lane = &net.lanes[lane as usize];
@@ -644,7 +644,7 @@ impl Fleet {
         for attempt in 0..10 {
             let cand = if attempt == 0 { first } else { lanes[(rng.next_f64() * lanes.len() as f64) as usize] };
             let lane = &net.lanes[cand as usize];
-            if !lane.fits_vehicle(len, wid) {
+            if !lane.allows_vehicle(u16::from(kind), len, wid) {
                 continue;
             }
             let segs = (lane.pts.len().saturating_sub(1)).max(1);
@@ -782,11 +782,11 @@ impl Fleet {
 
     pub(crate) fn landing_blocked(&self, net: &Network, lane: LaneId, arc: f64, landing: Landing) -> bool {
         let l = &net.lanes[lane as usize];
-        if !l.fits_vehicle(landing.len, landing.wid) {
+        if !l.allows_vehicle(u16::from(landing.kind), landing.len, landing.wid) {
             return true;
         }
         let has_exits = l.links.iter().any(|k| k.drivable);
-        if has_exits && !net.any_reachable_for(lane, arc, landing.len, landing.wid) {
+        if has_exits && !net.any_reachable_for_kind(lane, arc, u16::from(landing.kind), landing.len, landing.wid) {
             return true;
         }
         if has_exits && arc > l.length - landing.hold(l) {
@@ -871,7 +871,7 @@ impl Fleet {
 
     fn repair_landing(&self, net: &Network, lane: LaneId, arc: f64, landing: Landing) -> Option<f64> {
         let l = &net.lanes[lane as usize];
-        if !l.fits_vehicle(landing.len, landing.wid) {
+        if !l.allows_vehicle(u16::from(landing.kind), landing.len, landing.wid) {
             return None;
         }
         if !self.landing_blocked(net, lane, arc, landing) {
@@ -1295,12 +1295,20 @@ impl Fleet {
             let forward = c.max_speed * (p.change_s + p.time_gap_s) + c.len;
             let rear = c.max_speed * p.time_gap_s + c.len;
             let lateral = (a.pts[0][0] - b.pts[0][0]).hypot(a.pts[0][1] - b.pts[0][1]);
+            // Passing-side unit normal: +left in RHT, -left (= right) in LHT, derived geometrically from target lane.
+            let signed_lat = (b.pts[0][0] - a.pts[0][0]) * fz - (b.pts[0][1] - a.pts[0][1]) * fx;
+            let side_sign = if signed_lat.abs() > 1e-6 {
+                signed_lat.signum()
+            } else {
+                net.driving_side.passing_side_sign()
+            };
+            let (px, pz) = (fz * side_sign, -fx * side_sign);
             let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
             let corners = [
-                [x - fx * rear - fz * half, z - fz * rear + fx * half],
-                [x - fx * rear + fz * (lateral + half), z - fz * rear - fx * (lateral + half)],
-                [x + fx * forward - fz * half, z + fz * forward + fx * half],
-                [x + fx * forward + fz * (lateral + half), z + fz * forward - fx * (lateral + half)],
+                [x - fx * rear - px * half, z - fz * rear - pz * half],
+                [x - fx * rear + px * (lateral + half), z - fz * rear + pz * (lateral + half)],
+                [x + fx * forward - px * half, z + fz * forward - pz * half],
+                [x + fx * forward + px * (lateral + half), z + fz * forward + pz * (lateral + half)],
             ];
             let lo = [corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), corners.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)];
             let hi = [corners.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), corners.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)];
@@ -1312,8 +1320,8 @@ impl Fleet {
                 let rx = walkers_x[w as usize] - x;
                 let rz = walkers_z[w as usize] - z;
                 let fwd = rx * fx + rz * fz;
-                let left = rx * fz - rz * fx;
-                if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&left) {
+                let toward_pass = rx * px + rz * pz;
+                if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&toward_pass) {
                     safe = false;
                 }
             });
@@ -1631,7 +1639,7 @@ impl Fleet {
             let k = (rng.next_f64() * alive as f64) as usize;
             let cand = (if pool > 0 { scratch[k] as usize } else { k }) as LaneId;
             let lane = &net.lanes[cand as usize];
-            if !lane.alive || !lane.fits_vehicle(landing.len, landing.wid) {
+            if !lane.alive || !lane.allows_vehicle(u16::from(landing.kind), landing.len, landing.wid) {
                 continue;
             }
             let segs = lane.pts.len().saturating_sub(1).max(1);
@@ -1724,7 +1732,7 @@ impl Fleet {
         self.weights.clear();
         let mut any_legal = false;
         for (k, link) in lane.links.iter().enumerate() {
-            if !net.lanes[link.to as usize].fits_vehicle(c.len, c.wid) || !net.link_reachable(c.lane, k, c.arc) {
+            if !net.lanes[link.to as usize].allows_vehicle(u16::from(c.kind), c.len, c.wid) || !net.link_reachable(c.lane, k, c.arc) {
                 continue;
             }
             if link.legal {
@@ -1799,7 +1807,7 @@ impl Fleet {
         let lane = &net.lanes[c.lane as usize];
         let pass = lane.passing?;
         let to = &net.lanes[pass.to as usize];
-        if !to.alive || !to.fits_vehicle(c.len, c.wid) || to.width < c.wid || lane.width < c.wid
+        if !to.alive || !to.allows_vehicle(u16::from(c.kind), c.len, c.wid) || to.width < c.wid || lane.width < c.wid
             || !to.links.iter().any(|l| l.legal && l.drivable && l.movement == Movement::Through)
         {
             return None;
@@ -1863,16 +1871,24 @@ impl Fleet {
             }
             return false;
         };
+        let source = &ctx.net.lanes[self.cars[i].lane as usize];
+        let dest = &ctx.net.lanes[target as usize];
+        let (x, z, dx, dz, _) = geom::at_arc(&source.pts, &source.cum, self.cars[i].arc);
+        let (tx, tz, _, _, _) = geom::at_arc(&dest.pts, &dest.cum, end);
+        let lateral_step = (tx - x) * dz - (tz - z) * dx;
+        let pass_turn_side = if lateral_step.abs() > 1e-6 {
+            if lateral_step > 0.0 { 1 } else { -1 }
+        } else if ctx.net.driving_side.passing_side_sign() > 0.0 {
+            1
+        } else {
+            -1
+        };
         let c = &mut self.cars[i];
         let since = *c.pass_signal_at.get_or_insert(ctx.time);
-        c.turn_side = 1;
+        c.turn_side = pass_turn_side;
         if ctx.time - since < p.change_s / 3.0 {
             return false;
         }
-        let source = &ctx.net.lanes[c.lane as usize];
-        let dest = &ctx.net.lanes[target as usize];
-        let (x, z, dx, dz, _) = geom::at_arc(&source.pts, &source.cum, c.arc);
-        let (tx, tz, _, _, _) = geom::at_arc(&dest.pts, &dest.cum, end);
         let Some(plan) = geom::passing_plan([x, z], [tx, tz], [dx, dz], source.length - c.arc, end) else {
             c.pass_signal_at = None;
             c.turn_side = 0;
@@ -1918,7 +1934,7 @@ impl Fleet {
             self.cars[i].turn_side =
                 if k != NO_LINK { lane.links[k as usize].plan.as_ref().map_or(0, |p| p.turn_side) } else { 0 };
         }
-        let turn_blocked = self.check_right_turn_approach(net, i, dt);
+        let turn_blocked = self.check_curb_turn_approach(net, i, dt);
         let next = self.cars[i].next;
         let link = if next != NO_LINK { lane.links.get(next as usize) } else { None };
         let plan = link.and_then(|l| l.plan.as_ref());
@@ -2044,14 +2060,14 @@ impl Fleet {
                     && (if mapped.is_some() {
                         self.mapped_stop_clear(ctx, i, m)
                     } else {
-                        link.movement != Movement::Left || !self.opposing_traffic(ctx, i, m)
+                        link.movement != net.driving_side.median_turn() || !self.opposing_traffic(ctx, i, m)
                     })
                     && self.box_compatible(net, end_node, m, i);
                 let unowned_stop = approach_hold.max(entry_setback);
                 if ready
                     && remaining
                         <= unowned_stop + (speed * speed / (2.0 * APPROACH_COMFORT_DECEL)).max(2.0) + speed * dt + 0.1
-                    && (link.movement == Movement::Right || self.turn_path_clear(net, i, next as usize))
+                    && (link.movement == net.driving_side.curb_turn() || self.turn_path_clear(net, i, next as usize))
                     && self.swept_claims_clear(net, end_node, m, i)
                 {
                     self.take_claim(i, end_node, m);
@@ -2267,14 +2283,15 @@ impl Fleet {
         }
     }
 
-    /// Check the approaching driver's right turn before claiming space.
-    /// If the original turn is blocked, try the curb-side link to the same segment.
-    /// Returns true when the driver must wait.
-    fn check_right_turn_approach(&mut self, net: &Network, i: usize, dt: f64) -> bool {
+    /// Check the approaching driver's curb-side turn (Right in RHT, Left in LHT)
+    /// before claiming space. If the original turn is blocked, try a wider outer
+    /// exit lane on the same receiving segment. Returns true when the driver must wait.
+    fn check_curb_turn_approach(&mut self, net: &Network, i: usize, dt: f64) -> bool {
         let c = &self.cars[i];
         let current = c.next as usize;
         let lane = &net.lanes[c.lane as usize];
-        let Some(link) = lane.links.get(current).filter(|l| l.movement == Movement::Right) else { return false };
+        let curb_turn = net.driving_side.curb_turn();
+        let Some(link) = lane.links.get(current).filter(|l| l.movement == curb_turn) else { return false };
         let Some(plan) = &link.plan else { return false };
         let remaining = lane.length - c.arc;
         let hold = match lane.control {
@@ -2290,15 +2307,17 @@ impl Fleet {
         let target = &net.lanes[link.to as usize];
         let [x0, z0] = target.pts[0];
         let [x1, z1] = target.pts[1];
-        let lateral = |to: LaneId| {
+        let side_sign = net.driving_side.sign();
+        // Positive toward the wider/outer side of a curb-side turn (+left in RHT, +right in LHT).
+        let outward = |to: LaneId| {
             let [x, z] = net.lanes[to as usize].pts[0];
-            (x - x0) * (z1 - z0) - (z - z0) * (x1 - x0)
+            ((x - x0) * (z1 - z0) - (z - z0) * (x1 - x0)) * side_sign
         };
         let alternative = lane.links.iter().enumerate().filter(|(_, other)| {
             let out = &net.lanes[other.to as usize];
             other.movement == link.movement && out.segment == target.segment
-                && out.fits_vehicle(c.len, c.wid) && lateral(other.to) > 0.0
-        }).max_by(|(_, a), (_, b)| lateral(a.to).total_cmp(&lateral(b.to)));
+                && out.allows_vehicle(u16::from(c.kind), c.len, c.wid) && outward(other.to) > 0.0
+        }).max_by(|(_, a), (_, b)| outward(a.to).total_cmp(&outward(b.to)));
         if let Some((index, other)) = alternative {
             if link.legal && other.legal && other.drivable
                 && (target.terminus || !net.lanes[other.to as usize].terminus)
@@ -2396,7 +2415,7 @@ impl Fleet {
             let (from, ix) = node.movements[slot.movement[k] as usize];
             let approach = &net.lanes[from as usize];
             let link = &approach.links[ix as usize];
-            if from == c.lane || link.movement != Movement::Right || (!o.cornering() && o.lane != from) {
+            if from == c.lane || link.movement != net.driving_side.curb_turn() || (!o.cornering() && o.lane != from) {
                 continue;
             }
             let exit = &net.lanes[link.to as usize];
@@ -2464,9 +2483,10 @@ impl Fleet {
             if distance > approach.hold[c.kind as usize] + TURN_APPROACH_M + c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL) {
                 return false;
             }
+            let curb_turn = net.driving_side.curb_turn();
             approach.links.iter().enumerate().any(|(k, l)| {
                 (c.next == NO_LINK || c.next as usize == k)
-                    && l.legal && l.drivable && matches!(l.movement, Movement::Through | Movement::Right)
+                    && l.legal && l.drivable && (l.movement == Movement::Through || l.movement == curb_turn)
                     && net.movement_index(lane.end_node, other, k as u16)
                         .is_some_and(|m| net.movements_conflict(lane.end_node, movement, m))
             })
@@ -2511,7 +2531,7 @@ impl Fleet {
     /// (`cornerFilletAt`); one that cannot be re-planned is refused.
     fn begin_corner(&mut self, net: &Network, i: usize, to: LaneId, to_entry: f64, advance: f64, dt: f64) -> bool {
         let c = &self.cars[i];
-        if !net.lanes[to as usize].fits_vehicle(c.len, c.wid) {
+        if !net.lanes[to as usize].allows_vehicle(u16::from(c.kind), c.len, c.wid) {
             return false;
         }
         let from = c.lane;

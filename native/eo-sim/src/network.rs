@@ -26,9 +26,13 @@ use std::sync::Arc;
 use eo_data::sim_source::TrafficTurn;
 
 use crate::consts::{APPROACH_COMFORT_DECEL, TURN_LATERAL_ACCEL, TURN_RADIUS_MIN};
+use crate::contract::{
+    ContractLaneRole, DrivingSide, EmergencyCorridorRule, IntersectionSignalPlan, MergePriority,
+    ParkingMap, PedCrosswalkBand, StreetContract, TaperKind,
+};
 use crate::geom::{self, LaneRole, Movement, P2, Plan, SiblingExit};
 use crate::signals::{JunctionInput, SignalJunction};
-use crate::standards::SignalTiming;
+use crate::standards::{SignalTiming, StreetDims};
 
 mod surface;
 mod through_bend;
@@ -166,6 +170,40 @@ pub struct LanePass {
     pub span: [f64; 2],
 }
 
+/// Verified paved shoulder / pull-over clearance attached to a lane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuntimeShoulder {
+    /// `+1` right of travel, `-1` left of travel.
+    pub curb_side: i8,
+    /// Distance from lane center to shoulder center (m, positive toward curb).
+    pub offset_m: f64,
+    /// Usable paved shoulder width (m).
+    pub width_m: f64,
+    pub level: i8,
+}
+
+/// Runtime 1->2 split or turn-only pocket attached to an upstream lane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplitPocket {
+    pub from_lane: LaneId,
+    pub to_lane: LaneId,
+    pub target_role: LaneRole,
+    /// Arc on `from_lane` where pre-selection and dashed entry begin.
+    pub preselect_start_s: f64,
+    /// Arc on `from_lane` where solid channelizing line begins (no crossing past this).
+    pub solid_line_s: f64,
+}
+
+/// Runtime 2->1 lane-drop zipper merge zone bound to a dropping lane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZipperMerge {
+    pub dropping_lane: LaneId,
+    pub continuing_lane: LaneId,
+    pub merge_start_s: f64,
+    pub merge_end_s: f64,
+    pub priority: MergePriority,
+}
+
 /// Maximum length and width of a centred chassis whose swept envelope fits a lane.
 #[derive(Clone, Copy, Debug)]
 pub struct VehicleEnvelope {
@@ -218,6 +256,18 @@ pub struct NetworkBuild {
     /// What fronts each of `footways` (`--crowd`; `NativeSource::with_frontage`):
     /// empty (every footway's activity zero, the network as before) without a survey.
     pub footway_activity: Vec<crate::consts::FootActivity>,
+    /// Regional driving side for this delivery (None preserves the network's current side).
+    pub driving_side: Option<DrivingSide>,
+    /// Regional emergency-corridor yielding rule (None preserves the network's current rule).
+    pub emergency_rule: Option<EmergencyCorridorRule>,
+    /// Outer-lane hint on unpainted 3+ lane approaches (`-1` median-most, `+1` curb-most).
+    pub lane_outer_side: Vec<(LaneId, i8)>,
+    /// 1->2 splits and turn-only pockets (indices within this delivery).
+    pub split_pockets: Vec<SplitPocket>,
+    /// 2->1 lane-drop zipper merges (indices within this delivery).
+    pub zipper_merges: Vec<ZipperMerge>,
+    /// Verified paved emergency shoulders attached to lanes in this delivery.
+    pub emergency_shoulders: Vec<(LaneId, RuntimeShoulder)>,
 }
 
 // ---------------------------------------------------------------- runtime
@@ -271,6 +321,14 @@ pub struct Lane {
     junction_pads: [Option<LaneJunction>; 2],
     pavement_patches: Box<[Arc<PavementPatch>]>,
     through_bends: [Option<std::num::NonZeroU32>; 2],
+    /// `-1` median-most lane on unpainted 3+ lane approach, `+1` curb-most, `0` otherwise.
+    pub outer_lane_side: i8,
+    /// Verified paved shoulder for emergency pull-over (None when bounded by kerb/barrier).
+    pub shoulder: Option<RuntimeShoulder>,
+    /// Downstream 1->2 split / turn-only pockets reachable from this lane.
+    pub split_pockets: Vec<SplitPocket>,
+    /// Active 2->1 zipper merge if this lane drops into a continuing lane.
+    pub zipper_merge: Option<ZipperMerge>,
 }
 
 #[derive(Clone, Debug)]
@@ -283,6 +341,13 @@ impl Lane {
     pub fn fits_vehicle(&self, length: f64, width: f64) -> bool {
         self.vehicle_envelope
             .is_none_or(|envelope| length <= envelope.length && width <= envelope.width)
+    }
+
+    /// True when both the lane's modal role (`BusOnly`, `BikeOnly`, etc.) and its
+    /// physical `VehicleEnvelope` admit a vehicle of `(kind, length, width)`.
+    #[inline]
+    pub fn allows_vehicle(&self, kind: u16, length: f64, width: f64) -> bool {
+        self.role.allows_vehicle_kind(kind) && self.fits_vehicle(length, width)
     }
 
     pub fn surface_at(&self, arc: f64) -> Option<f64> {
@@ -573,6 +638,18 @@ pub struct Network {
     pub(crate) model_footprints: Option<(Arc<crate::vehicle_catalogue::ScaleReport>, Option<u32>)>,
     /// The longest signal cycle resident: a walker waits at least one whole cycle (`kerbWaitMaxS`).
     pub kerb_wait_max_s: f64,
+    /// Driving side (Right or Left) governing lane offsets, turns, passing, stop bars & parking.
+    pub driving_side: DrivingSide,
+    /// Emergency-vehicle pull-over rulebook (curb pull-over vs center Rettungsgasse).
+    pub emergency_rule: EmergencyCorridorRule,
+    /// Creator-bound parking bays and explicit non-parkable polygon masks.
+    pub parking_map: ParkingMap,
+    /// Synchronized vehicle + pedestrian intersection signal plans from `StreetContract`.
+    pub contract_signal_plans: Vec<IntersectionSignalPlan>,
+    /// Crosswalk bands from `StreetContract` (exact lengths for FDW & permissive yielding).
+    pub contract_crosswalks: Vec<PedCrosswalkBand>,
+    /// Mapping from `StreetContract` `u64` lane IDs to runtime `LaneId`s.
+    contract_lanes: HashMap<u64, LaneId>,
 }
 
 impl Network {
@@ -611,7 +688,27 @@ impl Network {
             surface_clearance_m: None,
             model_footprints: None,
             kerb_wait_max_s: crate::consts::KERB_WAIT_MAX_S,
+            driving_side: DrivingSide::Right,
+            emergency_rule: EmergencyCorridorRule::CurbPullOver,
+            parking_map: ParkingMap::default(),
+            contract_signal_plans: Vec::new(),
+            contract_crosswalks: Vec::new(),
+            contract_lanes: HashMap::new(),
         }
+    }
+
+    pub fn with_driving_side(mut self, side: DrivingSide) -> Self {
+        self.driving_side = side;
+        self
+    }
+
+    pub fn with_emergency_rule(mut self, rule: EmergencyCorridorRule) -> Self {
+        self.emergency_rule = rule;
+        self
+    }
+
+    pub fn contract_lane(&self, contract_id: u64) -> Option<LaneId> {
+        self.contract_lanes.get(&contract_id).copied()
     }
 
     pub(crate) fn with_turn_restrictions(mut self, turns: Arc<[TrafficTurn]>) -> Self {
@@ -695,6 +792,12 @@ impl Network {
 
     /// Admit one delivery of tiles.
     pub fn add(&mut self, build: NetworkBuild) {
+        if let Some(side) = build.driving_side {
+            self.driving_side = side;
+        }
+        if let Some(rule) = build.emergency_rule {
+            self.emergency_rule = rule;
+        }
         self.contain_walk_corners |= build.contain_walk_corners;
         self.bend_braking |= build.bend_braking;
         self.surface_clearance_m = build.surface_clearance_m.or(self.surface_clearance_m);
@@ -798,6 +901,10 @@ impl Network {
                 junction_pads: [None, None],
                 pavement_patches: Box::default(),
                 through_bends: [None, None],
+                outer_lane_side: 0,
+                shoulder: None,
+                split_pockets: Vec::new(),
+                zipper_merge: None,
             };
             let id = if let Some(free) = self.free_lanes.pop() {
                 self.lanes[free as usize] = lane;
@@ -842,6 +949,34 @@ impl Network {
         }
         for (source, bends) in build.lane_through_bends {
             self.lanes[ids[source as usize] as usize].through_bends = bends;
+        }
+        for (source, side) in build.lane_outer_side {
+            self.lanes[ids[source as usize] as usize].outer_lane_side = side;
+        }
+        for (source, shoulder) in build.emergency_shoulders {
+            self.lanes[ids[source as usize] as usize].shoulder = Some(shoulder);
+        }
+        for pocket in build.split_pockets {
+            let from_lane = ids[pocket.from_lane as usize];
+            let to_lane = ids[pocket.to_lane as usize];
+            self.lanes[from_lane as usize].split_pockets.push(SplitPocket {
+                from_lane,
+                to_lane,
+                target_role: pocket.target_role,
+                preselect_start_s: pocket.preselect_start_s,
+                solid_line_s: pocket.solid_line_s,
+            });
+        }
+        for merge in build.zipper_merges {
+            let dropping_lane = ids[merge.dropping_lane as usize];
+            let continuing_lane = ids[merge.continuing_lane as usize];
+            self.lanes[dropping_lane as usize].zipper_merge = Some(ZipperMerge {
+                dropping_lane,
+                continuing_lane,
+                merge_start_s: merge.merge_start_s,
+                merge_end_s: merge.merge_end_s,
+                priority: merge.priority,
+            });
         }
         // Node in/out lists for the new lanes, then relink everything touching them.
         let mut touched: Vec<NodeId> = vec![];
@@ -922,6 +1057,243 @@ impl Network {
         touched.sort_unstable();
         touched.dedup();
         self.relink_nodes(&touched);
+    }
+
+    /// Ingest a worldwide creator-bound [`StreetContract`] (RHT or LHT) emitted by
+    /// `eo-streetscape`, translating contract lane/arc/taper/merge/shoulder/parking/signal
+    /// records into runtime network slots without any region-specific branches.
+    pub fn add_contract(&mut self, contract: &StreetContract, dims: &StreetDims) -> HashMap<u64, LaneId> {
+        let mut build = NetworkBuild {
+            driving_side: Some(contract.driving_side),
+            emergency_rule: Some(contract.traffic_graph.emergency_corridor),
+            merge_max_lateral_m: dims.city_lane_m,
+            following_time_gap_s: Some(dims.following_time_gap_s),
+            continuous_lane_heading: true,
+            ..Default::default()
+        };
+        let mut local_idx: HashMap<u64, LaneId> = HashMap::new();
+        let mut contract_keys: Vec<(u64, String)> = Vec::new();
+        let mut lane_meta: Vec<(u64, u64, i8, i8, bool, bool, f64, f64)> = Vec::new();
+
+        for dl in &contract.traffic_graph.lanes {
+            if dl.centerline_3d.len() < 2 || dl.role == ContractLaneRole::EmergencyShoulder {
+                continue;
+            }
+            let points: Vec<P2> = dl.centerline_3d.iter().map(|&[x, _, z]| [x, z]).collect();
+            let cum = geom::cumulative(&points);
+            let length = *cum.last().unwrap_or(&0.0);
+            if length <= 1e-3 {
+                continue;
+            }
+            let idx = build.lanes.len() as LaneId;
+            let key = format!("contract:{}", dl.id);
+            let street = if dl.way_id.is_empty() {
+                format!("corridor:{}", dl.corridor_id)
+            } else {
+                dl.way_id.clone()
+            };
+            let surface: Vec<[f64; 2]> = cum
+                .iter()
+                .zip(dl.centerline_3d.iter())
+                .map(|(&s, p)| [s, p[1]])
+                .collect();
+            build.lane_surfaces.push((idx, surface));
+            if let Some(env) = VehicleEnvelope::new(dl.envelope.max_length_m, dl.envelope.max_width_m) {
+                build.vehicle_envelopes.push((idx, env));
+            }
+            let mid = points[points.len() / 2];
+            let tile = TileKey::of(mid[0], mid[1]);
+            if !build.tiles.contains(&tile) {
+                build.tiles.push(tile);
+            }
+            build.lanes.push(LaneBuild {
+                key: key.clone(),
+                segment: format!("corridor:{}", dl.corridor_id),
+                street,
+                highway: match dl.kind {
+                    crate::contract::StripKind::Ramp => "motorway_link",
+                    crate::contract::StripKind::SharedStreet | crate::contract::StripKind::Alley => "living_street",
+                    _ => "secondary",
+                }
+                .to_string(),
+                role: dl.role.to_geom_role(),
+                painted_through_mapped: !matches!(dl.role, ContractLaneRole::AllMovements),
+                width: dl.width_m.max(dims.bike_lane_min_m),
+                start_node: points[0],
+                end_node: *points.last().unwrap(),
+                points,
+                max_speed: dl.speed_limit_mps.max(1.0),
+                control: ControlKind::None,
+                outgoing: None,
+                legal: None,
+                tile: Some(tile),
+                level: dl.level_id,
+            });
+            local_idx.insert(dl.id, idx);
+            contract_keys.push((dl.id, key));
+            lane_meta.push((
+                dl.id,
+                dl.corridor_id,
+                dl.direction,
+                dl.level_id,
+                dl.left_change_legal,
+                dl.right_change_legal,
+                length,
+                dl.speed_limit_mps,
+            ));
+        }
+
+        // Wire explicit turn arcs from the contract graph.
+        let mut arcs_by_from: HashMap<LaneId, Vec<(LaneId, bool)>> = HashMap::new();
+        for arc in &contract.traffic_graph.turn_arcs {
+            if let (Some(&from), Some(&to)) = (local_idx.get(&arc.from_lane_id), local_idx.get(&arc.to_lane_id)) {
+                arcs_by_from.entry(from).or_default().push((to, true));
+            }
+        }
+        for (from, list) in arcs_by_from {
+            let (out, leg): (Vec<u32>, Vec<bool>) = list.into_iter().unzip();
+            build.lanes[from as usize].outgoing = Some(out);
+            build.lanes[from as usize].legal = Some(leg);
+        }
+
+        // Passing links between adjacent same-corridor, same-direction travel lanes on the passing side.
+        let pass_sign = contract.driving_side.passing_side_sign();
+        for &(id_a, corr_a, dir_a, lvl_a, left_ok, right_ok, len_a, _) in &lane_meta {
+            let can_pass = if pass_sign > 0.0 { left_ok } else { right_ok };
+            if !can_pass {
+                continue;
+            }
+            let a_idx = local_idx[&id_a];
+            let lane_a = &build.lanes[a_idx as usize];
+            if lane_a.role != LaneRole::Through && lane_a.role != LaneRole::ThroughOnly {
+                continue;
+            }
+            let a0 = lane_a.points[0];
+            let a1 = *lane_a.points.last().unwrap();
+            let (dx, dz) = (a1[0] - a0[0], a1[1] - a0[1]);
+            let l = dx.hypot(dz);
+            if l <= 1e-3 {
+                continue;
+            }
+            let (px, pz) = ((dz / l) * pass_sign, -(dx / l) * pass_sign);
+            let mut best: Option<(f64, LaneId)> = None;
+            for &(id_b, corr_b, dir_b, lvl_b, ..) in &lane_meta {
+                if id_b == id_a || corr_b != corr_a || dir_b != dir_a || lvl_b != lvl_a {
+                    continue;
+                }
+                let b_idx = local_idx[&id_b];
+                let lane_b = &build.lanes[b_idx as usize];
+                if lane_b.role.is_turn_only() || matches!(lane_b.role, LaneRole::BikeOnly | LaneRole::BusOnly) {
+                    continue;
+                }
+                let b0 = lane_b.points[0];
+                let lat = (b0[0] - a0[0]) * px + (b0[1] - a0[1]) * pz;
+                if lat > 0.5 && lat <= dims.state_lane_m * 1.6 && best.is_none_or(|(d, _)| lat < d) {
+                    best = Some((lat, b_idx));
+                }
+            }
+            if let Some((_, b_idx)) = best {
+                build.passing.push((a_idx, LanePass { to: b_idx, span: [0.0, len_a] }));
+            }
+        }
+
+        // 1->2 splits / turn-only pockets and 2->1 lane-drop zipper merges.
+        let mut merged_drops: std::collections::HashSet<LaneId> = Default::default();
+        for mz in &contract.traffic_graph.merges {
+            if let (Some(&drop_idx), Some(&cont_idx)) = (
+                local_idx.get(&mz.dropping_lane_id),
+                local_idx.get(&mz.continuing_lane_id),
+            ) {
+                merged_drops.insert(drop_idx);
+                build.zipper_merges.push(ZipperMerge {
+                    dropping_lane: drop_idx,
+                    continuing_lane: cont_idx,
+                    merge_start_s: mz.merge_start_s,
+                    merge_end_s: mz.merge_end_s,
+                    priority: mz.priority,
+                });
+            }
+        }
+        for taper in &contract.traffic_graph.tapers {
+            let Some(&from_idx) = local_idx.get(&taper.from_lane_id) else { continue };
+            let from_len = geom::cumulative(&build.lanes[from_idx as usize].points)
+                .last()
+                .copied()
+                .unwrap_or(0.0);
+            match taper.kind {
+                TaperKind::Split1To2 | TaperKind::TurnPocket => {
+                    let taper_len = if taper.length_m > 0.0 { taper.length_m } else { dims.turn_bay_taper_m };
+                    let preselect_start_s = taper.start_s.clamp(0.0, from_len);
+                    let solid_line_s = (preselect_start_s + taper_len).clamp(preselect_start_s, from_len);
+                    for to_cid in &taper.to_lane_ids {
+                        if let Some(&to_idx) = local_idx.get(to_cid) {
+                            let target_role = build.lanes[to_idx as usize].role;
+                            build.split_pockets.push(SplitPocket {
+                                from_lane: from_idx,
+                                to_lane: to_idx,
+                                target_role,
+                                preselect_start_s,
+                                solid_line_s,
+                            });
+                        }
+                    }
+                }
+                TaperKind::Drop2To1 => {
+                    if !merged_drops.contains(&from_idx)
+                        && let Some(&to_idx) = taper.to_lane_ids.first().and_then(|id| local_idx.get(id))
+                    {
+                        let speed = build.lanes[from_idx as usize].max_speed;
+                        let width = build.lanes[from_idx as usize].width;
+                        let taper_len = if taper.length_m > 0.0 {
+                            taper.length_m
+                        } else {
+                            dims.lane_drop_taper_m(width, speed)
+                        };
+                        let start_s = taper.start_s.clamp(0.0, from_len);
+                        let end_s = (start_s + taper_len).clamp(start_s, from_len);
+                        build.zipper_merges.push(ZipperMerge {
+                            dropping_lane: from_idx,
+                            continuing_lane: to_idx,
+                            merge_start_s: start_s,
+                            merge_end_s: end_s,
+                            priority: taper.merge_priority,
+                        });
+                    }
+                }
+            }
+        }
+
+        // Verified emergency shoulders.
+        for sh in &contract.traffic_graph.emergency_shoulders {
+            if let Some(&idx) = local_idx.get(&sh.lane_id) {
+                build.emergency_shoulders.push((
+                    idx,
+                    RuntimeShoulder {
+                        curb_side: sh.curb_side,
+                        offset_m: sh.offset_m,
+                        width_m: sh.width_m,
+                        level: sh.level_id,
+                    },
+                ));
+            }
+        }
+
+        self.add(build);
+
+        // Merge contract-level parking, crosswalks, and synchronized signal plans.
+        self.parking_map.bays.extend(contract.parking_map.bays.iter().cloned());
+        self.parking_map.no_park_masks.extend(contract.parking_map.no_park_masks.iter().cloned());
+        self.contract_crosswalks.extend(contract.pedestrian_graph.crosswalks.iter().cloned());
+        self.contract_signal_plans.extend(contract.signal_plans.iter().cloned());
+
+        let mut mapped = HashMap::with_capacity(contract_keys.len());
+        for (cid, key) in contract_keys {
+            if let Some(id) = self.lane_by_key(&key) {
+                self.contract_lanes.insert(cid, id);
+                mapped.insert(cid, id);
+            }
+        }
+        mapped
     }
 
     /// Withdraw one tile's lanes and footways. Agents on them are moved off by their regions.
@@ -1118,6 +1490,29 @@ impl Network {
             let legal = legal.unwrap_or_else(|| signed_continuation || lane.role.allows(movement));
             let weight = if legal { lane.role.route_weight(movement) } else { 0.0 };
             links.push(Link { to: *to, movement, legal, weight, drivable, plan });
+        }
+        // Multi-lane outer-lane discipline (CVC §22100 / worldwide equivalent):
+        // on unpainted 3+ lane approaches, the far-median lane never crosses 2+
+        // lanes for a curb turn (and the far-curb lane never crosses 2+ lanes
+        // for a median turn) whenever another legal drivable exit exists.
+        if lane.explicit.is_none()
+            && lane.role == LaneRole::Through
+            && lane.outer_lane_side != 0
+            && !signed_continuation
+        {
+            let forbidden = if lane.outer_lane_side < 0 {
+                self.driving_side.curb_turn()
+            } else {
+                self.driving_side.median_turn()
+            };
+            if links.iter().any(|l| l.drivable && l.legal && l.movement != forbidden) {
+                for l in &mut links {
+                    if l.movement == forbidden {
+                        l.legal = false;
+                        l.weight = 0.0;
+                    }
+                }
+            }
         }
         let terminus = !links.iter().any(|l| l.drivable);
         let lane = &mut self.lanes[id as usize];
@@ -1390,6 +1785,13 @@ impl Network {
         let from = &self.lanes[lane as usize];
         from.fits_vehicle(length, width) && from.links.iter().enumerate().any(|(k, link)| {
             self.lanes[link.to as usize].fits_vehicle(length, width) && self.link_reachable(lane, k, arc)
+        })
+    }
+
+    pub(crate) fn any_reachable_for_kind(&self, lane: LaneId, arc: f64, kind: u16, length: f64, width: f64) -> bool {
+        let from = &self.lanes[lane as usize];
+        from.allows_vehicle(kind, length, width) && from.links.iter().enumerate().any(|(k, link)| {
+            self.lanes[link.to as usize].allows_vehicle(kind, length, width) && self.link_reachable(lane, k, arc)
         })
     }
 

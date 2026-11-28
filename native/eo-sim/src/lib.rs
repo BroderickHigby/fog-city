@@ -24,6 +24,7 @@
 //!   `output`    the 32-byte instance record
 
 pub mod consts;
+pub mod contract;
 pub mod corridor;
 pub mod geom;
 pub mod grid;

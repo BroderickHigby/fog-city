@@ -1388,3 +1388,162 @@ fn horns_warn_of_a_closing_hazard_and_stay_quiet_for_safe_yielding() {
     assert!(fleet.horn_active(1, 4.0));
     assert_eq!(fleet.stats.hazard_horns, 2);
 }
+
+#[test]
+fn lht_mirrors_lane_offsets_passing_side_blinker_and_contract_ingestion() {
+    use crate::contract::{
+        ContractLaneRole, DrivableLane, DrivingSide, EmergencyCorridorRule, EmergencyShoulder,
+        StreetContract, StripKind, TrafficGraph, VehicleEnvelope as ContractEnvelope,
+    };
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource};
+
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let dims = crate::standards::StreetDims::from_standards(&standards).unwrap();
+    let timing = SignalTiming::from_standards(&standards).unwrap();
+
+    // 1. Two-way road heading North (dx=0, dz=-1):
+    //    RHT forward lane sits on East (+x); LHT forward lane mirrors onto West (-x).
+    let mk_source = || SimSource {
+        roads: vec![SimRoad {
+            id: "r1".into(),
+            name: "Symmetry Ave".into(),
+            highway: "secondary".into(),
+            oneway: Oneway::Both,
+            lanes: Some(2),
+            maxspeed: String::new(),
+            sidewalk: "both".into(),
+            bridge: false,
+            tunnel: false,
+            layer: 0,
+            points: vec![[0.0, 100.0], [0.0, 0.0]],
+        }],
+        signals: vec![],
+    };
+    let tile = crate::TileKey::of(0.0, 0.0);
+    let rht_src = crate::native::NativeSource::new(mk_source(), dims.clone(), timing.clone())
+        .with_driving_side(DrivingSide::Right);
+    let lht_src = crate::native::NativeSource::new(mk_source(), dims.clone(), timing.clone())
+        .with_driving_side(DrivingSide::Left);
+    let mut rht_net = rht_src.new_network();
+    rht_net.add(rht_src.build(&[tile]));
+    let mut lht_net = lht_src.new_network();
+    lht_net.add(lht_src.build(&[tile]));
+    let rht_fwd = &rht_net.lanes[rht_net.lane_by_key("n r1".trim()).unwrap_or_else(|| rht_net.lane_by_key("nr1:0-forward-1").unwrap()) as usize];
+    let lht_fwd = &lht_net.lanes[lht_net.lane_by_key("nr1:0-forward-1").unwrap() as usize];
+    assert!(rht_fwd.pts[0][0] > 0.0, "RHT northbound lane sits on East (+x)");
+    assert!(lht_fwd.pts[0][0] < 0.0, "LHT northbound lane sits on West (-x)");
+    assert!((rht_fwd.pts[0][0] + lht_fwd.pts[0][0]).abs() < 1e-6, "exact mirror offset");
+
+    // 2. StreetContract LHT corridor with right-side passing lane, BusOnly lane, and BikeOnly lane.
+    let w = dims.state_lane_m;
+    let env = ContractEnvelope { max_length_m: 13.0, max_width_m: dims.vehicle_width_max_m, max_height_m: 4.2, min_turn_radius_m: 12.0 };
+    let contract = StreetContract {
+        driving_side: DrivingSide::Left,
+        rulebook_id: "lht-test".into(),
+        traffic_graph: TrafficGraph {
+            lanes: vec![
+                // LHT slow/curb lane on left (-z) traveling East (+x), passing legal to the RIGHT (+z).
+                DrivableLane {
+                    id: 1, corridor_id: 1, way_id: "A1".into(), level_id: 0,
+                    kind: StripKind::Travel, role: ContractLaneRole::AllMovements, direction: 1,
+                    centerline_3d: vec![[0.0, 0.0, -w * 0.5], [260.0, 0.0, -w * 0.5]],
+                    width_m: w, speed_limit_mps: 14.0, envelope: env,
+                    left_change_legal: false, right_change_legal: true,
+                },
+                // LHT passing lane on right (+z) traveling East (+x).
+                DrivableLane {
+                    id: 2, corridor_id: 1, way_id: "A1".into(), level_id: 0,
+                    kind: StripKind::Travel, role: ContractLaneRole::AllMovements, direction: 1,
+                    centerline_3d: vec![[0.0, 0.0, w * 0.5], [260.0, 0.0, w * 0.5]],
+                    width_m: w, speed_limit_mps: 14.0, envelope: env,
+                    left_change_legal: true, right_change_legal: false,
+                },
+                // Downstream continuations so lanes are non-terminal.
+                DrivableLane {
+                    id: 3, corridor_id: 2, way_id: "A1".into(), level_id: 0,
+                    kind: StripKind::Travel, role: ContractLaneRole::AllMovements, direction: 1,
+                    centerline_3d: vec![[260.0, 0.0, -w * 0.5], [400.0, 0.0, -w * 0.5]],
+                    width_m: w, speed_limit_mps: 14.0, envelope: env,
+                    left_change_legal: false, right_change_legal: false,
+                },
+                DrivableLane {
+                    id: 4, corridor_id: 2, way_id: "A1".into(), level_id: 0,
+                    kind: StripKind::Travel, role: ContractLaneRole::AllMovements, direction: 1,
+                    centerline_3d: vec![[260.0, 0.0, w * 0.5], [400.0, 0.0, w * 0.5]],
+                    width_m: w, speed_limit_mps: 14.0, envelope: env,
+                    left_change_legal: false, right_change_legal: false,
+                },
+                // BusOnly and BikeOnly lanes.
+                DrivableLane {
+                    id: 5, corridor_id: 3, way_id: "Busway".into(), level_id: 0,
+                    kind: StripKind::BusOnly, role: ContractLaneRole::BusOnly, direction: 1,
+                    centerline_3d: vec![[0.0, 0.0, -w * 1.5], [260.0, 0.0, -w * 1.5]],
+                    width_m: w, speed_limit_mps: 12.0, envelope: env,
+                    left_change_legal: false, right_change_legal: false,
+                },
+                DrivableLane {
+                    id: 6, corridor_id: 4, way_id: "Cycleway".into(), level_id: 0,
+                    kind: StripKind::BikeOnly, role: ContractLaneRole::BikeOnly, direction: 1,
+                    centerline_3d: vec![[0.0, 0.0, -w * 2.3], [260.0, 0.0, -w * 2.3]],
+                    width_m: dims.bike_lane_min_m, speed_limit_mps: 6.0, envelope: env,
+                    left_change_legal: false, right_change_legal: false,
+                },
+            ],
+            turn_arcs: vec![],
+            tapers: vec![],
+            merges: vec![],
+            conflicts: vec![],
+            emergency_corridor: EmergencyCorridorRule::CurbPullOver,
+            emergency_shoulders: vec![EmergencyShoulder {
+                lane_id: 1, curb_side: -1, offset_m: w * 0.5 + dims.shoulder_left_m * 0.5,
+                width_m: dims.shoulder_left_m, level_id: 0,
+            }],
+        },
+        parking_map: Default::default(),
+        pedestrian_graph: Default::default(),
+        signal_plans: vec![],
+    };
+    let mut net = Network::new(timing);
+    let ids = net.add_contract(&contract, &dims);
+    assert_eq!(net.driving_side, DrivingSide::Left);
+    let slow_lane = ids[&1];
+    let pass_lane = ids[&2];
+    let bus_lane = ids[&5];
+    let bike_lane = ids[&6];
+    assert_eq!(net.lanes[slow_lane as usize].passing.map(|p| p.to), Some(pass_lane));
+    assert!(net.lanes[slow_lane as usize].shoulder.is_some());
+
+    // Modal lane enforcement: BusOnly admits buses/emergency, rejects sedans; BikeOnly admits only bicycles.
+    assert!(!net.lanes[bus_lane as usize].allows_vehicle(crate::output::KIND_SEDAN, 4.5, 1.9));
+    assert!(net.lanes[bus_lane as usize].allows_vehicle(crate::output::KIND_BUS, 11.5, 2.5));
+    assert!(!net.lanes[bike_lane as usize].allows_vehicle(crate::output::KIND_SEDAN, 4.5, 1.9));
+    assert!(net.lanes[bike_lane as usize].allows_vehicle(crate::output::KIND_BICYCLE, 1.8, 0.65));
+
+    // LHT passing: slow leader on left lane, faster follower signals RIGHT (turn_side == -1)
+    // and passes smoothly into the right-hand passing lane with zero overlap.
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(31);
+    put(&mut fleet, &net, &mut rng, slow_lane, 64.0, 5.0);
+    fleet.cars[0].max_speed = 5.0;
+    put(&mut fleet, &net, &mut rng, slow_lane, 46.0, 5.0);
+    fleet.cars[1].max_speed = 13.0;
+    let walkers = Grid::new(PERSON_CELL_M);
+    let mut saw_right_blinker = false;
+    for step in 1..=900 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 31, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &walkers, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+        if fleet.cars[1].turn_side < 0 {
+            saw_right_blinker = true;
+        }
+        let pose = |i: usize| (fleet.x[i], fleet.z[i], fleet.yaw[i], fleet.cars[i].len, fleet.cars[i].wid);
+        assert_eq!(geom::obb_penetration(pose(0), pose(1)), 0.0, "LHT pass overlap at {time:.2}s");
+    }
+    assert!(saw_right_blinker, "LHT passing car must signal RIGHT (turn_side < 0)");
+    assert_eq!(fleet.stats.passes_started, 1);
+    assert_eq!(fleet.cars[1].lane, pass_lane, "LHT passing car must complete into right-hand passing lane");
+    assert!(fleet.cars[1].arc > fleet.cars[0].arc + 10.0);
+}
