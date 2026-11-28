@@ -2,7 +2,71 @@ use eo_sim::{
     geom, native,
     network::{ControlKind, Network},
 };
-use eo_street::{StreetCity, StreetOptions, plan};
+use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain, plan};
+
+#[test]
+fn folsom_signal_bars_match_the_near_street_mesh() {
+    check_folsom_signal_bars(false);
+}
+
+#[test]
+fn folsom_signal_bars_match_the_repaired_street_mesh() {
+    check_folsom_signal_bars(true);
+}
+
+fn check_folsom_signal_bars(pavement_repairs: bool) {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let city = eo_data::City::load(&paths).unwrap();
+    let mut options = StreetOptions::load().unwrap();
+    options.pavement_repairs = pavement_repairs;
+    let terrain = Terrain {
+        grid: eo_data::ElevationGrid::load(&paths).unwrap().into(),
+        carpet_lift: options.open_ground_lift,
+    };
+    let buildings = BuildingIndex::new(city.buildings.iter().map(|b| {
+        b.ring.iter().map(|p| p.map(f64::from)).collect()
+    }).collect());
+    let streets = StreetWorld::build(options, StreetCity::load().unwrap(), terrain, buildings);
+    let source = native::load(&paths).unwrap().with_traffic_plan(streets.traffic_plan());
+    let [x, z] = eo_data::groundscale::plan([1539.0, -366.0]);
+    let tiles = source.resident_tiles(x, z, 600.0);
+    let mut net = Network::new(source.timing.clone());
+    net.add(source.build(&tiles));
+
+    let middle = &net.lanes[net.lane_by_key("n419633751:0-forward-2").unwrap() as usize];
+    let [x, z] = net.nodes[middle.end_node as usize].pos;
+    let mesh = streets.tile_mesh(eo_street::tile_key(x, z));
+    let marking_contains = |[x, z]: [f64; 2]| {
+        mesh.indices.chunks_exact(3).zip(&mesh.layers).any(|(face, layer)| {
+            if *layer != Layer::Marking {
+                return false;
+            }
+            let [a, b, c] = [face[0], face[1], face[2]].map(|i| mesh.positions[i as usize].map(f64::from));
+            if ((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])).abs() <= f64::EPSILON {
+                return false;
+            }
+            let side = |p: [f64; 3], q: [f64; 3]| (q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0]);
+            let sides = [side(a, b), side(b, c), side(c, a)];
+            sides.iter().all(|&s| s >= 0.0) || sides.iter().all(|&s| s <= 0.0)
+        })
+    };
+    for i in 1..=3 {
+        let key = format!("n419633751:0-forward-{i}");
+        let lane = &net.lanes[net.lane_by_key(&key).unwrap() as usize];
+        let ControlKind::Signal { stop_offset_m, bar_depth_m, .. } = lane.control else { panic!("{key} has no signal") };
+        let arc = lane.length - stop_offset_m;
+        let on_paint = |distance| {
+            let (x, z, ..) = geom::at_arc(&lane.pts, &lane.cum, arc + distance);
+            marking_contains([x, z])
+        };
+        let (x, z, ..) = geom::at_arc(&lane.pts, &lane.cum, arc);
+        assert!(on_paint(0.0), "{key} stop line at [{x}, {z}] is outside the drawn paint");
+        for side in [-1.0, 1.0] {
+            assert!(on_paint(side * bar_depth_m * 0.45), "{key} inferred too much paint");
+            assert!(!on_paint(side * bar_depth_m * 0.55), "{key} inferred too little paint");
+        }
+    }
+}
 
 #[test]
 fn folsom_traffic_and_walks_follow_their_paved_cross_section() {

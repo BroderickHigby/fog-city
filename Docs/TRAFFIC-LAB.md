@@ -282,6 +282,8 @@ Run the example from `native/`. To reproduce an issue, use the report's
 `map` and `seed` with the same street plan, passing and mapped stop settings.
 `mappedStopRecords` counts distinct source nodes bound to lanes across the
 audit. Each window lists its bound node IDs, affected lanes and complete stops.
+`passesStarted` counts the start of a passing maneuver. `hazardHorns`
+counts warnings sounded while braking for an immediate collision hazard.
 `personSamples` and `crossingPersonSamples` count pedestrian observations
 before comparing how often a vehicle body overlaps a person.
 `crossingsStarted` and `crossingsCompleted` count whole trips, so a long
