@@ -13,7 +13,14 @@
     "sha256": "0d349c457acda96ce75b3f79d9b6f23970003f36d62434e732b19d461795a0fa",
     "read": "overrides (which rows have one)"
    },
-   "plantFinder": null
+   "plantFinder": {
+    "path": "San_Francisco_Plant_Finder_Data.csv",
+    "url": "https://data.sf.gov/api/views/vmnk-skih/rows.csv?accessType=DOWNLOAD",
+    "retrieved": "2026-11-28",
+    "sha256": "ed79628c7c3f3154986607601b9df0a6d763837d6c427ea4fdcf3e5eb815f15b",
+    "source": "DataSF vmnk-skih, PDDL 1.0",
+    "rowsNamed": 51
+   }
   },
   "tags": "REF: the value is as the cited source states it; INFERRED: our reading of the sources or of the genus or family, named in its note",
   "rule": "every raw list name maps to a row (names); cultivars, synonyms, misspellings and garbled records merge into their taxon; a name no cited taxon covers takes its genus's habit (GENERA), else its family's (FAMILIES), else the SF Plant Finder's plant type (when given), else the default (dome, mid-green). Under --species-table a tree draws as its row's (or its cultivar's) streetForm; a palm row keeps the game's palm.",
@@ -521,6 +528,11 @@
    "url": "https://www.nzpcn.org.nz/flora/species/pittosporum-crassifolium/",
    "read": "2026-11-28"
   },
+  "plant-finder": {
+   "title": "DataSF, San Francisco Plant Finder Data (vmnk-skih), San Francisco Public Works and the Planning Department, PDDL 1.0",
+   "url": "https://data.sf.gov/d/vmnk-skih",
+   "read": "2026-11-28"
+  },
   "rhs-marina": {
    "title": "Royal Horticultural Society, Arbutus x reyorum 'Marina'",
    "url": "https://www.rhs.org.uk/plants/312433/arbutus-reyorum-marina/details",
@@ -978,6 +990,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "cultivars": {
@@ -1002,6 +1020,14 @@
     "override": [
      "Tristaniopsis laurina"
     ]
+   },
+   "plantFinder": {
+    "latinName": "Tristaniopsis laurina",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -1125,6 +1151,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -1138,6 +1170,14 @@
    "allometry": {
     "match": "species/SoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Metrosideros excelsa",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Summer;Fall;Winter",
+    "flowerColor": "Red",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -1363,6 +1403,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -1379,6 +1425,14 @@
    "allometry": {
     "match": "species/SoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Lophostemon confertus",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Summer",
+    "flowerColor": "White",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -2128,6 +2182,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "cultivar",
@@ -2140,6 +2200,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Arbutus 'Marina'",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Fall;Winter",
+    "flowerColor": "Pink",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -2269,6 +2337,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -2289,6 +2363,14 @@
    "allometry": {
     "match": "species/SWDsrt",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Olea europaea",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring; Summer",
+    "flowerColor": null,
+    "sizeAtMaturity": "Varies",
+    "streetTreeList": true
    }
   },
   {
@@ -2877,6 +2959,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -2889,6 +2977,14 @@
    "allometry": {
     "match": "species/SoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Callistemon citrinus",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Summer",
+    "flowerColor": "Red",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -3016,6 +3112,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "cultivars": {
@@ -3067,6 +3169,14 @@
    "allometry": {
     "match": "species/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Ginkgo biloba",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": null,
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -3270,6 +3380,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -3283,6 +3399,14 @@
     "override": [
      "Corymbia ficifolia"
     ]
+   },
+   "plantFinder": {
+    "latinName": "Corymbia ficifolia",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "Red",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -3561,6 +3685,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -3575,6 +3705,14 @@
    "allometry": {
     "match": "genus/CenFla",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Eriobotrya deflexa",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -4499,6 +4637,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -4510,6 +4654,14 @@
    "allometry": {
     "match": "species/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Pyrus kawakamii",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -4912,6 +5064,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -4924,6 +5082,14 @@
    "allometry": {
     "match": "species/SoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Melaleuca quinquenervia",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer;Fall",
+    "flowerColor": "White",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -5474,6 +5640,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -5486,6 +5658,14 @@
    "allometry": {
     "match": "species/SoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Jacaranda mimosifolia",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring;Summer",
+    "flowerColor": "Blue,Lavender",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -7031,6 +7211,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -7043,6 +7229,14 @@
    "allometry": {
     "match": "species/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Quercus agrifolia",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Winter",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -7176,6 +7370,12 @@
     "pruning": [
      "INFERRED",
      "SF street trees are crown-raised over the walk and roadway"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "rank": "species",
@@ -7188,6 +7388,14 @@
    "allometry": {
     "match": "genus/PacfNW",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Crataegus phaenopyrum",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -7744,6 +7952,18 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 409,
@@ -7754,6 +7974,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Dodonaea viscosa",
+    "plantType": "Shrub (evergreen)",
+    "bloomTime": null,
+    "flowerColor": null,
+    "sizeAtMaturity": "7-12 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -8356,12 +8584,29 @@
     "group": "shaggy-red",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
     "fruit": []
    },
    "notes": null,
@@ -8374,6 +8619,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 280,
@@ -8384,6 +8647,14 @@
    "allometry": {
     "match": "species/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Sequoia sempervirens",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer;Fall",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -8902,7 +9173,10 @@
     "group": "papery",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": []
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
@@ -8920,6 +9194,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 230,
@@ -8929,6 +9221,14 @@
    "allometry": {
     "match": "genus/SoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Melaleuca linariifolia",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": null,
+    "flowerColor": "White",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -9074,7 +9374,17 @@
     "group": "smooth-peeling",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": null,
+    "months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -9085,7 +9395,14 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ],
     "fruit": []
    },
    "notes": null,
@@ -9098,6 +9415,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 214,
@@ -9108,6 +9443,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Platanus racemosa",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring;Winter",
+    "flowerColor": null,
+    "sizeAtMaturity": "Full Grown Tree",
+    "streetTreeList": false
    }
   },
   {
@@ -9820,6 +10163,18 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 171,
@@ -9830,6 +10185,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Quercus suber",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": null,
+    "flowerColor": null,
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -9962,12 +10325,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -9980,6 +10354,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 166,
@@ -9990,6 +10382,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Magnolia doltsopa",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -10347,12 +10747,29 @@
     "group": "furrowed-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": null,
+    "months": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -10365,6 +10782,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 146,
@@ -10375,6 +10810,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Quercus tomentella",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Summer",
+    "flowerColor": null,
+    "sizeAtMaturity": "> 35 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -10603,12 +11046,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -10621,6 +11075,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 134,
@@ -10632,6 +11104,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Hymenosporum flavum",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -10771,7 +11251,10 @@
     "group": "furrowed-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": []
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -10795,6 +11278,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 124,
@@ -10805,6 +11306,14 @@
    "allometry": {
     "match": "genus/InlVal",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Koelreuteria bipinnata",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": null,
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -10829,7 +11338,14 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white;pink",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -10840,7 +11356,11 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -10853,6 +11373,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 123,
@@ -10862,6 +11400,14 @@
    "allometry": {
     "match": "genus/NoEast",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Aesculus californica",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Summer",
+    "flowerColor": "White;Pink",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -11265,12 +11811,29 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -11283,6 +11846,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 104,
@@ -11294,6 +11875,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Magnolia champaca",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Summer",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -11364,7 +11953,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "semi-evergreen",
+    "persistence": "evergreen",
     "type": "compound",
     "lengthCm": null,
     "colour": "mid-green",
@@ -11376,12 +11965,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -11394,6 +11994,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 101,
@@ -11404,6 +12022,14 @@
    "allometry": {
     "match": "genus/Tropic",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Cassia leptophylla",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -11854,7 +12480,14 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "pink",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -11865,7 +12498,11 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -11878,6 +12515,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 94,
@@ -11888,6 +12543,14 @@
    "allometry": {
     "match": "genus/LoMidW",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Cercis occidentalis",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": "Pink",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -12065,7 +12728,10 @@
     "group": "smooth-peeling",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": []
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
@@ -12083,6 +12749,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 87,
@@ -12092,6 +12776,14 @@
    "allometry": {
     "match": "family-myrtaceae",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Corymbia maculata",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": null,
+    "flowerColor": "White",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -12342,12 +13034,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -12360,6 +13063,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 74,
@@ -12369,6 +13090,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Heteromeles arbutifolia",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "White",
+    "sizeAtMaturity": "7-12 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -12763,12 +13492,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -12781,6 +13521,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 68,
@@ -12790,6 +13548,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Rhaphiolepis indica",
+    "plantType": "Shrub (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "4-6 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -13693,7 +14459,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "deciduous",
+    "persistence": "evergreen",
     "type": "broad",
     "lengthCm": null,
     "colour": "mid-green",
@@ -13705,18 +14471,23 @@
     "group": "smooth-red",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
-    "leafOut": [
+    "leafOut": [],
+    "leafDrop": [],
+    "flower": [
      3,
-     4
+     4,
+     5
     ],
-    "leafDrop": [
-     11,
-     12
-    ],
-    "flower": [],
     "fruit": []
    },
    "notes": null,
@@ -13729,6 +14500,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 45,
@@ -13738,6 +14527,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Prunus lyonii",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -14042,7 +14839,14 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     9,
+     10,
+     11
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -14053,7 +14857,11 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     9,
+     10,
+     11
+    ],
     "fruit": []
    },
    "notes": null,
@@ -14066,6 +14874,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 37,
@@ -14075,6 +14901,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Alnus rhombifolia",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Fall",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -14586,7 +15420,14 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "orange;red;yellow",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -14597,7 +15438,11 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -14610,6 +15455,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 31,
@@ -14619,6 +15482,14 @@
    "allometry": {
     "match": "species/PacfNW",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Acer macrophyllum",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": "Orange;Red;Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -14861,12 +15732,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -14879,6 +15761,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 29,
@@ -14888,6 +15788,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Quillaja saponaria",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "White",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -15287,12 +16195,23 @@
     "group": "furrowed-dark",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "red",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -15305,6 +16224,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 25,
@@ -15314,6 +16251,14 @@
    "allometry": {
     "match": "species/PacfNW",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Pseudotsuga menziesii",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "Red",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -15650,12 +16595,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -15668,6 +16624,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 23,
@@ -15677,6 +16651,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Umbellularia californica",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -16224,12 +17206,23 @@
     "group": "furrowed-dark",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "orange",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -16242,6 +17235,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 19,
@@ -16251,6 +17262,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Pinus muricata",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "Orange",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -16422,7 +17441,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "deciduous",
+    "persistence": "evergreen",
     "type": "broad",
     "lengthCm": null,
     "colour": "mid-green",
@@ -16434,18 +17453,29 @@
     "group": "smooth-red",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ]
+   },
    "fruit": null,
    "phenology": {
-    "leafOut": [
+    "leafOut": [],
+    "leafDrop": [],
+    "flower": [
+     1,
+     2,
      3,
-     4
-    ],
-    "leafDrop": [
-     11,
+     4,
+     5,
      12
     ],
-    "flower": [],
     "fruit": []
    },
    "notes": null,
@@ -16458,6 +17488,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 18,
@@ -16467,6 +17515,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Prunus ilicifolia",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring;Winter",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -17350,7 +18406,17 @@
     "group": "furrowed-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -17361,7 +18427,14 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ],
     "fruit": []
    },
    "notes": null,
@@ -17374,6 +18447,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 15,
@@ -17383,6 +18474,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Salix lasiolepis",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring;Winter",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -18117,7 +19216,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "evergreen",
+    "persistence": "deciduous",
     "type": "broad",
     "lengthCm": null,
     "colour": "dark-green",
@@ -18129,12 +19228,29 @@
     "group": "furrowed-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "green;yellow",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
-    "leafOut": [],
-    "leafDrop": [],
-    "flower": [],
+    "leafOut": [
+     3,
+     4
+    ],
+    "leafDrop": [
+     11,
+     12
+    ],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -18147,6 +19263,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 12,
@@ -18156,6 +19290,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Quercus engelmannii",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": "Green;Yellow",
+    "sizeAtMaturity": "< 70 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -18562,7 +19704,14 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "pink",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -18573,7 +19722,11 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -18586,6 +19739,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 10,
@@ -18595,6 +19766,14 @@
    "allometry": {
     "match": "species/MidWst",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Acer negundo",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": "Pink",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -18925,7 +20104,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "evergreen",
+    "persistence": "deciduous",
     "type": "broad",
     "lengthCm": null,
     "colour": "dark-green",
@@ -18937,12 +20116,35 @@
     "group": "furrowed-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": null,
+    "months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ]
+   },
    "fruit": null,
    "phenology": {
-    "leafOut": [],
-    "leafDrop": [],
-    "flower": [],
+    "leafOut": [
+     3,
+     4
+    ],
+    "leafDrop": [
+     11,
+     12
+    ],
+    "flower": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     12
+    ],
     "fruit": []
    },
    "notes": null,
@@ -18955,6 +20157,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 9,
@@ -18964,6 +20184,14 @@
    "allometry": {
     "match": "species/SacVal",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Quercus lobata",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring;Winter",
+    "flowerColor": null,
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -19243,7 +20471,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "deciduous",
+    "persistence": "evergreen",
     "type": "broad",
     "lengthCm": null,
     "colour": "mid-green",
@@ -19255,18 +20483,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white;red;green;purple",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
-    "leafOut": [
+    "leafOut": [],
+    "leafDrop": [],
+    "flower": [
      3,
-     4
+     4,
+     5
     ],
-    "leafDrop": [
-     11,
-     12
-    ],
-    "flower": [],
     "fruit": []
    },
    "notes": null,
@@ -19279,6 +20512,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 7,
@@ -19288,6 +20539,14 @@
    "allometry": {
     "match": "genus/NoCalC",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Acer circinatum",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White;Red;Green;Purple",
+    "sizeAtMaturity": "Full Grown Tree",
+    "streetTreeList": true
    }
   },
   {
@@ -19528,12 +20787,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -19546,6 +20816,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 7,
@@ -19555,6 +20843,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Morella californica",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -21617,12 +22913,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "burgundy",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -21635,6 +22942,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 4,
@@ -21644,6 +22969,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Frangula californica",
+    "plantType": "Shrub (evergreen)",
+    "bloomTime": "Summer",
+    "flowerColor": "Burgundy",
+    "sizeAtMaturity": "7-12 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -22043,12 +23376,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     6,
+     7,
+     8
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     6,
+     7,
+     8
+    ],
     "fruit": []
    },
    "notes": null,
@@ -22061,6 +23405,18 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 3,
@@ -22070,6 +23426,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Escallonia bifida",
+    "plantType": "Perennial",
+    "bloomTime": "Summer",
+    "flowerColor": "White",
+    "sizeAtMaturity": "7-12 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -22304,7 +23668,14 @@
     "group": "furrowed-dark",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": null,
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -22315,7 +23686,11 @@
      11,
      12
     ],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -22328,6 +23703,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 3,
@@ -22337,6 +23730,14 @@
    "allometry": {
     "match": "genus/TpIntW",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Juglans hindsii",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": "Spring",
+    "flowerColor": null,
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -23601,12 +25002,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     1,
+     2,
+     12
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     1,
+     2,
+     12
+    ],
     "fruit": []
    },
    "notes": null,
@@ -23619,6 +25031,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 2,
@@ -23628,6 +25058,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Garrya elliptica",
+    "plantType": "Shrub (evergreen)",
+    "bloomTime": "Winter",
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {
@@ -24903,12 +26341,23 @@
     "group": "smooth-red",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [],
     "leafDrop": [],
-    "flower": [],
+    "flower": [
+     3,
+     4,
+     5
+    ],
     "fruit": []
    },
    "notes": null,
@@ -24921,6 +26370,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 1,
@@ -24930,6 +26397,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Arbutus menziesii",
+    "plantType": "Tree (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "White",
+    "sizeAtMaturity": "> 24 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -25464,7 +26939,7 @@
    "habit": null,
    "pruning": "crown-raised",
    "leaf": {
-    "persistence": "deciduous",
+    "persistence": "evergreen",
     "type": "broad",
     "lengthCm": null,
     "colour": "mid-green",
@@ -25476,18 +26951,23 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "yellow",
+    "months": [
+     3,
+     4,
+     5
+    ]
+   },
    "fruit": null,
    "phenology": {
-    "leafOut": [
+    "leafOut": [],
+    "leafDrop": [],
+    "flower": [
      3,
-     4
+     4,
+     5
     ],
-    "leafDrop": [
-     11,
-     12
-    ],
-    "flower": [],
     "fruit": []
    },
    "notes": null,
@@ -25500,6 +26980,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 1,
@@ -25509,6 +27007,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Cercocarpus betuloides",
+    "plantType": "Shrub (evergreen)",
+    "bloomTime": "Spring",
+    "flowerColor": "Yellow",
+    "sizeAtMaturity": "7-12 ft",
+    "streetTreeList": false
    }
   },
   {
@@ -25590,7 +27096,10 @@
     "group": "smooth-grey",
     "said": null
    },
-   "flowers": null,
+   "flowers": {
+    "said": "white",
+    "months": []
+   },
    "fruit": null,
    "phenology": {
     "leafOut": [
@@ -25614,6 +27123,24 @@
     "leaf.srgb": [
      "INFERRED",
      "the named colour as sRGB (LEAF_COLOURS)"
+    ],
+    "plantFinder": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "flowers": [
+     "REF",
+     [
+      "plant-finder"
+     ]
+    ],
+    "leaf.persistence": [
+     "REF",
+     [
+      "plant-finder"
+     ]
     ]
    },
    "trees": 1,
@@ -25623,6 +27150,14 @@
    "allometry": {
     "match": "broadleaf-median",
     "override": null
+   },
+   "plantFinder": {
+    "latinName": "Crataegus x Lavallei",
+    "plantType": "Tree (deciduous)",
+    "bloomTime": null,
+    "flowerColor": "White",
+    "sizeAtMaturity": "13-24 ft",
+    "streetTreeList": true
    }
   },
   {

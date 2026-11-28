@@ -7,8 +7,11 @@ Writes native/eo-props/data/sf-tree-species-v1.json and its NOTICE from:
 * cited botanical traits for the commonest taxa (`TAXA`, every field with its source and a
   REF or INFERRED tag, in the style of eo-props eztree/coastal.rs), and genus and family
   habits for the rest (`GENERA`, `FAMILIES`: INFERRED);
-* optionally the DataSF "San Francisco Plant Finder Data" (vmnk-skih, PDDL 1.0) as a CSV
-  export (`--plant-finder FILE`), read for a tail name no genus or family entry covers.
+* the DataSF "San Francisco Plant Finder Data" (vmnk-skih, PDDL 1.0) CSV export
+  (`--plant-finder FILE`, its SHA-256 pinned in `PLANT_FINDER_SHA256`): a row it names takes its
+  plant type, bloom time, flower colour and size class (REF); a row with no cited flowers takes
+  its flowers from it, a tail row its evergreen or deciduous habit, and a tail name no genus or
+  family entry covers its plant type's archetype.
 
 Every raw name maps to one row: cultivars, synonyms, misspellings and garbled records merge
 into their taxon (`NAME_FIXES`, `GENUS_SPELLING`, `SYNONYMS`); a record that names no taxon
@@ -18,7 +21,10 @@ generator draws (`ARCHETYPES`) and the street form (one of today's twelve, eo-pr
 
 Python standard library only; deterministic for the same inputs.
 
-  python3 scripts/world-data/build-sf-tree-species.py [--plant-finder FILE]
+  python3 scripts/world-data/build-sf-tree-species.py --plant-finder San_Francisco_Plant_Finder_Data.csv
+
+(the export: https://data.sf.gov/api/views/vmnk-skih/rows.csv?accessType=DOWNLOAD, retrieved
+2026-11-28; `--no-plant-finder` builds without it, for a check only).
 """
 import argparse
 import csv
@@ -226,6 +232,7 @@ def _ncsu(slug):
 
 
 SOURCES = {
+    "plant-finder": ("DataSF, San Francisco Plant Finder Data (vmnk-skih), San Francisco Public Works and the Planning Department, PDDL 1.0", "https://data.sf.gov/d/vmnk-skih"),
     "ncsu-platanus": _ncsu("platanus-x-acerifolia"), "usu-platanus": ("Utah State University Extension Tree Browser", "https://extension.usu.edu/treebrowser/catalog/planetree-london"),
     "lcr-metrosideros": ("Landcare Research (Manaaki Whenua), Key to the Myrtaceae of New Zealand", "https://keys.landcareresearch.co.nz/nzmyrtaceae/key/nzmyrtaceae/Media/Html/entities/Metrosideros_excelsa.htm"),
     "rhs-metrosideros": ("Royal Horticultural Society, plant 11097", "https://www.rhs.org.uk/Plants/11097/wd/Details"),
@@ -702,7 +709,11 @@ FAMILIES = {
 }
 # The last fallback: a name with no genus or family entry (and no Plant Finder habit).
 DEFAULT_HABIT = ("dome", "E", "broad", "mid-green", "smooth-grey")
-# Plant Finder `plant_type` words -> archetype (when its file is given).
+# The SF Plant Finder export this table is built from (rowsUpdatedAt 2025-07-10, 629 rows).
+PLANT_FINDER_URL = "https://data.sf.gov/api/views/vmnk-skih/rows.csv?accessType=DOWNLOAD"
+PLANT_FINDER_SHA256 = "ed79628c7c3f3154986607601b9df0a6d763837d6c427ea4fdcf3e5eb815f15b"
+PLANT_FINDER_RETRIEVED = "2026-11-28"
+# Plant Finder `plant_type` words -> archetype (a tail name no genus or family entry covers).
 PLANT_FINDER_TYPES = [("palm", "palm"), ("shrub", "multi-stem"), ("conifer", "conifer"), ("tree", "dome")]
 DEFAULT_PRUNING = "crown-raised"
 # An archetype's crown/height clamp needs this many cited taxa with a height and a spread.
@@ -747,14 +758,50 @@ def resolve(raw):
 
 
 def load_plant_finder(path):
-    """The Plant Finder CSV export -> {latin name (lower case): row}."""
-    out = {}
+    """The Plant Finder CSV export -> {latin name or former latin name (lower case): row}."""
+    out, former = {}, {}
     with open(path, newline="", encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
-            name = (r.get("latin_name") or r.get("Latin Name") or "").strip()
+            r = {k.strip().lower().replace(" ", "_"): (v or "").strip() for k, v in r.items()}
+            name = r.get("latin_name", "")
             if name:
-                out[name.lower()] = {k.strip().lower().replace(" ", "_"): (v or "").strip() for k, v in r.items()}
+                out[name.lower()] = r
+            for old in r.get("former_latin_name", "").split(","):
+                if old.strip():
+                    former.setdefault(old.strip().lower(), r)
+    for k, v in former.items():
+        out.setdefault(k, v)
     return out
+
+
+def plant_finder_months(bloom):
+    """'Spring;Summer' -> [3, 4, 5, 6, 7, 8]."""
+    months = []
+    for s in bloom.split(";"):
+        months += SEASON.get(s.strip().lower(), [])
+    return sorted(set(months))
+
+
+def with_plant_finder(row, pf):
+    """A row the Plant Finder names: its facts (REF), its flowers where none are cited, and for a
+    tail row its evergreen or deciduous habit."""
+    row["plantFinder"] = {"latinName": pf.get("latin_name"), "plantType": pf.get("plant_type"), "bloomTime": pf.get("bloom_time") or None,
+                          "flowerColor": pf.get("flower_color") or None, "sizeAtMaturity": pf.get("size_at_maturity") or None,
+                          "streetTreeList": pf.get("street_tree_list") == "Yes"}
+    row["src"]["plantFinder"] = ["REF", ["plant-finder"]]
+    months = plant_finder_months(pf.get("bloom_time", ""))
+    if row["flowers"] is None and (pf.get("flower_color") or months):
+        row["flowers"] = {"said": (pf.get("flower_color") or "").lower() or None, "months": months}
+        row["phenology"]["flower"] = months
+        row["src"]["flowers"] = ["REF", ["plant-finder"]]
+    kind = (pf.get("plant_type") or "").lower()
+    if row.get("fallback") and ("(evergreen)" in kind or "(deciduous)" in kind):
+        pers = "deciduous" if "(deciduous)" in kind else "evergreen"
+        if row["leaf"]["persistence"] != pers:
+            row["leaf"]["persistence"] = pers
+            row["phenology"]["leafOut"], row["phenology"]["leafDrop"] = ([3, 4], [11, 12]) if pers == "deciduous" else ([], [])
+        row["src"]["leaf.persistence"] = ["REF", ["plant-finder"]]
+    return row
 
 
 def tail_habit(key, plant_finder):
@@ -854,8 +901,14 @@ def tail_row(key, plant_finder):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--plant-finder", type=Path, help="the DataSF SF Plant Finder (vmnk-skih) CSV export, for the tail's fallback")
+    ap.add_argument("--plant-finder", type=Path, help="the DataSF SF Plant Finder (vmnk-skih) CSV export (PLANT_FINDER_SHA256)")
+    ap.add_argument("--no-plant-finder", action="store_true", help="build without it (a check; the shipped table has it)")
     a = ap.parse_args()
+    if not a.plant_finder and not a.no_plant_finder:
+        raise SystemExit(f"--plant-finder FILE (the export of {PLANT_FINDER_URL}) or --no-plant-finder")
+    if a.plant_finder:
+        got = hashlib.sha256(a.plant_finder.read_bytes()).hexdigest()
+        assert got == PLANT_FINDER_SHA256, f"{a.plant_finder}: sha256 {got} is not the pinned export's {PLANT_FINDER_SHA256}"
     sizes_raw = SIZES.read_bytes()
     sizes = json.loads(gzip.decompress(sizes_raw))
     allo_path = ROOT / "public/data/sf/sf-tree-allometry.json"
@@ -887,6 +940,9 @@ def main():
         row["trees"] = trees[k]
         row["names"] = [species[i] for i in sorted(mine, key=lambda i: (-counts[i], species[i]))]
         row["allometry"] = {"match": sizes["speciesMatch"][top], "override": sorted({override_of[species[i]] for i in mine if species[i] in override_of}) or None}
+        pf = plant_finder.get(k.lower()) if plant_finder else None
+        if pf:
+            with_plant_finder(row, pf)
         # each key in the row's own field order, deterministically
         rows.append(row)
     index = {r["key"]: i for i, r in enumerate(rows)}
@@ -934,6 +990,8 @@ def main():
     }
     sources = {k: {"title": v[0], "url": v[1], "read": READ} for k, v in sorted(SOURCES.items())}
     used = {s for t in TAXA for ids in t.get("src", {}).values() for s in ids} | {s for t in TAXA for c in (t.get("cultivars") or {}).values() for s in c.get("src", [])}
+    if not plant_finder:
+        sources.pop("plant-finder")
     assert used <= set(SOURCES), f"unknown sources {used - set(SOURCES)}"
     archetypes = {k: {"streetForm": v[0], "habit": v[1], **clamps[k], "src": {"streetForm": ["INFERRED", "the nearest of today's twelve street forms by habit"],
                   "crownPerHeight": ["REF", "the spread over the height of the archetype's cited taxa (their sources)"] if clamps[k]["crownPerHeight"] else None}}
@@ -943,7 +1001,8 @@ def main():
             "version": VERSION, "generator": "scripts/world-data/build-sf-tree-species.py",
             "inputs": {"sizes": {"path": "public/data/sf/sf-tree-sizes.json.gz", "sha256": hashlib.sha256(sizes_raw).hexdigest(), "source": "DataSF tkzw-k3nq, PDDL 1.0"},
                        "allometry": {"path": "public/data/sf/sf-tree-allometry.json", "sha256": hashlib.sha256(allo_raw).hexdigest(), "read": "overrides (which rows have one)"},
-                       "plantFinder": ({"path": a.plant_finder.name, "sha256": hashlib.sha256(a.plant_finder.read_bytes()).hexdigest(), "source": "DataSF vmnk-skih, PDDL 1.0"} if a.plant_finder else None)},
+                       "plantFinder": ({"path": a.plant_finder.name, "url": PLANT_FINDER_URL, "retrieved": PLANT_FINDER_RETRIEVED, "sha256": PLANT_FINDER_SHA256,
+                             "source": "DataSF vmnk-skih, PDDL 1.0", "rowsNamed": sum(1 for r in rows if r.get("plantFinder"))} if a.plant_finder else None)},
             "tags": "REF: the value is as the cited source states it; INFERRED: our reading of the sources or of the genus or family, named in its note",
             "rule": "every raw list name maps to a row (names); cultivars, synonyms, misspellings and garbled records merge into their taxon; a name no cited taxon "
                     "covers takes its genus's habit (GENERA), else its family's (FAMILIES), else the SF Plant Finder's plant type (when given), else the default "
@@ -972,8 +1031,11 @@ def main():
         f"  public/data/sf/sf-tree-sizes.json.gz (sha256 {hashlib.sha256(sizes_raw).hexdigest()}): the DataSF Street Tree List\n"
         "    (tkzw-k3nq, San Francisco Public Works), Open Data Commons PDDL 1.0: its raw species names and tree counts.\n"
         f"  public/data/sf/sf-tree-allometry.json (sha256 {hashlib.sha256(allo_raw).hexdigest()}): which list species have a cited override.\n"
-        + (f"  {a.plant_finder.name} (sha256 {table['meta']['inputs']['plantFinder']['sha256']}): DataSF San Francisco Plant Finder Data (vmnk-skih), PDDL 1.0.\n"
-           if a.plant_finder else "  The SF Plant Finder (DataSF vmnk-skih, PDDL 1.0) was not given: its fallback step was skipped.\n")
+        + (f"  {a.plant_finder.name} (sha256 {PLANT_FINDER_SHA256}): DataSF \"San Francisco Plant Finder Data\" (vmnk-skih),\n"
+           "    Open Data Commons PDDL 1.0 (the dataset's licenseId PDDL), https://data.sf.gov/d/vmnk-skih,\n"
+           f"    retrieved {PLANT_FINDER_RETRIEVED} from {PLANT_FINDER_URL} (rowsUpdatedAt 2025-07-10, 629 rows):\n"
+           f"    {table['meta']['inputs']['plantFinder']['rowsNamed']} rows take its plant type, bloom time, flower colour and size class.\n"
+           if a.plant_finder else "  The SF Plant Finder (DataSF vmnk-skih, PDDL 1.0) was not given: its step was skipped (a check build).\n")
         + f"Botanical facts: {len(SOURCES)} pages read {READ}, each cited per field in the file's `sources` and every row's `src`\n"
         "  (SelecTree, Cal Poly UFEI; UF/IFAS Extension fact sheets; NC State Extension; Utah State Extension; USDA NRCS and\n"
         "  Forest Service; Landcare Research NZ; NZ Plant Conservation Network; Australian National Botanic Gardens; RHS;\n"
