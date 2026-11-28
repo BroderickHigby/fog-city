@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import common  # noqa: E402
 from PIL import Image, ImageFilter  # noqa: E402
+from capture_round import gated  # noqa: E402
 import gpu_lock  # noqa: E402
 import imaging as im  # noqa: E402
 
@@ -294,7 +295,7 @@ def main(argv=None):
     try:
         gpu_lock.wait_quiet(30, 3600, log=print)
         with open(os.path.join(work, "render.log"), "w") as lf:
-            code = subprocess.call(cmd, cwd=nd, stdout=lf, stderr=subprocess.STDOUT)
+            code = subprocess.call(gated(cmd), cwd=nd, stdout=lf, stderr=subprocess.STDOUT)
     finally:
         lock.release()
     if code != 0:

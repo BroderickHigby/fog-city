@@ -44,7 +44,12 @@ python3 -I report.py --round R                           # report.md and report.
   the switch set's digest in `round.json`. A capture whose manifest lacks
   `play_look: true` is refused. Until the binary has `--play-look`,
   `--play-look explicit` (picked automatically) spells out the `--play`
-  defaults (`PLAY_LOOK_EXPLICIT`) and marks the round provisional.
+  defaults (`PLAY_LOOK_EXPLICIT`) and marks the round provisional. With
+  `--play-look` a shot waits at most 150 s (`--settle-timeout`): the shop
+  lights never settle by day, so a still whose only unsettled part is the
+  shop lights is kept. `EO_GPU_GATE` names a command that runs its
+  arguments holding a shared GPU slot (the one other sessions on the
+  machine use); every eo-app run goes through it.
 - `gpu_lock.py` is an atomic `mkdir` lock with stale-lock detection (a
   gone pid, a reused pid, a half-made lock) and a watcher that samples
   `eo-app` processes every 2 s: any outside the run's own process tree marks

@@ -348,19 +348,44 @@ class CaptureTests(TempDirs):
         noted = dict(good, notes=["streaming did not settle within 600 s: x"])
         self.assertTrue(capture_round.check_manifest(noted, "native", []))
 
+    def test_shop_lights_alone_do_not_refuse_a_play_look_still(self):
+        ok = ("kit maps ready true, models done true, uploads pending 0, kit settled true, street settled true, structures settled true, "
+              "far settled true, far trees state 0 (0 done), cc0 settled true, shop lights pending true, x")
+        self.assertTrue(capture_round.settled_but_shop_lights(ok))
+        self.assertFalse(capture_round.settled_but_shop_lights(ok.replace("street settled true", "street settled false")))
+        self.assertFalse(capture_round.settled_but_shop_lights(ok.replace("uploads pending 0", "uploads pending 3")))
+        self.assertFalse(capture_round.settled_but_shop_lights(ok.replace("shop lights pending true", "shop lights pending false")))
+        m = {"switches": {"play_look": True}, "taa": {"converged": True}, "settle": {"settled": False, "unsettled": ok},
+             "notes": [f"streaming did not settle within 150 s: {ok}"]}
+        self.assertEqual(capture_round.check_manifest(m, "native", []), [])
+        m["settle"]["unsettled"] = ok.replace("far settled true", "far settled false")
+        self.assertTrue(capture_round.check_manifest(m, "native", []))
+        self.assertEqual(capture_round.play_flags("native"), ["--play-look", "--settle-timeout", str(capture_round.PLAY_LOOK_SETTLE_S)])
+        self.assertEqual(capture_round.play_flags("native", settle=False), ["--play-look"])
+
+    def test_gpu_gate_prefix(self):
+        os.environ.pop("EO_GPU_GATE", None)
+        self.assertEqual(capture_round.gated(["eo-app", "--x"]), ["eo-app", "--x"])
+        os.environ["EO_GPU_GATE"] = "/some/gate.sh --slot"
+        try:
+            self.assertEqual(capture_round.gated(["eo-app"]), ["/some/gate.sh", "--slot", "eo-app"])
+        finally:
+            os.environ.pop("EO_GPU_GATE")
+
     def test_binary_detection(self):
-        p = os.path.join(self.tmp, "fake-eo-app")
-        with open(p, "wb") as f:
-            f.write(b"\0" * (1 << 22) + b"--pla")
-            f.write(b"y-look" + b"\0" * 100)  # across a chunk boundary
-        self.assertTrue(capture_round.binary_has(p, "--play-look"))
-        self.assertEqual(capture_round.play_mode(p, "auto"), "native")
-        q = os.path.join(self.tmp, "old-eo-app")
-        with open(q, "wb") as f:
-            f.write(b"--play --shots")
-        self.assertEqual(capture_round.play_mode(q, "auto"), "explicit")
+        # a stand-in for eo-app's parser: refuses switches it does not know before loading anything
+        new = os.path.join(self.tmp, "new-eo-app")
+        old = os.path.join(self.tmp, "old-eo-app")
+        for p, known in ((new, "--play-look --shots --out"), (old, "--shots --out")):
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --*) case \" %s \" in *\" $a \"*) ;; *) echo \"Error: unknown argument $a\"; exit 1;; esac;; esac; done\nexit 1\n" % known)
+            os.chmod(p, 0o755)
+        self.assertTrue(capture_round.accepts(new, "--play-look"))
+        self.assertFalse(capture_round.accepts(old, "--play-look"))
+        self.assertEqual(capture_round.play_mode(new, "auto"), "native")
+        self.assertEqual(capture_round.play_mode(old, "auto"), "explicit")
         with self.assertRaises(common.Refused):
-            capture_round.play_mode(q, "native")
+            capture_round.play_mode(old, "native")
 
     def test_switch_digest_keeps_order(self):
         self.assertNotEqual(capture_round.switch_digest(["--a", "--no-a"]), capture_round.switch_digest(["--no-a", "--a"]))

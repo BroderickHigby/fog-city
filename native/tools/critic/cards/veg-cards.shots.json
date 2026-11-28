@@ -1,0 +1,550 @@
+[
+ {
+  "name": "veg-plane-fidi",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "London plane street trees, Financial District",
+  "_subject": "London plane street trees",
+  "_where": "Financial District",
+  "_species": [
+   "Platanus x hispanica",
+   "Platanus x acerifolia"
+  ],
+  "_search": [
+   "London plane trees San Francisco",
+   "plane trees Financial District San Francisco",
+   "street trees Financial District San Francisco"
+  ],
+  "_brief": "Eye-level view along a downtown sidewalk lined with large deciduous street trees, midday, clear sky.",
+  "_place": {
+   "lat": 37.794624,
+   "lon": -122.397095,
+   "heading": 6.7,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "inventory street block (DataSF street trees within 120 m), heading along their principal axis",
+   "probe": {
+    "drawn_ground_y": 2.694,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.79462355180411,
+    "eye_lon": -122.39709506712653
+   }
+  },
+  "eye": [
+   2453.16,
+   4.29,
+   -2297.67
+  ],
+  "yaw": 6.7,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-fig-unionsq",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "Indian laurel fig street trees, Union Square",
+  "_subject": "Indian laurel fig street trees",
+  "_where": "Union Square",
+  "_species": [
+   "Ficus microcarpa"
+  ],
+  "_search": [
+   "Ficus trees Union Square San Francisco",
+   "Indian laurel fig San Francisco",
+   "street trees Union Square San Francisco"
+  ],
+  "_brief": "Eye-level view along a downtown shopping street with dense, clipped evergreen street trees, midday, clear sky.",
+  "_place": {
+   "lat": 37.786989,
+   "lon": -122.407218,
+   "heading": 62.9,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "inventory street block (DataSF street trees within 120 m), heading along their principal axis",
+   "probe": {
+    "drawn_ground_y": 20.958,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.786988794410306,
+    "eye_lon": -122.40721850533865
+   }
+  },
+  "eye": [
+   1339.76,
+   22.56,
+   -1242.41
+  ],
+  "yaw": 62.9,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-box-soma",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "Brisbane box street trees, SoMa",
+  "_subject": "Brisbane box street trees",
+  "_where": "SoMa",
+  "_species": [
+   "Lophostemon confertus"
+  ],
+  "_search": [
+   "Brisbane box tree San Francisco",
+   "street trees SoMa San Francisco",
+   "Mission Bay street trees"
+  ],
+  "_brief": "Eye-level view along a wide city street with tall evergreen street trees, midday, clear sky.",
+  "_place": {
+   "lat": 37.772568,
+   "lon": -122.392591,
+   "heading": 44.9,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "inventory street block (DataSF street trees within 120 m), heading along their principal axis",
+   "probe": {
+    "drawn_ground_y": 2.212,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.77256768099022,
+    "eye_lon": -122.39259140032003
+   }
+  },
+  "eye": [
+   2948.49,
+   3.81,
+   750.84
+  ],
+  "yaw": 44.9,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-nzx-sunset",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "New Zealand Christmas trees, Outer Sunset",
+  "_subject": "New Zealand Christmas trees",
+  "_where": "Outer Sunset",
+  "_species": [
+   "Metrosideros excelsa"
+  ],
+  "_search": [
+   "New Zealand Christmas tree San Francisco",
+   "Metrosideros Sunset District",
+   "Outer Sunset street trees"
+  ],
+  "_brief": "Eye-level view along a residential street near the ocean with broad, dark-leaved evergreen street trees, midday, clear sky.",
+  "_place": {
+   "lat": 37.746423,
+   "lon": -122.495047,
+   "heading": 164.1,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "inventory street block (DataSF street trees within 120 m), heading along their principal axis",
+   "probe": {
+    "drawn_ground_y": 56.348,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.74642343348685,
+    "eye_lon": -122.49504715584426
+   }
+  },
+  "eye": [
+   -8319.89,
+   57.95,
+   4364.43
+  ],
+  "yaw": 164.1,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-watergum-excelsior",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "water gum street trees, Excelsior",
+  "_subject": "water gum street trees",
+  "_where": "Excelsior",
+  "_species": [
+   "Tristaniopsis laurina"
+  ],
+  "_search": [
+   "Tristaniopsis San Francisco",
+   "water gum tree San Francisco",
+   "Excelsior District street"
+  ],
+  "_brief": "Eye-level view along a residential street with small, narrow evergreen street trees, midday, clear sky.",
+  "_place": {
+   "lat": 37.720654,
+   "lon": -122.43918,
+   "heading": 37.2,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "inventory street block (DataSF street trees within 120 m), heading along their principal axis",
+   "probe": {
+    "drawn_ground_y": 61.33,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.7206536400397,
+    "eye_lon": -122.43918034177831
+   }
+  },
+  "eye": [
+   -2175.5,
+   62.93,
+   7926.27
+  ],
+  "yaw": 37.2,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-palms-dolores",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "Canary Island date palms in a median, Dolores Street",
+  "_subject": "Canary Island date palms in a median",
+  "_where": "Dolores Street",
+  "_species": [
+   "Phoenix canariensis"
+  ],
+  "_search": [
+   "Dolores Street palms",
+   "Canary Island date palm San Francisco",
+   "Dolores Street median"
+  ],
+  "_brief": "Eye-level view along a boulevard with large palms in a planted median, midday, clear sky.",
+  "_place": {
+   "lat": 37.762378,
+   "lon": -122.426227,
+   "heading": 179.6,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "inventory street block (DataSF street trees within 120 m), heading along their principal axis",
+   "probe": {
+    "drawn_ground_y": 23.297,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.76237844968358,
+    "eye_lon": -122.42622700408225
+   }
+  },
+  "eye": [
+   -750.85,
+   24.9,
+   2159.17
+  ],
+  "yaw": 179.6,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-cypress-presidio",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "Monterey cypress, Presidio",
+  "_subject": "Monterey cypress",
+  "_where": "Presidio",
+  "_species": [
+   "Hesperocyparis macrocarpa",
+   "Cupressus macrocarpa"
+  ],
+  "_search": [
+   "Monterey cypress Presidio",
+   "cypress trees Presidio San Francisco",
+   "Presidio forest trail"
+  ],
+  "_brief": "Eye-level view along a road through a planted forest of large coastal conifers, midday, clear sky.",
+  "_place": {
+   "lat": 37.7907,
+   "lon": -122.462,
+   "heading": 270.0,
+   "pitch": 2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 115.686,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.79070000039566,
+    "eye_lon": -122.4619994308202
+   }
+  },
+  "eye": [
+   -4685.21,
+   117.29,
+   -1755.36
+  ],
+  "yaw": 270.0,
+  "pitch": 2.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-pine-presidio",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "Monterey pine, Presidio",
+  "_subject": "Monterey pine",
+  "_where": "Presidio",
+  "_species": [
+   "Pinus radiata"
+  ],
+  "_search": [
+   "Monterey pine Presidio",
+   "pine trees Presidio San Francisco",
+   "Presidio woods"
+  ],
+  "_brief": "Eye-level view of tall pines beside a road in a park forest, midday, clear sky.",
+  "_place": {
+   "lat": 37.7925,
+   "lon": -122.4585,
+   "heading": 0.0,
+   "pitch": 4.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 94.251,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.79249954912123,
+    "eye_lon": -122.45849999810251
+   }
+  },
+  "eye": [
+   -4300.33,
+   95.85,
+   -2004.09
+  ],
+  "yaw": 0.0,
+  "pitch": 4.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-bluegum-sutro",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "blue gum eucalyptus forest, Mount Sutro",
+  "_subject": "blue gum eucalyptus forest",
+  "_where": "Mount Sutro",
+  "_species": [
+   "Eucalyptus globulus"
+  ],
+  "_search": [
+   "Sutro Forest",
+   "Mount Sutro eucalyptus",
+   "Interior Greenbelt San Francisco"
+  ],
+  "_brief": "Eye-level view on a forest trail under tall eucalyptus with dense undergrowth, midday.",
+  "_place": {
+   "lat": 37.7585,
+   "lon": -122.4575,
+   "heading": 90.0,
+   "pitch": 6.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 323.761,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.758500000282616,
+    "eye_lon": -122.45750056545653
+   }
+  },
+  "eye": [
+   -4190.41,
+   325.36,
+   2695.24
+  ],
+  "yaw": 90.0,
+  "pitch": 6.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-kerb-weeds",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "Oxalis and weeds at the kerb and in pavement cracks, Noe Valley",
+  "_subject": "Oxalis and weeds at the kerb and in pavement cracks",
+  "_where": "Noe Valley",
+  "_species": [
+   "Oxalis pes-caprae",
+   "Sonchus oleraceus"
+  ],
+  "_search": [
+   "Oxalis pes-caprae San Francisco",
+   "sidewalk weeds San Francisco",
+   "Bermuda buttercup San Francisco"
+  ],
+  "_brief": "Close view looking down at a sidewalk edge and kerb with small weeds in the cracks, midday.",
+  "_place": {
+   "lat": 37.7516,
+   "lon": -122.4318,
+   "heading": 90.0,
+   "pitch": -50.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 68.167,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.75160000076306,
+    "eye_lon": -122.43180056742759
+   }
+  },
+  "eye": [
+   -1363.85,
+   69.77,
+   3648.94
+  ],
+  "yaw": 90.0,
+  "pitch": -50.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-front-gardens",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "front gardens and hedges, Outer Sunset",
+  "_subject": "front gardens and hedges",
+  "_where": "Outer Sunset",
+  "_species": [
+   "Pittosporum tenuifolium"
+  ],
+  "_search": [
+   "front garden San Francisco house",
+   "Sunset District houses gardens",
+   "Noe Valley houses garden"
+  ],
+  "_brief": "Eye-level view along a residential sidewalk past small front gardens, shrubs and hedges, midday, clear sky.",
+  "_place": {
+   "lat": 37.7535,
+   "lon": -122.4935,
+   "heading": 0.0,
+   "pitch": -3.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 73.339,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.75349954880329,
+    "eye_lon": -122.49349999910638
+   }
+  },
+  "eye": [
+   -8149.73,
+   74.94,
+   3386.39
+  ],
+  "yaw": 0.0,
+  "pitch": -3.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-ivy-walls",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "ivy-covered walls, Russian Hill",
+  "_subject": "ivy-covered walls",
+  "_where": "Russian Hill",
+  "_species": [
+   "Hedera helix",
+   "Hedera canariensis"
+  ],
+  "_search": [
+   "ivy wall San Francisco",
+   "Russian Hill ivy",
+   "ivy covered house San Francisco"
+  ],
+  "_brief": "Eye-level view along a hillside residential street with retaining walls covered in ivy and climbers, midday.",
+  "_place": {
+   "lat": 37.7985,
+   "lon": -122.414,
+   "heading": 270.0,
+   "pitch": 3.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 98.416,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.79849999992935,
+    "eye_lon": -122.41399943232922
+   }
+  },
+  "eye": [
+   593.97,
+   100.02,
+   -2833.46
+  ],
+  "yaw": 270.0,
+  "pitch": 3.0,
+  "fov": 50
+ },
+ {
+  "name": "veg-park-lawn",
+  "time_of_day": 12.5,
+  "day_of_year": 150,
+  "weather": "clear",
+  "what": "park lawn and trees, Dolores Park",
+  "_subject": "park lawn and trees",
+  "_where": "Dolores Park",
+  "_species": [],
+  "_search": [
+   "Dolores Park lawn",
+   "Mission Dolores Park trees",
+   "Dolores Park grass"
+  ],
+  "_brief": "Eye-level view across a sloping city park lawn with scattered trees and the skyline beyond, midday, clear sky.",
+  "_place": {
+   "lat": 37.7596,
+   "lon": -122.4271,
+   "heading": 45.0,
+   "pitch": -2.0,
+   "fov": 50,
+   "height_m": 1.6,
+   "source": "initial place: refine from approved photos with pose_from_photo.py and pose_fit.py",
+   "probe": {
+    "drawn_ground_y": 36.198,
+    "eye_height_m": 1.6,
+    "probe_commit": "8ab8707d738c7c707248c83cb116d025cda4e6e7",
+    "eye_lat": 37.75959968098287,
+    "eye_lon": -122.42710040107362
+   }
+  },
+  "eye": [
+   -846.91,
+   37.8,
+   2543.25
+  ],
+  "yaw": 45.0,
+  "pitch": -2.0,
+  "fov": 50
+ }
+]

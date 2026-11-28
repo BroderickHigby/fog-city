@@ -66,26 +66,38 @@ PLAY_LOOK_EXPLICIT = [
 
 # Manifest notes that make a capture unusable for the panel.
 BAD_NOTES = ("did not settle", "inside building", "under the drawn ground", "did not converge", "blocked view")
+# `--play-look` shots never settle on the shop lights by day ("shop lights pending true"): wait at most this long.
+PLAY_LOOK_SETTLE_S = 150
+
+
+def settled_but_shop_lights(unsettled):
+    """Whether eo-app's `unsettled` line (models.rs `unsettled`) shows everything resident except the shop lights."""
+    import re
+    if not isinstance(unsettled, str) or "shop lights pending true" not in unsettled:
+        return False
+    flags = re.findall(r"(kit maps ready|models done|kit settled|street settled|structures settled|far settled|cc0 settled) (true|false)", unsettled)
+    pending = re.search(r"uploads pending (\d+)", unsettled)
+    trees = re.search(r"far trees state (\d+)", unsettled)
+    return bool(flags) and all(v == "true" for _, v in flags) and pending and pending.group(1) == "0" and trees and trees.group(1) == "0"
 
 
 def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def binary_has(binary, needle):
-    """Whether the binary's bytes contain `needle` (its argument parser's strings)."""
-    nb = needle.encode()
-    tail = b""
-    with open(binary, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 22), b""):
-            if nb in tail + chunk:
-                return True
-            tail = chunk[-len(nb):]
-    return False
+def accepts(binary, flag):
+    """Whether eo-app's parser takes `flag`: it parses every switch before it loads anything, so an unknown one fails at once."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            r = subprocess.run([binary, flag, "--shots", os.path.join(d, "none.json"), "--out", d], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return f"unknown argument {flag}" not in (r.stdout + r.stderr)
 
 
-def play_mode(binary, want):
-    native = binary_has(binary, "--play-look")
+def play_mode(binary, want, probe=accepts):
+    native = probe(binary, "--play-look")
     if want == "auto":
         return "native" if native else "explicit"
     if want == "native" and not native:
@@ -93,8 +105,16 @@ def play_mode(binary, want):
     return want
 
 
-def play_flags(mode):
-    return ["--play-look"] if mode == "native" else list(PLAY_LOOK_EXPLICIT)
+def play_flags(mode, settle=True):
+    if mode == "native":
+        return ["--play-look"] + (["--settle-timeout", str(PLAY_LOOK_SETTLE_S)] if settle else [])
+    return list(PLAY_LOOK_EXPLICIT)
+
+
+def gated(cmd):
+    """`EO_GPU_GATE` (a command that runs its arguments holding a shared GPU slot, as other sessions on this Mac use) before the eo-app command."""
+    gate = os.environ.get("EO_GPU_GATE")
+    return shlex.split(gate) + cmd if gate else cmd
 
 
 def native_dir(binary):
@@ -119,12 +139,15 @@ def check_manifest(m, mode, flags):
         missing = [f for f in PLAY_LOOK_EXPLICIT if f not in cl]
         if missing:
             problems.append(f"explicit play look: missing on the command line {missing[:5]}")
+    shop_only = settled_but_shop_lights((m.get("settle") or {}).get("unsettled"))
     for n in m.get("notes") or []:
+        if shop_only and n.startswith("streaming did not settle"):
+            continue  # the shop lights never settle by day: the frame itself is resident
         if any(b in n for b in BAD_NOTES):
             problems.append(f"note: {n}")
     if (m.get("taa") or {}).get("converged") is not True:
         problems.append("temporal resolve did not converge")
-    if (m.get("settle") or {}).get("settled") is not True:
+    if (m.get("settle") or {}).get("settled") is not True and not shop_only:
         problems.append("streaming did not settle")
     return problems
 
@@ -167,7 +190,8 @@ def cmd_capture(a):
     side = {
         "binary": binary, "binary_sha256": common.sha256_file(binary), "checkout": co, "play_look": mode,
         "provisional": mode != "native", "switches": list(a.switch or []), "flags": flags, "switch_digest": switch_digest(flags),
-        "size": [a.width, a.height], "started": common.now_iso(),
+        "size": [a.width, a.height], "started": common.now_iso(), "gpu_gate": os.environ.get("EO_GPU_GATE"),
+        "environment": {k: v for k, v in sorted(os.environ.items()) if k.startswith("EO_")},
     }
     if mode != "native":
         side["provisional_reason"] = "the binary has no --play-look: the play defaults spelled out (capture_round.PLAY_LOOK_EXPLICIT)"
@@ -191,7 +215,7 @@ def cmd_capture(a):
                 t0 = time.time()
                 with open(os.path.join(out_dir, name + ".log"), "w") as lf:
                     try:
-                        code = subprocess.call(cmd, cwd=nd, stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
+                        code = subprocess.call(gated(cmd), cwd=nd, stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
                     except subprocess.TimeoutExpired:
                         code = "timeout"
                 watch.stop()
@@ -252,14 +276,14 @@ def cmd_bench(a):
     nd = native_dir(binary)
     out_dir = os.path.join(rd, "bench", a.side)
     os.makedirs(out_dir, exist_ok=True)
-    flags = ["--bench", "--check-max", "--out", out_dir, "--label", a.side] + play_flags(mode) + (["--segments", a.segments] if a.segments else []) + list(a.switch or [])
+    flags = ["--bench", "--check-max", "--out", out_dir, "--label", a.side] + play_flags(mode, settle=False) + (["--segments", a.segments] if a.segments else []) + list(a.switch or [])
     lock = gpu_lock.GpuLock(f"critic bench {a.round}/{a.side}", " ".join([binary] + flags))
     lock.acquire(a.wait_lock, log=log)
     try:
         gpu_lock.wait_quiet(a.quiet, a.wait_lock, log=log)
         watch = gpu_lock.OverlapWatch().start()
         with open(os.path.join(out_dir, "bench.log"), "w") as lf:
-            code = subprocess.call([binary] + flags, cwd=nd, stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
+            code = subprocess.call(gated([binary] + flags), cwd=nd, stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
         watch.stop()
     finally:
         lock.release()
@@ -292,7 +316,7 @@ def cmd_place_eyes(a):
     try:
         gpu_lock.wait_quiet(a.quiet, a.wait_lock, log=log)  # --quiet 0: the probe reads ground heights, not pixels or timings
         with open(os.path.join(probe_dir, "probe.log"), "w") as lf:
-            code = subprocess.call(cmd, cwd=native_dir(binary), stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
+            code = subprocess.call(gated(cmd), cwd=native_dir(binary), stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
     finally:
         lock.release()
     if code != 0:
