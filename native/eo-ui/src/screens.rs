@@ -3,7 +3,7 @@
 
 use crate::draw::{Dir, ImageId, Painter, Rect};
 use crate::map::{MapView, StreetIndex};
-use crate::settings::{self, Settings};
+use crate::settings::{self, ApplyMode, Settings, SettingsCategory, StartupSnapshot};
 use crate::text::{Stack, TextStyle};
 use crate::theme::{self, Bezier, Color, Len, Viewport, hud, pause, perf, rgba, title};
 use crate::{Action, Hit, HudMemory, HudMode, HudState, Loading, NameTag, PauseTab, Screen, TitleView, WeaponKind};
@@ -26,6 +26,9 @@ pub(crate) struct Ctx<'a> {
     pub screen: Screen,
     pub title_view: TitleView,
     pub pause_tab: PauseTab,
+    pub settings_cat: SettingsCategory,
+    pub play_defaults: bool,
+    pub startup: Option<&'a StartupSnapshot>,
     pub settings: &'a Settings,
     pub loading: &'a Loading,
     pub hud: &'a HudState,
@@ -34,6 +37,7 @@ pub(crate) struct Ctx<'a> {
     pub focus: Option<usize>,
     pub hover_t: &'a [f32; crate::HOVER_SLOTS],
     pub scroll: f32,
+    pub scroll_max: f32,
     pub ready: bool,
     pub reduced_motion: bool,
     pub map: Option<MapRefs<'a>>,
@@ -58,6 +62,18 @@ impl Ctx<'_> {
         let idx = if focusable { Some(self.hits.iter().filter(|h| h.focusable).count()) } else { None };
         self.hits.push(Hit { rect, action, focusable });
         idx
+    }
+    /// Record a hit clipped to a scrollable viewport so scrolled-off controls
+    /// never intercept clicks on pinned headers or tabs.
+    fn hit_clipped(&mut self, rect: Rect, clip: Rect, action: Action, focusable: bool) -> Option<usize> {
+        let x0 = rect.x.max(clip.x);
+        let y0 = rect.y.max(clip.y);
+        let x1 = rect.right().min(clip.right());
+        let y1 = rect.bottom().min(clip.bottom());
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        self.hit(Rect::new(x0, y0, x1 - x0, y1 - y0), action, focusable)
     }
     /// Eased hover/focus amount of a focusable item.
     fn hover(&self, idx: Option<usize>) -> f32 {
@@ -391,15 +407,23 @@ fn title_screen(p: &mut Painter, c: &mut Ctx) {
     let content_bottom = h - pad_bottom;
     let stage_h = if starting { loading_stage_height(p, c) } else { 0.0 };
     let stage_margin = if starting { c.len(Len::Clamp(theme::rem(1.25), theme::vh(4.0), theme::rem(2.75))) } else { 0.0 };
-    let rail_w = (title::RAIL_MAX.px(c.vp, 16.0)).min(content_w);
+    let rail_w = if c.title_view == TitleView::Settings {
+        c.len(Len::Clamp(theme::rem(42.0), theme::vw(57.0), theme::rem(64.0))).min(content_w)
+    } else {
+        (title::RAIL_MAX.px(c.vp, 16.0)).min(content_w)
+    };
+    let min_top = brand_bottom + if c.title_view == TitleView::Settings { 14.0 } else { 20.0 };
     let rail_h = match c.title_view {
         TitleView::Main => menu_list_height(p, c),
-        TitleView::Settings => c.len(Len::V(theme::L(62.0, theme::Unit::Dvh))),
+        TitleView::Settings => (content_bottom - min_top).max(260.0),
         TitleView::Exit => 0.0,
     };
     let rail_h = if c.title_view == TitleView::Exit { exit_panel(p, c, x0, 0.0, rail_w, false) } else { rail_h };
-    let min_top = brand_bottom + 24.0;
-    let rail_top = (content_bottom - stage_h - stage_margin - rail_h).max(min_top);
+    let rail_top = if c.title_view == TitleView::Settings {
+        min_top
+    } else {
+        (content_bottom - stage_h - stage_margin - rail_h).max(min_top)
+    };
 
     // .eo-menu__rail (hidden while starting).
     let rail_k = if starting { 1.0 - c.anim(0.0, 320.0, theme::EASE) } else { 1.0 };
@@ -565,221 +589,701 @@ fn back_button(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, stack: Stack) -> f3
     bh + 1.0
 }
 
-/// `.eo-menu__view[data-menu-view="settings"]`: heading, then the shared
-/// graphics and world blocks and the title's own rows, scrolled inside 62dvh.
+/// `.eo-menu__view[data-menu-view="settings"]`: tabbed settings panel with
+/// pinned header + category strip and responsive grid body.
 fn title_settings_panel(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, h: f32) {
-    let pad = c.len(title::SETTINGS_PANEL_PAD);
-    p.rect(Rect::new(x, top, w, h), title::SURFACE_STRONG);
-    p.border(Rect::new(x, top, w, h), [1.0; 4], rgba(225, 235, 243, 0.18));
-    let screen = [c.vp.w, c.vp.h];
-    p.set_scissor(Some(Rect::new(x + 1.0, top + 1.0, w - 2.0, h - 2.0)), screen);
-    let ix = x + pad;
-    let iw = w - 2.0 * pad;
-    let mut y = top + pad - c.scroll;
-    let head = st(Stack::TitleDisplay, 600, c.len(title::HEADING_SIZE)).tracking(title::HEADING_TRACKING).upper();
-    let base = p.text.baseline(head, y, 1.0);
-    p.text(ix, base, "Settings", head, title::INK);
-    y += head.size + 16.0;
-    p.rect(Rect::new(ix, y, 3.5 * 16.0, 2.0), title::ACCENT);
-    y += 2.0 + 1.6 * 16.0;
-    y += graphics_block(p, c, ix, y, iw, Stack::TitleSans);
-    y += world_block(p, c, ix, y, iw, Stack::TitleSans);
-    // Background motion.
-    let on = c.settings.background_motion;
-    y += title_setting_row(p, c, ix, y, iw, "Background motion", if on { "On" } else { "Off" }, Action::Motion);
-    for (key, label) in settings::INPUT_SLIDERS {
-        let v = c.settings.input.value(key);
-        y += title_slider(p, c, ix, y, iw, label, v, settings::InputSettings::range(key), Action::Slider(key));
-    }
-    let inv = c.settings.input.invert_y;
-    y += title_setting_row(p, c, ix, y, iw, "Invert look Y", if inv { "On" } else { "Off" }, Action::InvertY);
-    y += 1.4 * 16.0;
-    back_button(p, c, ix, y, Stack::TitleDisplay);
-    p.set_scissor(None, screen);
-}
-
-/// `.eo-menu__setting`.
-fn title_setting_row(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, value: &str, action: Action) -> f32 {
-    let ls = st(Stack::TitleSans, 400, 0.9 * 16.0).tracking(0.025);
-    let vs = st(Stack::TitleDisplay, 400, 0.76 * 16.0).tracking(0.13).upper();
-    let rh = (0.85 * 16.0 * 2.0 + ls.size * 1.33).max(3.3 * 16.0);
-    let idx = c.hit(Rect::new(x, y, w, rh), action, true);
-    let hv = c.hover(idx);
-    let b = p.text.baseline(ls, y + (rh - ls.size * 1.33) * 0.5, 1.33);
-    p.text(x, b, label, ls, lerp_c(title::MUTED, title::INK, hv));
-    let vw = p.text_width(value, vs);
-    p.text(x + w - vw, b, value, vs, title::ACCENT);
-    p.rect(Rect::new(x, y + rh - 1.0, w, 1.0), rgba(225, 235, 243, 0.14));
-    rh
+    let r = Rect::new(x, top, w, h);
+    p.rect(r, title::SURFACE_STRONG);
+    p.border(r, [1.0; 4], rgba(225, 235, 243, 0.18));
+    let pad = c.len(Len::Clamp(theme::px(16.0), theme::vw(1.5), theme::px(24.0)));
+    settings_shell(p, c, r.inset(1.0, 1.0, 1.0, 1.0), pad, false, Stack::TitleDisplay, Stack::TitleSans);
 }
 
 /// A native `<input type=range>` with `accent-color`, as Chrome draws it.
 fn range_input(p: &mut Painter, x: f32, y: f32, w: f32, frac: f32, accent: Color, focused: bool) -> f32 {
     let h = 16.0;
     let ty = y + h * 0.5 - 2.0;
-    let fx = x + 8.0 + (w - 16.0) * frac.clamp(0.0, 1.0);
-    p.rrect(Rect::new(x, ty, w, 4.0), 2.0, rgba(239, 239, 239, 1.0));
-    p.rrect(Rect::new(x, ty, fx - x, 4.0), 2.0, accent);
-    p.ellipse(fx, y + h * 0.5, 8.0, 8.0, 0.0, accent);
+    let fx = x + 7.0 + (w - 14.0).max(0.0) * frac.clamp(0.0, 1.0);
+    p.rrect(Rect::new(x, ty, w, 4.0), 2.0, rgba(225, 235, 243, 0.22));
+    p.rrect(Rect::new(x, ty, (fx - x).max(0.0), 4.0), 2.0, accent);
+    p.ellipse(fx, y + h * 0.5, 6.5, 6.5, 0.0, accent);
     if focused {
-        p.border(Rect::new(x - 4.0, y - 4.0, w + 8.0, h + 8.0), [1.0; 4], accent);
+        p.border(Rect::new(x - 3.0, y - 2.0, w + 6.0, h + 4.0), [1.0; 4], accent);
     }
     h
 }
 
-/// `.eo-menu__slider`.
-fn title_slider(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, v: f64, r: settings::Range, action: Action) -> f32 {
-    let ls = st(Stack::TitleSans, 400, 0.86 * 16.0).tracking(0.06).upper();
-    let pad = 0.7 * 16.0;
-    let mut yy = y + pad;
-    let b = p.text.baseline(ls, yy, 1.33);
-    p.text(x, b, label, ls, title::INK);
-    c.fmt.clear();
-    let _ = write!(c.fmt, "{v:.2}\u{d7}");
-    let out = std::mem::take(c.fmt);
-    let ow = p.text_width(&out, ls);
-    p.text(x + w - ow, b, &out, ls, title::ACCENT);
-    *c.fmt = out;
-    yy += ls.size * 1.33 + 0.45 * 16.0;
-    let idx = c.hit(Rect::new(x, yy, w, 16.0), action, true);
-    let f = ((v - r.min) / (r.max - r.min)) as f32;
-    yy += range_input(p, x, yy, w, f, title::ACCENT, c.focused(idx));
-    yy += pad;
-    p.rect(Rect::new(x, yy, w, 1.0), title::LINE);
-    yy + 1.0 - y
+/// Shared tabbed Settings shell rendered inside both Title -> Settings and
+/// Pause -> Settings. Only the active category emits draw geometry/hits so
+/// menu cost stays well inside the 1.0 ms budget.
+fn settings_shell(p: &mut Painter, c: &mut Ctx, r: Rect, pad: f32, in_pause: bool, display_stack: Stack, body_stack: Stack) {
+    let screen = [c.vp.w, c.vp.h];
+    let ix = r.x + pad;
+    let iw = (r.w - 2.0 * pad).max(120.0);
+    let mut y = r.y + pad * 0.85;
+
+    // ---- Pinned header: title, active preset chip, restart pill, Back ----
+    let head_size = if in_pause {
+        c.len(Len::Clamp(theme::px(20.0), theme::vw(1.6), theme::px(26.0)))
+    } else {
+        c.len(Len::Clamp(theme::px(19.0), theme::vw(1.45), theme::px(24.0)))
+    };
+    let head = st(display_stack, 600, head_size).tracking(0.14).upper();
+    let hb = p.text.baseline(head, y, 1.05);
+    let title_w = p.text(ix, hb, "Settings", head, title::INK);
+
+    // Active preset chip beside the heading.
+    let active_key = c.settings.active_feature_preset();
+    let preset_text = match active_key {
+        "custom" => "Custom",
+        other => settings::option_label(other),
+    };
+    let chip_st = st(display_stack, 600, 10.5).tracking(0.10).upper();
+    let mut cx = ix + title_w + 14.0;
+    let chip_h = 20.0;
+    let chip_y = y + (head_size * 1.05 - chip_h) * 0.5;
+    let chip_w = p.text_width(preset_text, chip_st) + 16.0;
+    let chip_r = Rect::new(cx, chip_y, chip_w, chip_h);
+    p.rect(chip_r, rgba(226, 173, 97, 0.14));
+    p.border(chip_r, [1.0; 4], rgba(226, 173, 97, 0.55));
+    let cb = p.text.baseline(chip_st, chip_r.y + (chip_h - chip_st.size * 1.1) * 0.5, 1.1);
+    p.text(chip_r.x + 8.0, cb, preset_text, chip_st, perf::ACCENT);
+    cx += chip_w + 8.0;
+
+    // Dynamic "Restart required" badge when any restart-bound setting differs from startup.
+    let needs_restart = c.startup.is_some_and(|st| c.settings.needs_restart(st, c.play_defaults));
+    if needs_restart {
+        let rt = "Restart to apply";
+        let rw = p.text_width(rt, chip_st) + 16.0;
+        if cx + rw + 80.0 < ix + iw {
+            let rr = Rect::new(cx, chip_y, rw, chip_h);
+            p.rect(rr, rgba(255, 143, 117, 0.14));
+            p.border(rr, [1.0; 4], rgba(255, 143, 117, 0.55));
+            p.text(rr.x + 8.0, cb, rt, chip_st, hud::DANGER);
+        }
+    }
+
+    // Compact pinned Back button on the right (Title view; Pause already has tabs + Esc).
+    if !in_pause {
+        let bs = st(display_stack, 700, 11.5).tracking(0.14).upper();
+        let btw = p.text_width("Back", bs);
+        let bw = btw + 22.0;
+        let bh = 24.0;
+        let br = Rect::new(ix + iw - bw, y + (head_size * 1.05 - bh) * 0.5, bw, bh);
+        let idx = c.hit(br, Action::Back, true);
+        let hv = c.focused(idx) || c.hover(idx) > 0.35;
+        p.rect(br, if hv { rgba(226, 173, 97, 0.16) } else { perf::BUTTON_BG });
+        p.border(br, [1.0; 4], if hv { perf::ACCENT } else { perf::BUTTON_BORDER });
+        let bb = p.text.baseline(bs, br.y + (bh - bs.size * 1.1) * 0.5, 1.1);
+        p.text(br.x + (bw - btw) * 0.5, bb, "Back", bs, if hv { perf::ACCENT } else { perf::INK });
+    }
+
+    y += head_size * 1.05 + 10.0;
+
+    // ---- Pinned Category Tab Pills (7 categories) ----
+    let pill_st = st(display_stack, 600, 11.5).tracking(0.11).upper();
+    let pill_h = 26.0;
+    let pill_gap = 6.0;
+    let mut px = ix;
+    for cat in SettingsCategory::ALL {
+        let label = cat.pill_label();
+        let tw = p.text_width(label, pill_st);
+        let pw = tw + 18.0;
+        if px + pw > ix + iw + 0.5 && px > ix {
+            px = ix;
+            y += pill_h + 6.0;
+        }
+        let pr = Rect::new(px, y, pw, pill_h);
+        let idx = c.hit(pr, Action::SettingsCat(cat), true);
+        let active = c.settings_cat == cat;
+        let hv = c.focused(idx) || c.hover(idx) > 0.35;
+        let exp = cat == SettingsCategory::Experimental;
+        let accent = if exp { hud::DANGER } else { perf::ACCENT };
+        let bg = if active {
+            if exp { rgba(255, 143, 117, 0.18) } else { rgba(226, 173, 97, 0.16) }
+        } else if hv {
+            rgba(225, 235, 243, 0.08)
+        } else {
+            perf::BUTTON_BG
+        };
+        let border = if active || hv { accent } else { rgba(101, 114, 124, 0.65) };
+        p.rect(pr, bg);
+        p.border(pr, [1.0; 4], border);
+        if active {
+            p.rect(Rect::new(pr.x, pr.bottom() - 2.0, pr.w, 2.0), accent);
+        }
+        let tb = p.text.baseline(pill_st, pr.y + (pill_h - pill_st.size * 1.1) * 0.5, 1.1);
+        let col = if active {
+            accent
+        } else if hv {
+            perf::INK
+        } else if exp {
+            rgba(255, 176, 158, 0.82)
+        } else {
+            pause::MUTED
+        };
+        p.text(pr.x + (pw - tw) * 0.5, tb, label, pill_st, col);
+        px += pw + pill_gap;
+    }
+    y += pill_h + 10.0;
+    p.rect(Rect::new(ix, y, iw, 1.0), perf::RULE);
+    y += 1.0;
+
+    // ---- Scrollable body viewport ----
+    let body_top = y + 8.0;
+    let body_bottom = r.bottom() - pad * 0.7;
+    let body_h = (body_bottom - body_top).max(60.0);
+    let body_rect = Rect::new(r.x, body_top, r.w, body_h);
+    let inner_w = iw - 8.0; // leave a clean 8px lane for the optional scrollbar
+    let clip = Rect::new(ix - 2.0, body_top, inner_w + 4.0, body_h);
+    p.set_scissor(Some(body_rect), screen);
+
+    let y_start = body_top - c.scroll;
+    let mut cy = y_start;
+
+    // Compact category heading + subtitle on one clean line (or wrapped on narrow viewports).
+    let sub_st = st(body_stack, 400, 11.5);
+    let cat_head_st = st(display_stack, 600, 13.0).tracking(0.11).upper();
+    let ch_w = p.text_width(c.settings_cat.heading(), cat_head_st);
+    let sub_w = p.text_width(c.settings_cat.subtitle(), sub_st);
+    let hb2 = p.text.baseline(cat_head_st, cy, 1.2);
+    let cat_col = if c.settings_cat == SettingsCategory::Experimental { hud::DANGER } else { perf::ACCENT };
+    p.text(ix, hb2, c.settings_cat.heading(), cat_head_st, cat_col);
+    if ch_w + 14.0 + sub_w <= inner_w {
+        let sb = p.text.baseline(sub_st, cy + 1.0, 1.2);
+        p.text(ix + ch_w + 14.0, sb, c.settings_cat.subtitle(), sub_st, pause::MUTED);
+        cy += 22.0;
+    } else {
+        cy += 18.0;
+        cy += paragraph(p, ix, cy, inner_w, c.settings_cat.subtitle(), sub_st, 1.35, pause::MUTED) + 6.0;
+    }
+
+    let cols = if inner_w >= 640.0 { 2usize } else { 1usize };
+    let col_gap = 10.0;
+    let col_w = if cols == 2 { (inner_w - col_gap) * 0.5 } else { inner_w };
+
+    match c.settings_cat {
+        SettingsCategory::Quality => {
+            cy = settings_tab_quality(p, c, ix, cy, inner_w, col_w, cols, col_gap, clip, display_stack, body_stack);
+        }
+        SettingsCategory::Lighting
+        | SettingsCategory::World
+        | SettingsCategory::Nature
+        | SettingsCategory::Life => {
+            cy = settings_tab_features(p, c, c.settings_cat, ix, cy, col_w, cols, col_gap, clip, display_stack, body_stack);
+        }
+        SettingsCategory::AudioInput => {
+            cy = settings_tab_audio_input(p, c, ix, cy, inner_w, col_w, cols, col_gap, clip, display_stack, body_stack);
+        }
+        SettingsCategory::Experimental => {
+            cy = settings_tab_experimental(p, c, ix, cy, inner_w, col_w, cols, col_gap, clip, display_stack, body_stack);
+        }
+    }
+
+    let content_h = (cy - y_start) + 8.0;
+    c.scroll_max = (content_h - body_h).max(0.0);
+    p.set_scissor(None, screen);
+
+    // Subtle vertical scrollbar when content exceeds viewport height.
+    if c.scroll_max > 1.0 {
+        let track_x = ix + iw - 3.0;
+        let track = Rect::new(track_x, body_top + 2.0, 3.0, (body_h - 4.0).max(12.0));
+        p.rect(track, rgba(225, 235, 243, 0.08));
+        let thumb_h = (track.h * (body_h / content_h)).clamp(24.0, track.h);
+        let frac = (c.scroll / c.scroll_max).clamp(0.0, 1.0);
+        let thumb_y = track.y + (track.h - thumb_h) * frac;
+        p.rect(Rect::new(track_x, thumb_y, 3.0, thumb_h), rgba(226, 173, 97, 0.55));
+    }
 }
 
-/// `installPerformanceSettings` markup with `performance-settings.css`:
-/// the Graphics block both menus share. Returns its height.
-fn graphics_block(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, stack: Stack) -> f32 {
-    let accent = perf::ACCENT;
-    let body = st(stack, 400, perf::BUTTON_SIZE);
-    let small = st(stack, 400, perf::SMALL_SIZE);
-    let lh_normal = 1.33;
-    let mut y = top;
-    let h3 = st(stack, 400, perf::H3_SIZE);
-    let b = p.text.baseline(h3, y, lh_normal);
-    p.text(x, b, "Graphics", h3, perf::INK);
-    y += h3.size * lh_normal + 14.0;
-    // Presets.
-    let current = c.settings.performance.preset_name();
+/// Draw a small uppercase status badge (`LIVE`, `RESTART`, `CAUTION`) right-aligned
+/// at `right_x` and return its total width.
+fn status_badge(p: &mut Painter, right_x: f32, y: f32, mode: ApplyMode, display_stack: Stack) -> f32 {
+    let (label, fg, bg, border) = match mode {
+        ApplyMode::Live => ("Live", hud::OK, rgba(143, 224, 176, 0.12), rgba(143, 224, 176, 0.36)),
+        ApplyMode::LiveIfCompiled => ("Live*", hud::OK, rgba(143, 224, 176, 0.10), rgba(143, 224, 176, 0.30)),
+        ApplyMode::Restart => ("Restart", perf::ACCENT, rgba(226, 173, 97, 0.12), rgba(226, 173, 97, 0.36)),
+        ApplyMode::Experimental => ("Caution", hud::DANGER, rgba(255, 143, 117, 0.14), rgba(255, 143, 117, 0.45)),
+    };
+    let st_b = st(display_stack, 600, 9.5).tracking(0.08).upper();
+    let tw = p.text_width(label, st_b);
+    let bw = tw + 10.0;
+    let bh = 16.0;
+    let r = Rect::new(right_x - bw, y, bw, bh);
+    p.rect(r, bg);
+    p.border(r, [1.0; 4], border);
+    let b = p.text.baseline(st_b, r.y + (bh - st_b.size * 1.1) * 0.5, 1.1);
+    p.text(r.x + 5.0, b, label, st_b, fg);
+    bw
+}
+
+/// Tab 1: Presets, Live Time of Day & Weather, Render resolution, and Core Graphics.
+#[allow(clippy::too_many_arguments)]
+fn settings_tab_quality(
+    p: &mut Painter,
+    c: &mut Ctx,
+    x: f32,
+    mut y: f32,
+    w: f32,
+    col_w: f32,
+    cols: usize,
+    col_gap: f32,
+    clip: Rect,
+    display_stack: Stack,
+    body_stack: Stack,
+) -> f32 {
+    let body = st(body_stack, 400, 12.5);
+    let small = st(body_stack, 400, 11.0);
+    let pill = st(display_stack, 600, 12.0).tracking(0.10).upper();
+
+    // ---- 5 Quality Preset buttons ----
+    let current = c.settings.active_feature_preset();
     let mut bx = x;
-    let bh = 22.0 + body.size * lh_normal + 2.0;
-    for preset in settings::presets() {
-        let tw = p.text_width(preset.label, body);
-        let r = Rect::new(bx, y, tw + 28.0 + 2.0, bh);
-        let idx = c.hit(r, Action::Preset(preset.key), true);
-        let pressed = current == preset.key;
-        button_box(p, r, pressed || c.focused(idx), accent);
-        let tb = p.text.baseline(body, y + 12.0, lh_normal);
-        p.text(bx + 15.0, tb, preset.label, body, if pressed { accent } else { perf::INK });
-        bx += r.w + 8.0;
+    let bh = 28.0;
+    for preset in settings::FEATURE_PRESETS {
+        let tw = p.text_width(preset.label, pill);
+        let bw = tw + 22.0;
+        if bx + bw > x + w + 0.5 && bx > x {
+            bx = x;
+            y += bh + 5.0;
+        }
+        let r = Rect::new(bx, y, bw, bh);
+        let idx = c.hit_clipped(r, clip, Action::FeaturePreset(preset.key), true);
+        let active = current == preset.key;
+        let hv = c.focused(idx) || c.hover(idx) > 0.35;
+        let bg = if active { rgba(226, 173, 97, 0.18) } else if hv { rgba(225, 235, 243, 0.08) } else { perf::BUTTON_BG };
+        p.rect(r, bg);
+        p.border(r, [1.0; 4], if active || hv { perf::ACCENT } else { perf::BUTTON_BORDER });
+        if active {
+            p.rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), perf::ACCENT);
+        }
+        let tb = p.text.baseline(pill, r.y + (bh - pill.size * 1.1) * 0.5, 1.1);
+        p.text(r.x + (bw - tw) * 0.5, tb, preset.label, pill, if active { perf::ACCENT } else { perf::INK });
+        bx += bw + 7.0;
     }
-    y += bh + body.size;
-    let desc = settings::presets().into_iter().find(|p| p.key == current).map(|p| p.description).unwrap_or(settings::CUSTOM_DESCRIPTION);
-    y += paragraph(p, x, y, w, desc, body, 1.5, perf::COPY) + body.size;
-    // Adaptive quality: the native build has no governor yet; the row stays, honestly labelled.
-    y += 16.0;
-    y += toggle_row(p, c, x, y, w, "Adaptive quality", "Off", false, Action::Adaptive, body, accent);
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Not in the native build yet: your settings are applied as set.", small, 1.5, perf::COPY);
-    // Render resolution.
-    y += 16.0;
+    y += bh + 5.0;
+    let desc = settings::FEATURE_PRESETS
+        .iter()
+        .find(|p| p.key == current)
+        .map(|p| p.description)
+        .unwrap_or(settings::CUSTOM_DESCRIPTION);
+    y += paragraph(p, x, y, w, desc, small, 1.32, perf::COPY) + 7.0;
+
+    // ---- Live Environment: Time of Day & Weather ----
+    let env_h = 80.0;
+    let time_rect = Rect::new(x, y, col_w, env_h);
+    let weather_rect = if cols == 2 {
+        Rect::new(x + col_w + col_gap, y, col_w, env_h)
+    } else {
+        Rect::new(x, y + env_h + 7.0, col_w, env_h)
+    };
+    draw_time_card(p, c, time_rect, clip, display_stack, body_stack);
+    draw_weather_card(p, c, weather_rect, clip, display_stack, body_stack);
+    y = weather_rect.bottom() + 7.0;
+
+    // ---- Render resolution slider (interactive) ----
     let pct = (c.settings.performance.resolution_scale * 100.0).round() as i64;
     c.fmt.clear();
     let _ = write!(c.fmt, "{pct}%");
-    let out = std::mem::take(c.fmt);
-    let lb = p.text.baseline(body, y, lh_normal);
-    p.text(x, lb, "Render resolution ", body, perf::INK);
-    let ow = p.text_width(&out, body);
-    p.text(x + w - ow, lb, &out, body, accent);
-    *c.fmt = out;
-    y += body.size * lh_normal + 12.0;
-    let idx = c.hit(Rect::new(x, y, w, 16.0), Action::MapPane, false);
-    let _ = idx;
-    y += range_input(p, x, y, w, ((c.settings.performance.resolution_scale - 0.5) / 0.5) as f32, accent, false);
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Lower resolution draws fewer pixels. The menus stay sharp.", small, 1.5, perf::COPY);
-    for (key, label, _) in settings::GRAPHICS_OPTIONS {
-        y += 16.0;
+    let readout = std::mem::take(c.fmt);
+    let res_h = 40.0;
+    let res_r = Rect::new(x, y, w, res_h);
+    p.rect(res_r, rgba(15, 29, 41, 0.85));
+    p.border(res_r, [1.0; 4], rgba(101, 114, 124, 0.55));
+    let lb = p.text.baseline(body, res_r.y + 4.0, 1.2);
+    p.text(res_r.x + 12.0, lb, "Render resolution", body, perf::INK);
+    let rw = p.text_width(&readout, body);
+    p.text(res_r.right() - 12.0 - rw, lb, &readout, body, perf::ACCENT);
+    *c.fmt = readout;
+    let sr = Rect::new(res_r.x + 12.0, res_r.y + 20.0, res_r.w - 24.0, 16.0);
+    let sidx = c.hit_clipped(sr, clip, Action::ResScale, true);
+    range_input(p, sr.x, sr.y, sr.w, ((c.settings.performance.resolution_scale - 0.5) / 0.5) as f32, perf::ACCENT, c.focused(sidx));
+    y += res_h + 6.0;
+
+    // ---- Core Graphics Options (9 rows + Show FPS = 10 items in 2-col grid) ----
+    let row_h = 30.0;
+    let row_gap = 5.0;
+    let mut items: Vec<(&str, &str, bool, Option<ApplyMode>, Action)> = Vec::with_capacity(10);
+    for &(key, label, _) in settings::GRAPHICS_OPTIONS {
         let v = c.settings.performance.get(key);
-        let pressed = v == "on" || v == "high" || v == "smaa" || v == "native" || v == "hyper";
-        y += toggle_row(p, c, x, y, w, label, settings::option_label(v), pressed, Action::Option(key), body, accent);
-        y += 8.0 - 8.0;
-        // (native) what the row changes at once and what waits for a restart.
-        if let Some(note) = settings::option_note(key) {
-            y += 8.0;
-            y += paragraph(p, x, y, w, note, small, 1.5, perf::COPY);
-        }
+        let pressed = matches!(v, "on" | "high" | "smaa" | "native" | "hyper");
+        let mode = match key {
+            "lighting" | "antialiasing" => Some(ApplyMode::Restart),
+            "shadows" | "reflections" | "postEffects" => Some(ApplyMode::Live),
+            _ => None,
+        };
+        items.push((label, settings::option_label(v), pressed, mode, Action::Option(key)));
     }
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Hyper real, High, Medium and Low change these together. Turn any one down on its own for a custom mix.", small, 1.5, perf::COPY);
-    y += paragraph(
-        p,
-        x,
-        y,
-        w,
-        "Resolution cap: the most pixels the game draws on a large display; above it the picture is stretched to fit. Anti-aliasing: SMAA, the lighter FXAA, or off; a change applies the next time the game starts.",
-        small,
-        1.5,
-        perf::COPY,
-    );
-    y += 16.0;
     let fps = c.settings.performance.show_fps;
-    y += toggle_row(p, c, x, y, w, "Show FPS", if fps { "On" } else { "Off" }, fps, Action::Fps, body, accent);
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Saved on this device and applied in the city.", small, 1.5, perf::COPY);
-    y += 22.0;
-    p.rect(Rect::new(x, y, w, 1.0), perf::RULE);
-    y += 1.0 + 28.0;
-    y - top
+    items.push(("Show FPS", if fps { "On" } else { "Off" }, fps, Some(ApplyMode::Live), Action::Fps));
+
+    let rows_n = items.len().div_ceil(cols);
+    for (i, (label, val, pressed, mode, action)) in items.into_iter().enumerate() {
+        let col = i % cols;
+        let row = i / cols;
+        let rx = x + col as f32 * (col_w + col_gap);
+        let ry = y + row as f32 * (row_h + row_gap);
+        compact_toggle_row(p, c, Rect::new(rx, ry, col_w, row_h), clip, label, val, pressed, mode, action, body_stack, display_stack);
+    }
+    y += rows_n as f32 * (row_h + row_gap);
+    y
 }
 
-/// (native) The World block both menus share, after Graphics: what the city
-/// is built with, not how it is drawn (no preset touches it). Returns its height.
-fn world_block(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, stack: Stack) -> f32 {
-    let body = st(stack, 400, perf::BUTTON_SIZE);
-    let small = st(stack, 400, perf::SMALL_SIZE);
-    let h3 = st(stack, 400, perf::H3_SIZE);
-    let lh_normal = 1.33;
-    let mut y = top;
-    let b = p.text.baseline(h3, y, lh_normal);
-    p.text(x, b, "World", h3, perf::INK);
-    y += h3.size * lh_normal + 14.0;
-    for (key, label, _) in settings::WORLD_OPTIONS {
-        let v = c.settings.world.get(key);
-        y += toggle_row(p, c, x, y, w, label, settings::option_label(v), v != "off", Action::World(key), body, perf::ACCENT);
-        if let Some(note) = settings::option_note(key) {
-            y += 8.0;
-            y += paragraph(p, x, y, w, note, small, 1.5, perf::COPY);
+fn draw_time_card(p: &mut Painter, c: &mut Ctx, r: Rect, clip: Rect, display_stack: Stack, body_stack: Stack) {
+    let compact = r.w < 380.0;
+    let label_st = st(body_stack, 500, 12.5);
+    let val_st = st(display_stack, 600, if compact { 11.0 } else { 12.0 }).tracking(0.06).upper();
+    let chip_st = st(display_stack, 600, if compact { 8.8 } else { 9.8 }).tracking(0.05).upper();
+    p.rect(r, rgba(15, 29, 41, 0.90));
+    p.border(r, [1.0; 4], rgba(101, 114, 124, 0.65));
+    p.rect(Rect::new(r.x, r.y, 3.0, r.h), hud::OK.fade(0.75));
+
+    let top = r.y + 6.0;
+    let lb = p.text.baseline(label_st, top, 1.2);
+    p.text(r.x + 12.0, lb, "Time of day", label_st, perf::INK);
+    let readout = c.settings.features.format_time();
+    let rw = p.text_width(&readout, val_st);
+    p.text(r.right() - 10.0 - rw, lb, &readout, val_st, perf::ACCENT);
+    status_badge(p, r.right() - 10.0 - rw - 6.0, top, ApplyMode::Live, display_stack);
+
+    let sr = Rect::new(r.x + 12.0, r.y + 27.0, r.w - 24.0, 16.0);
+    let idx = c.hit_clipped(sr, clip, Action::TimeSlider, true);
+    let hour = c.settings.features.time_of_day.unwrap_or(12.0);
+    range_input(p, sr.x, sr.y, sr.w, (hour / 23.5) as f32, perf::ACCENT, c.focused(idx));
+
+    // Quick-pick time chips along the bottom of the card.
+    let mut cx = r.x + 12.0;
+    let cy = r.y + 51.0;
+    let ch = 21.0;
+    let pad_chip = if compact { 6.0 } else { 10.0 };
+    let gap_chip = if compact { 3.0 } else { 4.0 };
+    for (i, &(label, h, live)) in settings::TIME_CHIPS.iter().enumerate() {
+        let tw = p.text_width(label, chip_st);
+        let cw = tw + pad_chip;
+        if cx + cw > r.right() - 8.0 {
+            break;
+        }
+        let cr = Rect::new(cx, cy, cw, ch);
+        let cidx = c.hit_clipped(cr, clip, Action::TimeChip(i), true);
+        let active = if live {
+            c.settings.features.live_sf_time == Some(true)
+        } else {
+            c.settings.features.live_sf_time != Some(true) && c.settings.features.time_of_day == h
+        };
+        let hv = c.focused(cidx) || c.hover(cidx) > 0.35;
+        p.rect(cr, if active { rgba(226, 173, 97, 0.18) } else { rgba(8, 17, 26, 0.85) });
+        p.border(cr, [1.0; 4], if active || hv { perf::ACCENT } else { rgba(101, 114, 124, 0.5) });
+        let cb = p.text.baseline(chip_st, cr.y + (ch - chip_st.size * 1.1) * 0.5, 1.1);
+        p.text(cr.x + pad_chip * 0.5, cb, label, chip_st, if active { perf::ACCENT } else { pause::MUTED });
+        cx += cw + gap_chip;
+    }
+}
+
+fn draw_weather_card(p: &mut Painter, c: &mut Ctx, r: Rect, clip: Rect, display_stack: Stack, body_stack: Stack) {
+    let label_st = st(body_stack, 500, 12.5);
+    let val_st = st(display_stack, 600, 12.0).tracking(0.08).upper();
+    let small = st(body_stack, 400, 10.2);
+    p.rect(r, rgba(15, 29, 41, 0.90));
+    p.border(r, [1.0; 4], rgba(101, 114, 124, 0.65));
+    p.rect(Rect::new(r.x, r.y, 3.0, r.h), hud::OK.fade(0.75));
+
+    let top = r.y + 6.0;
+    let lb = p.text.baseline(label_st, top, 1.2);
+    p.text(r.x + 12.0, lb, "Weather", label_st, perf::INK);
+    let readout = c.settings.features.format_weather();
+    let rw = p.text_width(readout, val_st);
+    p.text(r.right() - 10.0 - rw, lb, readout, val_st, perf::ACCENT);
+    status_badge(p, r.right() - 10.0 - rw - 6.0, top, ApplyMode::Live, display_stack);
+
+    // Compact `<` [ Value ] `>` weather selector bar.
+    let bar_y = r.y + 28.0;
+    let bar_h = 24.0;
+    let btn_w = 28.0;
+    let prev_r = Rect::new(r.x + 12.0, bar_y, btn_w, bar_h);
+    let next_r = Rect::new(r.right() - 12.0 - btn_w, bar_y, btn_w, bar_h);
+    let mid_r = Rect::new(prev_r.right() + 4.0, bar_y, (next_r.x - prev_r.right() - 8.0).max(40.0), bar_h);
+    let arrow_st = st(body_stack, 600, 14.0);
+    for (br, sym, act) in [(prev_r, "<", Action::WeatherPrev), (next_r, ">", Action::WeatherNext)] {
+        let idx = c.hit_clipped(br, clip, act, true);
+        let hv = c.focused(idx) || c.hover(idx) > 0.35;
+        p.rect(br, if hv { rgba(226, 173, 97, 0.16) } else { perf::BUTTON_BG });
+        p.border(br, [1.0; 4], if hv { perf::ACCENT } else { perf::BUTTON_BORDER });
+        let sw = p.text_width(sym, arrow_st);
+        let sb = p.text.baseline(arrow_st, br.y + (bar_h - arrow_st.size * 1.1) * 0.5, 1.1);
+        p.text(br.x + (br.w - sw) * 0.5, sb, sym, arrow_st, if hv { perf::ACCENT } else { perf::INK });
+    }
+    let mid_idx = c.hit_clipped(mid_r, clip, Action::WeatherNext, true);
+    let mid_hv = c.focused(mid_idx) || c.hover(mid_idx) > 0.35;
+    p.rect(mid_r, rgba(8, 17, 26, 0.85));
+    p.border(mid_r, [1.0; 4], if mid_hv { perf::ACCENT } else { rgba(101, 114, 124, 0.5) });
+    let mw = p.text_width(readout, val_st);
+    let mb = p.text.baseline(val_st, mid_r.y + (bar_h - val_st.size * 1.1) * 0.5, 1.1);
+    p.text(mid_r.x + (mid_r.w - mw) * 0.5, mb, readout, val_st, perf::INK);
+
+    let nb = p.text.baseline(small, r.y + 59.0, 1.2);
+    p.text(r.x + 12.0, nb, "Changes sky, clouds, rain and puddles live.", small, pause::MUTED);
+}
+
+/// Compact 1-line toggle row for Core Graphics options.
+#[allow(clippy::too_many_arguments)]
+fn compact_toggle_row(
+    p: &mut Painter,
+    c: &mut Ctx,
+    r: Rect,
+    clip: Rect,
+    label: &str,
+    value: &str,
+    pressed: bool,
+    mode: Option<ApplyMode>,
+    action: Action,
+    body_stack: Stack,
+    display_stack: Stack,
+) {
+    let body = st(body_stack, 400, 12.5);
+    let val_st = st(display_stack, 600, 11.5).tracking(0.08).upper();
+    let idx = c.hit_clipped(r, clip, action, true);
+    let hv = c.focused(idx) || c.hover(idx) > 0.35;
+    p.rect(r, if hv { rgba(28, 48, 64, 0.95) } else { perf::BUTTON_BG });
+    p.border(r, [1.0; 4], if hv || pressed { perf::ACCENT } else { perf::BUTTON_BORDER });
+    if pressed {
+        p.rect(Rect::new(r.x, r.y, 2.0, r.h), perf::ACCENT);
+    }
+    let lb = p.text.baseline(body, r.y + (r.h - body.size * 1.2) * 0.5, 1.2);
+    p.text(r.x + 11.0, lb, label, body, if pressed || hv { perf::INK } else { pause::MUTED });
+    let vw = p.text_width(value, val_st);
+    let vb = p.text.baseline(val_st, r.y + (r.h - val_st.size * 1.15) * 0.5, 1.15);
+    p.text(r.right() - 11.0 - vw, vb, value, val_st, if pressed { perf::ACCENT } else { perf::INK });
+    if let Some(m) = mode {
+        status_badge(p, r.right() - 11.0 - vw - 8.0, r.y + (r.h - 16.0) * 0.5, m, display_stack);
+    }
+}
+
+/// Feature tabs (`Lighting`, `World`, `Nature`, `Life`).
+#[allow(clippy::too_many_arguments)]
+fn settings_tab_features(
+    p: &mut Painter,
+    c: &mut Ctx,
+    cat: SettingsCategory,
+    x: f32,
+    y: f32,
+    col_w: f32,
+    cols: usize,
+    col_gap: f32,
+    clip: Rect,
+    display_stack: Stack,
+    body_stack: Stack,
+) -> f32 {
+    let tier = c.settings.performance.lighting.as_str();
+    let card_h = 74.0;
+    let row_gap = 8.0;
+    let mut cards: Vec<(&str, &str, bool, ApplyMode, &str, Action)> = Vec::new();
+    if cat == SettingsCategory::World {
+        let v = c.settings.world.structures.as_str();
+        cards.push((
+            "Grade-separated roads",
+            settings::option_label(v),
+            v != "off",
+            ApplyMode::Restart,
+            "Freeways, ramps, road bridges and tunnel bores (multiplayer-synced).",
+            Action::World("structures"),
+        ));
+    }
+    for spec in settings::FEATURE_SPECS.iter().filter(|s| s.category == cat) {
+        if spec.key == "beaverHouse" {
+            let v = c.settings.features.effective_beaver_house(c.play_defaults);
+            cards.push((spec.label, settings::option_label(v), v != "off", spec.apply, spec.note, Action::Feature(spec.key)));
+        } else {
+            let on = c.settings.features.effective_bool(spec.key, tier, c.play_defaults);
+            cards.push((spec.label, if on { "On" } else { "Off" }, on, spec.apply, spec.note, Action::Feature(spec.key)));
         }
     }
-    y += 22.0;
-    p.rect(Rect::new(x, y, w, 1.0), perf::RULE);
-    y += 1.0 + 28.0;
-    y - top
+    let rows_n = cards.len().div_ceil(cols);
+    for (i, (label, val, active, apply, note, action)) in cards.into_iter().enumerate() {
+        let col = i % cols;
+        let row = i / cols;
+        let r = Rect::new(x + col as f32 * (col_w + col_gap), y + row as f32 * (card_h + row_gap), col_w, card_h);
+        feature_card(p, c, r, clip, label, val, active, apply, note, action, display_stack, body_stack);
+    }
+    y + rows_n as f32 * (card_h + row_gap)
 }
 
-fn button_box(p: &mut Painter, r: Rect, pressed: bool, accent: Color) {
-    p.rect(r, perf::BUTTON_BG);
-    p.border(r, [1.0; 4], if pressed { accent } else { perf::BUTTON_BORDER });
-}
-
-/// `.performance-settings__row.performance-settings__toggle`.
+/// Tab 6: Audio & Input (2-column split on wide screens, stacked on narrow).
 #[allow(clippy::too_many_arguments)]
-fn toggle_row(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, value: &str, pressed: bool, action: Action, body: TextStyle, accent: Color) -> f32 {
-    let lh = 1.33;
-    let h = 22.0 + body.size * lh + 2.0;
-    let r = Rect::new(x, y, w, h);
-    let idx = c.hit(r, action, true);
-    button_box(p, r, pressed || c.focused(idx), accent);
-    let b = p.text.baseline(body, y + 12.0, lh);
-    let col = if pressed { accent } else { perf::INK };
-    p.text(x + 15.0, b, label, body, col);
-    let vs = TextStyle { weight: 500, ..body };
+fn settings_tab_audio_input(
+    p: &mut Painter,
+    c: &mut Ctx,
+    x: f32,
+    y: f32,
+    _w: f32,
+    col_w: f32,
+    cols: usize,
+    col_gap: f32,
+    clip: Rect,
+    display_stack: Stack,
+    body_stack: Stack,
+) -> f32 {
+    let sec_st = st(display_stack, 600, 12.0).tracking(0.12).upper();
+    // Left column: Audio
+    let mut ly = y + 2.0;
+    let lb = p.text.baseline(sec_st, ly, 1.2);
+    p.text(x, lb, "Audio", sec_st, perf::INK);
+    status_badge(p, x + col_w, ly, ApplyMode::Live, display_stack);
+    ly += 22.0;
+
+    let vol = c.settings.audio_volume;
+    let vol_text = settings::format_audio_volume(vol);
+    ly += settings_slider_card(p, c, Rect::new(x, ly, col_w, 50.0), clip, "Master volume", "", &vol_text, vol as f32, Action::Volume, display_stack, body_stack) + 6.0;
+    for &(key, label, note) in settings::AUDIO_MIX_CATEGORIES {
+        let v = c.settings.audio_mix.get(key);
+        let readout = settings::format_audio_volume(v);
+        ly += settings_slider_card(p, c, Rect::new(x, ly, col_w, 60.0), clip, label, note, &readout, v as f32, Action::Mix(key), display_stack, body_stack) + 6.0;
+    }
+
+    // Right column: Controls & Interface
+    let (rx, mut ry) = if cols == 2 { (x + col_w + col_gap, y + 2.0) } else { (x, ly + 8.0) };
+    let rb = p.text.baseline(sec_st, ry, 1.2);
+    p.text(rx, rb, "Controls & Interface", sec_st, perf::INK);
+    status_badge(p, rx + col_w, ry, ApplyMode::Live, display_stack);
+    ry += 22.0;
+
+    for &(key, label) in settings::INPUT_SLIDERS {
+        let v = c.settings.input.value(key);
+        let rg = settings::InputSettings::range(key);
+        c.fmt.clear();
+        let _ = write!(c.fmt, "{v:.2}\u{d7}");
+        let readout = std::mem::take(c.fmt);
+        let frac = ((v - rg.min) / (rg.max - rg.min)) as f32;
+        ry += settings_slider_card(p, c, Rect::new(rx, ry, col_w, 50.0), clip, label, "", &readout, frac, Action::Slider(key), display_stack, body_stack) + 6.0;
+        *c.fmt = readout;
+    }
+    let inv = c.settings.input.invert_y;
+    compact_toggle_row(p, c, Rect::new(rx, ry, col_w, 36.0), clip, "Invert look Y", if inv { "On" } else { "Off" }, inv, Some(ApplyMode::Live), Action::InvertY, body_stack, display_stack);
+    ry += 42.0;
+    let mot = c.settings.background_motion;
+    compact_toggle_row(p, c, Rect::new(rx, ry, col_w, 36.0), clip, "Title map motion", if mot { "On" } else { "Off" }, mot, Some(ApplyMode::Live), Action::Motion, body_stack, display_stack);
+    ry += 42.0;
+
+    ly.max(ry)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settings_slider_card(
+    p: &mut Painter,
+    c: &mut Ctx,
+    r: Rect,
+    clip: Rect,
+    label: &str,
+    note: &str,
+    readout: &str,
+    frac: f32,
+    action: Action,
+    display_stack: Stack,
+    body_stack: Stack,
+) -> f32 {
+    let ls = st(body_stack, 500, 12.5);
+    let vs = st(display_stack, 600, 11.5).tracking(0.08).upper();
+    let ns = st(body_stack, 400, 10.5);
+    p.rect(r, rgba(15, 29, 41, 0.88));
+    p.border(r, [1.0; 4], rgba(101, 114, 124, 0.55));
+    let lb = p.text.baseline(ls, r.y + 7.0, 1.2);
+    p.text(r.x + 12.0, lb, label, ls, perf::INK);
+    let rw = p.text_width(readout, vs);
+    p.text(r.right() - 12.0 - rw, lb, readout, vs, perf::ACCENT);
+    let sy = if note.is_empty() {
+        r.y + 27.0
+    } else {
+        let nb = p.text.baseline(ns, r.y + 22.0, 1.15);
+        p.text(r.x + 12.0, nb, note, ns, pause::MUTED);
+        r.y + 39.0
+    };
+    let sr = Rect::new(r.x + 12.0, sy, r.w - 24.0, 16.0);
+    let idx = c.hit_clipped(sr, clip, action, true);
+    range_input(p, sr.x, sr.y, sr.w, frac, perf::ACCENT, c.focused(idx));
+    r.h
+}
+
+/// Tab 7: Experimental toggles with honest Apple Metal / hardware caution banner.
+#[allow(clippy::too_many_arguments)]
+fn settings_tab_experimental(
+    p: &mut Painter,
+    c: &mut Ctx,
+    x: f32,
+    mut y: f32,
+    w: f32,
+    col_w: f32,
+    cols: usize,
+    col_gap: f32,
+    clip: Rect,
+    display_stack: Stack,
+    body_stack: Stack,
+) -> f32 {
+    let warn_h = 46.0;
+    let wr = Rect::new(x, y, w, warn_h);
+    p.rect(wr, rgba(255, 143, 117, 0.10));
+    p.border(wr, [1.0; 4], rgba(255, 143, 117, 0.45));
+    p.rect(Rect::new(wr.x, wr.y, 3.0, wr.h), hud::DANGER);
+    let ws = st(body_stack, 500, 11.5);
+    paragraph(
+        p,
+        wr.x + 14.0,
+        wr.y + 8.0,
+        wr.w - 26.0,
+        "Apple Metal & hardware caution: these toggles require experimental ray queries, multi-draw indirect count, or have known shader/visual caveats on macOS Metal. Every preset leaves them off.",
+        ws,
+        1.35,
+        rgba(255, 210, 198, 0.94),
+    );
+    y += warn_h + 10.0;
+    settings_tab_features(p, c, SettingsCategory::Experimental, x, y, col_w, cols, col_gap, clip, display_stack, body_stack)
+}
+
+/// One feature-group card: label, live/restart/caution badge, active value, and description.
+#[allow(clippy::too_many_arguments)]
+fn feature_card(
+    p: &mut Painter,
+    c: &mut Ctx,
+    r: Rect,
+    clip: Rect,
+    label: &str,
+    value: &str,
+    active: bool,
+    apply: ApplyMode,
+    note: &str,
+    action: Action,
+    display_stack: Stack,
+    body_stack: Stack,
+) {
+    let idx = c.hit_clipped(r, clip, action, true);
+    let hv = c.focused(idx) || c.hover(idx) > 0.35;
+    let exp = apply == ApplyMode::Experimental;
+    let accent = if exp { hud::DANGER } else { perf::ACCENT };
+    let bg = if active {
+        if exp { rgba(255, 143, 117, 0.11) } else { rgba(24, 42, 56, 0.95) }
+    } else if hv {
+        rgba(24, 42, 56, 0.85)
+    } else {
+        rgba(15, 29, 41, 0.88)
+    };
+    let border = if hv || active { accent } else { rgba(101, 114, 124, 0.6) };
+    p.rect(r, bg);
+    p.border(r, [1.0; 4], border);
+    if active {
+        p.rect(Rect::new(r.x, r.y, 3.0, r.h), accent);
+    }
+
+    let ls = st(body_stack, 500, 13.0);
+    let vs = st(display_stack, 600, 11.5).tracking(0.09).upper();
+    let ns = st(body_stack, 400, 11.0);
+    let top = r.y + 9.0;
+    let lb = p.text.baseline(ls, top, 1.2);
+    p.text(r.x + 12.0, lb, label, ls, if active || hv { perf::INK } else { pause::MUTED });
+
     let vw = p.text_width(value, vs);
-    p.text(x + w - 15.0 - vw, b, value, vs, col);
-    h
+    let vb = p.text.baseline(vs, top + 1.0, 1.15);
+    p.text(r.right() - 12.0 - vw, vb, value, vs, if active { accent } else { pause::MUTED });
+    status_badge(p, r.right() - 12.0 - vw - 8.0, top, apply, display_stack);
+
+    paragraph(p, r.x + 12.0, r.y + 32.0, r.w - 24.0, note, ns, 1.32, theme::hex(0x9fb0bd));
 }
 
 fn loading_stage_height(_p: &mut Painter, c: &Ctx) -> f32 {
@@ -930,7 +1434,11 @@ fn pause_screen(p: &mut Painter, c: &mut Ctx) {
     let foot_y = h - ey - foot_h;
     // Body: pages and the action rail.
     let body = Rect::new(x0, y, cw, foot_y - gap - y);
-    let rail_w = if c.pause_tab == PauseTab::Map { c.len(pause::RAIL_W) } else { (cw * 1.0 / 2.45).max(260.0) };
+    let rail_w = if matches!(c.pause_tab, PauseTab::Map | PauseTab::Settings) {
+        c.len(pause::RAIL_W).max(220.0)
+    } else {
+        (cw * 1.0 / 2.45).max(260.0)
+    };
     let pages = Rect::new(body.x, body.y, body.w - rail_w - 12.0, body.h);
     p.rect(pages, pause::PAGES_BG);
     p.border(pages, [1.0; 4], pause::PAGES_BORDER);
@@ -945,7 +1453,7 @@ fn pause_screen(p: &mut Painter, c: &mut Ctx) {
     }
     // Action rail tiles.
     let rail = Rect::new(pages.right() + 12.0, body.y, rail_w, body.h);
-    let tiles = [("Resume game", "Return to the city", Action::Resume, true), ("Settings", "Audio, graphics and controls", Action::PauseSettings, false), ("Quit to title", "Leave Earth Online", Action::Quit, false)];
+    let tiles = [("Resume game", "Return to the city", Action::Resume, true), ("Settings", "Quality, audio & controls", Action::PauseSettings, false), ("Quit to title", "Leave Earth Online", Action::Quit, false)];
     let span = st(Stack::PauseCondensed, 650, c.len(pause::TILE_SIZE)).tracking(0.12).upper();
     let small = st(Stack::Pause, 400, 10.0).tracking(0.1).upper();
     let tile_h = 13.0 + span.size * 1.15 + 4.0 + small.size * 1.15 + 12.0 + 2.0;
@@ -970,10 +1478,10 @@ fn pause_screen(p: &mut Painter, c: &mut Ctx) {
         p.text(r.x + 3.0 + 16.0, lb, label, span, pause::INK);
         p.text(r.x + 3.0 + 16.0, sb, sub, small, pause::TILE_SMALL);
         if primary {
-            let arrow = st(Stack::Pause, 400, 22.0);
-            let aw = p.text_width("\u{2192}", arrow);
-            let ab = p.text.baseline(arrow, r.y + (r.h - 22.0 * 1.15) * 0.5, 1.15);
-            p.text(r.right() - 16.0 - aw, ab, "\u{2192}", arrow, pause::ACCENT);
+            let arrow = st(Stack::Pause, 500, 18.0);
+            let aw = p.text_width(">", arrow);
+            let ab = p.text.baseline(arrow, r.y + (r.h - 18.0 * 1.15) * 0.5, 1.15);
+            p.text(r.right() - 16.0 - aw, ab, ">", arrow, pause::ACCENT);
         }
         ty += tile_h + 6.0;
     }
@@ -983,7 +1491,7 @@ fn pause_screen(p: &mut Painter, c: &mut Ctx) {
     let fy = foot_y + 1.0 + 14.0;
     let fgap = c.len(Len::Clamp(theme::px(12.0), theme::vw(2.0), theme::px(35.0)));
     let back_label = if matches!(c.pause_tab, PauseTab::Settings | PauseTab::Quit) { "Back" } else { "Resume" };
-    let items: [(&str, &str, bool); 6] = [("Esc", back_label, true), ("Enter", "Select", true), ("\u{2191}\u{2193}", "Move", true), ("Click", "Waypoint", false), ("Drag", "Pan", false), ("Wheel", "Zoom", false)];
+    let items: [(&str, &str, bool); 6] = [("Esc", back_label, true), ("Enter", "Select", true), ("Arrows", "Move", true), ("Click", "Waypoint", false), ("Drag", "Pan", false), ("Wheel", "Zoom", false)];
     for (k, label, always) in items {
         if !always && c.pause_tab != PauseTab::Map {
             continue;
@@ -1056,83 +1564,10 @@ fn pause_item(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str,
     h + 12.0
 }
 
-/// `.pause-menu__slider` (with `--mix` for the per-category sliders).
-#[allow(clippy::too_many_arguments)]
-fn pause_slider(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, note: &str, readout: &str, frac: f32, action: Action, mix: bool) -> f32 {
-    let ls = st(Stack::Pause, 400, 13.0);
-    let (pad_y, gap, ix) = if mix { (14.0, 10.0, x + 18.0) } else { (20.0, 16.0, x) };
-    let iw = w - (ix - x);
-    let mut yy = y + pad_y;
-    let b = p.text.baseline(ls, yy, 1.15);
-    p.text(ix, b, label, ls, pause::INK);
-    let rw = p.text_width(readout, ls);
-    p.text(ix + iw - rw, b, readout, ls, pause::ACCENT);
-    yy += ls.size * 1.15;
-    if !note.is_empty() {
-        let ns = st(Stack::Pause, 400, 11.0).tracking(0.01);
-        let b = p.text.baseline(ns, yy + 3.0, 1.15);
-        p.text(ix, b, note, ns, theme::hex(0x8ea3b4));
-        yy += 3.0 + 11.0 * 1.15;
-    }
-    yy += gap;
-    let idx = c.hit(Rect::new(ix, yy, iw, 16.0), action, true);
-    yy += range_input(p, ix, yy, iw, frac, pause::ACCENT, c.focused(idx));
-    yy += pad_y;
-    if mix {
-        p.rect(Rect::new(x, y, 2.0, yy - y), pause::SLIDER_RULE);
-    } else {
-        p.rect(Rect::new(x, yy, w, 1.0), pause::SLIDER_RULE);
-    }
-    yy + if mix { 0.0 } else { 1.0 } - y
-}
-
-/// The pause Settings sheet: audio (master and sound effects drive eo-audio; radio and dialogue have nothing to play yet), the shared graphics
-/// and world blocks, controls.
+/// The pause Settings sheet: shares the tabbed Settings shell with Title -> Settings.
 fn pause_settings(p: &mut Painter, c: &mut Ctx, r: Rect) {
-    let screen = [c.vp.w, c.vp.h];
-    p.set_scissor(Some(r), screen);
-    let pad = c.len(pause::SHEET_PAD);
-    let x = r.x + pad;
-    let w = r.w - 2.0 * pad;
-    let mut y = r.y + pad - c.scroll;
-    let eb = st(Stack::Pause, 400, 11.0).tracking(0.17).upper();
-    let b = p.text.baseline(eb, y, 1.15);
-    p.text(x, b, "Make it yours", eb, pause::ACCENT);
-    y += 11.0 * 1.15;
-    let h3 = st(Stack::Pause, 500, c.len(pause::SHEET_H3));
-    let heading = |p: &mut Painter, y: &mut f32, text: &str| {
-        *y += 5.0;
-        let b = p.text.baseline(h3, *y, 1.15);
-        p.text(x, b, text, h3, pause::INK);
-        *y += h3.size * 1.15 + 26.0;
-    };
-    heading(p, &mut y, "Audio");
-    let vol = c.settings.audio_volume;
-    let readout = settings::format_audio_volume(vol);
-    y += pause_slider(p, c, x, y, w, "Master volume", "", &readout, vol as f32, Action::Volume, false);
-    y += paragraph(p, x, y + 14.0, w, "Scales every sound in the city. Remembered next time. (Native build: the city and the menus sound; no radio or voices yet.)", st(Stack::Pause, 400, 14.0), 1.6, pause::MUTED) + 28.0;
-    for (key, label, note) in settings::AUDIO_MIX_CATEGORIES {
-        let v = c.settings.audio_mix.get(key);
-        let readout = settings::format_audio_volume(v);
-        y += pause_slider(p, c, x, y, w, label, note, &readout, v as f32, Action::Mix(key), true);
-    }
-    y += 28.0;
-    y += graphics_block(p, c, x, y, w, Stack::Pause);
-    y += world_block(p, c, x, y, w, Stack::Pause);
-    heading(p, &mut y, "Controls");
-    for (key, label) in settings::INPUT_SLIDERS {
-        let v = c.settings.input.value(key);
-        let rg = settings::InputSettings::range(key);
-        c.fmt.clear();
-        let _ = write!(c.fmt, "{v:.2}\u{d7}");
-        let out = std::mem::take(c.fmt);
-        y += pause_slider(p, c, x, y, w, label, "", &out, ((v - rg.min) / (rg.max - rg.min)) as f32, Action::Slider(key), false);
-        *c.fmt = out;
-    }
-    let inv = c.settings.input.invert_y;
-    y += pause_item(p, c, x, y, w, "Invert look Y", if inv { "On" } else { "Off" }, Action::InvertY, false);
-    pause_item(p, c, x, y, w, "Back", "Esc", Action::Back, false);
-    p.set_scissor(None, screen);
+    let pad = c.len(Len::Clamp(theme::px(16.0), theme::vw(1.6), theme::px(28.0)));
+    settings_shell(p, c, r, pad, true, Stack::PauseCondensed, Stack::Pause);
 }
 
 /// The Map tab: the city map image, the location plate, tools, legend.

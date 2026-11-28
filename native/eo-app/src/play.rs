@@ -146,10 +146,17 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
     if !raw.iter().any(|a| a == "--play") {
         return None;
     }
-    Some(parse_full(&raw).and_then(|(args, opts, globals)| {
+    Some(parse_full(&raw).and_then(|(mut args, opts, globals)| {
+        let settings_apply = !opts.bench && !raw.iter().any(|a| a == "--no-settings-apply");
         globals.apply();
+        if settings_apply {
+            if let Some(p) = eo_ui::settings::default_path() {
+                let stored = eo_ui::settings::Settings::load(&p);
+                crate::ui::apply_play_settings(&stored, &raw, &mut args);
+            }
+        }
         eo_kit::typology::set_detail(args.kit_detail);
-        if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, process_start) }
+        if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
 }
 
@@ -292,7 +299,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
-            "--play" => {}
+            "--play" | "--ui" | "--no-settings-apply" => {}
             "--vehicle" => o.vehicle.model = VehicleModel::parse(&val()?)?,
             "--cargo-kg" => o.vehicle.cargo_kg = val()?.parse()?,
             "--occupants-kg" => o.vehicle.occupants_kg = val()?.parse()?,
@@ -1455,6 +1462,13 @@ mod window {
         car_access: crate::car_access::CarAccess,
         world: World,
         args: Args,
+        cli_raw: Vec<String>,
+        settings_apply: bool,
+        paused: bool,
+        ui_input: eo_ui::Input,
+        ui_mouse_down: bool,
+        last_time_pref: (Option<f64>, Option<bool>),
+        last_weather_pref: Option<String>,
         gfx: Option<Gfx>,
         /// photo mode (P), None with `--no-photo-mode`.
         photo: Option<crate::photo::PhotoMode>,
@@ -1477,7 +1491,7 @@ mod window {
         process_start: Instant,
     }
 
-    pub fn run(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
+    pub fn run(args: &Args, opts: &PlayOpts, cli_raw: &[String], settings_apply: bool, process_start: Instant) -> Result<()> {
         let saved = opts.physics_location.as_deref().map(trace::Location::load).transpose()?;
         let mut resolved = args.clone();
         if let Some(loc) = &saved { loc.apply_world(&mut resolved)?; }
@@ -1535,6 +1549,13 @@ mod window {
             car_access: Default::default(),
             world,
             args: args.clone(),
+            cli_raw: cli_raw.to_vec(),
+            settings_apply,
+            paused: false,
+            ui_input: eo_ui::Input::default(),
+            ui_mouse_down: false,
+            last_time_pref: (None, None),
+            last_weather_pref: None,
             gfx: None,
             photo: crate::photo::enabled().then(|| crate::photo::PhotoMode::new(false, args.time_of_day)),
             cw,
@@ -1572,6 +1593,10 @@ mod window {
             let format = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(caps.formats[0]);
             let mut config = surface.get_default_config(&ctx.adapter, size.width.max(1), size.height.max(1)).ok_or_else(|| anyhow!("surface unsupported by adapter"))?;
             config.format = format;
+            let plain = format.remove_srgb_suffix();
+            if plain != format {
+                config.view_formats = vec![plain];
+            }
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
             let (renderer, base) = make_renderer(&ctx, &self.world, &self.args, format, false)?;
@@ -1581,10 +1606,79 @@ mod window {
             let agents = crate::agents::AgentRuntime::start(&self.world, &self.args, [p.x, p.z, self.player.yaw]); // agents
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
-            let audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device); // audio
+            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device); // audio
+            if self.settings_apply {
+                if let Some(path) = eo_ui::settings::default_path() {
+                    let s = eo_ui::settings::Settings::load(&path);
+                    audio.set_volume(&s);
+                    self.map.settings = eo_player::input::InputSettings {
+                        look_x: s.input.look_x,
+                        look_y: s.input.look_y,
+                        aim_multiplier: s.input.aim_multiplier,
+                        invert_y: s.input.invert_y,
+                    };
+                    self.last_time_pref = (s.features.time_of_day, s.features.live_sf_time);
+                    self.last_weather_pref = s.features.weather.clone();
+                }
+            }
             let fade = crate::fade::Fade::new(&ctx.device, format);
             self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade });
             Ok(())
+        }
+
+        fn ensure_ui(&mut self) {
+            let Some(g) = self.gfx.as_mut() else { return };
+            if g.ui.is_some() {
+                return;
+            }
+            let land = eo_data::LandCover::load(&self.world.paths).ok();
+            let path = self.settings_apply.then(eo_ui::settings::default_path).flatten();
+            let mut u = eo_ui::Ui::new(
+                &g.ctx.device,
+                &g.ctx.queue,
+                Some(&self.world.paths.repo_root),
+                path,
+                Some(eo_ui::MapInputs {
+                    city: &self.world.city,
+                    land: land.as_ref(),
+                    tunnels: self.args.structures.is_some_and(|o| o.tunnels),
+                    backdrop_centre: crate::bench::spawn(),
+                }),
+            );
+            u.play_defaults = true;
+            if u.settings.features.is_empty()
+                && u.settings.performance.lighting == eo_ui::settings::DEFAULT_LIGHTING_LEVEL
+                && u.settings.world.structures == "off"
+            {
+                u.settings.performance.lighting = self.args.quality.name().into();
+                u.settings.world.structures = match self.args.structures {
+                    Some(s) if s.tunnels => "tunnels",
+                    Some(_) => "on",
+                    None => "off",
+                }
+                .into();
+            }
+            u.capture_startup();
+            self.last_time_pref = (u.settings.features.time_of_day, u.settings.features.live_sf_time);
+            self.last_weather_pref = u.settings.features.weather.clone();
+            u.set_screen(eo_ui::Screen::Hud);
+            g.ui = Some(u);
+        }
+
+        fn open_pause(&mut self) {
+            self.paused = true;
+            self.set_looking(false);
+            self.raw.direction_pressed = false;
+            self.raw.held.clear();
+            self.interact_requested = false;
+            self.vehicle_toggle_requested = false;
+            self.ui_input = eo_ui::Input::default();
+            self.ui_mouse_down = false;
+            self.ensure_ui();
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.photo = None;
+                u.set_screen(eo_ui::Screen::Pause);
+            }
         }
 
         fn set_looking(&mut self, on: bool) {
@@ -1599,7 +1693,7 @@ mod window {
             }
         }
 
-        fn redraw(&mut self) {
+        fn redraw(&mut self, el: &ActiveEventLoop) {
             let now = Instant::now();
             let dt = (now - self.last).as_secs_f64().min(0.1);
             self.last = now;
@@ -1607,9 +1701,10 @@ mod window {
             // Player: input, fixed steps, collision streaming, camera.
             let t0 = Instant::now();
             let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
-            // photo mode freezes the player's input and the local world (time stands still: the door too).
-            let wdt = if photo_on { 0.0 } else { dt };
-            if !photo_on {
+            // photo mode and Pause menu freeze the player's input and the local world.
+            let frozen = photo_on || self.paused;
+            let wdt = if frozen { 0.0 } else { dt };
+            if !frozen {
                 let frame = self.map.resolve(&mut self.raw, dt, false);
                 let interact = std::mem::take(&mut self.interact_requested)
                     || frame.tapped(eo_player::input::Action::Interact);
@@ -1718,7 +1813,6 @@ mod window {
             g.agents.set_traffic_obstacle(&self.player, &self.cw);
             let direction = cam.forward();
             g.agents.pump(&g.ctx, &g.renderer, [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))], wdt);
-            g.audio.frame(crate::audio::FrameIn::player(&view, dt, &self.player, &self.cw, &mut g.agents, &g.renderer, &self.world.elevation)); // audio
             g.renderer.update(&g.ctx.queue, &cam);
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             let (attach, resolve) = match &g.targets.msaa {
@@ -1726,21 +1820,71 @@ mod window {
                 None => (&tv, None),
             };
             g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, None);
-            if !photo_on {
+            if !photo_on && !self.paused {
                 g.fade.draw(&mut enc, &tv, self.player.lift_fade()); // a landmark lift ride (photo mode's free camera is not faded)
             }
-            if let (Some(ph), true) = (self.photo.as_ref(), photo_on) {
+            let plain_format = g.config.format.remove_srgb_suffix();
+            let use_plain = g.config.view_formats.contains(&plain_format);
+            let ui_format = if use_plain { plain_format } else { g.config.format };
+            let mut ui_event = None;
+            let mut ui_cues = 0u32;
+            if self.paused {
+                if let Some(ui) = g.ui.as_mut() {
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    ui.photo = None;
+                    ui.hud.player = [pos.x as f32, pos.z as f32];
+                    ui.hud.heading = self.player.yaw as f32;
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    let input = std::mem::take(&mut self.ui_input);
+                    ui_event = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
+                    self.ui_input.mouse = input.mouse;
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                    ui_cues = ui.take_cues();
+                    if ui_event == Some(eo_ui::Event::SettingsChanged) {
+                        g.audio.set_volume(&ui.settings);
+                        self.map.settings = eo_player::input::InputSettings {
+                            look_x: ui.settings.input.look_x,
+                            look_y: ui.settings.input.look_y,
+                            aim_multiplier: ui.settings.input.aim_multiplier,
+                            invert_y: ui.settings.input.invert_y,
+                        };
+                        if self.settings_apply {
+                            crate::ui::apply_live_settings(
+                                &self.cli_raw,
+                                &self.args,
+                                &ui.settings,
+                                &mut g.renderer,
+                                &g.ctx.device,
+                                true,
+                                &mut self.last_time_pref,
+                                &mut self.last_weather_pref,
+                            );
+                        }
+                    }
+                }
+            } else if let (Some(ph), true) = (self.photo.as_ref(), photo_on) {
                 // the photo panel over the picture (never in a saved photo).
                 let ui = g.ui.get_or_insert_with(|| {
                     let mut u = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&self.world.paths.repo_root), None, None);
                     u.set_screen(eo_ui::Screen::Hud);
                     u
                 });
+                ui.set_screen(eo_ui::Screen::Hud);
                 ui.photo = Some(ph.panel(aspect));
                 ui.set_time(self.process_start.elapsed().as_secs_f64());
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                 ui.draw(&g.ctx.device, &mut enc, &tv, g.config.format, None);
             }
+            let mut audio_in = crate::audio::FrameIn::player(&view, dt, &self.player, &self.cw, &mut g.agents, &g.renderer, &self.world.elevation);
+            if self.paused {
+                audio_in.menu = eo_audio::city::Menu::Paused;
+                audio_in.ui = ui_cues;
+            }
+            g.audio.frame(audio_in); // audio
             eo_render::pace::submit(&g.ctx.queue, [enc.finish()]); // counted
             g.window.pre_present_notify();
             g.ctx.queue.present(surf);
@@ -1754,8 +1898,8 @@ mod window {
                 }
             }
             self.fps_frames += 1;
-            let el = self.fps_t.elapsed().as_secs_f64();
-            if el >= 1.0 {
+            let el_s = self.fps_t.elapsed().as_secs_f64();
+            if el_s >= 1.0 {
                 let (mut mode, speed) = match self.player.mode {
                     Mode::OnFoot => ("on foot", self.player.ground_speed),
                     Mode::Driving(i) => {
@@ -1780,8 +1924,8 @@ mod window {
                 let wx_label = weather_label(g.renderer.look.sky.options().weather);
                 let saved = self.location_notice.as_ref().filter(|(at,_)| at.elapsed().as_secs() < 12).map_or("", |(_,s)| s.as_str());
                 g.window.set_title(&format!(
-                    "{saved}{prompt}Earth Online - {hh:02}:{mm:02} {wx_label} - {:.0} fps - {mode} {:.1} m/s - player {:.2} ms avg / {:.2} max - F: car, V: new car, E: lift, P: photo, F8: location, [/]: time, \\: live SF time, K: weather, Esc: mouse{door_hint}{bed_hint}",
-                    self.fps_frames as f64 / el,
+                    "{saved}{prompt}Earth Online - {hh:02}:{mm:02} {wx_label} - {:.0} fps - {mode} {:.1} m/s - player {:.2} ms avg / {:.2} max - F: car, V: new car, E: lift, P: photo, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings{door_hint}{bed_hint}",
+                    self.fps_frames as f64 / el_s,
                     speed,
                     self.player_ms_sum / self.fps_frames.max(1) as f64,
                     self.player_ms_max
@@ -1790,6 +1934,18 @@ mod window {
                 self.player_ms_max = 0.0;
                 self.player_ms_sum = 0.0;
                 self.fps_t = Instant::now();
+            }
+            match ui_event {
+                Some(eo_ui::Event::Resume) => {
+                    self.paused = false;
+                    if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                        u.set_screen(eo_ui::Screen::Hud);
+                        u.release_pause_map();
+                    }
+                    self.set_looking(true);
+                }
+                Some(eo_ui::Event::QuitToTitle | eo_ui::Event::Exit) => el.exit(),
+                _ => {}
             }
         }
 
@@ -1907,7 +2063,27 @@ mod window {
                     self.vehicle_toggle_requested = false;
                     self.set_looking(false);
                 }
+                WindowEvent::CursorMoved { position, .. } if self.paused => {
+                    let p = [position.x as f32, position.y as f32];
+                    if self.ui_mouse_down {
+                        if let Some(old) = self.ui_input.mouse {
+                            self.ui_input.drag[0] += p[0] - old[0];
+                            self.ui_input.drag[1] += p[1] - old[1];
+                        }
+                        self.ui_input.held = true;
+                    }
+                    self.ui_input.mouse = Some(p);
+                }
                 WindowEvent::MouseInput { state, button, .. } => {
+                    if self.paused {
+                        if button == MouseButton::Left {
+                            self.ui_mouse_down = state == ElementState::Pressed;
+                            if self.ui_mouse_down {
+                                self.ui_input.click = true;
+                            }
+                        }
+                        return;
+                    }
                     if state == ElementState::Pressed && !self.looking {
                         self.set_looking(true);
                         return;
@@ -1926,6 +2102,26 @@ mod window {
                 WindowEvent::KeyboardInput { event, .. } => {
                     if let PhysicalKey::Code(code) = event.physical_key {
                         let name = format!("{code:?}");
+                        if self.paused {
+                            if event.state == ElementState::Pressed {
+                                let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                                self.ui_input.keys |= match code {
+                                    KeyCode::ArrowUp => eo_ui::key::UP,
+                                    KeyCode::ArrowDown => eo_ui::key::DOWN,
+                                    KeyCode::ArrowLeft => eo_ui::key::LEFT,
+                                    KeyCode::ArrowRight => eo_ui::key::RIGHT,
+                                    KeyCode::Enter | KeyCode::Space => eo_ui::key::ENTER,
+                                    KeyCode::Escape => eo_ui::key::ESCAPE,
+                                    KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
+                                    KeyCode::Tab => eo_ui::key::TAB,
+                                    _ => 0,
+                                };
+                                self.raw.held.insert(name);
+                            } else {
+                                self.raw.held.remove(&name);
+                            }
+                            return;
+                        }
                         match event.state {
                             ElementState::Pressed => {
                                 let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
@@ -1963,12 +2159,8 @@ mod window {
                                 if code == KeyCode::KeyF && !event.repeat && self.car_door_animation && !photo_on {
                                     self.vehicle_toggle_requested = true;
                                 }
-                                if code == KeyCode::Escape {
-                                    if self.looking {
-                                        self.set_looking(false);
-                                    } else {
-                                        el.exit();
-                                    }
+                                if code == KeyCode::Escape && !event.repeat {
+                                    self.open_pause();
                                     return;
                                 }
                                 // (photo mode holds the player and the hour: no sleeping; nor while getting in or out of the car)
@@ -2017,7 +2209,12 @@ mod window {
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
-                    if let Some(ph) = self.photo.as_mut().filter(|p| p.on) {
+                    if self.paused {
+                        self.ui_input.wheel += match delta {
+                            winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                            winit::event::MouseScrollDelta::PixelDelta(p) => (p.y / 40.0) as f32,
+                        };
+                    } else if let Some(ph) = self.photo.as_mut().filter(|p| p.on) {
                         let n = match delta {
                             winit::event::MouseScrollDelta::LineDelta(_, y) => y as f64,
                             winit::event::MouseScrollDelta::PixelDelta(p) => p.y / 40.0,
@@ -2025,7 +2222,7 @@ mod window {
                         ph.wheel(n);
                     }
                 }
-                WindowEvent::RedrawRequested => self.redraw(),
+                WindowEvent::RedrawRequested => self.redraw(el),
                 _ => {}
             }
         }

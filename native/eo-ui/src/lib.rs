@@ -26,6 +26,7 @@ pub mod theme;
 
 use draw::{DrawList, ImageId, Painter, Rect, Scratch, UiGpu};
 use map::{MapGpu, MapMesh, MapTarget, MapView, StreetIndex, Style};
+pub use settings::{SettingsCategory, StartupSnapshot};
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use text::TextSystem;
@@ -238,12 +239,18 @@ pub(crate) enum Action {
     Motion,
     InvertY,
     Slider(&'static str),
-    Preset(&'static str),
+    ResScale,
+    SettingsCat(SettingsCategory),
+    FeaturePreset(&'static str),
+    Feature(&'static str),
+    TimeSlider,
+    TimeChip(usize),
+    WeatherPrev,
+    WeatherNext,
     Option(&'static str),
     /// A world row (`settings::WORLD_OPTIONS`).
     World(&'static str),
     Fps,
-    Adaptive,
     Volume,
     Mix(&'static str),
     Resume,
@@ -308,10 +315,9 @@ pub(crate) struct HudMemory {
 
 pub(crate) const HUD_MAP_SIZE: u32 = 2048;
 pub(crate) const HUD_MAP_S: f32 = 2.0;
-/// Focusable items with a hover/focus transition, enough for every screen (the
-/// pause screen on its Settings tab holds 33 with the native rows: 5 tabs, 25
-/// in the sheet, 3 tiles); an item past the slots would show no hover.
-pub(crate) const HOVER_SLOTS: usize = 48;
+/// Focusable items with a hover/focus transition, enough for every screen and
+/// settings category tab; an item past the slots would show no hover.
+pub(crate) const HOVER_SLOTS: usize = 64;
 pub(crate) const HUD_MAP_RECENTRE_M: f32 = 200.0;
 
 pub struct Ui {
@@ -323,6 +329,12 @@ pub struct Ui {
     pub screen: Screen,
     pub title_view: TitleView,
     pub pause_tab: PauseTab,
+    pub settings_cat: SettingsCategory,
+    /// True when hosted inside interactive `--play` (controls effective default
+    /// display for unset feature-group toggles).
+    pub play_defaults: bool,
+    /// Process-launch snapshot of restart-bound settings for the header badge.
+    pub startup: Option<StartupSnapshot>,
     pub settings: Settings,
     settings_path: Option<PathBuf>,
     pub loading: Loading,
@@ -349,6 +361,7 @@ pub struct Ui {
     last_now: f64,
     pub(crate) vp: Viewport,
     pub(crate) scroll: f32,
+    pub(crate) scroll_max: f32,
     pub(crate) pause_view: Option<(f32, f32, f32)>,
     pub(crate) pause_pane: Rect,
     /// The world is built and Start may be pressed.
@@ -403,6 +416,9 @@ impl Ui {
             screen: Screen::Title,
             title_view: TitleView::Main,
             pause_tab: PauseTab::Map,
+            settings_cat: SettingsCategory::Quality,
+            play_defaults: false,
+            startup: None,
             settings,
             settings_path,
             loading: Loading::default(),
@@ -422,6 +438,7 @@ impl Ui {
             last_now: 0.0,
             vp: Viewport { w: 1920.0, h: 1080.0 },
             scroll: 0.0,
+            scroll_max: 0.0,
             pause_view: None,
             pause_pane: Rect::new(0.0, 0.0, 0.0, 0.0),
             ready: true,
@@ -483,6 +500,25 @@ impl Ui {
         self.pause_tab = t;
         self.focus = None;
         self.scroll = 0.0;
+        self.dirty = true;
+    }
+
+    pub fn set_settings_category(&mut self, cat: SettingsCategory) {
+        self.settings_cat = cat;
+        self.focus = None;
+        self.scroll = 0.0;
+        self.dirty = true;
+    }
+
+    /// Record the restart-bound settings the process started with so the
+    /// Settings header shows `Restart required` only when a restart setting differs.
+    pub fn capture_startup(&mut self) {
+        self.startup = Some(StartupSnapshot::from_settings(&self.settings, self.play_defaults));
+        self.dirty = true;
+    }
+
+    pub fn set_startup_snapshot(&mut self, snap: StartupSnapshot) {
+        self.startup = Some(snap);
         self.dirty = true;
     }
 
@@ -686,6 +722,9 @@ impl Ui {
             screen: self.screen,
             title_view: self.title_view,
             pause_tab: self.pause_tab,
+            settings_cat: self.settings_cat,
+            play_defaults: self.play_defaults,
+            startup: self.startup.as_ref(),
             settings: &self.settings,
             loading: &self.loading,
             hud: &self.hud,
@@ -694,6 +733,7 @@ impl Ui {
             focus: self.focus,
             hover_t: &self.hover_t,
             scroll: self.scroll,
+            scroll_max: 0.0,
             ready: self.ready,
             reduced_motion: self.reduced_motion,
             map: self.map.as_ref().map(|m| screens::MapRefs {
@@ -722,6 +762,10 @@ impl Ui {
         }
         self.animating = ctx.animating;
         self.pause_pane = ctx.pause_pane;
+        self.scroll_max = ctx.scroll_max;
+        if self.scroll > self.scroll_max {
+            self.scroll = self.scroll_max;
+        }
     }
 
     fn focusables(&self) -> usize {
@@ -785,6 +829,47 @@ impl Ui {
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
+                Some((Action::Mix(key), _)) => {
+                    self.cues |= cue::TOGGLE;
+                    let slot = match key {
+                        "sfx" => &mut self.settings.audio_mix.sfx,
+                        "music" => &mut self.settings.audio_mix.music,
+                        _ => &mut self.settings.audio_mix.dialogue,
+                    };
+                    *slot = ((*slot + dir * settings::AUDIO_VOLUME_STEP).clamp(0.0, 1.0) * 100.0).round() / 100.0;
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+                Some((Action::ResScale, _)) => {
+                    self.cues |= cue::TOGGLE;
+                    let s = ((self.settings.performance.resolution_scale + dir * 0.05).clamp(0.5, 1.0) * 100.0).round() / 100.0;
+                    self.settings.performance.resolution_scale = s;
+                    if self.settings.features.preset.is_some() {
+                        self.settings.features.preset = Some("custom".into());
+                    }
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+                Some((Action::TimeSlider, _)) => {
+                    self.cues |= cue::TOGGLE;
+                    self.settings.features.step_time(dir);
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+                Some((Action::WeatherPrev | Action::WeatherNext, _)) => {
+                    self.cues |= cue::TOGGLE;
+                    self.settings.features.cycle_weather(if dir > 0.0 { 1 } else { -1 });
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+                Some((Action::SettingsCat(_), _)) => {
+                    self.cues |= cue::OPEN;
+                    let all = SettingsCategory::ALL;
+                    let i = all.iter().position(|c| *c == self.settings_cat).unwrap_or(0);
+                    let next = (i as i32 + if dir > 0.0 { 1 } else { -1 }).rem_euclid(all.len() as i32) as usize;
+                    self.set_settings_category(all[next]);
+                    return None;
+                }
                 _ => {
                     // In the title's main view left/right move like up/down.
                     if n > 0 && matches!(self.screen, Screen::Title) {
@@ -807,7 +892,7 @@ impl Ui {
             if self.screen == Screen::Pause && self.pause_tab == PauseTab::Map && input.mouse.is_some_and(|m| self.pause_pane.contains(m)) {
                 self.zoom_pause(if input.wheel > 0.0 { theme::pause::ZOOM_STEP } else { 1.0 / theme::pause::ZOOM_STEP });
             } else {
-                self.scroll = (self.scroll - input.wheel * 48.0).max(0.0);
+                self.scroll = (self.scroll - input.wheel * 48.0).clamp(0.0, self.scroll_max);
             }
         }
         if input.held && (input.drag[0] != 0.0 || input.drag[1] != 0.0) && self.screen == Screen::Pause && self.pause_tab == PauseTab::Map {
@@ -829,8 +914,22 @@ impl Ui {
             Action::Start | Action::Observe if self.ready => cue::START,
             Action::Start | Action::Observe | Action::MapPane => 0,
             Action::Back => cue::BACK,
-            Action::TitleSettings | Action::TitleExit | Action::PauseSettings | Action::Quit | Action::Tab(_) => cue::OPEN,
-            Action::Motion | Action::InvertY | Action::Slider(_) | Action::Preset(_) | Action::Option(_) | Action::World(_) | Action::Fps | Action::Adaptive | Action::Volume | Action::Mix(_) => cue::TOGGLE,
+            Action::TitleSettings | Action::TitleExit | Action::PauseSettings | Action::Quit | Action::Tab(_) | Action::SettingsCat(_) => cue::OPEN,
+            Action::Motion
+            | Action::InvertY
+            | Action::Slider(_)
+            | Action::ResScale
+            | Action::FeaturePreset(_)
+            | Action::Feature(_)
+            | Action::TimeSlider
+            | Action::TimeChip(_)
+            | Action::WeatherPrev
+            | Action::WeatherNext
+            | Action::Option(_)
+            | Action::World(_)
+            | Action::Fps
+            | Action::Volume
+            | Action::Mix(_) => cue::TOGGLE,
             _ => cue::CONFIRM,
         };
         self.activate(action, rect, input.mouse)
@@ -914,13 +1013,62 @@ impl Ui {
                     return Some(Event::SettingsChanged);
                 }
             }
-            Action::Preset(k) => {
-                self.settings.performance.apply_preset(k);
+            Action::ResScale => {
+                if let Some(m) = mouse {
+                    let f = ((m[0] - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0) as f64;
+                    let v = 0.5 + f * 0.5;
+                    let snapped = ((v / 0.05).round() * 0.05).clamp(0.5, 1.0);
+                    self.settings.performance.resolution_scale = (snapped * 100.0).round() / 100.0;
+                    if self.settings.features.preset.is_some() {
+                        self.settings.features.preset = Some("custom".into());
+                    }
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+            }
+            Action::SettingsCat(cat) => self.set_settings_category(cat),
+            Action::FeaturePreset(k) => {
+                self.settings.apply_feature_preset(k);
+                self.save_settings();
+                return Some(Event::SettingsChanged);
+            }
+            Action::Feature(k) => {
+                let tier = self.settings.performance.lighting.clone();
+                self.settings.features.toggle(k, &tier, self.play_defaults);
+                self.save_settings();
+                return Some(Event::SettingsChanged);
+            }
+            Action::TimeSlider => {
+                if let Some(m) = mouse {
+                    let f = ((m[0] - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0) as f64;
+                    self.settings.features.set_time_frac(f);
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+            }
+            Action::TimeChip(i) => {
+                if let Some(&(_, hour, live)) = settings::TIME_CHIPS.get(i) {
+                    self.settings.features.time_of_day = hour;
+                    self.settings.features.live_sf_time = if live { Some(true) } else { None };
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+            }
+            Action::WeatherPrev => {
+                self.settings.features.cycle_weather(-1);
+                self.save_settings();
+                return Some(Event::SettingsChanged);
+            }
+            Action::WeatherNext => {
+                self.settings.features.cycle_weather(1);
                 self.save_settings();
                 return Some(Event::SettingsChanged);
             }
             Action::Option(k) => {
                 self.settings.performance.cycle(k);
+                if self.settings.features.preset.is_some() {
+                    self.settings.features.preset = Some("custom".into());
+                }
                 self.save_settings();
                 return Some(Event::SettingsChanged);
             }
@@ -934,7 +1082,6 @@ impl Ui {
                 self.save_settings();
                 return Some(Event::SettingsChanged);
             }
-            Action::Adaptive => {}
             Action::Resume => return Some(Event::Resume),
             Action::PauseSettings => self.set_pause_tab(PauseTab::Settings),
             Action::Quit => self.set_pause_tab(PauseTab::Quit),

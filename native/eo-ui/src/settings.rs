@@ -38,6 +38,8 @@ pub const AUDIO_VOLUME_STORAGE_KEY: &str = "earthonline.audio.volume.v1";
 pub const AUDIO_MIX_STORAGE_KEY: &str = "earthonline.audio.mix.v1";
 /// The world record (native only): what the city is built with, not how it is drawn.
 pub const WORLD_STORAGE_KEY: &str = "earth-online.world.v1";
+/// The feature-group, preset, time-of-day and weather record (native only).
+pub const FEATURES_STORAGE_KEY: &str = "earth-online.features.v1";
 
 pub const GRAPHICS_LEVELS: &[&str] = &["high", "medium", "low"];
 pub const POST_EFFECT_LEVELS: &[&str] = &["high", "medium", "low", "off"];
@@ -330,7 +332,23 @@ pub fn option_label(value: &str) -> &str {
         "fxaa" => "FXAA",
         "native" => "Native",
         "hyper" => "Hyper real",
+        "maxCinematic" => "Max Cinematic",
         "tunnels" => "On, with tunnels",
+        "basic" => "Basic",
+        "furnished" => "Furnished",
+        "photo" => "Photo",
+        "fitted" => "Fitted",
+        "schedule" => "Dynamic schedule",
+        "clear" => "Clear",
+        "sun-rain" => "Sun & rain",
+        "fog" => "Fog",
+        "overcast" => "Overcast",
+        "drizzle" => "Drizzle",
+        "light-rain" => "Light rain",
+        "rain" => "Rain",
+        "heavy-rain" => "Heavy rain",
+        "storm" => "Storm",
+        "damp" => "Damp",
         other => other,
     }
 }
@@ -435,6 +453,783 @@ pub fn format_audio_volume(v: f64) -> String {
     if v <= 0.0 { "Muted".into() } else { format!("{}%", (v * 100.0).round() as i64) }
 }
 
+/// Settings menu categories (pinned tab pills in Title Settings & Pause Settings).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SettingsCategory {
+    #[default]
+    Quality,
+    Lighting,
+    World,
+    Nature,
+    Life,
+    AudioInput,
+    Experimental,
+}
+
+impl SettingsCategory {
+    pub const ALL: [SettingsCategory; 7] = [
+        SettingsCategory::Quality,
+        SettingsCategory::Lighting,
+        SettingsCategory::World,
+        SettingsCategory::Nature,
+        SettingsCategory::Life,
+        SettingsCategory::AudioInput,
+        SettingsCategory::Experimental,
+    ];
+
+    /// Short pill label (fits on a single horizontal strip at 1920x1080 and 1280x720).
+    pub fn pill_label(self) -> &'static str {
+        match self {
+            SettingsCategory::Quality => "Quality",
+            SettingsCategory::Lighting => "Lighting",
+            SettingsCategory::World => "World",
+            SettingsCategory::Nature => "Nature",
+            SettingsCategory::Life => "Life & Camera",
+            SettingsCategory::AudioInput => "Audio & Input",
+            SettingsCategory::Experimental => "Experimental",
+        }
+    }
+
+    pub fn heading(self) -> &'static str {
+        match self {
+            SettingsCategory::Quality => "Presets & Quality",
+            SettingsCategory::Lighting => "Lighting & Sky",
+            SettingsCategory::World => "World & Streets",
+            SettingsCategory::Nature => "Nature, Water & Yards",
+            SettingsCategory::Life => "Life & Camera",
+            SettingsCategory::AudioInput => "Audio & Controls",
+            SettingsCategory::Experimental => "Experimental",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            SettingsCategory::Quality => "Quality tiers, live time of day, weather and core rendering options.",
+            SettingsCategory::Lighting => "Shadows, indirect bounce, volumetric clouds, rain FX, reflections and night lighting.",
+            SettingsCategory::World => "Freeways, bridges, buildings, physically shaded streets, signals and 21 Beaver Street.",
+            SettingsCategory::Nature => "Foliage light, surveyed street trees, rear yards, bay water, coastal reefs and landmark decks.",
+            SettingsCategory::Life => "Pedestrian crowds, vehicle paint and traffic, and the cinematic camera finish.",
+            SettingsCategory::AudioInput => "City sound mix, look sensitivity and interface motion.",
+            SettingsCategory::Experimental => "Hardware-dependent or unfinished toggles. Off in all presets; restart required.",
+        }
+    }
+}
+
+/// Whether changing a setting takes effect live or requires restarting the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplyMode {
+    Live,
+    LiveIfCompiled,
+    Restart,
+    Experimental,
+}
+
+impl ApplyMode {
+    pub fn badge(self) -> &'static str {
+        match self {
+            ApplyMode::Live => "Live",
+            ApplyMode::LiveIfCompiled => "Live*",
+            ApplyMode::Restart => "Restart",
+            ApplyMode::Experimental => "Caution · Restart",
+        }
+    }
+    pub fn needs_restart(self) -> bool {
+        matches!(self, ApplyMode::Restart | ApplyMode::Experimental)
+    }
+}
+
+/// Metadata for one canonical feature-group toggle (`earth-online.features.v1`).
+#[derive(Clone, Copy, Debug)]
+pub struct FeatureSpec {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub category: SettingsCategory,
+    pub apply: ApplyMode,
+    pub flag: &'static str,
+    pub note: &'static str,
+}
+
+/// Canonical feature-group toggles aligned 1-to-1 with the consolidated CLI switches
+/// (plus `world.structures` in the World tab covering `--structures` / `--tunnels`).
+pub const FEATURE_SPECS: &[FeatureSpec] = &[
+    // Lighting & Sky (7)
+    FeatureSpec {
+        key: "softShadows",
+        label: "Soft sun shadows",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Restart,
+        flag: "--soft-shadows",
+        note: "Sun penumbra, cascade blending, far shadows and slope bias.",
+    },
+    FeatureSpec {
+        key: "screenGi",
+        label: "Screen GI & bounce",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Restart,
+        flag: "--screen-gi",
+        note: "Screen-space indirect light, sunlit wall bounce, albedo AO and ambient volume.",
+    },
+    FeatureSpec {
+        key: "volumetricClouds",
+        label: "Volumetric clouds",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Live,
+        flag: "--volumetric-clouds",
+        note: "Multi-layer volumetric cloudscape, cloud shadows and bay reflection dome.",
+    },
+    FeatureSpec {
+        key: "weatherFx",
+        label: "Rain & wind FX",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Live,
+        flag: "--weather-fx",
+        note: "Raindrop splashes, ripples, puddle pooling and wind-coupled foliage.",
+    },
+    FeatureSpec {
+        key: "wetSurfaces",
+        label: "Wet surfaces & reflections",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Restart,
+        flag: "--wet-surfaces",
+        note: "Porous wet streets, puddles, Hi-Z screen reflections and tail-lamp streaks.",
+    },
+    FeatureSpec {
+        key: "nightPhotometry",
+        label: "Night photometry & lights",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Restart,
+        flag: "--night-photometry",
+        note: "Lamp ground bounce, shadowed lamps, lit shops, rooms and urban skyglow.",
+    },
+    FeatureSpec {
+        key: "physSky",
+        label: "Physical atmosphere",
+        category: SettingsCategory::Lighting,
+        apply: ApplyMode::Restart,
+        flag: "--phys-sky",
+        note: "Spectral coastal atmosphere, aerial perspective LUT and cirrus sky.",
+    },
+    // World & Streets (6 + world.structures = 8 canonical groups)
+    FeatureSpec {
+        key: "bridgeDetail",
+        label: "Bridge & landmark detail",
+        category: SettingsCategory::World,
+        apply: ApplyMode::Restart,
+        flag: "--bridge-detail",
+        note: "Golden Gate and Bay Bridge decks, pylons, cables, floorbeams and markings.",
+    },
+    FeatureSpec {
+        key: "aaaBuildings",
+        label: "Photoreal buildings & skyline",
+        category: SettingsCategory::World,
+        apply: ApplyMode::Restart,
+        flag: "--aaa-buildings",
+        note: "Dual-lobe facade BRDF, kit detail, facade clutter, glass depth and skyline bounce.",
+    },
+    FeatureSpec {
+        key: "streetPbr",
+        label: "Street PBR & weathering",
+        category: SettingsCategory::World,
+        apply: ApplyMode::Restart,
+        flag: "--street-pbr",
+        note: "Physically shaded asphalt, aggregate, tyre wear, pavement age, grime and litter.",
+    },
+    FeatureSpec {
+        key: "streetSurvey",
+        label: "Surveyed street geometry",
+        category: SettingsCategory::World,
+        apply: ApplyMode::Restart,
+        flag: "--street-survey",
+        note: "Surveyed bikeways, lane tapers, kerb parking, midblock crossings and cut slopes.",
+    },
+    FeatureSpec {
+        key: "signalsFurniture",
+        label: "Signals & street furniture",
+        category: SettingsCategory::World,
+        apply: ApplyMode::Restart,
+        flag: "--signals",
+        note: "Modelled signals, mast arms, SFMTA signs, lens spill and surveyed furniture.",
+    },
+    FeatureSpec {
+        key: "beaverHouse",
+        label: "21 Beaver St. house",
+        category: SettingsCategory::World,
+        apply: ApplyMode::Restart,
+        flag: "--beaver-house",
+        note: "Enterable Victorian house on Beaver Street with interior lighting and furnishings.",
+    },
+    // Nature, Water & Yards (6)
+    FeatureSpec {
+        key: "foliageLight",
+        label: "Foliage & hillside nature",
+        category: SettingsCategory::Nature,
+        apply: ApplyMode::Restart,
+        flag: "--foliage-light",
+        note: "Subsurface leaf light, palm detail, turf canopy, hill relief and outcrops.",
+    },
+    FeatureSpec {
+        key: "streetTrees",
+        label: "Surveyed street trees",
+        category: SettingsCategory::Nature,
+        apply: ApplyMode::Restart,
+        flag: "--street-trees",
+        note: "City-surveyed tree locations, species, canopy sizes and footway soil basins.",
+    },
+    FeatureSpec {
+        key: "yardDetail",
+        label: "Rear yards & fences",
+        category: SettingsCategory::Nature,
+        apply: ApplyMode::Restart,
+        flag: "--yard-detail",
+        note: "Measured rear fences, gardens, back stairs and yard objects (when parcels exist).",
+    },
+    FeatureSpec {
+        key: "waterDetail",
+        label: "Bay water & wind detail",
+        category: SettingsCategory::Nature,
+        apply: ApplyMode::Live,
+        flag: "--water-detail",
+        note: "Wind gust patches, anisotropic chop, shore foam, moored boats and docks.",
+    },
+    FeatureSpec {
+        key: "underwaterHabitats",
+        label: "Coastal & underwater reefs",
+        category: SettingsCategory::Nature,
+        apply: ApplyMode::Restart,
+        flag: "--underwater-habitats",
+        note: "Diveable kelp reefs, rocky intertidal shores, cove detail and water optics.",
+    },
+    FeatureSpec {
+        key: "landmarkAccess",
+        label: "Walkable landmark decks",
+        category: SettingsCategory::Nature,
+        apply: ApplyMode::Restart,
+        flag: "--landmark-access",
+        note: "Walkable bridge sidewalks, tower viewing decks and landmark lifts.",
+    },
+    // Life & Camera (3)
+    FeatureSpec {
+        key: "crowdDetail",
+        label: "Pedestrians & crowd life",
+        category: SettingsCategory::Life,
+        apply: ApplyMode::Restart,
+        flag: "--crowd",
+        note: "Walkers, crosswalk groups, personal space, clothing shading and idle motions.",
+    },
+    FeatureSpec {
+        key: "carFinish",
+        label: "Vehicle finish & traffic",
+        category: SettingsCategory::Life,
+        apply: ApplyMode::Restart,
+        flag: "--car-finish",
+        note: "Metallic paint, road film, contact occlusion, reflections and street traffic density.",
+    },
+    FeatureSpec {
+        key: "cineCamera",
+        label: "Cinematic camera & finish",
+        category: SettingsCategory::Life,
+        apply: ApplyMode::LiveIfCompiled,
+        flag: "--cine-camera",
+        note: "Filmic tone curve, white balance, lens halation, flare, bloom and photo finish.",
+    },
+    // Experimental / Apple Metal caution (5)
+    FeatureSpec {
+        key: "rtGi",
+        label: "Ray-traced GI",
+        category: SettingsCategory::Experimental,
+        apply: ApplyMode::Experimental,
+        flag: "--rt-gi",
+        note: "Metal caution: requires inline ray queries (EXPERIMENTAL_RAY_QUERY); heavy GPU cost.",
+    },
+    FeatureSpec {
+        key: "rtReflect",
+        label: "Ray-traced reflections",
+        category: SettingsCategory::Experimental,
+        apply: ApplyMode::Experimental,
+        flag: "--rt-reflect",
+        note: "Metal caution: hardware ray-traced specular pass; heavy GPU cost.",
+    },
+    FeatureSpec {
+        key: "farFacades",
+        label: "Far HLOD facades",
+        category: SettingsCategory::Experimental,
+        apply: ApplyMode::Experimental,
+        flag: "--far-facades",
+        note: "Metal caution: distant HLOD facade pass tuned for multi-draw indirect count.",
+    },
+    FeatureSpec {
+        key: "treeCrowns",
+        label: "Mid-range tree crowns",
+        category: SettingsCategory::Experimental,
+        apply: ApplyMode::Experimental,
+        flag: "--tree-crowns",
+        note: "Known visual issue: 70-200 m crown hulls can appear blobbed on street trees.",
+    },
+    FeatureSpec {
+        key: "carWetLamps",
+        label: "Car lamps & wet cut",
+        category: SettingsCategory::Experimental,
+        apply: ApplyMode::Experimental,
+        flag: "--car-lamps",
+        note: "Apple Metal warning: may trigger MTLCompilerService abort when paired with tunnels.",
+    },
+];
+
+pub const BEAVER_HOUSE_LEVELS: &[&str] = &["off", "basic", "furnished", "photo", "fitted"];
+
+pub const WEATHER_MODES: &[&str] = &[
+    "schedule",
+    "clear",
+    "sun-rain",
+    "fog",
+    "overcast",
+    "drizzle",
+    "light-rain",
+    "rain",
+    "heavy-rain",
+    "storm",
+    "damp",
+];
+
+/// Quick time-of-day chips: (label, fixed hour or None, live SF clock).
+pub const TIME_CHIPS: &[(&str, Option<f64>, bool)] = &[
+    ("Default", None, false),
+    ("Dawn", Some(6.5), false),
+    ("Noon", Some(12.0), false),
+    ("Golden", Some(17.5), false),
+    ("Dusk", Some(19.5), false),
+    ("Night", Some(22.0), false),
+    ("Live SF", None, true),
+];
+
+/// Player-facing quality presets shown in the upgraded Settings menu.
+#[derive(Clone, Copy, Debug)]
+pub struct FeaturePreset {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub perf_preset: &'static str,
+    pub description: &'static str,
+}
+
+pub const FEATURE_PRESETS: [FeaturePreset; 5] = [
+    FeaturePreset {
+        key: "low",
+        label: "Low",
+        perf_preset: "low",
+        description: "Fastest frame times: no sun shadows, light sky and minimal post effects.",
+    },
+    FeaturePreset {
+        key: "medium",
+        label: "Medium",
+        perf_preset: "medium",
+        description: "Default 10 ms street look: sun shadows, weathering, surveyed furniture and tree basins.",
+    },
+    FeaturePreset {
+        key: "high",
+        label: "High",
+        perf_preset: "high",
+        description: "Full photoreal city: AAA buildings, street PBR, volumetric clouds, water detail and cinematic camera.",
+    },
+    FeaturePreset {
+        key: "hyper",
+        label: "Hyper",
+        perf_preset: "hyper",
+        description: "4K shadows, 48 shadowed lamps, probe grid, soft shadows, screen GI, wet reflections and night photometry.",
+    },
+    FeaturePreset {
+        key: "maxCinematic",
+        label: "Max Cinematic",
+        perf_preset: "hyper",
+        description: "Everything photoreal on (Hyper + freeways, tunnels, bridges, yards, reefs, 21 Beaver St., crowds); Metal-caution toggles stay off.",
+    },
+];
+
+/// Canonical feature-group overrides, preset choice, live time of day and weather
+/// persisted under `earth-online.features.v1`. `None` inherits the mode's default
+/// (`Medium` street look in `--ui`, Metal-safe AAA stack in interactive `--play`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FeatureSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_of_day: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_sf_time: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather: Option<String>,
+    // Lighting & Sky
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soft_shadows: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_gi: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volumetric_clouds: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather_fx: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wet_surfaces: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night_photometry: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phys_sky: Option<bool>,
+    // World & Streets
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bridge_detail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aaa_buildings: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub street_pbr: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub street_survey: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signals_furniture: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beaver_house: Option<String>,
+    // Nature, Water & Yards
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foliage_light: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub street_trees: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yard_detail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub water_detail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underwater_habitats: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landmark_access: Option<bool>,
+    // Life & Camera
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crowd_detail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub car_finish: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cine_camera: Option<bool>,
+    // Experimental / Metal caution
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rt_gi: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rt_reflect: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub far_facades: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree_crowns: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub car_wet_lamps: Option<bool>,
+}
+
+impl FeatureSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn normalize(mut self) -> Self {
+        if let Some(p) = &self.preset {
+            let valid = FEATURE_PRESETS.iter().any(|x| x.key == p) || p == "custom";
+            if !valid {
+                self.preset = None;
+            }
+        }
+        if let Some(h) = self.time_of_day {
+            if h.is_finite() {
+                let h = h.rem_euclid(24.0);
+                self.time_of_day = Some((h * 4.0).round() / 4.0);
+            } else {
+                self.time_of_day = None;
+            }
+        }
+        if self.live_sf_time == Some(true) {
+            self.time_of_day = None;
+        }
+        if let Some(w) = &self.weather {
+            if !WEATHER_MODES.contains(&w.as_str()) {
+                self.weather = None;
+            }
+        }
+        if let Some(h) = &self.beaver_house {
+            if !BEAVER_HOUSE_LEVELS.contains(&h.as_str()) {
+                self.beaver_house = None;
+            }
+        }
+        self
+    }
+
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        match key {
+            "softShadows" => self.soft_shadows,
+            "screenGi" => self.screen_gi,
+            "volumetricClouds" => self.volumetric_clouds,
+            "weatherFx" => self.weather_fx,
+            "wetSurfaces" => self.wet_surfaces,
+            "nightPhotometry" => self.night_photometry,
+            "physSky" => self.phys_sky,
+            "bridgeDetail" => self.bridge_detail,
+            "aaaBuildings" => self.aaa_buildings,
+            "streetPbr" => self.street_pbr,
+            "streetSurvey" => self.street_survey,
+            "signalsFurniture" => self.signals_furniture,
+            "foliageLight" => self.foliage_light,
+            "streetTrees" => self.street_trees,
+            "yardDetail" => self.yard_detail,
+            "waterDetail" => self.water_detail,
+            "underwaterHabitats" => self.underwater_habitats,
+            "landmarkAccess" => self.landmark_access,
+            "crowdDetail" => self.crowd_detail,
+            "carFinish" => self.car_finish,
+            "cineCamera" => self.cine_camera,
+            "rtGi" => self.rt_gi,
+            "rtReflect" => self.rt_reflect,
+            "farFacades" => self.far_facades,
+            "treeCrowns" => self.tree_crowns,
+            "carWetLamps" => self.car_wet_lamps,
+            _ => None,
+        }
+    }
+
+    pub fn set_bool(&mut self, key: &str, v: Option<bool>) {
+        let slot = match key {
+            "softShadows" => &mut self.soft_shadows,
+            "screenGi" => &mut self.screen_gi,
+            "volumetricClouds" => &mut self.volumetric_clouds,
+            "weatherFx" => &mut self.weather_fx,
+            "wetSurfaces" => &mut self.wet_surfaces,
+            "nightPhotometry" => &mut self.night_photometry,
+            "physSky" => &mut self.phys_sky,
+            "bridgeDetail" => &mut self.bridge_detail,
+            "aaaBuildings" => &mut self.aaa_buildings,
+            "streetPbr" => &mut self.street_pbr,
+            "streetSurvey" => &mut self.street_survey,
+            "signalsFurniture" => &mut self.signals_furniture,
+            "foliageLight" => &mut self.foliage_light,
+            "streetTrees" => &mut self.street_trees,
+            "yardDetail" => &mut self.yard_detail,
+            "waterDetail" => &mut self.water_detail,
+            "underwaterHabitats" => &mut self.underwater_habitats,
+            "landmarkAccess" => &mut self.landmark_access,
+            "crowdDetail" => &mut self.crowd_detail,
+            "carFinish" => &mut self.car_finish,
+            "cineCamera" => &mut self.cine_camera,
+            "rtGi" => &mut self.rt_gi,
+            "rtReflect" => &mut self.rt_reflect,
+            "farFacades" => &mut self.far_facades,
+            "treeCrowns" => &mut self.tree_crowns,
+            "carWetLamps" => &mut self.car_wet_lamps,
+            _ => return,
+        };
+        *slot = v;
+    }
+
+    /// What a boolean feature defaults to when `None`, given the quality tier
+    /// and whether interactive `--play` AAA defaults are active.
+    pub fn default_bool(key: &str, tier: &str, play_defaults: bool) -> bool {
+        if matches!(key, "rtGi" | "rtReflect" | "farFacades" | "treeCrowns" | "carWetLamps") {
+            return false;
+        }
+        if play_defaults {
+            return true;
+        }
+        let high_plus = matches!(tier, "high" | "hyper");
+        let hyper = tier == "hyper";
+        match key {
+            "physSky" | "volumetricClouds" | "landmarkAccess" | "signalsFurniture" => true,
+            "aaaBuildings" | "waterDetail" | "cineCamera" => high_plus,
+            "streetPbr" | "weatherFx" => high_plus,
+            "softShadows" | "screenGi" | "wetSurfaces" | "nightPhotometry" | "foliageLight" | "crowdDetail" | "carFinish" => hyper,
+            "bridgeDetail" | "streetSurvey" | "streetTrees" | "yardDetail" | "underwaterHabitats" => false,
+            _ => false,
+        }
+    }
+
+    pub fn effective_bool(&self, key: &str, tier: &str, play_defaults: bool) -> bool {
+        self.get_bool(key).unwrap_or_else(|| Self::default_bool(key, tier, play_defaults))
+    }
+
+    pub fn effective_beaver_house(&self, play_defaults: bool) -> &str {
+        if let Some(v) = self.beaver_house.as_deref() {
+            v
+        } else if play_defaults {
+            "photo"
+        } else {
+            "off"
+        }
+    }
+
+    /// Flip a boolean feature (or cycle `beaverHouse`) relative to its effective state.
+    pub fn toggle(&mut self, key: &str, tier: &str, play_defaults: bool) {
+        if key == "beaverHouse" {
+            let cur = self.effective_beaver_house(play_defaults);
+            let i = BEAVER_HOUSE_LEVELS.iter().position(|v| *v == cur).unwrap_or(0);
+            self.beaver_house = Some(BEAVER_HOUSE_LEVELS[(i + 1) % BEAVER_HOUSE_LEVELS.len()].to_string());
+        } else {
+            let cur = self.effective_bool(key, tier, play_defaults);
+            self.set_bool(key, Some(!cur));
+        }
+        self.preset = Some("custom".into());
+    }
+
+    /// Step weather forward (`dir >= 0`) or backward (`dir < 0`), wrapping through `Default`.
+    pub fn cycle_weather(&mut self, dir: i32) {
+        let total = WEATHER_MODES.len() + 1;
+        let cur = match self.weather.as_deref() {
+            None => 0usize,
+            Some(w) => WEATHER_MODES.iter().position(|x| *x == w).map(|i| i + 1).unwrap_or(0),
+        };
+        let next = (cur as i32 + dir).rem_euclid(total as i32) as usize;
+        self.weather = if next == 0 { None } else { Some(WEATHER_MODES[next - 1].to_string()) };
+    }
+
+    /// Step time of day by 0.5 h (`dir` = +1 or -1).
+    pub fn step_time(&mut self, dir: f64) {
+        self.live_sf_time = Some(false);
+        let base = self.time_of_day.unwrap_or(12.0);
+        let next = ((base + dir * 0.5).rem_euclid(24.0) * 2.0).round() / 2.0;
+        self.time_of_day = Some(next.rem_euclid(24.0));
+    }
+
+    /// Set time of day from a slider fraction `0..=1` (00:00..23:30 in 0.5 h steps).
+    pub fn set_time_frac(&mut self, frac: f64) {
+        self.live_sf_time = Some(false);
+        let h = ((frac.clamp(0.0, 1.0) * 23.5) * 2.0).round() / 2.0;
+        self.time_of_day = Some(h.clamp(0.0, 23.5));
+    }
+
+    pub fn format_time(&self) -> String {
+        if self.live_sf_time == Some(true) {
+            return "Live SF clock".into();
+        }
+        match self.time_of_day {
+            None => "Default (12:00 PM)".into(),
+            Some(h) => format_hour_12(h),
+        }
+    }
+
+    pub fn format_weather(&self) -> &str {
+        match self.weather.as_deref() {
+            None => "Default",
+            Some(w) => option_label(w),
+        }
+    }
+
+    /// Build the feature preset state for one of `FEATURE_PRESETS` (preserving
+    /// live time of day and weather). Experimental Metal-caution flags always
+    /// stay `false`.
+    pub fn from_preset(key: &str, time_of_day: Option<f64>, live_sf_time: Option<bool>, weather: Option<String>) -> Self {
+        let mut f = Self {
+            preset: Some(key.to_string()),
+            time_of_day,
+            live_sf_time,
+            weather,
+            rt_gi: Some(false),
+            rt_reflect: Some(false),
+            far_facades: Some(false),
+            tree_crowns: Some(false),
+            car_wet_lamps: Some(false),
+            ..Default::default()
+        };
+        let set_all = |f: &mut Self, keys: &[&str], v: bool| {
+            for k in keys {
+                f.set_bool(k, Some(v));
+            }
+        };
+        let non_exp = [
+            "softShadows", "screenGi", "volumetricClouds", "weatherFx", "wetSurfaces",
+            "nightPhotometry", "physSky", "bridgeDetail", "aaaBuildings", "streetPbr",
+            "streetSurvey", "signalsFurniture", "foliageLight", "streetTrees", "yardDetail",
+            "waterDetail", "underwaterHabitats", "landmarkAccess", "crowdDetail",
+            "carFinish", "cineCamera",
+        ];
+        match key {
+            "low" => {
+                set_all(&mut f, &non_exp, false);
+                set_all(&mut f, &["physSky", "landmarkAccess", "signalsFurniture"], true);
+                f.beaver_house = Some("off".into());
+            }
+            "medium" => {
+                set_all(&mut f, &non_exp, false);
+                set_all(&mut f, &["physSky", "volumetricClouds", "landmarkAccess", "signalsFurniture"], true);
+                f.beaver_house = Some("off".into());
+            }
+            "high" => {
+                set_all(&mut f, &non_exp, false);
+                set_all(
+                    &mut f,
+                    &[
+                        "physSky", "volumetricClouds", "weatherFx", "aaaBuildings",
+                        "streetPbr", "signalsFurniture", "waterDetail", "landmarkAccess", "cineCamera",
+                    ],
+                    true,
+                );
+                f.beaver_house = Some("off".into());
+            }
+            "hyper" => {
+                set_all(&mut f, &non_exp, false);
+                set_all(
+                    &mut f,
+                    &[
+                        "softShadows", "screenGi", "volumetricClouds", "weatherFx", "wetSurfaces",
+                        "nightPhotometry", "physSky", "aaaBuildings", "streetPbr",
+                        "signalsFurniture", "foliageLight", "waterDetail", "landmarkAccess",
+                        "crowdDetail", "carFinish", "cineCamera",
+                    ],
+                    true,
+                );
+                f.beaver_house = Some("off".into());
+            }
+            "maxCinematic" => {
+                set_all(&mut f, &non_exp, true);
+                f.beaver_house = Some("photo".into());
+            }
+            _ => {}
+        }
+        f
+    }
+}
+
+/// Format an hour `0..24` as `"5:30 PM"`.
+pub fn format_hour_12(hour: f64) -> String {
+    let h = hour.rem_euclid(24.0);
+    let whole = h.floor() as i32;
+    let mins = (((h - whole as f64) * 60.0).round() as i32).clamp(0, 59);
+    let suffix = if whole >= 12 { "PM" } else { "AM" };
+    let display = (whole + 11) % 12 + 1;
+    format!("{display}:{mins:02} {suffix}")
+}
+
+/// Snapshot of restart-bound settings captured at process launch so the Settings
+/// panel can show a live `Restart required to apply` badge only when needed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartupSnapshot {
+    pub lighting: String,
+    pub structures: String,
+    pub beaver_house: String,
+    pub restart_flags: Vec<(&'static str, bool)>,
+    pub compiled_flags: Vec<(&'static str, bool)>,
+}
+
+impl StartupSnapshot {
+    pub fn from_settings(s: &Settings, play_defaults: bool) -> Self {
+        let tier = s.performance.lighting.as_str();
+        let restart_flags = FEATURE_SPECS
+            .iter()
+            .filter(|sp| sp.key != "beaverHouse" && sp.apply.needs_restart())
+            .map(|sp| (sp.key, s.features.effective_bool(sp.key, tier, play_defaults)))
+            .collect();
+        let compiled_flags = FEATURE_SPECS
+            .iter()
+            .filter(|sp| sp.apply == ApplyMode::LiveIfCompiled)
+            .map(|sp| (sp.key, s.features.effective_bool(sp.key, tier, play_defaults)))
+            .collect();
+        Self {
+            lighting: s.performance.lighting.clone(),
+            structures: s.world.structures.clone(),
+            beaver_house: s.features.effective_beaver_house(play_defaults).to_string(),
+            restart_flags,
+            compiled_flags,
+        }
+    }
+}
+
 /// Everything the menus edit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -446,6 +1241,8 @@ pub struct Settings {
     pub background_motion: bool,
     /// The world rows (native only; `WORLD_STORAGE_KEY`).
     pub world: WorldSettings,
+    /// Canonical feature-group toggles, preset, live time of day and weather (`FEATURES_STORAGE_KEY`).
+    pub features: FeatureSettings,
 }
 
 impl Default for Settings {
@@ -457,7 +1254,57 @@ impl Default for Settings {
             audio_mix: AudioMix::default(),
             background_motion: true,
             world: WorldSettings::default(),
+            features: FeatureSettings::default(),
         }
+    }
+}
+
+impl Settings {
+    /// Apply one of the 5 upgraded presets (`low`, `medium`, `high`, `hyper`, `maxCinematic`).
+    /// Preserves `show_fps`, live `time_of_day`, `live_sf_time`, and `weather`.
+    pub fn apply_feature_preset(&mut self, key: &str) {
+        let Some(p) = FEATURE_PRESETS.iter().find(|p| p.key == key) else { return };
+        self.performance.apply_preset(p.perf_preset);
+        if key == "maxCinematic" {
+            self.world.structures = "tunnels".into();
+        }
+        self.features = FeatureSettings::from_preset(
+            key,
+            self.features.time_of_day,
+            self.features.live_sf_time,
+            self.features.weather.clone(),
+        );
+    }
+
+    /// Active preset key shown in the upgraded Settings menu (`low`, `medium`,
+    /// `high`, `hyper`, `maxCinematic`, or `custom`).
+    pub fn active_feature_preset(&self) -> &str {
+        if let Some(p) = self.features.preset.as_deref() {
+            return p;
+        }
+        self.performance.preset_name()
+    }
+
+    /// True when any restart-bound setting differs from `startup`.
+    pub fn needs_restart(&self, startup: &StartupSnapshot, play_defaults: bool) -> bool {
+        if self.performance.lighting != startup.lighting || self.world.structures != startup.structures {
+            return true;
+        }
+        if self.features.effective_beaver_house(play_defaults) != startup.beaver_house {
+            return true;
+        }
+        let tier = self.performance.lighting.as_str();
+        if startup
+            .restart_flags
+            .iter()
+            .any(|&(k, was)| self.features.effective_bool(k, tier, play_defaults) != was)
+        {
+            return true;
+        }
+        startup
+            .compiled_flags
+            .iter()
+            .any(|&(k, was)| !was && self.features.effective_bool(k, tier, play_defaults))
     }
 }
 
@@ -561,17 +1408,28 @@ impl Settings {
                 }
             }
         }
+        if let Some(f) = v.get(FEATURES_STORAGE_KEY) {
+            if let Ok(feat) = serde_json::from_value::<FeatureSettings>(f.clone()) {
+                s.features = feat.normalize();
+            }
+        }
         s
     }
 
     pub fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut obj = serde_json::json!({
             PERFORMANCE_STORAGE_KEY: self.performance,
             INPUT_SETTINGS_STORAGE_KEY: self.input,
             AUDIO_VOLUME_STORAGE_KEY: self.audio_volume,
             AUDIO_MIX_STORAGE_KEY: self.audio_mix,
             WORLD_STORAGE_KEY: self.world,
-        })
+        });
+        if !self.features.is_empty() {
+            if let Some(map) = obj.as_object_mut() {
+                map.insert(FEATURES_STORAGE_KEY.to_string(), serde_json::to_value(&self.features).unwrap_or_default());
+            }
+        }
+        obj
     }
 
     /// Write the file (through a temporary file and a rename).
@@ -770,5 +1628,90 @@ mod tests {
         assert_eq!(WORLD_OPTIONS.iter().map(|(k, _, l)| (*k, l.to_vec())).collect::<Vec<_>>(), [("structures", vec!["off", "on", "tunnels"])]);
         assert_eq!((option_label("off"), option_label("on"), option_label("tunnels")), ("Off", "On", "On, with tunnels"));
         assert!(option_note("structures").unwrap().contains("after restart"));
+    }
+
+    #[test]
+    fn feature_settings_round_trip_and_preserve_legacy_files() {
+        let path = temp_file("features-round-trip");
+        // Fresh default writes no features block and reads back identical.
+        let fresh = Settings::default();
+        assert!(fresh.features.is_empty());
+        fresh.save(&path).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(raw.get(FEATURES_STORAGE_KEY).is_none());
+        assert_eq!(Settings::load(&path), fresh);
+
+        // Max Cinematic preset turns on every non-experimental group + hyper + tunnels,
+        // while keeping all 5 Apple Metal caution toggles off.
+        let mut s = Settings::default();
+        s.apply_feature_preset("maxCinematic");
+        s.features.time_of_day = Some(17.5);
+        s.features.weather = Some("fog".into());
+        assert_eq!(s.performance.lighting, "hyper");
+        assert_eq!(s.world.structures, "tunnels");
+        assert_eq!(s.active_feature_preset(), "maxCinematic");
+        for spec in FEATURE_SPECS {
+            if spec.category == SettingsCategory::Experimental {
+                assert_eq!(s.features.get_bool(spec.key), Some(false), "{} must stay off in Max Cinematic", spec.key);
+            } else if spec.key == "beaverHouse" {
+                assert_eq!(s.features.beaver_house.as_deref(), Some("photo"));
+            } else {
+                assert_eq!(s.features.get_bool(spec.key), Some(true), "{} must be on in Max Cinematic", spec.key);
+            }
+        }
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+
+        // Invalid values normalize cleanly without losing valid fields.
+        write(&path, &json!({
+            FEATURES_STORAGE_KEY: {
+                "preset": "nonsense",
+                "timeOfDay": 27.2,
+                "weather": "typhoon",
+                "beaverHouse": "mansion",
+                "softShadows": true
+            }
+        }));
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.features.preset, None);
+        assert_eq!(loaded.features.time_of_day, Some(3.25));
+        assert_eq!(loaded.features.weather, None);
+        assert_eq!(loaded.features.beaver_house, None);
+        assert_eq!(loaded.features.soft_shadows, Some(true));
+        done(&path);
+    }
+
+    #[test]
+    fn feature_toggles_and_restart_detection_work() {
+        let mut s = Settings::default();
+        let snap = StartupSnapshot::from_settings(&s, false);
+        assert!(!s.needs_restart(&snap, false));
+
+        // Live-only change does not flag restart.
+        s.features.time_of_day = Some(18.0);
+        s.features.weather = Some("rain".into());
+        s.features.toggle("weatherFx", &s.performance.lighting, false);
+        assert!(!s.needs_restart(&snap, false));
+
+        // Restart-required feature flags restart until restored.
+        s.features.toggle("aaaBuildings", &s.performance.lighting, false);
+        assert!(s.needs_restart(&snap, false));
+        s.features.toggle("aaaBuildings", &s.performance.lighting, false);
+        assert!(!s.needs_restart(&snap, false));
+
+        // Beaver house cycles through all 5 levels.
+        let mut seen = vec![];
+        for _ in 0..BEAVER_HOUSE_LEVELS.len() {
+            s.features.toggle("beaverHouse", &s.performance.lighting, false);
+            seen.push(s.features.beaver_house.clone().unwrap());
+        }
+        assert_eq!(seen, ["basic", "furnished", "photo", "fitted", "off"]);
+
+        // Weather cycles cleanly in both directions.
+        s.features.weather = None;
+        s.features.cycle_weather(1);
+        assert_eq!(s.features.weather.as_deref(), Some("schedule"));
+        s.features.cycle_weather(-1);
+        assert_eq!(s.features.weather, None);
     }
 }
