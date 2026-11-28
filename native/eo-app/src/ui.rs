@@ -259,6 +259,11 @@ pub(crate) fn apply_feature_overrides(
             args.look.sky.ap_lut = v;
         }
     }
+    if let Some(v) = f.bridge_detail {
+        if apply_globals && !cli_has_any(raw, &["--bridge-detail", "--no-bridge-detail"]) {
+            crate::set_bridge_detail(v);
+        }
+    }
     if let Some(v) = f.aaa_buildings {
         if !cli_has_any(raw, &["--aaa-buildings", "--no-aaa-buildings", "--kit-detail", "--no-kit-detail", "--facade-clutter", "--no-facade-clutter"]) {
             if v {
@@ -341,8 +346,7 @@ pub(crate) fn apply_feature_overrides(
     }
     if let Some(v) = f.yard_detail {
         if apply_globals && !cli_has_any(raw, &["--yard-detail", "--no-yard-detail"]) {
-            // SAFETY: called at startup before worker threads start.
-            unsafe { std::env::set_var("EO_YARD_DETAIL", if v { "on" } else { "off" }) };
+            eo_props::yards::set_enabled(v);
         }
     }
     if let Some(v) = f.water_detail {
@@ -444,10 +448,14 @@ pub(crate) fn apply_feature_overrides(
             args.look.lighting.rt_reflect = v;
         }
     }
+    if let Some(v) = f.far_facades {
+        if apply_globals && !cli_has_any(raw, &["--far-facades", "--no-far-facades"]) {
+            eo_render::facade::set_far_facades(v);
+        }
+    }
     if let Some(v) = f.tree_crowns {
         if apply_globals && !cli_has_any(raw, &["--tree-crowns", "--no-tree-crowns"]) {
-            // SAFETY: called at startup before worker threads start.
-            unsafe { std::env::set_var("EO_TREE_CROWNS", if v { "on" } else { "off" }) };
+            eo_props::eztree::crown::set_tree_crowns_enabled(v);
         }
     }
     if let Some(v) = f.car_wet_lamps {

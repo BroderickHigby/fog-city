@@ -1050,6 +1050,13 @@ pub fn quay_fill() -> bool {
     last_switch("water-detail").unwrap_or(false)
 }
 
+static BRIDGE_DETAIL_DEFAULT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set stored settings default for `--bridge-detail` (startup only, before world build).
+pub fn set_bridge_detail(on: bool) {
+    BRIDGE_DETAIL_DEFAULT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// `--bridge-detail`: the Golden Gate's opt-in detail preview, off by default
 /// (left out, the bridge draws as before). It draws only the parts the
 /// bridges' own passes leave as exported (eo-landmarks golden_gate.rs).
@@ -1058,6 +1065,8 @@ pub fn quay_fill() -> bool {
 /// the preview's legs and portal struts stand in for the passes' detail.
 pub fn bridge_detail() -> bool {
     std::env::args().any(|a| a == "--bridge-detail")
+        || (!std::env::args().any(|a| a == "--no-bridge-detail")
+            && BRIDGE_DETAIL_DEFAULT.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 pub struct World {

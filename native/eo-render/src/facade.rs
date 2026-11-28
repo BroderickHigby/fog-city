@@ -496,6 +496,13 @@ pub fn glass_from_args() -> bool {
     last_switch_default(&args, "--facade-glass", "--no-facade-glass", play_default())
 }
 
+static FAR_FACADES_DEFAULT: AtomicBool = AtomicBool::new(false);
+
+/// Set stored settings default for `--far-facades` (startup only, before pipelines build).
+pub fn set_far_facades(on: bool) {
+    FAR_FACADES_DEFAULT.store(on, Ordering::Relaxed);
+}
+
 /// `--far-facades` (`--no-far-facades`; off by default): the far layer's
 /// facades and roofs (hlod_draw.wgsl behind `SF_FAR_FACADES`). Off, the code
 /// is compiled out and the frame is as before. Remains opt-in even in play mode
@@ -503,7 +510,7 @@ pub fn glass_from_args() -> bool {
 /// on `hlod-draw` (`XPC_ERROR_CONNECTION_INTERRUPTED`).
 pub fn far_from_args() -> bool {
     let args: Vec<String> = std::env::args().collect();
-    last_switch(&args, "--far-facades", "--no-far-facades")
+    last_switch_default(&args, "--far-facades", "--no-far-facades", FAR_FACADES_DEFAULT.load(Ordering::Relaxed))
 }
 
 /// `--facade-weather` (`--no-facade-weather`; off by default): the kit walls'

@@ -156,7 +156,7 @@ Fly-through (default):
 | `\` | Sync the clock to current San Francisco local time | Sync the clock to current San Francisco local time |
 | K | Cycle weather presets and the dynamic weather schedule | Cycle weather presets and the dynamic weather schedule |
 | P | Photo mode (below) | Photo mode |
-| Esc | Release the mouse; press again to quit | |
+| Esc | Open Pause menu (Map, Settings, Resume, Quit) | Open Pause menu (Map, Settings, Resume, Quit) |
 
 Interactive `--play` enables the full Metal-safe game feature set by default:
 `--quality high` (with smooth real-time solar progression), grade-separated
@@ -346,7 +346,7 @@ switch it does not take.
 | `--traffic-bend-braking`, `--no-traffic-bend-braking` | Preview earlier braking for mapped lane bends in the game and server. Off by default while city flow is being verified. |
 | `--traffic-contact`, `--no-traffic-contact` | Opt-in preview for `eo-server` and `eo-app --connect local`. A collision moves both the player's vehicle and the fleet car. The server sends the resulting pose to every client. Off by default. |
 | `--pedestrian-physics`, `--no-pedestrian-physics` | In local play, allow nearby vehicles to displace a supported pedestrian and show the resulting fall and recovery. Requires contact physics. Off by default. The `pedestrian_crossing` play bench includes a repeatable car and pedestrian contact. |
-| `--capture-ui SCREEN` | Writes a PNG of one screen: `title`, `loading`, `settings`, `pause`, `map`, `hud` or `all`; also (not in `all`) `settings-hyper` (the settings panel's presets with Hyper real chosen and the "Lighting and detail" row with its note), `settings-world` (its World block), `pause-settings` (the pause sheet's graphics rows), `photo` (the photo mode panel's Camera page over a frame through its pipeline, focus peaking on) and `photo-look` (its Look page, monochrome) |
+| `--capture-ui SCREEN` | Writes an offscreen PNG (at `--width`/`--height`, default 1920 x 1080) of one screen: `title`, `loading`, `settings`, `pause`, `map`, `hud`, `hud-drive` or `all`; also (not in `all`) `settings-hyper`, `settings-max`, `settings-lighting`, `settings-world`, `settings-nature`, `settings-life`, `settings-audio`, `settings-experimental`, `pause-settings`, `pause-settings-lighting`, `pause-settings-world`, `pause-settings-experimental`, `photo` (photo mode's Camera page with focus peaking on) and `photo-look` (Look page, monochrome) |
 | `--ui-bench` | Interface cost over the street walk and each full-screen menu |
 | `--audio-render all --out DIR` | Offline sound mixes; no GPU, no audio device |
 
@@ -689,26 +689,36 @@ in the bench JSON):
 | `night_kit_street` | 3.6 | 4.2 | 6.7 | 9.0 | 11.2 |
 | `night_waterfront` | 4.5 | 4.9 | 6.7 | 8.2 | 8.5 |
 
-The settings screen (`eo-ui` `settings.rs`) has a "Lighting and detail"
-row with these tiers (Low, Medium, High, Hyper real) and a "Hyper real"
-preset beside High, Medium and Low; each preset sets the tier of its name.
-A separate World block holds "Grade-separated roads" (off, on, on with
-tunnels: `--structures`, `--tunnels`), which no preset touches. In the
-`--ui` window the stored record applies at start as if `--quality TIER`,
-`--no-shadows` (when "Sun shadows" is off) and `--structures [--tunnels]`
-were written first on the line, so any switch on the line wins. A change in
-the menu reaches the running renderer for the sun's shadows and map size,
-the sky (with its shafts and bloom), the surface occlusion and the photo
-finish, turns lamp and headlight shadows, the lit fog
-and the smooth clock on and off when the game started with them, and turns
-the far shadows, ambient volume and probe grid off; facade clutter,
-stand-ins, weathering decals, street life, shop windows, the attached
-features and the compiled-out lighting coming on and the roads take effect
-after restart,
-as the rows' notes say. A fresh install stores Medium (the street look);
-a file written before the row existed takes the tier of the preset its
-rows match (else Medium). The captures and `--ui-bench` never read the file, and
-`--no-settings-apply` keeps the window to the line alone.
+The native Settings screen (`eo-ui` `settings.rs`, `screens.rs`) is available
+both from Title -> Settings (`--ui`) and from the in-game Pause menu (`Esc` in
+both `--ui` and `--play`). It is organized into **7 category tabs** (`Quality`,
+`Lighting`, `World`, `Nature`, `Life & Camera`, `Audio & Input`, and
+`Experimental`) aligned 1-to-1 with the 26 canonical feature groups above:
+
+- **Presets & live controls (`Quality` tab)**: five presets (`Low`, `Medium`,
+  `High`, `Hyper`, and `Max Cinematic` — Hyper plus freeways, tunnels, bridges,
+  yards, reefs, 21 Beaver St., and crowds), a live `Time of day` slider with
+  quick-pick chips (`Default`, `Dawn`, `Noon`, `Golden`, `Dusk`, `Night`,
+  `Live SF`), a live `Weather` selector, interactive `Render resolution`, and
+  the core graphics rows.
+- **Live vs. Restart handling**: live-mutable settings (time of day, weather,
+  sun shadows, reflections, post effects, volumetric clouds, rain & wind FX,
+  bay water detail, audio mix, and look sensitivity / invert Y) apply
+  immediately to the running renderer and player; shader-compiled or
+  world-geometry toggles show a `Restart` badge and surface a `Restart to apply`
+  pill in the header whenever they differ from launch state.
+- **Experimental tab**: hardware-dependent or Apple Metal caution toggles
+  (`Ray-traced GI`, `Ray-traced reflections`, `Far HLOD facades`,
+  `Mid-range tree crowns`, `Car lamps & wet cut`) are isolated with explicit
+  warning banners and stay off in every preset.
+- **Persistence & CLI precedence**: feature-group overrides, preset choice,
+  time of day, and weather are stored under `earth-online.features.v1` beside
+  the legacy settings keys (100% backward-compatible with older files). Both
+  `--ui` and interactive `--play` read the stored file under the command line
+  so explicit CLI switches always win; a fresh install preserves `--ui`'s
+  default `Medium` street look and `--play`'s full Metal-safe feature stack.
+  `--bench`, `--capture-ui`, and `--ui-bench` never read user settings files,
+  and `--no-settings-apply` ignores stored settings in windowed launches.
 
 ### Scale of the ground plan
 
