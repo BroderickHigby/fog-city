@@ -1307,6 +1307,9 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     m.insert("eye_inside_building".into(), json!(inside));
     m.insert("notes".into(), json!(notes));
     m.insert("shot_s".into(), json!(t0.elapsed().as_secs_f64()));
+    // the process's memory as this shot is written (bench `process_memory`: zeros where unread).
+    let (resident, peak_resident, footprint) = super::process_memory();
+    m.insert("process_memory_bytes".into(), json!({ "resident": resident, "peak_resident": peak_resident, "footprint": footprint }));
     let mp = dir.join(format!("{}.json", shot.name));
     std::fs::write(&mp, serde_json::to_string_pretty(&Value::Object(m.clone()))?)?;
     println!("wrote {} and {} ({:.1} s){}", png.display(), mp.display(), t0.elapsed().as_secs_f64(), if notes.is_empty() { String::new() } else { format!("; notes: {}", notes.join("; ")) });

@@ -2323,8 +2323,29 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     Ok(())
 }
 
-/// Working set, peak working set, private bytes of this process (Windows; zeros elsewhere).
-fn process_memory() -> (u64, u64, u64) {
+/// Working set, peak working set, private bytes of this process (Windows; on
+/// macOS resident, peak resident and the physical footprint, which also holds
+/// the GPU's private allocations on unified memory; zeros elsewhere).
+pub(crate) fn process_memory() -> (u64, u64, u64) {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+            fn getrusage(who: i32, usage: *mut i64) -> i32;
+            fn getpid() -> i32;
+        }
+        // `struct rusage_info_v4` (sys/resource.h, 296 bytes): ri_resident_size and
+        // ri_phys_footprint are its 9th and 10th u64 (after the 16-byte uuid and 6 counters).
+        const RUSAGE_INFO_V4: i32 = 4;
+        let mut ri = [0u64; 64];
+        // `struct rusage`: two 16-byte timevals, then ru_maxrss (bytes on macOS).
+        let mut ru = [0i64; 32];
+        // SAFETY: both buffers are larger than the structs the calls fill.
+        let ok = unsafe { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, ri.as_mut_ptr()) == 0 && getrusage(0, ru.as_mut_ptr()) == 0 };
+        if ok {
+            return (ri[8], ru[4].max(0) as u64, ri[9]);
+        }
+    }
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -2569,5 +2590,21 @@ mod budget_tests {
         assert_eq!(budget_verdict(&[], &[]), "not run");
         assert_eq!(budget_verdict(&["street_walk"], &[]), "PASS");
         assert_eq!(budget_verdict(&["street_walk"], &["street_walk median 12.000 ms".into()]), "FAIL");
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    /// The bench's (and each shot's) process memory is read on macOS too: a
+    /// live process has pages resident and a footprint, and its peak is at
+    /// least what it holds now.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn process_memory_reads_this_process() {
+        let held = vec![1u8; 64 << 20];
+        let (resident, peak, private) = super::process_memory();
+        assert!(resident >= 64 << 20 && private >= 64 << 20, "resident {resident}, private {private}");
+        assert!(peak >= resident, "peak {peak} below resident {resident}");
+        drop(held);
     }
 }
