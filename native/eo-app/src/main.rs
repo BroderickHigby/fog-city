@@ -198,6 +198,11 @@ pub struct Args {
     /// at full detail further out (eo-render `Tiers::with_car_detail`); 0 (the
     /// default) as before. Set by `quality::Switches::apply`.
     pub car_detail: u8,
+    /// The play look's process-wide switches (`--play`, or `--play-look` on
+    /// `--shots`, `--scene-cards`, `--clip`, `--bench`; play.rs
+    /// `play_look_defaults`), applied before the world loads; None without
+    /// them, the frame as before.
+    pub play_globals: Option<play::PlayGlobals>,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -423,8 +428,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
+        play_globals: None, // `--play-look`, below
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
+    // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
+    let play_look = raw.iter().any(|s| s == "--play-look");
+    if play_look {
+        play::play_tier(&mut tier)?;
+    }
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
     let mut it = raw.iter();
@@ -1035,6 +1046,10 @@ eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any
                 println!("\nHighway and bridge review switches\n  {}", ROAD_REVIEW_SWITCHES.join(" "));
                 std::process::exit(0);
             }
+            "--play-look" => {}
+            // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
+            // play_look_defaults reads it from `raw` below.
+            flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("unknown argument {other} (try --help)"),
         }
@@ -1057,6 +1072,11 @@ eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any
         a.black_point_intertidal = a.cove_detail && !raw.iter().any(|s| s == "--no-black-point-intertidal");
     }
     apply_cove_look(&mut a, raw);
+    if play_look {
+        let mut g = play::PlayGlobals::default();
+        play::play_look_defaults(raw, &mut a, &mut g);
+        a.play_globals = Some(g);
+    }
     if scene_cards && !sized {
         (a.width, a.height) = (2560, 1440);
     }
@@ -2220,6 +2240,10 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // `--play-look`: the play look's statics, before the world loads or any worker starts.
+    if let Some(g) = &args.play_globals {
+        g.apply();
+    }
     eo_kit::typology::set_detail(args.kit_detail);
     // Enable play-mode facade defaults (glass depth, weather, canyon glass, patina, window depth)
     // whenever `--aaa-buildings` (`--quality high`/`hyper`) is active so `--shots` captures match `--play`
