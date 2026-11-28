@@ -1832,3 +1832,99 @@ fn zipper_merge_alternates_two_lanes_into_one_with_zero_overlaps_and_no_overshoo
         }
     }
 }
+
+#[test]
+fn vehicle_holds_indefinitely_without_timeout_creep_for_slow_pedestrian() {
+    let net = road(false);
+    let lane = net.lane_by_key("right").unwrap();
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(61);
+    put(&mut fleet, &net, &mut rng, lane, 40.0, 9.0);
+    let walker_x = [75.0];
+    let walker_z = [fleet.z[0]];
+    let mut grid = Grid::new(PERSON_CELL_M);
+    grid.build(&walker_x, &walker_z, PERSON_CELL_M, |_| true);
+    let mut max_decel = 0.0f64;
+    let mut stopped_arc: Option<f64> = None;
+    // Hold for 30 full seconds (well past the removed 4 s PERSON_HOLD_MAX_S timeout).
+    for step in 1..=1800 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 61, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        let prev_speed = fleet.cars[0].speed;
+        fleet.sense(&net, &walker_x, &walker_z, &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        let decel = (prev_speed - fleet.cars[0].speed) / FIXED_STEP_S;
+        max_decel = max_decel.max(decel);
+        assert!(
+            geom::obb_clearance(walker_x[0], walker_z[0], (fleet.x[0], fleet.z[0], fleet.yaw[0], fleet.cars[0].len, fleet.cars[0].wid))
+                >= PERSON_CAPSULE_R_M - 1e-6,
+            "vehicle encroached on walker at {time:.2}s"
+        );
+        if fleet.cars[0].speed == 0.0 {
+            let arc = fleet.cars[0].arc;
+            if let Some(prev) = stopped_arc {
+                assert!((arc - prev).abs() < 1e-6, "vehicle crept after stopping at {time:.2}s ({prev:.3} -> {arc:.3})");
+            } else {
+                stopped_arc = Some(arc);
+            }
+        }
+    }
+    assert!(stopped_arc.is_some(), "vehicle must come to a full stop before pedestrian");
+    assert_eq!(fleet.cars[0].speed, 0.0, "vehicle must remain stopped after 30 s with zero timeout-creep");
+    assert!(max_decel <= EMERGENCY_BRAKE_DECEL + 0.05, "deceleration {max_decel:.2} m/s^2 exceeded physical brake limit");
+
+    // Once the walker clears, the vehicle smoothly resumes.
+    let empty = Grid::new(PERSON_CELL_M);
+    for step in 1801..=2000 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 61, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &empty, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+    }
+    assert!(fleet.cars[0].arc > walker_x[0] + 5.0, "vehicle must resume cleanly after pedestrian clears");
+}
+
+#[test]
+fn permissive_turn_yields_to_occupied_exit_crosswalk() {
+    let mut net = Network::new(road(false).timing);
+    let lane = |key: &str, a, b| LaneBuild {
+        key: key.into(), segment: key.into(), street: key.into(), highway: "residential".into(),
+        role: geom::LaneRole::Through, painted_through_mapped: false, width: 3.5,
+        points: vec![a, b], start_node: a, end_node: b, max_speed: 9.0,
+        control: ControlKind::None, outgoing: None, legal: None, tile: None, level: 0,
+    };
+    net.add(NetworkBuild {
+        lanes: vec![
+            lane("in", [0.0, 0.0], [40.0, 0.0]),
+            lane("right_out", [40.0, 0.0], [40.0, 50.0]),
+        ],
+        ..Default::default()
+    });
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(71);
+    put(&mut fleet, &net, &mut rng, 0, 26.0, 4.0);
+    fleet.cars[0].next = 0;
+    // Occupied pedestrian crosswalk across the exit leg at z = 6.0.
+    let cw = [Band { a: [36.0, 6.0], b: [44.0, 6.0] }];
+    let grid = Grid::new(PERSON_CELL_M);
+    for step in 1..=360 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 71, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &grid, &cw);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+        let nose_z = fleet.z[0] + fleet.yaw[0].cos() * fleet.cars[0].len * 0.5;
+        assert!(nose_z < 5.5, "permissive turn entered occupied exit crosswalk (nose_z={nose_z:.2}) at {time:.2}s");
+    }
+    assert_eq!(fleet.cars[0].speed, 0.0, "turning car must hold safely until exit crosswalk clears");
+    // Release crosswalk -> car completes turn.
+    for step in 361..=900 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 71, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+    }
+    assert_eq!(fleet.cars[0].lane, 1);
+    assert!(fleet.z[0] > 12.0, "turning car completes exit once crosswalk clears");
+}

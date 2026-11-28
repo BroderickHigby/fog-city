@@ -43,6 +43,8 @@ use crate::signals::{GREEN, RED, YELLOW};
 pub const NO_LINK: u16 = u16::MAX;
 pub const KIND_NAMES: [&str; 4] = ["sedan", "taxi", "truck", "bus"];
 const LOCAL_CORNER_SPEED_MPS: f64 = 4.0;
+/// Maximum physical dry-asphalt ABS emergency braking deceleration (m/s^2, ~0.92 g).
+const EMERGENCY_BRAKE_DECEL: f64 = 9.0;
 
 mod stops;
 
@@ -186,7 +188,6 @@ pub struct Fleet {
     crossing_hold: Vec<f64>,
     // Per-step route advance allowed by the position of a contacted chassis.
     physical_advance: Vec<f64>,
-    pedestrian_advance: Vec<f64>,
     pass_clear: Vec<bool>,
     shift_clear: Vec<bool>,
     pass_bounds: Option<[[f64; 2]; 2]>,
@@ -1038,7 +1039,6 @@ impl Fleet {
     pub fn sense(&mut self, net: &Network, walkers_x: &[f64], walkers_z: &[f64], walker_grid: &Grid, bands: &[Band]) {
         let n = self.cars.len();
         self.physical_advance.clear();
-        self.pedestrian_advance.clear();
         // Lane order (`updateCarSpacing`'s byEdge buckets, sorted by arc).
         self.order.clear();
         for (i, c) in self.cars.iter().enumerate() {
@@ -1198,7 +1198,7 @@ impl Fleet {
             let c = &self.cars[i];
             let (x, z, yaw) = (self.x[i], self.z[i], self.yaw[i]);
             let (fx, fz) = (yaw.sin(), yaw.cos());
-            let stopping = c.speed * c.speed / (2.0 * PERSON_DECEL) + c.len / 2.0 + PERSON_STOP_MARGIN_M;
+            let stopping = c.speed * c.speed / (2.0 * PERSON_DECEL) + c.speed * 0.35 + c.len / 2.0 + PERSON_STOP_MARGIN_M;
             let reach = stopping.clamp(PERSON_SCAN_MIN_M, PERSON_SCAN_MAX_M);
             let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
             let mut best = f64::INFINITY;
@@ -1220,7 +1220,7 @@ impl Fleet {
                 // The pose check already covers the front and rear of the
                 // body. Scan the stopping distance and room for one sample.
                 let sweep = (c.speed * c.speed / (2.0 * PERSON_DECEL)
-                    + PERSON_EMERGENCY_M + JUNCTION_SWEEP_STEP_M).min(reach);
+                    + PERSON_STOP_MARGIN_M + JUNCTION_SWEEP_STEP_M).min(reach);
                 if let Some(pose) = curved_person_motion(net, c, sweep) {
                     let radius = sweep + c.len.hypot(c.wid) / 2.0 + PERSON_CAPSULE_R_M;
                     let mut gap = f64::INFINITY;
@@ -1232,62 +1232,91 @@ impl Fleet {
                         }
                     });
                     if gap.is_finite() {
-                        // Off-axis contact already includes the person's capsule and
-                        // the last clear chassis pose. Use that bound for movement.
-                        self.pedestrian_advance.resize(n, f64::INFINITY);
-                        self.pedestrian_advance[i] = gap;
+                        // Physical braking distance brings the chassis to rest strictly
+                        // before contact without instantaneous displacement clamping.
                         best = best.min(gap + PERSON_STOP_MARGIN_M);
                     }
                 }
             }
             self.person_gap[i] = if best.is_finite() { best.max(0.0) } else { f64::INFINITY };
             // Occupied crosswalks the car's path crosses within the yield lookahead
-            // (`occupiedCrossingHold`): stop with the nose short of the band.
+            // (`occupiedCrossingHold`): covers straight approaches AND permissive turns
+            // (both approaching and while sweeping toward an occupied exit crosswalk).
             let mut hold = f64::INFINITY;
-            if !bands.is_empty() && !c.cornering() && at_grade {
-                let lane = &net.lanes[c.lane as usize];
-                let look = 22.0 + c.len / 2.0;
-                let mut travelled = 0.0;
-                let (sx, sz, _, _, seg) = geom::at_arc(&lane.pts, &lane.cum, c.arc.clamp(0.0, lane.length));
-                let mut prev = [sx, sz];
-                let mut k = seg + 1;
-                let mut on_next = false;
-                loop {
-                    let p = if !on_next && k < lane.pts.len() {
-                        lane.pts[k]
-                    } else {
-                        // Continue onto the chosen next lane's first stretch.
-                        if on_next || c.next == NO_LINK {
-                            break;
-                        }
-                        on_next = true;
-                        match lane.links.get(c.next as usize) {
-                            Some(l) => {
-                                let o = &net.lanes[l.to as usize];
-                                o.pts[o.pts.len().min(2) - 1]
-                            }
-                            None => break,
-                        }
-                    };
-                    let seg_len = geom::hypot(p[0] - prev[0], p[1] - prev[1]);
+            if !bands.is_empty() && at_grade {
+                let check_seg = |a: P2, b: P2, travelled: f64, hold: &mut f64| -> f64 {
+                    let seg_len = geom::hypot(b[0] - a[0], b[1] - a[1]);
+                    if seg_len <= 1e-9 {
+                        return 0.0;
+                    }
                     for band in bands {
-                        if geom::segments_cross(prev, p, band.a, band.b) {
+                        if geom::segments_cross(a, b, band.a, band.b) {
                             let (ax, az) = (band.b[0] - band.a[0], band.b[1] - band.a[1]);
-                            let den = (p[0] - prev[0]) * az - (p[1] - prev[1]) * ax;
+                            let den = (b[0] - a[0]) * az - (b[1] - a[1]) * ax;
                             let t = if den.abs() > 1e-9 {
-                                ((band.a[0] - prev[0]) * az - (band.a[1] - prev[1]) * ax) / den
+                                ((band.a[0] - a[0]) * az - (band.a[1] - a[1]) * ax) / den
                             } else {
                                 0.0
                             };
                             let d = travelled + t.clamp(0.0, 1.0) * seg_len;
-                            hold = hold.min(d - 1.8 - c.len / 2.0);
+                            *hold = hold.min(d - 1.8 - c.len / 2.0);
                         }
                     }
-                    travelled += seg_len;
-                    prev = p;
-                    k += 1;
-                    if travelled > look {
-                        break;
+                    seg_len
+                };
+                if c.cornering() {
+                    if let Some(plan) = c.corner_plan(net) {
+                        let mut prev = [x, z];
+                        let mut travelled = 0.0;
+                        let rem_arc = (plan.arc_len - c.corner_s).max(0.0);
+                        let steps = ((rem_arc / 2.5).ceil() as usize).clamp(1, 8);
+                        for s in 1..=steps {
+                            let d = c.corner_s + rem_arc * (s as f64) / (steps as f64);
+                            let (px, pz, _) = plan.pose_at(d);
+                            travelled += check_seg(prev, [px, pz], travelled, &mut hold);
+                            prev = [px, pz];
+                        }
+                        let exit_lane = &net.lanes[c.lane as usize];
+                        let exit_end = (plan.exit_arc + 10.0).min(exit_lane.length);
+                        if exit_end > plan.exit_arc + 0.1 {
+                            let (ex, ez, ..) = geom::at_arc(&exit_lane.pts, &exit_lane.cum, exit_end);
+                            check_seg(prev, [ex, ez], travelled, &mut hold);
+                        }
+                    }
+                } else {
+                    let lane = &net.lanes[c.lane as usize];
+                    let look = 22.0 + c.len / 2.0;
+                    let mut travelled = 0.0;
+                    let (sx, sz, _, _, seg) = geom::at_arc(&lane.pts, &lane.cum, c.arc.clamp(0.0, lane.length));
+                    let mut prev = [sx, sz];
+                    for &p in lane.pts.iter().skip(seg + 1) {
+                        travelled += check_seg(prev, p, travelled, &mut hold);
+                        prev = p;
+                        if travelled > look {
+                            break;
+                        }
+                    }
+                    if travelled <= look && c.next != NO_LINK {
+                        if let Some(l) = lane.links.get(c.next as usize) {
+                            if let Some(plan) = &l.plan {
+                                let steps = ((plan.arc_len / 3.0).ceil() as usize).clamp(1, 6);
+                                for s in 1..=steps {
+                                    let (px, pz, _) = plan.pose_at(plan.arc_len * (s as f64) / (steps as f64));
+                                    travelled += check_seg(prev, [px, pz], travelled, &mut hold);
+                                    prev = [px, pz];
+                                    if travelled > look {
+                                        break;
+                                    }
+                                }
+                            }
+                            if travelled <= look {
+                                let o = &net.lanes[l.to as usize];
+                                let exit_start = l.plan.as_ref().map_or(0.0, |p| p.exit_arc);
+                                let exit_end = (exit_start + 12.0).min(o.length);
+                                let (ex, ez, ..) = geom::at_arc(&o.pts, &o.cum, exit_end);
+                                check_seg(prev, [ex, ez], travelled, &mut hold);
+                            }
+                        }
                     }
                 }
             }
@@ -1427,8 +1456,6 @@ impl Fleet {
             if person && let Some(pose) = curved_person_motion(net, c, look) {
                 let swept = person_sweep_gap([x, z], obstacle.length.max(obstacle.width) / 2.0, c, look, &pose);
                 if swept.is_finite() {
-                    self.pedestrian_advance.resize(self.cars.len(), f64::INFINITY);
-                    self.pedestrian_advance[i] = self.pedestrian_advance[i].min(swept);
                     self.person_gap[i] = self.person_gap[i].min(swept + PERSON_STOP_MARGIN_M);
                 }
             }
@@ -2521,13 +2548,14 @@ impl Fleet {
                 }
             }
         }
-        // People.
+        // People: physical braking-distance perception + safe hold (never creeps on timeout).
         let person_gap = self.person_gap[i];
+        let mut emergency_person_brake = false;
         if person_gap.is_finite() {
             let clear = person_gap - PERSON_STOP_MARGIN_M;
-            let mut pt = if clear <= 0.0 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
-            if self.cars[i].person_hold > PERSON_HOLD_MAX_S {
-                pt = pt.max(PERSON_CREEP_MS);
+            let pt = if clear <= 0.05 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
+            if clear < speed * speed / (2.0 * DECEL) + 0.5 {
+                emergency_person_brake = true;
             }
             target = target.min(pt);
             self.cars[i].person_hold = if speed <= 0.05 { self.cars[i].person_hold + dt } else { 0.0 };
@@ -2536,12 +2564,16 @@ impl Fleet {
         }
         let crossing_hold = self.crossing_hold[i];
         if crossing_hold.is_finite() && crossing_hold < 22.0 {
-            target = target.min(if crossing_hold <= 0.3 { 0.0 } else { (2.0 * DECEL * crossing_hold).sqrt() });
+            if crossing_hold < speed * speed / (2.0 * DECEL) + 0.5 {
+                emergency_person_brake = true;
+            }
+            target = target.min(if crossing_hold <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * crossing_hold).sqrt() });
         }
 
-        // Rate limiter.
+        // Rate limiter: bounded strictly by physical braking/acceleration (no teleport stops).
         let c = &mut self.cars[i];
-        let rate = if target < c.speed { DECEL } else { ACCEL };
+        let decel_limit = if emergency_person_brake { EMERGENCY_BRAKE_DECEL } else { DECEL };
+        let rate = if target < c.speed { decel_limit } else { ACCEL };
         c.speed += js_clamp(target - c.speed, -rate * dt, rate * dt);
         if target <= 0.02 && c.speed < 0.045 {
             c.speed = 0.0;
@@ -2561,12 +2593,7 @@ impl Fleet {
         }
 
         let c = &mut self.cars[i];
-        let mut advance = (c.speed * dt).min(self.pedestrian_advance.get(i).copied().unwrap_or(f64::INFINITY));
-        if advance < c.speed * dt {
-            c.speed = advance / dt;
-            c.braking = true;
-        }
-        advance = advance.min(self.physical_advance.get(i).copied().unwrap_or(f64::INFINITY));
+        let mut advance = (c.speed * dt).min(self.physical_advance.get(i).copied().unwrap_or(f64::INFINITY));
         if let Some(hold_arc) = shift_hold_arc {
             let max_adv = (hold_arc - c.arc).max(0.0);
             if advance > max_adv {
@@ -2594,13 +2621,6 @@ impl Fleet {
                 advance = max_adv;
                 c.speed = if dt > 0.0 { advance / dt } else { 0.0 };
                 c.braking = true;
-            }
-        }
-        if person_gap.is_finite() {
-            let max_adv = (person_gap - PERSON_EMERGENCY_M).max(0.0);
-            if advance > max_adv {
-                advance = max_adv;
-                c.speed = c.speed.min(if dt > 0.0 { advance / dt } else { 0.0 });
             }
         }
         if leader_gap.is_finite() {
@@ -3019,25 +3039,38 @@ impl Fleet {
         let pg = self.person_gap[i];
         if pg.is_finite() {
             let clear = pg - PERSON_STOP_MARGIN_M;
-            let t = if clear <= 0.0 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
+            let t = if clear <= 0.05 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
+            let decel = if clear < speed * speed / (2.0 * DECEL) + 0.5 {
+                EMERGENCY_BRAKE_DECEL
+            } else {
+                DECEL
+            };
             if t < speed {
-                speed = t.max(speed - DECEL * dt);
+                speed = t.max(speed - decel * dt);
             }
             if t <= 0.02 && speed < 0.06 {
                 speed = 0.0;
             }
         }
-        let pedestrian_advance = self.pedestrian_advance.get(i).copied().unwrap_or(f64::INFINITY);
-        if pedestrian_advance < speed * dt {
-            speed = pedestrian_advance / dt;
+        // Permissive-turn exit crosswalk yielding during a corner sweep.
+        let ch = self.crossing_hold[i];
+        if !passing && ch.is_finite() && ch < 20.0 {
+            let t = if ch <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * ch).sqrt() };
+            let decel = if ch < speed * speed / (2.0 * DECEL) + 0.5 {
+                EMERGENCY_BRAKE_DECEL
+            } else {
+                DECEL
+            };
+            if t < speed {
+                speed = t.max(speed - decel * dt);
+            }
+            if t <= 0.02 && speed < 0.06 {
+                speed = 0.0;
+            }
         }
         let mut advance = (speed * dt).min(self.physical_advance.get(i).copied().unwrap_or(f64::INFINITY));
         if passing {
             advance = advance.min((lg - (c.len + self.leader_len[i]) / 2.0 - MIN_BUMPER_GAP).max(0.0));
-        }
-        if pg.is_finite() {
-            let room = (pg - PERSON_EMERGENCY_M).max(0.0);
-            advance = advance.min(room);
         }
         if c.corner_plan(net).is_some_and(Plan::is_measured_short_line) {
             let room = (lg - (c.len + self.leader_len[i]) / 2.0 - MIN_BUMPER_GAP).max(0.0);
