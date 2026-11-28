@@ -67,8 +67,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CLIPS_ROOT_ENV: &str = eo_data::external::PEOPLE_MOTIONS.env;
 pub const STYLES_ROOT_ENV: &str = eo_data::external::PEOPLE_STYLES.env;
-/// `--no-rocketbox-motions` as an environment switch (children of a test inherit it).
-pub const OFF_ENV: &str = "EO_NO_ROCKETBOX_MOTIONS";
 /// Bump when this cook changes (part of the agent library's cache key).
 /// 2: the players' emote loops (wave, point, sit, photo) after the phone loops.
 /// 3: the emote loops at their final rates.
@@ -100,7 +98,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn enabled() -> bool {
-    !OFF.load(Ordering::Relaxed) && std::env::var_os(OFF_ENV).is_none_or(|v| v.is_empty() || v == "0")
+    !OFF.load(Ordering::Relaxed)
 }
 
 static STEADY: AtomicBool = AtomicBool::new(false);

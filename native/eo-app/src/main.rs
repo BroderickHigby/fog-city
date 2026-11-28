@@ -1931,22 +1931,32 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
 /// deviation or a bad value stops here) and named on one line.
 fn groundscale_flags() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
-    for (flag, var) in [("--ground-scale", "EO_GROUND_SCALE"), ("--height-scale", "EO_HEIGHT_SCALE"), ("--people-scale", "EO_PEOPLE_SCALE"), ("--vehicle-scale", "EO_VEHICLE_SCALE")] {
-        if let Some(i) = a.iter().position(|x| x == flag) {
-            let v = a.get(i + 1).ok_or_else(|| anyhow::anyhow!("{flag} needs a value"))?;
-            if flag == "--ground-scale" || flag == "--height-scale" {
-                eo_data::groundscale::parse_scale(v)?;
-            }
-            // SAFETY: first thing in main, before any other thread exists.
-            unsafe { std::env::set_var(var, v) };
+    let value_of = |flag: &str| -> Result<Option<&str>> {
+        match a.iter().position(|x| x == flag) {
+            Some(i) => Ok(Some(a.get(i + 1).map(String::as_str).ok_or_else(|| anyhow::anyhow!("{flag} needs a value"))?)),
+            None => Ok(None),
+        }
+    };
+    if let Some(v) = value_of("--ground-scale")? {
+        eo_data::groundscale::set_scale(eo_data::groundscale::parse_scale(v)?);
+    }
+    if let Some(v) = value_of("--height-scale")? {
+        eo_data::groundscale::set_height_scale(eo_data::groundscale::parse_scale(v)?);
+    }
+    if let Some(v) = value_of("--people-scale")? {
+        if let Ok(p) = v.trim().parse::<f64>() {
+            eo_data::groundscale::set_people_scale(p);
+        }
+    }
+    if let Some(v) = value_of("--vehicle-scale")? {
+        if let Ok(p) = v.trim().parse::<f64>() {
+            eo_data::groundscale::set_vehicle_scale(p);
         }
     }
     if a.iter().any(|x| x == "--default-camera") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_LOW_CAMERA", "0") };
+        eo_data::groundscale::set_low_camera(false);
     } else if a.iter().any(|x| x == "--low-camera") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_LOW_CAMERA", "1") };
+        eo_data::groundscale::set_low_camera(true);
     }
     let s = eo_data::groundscale::resolve()?;
     let h = eo_data::groundscale::resolve_height()?; // hills
@@ -1959,90 +1969,107 @@ fn groundscale_flags() -> Result<()> {
     Ok(())
 }
 
-/// `--no-roof-colours` (no measured roof colour table: the finishes as
-/// before), `--no-roof-contrast`, `--no-roof-parapet`, `--no-roof-patches`,
-/// `--no-roof-plant` set the switches `eo_data::roof_colours` reads, before
-/// any thread starts.
+/// Apply roof, facade, ground, street, landmark, yard and tree-crown flags via typed setters
+/// before any worker thread starts.
 fn roofs_flags() {
     let a: Vec<String> = std::env::args().collect();
-    for (flag, var) in [
-        ("--no-roof-colours", "EO_ROOF_COLOURS"),
-        ("--no-roof-contrast", "EO_ROOF_CONTRAST"),
-        ("--no-roof-parapet", "EO_ROOF_PARAPET"),
-        ("--no-roof-patches", "EO_ROOF_PATCHES"),
-        ("--no-roof-plant", "EO_ROOF_PLANT"),
-        ("--no-wall-paint", "EO_WALL_PAINT"),
-        ("--no-far-facade", "EO_FAR_FACADE"),
-        ("--no-period-paint", "EO_PERIOD_PAINT"),
-        ("--no-facade-typology", "EO_FACADE_TYPOLOGY"),
-        ("--no-wall-chroma", "EO_WALL_CHROMA"),
-        ("--no-roof-neutral", "EO_ROOF_NEUTRAL"),
-        ("--no-far-roofs", "EO_FAR_ROOFS"),
-        ("--no-ground-green", "EO_GROUND_GREEN"),
-        ("--no-ground-hills", "EO_GROUND_HILLS"),
-        ("--no-ground-contact", "EO_GROUND_CONTACT"),
-        ("--no-ground-beach-fit", "EO_GROUND_BEACH_FIT"),
-        // the ground the streets stand in (eo_street::ground::street_ground_on).
-        ("--no-street-ground", "EO_STREET_GROUND"),
-        // junction pads and corners on the ground (eo_street::mesh::junction_ground).
-        ("--no-junction-ground", "EO_JUNCTION_GROUND"),
-        // the ground behind a walk graded as a cut slope (eo_street::ground::cut_slopes).
-        ("--no-cut-slopes", "EO_CUT_SLOPES"),
-        // a small piece of open ground a road encloses drawn as a kerbed island (eo_street::ground::street_islands).
-        ("--no-street-islands", "EO_STREET_ISLANDS"),
-        // a retaining wall behind a walk capped by a coping (eo_street::mesh::wall_coping).
-        ("--no-wall-coping", "EO_WALL_COPING"),
-        // walks and runs giving way on other junctions' pads (eo_street::plan::walk_yield_strict).
-        ("--no-walk-yield-strict", "EO_WALK_YIELD_STRICT"),
-        // two carriageways alongside each other meeting at one surface (eo_street::seams::road_seams).
-        ("--no-road-seams", "EO_ROAD_SEAMS"),
-        // the landmark buildings' second generators and the named skyline towers (eo_landmarks::set::Options).
-        ("--no-towers2", "EO_TOWERS2"),
-        ("--no-skyline", "EO_SKYLINE"),
-        // the landmark buildings' and skyline towers' third pass (eo_landmarks::towers3_on).
-        ("--no-towers3", "EO_TOWERS3"),
-        // the groves round Coit and Sutro towers (eo_landmarks::grove::grove_on).
-        ("--no-grove", "EO_GROVE"),
-        // the landmark buildings', skyline towers' and groves' fourth pass (eo_landmarks::towers4_on).
-        ("--no-towers4", "EO_TOWERS4"),
-        ("--no-yard-lidar-trees", "EO_YARD_LIDAR_TREES"),
-        ("--no-yard-detail", "EO_YARD_DETAIL"),
-        // the yards' plants and photo-toned ground under `--yard-detail` (eo-props yards.rs `plants_enabled`).
-        ("--no-yard-plants", "EO_YARD_PLANTS"),
-        // the yards' objects under the plants (eo-props yards.rs `items_enabled`).
-        ("--no-yard-objects", "EO_YARD_OBJECTS"),
-        // the houses' backs round the yards (eo-props yards.rs `backs_enabled`): back stairs, doors, downspouts.
-        ("--no-yard-stairs", "EO_YARD_STAIRS"),
-        // the yards' wood: grain and worn paint on the objects and stairs (eo-props yards.rs `wood_enabled`).
-        ("--no-yard-wood", "EO_YARD_WOOD"),
-        ("--no-tree-crowns", "EO_TREE_CROWNS"),
+    let has = |flag: &str| a.iter().any(|x| x == flag);
+    if has("--no-roof-colours") {
+        eo_data::roof_colours::set_enabled(false);
+    }
+    for (flag, feat) in [
+        ("--no-roof-contrast", "contrast"),
+        ("--no-roof-parapet", "parapet"),
+        ("--no-roof-patches", "patches"),
+        ("--no-roof-plant", "plant"),
+        ("--no-roof-neutral", "neutral"),
     ] {
-        if a.iter().any(|x| x == flag) {
-            // SAFETY: first thing in main, before any other thread exists.
-            unsafe { std::env::set_var(var, "off") };
+        if has(flag) {
+            eo_data::roof_colours::set_feature(feat, false);
         }
     }
-    // `--yard-lidar-trees` (off by default): residential trees measured from the USGS lidar
-    // in `$EO_LIDAR_DIR` (eo-props lidar_trees.rs); `--no-yard-lidar-trees` wins.
-    // Distinct from the hill parks' default-on `--no-lidar-trees` (props/lidar_trees.rs).
-    if a.iter().any(|x| x == "--yard-lidar-trees") && !a.iter().any(|x| x == "--no-yard-lidar-trees") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_YARD_LIDAR_TREES", "on") };
+    if has("--no-wall-paint") {
+        eo_kit::wall_paint::set_enabled(false);
     }
-    // `--yard-detail` (off by default): the rear-yard fences and ground the yard
-    // survey measured into `$EO_PARCELS_DIR` (eo-props yards.rs); `--no-yard-detail` wins.
-    if a.iter().any(|x| x == "--yard-detail") && !a.iter().any(|x| x == "--no-yard-detail") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_YARD_DETAIL", "on") };
+    if has("--no-period-paint") {
+        eo_kit::wall_paint::set_period_primer(false);
     }
-    // `--tree-crowns` (off by default): the trees past 70 m read as full crowns,
-    // a crown core in the street trees' window and far forms (eo-props
-    // `eztree::crown_core`) and the distant tree cards facing the eye from the
-    // props' own 3D hand-over distance (eo-render hlod_trees.rs); `--no-tree-crowns` wins.
-    if a.iter().any(|x| x == "--tree-crowns") && !a.iter().any(|x| x == "--no-tree-crowns") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_TREE_CROWNS", "on") };
+    if has("--no-wall-chroma") {
+        eo_kit::wall_paint::set_chroma_cap(false);
     }
+    if has("--no-far-facade") {
+        eo_kit::far_facade::set_enabled(false);
+    }
+    if has("--no-far-roofs") {
+        eo_kit::far_facade::set_roofs_enabled(false);
+    }
+    if has("--no-facade-typology") {
+        eo_kit::typology::set_enabled(false);
+    }
+    for (flag, feat) in [
+        ("--no-ground-green", "green"),
+        ("--no-ground-hills", "hills"),
+        ("--no-ground-contact", "contact"),
+        ("--no-ground-beach-fit", "beach_fit"),
+    ] {
+        if has(flag) {
+            eo_render::ground2::set_on(feat, false);
+        }
+    }
+    if has("--no-street-ground") {
+        eo_street::ground::set_street_ground(false);
+    }
+    if has("--no-junction-ground") {
+        eo_street::mesh::set_junction_ground(false);
+    }
+    if has("--no-cut-slopes") {
+        eo_street::ground::set_cut_slopes(false);
+    }
+    if has("--no-street-islands") {
+        eo_street::ground::set_street_islands(false);
+    }
+    if has("--no-wall-coping") {
+        eo_street::mesh::set_wall_coping(false);
+    }
+    if has("--no-walk-yield-strict") {
+        eo_street::plan::set_walk_yield_strict(false);
+    }
+    if has("--no-road-seams") {
+        eo_street::seams::set_road_seams(false);
+    }
+    if has("--no-towers2") {
+        eo_landmarks::set::set_towers2_on(false);
+    }
+    if has("--no-skyline") {
+        eo_landmarks::set::set_skyline_on(false);
+    }
+    if has("--no-towers3") {
+        eo_landmarks::set_towers3_on(false);
+    }
+    if has("--no-grove") {
+        eo_landmarks::grove::set_grove_on(false);
+    }
+    if has("--no-towers4") {
+        eo_landmarks::set_towers4_on(false);
+    }
+    if has("--no-yard-plants") {
+        eo_props::yards::set_plants_enabled(false);
+    }
+    if has("--no-yard-objects") {
+        eo_props::yards::set_items_enabled(false);
+    }
+    if has("--no-yard-stairs") {
+        eo_props::yards::set_backs_enabled(false);
+    }
+    if has("--no-yard-wood") {
+        eo_props::yards::set_wood_enabled(false);
+    }
+    // `--yard-lidar-trees` (off by default); `--no-yard-lidar-trees` wins.
+    eo_props::lidar_trees::set_enabled(has("--yard-lidar-trees") && !has("--no-yard-lidar-trees"));
+    // `--yard-detail` (off by default); `--no-yard-detail` wins.
+    eo_props::yards::set_enabled(has("--yard-detail") && !has("--no-yard-detail"));
+    // `--tree-crowns` (off by default); `--no-tree-crowns` wins.
+    eo_props::eztree::crown::set_tree_crowns_enabled(has("--tree-crowns") && !has("--no-tree-crowns"));
 }
 
 /// `--no-external`: the optional sets are read only from the folders their

@@ -125,13 +125,32 @@ pub struct Options {
     pub access: bool,
 }
 
+static TOWERS2_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SKYLINE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_towers2_on(on: bool) {
+    TOWERS2_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn set_skyline_on(on: bool) {
+    SKYLINE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Default for Options {
     /// Everything on but the previews (`cove_detail`, `bridge_detail`) and
-    /// the switches `eo-app` sets in the environment before any thread
-    /// starts (`--no-towers2`: `EO_TOWERS2=off`, `--no-skyline`: `EO_SKYLINE=off`).
+    /// any switches disabled via `set_towers2_on` / `set_skyline_on`.
     fn default() -> Self {
-        let on = |var: &str| std::env::var(var).map(|v| v != "off").unwrap_or(true);
-        Self { cove_detail: false, waterfront: true, floating_docks: true, buildings: true, lights: true, bridge_detail: false, towers2: on("EO_TOWERS2"), skyline: on("EO_SKYLINE"), access: true }
+        Self {
+            cove_detail: false,
+            waterfront: true,
+            floating_docks: true,
+            buildings: true,
+            lights: true,
+            bridge_detail: false,
+            towers2: TOWERS2_ON.load(std::sync::atomic::Ordering::Relaxed),
+            skyline: SKYLINE_ON.load(std::sync::atomic::Ordering::Relaxed),
+            access: true,
+        }
     }
 }
 

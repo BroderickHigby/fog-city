@@ -181,9 +181,10 @@ fn load_ctx() -> Ctx {
     Ctx { frame, city, rgb, cir, dir: aerial_dir() }
 }
 
-/// Where the tables go: `EO_ROOF_SURVEY_OUT`, else this workspace's `native/assets`.
+/// Where the tables go: `--out <dir>`, else this workspace's `native/assets`.
 fn out_dir() -> PathBuf {
-    std::env::var("EO_ROOF_SURVEY_OUT").map(PathBuf::from).unwrap_or_else(|_| rc::native_assets())
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    args.windows(2).find(|w| w[0] == "--out").map(|w| PathBuf::from(&w[1])).unwrap_or_else(rc::native_assets)
 }
 
 fn main() {
@@ -294,9 +295,10 @@ struct Img {
 /// The haze level is one for the whole survey (the median over a sample of
 /// tiles, `set_haze`), so no tile edge shows as a step in roof colour.
 static HAZE: std::sync::OnceLock<[f32; 3]> = std::sync::OnceLock::new();
+static DEHAZE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 fn dehaze(img: &mut Img) {
-    if matches!(std::env::var("EO_ROOF_DEHAZE").as_deref(), Ok("off") | Ok("0")) {
+    if !DEHAZE_ON.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
     let d = match HAZE.get() {
@@ -1215,8 +1217,7 @@ fn line(img: &mut [u8], w: usize, h: usize, a: (f64, f64), b: (f64, f64), c: [u8
 /// `extra`: more places as name lon lat triples (the four below are always drawn).
 fn overlay(out: &Path, extra: &[String]) {
     // The pictures show the photo as delivered (the survey measures it dehazed).
-    // SAFETY: before any thread starts.
-    unsafe { std::env::set_var("EO_ROOF_DEHAZE", "off") };
+    DEHAZE_ON.store(false, std::sync::atomic::Ordering::Relaxed);
     let ctx = load_fetched();
     std::fs::create_dir_all(out).unwrap();
     let table = RoofTable::read(&out_dir().join("roof-colours-v1.bin.gz")).ok();

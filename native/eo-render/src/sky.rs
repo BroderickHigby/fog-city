@@ -484,7 +484,7 @@ impl Default for SkyOptions {
             atmosphere: true,
             contact: true,
             cove_cumulus: false,
-            cumulus: std::env::var("EO_CUMULUS").is_ok_and(|v| v == "1"),
+            cumulus: false,
             cloud_depth_haze: false,
             phys_sky: true,
             ap_lut: true,

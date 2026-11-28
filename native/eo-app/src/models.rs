@@ -793,8 +793,7 @@ impl ModelRuntime {
                     "shop lights: level {level}, {} lights in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
                     st.lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
                 );
-                // (stage N2) the rooms' fronts table; `EO_SHOP_INTERIORS=0` (diagnostic) keeps N1's rooms.
-                let table = if std::env::var("EO_SHOP_INTERIORS").is_ok_and(|v| v == "0") { vec![] } else { eo_render::shop_lights::fronts_table(&fronts) };
+                let table = eo_render::shop_lights::fronts_table(&fronts);
                 let _ = tx.send((lights, table));
             });
             out

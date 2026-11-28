@@ -76,6 +76,7 @@ for page, (time, hour) in enumerate((("day", 12), ("night", 22))):
             *(["--house-photo", "--no-house-glazing"] if args.house_photo
               else ["--beaver-house", "--house-finishes", "--no-house-patina"]),
             "--no-agents",
+            "--no-hlod",
             "--no-upload-ring",
             "--upload-budget-mb",
             "32",
@@ -94,7 +95,7 @@ for page, (time, hour) in enumerate((("day", 12), ("night", 22))):
             subprocess.run(
                 cmd,
                 cwd=ROOT / "native",
-                env=dict(os.environ, EO_CAPTURE_POSES=str(pose_file), EO_HLOD="0", EO_REPO_ROOT=str(ROOT)),
+                env=dict(os.environ, EO_CAPTURE_POSES=str(pose_file), EO_REPO_ROOT=str(ROOT)),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=True,

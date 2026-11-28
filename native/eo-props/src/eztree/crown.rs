@@ -23,9 +23,15 @@
 
 use super::EzMesh;
 
-/// `--tree-crowns` sets `EO_TREE_CROWNS=on`, `--no-tree-crowns` sets it `off`.
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_tree_crowns_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether distant tree crown cores are enabled (`--tree-crowns`).
 pub fn tree_crowns_enabled() -> bool {
-    std::env::var("EO_TREE_CROWNS").is_ok_and(|v| v == "on" || v == "1")
+    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `EzMesh::part` of a crown-core vertex.

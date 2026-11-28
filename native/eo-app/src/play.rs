@@ -111,8 +111,7 @@ impl PlayGlobals {
             eo_render::facade::set_play_defaults(true);
         }
         if let Some(v) = self.yard_detail {
-            // SAFETY: called in play::intercept before window::run / bench spawns any worker threads.
-            unsafe { std::env::set_var("EO_YARD_DETAIL", if v { "on" } else { "off" }) };
+            eo_props::yards::set_enabled(v);
         }
         if let Some(v) = self.road_wear { crate::models::set_play_road_wear(v); }
         if let Some(v) = self.pavement_age { crate::models::set_play_pavement_age(v); }

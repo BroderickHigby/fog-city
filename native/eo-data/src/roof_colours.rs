@@ -229,18 +229,40 @@ pub fn native_assets() -> PathBuf {
     crate::native_dir().join("assets")
 }
 
-/// Where the table is read from: `EO_ROOF_COLOURS=<path>` overrides, `off`
-/// (or `0`) disables; else `roof-colours-v1.bin.gz` in `native_assets()`, or
-/// failing that `TABLE_PATH` under the repository root.
+static ROOF_COLOURS_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static FEAT_CONTRAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static FEAT_NEUTRAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static FEAT_PARAPET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static FEAT_PATCHES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static FEAT_PLANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Enable or disable the measured roof colour table (`--no-roof-colours`).
+pub fn set_enabled(on: bool) {
+    ROOF_COLOURS_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Enable or disable one roof feature (`contrast`, `neutral`, `parapet`, `patches`, `plant`).
+pub fn set_feature(name: &str, on: bool) {
+    let slot = match name {
+        "contrast" => &FEAT_CONTRAST,
+        "neutral" => &FEAT_NEUTRAL,
+        "parapet" => &FEAT_PARAPET,
+        "patches" => &FEAT_PATCHES,
+        "plant" => &FEAT_PLANT,
+        _ => return,
+    };
+    slot.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Where the table is read from: `None` when disabled (`--no-roof-colours`),
+/// else `roof-colours-v1.bin.gz` in `native_assets()`, or failing that `TABLE_PATH`
+/// under the repository root.
 pub fn table_path(repo_root: &Path) -> Option<PathBuf> {
-    match std::env::var("EO_ROOF_COLOURS") {
-        Ok(v) if v == "off" || v == "0" => None,
-        Ok(v) if !v.is_empty() => Some(PathBuf::from(v)),
-        _ => {
-            let own = native_assets().join("roof-colours-v1.bin.gz");
-            Some(if own.is_file() { own } else { repo_root.join(TABLE_PATH) })
-        }
+    if !ROOF_COLOURS_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
     }
+    let own = native_assets().join("roof-colours-v1.bin.gz");
+    Some(if own.is_file() { own } else { repo_root.join(TABLE_PATH) })
 }
 
 static TABLE: OnceLock<Option<RoofTable>> = OnceLock::new();
@@ -301,9 +323,17 @@ pub fn far_cache_tag() -> String {
     if on.is_empty() { String::new() } else { format!("roof-far-v{FAR_FEATURES_VERSION}-{}", on.join("+")) }
 }
 
-/// `EO_ROOF_<NAME>=off` (or 0) switches one roof feature off (eo-app `--no-roof-<name>`).
+/// Whether one roof feature (`contrast`, `neutral`, `parapet`, `patches`, `plant`) is enabled.
 pub fn feature_on(name: &str) -> bool {
-    !matches!(std::env::var(format!("EO_ROOF_{}", name.to_ascii_uppercase())).as_deref(), Ok("off") | Ok("0"))
+    let slot = match name {
+        "contrast" => &FEAT_CONTRAST,
+        "neutral" => &FEAT_NEUTRAL,
+        "parapet" => &FEAT_PARAPET,
+        "patches" => &FEAT_PATCHES,
+        "plant" => &FEAT_PLANT,
+        _ => return true,
+    };
+    slot.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 // ---------------------------------------------------------------------------

@@ -44,11 +44,15 @@ fn debug_mode() -> f32 {
     0.0
 }
 
-/// The strip is drawn only with `EO_SURF=1`. A paired comparison of the nine beach cards
-/// preferred the sea's analytic surf on eight of
-/// them, so the default is off again until the strip wins that comparison.
+static SURF_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_enabled(on: bool) {
+    SURF_ENABLED.store(on, Ordering::Relaxed);
+}
+
+/// Off by default; enable via `set_enabled(true)`.
 pub fn enabled() -> bool {
-    std::env::var("EO_SURF").map(|v| v != "0").unwrap_or(false)
+    SURF_ENABLED.load(Ordering::Relaxed)
 }
 
 #[repr(C)]

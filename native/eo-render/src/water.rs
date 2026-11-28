@@ -428,24 +428,18 @@ pub(crate) fn debug_mode() -> f32 {
     0.0
 }
 
-/// `EO_WATER_SPRAY=1` draws the spray (off by default: no normal card
-/// shows open water in a strong wind, so it costs nothing until it is wanted).
-fn spray_on() -> bool {
-    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("EO_WATER_SPRAY").is_ok_and(|v| v == "1"))
+static SPRAY_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_spray_on(on: bool) {
+    SPRAY_ON.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// `EO_WATER_SEA` = storm | gale | calm: the sea state alone held at
-/// the storm preset's, a 14 m/s afternoon westerly, or a calm morning's, whatever
-/// the sky shows (diagnostics: the sea under a clear sky to see it).
+fn spray_on() -> bool {
+    SPRAY_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn sea_override() -> Option<eo_water::waves::SeaState> {
-    static S: std::sync::OnceLock<Option<eo_water::waves::SeaState>> = std::sync::OnceLock::new();
-    *S.get_or_init(|| match std::env::var("EO_WATER_SEA").ok().as_deref() {
-        Some("storm") => Some(eo_water::waves::sea_state(15.0, [11.5, 4.2], 4.0)),
-        Some("gale") => Some(eo_water::waves::sea_state(16.0, [10.0, 1.8], 0.0)),
-        Some("calm") => Some(eo_water::waves::sea_state(7.5, [0.0, 0.0], 0.0)),
-        _ => None,
-    })
+    None
 }
 
 /// What the water's shaders compile in as constants (`common_source`), all

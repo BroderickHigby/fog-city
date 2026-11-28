@@ -53,9 +53,16 @@ use std::collections::BTreeMap;
 /// Bump when what a far facade summarises changes.
 pub const VERSION: u32 = 2; // 2: tower systems, lots
 
-/// `EO_FAR_FACADE=off` (or 0) turns the far facade off (eo-app `--no-far-facade`).
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static ROOFS_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the far facade is enabled (`--no-far-facade`).
 pub fn enabled() -> bool {
-    !matches!(std::env::var("EO_FAR_FACADE").as_deref(), Ok("off") | Ok("0"))
+    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What the far shader draws on a wall.
@@ -569,9 +576,13 @@ fn summarise(rec: &LoadedRecord, c: &Classified, spec: &J) -> FarFacade {
 // The far roof: coping width and roof plant (far_box.rs meshes them).
 // ---------------------------------------------------------------------------
 
-/// `EO_FAR_ROOFS=off` (or 0): the far box's roof as before, a flat cap (eo-app `--no-far-roofs`).
+pub fn set_roofs_enabled(on: bool) {
+    ROOFS_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether far roofs (coping and roof plant) are enabled (`--no-far-roofs`).
 pub fn roofs_enabled() -> bool {
-    !matches!(std::env::var("EO_FAR_ROOFS").as_deref(), Ok("off") | Ok("0"))
+    ROOFS_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What a box of roof plant is.
