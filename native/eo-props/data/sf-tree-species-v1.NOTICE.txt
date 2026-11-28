@@ -1,0 +1,18 @@
+sf-tree-species-v1.json - San Francisco street-tree species table (eo-props --species-table)
+
+Inputs:
+  public/data/sf/sf-tree-sizes.json.gz (sha256 f8de05d781b775e91f1e1f50819132e7cfea290b13fd32b546bb9ba49684b5e0): the DataSF Street Tree List
+    (tkzw-k3nq, San Francisco Public Works), Open Data Commons PDDL 1.0: its raw species names and tree counts.
+  public/data/sf/sf-tree-allometry.json (sha256 0d349c457acda96ce75b3f79d9b6f23970003f36d62434e732b19d461795a0fa): which list species have a cited override.
+  The SF Plant Finder (DataSF vmnk-skih, PDDL 1.0) was not given: its fallback step was skipped.
+Botanical facts: 68 pages read 2026-11-28, each cited per field in the file's `sources` and every row's `src`
+  (SelecTree, Cal Poly UFEI; UF/IFAS Extension fact sheets; NC State Extension; Utah State Extension; USDA NRCS and
+  Forest Service; Landcare Research NZ; NZ Plant Conservation Network; Australian National Botanic Gardens; RHS;
+  Virginia Tech Dendrology; Arizona State University; Stanford; CSU Stanislaus). Only facts (sizes, forms, colours,
+  months) are recorded; no text or image of those pages is copied.
+Produced by:   scripts/world-data/build-sf-tree-species.py (sf-tree-species-v1)
+Output sha256: 1eeb7e9a704cf5027456fe51a9cee30872e8d02dc56bea1ca7464741fd40f4f8 (sf-tree-species-v1.json)
+
+Rows: 423 for 658 raw names; 47 cited taxa. Rows by source of habit: cited 47 (110800 trees), family 66 (460 trees), genus 306 (22516 trees), special 4 (2819 trees).
+Identified trees: 133776 (2819 name no taxon). The top 32 raw names cover 70.0% of them, the top 32 rows 75.4%.
+Taxa for a share of the identified trees (rows; raw names): 50% 12; 15, 75% 32; 41, 90% 74; 97, 95% 113; 150.
