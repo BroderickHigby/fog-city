@@ -829,7 +829,12 @@ function agentObstacles(list: readonly AgentState[], g: RoadGraph | null = null,
       // To robotaxis, its two circles; to walkers, its drawn body (with a berth while it moves).
       const pass = a.runtimeId !== undefined || a.manualCar || passable.has(a.id) ? { key: `a:${a.id}`, rect: vehicleRect(a), speed: a.speed } : undefined;
       const passing = a.pass !== undefined;
-      for (const c of agentCircles(a)) out.push({ x: c.x, z: c.z, r: c.r, id: a.id, player: false, road, onlyFor: "road", ...(pass ? { pass } : {}), ...(passing ? { passing } : {}) });
+      for (const c of agentCircles(a)) {
+        const obstacle: Obs = { x:c.x, z:c.z, r:c.r, id:a.id, player:false, road, onlyFor:"road" };
+        if (pass) obstacle.pass = pass;
+        if (passing) obstacle.passing = true;
+        out.push(obstacle);
+      }
       const ei = g && a.pass && a.conn === null ? g.edgeIndex.get(a.edge) : undefined;
       if (g && a.pass && ei !== undefined) {
         const lane = basePath(g.edges[ei]!, a);
@@ -1201,7 +1206,6 @@ function probe(
     }
     if (!sg) break;
     const { x: px, z: pz, tx, tz } = segPose(sg, sg.from + d - base);
-    const q = { tx, tz };
     for (const o of near) {
       const dx = o.x - px;
       const dz = o.z - pz;
@@ -1220,12 +1224,16 @@ function probe(
       } else {
         gap = Math.max(0, d - halfLength - o.r);
       }
-      const side = dx * -q.tz + dz * q.tx;
-      const hit: Hit = { gap, id: o.id, player: o.player, side, ...(o.pass ? { pass: o.pass } : {}), ...(o.passing ? { passing: true } : {}) };
-      if (!first || gap < first.gap) {
+      const closer = !first || gap < first.gap;
+      if (!closer && (o.id === first!.id || second && gap >= second.gap)) continue;
+      const side = dx * -tz + dz * tx;
+      const hit: Hit = { gap, id: o.id, player: o.player, side };
+      if (o.pass) hit.pass = o.pass;
+      if (o.passing) hit.passing = true;
+      if (closer) {
         if (first && first.id !== hit.id) second = first;
         first = hit;
-      } else if (hit.id !== first.id && (!second || gap < second.gap)) {
+      } else {
         second = hit;
       }
     }
@@ -1470,20 +1478,32 @@ function stopPoint(c: Ctx, a: Readonly<AgentState>, lane: Path, nodeId: string):
   const halfLength = c.junctionHulls ? a.halfLength ?? ROBOTAXI_BODY.halfLength : spec.halfLength;
   let s = lane.len - halfLength - STOPLINE_M;
   const hs = c.holders.get(nodeId);
-  if (!hs) return s;
+  if (!hs?.length) return s;
+  // Braking, yielding and the final signal clamp ask about the same approach.
+  // Reservations are complete before this tick starts stepping individual cars.
+  const last = c.lastStop;
+  if (last && last.agent === a && last.lane === lane && last.node === nodeId) return last.s;
   for (let k = 0; k < 8 && (c.junctionHulls || s > a.s); k++) {
     const body = bodyAt(lane, s, a.id);
     let hit = false;
+    let physicalBody:VehicleHull | undefined;
     for (const h of hs) {
-      const physicalBody = c.junctionHulls ? { ...roadHull(a), x: body.x, z: body.z, heading: body.heading, y: meshGroundHeight(c.world, body.x, body.z) } : null;
-      if (h.id !== a.id && h.path && (holdConflicts(h.path, body) || physicalBody && reservedHullHits(c, h, physicalBody))) {
-        hit = true;
-        break;
+      if(h.id===a.id || !h.path)continue;
+      hit=holdConflicts(h.path,body);
+      if(!hit && c.junctionHulls && h.sweepPath && h.hull){
+        if(!physicalBody){
+          physicalBody=roadHull(a);
+          physicalBody.x=body.x; physicalBody.z=body.z; physicalBody.heading=body.heading;
+          physicalBody.y=meshGroundHeight(c.world,body.x,body.z);
+        }
+        hit=reservedHullHits(c,h,physicalBody);
       }
+      if(hit)break;
     }
     if (!hit) break;
     s -= 1;
   }
+  c.lastStop={agent:a,lane,node:nodeId,s};
   return s;
 }
 
@@ -1546,6 +1566,7 @@ function remainingOnPath(g: RoadGraph, a: Readonly<AgentState>): { node: number;
 }
 
 interface Ctx {
+  lastStop?: {agent:Readonly<AgentState>; lane:Path; node:string; s:number};
   /** v20 static controllers; older replay versions retain all-way-stop behaviour. */
   signals: TrafficSignalControls | undefined;
   /** v21 amber dilemma zone (committedOnAmber); v20 replays keep the hard stop. */
@@ -2847,7 +2868,14 @@ export function stepAgents(world: World, prev: Readonly<SimState>, tick: number,
   const linked = new Set<string>();
   for (const a of ext.list) {
     if (!AGENT_SPEC[a.kind].road || a.manualCar) continue;
-    linked.add(`${a.edge}|${a.dir}`);
+    const edge = g.edges[g.edgeIndex.get(a.edge)!];
+    const halfLength = a.halfLength ?? ROBOTAXI_BODY.halfLength;
+    // At an authored split approach, a car wholly on its own lane no longer occupies
+    // the far junction. Turn reservations and swept-body clearance still govern entry.
+    const tailClear = prev.version >= 27 && edge && !a.node && !a.conn && a.s >= halfLength + 1
+      && signals?.get(g.nodes[endNode(edge, a.dir)]!.id)?.separateShortLanes
+      && basePath(edge, a).len >= 2 * halfLength + 1 + STOPLINE_M;
+    if (!tailClear) linked.add(`${a.edge}|${a.dir}`);
     if (a.node !== "" && a.conn === null) {
       const ei = g.edgeIndex.get(a.edge);
       if (ei !== undefined && g.nodes[endNode(g.edges[ei]!, a.dir)]!.id === a.node) {

@@ -88,6 +88,8 @@ export interface Signal {
   z: number;
   y: number;
   kind: "signal" | "beacon";
+  /** Opposing short approach lanes can separately hold one vehicle clear of both boxes. */
+  separateShortLanes?: true;
   /** Pedestrian signal heads on all or some phases. */
   ped: boolean;
 }
@@ -106,7 +108,9 @@ export function buildSignals(raw: readonly RawSignal[], graph: RoadGraph): Signa
     const ped = /^(ALL|SOME PHASES)$/i.test(s.ped_signal ?? "");
     const prev = out.get(id);
     if (prev && prev.kind === "signal") continue;
-    out.set(id, { node: id, x: n.x, z: n.z, y: n.y, kind, ped });
+    // Broadway at Columbus has separate opposing lanes on four closely spaced approaches.
+    const separateShortLanes = id === "n25321000" && kind === "signal";
+    out.set(id, { node: id, x: n.x, z: n.z, y: n.y, kind, ped, ...(separateShortLanes ? { separateShortLanes: true } : {}) });
   }
   return [...out.values()].sort((a, b) => (a.node < b.node ? -1 : 1));
 }

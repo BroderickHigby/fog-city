@@ -11,7 +11,7 @@ pnpm build:waterfront ./dist-waterfront
 python3 -m http.server 8080 --bind 127.0.0.1 --directory ./dist-waterfront
 ```
 
-Open the [standalone waterfront](http://localhost:8080/). Its public assets are regular files. For local photo-study archives and additional locally supplied music, `node waterfront/build.mjs ./dist-waterfront-local` builds the optional local preview and links the checkout’s public directory.
+Open the [standalone waterfront](http://localhost:8080/). Its public assets are regular files, and the output can also be mounted at a nested URL. The [checked public asset inventory](./public-assets.txt) names the files that may be copied from the shared public directory. Add a file there when it becomes a shipped game dependency. For local photo-study archives and additional locally supplied music, `node waterfront/build.mjs ./dist-waterfront-local` builds the optional local preview and links the checkout’s public directory.
 
 | Control | Action |
 | --- | --- |

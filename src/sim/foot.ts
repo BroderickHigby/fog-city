@@ -25,7 +25,7 @@ import { approach, clamp, dcos, dsin, wrapAngle } from "./dmath.ts";
 import { circleInBoxes, pushOutOfBoxes, resolveCircleAll, type Band, type Box, type Circle } from "./collide.ts";
 import { CAR } from "./car.ts";
 import { segmentCrossesWall } from "./boundary.ts";
-import { ROOF_STEP_M, meshGroundHeight, circleBlockedBand, segmentBlocked, surfaceHeight, type World } from "./world.ts";
+import { ROOF_STEP_M, circleBlocked, meshGroundHeight, circleBlockedBand, segmentBlocked, surfaceHeight, type World } from "./world.ts";
 
 export const FOOT = {
   /**
@@ -182,7 +182,8 @@ export function stepFoot(
     const s1 = footHeight(world, res.x, res.z, f.y, support);
     // What it achieved along the heading, never more than it had: a push is not a stride.
     const speed = clamp(((res.x - f.x) * fx + (res.z - f.z) * fz) / DT, f.speed < 0 ? f.speed : 0, f.speed > 0 ? f.speed : 0);
-    if (vyB <= 0 && yB <= s1) return { x: res.x, y: s1, z: res.z, heading: f.heading, speed, sprint: f.sprint, vy: 0, grounded: true, dodge: null };
+    // Authored decks let a jumping walker rise through support before descending onto it.
+    if (yB <= s1 && (!support || vyB <= 0)) return { x: res.x, y: s1, z: res.z, heading: f.heading, speed, sprint: f.sprint, vy: 0, grounded: true, dodge: null };
     return { x: res.x, y: yB, z: res.z, heading: f.heading, speed, sprint: f.sprint, vy: vyB, grounded: false, dodge: null };
   }
 
@@ -271,16 +272,19 @@ export function closestOnCar(c: Readonly<Pick<CarState, "x" | "z" | "heading">>,
 /**
  * Can a walker at (x, z) get into the car? Within FOOT.enterRange of its body, with a clear
  * line (no building in between) to the nearest point of the body or to its centre: nobody
- * gets in through a wall.
+ * gets in through a wall. Supplying feetY selects height-aware boarding for waterfront decks.
  */
 export function canEnterCar(world: World, c: Readonly<Pick<CarState, "x" | "z" | "heading"> & Partial<Pick<CarState, "y">>>, x: number, z: number, feetY?: number): boolean {
   if (distanceToCar(c, x, z) > FOOT.enterRange) return false;
   const p = closestOnCar(c, x, z);
   if (segmentCrossesWall(world.walls, x, z, c.x, c.z)) return false;
-  const carY = c.y ?? meshGroundHeight(world,c.x,c.z);
-  const height = feetY ?? surfaceHeight(world,x,z,carY);
-  if (Math.abs(carY-height) > FOOT.height * .65) return false;
-  const band = bandAt(height);
+  // The shared simulation uses footprint-only entry for replay compatibility.
+  // A waterfront walker supplies its elevation to distinguish stacked levels.
+  const band = feetY === undefined ? undefined : bandAt(feetY);
+  if (feetY !== undefined) {
+    const carY = c.y ?? meshGroundHeight(world, c.x, c.z);
+    if (Math.abs(carY - feetY) > FOOT.height * .65) return false;
+  }
   return !segmentBlocked(world, x, z, p.x, p.z, band) || !segmentBlocked(world, x, z, c.x, c.z, band);
 }
 
@@ -314,10 +318,11 @@ export function exitSpot(
     [c.x + fx * end, c.z + fz * end],
   ];
   for (const [x, z] of spots) {
-    const height = footHeight(world,x,z,c.y,support);
-    if (Math.abs(c.y-height) > FOOT.height * .65) continue;
-    const band = bandAt(height);
-    if (circleBlockedBand(world, x, z, FOOT.radius, band.bottom, band.top)) continue;
+    const height = footHeight(world, x, z, c.y, support);
+    if (support && Math.abs(c.y - height) > FOOT.height * .65) continue;
+    // Shared replay worlds use the full building footprint. The waterfront supplies its walkable decks.
+    const band = support ? bandAt(height) : undefined;
+    if (band ? circleBlockedBand(world, x, z, FOOT.radius, band.bottom, band.top) : circleBlocked(world, x, z, FOOT.radius)) continue;
     if (segmentBlocked(world, c.x, c.z, x, z, band)) continue;
     if (segmentCrossesWall(world.walls, c.x, c.z, x, z)) continue;
     const res = resolveCircleAll(world, x, z, FOOT.radius, boxes, circles, x, z, band);

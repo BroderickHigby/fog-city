@@ -8,10 +8,12 @@ import { existsSync } from 'node:fs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const args = process.argv.slice(2);
-const unknown = args.find(arg => arg.startsWith('-') && arg !== '--public-release');
+const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits'].includes(arg));
 if (unknown) throw Error('Unknown waterfront build option: ' + unknown);
 const release = args.includes('--public-release');
-const paths = args.filter(arg => arg !== '--public-release');
+const paths = args.filter(arg => !arg.startsWith('-'));
+const checkHost = args.includes('--check-host-limits');
+if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
 if (paths.length > 2) throw Error('Expected an output directory and optional offline map.');
 const [output, offlineMap] = paths;
 if (release && offlineMap) throw Error('The public release accepts only an output directory.');
@@ -65,6 +67,12 @@ await build({
     rollupOptions: {input: entries},
   },
 });
+if (checkHost) {
+  const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
+  const report = checkHostLimits(outDir, BINARY_LIMITS);
+  if (report.problems.length) throw Error(report.problems.join('\n'));
+  console.log(`Waterfront host limits passed (${report.files} files, ${report.totalBytes} bytes).`);
+}
 if (!release) {
   try { await fs.symlink(source, target, 'dir'); }
   catch (error) {

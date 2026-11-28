@@ -6,12 +6,13 @@ import type { RoadEdgeInfo, RoadGraph } from "./roads.ts";
 
 export type TrafficSignalAspect = "green" | "yellow" | "red";
 export interface TrafficSignalFile {
-  signals: readonly { node: string; kind: string; ped?: boolean }[];
+  signals: readonly { node: string; kind: string; ped?: boolean; separateShortLanes?: boolean }[];
 }
 export interface TrafficSignalJunction {
   readonly node: string;
   readonly groupCount: number;
   readonly greenSeconds?: number;
+  readonly separateShortLanes?: boolean;
   readonly approaches: ReadonlyMap<string, number>;
 }
 export type TrafficSignalControls = ReadonlyMap<string, TrafficSignalJunction>;
@@ -46,7 +47,7 @@ const axisDistance = (a: number, b: number): number => Math.min(Math.abs(a - b),
 
 /** Build once from valid incoming road approaches; source display groups are not trusted. */
 export function buildTrafficSignals(graph: RoadGraph, file: TrafficSignalFile): TrafficSignalControls {
-  const controlled = new Set(file.signals.filter(signal => signal.kind === "signal").map(signal => signal.node));
+  const controlled = new Map(file.signals.filter(signal => signal.kind === "signal").map(signal => [signal.node, signal]));
   const incoming = new Map<string, Array<{ edge: string; axis: number }>>();
   const add = (edge: RoadEdgeInfo, node: string, start: boolean): void => {
     if (!controlled.has(node)) return;
@@ -71,7 +72,7 @@ export function buildTrafficSignals(graph: RoadGraph, file: TrafficSignalFile): 
     }
     const approaches = new Map<string, number>();
     groups.forEach((group, index) => group.forEach(row => approaches.set(row.edge, index)));
-    controls.set(node, { node, groupCount: groups.length, approaches });
+    controls.set(node, { node, groupCount: groups.length, approaches, ...(controlled.get(node)?.separateShortLanes ? { separateShortLanes: true } : {}) });
   }
   return controls;
 }

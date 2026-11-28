@@ -862,8 +862,8 @@ async function boot(): Promise<void> {
     if (me && me.mode === "foot" && me.foot && now >= nextTaxiHint && !hud.hintText()) {
       nextTaxiHint = now + 500;
       const canDriveTaxi = takeoverTaxi(world, shown, me.foot.x, me.foot.z, me_);
-      if (canDriveTaxi) hud.hint(canEnterCar(world, me.car, me.foot.x, me.foot.z, me.foot.y) ? HINT_TAXI_DRIVE : HINT_TAXI_BOARD, now);
-      else if (!canEnterCar(world, me.car, me.foot.x, me.foot.z, me.foot.y) && boardableTaxi(world, shown, me.foot.x, me.foot.z)) hud.hint("F: hop in the robotaxi", now);
+      if (canDriveTaxi) hud.hint(canEnterCar(world, me.car, me.foot.x, me.foot.z) ? HINT_TAXI_DRIVE : HINT_TAXI_BOARD, now);
+      else if (!canEnterCar(world, me.car, me.foot.x, me.foot.z) && boardableTaxi(world, shown, me.foot.x, me.foot.z)) hud.hint("F: hop in the robotaxi", now);
     }
     hudData.x = target.x;
     hudData.z = target.z;

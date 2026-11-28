@@ -5,7 +5,7 @@ A drivable, satirical near-future San Francisco in the browser. Three.js + Rapie
 
 Install the pinned dependencies with `pnpm install --frozen-lockfile`, then run `pnpm dev` and open [the waterfront](http://localhost:5173/waterfront/). The [waterfront controls and game guide](./waterfront/README.md) covers driving, walking, fares and starting locations.
 
-To build the standalone waterfront game for a static web host, choose an empty output directory and serve it as the site's web root.
+To build the standalone waterfront game for a static web host, choose an empty output directory and serve it at the site's root or in a directory such as `/waterfront/`.
 
 ```sh
 pnpm build:waterfront ./dist-waterfront

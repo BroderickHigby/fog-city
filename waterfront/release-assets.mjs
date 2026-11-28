@@ -1,18 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 
-const frontage = [
-  'chinese-six-companies', 'haight-ashbury-doolan', 'klockars-blacksmith',
-  'mangrum-otter', 'mission-bowling-club', 'strand-theater', 'tosca-cafe',
-];
-const sounds = ['door-close', 'horn', 'step-1', 'step-2', 'step-3', 'step-4'];
-const publicAssets = [
-  'models', 'textures', 'tiles',
-  ...sounds.map(id => 'audio/' + id + '.mp3'),
-  ...frontage.map(id => 'landmark-studies/building-fronts/' + id + '.webp'),
-  'landmark-studies/city/street-sites.json',
-];
-
 async function rejectLinks(file) {
   if (await fs.realpath(file) !== file) throw Error('Linked release input: ' + file);
   if (!(await fs.lstat(file)).isDirectory()) return;
@@ -25,11 +13,20 @@ export async function copyReleaseAssets(root, source, target) {
   // Check build inputs as well as copied files before a loader can resolve an external link.
   const repo = path.resolve(root, '..');
   for (const dir of ['waterfront', 'src', 'assets', 'content', 'pipeline']) await rejectLinks(path.join(repo, dir));
-  for (const item of publicAssets) await rejectLinks(path.join(source, item));
-  const retiredFounder = path.join(source, 'models', 'player.glb');
-  for (const item of publicAssets) {
-    const destination = path.join(target, item);
-    await fs.mkdir(path.dirname(destination), {recursive: true});
-    await fs.cp(path.join(source, item), destination, {recursive: true, force: false, errorOnExist: true, filter: file => file !== retiredFounder});
+  for (const dir of ['models', 'textures', 'tiles/sf', 'audio', 'landmark-studies/building-fronts'])
+    await rejectLinks(path.join(source, dir));
+
+  // Reviewed project-relative paths also work in a source archive without Git.
+  // New untracked files alongside a shipped prop never enter the public build.
+  const inventory = await fs.readFile(path.join(root, 'public-assets.txt'), 'utf8');
+  for (const file of inventory.trim().split(/\r?\n/)) {
+    if (!file || path.posix.normalize(file) !== file || path.isAbsolute(file) || file.startsWith('..') || file.includes('\\'))
+      throw Error('Invalid public asset path: ' + file);
+    const input = path.join(source, file);
+    if (await fs.realpath(input) !== input || !(await fs.lstat(input)).isFile())
+      throw Error('Linked or invalid release input: ' + file);
+    const dest = path.join(target, file);
+    await fs.mkdir(path.dirname(dest), {recursive: true});
+    await fs.copyFile(input, dest, fs.constants.COPYFILE_EXCL);
   }
 }

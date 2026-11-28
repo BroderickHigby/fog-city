@@ -320,7 +320,17 @@ function obstaclesOf(world: World, prev: Readonly<SimState>): Obstacles {
   const agentRound: Array<Circle & { road: boolean }> = [];
   // (A robotaxi is a body a car shoves: impacts.ts.)
   const taxiBoxes: Array<{ box: Box; y: number; height: number }> = [];
+  const ids = sortedIds(prev.players);
+  const centers = ids.map(id => {
+    const player = prev.players[id]!;
+    return player.mode === "foot" && player.foot ? player.foot : player.car;
+  });
   for (const a of agents) {
+    // No obstacle query below reaches further than NEAR_AGENT_M. Include the
+    // full length of a road vehicle for its front and rear circle centres.
+    const spec = AGENT_SPEC[a.kind];
+    const reach = NEAR_AGENT_M + (spec.road ? Math.max(spec.halfLength, a.halfLength ?? ROBOTAXI_BODY.halfLength) : 0);
+    if (!centers.some(p => Math.abs(p.x-a.x) <= reach && Math.abs(p.z-a.z) <= reach)) continue;
     // People and animals: under the dodge's override (dodge.ts), never a car's obstacle.
     const cls = agentDodgeClass(a);
     const person = cls !== null && cls !== "errandRobot" && cls !== "sidewalkBot";
@@ -329,7 +339,6 @@ function obstaclesOf(world: World, prev: Readonly<SimState>): Obstacles {
     for (const c of agentCircles(a)) agentRound.push(body ? { x: c.x, z: c.z, r: c.r, person, road, body } : { x: c.x, z: c.z, r: c.r, person, road });
     if (road) taxiBoxes.push({ box: { x: a.x, z: a.z, heading: a.heading, hl: (a.halfLength ?? ROBOTAXI_BODY.halfLength) + WALKER_SKIN_M, hw: (a.halfWidth ?? ROBOTAXI_BODY.halfWidth) + WALKER_SKIN_M }, y: a.y, height: a.height ?? ROBOTAXI_BODY.height });
   }
-  const ids = sortedIds(prev.players);
   const carBoxes = new Map<PlayerId, Box>();
   const forCar = new Map<PlayerId, Circle[]>();
   const forWalker = new Map<PlayerId, Circle[]>();
@@ -428,7 +437,7 @@ function stepPlayer(world: World, p: Readonly<PlayerState>, input: SimInput, obs
   if (p.mode === "foot" && p.foot) {
     // Diving out of a car's way, or getting up: the dodge moves the walker (dodge.ts).
     if (p.foot.dodge) return p;
-    if (pressed && canEnterCar(world, p.car, p.foot.x, p.foot.z, p.foot.y)) {
+    if (pressed && canEnterCar(world, p.car, p.foot.x, p.foot.z)) {
       return { ...p, mode: "vehicle", foot: null, exitPending: false };
     }
     const own = obs.ownBox.get(p.id) ?? null;

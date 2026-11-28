@@ -303,11 +303,27 @@ test('the four-seat convertible carries its scanner over the windshield and the 
   const door=model.getObjectByName('door_'+cabin.boardingDoor);
   assert.deepEqual(door.userData.seatPoint,cabin.rearRight.hip);
   assert(door.position.x>0&&door.position.z>0&&door.userData.openAngle>1);
-  const lidar=model.getObjectByName('lidar_windshield'), box=new T.Box3().setFromObject(lidar);
+  const lidar=model.getObjectByName('lidar_windshield');
+  assert.ok(lidar, 'playable crossover includes its windshield lidar');
+  assert.equal(lidar.userData.mount, 'front windshield header');
+  const box=new T.Box3().setFromObject(lidar);
   const mount=new T.Vector3().fromArray(lidar.userData.mountPoint);
   near(mount.x,0,.001,'scanner is centered');
   assert(mount.z<-.3&&mount.y>1.4&&box.max.z<0&&box.max.y>mount.y&&box.max.y>mount.y+.14&&box.max.y<mount.y+.24);
   near(box.min.y,mount.y,.045,'scanner base grows out of the header');
+  for(const [part,material] of [[lidar,'paint'],[model.getObjectByName('body'),'glass']]){
+    let gap=Infinity;
+    const vertex=new T.Vector3();
+    part.traverse(mesh=>{
+      if(!mesh.isMesh || mesh.material.name!==material)return;
+      const positions=mesh.geometry.getAttribute('position');
+      for(let i=0;i<positions.count;i++){
+        vertex.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+        gap=Math.min(gap,vertex.distanceTo(mount));
+      }
+    });
+    assert.ok(gap<.015, part.name+' '+material+' geometry meets the windshield mounting point');
+  }
   const seat=passengerSeatFor(cabin),rear=cabin.rearRight;
   assert.equal(seat.id,'rearRight');assert.equal(seat.contract.head.open,true);
   const ray=new T.Raycaster(new T.Vector3(seat.x,.70,.70),new T.Vector3(0,-1,0));

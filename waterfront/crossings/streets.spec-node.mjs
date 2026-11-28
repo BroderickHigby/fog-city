@@ -34,7 +34,7 @@ test('Third Street carries tyres and pedestrians over the channel, while the wat
 
 test('the driver can exit a parked cab and re-enter at midspan', () => {
   const [x,z] = deckXZ(52,1.7), car = makeCar(x,z,0,ODOUL_HEIGHT);
-  const foot = exitSpot(world, car, [carBox(car)], []);
+  const foot = exitSpot(world, car, [carBox(car)], [], null, (px, pz, feet) => surfaceHeight(world, px, pz, feet));
   assert.ok(foot && Math.abs(foot.y - ODOUL_HEIGHT) < .001);
   assert.ok(canEnterCar(world, car, foot.x, foot.z, foot.y));
   assert.equal(canEnterCar(world, car, foot.x, foot.z, 0), false);

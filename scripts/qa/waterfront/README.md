@@ -36,3 +36,5 @@ The [Lincoln Boulevard cameras](lincoln-views.json) look along the asphalt, lane
 The comparison uses NumPy and Pillow. Exit code 1 means at least one protected region changed. Open the generated index.html to inspect the images and difference maps. A matching picture can still look unrealistic. Compare the street photo with the render and review the drive between cameras before accepting a reference. Keep the original reference directory.
 
 The drive script exercises the normal Ride along control. It records four seeded neighborhood drives, including their distance and frame samples. Reuse the seed when investigating a report. Change it to sample other streets.
+
+Use `pnpm test:waterfront` for the native waterfront suite. To verify portable hosting, run `pnpm build:waterfront ./dist-waterfront` with a fresh output directory, then `node scripts/qa/waterfront/portable-subpath.mjs ./dist-waterfront`. The browser check enters driver mode and verifies the city assets and credits links under a nested URL. It uses Playwright Chromium by default. Set `WATERFRONT_BROWSER_CHANNEL=chrome` to use installed Chrome.

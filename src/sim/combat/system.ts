@@ -215,13 +215,19 @@ export function movementLimit(state:Readonly<CombatState>,actor:Pick<CombatActor
   const target=state.targets[actor.id];
   const canonical=actor.playerId?state.targets[actor.playerId]:undefined;
   if (!target && !canonical) return {maxSpeed:null,scale:1,blind:false,canAttack:true};
-  const constraints=[target,canonical].filter((item):item is TargetCombat=>item!==undefined);
-  let maxSpeed:number|null=null;
-  for (const target of constraints) if (target.pullOverTick>0) {
-    const cap=target.pullOverSpeed*clamp((target.pullOverTick-state.tick)/180,0,1);
-    maxSpeed=maxSpeed===null?cap:Math.min(maxSpeed,cap);
+  let maxSpeed:number|null=null, scale=Infinity, immobilized=false, blind=false, canAttack=true;
+  for(let i=0;i<2;i++){
+    const effect=i===0?target:canonical;
+    if(!effect)continue;
+    if(effect.pullOverTick>0){
+      const cap=effect.pullOverSpeed*clamp((effect.pullOverTick-state.tick)/180,0,1);
+      maxSpeed=maxSpeed===null?cap:Math.min(maxSpeed,cap);
+    }
+    const pullingOver=effect.phase==="disabled" && effect.pullOverTick>state.tick;
+    immobilized ||= effect.phase!=="active" && !pullingOver || effect.stoppedUntil>state.tick && effect.pullOverTick===0;
+    scale=Math.min(scale,pullingOver?1:effect.slowUntil>state.tick?Math.min(.5,effect.movementScale):effect.movementScale);
+    blind ||= effect.blindUntil>state.tick;
+    canAttack &&= effect.phase==="active" && effect.blindUntil<=state.tick && effect.stoppedUntil<=state.tick && effect.distractedUntil<=state.tick;
   }
-  const decelerating=(target:TargetCombat)=>target.phase==="disabled" && target.pullOverTick>state.tick;
-  const immobilized=constraints.some(target=>target.phase!=="active" && !decelerating(target) || target.stoppedUntil>state.tick && target.pullOverTick===0);
-  return {maxSpeed:immobilized?0:maxSpeed,scale:immobilized?0:Math.min(...constraints.map(target=>decelerating(target)?1:target.slowUntil>state.tick?Math.min(.5,target.movementScale):target.movementScale)),blind:constraints.some(target=>target.blindUntil>state.tick),canAttack:constraints.every(target=>target.phase==="active" && target.blindUntil<=state.tick && target.stoppedUntil<=state.tick && target.distractedUntil<=state.tick)};
+  return {maxSpeed:immobilized?0:maxSpeed,scale:immobilized?0:scale,blind,canAttack};
 }

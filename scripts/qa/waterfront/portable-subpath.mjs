@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { chromium } from '@playwright/test';
+import { preview } from 'vite';
+
+if (!process.argv[2]) throw Error('Pass the standalone waterfront build directory.');
+const directory = path.resolve(process.argv[2]);
+const base = '/releases/waterfront/';
+const server = await preview({
+  configFile: false, root: path.dirname(directory), publicDir: false, base, build: {outDir: directory},
+  preview: {host: '127.0.0.1', port: 0, open: false},
+});
+let browser;
+try {
+  const { port } = server.httpServer.address();
+  const origin = 'http://127.0.0.1:' + port;
+  const launch = process.env.WATERFRONT_BROWSER_CHANNEL ? {channel: process.env.WATERFRONT_BROWSER_CHANNEL} : {};
+  browser = await chromium.launch({...launch, args: ['--enable-unsafe-swiftshader']});
+  const page = await browser.newPage({viewport: {width: 480, height: 320}});
+  const locations = new Set();
+  const failures = [];
+  page.on('pageerror', error => failures.push(error.message));
+  page.on('response', response => {
+    const url = new URL(response.url());
+    if (url.protocol !== 'http:' || url.origin !== origin) return;
+    locations.add(url.pathname);
+    if (response.status() >= 400 || !url.pathname.startsWith(base)) failures.push(response.status() + ' ' + url.pathname);
+    if (url.pathname.includes('/city-assets/') && response.headers()['content-type']?.includes('text/html'))
+      failures.push('Received HTML for ' + url.pathname);
+  });
+  await page.goto(origin + base + '?perf=1&quality=low&view=ferry', {waitUntil: 'domcontentloaded'});
+  await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, {timeout: 180000});
+  await page.getByRole('button', {name: 'Take the wheel'}).dispatchEvent('click', {detail: 1});
+  await page.waitForFunction(() => window.__waterfront?.info().mode === 'driver', null, {timeout: 30000});
+  assert(locations.has(base + 'city-assets/tiles/sf/world.colliders.bin'));
+  assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
+  const credits = await page.request.get(origin + base + 'north-beach/credits.html');
+  assert.equal(credits.status(), 200);
+  for (const [, link] of (await credits.text()).matchAll(/href="([^"]*city-assets\/[^"]+)"/g)) {
+    const absolute = new URL(link, credits.url());
+    assert(absolute.pathname.startsWith(base + 'city-assets/'), absolute.href);
+    const response = await page.request.head(absolute.href);
+    assert(response.ok() && !response.headers()['content-type']?.includes('text/html'), absolute.href);
+  }
+  assert.deepEqual(failures, []);
+  console.log('Nested waterfront build entered driver mode and served assets and storefront credits under ' + base);
+} finally {
+  await browser?.close();
+  await server.close();
+}
