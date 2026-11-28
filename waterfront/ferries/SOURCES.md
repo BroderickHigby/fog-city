@@ -1,0 +1,5 @@
+# Downtown and Oracle Park passenger ferries
+
+The model uses the Hydrus-class catamaran’s published 41 m length and 11.5 m beam. The shipbuilder’s photographs informed the two passenger decks, forward wheelhouse, twin bows, life-raft canisters and painted side bands. This is original, low-polygon game geometry. The game uses a simplified arrival and departure cycle. [SF Bay Ferry fleet specifications](https://www.sfbayferry.com/meet-our-fleet/) · [Incat Crowther vessel photographs](https://www.incatcrowther.com/ships/ferries/commuter/ic14127/)
+
+The floating berths south of Ferry Plaza and along the ballpark’s waterfront were placed against USGS National Map aerial imagery. The operator lists service at both terminals and describes the ballpark trips as seasonal. [National Map imagery](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) · [Downtown terminal](https://www.sfbayferry.com/terminal/downtown-san-francisco-ferry-terminal/) · [Oracle Park terminal](https://www.sfbayferry.com/terminal/oracle-park-ferry-terminal/)

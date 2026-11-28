@@ -32,6 +32,7 @@ export interface SurfaceTextures {
 }
 
 const PARS = /* glsl */ `
+#define FC_HAS_SURFACE_SCAN
 uniform sampler2D fcSurfaceAlbedo;
 uniform sampler2D fcSurfaceNormal;
 uniform sampler2D fcSurfaceOrm;
@@ -154,7 +155,7 @@ async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: numb
 export function loadSurfaceTextures(
   materials: SurfaceMaterials,
   bytesProvider: BytesProvider,
-  options: { anisotropy?: number } = {},
+  options: { anisotropy?: number; onAsphaltAlbedo?: (texture: THREE.Texture) => void } = {},
 ): SurfaceTextures {
   // The node path evaluates filtered, metre-scaled asphalt and concrete directly.
   // Its shaders do not consume the legacy onBeforeCompile scan uniforms; avoid
@@ -188,6 +189,7 @@ export function loadSurfaceTextures(
     owned.push(...textures);
     const targets = kind === "asphalt" ? [materials.road, materials.roadUv, materials.freewayUv] : [materials.ground];
     for (const material of targets) restore.push(install(material, kind, scan));
+    if (kind === "asphalt") options.onAsphaltAlbedo?.(scan.albedo);
     loaded.push(kind);
   })).then((): SurfaceTextureResult => {
     if (state !== "disposed") state = "ready";

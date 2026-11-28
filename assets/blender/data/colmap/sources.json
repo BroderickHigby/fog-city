@@ -1,0 +1,182 @@
+[
+  {
+    "surface": "tower-arcade-band",
+    "site": "ferry",
+    "photo": "https://commons.wikimedia.org/wiki/File:Ferry_Building_Clock_Tower_in_San_Francisco,_cloudy_(August_2012).jpg",
+    "author": "Photograph by Mike Peel (www.mikepeel.net).",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 21,
+    "tracksInRegion": 26,
+    "worldCorners": [
+      [
+        0.4310955899415584,
+        -0.20646832215979152,
+        1.8418347314571992
+      ],
+      [
+        0.5475628579983082,
+        -0.2102552924798383,
+        1.8063011332982026
+      ],
+      [
+        0.5419648011012265,
+        -0.16932899055872966,
+        1.7950816513531147
+      ],
+      [
+        0.43193961764804945,
+        -0.1680159955618105,
+        1.8293682884287161
+      ]
+    ],
+    "texturePixels": [
+      1024,
+      319
+    ]
+  },
+  {
+    "surface": "clock-surround",
+    "site": "ferry",
+    "photo": "https://commons.wikimedia.org/wiki/File:Ferry_Building_Clock_Tower_in_San_Francisco,_cloudy_(August_2012).jpg",
+    "author": "Photograph by Mike Peel (www.mikepeel.net).",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 114,
+    "tracksInRegion": 127,
+    "worldCorners": [
+      [
+        0.4442073992673271,
+        -0.1487112892219937,
+        1.8202194140191899
+      ],
+      [
+        0.52489273188815,
+        -0.1504078835300939,
+        1.7947865177307056
+      ],
+      [
+        0.5243926754709155,
+        -0.07170361109085327,
+        1.786766119408572
+      ],
+      [
+        0.44348835446290047,
+        -0.06987127773065671,
+        1.8122544154681544
+      ]
+    ],
+    "texturePixels": [
+      829,
+      747
+    ]
+  },
+  {
+    "surface": "rotunda-central-relief",
+    "site": "palace",
+    "photo": "https://commons.wikimedia.org/wiki/File:Rotunda_-_Palace_of_Fine_Arts_-_San_Francisco,_CA_-_DSC02420.jpg",
+    "author": "Daderot",
+    "license": "CC0",
+    "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "tracksOnPlane": 33,
+    "tracksInRegion": 36,
+    "worldCorners": [
+      [
+        1.039947320003349,
+        -1.7207910737502852,
+        6.6316809580639795
+      ],
+      [
+        1.6595721601701683,
+        -1.7301050485904272,
+        6.770622373481446
+      ],
+      [
+        1.659252389454265,
+        -1.3852480441233954,
+        6.755189425488361
+      ],
+      [
+        1.029343644324106,
+        -1.3794843678804378,
+        6.614107033183645
+      ]
+    ],
+    "texturePixels": [
+      678,
+      368
+    ]
+  },
+  {
+    "surface": "rotunda-left-relief",
+    "site": "palace",
+    "photo": "https://commons.wikimedia.org/wiki/File:Rotunda_-_Palace_of_Fine_Arts_-_San_Francisco,_CA_-_DSC02420.jpg",
+    "author": "Daderot",
+    "license": "CC0",
+    "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "tracksOnPlane": 50,
+    "tracksInRegion": 53,
+    "worldCorners": [
+      [
+        0.12119526650598011,
+        -1.6703699871133288,
+        7.021237661708822
+      ],
+      [
+        0.6161600831934058,
+        -1.7165449420819914,
+        6.725606611902778
+      ],
+      [
+        0.6148392476857225,
+        -1.4036961987172303,
+        6.699335182454497
+      ],
+      [
+        0.13020694515169895,
+        -1.3469189800134478,
+        6.987794031743283
+      ]
+    ],
+    "texturePixels": [
+      485,
+      331
+    ]
+  },
+  {
+    "surface": "second-street-marquee",
+    "site": "oracle-entrance",
+    "photo": "https://commons.wikimedia.org/wiki/File:Oracle_Park_-_August_2025_-_Sarah_Stierch_-_02.jpg",
+    "author": "Missvain",
+    "license": "CC0",
+    "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "tracksOnPlane": 41,
+    "tracksInRegion": 66,
+    "worldCorners": [
+      [
+        -3.5395838382053717,
+        -1.2050682331905844,
+        8.763885945497476
+      ],
+      [
+        1.444950757007104,
+        -0.8941766504293681,
+        8.952261377936653
+      ],
+      [
+        1.1356203992019678,
+        1.353612938383486,
+        5.761498837939775
+      ],
+      [
+        -2.3920439930705517,
+        1.354903644098246,
+        5.317836363275631
+      ]
+    ],
+    "texturePixels": [
+      1024,
+      1024
+    ]
+  }
+]

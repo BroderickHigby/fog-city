@@ -1,0 +1,200 @@
+// Optional facade kit for the generic city buildings: tileable wall sets (one texture-array
+// layer per parcel family) and a window-interior atlas with a night sheet. The procedural
+// building shader stays authoritative; the kit only switches on its FC_FACADE_KIT branches.
+// A missing or invalid file leaves the buildings exactly as they were.
+import * as THREE from "three";
+import type { SharedMaterials } from "./materials.ts";
+import { isGpuMaterialsEnabled } from "./node-materials.ts";
+
+export const FACADE_TEXTURE_ROOT = "textures/facades/";
+export const FACADE_KIT_MANIFEST = "facade-kit.json";
+/** Shader layer order: 0 stone, 1 deco, 2 brick, 3 stucco, 4 lap siding, 5 curtain-wall piers. */
+export const FACADE_KIT_LAYER_COUNT = 6;
+const MAX_BYTES = 12_000_000;
+
+export interface FacadeKitManifest {
+  version: 1;
+  layerPx: number;
+  albedo: string;
+  detail: string;
+  layers: Array<{ name: string; sizeM: number; meanLinear: [number, number, number] }>;
+  rooms: { day: string; night: string; grid: number; nightMeanLinear: [number, number, number] };
+}
+type BytesProvider = (path: string) => Promise<Uint8Array>;
+type Kit = { albedo: THREE.DataArrayTexture; detail: THREE.DataArrayTexture; day: THREE.Texture; night: THREE.Texture; manifest: FacadeKitManifest };
+
+export interface FacadeTextures {
+  /** Resolves even if the kit is unavailable. Never rejects a scene's startup. */
+  readonly ready: Promise<{ loaded: boolean; error: string | null; disposed: boolean }>;
+  readonly loaded: boolean;
+  readonly state: "loading" | "ready" | "disposed";
+  dispose(): void;
+}
+
+const PARS = /* glsl */ `
+#define FC_FACADE_KIT
+#define FC_ROOM_INSET 0.02
+uniform highp sampler2DArray fcKitAlbedo;
+uniform highp sampler2DArray fcKitDetail;
+uniform vec4 fcKitLayer[ ${FACADE_KIT_LAYER_COUNT} ];
+uniform sampler2D fcRoomDay;
+uniform sampler2D fcRoomNight;
+uniform float fcRoomGrid;
+uniform vec3 fcRoomNightMean;
+int fcKitLayerFor( float family, float seed ) {
+  if ( family < 0.5 ) return 0;
+  if ( family < 1.5 ) return 1;
+  if ( family < 2.5 ) return 2;
+  if ( family < 3.5 ) return seed > 0.55 ? 4 : 3;
+  return 5;
+}
+`;
+
+export function validateFacadeKit(m: unknown): FacadeKitManifest {
+  const k = m as FacadeKitManifest;
+  const vec3 = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(x => typeof x === "number" && x > 0);
+  if (!k || k.version !== 1 || typeof k.albedo !== "string" || typeof k.detail !== "string") throw new Error("Facade kit manifest is invalid");
+  if (!Number.isInteger(k.layerPx) || k.layerPx < 64 || k.layerPx > 2048) throw new Error("Facade kit layer size is invalid");
+  if (!Array.isArray(k.layers) || k.layers.length !== FACADE_KIT_LAYER_COUNT) throw new Error(`Facade kit needs ${FACADE_KIT_LAYER_COUNT} layers`);
+  for (const l of k.layers) if (!(l.sizeM > 0.2 && l.sizeM < 20) || !vec3(l.meanLinear)) throw new Error("Facade kit layer is invalid");
+  const r = k.rooms;
+  if (!r || typeof r.day !== "string" || typeof r.night !== "string" || !Number.isInteger(r.grid) || r.grid < 1 || r.grid > 16 || !vec3(r.nightMeanLinear))
+    throw new Error("Facade kit rooms are invalid");
+  return k;
+}
+
+function checkBytes(bytes: Uint8Array): Blob {
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) throw new Error("Facade texture size is invalid");
+  return new Blob([bytes as BlobPart], { type: "image/webp" });
+}
+
+/** Layers are stacked top to bottom in one image, each already flipped so its first row is grade. */
+async function arrayTexture(bytes: Uint8Array, px: number, layers: number, colour: boolean, anisotropy: number): Promise<THREE.DataArrayTexture> {
+  const bitmap = await createImageBitmap(checkBytes(bytes), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+  try {
+    if (bitmap.width !== px || bitmap.height !== px * layers) throw new Error("Facade kit strip has the wrong size");
+    const canvas = new OffscreenCanvas(px, px * layers);
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("No 2D context to decode the facade kit");
+    context.drawImage(bitmap, 0, 0);
+    const data = new Uint8Array(context.getImageData(0, 0, px, px * layers).data.buffer);
+    const texture = new THREE.DataArrayTexture(data, px, px, layers);
+    texture.format = THREE.RGBAFormat;
+    texture.type = THREE.UnsignedByteType;
+    texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = anisotropy;
+    texture.needsUpdate = true;
+    return texture;
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function atlasTexture(bytes: Uint8Array, anisotropy: number): Promise<THREE.Texture> {
+  const bitmap = await createImageBitmap(checkBytes(bytes), { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+  const texture = new THREE.Texture(bitmap);
+  texture.flipY = false; // the ImageBitmap was flipped once while decoding
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = anisotropy;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function install(material: THREE.MeshStandardMaterial, kit: Kit): () => void {
+  const before = material.onBeforeCompile;
+  const cache = material.customProgramCacheKey;
+  // (named apart from `manifest.layers.<name>`, which tests/io/assets.test.ts reserves for world data layers)
+  const kitLayers = kit.manifest.layers;
+  const layers = kitLayers.map(l => new THREE.Vector4(l.meanLinear[0], l.meanLinear[1], l.meanLinear[2], l.sizeM));
+  const compile: THREE.Material["onBeforeCompile"] = function (this: THREE.MeshStandardMaterial, shader, renderer) {
+    before.call(this, shader, renderer);
+    Object.assign(shader.uniforms, {
+      fcKitAlbedo: { value: kit.albedo }, fcKitDetail: { value: kit.detail }, fcKitLayer: { value: layers },
+      fcRoomDay: { value: kit.day }, fcRoomNight: { value: kit.night }, fcRoomGrid: { value: kit.manifest.rooms.grid },
+      fcRoomNightMean: { value: new THREE.Vector3(...kit.manifest.rooms.nightMeanLinear) },
+    });
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${PARS}`);
+  };
+  const key = () => `${cache.call(material)}|fc:facade-kit:v1`;
+  material.onBeforeCompile = compile;
+  material.customProgramCacheKey = key;
+  material.needsUpdate = true;
+  return () => {
+    if (material.onBeforeCompile !== compile) return;
+    material.onBeforeCompile = before;
+    if (material.customProgramCacheKey === key) material.customProgramCacheKey = cache;
+    material.needsUpdate = true;
+  };
+}
+
+function release(texture: THREE.Texture): void {
+  texture.dispose();
+  (texture.image as { close?: () => void } | undefined)?.close?.();
+}
+
+/** Start the optional kit through Assets.bytes; owns its textures, never the materials' code. */
+export function loadFacadeTextures(
+  materials: Pick<SharedMaterials, "building" | "buildingFlat">,
+  bytesProvider: BytesProvider,
+  options: { anisotropy?: number } = {},
+): FacadeTextures {
+  let state: FacadeTextures["state"] = "loading";
+  let loaded = false;
+  const owned: THREE.Texture[] = [];
+  const restore: Array<() => void> = [];
+  if (isGpuMaterialsEnabled()) {
+    state = "ready";
+    return { ready: Promise.resolve({ loaded: false, error: "node materials", disposed: false }), loaded: false, get state() { return state; }, dispose() { state = "disposed"; } };
+  }
+  const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
+  // A function, so TypeScript does not narrow `state` across the awaits below.
+  const disposed = (): boolean => state === "disposed";
+  const ready = (async () => {
+    try {
+      const text = new TextDecoder().decode(await bytesProvider(FACADE_TEXTURE_ROOT + FACADE_KIT_MANIFEST));
+      const manifest = validateFacadeKit(JSON.parse(text));
+      const file = (name: string) => bytesProvider(FACADE_TEXTURE_ROOT + name);
+      const results = await Promise.allSettled([
+        file(manifest.albedo).then(b => arrayTexture(b, manifest.layerPx, FACADE_KIT_LAYER_COUNT, true, anisotropy)),
+        file(manifest.detail).then(b => arrayTexture(b, manifest.layerPx, FACADE_KIT_LAYER_COUNT, false, anisotropy)),
+        file(manifest.rooms.day).then(b => atlasTexture(b, anisotropy)),
+        file(manifest.rooms.night).then(b => atlasTexture(b, anisotropy)),
+      ]);
+      const textures = results.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
+      const failure = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failure || disposed()) {
+        textures.forEach(release);
+        if (!disposed()) state = "ready";
+        return { loaded: false, error: failure ? String(failure.reason) : null, disposed: disposed() };
+      }
+      const kit: Kit = { albedo: textures[0] as THREE.DataArrayTexture, detail: textures[1] as THREE.DataArrayTexture, day: textures[2]!, night: textures[3]!, manifest };
+      owned.push(...textures);
+      for (const material of [materials.building, materials.buildingFlat]) restore.push(install(material, kit));
+      loaded = true;
+      state = "ready";
+      return { loaded: true, error: null, disposed: false };
+    } catch (error) {
+      if (!disposed()) state = "ready";
+      return { loaded: false, error: String(error), disposed: disposed() };
+    }
+  })();
+  return {
+    ready,
+    get loaded() { return loaded; },
+    get state() { return state; },
+    dispose() {
+      if (state === "disposed") return;
+      state = "disposed";
+      loaded = false;
+      restore.splice(0).reverse().forEach(undo => undo());
+      owned.splice(0).forEach(release);
+    },
+  };
+}

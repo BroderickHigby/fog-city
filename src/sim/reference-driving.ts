@@ -49,16 +49,39 @@ export interface ReferenceDrivingResult {
   dx: number; dz: number;
 }
 
+/** Optional measured tire capacities, in m/s² of acceleration of the whole car.
+ * Order is front left, front right, rear left, rear right. Shared replays with
+ * a single road coefficient use the original handling path. */
+export interface TireContact {
+  capacity: readonly [number, number, number, number];
+  halfTrack: number;
+  yawK2: number;
+  /** Optional higher forward power in a taxi equipped with kickdown. Reverse and braking keep the normal tune. */
+  kickdown?: boolean;
+  /** An ordinary service brake uses all four wheels and leaves the parking brake released. */
+  serviceBrake?: boolean;
+  quickReverse?: boolean;
+  /** Player-controlled waterfront cab tune. Ride-along drivers and shared replays keep their own calibration. */
+  arcadeCab?: boolean;
+  /** Keep the waterfront taxi in contact with the drivable surface over crests. */
+  followRoad?: boolean;
+}
 /** One signed pedal step: opposite throttle brakes first; a tiny crawl cannot lock reverse. */
-export function referenceDriveSpeed(speed: number, throttle: number, brake: number, dt: number): number {
+export function referenceDriveSpeed(speed: number, throttle: number, brake: number, dt: number, kickdown = false, quickReverse = false, arcadeCab = false): number {
   if (speed * throttle < 0 && Math.abs(speed) < .05) speed = 0;
   const magnitude = Math.abs(speed), opposing = speed * throttle < 0;
   const pedal = Math.max(brake, opposing ? Math.abs(throttle) : 0);
   const resistance = REFERENCE_DRIVE.rolling + (pedal > 0 ? pedal * REFERENCE_DRIVE.brake : !throttle ? REFERENCE_DRIVE.coast : 0);
   const coast = Math.max(0, magnitude - resistance * dt) / (1 + REFERENCE_DRIVE.drag * magnitude * dt);
   if (!throttle || pedal > 0) return (speed < 0 ? -1 : speed > 0 ? 1 : 0) * coast;
-  const limit = throttle < 0 ? REFERENCE_DRIVE.reverseSpeed : REFERENCE_DRIVE.speed;
-  const acceleration = REFERENCE_DRIVE.acceleration * REFERENCE_DRIVE.powerSpeed / Math.max(REFERENCE_DRIVE.powerSpeed, magnitude);
+  const forwardPower = arcadeCab ? 1.52 : 1;
+  const boostPower = arcadeCab ? 2.05 : 1.6;
+  const forwardCeiling = arcadeCab ? 1.29 : 1;
+  const boostCeiling = arcadeCab ? 1.50 : 1.22;
+  const power = throttle < 0 ? (quickReverse ? (arcadeCab ? 2.24 : 1.35) : 1) : (kickdown ? boostPower : forwardPower);
+  const limit = throttle < 0 ? REFERENCE_DRIVE.reverseSpeed * (quickReverse ? (arcadeCab ? 1.44 : 1.18) : 1)
+                             : REFERENCE_DRIVE.speed * (kickdown ? boostCeiling : forwardCeiling);
+  const acceleration = power * REFERENCE_DRIVE.acceleration * REFERENCE_DRIVE.powerSpeed / Math.max(REFERENCE_DRIVE.powerSpeed, magnitude);
   return (throttle < 0 ? -1 : 1) * Math.min(Math.max(limit, coast), coast + Math.abs(throttle) * acceleration * dt);
 }
 
@@ -66,38 +89,86 @@ export function referenceDriveSpeed(speed: number, throttle: number, brake: numb
  * Pure planar control, independent of rendering and world geometry; gravity is a world vector.
  * `version`: the SIM_VERSION whose handling to use (19 to 23: the v19 port; 24 on: brake-steer).
  */
-export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimInput>, traction = 1, gravityX = 0, gravityZ = 0, version = 19): ReferenceDrivingResult {
+export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimInput>, traction = 1, gravityX = 0, gravityZ = 0, version = 19, contact?: TireContact): ReferenceDrivingResult {
   let heading=c.heading,speed=c.speed,lateral=c.lateral,yawRate=c.yawRate,steer=c.steer,grip=c.grip,dx=0,dz=0;
-  const mu=clamp(traction,0,1),tireLimit=REFERENCE_DRIVE.grip*mu,drift=version>=BRAKE_DRIFT_VERSION;
+  const mu=clamp(traction,0,1),drift=version>=BRAKE_DRIFT_VERSION;
+  const arcade = contact?.arcadeCab === true;
+  const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
+  const rear = contact ? contact.capacity[2] + contact.capacity[3] : 0;
+  const tireLimit = contact ? Math.min(REFERENCE_DRIVE.grip * mu, front + rear) : REFERENCE_DRIVE.grip * mu;
   for(let i=0;i<2;i++) {
     const fx=dsin(heading),fz=-dcos(heading),rx=-fz,rz=fx;
-    const handbrake=input.brake>.5&&Math.abs(input.steer)>.3&&Math.abs(speed)>REFERENCE_DRIVE.handbrakeMinSpeed;
+    const handbrake=!contact?.serviceBrake&&input.brake>.5&&Math.abs(input.steer)>.3&&Math.abs(speed)>(arcade ? 12 : REFERENCE_DRIVE.handbrakeMinSpeed);
     // v24: the handbrake engages this tick (once per pull: grip must be fully back before it can kick again).
     const kick=drift&&i===0&&handbrake&&c.grip>=HANDBRAKE_ENGAGED;
-    grip=handbrake?Math.max(0,grip-REFERENCE_DRIVE.handbrakeDrop*H):Math.min(1,grip+REFERENCE_DRIVE.gripRecover*H);
+    grip=handbrake?Math.max(0,grip-REFERENCE_DRIVE.handbrakeDrop*H):Math.min(1,grip+(arcade ? 3.2 : REFERENCE_DRIVE.gripRecover)*H);
     const forward=speed,sideways=lateral;
     // v24: the handbrake brakes the rear wheels only (handbrakeDecel), not at the foot brake's rate.
     const pedal=drift&&handbrake?input.brake*REFERENCE_DRIVE.handbrakeDecel/REFERENCE_DRIVE.brake:input.brake;
-    let next=referenceDriveSpeed(forward,input.throttle,pedal,H);
+    let next=referenceDriveSpeed(forward,input.throttle,pedal,H,contact?.kickdown,contact?.quickReverse,contact?.arcadeCab);
     // Only tire force spends cornering grip. Aero and slope gravity are external forces.
     let tireAcceleration=(next-forward)/H+REFERENCE_DRIVE.drag*forward*Math.abs(forward);
-    if(Math.abs(tireAcceleration)>tireLimit) {
-      tireAcceleration=clamp(tireAcceleration,-tireLimit,tireLimit);
+    // On measured tyres, lateral slip and residual yaw demand some of the
+    // friction circle even at full throttle. Allocate it before applying the
+    // longitudinal impulse so regaining grip never invents extra tyre force.
+    const reverseSteer = forward < -.5 && input.throttle < 0 ? Math.abs(input.steer) : 0;
+    const slipDemand = Math.min(.82, Math.abs(sideways)/3 + Math.abs(yawRate)*.35 + .20*Math.abs(input.steer));
+    const recovery = arcade && !handbrake ? Math.max(slipDemand, .87*reverseSteer) : 0;
+    const longitudinalLimit = recovery > 0 ? tireLimit * Math.sqrt(1 - recovery * recovery) : tireLimit;
+    if(Math.abs(tireAcceleration)>longitudinalLimit) {
+      tireAcceleration=clamp(tireAcceleration,-longitudinalLimit,longitudinalLimit);
       next=forward+(tireAcceleration-REFERENCE_DRIVE.drag*forward*Math.abs(forward))*H;
+    }
+    if (contact && (pedal > 0 || forward * input.throttle < 0) && forward * tireAcceleration < 0) {
+      // The foot brake asks both axles for force. The handbrake pulls the rear pair.
+      // ABS can shed braking torque at a light or slippery tire without releasing
+      // its opposite. Their different longitudinal impulses also turn the body.
+      // Leave cornering force available when the driver steers on the service
+      // brake. The front tyres still have to guide the cab through the turn.
+      const demand = arcade && contact.serviceBrake
+        ? Math.min(Math.abs(tireAcceleration), tireLimit * (1 - .26 * Math.abs(input.steer)))
+        : Math.abs(tireAcceleration);
+      const frontDemand = handbrake ? 0 : demand * .28;
+      const rearDemand = handbrake ? demand * .5 : demand * .22;
+      const left = Math.min(frontDemand, contact.capacity[0]) + Math.min(rearDemand, contact.capacity[2]);
+      const right = Math.min(frontDemand, contact.capacity[1]) + Math.min(rearDemand, contact.capacity[3]);
+      tireAcceleration = -Math.sign(forward) * (left + right);
+      yawRate += Math.sign(forward) * (right - left) * contact.halfTrack / contact.yawK2 * H;
+      next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H;
     }
     const available=Math.sqrt(Math.max(0,tireLimit*tireLimit-tireAcceleration*tireAcceleration));
     let lateralGrip=available*(.55+.45*grip),steeringGrip=lateralGrip;
-    if(drift) {
+    if(drift && !(contact?.serviceBrake && input.brake>0) && (!arcade || handbrake)) {
       // v24 (Slop's handbrake/steeringGrip): braking against travel, faded in from a crawl, slides
       // the tyres sideways while the steering keeps all of the tyres' grip.
       const against=Math.max(input.brake,forward*input.throttle<0?Math.abs(input.throttle):0)*Math.min(1,Math.abs(forward)/REFERENCE_DRIVE.brakeFadeSpeed);
       steeringGrip=available+(tireLimit-available)*against;
       lateralGrip*=1-REFERENCE_DRIVE.brakeSlide*against;
     }
-    const turn=REFERENCE_DRIVE.wheelbase*REFERENCE_DRIVE.cornering;
+    if (contact) {
+      // Front tires provide steering torque, and rear tires arrest tail slip.
+      // At rest each axle carries half the car. Airborne front wheels cannot
+      // turn the car while the rear pair is still rolling on the pavement.
+      steeringGrip = Math.min(steeringGrip, 2 * front);
+      lateralGrip = Math.min(lateralGrip, .4 * steeringGrip + 1.2 * rear);
+    }
+    // An arcade tyre has greater cornering capacity at road speed. Apply it to
+    // lateral force as well as yaw: rotating only the chassis produces understeer
+    // followed by a long sideways slide. Reserve force to catch existing sideslip.
+    const roadSpeed = Math.min(1, Math.abs(next)/24);
+    // At parking-to-street speeds reverse steering can swing the nose briskly.
+    const reverseTurn = arcade && next < 0 ? Math.min(1, -next/4) : 0;
+    const cornerGain = arcade ? 1 + .90*roadSpeed + .72*reverseTurn : 1;
+    if (arcade) lateralGrip *= cornerGain;
+    const turn=REFERENCE_DRIVE.wheelbase*REFERENCE_DRIVE.cornering*cornerGain;
     const lock=datan(turn/Math.max(next*next,turn/dtan(REFERENCE_DRIVE.steerLock)));
-    steer+=(input.steer*lock-steer)*STEER_RESPONSE;
-    const yawLimit=steeringGrip/Math.max(2,Math.abs(next));
+    steer+=(input.steer*(lock + .13*reverseTurn)-steer)*STEER_RESPONSE*(arcade ? 1.85 : 1);
+    // Following a slide, spend more of the contact patch on capturing the
+    // existing sideways momentum before demanding another full-rate turn.
+    const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
+    const cornerCapacity = arcade && !handbrake
+      ? Math.min(steeringGrip*cornerGain, lateralGrip*(.94 - .40*slipRatio)) : steeringGrip*(arcade ? 1.38 : 1);
+    const yawLimit=cornerCapacity/Math.max(2,Math.abs(next));
     const targetYaw=clamp(next*dtan(steer)/REFERENCE_DRIVE.wheelbase,-yawLimit,yawLimit);
     if(kick) {
       // v24: the tail steps out toward the steering, to the most yaw the tyres allow (never past it).
@@ -106,13 +177,14 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
       if(gap*side>0)yawRate+=side*Math.min(gap*side,REFERENCE_DRIVE.handbrakeKick);
     }
     const yawStep=steeringGrip*.65*H;
-    yawRate+=clamp((targetYaw-yawRate)*YAW_RESPONSE,-yawStep,yawStep);
+    yawRate+=clamp((targetYaw-yawRate)*YAW_RESPONSE*(arcade ? 2.05 : 1),-yawStep,yawStep);
     heading=wrapAngle(heading+yawRate*H);
     const nfx=dsin(heading),nfz=-dcos(heading),nrx=-nfz,nrz=nfx;
     const worldX=fx*next+rx*sideways,worldZ=fz*next+rz*sideways;
     speed=worldX*nfx+worldZ*nfz;
     const slip=worldX*nrx+worldZ*nrz;
-    const correction=clamp(-slip*TIRE_RESPONSE,-lateralGrip*H,lateralGrip*H);
+    const response = arcade && !handbrake ? TIRE_RESPONSE*3.2 : TIRE_RESPONSE;
+    const correction=clamp(-slip*response,-lateralGrip*H,lateralGrip*H);
     lateral=slip+correction;
     const vx=nfx*speed+nrx*lateral+gravityX*H,vz=nfz*speed+nrz*lateral+gravityZ*H;
     speed=vx*nfx+vz*nfz;lateral=vx*nrx+vz*nrz;

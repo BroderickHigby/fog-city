@@ -1,6 +1,6 @@
 # Pedestrian crowd assets
 
-`public/models/crowd/*.glb` are twelve adult characters from the Microsoft Rocketbox avatar library: six women and six men, chosen for variety of clothing, build and age. The renderer draws the nearest pedestrians with them (`src/render/crowd-humans.ts`). They are generic library characters, not likenesses of real people. Children are not in the crowd.
+`public/models/crowd/*.glb` are fourteen adult characters from the Microsoft Rocketbox avatar library: seven women and seven men, chosen for variety of clothing, build and age. The renderer draws the nearest pedestrians with them (`src/render/crowd-humans.ts`). They are generic library characters, not likenesses of real people. Children are not in the crowd.
 
 - **Upstream:** <https://github.com/microsoft/Microsoft-Rocketbox>
 - **Pinned source commit:** `0943055db6ec570bcef9f2c8b41c9e5467c808f9`, the same commit as the player avatar (`assets/imports/rocketbox/`).

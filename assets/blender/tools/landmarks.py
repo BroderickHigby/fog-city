@@ -118,12 +118,22 @@ def main() -> None:
         ],
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    if os.path.isfile(OUT):
+        with open(OUT, encoding="utf-8") as fh:
+            existing = json.load(fh)
+        generated = {entry["id"]: entry for entry in doc["landmarks"]}
+        entries = [generated.pop(entry["id"], entry) for entry in existing["landmarks"]]
+        entries.extend(generated.values())
+        if entries == existing["landmarks"]:
+            print(f"[fc] landmark registry is current ({len(entries)} sights)")
+            return
+        doc = {**existing, "landmarks": entries}
     text = json.dumps(doc, indent=2)
     # one [x, z] pair per line
     text = re.sub(r"\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]", r"[\1, \2]", text)
     with open(OUT, "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
-    print(f"[fc] wrote {os.path.relpath(OUT, REPO)}: ferry heading {doc['landmarks'][0]['headingDeg']}, "
+    print(f"[fc] wrote {os.path.relpath(OUT, REPO)}: ferry heading {f['heading_deg']:.2f}, "
           f"{len(ring)}-point collider")
 
 

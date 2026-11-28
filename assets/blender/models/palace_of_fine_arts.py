@@ -9,7 +9,7 @@ The colonnade centre lines are interpreted from the six existing SF footprints a
 source head e75446cc2b802d2669a204ec97b361a4867922d6, rotated into this model frame.
 Architecture is newly drawn geometry, not an imported mesh. The California landmark
 record supplies the 162 ft apex, 160 ft rotunda diameter, octagonal open arcade,
-paired exterior / single interior Corinthian columns and coffered hemispherical dome:
+paired exterior / single interior Corinthian columns and coffered domed roof:
 https://ohp.parks.ca.gov/pages/1067/files/CHL_San%20Francisco_Palace%20of%20Fine%20Arts.pdf
 
 Two static meshes / eight material primitives. No images, lights, opaque centre wall,
@@ -31,8 +31,8 @@ BUDGET = 40_000
 fc.reset()
 STONE = fc.material("palace_sandstone", "#c8ae88", .92)
 TRIM = fc.material("palace_limestone_trim", "#e0c9a5", .9)
-SHAFT = fc.material("palace_terracotta_columns", "#a77658", .94)
-DOME = fc.material("palace_terracotta_dome", "#a87355", .92)
+SHAFT = fc.material("palace_terracotta_columns", "#bc8e7d", .94)
+DOME = fc.material("palace_ivory_roof", "#e3ddd0", .87)
 RECESS = fc.material("palace_coffer_recess", "#887454", .96)
 COLLIDERS = []
 
@@ -69,7 +69,7 @@ def ring(mb, inner, outer, bottom, top, material, segments=64):
                  (inner * math.cos(b), inner * math.sin(b))], bottom, top, True)
 
 
-def column(mb, x, y, bottom, height, radius=.88, heading=0):
+def column(mb, x, y, bottom, height, radius=.88, heading=0, shaft_material=SHAFT):
     """Fluted shaft, moulded Attic base, leafy bell and four curled volutes."""
     mb.push(translation(x, y, bottom) @ Matrix.Rotation(heading, 4, "Z"))
     cap = height * .105
@@ -83,13 +83,14 @@ def column(mb, x, y, bottom, height, radius=.88, heading=0):
     # Three levels carry subtle entasis; alternating radius makes real shallow flutes.
     levels = [(base, 1), (height * .48, .96), (height - cap, .82)]
     circles = []
+    flutes = 20
     for z, scale in levels:
-        circles.append([mb.v((math.cos(i * TAU / 24) * radius * scale * (1 if i % 2 else .96),
-                              math.sin(i * TAU / 24) * radius * scale * (1 if i % 2 else .96), z)) for i in range(24)])
+        circles.append([mb.v((math.cos(i * TAU / flutes) * radius * scale * (1 if i % 2 else .96),
+                              math.sin(i * TAU / flutes) * radius * scale * (1 if i % 2 else .96), z)) for i in range(flutes)])
     for a, b in zip(circles, circles[1:]):
-        for i in range(24):
-            j = (i + 1) % 24
-            mb.face([a[i], a[j], b[j], b[i]], SHAFT, True)
+        for i in range(flutes):
+            j = (i + 1) % flutes
+            mb.face([a[i], a[j], b[j], b[i]], shaft_material, True)
     # Capital bell flares upwards; acanthus leaves are solid folded relief, not alpha cards.
     z0 = height - cap
     mb.lathe([(radius * .82, z0), (radius * .92, z0 + cap * .48), (radius * 1.23, height - cap * .15)], 16, TRIM)
@@ -127,7 +128,7 @@ def urn(mb, x, y, z, scale=1):
                           for i in range(12)], 0, 2.15 * scale)
     mb.lathe([(0.42 * scale, 0), (.46 * scale, .20 * scale), (.28 * scale, .48 * scale),
               (.75 * scale, .85 * scale), (.91 * scale, 1.40 * scale), (.70 * scale, 1.82 * scale),
-              (.38 * scale, 2.02 * scale), (.53 * scale, 2.15 * scale)], 12, TRIM,
+              (.38 * scale, 2.02 * scale), (.53 * scale, 2.15 * scale)], 10, TRIM,
              cap_top=True, cap_bottom=True)
     mb.pop()
 
@@ -162,28 +163,29 @@ def arch(mb, theta):
 
 
 def dome(mb):
-    radius, base = 17.0, APEX - 17.0
-    collider(mb, "dome", [(math.cos(i * TAU / 24) * 17.12, math.sin(i * TAU / 24) * 17.12)
+    radius, rise = 18.8, 10.65
+    base = APEX - rise
+    collider(mb, "dome", [(math.cos(i * TAU / 24) * (radius + .12), math.sin(i * TAU / 24) * (radius + .12))
                          for i in range(24)], base - .25, APEX, True)
-    profile = [(radius * math.cos(i * math.pi / 32), base + radius * math.sin(i * math.pi / 32)) for i in range(17)]
+    profile = [(radius * math.cos(i * math.pi / 32), base + rise * math.sin(i * math.pi / 32)) for i in range(17)]
     profile[-1] = (0, APEX)
     mb.lathe(profile, 64, DOME, smooth=True)
-    # Low ribs articulate the terracotta roof without adding a separate texture.
+    # Low ribs articulate the roof without adding a separate texture.
     for sector in range(24):
         a = sector * TAU / 24
-        for j in range(12):
-            p = j * math.pi / 24
-            q = (j + 1) * math.pi / 24
+        for j in range(10):
+            p = j * math.pi / 20
+            q = (j + 1) * math.pi / 20
             r = radius + .055
-            mb.cyl_between((r * math.cos(p) * math.cos(a), r * math.cos(p) * math.sin(a), base + radius * math.sin(p)),
-                           (r * math.cos(q) * math.cos(a), r * math.cos(q) * math.sin(a), base + radius * math.sin(q)),
+            mb.cyl_between((r * math.cos(p) * math.cos(a), r * math.cos(p) * math.sin(a), base + rise * math.sin(p)),
+                           (r * math.cos(q) * math.cos(a), r * math.cos(q) * math.sin(a), base + rise * math.sin(q)),
                            .07, 3, DOME, caps=False)
     # Coffers are recessed trapezoids set into an inward-facing hemispherical ceiling.
     # A shallow bevel around every panel supplies real light/shadow when viewed below.
-    inner, inside_base = 16.45, base - .10
+    inner, inside_base = radius - .55, base - .10
     def point(phi, a, radius=inner):
         return Vector((radius * math.cos(phi) * math.cos(a), radius * math.cos(phi) * math.sin(a),
-                       inside_base + radius * math.sin(phi)))
+                       inside_base + (rise - .55) * math.sin(phi)))
     for row in range(7):
         p0, p1 = row * math.pi / 16, (row + 1) * math.pi / 16
         for sector in range(32):
@@ -197,7 +199,7 @@ def dome(mb):
                 mb.poly_n([border[k], border[(k + 1) % 4], inset[(k + 1) % 4], inset[k]], TRIM, inward)
             mb.poly_n(inset, RECESS, inward)
     # Rosette at the zenith closes the ceiling, leaving the whole room open below it.
-    mb.lathe([(0, inside_base + inner), (3.22, inside_base + inner * .9808)], 32, TRIM, smooth=True)
+    mb.lathe([(0, inside_base + rise - .55), (inner * .1951, inside_base + (rise - .55) * .9808)], 32, TRIM, smooth=True)
 
 
 def rotunda(mb):
@@ -214,12 +216,24 @@ def rotunda(mb):
                          step * .45, (6.9 - step * .5) / 2, 22.2 + (5.8 - step * .4) / 2, .6 + step * .45)
         mb.boxc(0, 22.2, 2.6, 5.5, 4.4, 2.8, STONE)
         collider_box(mb, "pier-podium", -2.75, 20.0, 1.2, 2.75, 24.4, 4.0)
+        # Broad masonry behind the engaged shafts continues up to the attic.
+        # Its inner vertex faces the room so the eight intervening arches stay open.
+        core = [(0, 18.7), (2.65, 22.6), (-2.65, 22.6)]
+        mb.prism(core, 3.8, 26.4, STONE)
+        collider(mb, "pier-core", core, 3.8, 26.4)
+        # Projected attic blocks carry the entablature over each paired column.
+        # The tall sculptural attic is continuous above the eight arches.
+        mb.boxc(0, 22.85, 27.31, 7.5, 2.70, 1.92, STONE)
+        mb.boxc(0, 22.85, 28.41, 7.92, 3.08, .48, TRIM)
+        mb.boxc(0, 22.35, 31.82, 5.30, 3.30, 6.65, STONE)
+        mb.boxc(0, 22.35, 35.16, 5.83, 3.70, .53, TRIM)
+        collider_box(mb, "attic-projection", -3.96, 20.38, 26.35, 3.96, 24.35, 35.43, True)
         mb.pop()
         for side in [-1, 1]:
             p = radial * 23.0 + tangent * (side * 1.9)
-            column(mb, p.x, p.y, 3.8, 22.5, 1.03, theta)
+            column(mb, p.x, p.y, 3.8, 22.5, 1.16, theta)
         p = radial * 18.35
-        column(mb, p.x, p.y, .15, 26.15, .95, theta)
+        column(mb, p.x, p.y, .15, 26.15, 1.03, theta, STONE)
         # Monumental urns bracket each pier rather than obstructing the central aisle.
         for side in [-1, 1]:
             p = radial * 25.5 + tangent * (side * 3.6)
@@ -229,28 +243,21 @@ def rotunda(mb):
         arch(mb, i * math.pi / 4)
     # Eight-sided entablature, projected cornices and a high decorated attic drum.
     for inner, outer, low, high, mat in [
-        (18.8, 24.0, 26.3, 27.0, TRIM), (18.8, 23.5, 27.0, 28.4, STONE),
-        (18.7, 24.25, 28.4, 28.8, TRIM), (18.8, 23.6, 28.8, 29.5, STONE),
-        (18.6, 24.4, 29.5, 30.2, TRIM), (17.9, 21.15, 30.2, 32.2, STONE),
-        (16.7, 21.5, 32.2, 32.55, TRIM),
+        (18.8, 24.0, 26.3, 27.0, TRIM), (18.8, 23.6, 27.0, 27.90, STONE),
+        (18.7, 24.3, 27.90, 28.50, TRIM), (18.5, 23.5, 28.50, 34.92, STONE),
+        (18.45, 23.8, 34.92, 35.34, TRIM), (18.40, 23.5, 35.34, 35.68, STONE)
     ]:
         ring(mb, inner, outer, low, high, mat, 8)
-    for i in range(8):
-        theta = i * math.pi / 4
-        panel_radius = 21.15 * math.cos(math.pi / 8) + .04
-        mb.push(translation(panel_radius * math.cos(theta), panel_radius * math.sin(theta), 0) @ Matrix.Rotation(theta - math.pi / 2, 4, "Z"))
-        mb.boxc(0, .06, 31.0, 8.0, .22, 1.65, RECESS)
-        # Simplified high-relief wreath/rinceau: six warm stone lozenges per attic panel.
-        for k in range(6):
-            mb.push(translation(-3.1 + 1.24 * k, .23, 31.0) @ Matrix.Rotation(math.pi / 4, 4, "Y"))
-            mb.boxc(0, 0, 0, .73, .27, .73, STONE)
-            mb.pop()
-        mb.pop()
-    # Cushion ring and dentils under the dome.
-    ring(mb, 16.5, 18.0, 32.45, 32.8, TRIM)
+    # Stepped circular eaves and a pale low roof, visible in Highsmith 2013630007.
+    for inner, outer, low, high, mat in [
+        (18.2, 21.35, 35.55, 35.92, TRIM), (18.2, 20.85, 35.92, 36.65, STONE),
+        (18.2, 20.94, 36.65, 36.95, TRIM), (18.2, 20.3, 36.95, 37.54, STONE),
+        (18.2, 20.45, 37.54, 37.81, TRIM), (18.25, 19.7, 37.81, 38.77, STONE)
+    ]:
+        ring(mb, inner, outer, low, high, mat)
     for i in range(64):
         theta = i * TAU / 64
-        mb.push(translation(23.6 * math.cos(theta), 23.6 * math.sin(theta), 29.5) @ Matrix.Rotation(theta, 4, "Z"))
+        mb.push(translation(23.6 * math.cos(theta), 23.6 * math.sin(theta), 28.08) @ Matrix.Rotation(theta, 4, "Z"))
         mb.boxc(0, 0, 0, .65, .35, .45, TRIM)
         mb.pop()
     dome(mb)
@@ -272,7 +279,18 @@ def colonnade(mb, points):
         nx, ny = -dy / length, dx / length
         for side in [-1, 1]:
             x, y = p[0] + nx * side * 1.65, p[1] + ny * side * 1.65
-            column(mb, x, y, .2, 18.6, .70, math.atan2(dy, dx))
+            column(mb, x, y, .2, 18.6, .94, math.atan2(dy, dx), STONE)
+            if i in (0, 2, 4, len(points) - 1):
+                # A second rank under the planting boxes gives the principal pylons
+                # their characteristic grouped silhouette across the lagoon.
+                sx, sy = x + 2.1 * dx / length, y + 2.1 * dy / length
+                mb.push(translation(sx, sy, .2))
+                mb.boxc(0, 0, .22, 2.22, 2.22, .44, TRIM)
+                mb.lathe([(1.03, .44), (.93, .86), (.88, 7.5), (.75, 16.6),
+                          (.91, 17.55), (1.15, 18.2)], 8, STONE)
+                mb.boxc(0, 0, 18.36, 2.30, 2.30, .50, TRIM)
+                collider_box(mb, "pylon-column", -1.15, -1.15, 0, 1.15, 1.15, 18.61)
+                mb.pop()
         for j in range(i + 1, min(i + 2, len(points))):
             q = points[j]
             length = math.hypot(q[0] - p[0], q[1] - p[1])
@@ -292,23 +310,16 @@ def colonnade(mb, points):
     # Tall planting boxes at the principal grouped-column pylons.
     for p in [points[0], points[2], points[4], points[-1]]:
         mb.boxc(p[0], p[1], 20.7, 5.4, 5.2, .6, TRIM)
-        mb.boxc(p[0], p[1], 21.3, 4.95, 4.75, .6, STONE)
-        mb.boxc(p[0], p[1], 21.75, 5.35, 5.15, .3, TRIM)
-        collider_box(mb, "pylon-roof", p[0] - 2.7, p[1] - 2.6, 20.4, p[0] + 2.7, p[1] + 2.6, 23.59, True)
-        for sx in [-1, 1]:
-            for sy in [-1, 1]:
-                # Small, abstract draped corner figures; no real person's likeness.
-                mb.push(translation(p[0] + sx * 2.25, p[1] + sy * 2.15, 21.85))
-                mb.lathe([(.30, 0), (.43, .25), (.30, 1.05), (.17, 1.36)], 6, STONE)
-                mb.sphere((0, 0, 1.52), .22, 6, 3, STONE)
-                mb.pop()
+        mb.boxc(p[0], p[1], 22.84, 4.95, 4.75, 3.88, STONE)
+        mb.boxc(p[0], p[1], 24.86, 5.35, 5.15, .32, TRIM)
+        collider_box(mb, "pylon-roof", p[0]-2.7, p[1]-2.6, 20.4, p[0]+2.7, p[1]+2.6, 25.02, True)
 
 
 def terminal(mb, x, y):
     # Detached terminal pylons from the inventory remain detached, preserving passages.
     for sx in [-1, 1]:
         for sy in [-1, 1]:
-            column(mb, x + sx * 2.0, y + sy * 1.8, .2, 18.6, .72)
+            column(mb, x + sx * 2.0, y + sy * 1.8, .2, 18.6, .72, shaft_material=STONE)
     mb.boxc(x, y, 19.5, 6.0, 5.6, 1.8, STONE)
     mb.boxc(x, y, 20.6, 6.4, 6.0, .35, TRIM)
     mb.boxc(x, y, 21.15, 5.8, 5.4, .7, STONE)
@@ -347,6 +358,28 @@ layout = {
     "replacesBuildingIds": ["201006.0000986", "201006.0000986-tower", "201006.0006360",
                            "201006.0006456", "201006.0156555", "201006.0157252"],
     "colliders": COLLIDERS,
+}
+# Metadata follows the shared documentTexts/expectedContentHash contract.
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from strings(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from strings(child)
+
+
+text_hash = 2166136261
+for byte in "\n".join(strings(layout)).encode("ascii"):
+    text_hash = ((text_hash ^ byte) * 16777619) & 0xffffffff
+layout["provenance"] = {
+    "source": "agent",
+    "authorSession": "codex/waterfront-palace-presidio",
+    "contentHash": f"fnv1a32:{text_hash:08x}",
+    "reviewedBy": [],
+    "review": "Original geometry checked against the California landmark survey and street-level render.",
 }
 layout_path = os.path.join(fc.REPO, "content", "palace-of-fine-arts.json")
 fc.write_json(layout_path, layout)

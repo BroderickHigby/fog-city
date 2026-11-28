@@ -1,0 +1,601 @@
+{
+ "win_sash": {
+  "lod0": {
+   "file": "win_sash.glb",
+   "triangles": 244,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "win_sash_lod1.glb",
+   "triangles": 108,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "description": "double-hung sash window 0.90 x 1.55, reveal 0.15"
+ },
+ "garage_single": {
+  "lod0": {
+   "file": "garage_single.glb",
+   "triangles": 2740,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_wood_trim",
+    "matte_garage",
+    "matte_stone",
+    "matte_apron",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "garage_single_lod1.glb",
+   "triangles": 32,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_wood_trim",
+    "matte_garage",
+    "matte_stone"
+   ]
+  },
+  "description": "garage opening 2.60 x 2.25, reveal 0.26, carriage door, apron"
+ },
+ "win_triple": {
+  "lod0": {
+   "file": "win_triple.glb",
+   "triangles": 704,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "light_room_lit",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "win_triple_lod1.glb",
+   "triangles": 280,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "light_room_lit",
+    "matte_void"
+   ]
+  },
+  "description": "tripartite window 2.70 x 1.65, reveal 0.16"
+ },
+ "win_picture": {
+  "lod0": {
+   "file": "win_picture.glb",
+   "triangles": 288,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "win_picture_lod1.glb",
+   "triangles": 120,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "description": "picture window with transom lights 2.30 x 1.90, reveal 0.17"
+ },
+ "win_arched": {
+  "lod0": {
+   "file": "win_arched.glb",
+   "triangles": 806,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "light_room_lit",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "win_arched_lod1.glb",
+   "triangles": 270,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_wood_trim",
+    "glass_pane",
+    "light_room_lit",
+    "matte_void"
+   ]
+  },
+  "description": "round-arched window with fanlight 1.30 x 2.20, reveal 0.18"
+ },
+ "bay_canted": {
+  "lod0": {
+   "file": "bay_canted.glb",
+   "triangles": 920,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "metal_sheet",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void",
+    "decal_grime"
+   ]
+  },
+  "lod1": {
+   "file": "bay_canted_lod1.glb",
+   "triangles": 394,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "metal_sheet",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "description": "canted bay 3.00 wide, 0.80 deep, corbel, metal roof"
+ },
+ "bay_rounded": {
+  "lod0": {
+   "file": "bay_rounded.glb",
+   "triangles": 2036,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "metal_sheet",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void",
+    "decal_grime"
+   ]
+  },
+  "lod1": {
+   "file": "bay_rounded_lod1.glb",
+   "triangles": 794,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "metal_sheet",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "description": "rounded (bow) bay 2.70 wide, 0.95 deep, five lights on a true arc, corbel, standing-seam metal hood"
+ },
+ "garage_arched": {
+  "lod0": {
+   "file": "garage_arched.glb",
+   "triangles": 3000,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_wood_trim",
+    "matte_garage",
+    "matte_stone",
+    "matte_apron",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "garage_arched_lod1.glb",
+   "triangles": 56,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_wood_trim",
+    "matte_garage",
+    "matte_stone"
+   ]
+  },
+  "description": "garage opening with segmental arch 2.70 x 2.35"
+ },
+ "garage_double": {
+  "lod0": {
+   "file": "garage_double.glb",
+   "triangles": 5350,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_wood_trim",
+    "matte_garage",
+    "matte_stone",
+    "matte_apron",
+    "matte_wood_door",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "garage_double_lod1.glb",
+   "triangles": 68,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_wood_trim",
+    "matte_garage",
+    "matte_stone",
+    "matte_wood_door"
+   ]
+  },
+  "description": "double garage 4.90 x 2.20 with timber lintel"
+ },
+ "entry_portal": {
+  "lod0": {
+   "file": "entry_portal.glb",
+   "triangles": 2544,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_stone",
+    "matte_paver",
+    "matte_tile_deco",
+    "matte_wood_trim",
+    "matte_wood_door",
+    "matte_void",
+    "metal_iron",
+    "light_lantern"
+   ]
+  },
+  "lod1": {
+   "file": "entry_portal_lod1.glb",
+   "triangles": 986,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_stone",
+    "matte_paver",
+    "matte_tile_deco",
+    "matte_wood_trim",
+    "matte_wood_door",
+    "matte_void",
+    "metal_iron",
+    "light_lantern"
+   ]
+  },
+  "description": "arched entry recess 1.30 x 2.75, 1.5 deep, tiled steps, iron gate, door, lantern"
+ },
+ "roof_pent": {
+  "lod0": {
+   "file": "roof_pent.glb",
+   "triangles": 736,
+   "materials": [
+    "matte_wood_door",
+    "matte_clay_tile",
+    "matte_stucco_trim",
+    "matte_clay"
+   ]
+  },
+  "lod1": {
+   "file": "roof_pent_lod1.glb",
+   "triangles": 114,
+   "materials": [
+    "matte_wood_door",
+    "matte_clay_field",
+    "matte_stucco_trim",
+    "matte_clay"
+   ]
+  },
+  "description": "clay tile pent roof, 3.00 run, 0.75 out, rafter tails"
+ },
+ "cornice_run": {
+  "lod0": {
+   "file": "cornice_run.glb",
+   "triangles": 34,
+   "materials": [
+    "matte_stucco_trim"
+   ]
+  },
+  "lod1": {
+   "file": "cornice_run_lod1.glb",
+   "triangles": 10,
+   "materials": [
+    "matte_stucco_trim"
+   ]
+  },
+  "description": "plaster cornice, 2.00 run, 0.24 high"
+ },
+ "belt_course_run": {
+  "lod0": {
+   "file": "belt_course_run.glb",
+   "triangles": 22,
+   "materials": [
+    "matte_stucco_trim"
+   ]
+  },
+  "lod1": {
+   "file": "belt_course_run_lod1.glb",
+   "triangles": 10,
+   "materials": [
+    "matte_stucco_trim"
+   ]
+  },
+  "description": "plaster belt course, 2.00 run, 0.12 high"
+ },
+ "parapet_cap_run": {
+  "lod0": {
+   "file": "parapet_cap_run.glb",
+   "triangles": 18,
+   "materials": [
+    "matte_stucco_trim"
+   ]
+  },
+  "lod1": {
+   "file": "parapet_cap_run_lod1.glb",
+   "triangles": 10,
+   "materials": [
+    "matte_stucco_trim"
+   ]
+  },
+  "description": "parapet coping, 2.00 run"
+ },
+ "balconette": {
+  "lod0": {
+   "file": "balconette.glb",
+   "triangles": 1772,
+   "materials": [
+    "matte_stucco_trim",
+    "matte_stone",
+    "metal_iron",
+    "decal_grime"
+   ]
+  },
+  "lod1": {
+   "file": "balconette_lod1.glb",
+   "triangles": 346,
+   "materials": [
+    "matte_stucco_trim",
+    "matte_stone",
+    "metal_iron"
+   ]
+  },
+  "description": "balconette 2.20 x 0.42 with soffit, brackets and iron rail"
+ },
+ "chimney": {
+  "lod0": {
+   "file": "chimney.glb",
+   "triangles": 372,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_clay_tile",
+    "matte_void",
+    "matte_clay"
+   ]
+  },
+  "lod1": {
+   "file": "chimney_lod1.glb",
+   "triangles": 144,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_clay_field",
+    "matte_void",
+    "matte_clay"
+   ]
+  },
+  "description": "plaster chimney 0.62 x 0.50 x 2.20 with tiled hood"
+ },
+ "downpipe": {
+  "lod0": {
+   "file": "downpipe.glb",
+   "triangles": 194,
+   "materials": [
+    "metal_sheet",
+    "metal_iron"
+   ]
+  },
+  "lod1": {
+   "file": "downpipe_lod1.glb",
+   "triangles": 102,
+   "materials": [
+    "metal_sheet",
+    "metal_iron"
+   ]
+  },
+  "description": "round downpipe with leader head, 5.50 high"
+ },
+ "house_number": {
+  "lod0": {
+   "file": "house_number.glb",
+   "triangles": 1060,
+   "materials": [
+    "matte_stucco_trim",
+    "metal_iron"
+   ]
+  },
+  "lod1": {
+   "file": "house_number_lod1.glb",
+   "triangles": 444,
+   "materials": [
+    "matte_stucco_trim",
+    "metal_iron"
+   ]
+  },
+  "description": "numeral set on a plaque (0-9, replace the text per house)"
+ },
+ "planter_shrubs": {
+  "lod0": {
+   "file": "planter_shrubs.glb",
+   "triangles": 1994,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_soil",
+    "matte_leaf",
+    "matte_leaf_cards"
+   ]
+  },
+  "lod1": {
+   "file": "planter_shrubs_lod1.glb",
+   "triangles": 194,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_soil",
+    "matte_leaf"
+   ]
+  },
+  "description": "plaster planter 1.60 x 0.50 with two clipped box balls"
+ },
+ "planter_hedge": {
+  "lod0": {
+   "file": "planter_hedge.glb",
+   "triangles": 1688,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_soil",
+    "matte_leaf",
+    "matte_leaf_cards"
+   ]
+  },
+  "lod1": {
+   "file": "planter_hedge_lod1.glb",
+   "triangles": 114,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "matte_soil",
+    "matte_leaf"
+   ]
+  },
+  "description": "plaster planter 2.20 x 0.50 with a clipped hedge"
+ },
+ "pot_topiary": {
+  "lod0": {
+   "file": "pot_topiary.glb",
+   "triangles": 1152,
+   "materials": [
+    "matte_clay",
+    "matte_soil",
+    "matte_leaf",
+    "matte_leaf_cards"
+   ]
+  },
+  "lod1": {
+   "file": "pot_topiary_lod1.glb",
+   "triangles": 171,
+   "materials": [
+    "matte_clay",
+    "matte_soil",
+    "matte_leaf"
+   ]
+  },
+  "description": "terracotta pot with cone topiary"
+ },
+ "lantern": {
+  "lod0": {
+   "file": "lantern.glb",
+   "triangles": 168,
+   "materials": [
+    "metal_iron",
+    "light_lantern"
+   ]
+  },
+  "lod1": {
+   "file": "lantern_lod1.glb",
+   "triangles": 136,
+   "materials": [
+    "metal_iron",
+    "light_lantern"
+   ]
+  },
+  "description": "iron wall lantern (material light_lantern is the lamp)"
+ },
+ "tile_vent": {
+  "lod0": {
+   "file": "tile_vent.glb",
+   "triangles": 246,
+   "materials": [
+    "matte_clay",
+    "matte_void"
+   ]
+  },
+  "lod1": {
+   "file": "tile_vent_lod1.glb",
+   "triangles": 99,
+   "materials": [
+    "matte_clay",
+    "matte_void"
+   ]
+  },
+  "description": "attic vent of three clay pipes"
+ },
+ "bay_box": {
+  "lod0": {
+   "file": "bay_box.glb",
+   "triangles": 946,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "metal_sheet",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void",
+    "decal_grime"
+   ]
+  },
+  "lod1": {
+   "file": "bay_box_lod1.glb",
+   "triangles": 412,
+   "materials": [
+    "matte_stucco_wall",
+    "matte_stucco_trim",
+    "metal_sheet",
+    "matte_wood_trim",
+    "glass_pane",
+    "glass_room_dark",
+    "matte_void"
+   ]
+  },
+  "description": "box bay 2.80 wide, 0.75 deep, picture light and two side lights, corbel, standing-seam metal hood"
+ },
+ "street_tree": {
+  "lod0": {
+   "file": "street_tree.glb",
+   "triangles": 2198,
+   "materials": [
+    "matte_bark",
+    "matte_soil",
+    "matte_leaf",
+    "matte_leaf_cards"
+   ]
+  },
+  "lod1": {
+   "file": "street_tree_lod1.glb",
+   "triangles": 130,
+   "materials": [
+    "matte_bark",
+    "matte_soil",
+    "matte_leaf"
+   ]
+  },
+  "description": "clipped street tree: 2.25 m trunk, 2.3 m clipped crown, tree pit; pivot on the wall plane, trunk 1.6 m in front"
+ }
+}

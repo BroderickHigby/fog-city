@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceCommit": "d269fecc6f5b456194e6a2399b3992e1a864ad12",
+  "generator": "Fog City asset pass 2026-11-28, ground-surfaces revision 1: work/ground-surfaces/gen/generate.py, gen/finish_v3.sh, gen/rev1.py",
   "textures": {
     "asphalt": {
       "sizeM": 3.0,
@@ -15,7 +15,7 @@
       "source": "https://polyhaven.com/a/asphalt_02",
       "author": "Rob Tuytel",
       "licence": "CC0 1.0 (https://polyhaven.com/license)",
-      "adaptation": "1k JPEG maps (Diffuse, nor_gl, arm) re-encoded as 1024 px WebP by assets/textures/fetch_cc0.py"
+      "adaptation": "2K maps (diff, nor_gl, arm) re-synthesised crack-free by histogram-preserving patch blending (patches only from crack-free parts of the scan), then (revision 1) exposed aggregate lifted, five sealed cracks, small oil spots and 5 to 40 cm binder wear added, roughness rebuilt from those features, normal slopes scaled to sd 22; 1024 px WebP, albedo mean scaled to meanLinear (gen/build_asphalt_v2.py; roughness channel rebuilt from the albedo grain, gen/fix_orm_v3.sh)"
     },
     "concrete": {
       "sizeM": 1.8,
@@ -27,10 +27,10 @@
       "albedo": "concrete_albedo.webp",
       "normal": "concrete_normal.webp",
       "orm": "concrete_orm.webp",
-      "source": "https://polyhaven.com/a/concrete_pavement",
-      "author": "Charlotte Baglioni",
-      "licence": "CC0 1.0 (https://polyhaven.com/license)",
-      "adaptation": "1k JPEG maps (Diffuse, nor_gl, arm) re-encoded as 1024 px WebP by assets/textures/fetch_cc0.py"
+      "source": "https://ambientcg.com/a/Concrete048",
+      "author": "ambientCG",
+      "licence": "CC0 1.0 (https://docs.ambientcg.com/license/)",
+      "adaptation": "2K maps (colour, OpenGL normal, AO, roughness) of a joint-free broom-finished concrete, 2.0 m, resized to 1024 px for the 1.8 m tile; features above 5 cm limited to about 4 % in luminance, stains made neutral, broom lines halved in the colour; three hairline cracks and seven old gum spots added outside the Pier 27 window; roughness mean moved to 0.865, AO mean to 0.818; albedo mean scaled to meanLinear (gen/rev1.py)"
     }
   }
 }

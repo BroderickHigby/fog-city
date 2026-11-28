@@ -1,0 +1,68 @@
+[
+  {
+    "surface": "castro-blade",
+    "site": "castro-theatre",
+    "photo": "https://commons.wikimedia.org/wiki/File:Castro_Theatre,_San_Francisco.jpg",
+    "author": "Dllu",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 78,
+    "tracksInRegion": 82,
+    "worldCorners": [
+      [
+        0.8555990948482098,
+        -0.4614463083814075,
+        7.785451189076596
+      ],
+      [
+        1.0885831039017404,
+        -0.4537691635288979,
+        7.610973435659455
+      ],
+      [
+        1.1037501516033141,
+        1.3053751505229148,
+        7.475504448292583
+      ],
+      [
+        0.8734510392508258,
+        1.327397227923396,
+        7.645881845445118
+      ]
+    ],
+    "texturePixels": [
+      99,
+      679
+    ]
+  },
+  {
+    "surface": "castro-portal",
+    "site": "castro-theatre",
+    "photo": "https://commons.wikimedia.org/wiki/File:Castro_Theatre_in_San_Francisco_(TK2).JPG",
+    "author": "Tobias Kleinlercher / Wikipedia",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 1,
+    "worldCorners": null,
+    "texturePixels": [
+      247,
+      842
+    ]
+  },
+  {
+    "surface": "castro-marquee",
+    "site": "castro-theatre",
+    "photo": "https://commons.wikimedia.org/wiki/File:Castro_Theatre_in_San_Francisco_(TK2).JPG",
+    "author": "Tobias Kleinlercher / Wikipedia",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 0,
+    "worldCorners": null,
+    "texturePixels": [
+      276,
+      202
+    ]
+  }
+]

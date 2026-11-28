@@ -1,0 +1,146 @@
+// Park only on block faces with a mapped public parking rule. Occupancy and
+// paint are seeded scene dressing. A struck car has mass and a parking brake.
+import {
+  streetVehicles as specs,
+  sportsVehicles,
+  vehicleCircles,
+  overlapsVehicleHeight,
+  vehicleBody,
+  receiveVehicleImpulse,
+} from './street-vehicles.mjs';
+import { makeCar, stepCar } from '../src/sim/car.ts';
+import { SIM_VERSION } from '../src/sim/contract.ts';
+import { makePath, pathPoint } from '../src/sim/roads.ts';
+import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
+import { propsNear } from '../src/sim/props.ts';
+import { parkedModel } from './sports-cars.mjs';
+
+const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
+function hash(text) {
+  let value = 2166136261;
+  for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
+  return value >>> 0;
+}
+export function createParked(world, roads, route, parking) {
+  const permissions = new Map(),
+    cars = [];
+  for (const rule of parking.rules) {
+    const key = rule.edge + '/' + rule.side;
+    if (!permissions.has(key)) permissions.set(key, new Set());
+    permissions.get(key).add(rule.kind);
+  }
+  // Include nearby side streets so a turn off the main drive retains the block's character.
+  const stations = [];
+  for (let s = 0; s <= route.length; s += 90) stations.push(route.at(s));
+  const sx = stations.map((p) => p.x),
+    sz = stations.map((p) => p.z);
+  const loX = Math.min(...sx) - 210,
+    hiX = Math.max(...sx) + 210,
+    loZ = Math.min(...sz) - 210,
+    hiZ = Math.max(...sz) + 210;
+  const relevant = ([x, z]) =>
+    x >= loX &&
+    x <= hiX &&
+    z >= loZ &&
+    z <= hiZ &&
+    stations.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 ** 2);
+  const avenues = new Set(['Geary Blvd', 'Fulton St', 'Park Presidio Blvd', 'Clement St', 'Arguello Blvd', 'Castro St']);
+  for (const edge of roads.edges) {
+    if (
+      edge.widthM < 9.5 ||
+      !['arterial', 'residential', 'collector'].includes(edge.kind) ||
+      (!avenues.has(edge.name) && !edge.points.some(relevant))
+    )
+      continue;
+    const path = makePath(
+      edge.points.map((p) => p[0]),
+      edge.points.map((p) => p[1]),
+    );
+    for (const [side, direction] of [
+      ['R', 1],
+      ['L', -1],
+    ]) {
+      const kinds = permissions.get(edge.id + '/' + side);
+      if (
+        !kinds ||
+        ![...kinds].some((k) => k === 'time-limited' || k === 'pay-or-permit') ||
+        [...kinds].some((k) =>
+          ['no-parking-any-time', 'no-stopping', 'government-permit', 'limited-no-parking'].includes(k),
+        )
+      )
+        continue;
+      const seed = hash(edge.id + side);
+      for (let s = 23 + (seed % 19), slot = 0; s < path.len - 21; s += 21 + (seed % 11), slot++) {
+        const id = 'parked:' + edge.id + ':' + side + ':' + slot,
+          h = hash(id);
+        if (h % 5 < 2) continue;
+        const model = parkedModel(h, specs, sportsVehicles),
+          p = pathPoint(path, s);
+        const offset = (edge.widthM / 2 - model.totalWidthM / 2 - 0.22) * direction;
+        const x = p.x - p.tz * offset,
+          z = p.z + p.tx * offset;
+        const heading = Math.atan2(p.tx, -p.tz) + (edge.oneway || direction > 0 ? 0 : Math.PI);
+        const y = meshGroundHeight(world, x, z),
+          state = makeCar(x, z, heading, y);
+        const v = { id, model, mass: model.mass, home: state, state, seed: h, awake: false };
+        const blocked = vehicleCircles(v).some(
+          (c) =>
+            circleBlockedBand(world, c.x, c.z, c.r + 0.12, y + 0.3, y + 1.5) ||
+            propsNear(world, c.x, c.z, c.r + 0.6).some(
+              (o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + 0.1,
+            ),
+        );
+        if (!blocked) cars.push(v);
+      }
+    }
+  }
+  function nearby(car) {
+    const out = [];
+    for (const v of cars) {
+      const c = v.state;
+      // A taken sports car is the player's vehicle until it is parked again.
+      if (v.taken || Math.abs(c.x - car.x) > 11 || Math.abs(c.z - car.z) > 11) continue;
+      if (!overlapsVehicleHeight(v, car)) continue;
+      v.body = vehicleBody(v);
+      for (const circle of vehicleCircles(v)) out.push({ ...circle, body: v.body });
+    }
+    return out;
+  }
+  function update(contacts) {
+    for (const v of cars) {
+      const hit = contacts.find((h) => h.key === v.id);
+      if (!v.awake && !hit) continue;
+      const c = hit && v.body ? receiveVehicleImpulse(v, hit) : v.state;
+      const fixed = propsNear(world, c.x, c.z, 9).map((p) => ({
+        x: p.x,
+        z: p.z,
+        r: p.r,
+        person: false,
+      }));
+      v.state = stepCar(world, c, brake, fixed, 1, [], v.model.dimensions, SIM_VERSION, undefined, v.rideSurface);
+      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025;
+    }
+  }
+  function open(x, z, clearance = 4.8) {
+    return !cars.some(
+      (v) =>
+        !v.taken &&
+        Math.abs(v.state.x - x) < clearance &&
+        Math.abs(v.state.z - z) < clearance &&
+        Math.hypot(v.state.x - x, v.state.z - z) < clearance,
+    );
+  }
+  return {
+    cars,
+    nearby,
+    update,
+    open,
+    reset() {
+      for (const v of cars) {
+        v.state = v.home;
+        v.awake = false;
+        v.body = null;
+      }
+    },
+  };
+}

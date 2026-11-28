@@ -5,6 +5,7 @@ import type { BuildingCollider } from "../sim/world.ts";
 import { hashString, unit } from "./hash.ts";
 import { MeshBuilder, facadeGrid, srgb, type FacadeCode, type MeshData, type RGB } from "./tile-geometry.ts";
 import { geometryFromMeshData } from "./props.ts";
+import { parcelFinish } from "./facade-finish.ts";
 import { windowProfileRect } from "./building-window-profile.ts";
 import { addFacadeAttachments, type WallPoint } from "./urban-attachments.ts";
 import type { GroundFn } from "./types.ts";
@@ -41,6 +42,7 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
   const index=geo.getIndex(),pos=geo.getAttribute("position"),uv=geo.getAttribute("uv"),facade=geo.getAttribute("_facade"),color=geo.getAttribute("color");
   if(!ranges||!index||!pos||!uv||!facade)return [];
   const values=new Float32Array(pos.count*4);
+  const finishes=new Uint8Array(pos.count*4);
   for(let i=0;i<pos.count;i++){values[i*4]=-1;values[i*4+3]=-1;}
   const out:BuildingCharacter[]=[];
   for(const [id,first,count]of ranges){
@@ -82,17 +84,30 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
     if(!code||!Number.isFinite(baseY)||!Number.isFinite(maxY)||maxY-baseY<=.5)continue;
     const height=collider?collider.topY-baseY:maxY-baseY;
     const seed=unit(hashString(id)),family=buildingFamily(height,code.glazing,code.year,wall);
-    for(let at=first;at<end;at++){const i=index.getX(at);if(i>=pos.count)continue;values[i*4]=seed;values[i*4+1]=baseY;values[i*4+2]=height;values[i*4+3]=family;}
-    out.push({id,seed,family,baseY,height,facade:code,wall,walls:[...walls.values()],footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{})});
+    const finish=parcelFinish(id,family,wall);
+    const channels=finish.wall.map(v=>Math.round(Math.min(1,Math.max(0,v))*255));
+    for(let at=first;at<end;at++){
+      const i=index.getX(at);if(i>=pos.count)continue;
+      values[i*4]=seed;values[i*4+1]=baseY;values[i*4+2]=height;values[i*4+3]=family;
+      finishes[i*4]=channels[0]!;finishes[i*4+1]=channels[1]!;finishes[i*4+2]=channels[2]!;finishes[i*4+3]=finish.sash;
+    }
+    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls:[...walls.values()],footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{})});
   }
   geo.setAttribute("_building",new THREE.BufferAttribute(values,4));
+  geo.setAttribute("_frontage",new THREE.Uint8BufferAttribute(finishes,4,true));
   return out;
 }
 
 export const BUILDING_DETAIL_RADIUS=140;
 export const BUILDING_DETAIL_COUNT=36;
 export const BUILDING_DETAIL_TRIANGLES=90000;
-const TRIM=srgb(0xd5cbb7),METAL=srgb(0x485457);
+const METAL=srgb(0x485457);
+// Painted sash and cornice pairs drawn from the Marina housing finishes.
+// Ordinary apartments keep a single paint scheme through streaming and LOD changes.
+const residentialTrim = [
+  [0xe6ddc9, 0x56655c], [0xdfd8ca, 0x5b6471], [0xd7ccba, 0x815e53],
+  [0xeae3d7, 0x6f6a61], [0xccc3af, 0x534d42], [0xded6c5, 0xa19180],
+].map(([cornice,sash])=>[srgb(cornice!),srgb(sash!)]);
 function tint(c:Readonly<RGB>,scale:number):RGB{return[c[0]*scale,c[1]*scale,c[2]*scale];}
 
 /** Six closed faces with explicit axes, shared by facade fixtures and slender sloping rails. */
@@ -136,8 +151,9 @@ export function addBuildingCharacter(mb:MeshBuilder,b:Readonly<BuildingCharacter
   let win=grid.win;
   if(b.facade.year!==null&&b.facade.year<1910.3)win=[.5+(win[0]-.5)*.78,.5+(win[1]-.5)*.78,win[2]*.8,Math.min(.95,win[3]+.06)];
   win=windowProfileRect(win,b.family,b.seed);
-  const stone=b.family===2?tint(b.wall,1.26):b.family===3?TRIM:tint(b.wall,1.3);
-  const accent=b.family===4?METAL:tint(stone,.82+b.seed*.25);
+  const paint = residentialTrim[hashString(b.id) % residentialTrim.length]!;
+  const stone=b.family===2?tint(b.wall,1.26):b.family===3?paint[0]!:tint(b.wall,1.3);
+  const accent=b.family===4?METAL:b.family===3?paint[1]!:tint(stone,.82+b.seed*.25);
   const walls=[...b.walls].sort((a,c)=>Math.hypot(c.bx-c.ax,c.bz-c.az)-Math.hypot(a.bx-a.ax,a.bz-a.az)).slice(0,6);
   const wallPoint=(w:CharacterWall,p:WallPoint):THREE.Vector3=>{
     const length=Math.hypot(w.bx-w.ax,w.bz-w.az);
@@ -225,7 +241,9 @@ export function addBuildingCharacter(mb:MeshBuilder,b:Readonly<BuildingCharacter
       for(let floor=0;floor<Math.min(8,Math.ceil(b.height/grid.floorH));floor++){
         const y0=b.baseY+(floor+win[2])*grid.floorH,y1=b.baseY+(floor+win[3])*grid.floorH;
         if(y0<Math.max(b.baseY+3,w.bottom+.15,b.baseY+grid.shopH)||y1>top-.8)continue;
-        if(b.family===4){add(w,along,y0+(y1-y0)/2,.055,y1-y0+.15,.055,accent);continue;}
+        // Curtain walls project their jamb at the edge of the opening. Sash layout
+        // varies by parcel, so a fixed central bar would bisect solid picture panes.
+        if(b.family===4){add(w,along-ww/2,(y0+y1)/2,.055,y1-y0+.15,.055,accent);continue;}
         add(w,along,y0-.045,ww+.2,.1,.14,stone);
         add(w,along,y1+.045,ww+.16,b.family===3?.17:.1,.12,stone);
         if((b.family===0||b.family===3)&&floor%2===0)for(const side of[-1,1])add(w,along+side*(ww/2+.035),(y0+y1)/2,.075,y1-y0,.06,accent);

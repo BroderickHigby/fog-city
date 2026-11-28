@@ -379,7 +379,9 @@ export class SceneRenderer {
       parkPavementRegions(parks)) : undefined;
     this.foliage = new FoliageLayer(this.shadows);
     this.scene.add(this.foliage.group);
-    const landmarkReplacements=landmarkRenderReplacements(opts.landmarks,world.colliders.values(),world.landmarkReplacements);
+    // Street spans keep their baked look (the streamer cuts it); only landmarks get fallbacks and far masks.
+    const streetSpans=(world.landmarkReplacements??[]).filter(l=>l.kind==="street-span");
+    const landmarkReplacements=landmarkRenderReplacements(opts.landmarks,world.colliders.values(),(world.landmarkReplacements??[]).filter(l=>l.kind!=="street-span"));
     const landmarkSources=landmarkReplacements.flatMap(l=>l.sources);
     this.far = new FarLayer({
       manifest: world.manifest,
@@ -415,6 +417,7 @@ export class SceneRenderer {
       },
       tintGround: (geo, m) => tintParks(geo, m, parks, undefined, pavement),
       fallbackCollider: world.fallbackCollider,
+      streetSpans,
     });
     this.far.start();
     this.streetDetail = new StreetDetailLayer({

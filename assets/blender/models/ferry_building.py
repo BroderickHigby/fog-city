@@ -22,6 +22,11 @@ Budget: 100k triangles.
 """
 
 import math
+import struct
+import tempfile
+import zlib
+
+import numpy as np
 import os
 import sys
 
@@ -32,6 +37,7 @@ from mathutils import Matrix, Vector  # noqa: E402
 
 import fc  # noqa: E402
 import ferry_frame  # noqa: E402
+from colmap_surface import add_panel  # noqa: E402
 
 BUDGET = 100_000
 F = ferry_frame.frame()
@@ -60,17 +66,69 @@ DIAL_R = 3.35  # 22 ft dials
 
 # ---------------------------------------------------------------------------- materials
 fc.reset()
-STONE = fc.material("sandstone", "#d8cbb0", 0.86)
-TRIM = fc.material("sandstone_trim", "#e6dcc6", 0.8)
-SHADE = fc.material("sandstone_shade", "#bcae94", 0.9)
+STONE = fc.material("sandstone", "#c0bcb4", 0.86)
+TRIM = fc.material("sandstone_trim", "#d5d0c6", 0.8)
+SHADE = fc.material("sandstone_shade", "#aaa69e", 0.9)
 ROOF = fc.material("roof_slate", "#6f7471", 0.72)
-GLASS = fc.material("glass_dark", "#28323c", 0.18, 0.35)
+GLASS = fc.material("glass_dark", "#354551", 0.18, 0.35)
 SKY = fc.material("glass_skylight", "#8fa3b0", 0.12, 0.3)
 DARK = fc.material("recess_dark", "#1d1b19", 0.95)
 BRONZE = fc.material("bronze_dark", "#2a251f", 0.45, 0.6)
+SASH = fc.material("painted_gray_arcade_sash", "#898a7e", .58, .16)
+FAN_GLASS = fc.material("reflecting_fanlight_glass", "#313c3d", .27, .27)
+LOW_GLASS = fc.material("lower_office_glass", "#384851", .24, .25)
+BLIND = fc.material("rolled_cream_office_shades", "#9ea89f", .72)
+PORTICO_SHADE = fc.material("sheltered_portico_interior", "#393831", .92)
 POLE = fc.material("flagpole_white", "#ececec", 0.35, 0.2)
 DIAL = fc.material("light_clock_face", "#f1e9d6", 0.5, emission="#fff0c8", strength=1.0)
 OUTLINE = fc.material("light_tower_outline", "#f4e6c4", 0.4, emission="#ffd99a", strength=1.0)
+
+
+def masonry_surface(material):
+    """Pack an original seamless ashlar texture with eight courses into the GLB."""
+    size = 512
+    y, x = np.mgrid[:size, :size]
+    row = y // 64
+    bx = (x + (row % 2) * 64) % size
+    block = bx // 128
+    edge = np.minimum.reduce([bx % 128, 127 - bx % 128, y % 64, 63 - y % 64])
+    rng = np.random.default_rng(1898)
+    variation = rng.normal(0, 2.3, (8, 4))[row, block]
+    grain = rng.normal(0, 1.4, (size, size)) + 1.4 * np.sin(x * math.tau / 64 + np.sin(y * math.tau / 128))
+    relief = -23 * np.exp(-edge ** 2 / 2.1) + 3.4 * np.exp(-(edge - 3) ** 2 / 2.4)
+    pixels = np.clip(np.array([191, 188, 180]) + (grain + variation + relief)[:, :, None], 0, 255).astype("uint8")
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    rows = b"".join(b"\x00" + scan.tobytes() for scan in pixels)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+    out_dir = os.environ.get("FOG_FERRY_EXPORT_DIR")
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_dir) as directory:
+        filename = os.path.join(directory, "ferry-sandstone.png")
+        with open(filename, "wb") as output:
+            output.write(png)
+        image = bpy.data.images.load(filename)
+        image.name = "Ferry Building Gray - Colusa ashlar"
+        image.pack()
+    node = material.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    material.node_tree.links.new(node.outputs["Color"], material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"])
+
+
+def map_masonry(object_):
+    """World-metre UVs keep courses aligned across adjacent arched bay meshes."""
+    mesh = object_.data
+    uv = mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    for face in mesh.polygons:
+        if mesh.materials[face.material_index] != STONE:
+            continue
+        normal = face.normal
+        for k in face.loop_indices:
+            x, y, z = mesh.vertices[mesh.loops[k].vertex_index].co
+            a, b = (x, y) if abs(normal.z) > .8 else (x if abs(normal.y) >= abs(normal.x) else y, z)
+            uv.data[k].uv = (a / 5.4, b / 4.3)
 
 
 def rotz(a: float) -> Matrix:
@@ -95,7 +153,7 @@ def arch_bay(mb, x0, x1, zb, zt, op, wall=STONE, reveal=SHADE, pane=GLASS):
     op: dict xc, a (half width), zo (bottom), zs (spring), depth, seg, keystone, mullion.
     """
     xc, a, zo, zs, d = op["xc"], op["a"], op["zo"], op["zs"], op["depth"]
-    seg = op.get("seg", 8)
+    seg = max(20, op.get("seg", 8)) if a >= 1.2 else op.get("seg", 8)
     P = arch_pts(xc, a, zs, seg)
     n = (0, 1, 0)
     if zo > zb + 1e-6:
@@ -120,12 +178,47 @@ def arch_bay(mb, x0, x1, zb, zt, op, wall=STONE, reveal=SHADE, pane=GLASS):
         mb.poly_n([(ax, 0, az), (bx, 0, bz), (bx, -d, bz), (ax, -d, az)], reveal, (xc - mx, 0, zs - mz))
     if zo > 0.05:
         mb.poly_n([(xc - a, 0, zo), (xc + a, 0, zo), (xc + a, -d, zo), (xc - a, -d, zo)], TRIM, (0, 0, 1))
-    pts = [(xc - a, -d, zo), (xc + a, -d, zo)] + [(px, -d, pz) for px, pz in reversed(P)][1:-1]
+    pts = [(xc - a, -d, zo), (xc + a, -d, zo)] + [(px, -d, pz) for px, pz in reversed(P)]
     mb.poly_n(pts, pane, n)
     if op.get("mullion"):
         w = 0.11
         mb.box(xc - w / 2, -d, zo, xc + w / 2, -d + 0.08, zs + a, TRIM, skip=("-y",))
         mb.box(xc - a, -d, zs - w / 2, xc + a, -d + 0.08, zs + w / 2, TRIM, skip=("-y",))
+    if a >= 1.2:
+        # The arcades have dressed stone surrounds. Each wedge stands proud with a
+        # narrow joint and an outward bevel that catches the low waterfront sun.
+        count = 17 if a > 2 else 13
+        band = min(.32, a * .15)
+        for i in range(count):
+            lo = math.pi * (i + .028) / count
+            hi = math.pi * (i + .972) / count
+            def point(angle, radius, depth):
+                return (xc + radius * math.cos(angle), depth, zs + radius * math.sin(angle))
+            face = [point(lo, a, .065), point(hi, a, .065),
+                    point(hi, a + band - .035, .15), point(lo, a + band - .035, .15)]
+            mb.poly_n(face, TRIM, n)
+            mb.poly_n([face[2], face[3], point(lo, a + band, .012),
+                       point(hi, a + band, .012)], STONE, n)
+        for side in (-1, 1):
+            x = xc + side * (a + band / 2)
+            rows = max(2, round((zs - zo) / .61))
+            step = (zs - zo) / rows
+            for i in range(rows):
+                mb.boxc(x, .046, zo + step * (i + .5), band, .10,
+                        step - .028, TRIM, skip=("-y", "-z"))
+            mb.boxc(x, .09, zs - .08, band + .24, .19, .17, TRIM)
+        if d >= 2:
+            # Bronze-framed recessed shopfront and transom behind the open arcade.
+            for off in (-a * .46, 0, a * .46):
+                mb.boxc(xc + off, -d + .13, (zo + zs) / 2, .075, .12, zs - zo, BRONZE)
+            for h in (2.65, zs):
+                mb.boxc(xc, -d + .14, h, 2 * a, .12, .085, BRONZE)
+            mb.boxc(xc, -d / 2, zo + .035, 2 * a, d, .07, SHADE)
+        if op.get("mullion") or d >= 2:
+            for angle in (math.pi / 4, 3 * math.pi / 4):
+                mb.push(tr(xc, -d + .15, zs) @ Matrix.Rotation(-angle, 4, "Y"))
+                mb.box(0, 0, -.035, a, .065, .035, BRONZE)
+                mb.pop()
     if op.get("keystone"):
         k = 0.28 if a < 1.6 else 0.4
         mb.box(xc - k, 0, zs + a - 0.15, xc + k, 0.14, zs + a + 0.55, TRIM, skip=("-y",))
@@ -169,19 +262,27 @@ def pilaster(mb, xc, w, z0, z1, proud, mat=TRIM, cap=True):
         mb.box(xc - w / 2 - 0.12, 0, z1 - 0.28, xc + w / 2 + 0.12, proud + 0.12, z1, mat, skip=("-y",))
 
 
-def wing_facade(mb, length, bays, ground="arcade", end_pav_at=None):
+def wing_facade(mb, length, bays, ground="arcade"):
     """Two-storey facade of the long wings: ground arcade or windows, upper arched windows."""
     bw = length / bays
+    front = ground == "arcade"
     ground_ops, upper_ops = [], []
     for i in range(bays):
         xc = bw * (i + 0.5)
-        if ground == "arcade":
-            ground_ops.append(dict(xc=xc, a=min(2.05, bw * 0.35), zo=0.0, zs=4.3, depth=2.4, seg=8, keystone=True))
+        if front:
+            ground_ops.append(dict(xc=xc, a=min(2.05, bw * 0.35), zo=0.0, zs=3.68, depth=4.2, seg=8, keystone=True))
         else:
             ground_ops.append(dict(xc=xc, a=min(1.55, bw * 0.27), zo=0.9, zs=4.1, depth=0.45, seg=8, keystone=True, mullion=True))
-        upper_ops.append(dict(xc=xc, a=min(1.35, bw * 0.23), zo=8.1, zs=10.8, depth=0.45, seg=8, mullion=True))
+        if front:
+            upper_ops.append(dict(xc=xc, a=bw*.333, zo=7.63, zs=10.65, depth=.46, seg=20))
+        else:
+            upper_ops.append(dict(xc=xc, a=min(1.35, bw * 0.23), zo=8.1, zs=10.8, depth=.45, seg=8, mullion=True))
     wall_row(mb, 0, length, 0, Z_BELT0, ground_ops)
-    wall_row(mb, 0, length, Z_BELT1, Z_ENT, upper_ops)
+    wall_row(mb, 0, length, Z_BELT1, Z_ENT, upper_ops, pane=FAN_GLASS if front else GLASS)
+    if front:
+        for op in upper_ops:
+            fanlight(mb,op["xc"],op["a"],op["zo"],op["zs"],large=False,columns=3)
+
     mb.poly_n([(0, 0, Z_BELT0), (length, 0, Z_BELT0), (length, 0, Z_BELT1), (0, 0, Z_BELT1)], STONE, (0, 1, 0))
     ledge(mb, 0, length, Z_BELT0, Z_BELT1, 0.22)
     for i in range(bays + 1):
@@ -189,9 +290,14 @@ def wing_facade(mb, length, bays, ground="arcade", end_pav_at=None):
     mb.poly_n([(0, 0, Z_ENT), (length, 0, Z_ENT), (length, 0, Z_CORN), (0, 0, Z_CORN)], STONE, (0, 1, 0))
     ledge(mb, 0, length, Z_ENT, Z_CORN, 0.32, ext=0.0)
     ledge(mb, 0, length, Z_CORN, Z_PARA, 0.78, ext=0.0)
-    balustrade(mb, 0, length, Z_PARA, Z_PARA_TOP, y=0.35)
-    for i in range(bays + 1):
-        mb.box(bw * i - 0.3, 0.0, Z_PARA, bw * i + 0.3, 0.55, Z_PARA_TOP + 0.15, TRIM)
+    if front:
+        mb.box(0,-.36,Z_PARA,length,.14,Z_PARA_TOP-.14,STONE)
+        ledge(mb,0,length,Z_PARA_TOP-.14,Z_PARA_TOP,.30,ext=0)
+    else:
+        balustrade(mb, 0, length, Z_PARA, Z_PARA_TOP, y=0.35)
+        for i in range(bays + 1):
+            mb.box(bw * i - 0.3, 0.0, Z_PARA, bw * i + 0.3, 0.55, Z_PARA_TOP + 0.15, TRIM)
+
 
 
 def end_pavilion_face(mb, width, mirror=False):
@@ -209,6 +315,143 @@ def end_pavilion_face(mb, width, mirror=False):
     ledge(mb, 0, width, z_top, z_top + 0.6, 0.85, ext=0.0)
     mb.box(-0.1, -0.3, z_top + 0.6, width + 0.1, 0.25, 16.3, STONE)
     mb.box(xc - 2.0, -0.3, 16.3, xc + 2.0, 0.3, 17.0, TRIM)
+
+
+def fanlight(mb, x, radius, sill, spring, large=True, columns=None, window_y=-.39):
+    """Painted rectangular sash and star-pattern leadwork in the arched transom."""
+    y = window_y
+    cols = columns or (7 if large else 5)
+    cell = 2 * radius / cols
+    # Tall sash below the impost. On the restored west side the office shades
+    # hang at slightly different heights behind the glass.
+    for i in range(cols):
+        left = x - radius + i * cell
+        right = left + cell
+        mb.poly_n([(left,y,sill),(right,y,sill),(right,y,spring),(left,y,spring)], LOW_GLASS, (0,1,0))
+        if large:
+            drop = (.62, .84, .93, .91, .85, .57, .63)[(i + round(abs(x))) % 7]
+            bottom = spring - drop * (spring - sill)
+            mb.poly_n([(left,y+.01,bottom),(right,y+.01,bottom),(right,y+.01,spring),(left,y+.01,spring)], BLIND, (0,1,0))
+    mb.boxc(x,y+.09,spring,2*radius,.15,.17,SASH)
+    for i in range(1,cols):
+        off = -radius + i*cell
+        end = spring + math.sqrt(radius**2-off**2)
+        mb.boxc(x+off,y+.08,(end+sill)/2,.10,.13,end-sill,SASH)
+    # The preservation architects' curbside photograph shows an eight-ray star
+    # in each full square. Clip both diagonals of partial cells at the arch.
+    for row in range(math.ceil(radius/cell)):
+        z0 = row*cell
+        if row:
+            width = 2*math.sqrt(radius**2-z0**2)
+            mb.boxc(x,y+.075,spring+z0,width,.12,.075,SASH)
+        for i in range(cols):
+            cx = (i+.5)*cell-radius
+            cz = z0+cell/2
+            for dx in (-1,1):
+                # Intersect p(t)=(cx + dx*t, cz + t) with the circular head.
+                linear=dx*cx+cz
+                disc=linear*linear-2*(cx*cx+cz*cz-radius*radius)
+                if disc<=0:
+                    continue
+                low=max(-cell/2,(-linear-math.sqrt(disc))/2)
+                high=min(cell/2,(-linear+math.sqrt(disc))/2)
+                if high<=low:
+                    continue
+                bx,bz=x+cx+dx*low,spring+cz+low
+                ex,ez=x+cx+dx*high,spring+cz+high
+                w=.021
+                mb.poly_n([(bx-w,y+.10,bz+dx*w),(ex-w,y+.10,ez+dx*w),
+                           (ex+w,y+.10,ez-dx*w),(bx+w,y+.10,bz-dx*w)],SASH,(0,1,0))
+
+
+def portico_columns(mb, x):
+    """Two Corinthian shafts above the shared square plinth at each pier."""
+    mb.push(Matrix.Diagonal((1,1,1.17,1)))
+    mb.boxc(x,.31,1.20,2.04,1.20,2.40,STONE)
+    for z,w,d,h in ((.22,2.37,1.5,.44),(2.31,2.28,1.43,.32),(2.63,2.12,1.4,.20)):
+        mb.boxc(x,.36,z,w,d,h,TRIM)
+    mb.pop()
+    mb.push(tr(0,0,.87) @ Matrix.Diagonal((1,1,.862,1)))
+    for offset in (-.47,.47):
+        mb.push(tr(x+offset,.53))
+        mb.lathe([(.48,2.69),(.48,2.91),(.55,2.99),(.53,3.13),(.45,3.23),(.43,3.35),
+                  (.43,5.2),(.41,11.7),(.36,15.63),(.42,15.70),(.43,15.82)],24,TRIM)
+        mb.lathe([(.40,15.78),(.48,16.02),(.52,16.28),(.61,16.69),(.60,16.83)],16,SHADE)
+        for tier in (0,1):
+            for k in range(8):
+                a=(k+.5*tier)*math.tau/8
+                mb.push(rotz(a))
+                z=15.8+.32*tier
+                mb.poly_n([(-.16,.41,z+.13),(0,.43,z),(.16,.45,z+.13),
+                           (.11,.53,z+.30),(0,.61,z+.51),(-.11,.53,z+.30)],TRIM,(0,1,.2))
+                mb.pop()
+        mb.boxc(0,0,16.88,1.15,1.06,.23,TRIM)
+        mb.pop()
+    mb.boxc(x,.34,17.16,2.22,1.48,.33,TRIM)
+    mb.pop()
+
+
+def west_portico(mb):
+    """Port of SF's 2024 measured portico and existing views, pp. 46–48:
+    https://www.sfport.com/media/9504/download#page=46
+    Three full-width fanlights and two low side lunettes above an open gallery.
+    """
+    half = PAV_X
+    ends = [-half, -14.1, -4.7, 4.7, 14.1, half]
+    depth = 8.68  # 28 ft 6 in from the outer piers to the return
+    clear = 5.14
+    mb.box(-half,-depth,.03,half,.08,.17,SHADE)
+    mb.box(-half,-depth,clear,half,-.12,clear+.22,PORTICO_SHADE)
+    for i,(start,end) in enumerate(zip(ends,ends[1:])):
+        large = 0<i<4
+        x=(start+end)/2
+        width=end-start
+        gap=width/2-(.96 if large else 1.08)
+        # Glazed entrance wall set back behind the front so side-on views see
+        # the covered gallery rather than a row of black windows at the curb.
+        mb.box(start,-depth-.14,.17,end,-depth,5.48,PORTICO_SHADE)
+        mb.boxc(x,-depth+.08,2.30,gap*1.64,.15,4.16,LOW_GLASS)
+        for k in (-2,-1,0,1,2):
+            mb.boxc(x+k*gap*.41,-depth+.21,2.30,.11,.16,4.16,SASH)
+        mb.boxc(x,-depth+.21,3.17,gap*1.66,.18,.14,SASH)
+        for off in (-1,1):
+            mb.box(x+off*gap if off>0 else start,-.85,.15,
+                   end if off>0 else x+off*gap,0,clear+.2,STONE)
+        mb.box(start,-.82,clear,end,0,clear+.42,TRIM)
+        r=gap-.07
+        spring,sill=(10.74,7.39) if large else (6.62,5.86)
+        top=15.78 if large else 10.45
+        arch_bay(mb,start,end,clear+.42,top,
+                 dict(xc=x,a=r,zo=sill,zs=spring,depth=.46,seg=28),pane=FAN_GLASS)
+        fanlight(mb,x,r,sill,spring,large)
+        ledge(mb,start+.64,end-.64,sill-.29,sill+.045,.20)
+        if large:
+            ledge(mb,start+.72,end-.72,5.73,5.98,.30)
+            ledge(mb,start+.72,end-.72,6.71,6.88,.24)
+        if not large:
+            # Tripartite rectangular clerestories are characteristic of the
+            # narrower outside bays; their heads line up with the capitals.
+            z0,z1=11.24,14.36
+            mb.box(start,-.52,top,end,0,z0,STONE)
+            mb.box(start,-.52,z1,end,0,15.78,STONE)
+            for n in range(3):
+                cx=x+(n-1)*1.55
+                mb.boxc(cx,-.41,(z0+z1)/2,1.15,.1,z1-z0,LOW_GLASS)
+                mb.boxc(cx,-.32,(z0+z1)/2,.07,.1,z1-z0,SASH)
+                mb.boxc(cx,-.32,13.38,1.15,.1,.07,SASH)
+            for l,h in ((start,x-2.13),(x-.98,x-.57),(x+.57,x+.98),(x+2.13,end)):
+                mb.box(l,-.43,z0,h,0,z1,STONE)
+    for idx,x in enumerate(ends):
+        # The terminal shafts stay within the pavilion corners.
+        center=x + (.79 if idx==0 else -.79 if idx==5 else 0)
+        portico_columns(mb,center)
+        mb.boxc(center,.28,17.93,2.38,1.1,4.33,STONE)
+        mb.boxc(center,.39,20.17,2.56,1.24,.24,TRIM)
+    for bottom,top,projection in ((15.73,15.91,.48),(15.91,16.10,.67),(17.43,17.72,.44),(17.72,17.9,.62),
+                                  (17.9,18.22,.8),(18.22,18.44,1.0),(20.30,20.58,.43)):
+        ledge(mb,-half,half,bottom,top,projection)
+    mb.box(-half,-.5,15.76,half,.10,17.46,STONE)
+    mb.box(-half,-.5,18.42,half,.26,20.31,STONE)
 
 
 # ------------------------------------------------------------------------------- building
@@ -278,23 +521,8 @@ def build_building() -> bpy.types.Object:
 
     # ---- central pavilion: projects to Y_PAV, rises to PAV_TOP; its block runs back to y=-8
     yb_pav = -8.0
-    mb.push(tr(-PAV_X, Y_PAV))
-    W = 2 * PAV_X
-    ent = [dict(xc=PAV_X + dx, a=2.9, zo=0.0, zs=6.9, depth=2.8, seg=12, keystone=True, mullion=True) for dx in (-9.4, 0.0, 9.4)]
-    side = [dict(xc=PAV_X + dx, a=1.5, zo=0.6, zs=4.6, depth=0.6, seg=8, mullion=True, keystone=True) for dx in (-17.3, 17.3)]
-    wall_row(mb, 0, W, 0, 10.6, ent + side)
-    up = [dict(xc=PAV_X + dx, a=1.75, zo=11.6, zs=14.6, depth=0.55, seg=10, mullion=True, keystone=True) for dx in (-9.4, 0.0, 9.4)]
-    up += [dict(xc=PAV_X + dx, a=1.5, zo=11.6, zs=14.4, depth=0.5, seg=8, mullion=True) for dx in (-17.3, 17.3)]
-    wall_row(mb, 0, W, 10.6, 17.4, up)
-    ledge(mb, 0, W, 10.3, 10.9, 0.35)
-    for dx in (-21.9, -14.05, -4.7, 4.7, 14.05, 21.9):
-        pilaster(mb, PAV_X + dx, 1.05, 0.0, 17.4, 0.38)
-    mb.poly_n([(0, 0, 17.4), (W, 0, 17.4), (W, 0, PAV_CORN), (0, 0, PAV_CORN)], STONE, (0, 1, 0))
-    ledge(mb, 0, W, 17.4, PAV_CORN, 0.45)
-    ledge(mb, 0, W, PAV_CORN, PAV_CORN + 0.55, 0.95)
-    mb.box(-0.2, -0.4, PAV_CORN + 0.55, W + 0.2, 0.3, PAV_TOP, STONE)
-    for dx in (-9.4, 0.0, 9.4):
-        mb.box(PAV_X + dx - 3.2, 0.3, PAV_CORN + 0.95, PAV_X + dx + 3.2, 0.42, PAV_TOP - 0.45, TRIM, skip=("-y",))
+    mb.push(tr(0, Y_PAV))
+    west_portico(mb)
     mb.pop()
     # pavilion sides (outward +-X), from the facade line to the front
     for sx in (1, -1):
@@ -334,6 +562,31 @@ def face_frames():
     ]
 
 
+def dial_markings(mb):
+    """Minute divisions and radial Roman numerals on all four 22-foot dials."""
+    for m in range(60):
+        mb.push(rotz(-m * math.tau / 60))
+        mb.boxc(0, 3.15, .15, .080 if m % 5 == 0 else .04, .16, .035, BRONZE)
+        mb.pop()
+    strokes = {"I": [((0, -.42), (0, .42))],
+               "V": [((-.15, .42), (0, -.42)), ((0, -.42), (.15, .42))],
+               "X": [((-.15, -.42), (.15, .42)), ((-.15, .42), (.15, -.42))]}
+    numerals = ("XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI")
+    for h, numeral in enumerate(numerals):
+        mb.push(rotz(-h * math.tau / 12) @ tr(0, 2.54, .146))
+        widths = [.15 if c == "I" else .35 for c in numeral]
+        x = -(sum(widths) + .055 * (len(numeral) - 1)) / 2
+        for char, width in zip(numeral, widths):
+            for (ax, ay), (bx, by) in strokes[char]:
+                length = math.hypot(bx - ax, by - ay)
+                mb.push(tr(x + width/2 + (ax + bx)/2, (ay + by)/2)
+                        @ rotz(math.atan2(by - ay, bx - ax)))
+                mb.boxc(0, 0, 0, length, .072, .035, BRONZE)
+                mb.pop()
+            x += width + .055
+        mb.pop()
+
+
 def build_tower(lights: fc.MeshBuilder) -> bpy.types.Object:
     mb = fc.MeshBuilder()
     H = TOWER_HALF
@@ -356,15 +609,11 @@ def build_tower(lights: fc.MeshBuilder) -> bpy.types.Object:
         mb.box(-4.3, 0, 32.8, 4.3, 0.12, 41.8, TRIM, skip=("-y", "-z"))
         mb.push(tr(0, 0.12, CLOCK_Z) @ Matrix.Rotation(-math.pi / 2, 4, "X"))
         # local z now points outward (+y in face frame)
-        mb.lathe([(DIAL_R + 0.45, 0.0), (DIAL_R + 0.45, 0.16), (DIAL_R + 0.2, 0.28), (DIAL_R, 0.28), (DIAL_R, 0.12)], 32, BRONZE, smooth=False)
-        mb.lathe([(DIAL_R, 0.12), (0.0, 0.12)], 32, DIAL, smooth=False)
-        for h in range(12):
-            ang = math.pi / 2 - h * math.pi / 6
-            cx, cy = 2.85 * math.cos(ang), 2.85 * math.sin(ang)
-            mb.push(tr(cx, cy, 0.12) @ rotz(ang - math.pi / 2))
-            long = 0.75 if h % 3 == 0 else 0.5
-            mb.box(-0.11, -long / 2, 0.0, 0.11, long / 2, 0.05, BRONZE, skip=("-z",))
-            mb.pop()
+        mb.lathe([(DIAL_R + 0.45, 0.0), (DIAL_R + 0.45, 0.16), (DIAL_R + 0.2, 0.28), (DIAL_R, 0.28), (DIAL_R, 0.12)], 96, BRONZE, smooth=False)
+        mb.lathe([(DIAL_R, 0.12), (0.0, 0.12)], 96, DIAL, smooth=False)
+        mb.push(rotz(math.pi))  # local x to viewer right, y to dial top
+        dial_markings(mb)
+        mb.pop()
         mb.pop()
         mb.pop()
     # corner quoins
@@ -520,18 +769,25 @@ def build_hands(root) -> list:
 
 
 def main() -> None:
+    masonry_surface(STONE)
     root = fc.empty("ferry_building")
     root["fcLandmark"] = "ferry-building"
     root["sourceFootprint"] = F["bldg_id"]
     b = build_building()
+    map_masonry(b)
     b.parent = root
     lights = fc.MeshBuilder()
     t = build_tower(lights)
+    map_masonry(t)
     t.parent = root
     lo = lights.build("tower_outline_lights", parent=root)
     lo["nightLight"] = True
+    # The west-facing tower was photographed from Market Street. Keep the dial and its
+    # working hands inside the circular opening in the photographic surround.
+    add_panel(root, "tower-arcade-band", (0, TOWER_HALF + .30, 44.25), (-1,0,0), (0,0,1), 11.34, 3.32)
+    add_panel(root, "clock-surround", (0, TOWER_HALF + .145, CLOCK_Z), (-1,0,0), (0,0,1), 8.60, 8.60, opening=3.82)
     build_hands(root)
-    fc.export_glb("ferry-building.glb", BUDGET)
+    fc.export_glb("ferry-building.glb", BUDGET, out_dir=os.environ.get("FOG_FERRY_EXPORT_DIR"))
 
 
 main()

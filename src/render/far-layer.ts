@@ -357,11 +357,7 @@ varying vec3 vFarWorld;
 uniform sampler2D uFarMask;
 uniform vec4 uFarMaskRect;
 uniform float fcNight;
-float fcFarHash( vec2 p ) {
-  p = fract( p * vec2( 123.34, 456.21 ) );
-  p += dot( p, p + 45.32 );
-  return fract( p.x * p.y );
-}
+uniform sampler2D uFarFacade;
 `;
 const FAR_DISCARD = /* glsl */ `
 {
@@ -369,19 +365,59 @@ const FAR_DISCARD = /* glsl */ `
   if ( farUv.x >= 0.0 && farUv.y >= 0.0 && farUv.x < 1.0 && farUv.y < 1.0 && texture2D( uFarMask, farUv ).r > 0.5 ) discard;
 }
 `;
-// After the lights: at night, warm window dots on walls (faces whose normal is near horizontal).
-const FAR_NIGHT = /* glsl */ `
-if ( fcNight > 0.0 ) {
-  vec3 fdx = dFdx( vFarWorld );
-  vec3 fdy = dFdy( vFarWorld );
-  vec3 fn = normalize( cross( fdx, fdy ) );
-  float wall = 1.0 - smoothstep( 0.25, 0.45, abs( fn.y ) );
-  vec2 cell = floor( vec2( vFarWorld.x + vFarWorld.z, vFarWorld.y ) / vec2( 4.0, 3.2 ) );
-  float lit = step( 0.72, fcFarHash( cell ) ) * wall * step( 2.0, vFarWorld.y );
-  vec3 warm = mix( vec3( 1.0, 0.72, 0.42 ), vec3( 0.75, 0.85, 1.0 ), fcFarHash( cell + 17.0 ) * 0.4 );
-  gl_FragColor.rgb += warm * lit * fcNight * 0.9;
-}
+// Both texture channels have real mipmaps. Distant floors therefore integrate to
+// their mean coverage as the camera moves, including on oblique street grids.
+const FAR_FACADE = /* glsl */ `
+  vec3 fn = normalize(cross(dFdx(vFarWorld), dFdy(vFarWorld)));
+  float farWall = 1.0 - smoothstep(.12, .38, abs(fn.y));
+  // Project directly on world axes; differentiating a reconstructed wall
+  // tangent amplifies tiny normal errors at kilometre-scale coordinates.
+  vec2 xFacade = texture2D(uFarFacade, vFarWorld.xy / vec2(78.4, 116.8)).rg;
+  vec2 zFacade = texture2D(uFarFacade, vFarWorld.zy / vec2(78.4, 116.8)).rg;
+  vec2 facade = mix(xFacade, zFacade, smoothstep(.34, .82, abs(fn.x)));
+  // The upper glass catches more sky; avoid applying a sky tint to roofs,
+  // hilly neighborhoods and open land.
+  float farGlass = farWall * smoothstep(.012, .09, diffuseColor.b - diffuseColor.r);
+  float upperGlass = farGlass * smoothstep(24., 105., vFarWorld.y) * facade.r;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.26, .34, .40), upperGlass * .34);
+  diffuseColor.rgb *= 1.0 - .35 * farWall * facade.r;
 `;
+const FAR_LIGHTS = /* glsl */ `
+  totalEmissiveRadiance += vec3(.80, .71, .57) * facade.g * farWall * fcNight * .19;
+`;
+
+function skylineFacade(): THREE.DataTexture {
+  const rooms = 32, texels = 8, size = rooms * texels;
+  const bytes = new Uint8Array(size * size * 2);
+  // Adjacent rooms on one floor often share a tenant. The layout is generated
+  // once and attached to world coordinates; it stays fixed throughout a flight.
+  let state = 13711;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  for (let floor = 0; floor < rooms; floor++) {
+    let zone = 0;
+    for (let room = 0; room < rooms; room++) {
+      if (room % 3 === 0) zone = random();
+      const lit = random() * .46 + zone * .54 > .53 ? .45 + random() * .32 : .06;
+      for (let y = 0; y < texels; y++) for (let x = 0; x < texels; x++) {
+        const idx = 2 * ((floor * texels + y) * size + room * texels + x);
+        const pane = y > 2 && y < 7 && x > 0 && x < 7;
+        bytes[idx] = pane ? 215 : y === 0 ? 135 : 20;
+        bytes[idx + 1] = pane ? Math.round(255 * lit) : 0;
+      }
+    }
+  }
+  const texture = new THREE.DataTexture(bytes, size, size, THREE.RGFormat);
+  texture.name = "far-office-floors";
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 /** The grid of tiles a manifest lists: one mask texel per tile. */
 export function tileGrid(manifest: Manifest): { ix0: number; iz0: number; nx: number; nz: number; index: Map<string, number> } {
@@ -422,6 +458,7 @@ export class FarLayer {
   private seamEdges = 0;
   private readonly cells: FarCell[];
   private readonly mask: THREE.DataTexture;
+  private readonly facade = isGpuMaterialsEnabled() ? null : skylineFacade();
   private readonly maskData: Uint8Array;
   private readonly maskIndex: Map<string, number>;
   private readonly roots = new Map<string, { root: THREE.Object3D; triangles: number; seams: number }>();
@@ -458,16 +495,18 @@ export class FarLayer {
       : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0, name: "fc:far" });
     if (!isGpuMaterialsEnabled()) this.material.onBeforeCompile = (shader) => {
       injectUniforms(shader);
-      Object.assign(shader.uniforms, maskUniforms, { fcNight: fcUniforms.fcNight });
+      Object.assign(shader.uniforms, maskUniforms, { fcNight: fcUniforms.fcNight, uFarFacade: { value: this.facade } });
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>\n${FAR_VERTEX_PARS}`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>\n${FAR_VERTEX}`);
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${FAR_FRAGMENT_PARS}`)
         .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${FAR_DISCARD}`)
-        .replace("#include <opaque_fragment>", `#include <opaque_fragment>\n${FAR_NIGHT}`);
+        .replace("#include <color_fragment>", `#include <color_fragment>\n${FAR_FACADE}`)
+        .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nroughnessFactor = mix(.92, .39, farGlass); metalnessFactor = farGlass * .36;`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${FAR_LIGHTS}`);
     };
-    this.material.customProgramCacheKey = () => "fc:far:v1";
+    this.material.customProgramCacheKey = () => "fc:far:mipmapped-facade";
     this.builtTiles = new Set(
       opts.manifest.tiles.flatMap((t) => {
         const ix = t.ix ?? (t.bbox ? Math.floor((t.bbox[0] + 1e-6) / T) : undefined);
@@ -647,5 +686,6 @@ export class FarLayer {
     this.roots.clear();
     this.material.dispose();
     this.mask.dispose();
+    this.facade?.dispose();
   }
 }

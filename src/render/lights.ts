@@ -30,6 +30,9 @@ export const LIGHT_NIGHT_INTENSITY: Readonly<Record<string, number>> = Object.fr
   light_kiosk_screen: 1.2,
   light_kiosk_status: 1.6,
   light_tower_outline: 2.6,
+  light_tower_flood: 1.5,
+  light_bridge_lamp: 3.2,
+  light_office_glass: 0.82,
   light_clock_face: 1.6,
   light_sculpture_glow: 1.3,
 });

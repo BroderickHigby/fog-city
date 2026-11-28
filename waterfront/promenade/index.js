@@ -1,0 +1,82 @@
+// The lived-in waterfront: people on the real sidewalks the drive passes, the fare's passenger
+// waiting at the curb, and a few pedestrian-scale details. Owns only waterfront/promenade/.
+//
+//   import {createPromenade} from './promenade/index.js';
+//   const promenade=await createPromenade(scene,{route,world,curbs,assetRoot:CITY_ASSET_ROOT,roadside:street});
+//   each frame, after the cab's fixed steps:  promenade.update(car,dt,fare,fareTarget(fare),camera);
+//   on teardown: promenade.dispose();
+//
+// Options: route, world, curbs (as main.js makes them); assetRoot ('/' in dev, '/city-assets/'
+// standalone); roadside (optional: anything with nearby({x,z}), e.g. createRoadside's result, so
+// people step around its lamps and palms too; the world's street props are always avoided);
+// density (default 1).
+// update(): camera is optional (without it, the cab's heading stands in for the view).
+// The fare's passenger replaces the marker's capsule rider (createMarkers(scene,ground,!promenade)
+// hides it). Gate the pickup on them: updateFare(...,promenade.passenger()?.state==='boarded'), or
+// hold a driver while holdCab() is true.
+// No network use beyond loading the shipped models from assetRoot; no clock; no Math.random.
+import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,streetHail,clearHail,resetPassenger,DT} from './crowd.mjs';
+import {AREAS,STRIP_WIDTH,makeFrame,framePoint} from './places.mjs';
+import {createPromenadeView} from './view.js';
+
+/** Ticks a long frame may catch up; past that the crowd simply runs slow for a moment. */
+const MAX_TICKS=8;
+
+function roadsideCircles(route,roadside,areas){
+  if(!roadside||typeof roadside.nearby!=='function')return [];
+  const out=[],p={};
+  for(const area of areas)for(const side of area.sides){
+    const f=makeFrame(route,area.s[0],area.s[1],side);
+    for(let s=f.s0;s<=f.s1;s+=14){
+      framePoint(f,s,STRIP_WIDTH/2,p);
+      for(const c of roadside.nearby({x:p.x,z:p.z}))if(!c.body&&!c.person&&Number.isFinite(c.r))out.push({x:c.x,z:c.z,r:c.r,kind:'fixture'});
+    }
+  }
+  return out;
+}
+
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,areas=AREAS}={}){
+  if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
+  const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop});
+  const view=await createPromenadeView(scene,state,{assetRoot,low});
+  let carry=0,disposed=false;
+  return {
+    group:view.group,
+    step(car,fare,doorFraction,boardPoint,otherPeople){
+      stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople);
+    },
+    draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople);},
+    streetHail(car,canStop){return streetHail(state,car,canStop);},
+    clearHail(){clearHail(state);},
+    resetRide(){carry=0;resetPassenger(state);},
+    /** Advance the crowd to the cab's latest state and draw it. `target` is fareTarget(fare). */
+    update(car,dt,fare=null,target=null,camera=null,doorFraction=1,boardPoint,otherPeople){
+      if(disposed||!car)return;
+      carry=Math.min(carry+Math.max(0,dt||0),MAX_TICKS*DT);
+      while(carry>=DT){stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople);carry-=DT;}
+      view.render(car,dt||0,camera,otherPeople);
+    },
+    /**
+     * True while the fare's passenger is walking to the stopped cab or getting in. A driver (the
+     * ride-along tour) should hold the brake until it is false, as a cab waits for its fare.
+     */
+    holdCab(){const p=state.passenger;return !!p&&(p.state==='approaching'||p.state==='boarding'||p.state==='exiting');},
+    /** What the passenger is doing: waiting, hailing, approaching, boarding, boarded, alighting, walking-off, leaving, gone. */
+    passenger(){
+      const p=state.passenger;
+      if(!p)return null;
+      const t=p.state==='boarding'?p.boardT:p.state==='exiting'?p.exitT:null;
+      return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.convertible?'vault':'board',exitMode:state.vaultExit?'vault-out':'alight',x:p.x,z:p.z,visible:p.visible,t,y:t===null?undefined:state.surface(p.x,p.z,p.base)};
+    },
+    visiblePeople(){return view.visiblePeople();},
+    localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
+    horn(car){noticeHorn(state,car);},
+    info(){
+      return {people:state.people.length,tick:state.tick,...view.stats,...state.stats,passenger:state.passenger?.state??null,
+        areas:areas.map(a=>a.id),digest:crowdDigest(state)};
+    },
+    /** For tests and harnesses: the plain crowd state. */
+    state,
+    dispose(){if(disposed)return;disposed=true;view.dispose();},
+  };
+}

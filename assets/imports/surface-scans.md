@@ -1,17 +1,20 @@
 # Scanned road and paving surfaces
 
-The six 1024 × 1024 WebP maps in `public/textures/surfaces/` were copied byte-for-byte
-from `feature/latest-showcase` commit recorded in `sources.json`. They are material
-scans, not images of people or San Francisco buildings.
+The six 1024 × 1024 WebP maps in `public/textures/surfaces/` are re-synthesised from
+CC0 material scans (2026-11-28 asset pass, `generator` in `sources.json`). They are
+material scans, not images of people or San Francisco buildings. Each tile is rebuilt
+from its scan (asphalt: histogram-preserving patch blending), so no crack,
+joint or stain larger than a patch repeats at the tile size.
 
 | Surface | Source and author | Licence | World repeat |
 | --- | --- | --- | --- |
-| Asphalt | [asphalt_02](https://polyhaven.com/a/asphalt_02), Rob Tuytel | [CC0 1.0](https://polyhaven.com/license) | 3 m |
-| Concrete pavement | [concrete_pavement](https://polyhaven.com/a/concrete_pavement), Charlotte Baglioni | [CC0 1.0](https://polyhaven.com/license) | 1.8 m |
+| Asphalt | [asphalt_02](https://polyhaven.com/a/asphalt_02), Rob Tuytel, re-synthesised without its long cracks | [CC0 1.0](https://polyhaven.com/license) | 3 m |
+| Sidewalk concrete | [Concrete048](https://ambientcg.com/a/Concrete048), ambientCG, joint-free broom finish (the game draws joints) | [CC0 1.0](https://docs.ambientcg.com/license/) | 1.8 m |
 
-The original import downloaded Poly Haven's 1K `Diffuse`, `nor_gl`, and `arm` JPEG
-maps, converted them to RGB and re-encoded as 1024px WebP (quality 90 for albedo/ORM,
-94 for normal). No JPEGs or external runtime requests are needed. Per-file provenance,
+The 2026-11-28 pass started from the 2K colour, OpenGL normal and AO/roughness maps,
+re-synthesised them, added soft weathering (grime, gum, a few hairline or sealed cracks,
+oil) and wrote 1024px WebP with the albedo mean held at the `meanLinear` the shader
+divides by. No JPEGs or external runtime requests are needed. Per-file provenance,
 source links, real-world scale and measured linear albedo means are in
 `public/textures/surfaces/sources.json`.
 

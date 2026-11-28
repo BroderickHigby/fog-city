@@ -3,6 +3,7 @@ import { join } from "node:path";
 import * as THREE from "three";
 import { describe,expect,it } from "vitest";
 import { BuildingDetailLayer,BUILDING_DETAIL_COUNT,BUILDING_DETAIL_TRIANGLES,addBuildingCharacter,characterizeBuildings,type BuildingCharacter } from "../../src/render/building-character.ts";
+import { parcelFinish, type FacadeFamily } from "../../src/render/facade-finish.ts";
 import { createTileLoader } from "../../src/render/gltf-loader.ts";
 import { geometryFromMeshData } from "../../src/render/props.ts";
 import { MeshBuilder,addBuilding } from "../../src/render/tile-geometry.ts";
@@ -25,6 +26,29 @@ describe("building character and relief",()=>{
     expect(geo.getAttribute("position").array).toEqual(pos);expect(geo.getIndex()!.array).toEqual(index);expect(JSON.stringify(building)).toBe(before);
     expect(character.walls).toHaveLength(4);expect(character.walls.every(w=>Math.abs(w.baseY-building.baseY)<.01)).toBe(true);
     expect(sample("building-2").character.seed).not.toBe(character.seed);
+    geo.dispose();
+  });
+
+  it("carries stable property paint and sash through tile reloads without overwriting the surveyed colors",()=>{
+    const {building,geo}=sample();
+    const original=geo.getAttribute("color").array.slice();
+    const first=geo.getAttribute("_frontage");
+    expect(first.array).toBeInstanceOf(Uint8Array);
+    expect(first.normalized).toBe(true);
+    const encoded=first.array.slice();
+    characterizeBuildings(geo,new THREE.Matrix4(),new Map([[building.id,building]]));
+    expect(geo.getAttribute("_frontage").array).toEqual(encoded);
+    expect(geo.getAttribute("color").array).toEqual(original);
+    for(const family of [0,1,2,3,4] as FacadeFamily[]){
+      const colors=new Set<string>(), styles=new Set<number>();
+      for(let i=0;i<100;i++){
+        const finish=parcelFinish("parcel-"+i,family,[.4,.36,.32]);
+        colors.add(finish.wall.join(","));styles.add(finish.sash);
+        expect(finish.sash).toBeGreaterThanOrEqual(0);expect(finish.sash).toBeLessThan(256);
+      }
+      expect(colors.size).toBeGreaterThanOrEqual(5);
+      expect(styles.size).toBeGreaterThanOrEqual(4);
+    }
     geo.dispose();
   });
 

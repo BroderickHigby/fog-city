@@ -1,0 +1,19 @@
+[
+  {
+    "shop": "sf-33a10ad65588",
+    "name": "Milliken and Company",
+    "address": "1050 Sansome Street",
+    "location": "Third-floor flooring showroom",
+    "source": "https://www.milliken.com/fr-fr/businesses/floor-covering/inspire-me/showrooms",
+    "registration": "https://data.sf.gov/resource/g8m3-pdis.json?uniqueid=1170194-12-171-1080519"
+  },
+  {
+    "shop": "sf-db5a2899ad8d",
+    "name": "Verve Coffee Roasters",
+    "address": "1155 Battery Street",
+    "location": "Employee café inside the Levi Strauss headquarters atrium",
+    "source": "https://www.levistrauss.com/2025/10/01/a-new-chapter-at-our-san-francisco-headquarters/",
+    "tenantSource": "https://ufcw5.org/2026/11/baristas-rising-verve-cafe-workers-win-first-contract/",
+    "registration": "https://data.sf.gov/resource/g8m3-pdis.json?uniqueid=1325137-02-231-1143450"
+  }
+]

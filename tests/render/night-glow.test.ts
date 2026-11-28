@@ -35,7 +35,15 @@ describe("night lamp glow", () => {
     expect(Array.from({ length: uv.count }, (_, i) => [uv.getX(i), uv.getY(i)])).toEqual([[0, 0], [1, 0], [1, 1], [0, 1]]);
     expect((positions as THREE.InstancedBufferAttribute).isInstancedBufferAttribute).toBe(true);
     expect(positions.count).toBe(2);
-    expect([positions.getX(0), positions.getY(0), positions.getZ(0)]).toEqual([1000, expect.closeTo(8.8), 998.25]);
+    const heads = first.group.getObjectByName("lamp-heads") as THREE.InstancedMesh;
+    heads.geometry.computeBoundingBox();
+    for (let i = 0; i < lamps.length; i++) {
+      const matrix = new THREE.Matrix4();
+      heads.getMatrixAt(i, matrix);
+      const lensBounds = heads.geometry.boundingBox!.clone().applyMatrix4(matrix);
+      const center = new THREE.Vector3().fromBufferAttribute(positions, i);
+      expect(lensBounds.containsPoint(center)).toBe(true);
+    }
     expect(first.group.children.filter(object => object.name === "lamp-glow")).toHaveLength(1);
     expect(first.group.children.some(object => (object as THREE.Points).isPoints)).toBe(false);
     expect(first.nightOnly).toContain(glow);

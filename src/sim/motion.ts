@@ -37,27 +37,33 @@ function combatRestriction(state: Readonly<SimState>, motion: AgentMotionProposa
 
 function boxesTouch(a:Box,b:Box):boolean {
   const afx=dsin(a.heading),afz=-dcos(a.heading),bfx=dsin(b.heading),bfz=-dcos(b.heading);
-  for(const [x,z] of [[afx,afz],[-afz,afx],[bfx,bfz],[-bfz,bfx]]) {
-    const ar=a.hl*Math.abs(afx*x!+afz*z!)+a.hw*Math.abs(-afz*x!+afx*z!);
-    const br=b.hl*Math.abs(bfx*x!+bfz*z!)+b.hw*Math.abs(-bfz*x!+bfx*z!);
-    if(Math.abs((a.x-b.x)*x!+(a.z-b.z)*z!)>=ar+br)return false;
+  for(let axis=0;axis<4;axis++) {
+    const fx=axis<2?afx:bfx, fz=axis<2?afz:bfz;
+    const x=axis%2===0?fx:-fz, z=axis%2===0?fz:fx;
+    const ar=a.hl*Math.abs(afx*x+afz*z)+a.hw*Math.abs(-afz*x+afx*z);
+    const br=b.hl*Math.abs(bfx*x+bfz*z)+b.hw*Math.abs(-bfz*x+bfx*z);
+    if(Math.abs((a.x-b.x)*x+(a.z-b.z)*z)>=ar+br)return false;
   }
   return true;
 }
-function obstacles(state:Readonly<SimState>,ignore:number):{circles:Circle[];boxes:Box[]} {
+function obstacles(state:Readonly<SimState>,ignore:number,x:number,z:number,reach:number):{circles:Circle[];boxes:Box[]} {
   const circles:Circle[]=[],boxes:Box[]=[];
   for(const id of Object.keys(state.players).sort()) {
     const p=state.players[id]!; boxes.push(carBox(p.car));
     if(p.mode==="foot"&&p.foot)circles.push({x:p.foot.x,z:p.foot.z,r:.35,person:true});
   }
   for(const a of state.ext.agents?.list??[])if(a.id!==ignore) {
+    // A box's half-length plus half-width encloses it at every heading.
+    const extent = a.kind === "robotaxi" ? (a.halfLength??ROBOTAXI_BODY.halfLength)+(a.halfWidth??ROBOTAXI_BODY.halfWidth) : a.radius??AGENT_SPEC[a.kind].radius;
+    if(Math.abs(a.x-x)>reach+extent || Math.abs(a.z-z)>reach+extent)continue;
     if(a.kind==="robotaxi")boxes.push({x:a.x,z:a.z,heading:a.heading,hl:a.halfLength??ROBOTAXI_BODY.halfLength,hw:a.halfWidth??ROBOTAXI_BODY.halfWidth});
     else circles.push({x:a.x,z:a.z,r:a.radius??AGENT_SPEC[a.kind].radius,person:a.kind==="person"});
   }
   return {circles,boxes};
 }
 function occupied(world:World,state:Readonly<SimState>,motion:AgentMotionProposal,x:number,y:number,z:number,heading:number):boolean {
-  const other=obstacles(state,motion.numericId);
+  const reach=motion.kind==="vehicle"?(motion.halfLength??2.2)+(motion.halfWidth??.95):motion.radius;
+  const other=obstacles(state,motion.numericId,x,z,reach);
   if(motion.kind==="vehicle") {
     const box={x,z,heading,hl:motion.halfLength??2.2,hw:motion.halfWidth??.95};
     return boxBlocked(world,box,y+.5,other.circles,y+motion.height)||other.boxes.some(b=>boxesTouch(box,b));
@@ -264,17 +270,21 @@ export function applyMotionBodies(world: World, state: SimState, motions: readon
     const car=physicalCars.get(body.id),heading=blocked?body.heading:body.heading+turn;
     // Structural sharing: a body that stays exactly where it was (blocked or standing) is kept.
     if (!car && (blocked ? body.speed === 0 : allowed === 0 && body.speed === 0 && x === body.x && z === body.z && y === body.y && heading === body.heading)) return body;
-    return { ...body, x:blocked?body.x:x,z:blocked?body.z:z,y:blocked?body.y:y,heading,
-      speed:blocked?0:car?car.speed:allowed/DT,
-      ...(car?{vehicle:blocked?{...car,x:body.x,y:body.y,z:body.z,heading:body.heading,speed:0,lateral:0,yawRate:0}:{...car,x,z,y,heading}}:{}) };
+    const next={ ...body, x:blocked?body.x:x,z:blocked?body.z:z,y:blocked?body.y:y,heading,
+      speed:blocked?0:car?car.speed:allowed/DT };
+    if(car)next.vehicle=blocked?{...car,x:body.x,y:body.y,z:body.z,heading:body.heading,speed:0,lateral:0,yawRate:0}:{...car,x,z,y,heading};
+    return next;
   });
   return { ...state, ext:{...state.ext,agents:{...state.ext.agents,list}} };
 }
 
 export function observedMotionBodies(state: Readonly<SimState>, motions: readonly AgentMotionProposal[]): ObservedBody[] {
-  const bodies=new Map((state.ext.agents?.list??[]).map(body=>[body.id,body]));
-  return motions.flatMap(motion=>{
+  const bodies=new Map<number,AgentState>();
+  for(const body of state.ext.agents?.list??[])bodies.set(body.id,body);
+  const observed:ObservedBody[]=[];
+  for(const motion of motions){
     const body=bodies.get(motion.numericId);
-    return body?[{id:motion.id,x:body.x,y:body.y,z:body.z,heading:body.heading,speed:body.speed}]:[];
-  });
+    if(body)observed.push({id:motion.id,x:body.x,y:body.y,z:body.z,heading:body.heading,speed:body.speed});
+  }
+  return observed;
 }

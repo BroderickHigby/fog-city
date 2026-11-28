@@ -86,13 +86,15 @@ export function hullBandsMeet(a: Readonly<VehicleHull>, b: Readonly<VehicleHull>
 export function hullContact(a: Readonly<VehicleHull>, b: Readonly<VehicleHull>): HullContact {
   const ax=dsin(a.heading), az=-dcos(a.heading), bx=dsin(b.heading), bz=-dcos(b.heading);
   let gap=-Infinity, nx=0, nz=0;
-  const axis=(x:number,z:number):void=>{
+  for (let axis = 0; axis < 4; axis++) {
+    const forwardX = axis < 2 ? ax : bx, forwardZ = axis < 2 ? az : bz;
+    const x = axis % 2 === 0 ? forwardX : -forwardZ;
+    const z = axis % 2 === 0 ? forwardZ : forwardX;
     const extent=a.hl*Math.abs(ax*x+az*z)+a.hw*Math.abs(-az*x+ax*z)
       +b.hl*Math.abs(bx*x+bz*z)+b.hw*Math.abs(-bz*x+bx*z);
     const d=(a.x-b.x)*x+(a.z-b.z)*z, g=Math.abs(d)-extent;
     if(g>gap){gap=g;const sign=d<0?-1:1;nx=x*sign;nz=z*sign;}
-  };
-  axis(ax,az);axis(-az,ax);axis(bx,bz);axis(-bz,bx);
+  }
   // Face centres for a parallel contact, a corner when the normal is oblique. A zero dot
   // product contributes zero, avoiding an artificial spin on a centred head-on collision.
   const sign=(n:number)=>Math.abs(n)<1e-10?0:n<0?-1:1;
@@ -128,14 +130,20 @@ export function sweepHulls(a: Readonly<VehicleMotion>, b: Readonly<VehicleMotion
   // that skin as an obstacle would reject every turning-away move at t=0, even when
   // its actual hull stays clear. Sweep to physical contact in that case: the same
   // conservative distance/closing bound proves every advance safe, including rotation.
-  const startGap=hullContact(hullAt(a,lo),hullAt(b,lo)).gap;
+  // For fixed dimensions the starting pose is already available. The interpolator
+  // uses the end dimensions, so keep its behavior when a caller changes the box.
+  const firstA = lo === 0 && a.before.hl === a.after.hl && a.before.hw === a.after.hw ? a.before : hullAt(a,lo);
+  const firstB = lo === 0 && b.before.hl === b.after.hl && b.before.hw === b.after.hw ? b.before : hullAt(b,lo);
+  const first = hullContact(firstA, firstB);
+  const startGap = first.gap;
   const margin=startGap>0&&startGap<=VEHICLE_SKIN+1e-9?0:VEHICLE_SKIN;
   let t=lo,last:HullContact|null=null;
   // Legacy replays retain their exact work budget. SIM21 can spend more bounded
   // iterations proving a tight separating turn, with the same skin and closing bound.
   const iterations = iterationBudget === 128 ? 128 : 32;
   for(let i=0;i<iterations;i++){
-    const c=hullContact(hullAt(a,t),hullAt(b,t));last=c;
+    const c = i === 0 ? first : hullContact(hullAt(a,t),hullAt(b,t));
+    last=c;
     if(c.gap<=margin+1e-9){
       // A touching pair that is separating along a fixed axis may leave contact freely.
       const outward=dx*c.nx+dz*c.nz;

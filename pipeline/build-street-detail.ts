@@ -155,7 +155,7 @@ export function buildStreetDetail(
     description: "Street-detail layers (render-only): see docs/data-sources.md, Street detail.",
     snapshotDate,
     attribution: [...attribution, streetDetailAttribution(["trees"]), ...(grass ? [GRASS_ATTRIBUTION] : [])],
-    layers: { markings: MARKINGS_FILE, furniture: FURNITURE_FILE, signs: SIGNS_FILE, trees: TREES_FILE, ...(existsSync(join(dir, "storefronts.json")) ? { storefronts: "storefronts.json" } : {}), ...(grass ? { grass: GRASS_FILE } : {}) },
+    layers: { markings: MARKINGS_FILE, furniture: FURNITURE_FILE, signs: SIGNS_FILE, trees: TREES_FILE, ...(existsSync(join(dir, "storefronts.json")) ? { storefronts: "storefronts.json" } : {}), ...(existsSync(join(dir, "storefront-names.json")) ? { storefrontNames: "storefront-names.json" } : {}), ...(grass ? { grass: GRASS_FILE } : {}) },
     counts: {
       junctions: stats.junctions,
       continentalCrosswalks: stats.crosswalks.continental,

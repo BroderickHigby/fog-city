@@ -56,6 +56,15 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm test
 
+      - name: Waterfront native tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm test:waterfront
+
+      - name: Portable waterfront build
+        id: waterfront-build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
+
       # The static web build for hosting (dist/, packed tiles); fails if it breaks the host's
       # limits. tests/e2e/web-build.spec.ts builds its own copy and boots it from a sub-path.
       - name: Web build
@@ -86,6 +95,10 @@ jobs:
         id: browser-deps
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit == 'true' }}
         run: pnpm exec playwright install-deps chromium firefox webkit
+
+      - name: Check waterfront at a nested URL
+        if: ${{ !cancelled() && steps.waterfront-build.outcome == 'success' && steps.browsers.outcome != 'failure' && steps.browser-deps.outcome != 'failure' }}
+        run: node scripts/qa/waterfront/portable-subpath.mjs "$RUNNER_TEMP/waterfront"
 
       # E2E_REQUIRE (repository variable, Settings > Secrets and variables > Actions > Variables)
       # lists prerequisites that must be present, so their tests fail instead of skipping: set

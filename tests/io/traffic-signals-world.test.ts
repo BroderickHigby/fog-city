@@ -34,6 +34,15 @@ describe("traffic signals in the shared world loader",()=>{
     expect(signals.signals).toEqual([{node:"center",kind:"signal",ped:true}]);
   });
 
+  it("keeps separate short lanes opt-in and includes the policy in the world fingerprint", () => {
+    const make = (inventory: TrafficSignalFile) => assembleWorldFiles(manifest, { json: [] }, roads, null, { signals: inventory });
+    const old = make(signals);
+    const updated = make({ signals: [{ ...signals.signals[0]!, separateShortLanes: true }] });
+    expect(buildLoadedWorld(old).signals?.get("center")?.separateShortLanes).toBeUndefined();
+    expect(buildLoadedWorld(updated).signals?.get("center")?.separateShortLanes).toBe(true);
+    expect(worldFingerprint(updated)).not.toBe(worldFingerprint(old));
+  });
+
   it("fails a declared missing signal layer instead of letting peers run different junction rules",async()=>{
     const assets:Assets={mode:"loose",defaultWorld:null,worlds:null,has:()=>true,bytes:async()=>new Uint8Array(),json:async<T>(path:string):Promise<T>=>{
       if(path.endsWith("manifest.json"))return manifest as T;

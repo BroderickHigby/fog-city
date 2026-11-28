@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fareTarget, updateFare } from './journey.mjs';
+import { createTaximeter, priceFare, quoteRide, scoreRide } from './taximeter.mjs';
+
+const pickup = { s: 50, x: 0, z: 0, heading: 0 };
+const drop = { s: 1050, x: 0, z: -1000, heading: 0 };
+const route = { streets: [{ s: 0 }], at: () => ({ heading: 0 }) };
+const terms = quoteRide(route, pickup, drop);
+const fare = { ...terms, tripId: 'ride-one', phase: 'drop', left: terms.allowance, hold: 0, pickup, drop };
+const car = { x: 0, z: -500, speed: 12, lateral: 0, hits: 0, personBumps: 0, impactSpeed: 0 };
+
+test('a kilometre costs $25 at pickup in either direction and has a 73 second deadline', () => {
+  assert.deepEqual(terms, { quoteCents: 2500, allowance: 73 });
+  assert.deepEqual(quoteRide(route, drop, pickup), terms);
+  assert.equal(priceFare(updateFare(fare, car, 60)), 2500);
+  assert.equal(priceFare(updateFare(fare, { ...car, speed: 0 }, 60)), 2500);
+});
+
+test('only new impacts with a passenger aboard reduce the offer', () => {
+  const hit = { ...car, hits: 1, impactSpeed: 6 };
+  const charged = scoreRide(fare, car, hit);
+  assert.equal(priceFare(charged), 2090);
+  assert.equal(priceFare(scoreRide(charged, hit, hit)), 2090);
+  assert.equal(priceFare(scoreRide(charged, hit, { ...hit, personBumps: 1 })), 1090);
+  for (const phase of ['pickup', 'complete']) {
+    assert.equal(priceFare(scoreRide({ ...fare, phase }, car, hit)), 2500);
+  }
+});
+
+test('waiting at a signal pauses the deadline, lateness accrues by elapsed time and the payout bottoms out at zero', () => {
+  const approach = updateFare({ ...fare, phase: 'pickup' }, car, 87);
+  assert.equal(approach.left, fare.left);
+  const atLight = updateFare({ ...fare, left: 1 }, car, 5, true);
+  assert.equal(atLight.left, 1);
+  const late = updateFare(atLight, car, 3);
+  assert.equal(priceFare(late), 2400);
+  const depleted = updateFare(late, car, 300);
+  assert.equal(priceFare(depleted), 0);
+  assert.equal(depleted.phase, 'complete');
+  assert.equal(fareTarget(depleted), null);
+  assert.equal(updateFare(depleted, car, 1), depleted);
+
+});
+
+test('the shift preserves earlier earnings and credits only the remaining fare once', async () => {
+  let saved = JSON.stringify({ cents: 42226, rides: 49, recent: {} });
+  const storage = { getItem: () => saved, setItem: (_, data) => { saved = data; } };
+  const trip = { ...fare, phase: 'complete', damageCents: 500, overdue: 2 };
+  const meter = createTaximeter(storage);
+  await meter.settle(trip);
+  await meter.settle(trip);
+  const shift = createTaximeter(storage).read();
+  assert.equal(shift.cents, 44126);
+  assert.equal(shift.rides, 50);
+});
+
+test('a collision that spends the last cent ends the trip away from the destination', async () => {
+  const damaged=scoreRide({...fare,damageCents:fare.quoteCents-1},car,{...car,hits:1});
+  const ended=updateFare(damaged,car,1/60);
+  assert.equal(ended.depleted,true);
+  assert.equal(ended.phase,'complete');
+  assert.ok(ended.left>0);
+  const meter=createTaximeter(null);
+  await meter.settle(ended);
+  await meter.settle(ended);
+  assert.equal(meter.read().cents,0);
+  assert.equal(meter.read().rides,1);
+});

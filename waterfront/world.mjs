@@ -1,0 +1,214 @@
+import {correctHillstoneTile} from './businesses/hillstone/site.mjs';
+import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
+import { replaceMiraSite } from './city-facades/mira/site.mjs';
+import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
+import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
+import { gradePotreroTile } from './city-surfaces/potrero.mjs';
+import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
+import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
+import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
+import { correctSomaCollider } from './soma-streets/grade.mjs';
+import { correctBryantCollider } from './bay-bridge/bryant-grade.mjs';
+import {addMunicipalGate} from './aquatic-park/municipal-site.mjs';
+import {replaceTurnaroundTile} from './hyde-pier/turnaround-site.mjs';
+import {replaceHydePierTile} from './hyde-pier/pier-site.mjs';
+import {replaceHydeClubsTile} from './hyde-pier/clubs-site.mjs';
+import {replaceHaslettTile,visitorTree} from './hyde-pier/visitor-site.mjs';
+import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
+import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
+import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
+import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
+import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
+import { propsFromStreetDetail, propIndex } from '../src/sim/props.ts';
+import { replaceFortPointTiles } from './fort-point/index.mjs';
+import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXES, PIER_SEVEN, PIER_ONE } from './south-waterfront/sites.mjs';
+import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
+import { gradeHarborWorld } from './harbor-grade/grade.mjs';
+import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
+import pioneerPark from './coit-park/crowns.json' with { type: 'json' };
+import { replaceCoitStair } from './coit-park/stair.mjs';
+import { oldMasonTrees } from './presidio/old-mason-parking.mjs';
+import { correctEastBeachStreetDetail, fromUV } from './presidio-frontages/site.mjs';
+import { correctMarineDriveTiles, MARINE_DRIVE_TREES } from './marine-drive/index.mjs';
+import { correctPresidioRoads, extendItinerary } from './presidio/mason.mjs';
+import { correctPresidioStreetDetail } from './presidio/street-detail.mjs';
+import { RAINBOW_TREES } from './public-art/pond-site.mjs';
+import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:'json'};
+import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
+import {registerStreetCrowns} from './street-canopy/inventory.mjs';
+import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
+import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
+import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
+import {surveyPier41WaterTile} from './pier41/water.mjs';
+import {replacePier41BuildingTile} from './pier41/building-records.mjs';
+import { replaceFerryArchTile } from './fishermans-wharf/ferry-arch-site.mjs';
+import { replacePier39EntranceTile } from './pier39/entrance-colliders.mjs';
+import { westBluffBoundary, replaceHutTile } from './marine-drive/west-bluff-site.mjs';
+import { beachBoundary } from './aquatic-park/beach-access.mjs';
+import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
+import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
+import canopy from './landscape/canopy.json' with { type: 'json' };
+import { makeIntersections } from './intersections.mjs';
+import { CITY_ASSET_ROOT } from './asset-root.mjs';
+import { decodeColliderPack } from '../src/sim/pack.ts';
+import { buildWalls } from '../src/sim/boundary.ts';
+import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
+import { buildWorld, groundWater, heightOnField } from '../src/sim/world.ts';
+import { districtLandmarkTile } from './district-landmarks/sites.mjs';
+import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
+import { buildItinerary, makeRoute } from './route.mjs';
+
+import {addFieldBuilding} from './landscape/washington-buildings.mjs';
+import {SCOTT_SHED} from './harbor-grade/scott-pier.mjs';
+const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), ...CENTRAL_ROOF_BOXES]);
+export function removeStalePierBuildings(tile, sources) {
+  tile = correctHillstoneTile(tile);
+  const removed = tile?.buildings?.filter(record => retiredIds.has(record.id) || record.id===SCOTT_SHED || CENTRAL_BULKHEADS.includes(record.id) || record.id === PIER_SEVEN.id || record.id === PIER_ONE.building);
+  if (!removed?.length) return tile;
+  sources?.push(...removed);
+  const buildings = tile.buildings.filter(record => !retiredIds.has(record.id)).map(record => {
+    if (record.id===SCOTT_SHED)return {...record,baseY:1.94,topY:5.60};
+    if (record.id === PIER_ONE.building) return { ...record, baseY: PIER_ONE.deckY };
+    if (record.id === PIER_SEVEN.id) return { ...record, topY: PIER_SEVEN.deckY, underY: PIER_SEVEN.deckY - .38 };
+    return record;
+  });
+  return { ...tile, buildings };
+}
+
+export function prepareStreetDetail(source) {
+  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: surveyedThirdCrossing(source.markings)}))));
+  // The northbound Drumm approach has a second working head and a suspended
+  // Sacramento street name on the far curb. KartaView frames 4413433 and 4570115
+  // bracket its position; the near-side signal retains the surveyed stop line.
+  const drumm = detail.furniture?.signals?.find(s => s.id === 'sig:n24574000:c4970000');
+  const farId = 'sig:n24574000:c4970000:far';
+  const furniture = drumm && !detail.furniture.signals.some(s => s.id === farId)
+    ? {...detail.furniture, signals:[...detail.furniture.signals, {
+        ...drumm, id:farId, approach:'c4970000', x:-248.65, z:94.73, arm:5.8, armLabel:'Sacramento',
+      }]}
+    : detail.furniture;
+  if (!detail.signs?.corners) return {...detail,furniture};
+  // Clay at Grant and Grant at Washington. Only style the photographed streets here.
+  const corners = detail.signs.corners.map(corner => {
+    const chinese = corner.node === 'n30770000' ? ['CLAY ST', '企李街']
+      : corner.node === 'n24781000' ? ['GRANT AVE', '都板街'] : null;
+    if (!chinese) return corner;
+    return { ...corner, blades: corner.blades.map(blade => blade.name === chinese[0]
+      ? { ...blade, chineseName: chinese[1] } : blade) };
+  });
+  return { ...detail, furniture, signs: { ...detail.signs, corners } };
+}
+
+export function prepareWorld(bytes, sourceRoads, boundary) {
+  const roads = correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads));
+  const landmarks = replaceLandmarkWorld(decodeColliderPack(bytes).tiles, 'sf').tiles;
+  const ballpark = replaceBallparkTiles(landmarks);
+  const replacedPortBuildings = [...ballpark.sources];
+  const tiles = correctMarineDriveTiles(replaceFortPointTiles(ballpark.tiles).tiles.map(tile => removeStalePierBuildings(tile, replacedPortBuildings)));
+  // The drive needs static ground, buildings and shore. Traffic routing over
+  // every SF lane is much more expensive and isn't used by this entry point.
+  const shore = westBluffBoundary(beachBoundary(correctStreetBoundary(boundary)));
+  const neighborhoodTiles = tiles.map(tile => districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings));
+  // The 2010 survey classified the crown of the west palm on the glasshouse
+  // approach as a narrow building. The park tree layer supplies its real trunk.
+  const parkTile = neighborhoodTiles.find(tile => tile.tileId === 't-12_5');
+  if (parkTile) {
+    const index = neighborhoodTiles.indexOf(parkTile);
+    neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
+  }
+  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradePotreroTile).map(gradeLincolnTile)));
+  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
+  const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
+  const gates = bridgeGates(roads,(x,z)=>{
+    const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
+    return field ? heightOnField(field,x,z) : 0;
+  });
+  const world=buildWorld(addGateColliders(streetTiles,gates));
+  if (shore) {
+    const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
+    world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
+  }
+  gradeHarborWorld(world, roads);
+  return { world, gates, boundary: shore, replacedPortBuildings, route: makeRoute(extendItinerary(buildItinerary(roads), roads)), roads };
+}
+export async function loadWorld() {
+  async function read(file, format) {
+    const response = await fetch(CITY_ASSET_ROOT + 'tiles/sf/' + file);
+    if (!response.ok) throw Error(file + ' returned ' + response.status);
+    return response[format]();
+  }
+  const cache = new Map();
+  function streetJson(path) {
+    const file = path.split('/').at(-1);
+    if (!cache.has(file)) cache.set(file, read(file, 'json'));
+    return cache.get(file);
+  }
+  const [
+    pack,
+    roads,
+    shore,
+    signals,
+    rawMarkings,
+    rawFurniture,
+    streetTrees,
+    rawSigns,
+    parking,
+    rawLawns,
+    districts,
+  ] = await Promise.all([
+    read('world.colliders.bin', 'arrayBuffer'),
+    streetJson('roads.json'),
+    streetJson('boundary.json'),
+    streetJson('signals.json'),
+    streetJson('street-markings.json'),
+    streetJson('street-furniture.json'),
+    streetJson('street-trees.json'),
+    streetJson('street-signs.json'),
+    streetJson('parking.json'),
+    streetJson('street-grass.json'),
+    streetJson('districts.json'),
+  ]);
+  const lawns = addPlazaLawns(rawLawns);
+  const result = prepareWorld(new Uint8Array(pack), roads, shore);
+  // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
+  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMissionPalms(streetTrees)));
+  const fanClass = wharfTrees.classes.length;
+  const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);
+  // Rincon Park by Harrison: crown widths from SF's 2025 8 cm orthophoto.
+  // Public Works measured the trunks at 27 and 29 inches (inventory tkzw-k3nq).
+  const rinconDiameters = new Map([[194375, [6.8, 27 * 0.0254]], [194373, [7.8, 29 * 0.0254]]]);
+  const surveyedTrees = wharfTrees.trees.map(tree => {
+    const measurements = rinconDiameters.get(tree[0]);
+    return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
+  });
+  const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
+  const parkForms = ['upright-broadleaf', 'spreading-broadleaf'].map(name => trees.classes.indexOf(name));
+  for (const [id, x, z, form, height, width] of pioneerPark.rows) {
+    trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
+  }
+  const { markings, furniture, signs } = prepareStreetDetail({
+    markings: rawMarkings,
+    furniture: rawFurniture,
+    signs: rawSigns,
+  });
+  for (const [file, value] of Object.entries({
+    'roads.json': result.roads,
+    'street-grass.json': lawns,
+    'street-trees.json': trees,
+    'street-markings.json': markings,
+    'street-furniture.json': furniture,
+    'street-signs.json': signs,
+  })) {
+    cache.set(file, Promise.resolve(value));
+  }
+  result.world.props = propsFromStreetDetail({ furniture, trees, signs });
+  propIndex(result.world);
+  return {
+    ...result,
+    streetJson,
+    parking,
+    lawns,
+    districts,
+    intersections: makeIntersections(result.roads, signals, markings, furniture),
+  };
+}

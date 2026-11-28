@@ -2,6 +2,8 @@
 // geometry per node and per material, node lookup. No Blender, no network, no WebGL.
 
 import { NodeIO, type Document, type Node } from "@gltf-transform/core";
+import { EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { MeshoptDecoder } from "meshoptimizer";
 import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ROOT } from "../helpers.ts";
@@ -21,7 +23,7 @@ export interface GltfJson {
   materials?: Array<{ name?: string; alphaMode?: string; alphaCutoff?: number; emissiveFactor?: number[] }>;
 }
 
-const io = new NodeIO();
+const io = new NodeIO().registerExtensions([EXTMeshoptCompression]).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
 const cache = new Map<string, Promise<Model>>();
 
 /**
@@ -43,6 +45,7 @@ export function loadModelFrom(path: string): Promise<Model> {
   if (!p) {
     p = (async () => {
       const bytes = new Uint8Array(readFileSync(path));
+      await MeshoptDecoder.ready;
       const doc = await io.readBinary(bytes);
       return { file: basename(path), bytes, doc, json: glbJson(bytes) };
     })();

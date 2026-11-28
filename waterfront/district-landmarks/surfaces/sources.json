@@ -1,0 +1,92 @@
+[
+  {
+    "surface": "sing-chong-california",
+    "site": "sing-chong",
+    "photo": "https://commons.wikimedia.org/wiki/File:San_Francisco_(2018)_-_016.jpg",
+    "author": "Another Believer",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 349,
+    "worldCorners": null,
+    "texturePixels": [
+      642,
+      334
+    ]
+  },
+  {
+    "surface": "sing-chong-grant",
+    "site": "sing-chong",
+    "photo": "https://commons.wikimedia.org/wiki/File:San_Francisco_(2018)_-_016.jpg",
+    "author": "Another Believer",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 156,
+    "worldCorners": null,
+    "texturePixels": [
+      495,
+      485
+    ]
+  },
+  {
+    "surface": "sing-fat-grant",
+    "site": "sing-fat",
+    "photo": "https://commons.wikimedia.org/wiki/File:Chinatown_in_San_Francisco.jpg",
+    "author": "",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 10,
+    "worldCorners": null,
+    "texturePixels": [
+      306,
+      553
+    ]
+  },
+  {
+    "surface": "dragon-gate-plaque",
+    "site": "chinatown-gate",
+    "photo": "https://commons.wikimedia.org/wiki/File:Dragon_Gate,_Chinatown,_San_Francisco_2021-11-16.jpg",
+    "author": "Ilkka Simomaa",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 7,
+    "worldCorners": null,
+    "texturePixels": [
+      125,
+      45
+    ]
+  },
+  {
+    "surface": "osaka-basin-stone",
+    "site": "osaka-way",
+    "photo": "https://commons.wikimedia.org/wiki/File:Buchanan_Mall_(Osaka_Way),_viewed_from_near_Post_Street,_June_2022_-3.jpg",
+    "author": "HaeB",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 12,
+    "worldCorners": null,
+    "texturePixels": [
+      246,
+      64
+    ]
+  },
+  {
+    "surface": "osaka-cobbles",
+    "site": "osaka-way",
+    "photo": "https://commons.wikimedia.org/wiki/File:Buchanan_Mall_(Osaka_Way),_viewed_from_near_Post_Street,_June_2022_-3.jpg",
+    "author": "HaeB",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "tracksOnPlane": 0,
+    "tracksInRegion": 0,
+    "worldCorners": null,
+    "texturePixels": [
+      282,
+      89
+    ]
+  }
+]

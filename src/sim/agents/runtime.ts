@@ -222,31 +222,29 @@ function event(state:AgentsRuntimeState,kind:AgentRuntimeEvent["kind"],actorId:s
  */
 function synchronize(previous:AgentsRuntimeState,sim:Readonly<SimState>,options:AgentRuntimeOptions,shared=false):{state:AgentsRuntimeState;own:(id:string)=>RuntimeActor}{
   const state:AgentsRuntimeState={...previous,tick:sim.tick,actors:{},attacks:[],proposals:[],events:[]};
-  const known=new Set<string>();
-  const borrowed=new Set<string>();
   /** The actor, as an object this tick may change (a copy when it was shared). */
   const own=(id:string):RuntimeActor=>{
-    if(borrowed.has(id)){borrowed.delete(id);state.actors[id]={...state.actors[id]!};}
+    if(state.actors[id]===previous.actors[id])state.actors[id]={...state.actors[id]!};
     return state.actors[id]!;
   };
-  const share=(id:string,actor:RuntimeActor):void=>{state.actors[id]=actor;borrowed.add(id);};
   const bound=new Set(Object.keys(previous.missionBindings).map(key=>previous.missionBindings[key]!));
   const embodied=new Set((sim.ext.agents?.list??[]).map(actor=>actor.runtimeId??agentActorId(actor.id)));
-  for(const agent of [...agentsOf(sim)].filter(a=>!isCivilianTraffic(a)).sort((a,b)=>a.id-b.id)){
-    const id=agentActorId(agent.id), old=previous.actors[id];known.add(id);
-    if(shared&&old&&old.x===agent.x&&old.y===agent.y&&old.z===agent.z&&old.heading===agent.heading&&old.speed===Math.abs(agent.speed))share(id,old);
+  for(const agent of agentsOf(sim)){
+    if(isCivilianTraffic(agent))continue;
+    const id=agentActorId(agent.id), old=previous.actors[id];
+    if(shared&&old&&old.x===agent.x&&old.y===agent.y&&old.z===agent.z&&old.heading===agent.heading&&old.speed===Math.abs(agent.speed))state.actors[id]=old;
     else state.actors[id]=old?{...old,x:agent.x,y:agent.y,z:agent.z,heading:agent.heading,speed:Math.abs(agent.speed)}:initialize(legacySpawn(agent,sim.seed,options,sim.version),sim.tick,agent.id);
   }
   for(const spawn of [...(options.spawns??[])].sort((a,b)=>compare(a.id,b.id))){
-    if(known.has(spawn.id))throw new Error("Duplicate runtime actor ID");known.add(spawn.id);
+    if(Object.hasOwn(state.actors,spawn.id))throw new Error("Duplicate runtime actor ID");
     const old=previous.actors[spawn.id];
-    if(shared&&old)share(spawn.id,old);
+    if(shared&&old)state.actors[spawn.id]=old;
     else state.actors[spawn.id]=old?{...old}:initialize(spawn,sim.tick,null);
   }
   for(const id of keys(previous.actors)){
     const old=previous.actors[id]!;
     if(old.legacyId!==null && isCivilianTraffic({id:old.legacyId,kind:old.model==="robotaxi"?"robotaxi":"person"})) continue;
-    if(known.has(id)||old.retired&&!bound.has(id)&&!embodied.has(id))continue;
+    if(Object.hasOwn(state.actors,id)||old.retired&&!bound.has(id)&&!embodied.has(id))continue;
     // Ordinary traffic needs its original lane-route body. Once population
     // culling removes that body, retain no motionless virtual replacement.
     // Authored/service vehicles have legacyId=null and keep their own follower.
@@ -255,13 +253,13 @@ function synchronize(previous:AgentsRuntimeState,sim:Readonly<SimState>,options:
       // A significant ambient actor can return after its physical body was
       // culled. Its stable ID survives; it now needs normal physical admission.
       const legacyId=old.legacyId!==null&&!embodied.has(id)?null:old.legacyId,fidelity=old.legacyId===null?old.fidelity:"abstract";
-      if(shared&&legacyId===old.legacyId&&fidelity===old.fidelity)share(id,old);
+      if(shared&&legacyId===old.legacyId&&fidelity===old.fidelity)state.actors[id]=old;
       else state.actors[id]={...old,...(old.legacyId!==null&&!embodied.has(id)?{legacyId:null}:{}),fidelity};
     }
   }
   for(const observed of options.observedBodies??[]){
     const actor=state.actors[observed.id];
-    if(actor&&[observed.x,observed.y,observed.z,observed.heading,observed.speed??0].every(Number.isFinite)
+    if(actor&&Number.isFinite(observed.x)&&Number.isFinite(observed.y)&&Number.isFinite(observed.z)&&Number.isFinite(observed.heading)&&Number.isFinite(observed.speed??0)
       &&(actor.id!==observed.id||actor.x!==observed.x||actor.y!==observed.y||actor.z!==observed.z||actor.heading!==observed.heading||actor.speed!==Math.abs(observed.speed??0)))Object.assign(own(observed.id),observed,{speed:Math.abs(observed.speed??0)});
   }
   const ids=Object.keys(state.actors).sort(compare);
@@ -479,16 +477,18 @@ function walkableTo(world:World,actor:RuntimeActor,x:number,z:number,vehicles:re
   if(l<1e-9)return true;
   // Finely over the first steps (a corner can clip the very next tick's step and not a longer one),
   // then every 0.2 m.
-  const at:number[]=[];
-  for(let d=.02;d<Math.min(l,.3);d+=.02)at.push(d);
-  for(let d=.3;d<l;d+=.2)at.push(d);
-  at.push(l);
-  for(const d of at){
+  const clearAt = (d:number):boolean => {
     const px=actor.x+dx/l*d,pz=actor.z+dz/l*d;
     if(circleBlocked(world,px,pz,r))return false;
-    if(vehicles.some(v=>{const g=boxGap(px,pz,v);return g<r+.2&&g<boxGap(actor.x,actor.z,v);}))return false;
-  }
-  return true;
+    for(const v of vehicles){
+      const gap=boxGap(px,pz,v);
+      if(gap<r+.2&&gap<boxGap(actor.x,actor.z,v))return false;
+    }
+    return true;
+  };
+  for(let d=.02;d<Math.min(l,.3);d+=.02)if(!clearAt(d))return false;
+  for(let d=.3;d<l;d+=.2)if(!clearAt(d))return false;
+  return clearAt(l);
 }
 
 /** Wedged in a nook: the free spot 0.6 m away (one of 16 directions) that is nearest `toward`, or null. */
@@ -571,31 +571,38 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
     const kiosk=kiosks[0];if(kiosk){goal=distance(actor,kiosk)>2?kiosk:null;speed=goal?Math.min(speed,.9):0;}
   }
   if(actor.model==="person"||animal(actor.model)||actor.firmware==="good"){
-    const stimuli:PerceivedStimulus[]=people.flatMap(player=>{
+    const stimuli:PerceivedStimulus[]=[];
+    for(const player of people){
       // No reaction observes beyond 40 m. Reject distant players before the
       // building-footprint visibility query, which dominates citywide costs.
       const dx=actor.x-player.x,dz=actor.z-player.z;
-      if(dx*dx+dz*dz>1600)return [];
+      if(dx*dx+dz*dz>1600)continue;
       const input=inputs[player.id],seen=!segmentBlocked(world,actor.x,actor.z,player.x,player.z);
-      const observed:PerceivedStimulus[]=[];
       // A glance is at someone standing near; a driver sitting in a stopped car is not one (people walk round it).
       // A glance is brief and does not repeat for GLANCE_COOLDOWN_TICKS: people look at someone
       // standing near, then carry on, instead of freezing round them.
-      if(player.mode==="foot"&&distance(actor,player)<=4&&!(actor.glanced!==undefined&&sim.tick-actor.glanced<GLANCE_COOLDOWN_TICKS))observed.push({sourceId:player.id,kind:"nearby",x:player.x,z:player.z,seen,heard:false});
-      if(input&&(input.actions&Action.horn))observed.push({sourceId:player.id,kind:"horn",x:player.x,z:player.z,seen,heard:true});
+      if(player.mode==="foot"&&distance(actor,player)<=4&&!(actor.glanced!==undefined&&sim.tick-actor.glanced<GLANCE_COOLDOWN_TICKS))stimuli.push({sourceId:player.id,kind:"nearby",x:player.x,z:player.z,seen,heard:false});
+      if(input&&(input.actions&Action.horn))stimuli.push({sourceId:player.id,kind:"horn",x:player.x,z:player.z,seen,heard:true});
       // People and animals step back from a moving car; robots do not (a car bowls them over: impacts.ts).
-      if(player.mode==="vehicle"&&actor.firmware!=="good")observed.push({sourceId:player.id,kind:"vehicle",x:player.x,z:player.z,seen,heard:false,speedMps:Math.abs(player.speed)});
+      if(player.mode==="vehicle"&&actor.firmware!=="good")stimuli.push({sourceId:player.id,kind:"vehicle",x:player.x,z:player.z,seen,heard:false,speedMps:Math.abs(player.speed)});
       for(const emitted of activeCombat(sim)?.events??[])if(emitted.sourceId===player.id){
-        if(emitted.kind==="weapon.water")observed.push({sourceId:player.id,kind:"spray",x:player.x,z:player.z,seen,heard:true});
-        if(emitted.kind==="robot.glance"&&emitted.targetId===actor.id)observed.push({sourceId:player.id,kind:"ping",x:player.x,z:player.z,seen,heard:true});
+        if(emitted.kind==="weapon.water")stimuli.push({sourceId:player.id,kind:"spray",x:player.x,z:player.z,seen,heard:true});
+        if(emitted.kind==="robot.glance"&&emitted.targetId===actor.id)stimuli.push({sourceId:player.id,kind:"ping",x:player.x,z:player.z,seen,heard:true});
       }
-      return observed;
-    });
+    }
     const owner=actor.ownerId?others.find(other=>other.id===actor.ownerId):undefined;
     // A detached or displaced dog holds until the body owner restores its pair safely.
     if(actor.model==="dog"&&(!owner||distance(actor,owner)>4)){speed=0;goal=null;}
     else {
-    const reaction=reactToPerception({actor:{id:actor.id,kind:actor.model==="pigeon"?"pigeon":actor.model==="dog"?"dog":actor.firmware==="good"?"good-robot":"person",x:actor.x,z:actor.z,wet:(effect?.wetUntil??0)>sim.tick,...(actor.rustScale!==undefined?{rustScale:actor.rustScale}:{}),...(actor.level!==undefined?{subtlety:actor.level}:{}),...(actor.child?{child:true}:{}),...(actor.posture?{posture:actor.posture}:{}),...(actor.mobilityAid?{mobilityAid:true}:{}),...(actor.model==="dog"&&actor.ownerId&&others.find(other=>other.id===actor.ownerId)?{leash:{ownerId:actor.ownerId,ownerX:others.find(other=>other.id===actor.ownerId)!.x,ownerZ:others.find(other=>other.id===actor.ownerId)!.z,lengthM:4}}:{})},state:actor.reaction,stimuli,tick:sim.tick,dodgeOverrideActive:false,routineVelocity:{vx:dsin(actor.heading)*speed,vz:-dcos(actor.heading)*speed}});
+    const reaction=reactToPerception({
+      actor:{
+        id:actor.id, kind:actor.model==="pigeon"?"pigeon":actor.model==="dog"?"dog":actor.firmware==="good"?"good-robot":"person",
+        x:actor.x, z:actor.z, wet:(effect?.wetUntil??0)>sim.tick, child:actor.child, posture:actor.posture, mobilityAid:actor.mobilityAid,
+        leash:actor.model==="dog"&&owner?{ownerId:owner.id,ownerX:owner.x,ownerZ:owner.z,lengthM:4}:undefined,
+      },
+      state:actor.reaction, stimuli, tick:sim.tick, dodgeOverrideActive:false,
+      routineVelocity:{vx:dsin(actor.heading)*speed,vz:-dcos(actor.heading)*speed},
+    });
     if(reaction.state.mode==="glance"&&actor.reaction.mode!=="glance")actor.glanced=sim.tick;
     actor.reaction=reaction.state;
     if(reaction.movement.kind==="hold")speed=0;
