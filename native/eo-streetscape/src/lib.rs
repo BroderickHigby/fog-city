@@ -8,7 +8,9 @@
 //! - M3 (`access`, `contract`): S5-S7 driveways, parking lots, roadside zones, and bound `StreetContract`.
 //! - M4 (`heights`, `mesh`, `validate`, `structures_handoff`): S8 unified 3D heights, S9 welded tile meshes + `VertexSemantics`, validator.
 
+pub mod access;
 pub mod blocks;
+pub mod contract;
 pub mod geom2d;
 pub mod hardset;
 pub mod ingest;
