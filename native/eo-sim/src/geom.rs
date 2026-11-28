@@ -61,6 +61,36 @@ pub fn dist_to_polyline(points: &[P2], x: f64, z: f64) -> f64 {
     best
 }
 
+/// Project `p` onto a polyline, returning `(arc_s, signed_left_lateral)`.
+/// Positive lateral is to the left of the polyline's forward direction `(dz, -dx)`.
+pub fn project_arc(points: &[P2], cum: &[f64], p: P2) -> (f64, f64) {
+    let mut best_d2 = f64::INFINITY;
+    let mut best_arc = 0.0;
+    let mut best_lat = 0.0;
+    for (i, w) in points.windows(2).enumerate() {
+        let (a, b) = (w[0], w[1]);
+        let dx = b[0] - a[0];
+        let dz = b[1] - a[1];
+        let len2 = dx * dx + dz * dz;
+        if len2 <= 1e-12 {
+            continue;
+        }
+        let len = len2.sqrt();
+        let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2).clamp(0.0, 1.0);
+        let qx = a[0] + dx * t;
+        let qz = a[1] + dz * t;
+        let rx = p[0] - qx;
+        let rz = p[1] - qz;
+        let d2 = rx * rx + rz * rz;
+        if d2 < best_d2 {
+            best_d2 = d2;
+            best_arc = cum[i] + t * len;
+            best_lat = (rx * dz - rz * dx) / len;
+        }
+    }
+    (best_arc, best_lat)
+}
+
 /// The length of a polyline inside the disc of radius `r` round `c` (each
 /// segment clipped to the circle).
 pub fn length_in_disc(points: &[P2], c: P2, r: f64) -> f64 {

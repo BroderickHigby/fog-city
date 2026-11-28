@@ -329,6 +329,8 @@ pub struct Lane {
     pub split_pockets: Vec<SplitPocket>,
     /// Active 2->1 zipper merge if this lane drops into a continuing lane.
     pub zipper_merge: Option<ZipperMerge>,
+    /// Dropping lanes whose 2->1 zipper merge feeds into this continuing lane.
+    pub incoming_merges: Vec<LaneId>,
 }
 
 #[derive(Clone, Debug)]
@@ -905,6 +907,7 @@ impl Network {
                 shoulder: None,
                 split_pockets: Vec::new(),
                 zipper_merge: None,
+                incoming_merges: Vec::new(),
             };
             let id = if let Some(free) = self.free_lanes.pop() {
                 self.lanes[free as usize] = lane;
@@ -977,6 +980,10 @@ impl Network {
                 merge_end_s: merge.merge_end_s,
                 priority: merge.priority,
             });
+            let inc = &mut self.lanes[continuing_lane as usize].incoming_merges;
+            if !inc.contains(&dropping_lane) {
+                inc.push(dropping_lane);
+            }
         }
         // Node in/out lists for the new lanes, then relink everything touching them.
         let mut touched: Vec<NodeId> = vec![];
@@ -1790,7 +1797,15 @@ impl Network {
 
     pub(crate) fn any_reachable_for_kind(&self, lane: LaneId, arc: f64, kind: u16, length: f64, width: f64) -> bool {
         let from = &self.lanes[lane as usize];
-        from.allows_vehicle(kind, length, width) && from.links.iter().enumerate().any(|(k, link)| {
+        if !from.allows_vehicle(kind, length, width) {
+            return false;
+        }
+        if let Some(zm) = from.zipper_merge {
+            if arc < zm.merge_end_s && self.lanes[zm.continuing_lane as usize].allows_vehicle(kind, length, width) {
+                return true;
+            }
+        }
+        from.links.iter().enumerate().any(|(k, link)| {
             self.lanes[link.to as usize].allows_vehicle(kind, length, width) && self.link_reachable(lane, k, arc)
         })
     }
