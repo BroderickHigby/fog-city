@@ -23,13 +23,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use eo_data::sim_source::TrafficTurn;
+
 use crate::consts::{APPROACH_COMFORT_DECEL, TURN_LATERAL_ACCEL, TURN_RADIUS_MIN};
 use crate::geom::{self, LaneRole, Movement, P2, Plan, SiblingExit};
 use crate::signals::{JunctionInput, SignalJunction};
 use crate::standards::SignalTiming;
 
 mod surface;
-pub use surface::JunctionSurface;
+mod through_bend;
+pub use surface::{JunctionSurface, PavementPatch};
+pub(crate) use surface::{join_ribbon_profile, merge_intervals, sample_ribbon};
 use surface::LaneJunction;
 
 /// Tile edge, metres. Matches the renderer's 256 m terrain/road tiles.
@@ -64,12 +68,16 @@ pub fn node_key(p: P2) -> NodeKey {
     ((p[0] / NODE_TOLERANCE_M).floor() as i64, (p[1] / NODE_TOLERANCE_M).floor() as i64)
 }
 
+fn source_way(key: &str) -> Option<&str> {
+    key.strip_prefix('n')?.split_once(':').map(|(way, _)| way)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ControlKind {
     None,
     Stop { enforced: bool, all_way: bool, hold_s: f64 },
     MappedStop { id: u64, all_way: bool, stop_offset_m: f64, bar_depth_m: f64 },
-    Signal { junction: JunctionId, axis: u8, stop_offset_m: f64, bar_depth_m: f64 },
+    Signal { junction: JunctionId, axis: u8, stop_offset_m: f64, bar_depth_m: f64, drawn: bool },
 }
 
 // ---------------------------------------------------------------- build input
@@ -202,6 +210,10 @@ pub struct NetworkBuild {
     pub lane_carriageway_spans: Vec<(LaneId, Vec<[f64; 2]>)>,
     /// Drawn junction surfaces attached to the start and end of a delivered lane.
     pub lane_junctions: Vec<(LaneId, [Option<Arc<JunctionSurface>>; 2])>,
+    /// Replacement pavement for a lane's source way, indexed in this delivery.
+    pub lane_pavement_patches: Vec<(LaneId, Vec<Arc<PavementPatch>>)>,
+    /// Same-way lane ordinals at the mouths of fitted through bends.
+    pub lane_through_bends: Vec<(LaneId, [Option<std::num::NonZeroU32>; 2])>,
     pub surface_clearance_m: Option<f64>,
     /// What fronts each of `footways` (`--crowd`; `NativeSource::with_frontage`):
     /// empty (every footway's activity zero, the network as before) without a survey.
@@ -257,6 +269,8 @@ pub struct Lane {
     surface: Vec<[f64; 2]>,
     carriageway_spans: Box<[[f64; 2]]>,
     junction_pads: [Option<LaneJunction>; 2],
+    pavement_patches: Box<[Arc<PavementPatch>]>,
+    through_bends: [Option<std::num::NonZeroU32>; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -272,21 +286,49 @@ impl Lane {
     }
 
     pub fn surface_at(&self, arc: f64) -> Option<f64> {
+        if !self.pavement_patches.is_empty() {
+            let (x, z, ..) = geom::at_arc(&self.pts, &self.cum, arc.clamp(0.0, self.length));
+            return self.surface_at_position(arc, [x, z]);
+        }
+        self.original_surface_at(arc)
+    }
+
+    pub(crate) fn pavement_height_at(&self, at: P2) -> Option<f64> {
+        self.pavement_patches.iter().find_map(|patch| patch.height_at(at))
+    }
+
+    pub(crate) fn surface_at_position(&self, arc: f64, at: P2) -> Option<f64> {
+        self.pavement_height_at(at).or_else(|| self.original_surface_at(arc))
+    }
+
+    fn original_surface_at(&self, arc: f64) -> Option<f64> {
         let fallback = self.road_surface_at(arc);
         let arc = arc.clamp(0.0, self.length);
         if self.on_carriageway(arc) {
             return fallback;
         }
-        let mut pads = self.junction_pads.iter().flatten()
-            .filter(|p| p.contains(arc)).peekable();
-        if pads.peek().is_none() {
+        if !self.junction_pads.iter().flatten().any(|pad| pad.contains(arc)) {
             return fallback;
         }
         let (x, z, ..) = geom::at_arc(&self.pts, &self.cum, arc);
-        let reference = fallback.unwrap_or_default();
-        pads.filter_map(|p| p.pad.height_near([x, z], reference))
+        self.junction_height(arc, [x, z], fallback.unwrap_or_default()).or(fallback)
+    }
+
+    fn junction_height(&self, arc: f64, position: P2, reference: f64) -> Option<f64> {
+        // On either side of a drawn ribbon the adjoining junction supplies
+        // its own approach. A large pad at the far end can reach this same
+        // position on a short lane, at a different height.
+        let own = match (self.carriageway_spans.first(), self.carriageway_spans.last()) {
+            (Some(first), _) if arc < first[0] => self.junction_pads[0].as_ref(),
+            (_, Some(last)) if arc > last[1] => self.junction_pads[1].as_ref(),
+            _ => None,
+        };
+        if let Some(y) = own.filter(|pad| pad.contains(arc)).and_then(|pad| pad.pad.height_near(position, reference)) {
+            return Some(y);
+        }
+        self.junction_pads.iter().flatten().filter(|pad| pad.contains(arc))
+            .filter_map(|pad| pad.pad.height_near(position, reference))
             .min_by(|a, b| (a - reference).abs().total_cmp(&(b - reference).abs()))
-            .or(fallback)
     }
 
     pub(crate) fn junction_to(&self, exit: &Self) -> Option<&JunctionSurface> {
@@ -295,8 +337,22 @@ impl Lane {
         Arc::ptr_eq(a, b).then_some(a.as_ref())
     }
 
+    fn through_bend_to(&self, exit: &Self) -> Option<&JunctionSurface> {
+        if self.through_bends[1].is_some_and(|ordinal| exit.through_bends[0] == Some(ordinal)) {
+            self.junction_to(exit)
+        } else {
+            None
+        }
+    }
+
     fn on_carriageway(&self, arc: f64) -> bool {
         self.carriageway_spans.iter().any(|&[lo, hi]| (lo..=hi).contains(&arc))
+    }
+
+    fn drawn_grade_reaches(&self, end: f64) -> bool {
+        self.carriageway_spans.iter().any(|&[lo, hi]| {
+            (lo - NODE_TOLERANCE_M..=hi + NODE_TOLERANCE_M).contains(&end)
+        }) || (self.level == 0 && self.junction_pads.iter().flatten().any(|pad| pad.contains(end)))
     }
 
     fn stitch_junction_grades(&mut self) {
@@ -311,7 +367,7 @@ impl Lane {
                 if self.on_carriageway(arc) { continue; }
                 let (x, z, ..) = geom::at_arc(&self.pts, &self.cum, arc);
                 let reference = self.road_surface_at(arc).unwrap_or_default();
-                if let Some(y) = junction.pad.height_near([x, z], reference) {
+                if let Some(y) = self.junction_height(arc, [x, z], reference) {
                     seams.push([arc, y]);
                 }
             }
@@ -330,14 +386,7 @@ impl Lane {
     }
 
     fn road_surface_at(&self, arc: f64) -> Option<f64> {
-        let first = *self.surface.first()?;
-        let i = self.surface.partition_point(|p| p[0] <= arc);
-        if i == 0 {
-            return Some(first[1]);
-        }
-        let a = self.surface[i - 1];
-        let Some(&b) = self.surface.get(i) else { return Some(a[1]) };
-        Some(a[1] + (b[1] - a[1]) * ((arc - a[0]) / (b[0] - a[0])))
+        surface::profile_height(&self.surface, arc)
     }
 
     pub(crate) fn bend_within(&self, arc: f64, look: f64, length: f64) -> bool {
@@ -500,6 +549,7 @@ pub struct TileContent {
 
 pub struct Network {
     pub timing: SignalTiming,
+    turn_restrictions: Arc<[TrafficTurn]>,
     pub lanes: Vec<Lane>,
     free_lanes: Vec<LaneId>,
     lane_by_key: HashMap<String, LaneId>,
@@ -538,6 +588,7 @@ impl Network {
     pub fn new(timing: SignalTiming) -> Self {
         Network {
             timing,
+            turn_restrictions: Arc::from([]),
             lanes: vec![],
             free_lanes: vec![],
             lane_by_key: HashMap::new(),
@@ -561,6 +612,11 @@ impl Network {
             model_footprints: None,
             kerb_wait_max_s: crate::consts::KERB_WAIT_MAX_S,
         }
+    }
+
+    pub(crate) fn with_turn_restrictions(mut self, turns: Arc<[TrafficTurn]>) -> Self {
+        self.turn_restrictions = turns;
+        self
     }
 
     /// Use cooked model dimensions for the traffic this network admits.
@@ -701,11 +757,12 @@ impl Network {
             let mid = lb.points[lb.points.len() / 2];
             let tile = lb.tile.unwrap_or_else(|| TileKey::of(mid[0], mid[1]));
             let control = match lb.control {
-                ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m } => ControlKind::Signal {
+                ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m, drawn } => ControlKind::Signal {
                     junction: junction_ids[junction as usize],
                     axis,
                     stop_offset_m,
                     bar_depth_m,
+                    drawn,
                 },
                 other => other,
             };
@@ -739,6 +796,8 @@ impl Network {
                 surface: Vec::new(),
                 carriageway_spans: Box::default(),
                 junction_pads: [None, None],
+                pavement_patches: Box::default(),
+                through_bends: [None, None],
             };
             let id = if let Some(free) = self.free_lanes.pop() {
                 self.lanes[free as usize] = lane;
@@ -777,6 +836,12 @@ impl Network {
             let lane = &mut self.lanes[ids[source as usize] as usize];
             lane.junction_pads = pads.map(|pad| pad.and_then(|p| LaneJunction::new(p, &lane.pts, &lane.cum, &lane.carriageway_spans)));
             lane.stitch_junction_grades();
+        }
+        for (source, patches) in build.lane_pavement_patches {
+            self.lanes[ids[source as usize] as usize].pavement_patches = patches.into_boxed_slice();
+        }
+        for (source, bends) in build.lane_through_bends {
+            self.lanes[ids[source as usize] as usize].through_bends = bends;
         }
         // Node in/out lists for the new lanes, then relink everything touching them.
         let mut touched: Vec<NodeId> = vec![];
@@ -944,6 +1009,14 @@ impl Network {
         }
     }
 
+    fn turns_from<'a>(&'a self, lane: &'a Lane) -> impl Iterator<Item = &'a TrafficTurn> {
+        let at = self.nodes[lane.end_node as usize].pos;
+        self.turn_restrictions.iter().filter(move |turn| {
+            (turn.position[0] - at[0]).hypot(turn.position[1] - at[1]) <= NODE_TOLERANCE_M
+                && source_way(&lane.key) == Some(turn.from_way.as_str())
+        })
+    }
+
     fn relink_lane(&mut self, id: LaneId) {
         let lane = &self.lanes[id as usize];
         if !lane.alive {
@@ -962,8 +1035,16 @@ impl Network {
                 v.into_iter().map(|l| (l, None)).collect()
             }
         };
+        let restrictions: Vec<_> = self.turns_from(lane).collect();
+        let signed_continuation = restrictions.iter().any(|turn| turn.only);
         succ.retain(|(l, _)| {
             let exit = &self.lanes[*l as usize];
+            if restrictions.iter().any(|turn| {
+                let named_exit = source_way(&exit.key) == Some(turn.to_way.as_str());
+                named_exit != turn.only
+            }) {
+                return false;
+            }
             let separated = match (self.surface_clearance_m, lane.surface_at(lane.length), exit.surface_at(0.0)) {
                 (Some(clearance), Some(a), Some(b)) => (a - b).abs() >= clearance,
                 _ => false,
@@ -981,7 +1062,7 @@ impl Network {
         let mut links = Vec::with_capacity(succ.len());
         for (k, (to, legal)) in succ.iter().enumerate() {
             let o = &self.lanes[*to as usize];
-            let movement = geom::classify_movement(&lane.pts, &o.pts);
+            let movement = if signed_continuation { Movement::Through } else { geom::classify_movement(&lane.pts, &o.pts) };
             let mut plan = geom::junction_plan(
                 &lane.pts,
                 lane.length,
@@ -993,18 +1074,48 @@ impl Network {
                 self.merge_max_lateral_m,
                 f64::INFINITY,
             );
-            if let Some(p) = plan.as_mut().filter(|p| p.kind == geom::PlanKind::Line && p.drivable()) {
-                if lane.continuous_heading && o.continuous_heading && lane.level == o.level
-                    && lane.pts.last() == o.pts.first()
-                    && lane.surface_at(lane.length) == o.surface_at(0.0)
-                {
+            if signed_continuation && let Some(fitted) = geom::view_area_continuation(&lane.pts, &o.pts, f64::INFINITY) {
+                plan = Some(fitted);
+            } else if movement == Movement::Through && let Some(pavement) = lane.through_bend_to(o)
+                && let Some(bend) = plan.as_ref().and_then(|p| {
+                    through_bend::select(lane, o, p, pavement, self.model_footprints.as_ref().map(|(report, _)| report.as_ref()))
+                })
+            {
+                plan = Some(bend);
+            }
+            if let Some(p) = plan.as_mut().filter(|p| p.kind == geom::PlanKind::Line && p.drivable())
+                && p.arc_len == geom::LEGACY_LINE_MIN_M
+                && lane.continuous_heading && o.continuous_heading
+            {
+                let start = lane.pts[lane.pts.len() - 1];
+                let end = o.pts[0];
+                let approach_y = lane.surface_at(lane.length);
+                let exit_y = o.surface_at(0.0);
+                let same_level = lane.level == o.level;
+                if same_level && start == end && approach_y == exit_y {
                     // Keep the movement and its claims. The aligned lanes already
                     // meet and have no intervening distance to spend at the node.
                     p.arc_len = 0.0;
+                } else if let Some((a, b)) = approach_y.zip(exit_y) {
+                    let distance = geom::hypot(end[0] - start[0], end[1] - start[1]);
+                    let tolerance = crate::native::MOUTH_HEIGHT_MATCH_M;
+                    // Release unused motion only across a measured continuous seam.
+                    // A mismatched height keeps its existing transition profile.
+                    if distance > 0.0 && distance < geom::LEGACY_LINE_MIN_M && (a - b).abs() <= tolerance
+                        && (same_level || (lane.level == 0) != (o.level == 0) && distance <= NODE_TOLERANCE_M
+                            && lane.drawn_grade_reaches(lane.length) && o.drawn_grade_reaches(0.0))
+                        && lane.junction_to(o).is_none_or(|pad| [0.0, 0.5, 1.0].into_iter().all(|fraction| {
+                            let (x, z, _) = p.pose_at(p.arc_len * fraction);
+                            let expected = a + (b - a) * fraction;
+                            pad.height_near([x, z], expected).is_none_or(|y| (y - expected).abs() <= tolerance)
+                        }))
+                    {
+                        p.arc_len = distance;
+                    }
                 }
             }
             let drivable = plan.as_ref().is_none_or(|p| p.drivable());
-            let legal = legal.unwrap_or_else(|| lane.role.allows(movement));
+            let legal = legal.unwrap_or_else(|| signed_continuation || lane.role.allows(movement));
             let weight = if legal { lane.role.route_weight(movement) } else { 0.0 };
             links.push(Link { to: *to, movement, legal, weight, drivable, plan });
         }
@@ -1226,11 +1337,21 @@ impl Network {
         if remaining >= plan.entry_setback - 1e-6 {
             return Some(plan.clone());
         }
+        let o = &self.lanes[k.to as usize];
+        if self.turns_from(l).any(|turn| turn.only) {
+            return geom::view_area_continuation(&l.pts, &o.pts, remaining);
+        }
         let cap = remaining + plan.along_in;
         if !(cap > 0.0) {
             return None;
         }
-        let o = &self.lanes[k.to as usize];
+        if plan.kind == geom::PlanKind::Merge && let Some(pavement) = l.through_bend_to(o)
+            && let Some(ordinary) = geom::corner_fillet(&l.pts, l.length, &o.pts, o.length, f64::INFINITY)
+            && ordinary.kind == geom::PlanKind::Arc
+        {
+            return through_bend::replan(l, o, &ordinary, plan, remaining, pavement,
+                self.model_footprints.as_ref().map(|(report, _)| report.as_ref()));
+        }
         let siblings: Vec<SiblingExit> = l
             .links
             .iter()

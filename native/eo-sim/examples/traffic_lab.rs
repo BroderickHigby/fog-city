@@ -312,9 +312,9 @@ fn record_network(
         let l = &net.lanes[id as usize];
         let (x, z, dx, dz, _) = at_arc(&l.pts, &l.cum, l.length * 0.5);
         let bar = match l.control {
-            ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m } => {
+            ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m, drawn } => {
                 let (x,z,dx,dz,_) = at_arc(&l.pts,&l.cum,l.length-stop_offset_m);
-                json!({"x":x,"z":z,"dx":dx,"dz":dz,"width":l.width,"depth":bar_depth_m,"junction":junction,"axis":axis})
+                json!({"x":x,"z":z,"dx":dx,"dz":dz,"width":l.width,"depth":bar_depth_m,"junction":junction,"axis":axis,"drawn":drawn})
             }
             ControlKind::MappedStop { id, all_way, stop_offset_m, bar_depth_m } => {
                 let (x,z,dx,dz,_) = at_arc(&l.pts,&l.cum,l.length-stop_offset_m);
@@ -998,6 +998,8 @@ mod tests {
         assert_eq!(last["surfaceHeightJumps"], audit.surface_height_jumps);
         assert_eq!(last["crossingsStarted"], audit.crossings_started);
         assert_eq!(last["crossingsCompleted"], audit.crossings_completed);
+        assert_eq!(last["passes"], audit.passes_started);
+        assert_eq!(last["horns"], audit.hazard_horns);
         assert_eq!(last["biggestSurfaceStepM"], audit.biggest_surface_step_m);
         assert_eq!(last["redEntries"], audit.red_entries);
         assert_eq!(last["outsideWalk"], audit.walk_violations);

@@ -317,18 +317,21 @@ fn curved_person_motion<'a>(
             let from = &net.lanes[car.corner_from as usize];
             (-car.corner_s, MovementPose::new(from, lane, plan, car.len))
         })
-    } else if car.claim_node == lane.end_node {
+    } else {
         lane.links.get(car.next as usize).filter(|link| link.drivable).and_then(|link| {
             let plan = link.plan.as_ref()?;
             let to = &net.lanes[link.to as usize];
             let start = lane.length - plan.entry_setback - car.arc;
+            let short_line = plan.is_measured_short_line();
+            if car.claim_node != lane.end_node && !short_line {
+                return None;
+            }
+            let leaves_ray = short_line && (plan.lateral_step > 1e-6 || plan.theta.abs() > 1e-6);
             // A straight seam can still lead directly into a curved lane.
             (lane.level == to.level && (0.0..reach).contains(&start)
-                && (plan.kind != PlanKind::Line || to.bend_within(plan.exit_arc, reach - start, car.len)))
+                && (plan.kind != PlanKind::Line || leaves_ray || to.bend_within(plan.exit_arc, reach - start, car.len)))
                 .then(|| (start, MovementPose::new(lane, to, plan, car.len)))
         })
-    } else {
-        None
     };
     (corner.is_some() || (!car.cornering() && lane.bend_within(car.arc, reach, car.len)))
         .then(move || move |distance: f64| {
@@ -460,7 +463,8 @@ fn adjacent_bend_gap(
 }
 
 struct CornerSurface<'a> {
-    through_exit: Option<&'a Lane>,
+    lanes: [&'a Lane; 2],
+    through_exit: bool,
     plan: &'a Plan,
     ends: [Option<f64>; 2],
     pad: Option<&'a crate::network::JunctionSurface>,
@@ -471,7 +475,8 @@ impl<'a> CornerSurface<'a> {
     fn new(from: &'a Lane, to: &'a Lane, plan: &'a Plan) -> Self {
         let pad = from.junction_to(to);
         Self {
-            through_exit: pad.filter(|_| geom::classify_movement(&from.pts, &to.pts) == Movement::Through).map(|_| to),
+            lanes: [from, to],
+            through_exit: pad.is_some() && geom::classify_movement(&from.pts, &to.pts) == Movement::Through,
             plan,
             ends: [from.surface_at(from.length - plan.entry_setback), to.surface_at(plan.exit_arc)],
             pad,
@@ -488,6 +493,9 @@ impl<'a> CornerSurface<'a> {
     }
 
     fn at(&self, position: P2, fraction: f64) -> Option<f64> {
+        if self.same_level && let Some(y) = self.lanes.iter().find_map(|lane| lane.pavement_height_at(position)) {
+            return Some(y);
+        }
         let fallback = self.fallback(fraction);
         let Some(pad) = self.pad else { return fallback };
         if let Some(y) = pad.height_near(position, fallback.unwrap_or_default()) {
@@ -495,17 +503,19 @@ impl<'a> CornerSurface<'a> {
         }
         let length = self.plan.arc_len;
         let station = fraction * length;
-        if let Some(exit) = self.through_exit {
-            // The straight continuation beyond the pad follows its receiving road.
-            let arc = self.plan.exit_arc - (length - station);
-            if arc >= 0.0 {
-                return exit.surface_at(arc).or(fallback);
-            }
-        }
         let seams = self.plan.junction_grade_seams.get_or_init(|| {
             pad.movement_seams(self.plan, |arc| self.fallback(arc / length).unwrap_or_default())
         });
         let next = seams.partition_point(|knot| knot[0] <= station);
+        if next > 0 && self.through_exit {
+            // Follow the receiving grade once the path has left the pad.
+            // Before reaching it, an offset approach can project to a
+            // positive receiving arc while still on the approach pavement.
+            let arc = self.plan.exit_arc - (length - station);
+            if arc >= 0.0 {
+                return self.lanes[1].surface_at(arc).or(fallback);
+            }
+        }
         let start = next.checked_sub(1).map(|i| seams[i])
             .or_else(|| self.fallback(0.0).map(|y| [0.0, y]));
         let end = seams.get(next).copied()
@@ -945,7 +955,7 @@ impl Fleet {
                 surface.at([x, z], fraction)
             })
         } else {
-            lane.surface_at(car.arc)
+            lane.surface_at_position(car.arc, [x, z])
         };
         self.surface_y[i] = surface.unwrap_or(f64::NAN);
     }
@@ -1144,6 +1154,22 @@ impl Fleet {
                         best = best.min(gap);
                     }
                     return;
+                }
+                // Some paved lane paths cross between routing nodes. Look
+                // ahead on both paths so the yielding driver brakes before
+                // the crossing, while the other body is still approaching.
+                if !c.cornering() && !o.cornering() && o.speed > STALL_SPEED_MS
+                    && lane.end_node != other_lane.end_node && lane.start_node != other_lane.end_node
+                    && lane.end_node != other_lane.start_node && lane.start_node != other_lane.start_node
+                    && priority_yields(c, o)
+                {
+                    let (a, b, _) = lane.vehicle_pose((c.arc + look).min(lane.length), c.len);
+                    let (u, v, _) = other_lane.vehicle_pose((o.arc + other_look).min(other_lane.length), o.len);
+                    if geom::segments_cross([x, z], [a, b], [xs[j], zs[j]], [u, v])
+                        && let Some(gap) = adjacent_bend_gap(lane, c, other_lane, o, body, look, other_look)
+                    {
+                        best = best.min(gap);
+                    }
                 }
                 let Some(gap) = cross_corridor_gap(x, z, yaw, c.len, c.wid, xs[j], zs[j], yaws[j], o.len, o.wid, look) else {
                     return;
@@ -1936,13 +1962,13 @@ impl Fleet {
 
         // Signal / stop control.
         let nose = len / 2.0;
-        let (sig, bar_hold, bar_depth) = match lane.control {
-            ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m } => {
+        let (sig, bar_hold, bar_depth, drawn) = match lane.control {
+            ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m, drawn } => {
                 let a = net.junctions[junction as usize].aspect_at(axis as usize, ctx.time);
-                (Some(a), Some(stop_offset_m + nose), bar_depth_m)
+                (Some(a), Some(stop_offset_m + nose), bar_depth_m, drawn)
             }
-            ControlKind::MappedStop { stop_offset_m, bar_depth_m, .. } => (None, Some(stop_offset_m + nose), bar_depth_m),
-            _ => (None, None, 0.5),
+            ControlKind::MappedStop { stop_offset_m, bar_depth_m, .. } => (None, Some(stop_offset_m + nose), bar_depth_m, false),
+            _ => (None, None, 0.5, false),
         };
         let stop_at = bar_hold.unwrap_or(LEGACY_STOP_LINE + nose);
         let mapped = stops::stop_station(net, c);
@@ -1962,7 +1988,15 @@ impl Fleet {
                 self.stats.stop_sign_stops += 1;
             }
         }
-        let hold_at_line = mapped_hold || ((sig == Some(RED) || sig == Some(YELLOW) || stop_armed) && remaining <= SIGNAL_LOOKAHEAD);
+        // The drawn bar can be well upstream of the junction on a skewed
+        // approach. Include the braking distance to the line in the horizon.
+        let signal_lookahead = if drawn {
+            (stop_at + speed * speed / (2.0 * APPROACH_COMFORT_DECEL) + 2.0).max(SIGNAL_LOOKAHEAD)
+        } else {
+            SIGNAL_LOOKAHEAD
+        };
+        let hold_at_line = mapped_hold
+            || ((matches!(sig, Some(RED | YELLOW)) || stop_armed) && remaining <= signal_lookahead);
         let node_hold = len / 2.0 + 1.8;
         // `junctionHoldFor(edge, car)`: clear of every movement's swept path through the node.
         let geometric_hold = if link.is_some() { lane.hold[kind] } else { 0.0 };
@@ -2049,7 +2083,11 @@ impl Fleet {
             let stop_at = stop_at.max(entry_setback);
             let dist = remaining - stop_at;
             if dist >= 0.0 {
-                let stop_speed = (2.0 * DECEL * dist.max(0.0)).sqrt();
+                let stop_speed = if drawn {
+                    (2.0 * APPROACH_COMFORT_DECEL * (dist - 0.35).max(0.0)).sqrt()
+                } else {
+                    (2.0 * DECEL * dist).sqrt()
+                };
                 target = target.min(if dist < 1.4 { stop_speed.min(0.9) } else { stop_speed });
                 if dist <= 0.35 {
                     target = 0.0;
@@ -2200,8 +2238,9 @@ impl Fleet {
         if let Some(link) = link {
             if remaining - advance <= entry_setback {
                 if (!hold_at_line || committed) && owned {
-                    let lead = (advance - (remaining - entry_setback).max(0.0)).max(0.0);
-                    if self.turn_path_clear(net, i, next as usize) && self.begin_corner(net, i, link.to, lead)
+                    let to_entry = (remaining - entry_setback).max(0.0);
+                    if self.turn_path_clear(net, i, next as usize)
+                        && self.begin_corner(net, i, link.to, to_entry, advance, dt)
                     {
                         if sig == Some(RED) {
                             if committed {
@@ -2299,7 +2338,15 @@ impl Fleet {
         let release = (exit.length - plan.exit_arc).clamp(0.0, len / 2.0 + CLAIM_RELEASE_MARGIN_M);
         let total = plan.arc_len + release;
         let query_radius = total + len * 0.5 + f64::from(PRESENTED_LENGTH[3]) + CROSS_LOOK_MIN;
-        let count = ((total / JUNCTION_SWEEP_STEP_M).ceil() as usize).max(1);
+        // A corner of the body moves farther than its centre on a turn.
+        // Use the outer corner's radius to set the sampling density for
+        // the tail swing, especially on long vehicles.
+        let steps_per_metre = if plan.kind == PlanKind::Arc {
+            (1.0 + len.hypot(wid) / (2.0 * plan.radius)) / JUNCTION_SWEEP_STEP_M
+        } else {
+            1.0 / JUNCTION_SWEEP_STEP_M
+        };
+        let count = ((total * steps_per_metre).ceil() as usize).max(1);
         let mut clear = true;
         grid.query(x0 - query_radius, z0 - query_radius, x0 + query_radius, z0 + query_radius, |j| {
             let j = j as usize;
@@ -2331,16 +2378,14 @@ impl Fleet {
         clear
     }
 
-    /// Limit an approach to the start of an adjacent vehicle's reserved sweep.
+    /// Limit an approach to the start of a nearby vehicle's reserved sweep.
     /// As the holder advances, the space behind its tail becomes available again.
     fn reserved_turn_gap(&self, net: &Network, i: usize) -> f64 {
         let c = &self.cars[i];
         let lane = &net.lanes[c.lane as usize];
         let remaining = lane.length - c.arc;
         let look = cross_lookahead(c.speed).min(remaining);
-        if remaining > lane.hold[c.kind as usize] + look {
-            return f64::INFINITY;
-        }
+        let approach_reach = lane.hold[c.kind as usize] + look;
         let Some(s) = self.slot(lane.end_node) else { return f64::INFINITY };
         let slot = &self.claims[s];
         let node = &net.nodes[lane.end_node as usize];
@@ -2350,17 +2395,25 @@ impl Fleet {
             let o = &self.cars[j];
             let (from, ix) = node.movements[slot.movement[k] as usize];
             let approach = &net.lanes[from as usize];
-            if from == c.lane || lane.level != approach.level || lane.segment != approach.segment
-                || approach.links[ix as usize].movement != Movement::Right
-                || (!o.cornering() && o.lane != from)
-            {
+            let link = &approach.links[ix as usize];
+            if from == c.lane || link.movement != Movement::Right || (!o.cornering() && o.lane != from) {
+                continue;
+            }
+            let exit = &net.lanes[link.to as usize];
+            let alongside = lane.level == approach.level && lane.segment == approach.segment && remaining <= approach_reach;
+            // A long body turning into its receiving road can sweep over
+            // that road's opposing approach, even with a distinct lane.
+            let opposite_exit = lane.level == exit.level && lane.segment == exit.segment;
+            if !alongside && !opposite_exit {
                 continue;
             }
             let progress = if o.cornering() { o.corner_s } else { 0.0 };
-            let plan = if o.cornering() { o.corner_plan(net) } else { approach.links[ix as usize].plan.as_ref() };
+            let plan = if o.cornering() { o.corner_plan(net) } else { link.plan.as_ref() };
             let Some(plan) = plan else { continue };
             let (len, wid) = (o.len, o.wid);
-            let exit = &net.lanes[approach.links[ix as usize].to as usize];
+            if !alongside && remaining > approach_reach + plan.exit_arc + len / 2.0 {
+                continue;
+            }
             let motion = MovementPose::new(approach, exit, plan, len);
             let tail = plan.arc_len - progress;
             let n = ((tail / JUNCTION_SWEEP_STEP_M).ceil() as usize).max(1);
@@ -2420,10 +2473,43 @@ impl Fleet {
         })
     }
 
+    /// Bound movement along a straight join and its receiving lane. The next
+    /// junction's controls and reservation are evaluated on the lane step.
+    fn straight_advance(&self, net: &Network, i: usize, to: LaneId, exit: f64, arc: f64, mut advance: f64) -> f64 {
+        let c = &self.cars[i];
+        let lane = &net.lanes[to as usize];
+        if arc + advance > exit {
+            let nose = c.len / 2.0;
+            let control_hold = match lane.control {
+                ControlKind::Signal { .. } | ControlKind::MappedStop { .. } | ControlKind::Stop { enforced: true, .. } => {
+                    net.stop_offset(to) + nose
+                }
+                _ => 0.0,
+            };
+            let hold = if lane.terminus { nose + 1.8 } else { lane.hold[c.kind as usize] };
+            let setback = lane.links.iter().filter(|link| link.drivable).filter_map(|link| link.plan.as_ref())
+                .fold(hold.max(control_hold), |setback, plan| setback.max(plan.entry_setback));
+            let limit = (lane.length - setback).clamp(exit, lane.length);
+            advance = advance.min((limit - arc).max(0.0));
+        }
+        let start = self.order.partition_point(|e| (e.0 >> 32) < to as u64);
+        for &(key, j) in &self.order[start..] {
+            if key >> 32 != to as u64 {
+                break;
+            }
+            let other = &self.cars[j as usize];
+            if j as usize != i && other.lane == to && other.arc >= arc {
+                let room = other.arc - arc - (c.len + other.len) / 2.0 - MIN_BUMPER_GAP;
+                advance = advance.min(room.max(0.0));
+            }
+        }
+        advance
+    }
+
     /// `beginCorner`: commit to the movement. A corner reached past its
     /// memoised entry is re-planned from where the car stands
     /// (`cornerFilletAt`); one that cannot be re-planned is refused.
-    fn begin_corner(&mut self, net: &Network, i: usize, to: LaneId, lead: f64) -> bool {
+    fn begin_corner(&mut self, net: &Network, i: usize, to: LaneId, to_entry: f64, advance: f64, dt: f64) -> bool {
         let c = &self.cars[i];
         if !net.lanes[to as usize].fits_vehicle(c.len, c.wid) {
             return false;
@@ -2443,17 +2529,23 @@ impl Fleet {
         if replan.is_some() {
             self.stats.late_corners += 1;
         }
+        let plan = replan.as_deref().or(memo);
+        let (arc_len, exit, kind) = plan.map_or((0.5, 0.0, PlanKind::Line), |p| (p.arc_len, p.exit_arc, p.kind));
+        let measured = plan.is_some_and(Plan::is_measured_short_line);
+        let lead = (advance - to_entry).max(0.0);
+        let progress = if measured {
+            self.straight_advance(net, i, to, exit, exit - arc_len, lead)
+        } else if arc_len == 0.0 {
+            lead
+        } else {
+            lead.min(arc_len)
+        };
         let c = &mut self.cars[i];
         c.corner_replan = replan;
-        let (arc_len, exit, kind) = c
-            .corner_replan
-            .as_deref()
-            .or(memo)
-            .map_or((0.5, 0.0, PlanKind::Line), |p| (p.arc_len, p.exit_arc, p.kind));
         c.claim_exit = exit;
         c.corner_from = from;
         c.corner_link = link_index;
-        c.corner_s = if arc_len == 0.0 { lead } else { lead.min(arc_len) };
+        c.corner_s = progress;
         c.lane = to;
         c.arc = exit - (arc_len - c.corner_s);
         c.next = NO_LINK;
@@ -2461,8 +2553,17 @@ impl Fleet {
         c.stop_released = false;
         c.stop_hold = 0.0;
         c.stop_arrival = None;
-        c.travelled += lead;
-        if kind == PlanKind::Line && arc_len <= lead {
+        if measured {
+            let moved = to_entry + progress;
+            c.travelled += moved;
+            if progress < lead {
+                c.speed = c.speed.min(moved / dt);
+                c.braking = true;
+            }
+        } else {
+            c.travelled += lead;
+        }
+        if kind == PlanKind::Line && arc_len <= progress {
             self.finish_corner(net, i);
         }
         true
@@ -2554,6 +2655,14 @@ impl Fleet {
             let room = (pg - PERSON_EMERGENCY_M).max(0.0);
             advance = advance.min(room);
         }
+        if c.corner_plan(net).is_some_and(Plan::is_measured_short_line) {
+            let room = (lg - (c.len + self.leader_len[i]) / 2.0 - MIN_BUMPER_GAP).max(0.0);
+            let clear = self.straight_advance(net, i, c.lane, exit, c.arc, advance.min(room));
+            if clear < advance {
+                advance = clear;
+                speed = speed.min(advance / dt);
+            }
+        }
         let c = &mut self.cars[i];
         c.braking = speed < 0.05 || speed < c.speed;
         c.speed = speed;
@@ -2642,6 +2751,10 @@ fn yields_to(c: &Car, o: &Car) -> bool {
     if c.speed <= 0.5 && o.speed > 0.5 {
         return false;
     }
+    priority_yields(c, o)
+}
+
+fn priority_yields(c: &Car, o: &Car) -> bool {
     let mine = (c.claim_node != NONE) as i32;
     let theirs = (o.claim_node != NONE) as i32;
     if mine != theirs {

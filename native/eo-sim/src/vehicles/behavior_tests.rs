@@ -57,6 +57,178 @@ fn put(fleet: &mut Fleet, net: &Network, rng: &mut Mulberry32, lane: LaneId, arc
 }
 
 #[test]
+fn drivers_yield_where_paved_lanes_cross_between_routing_nodes() {
+    let mut net = Network::new(road(false).timing);
+    let lane = |key: &str, points: Vec<P2>, max_speed| LaneBuild {
+        key: key.into(), segment: key.into(), street: key.into(), highway: "secondary".into(),
+        role: geom::LaneRole::Through, painted_through_mapped: false, width: 3.8125,
+        start_node: points[0], end_node: *points.last().unwrap(), points, max_speed,
+        control: ControlKind::None, outgoing: None, legal: None, tile: None, level: 0,
+    };
+    net.add(NetworkBuild {
+        lanes: vec![
+            lane("bend", vec![[-5.07683, 28.50245], [2.11251, 35.86366], [231.36501, 176.92320]], 7.2),
+            lane("through", vec![[-50.75168, 116.18467], [-9.18918, 62.37217], [32.37332, 8.55967]], 12.0),
+        ],
+        ..Default::default()
+    });
+    let mut rng = Mulberry32::new(1);
+    let mut fleet = Fleet::default();
+    put(&mut fleet, &net, &mut rng, 0, 4.841552, 3.304379);
+    put(&mut fleet, &net, &mut rng, 1, 82.624525, 4.218671);
+    for (i, (len, wid, cap)) in [(4.869338, 2.050000, 6.720406), (4.089998, 2.124918, 12.0)].into_iter().enumerate() {
+        (fleet.cars[i].len, fleet.cars[i].wid, fleet.cars[i].max_speed) = (len, wid, cap);
+        fleet.write_pose(&net, i);
+    }
+    let grid = Grid::new(PERSON_CELL_M);
+    for step in 0..360 {
+        let ctx = StepCtx {
+            net: &net, time: step as f64 * FIXED_STEP_S, seed_int: 1,
+            homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true,
+        };
+        fleet.sense(&net, &[], &[], &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        let body = |i: usize| (fleet.x[i], fleet.z[i], fleet.yaw[i], fleet.cars[i].len, fleet.cars[i].wid);
+        assert_eq!(geom::obb_penetration(body(0), body(1)), 0.0, "bodies touch at step {step}");
+    }
+    assert!(fleet.cars[0].arc > 24.0 && fleet.cars[1].arc > 100.0, "both cars must clear the crossing");
+}
+
+#[test]
+fn a_turn_reserves_space_against_the_receiving_roads_opposing_lane() {
+    let mut net = Network::new(road(false).timing);
+    let lane = |key: &str, segment: &str, points, start_node, end_node| LaneBuild {
+        key: key.into(), segment: segment.into(), street: segment.into(), highway: "secondary".into(),
+        role: geom::LaneRole::Through, painted_through_mapped: false, width: 3.8125,
+        points, start_node, end_node, max_speed: 7.2, control: ControlKind::None,
+        outgoing: None, legal: None, tile: None, level: 0,
+    };
+    let node = [-0.08, 8.62];
+    let far = [-71.0, -157.0];
+    net.add(NetworkBuild {
+        lanes: vec![
+            lane("approach", "cross street", vec![[237.45817, -95.08937], [-1.26292, 7.04824]], [237.0, -95.0], node),
+            lane("exit", "receiving", vec![[1.67270, 7.87267], [-69.30023, -158.45860]], node, far),
+            lane("opposing", "receiving", vec![[-72.80685, -156.96234], [-1.83392, 9.36893]], far, node),
+            lane("continues", "continuation", vec![[-1.83754, 9.37047], [191.31453, 462.03921]], node, [191.0, 462.0]),
+        ],
+        ..Default::default()
+    });
+    let mut rng = Mulberry32::new(1);
+    let mut fleet = Fleet::default();
+    put(&mut fleet, &net, &mut rng, 0, 245.0, 0.0);
+    put(&mut fleet, &net, &mut rng, 2, 159.0, 3.0);
+    for i in 0..2 {
+        fleet.cars[i].kind = 3;
+        (fleet.cars[i].len, fleet.cars[i].wid) = (12.690001, 3.120000);
+        fleet.write_pose(&net, i);
+    }
+    let approach = &net.lanes[0];
+    let turn = approach.links.iter().position(|link| link.to == 1 && link.movement == Movement::Right).unwrap() as u16;
+    let movement = net.movement_index(approach.end_node, 0, turn).unwrap();
+    fleet.take_claim(0, approach.end_node, movement);
+    let gap = fleet.reserved_turn_gap(&net, 1);
+    assert!((0.0..7.0).contains(&gap), "the opposing bus can run into the turn sweep: {gap}");
+    fleet.release_claim(0);
+    assert!(fleet.reserved_turn_gap(&net, 1).is_infinite());
+}
+
+#[test]
+fn a_driver_brakes_for_a_red_bar_far_upstream_of_the_junction() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficLimitLine, TrafficPlan};
+    use crate::native::{NativeSource, tiles_around};
+
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let base = crate::native::load(&paths).unwrap();
+    let make = |id: &str, points| SimRoad {
+        id: id.into(), name: id.into(), highway: "secondary".into(), oneway: Oneway::Forward,
+        lanes: Some(1), maxspeed: "25 mph".into(), sidewalk: "both".into(),
+        bridge: false, tunnel: false, layer: 0, points,
+    };
+    let node = [130.0, 0.0];
+    let roads = vec![make("main", vec![[0.0, 0.0], node, [220.0, 0.0]]),
+        make("cross", vec![[130.0, -100.0], node, [130.0, 100.0]])];
+    let source = NativeSource::new(SimSource { roads, signals: vec![node] }, base.dims, base.timing)
+        .with_traffic_plan(TrafficPlan {
+            limit_lines: vec![TrafficLimitLine {
+                way: "main".into(), junction: node,
+                edges: [[[45.5, 5.0], [45.5, -5.0]], [[45.0, 5.0], [45.0, -5.0]]],
+            }],
+            ..Default::default()
+        });
+    let mut net = Network::new(source.timing.clone());
+    net.add(source.build(&tiles_around(100.0, 0.0, 190.0)));
+    let incoming = net.lane_by_key("nmain:0-forward-1").unwrap();
+    let lane = &net.lanes[incoming as usize];
+    let ControlKind::Signal { junction, axis, stop_offset_m, .. } = lane.control else { panic!("no signal") };
+    assert!(stop_offset_m > SIGNAL_LOOKAHEAD);
+    let bar = lane.length - stop_offset_m;
+    let signal = &net.junctions[junction as usize];
+    let red = (0..signal.cycle_s.ceil() as u32).map(f64::from)
+        .find(|&t| signal.aspect_at(axis as usize, t) == RED).unwrap();
+
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(1);
+    put(&mut fleet, &net, &mut rng, incoming, bar - 15.0, 8.0);
+    let next = lane.links.iter().position(|l| l.movement == Movement::Through).unwrap();
+    fleet.cars[0].next = next as u16;
+    let grid = Grid::new(PERSON_CELL_M);
+    let ctx = StepCtx {
+        net: &net, time: red, seed_int: 1, homing_focus: None,
+        visible: &|_, _| true, landing_clear: &|_| true,
+    };
+    for step in 0..480 {
+        fleet.sense(&net, &[], &[], &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        let car = &fleet.cars[0];
+        assert_eq!(car.lane, incoming);
+        assert!(car.arc + car.len / 2.0 <= bar, "the nose crossed a red bar on step {step}");
+    }
+    let car = &fleet.cars[0];
+    assert!(car.speed <= STALL_SPEED_MS && bar - (car.arc + car.len / 2.0) < 0.5);
+}
+
+#[test]
+fn a_bus_checks_between_sweep_samples_for_a_stopped_van() {
+    let mut net = Network::new(road(false).timing);
+    // The measured approach and receiving lanes from the overlap at tile 0,5,
+    // expressed in the bus's approach frame.
+    let lane = |key: &str, segment: &str, points: Vec<P2>, start_node, end_node| LaneBuild {
+        key: key.into(), segment: segment.into(), street: segment.into(), highway: "secondary".into(),
+        role: geom::LaneRole::Through, painted_through_mapped: false, width: 3.8125,
+        points, start_node, end_node, max_speed: 11.176, control: ControlKind::None,
+        outgoing: None, legal: None, tile: None, level: 0,
+    };
+    let start = [0.0, -84.490846];
+    let junction = [0.0, 0.0];
+    net.add(NetworkBuild {
+        lanes: vec![
+            lane("bus", "approach", vec![start, junction], start, junction),
+            lane("van", "approach", vec![[3.8125, start[1]], [3.8125, 0.0]], start, junction),
+            lane("exit", "receiving", vec![[6.353064, 3.571600], [-114.223611, 3.350713]], junction, [-114.0, 0.0]),
+        ],
+        ..Default::default()
+    });
+    let mut rng = Mulberry32::new(1);
+    let mut fleet = Fleet::default();
+    put(&mut fleet, &net, &mut rng, 0, 70.0, 0.0);
+    put(&mut fleet, &net, &mut rng, 1, 74.765297, 0.0);
+    (fleet.cars[0].len, fleet.cars[0].wid) = (12.690001, 3.120000);
+    (fleet.cars[1].len, fleet.cars[1].wid) = (5.541000, 2.551597);
+    fleet.write_pose(&net, 0);
+    fleet.write_pose(&net, 1);
+    let grid = Grid::new(PERSON_CELL_M);
+    let turn = net.lanes[0].links.iter().position(|link| link.to == 2).unwrap();
+    assert_eq!(net.lanes[0].links[turn].movement, Movement::Right);
+    fleet.sense(&net, &[], &[], &grid, &[]);
+    assert!(!fleet.turn_path_clear(&net, 0, turn));
+
+    fleet.place(&net, 1, 1, 65.0, 0.0);
+    fleet.sense(&net, &[], &[], &grid, &[]);
+    assert!(fleet.turn_path_clear(&net, 0, turn));
+}
+
+#[test]
 fn a_turning_bus_yields_when_its_tail_would_swing_into_a_walker() {
     let mut net = Network::new(road(false).timing);
     let lane = |key: &str, a, b| LaneBuild {
@@ -200,6 +372,102 @@ fn aligned_native_lanes_hand_off_without_holding_the_car_at_the_join() {
     assert!(crossed, "pilot never reached the aligned lane");
 }
 
+fn short_straight_join(gap: f64, receiving_length: f64, receiving_control: ControlKind, exit_height: Option<f64>) -> Network {
+    let mut net = Network::new(road(false).timing);
+    let lane = |key: &str, start, end, start_node, end_node, control| LaneBuild {
+        key: key.into(), segment: key.into(), street: "Through road".into(), highway: "secondary".into(),
+        role: geom::LaneRole::Through, painted_through_mapped: false, width: 4.0,
+        points: vec![[start, 0.0], [end, 0.0]], start_node: [start_node, 0.0], end_node: [end_node, 0.0],
+        max_speed: 8.0, control, outgoing: None, legal: None, tile: None, level: 0,
+    };
+    let receiving_end = gap + receiving_length;
+    let mut lane_surfaces = vec![(0, vec![[0.0, 0.0], [120.0, 0.0]])];
+    if let Some(height) = exit_height {
+        lane_surfaces.push((1, vec![[0.0, height], [receiving_length, height]]));
+    }
+    net.add(NetworkBuild {
+        lanes: vec![
+            lane("approach", -120.0, 0.0, -120.0, 0.0, ControlKind::None),
+            lane("receiving", gap, receiving_end, 0.0, receiving_end.max(0.5), receiving_control),
+            lane("onward", receiving_end + 0.02, 300.0, receiving_end.max(0.5), 300.0, ControlKind::None),
+        ],
+        lane_surfaces,
+        continuous_lane_heading: true,
+        ..Default::default()
+    });
+    net
+}
+
+#[test]
+fn short_straight_join_preserves_travel_on_entry_and_exit() {
+    let net = short_straight_join(0.02, 120.0, ControlKind::None, Some(0.0));
+    let plan = net.lanes[0].links[0].plan.as_ref().unwrap();
+    assert_eq!(plan.kind, PlanKind::Line);
+    assert_eq!(plan.arc_len, 0.02);
+    let grid = Grid::new(PERSON_CELL_M);
+    let ctx = StepCtx {
+        net: &net, time: 0.0, seed_int: 7, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true,
+    };
+    for (approach, finishing_step) in [(0.04, 1), (0.125, 2)] {
+        let mut fleet = Fleet::default();
+        let mut rng = Mulberry32::new(7);
+        put(&mut fleet, &net, &mut rng, 0, net.lanes[0].length - approach, 8.0);
+        fleet.cars[0].pace = 1.0;
+        fleet.cars[0].max_speed = 8.0;
+        for step in 1..=finishing_step {
+            let x = fleet.x[0];
+            let travelled = fleet.cars[0].travelled;
+            fleet.sense(&net, &[], &[], &grid, &[]);
+            fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+            fleet.settle_claims(&net);
+            let car = &fleet.cars[0];
+            let distance = car.speed * FIXED_STEP_S;
+            assert_eq!(car.lane, 1);
+            assert_eq!(car.cornering(), step < finishing_step);
+            assert_eq!(car.claim_node, net.lanes[0].end_node);
+            assert!(car.speed > 7.5);
+            assert!((fleet.x[0] - x - distance).abs() < 1e-9);
+            assert!((car.travelled - travelled - distance).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn short_straight_join_carry_respects_the_next_stop_station() {
+    let net = short_straight_join(0.02, 0.07, ControlKind::MappedStop {
+        id: 1, all_way: true, stop_offset_m: 0.0, bar_depth_m: 0.5,
+    }, Some(0.0));
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(7);
+    put(&mut fleet, &net, &mut rng, 0, net.lanes[0].length - 0.03, 8.0);
+    let grid = Grid::new(PERSON_CELL_M);
+    let ctx = StepCtx {
+        net: &net, time: 0.0, seed_int: 7, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true,
+    };
+    for step in 1..=2 {
+        fleet.sense(&net, &[], &[], &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+        let car = &fleet.cars[0];
+        assert_eq!(car.lane, 1);
+        assert!(!car.cornering());
+        assert_eq!(car.arc, stops::stop_station(&net, car).unwrap());
+        assert_eq!(car.claim_node, net.lanes[0].end_node);
+        assert!(fleet.slot(net.lanes[1].end_node).is_none());
+    }
+    assert_eq!(fleet.cars[0].speed, 0.0);
+}
+
+#[test]
+fn short_straight_join_requires_compatible_measured_heights() {
+    for (gap, height) in [(0.02, Some(0.8)), (0.02, None), (0.0, Some(0.8))] {
+        let net = short_straight_join(gap, 120.0, ControlKind::None, height);
+        let plan = net.lanes[0].links[0].plan.as_ref().unwrap();
+        assert_eq!(plan.kind, PlanKind::Line);
+        assert_eq!(plan.arc_len, geom::LEGACY_LINE_MIN_M);
+    }
+}
+
 #[test]
 fn replacement_reserves_the_incoming_models_dimensions() {
     let simulation_footprints = ["sedan", "taxi", "truck", "bus"].map(|kind| serde_json::json!({
@@ -274,14 +542,14 @@ fn measured_clearance_filters_insertions_and_routes_by_vehicle_dimensions() {
         assert!(fleet.repair_insert(&net, 1, 40.0, 0).is_none());
         assert_eq!(fleet.choose_next(&ctx, 0, &mut rng), alternate as u16);
         fleet.cars[0].next = restricted as u16;
-        assert!(!fleet.begin_corner(&net, 0, 1, 0.1));
+        assert!(!fleet.begin_corner(&net, 0, 1, 0.0, 0.1, FIXED_STEP_S));
         assert_eq!(fleet.cars[0].lane, 0);
     }
     fleet.cars[0].len = 6.0;
     fleet.cars[0].wid = 2.6;
     assert!(!fleet.insert_blocked(&net, 1, 40.0, 0));
     assert!(!fleet.landing_unfit(&net, 1, 40.0, 0, 3.0));
-    assert!(fleet.begin_corner(&net, 0, 1, 0.1));
+    assert!(fleet.begin_corner(&net, 0, 1, 0.0, 0.1, FIXED_STEP_S));
 }
 
 fn stop_junction(controls: [bool; 4]) -> Network {
@@ -473,7 +741,7 @@ fn a_replacement_waits_for_the_receiving_lane_of_an_active_turn() {
     let plan = link.plan.as_ref().unwrap();
     put(&mut fleet, &net, &mut rng, 0, approach.length - plan.entry_setback, 1.0);
     fleet.cars[0].next = ix as u16;
-    assert!(fleet.begin_corner(&net, 0, link.to, 0.0));
+    assert!(fleet.begin_corner(&net, 0, link.to, 0.0, 0.0, FIXED_STEP_S));
     fleet.write_pose(&net, 0);
 
     let (len, wid) = presented(0);
@@ -538,6 +806,7 @@ fn a_lane_joins_both_sides_of_a_gap_in_the_junction_pad() {
 
     let mut net = Network::new(road(false).timing);
     let pad = JunctionSurface::from_drawn(&TrafficJunction {
+        covered_ways: vec![],
         ways: vec![], center: [0.0, 100.0, 0.0],
         triangles: vec![],
         rim: vec![[-10.0, 100.0, -8.0], [10.0, 100.0, -8.0], [2.0, 100.0, 0.0],
@@ -566,6 +835,42 @@ fn a_lane_joins_both_sides_of_a_gap_in_the_junction_pad() {
 }
 
 #[test]
+fn an_overlapping_far_junction_cannot_take_the_near_approach_grade() {
+    use crate::network::JunctionSurface;
+    use eo_data::sim_source::TrafficJunction;
+    use std::sync::Arc;
+
+    let mut net = Network::new(road(false).timing);
+    let pad = |center: [f32; 3], rim| Arc::new(JunctionSurface::from_drawn(&TrafficJunction {
+        covered_ways: vec![],
+        ways: vec![], center, rim, triangles: vec![],
+    }).unwrap());
+    let start = pad([0., 102., 0.], vec![
+        [-2., 102.75, -2.], [8., 99., -2.], [8., 99., 2.], [-2., 102.75, 2.],
+    ]);
+    let end = pad([20., 99., 0.], vec![
+        [2., 99., -2.], [22., 99., -2.], [22., 99., 2.], [2., 99., 2.],
+    ]);
+    net.add(NetworkBuild {
+        lanes: vec![LaneBuild {
+            key: "short".into(), segment: "short".into(), street: "short".into(), highway: "residential".into(),
+            role: geom::LaneRole::Through, painted_through_mapped: false, width: 4.0,
+            points: vec![[0., 0.], [20., 0.]], start_node: [0., 0.], end_node: [20., 0.],
+            max_speed: 10.0, control: ControlKind::None, outgoing: None, legal: None, tile: None, level: 0,
+        }],
+        lane_surfaces: vec![(0, vec![[0., 99.], [8., 99.], [13., 99.], [20., 99.]])],
+        lane_carriageway_spans: vec![(0, vec![[8., 13.]])],
+        lane_junctions: vec![(0, [Some(start), Some(end)])],
+        ..Default::default()
+    });
+    let lane = &net.lanes[0];
+    assert_eq!(lane.surface_at(1.99), Some(101.25375));
+    assert_eq!(lane.surface_at(3.0), Some(100.875));
+    assert_eq!(lane.surface_at(8.0), Some(99.0));
+    assert_eq!(lane.surface_at(15.0), Some(99.0));
+}
+
+#[test]
 fn a_turn_and_its_approaches_share_the_drawn_junction_grade() {
     use crate::network::JunctionSurface;
     use eo_data::sim_source::TrafficJunction;
@@ -581,6 +886,7 @@ fn a_turn_and_its_approaches_share_the_drawn_junction_grade() {
         control: ControlKind::None, outgoing: None, legal: None, tile: None, level: 0,
     };
     let pad = Arc::new(JunctionSurface::from_drawn(&TrafficJunction {
+        covered_ways: vec![],
         ways: vec![], center: [0.0, 100.0, 0.0],
         triangles: vec![],
         rim: vec![[-10.0, 99.0, -10.0], [10.0, 101.0, -10.0], [10.0, 101.0, 10.0], [-10.0, 99.0, 10.0]],
@@ -629,6 +935,7 @@ fn a_turn_and_its_approaches_share_the_drawn_junction_grade() {
 
     let mut narrow = Network::new(net.timing.clone());
     let pad = Arc::new(JunctionSurface::from_drawn(&TrafficJunction {
+        covered_ways: vec![],
         ways: vec![], center: [0.0, 100.0, 0.0],
         triangles: vec![],
         rim: vec![[-3.0, 100.0, -3.0], [3.0, 100.0, -3.0], [3.0, 100.0, 3.0], [-3.0, 100.0, 3.0]],
@@ -654,6 +961,7 @@ fn a_turn_and_its_approaches_share_the_drawn_junction_grade() {
 
     let mut through = Network::new(net.timing.clone());
     let short_pad = Arc::new(JunctionSurface::from_drawn(&TrafficJunction {
+        covered_ways: vec![],
         ways: vec![], center: [0.0, 100.0, 0.0],
         triangles: vec![],
         rim: vec![[-2.0, 100.0, -2.0], [0.25, 100.0, -2.0], [0.25, 100.0, 2.0], [-2.0, 100.0, 2.0]],
@@ -671,6 +979,29 @@ fn a_turn_and_its_approaches_share_the_drawn_junction_grade() {
     assert!(x > 0.25, "the through movement continues beyond the pad");
     let grade = CornerSurface::new(from, to, &plan).at([x, z], outside / plan.arc_len);
     assert!((grade.unwrap() - to.surface_at(plan.exit_arc - 0.12).unwrap()).abs() < 1e-8);
+
+    let mut offset = Network::new(net.timing.clone());
+    let pad = Arc::new(JunctionSurface::from_drawn(&TrafficJunction {
+        covered_ways: vec![],
+        ways: vec![], center: [0.0, 100.0, 0.0], triangles: vec![],
+        rim: vec![[-1.8, 100.0, -2.0], [3.0, 100.0, -2.0], [3.0, 100.0, 8.0], [-1.8, 100.0, 8.0]],
+    }).unwrap());
+    offset.add(NetworkBuild {
+        lanes: vec![lane("in", [-41.64, -39.53], [-1.64, 1.60]), lane("out", [0.0, 0.0], [13.875, 22.375])],
+        lane_surfaces: vec![(0, vec![[0.0, 103.0], [56.0, 103.0]]), (1, vec![[0.0, 98.0], [26.0, 98.0]])],
+        lane_junctions: vec![(0, [None, Some(Arc::clone(&pad))]), (1, [Some(pad), None])],
+        ..Default::default()
+    });
+    let (from, to) = (&offset.lanes[0], &offset.lanes[1]);
+    let plan = geom::corner_fillet(&from.pts, from.length, &to.pts, to.length, 6.0).unwrap();
+    let surface = CornerSurface::new(from, to, &plan);
+    let (x, z, _) = plan.pose_at(0.0);
+    assert!(surface.through_exit);
+    assert!(surface.pad.unwrap().height_near([x, z], 100.0).is_none());
+    assert!(plan.exit_arc >= plan.arc_len);
+    let approach = from.surface_at(from.length - plan.entry_setback).unwrap();
+    assert!((approach - to.surface_at(plan.exit_arc - plan.arc_len).unwrap()).abs() > 0.1);
+    assert_eq!(surface.at([x, z], 0.0), Some(approach));
 }
 
 #[test]

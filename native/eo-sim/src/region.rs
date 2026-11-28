@@ -40,7 +40,7 @@ use crate::geom::{self, js_clamp};
 use crate::grid::Grid;
 use crate::network::{FootwayId, LaneId, Network, TileKey};
 use crate::output::*;
-use crate::pedestrians::{Crowd, LegKind, WalkCtx, Walker};
+use crate::pedestrians::{Crowd, WalkCtx, Walker};
 use crate::rng::Mulberry32;
 use crate::vehicles::{Band, Fleet, StepCtx};
 
@@ -687,13 +687,13 @@ impl Region {
             }
         }
         self.last_focus = Some(focus);
-        // Retire every step beyond the keep radius.
+        // Retire beyond the keep radius after a walker clears the road.
         let keep2 = bubble.keep_radius_m * bubble.keep_radius_m;
         let mut i = self.crowd.walkers.len();
         while i > 0 {
             i -= 1;
             let (dx, dz) = (self.crowd.x[i] - focus[0], self.crowd.z[i] - focus[1]);
-            if dx * dx + dz * dz > keep2 {
+            if dx * dx + dz * dz > keep2 && !self.crowd.walkers[i].crossing() {
                 self.crowd.remove(i);
             }
         }
@@ -836,7 +836,7 @@ impl Region {
         while i > 0 {
             i -= 1;
             let (dx, dz) = (self.crowd.x[i] - focus[0], self.crowd.z[i] - focus[1]);
-            if dx * dx + dz * dz > keep2 {
+            if dx * dx + dz * dz > keep2 && !self.crowd.walkers[i].crossing() {
                 self.crowd.remove(i);
             }
         }
@@ -1092,7 +1092,9 @@ impl Region {
         while i > 0 {
             i -= 1;
             let (x, z) = (self.crowd.x[i], self.crowd.z[i]);
-            if vs.iter().all(|f| (x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > keep2) {
+            if vs.iter().all(|f| (x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > keep2)
+                && (vs.is_empty() || !self.crowd.walkers[i].crossing())
+            {
                 self.crowd.remove(i);
             }
         }
@@ -1359,7 +1361,7 @@ impl Region {
             if w.kerb.is_some() {
                 flags |= FLAG_KERB_WAIT;
             }
-            if w.leg.is_some_and(|l| l.kind == LegKind::Cross) {
+            if w.crossing() {
                 flags |= FLAG_CROSSING;
             }
             if w.ground_speed <= 0.0 {

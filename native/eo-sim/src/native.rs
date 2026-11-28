@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
-use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficDeckLane, TrafficDeckSurface, TrafficPlan, TrafficSection, TrafficStop};
+use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficDeckLane, TrafficDeckSurface, TrafficPlan, TrafficSection, TrafficStop, TrafficTurn};
 
 use crate::consts::{PERSON_CAPSULE_R_M, WALKER_LATERAL_LIMIT_M};
 use crate::geom::{self, LaneRole, P2};
@@ -61,6 +61,7 @@ const APPROACH_MIN_CLOSURE_M: f64 = 5.5;
 
 pub struct NativeSource {
     roads: Vec<SimRoad>,
+    turn_restrictions: Arc<[TrafficTurn]>,
     collapsed_roads: HashMap<String, SimRoad>,
     surveyed_routes: Option<surveyed_routes::Routes>,
     signals: Vec<P2>,
@@ -87,13 +88,15 @@ pub struct NativeSource {
     sections: Option<std::sync::Arc<SectionIndex>>,
     /// Paved cross-sections keyed by the source OSM way, for traffic and walks.
     traffic_sections: HashMap<String, Vec<TrafficSection>>,
+    pavement_patches: HashMap<String, Vec<Arc<PavementPatch>>>,
     walk_gaps: HashMap<String, Vec<walk_gaps::WalkGap>>,
     walk_lane_clearance: Option<walk_gaps::WalkLaneClearance>,
     junctions: junctions::DrawnJunctions,
+    limit_lines: stops::LimitLineIndex,
     stops: stops::StopIndex,
     /// Neighboring one-way carriageways that may cut into a median walk.
     divided_pavement: HashMap<String, DividedPavement>,
-    deck_surfaces: HashMap<String, Vec<Vec<[f64; 3]>>>,
+    deck_surfaces: HashMap<String, Vec<TrafficDeckSurface>>,
     deck_lanes: HashMap<String, Vec<TrafficDeckLane>>,
     passing: bool,
     bend_braking: bool,
@@ -138,7 +141,7 @@ struct DividedPavement {
 const SECTION_MATCH_M: f64 = 3.0;
 /// Registration tolerance at the built structure's mouth, whose asphalt
 /// fan uses f32 vertices and a separate crown from the deck profile.
-const STRUCTURE_MOUTH_MATCH_M: f64 = 0.05;
+pub(crate) const MOUTH_HEIGHT_MATCH_M: f64 = 0.05;
 const SECTION_MATCH_COS: f64 = 0.94;
 /// Maximum change in lateral registration across the samples for a match.
 const SECTION_REGISTER_VARIATION_M: f64 = 0.15;
@@ -732,6 +735,7 @@ struct Seg {
 struct LaneMeta {
     seg: usize,
     end: P2,
+    paint_node: P2,
     reverse: bool,
 }
 
@@ -778,7 +782,7 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None }
     }
 
     pub fn with_model_footprints(mut self, report: std::sync::Arc<crate::vehicle_catalogue::ScaleReport>) -> Self {
@@ -788,7 +792,8 @@ impl NativeSource {
 
     /// Build a network whose vehicle IDs select the same models as the game feed.
     pub fn new_network(&self) -> crate::Network {
-        let net = crate::Network::new(self.timing.clone());
+        let net = crate::Network::new(self.timing.clone())
+            .with_turn_restrictions(self.turn_restrictions.clone());
         match &self.model_footprints {
             Some(report) => net.with_model_footprints(report.clone(), Some(crate::vehicle_catalogue::RENDERED_SEED)),
             None => net,
@@ -814,15 +819,15 @@ impl NativeSource {
     pub fn with_deck_surfaces(mut self, surfaces: Vec<TrafficDeckSurface>) -> Self {
         self.deck_surfaces.clear();
         self.deck_lanes.clear();
-        for surface in surfaces {
+        for mut surface in surfaces {
             if !surface.lanes.is_empty() && surface.lanes.iter().all(|lane| {
                 lane.width.is_finite() && lane.width > 0.0 && lane.points.len() >= 2
                     && lane.points.iter().flatten().all(|v| v.is_finite())
             }) {
-                self.deck_lanes.insert(surface.way.clone(), surface.lanes);
+                self.deck_lanes.insert(surface.way.clone(), std::mem::take(&mut surface.lanes));
             }
             if surface.points.len() >= 2 && surface.points.iter().flatten().all(|v| v.is_finite()) {
-                self.deck_surfaces.entry(surface.way).or_default().push(surface.points);
+                self.deck_surfaces.entry(surface.way.clone()).or_default().push(surface);
             }
         }
         self
@@ -853,13 +858,25 @@ impl NativeSource {
             heights.push((arc, dist, y));
             Some(arc)
         };
-        for sample in deck.into_iter().flatten().flatten() {
-            register(sample);
-        }
         let mut carriageway = Vec::new();
-        let use_carriageway = pads.iter().any(Option::is_some);
+        let mut ribbon_heights = Vec::new();
+        let mut ribbon_spans = Vec::new();
+        let use_carriageway = pads.iter().any(Option::is_some)
+            || deck.is_some_and(|surfaces| surfaces.iter().any(|surface| surface.ribbon.is_some()));
+        for surface in deck.into_iter().flatten() {
+            for sample in &surface.points {
+                register(sample);
+            }
+            if let Some(ribbon) = &surface.ribbon {
+                sample_ribbon(ribbon, points, &cum, &mut ribbon_heights, &mut ribbon_spans);
+            }
+        }
         for section in street.into_iter().flatten() {
-            if !use_carriageway || section.carriageway_spans.is_empty() {
+            let previous_spans = ribbon_spans.len();
+            if let Some(ribbon) = &section.ribbon {
+                sample_ribbon(ribbon, points, &cum, &mut ribbon_heights, &mut ribbon_spans);
+            }
+            if ribbon_spans.len() != previous_spans || !use_carriageway || section.carriageway_spans.is_empty() {
                 for sample in &section.surface {
                     register(sample);
                 }
@@ -880,11 +897,19 @@ impl NativeSource {
         }
         heights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         heights.dedup_by(|a, b| a.0 == b.0);
+        let mut heights: Vec<_> = heights.into_iter().map(|(arc, _, y)| [arc, y]).collect();
+        if !ribbon_spans.is_empty() {
+            let ribbon_spans = merge_intervals(ribbon_spans);
+            heights = join_ribbon_profile(heights, ribbon_heights, &ribbon_spans);
+            if use_carriageway {
+                carriageway.extend(ribbon_spans);
+            }
+        }
         if heights.len() < 2 {
             return Default::default();
         }
         let length = cum[cum.len() - 1];
-        let ends = [heights[0].0, heights[heights.len() - 1].0];
+        let ends = [heights[0][0], heights[heights.len() - 1][0]];
         for (i, end) in [0.0, length].into_iter().enumerate() {
             if (end - ends[i]).abs() <= reach {
                 continue;
@@ -903,7 +928,7 @@ impl NativeSource {
                 return Default::default();
             }
         }
-        (heights.into_iter().map(|(arc, _, y)| [arc, y]).collect(), carriageway)
+        (heights, carriageway)
     }
 
     /// Use the paved cross-sections of the same source ways.
@@ -914,9 +939,20 @@ impl NativeSource {
     pub fn with_traffic_plan(mut self, plan: TrafficPlan) -> Self {
         self.surveyed_routes = None;
         self.traffic_sections.clear();
+        self.pavement_patches.clear();
+        for mut input in plan.pavement_patches {
+            let Some(patch) = PavementPatch::from_drawn(&input.triangles).map(Arc::new) else { continue };
+            input.ways.sort_unstable();
+            input.ways.dedup();
+            for way in input.ways {
+                self.pavement_patches.entry(way).or_default().push(Arc::clone(&patch));
+            }
+        }
         self.walk_gaps.clear();
         let had_pads = self.junctions.has_pads();
-        self.junctions = junctions::DrawnJunctions::new(plan.junctions);
+        let through_bends: HashMap<_, _> = plan.through_bends.into_iter()
+            .map(|bend| (bend.junction.map(f64::to_bits), bend.way)).collect();
+        self.limit_lines = stops::LimitLineIndex::new(plan.limit_lines);
         for mut section in plan.sections {
             section.lanes.sort_by(|a, b| a.lateral.total_cmp(&b.lateral));
             if section.half.is_finite() && section.half > 0.0
@@ -931,6 +967,12 @@ impl NativeSource {
                 self.traffic_sections.entry(section.way.clone()).or_default().push(section);
             }
         }
+        self.junctions = junctions::DrawnJunctions::new(plan.junctions, |pad, ways| {
+            if let Some(way) = through_bends.get(&pad.position.map(f64::to_bits)).filter(|way| ways.contains(way)) {
+                let sections = self.traffic_sections.get(way).map_or(&[][..], Vec::as_slice);
+                pad.register_through_pavement(way.clone(), sections);
+            }
+        });
         self.walk_lane_clearance = walk_gaps::WalkLaneClearance::from_plan(&self.roads, &self.traffic_sections);
         let mut named: HashMap<&str, (Vec<DrawnSection>, Vec<String>)> = HashMap::new();
         for road in self.roads.iter().filter(|r| is_divided_candidate(r)) {
@@ -970,12 +1012,16 @@ impl NativeSource {
     }
 
     fn junction_pad(&self, road: &SimRoad, node: P2, lane_end: P2) -> Option<Arc<JunctionSurface>> {
+        if let Some(pad) = self.junctions.relocated_pad(&road.id, node) {
+            return Some(Arc::clone(pad));
+        }
         let structure = self.level_of(road) != 0 || road.bridge || road.tunnel;
         let deck = self.deck_surfaces.get(&road.id);
         let joins_deck = |pad: &JunctionSurface| {
-            deck.into_iter().flatten().any(|line| {
+            deck.into_iter().flatten().any(|surface| {
+                let line = &surface.points;
                 [line[0], line[line.len() - 1]].into_iter().any(|[x, y, z]| {
-                    pad.height_at_mouth([x, z], y).is_some_and(|h| (h - y).abs() <= STRUCTURE_MOUTH_MATCH_M)
+                    pad.height_at_mouth([x, z], y).is_some_and(|h| (h - y).abs() <= MOUTH_HEIGHT_MATCH_M)
                 })
             })
         };
@@ -989,17 +1035,21 @@ impl NativeSource {
 
     fn paved_registration(&self, sim: &Seg) -> PavedRegistration<'_> {
         let road = &self.roads[sim.road as usize];
-        // Freeway and ramp connectors belong to the structure alignment,
-        // including their at-grade ends.
-        if geom::freeway(&road.highway) || road.bridge || road.tunnel || road.layer != 0 || self.level_of(road) != 0 {
+        // Freeways and separately built ramps belong to the structure
+        // alignment. A link at street level can have its own drawn lanes.
+        if road.highway == "motorway" || road.bridge || road.tunnel || road.layer != 0 || self.level_of(road) != 0 {
             return PavedRegistration::default();
         }
         let Some(candidates) = self.traffic_sections.get(&road.id) else { return PavedRegistration::default() };
+        let street_ramp = road.highway == "motorway_link";
+        if street_ramp && self.deck_surfaces.contains_key(&road.id) {
+            return PavedRegistration::default();
+        }
         let cum = geom::cumulative(&sim.pts);
         let mut samples: Vec<_> = [0.25, 0.5, 0.75].into_iter().filter_map(|fraction| {
             let (x, z, dx, dz, _) = geom::at_arc(&sim.pts, &cum, fraction * cum.last()?);
             let mut closest = None;
-            for section in candidates {
+            for section in candidates.iter().filter(|section| !street_ramp || !section.carriageway_spans.is_empty()) {
                 for edge in section.points.windows(2) {
                     let [a, b] = [edge[0], edge[1]];
                     let ux = b[0] - a[0];
@@ -1042,14 +1092,7 @@ impl NativeSource {
             return registration;
         }
         if samples.iter().any(|(_, m)| (m.lateral - first.lateral).abs() > SECTION_REGISTER_VARIATION_M) {
-            // A constant offset cannot register diverging chords. When
-            // the mapped lanes would reintroduce a lane that the pavement
-            // cannot fit, use the complete drawn one-way lane and keep its
-            // existing routing nodes.
-            if road.oneway == Oneway::Both
-                || first.section.lanes.len() != 1
-                || sim.forward + sim.backward <= 1
-                || first.lane_counts(sim.forward, sim.backward).is_none()
+            if first.lane_counts(sim.forward, sim.backward).is_none()
                 || !samples.iter().all(|(inside, m)| *inside && std::ptr::eq(first.section, m.section))
             {
                 return registration;
@@ -1059,7 +1102,24 @@ impl NativeSource {
             };
             let [p, q] = if first.reversed { [q, p] } else { [p, q] };
             let matching_end = |a: &P2, b: &P2| geom::hypot(a[0] - b[0], a[1] - b[1]) <= SECTION_MATCH_M;
-            if matching_end(a, p) && matching_end(b, q) {
+            let single_lane = road.oneway != Oneway::Both
+                && first.section.lanes.len() == 1
+                && sim.forward + sim.backward > 1
+                && matching_end(a, p) && matching_end(b, q);
+            // Move a complete connector between offset junctions. A piece
+            // of a longer way must stay registered with the adjoining
+            // pieces. Each drawn end identifies a node that still covers
+            // the corresponding mapped end.
+            let on_drawn_node = |mapped: P2, drawn: P2| {
+                let position = drawn.map(|v| f64::from(v as f32));
+                self.junctions.pads(&road.id).is_some_and(|pads| pads.iter().any(|pad| {
+                    pad.position == position && pad.height_near(mapped, 0.0).is_some()
+                }))
+            };
+            if single_lane
+                || (sim.pts == road.points && p != q
+                    && on_drawn_node(sim.nodes[0], *p) && on_drawn_node(sim.nodes[1], *q))
+            {
                 registration.profile = Some(PavedMatch {
                     section: first.section, lateral: 0.0, reversed: first.reversed, drawn_chord: Some([*p, *q]),
                 });
@@ -1147,11 +1207,12 @@ impl NativeSource {
     }
 
     fn index_lane_roads(&mut self) {
-        self.junctions.align_roads(&self.roads, &self.levels);
+        self.junctions.align_roads(&self.roads, &self.levels, &self.traffic_sections);
         self.road_tiles.clear();
         for (i, road) in self.roads.iter().enumerate() {
             let mut tiles = tiles_of_polyline(&road.points);
             if let Some(aligned) = self.junctions.road(&road.id) {
+                tiles.extend(tiles_of_polyline(&aligned.points));
                 tiles.extend(aligned.nodes.iter().map(|p| TileKey::of(p[0], p[1])));
                 tiles.sort_unstable();
                 tiles.dedup();
@@ -1387,8 +1448,21 @@ impl NativeSource {
                         geom::junction_lane_points(centreline, offset, dir_decreasing)
                     };
                     let index = build.lanes.len() as LaneId;
-                    let pads = [self.junction_pad(road, start_node, points[0]),
-                        self.junction_pad(road, end_node, points[points.len() - 1])];
+                    let lane_ends = [points[0], points[points.len() - 1]];
+                    let mut pads = [self.junction_pad(road, start_node, lane_ends[0]),
+                        self.junction_pad(road, end_node, lane_ends[1])];
+                    // The street planner can shift the drawn junction's
+                    // centre away from its source routing node.
+                    let paint_node = pads[1].as_ref().map_or(end_node, |pad| pad.position);
+                    // A source-way seam can lie inside a paved apron.
+                    // Apply that grade after resolving the control's junction.
+                    if self.level_of(road) == 0 && road.layer == 0 && !road.bridge && !road.tunnel {
+                        for (pad, lane_end) in pads.iter_mut().zip(lane_ends) {
+                            if pad.is_none() {
+                                *pad = self.junctions.covering_pad(&road.id, lane_end);
+                            }
+                        }
+                    }
                     let (surface, carriageway) = deck_surface.map_or_else(
                         || self.lane_surface(road, &points, s.half + SECTION_MATCH_M, &pads),
                         |surface| (surface, Vec::new()),
@@ -1399,7 +1473,19 @@ impl NativeSource {
                     if !carriageway.is_empty() {
                         build.lane_carriageway_spans.push((index, carriageway));
                     }
+                    if self.level_of(road) == 0 && road.layer == 0 && !road.bridge && !road.tunnel
+                        && let Some(patches) = self.pavement_patches.get(&road.id)
+                    {
+                        build.lane_pavement_patches.push((index, patches.clone()));
+                    }
                     if pads.iter().any(Option::is_some) {
+                        let bends = pads.each_ref().map(|pad| {
+                            pad.as_ref().filter(|pad| pad.through_way() == Some(road.id.as_str()))
+                                .and(std::num::NonZeroU32::new(k + 1))
+                        });
+                        if bends.iter().any(Option::is_some) {
+                            build.lane_through_bends.push((index, bends));
+                        }
                         build.lane_junctions.push((index, pads));
                     }
                     if let Some((p, span)) = passing {
@@ -1428,7 +1514,7 @@ impl NativeSource {
                         tile: Some(tile),
                         level: self.level_of(road),
                     });
-                    metas.push(LaneMeta { seg: si, end: end_node, reverse: dir_decreasing });
+                    metas.push(LaneMeta { seg: si, end: end_node, paint_node, reverse: dir_decreasing });
                 }
             }
         }
@@ -1557,15 +1643,29 @@ impl NativeSource {
                     let l = approaches[m];
                     let road = &self.roads[segs[metas[l].seg].road as usize];
                     let recorded = geom::parse_posted_speed_mps(&road.maxspeed);
-                    // Bar measured back from the lane's end: the lane ends `end_gap` short of the centre.
-                    let p = &build.lanes[l].points;
-                    let end_gap = geom::hypot(p[p.len() - 1][0] - centre[0], p[p.len() - 1][1] - centre[1]);
-                    let stop_offset = (stop - end_gap).max(0.0);
+                    let lane = &build.lanes[l];
+                    let drawn = (lane.level == 0 && !road.bridge && !road.tunnel)
+                        .then(|| self.limit_lines.on_approach(&road.id, metas[l].paint_node, &lane.points)).flatten();
+                    let (stop_offset, bar_depth) = drawn.unwrap_or_else(|| {
+                        // Without exported paint, place a common bar across the
+                        // approach at the sourced setback from the controller.
+                        let p = &lane.points;
+                        let [a, b] = [p[p.len() - 2], p[p.len() - 1]];
+                        let [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+                        let heading_len = dx.hypot(dz);
+                        let end_gap = if heading_len > 0.0 {
+                            ((centre[0] - b[0]) * dx + (centre[1] - b[1]) * dz) / heading_len
+                        } else {
+                            geom::hypot(centre[0] - b[0], centre[1] - b[1])
+                        };
+                        ((stop - end_gap).max(0.0), self.dims.limit_line_width_m)
+                    });
                     build.lanes[l].control = ControlKind::Signal {
                         junction: junction_index,
                         axis: ai as u8,
                         stop_offset_m: stop_offset,
-                        bar_depth_m: self.dims.limit_line_width_m,
+                        bar_depth_m: bar_depth,
+                        drawn: drawn.is_some(),
                     };
                     crossing = crossing.max(2.0 * half_of(l));
                     ms.push(MemberInput {
@@ -1887,7 +1987,7 @@ impl NativeSource {
         if let Some(routes) = self.active_surveyed_routes() {
             routes.apply(&mut build, &want);
         }
-        if !build.lane_surfaces.is_empty() || !build.lane_junctions.is_empty() {
+        if !build.lane_surfaces.is_empty() || !build.lane_junctions.is_empty() || !build.lane_pavement_patches.is_empty() {
             build.surface_clearance_m = Some(self.dims.surface_clearance_m);
         }
         build
@@ -1918,7 +2018,9 @@ pub fn load(paths: &eo_data::DataPaths) -> Result<NativeSource> {
             Vec::new()
         }
     };
-    Ok(NativeSource::new(SimSource::load(paths)?, dims, timing).with_stops(stops))
+    let mut source = NativeSource::new(SimSource::load(paths)?, dims, timing).with_stops(stops);
+    source.turn_restrictions = TrafficTurn::load()?.into();
+    Ok(source)
 }
 
 /// Keep the resident network to the tiles around the world's foci: build the

@@ -13,6 +13,53 @@ use eo_sim::{Network, World};
 static SOMA: std::sync::LazyLock<[f64; 2]> = std::sync::LazyLock::new(|| eo_data::groundscale::plan([1539.0, -366.0]));
 
 #[test]
+fn a_walker_clears_the_crossing_before_retiring_past_the_keep_radius() {
+    use eo_sim::network::{FootEndBuild, FootwayBuild, NetworkBuild};
+    use eo_sim::pedestrians::{Leg, Walker};
+    use eo_sim::region::People;
+
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let source = native::load(&paths).unwrap();
+    let mut net = Network::new(source.timing);
+    let mut bubble = consts::CrowdBubble::for_level(consts::DEFAULT_PEOPLE_LEVEL);
+    bubble.max_bodies = 0;
+    let from = bubble.keep_radius_m - 1.0;
+    let to = bubble.keep_radius_m + 7.0;
+    let sidewalk = |x: f64| FootwayBuild {
+        points: vec![[x, 0.0], [x, 20.0]], highway: "residential".into(), segment: "street".into(),
+        road_side: 1, normal: [1.0, 0.0], cross_index: [None; 2], original_arc_start: None,
+        node_keys: None, tile: None,
+        ends: std::array::from_fn(|_| FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false }),
+    };
+    net.add(NetworkBuild { footways: vec![sidewalk(from), sidewalk(to)], ..Default::default() });
+    let focus = Focus { x: 0.0, z: 0.0, yaw: 0.0 };
+    let density = CrowdDensity { max_bodies: 0, radius_m: bubble.radius_m, keep_radius_m: bubble.keep_radius_m, ..CrowdDensity::standard(1.0) };
+    for (shared, dense) in [(false, false), (true, false), (false, true)] {
+        let mut cfg = RegionConfig::js_pool(7, 0);
+        cfg.vehicle_pool = 0;
+        cfg.people = People::Bubble(bubble);
+        cfg.crowd = dense.then_some(density);
+        let mut region = Region::new(&net, 0, cfg, focus);
+        region.viewers = shared.then_some(vec![focus]);
+        let mut walker = Walker::new(7, 0, 2.0, 1, 1.0, 0.0, 1, false, 0.0);
+        walker.leg = Some(Leg::new_crossing([from, 0.0], [to, 0.0], 1, 0, 0.0, 1));
+        region.crowd.push(walker);
+        region.crowd.refresh_positions(&net);
+        assert!(region.crowd.x[0] > bubble.keep_radius_m);
+        let dt = consts::FIXED_STEP_S;
+        for step in 1..=480 {
+            if region.crowd.stats.crossings_completed > 0 { break; }
+            region.step(&net, f64::from(step) * dt, dt);
+            assert_eq!(region.crowd.walkers[0].key, 7, "shared {shared}, dense {dense}, step {step}");
+        }
+        assert_eq!(region.crowd.stats.crossings_completed, 1);
+        assert_eq!(region.crowd.walkers[0].footway, 1);
+        region.step(&net, 8.0 + dt, dt);
+        assert!(region.crowd.walkers.is_empty());
+    }
+}
+
+#[test]
 fn a_line_is_clipped_to_the_disc() {
     let r = 150.0;
     assert!((length_in_disc(&[[-500.0, 0.0], [500.0, 0.0]], [0.0, 0.0], r) - 2.0 * r).abs() < 1e-9, "through the centre");
@@ -335,7 +382,7 @@ fn a_divided_road_preserves_sidewalks_and_links_on_each_side_of_a_cut() {
     let section = |road: &SimRoad| TrafficSection {
         way: road.id.clone(), points: road.points.clone(), half, walks: [width; 2], walk_gaps: [vec![], vec![]],
         lanes: vec![TrafficLane { direction: 1, width: 2.0 * half, lateral: 0.0 }],
-        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], carriageway_spans: vec![],
+        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
     };
     let sections = vec![section(&main), section(&opposing)];
     let source = native::NativeSource::new(SimSource { roads: vec![main, opposing], signals: vec![] }, base.dims, base.timing)
@@ -374,7 +421,7 @@ fn painted_sidewalk_gaps_match_both_section_directions_and_keep_the_kerbs() {
     let section = |points, walk_gaps| TrafficSection {
         way: road.id.clone(), points, half, walks: [width; 2], walk_gaps,
         lanes: vec![], shared_bidirectional: false, paint_span: None, paint: vec![],
-        crosses_road: false, surface: vec![], carriageway_spans: vec![],
+        crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
     };
     let sections = vec![
         section(vec![[20.0, 100.0], [70.0, 100.0]], [vec![], vec![[25.0, 50.0]]]),
@@ -420,7 +467,7 @@ fn an_adjacent_motor_lane_cuts_a_walk_without_cutting_transverse_or_elevated_lan
         lanes: if road.id == "street" { vec![] } else {
             vec![TrafficLane { direction: 1, lateral: 0.0, width: half }]
         },
-        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], carriageway_spans: vec![],
+        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
     }).collect();
     let source = native::NativeSource::new(SimSource { roads, signals: vec![] }, base.dims, base.timing)
         .with_traffic_sections(sections);
@@ -466,7 +513,7 @@ fn a_skewed_junction_lane_ends_the_sidewalk_before_its_motor_lanes() {
                 vec![TrafficLane { direction: 1, lateral: 0.0, width: half }]
             } else { vec![] },
             shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false,
-            surface: vec![], carriageway_spans: vec![],
+            surface: vec![], ribbon: None, carriageway_spans: vec![],
         }).collect();
         let source = native::NativeSource::new(SimSource { roads, signals: vec![] }, base.dims.clone(), base.timing.clone())
             .with_traffic_sections(sections);
@@ -515,7 +562,7 @@ fn a_separate_at_grade_lane_cuts_the_sidewalk_only_inside_paved_bounds() {
             vec![TrafficLane { direction: 1, lateral: 0.0, width: half }]
         } else { vec![] },
         shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false,
-        surface: vec![], carriageway_spans: vec![],
+        surface: vec![], ribbon: None, carriageway_spans: vec![],
     }).collect();
     let source = native::NativeSource::new(SimSource { roads, signals: vec![] }, base.dims, base.timing)
         .with_traffic_sections(sections);
@@ -568,7 +615,7 @@ fn a_shared_service_road_does_not_route_walkers_through_a_crossing_motor_lane() 
                     TrafficLane { direction: -1, lateral: width / 2.0, width },
                 ] },
                 shared_bidirectional: shared, paint_span: None, paint: vec![],
-                crosses_road: shared && crosses_road, surface: vec![], carriageway_spans: vec![],
+                crosses_road: shared && crosses_road, surface: vec![], ribbon: None, carriageway_spans: vec![],
             }
         }).collect();
         let levels = if elevated { [("through".into(), 1)].into() } else { Default::default() };
@@ -609,7 +656,7 @@ fn matched_street_sections_only_route_pedestrians_on_drawn_sides() {
             TrafficLane { direction: 1, lateral: -half / 2.0, width: half },
             TrafficLane { direction: -1, lateral: half / 2.0, width: half },
         ],
-        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], carriageway_spans: vec![],
+        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
     };
     let tile = eo_sim::network::TileKey::of(70.0, 100.0);
     let build = |sections| {
@@ -645,7 +692,7 @@ fn adjoining_kerbs_can_consume_the_whole_sidewalk_of_a_short_connector() {
     let sections = roads.iter().map(|road| TrafficSection {
         way: road.id.clone(), points: road.points.clone(), half, walks: [width; 2], walk_gaps: Default::default(),
         lanes: vec![],
-        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], carriageway_spans: vec![],
+        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
     }).collect();
     let source = native::NativeSource::new(SimSource { roads, signals: vec![] }, base.dims, base.timing)
         .with_traffic_sections(sections);

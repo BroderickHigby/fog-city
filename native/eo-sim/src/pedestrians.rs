@@ -57,6 +57,27 @@ pub struct Leg {
     retreating: bool,
 }
 
+impl Leg {
+    /// Construct a direct two-point crossing leg with default origin-kerb retreat state.
+    pub fn new_crossing(from: P2, to: P2, next: FootwayId, next_end: u8, arc: f64, dir: i8) -> Self {
+        let len = geom::hypot(to[0] - from[0], to[1] - from[1]);
+        Self {
+            pts: [from, to, to],
+            n: 2,
+            cum: [0.0, len, len],
+            total: len,
+            kind: LegKind::Cross,
+            next,
+            next_end,
+            arc,
+            dir,
+            origin_arc: 0.0,
+            origin_dir: -dir,
+            retreating: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct KerbWait {
     pub signal: JunctionId,
@@ -194,6 +215,10 @@ pub fn cadence_for_speed(speed: f64) -> f64 {
 }
 
 impl Walker {
+    pub(crate) fn crossing(&self) -> bool {
+        self.leg.is_some_and(|leg| leg.kind == LegKind::Cross)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(key: u32, footway: FootwayId, s: f64, dir: i8, speed: f64, lateral: f64, road_side: i8, group: bool, gait: f64) -> Self {
         Walker {
