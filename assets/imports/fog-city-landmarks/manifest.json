@@ -5,8 +5,8 @@
   "files": [
     {
       "path": "public/models/415-mission.glb",
-      "sha256": "93ceb5b50c2c87c571d22c5f557376fe4b2ab998bd082036d472ed8d9773ef50",
-      "bytes": 540368
+      "sha256": "8143947b61e609e33e5703e4d808e9ccc566aa7ec398d31ab907701207559ea0",
+      "bytes": 540348
     },
     {
       "path": "public/models/600-montgomery.glb",
@@ -128,8 +128,8 @@
     },
     {
       "file": "public/models/415-mission.glb",
-      "bytes": 540368,
-      "sha256": "93ceb5b50c2c87c571d22c5f557376fe4b2ab998bd082036d472ed8d9773ef50"
+      "bytes": 623564,
+      "sha256": "e9b368d4f14355163cfff18df046b018588ba753b1fd35bed4c42f062ec7cc7c"
     },
     {
       "file": "public/models/coit-tower.glb",
@@ -165,6 +165,11 @@
       "file": "public/models/conservatory-of-flowers.glb",
       "bytes": 83748,
       "sha256": "ab0d32882cb4320356ebb14ccfd4dce8ad30c9127d36db8eeedd6c956e452638"
+    },
+    {
+      "file": "public/models/golden-gate-span.glb",
+      "bytes": 681512,
+      "sha256": "59fb8464e847d1b1b0f1ac673ef69cf15c17530a977b27f210c1c7cb950b561b"
     }
   ],
   "archivedSources": [

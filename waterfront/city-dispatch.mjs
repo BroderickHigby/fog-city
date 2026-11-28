@@ -1,0 +1,246 @@
+// A booking begins on the street the cab occupies. Search connected, directed
+// surface streets for a different destination and reserve both loading places.
+import { makePath, pathPoint, projectOnPath } from '../src/sim/roads.ts';
+import { boxBlocked } from '../src/sim/collide.ts';
+import { ODOUL_EDGES, onOdoulDeck, roadGround } from './crossings/streets.mjs';
+import { groundWater } from '../src/sim/world.ts';
+import { CAR } from '../src/sim/car.ts';
+import { makeRoute } from './route.mjs';
+import { guidedCurb, startFare } from './journey.mjs';
+
+// DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
+import districtStarts from './businesses/district-starts.json' with {type:'json'};
+export const cityStarts = {
+  ...Object.fromEntries(districtStarts.map(d=>['district-'+d.id,[d.name+' · '+d.street,d.edge,d.station]])),
+  'chestnut-shops': ['Marina · Chestnut Street restaurants', 'c3980000'],
+  'filbert-crest': ['Russian Hill · Filbert Street', 'c5511000', 8],
+  'lincoln-boulevard': ['Presidio · Lincoln Boulevard', 'c19445000'],
+  mission: ['Mission · Valencia Street', 'c13064000'],
+  'hayes-valley': ['Hayes Valley · Hayes Street', 'c6816000'],
+  'north-beach': ['North Beach · Columbus Avenue', 'c4295000'],
+  'pacific-heights': ['Pacific Heights · Fillmore Street', 'c5552000'],
+  'inner-richmond': ['Inner Richmond · Clement Street', 'c4155000'],
+  castro: ['Castro · Castro Street', 'c3791000'],
+  'inner-sunset': ['Inner Sunset · Irving Street', 'c7285000'],
+};
+export function neighborhoodStart(roads, id) {
+  if (!Object.hasOwn(cityStarts, id)) return null;
+  const [name, edgeId, station] = cityStarts[id];
+  const edge = roads.edges.find((e) => e.id === edgeId);
+  if (!edge) return null;
+  const route = makeRoute({ edges: [{ ...edge, width: edge.widthM }], districts: [{ s: 0, name }] });
+  return { route, s: station ?? route.length * 0.45, name };
+}
+const surfaceKinds = new Set(['arterial', 'collector', 'residential']);
+// The Taylor Street approaches of Macondray and Green include public stairways
+// that are still classified as residential centerlines in the city snapshot.
+const russianHillSteps = new Set(['c8591000', 'c6459000']);
+const key = (x, z) => Math.floor(x / 200) + ',' + Math.floor(z / 200);
+const angle = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+function lottery(id, sequence) {
+  let n = Math.imul(sequence + 1, 2654435761);
+  for (const c of id) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+  n = Math.imul(n ^ (n >>> 16), 2246822507);
+  return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
+}
+export function isDispatchStreet(edge) {
+  return !(
+    !edge.name ||
+    !surfaceKinds.has(edge.kind) ||
+    edge.pedestrian ||
+    edge.gradeSeparated ||
+    (edge.bridge && !ODOUL_EDGES.includes(edge.id)) ||
+    /\b(tunl|tunnel)\b/i.test(edge.name) ||
+    (!edge.oneway && edge.lanes < 2) ||
+    russianHillSteps.has(edge.id) ||
+    edge.widthM < 5 ||
+    edge.points.length < 2
+  );
+}
+
+function heading(a, b) {
+  return Math.atan2(b[0] - a[0], a[1] - b[1]);
+}
+
+export function createCityDispatch(roads, world, parked) {
+  function cabFits(p, includeParked = false) {
+    if (!world) return true;
+    if (groundWater(world, p.x, p.z) && !onOdoulDeck(p.x,p.z)) return false;
+    const y = roadGround(world, p.x, p.z);
+    const box = { x: p.x, z: p.z, heading: p.heading, hl: CAR.halfLength, hw: CAR.halfWidth + 0.12 };
+    const obstacles = includeParked && parked ? parked.nearby({ ...p, y }) : [];
+    return !boxBlocked(world, box, y + 0.22, obstacles, y + CAR.bodyHeight);
+  }
+  const cells = new Map(),
+    exits = new Map();
+  for (const edge of roads.edges) {
+    if (!isDispatchStreet(edge)) continue;
+    const points = edge.points;
+    const path = makePath(
+      points.map((p) => p[0]),
+      points.map((p) => p[1])
+    );
+    if (path.len < 2) continue;
+    const street = { edge, path };
+    for (const forward of edge.oneway ? [true] : [true, false]) {
+      const start = forward ? edge.a : edge.b,
+        end = forward ? edge.b : edge.a;
+      const line = forward ? points : points.slice().reverse();
+      const dir = {
+        street,
+        start,
+        end,
+        line,
+        enter: heading(line[0], line[1]),
+        leave: heading(line.at(-2), line.at(-1)),
+        forward,
+      };
+      if (!exits.has(start)) exits.set(start, []);
+      exits.get(start).push(dir);
+      if (forward) street.forward = dir;
+      else street.reverse = dir;
+    }
+    const slots = new Set();
+    for (let m = 0; m < path.len + 70; m += 70) {
+      const p = pathPoint(path, Math.min(path.len, m));
+      slots.add(key(p.x, p.z));
+    }
+    for (const slot of slots) {
+      if (!cells.has(slot)) cells.set(slot, []);
+      cells.get(slot).push(street);
+    }
+  }
+  function locate(car) {
+    let best = null,
+      score = Infinity;
+    const candidates = new Set();
+    for (const dx of [-200, 0, 200])
+      for (const dz of [-200, 0, 200])
+        for (const street of cells.get(key(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
+    for (const street of candidates) {
+      const p = projectOnPath(street.path, car.x, car.z);
+      if (p.dist > 46) continue;
+      const t = pathPoint(street.path, p.s),
+        bearing = Math.atan2(t.tx, -t.tz);
+      for (const dir of [street.forward, street.reverse]) {
+        if (!dir) continue;
+        const cost = p.dist + 8 * (1 - Math.cos(car.heading - bearing - (dir.forward ? 0 : Math.PI)));
+        if (cost < score) {
+          score = cost;
+          best = { dir, s: dir.forward ? p.s : street.path.len - p.s };
+        }
+      }
+    }
+    return best;
+  }
+  function junctionGap(from, to) {
+    if (from.street === to.street || angle(from.leave, to.enter) > 2.2) return Infinity;
+    return Math.hypot(from.line.at(-1)[0] - to.line[0][0], from.line.at(-1)[1] - to.line[0][1]);
+  }
+  function canContinue(dir, remaining = 180, seen = new Set()) {
+    if (remaining <= 0) return true;
+    if (seen.has(dir.end)) return false;
+    const visited = new Set(seen).add(dir.end);
+    return (exits.get(dir.end) ?? []).some(
+      (next) => junctionGap(dir, next) <= 18 && canContinue(next, remaining - next.street.path.len, visited)
+    );
+  }
+  function booking(car, sequence, canStop, hail, manual, previousNames = []) {
+    const origin = locate(car);
+    if (!origin) return null;
+    const desired = 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
+    const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
+    const open = [first],
+      best = new Map(),
+      candidates = [];
+    while (open.length) {
+      open.sort((a, b) => b.cost - a.cost);
+      const cur = open.pop();
+      if (cur.metres > desired + 850) continue;
+      for (const dir of exits.get(cur.dir.end) ?? []) {
+        const delta = angle(cur.dir.leave, dir.enter);
+        if (dir.street === origin.dir.street) continue;
+        const gap = junctionGap(cur.dir, dir);
+        if (gap > 18) continue;
+        const length = dir.street.path.len,
+          metres = cur.metres + gap + length;
+        const cost = cur.cost + gap + length + 14 * delta;
+        if (cost >= (best.get(dir) ?? Infinity)) continue;
+        best.set(dir, cost);
+        const node = { dir, prev: cur, metres, cost };
+        open.push(node);
+        if (length < 50 || metres - length * 0.5 < 320) continue;
+        const name = dir.street.edge.name;
+        const score =
+          Math.abs(metres - length * 0.5 - desired) * 0.45 +
+          lottery(dir.street.edge.id, sequence) * 420 +
+          (name === origin.dir.street.edge.name ? 260 : 0) +
+          (previousNames.includes(name) ? 450 : 0);
+        candidates.push({ node, score });
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score);
+    for (const { node } of candidates.slice(0, 48)) {
+      if (!canContinue(node.dir)) continue;
+      const segments = [];
+      for (let p = node; p; p = p.prev) {
+        const { street, line } = p.dir,
+          e = street.edge;
+        segments.push({
+          id: e.id,
+          name: e.name,
+          width: e.widthM,
+          lanes: e.lanes,
+          oneway: e.oneway,
+          points: line,
+        });
+      }
+      segments.reverse();
+      const route = makeRoute({ edges: segments, districts: [{ s: 0, name: node.dir.street.edge.name }] });
+      const pos = route.nearest(car.x, car.z);
+      // Check the travel lane against the rendered city's collision geometry before assigning it.
+      let clear = true;
+      for (let at = pos.s; at < route.length; at += 4) {
+        if (!cabFits(route.at(at, route.lane(at)))) {
+          clear = false;
+          break;
+        }
+      }
+      if (!clear) continue;
+      const loading = (p) => {
+        if (onOdoulDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
+        // Reserve a short length of unobstructed curb for the turn in and pull-out.
+        const sin = Math.sin(p.heading),
+          cos = Math.cos(p.heading);
+        if (![-7, -3, 0, 3, 7].every(d => cabFits({ ...p, x: p.x + sin * d, z: p.z - cos * d }, true))) return false;
+        if (!parked || manual) return true;
+        // A free boarding position can still have a parked car in the diagonal approach.
+        const curb = route.nearest(p.x, p.z);
+        for (let along = -34; along <= 16; along += 2) {
+          const at = curb.s + along;
+          const lane = route.lane(at);
+          const blend = along < 0 ? 1 + along / 34 : 1 - along / 16;
+          if (!cabFits(route.at(at, lane + (curb.d - lane) * blend), true)) return false;
+        }
+        return true;
+      };
+      let rider = null;
+      if (hail) {
+        const p = route.nearest(hail.stop.x, hail.stop.z);
+        if (
+          p.s < pos.s - (manual ? 12 : 0) ||
+          p.dist > route.street(p.s).width / 2 + 0.6 ||
+          angle(route.at(p.s).heading, hail.stop.heading) > 0.75 ||
+          !loading(hail.stop)
+        )
+          continue;
+        rider = { ...hail, stop: { ...hail.stop, s: p.s, side: 1 } };
+      }
+      const destination = route.streets.at(-1).s + node.dir.street.path.len * 0.55;
+      const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination);
+      if (fare && route.street(fare.drop.s).id === node.dir.street.edge.id) return { route, fare };
+    }
+    return null;
+  }
+  return { booking };
+}

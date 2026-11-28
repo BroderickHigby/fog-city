@@ -1,0 +1,61 @@
+# Fog City waterfront
+
+Choose a waterfront or inland neighborhood from the start menu, or let the game choose one. **Ride along** books successive local passengers, and **Find a fare** books from the street you are driving on. Each trip follows connected surface streets to a different curb. The dispatch considers one-way directions, room to board, and recent destinations. It uses city geography for the minimap and checks distant sidewalks before sending the cab there. The Ferry Building, Marina, Presidio, Crissy Field and Oracle Park remain available as starting views. The [city fare planner](./city-dispatch.mjs) excludes the Taylor Street stair approaches recorded in the [Macondray Lane historic district survey](https://npgallery.nps.gov/GetAsset/9987094d-30e8-40b0-ac9e-4c8a1701d1b4).
+
+## Play locally
+
+From the checkout root, run `pnpm install` and `pnpm dev`. Open the **/waterfront/** path on the Vite server. To create the portable public game with redistributable music and game textures, use a new output directory.
+
+```sh
+pnpm build:waterfront ./dist-waterfront
+python3 -m http.server 8080 --bind 127.0.0.1 --directory ./dist-waterfront
+```
+
+Open the [standalone waterfront](http://localhost:8080/). Its public assets are regular files. For local photo-study archives and additional locally supplied music, `node waterfront/build.mjs ./dist-waterfront-local` builds the optional local preview and links the checkout’s public directory.
+
+| Control | Action |
+| --- | --- |
+| W / ↑ | Accelerate |
+| S / ↓ | Brake while moving forward, then reverse |
+| A, D / ←, → | Steer |
+| Space | Apply the handbrake for a deliberate drift |
+| J / touch Jump / standard gamepad Y | Jump while grounded |
+| Drag the view / right stick | Look around, then release to recenter |
+| Hold Q / click the left stick | Look behind the cab |
+| H / bottom gamepad face button | Sound the cab horn |
+| C | Switch between the chase camera and bonnet view |
+| V / M | Change the weather / toggle sound |
+| R | Recover the cab on the nearest section of the route |
+| Escape | Open or close the drive menu |
+
+A quick steering-key press makes a small correction. Holding the key winds on lock, and releasing recenters the wheel. Touch steering starts at the thumb’s landing point and centers when released. Drag a little to change lanes or farther for a tight turn. The touch brake uses the service brakes. On a gamepad, steer with the left stick. The right trigger accelerates. The left trigger brakes, then reverses. The right bumper applies the handbrake. Controllers with dual rumble give a short pulse on curb strikes and landings. **Ride along** drives the same simulated cab using throttle, brake and steering. A driving input takes the wheel. Start a taxi fare from the menu and stop at the curb for the rider to board, then let them out at the destination. Restart and recovery are available in the menu.
+
+Add `?perf=1` for frame timings and read-only `window.__waterfront.info()` telemetry. Set the initial `weather` to `morning`, `clear`, `dusk`, `blue-hour`, `night` or `fog`. Switch between **Early morning** and **Night** using the time-of-day selector while a fare is underway. Use `quality=low` for the lighter sky and water. For repeatable starts, try `view=marina`, `view=ballpark`, `view=mission` or `view=hayes-valley`. All seven inland starting streets are listed in the [dispatch planner](./city-dispatch.mjs).
+
+## Driving and art
+
+The cab uses the shared fixed-step vehicle model for steering, wheel slip, weight transfer, grade, walls and vehicle collisions. Four additional unsprung wheel masses meet the waterfront’s 16 cm sidewalk faces. Braking transfers load to the front tires. Cornering loads the outside tires. Turf, sand and soft marsh change grip and rolling resistance under individual tires. If only one side runs onto a soft shoulder, the drag on that side pulls the nose toward it. Each spring supports the chassis and pushes against its wheel. The side of the car that climbs the curb rises first. Under hard braking the left and right wheels can deliver different impulses. With one side on grass, the wheel on pavement can pull the nose toward that side. A front wheel needs contact to turn the car. Rolling tires leave impressions on soft ground and displace surface water on wet pavement.
+
+The chase camera sits 2.06 m above the ground at rest. Speed changes its following distance and field of view. The [cab model](./assets/cab/README.md) includes a hinged curbside rear door. The [driver and rider](./occupants/README.md) follow chassis motion. The same rider walks up, vaults the closed rear door of the convertible or boards the sedan through its open door, settles in the rear seat and gets out at the destination.
+
+Two [historic F-line streetcars](./streetcar/README.md) share the median block in front of the Ferry Building. Their local service uses the city's published alignment and stops. The cars reverse at modeled crossovers on this short section, which lets them stay within the street geometry verified for this build.
+
+Two articulated N Judah trains share the [surface alignment](./metro/route.mjs) from the Embarcadero portal to 4th and King. They stop at Folsom, Brannan, and 2nd and King. The portal is the northern endpoint of the game's surface service. Open the Brannan lookout with `?sight=n-judah`. The real service continues underground and across the city. [SFMTA N Judah](https://www.sfmta.com/routes/n-judah)
+
+The two stunt lots have parked trucks with driveable rear decks. Enter from the low end under power to launch. Use `?view=stunt-lot` for Old Mason Street or `?view=stunt-beach` for Crissy Field East Beach.
+
+Bay FM plays eighteen licensed or original tracks during manual driving and Ride Along. Short DJ segments can identify nearby artwork, then the music returns to full volume. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
+
+Crossings, traffic control locations, street names, buildings, ground and trees come from the SF snapshot. Traffic-light timings, taxi fares, ambient traffic, weather and sound are simulated locally. Asphalt, glass and cab paint use [Poly Haven’s CC0 Venice Sunset HDR](https://polyhaven.com/a/venice_sunset). On wet roads, puddles reflect nearby buildings and lamps. The reflection reduces its resolution and draw distance when frames run long. High and low quality settings share the same street and vehicle physics.
+
+The [Marina cycling path](./marina-trail/README.md) follows SFMTA’s alignment along Marina Boulevard and Mason Street. The [harbor](./harbor/README.md) follows dock traces from public aerial imagery. Use `?sight=gashouse-dock` for a close view of the pedestrian gangway and fuel dock beside Lower Fort Mason. The [coastal ground source notes](./landscape/SOURCES.md) describe the grass, sand and canopy data. The [Presidio source notes](./presidio/README.md) document Mason Street. Other existing data and asset sources are listed in the [project source notes](../docs/data-sources.md).
+
+## Check the drive
+
+```sh
+node --test 'waterfront/**/*.spec-node.mjs' scripts/qa/road-audit.spec-node.mjs
+node waterfront/assets/cab/check-cab.mjs
+pnpm verify
+```
+
+The focused drive includes traffic, signals, a passenger pickup, a drop-off and arrival. Separate cases exercise a diagonal curb strike, a fast landing, momentum transfer into a cone and braking through a turn. The browser remains the check for camera framing, sound and road visibility. Investigate road and building candidates with `node scripts/qa/road-audit.mjs 450`.

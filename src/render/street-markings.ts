@@ -49,6 +49,8 @@ export interface MarkingLeg {
   stopAt: number;
   stopV0: number;
   stopV1: number;
+  /** Individually located continental bars, metres across this leg. */
+  barCentres?: number[];
 }
 
 export interface MarkingJunction {
@@ -59,21 +61,26 @@ export interface MarkingJunction {
   /** Patch outline, world x/z pairs. */
   ring: number[];
   legs: MarkingLeg[];
+  surfaceLifts?: { asphalt: number; paint: number };
 }
 
-type RawLeg = [string, number, number, number, number, number, number, CrosswalkCode, number, number, number, number, number];
+type RawLeg = [string, number, number, number, number, number, number, CrosswalkCode, number, number, number, number, number, number[]?];
 
 /** Decode one record of street-markings.json `junctions`; null when it is malformed. */
 export function decodeJunction(r: unknown): MarkingJunction | null {
-  const o = r as { id?: unknown; x?: unknown; z?: unknown; k?: unknown; ring?: unknown; legs?: unknown };
+  const o = r as { id?: unknown; x?: unknown; z?: unknown; k?: unknown; ring?: unknown; surfaceLifts?: {asphalt?: unknown; paint?: unknown}; legs?: unknown };
   if (!o || typeof o.id !== "string" || typeof o.x !== "number" || typeof o.z !== "number") return null;
   if (!Array.isArray(o.ring) || !Array.isArray(o.legs)) return null;
   const x = o.x, z = o.z;
   const ring = (o.ring as number[]).map((v, i) => v + (i % 2 === 0 ? x : z));
   const legs = (o.legs as RawLeg[]).filter((l) => Array.isArray(l) && l.length >= 13).map((l) => ({
     edge: l[0], ux: l[1], uz: l[2], ox: l[3], oz: l[4], half: l[5], mouth: l[6], style: l[7], from: l[8], to: l[9], stopAt: l[10], stopV0: l[11], stopV1: l[12],
+    ...(Array.isArray(l[13]) && l[13].length && l[13].every(Number.isFinite) ? {barCentres: l[13]} : {}),
   }));
-  return { id: o.id, x, z, kind: typeof o.k === "string" ? o.k : "residential", ring, legs };
+  const lifts = o.surfaceLifts;
+  const surfaceLifts = typeof lifts?.asphalt === "number" && Number.isFinite(lifts.asphalt) && typeof lifts.paint === "number" && Number.isFinite(lifts.paint)
+    ? {asphalt: lifts.asphalt, paint: lifts.paint} : undefined;
+  return { ...(surfaceLifts && {surfaceLifts}), id: o.id, x, z, kind: typeof o.k === "string" ? o.k : "residential", ring, legs };
 }
 
 /** Normal of the ground at (x, z) from central differences. */
@@ -84,9 +91,9 @@ function normalAt(ground: GroundFn, x: number, z: number): [number, number, numb
   return [(-gx * 0.5) / l, 1 / l, (-gz * 0.5) / l];
 }
 
-function vertex(mb: MeshBuilder, ground: GroundFn, x: number, z: number, lift: number, col: RGB): number {
+function vertex(mb: MeshBuilder, ground: GroundFn, x: number, z: number, lift: number, col: RGB, u = 0, w = 0): number {
   const n = normalAt(ground, x, z);
-  return mb.v(x, ground(x, z) + lift, z, n[0], n[1], n[2], col);
+  return mb.v(x, ground(x, z) + lift, z, n[0], n[1], n[2], col, u, w);
 }
 
 /**
@@ -104,9 +111,10 @@ export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
     const k = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / STEP_M));
     for (let s = 0; s < k; s++) pts.push([ax + ((bx - ax) * s) / k, az + ((bz - az) * s) / k]);
   }
-  const c = vertex(mb, ground, j.x, j.z, PATCH_LIFT_M, col);
-  const mid = pts.map(([x, z]) => vertex(mb, ground, (x + j.x) / 2, (z + j.z) / 2, PATCH_LIFT_M, col));
-  const out = pts.map(([x, z]) => vertex(mb, ground, x, z, PATCH_LIFT_M, col));
+  const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
+  const c = vertex(mb, ground, j.x, j.z, lift, col);
+  const mid = pts.map(([x, z]) => vertex(mb, ground, (x + j.x) / 2, (z + j.z) / 2, lift, col));
+  const out = pts.map(([x, z]) => vertex(mb, ground, x, z, lift, col));
   for (let i = 0; i < pts.length; i++) {
     const i1 = (i + 1) % pts.length;
     mb.triFacing(c, mid[i]!, mid[i1]!, 0, 1, 0);
@@ -115,17 +123,22 @@ export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
   }
 }
 
-/** A painted rectangle on leg `l`: t (along the leg, from the node) by v (across it). */
+/**
+ * A painted rectangle on leg `l`: t (along the leg, from the node) by v (across it). The grid is
+ * split at both mid lines so uv = metres to the nearest side and to the nearest end stays linear
+ * in every cell; the worn-paint shader erodes the edges from it (waterfront/city-surfaces/road-paint.js).
+ */
 function quad(mb: MeshBuilder, j: MarkingJunction, l: MarkingLeg, t0: number, t1: number, v0: number, v1: number, ground: GroundFn, col: RGB): void {
-  const nt = Math.max(1, Math.ceil((t1 - t0) / STEP_M));
-  const nv = Math.max(1, Math.ceil((v1 - v0) / STEP_M));
+  const nt = 2 * Math.max(1, Math.ceil((t1 - t0) / (2 * STEP_M)));
+  const nv = 2 * Math.max(1, Math.ceil((v1 - v0) / (2 * STEP_M)));
   const rx = -l.uz, rz = l.ux;
   const base: number[] = [];
   for (let a = 0; a <= nt; a++) {
     const t = t0 + ((t1 - t0) * a) / nt;
     for (let b = 0; b <= nv; b++) {
       const v = v0 + ((v1 - v0) * b) / nv;
-      base.push(vertex(mb, ground, j.x + l.ox + l.ux * t + rx * v, j.z + l.oz + l.uz * t + rz * v, PAINT_LIFT_M, col));
+      base.push(vertex(mb, ground, j.x + l.ox + l.ux * t + rx * v, j.z + l.oz + l.uz * t + rz * v, j.surfaceLifts?.paint ?? PAINT_LIFT_M, col,
+        Math.min(v - v0, v1 - v), Math.min(t - t0, t1 - t)));
     }
   }
   for (let a = 0; a < nt; a++) {
@@ -155,7 +168,7 @@ export function addPaint(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
     const col: RGB = [PAINT_RGB[0] * wear, PAINT_RGB[1] * wear, PAINT_RGB[2] * wear];
     const inner = l.half - GUTTER_M;
     if (l.style === "c" && l.to > l.from) {
-      for (const c of continentalBars(l.half)) quad(mb, j, l, l.from, l.to, c - BAR_M / 2, c + BAR_M / 2, ground, col);
+      for (const c of l.barCentres ?? continentalBars(l.half)) quad(mb, j, l, l.from, l.to, c - BAR_M / 2, c + BAR_M / 2, ground, col);
       crosswalks++;
     } else if (l.style === "s" && l.to > l.from) {
       quad(mb, j, l, l.from, l.from + LINE_M, -inner, inner, ground, col);
@@ -173,7 +186,7 @@ export function addPaint(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
 /** Patch and paint meshes for a set of junctions. */
 export function buildMarkingMeshes(junctions: readonly MarkingJunction[], ground: GroundFn): { patch: MeshData; paint: MeshData; crosswalks: number; stopBars: number } {
   const patch = new MeshBuilder();
-  const paint = new MeshBuilder();
+  const paint = new MeshBuilder({ uv: true });
   let crosswalks = 0, stopBars = 0;
   for (const j of junctions) {
     addPatch(patch, j, ground);

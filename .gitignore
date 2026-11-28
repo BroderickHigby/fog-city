@@ -7,3 +7,14 @@ assets/blender/.renders/
 *.blend1
 .DS_Store
 assets/audio/.cache/
+
+# Local dependencies, private audio and optional photo-study archives
+/node_modules
+/dist-waterfront/
+/waterfront/assets/radio/fog-city-music/
+/public/landmark-studies/*
+!/public/landmark-studies/building-fronts/
+!/public/landmark-studies/city/
+/public/landmark-studies/city/*
+!/public/landmark-studies/city/street-sites.json
+__pycache__/

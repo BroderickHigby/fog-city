@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "node scripts/build-web.ts",
     "build:web": "node scripts/build-web.ts",
+    "build:waterfront": "node waterfront/build.mjs --public-release",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

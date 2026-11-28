@@ -1,0 +1,196 @@
+// Instanced street furniture on the sidewalk strips near the camera: hydrants, litter bins,
+// benches, news racks and bike racks off (and on) the guided route.
+//
+// Placement is street-furniture-plan.mjs, run on the same strip records the game draws and
+// drives on: the route curbs (makeCurbs) and the streamed side-street chunks
+// (createNeighborhoodCurbs). Route strips join the plan chunk by chunk, keyed like the
+// stream (midpoint in a live 64 m chunk), so the furniture follows the curb streaming.
+// Shop doors come from public/tiles/sf/storefronts.json (loaded once, after boot).
+//
+// Models: public/models/street/furniture.json maps a kind to a GLB beside it
+// ({"models": {"bench": "bench.glb", "hydrant": "../hydrant.glb"}}). A kind with no entry,
+// or a file that fails to load, draws a placeholder box with the right footprint. Only
+// listed files are requested, so a missing model never causes a 404.
+// The manifest may also give "lod1" ({kind: file}) and "lodM": items farther than lodM metres draw
+// the lod1 file. Litter bin, bench, news rack and bike rack are the street furniture kit's GLBs
+// (street-furniture-kit/): their ground-contact card is left out here and a *_paint material takes
+// one of six body colours per item. `obstacles` (a list or a function) gives circles {x, z, reach}
+// the plan keeps clear of: the kit's own hand-placed and kit-only props.
+// GLB contract: +Y up, front at -Z, base at y = 0, metres. Each mesh of a GLB becomes one
+// InstancedMesh (its node transform baked in), so a kind costs one draw per part.
+//
+// Culling: per kind, only items within FURNITURE_KINDS[kind].drawM of the camera are
+// written to the instance buffers; the buffers are rewritten when the camera moves 6 m or
+// the strips change.
+//
+// main.js: const furniture = createStreetFurnitureLayer(scene, {routeSegments, stream, roads, streetJson, assetRoot});
+//          furniture.update(camera.position) once a frame. ?furniture=0 turns it off.
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { CHUNK_M } from './neighborhood-curbs.mjs';
+import { FURNITURE_KINDS, planFurniture, hash01 } from './street-furniture-plan.mjs';
+
+const PAINT = ['#ffffff', '#3d6fbd', '#c2392f', '#e6b021', '#3f9658', '#30343a'].map((c) => new T.Color(c));
+const chunkOf = (seg) => Math.floor((seg.a.x + seg.b.x) / 2 / CHUNK_M) + ',' + Math.floor((seg.a.z + seg.b.z) / 2 / CHUNK_M);
+
+function placeholderParts(kind) {
+  const [w, h, d] = FURNITURE_KINDS[kind].size;
+  const geometry = new T.BoxGeometry(w, h, d);
+  geometry.translate(0, h / 2, 0);
+  const material = new T.MeshStandardMaterial({ name: 'furniture-placeholder-' + kind, color: FURNITURE_KINDS[kind].color, roughness: 0.75, metalness: 0 });
+  return [{ geometry, material }];
+}
+
+async function modelParts(url) {
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse((node) => {
+    if (!node.isMesh || node.isSkinnedMesh) return;
+    // The kit's contact card needs a fit to the paving under each instance; this layer has none.
+    if (node.name === 'contact' || node.userData?.contactShadow) return;
+    const all = [].concat(node.material);
+    for (const m of all) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = 8;
+    // A multi-material mesh keeps its groups and its material array in one InstancedMesh.
+    parts.push({ geometry: node.geometry.clone().applyMatrix4(node.matrixWorld), material: node.material, cast: !all.some((m) => m.transparent), paint: all.some((m) => /_paint$/.test(String(m.name))) });
+  });
+  if (!parts.length) throw Error('no meshes in ' + url);
+  return parts;
+}
+
+export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, roads, streetJson, assetRoot = '', shadows = true, obstacles = null } = {}) {
+  const group = new T.Group();
+  group.name = 'street-furniture';
+  scene.add(group);
+  const streets = new Map((roads?.edges ?? []).map((e) => [e.id, { name: e.name, kind: e.kind }]));
+  const routeByChunk = new Map();
+  for (const seg of routeSegments) {
+    const key = chunkOf(seg), list = routeByChunk.get(key);
+    if (list) list.push(seg); else routeByChunk.set(key, [seg]);
+  }
+  const kinds = Object.keys(FURNITURE_KINDS);
+  const meshes = new Map(kinds.map((k) => [k, []]));
+  const far = new Map(kinds.map((k) => [k, []]));   // lod1 parts, for kinds the manifest gives one
+  let lodM = 32;
+  const matrix = new T.Matrix4(), rotation = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1), at = new T.Vector3();
+  let items = [], planKey = '', planMs = 0, frame = 0, dirty = true, doors = null, disposed = false;
+  const last = new T.Vector3(Infinity, 0, Infinity);
+  const sources = Object.fromEntries(kinds.map((k) => [k, 'placeholder']));
+
+  function setParts(kind, parts, store = meshes) {
+    for (const mesh of store.get(kind)) { group.remove(mesh); mesh.dispose(); }
+    store.set(kind, parts.map(({ geometry, material, cast = true, paint = false }, i) => {
+      const mesh = new T.InstancedMesh(geometry, material, 64);
+      mesh.name = 'street-furniture-' + kind + (store === far ? '-lod1' : '') + (parts.length > 1 ? '-' + i : '');
+      mesh.count = 0;
+      mesh.castShadow = shadows && cast && store !== far;
+      mesh.receiveShadow = true;
+      mesh.userData.paint = paint;
+      group.add(mesh);
+      return mesh;
+    }));
+    dirty = true;
+  }
+  for (const kind of kinds) setParts(kind, placeholderParts(kind));
+
+  // Models listed in the manifest replace the boxes as they arrive.
+  fetch(assetRoot + 'models/street/furniture.json')
+    .then((r) => (r.ok ? r.json() : { models: {} }))
+    .catch(() => ({ models: {} }))
+    .then(async ({ models = {}, lod1 = {}, lodM: switchM }) => {
+      if (switchM > 0) lodM = switchM;
+      const href = (file) => new URL(file, new URL(assetRoot + 'models/street/', location.href)).href;
+      for (const kind of kinds) {
+        const file = models[kind];
+        if (!file || disposed) continue;
+        try { setParts(kind, await modelParts(href(file))); sources[kind] = file; }
+        catch (error) { console.warn('street furniture: ' + kind + ' stays a placeholder (' + error.message + ')'); continue; }
+        if (!lod1[kind] || disposed) continue;
+        try { setParts(kind, await modelParts(href(lod1[kind])), far); }
+        catch (error) { console.warn('street furniture: ' + kind + ' has no far model (' + error.message + ')'); }
+      }
+    });
+  streetJson?.('storefronts.json')
+    .then((doc) => { doors = (doc?.storefronts ?? []).map((r) => ({ x: r.x, z: r.z })); planKey = ''; })
+    .catch((error) => console.warn('street furniture: no storefronts (' + error.message + ')'));
+
+  function replan() {
+    const chunks = stream?.liveChunks?.() ?? [];
+    const key = chunks.map((c) => c.key).sort().join(';') + (doors ? '|doors' : '');
+    if (key === planKey) return;
+    planKey = key;
+    const t0 = performance.now();
+    const segments = [];
+    for (const chunk of chunks) {
+      segments.push(...chunk.segments);
+      const route = routeByChunk.get(chunk.key);
+      if (route) segments.push(...route);
+    }
+    if (!chunks.length) segments.push(...routeSegments);
+    // Doors only matter near live strips.
+    let near = null;
+    if (doors && segments.length) {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (const s of segments) { x0 = Math.min(x0, s.a.x); x1 = Math.max(x1, s.a.x); z0 = Math.min(z0, s.a.z); z1 = Math.max(z1, s.a.z); }
+      near = doors.filter((d) => d.x > x0 - 12 && d.x < x1 + 12 && d.z > z0 - 12 && d.z < z1 + 12);
+    }
+    items = planFurniture(segments, { street: (id) => streets.get(id), doors: near, obstacles: typeof obstacles === 'function' ? obstacles() : obstacles }).items;
+    planMs = performance.now() - t0;
+    dirty = true;
+  }
+
+  function write(position) {
+    const visible = new Map(kinds.map((k) => [k, []]));
+    for (const item of items) {
+      const r = FURNITURE_KINDS[item.kind].drawM;
+      if ((item.x - position.x) ** 2 + (item.z - position.z) ** 2 < r * r) visible.get(item.kind).push(item);
+    }
+    for (const kind of kinds) {
+      const all = visible.get(kind), split = far.get(kind).length > 0;
+      const isNear = (item) => (item.x - position.x) ** 2 + (item.z - position.z) ** 2 < lodM * lodM;
+      for (const [parts, list] of [[meshes.get(kind), split ? all.filter(isNear) : all], [far.get(kind), split ? all.filter((item) => !isNear(item)) : []]]) parts.forEach((mesh, i) => {
+        let target = mesh;
+        if (list.length > mesh.instanceMatrix.count) {
+          target = new T.InstancedMesh(mesh.geometry, mesh.material, Math.ceil(list.length * 1.5));
+          target.name = mesh.name; target.castShadow = mesh.castShadow; target.receiveShadow = true; target.userData.paint = mesh.userData.paint;
+          group.remove(mesh); mesh.dispose(); group.add(target); parts[i] = target;
+        }
+        list.forEach((item, n) => {
+          rotation.setFromAxisAngle(up, item.yaw);
+          matrix.compose(at.set(item.x, item.y, item.z), rotation, one);
+          target.setMatrixAt(n, matrix);
+          if (target.userData.paint) target.setColorAt(n, PAINT[Math.floor(hash01(item.key) * PAINT.length)]);
+        });
+        target.count = list.length;
+        target.instanceMatrix.needsUpdate = true;
+        if (target.instanceColor) target.instanceColor.needsUpdate = true;
+        target.computeBoundingSphere();
+      });
+    }
+    last.copy(position);
+    dirty = false;
+  }
+
+  return {
+    group,
+    update(position) {
+      if (disposed) return;
+      if (frame++ % 15 === 0) replan();
+      if (dirty || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 36) write(position);
+    },
+    /** The current plan (all items near live strips) and what is drawn. */
+    stats() {
+      const drawn = Object.fromEntries(kinds.map((k) => [k, meshes.get(k)[0]?.count ?? 0]));
+      const planned = Object.fromEntries(kinds.map((k) => [k, items.filter((i) => i.kind === k).length]));
+      return { planned, drawn, sources: { ...sources }, parts: Object.fromEntries(kinds.map((k) => [k, meshes.get(k).length])), planMs: Math.round(planMs * 10) / 10 };
+    },
+    items: () => items,
+    dispose() {
+      disposed = true;
+      for (const store of [meshes, far]) for (const list of store.values()) for (const mesh of list) mesh.dispose();
+      scene.remove(group);
+    },
+  };
+}

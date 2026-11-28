@@ -10,21 +10,44 @@ export const FOLIAGE_NEAR_LIMIT = 192;
 export const FOLIAGE_FAR_LIMIT = 4096;
 export const FOLIAGE_NEAR_M = 110;
 export const FOLIAGE_FAR_M = 700;
+/** Species given crown sets with a hero level (setCrowns) draw it for the nearest trees. */
+export const FOLIAGE_HERO_M = 40;
+export const FOLIAGE_HERO_LIMIT = 16;
+/** A tree keeps its level until it is this far past a switch distance (no flicker at 40 m and 110 m). */
+export const FOLIAGE_LEVEL_HOLD_M = 8;
 const REPICK_M = 12;
 const ALPHA_CUTOFF = 0.42;
 const LEAVES_PER_SPRAY = 30;
 /**
  * Leaf cards per crown, near and far. The far tier draws up to FOLIAGE_FAR_LIMIT trees (the
  * street-tree data fills it: about 4,000 within 1.4 km of the Ferry Building), so a far tree is
- * a capless trunk, the opaque core and a few large cards: about 60 triangles, not 226.
+ * a capless trunk, a pair of limbs and a few large sprays, about 60 triangles in total.
  */
 export const NEAR_CARDS = 196;
 export const FAR_CARDS = 22;
 export type Species = 0 | 1;
-interface Placement { matrix: THREE.Matrix4; x: number; z: number; species: Species; tint: THREE.Color }
+export type StreetCrownForm = 3 | 4;
+export type PlacementSpecies = Species | 2 | StreetCrownForm | 5;
+/** Crown diameter at the 6.6 m reference height; placements can fit either axis to the street. */
+export const STREET_CROWN_DIAMETER = { 3: 4.2, 4: 5.5 } as const;
+interface Placement { measuredAxes?: boolean; matrix: THREE.Matrix4; x: number; z: number; species: PlacementSpecies; tint: THREE.Color }
 interface TileTrees { placements: Placement[]; originals: Array<{ mesh: THREE.InstancedMesh; visible: boolean }> }
 interface Tier { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; capacity: number }
-interface Prototype { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry }
+export interface Prototype { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry }
+/** One look for a species: geometry per variant and level, plus the maps its materials use. */
+export interface CrownSet {
+  /** Trees of the species pick a variant by position, so neighbours differ. hero is optional. */
+  variants: Array<{ near: Prototype; far: Prototype; hero?: Prototype; barkMap?: THREE.Texture; barkNormalMap?: THREE.Texture;
+    /** Tree heights (m) this variant suits, [min, max]. A sapling form never stands on an 18 m row. */
+    heights?: [number, number];
+    /** Horizontal scale for rows with measured crown axes: species reference diameter / this variant's own. */
+    widthScale?: number }>;
+  leafMap?: THREE.Texture; leafNormalMap?: THREE.Texture; barkMap?: THREE.Texture; barkNormalMap?: THREE.Texture;
+  /** The leaf geometry already holds a front and a back face per card (GLB trees): draw it single-sided. */
+  frontAndBackFaces?: boolean;
+  /** Hero and near crowns cast shadows (the far level never does). */
+  castShadow?: boolean;
+}
 
 function rng(seed: number): () => number {
   let n = seed >>> 0;
@@ -138,9 +161,72 @@ function combine(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
+/** Street-side ginkgo/pear and spreading evergreen habits. Both distance
+ * tiers follow the same branch lobes. Individual sprays retain their aspect
+ * as they wrap the crown, including at the top and below the outer limbs. */
+function streetCrownPrototype(form: StreetCrownForm, far: boolean): Prototype {
+  const upright = form === 3, radius = STREET_CROWN_DIAMETER[form] / 2;
+  const random = rng(0x48a8 + form * 199), golden = Math.PI * (3 - Math.sqrt(5));
+  const crownY = upright ? 4.59 : 4.51, vertical = upright ? 1.84 : 1.63;
+  const bark: THREE.BufferGeometry[] = [], leaves: THREE.BufferGeometry[] = [];
+  const root = new THREE.Vector3(0, -.08, 0), fork = new THREE.Vector3(.03, upright ? 2.45 : 2.16, .04);
+  const leader = new THREE.Vector3(radius*.09, crownY+vertical*.86, -radius*.04);
+  bark.push(branch(root, fork, upright ? .13 : .19, .092, far ? 4 : 9, true));
+  bark.push(branch(fork, leader, .094, .017, far ? 3 : 7, true));
+  for (let i = 0; i < (far ? 1 : 9); i++) {
+    const angle = i*golden+.38, level = (i+.5)/9;
+    const spread = radius*(upright ? .74 : .88)*(1-.36*level);
+    const start = fork.clone().lerp(leader,level*.71);
+    const knee = new THREE.Vector3(Math.cos(angle)*spread*.46,start.y+.53,Math.sin(angle)*spread*.46);
+    const tip = new THREE.Vector3(Math.cos(angle+.12)*spread,crownY + (level-.56)*vertical,Math.sin(angle+.12)*spread);
+    bark.push(branch(start,far ? tip : knee, .071*(1-.55*level), far ? .011 : .041, far ? 3 : 6, true));
+    if (!far) {
+      bark.push(branch(knee,tip,.043,.012,5,true));
+      const twig = tip.clone().add(new THREE.Vector3(-Math.sin(angle)*.30,.43,Math.cos(angle)*.30));
+      bark.push(branch(knee,twig,.027,.007,4,true));
+    }
+  }
+
+  const count = far ? FAR_CARDS : NEAR_CARDS;
+  const up = new THREE.Vector3(0,0,1);
+  for (let i = 0; i < count; i++) {
+    const v = -1 + 2*(i+.5)/count, ring = Math.sqrt(1-v*v);
+    const a = golden*i + (random()-.5)*.28;
+    const lobe = 1 + .12*Math.sin(3*a + v*4) + .07*Math.cos(5*a - v*3);
+    const spread = radius * ring * lobe * (upright ? 1 - .14*v : 1 - .06*v);
+    const x = Math.cos(a)*spread + .11*v, z = Math.sin(a)*spread - .09*v;
+    const y = crownY + v*vertical + .14*Math.sin(3*a+v)*ring;
+    const size = far ? 1.66+random()*.33 : .64+random()*.38;
+    const spray = new THREE.PlaneGeometry(size,size*(.91+.22*random()));
+    const n = new THREE.Vector3(x/radius,v*1.2,z/radius).normalize();
+    const aim = n.clone().add(new THREE.Vector3((random()-.5)*.9,(random()-.5)*.55,(random()-.5)*.9)).normalize();
+    spray.rotateZ((random()-.5)*1.55);
+    spray.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,aim));
+    spray.translate(x,y,z);
+    const normals = spray.getAttribute("normal");
+    for (let j = 0; j < normals.count; j++) normals.setXYZ(j,n.x,n.y,n.z);
+    const shade = (.74+.22*random())*(.81+.19*(v+1)/2);
+    leaves.push(colorGeometry(spray,new THREE.Color(upright ? 0xc1ce99 : 0xa3be9b),shade));
+  }
+  const result = { bark:combine(bark), leaves:combine(leaves) };
+  let reach=0, top=0;
+  for (const geometry of [result.bark,result.leaves]) {
+    const p = geometry.getAttribute("position");
+    for (let i=0;i<p.count;i++) {
+      reach=Math.max(reach,Math.hypot(p.getX(i),p.getZ(i))); top=Math.max(top,p.getY(i));
+    }
+  }
+  for (const geometry of [result.bark,result.leaves]) {
+    geometry.scale(radius/reach,6.6/top,radius/reach);
+    geometry.computeBoundingSphere(); geometry.computeBoundingBox();
+  }
+  return result;
+}
+
 /** A tree keeps the original placement height, while its crown grows from visible limbs/twigs.
  * No opaque inner ellipsoid fills the gaps: light and sky can reach between leaf sprays. */
-export function createFoliagePrototype(species: Species, far: boolean): Prototype {
+export function createFoliagePrototype(species: Species, far: boolean, form?: StreetCrownForm): Prototype {
+  if (form) return streetCrownPrototype(form, far);
   const random = rng(0x7100 + species * 391);
   const bark: THREE.BufferGeometry[] = [], cards: THREE.BufferGeometry[] = [];
   const height = species === 0 ? 6.6 : 10.5, crownY = species === 0 ? 4.55 : 7.5;
@@ -163,24 +249,37 @@ export function createFoliagePrototype(species: Species, far: boolean): Prototyp
     }
   }
   const count = far ? FAR_CARDS : NEAR_CARDS, radial = new THREE.Vector3(), cardNormal = new THREE.Vector3();
+  // Wrap foliage over the leaders as well as around the outer twigs. Sample the
+  // upper crown by projected area so the top stays leafy from a roof or aircraft.
+  const topCount = Math.round(count * (far ? .72 : .62));
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < count; i++) {
-    let x: number, y: number, z: number, vertical: number;
-    if (!far) {
-      const anchor = twigs[i % twigs.length]!;
+    const upper = i < topCount;
+    let x: number, y: number, z: number;
+    if (upper) {
+      const angle = i * goldenAngle + (random() - .5) * .24;
+      const r = Math.sqrt((i + .4) / topCount);
+      const edge = 1 + .10 * Math.sin(3 * angle + species) + .065 * Math.cos(5 * angle - .7);
+      const relief = .07 * Math.sin(3 * angle + 5 * r) + (random() - .5) * .14;
+      x = radius * (Math.cos(angle) * r * edge + .055 * (1 - r));
+      z = radius * (Math.sin(angle) * r * edge - .08 * (1 - r));
+      y = crownY + crownHeight * (Math.sqrt(1 - r * r) + relief);
+    } else if (!far) {
+      const anchor = twigs[(i - topCount) % twigs.length]!;
       const angle = random() * Math.PI * 2, spread = .12 + random() * .55;
       x = anchor.x + Math.cos(angle) * spread; z = anchor.z + Math.sin(angle) * spread;
-      y = anchor.y + (random() - .45) * .85;
-      vertical = Math.max(-1, Math.min(1, (y - crownY) / crownHeight));
+      y = anchor.y + (random() - .50) * .85;
     } else {
-      // A lumpy, open shell remains a cheap silhouette at distance, with two visible limbs.
-      const angle = i * 2.39996, v = random() * 1.75 - .8;
-      const ring = Math.sqrt(Math.max(.05, 1 - v * v)), lobe = .80 + .16 * Math.sin(angle * 3.0 + species);
-      x = Math.cos(angle) * radius * ring * lobe; z = Math.sin(angle) * radius * ring * lobe;
-      y = crownY + v * crownHeight; vertical = v;
+      const angle = (i - topCount) * goldenAngle, v = -.18 - random() * .55;
+      const ring = Math.sqrt(1 - v * v) * (.87 + .11 * Math.sin(angle * 3 + species));
+      x = Math.cos(angle) * radius * ring; z = Math.sin(angle) * radius * ring;
+      y = crownY + v * crownHeight;
     }
-    const size = far ? 2.15 + random() * .4 : .68 + random() * .34;
+    const vertical = THREE.MathUtils.clamp((y - crownY) / crownHeight, -1, 1);
+    const size = far ? 2.15 + random() * .4 : .76 + random() * .35;
     const g = new THREE.PlaneGeometry(size, size * 1.12);
-    const normal = new THREE.Vector3(x * .55, (y - crownY) * .42 + .15, z * .55).normalize();
+    // The crest presents leaf faces to the sky; side sprays lean outward.
+    const normal = new THREE.Vector3(x / radius, vertical + (upper ? .32 : .12), z / radius).normalize();
     if (normal.lengthSq() < .1) normal.set(0, 0, 1);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal));
     g.rotateY((random() - .5) * 1.05); g.translate(x, y, z);
@@ -224,9 +323,40 @@ export function createFoliagePrototype(species: Species, far: boolean): Prototyp
   return result;
 }
 
+/** Alpha lost to box-filtered mip levels is restored in the shader (about +22 % per level), so a
+ * file-loaded leaf map keeps its coverage at distance like foliageMipmaps() does for generated ones. */
+const KEEP_COVERAGE = `#if defined( USE_MAP ) && defined( FC_KEEP_COVERAGE )
+  vec2 fcTexel = vMapUv * vec2( textureSize( map, 0 ) );
+  vec2 fcDx = dFdx( fcTexel ), fcDy = dFdy( fcTexel );
+  diffuseColor.a *= 1.0 + 0.22 * max( 0.0, 0.5 * log2( max( dot( fcDx, fcDx ), dot( fcDy, fcDy ) ) ) );
+#endif
+#include <alphatest_fragment>`;
+
+/** Leaves pass light: a wrapped diffuse term and a yellow-green glow when the sun is behind the leaf. It runs
+ * inside the light loop, so the shadow map and the vertex occlusion both dim it. */
+const LEAF_LIGHT = `#include <lights_physical_pars_fragment>
+void fcLeafDirect( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  float fcNL = dot( geometryNormal, directLight.direction );
+  float fcWrap = pow2( 0.5 * fcNL + 0.5 ) - saturate( fcNL );
+  float fcBack = pow4( saturate( dot( -geometryViewDir, directLight.direction ) ) );
+  vec3 fcThrough = material.diffuseColor * vec3( 1.15, 1.2, 0.55 );
+  reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * ( material.diffuseColor * 0.45 * max( fcWrap, 0.0 ) + fcThrough * 0.6 * fcBack );
+}
+#undef RE_Direct
+#define RE_Direct fcLeafDirect`;
+
+/** 0..1 from a tree position: which variant of a species stands there (stable across repicks). */
+function variantHash(x: number, z: number): number {
+  const v = Math.sin(Math.round(x * 4) * 12.9898 + Math.round(z * 4) * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 function windMaterial<T extends THREE.Material>(material: T): T {
   material.onBeforeCompile = shader => {
     injectUniforms(shader);
+    if (material.defines?.FC_KEEP_COVERAGE !== undefined) shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", KEEP_COVERAGE);
+    if (material.defines?.FC_LEAF_LIGHT !== undefined) shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_pars_fragment>", LEAF_LIGHT);
     shader.uniforms.fcFoliageTime = fcUniforms.fcTime;
     shader.vertexShader = "uniform float fcFoliageTime;\n" + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -238,20 +368,46 @@ function windMaterial<T extends THREE.Material>(material: T): T {
       transformed.x += sin(fcFoliageTime * 0.8 + foliagePhase + position.y * 0.7) * 0.035 * foliageWeight;
       transformed.z += cos(fcFoliageTime * 0.63 + foliagePhase) * 0.025 * foliageWeight;`);
   };
-  material.customProgramCacheKey = () => "sf-foliage-wind-v1";
+  material.customProgramCacheKey = () => "sf-foliage-wind-v1" + (material.defines?.FC_KEEP_COVERAGE !== undefined ? "-cov" : "") + (material.defines?.FC_LEAF_LIGHT !== undefined ? "-leaf" : "");
   return material;
 }
 
-/** One shared set of instanced LODs for all currently streamed tiles: at most eight draws. */
+/**
+ * Shadow caster for leaf cards: wind plus the leaf cutout. three copies the leaf material's
+ * alpha state onto a custom depth material and, because the leaves use alphaToCoverage, sets
+ * its alphaTest to 0.5. Discard at ALPHA_CUTOFF instead, so the shadow keeps the drawn crown.
+ */
+function leafDepthMaterial(material: THREE.MeshDepthMaterial): THREE.MeshDepthMaterial {
+  const wind = windMaterial(material).onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    wind(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", `if ( diffuseColor.a < ${ALPHA_CUTOFF.toFixed(3)} ) discard;`);
+  };
+  material.customProgramCacheKey = () => "sf-foliage-leaf-depth-v1";
+  return material;
+}
+
+/** One shared set of instanced LODs for all streamed tiles. The waterfront can also supply its surveyed plane crowns. */
 export class FoliageLayer {
   readonly group = new THREE.Group();
   private readonly tiles = new Map<string, TileTrees>();
-  private readonly tiers: Tier[][] = [];
+  /** species -> variant -> levels [near, far, hero?]. */
+  private readonly tiers: Tier[][][] = [];
+  private readonly shadows: boolean;
+  /** Near and hero levels cast shadows (true or "near"); only `true` also receives (integration merge of broadleaf + x-tree-shadows). */
+  private readonly nearCasts: boolean;
+  private readonly crownMaterials = new Map<number, THREE.Material[]>();
+  private heroCount = 0;
+  /** species -> variant -> { heights, widthScale } from setCrowns. */
+  private readonly variantRules: Array<Array<{ heights?: [number, number]; widthScale?: number }>> = [];
+  /** Level each tree drew last time (0 near, 1 far, 2 hero), for the hold distance. */
+  private readonly lastLevel = new WeakMap<Placement, number>();
   private readonly leafTexture = createLeafTexture();
   private readonly barkMaterial = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-bark", vertexColors: true, roughness: 0.94, metalness: 0 }));
   private readonly leafMaterial = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-leaves", vertexColors: true, map: this.leafTexture,
     alphaTest: ALPHA_CUTOFF, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.93, metalness: 0 }));
-  private readonly depthMaterial = windMaterial(new THREE.MeshDepthMaterial({ map: this.leafTexture, alphaTest: ALPHA_CUTOFF, side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking }));
+  private readonly depthMaterial = leafDepthMaterial(new THREE.MeshDepthMaterial({ map: this.leafTexture, alphaTest: ALPHA_CUTOFF, side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking }));
+  private readonly surveyMaterials: Array<{leaves: THREE.MeshStandardMaterial; depth: THREE.MeshDepthMaterial}> = [];
   private dirty = true;
   private lastX = Infinity;
   private lastZ = Infinity;
@@ -263,26 +419,96 @@ export class FoliageLayer {
   /** True once real street trees (street-detail) replace the tiles' procedural ones. */
   private placedTrees = false;
 
-  constructor(shadows = false) {
+  /**
+   * `shadows`: true casts and receives on both tiers; "near" casts from the near tier only
+   * (the trees inside FOLIAGE_NEAR_M, which covers the shadow map) and receives nowhere.
+   */
+  constructor(shadows: boolean | "near" = false, planePrototype?: (far: boolean) => Prototype, planeLeafMap?: THREE.Texture, magnolia?: {prototype: (far: boolean) => Prototype; map?: THREE.Texture}) {
     this.group.name = "sf:foliage";
+    this.shadows = shadows === true;
+    this.nearCasts = shadows !== false;
     this.leafMaterial.forceSinglePass = true;
     this.barkMaterial.userData.fcGpuKind = "foliage-bark";
     this.leafMaterial.userData.fcGpuKind = "foliage-leaf";
     this.depthMaterial.userData.fcGpuKind = "foliage-depth";
-    for (let species = 0; species < 2; species++) {
+    for (let species = 0; species < (magnolia ? 6 : planePrototype ? 5 : 2); species++) {
+      const map = species === 5 ? magnolia?.map : species === 2 ? planeLeafMap : undefined;
+      let leavesMaterial = this.leafMaterial, depthMaterial = this.depthMaterial;
+      if (map) {
+        leavesMaterial = windMaterial(this.leafMaterial.clone());
+        depthMaterial = leafDepthMaterial(this.depthMaterial.clone());
+        leavesMaterial.map = depthMaterial.map = map;
+        this.surveyMaterials.push({leaves: leavesMaterial, depth: depthMaterial});
+      }
       const speciesTiers: Tier[] = [];
       for (let far = 0; far < 2; far++) {
-        const prototype = createFoliagePrototype(species as Species, far === 1);
-        const capacity = far ? FOLIAGE_FAR_LIMIT : FOLIAGE_NEAR_LIMIT;
+        const prototype = species === 5 && magnolia ? magnolia.prototype(far === 1)
+          : species === 2 && planePrototype ? planePrototype(far === 1)
+          : createFoliagePrototype(species === 1 ? 1 : 0, far === 1, species === 3 || species === 4 ? species : undefined);
+        const capacity = species === 5 ? 12 : species === 2 ? 32 : far ? (species >= 3 ? 768 : FOLIAGE_FAR_LIMIT) : FOLIAGE_NEAR_LIMIT;
         const bark = new THREE.InstancedMesh(prototype.bark, this.barkMaterial, capacity);
-        const leaves = new THREE.InstancedMesh(prototype.leaves, this.leafMaterial, capacity);
+        const leaves = new THREE.InstancedMesh(prototype.leaves, leavesMaterial, capacity);
         bark.name = `sf:foliage:${species}:${far}:bark`; leaves.name = `sf:foliage:${species}:${far}:leaves`;
-        leaves.customDepthMaterial = this.depthMaterial;
-        for (const mesh of [bark, leaves]) { mesh.count = 0; mesh.castShadow = shadows; mesh.receiveShadow = shadows; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; }
+        leaves.customDepthMaterial = depthMaterial;
+        const cast = shadows === true || (shadows === "near" && far === 0);
+        for (const mesh of [bark, leaves]) { mesh.count = 0; mesh.castShadow = cast; mesh.receiveShadow = shadows === true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; }
         speciesTiers.push({ bark, leaves, capacity }); this.group.add(bark, leaves);
       }
-      this.tiers.push(speciesTiers);
+      this.tiers.push([speciesTiers]);
     }
+  }
+
+  /**
+   * Replace a species' crowns (all variants and levels) and its materials. Used by the waterfront for
+   * the street-tree crowns (foliage-crowns.ts) and the tree models (street-canopy/tree-crowns.js). Synchronous;
+   * the maps may still be loading.
+   */
+  setCrowns(species: PlacementSpecies, set: CrownSet): void {
+    // Only species the layer was built with (0 and 1; 2 to 4 with a plane prototype; 5 with a magnolia).
+    if (this.disposed || !set.variants.length || !this.tiers[species]) return;
+    for (const variant of this.tiers[species] ?? []) for (const tier of variant) for (const mesh of [tier.bark, tier.leaves]) {
+      mesh.removeFromParent(); mesh.geometry.dispose(); mesh.dispose();
+    }
+    const leaves = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-leaves", vertexColors: true, map: set.leafMap ?? this.leafTexture,
+      normalMap: set.leafNormalMap ?? null, alphaTest: ALPHA_CUTOFF, alphaToCoverage: true, side: set.frontAndBackFaces ? THREE.FrontSide : THREE.DoubleSide,
+      roughness: 1, metalness: 0, envMapIntensity: 0.3 }));
+    const depth = windMaterial(new THREE.MeshDepthMaterial({ map: set.leafMap ?? this.leafTexture, alphaTest: ALPHA_CUTOFF, side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking }));
+    leaves.defines = { FC_LEAF_LIGHT: "" };
+    if (set.leafMap) leaves.defines.FC_KEEP_COVERAGE = "", depth.defines = { FC_KEEP_COVERAGE: "" };
+    for (const material of this.crownMaterials.get(species) ?? []) material.dispose();
+    const made: THREE.Material[] = [leaves, depth];
+    this.crownMaterials.set(species, made);
+    const barkFor = (map?: THREE.Texture, normalMap?: THREE.Texture): THREE.MeshStandardMaterial => {
+      const material = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-bark", vertexColors: true, map: map ?? null, normalMap: normalMap ?? null, roughness: 0.92, metalness: 0 }));
+      material.userData.fcGpuKind = "foliage-bark"; made.push(material);
+      return material;
+    };
+    const bark = barkFor(set.barkMap, set.barkNormalMap);
+    leaves.forceSinglePass = true;
+    leaves.userData.fcGpuKind = "foliage-leaf"; depth.userData.fcGpuKind = "foliage-depth";
+    const farCapacity = species === 5 ? 12 : species === 2 ? 32 : species >= 3 ? 768 : FOLIAGE_FAR_LIMIT;
+    this.variantRules[species] = set.variants.map(variant => ({ heights: variant.heights, widthScale: variant.widthScale }));
+    this.tiers[species] = set.variants.map((variant, v) => {
+      const levels = [variant.near, variant.far, ...(variant.hero ? [variant.hero] : [])];
+      const variantBark = variant.barkMap ? barkFor(variant.barkMap, variant.barkNormalMap) : bark;
+      return levels.map((prototype, level) => {
+        const capacity = level === 1 ? farCapacity : level === 2 ? FOLIAGE_HERO_LIMIT : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;
+        const barkMesh = new THREE.InstancedMesh(prototype.bark, variantBark, capacity);
+        const leafMesh = new THREE.InstancedMesh(prototype.leaves, leaves, capacity);
+        const id = v ? `${species}.${v}` : `${species}`;
+        barkMesh.name = `sf:foliage:${id}:${level}:bark`; leafMesh.name = `sf:foliage:${id}:${level}:leaves`;
+        leafMesh.customDepthMaterial = depth;
+        for (const mesh of [barkMesh, leafMesh]) {
+          mesh.count = 0; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+          // Shade comes from the hero level when a set has one (at most FOLIAGE_HERO_LIMIT crowns in the shadow pass), else from the near level.
+          mesh.castShadow = (levels.length > 2 ? level === 2 : level === 0) && (set.castShadow ?? this.nearCasts);
+          mesh.receiveShadow = this.shadows || level !== 1 && !!set.castShadow;
+        }
+        this.group.add(barkMesh, leafMesh);
+        return { bark: barkMesh, leaves: leafMesh, capacity };
+      });
+    });
+    this.dirty = true;
   }
 
   addTile(root: THREE.Object3D): void {
@@ -322,7 +548,7 @@ export class FoliageLayer {
    * Trees placed from data (src/render/street-detail.ts) under `key`, replacing any earlier set
    * with that key. The first call hides every tile's procedural street trees for good.
    */
-  setPlacements(key: string, list: ReadonlyArray<{ x: number; y: number; z: number; heading: number; scale: number; species: Species; tint: THREE.Color }>): void {
+  setPlacements(key: string, list: ReadonlyArray<{ x: number; y: number; z: number; heading: number; scale: number; widthScale?: number; depthScale?: number; species: PlacementSpecies; tint: THREE.Color }>): void {
     if (this.disposed) return;
     if (!this.placedTrees) {
       this.placedTrees = true;
@@ -330,8 +556,8 @@ export class FoliageLayer {
     }
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     const placements = list.map((t) => ({
-      matrix: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.heading), new THREE.Vector3(t.scale, t.scale, t.scale)),
-      x: t.x, z: t.z, species: t.species, tint: t.tint,
+      matrix: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.heading), new THREE.Vector3(t.widthScale ?? t.scale, t.scale, t.depthScale ?? t.widthScale ?? t.scale)),
+      measuredAxes: t.depthScale !== undefined, x: t.x, z: t.z, species: this.tiers[t.species] ? t.species : 0, tint: t.tint,
     }));
     this.tiles.set(`placed:${key}`, { placements, originals: [] });
     this.dirty = true;
@@ -352,33 +578,65 @@ export class FoliageLayer {
     if (this.disposed || !Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
     if (!this.dirty && Math.hypot(cameraX - this.lastX, cameraZ - this.lastZ) < REPICK_M) return;
     this.dirty = false; this.lastX = cameraX; this.lastZ = cameraZ;
-    const candidates: Array<Placement & { distance: number }> = [];
+    const candidates: Array<Placement & { distance: number; source: Placement }> = [];
     for (const tile of this.tiles.values()) for (const placement of tile.placements) {
       const distance = Math.hypot(cameraX - placement.x, cameraZ - placement.z);
-      if (distance <= FOLIAGE_FAR_M) candidates.push({ ...placement, distance });
+      if (distance <= FOLIAGE_FAR_M) candidates.push({ ...placement, distance, source: placement });
     }
     candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
-    const counts = [[0, 0], [0, 0]];
-    this.nearCount = 0; this.farCount = 0;
+    const counts = this.tiers.map(variants => variants.map(levels => levels.map(() => 0)));
+    this.nearCount = 0; this.farCount = 0; this.heroCount = 0;
     const shaped = new THREE.Matrix4(), shape = new THREE.Matrix4();
     for (const placement of candidates) {
-      const near = placement.distance <= FOLIAGE_NEAR_M && this.nearCount < FOLIAGE_NEAR_LIMIT;
-      const tierIndex = near ? 0 : 1;
-      const tier = this.tiers[placement.species]![tierIndex]!;
-      const count = counts[placement.species]![tierIndex]!;
+      const variants = this.tiers[placement.species]!;
+      let variant = 0;
+      const rules = this.variantRules[placement.species];
+      if (variants.length > 1) {
+        // Tree height from the placement (prototype top 6.6 m, conifer 10.5 m): pick among the variants that suit it.
+        const e = placement.matrix.elements, height = Math.hypot(e[4]!, e[5]!, e[6]!) * (placement.species === 1 ? 10.5 : 6.6);
+        const fits: number[] = [];
+        for (let v = 0; v < variants.length; v++) { const band = rules?.[v]?.heights; if (!band || (height >= band[0] && height <= band[1])) fits.push(v); }
+        if (!fits.length) {
+          // No band holds this height (a very tall row of a narrow species): take the form whose band is nearest.
+          let best = Infinity;
+          for (let v = 0; v < variants.length; v++) {
+            const band = rules![v]!.heights!, miss = height < band[0] ? band[0] - height : height - band[1];
+            if (miss < best - 1e-6) { best = miss; fits.length = 0; fits.push(v); } else if (Math.abs(miss - best) <= 1e-6) fits.push(v);
+          }
+        }
+        variant = fits[Math.floor(variantHash(placement.x, placement.z) * fits.length) % fits.length]!;
+      }
+      const levels = variants[variant]!;
+      const last = this.lastLevel.get(placement.source);
+      const near = placement.distance <= FOLIAGE_NEAR_M + (last !== undefined && last !== 1 ? FOLIAGE_LEVEL_HOLD_M : 0) && this.nearCount < FOLIAGE_NEAR_LIMIT;
+      const hero = near && levels.length > 2 && placement.distance <= FOLIAGE_HERO_M + (last === 2 ? FOLIAGE_LEVEL_HOLD_M : 0) && this.heroCount < FOLIAGE_HERO_LIMIT;
+      const tierIndex = hero ? 2 : near ? 0 : 1;
+      this.lastLevel.set(placement.source, tierIndex);
+      const tier = levels[tierIndex]!;
+      const count = counts[placement.species]![variant]![tierIndex]!;
       if (count >= tier.capacity || (!near && this.farCount >= FOLIAGE_FAR_LIMIT)) continue;
       const matrix = this.override?.(placement.x, placement.z, placement.matrix) ?? placement.matrix;
       const crown = .5 + .5 * Math.sin(placement.x * .17 + placement.z * .31);
-      shaped.copy(matrix).multiply(shape.makeScale(.88 + crown * .24, 1, 1.10 - crown * .20));
-      tier.bark.setMatrixAt(count, shaped); tier.leaves.setMatrixAt(count, shaped);
+      shaped.copy(matrix);
+      if (!placement.measuredAxes) shaped.multiply(shape.makeScale(.88 + crown * .24, 1, 1.10 - crown * .20));
+      else { const k = rules?.[variant]?.widthScale; if (k && k !== 1) shaped.multiply(shape.makeScale(k, 1, k)); }
+      tier.leaves.setMatrixAt(count, shaped);
+      if (rules) {
+        // A tall tree on a narrow measured crown keeps wood that suits its height: up to 1.45 x wider trunk and limbs.
+        const m = shaped.elements, sy = Math.hypot(m[4]!, m[5]!, m[6]!);
+        const kx = Math.min(1.45, Math.max(1, 0.6 * sy / Math.hypot(m[0]!, m[1]!, m[2]!))), kz = Math.min(1.45, Math.max(1, 0.6 * sy / Math.hypot(m[8]!, m[9]!, m[10]!)));
+        if (kx > 1.001 || kz > 1.001) shaped.multiply(shape.makeScale(kx, 1, kz));
+      }
+      tier.bark.setMatrixAt(count, shaped);
       tier.leaves.setColorAt(count, placement.tint); tier.bark.setColorAt(count, placement.tint);
-      counts[placement.species]![tierIndex] = count + 1;
+      counts[placement.species]![variant]![tierIndex] = count + 1;
       if (near) this.nearCount++; else this.farCount++;
+      if (hero) this.heroCount++;
     }
-    for (let species = 0; species < 2; species++) for (let tier = 0; tier < 2; tier++) {
-      const item = this.tiers[species]![tier]!;
+    for (let species = 0; species < this.tiers.length; species++) for (let v = 0; v < this.tiers[species]!.length; v++) for (let tier = 0; tier < this.tiers[species]![v]!.length; tier++) {
+      const item = this.tiers[species]![v]![tier]!;
       for (const mesh of [item.bark, item.leaves]) {
-        mesh.count = counts[species]![tier]!;
+        mesh.count = counts[species]![v]![tier]!;
         mesh.instanceMatrix.clearUpdateRanges();
         if(mesh.count){mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);mesh.instanceMatrix.needsUpdate=true;}
         if(mesh.instanceColor){mesh.instanceColor.clearUpdateRanges();if(mesh.count){mesh.instanceColor.addUpdateRange(0,mesh.count*3);mesh.instanceColor.needsUpdate=true;}}
@@ -388,7 +646,7 @@ export class FoliageLayer {
 
   get info(): { near: number; far: number; draws: number } {
     let draws = 0;
-    for (const species of this.tiers) for (const tier of species) { if (tier.bark.count) draws++; if (tier.leaves.count) draws++; }
+    for (const species of this.tiers) for (const variant of species) for (const tier of variant) { if (tier.bark.count) draws++; if (tier.leaves.count) draws++; }
     return { near: this.nearCount, far: this.farCount, draws };
   }
 
@@ -396,9 +654,11 @@ export class FoliageLayer {
     if (this.disposed) return;
     for (const id of [...this.tiles.keys()]) this.removeTile(id);
     this.disposed = true;
-    for (const species of this.tiers) for (const tier of species) for (const mesh of [tier.bark, tier.leaves]) { mesh.dispose(); mesh.geometry.dispose(); }
-    this.nearCount = 0; this.farCount = 0;
-    for (const species of this.tiers) for (const tier of species) { tier.bark.count = 0; tier.leaves.count = 0; }
+    for (const species of this.tiers) for (const variant of species) for (const tier of variant) for (const mesh of [tier.bark, tier.leaves]) { mesh.dispose(); mesh.geometry.dispose(); }
+    this.nearCount = 0; this.farCount = 0; this.heroCount = 0;
+    for (const species of this.tiers) for (const variant of species) for (const tier of variant) { tier.bark.count = 0; tier.leaves.count = 0; }
+    for (const list of this.crownMaterials.values()) for (const material of list) material.dispose();
+    for (const {leaves,depth} of this.surveyMaterials) { leaves.map?.dispose(); leaves.dispose(); depth.dispose(); }
     this.leafTexture.dispose(); this.barkMaterial.dispose(); this.leafMaterial.dispose(); this.depthMaterial.dispose();
     this.group.clear(); this.group.removeFromParent();
   }

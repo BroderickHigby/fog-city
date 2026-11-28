@@ -428,7 +428,7 @@ function stepPlayer(world: World, p: Readonly<PlayerState>, input: SimInput, obs
   if (p.mode === "foot" && p.foot) {
     // Diving out of a car's way, or getting up: the dodge moves the walker (dodge.ts).
     if (p.foot.dodge) return p;
-    if (pressed && canEnterCar(world, p.car, p.foot.x, p.foot.z)) {
+    if (pressed && canEnterCar(world, p.car, p.foot.x, p.foot.z, p.foot.y)) {
       return { ...p, mode: "vehicle", foot: null, exitPending: false };
     }
     const own = obs.ownBox.get(p.id) ?? null;

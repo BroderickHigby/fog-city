@@ -229,6 +229,7 @@ function buildingMaterial(source: THREE.Material): CityNodeMaterial {
   const m = common(source); m.vertexColors = false; m.roughness = .8;
   const meta = varying(attribute("_building", "vec4"), "fcNodeBuilding").setInterpolation(InterpolationSamplingType.FLAT, InterpolationSamplingMode.EITHER);
   const facade = varying(attribute("_facade", "vec4"), "fcNodeFacade").setInterpolation(InterpolationSamplingType.FLAT, InterpolationSamplingMode.EITHER);
+  const frontage = varying(attribute("_frontage", "vec4"), "fcNodeFrontage").setInterpolation(InterpolationSamplingType.FLAT, InterpolationSamplingMode.EITHER);
   const fuv = uv(), seed = clamp(meta.x, 0, 1), family = meta.w;
   const character = step(0, meta.x).mul(step(0, family)), roof = step(.5, facade.w);
   const g = clamp(facade.y, 0, 1), story = clamp(facade.x.mul(8), 2.6, 8);
@@ -258,16 +259,24 @@ function buildingMaterial(source: THREE.Material): CityNodeMaterial {
   const frame = max(frameX, frameY).mul(float(1).sub(roof));
   const pane = clamp(vec2(f.x.sub(x0).div(max(x1.sub(x0), .05)), f.y.sub(y0).div(max(y1.sub(y0), .05))), 0, 1);
   const home = step(2.5, family).mul(float(1).sub(step(3.5, family))), modern = step(3.5, family), brick = step(1.5, family).mul(float(1).sub(step(2.5, family)));
-  const sash = max(line(pane.x.sub(.5), mix(.012, .022, home)), line(pane.y.sub(mix(.73, .5, home)), float(.015)));
-  const steel = max(line(fract(pane.x.mul(3)).sub(.5), float(.035)), line(pane.y.sub(.5), float(.018)));
-  const mullion = mix(sash, steel, brick).mul(window);
+  const hasFinish = step(.001, dot(frontage.rgb, vec3(1))).mul(character);
+  const code = mix(mix(21, floor(frontage.w.mul(255).add(.5)), hasFinish), 57, shop);
+  const bottomCols = mod(code, 4).add(1), upperCols = mod(floor(code.div(4)), 4).add(1);
+  const meeting = mod(floor(code.div(16)), 4);
+  const railY = mix(mix(.48, .68, step(1.5, meeting)), .80, step(2.5, meeting));
+  const cols = mix(bottomCols, upperCols, step(.5, meeting).mul(step(railY, pane.y)));
+  const bar = floor(pane.x.mul(cols).add(.5)), barWidth = mix(.011, .019, home);
+  const paneFw = fw.div(max(vec2(x1.sub(x0), y1.sub(y0)), .05));
+  const barAt = (coord: F, centre: F, width: F, aa: F) => float(1).sub(smoothstep(width, width.add(aa), abs(coord.sub(centre))));
+  const vertical = barAt(pane.x, bar.div(cols), barWidth, paneFw.x).mul(step(.5, bar)).mul(step(bar, cols.sub(.5)));
+  const cross = barAt(pane.y, railY, barWidth.mul(1.2), paneFw.y).mul(step(.5, meeting));
+  const upper = barAt(pane.y, railY.add(1).mul(.5), barWidth, paneFw.y).mul(mod(floor(code.div(64)), 2));
+  const lower = barAt(pane.y, railY.mul(.5), barWidth, paneFw.y).mul(step(127.5, code));
+  const mullion = max(max(vertical, cross), max(upper, lower)).mul(window)
+    .mul(float(1).sub(smoothstep(.08, .32, max(fwidth(fuv.x), fwidth(fuv.y)))));
   const glassMask = window.mul(float(1).sub(mullion));
   const sourceColor = attribute("color", "vec3");
-  const homePalette = mix(mix(color(0xbab599), color(0x849b8a), step(.36, seed)), color(0x9a8480), step(.72, seed));
-  const warmStone = mix(color(0xd8cdb8), color(0xb7a88d), step(.5, family));
-  const masonry = mix(warmStone, color(0xa05b43), brick);
-  const palette = mix(mix(masonry, homePalette, home), color(0x647a80), modern);
-  const wall = mix(sourceColor, palette, character.mul(.68)).toVar();
+  const wall = mix(sourceColor, frontage.rgb, hasFinish).toVar();
   const blockM = mix(vec2(1.05, .48), vec2(.56, .24), brick), block = fuv.div(blockM);
   const row = floor(block.y), blockX = block.x.add(mod(row, 2).mul(.5));
   const mortar = max(line(fract(blockX), float(.012)), line(fract(block.y), float(.022))).mul(float(1).sub(modern));
@@ -276,11 +285,17 @@ function buildingMaterial(source: THREE.Material): CityNodeMaterial {
   const wallTint = wall.mul(float(1).add(tone).sub(mortar.mul(.18)));
   const soot = noise2(vec2(fuv.x.mul(1.4), fuv.y.mul(.05))).mul(.12).mul(float(1).sub(smoothstep(0, 150, fuv.y)));
   const course = line(fract(fuv.y.div(story)), float(.025)).mul(float(1).sub(modern));
-  const trim = mix(wall.mul(1.15), color(0xc9bd9f), .38);
+  const baseTrim = mix(wall.mul(1.15), color(0xc9bd9f), .38);
+  const homeTrim = mix(color(0x5c6058), baseTrim, step(.44, seed));
+  const trim = mix(mix(baseTrim, homeTrim, home.mul(.72)), color(0x565952), brick.mul(.78));
   const wallCol = mix(wallTint.mul(float(1).sub(soot)), trim, max(course.mul(.6), frame));
   const room = roomInterior(fuv.x, fuv.y, pane, cell, bayW, story, seed, fw).toVar();
   const view = normalize(cameraPosition.sub(positionWorld)), fresnel = pow(float(1).sub(abs(dot(view, normalWorldGeometry))), 3);
-  const glass = mix(room.rgb.mul(.42), mix(color(0x34434e), color(0x63747d), fresnel), .35);
+  const tint = fract(seed.mul(17.41).add(seed.mul(seed).mul(41.27)));
+  const glazing = mix(mix(mix(vec3(.105,.071,.048), vec3(.047,.104,.098), step(.25, tint)),
+    vec3(.057,.088,.143), step(.52, tint)), vec3(.087,.082,.091), step(.78, tint));
+  const reflection = mix(mix(color(0x34434e), color(0x63747d), fresnel), glazing, hasFinish.mul(.62));
+  const glass = mix(room.rgb.mul(.42), reflection, .35);
   const windows = mix(glass, trim.mul(.65), mullion);
   const bounceBand = smoothstep(0, 14, fuv.y).mul(float(1).sub(smoothstep(22, 75, fuv.y)));
   const bounce = color(0xb07b50).mul(bounceBand).mul(.035).mul(float(1).sub(gpuMaterialUniforms.night));
@@ -627,7 +642,7 @@ export function prepareGpuScene(root: THREE.Object3D, _options: GpuSceneOptions 
         ensure(geo, "color", [.6, .56, .5]);
         if (!geo.getAttribute("normal")) geo.computeVertexNormals();
       }
-      if (kind === "building") { ensure(geo, "uv", [0, 0]); ensure(geo, "_facade", [0, 0, 0, 1]); ensure(geo, "_building", [-1, 0, 0, -1]); }
+      if (kind === "building") { ensure(geo, "uv", [0, 0]); ensure(geo, "_facade", [0, 0, 0, 1]); ensure(geo, "_building", [-1, 0, 0, -1]); ensure(geo, "_frontage", [0, 0, 0, 0]); }
       let variants = cache.get(source); if (!variants) { variants = new Map(); cache.set(source, variants); }
       const variant = `${kind}:${geo.hasAttribute("uv")}:${geo.hasAttribute("color")}`;
       const hit = variants.get(variant); if (hit) return hit;

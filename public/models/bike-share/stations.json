@@ -1,0 +1,5156 @@
+{
+ "meta": {
+  "source": "public GBFS 1.1 station_information feed of the Bay Area bike-share system, feed time 1795866983 (unix s); feed URL and data licence: models/bike-share CHANGE.md",
+  "projection": "snap/src/geo/project.ts toLocal (origin Ferry Building clock tower, +x east, +z south, metres)",
+  "heading": "null: the game fills it from the nearest curb (station +Z faces the street)",
+  "modules": "capacity above 19: station GLBs to place end to end along the same curb (19-dock rows plus the nearest size for the rest)",
+  "count": 378,
+  "noRegionIncluded": 4,
+  "virtualSkipped": 27,
+  "outsideCitySkipped": 1
+ },
+ "stations": [
+  {
+   "id": "2279478418479711036",
+   "name": "Gateway Ave at Gateview Court",
+   "x": 1769.88,
+   "z": -3803.49,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2279478066292392758",
+   "name": "Avenue E Playground",
+   "x": 1759.49,
+   "z": -3542.22,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2279477719749340550",
+   "name": "Island Cove Market",
+   "x": 2051.28,
+   "z": -3398.59,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2279477252243150202",
+   "name": "Avenue A at Johnson St",
+   "x": 1702.15,
+   "z": -2867.6,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2279470469844544838",
+   "name": "Treasure Island Ferry Terminal B",
+   "x": 1863.42,
+   "z": -2420.75,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2279469971628338496",
+   "name": "Treasure Island Ferry Terminal A",
+   "x": 1953.26,
+   "z": -2284.12,
+   "capacity": 16,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2279478765987176628",
+   "name": "Hilltop Park",
+   "x": 2221.09,
+   "z": -1616.5,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e01b3ae0-0543-484f-9085-bff4af3c174c",
+   "name": "North Point St at Grant Ave",
+   "x": -1372.14,
+   "z": -1295.4,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59",
+   "name": "North Point St at Powell St",
+   "x": -1570.92,
+   "z": -1268.53,
+   "capacity": 28,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2270278005745859004",
+   "name": "Columbus Ave at North Point St - Two Segments",
+   "x": -2186.98,
+   "z": -1175.36,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2009736356508496012",
+   "name": "Lincoln Blvd at Hoffman St",
+   "x": -6745.39,
+   "z": -1172.8,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1835733187981824398",
+   "name": "Mason St at Bay St",
+   "x": -1758.7,
+   "z": -1104.82,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "48ce0031-e9e2-4336-a60c-d9fd6d6403a2",
+   "name": "North Point St at Polk St",
+   "x": -2592.07,
+   "z": -1103.49,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "3bc86f37-b447-4c09-93bc-d98785d3e49c",
+   "name": "Fillmore St at Jefferson St",
+   "x": -3836.67,
+   "z": -1096.16,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285781735171918886",
+   "name": "Francisco St at Stockton St - Two Segments",
+   "x": -1463.64,
+   "z": -1059.2,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "23a2bad4-3ea1-4545-87eb-acbee3efccfc",
+   "name": "The Embarcadero at Sansome St",
+   "x": -839.71,
+   "z": -1028.9,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d82d9e94-bb62-4001-b6ad-50603199554d",
+   "name": "Cruise Terminal at Pier 27",
+   "x": -738.69,
+   "z": -1015.36,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1784517040624111938",
+   "name": "Francisco St at Columbus Ave",
+   "x": -1945.93,
+   "z": -993.8,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "94b81aae-caf3-4ad6-867f-353057ad98d5",
+   "name": "Buchanan St at North Point St",
+   "x": -3507.44,
+   "z": -991.44,
+   "capacity": 28,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2009737341582717294",
+   "name": "Crissy Field Overlook",
+   "x": -6700.36,
+   "z": -981.18,
+   "capacity": 20,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9",
+   "name": "Mason St at Halleck St",
+   "x": -5406.0,
+   "z": -939.89,
+   "capacity": 18,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1933963926881769696",
+   "name": "West Crissy Field",
+   "x": -6518.41,
+   "z": -924.07,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285789560060867056",
+   "name": "Divisadero St at Beach St - Two Segments",
+   "x": -4391.19,
+   "z": -898.04,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1814898016477358476",
+   "name": "Taylor St at Columbus Ave",
+   "x": -1866.99,
+   "z": -866.56,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "7b2083d3-b1bb-4ef3-ba53-bebc831bd0a4",
+   "name": "Lombard St at Columbus Ave",
+   "x": -1724.14,
+   "z": -806.59,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "43974bf5-147b-4348-aed6-eb29626cb1cf",
+   "name": "Bay St at Fillmore St",
+   "x": -3731.2,
+   "z": -795.1,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "f518d262-a592-4b3d-b026-b9215bea13d0",
+   "name": "Chestnut St at Van Ness Ave",
+   "x": -2705.12,
+   "z": -754.75,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "6732f1f5-616c-46bc-81e6-67c5319b3c73",
+   "name": "Battery St at Filbert St",
+   "x": -705.96,
+   "z": -727.58,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "59cb1eda-68ac-43fd-a05a-9250d7f9ace3",
+   "name": "Lincoln Blvd at Graham St",
+   "x": -5519.12,
+   "z": -693.71,
+   "capacity": 22,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "fb39d594-8fdb-440e-80c5-8a544b339007",
+   "name": "Powell St at Columbus Ave",
+   "x": -1513.76,
+   "z": -554.52,
+   "capacity": 30,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1883861960584512130",
+   "name": "Buchanan St at Lombard St",
+   "x": -3440.15,
+   "z": -554.3,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "c8a342d4-3bf7-4619-9ae1-9b382d5440e1",
+   "name": "Greenwich St at Franklin St",
+   "x": -2826.0,
+   "z": -531.29,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2287716218007105648",
+   "name": "Pierce St at Chestnut St - Two Segments",
+   "x": -4031.14,
+   "z": -529.1,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "7c7ac914-40e5-426d-b9c4-f12b1a556be8",
+   "name": "The Embarcadero at Vallejo St",
+   "x": -424.97,
+   "z": -494.25,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285790702284164502",
+   "name": "Polk St at Filbert St",
+   "x": -2549.97,
+   "z": -480.82,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "0c9f99fe-9f18-4489-bf50-c744a7288819",
+   "name": "Torney Ave at Lincoln Blvd",
+   "x": -5187.57,
+   "z": -463.51,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "664a552b-479c-40c3-b702-6b0b63751ce3",
+   "name": "Greenwich St at Webster St",
+   "x": -3560.17,
+   "z": -411.55,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "82ad4cff-001f-49a8-88fa-a5a63d64b9a2",
+   "name": "Divisadero St at Lombard St",
+   "x": -4318.28,
+   "z": -407.91,
+   "capacity": 22,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2088720185650487364",
+   "name": "Powell St at Green St",
+   "x": -1496.3,
+   "z": -404.5,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2223382723007694206",
+   "name": "Vallejo St at Stockton St - Two Segments",
+   "x": -1333.07,
+   "z": -342.14,
+   "capacity": 12,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "75f6691a-df0a-4d7a-8b35-e5ffe33add4f",
+   "name": "Broadway at Battery St",
+   "x": -631.41,
+   "z": -340.98,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "5fa346e2-1fcf-4abb-8e83-4602ac69cb05",
+   "name": "Lyon St at Lombard St",
+   "x": -4730.95,
+   "z": -299.4,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "07303af0-cf6e-46f2-bf9c-9ebb61f21adc",
+   "name": "Broadway at Kearny St",
+   "x": -1078.97,
+   "z": -279.0,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "cb20f487-2e7d-4c11-9f19-2b669ff9fd7f",
+   "name": "Green St at Van Ness Ave",
+   "x": -2627.74,
+   "z": -236.18,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285786411849839078",
+   "name": "Laguna St at Union St - Two Segments",
+   "x": -3240.4,
+   "z": -230.98,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "8e8eb1c3-1792-46e7-9c03-eb60e4271a52",
+   "name": "Webster St at Union St",
+   "x": -3548.49,
+   "z": -215.18,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "faad71bc-21e3-4ce1-8b84-63f782a91d1b",
+   "name": "Davis St at Jackson St",
+   "x": -417.13,
+   "z": -197.57,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "236c090a-68d6-4e2a-8a93-9d701ec242d9",
+   "name": "Allyne Park",
+   "x": -2973.17,
+   "z": -194.13,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "743f63f9-ee7d-46b9-9b71-2ac8ed0a4a26",
+   "name": "Montgomery St at Pacific Ave",
+   "x": -874.35,
+   "z": -186.08,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285788659393770638",
+   "name": "Union St at Steiner St - Two Segments",
+   "x": -3835.88,
+   "z": -168.6,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1874245663682684978",
+   "name": "Jackson St at Sansome St",
+   "x": -700.92,
+   "z": -135.96,
+   "capacity": 30,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "748ac5c0-bb8c-4a55-9c56-6c91b2e859e1",
+   "name": "MacArthur Ave at Fernandez St",
+   "x": -5459.68,
+   "z": -121.28,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "36d93f40-149d-4b0d-ab4c-ea4aad093937",
+   "name": "Leavenworth St at Broadway",
+   "x": -2039.63,
+   "z": -107.74,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2106889672351971476",
+   "name": "Taylor St at Pacific Ave",
+   "x": -1732.38,
+   "z": -78.69,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "e5b0aca4-2ce6-49f8-82e8-8eed6e004147",
+   "name": "Washington St at Kearny St",
+   "x": -967.82,
+   "z": 10.88,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "b2e9118f-aafb-49fb-b237-4ba08e21f51f",
+   "name": "San Francisco Ferry Building",
+   "x": -44.3,
+   "z": 11.99,
+   "capacity": 38,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2230149960811159412",
+   "name": "Clay St at Davis St",
+   "x": -403.21,
+   "z": 13.65,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "ed1bf0f9-aa06-4f57-8cd6-5775ff3c29f0",
+   "name": "Clay St at Battery St",
+   "x": -552.24,
+   "z": 55.39,
+   "capacity": 39,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "84b1ea89-19b6-4f78-92e2-2a161f75e67e",
+   "name": "Market St at Steuart St",
+   "x": -103.97,
+   "z": 108.22,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e82e7160-d8fb-452b-8f27-c0f75926d080",
+   "name": "Commercial St at Montgomery St",
+   "x": -806.33,
+   "z": 139.13,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "ed438146-1615-45c6-bf54-07e2de0adcf1",
+   "name": "Jackson St at Polk St",
+   "x": -2454.46,
+   "z": 148.68,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2051240974562331110",
+   "name": "Drumm St at Market St",
+   "x": -244.17,
+   "z": 218.64,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "987bd538-e619-4284-beb8-c13c65fcf38b",
+   "name": "Front St at California St",
+   "x": -452.33,
+   "z": 266.85,
+   "capacity": 32,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "586dce76-7324-4117-9c58-7ed6d00151bf",
+   "name": "Washington St at Van Ness Ave",
+   "x": -2607.19,
+   "z": 279.72,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2217058896873392140",
+   "name": "Kearny St at California St",
+   "x": -956.63,
+   "z": 295.64,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2051719798880811946",
+   "name": "Pine St at Market St",
+   "x": -372.15,
+   "z": 337.54,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285783306588484060",
+   "name": "Jones St at Sacramento St",
+   "x": -1823.7,
+   "z": 339.3,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2223383405092548562",
+   "name": "Polk St at Clay St - Two Segments",
+   "x": -2411.4,
+   "z": 344.55,
+   "capacity": 12,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2092453326128186042",
+   "name": "Lincoln Blvd at Bowley St",
+   "x": -7707.41,
+   "z": 381.01,
+   "capacity": 18,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "c6fc1429-ff65-428a-920c-f07aacdf51e8",
+   "name": "Lafayette Park",
+   "x": -3136.82,
+   "z": 392.25,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "6327ad76-fdd0-4ea8-a09a-f1bccca719b3",
+   "name": "The Embarcadero at Steuart St",
+   "x": 234.46,
+   "z": 454.9,
+   "capacity": 36,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "cf56994c-cdd6-4586-9f56-eea2f51e81ae",
+   "name": "Mechanics Monument Plaza",
+   "x": -471.29,
+   "z": 466.17,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "16fea24d-ec2c-4e37-8f63-fc9f793de2cf",
+   "name": "Mission St at Beale St",
+   "x": -164.32,
+   "z": 472.09,
+   "capacity": 33,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2072118173388302882",
+   "name": "Kearny St at Bush St",
+   "x": -924.7,
+   "z": 503.54,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2230147459874709432",
+   "name": "Main St at Howard St",
+   "x": -12.86,
+   "z": 512.56,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "63b2136c-c947-473e-977e-8cc0e6347699",
+   "name": "Webster St at Clay St",
+   "x": -3425.28,
+   "z": 521.33,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1867619298909571302",
+   "name": "Larkin St at California St",
+   "x": -2222.4,
+   "z": 545.16,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2029409329559634886",
+   "name": "Sansome St at Sutter St",
+   "x": -608.14,
+   "z": 549.61,
+   "capacity": 39,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2b935f1b-2659-4d82-a348-6a3bb083914d",
+   "name": "Sutter St at Montgomery St",
+   "x": -728.56,
+   "z": 607.26,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "083eaf2a-4d3f-4d83-986a-98f67f7f22b4",
+   "name": "Beale St at Howard St",
+   "x": -25.82,
+   "z": 634.22,
+   "capacity": 51,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "60e50c5b-b924-4c2d-83bb-c8fe97e6c4c3",
+   "name": "Grant Ave at Sutter St",
+   "x": -1037.87,
+   "z": 642.66,
+   "capacity": 33,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "380aa51b-4c0a-4388-ad78-37edf7338a3e",
+   "name": "Spear St at Folsom St",
+   "x": 296.35,
+   "z": 651.56,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2143246348288584696",
+   "name": "Montgomery St BART",
+   "x": -626.04,
+   "z": 652.69,
+   "capacity": 47,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e8bf72d0-c2cc-4e22-b678-4e715c2bd9ff",
+   "name": "Divisadero St at Clay St",
+   "x": -4138.06,
+   "z": 656.24,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2088720413948029938",
+   "name": "Bush St at Leavenworth St",
+   "x": -1891.04,
+   "z": 674.12,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "34254a87-40e5-462a-804f-20dab65726e4",
+   "name": "Clay St at Lyon St",
+   "x": -4524.34,
+   "z": 690.46,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2142204404792604718",
+   "name": "Minna St at 1st St",
+   "x": -323.96,
+   "z": 712.18,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "840ab61e-f6aa-4174-9881-5d57201ce1b9",
+   "name": "Folsom St at Main St",
+   "x": 133.96,
+   "z": 713.3,
+   "capacity": 22,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "6d0651c2-022b-4e4d-add0-a1bda32e6725",
+   "name": "Union Square",
+   "x": -1317.14,
+   "z": 720.87,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "3213dcdb-2ba7-46ad-b358-258a34bde9e0",
+   "name": "Post St at Kearny St",
+   "x": -858.91,
+   "z": 724.23,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2142203700417968150",
+   "name": "Natoma St at 1st St",
+   "x": -276.55,
+   "z": 740.42,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2088720616476988050",
+   "name": "Sutter St at Taylor St",
+   "x": -1625.28,
+   "z": 751.0,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "434e592c-be93-4300-b76a-98de4cd3326e",
+   "name": "Steiner St at California St",
+   "x": -3672.86,
+   "z": 769.3,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1864950509211538346",
+   "name": "Polk St at Bush St",
+   "x": -2345.91,
+   "z": 779.31,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "0f9b43c7-8f21-4604-a8b0-05b0d76668b4",
+   "name": "Scott St at California St",
+   "x": -3973.27,
+   "z": 827.12,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "31d616be-a4ad-48ec-b8be-c08650a50136",
+   "name": "Tehama St at 1st St",
+   "x": -169.63,
+   "z": 828.89,
+   "capacity": 39,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "4a0d887c-7e9d-4f15-a28b-aeeff05f81b6",
+   "name": "Beale St at Harrison St",
+   "x": 166.6,
+   "z": 836.55,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "21883e7a-ea31-4cfc-843a-ca8263b39fda",
+   "name": "Salesforce Transit Center",
+   "x": -403.8,
+   "z": 888.82,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "9fae2998-e458-47f8-9c7c-978e01f05330",
+   "name": "The Embarcadero at Bryant St",
+   "x": 492.3,
+   "z": 906.59,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "11547c9b-2e36-4fc5-9e81-9d5817ae35dc",
+   "name": "Jones St at Post St",
+   "x": -1724.37,
+   "z": 907.17,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "a40fc1eb-e8e9-4d41-8f77-71365f0d9064",
+   "name": "Folsom St at 1st St",
+   "x": -101.29,
+   "z": 931.23,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "618f7cf2-3478-4607-9081-71f3a314f56f",
+   "name": "Polk St at Post St",
+   "x": -2321.06,
+   "z": 943.16,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e061c062-a4eb-4a4d-a19c-a6c6e3e03e1d",
+   "name": "Laurel St at California St",
+   "x": -4963.29,
+   "z": 986.56,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "272f64c8-d2aa-4fe8-8fcd-9853367dc8b8",
+   "name": "Spruce St at California St",
+   "x": -5260.14,
+   "z": 990.22,
+   "capacity": 24,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d79ae08e-a8d2-4aad-9f98-9b20afb8f6e0",
+   "name": "Tehama St at 2nd St",
+   "x": -340.58,
+   "z": 996.81,
+   "capacity": 26,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1b13a386-c5f4-42cc-bc3b-ded95982e090",
+   "name": "Powell St BART North",
+   "x": -1015.87,
+   "z": 1039.17,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "a00d04e6-0159-466a-b3ab-23f9550f418c",
+   "name": "Cyril Magnin St at Ellis St",
+   "x": -1340.73,
+   "z": 1068.19,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "a5c3e383-f1b0-449f-8ad4-96291f38c636",
+   "name": "Post St at Webster St",
+   "x": -3353.31,
+   "z": 1122.13,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "dcb5ad16-caa9-4d40-b279-6d36152069a2",
+   "name": "2nd St at Folsom St",
+   "x": -221.71,
+   "z": 1143.29,
+   "capacity": 37,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "37cf6b02-5cb0-4461-bf45-0ae60a1a2fb7",
+   "name": "18th Ave at California St",
+   "x": -7395.46,
+   "z": 1153.1,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "8b4f5169-6d0c-4d43-aa31-d243c5aec7ec",
+   "name": "Yerba Buena Center for the Arts",
+   "x": -632.0,
+   "z": 1179.62,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "88fe4d18-7a30-4ffa-8e6d-9c8aa708e30f",
+   "name": "Ellis St at Leavenworth St",
+   "x": -1805.64,
+   "z": 1203.92,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "7dd926da-25ee-48fd-9de7-ad59a83f94a8",
+   "name": "Post St at Divisadero St",
+   "x": -4021.63,
+   "z": 1229.91,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "3612155a-0fb2-4e66-8bab-f81979bfe54a",
+   "name": "Ellis St at Polk St",
+   "x": -2222.15,
+   "z": 1258.21,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "b48ebe9a-8d7b-4ac1-b0da-db5978404330",
+   "name": "Father Alfred E Boeddeker Park",
+   "x": -1605.27,
+   "z": 1267.81,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "71944da6-f667-4ca6-ace6-70765d46a529",
+   "name": "Post St at Baker St",
+   "x": -4331.39,
+   "z": 1279.41,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "a1e0b4b2-2c5c-4201-a78c-9e8a2152ab4e",
+   "name": "Powell St BART South",
+   "x": -1298.67,
+   "z": 1287.59,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1797852360041415006",
+   "name": "Delancey St at Brannan St",
+   "x": 325.7,
+   "z": 1293.71,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "a81b1594-ce38-4374-b256-3f183c8e12bc",
+   "name": "Folsom St at 3rd St",
+   "x": -455.35,
+   "z": 1295.28,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "08302771-1d45-4ec8-be85-7359fc89edd4",
+   "name": "Raymond Kimbell Playground",
+   "x": -3598.68,
+   "z": 1297.2,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "3c2ae472-6b36-42ce-be4d-f99208a7e8b0",
+   "name": "Webster St at O'Farrell St",
+   "x": -3299.13,
+   "z": 1329.6,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "8013d0b6-dd3a-4f9f-9fee-a1e6e21aef90",
+   "name": "Bryant St at 2nd St",
+   "x": 28.36,
+   "z": 1367.87,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "a7a6f245-fb70-495f-9598-89fa03d120f7",
+   "name": "Saint Joseph's Ave at Geary Blvd",
+   "x": -4271.94,
+   "z": 1434.69,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "5a895f98-fd79-4db0-b19f-e2d312acf148",
+   "name": "Funston Ave at Clement St",
+   "x": -6895.22,
+   "z": 1449.38,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "df4b01d6-90bb-4faa-8437-d0391b8d115b",
+   "name": "7th Ave at Clement St",
+   "x": -6313.05,
+   "z": 1449.73,
+   "capacity": 24,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1800093756410558978",
+   "name": "Mabini St at Folsom St",
+   "x": -572.49,
+   "z": 1452.38,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "3144f47a-86f7-40f6-9ff0-5c8120babf6a",
+   "name": "O'Farrell St at Divisadero St",
+   "x": -4029.1,
+   "z": 1453.49,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1800094563864410450",
+   "name": "South Park St at 2nd St",
+   "x": 50.21,
+   "z": 1458.66,
+   "capacity": 29,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "8d2b8bc1-39ed-43c4-83ca-6da147d76bea",
+   "name": "Mint St at Mission St",
+   "x": -1198.97,
+   "z": 1467.37,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "4c98bff8-3bd8-480e-ac8f-25fa4b09f84e",
+   "name": "Brannan St at Colin P Kelly Jr St",
+   "x": 196.84,
+   "z": 1469.7,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "7baa314e-6125-4943-b469-40cd66776104",
+   "name": "Ellis St at Pierce St",
+   "x": -3705.34,
+   "z": 1500.43,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "f8f12028-2117-4737-9a03-04548ad95e82",
+   "name": "23rd Ave at Clement St",
+   "x": -7846.27,
+   "z": 1506.22,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "48c7a222-5ed0-4b31-b520-4b6bfc5ca54d",
+   "name": "9th Ave at Geary Blvd",
+   "x": -6511.96,
+   "z": 1516.08,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1859006602356631814",
+   "name": "26th Ave at Clement St",
+   "x": -8131.92,
+   "z": 1525.25,
+   "capacity": 16,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "9818c353-b93e-4775-b23c-d602913945ca",
+   "name": "Clement St at 32nd Ave",
+   "x": -8732.18,
+   "z": 1529.26,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "b513d838-5423-490c-bf7d-9f20771cf529",
+   "name": "Arguello Blvd at Geary Blvd",
+   "x": -5734.26,
+   "z": 1557.49,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "8b2524c3-cc5f-4a3d-97f6-224a540d3ecc",
+   "name": "Golden Gate Ave at Polk St",
+   "x": -2186.92,
+   "z": 1569.28,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2262000004460752026",
+   "name": "Jefferson Square Park",
+   "x": -2947.66,
+   "z": 1572.3,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1857579372066731006",
+   "name": "5th St at Howard St",
+   "x": -979.78,
+   "z": 1572.41,
+   "capacity": 24,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1e5323d3-5bd3-4259-a9d4-aec0e09d8f56",
+   "name": "O'Farrell St at Masonic Ave",
+   "x": -4727.42,
+   "z": 1594.9,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "3c09035e-28d3-4031-9148-51c08343856b",
+   "name": "4th St at Harrison St",
+   "x": -545.19,
+   "z": 1596.96,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "6ab85eb1-e112-4c57-8a44-110120d68a1d",
+   "name": "Civic Center BART",
+   "x": -1588.73,
+   "z": 1601.21,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "41c6b82b-2e59-4fa2-a7ad-f6cd0bcd9130",
+   "name": "Stanyan St at Geary Blvd",
+   "x": -5513.81,
+   "z": 1615.05,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "63758c7b-dfd9-4548-92a2-28fe8efb2faa",
+   "name": "Golden Gate Ave at Franklin St",
+   "x": -2484.27,
+   "z": 1630.96,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "a6bfff23-97d9-4a9d-b999-dd85168d8812",
+   "name": "South Park St at 3rd St",
+   "x": -113.56,
+   "z": 1636.02,
+   "capacity": 29,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "13f59664-7cdd-451c-b4bb-1e8d660164c8",
+   "name": "Folsom St at 5th St",
+   "x": -795.16,
+   "z": 1638.45,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "be15716e-f097-437b-8738-1db234d03b5e",
+   "name": "17th Ave at Geary Blvd",
+   "x": -7257.76,
+   "z": 1640.48,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "8971b4a0-9868-422f-904c-d4c180fc34ae",
+   "name": "Anza St at Collins St",
+   "x": -4959.72,
+   "z": 1644.91,
+   "capacity": 29,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "ba25987f-399d-49ce-9354-52785e48ea13",
+   "name": "2nd St at Townsend St",
+   "x": 300.51,
+   "z": 1662.0,
+   "capacity": 39,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "9d47758e-44c7-4a16-a66a-efe7f942e7d1",
+   "name": "Turk St at Fillmore St",
+   "x": -3368.58,
+   "z": 1670.43,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "7f44afe0-3e39-41d5-a73d-121395143d81",
+   "name": "14th Ave at Geary Blvd",
+   "x": -6967.63,
+   "z": 1679.98,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "90e4028e-afee-480f-b327-4e7cc40f6796",
+   "name": "Howard St at 6th St",
+   "x": -1140.01,
+   "z": 1691.03,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "9b4f6ef0-4568-4f52-8226-ec8432b75802",
+   "name": "5th Ave at Anza St",
+   "x": -6116.14,
+   "z": 1777.26,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "86fae8b7-9d4f-499a-9437-422a07103c57",
+   "name": "Scott St at Golden Gate Ave",
+   "x": -3801.54,
+   "z": 1818.65,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "175541bb-0ac6-42ba-bb50-071317d1237b",
+   "name": "Masonic Ave at Turk St",
+   "x": -4720.1,
+   "z": 1826.2,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "64ce6633-9ea3-4dc1-b33f-c9d14c523a6a",
+   "name": "San Francisco City Hall",
+   "x": -2154.25,
+   "z": 1849.97,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "54c91186-8493-44d1-ac4f-435350fee797",
+   "name": "San Francisco Public Library",
+   "x": -1960.85,
+   "z": 1853.69,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1858693616015893032",
+   "name": "Anza St at 19th Ave",
+   "x": -7423.89,
+   "z": 1880.51,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "f0083331-9bf8-407f-bba2-ab00c8968db9",
+   "name": "Arguello Blvd at Edward St",
+   "x": -5720.09,
+   "z": 1888.32,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "4f7840d9-aca0-4a53-8664-e9e043d21a72",
+   "name": "Fulton St at Laguna St",
+   "x": -2877.75,
+   "z": 1904.38,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "e1242828-b89b-4d56-a78e-6a34fd7d3c00",
+   "name": "Brannan St at 4th St",
+   "x": -288.28,
+   "z": 1949.73,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1926579821872118770",
+   "name": "3rd St at King St",
+   "x": 201.34,
+   "z": 1953.58,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "578f166a-d83f-4730-b12d-f1384b7b8c44",
+   "name": "Grove St at Gough St",
+   "x": -2576.48,
+   "z": 1956.79,
+   "capacity": 25,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "394b8db0-00f7-47b8-b85c-a36fd0de8340",
+   "name": "Turk Blvd at Stanyan St",
+   "x": -5365.73,
+   "z": 1985.73,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "03eb8b17-d20f-400c-a98a-dcbc947228af",
+   "name": "Victoria Manalo Draves Park",
+   "x": -1102.27,
+   "z": 1986.32,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2b140c2a-c038-4983-9290-d801db8a13f5",
+   "name": "Alamo Square",
+   "x": -3485.52,
+   "z": 1992.68,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "73fccaab-205c-4b1e-a547-5fb0f2a58056",
+   "name": "McAllister St at Baker St",
+   "x": -4249.86,
+   "z": 2010.35,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "fde4cecd-7497-4bdb-a452-0e1a755e7759",
+   "name": "Webster St at Grove St",
+   "x": -3158.27,
+   "z": 2047.51,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "a9c46d92-b21e-489a-b922-3deb4ec1ab35",
+   "name": "Market St at 10th St",
+   "x": -2086.07,
+   "z": 2095.65,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "ea11aa7f-c070-46a4-a074-70604340efa2",
+   "name": "San Francisco Caltrain Station - Townsend St",
+   "x": -139.34,
+   "z": 2097.98,
+   "capacity": 20,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "b53670c4-7b44-4b35-88da-c8763a8802a2",
+   "name": "Folsom St at 7th St",
+   "x": -1262.75,
+   "z": 2102.08,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "6156f831-ca96-459d-aafe-685420751e4d",
+   "name": "Howard St at 8th St",
+   "x": -1550.67,
+   "z": 2107.46,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1962925195831102292",
+   "name": "San Francisco Caltrain Station - 4th St",
+   "x": -59.61,
+   "z": 2113.89,
+   "capacity": 12,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "a7da1857-747a-4507-9d8f-2a9f95f0babf",
+   "name": "San Francisco Caltrain Station - King St",
+   "x": -70.02,
+   "z": 2129.78,
+   "capacity": 18,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "83b33e8d-bf8c-4a2a-8ee3-942834af27b4",
+   "name": "Laguna St at Hayes St",
+   "x": -2862.68,
+   "z": 2136.88,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "f2c2ba49-25e1-4493-8565-5df5af66e153",
+   "name": "Parker Ave at McAllister St",
+   "x": -5231.08,
+   "z": 2153.15,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "5f90cd60-c199-4919-a20c-a2e417627b9d",
+   "name": "Berry St at 4th St",
+   "x": 61.15,
+   "z": 2165.17,
+   "capacity": 36,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2109211836628411012",
+   "name": "China Basin Park",
+   "x": 518.99,
+   "z": 2167.21,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d533df76-e03c-4ef3-b928-968aaed45823",
+   "name": "Grove St at Divisadero St",
+   "x": -3881.48,
+   "z": 2172.94,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "7d463937-ff3e-4fb2-802a-f5b7cca1159e",
+   "name": "Bryant St at 6th St",
+   "x": -791.94,
+   "z": 2182.8,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "4938bd2c-37c1-4be9-9ad3-3b3d3d589248",
+   "name": "34th Ave at Balboa St",
+   "x": -8839.64,
+   "z": 2199.76,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "bf7e294f-11cc-4b4a-9a37-036d0dc0f648",
+   "name": "38th Ave at Balboa St",
+   "x": -9230.16,
+   "z": 2217.41,
+   "capacity": 18,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "bfb90ed7-6039-4c61-9b13-fb60b1786dde",
+   "name": "McAllister St at Arguello Blvd",
+   "x": -5672.43,
+   "z": 2238.94,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "38a24ab3-8b5e-4d6d-804b-d4e89d19601e",
+   "name": "Townsend St at 5th St",
+   "x": -329.15,
+   "z": 2249.28,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "702e67bf-a75e-4352-8b20-425a19c1845c",
+   "name": "Great Highway at Balboa St",
+   "x": -10349.61,
+   "z": 2251.93,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2815280a-8263-4537-a944-4fdc32774fde",
+   "name": "7th Ave at Cabrillo St",
+   "x": -6279.63,
+   "z": 2261.97,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "4990eb75-f06e-4737-b5e8-03f8f45ffe66",
+   "name": "S Van Ness Ave at Market St",
+   "x": -2224.27,
+   "z": 2295.99,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e98999ee-5c3d-48b8-8735-baf6518ad915",
+   "name": "Grove St at Masonic Ave",
+   "x": -4663.52,
+   "z": 2297.1,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1822622c-b9e0-43fe-8bf9-9f26024aa426",
+   "name": "8th St at Ringold St",
+   "x": -1387.14,
+   "z": 2328.58,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1716540857410079456",
+   "name": "Howard St at Grace St",
+   "x": -1780.38,
+   "z": 2333.16,
+   "capacity": 12,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1796768684962034320",
+   "name": "Brannan St at Harriet St",
+   "x": -717.82,
+   "z": 2357.93,
+   "capacity": 28,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e2b8752f-c441-4d30-8bcf-f78b378c7c2d",
+   "name": "Octavia Blvd at Page St",
+   "x": -2651.84,
+   "z": 2384.35,
+   "capacity": 28,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "bf116a73-3718-46c1-ac14-c295963150ae",
+   "name": "Market St at Franklin St",
+   "x": -2425.52,
+   "z": 2409.29,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2aa2a8ee-2f2b-4a1a-8c28-f239c1b520b1",
+   "name": "4th St at Long Bridge St",
+   "x": 200.16,
+   "z": 2413.82,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "16fbff76-56d1-4e2b-b735-ec21b8cd3181",
+   "name": "Folsom St at 9th St",
+   "x": -1580.67,
+   "z": 2417.73,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "91ab197f-ceb5-4dbe-b907-532afa8db43b",
+   "name": "Funston Ave at Fulton St",
+   "x": -6839.7,
+   "z": 2432.18,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "5292350c-9e2a-4d8d-bed5-b2738edc1551",
+   "name": "Lyon St at Fell St",
+   "x": -4304.37,
+   "z": 2434.93,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "49754dc9-1925-4020-a599-704c9f064b03",
+   "name": "11th St at Natoma St",
+   "x": -1967.63,
+   "z": 2441.07,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "891d3a5f-05ab-45f2-8427-b74a1ec12d5b",
+   "name": "Koshland Park",
+   "x": -2946.8,
+   "z": 2448.21,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e60d1fa9-6274-4137-9fa2-160a32e29afa",
+   "name": "Townsend St at 6th St",
+   "x": -554.7,
+   "z": 2470.92,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2270244675446288362",
+   "name": "Page St at Fillmore St - Two Segments",
+   "x": -3255.95,
+   "z": 2486.34,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "b1a957d2-5e0e-4a99-bca3-7f3db21d30eb",
+   "name": "Broderick St at Oak St",
+   "x": -3996.68,
+   "z": 2490.37,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "874736bb-35c8-48e8-a4d7-e8e811d418da",
+   "name": "48th Ave at Cabrillo St",
+   "x": -10161.39,
+   "z": 2502.44,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1838253785033265540",
+   "name": "8th Ave at JFK Dr",
+   "x": -6361.83,
+   "z": 2507.58,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1903579136030360500",
+   "name": "Fell St at Clayton St",
+   "x": -4862.43,
+   "z": 2546.06,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "ab03623f-6fe9-4e9b-b38b-6e98513082d1",
+   "name": "Brannan St at 7th St",
+   "x": -900.44,
+   "z": 2559.66,
+   "capacity": 24,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "5215d3e4-b85a-4499-a460-1b038f7a2bf1",
+   "name": "Page St at Scott St",
+   "x": -3713.05,
+   "z": 2569.03,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "42952b44-cb91-43dd-bdbd-34e4f2a39046",
+   "name": "Mission Bay Kids Park",
+   "x": 59.23,
+   "z": 2574.96,
+   "capacity": 25,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "3a415706-d63c-4a35-9b1c-bb9127ddc925",
+   "name": "Otis St at Brady St",
+   "x": -2314.28,
+   "z": 2584.02,
+   "capacity": 22,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d88b1cad-d8e4-4eff-9897-9dabbc43bcbb",
+   "name": "China Basin St at 3rd St",
+   "x": 328.54,
+   "z": 2608.37,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "180e4d99-3717-4b99-8200-671af652921f",
+   "name": "Fell St at Stanyan St",
+   "x": -5284.97,
+   "z": 2613.75,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1de96988-6dfc-4f97-8570-6d8664b6e88a",
+   "name": "Pierce St at Haight St",
+   "x": -3523.73,
+   "z": 2631.27,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "afa2db8d-61bb-461a-8019-d5cd2aa1ec25",
+   "name": "Berry St at King St",
+   "x": -417.26,
+   "z": 2634.73,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1838251762103669212",
+   "name": "Pompei Circle at JFK Dr",
+   "x": -5688.11,
+   "z": 2641.62,
+   "capacity": 24,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d8b96e4a-7123-41db-a02c-e4ce48302578",
+   "name": "McCoppin St at Valencia St",
+   "x": -2519.06,
+   "z": 2643.84,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1846835113335406860",
+   "name": "36th Ave at Spreckels Lake Dr",
+   "x": -8990.07,
+   "z": 2653.94,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "49cb42b6-8a2e-4e19-a4b5-0f70c5b45d39",
+   "name": "8th St at Brannan St",
+   "x": -1064.56,
+   "z": 2671.44,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "22a9d86b-ba44-4f2f-b167-355f99c7968c",
+   "name": "7th St at King St",
+   "x": -632.95,
+   "z": 2693.9,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2285780417384430716",
+   "name": "Steiner St at Waller St - Two Segments",
+   "x": -3376.3,
+   "z": 2700.67,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "b15389ba-6c9e-4c5a-bd3b-e4539b8b908c",
+   "name": "Page St at Masonic Ave",
+   "x": -4548.35,
+   "z": 2704.39,
+   "capacity": 32,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "e4e5d6b1-a335-41a9-8efe-4c4d9294d6e2",
+   "name": "Townsend St at 7th St",
+   "x": -794.18,
+   "z": 2712.88,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "fbf5768b-ac38-4841-9d94-e56a907dc5d6",
+   "name": "Haight St at Lyon St",
+   "x": -4282.77,
+   "z": 2772.71,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1837175508962468214",
+   "name": "JFK Dr at Great Highway",
+   "x": -10295.52,
+   "z": 2777.15,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "28844b82-850f-4e02-95c6-59d6076e8516",
+   "name": "4th St at Mission Bay Blvd S",
+   "x": 216.97,
+   "z": 2795.51,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "04678a3e-1ec0-4493-a3cc-b92e74ab40ec",
+   "name": "Folsom St at 13th St",
+   "x": -1916.4,
+   "z": 2799.01,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "a0406a84-2708-4727-84bf-9ca96894ef45",
+   "name": "11th St at Bryant St",
+   "x": -1587.64,
+   "z": 2827.0,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "38a02670-3056-43fb-8271-20fbf6baa538",
+   "name": "Church St at Duboce Ave",
+   "x": -3122.15,
+   "z": 2850.51,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2f20969c-74f7-4b6a-8e23-d4d1a31b75f5",
+   "name": "Division St at Potrero Ave",
+   "x": -1176.16,
+   "z": 2912.11,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "930fe54f-5572-4900-8910-6041386560bf",
+   "name": "Market St at Dolores St",
+   "x": -2929.8,
+   "z": 2914.22,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "d006bbb9-ba51-4958-9c4f-cdd78527bfa1",
+   "name": "Duboce Park",
+   "x": -3564.07,
+   "z": 2917.0,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "dd3ef1c7-d691-4b1f-a2d2-a9b04363ad49",
+   "name": "Valencia St at Clinton Park",
+   "x": -2514.41,
+   "z": 2940.17,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2270277647933958990",
+   "name": "Waller St at Clayton St - Two Segments",
+   "x": -4823.82,
+   "z": 2952.76,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "8dcf7ae3-7e20-4424-b515-b785799c70e9",
+   "name": "4th St at Gene Friend Way",
+   "x": 228.23,
+   "z": 2955.51,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "f3e171b4-04b0-418f-9d82-e62f4df245d8",
+   "name": "Harrison St at 14th St",
+   "x": -1743.74,
+   "z": 2962.78,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "b8c5214e-5d26-47d0-aba5-d62ef145d083",
+   "name": "Alameda St at Henry Adams St",
+   "x": -928.09,
+   "z": 2991.82,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "7d15210b-55fb-4456-8281-781cfa9d5594",
+   "name": "Waller St at Shrader St",
+   "x": -5131.91,
+   "z": 3009.64,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2275340015448001066",
+   "name": "Owens St at Gene Friend Way",
+   "x": -100.23,
+   "z": 3012.67,
+   "capacity": 16,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "b65fc6af-b92c-41c5-8c63-e26cdfa3cda1",
+   "name": "14th St at Mission St",
+   "x": -2348.01,
+   "z": 3027.1,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "37283176-b2eb-4577-a6bd-b821e0057bda",
+   "name": "8th St at Hooper St",
+   "x": -583.87,
+   "z": 3134.8,
+   "capacity": 25,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "fdbfa7f9-d3eb-4c9d-ab6c-0e3300da314e",
+   "name": "15th St at Potrero Ave",
+   "x": -1202.99,
+   "z": 3154.58,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "482f48f4-7ed6-4e69-a778-a2aba0f39c80",
+   "name": "4th St at 16th St",
+   "x": 252.47,
+   "z": 3158.34,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "314fd7e5-4335-4b89-ac9d-2c099bc33d9f",
+   "name": "Folsom St at 15th St",
+   "x": -1914.99,
+   "z": 3159.15,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2087993940664348782",
+   "name": "Illinois St at 16th St",
+   "x": 485.79,
+   "z": 3199.22,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1838252908859937034",
+   "name": "MLK Jr Dr at 7th Ave",
+   "x": -6210.33,
+   "z": 3206.12,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "a5c8beca-df86-4cac-8229-ac1d7b010401",
+   "name": "15th St at Valencia St",
+   "x": -2480.52,
+   "z": 3207.49,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e66227f7-bd49-46be-b5ee-ce6518ac9dd4",
+   "name": "Hubbell St at 16th St",
+   "x": -396.16,
+   "z": 3208.35,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "0c9cb910-8442-4df6-a997-704d817583ab",
+   "name": "Sanchez St at 15th St",
+   "x": -3290.48,
+   "z": 3250.03,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "fa33d61b-8ba5-4c23-9603-8d9ebf167d5d",
+   "name": "Dolores St at 15th St",
+   "x": -2902.85,
+   "z": 3263.18,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "dd34aaa2-dd91-4d83-9f92-e8a2f1cc2f93",
+   "name": "Carl St at Cole St",
+   "x": -4890.67,
+   "z": 3280.72,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "ec61cf51-8375-4959-9f51-b225e317abb7",
+   "name": "Frederick St at Arguello Blvd",
+   "x": -5631.27,
+   "z": 3298.37,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "40aad9cb-3190-4190-b73f-95aa661cec18",
+   "name": "Jackson Playground",
+   "x": -466.34,
+   "z": 3378.78,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "cdc26b4b-f9dc-4b00-8cf4-1665b5bf8afd",
+   "name": "16th St Mission BART North",
+   "x": -2328.81,
+   "z": 3403.2,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "9a97cfb1-8882-4dfc-a075-2c22d646e457",
+   "name": "Mississippi St at 17th St",
+   "x": -93.32,
+   "z": 3408.14,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "a967125a-632a-4423-8ccd-61e9fe92b02f",
+   "name": "Hospital St at Mariposa St",
+   "x": 246.86,
+   "z": 3409.36,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d6ced8f4-977a-441a-86f0-27381b495794",
+   "name": "16th St Mission BART South",
+   "x": -2309.92,
+   "z": 3420.29,
+   "capacity": 12,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "906d869e-f513-4c60-ab76-15e2ddc68632",
+   "name": "Franklin Square",
+   "x": -1466.37,
+   "z": 3435.94,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "b3c834af-571f-4fee-808b-ae2a7c018b5c",
+   "name": "Rhode Island St at 17th St",
+   "x": -787.26,
+   "z": 3456.29,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "84dfbc77-fe18-4e2c-9f89-9edb8aeaee2c",
+   "name": "16th St at Prosper St",
+   "x": -3356.06,
+   "z": 3464.63,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "51e8e63d-0883-47e0-b280-210e0c990a49",
+   "name": "10th Ave at Irving St",
+   "x": -6489.2,
+   "z": 3471.35,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "ea3a94b3-f37e-4d32-afaf-e8bc1f89342f",
+   "name": "Funston Ave at Irving St",
+   "x": -6777.49,
+   "z": 3503.59,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1779288244570497764",
+   "name": "La Playa St at Lincoln Way",
+   "x": -10201.46,
+   "z": 3510.25,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "4d2b40cb-88e2-4371-8532-b1e52e797c8c",
+   "name": "Harrison St at 17th St",
+   "x": -1700.18,
+   "z": 3513.24,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "d6ebe802-3db6-4106-b3c7-4791c801a91f",
+   "name": "In Chan Kaajal Park",
+   "x": -1922.17,
+   "z": 3525.7,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1779272240211880856",
+   "name": "Irving St at 17th Ave",
+   "x": -7193.52,
+   "z": 3527.21,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "36ecea1d-48aa-416b-96d3-7698658759e5",
+   "name": "Irving St at 21st Ave",
+   "x": -7556.23,
+   "z": 3548.76,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "e70c8987-0178-46f2-941f-1fd0eb306ed9",
+   "name": "25th Ave at Irving St",
+   "x": -7913.94,
+   "z": 3558.07,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "09a8c4ba-29d9-43bd-a457-34e8f741d673",
+   "name": "7th Ave at Irving St",
+   "x": -6197.29,
+   "z": 3559.13,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "18fb1a9a-e3ee-4a18-a00d-45c1e0d14d16",
+   "name": "17th St at Valencia St",
+   "x": -2497.43,
+   "z": 3570.3,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "940751e9-8763-4929-9f03-080b95e35a52",
+   "name": "Potrero Ave at Mariposa St",
+   "x": -1204.64,
+   "z": 3576.08,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "4cfebcba-c209-4f34-bcd3-2e6c4cdaee34",
+   "name": "Sanchez St at 17th St",
+   "x": -3256.57,
+   "z": 3580.43,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "3ccf483a-ed9f-4327-bf9b-d72b4170ebfc",
+   "name": "17th St at Dolores St",
+   "x": -2888.6,
+   "z": 3605.57,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1774489540781376334",
+   "name": "36th Ave at Irving St",
+   "x": -8956.36,
+   "z": 3618.44,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1776724971264590054",
+   "name": "41st Ave at Irving St",
+   "x": -9431.02,
+   "z": 3646.2,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "0b596735-1b55-4aaa-8421-2ac1a39267b1",
+   "name": "Esprit Park",
+   "x": 268.83,
+   "z": 3758.84,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "53bea4e6-b907-424c-b519-d286ffb713d8",
+   "name": "Mission Dolores Park",
+   "x": -2883.19,
+   "z": 3782.57,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "cd7359fc-6798-48ed-af32-9d5f6cff9ffa",
+   "name": "18th St at Noe St",
+   "x": -3429.82,
+   "z": 3824.02,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "aa6d4372-55f7-451a-a9ab-a546001fd8f7",
+   "name": "Folsom St at 19th St",
+   "x": -1859.9,
+   "z": 3874.35,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1950404522224152644",
+   "name": "Great Highway at Judah St",
+   "x": -10199.94,
+   "z": 3882.15,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "fb24c862-b4cf-45e1-9008-4812aa8370fd",
+   "name": "19th St at Florida St",
+   "x": -1506.71,
+   "z": 3890.63,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "fa0488df-ff17-42f1-9250-5a2bef70072b",
+   "name": "Illinois St at 20th St",
+   "x": 550.56,
+   "z": 3902.11,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "f8b56cb7-cb70-4097-99c4-446fc29600c9",
+   "name": "19th St at Mission St",
+   "x": -2234.83,
+   "z": 3909.38,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "38a49a05-7382-4a28-b6b1-b57c6fe99745",
+   "name": "Eureka Valley Recreation Center",
+   "x": -3795.85,
+   "z": 4027.81,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "b3af6593-57d4-4b9a-ba7a-b2d8051bc6b9",
+   "name": "20th St at Bryant St",
+   "x": -1439.82,
+   "z": 4033.25,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1776721445096440270",
+   "name": "36th Ave at Kirkham St",
+   "x": -8933.45,
+   "z": 4062.32,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "cae028f4-b136-4297-8f28-559986e3f810",
+   "name": "Harrison St at 20th St",
+   "x": -1659.7,
+   "z": 4066.55,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "0a8d57e4-f30f-4aa8-8409-4712e9869de0",
+   "name": "7th Ave at Lawton St",
+   "x": -6169.52,
+   "z": 4083.41,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2c3d0e1d-f278-48df-b887-4723d4bcbefe",
+   "name": "20th St at Dolores St",
+   "x": -2853.11,
+   "z": 4135.76,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "e7691d93-eed6-4388-b681-00ae0b455d23",
+   "name": "22nd St Caltrain Station",
+   "x": 159.86,
+   "z": 4195.07,
+   "capacity": 35,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2103180961104061324",
+   "name": "Folsom St at 21st St",
+   "x": -1844.66,
+   "z": 4223.05,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1782266301159479792",
+   "name": "43rd Ave at Lawton St",
+   "x": -9587.13,
+   "z": 4273.25,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "08a1a4d2-e83a-4911-8743-41006698f4da",
+   "name": "21st St at Valencia St",
+   "x": -2396.23,
+   "z": 4286.49,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "6197f964-9002-4ddb-b4df-70d0bcf25ee9",
+   "name": "22nd St at Potrero Ave",
+   "x": -1078.31,
+   "z": 4294.53,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "194a64ab-b6b4-4724-bd21-01b4e9cbe629",
+   "name": "23rd St at Tennessee St",
+   "x": 432.01,
+   "z": 4454.45,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "759c388e-ab9b-40c2-ae96-ee5190264916",
+   "name": "22nd St at Valencia St",
+   "x": -2416.54,
+   "z": 4464.17,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "578169a8-b821-427d-934e-0b5329577ea4",
+   "name": "22nd St at Dolores St",
+   "x": -2825.88,
+   "z": 4497.5,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "9cac67a2-9219-455e-b3db-c771311c5b33",
+   "name": "23rd St at San Bruno Ave",
+   "x": -910.6,
+   "z": 4548.27,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2001967611063449800",
+   "name": "Parque Ninos Unidos",
+   "x": -1721.85,
+   "z": 4554.05,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1773375070792356796",
+   "name": "21st Ave at Noriega St",
+   "x": -7476.99,
+   "z": 4572.37,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1773477490441269908",
+   "name": "26th Ave at Noriega St",
+   "x": -7956.79,
+   "z": 4601.8,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1774487681060536806",
+   "name": "30th Ave at Noriega St",
+   "x": -8335.83,
+   "z": 4614.02,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1784515760723857816",
+   "name": "Great Highway at Noriega St",
+   "x": -10114.65,
+   "z": 4716.66,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1781564836591126776",
+   "name": "45th Ave at Noriega St",
+   "x": -9737.75,
+   "z": 4738.38,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "3437ead2-e5e0-4e1c-86cf-d925a96b2260",
+   "name": "Valencia St at 24th St",
+   "x": -2371.69,
+   "z": 4780.69,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "47fcca45-c6c5-4665-9f34-8852ca3c3ae8",
+   "name": "24th St BART",
+   "x": -2226.55,
+   "z": 4829.09,
+   "capacity": 20,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2ed84bed-e42a-4f0d-a059-78a709748616",
+   "name": "24th St at Chattanooga St",
+   "x": -2889.03,
+   "z": 4850.14,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1796350119944825152",
+   "name": "37th Ave at Ortega St",
+   "x": -8974.93,
+   "z": 4857.35,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "6e7a5099-b2ba-40d4-9a24-29e0ae7dfd4b",
+   "name": "Potrero del Sol Park",
+   "x": -1017.27,
+   "z": 4863.73,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1784516117206143850",
+   "name": "Ortega St at 40th Ave",
+   "x": -9235.41,
+   "z": 4886.79,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1d0da57a-5fe4-48af-b66b-5f380706eb4e",
+   "name": "Garfield Square",
+   "x": -1619.14,
+   "z": 4945.27,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "673c88d0-961a-45ff-b394-ac9a33e58d55",
+   "name": "Jersey St at Church St",
+   "x": -2982.77,
+   "z": 4947.72,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "b6190b6b-1f42-4b69-ab79-d6cfa18adea7",
+   "name": "Jersey St at Castro St",
+   "x": -3529.2,
+   "z": 4988.01,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "6e52cb4a-6cd5-4d29-ad74-68e3b6aa854f",
+   "name": "Indiana St at Cesar Chavez St",
+   "x": 286.49,
+   "z": 5001.95,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "ba6302c6-3960-48c0-99c7-27936e2d1275",
+   "name": "Illinois St at Cesar Chavez St",
+   "x": 630.45,
+   "z": 5031.61,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2004547476619383690",
+   "name": "24th Ave at Quintara St",
+   "x": -7736.67,
+   "z": 5202.43,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "9202aa09-26ee-4220-9281-c66b7bbe7b38",
+   "name": "Cesar Chavez St at Dolores St",
+   "x": -2755.57,
+   "z": 5287.86,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2001968238123600070",
+   "name": "Quintara St at Great Highway",
+   "x": -10026.12,
+   "z": 5346.52,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "615bca10-5b2a-4b7e-876c-04c4d3d9e360",
+   "name": "Precita Park",
+   "x": -1558.06,
+   "z": 5351.95,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "fb66d43b-6d13-411c-ac2d-e26fbca0b0f2",
+   "name": "Valencia St at Duncan St",
+   "x": -2324.97,
+   "z": 5393.25,
+   "capacity": 20,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2001968682590958044",
+   "name": "37th Ave at Rivera St",
+   "x": -8940.29,
+   "z": 5480.92,
+   "capacity": 13,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "aacc087a-f075-4682-a0df-be4c30c4a632",
+   "name": "Guerrero Park",
+   "x": -2506.75,
+   "z": 5499.14,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "86e91819-05c0-4150-ab16-83d8480dc7f4",
+   "name": "29th St at Tiffany Ave",
+   "x": -2524.53,
+   "z": 5713.41,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1950739878248286808",
+   "name": "Toland St at Jerrold Ave",
+   "x": -455.76,
+   "z": 5730.69,
+   "capacity": 13,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "0fc2ae3f-b5ac-493b-bd93-8300b601f9db",
+   "name": "29th St at Church St",
+   "x": -2915.83,
+   "z": 5751.2,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "c7879d87-34c8-4b23-9c07-250fb012bd4b",
+   "name": "30th St at San Jose Ave",
+   "x": -2596.52,
+   "z": 5903.26,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1a7a0757-fbbb-497e-b92b-cb0817cab274",
+   "name": "Evans Ave at Newhall St",
+   "x": 625.13,
+   "z": 5929.75,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2001967917046139900",
+   "name": "Great Highway at Taraval St",
+   "x": -9984.2,
+   "z": 5954.83,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2114365359206953814",
+   "name": "West Portal MUNI",
+   "x": -6341.37,
+   "z": 6050.83,
+   "capacity": 16,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1788900668107346898",
+   "name": "Hudson Ave at 3rd St",
+   "x": 406.15,
+   "z": 6094.74,
+   "capacity": 13,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "c0d7ba8d-145a-40fc-aa06-f4c06fc49edb",
+   "name": "Heron's Head Park",
+   "x": 1489.88,
+   "z": 6124.37,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "6c4a9d85-6ef7-43fc-82a5-172d1a045539",
+   "name": "Evans Ave at Mendell St",
+   "x": 904.05,
+   "z": 6154.76,
+   "capacity": 13,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1bd76a29-5890-4194-993c-666c09af9993",
+   "name": "Randall St at Chenery St",
+   "x": -2822.8,
+   "z": 6178.63,
+   "capacity": 17,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1940303648929886926",
+   "name": "Cortland Ave at Wool St",
+   "x": -2079.3,
+   "z": 6262.13,
+   "capacity": 21,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2270277468874946994",
+   "name": "Cortland Ave at Gates St - Two Segments",
+   "x": -1793.3,
+   "z": 6273.2,
+   "capacity": 10,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2004548332289237370",
+   "name": "Vicente St at 26th Ave",
+   "x": -7878.19,
+   "z": 6278.86,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "9477b039-8d61-4917-b03a-43efb7d55c90",
+   "name": "Jerrold Ave at 3rd St",
+   "x": 367.75,
+   "z": 6282.11,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "9d5eb122-9e8b-49db-bf9c-a73c9e88c8d2",
+   "name": "Oakdale Ave at Phelps St",
+   "x": -70.33,
+   "z": 6488.68,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "ba3699d9-448e-4246-aa88-b7543383af4e",
+   "name": "McKinnon Ave at 3rd St",
+   "x": 328.54,
+   "z": 6571.22,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2230146385428906858",
+   "name": "San Francisco Zoo",
+   "x": -9845.9,
+   "z": 6677.87,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "71af92f2-0999-4917-b7da-36e122a8f967",
+   "name": "Arlington St at Roanoke St",
+   "x": -3177.07,
+   "z": 6718.83,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "a6c2bd25-bdaf-4548-baeb-e203cfa52b3e",
+   "name": "Quesada Ave at 3rd St",
+   "x": 191.53,
+   "z": 6903.61,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "e0ae39c6-90d9-4302-8da9-582cdaaa2a60",
+   "name": "Glen Park BART",
+   "x": -3561.82,
+   "z": 6957.81,
+   "capacity": 40,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "d09b983e-bbce-4501-9e3c-7dc0fe605ff3",
+   "name": "Gennessee St at Monterey Blvd",
+   "x": -5057.44,
+   "z": 7086.13,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "dfaaaa16-03ba-40b5-8360-6ebfc97ea541",
+   "name": "Lane St at Revere Ave",
+   "x": 287.87,
+   "z": 7104.58,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1933956295786795104",
+   "name": "Junipero Serra Blvd at Ocean Ave",
+   "x": -6914.16,
+   "z": 7114.64,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "b32262f7-54fe-4ea7-9859-e761407169a5",
+   "name": "Eucalyptus Dr at 20th Ave",
+   "x": -7262.99,
+   "z": 7149.59,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "41b2200f-7915-410b-95c6-084bc4d3dee8",
+   "name": "Detroit St at Hearst Ave",
+   "x": -4457.05,
+   "z": 7197.27,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "57b62dd0-e022-47a7-ad7e-340fbe98188a",
+   "name": "Alemany Blvd at Silver Ave",
+   "x": -3452.21,
+   "z": 7250.65,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "e6e22821-4578-4bae-94d8-b1dabf0cd0cd",
+   "name": "Williams Ave at Apollo St",
+   "x": -449.58,
+   "z": 7261.25,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "c4c4484d-0e18-44d4-a992-c5d0550ba94d",
+   "name": "Williams Ave at 3rd St",
+   "x": 70.8,
+   "z": 7350.08,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "9d4c484b-5e48-4115-8f87-e3f19b08c9d4",
+   "name": "Jennings St at Revere Ave",
+   "x": 617.68,
+   "z": 7357.81,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "f503bee7-b169-43c4-a1ef-5b3ddd859a7a",
+   "name": "Judson Ave at Gennessee St",
+   "x": -5109.51,
+   "z": 7459.13,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "71a4bb9f-1cec-4b1e-9534-51e82c9201d0",
+   "name": "Alemany Blvd at Francis St",
+   "x": -3679.27,
+   "z": 7559.14,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "c0bc3212-1e26-438b-9ebd-ea1d1c8e92ef",
+   "name": "Goettingen St at Bacon St",
+   "x": -1136.14,
+   "z": 7609.32,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1934799237325410802",
+   "name": "Lakewood Ave at Ocean Ave",
+   "x": -6228.48,
+   "z": 7681.1,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "003d58af-e449-4800-aa6d-eb1bba8ad68d",
+   "name": "SFSU Park West",
+   "x": -7553.55,
+   "z": 7684.46,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "f6aa360a-a056-4e50-ad1d-f67a35501595",
+   "name": "SFSU Park East",
+   "x": -7298.05,
+   "z": 7758.05,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "47894de7-32c7-48ac-aa44-57c8def8a7f3",
+   "name": "Frida Kahlo Way at Cloud Cir",
+   "x": -5160.05,
+   "z": 7772.01,
+   "capacity": 27,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "f24186f7-5c85-4be8-8328-55de576a88db",
+   "name": "Carroll Ave at 3rd St",
+   "x": -22.37,
+   "z": 7783.69,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "fed768af-80bd-4567-9a94-df9b7e369433",
+   "name": "Balboa Park",
+   "x": -4363.14,
+   "z": 7836.89,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2e4f2c49-1201-4d77-ba41-9917293f1eeb",
+   "name": "Brighton Ave at Ocean Ave",
+   "x": -5408.03,
+   "z": 7999.68,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1853888259818405998",
+   "name": "Alemany Blvd at Ocean Ave",
+   "x": -3886.42,
+   "z": 8017.57,
+   "capacity": 15,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "90f3a6f3-b34b-48fa-b162-d7fdffd9637f",
+   "name": "Balboa Park BART",
+   "x": -4715.26,
+   "z": 8067.17,
+   "capacity": 25,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2dfbc387-8432-4ac3-9526-fc79b5046eb8",
+   "name": "Egbert Ave at Jennings St",
+   "x": 125.9,
+   "z": 8091.25,
+   "capacity": 13,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "7dfe1c94-5eae-41a7-ad42-3d3f4c7610a3",
+   "name": "Delano Ave at Oneida Ave",
+   "x": -4413.46,
+   "z": 8115.52,
+   "capacity": 24,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "44647200-5fea-47fc-a629-c1884554afb8",
+   "name": "Font Blvd at Arballo Dr",
+   "x": -7841.83,
+   "z": 8157.84,
+   "capacity": 30,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "2031294188952177356",
+   "name": "Ashton Ave at Holloway Ave",
+   "x": -6044.73,
+   "z": 8201.24,
+   "capacity": 14,
+   "size": 12,
+   "glb": "bike-station-12.glb",
+   "modules": [
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "c2169cbb-4ff3-405a-a656-729171b13d47",
+   "name": "Holloway Ave at Arellano Ave",
+   "x": -7500.44,
+   "z": 8274.5,
+   "capacity": 31,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    12
+   ],
+   "heading": null
+  },
+  {
+   "id": "1864948538934258100",
+   "name": "Balboa Park BART 2",
+   "x": -4741.82,
+   "z": 8309.57,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1854263543758355442",
+   "name": "Brazil Ave at La Grande Ave",
+   "x": -2784.25,
+   "z": 8353.3,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1854261997570128336",
+   "name": "Russia Ave at Madrid St",
+   "x": -3533.86,
+   "z": 8375.72,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "2030541857376983130",
+   "name": "Byxbee St at Shields St",
+   "x": -6711.64,
+   "z": 8625.01,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1939935353415397414",
+   "name": "Cambon Dr at Castelo Ave",
+   "x": -7100.47,
+   "z": 8636.77,
+   "capacity": 19,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "ec02b98c-1713-4033-9466-47146c77d476",
+   "name": "London St at Geneva Ave",
+   "x": -4087.22,
+   "z": 8806.05,
+   "capacity": 16,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19
+   ],
+   "heading": null
+  },
+  {
+   "id": "1854258814999361838",
+   "name": "Crocker-Amazon Playground",
+   "x": -3497.05,
+   "z": 9136.35,
+   "capacity": 23,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2127330832283642054",
+   "name": "Templeton Ave at Mission St",
+   "x": -5393.68,
+   "z": 9728.03,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "1924343126095301624",
+   "name": "Daly City BART",
+   "x": -6547.29,
+   "z": 9730.94,
+   "capacity": 25,
+   "size": 19,
+   "glb": "bike-station-19.glb",
+   "modules": [
+    19,
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2127329851726100852",
+   "name": "Rio Verde St at Geneva Ave",
+   "x": -1935.44,
+   "z": 9790.54,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  },
+  {
+   "id": "2127330139488909690",
+   "name": "Mission St at John Daly Blvd",
+   "x": -6050.15,
+   "z": 10019.96,
+   "capacity": 8,
+   "size": 8,
+   "glb": "bike-station-08.glb",
+   "modules": [
+    8
+   ],
+   "heading": null
+  }
+ ]
+}

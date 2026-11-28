@@ -29,7 +29,12 @@ describe("recovered original project landmarks",()=>{
     const bounds=box(allPositions(doc));expect([...bounds.min,...bounds.max].every(Number.isFinite)).toBe(true);
     const height=bounds.max[1]-Math.max(0,bounds.min[1]);
     if(id==="coit-tower")expect(height).toBeGreaterThan(60);
-    if(id==="415-mission")expect(height).toBeGreaterThan(320);
+    if(id==="415-mission"){
+      expect(height).toBeGreaterThan(320);
+      const crown=doc.getRoot().listNodes().find(node=>node.getName()==="crown_screen");
+      expect(crown?.getMesh()).toBeTruthy();
+      expect(crown?.getExtras().nightLight).toBeUndefined();
+    }
     if(id==="600-montgomery")expect(height).toBeGreaterThan(255);
   });
 });

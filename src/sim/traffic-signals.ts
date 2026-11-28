@@ -11,6 +11,7 @@ export interface TrafficSignalFile {
 export interface TrafficSignalJunction {
   readonly node: string;
   readonly groupCount: number;
+  readonly greenSeconds?: number;
   readonly approaches: ReadonlyMap<string, number>;
 }
 export type TrafficSignalControls = ReadonlyMap<string, TrafficSignalJunction>;
@@ -76,26 +77,37 @@ export function buildTrafficSignals(graph: RoadGraph, file: TrafficSignalFile): 
 }
 
 /** One group owns its green/amber slot; every transition has a two-second all-red gap. */
-export function signalPhase(node: string, group: number, tick: number, groupCount: number): { aspect: TrafficSignalAspect; walk: boolean } {
+export function signalPhase(node: string, group: number, tick: number, groupCount: number, greenSeconds = SIGNAL_GREEN_S): { aspect: TrafficSignalAspect; walk: boolean } {
   if (!Number.isInteger(groupCount) || groupCount < 1 || !Number.isInteger(group) || group < 0 || group >= groupCount || !Number.isFinite(tick)) return { aspect: "red", walk: false };
-  const slot = SIGNAL_SLOT_S * TICK_HZ, cycle = slot * groupCount;
+  const slot = (greenSeconds + SIGNAL_YELLOW_S + SIGNAL_ALL_RED_S) * TICK_HZ, cycle = slot * groupCount;
   const now = ((tick + hashId(node) % cycle) % cycle + cycle) % cycle;
   const active = Math.floor(now / slot), within = now - active * slot;
-  const aspect: TrafficSignalAspect = active !== group ? "red" : within < SIGNAL_GREEN_S * TICK_HZ ? "green" : within < (SIGNAL_GREEN_S + SIGNAL_YELLOW_S) * TICK_HZ ? "yellow" : "red";
+  const aspect: TrafficSignalAspect = active !== group ? "red" : within < greenSeconds * TICK_HZ ? "green" : within < (greenSeconds + SIGNAL_YELLOW_S) * TICK_HZ ? "yellow" : "red";
   // A head's WALK crosses its own vehicle approach during another axis's green.
-  return { aspect, walk: groupCount > 1 && active !== group && within < 20 * TICK_HZ };
+  return { aspect, walk: groupCount > 1 && active !== group && within < Math.min(20, greenSeconds - 4) * TICK_HZ };
 }
 
 export function signalAspect(controls: TrafficSignalControls | undefined, node: string, edgeId: string, tick: number): TrafficSignalAspect | null {
   const control = controls?.get(node), group = control?.approaches.get(edgeId);
-  return control && group !== undefined ? signalPhase(node, group, tick, control.groupCount).aspect : null;
+  return control && group !== undefined ? signalPhase(node, group, tick, control.groupCount, control.greenSeconds).aspect : null;
+}
+
+export function secondsToGreen(controls: TrafficSignalControls, node: string, edgeId: string, tick: number): number | null {
+  const control = controls.get(node), group = control?.approaches.get(edgeId);
+  if (!control || group === undefined) return null;
+  const green = control.greenSeconds ?? SIGNAL_GREEN_S;
+  const slot = (green + SIGNAL_YELLOW_S + SIGNAL_ALL_RED_S) * TICK_HZ;
+  const cycle = slot * control.groupCount;
+  const local = ((tick + hashId(node) % cycle - group * slot) % cycle + cycle) % cycle;
+  return local < green * TICK_HZ ? 0 : Math.ceil((cycle - local) / TICK_HZ);
 }
 
 /** Ticks of amber this approach still shows from tick on (0 when it is not amber). */
 export function amberTicksLeft(controls: TrafficSignalControls | undefined, node: string, edgeId: string, tick: number): number {
   const control = controls?.get(node), group = control?.approaches.get(edgeId);
-  if (!control || group === undefined || signalPhase(node, group, tick, control.groupCount).aspect !== "yellow") return 0;
-  const slot = SIGNAL_SLOT_S * TICK_HZ, cycle = slot * control.groupCount;
+  if (!control || group === undefined || signalPhase(node, group, tick, control.groupCount, control.greenSeconds).aspect !== "yellow") return 0;
+  const green = control.greenSeconds ?? SIGNAL_GREEN_S;
+  const slot = (green + SIGNAL_YELLOW_S + SIGNAL_ALL_RED_S) * TICK_HZ, cycle = slot * control.groupCount;
   const now = ((tick + hashId(node) % cycle) % cycle + cycle) % cycle;
-  return (SIGNAL_GREEN_S + SIGNAL_YELLOW_S) * TICK_HZ - (now - Math.floor(now / slot) * slot);
+  return (green + SIGNAL_YELLOW_S) * TICK_HZ - (now - Math.floor(now / slot) * slot);
 }

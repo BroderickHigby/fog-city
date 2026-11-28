@@ -1,11 +1,6 @@
-// Storefront signs from storefronts.json (pipeline/lib/storefronts.ts), per street-detail cell.
-// Render-only. Storefronts stay unnamed (docs/design.md: "iconography only, with an empty sign
-// slot reserved"): each shop gets a blank fascia band over its door (the reserved sign slot) and
-// a projecting blade sign showing only its trade's icon; bars get a beer-mug neon in the window
-// and barbers a striped pole. No names, words or logos anywhere.
-//
 // The anchor stands 0.3 m outside the shopfront wall, `heading` = the way the shop faces.
 
+import { shopWindows, storefrontLettering } from "./storefront-lettering.ts";
 import * as THREE from "three";
 import { LocalInstances, type InstanceBlock, type InstanceSink } from "./instance-pool.ts";
 
@@ -15,6 +10,7 @@ export interface StorefrontRecord {
   z: number;
   heading: number;
   category: string;
+  name?: string;
 }
 
 /** Icons in the atlas, one cell each, in this order. Categories map onto them below. */
@@ -49,6 +45,61 @@ const CATEGORY_ICON: Record<string, Icon> = {
 
 export function iconFor(category: string): Icon {
   return CATEGORY_ICON[category] ?? "box";
+}
+
+/**
+ * The modelled sign kit in public/models/storefront-icons/ (unnamed: icons only), by category.
+ * Each file has a `_lod1.glb` twin. Model frame: glTF +Y up, -Z out of the shop, +X along the wall.
+ * "blade" and "pole": origin on the wall face at the sign's centre height.
+ * "window": origin at the centre of the neon artwork; its frame sits up to 0.05 m behind it.
+ * Only `light_*` materials glow, so NightLights scales them (0 by day, 1.5 at night).
+ * Each file has one mesh per material (3 to 11 meshes), named after the material, so one
+ * pooled instance block per mesh keeps the draw count low.
+ * The barber pole's drum (`pole_spinner`) turns once every 3 s: play its "spin" clip, or with
+ * instancing scroll `map.offset.x` and `emissiveMap.offset.x` of `light_barber_stripe` by 1/3 per second.
+ */
+export interface SignModel {
+  file: string;
+  mount: "blade" | "pole" | "window";
+  /** Centre height above the ground at the shop (m). */
+  y: number;
+  /** Offset along the wall from the shop anchor (m, + = the blade side). */
+  along: number;
+  /** Offset out of the wall line (m). */
+  out: number;
+}
+
+const KIT = "models/storefront-icons/";
+const KIT_BLADE_Y = 3.1; // = BLADE_Y below (declared later in this module)
+const blade = (name: string): SignModel => ({ file: `${KIT}${name}.glb`, mount: "blade", y: KIT_BLADE_Y, along: 0.9, out: 0 });
+const windowNeon = (name: string): SignModel => ({ file: `${KIT}${name}.glb`, mount: "window", y: 1.7, along: -0.9, out: 0.06 });
+
+export const SIGN_MODELS: Readonly<Record<string, readonly SignModel[]>> = {
+  bar: [windowNeon("beer-mug-neon")],
+  cafe: [blade("coffee-cup-blade")],
+  barber: [blade("scissors-blade"), { file: `${KIT}barber-pole.glb`, mount: "pole", y: 2.4, along: -1.4, out: 0 }],
+  salon: [blade("scissors-blade")],
+  "specialty-food": [blade("bread-loaf-blade")],
+  pharmacy: [blade("pill-bottle-blade")],
+  laundry: [blade("laundromat-bubbles-blade")],
+  "fast-food": [windowNeon("pizza-slice-neon")],
+};
+
+/** The generic window "OPEN" neon, for any lit shop that has no window neon of its own. */
+export const OPEN_NEON: SignModel = windowNeon("open-neon");
+
+export function signModelsFor(category: string): readonly SignModel[] {
+  return SIGN_MODELS[category] ?? [];
+}
+
+/** World matrix of a kit sign at a shop (the same wall frame StorefrontCell uses). */
+export function signMatrix(s: StorefrontRecord, model: SignModel, groundY: number, target = new THREE.Matrix4()): THREE.Matrix4 {
+  const fx = Math.sin(s.heading), fz = -Math.cos(s.heading);
+  const rx = -fz, rz = fx;
+  const wx = s.x - fx * 0.3, wz = s.z - fz * 0.3;
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -s.heading);
+  const p = new THREE.Vector3(wx + rx * model.along + fx * model.out, groundY + model.y, wz + rz * model.along + fz * model.out);
+  return target.compose(p, q, new THREE.Vector3(1, 1, 1));
 }
 
 const COLS = 7;
@@ -307,6 +358,8 @@ const FASCIA_Y = 3.15;
 export class StorefrontCell {
   readonly group = new THREE.Group();
   readonly signs: number;
+  readonly namedSigns: number;
+  private readonly lettering: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
   private readonly owned: THREE.BufferGeometry[] = [];
   private readonly sink: InstanceSink;
   private readonly blocks: InstanceBlock[] = [];
@@ -316,6 +369,14 @@ export class StorefrontCell {
     const p = getProtos();
     this.sink = sink ?? new LocalInstances(this.group);
     this.signs = shops.length;
+    this.lettering = storefrontLettering(shops, ground);
+    this.namedSigns = this.lettering.reduce((total, mesh) => total + mesh.geometry.getAttribute("position").count / 4, 0);
+    for (const mesh of this.lettering) this.group.add(mesh);
+    const windows = shopWindows(shops, ground);
+    if (windows) {
+      this.owned.push(windows.geometry);
+      this.group.add(windows);
+    }
     // Blade signs: one merged mesh (two faces each), UVs into the icon atlas.
     const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
@@ -344,7 +405,7 @@ export class StorefrontCell {
       q.setFromAxisAngle(up, -s.heading);
       brackets.push(m.compose(v.set(bx + fx * 0.5, gy + BLADE_Y + BLADE_M / 2 + 0.04, bz + fz * 0.5), q, sc.set(0.04, 0.04, 0.68)).clone());
       // The reserved sign slot: a blank band across the shopfront above the door.
-      fascia.push(m.compose(v.set(wx + fx * 0.06, gy + FASCIA_Y, wz + fz * 0.06), q, sc.set(2.6, 0.55, 0.08)).clone());
+      if (!s.name) fascia.push(m.compose(v.set(wx + fx * 0.06, gy + FASCIA_Y, wz + fz * 0.06), q, sc.set(2.6, 0.55, 0.08)).clone());
       if (s.category === "bar") neons.push(m.compose(v.set(wx - rx * 0.9 + fx * 0.04, gy + 1.7, wz - rz * 0.9 + fz * 0.04), q, sc.set(0.7, 0.7, 1)).clone());
       if (s.category === "barber") poles.push(m.compose(v.set(wx - rx * 1.4 + fx * 0.15, gy + 2.0, wz - rz * 1.4 + fz * 0.15), q, sc.set(1, 1, 1)).clone());
     }
@@ -374,6 +435,11 @@ export class StorefrontCell {
     for (const block of this.blocks) this.sink.release(block);
     this.blocks.length = 0;
     for (const g of this.owned) g.dispose();
+    for (const mesh of this.lettering) {
+      mesh.geometry.dispose();
+      mesh.material.map?.dispose();
+      mesh.material.dispose();
+    }
     this.group.clear();
   }
 }

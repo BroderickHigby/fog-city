@@ -52,7 +52,7 @@ export interface GrassInfo {
   /** Lawns with cached turf or tufts now. */
   cachedLawns?: number;
 }
-export interface GrassOptions { ground: GroundFn; roads?: RoadGraph | null; colliders?: ReadonlyMap<string, TileCollider> }
+export interface GrassOptions { grassDetail?: THREE.Texture; ground: GroundFn; roads?: RoadGraph | null; colliders?: ReadonlyMap<string, TileCollider> }
 
 function bounds(p: readonly P[]): Box {
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -429,14 +429,18 @@ export class GrassLayer {
     this.surfaceMaterial.polygonOffset = true; this.surfaceMaterial.polygonOffsetFactor = -1; this.surfaceMaterial.polygonOffsetUnits = -1;
     if (!isGpuMaterialsEnabled()) this.surfaceMaterial.onBeforeCompile = shader => {
       injectUniforms(shader);
+      if(opts.grassDetail) shader.uniforms.fcTurfScan={value:opts.grassDetail};
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGrassXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGrassXZ = position.xz;");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vGrassXZ;").replace("#include <color_fragment>", `#include <color_fragment>
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec2 vGrassXZ;\n${opts.grassDetail ? "uniform sampler2D fcTurfScan;" : ""}`).replace("#include <color_fragment>", `#include <color_fragment>
         float grassFilter = max(length(dFdx(vGrassXZ)),length(dFdy(vGrassXZ)));
         float grassFine = sin(vGrassXZ.x * 19.0 + sin(vGrassXZ.y * 11.0)) * sin(vGrassXZ.y * 23.0);
         float grassMow = 0.5 + 0.5 * sin((vGrassXZ.x + vGrassXZ.y * 0.18) * 0.44);
-        diffuseColor.rgb *= 0.94 + grassMow * 0.055 + grassFine * (1.0 - smoothstep(0.025,0.12,grassFilter)) * 0.045;`);
+        diffuseColor.rgb *= 0.94 + grassMow * 0.055 + grassFine * (1.0 - smoothstep(0.025,0.12,grassFilter)) * 0.045;
+        ${opts.grassDetail ? `float blades=texture2D(fcTurfScan,vGrassXZ*.55).b*2.;
+        float clumps=texture2D(fcTurfScan,mat2(.8,.6,-.6,.8)*vGrassXZ*.14).b*2.;
+        diffuseColor.rgb *= mix(1.,clamp(blades,.55,1.55),.65)*mix(1.,clamp(clumps,.7,1.35),.48);` : ''}`);
     };
-    if (!isGpuMaterialsEnabled()) this.surfaceMaterial.customProgramCacheKey = () => "fc:grass-surface:v2";
+    if (!isGpuMaterialsEnabled()) this.surfaceMaterial.customProgramCacheKey = () => opts.grassDetail ? "fc:grass-surface:scan" : "fc:grass-surface:v2";
     if (!isGpuMaterialsEnabled()) this.bladeMaterial.onBeforeCompile = shader => {
       injectUniforms(shader);
       shader.uniforms.fcGrassTime = fcUniforms.fcTime;

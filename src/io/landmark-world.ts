@@ -4,10 +4,17 @@ import palace from "../../content/palace-of-fine-arts.json" with { type: "json" 
 import { toLocal } from "../geo/project.ts";
 import { buildWorld, groundHeight, type BuildingCollider, type TileCollider } from "../sim/world.ts";
 import { dcos, dsin } from "../sim/dmath.ts";
+import { splitStreetSpans } from "./street-spans.ts";
 
 export interface LandmarkWorldReplacement {
   id: string;
   version: number;
+  /**
+   * "street-span": a footprint record cut into its podium and the decks over a street
+   * (street-spans.ts). The renderer keeps the record's baked look and cuts that mesh to the
+   * same pieces; there is no landmark model and no fallback massing.
+   */
+  kind?: "street-span";
   /** Original records retained only for hiding their baked near/far rendering. */
   sources: BuildingCollider[];
   /** The model's individual solid parts, in world coordinates. */
@@ -16,7 +23,15 @@ export interface LandmarkWorldReplacement {
 
 export const PALACE_LAYOUT = palace;
 
+/** Every client's one replacement step: authored landmarks, then elevated street crossings. */
 export function replaceLandmarkWorld(tiles:TileCollider[],world:string|undefined):{tiles:TileCollider[];landmarkReplacements?:LandmarkWorldReplacement[]} {
+  const landmark=replacePalace(tiles,world);
+  const spans=splitStreetSpans(landmark.tiles,world);
+  const all=[...(landmark.landmarkReplacements??[]),...spans.replacements];
+  return all.length?{tiles:spans.tiles,landmarkReplacements:all}:{tiles:spans.tiles};
+}
+
+function replacePalace(tiles:TileCollider[],world:string|undefined):{tiles:TileCollider[];landmarkReplacements?:LandmarkWorldReplacement[]} {
   if(world!==palace.world)return {tiles};
   const ids=new Set(palace.replacesBuildingIds);
   const sources=tiles.flatMap(tile=>tile.buildings.filter(b=>ids.has(b.id)));

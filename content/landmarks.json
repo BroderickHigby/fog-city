@@ -153,12 +153,12 @@
     },
     {
       "id": "golden-gate-bridge",
-      "model": "models/golden-gate-bridge.glb",
+      "model": "models/golden-gate-span.glb",
       "lat": 37.8139613,
       "lon": -122.4778914,
       "headingDeg": 354.4,
       "scale": 1,
-      "source": "Interim far-visible silhouette: towers, deck, main cables. Axis from the Hwy 101 road end through the published centre; origin = south tower at sea level. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Bridge District span and tower dimensions, open stiffening truss, Fort Point Arch and Art Deco tower details. Original south tower placement checked against the Caltrans road centerline.",
       "viewpoint": {
         "lat": 37.81066524725909,
         "lon": -122.47668513561506,
@@ -210,7 +210,7 @@
       "replacesBuildingIds": [
         "201006.0000548"
       ],
-      "source": "Interim shape: the 326 m tower on its record, a rounded-square glass shaft between pale fins, tapering, an open crown of fins over a core lit with plain light (no logo, no lettering). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Original geometry in assets/blender/models/mission_tower.py. 326 m tapered curtain wall, open metal crown and roof proportions from the architect’s section (https://www.chrisherringarchitect.com/hq-salesforce). Surveyed base and heading from the recovered landmark site.",
       "viewpoint": {
         "lat": 37.790112162619835,
         "lon": -122.3978634604596,

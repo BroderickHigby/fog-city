@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import * as T from 'three';
+import {meshGroundHeight,circleBlockedBand} from '../../src/sim/world.ts';
+import {prepareWorld} from '../world.mjs';
+import {pointInRing} from '../marina-landmarks/geometry.js';
+import {createParked} from '../parked.mjs';
+import {vehicleCircles} from '../street-vehicles.mjs';
+import {addBakeryCourt} from './bakery-court.js';
+import {apron,patio,umbrellas,accessibleStalls,accessAisle} from './bakery-court-site.mjs';
+
+const read=name=>readFileSync(new URL('../../public/tiles/sf/'+name,import.meta.url));
+const json=name=>JSON.parse(read(name+'.json'));
+const {world,route,roads}=prepareWorld(read('world.colliders.bin'),json('roads'),json('boundary'));
+const court=addBakeryCourt(new T.Scene(),world);
+const parked=createParked(world,roads,route,json('parking'));
+const separated=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)-a.r-b.r;
+const fixtures=new Set(umbrellas.flatMap(([x,z])=>court.nearby({x,z})));
+const courtCircles=court.parkedCars.flatMap(vehicleCircles);
+
+test('18 measured occupied stalls are collision-free against the building, existing fleet, furniture and each other',()=>{
+  assert.equal(court.parkedCars.length,18);
+  const obstacles=[...fixtures,...parked.cars.flatMap(vehicleCircles)];
+  for(const car of court.parkedCars){
+    const {x,z,y}=car.state;
+    assert.ok(pointInRing(x,z,apron));
+    assert.ok(Math.abs(y-meshGroundHeight(world,x,z))<.06);
+    const circles=vehicleCircles(car);
+    for(const c of circles){
+      assert.ok(!circleBlockedBand(world,c.x,c.z,c.r,y+.25,y+1.45),car.id+' outside the bakery');
+      for(const other of obstacles)assert.ok(separated(c,other)>.04,car.id+' clears other obstacles');
+    }
+    obstacles.push(...circles);
+  }
+  parked.cars.push(...court.parkedCars);
+  for(const v of court.parkedCars){
+    assert.ok(parked.nearby(v.state).some(c=>c.body.key===v.id));
+  }
+});
+
+test('all 20 roofs, tables and paired chairs fit the patio and leave the camera, aisle and accessible markings clear',()=>{
+  assert.equal(umbrellas.length,20);assert.equal(fixtures.size,60);
+  for(const [x,z,r] of umbrellas){
+    assert.ok(court.nearby({x,z}).some(s=>s.x===x&&s.z===z&&s.r>.4));
+    for(let i=0;i<16;i++)assert.ok(pointInRing(x+r*Math.cos(i*Math.PI/8),z+r*Math.sin(i*Math.PI/8),patio));
+  }
+  for(const obj of fixtures)assert.ok(pointInRing(obj.x,obj.z,patio));
+  const paths=[...accessibleStalls, ...accessAisle, [-1873.646,-1484.764]];
+  for(let x=-1906;x<=-1823;x+=.5)paths.push([x,-1477]);
+  for(const [x,z] of paths){
+    const point={x,z,r:.30};
+    assert.ok(!circleBlockedBand(world,x,z,point.r,meshGroundHeight(world,x,z)+.2,meshGroundHeight(world,x,z)+1.65));
+    for(const o of [...court.nearby(point),...courtCircles])assert.ok(separated(point,o)>0,'open at '+[x,z]);
+  }
+});
+
+test('far patio retains the red roof silhouettes and replaces the close furniture batch',()=>{
+  const lod=court.group.children.find(child=>child.isLOD),[near,far]=lod.levels;
+  const triangles=level=>level.object.geometry.getAttribute('position').count/3;
+  assert.ok(triangles(near)>5000&&triangles(far)<triangles(near)*.10);
+  assert.ok(far.hysteresis>0);
+  court.group.updateMatrixWorld(true);
+  const camera=new T.PerspectiveCamera(50,1,.1,2500);
+  for(const [distance,close] of [[5,true],[200,false],[173,false],[135,true]]){
+    camera.position.copy(lod.position);camera.position.z+=distance;
+    camera.updateMatrixWorld(true);lod.update(camera);
+    assert.equal(near.object.visible,close);assert.equal(far.object.visible,!close);
+  }
+  for(const level of lod.levels){
+    assert.ok(level.object.geometry.attributes.position.array.every(Number.isFinite));
+    const ray=new T.Raycaster(),[x,z]=umbrellas[0],y=meshGroundHeight(world,x,z);
+    for(const [offset,sign] of [[5,-1],[1,1]]){
+      ray.set(new T.Vector3(x+.25,y+offset,z+.16),new T.Vector3(0,sign,0));
+      const hits=ray.intersectObject(level.object);
+      assert.ok(hits.some(h=>h.point.y>y+2.4&&h.point.y<y+2.8),'solid canopy from either side');
+    }
+  }
+});

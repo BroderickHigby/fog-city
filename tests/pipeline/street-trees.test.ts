@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { Box3, InstancedMesh, Matrix4, Vector3 } from "three";
 import { buildTrees, treeClass, treeHeight } from "../../pipeline/lib/street-trees.ts";
 import { buildPalms, foliagePlacements, type TreeRecord } from "../../src/render/street-trees.ts";
 import { toLatLon } from "../../src/geo/project.ts";
@@ -64,5 +65,44 @@ describe("sf street trees", () => {
     }
     const palms = buildPalms(sample, doc.classes, () => 3)!;
     expect(palms.children).toHaveLength(2);
+  });
+
+  it("fits the Rincon date palms to their aerial crowns and surveyed trunk diameters", () => {
+    for (const [id, height, width, inches] of [[194375, 18.4, 6.8, 27], [194373, 19.5, 7.8, 29]] as const) {
+      const dbh = inches * 0.0254;
+      const palms = buildPalms([[id, 0, 0, 2, height, width, dbh]], doc.classes, () => 3)!;
+      const crown = palms.getObjectByName("palm crowns") as InstancedMesh;
+      const matrix = new Matrix4(), bounds = new Box3(), point = new Vector3();
+      crown.getMatrixAt(0, matrix);
+      const vertices = crown.geometry.getAttribute("position");
+      for (let i = 0; i < vertices.count; i++) {
+        bounds.expandByPoint(point.fromBufferAttribute(vertices, i).applyMatrix4(matrix));
+      }
+      const size = bounds.getSize(point);
+      expect(Math.abs(Math.max(size.x, size.z) - width)).toBeLessThan(0.45);
+      expect(Math.abs(bounds.max.y - 3 - height)).toBeLessThan(0.5);
+      expect(size.y).toBeGreaterThan(4);
+      const trunk = palms.getObjectByName("palm trunks") as InstancedMesh;
+      trunk.getMatrixAt(0, matrix);
+      const positions = trunk.geometry.getAttribute("position");
+      let radius = 0;
+      for (let i = 0; i < positions.count; i++) {
+        if (Math.abs(positions.getY(i) - 0.06) > 0.0001) continue;
+        point.fromBufferAttribute(positions, i);
+        radius = Math.max(radius, Math.hypot(point.x, point.z));
+      }
+      expect(2 * radius * point.setFromMatrixScale(matrix).x).toBeCloseTo(dbh, 3);
+    }
+  });
+
+  it("keeps unmeasured date palms and plaza fan palms in distinct instanced crowns", () => {
+    const classes = [...doc.classes, "fan-palm"];
+    const palms = buildPalms([[1, 0, 0, 2, 8], [2, 1, 0, 3, 12]], classes, () => 0)!;
+    const dates = palms.getObjectByName("palm crowns") as InstancedMesh;
+    const fans = palms.getObjectByName("fan palm crowns") as InstancedMesh;
+    expect(dates.geometry).not.toBe(fans.geometry);
+    expect([dates.count, fans.count]).toEqual([1, 1]);
+    expect((palms.getObjectByName("palm trunks") as InstancedMesh).count).toBe(2);
+    expect(buildPalms([], classes, () => 0)).toBeNull();
   });
 });

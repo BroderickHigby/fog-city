@@ -7,7 +7,8 @@
 // MIXAMO_DODGE_FILE (assets/imports/mixamo/build.ts: a stumble back for the override, a flinch on
 // a sidestep), between the jog or run matched to the body's speed (human-motion.ts).
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { createGltfLoader } from "./gltf-loader.ts";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { DodgeState } from "../sim/contract.ts";
 import { MOTIONS, ONCE, motionFor, type Motion } from "./human-motion.ts";
@@ -15,6 +16,7 @@ import { HumanFeet, type HumanSupportHeight } from "./human-feet.ts";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
 import { compactCrowdAvatar } from "./crowd-avatar-compact.ts";
 import { retireRenderTree } from "./renderer-warmup.ts";
+import { ACTIVITY_FADE_S, pickActivity, type ActivityBank, type ActivityPlay } from "./crowd-activities.ts";
 
 export const PLAYER_BODY_FILE = "models/generic-player.glb";
 /** The dodge clips (no mesh), shared by every human on the Rocketbox skeleton (assets/imports/rocketbox/README.md). */
@@ -118,6 +120,10 @@ interface Body {
   seen: boolean;
   /** Drawn compass heading; NaN until first placed. */
   yaw: number;
+  /** The activity clip playing over the plain motion (crowd-activities.ts), or null. */
+  activity: string | null;
+  /** Activity actions, made the first time this body plays each one. */
+  extra: Map<string, THREE.AnimationAction> | null;
 }
 
 /** Shortest signed turn from a to b, in (-pi, pi]. */
@@ -150,6 +156,7 @@ export class PlayerBodies {
   private disposed = false;
   private readonly retirements = new Set<Promise<void>>();
   private supportHeight: HumanSupportHeight | undefined;
+  private activityBank: ActivityBank | null = null;
 
   private constructor(gltf: GLTF, shadows: boolean, dodge: GLTF | null, mixamoDodge: THREE.AnimationClip[]) {
     // Parser dependency caches retain superseded primitive maps after crowd compaction.
@@ -202,7 +209,7 @@ export class PlayerBodies {
   /** Load a body model: the player's by default, or another Rocketbox-rigged file (the crowd's). */
   static async load(bytes: (path: string) => Promise<Uint8Array>, shadows: boolean, file: string = PLAYER_BODY_FILE, options: Readonly<{ compactCrowd?: boolean }> = {}): Promise<PlayerBodies> {
     const [buffer, motions] = await Promise.all([bytes(file), file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])]);
-    const gltf = await new GLTFLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
+    const gltf = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
     try {
       if (options.compactCrowd) await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT });
     } catch (error) {
@@ -217,7 +224,7 @@ export class PlayerBodies {
     let dodge: GLTF | null = null;
     try {
       const clips = await bytes(PLAYER_DODGE_FILE);
-      dodge = await new GLTFLoader().parseAsync(clips.slice().buffer as ArrayBuffer, "");
+      dodge = await createGltfLoader().parseAsync(clips.slice().buffer as ArrayBuffer, "");
     } catch {
       dodge = null;
     }
@@ -270,11 +277,26 @@ export class PlayerBodies {
     };
     const actions = {} as Record<Motion, THREE.AnimationAction | null>;
     for (const m of MOTIONS) actions[m] = action(m);
-    const body: Body = { root, mixer, feet: new HumanFeet(root, content), actions, current: "idle", materials, skeletons, seen: false, yaw: Number.NaN };
+    const body: Body = { root, mixer, feet: new HumanFeet(root, content), actions, current: "idle", materials, skeletons, seen: false, yaw: Number.NaN, activity: null, extra: null };
     body.actions.idle?.play();
     this.group.add(root);
     this.bodies.set(id, body);
     return body;
+  }
+
+  /** Optional contextual clips (crowd-activities.ts) for add()'s `activity`; null turns them off. */
+  useActivities(bank: ActivityBank | null): void { this.activityBank = bank; }
+
+  /** This body's action for an activity clip, made on first use; null when the clip is missing. */
+  private activityAction(body: Body, name: string): THREE.AnimationAction | null {
+    const existing = body.extra?.get(name);
+    if (existing) return existing;
+    const clip = this.activityBank?.clipFor(name, this.gltf.scene);
+    if (!clip) return null;
+    const action = body.mixer.clipAction(clip);
+    action.setLoop(this.activityBank!.loopOf(name), Infinity);
+    (body.extra ??= new Map()).set(name, action);
+    return action;
   }
 
   /** Actual rendered support under each posed shoe; optional for previews and unloaded tiles. */
@@ -285,10 +307,15 @@ export class PlayerBodies {
     this.drawnCount = 0;
   }
 
-  /** One player on foot this frame: `speed` along their facing, `dodge` the sim's (null: walking). */
-  add(id: string, x: number, y: number, z: number, heading: number, speed: number, dt: number, tint?: THREE.Color, dodge: Readonly<DodgeState> | null = null): void {
+  /**
+   * One player on foot this frame: `speed` along their facing, `dodge` the sim's (null: walking).
+   * `activity` (optional, crowd-activities.ts): a contextual clip over the plain idle or walk; a
+   * dodge, jog or run, or a clip that did not load, keeps the plain motion.
+   */
+  add(id: string, x: number, y: number, z: number, heading: number, speed: number, dt: number, tint?: THREE.Color, dodge: Readonly<DodgeState> | null = null, activity: Readonly<ActivityPlay> | null = null): void {
     if (this.disposed) return;
     const body = this.body(id, tint);
+    const fresh = !Number.isFinite(body.yaw);
     body.seen = true;
     body.root.visible = true;
     body.root.position.set(x, y, z);
@@ -297,6 +324,42 @@ export class PlayerBodies {
     const velocity = Math.abs(speed);
     const wanted = motionFor(velocity, dodge, m => body.actions[m] !== null);
     body.root.userData.motion = wanted;
+    const bank = activity ? this.activityBank : null;
+    const pick = bank ? pickActivity(activity!.request, wanted, velocity, dodge, activity!.clock, activity!.phase, bank) : null;
+    const chosen = pick ? this.activityAction(body, pick.clip) : null;
+    if (pick && chosen) {
+      body.root.userData.activity = pick.clip;
+      if (body.activity !== pick.clip) {
+        const from = body.activity ? body.extra?.get(body.activity) ?? null : body.actions[body.current];
+        chosen.reset();
+        chosen.time = pick.time;
+        chosen.play();
+        // A body just shown starts in the pose its phase gives; one already drawn blends.
+        if (from && !fresh) chosen.crossFadeFrom(from, ACTIVITY_FADE_S, false);
+        else if (from) from.stop();
+        body.activity = pick.clip;
+      }
+      // A standing activity's pose follows its clock (the same after any handoff); a gait runs at the body's speed.
+      if (pick.driven) chosen.time = pick.time;
+      chosen.timeScale = pick.driven ? 0 : pick.timeScale;
+      body.mixer.update(Math.max(0, dt));
+      body.feet.update(false, this.supportHeight);
+      this.drawnCount++;
+      return;
+    }
+    if (body.activity) {
+      // Back to the plain motion: whatever it is now, it starts again under the activity's fade.
+      const from = body.extra?.get(body.activity) ?? null;
+      body.activity = null;
+      body.root.userData.activity = null;
+      const to = body.actions[wanted];
+      if (to) {
+        to.reset().play();
+        if (from && !fresh) to.crossFadeFrom(from, dodge ? DODGE_FADE_S : wanted === "jog" ? JOG_FADE_S : ACTIVITY_FADE_S, false);
+        else from?.stop();
+        body.current = wanted;
+      } else from?.stop();
+    }
     if (wanted !== body.current) {
       const from = body.actions[body.current];
       const to = body.actions[wanted];

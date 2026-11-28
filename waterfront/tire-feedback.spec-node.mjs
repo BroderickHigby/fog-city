@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {makeCar} from '../src/sim/car.ts';
+import {restingSuspension} from './suspension.mjs';
+import {tireFeedback} from './tire-feedback.mjs';
+
+const cab={...makeCar(10,20,0,0),speed:15};
+const suspension=restingSuspension();
+test('a rolling wheel displaces water at speed and leaves no straight rubber stripe',()=>{
+  const dry=tireFeedback(cab,suspension,0,0),wet=tireFeedback(cab,suspension,0,1);
+  assert(dry.every(t=>t.rubber===0&&t.spray===0&&t.sound===0));
+  assert(wet.every(t=>t.spray>.5&&t.rubber===0));
+  assert(tireFeedback({...cab,speed:0},suspension,1,1).every(t=>t.spray===0&&t.rubber===0));
+});
+test('axle velocity, wheel angle and actual ground load decide which tyres scrub',()=>{
+  const turning={...cab,steer:.35,yawRate:.4};
+  const wheels=tireFeedback(turning,suspension,0,0);
+  assert(wheels[0].rubber>.1&&wheels[2].rubber===0);
+  const brake=tireFeedback({...cab,grip:.1},{...suspension,normalLoad:[1,1,.55,0]},1,.75);
+  assert(brake[2].rubber>0&&brake[2].sound>0);
+  assert.equal(brake[3].rubber+brake[3].spray+brake[3].sound,0);
+  assert.equal(brake[0].rubber,0);
+  const free=tireFeedback({...turning,grounded:false,lateral:5},suspension,1,1);
+  assert(free.every(t=>t.rubber+t.spray+t.sound===0));
+});
+test('soft soil takes an impression in proportion to contact load while the wheel is rolling', () => {
+  const surfaces = ['pavement', 'meadow', 'sand', 'wetland'];
+  const loads = {...suspension, normalLoad: [1, 0.8, 0.35, 0]};
+  const patches = tireFeedback({...cab, lateral: 2}, loads, 1, 0.9, surfaces);
+  assert.deepEqual(patches.map(p => p.compression), [0, 0.8, 0.35, 0]);
+  assert(patches.slice(1).every(p => p.rubber === 0 && p.spray === 0));
+  for (const state of [{...cab, speed: 0}, {...cab, grounded: false}]) {
+    assert(tireFeedback(state, loads, 0, 0.9, surfaces).every(p => p.compression === 0));
+  }
+});

@@ -41,6 +41,8 @@ import { buildTileMeshes, type TileMeshes } from "./tile-build.ts";
 import type { RoadContext } from "./tile-geometry.ts";
 import { DEFAULT_HYSTERESIS_M, DEFAULT_RADIUS_M, distanceToBounds, selectTiles, tileBounds, type TileBounds } from "./tile-select.ts";
 import type { GroundFn, Manifest, ManifestTile, RoadEdge, RoadGraph } from "./types.ts";
+import { cutStreetSpans } from "./street-spans.ts";
+import type { LandmarkWorldReplacement } from "../io/landmark-world.ts";
 
 export interface StreamerOptions {
   parent: THREE.Object3D;
@@ -74,6 +76,8 @@ export interface StreamerOptions {
    * hosted build ships no per-tile colliders), and the tile is built from `colliders`.
    */
   fallbackCollider?: (id: string) => Promise<TileCollider | null>;
+  /** Footprint records the world cut into podium and street decks (src/io/street-spans.ts); their baked ranges are redrawn as those pieces. */
+  streetSpans?: readonly LandmarkWorldReplacement[];
 }
 
 type TileState = "loading" | "building" | "ready" | "failed";
@@ -205,6 +209,11 @@ export class TileStreamer {
     }
     // A debug camera over open water has no nearby land tile to wait for.
     return true;
+  }
+
+  /** The surveyed shell stays visible when a fitted exterior supplies its own trim. */
+  hideFacadeDetails(ids: Iterable<string>): void {
+    this.characters.hide(ids);
   }
 
   /** Buildings replaced by landmarks: hidden in present tiles now and in tiles loaded later. */
@@ -350,6 +359,7 @@ export class TileStreamer {
     rec.glbLoaded = true;
     root.updateMatrixWorld(true);
     const layers = { buildings: false, ground: false, roads: false };
+    const spanMeshes: THREE.Mesh[] = [];
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -383,11 +393,25 @@ export class TileStreamer {
       if (Array.isArray(geo.userData.fcBuildings)) {
         rec.hideable.push(geo);
         if(mats.some(m=>tileLayer(m.name,mesh.name)==="building")){
+          // Before characterising: a cut record's baked range leaves this geometry's ranges.
+          const spans=this.opts.streetSpans?.length?cutStreetSpans(geo,mesh.matrixWorld,this.opts.streetSpans):null;
+          if(spans){const extra=new THREE.Mesh(spans,mesh.material);extra.name="buildings:street-spans";spanMeshes.push(extra);}
           const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
           rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders));
         }
       }
     });
+    for (const extra of spanMeshes) {
+      // World-space pieces: undo the glb root's transform (identity for pipeline tiles).
+      extra.matrix.copy(root.matrixWorld).invert();
+      extra.matrixAutoUpdate = false;
+      root.add(extra);
+      extra.updateMatrixWorld(true);
+      rec.geometries.push(extra.geometry);
+      rec.hideable.push(extra.geometry);
+      const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
+      rec.characters.push(...characterizeBuildings(extra.geometry,extra.matrixWorld,colliders));
+    }
     root.traverse((o) => (o.matrixAutoUpdate = false));
     rec.group.add(root);
     // Build whatever the glb did not provide.

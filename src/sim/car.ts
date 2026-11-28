@@ -53,7 +53,7 @@
 //    `contacts` so step.ts (impacts.ts) can give the other body its share. The car is still held
 //    out of the body's circles, which stand where the body was at the start of the tick.
 
-import { stepReferenceDriving, type ReferenceDrivingResult } from "./reference-driving.ts";
+import { stepReferenceDriving, type ReferenceDrivingResult, type TireContact } from "./reference-driving.ts";
 import { DT, type CarState, type SimInput } from "./contract.ts";
 import { approach, clamp, datan, datan2, dcos, dsin, dtan, wrapAngle } from "./dmath.ts";
 import { boxBlocked, boxCrossedWall, resolveBox, type Box, type Circle, type ImpactBody } from "./collide.ts";
@@ -432,13 +432,17 @@ export function stepCar(
   dimensions: Readonly<{halfLength:number;halfWidth:number;bodyHeight:number}> = CAR,
   /** Standalone callers retain v18; the game explicitly passes its saved simulation version. */
   handlingVersion = 18,
+  tireContact?: TireContact,
+  /** Optional rideable deck, expressed in the same frame as the sampled wheel plane. */
+  rideSurface?: (base: ReturnType<typeof sampleGround>, x: number, z: number, heading: number, feet: number) => ReturnType<typeof sampleGround>,
 ): CarState {
   const G = CAR.gravity;
   const mu = traction > 0 && traction < 1 ? traction : 1;
   const h0 = c.heading;
   const f0x = dsin(h0);
   const f0z = -dcos(h0);
-  const g0 = sampleGround(world, c.x, c.z, h0, c.y);
+  const base0 = sampleGround(world, c.x, c.z, h0, c.y);
+  const g0 = rideSurface ? rideSurface(base0, c.x, c.z, h0, c.y) : base0;
   const onGround = c.y - g0.h <= CAR.suspension;
 
   let speed = c.speed;
@@ -451,7 +455,7 @@ export function stepCar(
   if(handlingVersion>=19&&onGround) {
     const gravityF=(-G*g0.slopeF)/Math.sqrt(1+g0.slopeF*g0.slopeF);
     const gravityR=(-G*g0.slopeR)/Math.sqrt(1+g0.slopeR*g0.slopeR);
-    reference=stepReferenceDriving(c,input,mu,f0x*gravityF-f0z*gravityR,f0z*gravityF+f0x*gravityR,handlingVersion);
+    reference=stepReferenceDriving(c,input,mu,f0x*gravityF-f0z*gravityR,f0z*gravityF+f0x*gravityR,handlingVersion,tireContact);
     ({speed,lateral,yawRate,steer,grip,heading}=reference);
     fx=dsin(heading);fz=-dcos(heading);rx=-fz;rz=fx;
   } else {
@@ -685,7 +689,8 @@ export function stepCar(
   lateral = vx * rx + vz * rz;
 
   // Vertical: ballistic unless the ground (or a roof the wheels reach) holds the car up.
-  const g1 = sampleGround(world, x, z, heading, c.y);
+  const base1 = sampleGround(world, x, z, heading, c.y);
+  const g1 = rideSurface ? rideSurface(base1, x, z, heading, c.y) : base1;
   // Friction at a wall acts on the vertical slide too: a car that flies into a wall or a
   // building does not carry on rising (or falling) along it at full speed (the same Coulomb
   // coefficient as the horizontal scrape, on the speed the impact removed).
@@ -708,7 +713,8 @@ export function stepCar(
   // carries it over ground falling faster than gravity would follow is not a crest. A drop
   // steeper than maxClimbGrade over the tick's travel and push (a roof edge) is still fallen off.
   const held = touched && onGround && g1.h >= g0.h - CAR.maxClimbGrade * (travel + (CAR.maxPush - pushLeft)) - 1e-9;
-  if (yB <= g1.h || held) {
+  const roadContact = tireContact?.followRoad && c.y <= g0.h + .005 && g1.h >= g0.h - CAR.maxClimbGrade * travel - CAR.suspension;
+  if (yB <= g1.h || held || roadContact) {
     y = g1.h;
     vy = groundRate;
   } else {

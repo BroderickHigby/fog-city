@@ -1,0 +1,185 @@
+// Tile colliders for the waterfront city, fetched per tile and kept in a bounded cache, and the
+// route conform: near the driving corridor, the tile terrain and road ribbons move to the
+// route's own height so the car sits on the paved surface the city draws.
+//
+// The conform is a per-tile delta on the tile's 10 m terrain lattice, read with the same
+// triangle split as the drawn ground (heightOnField). Ground and road vertices get the same
+// interpolated delta, so a road stays on its ground. Only small mismatches move: where the
+// route height and the terrain disagree by more than CONFORM_ZERO_M (a hill beside a clamped
+// corridor height, open water), the tile stays as built.
+import * as THREE from 'three';
+import { heightOnField } from '../../src/sim/world.ts';
+
+export const CONFORM_FULL_M = 0.9;
+export const CONFORM_ZERO_M = 2.0;
+/** Colliders kept at most; ones beyond the keep distance go first. */
+export const COLLIDER_CACHE_MAX = 64;
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** How much of a route/terrain mismatch of `d` metres is applied. */
+export function conformWeight(d) {
+  return 1 - smooth(CONFORM_FULL_M, CONFORM_ZERO_M, Math.abs(d));
+}
+
+/**
+ * The route delta on one heightfield's lattice, or null when nothing moves.
+ * routeHeight(x, z) is the caller's corridor height; a non-finite result leaves that point.
+ */
+export function conformField(field, routeHeight, authoredHeight) {
+  if (!field || (typeof routeHeight !== 'function' && typeof authoredHeight !== 'function')) return null;
+  const { x0, z0, nx, nz, cellSizeM } = field;
+  const heights = new Float32Array(nx * nz);
+  let moved = false;
+  for (let iz = 0; iz < nz; iz++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const k = iz * nx + ix;
+      const x = x0 + ix * cellSizeM, z = z0 + iz * cellSizeM;
+      const original = field.heights[k] ?? 0;
+      const t = authoredHeight?.(x, z, original) ?? original;
+      let r = NaN;
+      try { if (routeHeight) r = Number(routeHeight(x, z)); } catch { /* Keep the authored grade. */ }
+      const d = t - original + (Number.isFinite(r) ? (r - t) * conformWeight(r - t) : 0);
+      heights[k] = d;
+      if (Math.abs(d) > 0.004) moved = true;
+    }
+  }
+  return moved ? { x0, z0, nx, nz, cellSizeM, heights } : null;
+}
+
+const inField = (g, x, z) => x >= g.x0 && z >= g.z0 && x <= g.x0 + (g.nx - 1) * g.cellSizeM && z <= g.z0 + (g.nz - 1) * g.cellSizeM;
+
+const _v = new THREE.Vector3();
+/**
+ * Move every vertex of a geometry by deltaAt(world x, z). A quantised position attribute is
+ * replaced by a float copy first. Returns the vertices moved.
+ */
+export function conformGeometry(geometry, matrixWorld, deltaAt) {
+  const pos = geometry.getAttribute('position');
+  if (!pos) return 0;
+  const identity = matrixWorld.equals(IDENTITY);
+  const inverse = identity ? null : matrixWorld.clone().invert();
+  let out = null;
+  let moved = 0;
+  for (let i = 0; i < pos.count; i++) {
+    _v.fromBufferAttribute(pos, i);
+    if (!identity) _v.applyMatrix4(matrixWorld);
+    const d = deltaAt(_v.x, _v.z, _v.y);
+    if (!d) continue;
+    if (!out) {
+      out = new THREE.Float32BufferAttribute(new Float32Array(pos.count * 3), 3);
+      for (let j = 0; j < pos.count; j++) out.setXYZ(j, pos.getX(j), pos.getY(j), pos.getZ(j));
+    }
+    _v.y += d;
+    if (inverse) _v.applyMatrix4(inverse);
+    out.setXYZ(i, _v.x, _v.y, _v.z);
+    moved++;
+  }
+  if (out) {
+    geometry.setAttribute('position', out);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }
+  return moved;
+}
+const IDENTITY = new THREE.Matrix4();
+
+/**
+ * Per-tile colliders by id, loaded on demand. `map` is the live Map the tile streamer reads
+ * (most recently used last). Ground lookups use the tile under (x, z).
+ */
+export class TerrainCache {
+  /** transform(collider) runs once per fetched collider (the world's record replacements). */
+  constructor({ manifest, load, routeHeight = null, authoredHeight = null, max = COLLIDER_CACHE_MAX, transform = (c) => c }) {
+    this.size = manifest.tileSizeM ?? 500;
+    this.load = load;
+    this.transform = transform;
+    this.routeHeight = routeHeight;
+    this.authoredHeight = authoredHeight;
+    this.max = max;
+    this.map = new Map();
+    this.specs = new Map(manifest.tiles.map((t) => [t.id, t]));
+    this.deltas = new Map();
+    this.pending = new Map();
+    this.stats = { fetched: 0, failed: 0, evicted: 0, conformedTiles: 0, maxDeltaM: 0 };
+    this.height = (x, z) => this.terrainAt(x, z) + this.deltaAt(x, z);
+  }
+
+  idAt(x, z) { return `t${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`; }
+
+  has(id) { return this.specs.has(id); }
+
+  /** Fetch a tile's collider once; resolves null for tiles without one. Never rejects. */
+  ensure(id) {
+    const ready = this.map.get(id);
+    if (ready) { this.map.delete(id); this.map.set(id, ready); return Promise.resolve(ready); }
+    const spec = this.specs.get(id);
+    if (!spec?.collider) return Promise.resolve(null);
+    let p = this.pending.get(id);
+    if (p) return p;
+    p = Promise.resolve().then(() => this.load(spec.collider)).then((c) => {
+      this.pending.delete(id);
+      if (!c || typeof c !== 'object') return null;
+      const collider = this.transform({ tileId: c.tileId ?? id, ground: c.ground ?? null, buildings: Array.isArray(c.buildings) ? c.buildings : [] });
+      this.map.set(id, collider);
+      const delta = conformField(collider.ground, this.routeHeight, this.authoredHeight);
+      if (delta) {
+        this.deltas.set(id, delta);
+        this.stats.conformedTiles++;
+        for (const d of delta.heights) this.stats.maxDeltaM = Math.max(this.stats.maxDeltaM, Math.abs(d));
+      }
+      this.stats.fetched++;
+      this.trim(Infinity, 0, 0);
+      return collider;
+    }, (err) => {
+      this.pending.delete(id);
+      this.stats.failed++;
+      console.warn(`[city] collider ${id}: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    });
+    this.pending.set(id, p);
+    return p;
+  }
+
+  /** The 3 by 3 tiles around one tile that the manifest lists. */
+  around(id) {
+    const m = /^t(-?\d+)_(-?\d+)$/.exec(id);
+    if (!m) return [];
+    const out = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const n = `t${Number(m[1]) + dx}_${Number(m[2]) + dz}`;
+      if (this.specs.has(n)) out.push(n);
+    }
+    return out;
+  }
+
+  terrainAt(x, z) {
+    const g = this.map.get(this.idAt(x, z))?.ground;
+    return g && inField(g, x, z) ? heightOnField(g, x, z) : 0;
+  }
+
+  deltaAt(x, z) {
+    const d = this.deltas.get(this.idAt(x, z));
+    return d && inField(d, x, z) ? heightOnField(d, x, z) : 0;
+  }
+
+  /** Drop colliders far from (x, z), then the least recently used, down to the cap. */
+  trim(keepM, x, z) {
+    if (Number.isFinite(keepM)) {
+      for (const id of [...this.map.keys()]) {
+        if (this.map.size <= this.max / 2) break;
+        const b = this.specs.get(id)?.bbox;
+        if (!b) continue;
+        const dx = Math.max(b[0] - x, 0, x - b[2]), dz = Math.max(b[1] - z, 0, z - b[3]);
+        if (Math.hypot(dx, dz) > keepM) this.drop(id);
+      }
+    }
+    while (this.map.size > this.max) this.drop(this.map.keys().next().value);
+  }
+
+  drop(id) {
+    this.map.delete(id);
+    this.deltas.delete(id);
+    this.stats.evicted++;
+  }
+}

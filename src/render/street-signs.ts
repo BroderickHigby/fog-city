@@ -16,7 +16,7 @@ export interface CornerRecord {
   id: string;
   x: number;
   z: number;
-  blades: Array<{ name: string; heading: number }>;
+  blades: Array<{ name: string; heading: number; chineseName?: string }>;
   oneWay: number[];
 }
 
@@ -44,15 +44,23 @@ const ROWS = 18;
 export const PAGE_ROWS = 16;
 export const MAX_PAGES = 12;
 
-/** The atlas rows a cell needs: one per distinct name, in first-seen order. */
+// Each Chinatown post has a full-width English blade and a narrower, lower Chinese plate.
+const WHITE_PLATE = "white/";
+function platesFor(blade: CornerRecord["blades"][number]) {
+  if (!blade.chineseName) return [{ key: blade.name, width: BLADE_W_M, height: BLADE_H_M, dy: 0 }];
+  return [
+    { key: WHITE_PLATE + splitName(blade.name)[0], width: 0.97, height: 0.26, dy: 0 },
+    { key: WHITE_PLATE + blade.chineseName, width: 0.56, height: 0.18, dy: -0.195 },
+  ];
+}
+
+/** The atlas rows a cell needs, in first-seen order. */
 export function bladeNames(corners: readonly CornerRecord[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const c of corners) for (const b of c.blades) if (!seen.has(b.name)) {
-    seen.add(b.name);
-    out.push(b.name);
+  const names = new Set<string>();
+  for (const corner of corners) for (const blade of corner.blades) {
+    for (const plate of platesFor(blade)) names.add(plate.key);
   }
-  return out;
+  return [...names];
 }
 
 /** Title-ish SF style: the name in capitals, the suffix smaller ("CHESTNUT" + "ST"). */
@@ -63,6 +71,23 @@ function splitName(name: string): [string, string] {
 
 /** One name in its row of an atlas canvas, top at `y`. */
 function drawBladeRow(ctx: CanvasRenderingContext2D, name: string, y: number): void {
+  if (name.startsWith(WHITE_PLATE)) {
+    const label = name.slice(WHITE_PLATE.length);
+    ctx.fillStyle = "#eeebe1";
+    ctx.fillRect(0, y, ATLAS_W, ROW_H);
+    ctx.strokeStyle = "#282a29";
+    ctx.lineWidth = 5;
+    ctx.strokeRect(7, y + 6, ATLAS_W - 14, ROW_H - 12);
+    ctx.fillStyle = "#262827";
+    ctx.font = /^[A-Z ]+$/.test(label)
+      ? "bold 76px Arial, sans-serif"
+      : '75px "Songti SC", "Noto Serif CJK TC", serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label.split("").join(" "), ATLAS_W / 2, y + ROW_H / 2 + 3, ATLAS_W - 45);
+    ctx.textAlign = "left";
+    return;
+  }
   ctx.fillStyle = "#0b6a3b";
   ctx.fillRect(0, y, ATLAS_W, ROW_H);
   ctx.strokeStyle = "#f4f4ee";
@@ -318,29 +343,36 @@ function bladeBuckets(corners: readonly CornerRecord[], ground: (x: number, z: n
   for (const c of corners) {
     const gy = ground(c.x, c.z);
     c.blades.forEach((b, k) => {
-      const at = place(b.name);
-      if (!at) return;
-      let part = parts.get(at.bucket);
-      if (!part) parts.set(at.bucket, (part = { pos: [], uv: [], nor: [], idx: [] }));
-      const { pos, uv, nor, idx } = part;
-      // The blade lies along the street: its long axis is the heading direction.
-      const ax = Math.sin(b.heading), az = -Math.cos(b.heading);
-      const nx = -az, nz = ax;
-      const y0 = gy + BLADE_Y + k * BLADE_GAP_M;
-      const { v0, v1 } = at;
-      for (const side of [1, -1]) {
-        const base = pos.length / 3;
-        const hx = (ax * BLADE_W_M) / 2, hz = (az * BLADE_W_M) / 2;
-        const ox = nx * 0.006 * side, oz = nz * 0.006 * side;
-        // Corners: left-bottom, right-bottom, right-top, left-top as seen from the `side` normal.
-        const lx = side > 0 ? -hx : hx, lz = side > 0 ? -hz : hz;
-        pos.push(c.x + lx + ox, y0, c.z + lz + oz, c.x - lx + ox, y0, c.z - lz + oz, c.x - lx + ox, y0 + BLADE_H_M, c.z - lz + oz, c.x + lx + ox, y0 + BLADE_H_M, c.z + lz + oz);
-        uv.push(0, v0, 1, v0, 1, v1, 0, v1);
-        for (let q = 0; q < 4; q++) nor.push(nx * side, 0, nz * side);
-        // Wound counter-clockwise when seen from the normal's side.
-        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      for (const [i, plate] of platesFor(b).entries()) {
+        const at = place(plate.key);
+        if (!at) continue;
+        if (i === 0) blades++;
+        let part = parts.get(at.bucket);
+        if (!part) parts.set(at.bucket, (part = { pos: [], uv: [], nor: [], idx: [] }));
+        const { pos, uv, nor, idx } = part;
+        // The blade lies along the street: its long axis is the heading direction.
+        const ax = Math.sin(b.heading), az = -Math.cos(b.heading);
+        const nx = -az, nz = ax;
+        // Chinatown's paired plates hang from the side of the pole. Keep the upright clear of the lettering.
+        const centerX = c.x + (b.chineseName ? ax * 0.5 : 0);
+        const centerZ = c.z + (b.chineseName ? az * 0.5 : 0);
+        const y0 = gy + BLADE_Y + k * BLADE_GAP_M + plate.dy;
+        const { v0, v1 } = at;
+        for (const side of [1, -1]) {
+          const base = pos.length / 3;
+          const hx = (ax * plate.width) / 2, hz = (az * plate.width) / 2;
+          // The 7 cm post otherwise projects through the lettering on central mounts.
+          const offset = b.chineseName ? 0.006 : 0.037;
+          const ox = nx * offset * side, oz = nz * offset * side;
+          // Corners: left-bottom, right-bottom, right-top, left-top as seen from the `side` normal.
+          const lx = side > 0 ? -hx : hx, lz = side > 0 ? -hz : hz;
+          pos.push(centerX + lx + ox, y0, centerZ + lz + oz, centerX - lx + ox, y0, centerZ - lz + oz, centerX - lx + ox, y0 + plate.height, centerZ - lz + oz, centerX + lx + ox, y0 + plate.height, centerZ + lz + oz);
+          uv.push(0, v0, 1, v0, 1, v1, 0, v1);
+          for (let q = 0; q < 4; q++) nor.push(nx * side, 0, nz * side);
+          // Wound counter-clockwise when seen from the normal's side.
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
       }
-      blades++;
     });
   }
   const geometries = new Map<number, THREE.BufferGeometry>();

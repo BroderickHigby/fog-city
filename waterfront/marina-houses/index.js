@@ -1,0 +1,167 @@
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { LOTS } from './lots.mjs';
+import { planHouse } from './plan.mjs';
+import { splitMarinaPair } from './parcels.mjs';
+import { buildHouse } from './model.js';
+import { addResidentialLighting, addScanStucco, residentialKit } from './window-light.js';
+import { SURFACES, surfaceMaterials } from './surfaces.js';
+
+// Hero houses: one complete textured GLB per lot (hero/<address>-marina.glb), built from the Marina kit parts.
+// GLB frame: node "Street facade", origin at the frontage bottom-left on the wall plane at ground as seen from
+// the street, X right along the wall, Y up, Z toward the street, metres. With the lot frame that is X = -u, Z = n.
+// Keep each path a literal: Vite reads them statically. In Node each is only a string, so the spec still runs.
+// Each house has a near file (inside HERO_NEAR metres, at most 12,000 triangles and 3 MB) and a far file
+// (_lod1, 256 px maps, to the hero range). A heavier tier (hero/<address>-marina.hi.glb) is not loaded here.
+const HERO_HOUSES = {
+  601: [new URL('./hero/601-marina.glb', import.meta.url).href, new URL('./hero/601-marina_lod1.glb', import.meta.url).href],
+  611: [new URL('./hero/611-marina.glb', import.meta.url).href, new URL('./hero/611-marina_lod1.glb', import.meta.url).href],
+  619: [new URL('./hero/619-marina.glb', import.meta.url).href, new URL('./hero/619-marina_lod1.glb', import.meta.url).href],
+};
+const HERO_NEAR = 150;
+
+export function createMarinaHouses(scene, world, {quality='high'}={}) {
+  const lookup=new Map(world.tiles.flatMap(t=>(t.buildings??[]).map(b=>[b.id,b])));
+  const shared=lookup.get('201006.0035372');
+  if(shared)for(const record of splitMarinaPair(shared))lookup.set(record.id,record);
+  const root=new T.Group();root.name='Marina Boulevard houses';scene.add(root);
+  const materials={
+    matte:new T.MeshStandardMaterial({vertexColors:true,roughness:.86,envMapIntensity:.38}),
+    glass:new T.MeshStandardMaterial({vertexColors:true,roughness:.26,metalness:.13,envMapIntensity:.98,emissive:'#586b77',emissiveIntensity:.13}),
+    metal:new T.MeshStandardMaterial({vertexColors:true,roughness:.47,metalness:.5}),
+    ...surfaceMaterials(),
+  };
+  const setWeather = addResidentialLighting(materials.glass);
+  // North-facing painted stucco and the clay trim share the same rough surface.
+  // Use world metres so narrow and wide houses have the same grain size.
+  materials.matte.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 housePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nhousePoint=(modelMatrix*vec4(transformed,1.)).xyz;');
+    shader.fragmentShader='varying vec3 housePoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+      `#include <color_fragment>
+       vec3 cell = floor(housePoint * 36.0);
+       float grain = fract(sin(dot(cell,vec3(37.2,71.8,53.7))) * 31871.43);
+       float visibleGrain = 1.0-smoothstep(.01,.065,length(fwidth(housePoint)));
+       diffuseColor.rgb *= 1.0+(grain-.5)*.11*visibleGrain;`);
+  };
+  // The scanned plaster grain goes over the procedural grain on every kit house (see window-light.js).
+  addScanStucco(materials.matte);
+  const groups=new Map(),replacedIds=[],profiles={};
+  const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile.buildings??[]]));
+  for (const [id,number,angle,style] of LOTS) {
+    const b=lookup.get(id);
+    if (!b) continue;
+    const lot=planHouse(b,angle,number,style);
+    if (!Number.isFinite(lot.width)||lot.width<1.9||lot.height<3.7) continue;
+    // A hero lot keeps its procedural house in a batch of its own: it is the far version and the fallback
+    // until (or unless) the GLB loads.
+    const heroUrl=HERO_HOUSES[number];
+    const block=heroUrl?'hero-'+number:Math.floor(lot.x/96);
+    if(!groups.has(block)) groups.set(block,{x:0,z:0,count:0,shell:residentialKit(materials),detail:residentialKit(materials),hero:heroUrl&&{urls:heroUrl,lot,model:null,far:null}});
+    const g=groups.get(block);g.x+=lot.x;g.z+=lot.z;g.count++;
+    const tileX=Math.floor(lot.x/500),tileZ=Math.floor(lot.z/500);
+    const neighbours=[];
+    for(let ix=tileX-1;ix<=tileX+1;ix++)for(let iz=tileZ-1;iz<=tileZ+1;iz++){
+      for(const n of nearTiles.get('t'+ix+'_'+iz)??[]){
+        if(Math.abs(n.footprint[0][0]-lot.x)<70 && Math.abs(n.footprint[0][1]-lot.z)<70)neighbours.push(n);
+      }
+    }
+    buildHouse(g.shell,g.detail,lot,neighbours);
+    if(id!=='marina-711')replacedIds.push(id);
+    if(lookup.has(id+'-tower'))replacedIds.push(id+'-tower');
+    profiles[style]=(profiles[style]||0)+1;
+  }
+  let triangles=0,draws=0,homes=0;
+  const batches=[];
+  for(const [block,g] of groups) {
+    const shell=new T.Group(),detail=new T.Group();
+    shell.name='Marina house shells '+block;detail.name='Marina street walls '+block;
+    triangles+=g.shell.build(shell,shell.name,{shadows:quality!=='low'});
+    // Kit.build casts shadows from matte, metal and glass only; the textured roofs and doors are shell too.
+    for(const mesh of shell.children)if(mesh.name.split(':').pop() in SURFACES)mesh.castShadow=quality!=='low';
+    triangles+=g.detail.build(detail,detail.name,{shadows:false});
+    draws+=shell.children.length+detail.children.length;homes+=g.count;
+    shell.visible=false;detail.visible=false;root.add(shell,detail);
+    batches.push({x:g.x/g.count,z:g.z/g.count,shell,detail,hero:g.hero||null});
+  }
+  // Load the hero GLBs in the browser only (Node has no fetch for file URLs and no renderer).
+  const heroMaterials=new Set(),heroTextures=new Map(),heroRange=quality==='low'?520:1400;
+  let disposed=false,night=false,heroes=0;
+  function lightHero(material){
+    if(material.name==='light_room_lit')material.emissiveIntensity=night?2.6:0;
+    else if(material.name==='light_lantern')material.emissiveIntensity=night?2.4:.3;
+  }
+  // The three houses use the same texture sets. Keep one GPU copy of each image: textures are matched by
+  // their glTF name and size, and a duplicate is dropped before it is ever uploaded.
+  function shareTextures(material){
+    for(const key of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap']){
+      const texture=material[key];
+      if(!texture||!texture.name||key==='aoMap')continue;
+      const id=texture.name+':'+(texture.image?.width||0)+':'+texture.colorSpace+':'+texture.channel;
+      const kept=heroTextures.get(id);
+      if(kept&&kept!==texture){texture.dispose();material[key]=kept;}
+      else{heroTextures.set(id,texture);texture.anisotropy=8;}
+    }
+  }
+  function placeHero(batch,gltf,slot){
+    const {lot}=batch.hero;
+    const model=gltf.scene;model.name='Marina hero house '+lot.address+(slot==='far'?' far':'');
+    model.position.set(lot.x+lot.ux*lot.width/2,lot.base,lot.z+lot.uz*lot.width/2);
+    model.rotation.y=Math.atan2(lot.uz,-lot.ux);
+    model.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      const material=mesh.material,name=material.name;
+      mesh.receiveShadow=true;
+      // Recessed and flat surfaces cast no shadow that can be seen, so they stay out of the shadow pass.
+      mesh.castShadow=quality!=='low'&&slot==='model'&&!/^(glass|decal|light|matte_(void|soil|apron|tile_deco|garage|wood_door))/.test(name);
+      if(heroMaterials.has(material))return;
+      heroMaterials.add(material);
+      shareTextures(material);
+      if(name==='glass_pane')material.envMapIntensity=1.5;
+      lightHero(material);
+    });
+    model.visible=false;root.add(model);batch.hero[slot]=model;lastX=Infinity;
+    if(slot==='model')heroes++;
+  }
+  if(typeof document!=='undefined')for(const batch of batches){
+    if(!batch.hero)continue;
+    const {urls,lot}=batch.hero,loader=new GLTFLoader();
+    const fail=error=>console.warn('Marina hero house '+lot.address+' did not load; the procedural house stays.',error);
+    loader.load(urls[0],gltf=>{if(!disposed)placeHero(batch,gltf,'model');},undefined,fail);
+    loader.load(urls[1],gltf=>{if(!disposed)placeHero(batch,gltf,'far');},undefined,fail);
+  }
+  let lastX=Infinity,lastZ=Infinity,visibleDetails=0;
+  function update(viewer){
+    if(Math.hypot(viewer.x-lastX,viewer.z-lastZ)<7)return;
+    lastX=viewer.x;lastZ=viewer.z;visibleDetails=0;
+    for(const b of batches){
+      const d=Math.hypot(b.x-lastX,b.z-lastZ);
+      b.shell.visible=d<3200;
+      b.detail.visible=d<(quality==='low'?325:465);
+      if(b.hero?.model||b.hero?.far){
+        // A GLB replaces both procedural batches: the full house inside HERO_NEAR, the light one to the hero
+        // range. Until a file has loaded the other one stands in. Beyond the range only the plain shell shows.
+        const {model,far}=b.hero,inRange=d<heroRange,close=d<HERO_NEAR;
+        const shown=inRange?(close?(model||far):(far||model)):null;
+        if(model)model.visible=shown===model;
+        if(far)far.visible=shown===far;
+        b.detail.visible=false;b.shell.visible=b.shell.visible&&!shown;
+        if(shown)visibleDetails++;
+      }else if(b.detail.visible)visibleDetails++;
+    }
+  }
+  function dispose(){
+    disposed=true;
+    root.traverse(m=>m.geometry?.dispose());root.removeFromParent();
+    for(const material of Object.values(materials))material.dispose();
+    for(const material of heroMaterials){
+      for(const value of Object.values(material))if(value?.isTexture)value.dispose();
+      material.dispose();
+    }
+  }
+  function setHouseWeather(id){
+    setWeather(id);night=id==='night'||id==='blue-hour';
+    for(const material of heroMaterials)lightHero(material);
+  }
+  return {replacedIds,update,dispose,setWeather:setHouseWeather,info:()=>({homes,profiles,triangles,draws,visibleDetails,blocks:batches.length,heroes})};
+}

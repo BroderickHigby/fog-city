@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#172326" />
+    <link rel="icon" href="data:," />
+    <title>Fog City · The Waterfront</title>
+  </head>
+  <body>
+    <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
+    <div id="vignette"></div>
+    <section id="intro" aria-labelledby="title">
+      <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
+      <h1 id="title">Fog City<span>.</span></h1>
+      <p class="itinerary">City fares</p>
+      <div class="entry">
+        <button id="drive" disabled>Loading waterfront…</button
+        ><button id="tour" class="quiet" disabled>Ride along</button><button id="fly-start" class="quiet" disabled>Fly around</button><button id="cab-style" class="quiet">Choose sedan</button><button id="next-sight" class="quiet" hidden>Next view</button>
+        <a class="quiet" id="sight-street-view" target="_blank" rel="noopener noreferrer" hidden>Street View</a>
+        <select id="intro-weather" class="quiet" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select>
+      </div>
+      <p id="help">WASD or arrows to drive <i>·</i> Space + steer to drift <i>·</i> E for a fare <i>·</i> ↓ or Shift to boost · Hold S to reverse · Tap S when parked to walk</p>
+    </section>
+    <section id="hud" hidden aria-label="Driving instruments">
+      <header>
+        <small>SAN FRANCISCO</small><strong id="place">Ferry Building</strong>
+        <div class="shift-meter"><span class="shift-label">Shift total</span>
+          <span id="earnings" aria-label="Shift earnings">$0.00</span>
+          <span id="ride-count">0 rides</span>
+        </div>
+      </header>
+      <nav aria-label="Drive options">
+        <select id="weather" aria-keyshortcuts="V" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select><button id="mute" aria-pressed="true">Sound on</button
+        ><button id="menu" aria-expanded="false" aria-controls="options">Menu</button>
+      </nav>
+      <div id="options" hidden>
+        <button id="fly-drive">Fly around San Francisco</button>
+        <button id="radio" aria-pressed="true">Bay FM</button><button id="next-track">Next track</button>
+        <a id="street-view" target="_blank" rel="noopener noreferrer">Open in Street View</a>
+        <a id="location-photo-source" hidden target="_blank" rel="noopener noreferrer">Original location photograph</a>
+        <!-- local-photo-galleries -->
+        <a href="./north-beach/credits.html" target="_blank" rel="noopener">Storefront sources and photo credits</a>
+        <a id="radio-credits" target="_blank" rel="noopener">Music credits</a>
+        <button id="walk" aria-keyshortcuts="F">Get out · F</button><button id="ride">Ride along</button><button id="fare">Start taxi fare</button
+        ><select id="waterfront-route" aria-label="Start in another neighborhood"><option value="">Start in another neighborhood…</option></select><button id="recover">Return to route</button><button id="restart">Restart drive</button
+        ><small
+          >W/↑ gas · Hold S to brake/reverse · ↓ boost · Space + steer drift · H horn · E fare · Shift boost<br />Tap S when parked to walk · F or gamepad B to get out or back in · WASD to walk · Shift to run · Space or gamepad Y to jump<br />Drag to look · Q look back · C camera · V weather
+          · M sound</small
+        >
+      </div>
+      <div id="navcard">
+        <canvas id="map" width="384" height="248" aria-label="Street map and route"></canvas>
+        <button id="hail" aria-keyshortcuts="E">Find a fare</button>
+        <div class="navtext">
+          <span id="turn">↑</span>
+          <div>
+            <small id="direction">CITY FARES</small><strong id="street">The Embarcadero</strong>
+          </div>
+        </div>
+      </div>
+      <div id="trip-meter" hidden><div><small id="trip-label">Fare offered</small><strong id="trip-price"></strong><small id="trip-loss" hidden></small></div><div><small>Time to drop-off</small><strong id="trip-time"></strong></div></div>
+      <div id="meter">
+        <div><span id="speed">0</span><small>MPH</small></div>
+        <span id="trans">D1</span><span class="rpm"><i id="rev"></i></span>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <div id="touch">
+        <label class="steer-control" title="Drag left or right to steer">
+          <b aria-hidden="true">‹</b
+          ><input
+            id="steering"
+            type="range"
+            min="-100"
+            max="100"
+            step="1"
+            value="0"
+            aria-label="Steering"
+            aria-valuetext="Straight"
+          /><b aria-hidden="true">›</b> </label
+        ><span></span><button data-key="brake" aria-label="Brake">Brake</button
+        ><button data-key="w" aria-label="Throttle">Gas</button
+        ><button data-key="s" aria-label="Reverse">R</button><button data-key="shift" aria-label="Boost">Boost</button><button id="jump" hidden aria-label="Jump" title="Jump on foot (Space or gamepad Y)">Jump</button>
+      </div>
+    </section>
+    <section id="flight" aria-label="Free flight" hidden>
+      <div class="flight-bar">
+        <strong id="flight-place">San Francisco</strong>
+        <select id="flight-district" aria-label="Fly to a neighborhood"><option value="">Fly to a neighborhood…</option></select>
+        <button id="flight-return" aria-keyshortcuts="Escape">Return</button>
+      </div>
+      <p class="flight-help">Drag to look · WASD or arrows to move · E to rise · Q to descend · Shift for speed</p>
+      <div class="flight-pad" aria-label="Flight controls">
+        <button data-fly-key="a" aria-label="Fly left">←</button><button data-fly-key="w" aria-label="Fly forward">↑</button><button data-fly-key="d" aria-label="Fly right">→</button>
+        <button data-fly-key="q">Down</button><button data-fly-key="s" aria-label="Fly backward">↓</button><button data-fly-key="e">Up</button>
+      </div>
+    </section>
+    <output id="perf" hidden></output>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

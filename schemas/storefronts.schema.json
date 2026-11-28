@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "fog-city/storefronts",
-  "title": "Storefront anchors (public/tiles/<world>/storefronts.json): where a shopfront sits on a building's ground-floor wall. No names, ever (storefronts stay unnamed).",
+  "title": "Storefront anchors (public/tiles/<world>/storefronts.json): where a shopfront sits on a building's ground-floor wall. Tenant names, when available, are joined by anchor ID from the optional storefront-names layer.",
   "type": "object",
   "required": ["version", "world", "storefronts"],
   "additionalProperties": false,

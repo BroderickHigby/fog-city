@@ -88,6 +88,20 @@ export class LandmarkLayer {
       const [x, y, z] = clockHandAxis(o.userData as Record<string, unknown>);
       this.hands.push({ node: o, kind, rest: o.quaternion.clone(), axis: new THREE.Vector3(x, y, z) });
     });
+    if (p.id === "415-mission") {
+      // The baked glazing and screened crown are visible at every distance. Only
+      // the projecting metal shades need another draw when their relief resolves.
+      const fins = root.getObjectByName("sunshade_detail");
+      if (fins?.parent) {
+        const parent = fins.parent;
+        const lod = new THREE.LOD();
+        lod.position.y = 145;
+        parent.add(lod);
+        fins.position.y -= lod.position.y;
+        lod.addLevel(fins, 0);
+        lod.addLevel(new THREE.Group(), 740, 0.15);
+      }
+    }
     this.onModel?.(root);
     this.group.add(root);
     this.loaded++;

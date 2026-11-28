@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { cityStarts, createCityDispatch, neighborhoodStart } from './city-dispatch.mjs';
+import { prepareWorld } from './world.mjs';
+import { makeBallparkRoute } from './route.mjs';
+import { spawnCab } from './journey.mjs';
+
+const tile = (name) => fs.readFileSync(new URL('../public/tiles/sf/' + name, import.meta.url));
+const {
+  roads,
+  route: north,
+  world,
+} = prepareWorld(
+  tile('world.colliders.bin'),
+  JSON.parse(tile('roads.json')),
+  JSON.parse(tile('boundary.json'))
+);
+const dispatch = createCityDispatch(roads, world),
+  edges = new Map(roads.edges.map((e) => [e.id, e]));
+
+test('consecutive city fares can leave the waterfront in both driving modes', () => {
+  const south = makeBallparkRoute(roads);
+  for (const manual of [false, true]) {
+    let car = spawnCab(world, manual ? south : north, manual ? 740 : 5267.65);
+    const drops = [],
+      streets = new Set();
+    for (let sequence = 1; sequence <= 4; sequence++) {
+      const { route, fare } = dispatch.booking(car, sequence, () => true, null, manual, drops);
+      const pickup = route.nearest(fare.pickup.x, fare.pickup.z),
+        drop = route.nearest(fare.drop.x, fare.drop.z);
+      assert(pickup.s >= route.nearest(car.x, car.z).s && drop.s - pickup.s > 250);
+      assert(pickup.d > 0 && drop.d > 0);
+      let lastEnd;
+      for (const block of route.streets) {
+        const street = edges.get(block.id),
+          p = route.at(block.s + 0.1);
+        const toA = Math.hypot(p.x - street.points[0][0], p.z - street.points[0][1]);
+        const toB = Math.hypot(p.x - street.points.at(-1)[0], p.z - street.points.at(-1)[1]);
+        const forward = toA < toB;
+        assert(forward || !street.oneway, street.name + ' is one-way');
+        const start = forward ? street.a : street.b;
+        if (lastEnd) assert.equal(start, lastEnd);
+        lastEnd = forward ? street.b : street.a;
+        streets.add(street.name);
+      }
+      drops.push(route.street(drop.s).name);
+      car = { ...fare.drop, speed: 0 };
+    }
+    assert(new Set(drops).size >= 3);
+    assert(streets.size >= 5);
+  }
+});
+test('dispatch preserves the local hailing rider and rejects an unavailable curb or off-road origin', () => {
+  const car = spawnCab(world, north, 5267.65);
+  const first = dispatch.booking(car, 1, () => true, null, true, []);
+  const hail = { id: 18, stop: first.fare.pickup };
+  const next = dispatch.booking(car, 1, () => true, hail, true, []);
+  assert.equal(next.fare.riderId, 18);
+  assert.equal(next.fare.pickup.x, hail.stop.x);
+  assert.equal(
+    dispatch.booking(car, 1, () => false, null, false),
+    null
+  );
+  assert.equal(
+    dispatch.booking({ x: 50000, z: 50000, heading: 0 }, 1, () => true, null, false),
+    null
+  );
+});
+
+test('each named neighborhood has a reachable fare outside the stairway and tunnel segments', () => {
+  for (const id of Object.keys(cityStarts)) {
+    const start = neighborhoodStart(roads, id);
+    const car = spawnCab(world, start.route, start.s);
+    const trip = dispatch.booking(car, 1, () => true, null, false);
+    assert(trip, 'no city fare at ' + id);
+    for (const street of trip.route.streets) {
+      assert(!['c8591000', 'c6459000'].includes(street.id) && !/tunl|tunnel/i.test(street.name));
+    }
+  }
+});
+
+test('a guided pickup has room to pull over before the passenger and rejoin the lane', () => {
+  const start = neighborhoodStart(roads, 'chestnut-shops');
+  const car = spawnCab(world, start.route, start.s);
+  const original = dispatch.booking(car, 1, () => true, null, false);
+  const stop = original.fare.pickup, sin = Math.sin(stop.heading), cos = Math.cos(stop.heading);
+  // Leave the boarding point open, with a parked car on the diagonal approach.
+  const obstruction = {x:stop.x - 14*sin - .7*cos, z:stop.z + 14*cos - .7*sin, r:1, person:false};
+  const withParking = createCityDispatch(roads, world, { nearby: () => [obstruction] });
+  const revised = withParking.booking(car, 1, () => true, null, false);
+  assert.ok(revised);
+  assert.ok(Math.hypot(stop.x - revised.fare.pickup.x, stop.z - revised.fare.pickup.z) > 3);
+});

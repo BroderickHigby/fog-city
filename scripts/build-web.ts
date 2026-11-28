@@ -529,11 +529,14 @@ export async function buildWeb(opts: BuildOptions): Promise<BuildReport> {
     }
   }
 
-  // Models: each its own file (a handful, loaded at boot).
+  // The campaign and the standalone waterfront have separate packs. Keep the
+  // waterfront's scene-specific prop libraries in its portable release.
+  const waterfrontModelDirs = new Set(["bike-share", "patio", "props", "street", "street-furniture", "storefront-interiors", "waterfront-fleet"]);
   const modelsDir = join(pub, "models");
   for (const f of walk(modelsDir).filter((p) => p.toLowerCase().endsWith(".glb"))) {
     // The retired founder likeness is retained only as source history, never shipped.
-    if (relative(modelsDir, f).split("\\").join("/") === "player.glb") continue;
+    const modelPath = relative(modelsDir, f).split("\\").join("/");
+    if (modelPath === "player.glb" || waterfrontModelDirs.has(modelPath.split("/")[0]!)) continue;
     single(relative(pub, f).split("\\").join("/"), new Uint8Array(readFileSync(f)));
   }
 

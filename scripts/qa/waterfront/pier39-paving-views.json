@@ -1,0 +1,23 @@
+[
+  {
+    "id": "plaza-flags",
+    "sight": "pier39-entrance",
+    "weather": "clear",
+    "pose": [-1455.5, 6.1, -1429.5, -1453.4, 6.65, -1444.5, 56],
+    "regions": {"brick field": [0.12, 0.74, 0.84, 0.83], "curbside lane": [0.2, 0.94, 0.80, 0.99]}
+  },
+  {
+    "id": "plaza-gift-shop",
+    "sight": "pier39-entrance",
+    "weather": "clear",
+    "pose": [-1473.1, 5.76, -1446.7, -1467.2, 6.23, -1458.9, 60],
+    "regions": {"paving beside the shop": [0.18, 0.74, 0.84, 0.97]}
+  },
+  {
+    "id": "plaza-gift-shop-night",
+    "sight": "pier39-entrance",
+    "weather": "night",
+    "pose": [-1473.1, 5.76, -1446.7, -1467.2, 6.23, -1458.9, 60],
+    "regions": {"paving beside the shop": [0.18, 0.74, 0.84, 0.97]}
+  }
+]

@@ -96,6 +96,22 @@ describe("legible traffic signal furniture", () => {
     } finally { cell.dispose(); }
   });
 
+  it("keeps a named far-side mast and both repeat heads on their driving approach", () => {
+    const repeat = signal("north:far", { approach: "north", arm: 5.8, armLabel: "Sacramento" });
+    const cell = new FurnitureCell([signal("north"), repeat], [], () => 0, controls);
+    try {
+      expect(mesh(cell, "overhead street name").count).toBe(1);
+      expect(mesh(cell, "suspended signal mast").count).toBe(1);
+      const lenses = mesh(cell, "signal lenses");
+      for (let tick = 0; tick < 96 * TICK_HZ; tick += 37) {
+        cell.update(tick);
+        for (const idx of [0, 3, 6]) {
+          expect(shownAspect(lenses, idx)).toBe(signalAspect(controls, repeat.node, "north", tick));
+        }
+      }
+    } finally { cell.dispose(); }
+  });
+
   it("does not invent a green for an unmapped approach at a controlled junction", () => {
     const cell = new FurnitureCell([signal("missing")], [], () => 0, controls);
     try {

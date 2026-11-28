@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { loadWorld } from '../world.mjs';
+import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
+import { RESIDENT_BLOCKS, residentRoutes, createNeighborhoodWalkers } from './neighborhood-walks.mjs';
+import { carBox } from '../../src/sim/car.ts';
+import { circleInBoxes } from '../../src/sim/collide.ts';
+import { circleBlockedBand } from '../../src/sim/world.ts';
+import { propsNear } from '../../src/sim/props.ts';
+import { stoneTopIn } from '../curbs.mjs';
+import { pathPoint } from '../../src/sim/roads.ts';
+
+const tiles = new URL('../../public/tiles/sf/', import.meta.url);
+const originalFetch = globalThis.fetch;
+let game;
+try {
+  globalThis.fetch = async (url) =>
+    new Response(fs.readFileSync(new URL(String(url).split('/').at(-1), tiles)));
+  game = await loadWorld();
+  game.markings = await game.streetJson('street-markings.json');
+} finally {
+  globalThis.fetch = originalFetch;
+}
+const { world, roads, route, markings } = game;
+const stream = createNeighborhoodCurbs(roads, world, { route, markings });
+const dt = 1 / 60;
+
+test('four continuous adult walking routes on each of the three approaches use both sidewalks and clear walls and fixtures', () => {
+  const ids = new Set();
+  for (const block of RESIDENT_BLOCKS) {
+    const routes = residentRoutes(block, stream, world);
+    assert.equal(routes.length, 4, block.street);
+    assert.equal(new Set(routes.map((r) => r.segments[0].side)).size, 2, block.street);
+    for (const { id, path, segments } of routes) {
+      assert.ok(!ids.has(id));
+      ids.add(id);
+      assert.ok(path.len >= 14);
+      for (let s = 0; s <= path.len; s += 0.17) {
+        const { x, z } = pathPoint(path, s),
+          y = stoneTopIn(segments, x, z);
+        assert.ok(Number.isFinite(y), 'feet have a drawn sidewalk');
+        assert.ok(!circleBlockedBand(world, x, z, 0.32, y + 0.15, y + 1.9));
+        assert.ok(propsNear(world, x, z, 2).every((p) => Math.hypot(x - p.x, z - p.z) > 0.35 + p.r));
+      }
+    }
+  }
+});
+
+test('residents walk, turn, yield to a sidewalk cab and replay with stable IDs after reset', () => {
+  const block = RESIDENT_BLOCKS[0],
+    focus = { x: block.center[0], z: block.center[1] };
+  const car = { x: focus.x + 18, z: focus.z + 19, heading: 0 };
+  const visitors = createNeighborhoodWalkers(stream, world);
+  const capture = (n) => {
+    let people;
+    for (let i = 0; i < n; i++) people = visitors.step(focus, car, null, dt);
+    return people.map(({ id, x, z, heading, v }) => ({ id, x, z, heading, v }));
+  };
+  const before = capture(1),
+    after = capture(240);
+  assert.deepEqual(
+    after.map((p) => p.id),
+    before.map((p) => p.id),
+  );
+  assert.ok(after.some((w, i) => Math.hypot(w.x - before[i].x, w.z - before[i].z) > 3));
+  assert.ok(after.every((w) => visitors.nearby(w).some((p) => p.id === w.id && p.person)));
+  visitors.reset();
+  assert.deepEqual(capture(1), before);
+  // A taxi already standing where a resident would start must never spawn inside them.
+  const parked = { ...before[0] };
+  visitors.reset();
+  assert.ok(!visitors.step(focus, parked, null, dt).some((p) => p.id === parked.id));
+  // Park two metres ahead along the sidewalk. The resident stops outside the car's bounds.
+  visitors.reset();
+  const home = capture(1)[0];
+  const ahead = {
+    x: home.x + Math.sin(home.heading) * 4.4,
+    z: home.z - Math.cos(home.heading) * 4.4,
+    heading: home.heading,
+  };
+  let stopped;
+  for (let i = 0; i < 360; i++) {
+    stopped = visitors.step(focus, ahead, null, dt).find((p) => p.id === home.id);
+    assert.ok(stopped && !circleInBoxes(stopped.x, stopped.z, 0.32, [carBox(ahead)]));
+  }
+  assert.equal(stopped.v, 0);
+  const beforeResume = { x: stopped.x, z: stopped.z };
+  capture(120);
+  const resumed = capture(1)[0];
+  assert.ok(Math.hypot(resumed.x - beforeResume.x, resumed.z - beforeResume.z) > 1.5);
+  // Endpoints turn the resident back on the same strip without leaving a curb.
+  const headings = new Set();
+  for (let i = 0; i < 3900; i++) {
+    const p = visitors.step(focus, car, null, dt)[0];
+    headings.add(Math.sign(Math.cos(p.heading)));
+  }
+  assert.equal(headings.size, 2);
+  assert.deepEqual(visitors.step({ x: 2000, z: 1000 }, car, null, dt), []);
+  assert.deepEqual(visitors.nearby(home), []);
+});

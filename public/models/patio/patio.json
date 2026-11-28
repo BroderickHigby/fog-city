@@ -1,0 +1,1136 @@
+{
+ "version": 1,
+ "description": "Sidewalk patio kit for shop fronts. glTF frame: +Y up, the street side is -Z (Blender +Y), base at y = 0, pivot at the footprint centre on the ground, metres. Place by business category in front of the shop on sidewalks at least minSidewalkM wide, against the building line, never across a door, a crossing landing or a driveway. Materials named light_* are lamps: raise emissiveIntensity at night.",
+ "rules": {
+  "kerbZoneM": 0.6,
+  "wallGapM": 0.1,
+  "minClearPathM": 1.5,
+  "doorClearM": 1.4,
+  "crossingClearM": 3.0,
+  "drivewayClearM": 1.0
+ },
+ "items": [
+  {
+   "id": "bistro-set",
+   "file": "bistro-set.glb",
+   "lod1": "bistro-set_lod1.glb",
+   "footprintM": {
+    "width": 1.7,
+    "depth": 0.61,
+    "height": 0.87
+   },
+   "triangles": {
+    "lod0": 5972,
+    "lod1": 1296
+   },
+   "bytes": {
+    "lod0": 650472,
+    "lod1": 162156
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "specialty-food",
+    "bar"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.9,
+   "clearPathM": 1.5,
+   "group": "seating"
+  },
+  {
+   "id": "cafe-set",
+   "file": "cafe-set.glb",
+   "lod1": "cafe-set_lod1.glb",
+   "footprintM": {
+    "width": 1.65,
+    "depth": 1.65,
+    "height": 0.84
+   },
+   "triangles": {
+    "lod0": 5944,
+    "lod1": 1454
+   },
+   "bytes": {
+    "lod0": 514984,
+    "lod1": 149848
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "fast-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.9,
+   "clearPathM": 1.5,
+   "group": "seating"
+  },
+  {
+   "id": "bar-set",
+   "file": "bar-set.glb",
+   "lod1": "bar-set_lod1.glb",
+   "footprintM": {
+    "width": 1.31,
+    "depth": 0.65,
+    "height": 1.08
+   },
+   "triangles": {
+    "lod0": 6650,
+    "lod1": 1775
+   },
+   "bytes": {
+    "lod0": 726428,
+    "lod1": 230972
+   },
+   "categories": [
+    "bar",
+    "restaurant",
+    "liquor"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.9,
+   "clearPathM": 1.5,
+   "sourceModels": [
+    "metal_stool_01"
+   ],
+   "group": "seating"
+  },
+  {
+   "id": "picnic-table",
+   "file": "picnic-table.glb",
+   "lod1": "picnic-table_lod1.glb",
+   "footprintM": {
+    "width": 1.83,
+    "depth": 1.5,
+    "height": 0.77
+   },
+   "triangles": {
+    "lod0": 2844,
+    "lod1": 662
+   },
+   "bytes": {
+    "lod0": 502872,
+    "lod1": 120696
+   },
+   "categories": [
+    "fast-food",
+    "specialty-food",
+    "grocery",
+    "restaurant"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.7,
+   "clearPathM": 1.5,
+   "group": "seating"
+  },
+  {
+   "id": "barrel-table",
+   "file": "barrel-table.glb",
+   "lod1": "barrel-table_lod1.glb",
+   "footprintM": {
+    "width": 0.8,
+    "depth": 0.8,
+    "height": 0.98
+   },
+   "triangles": {
+    "lod0": 2508,
+    "lod1": 752
+   },
+   "bytes": {
+    "lod0": 355576,
+    "lod1": 110596
+   },
+   "categories": [
+    "bar",
+    "liquor",
+    "restaurant"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.0,
+   "clearPathM": 1.5,
+   "sourceModels": [
+    "wine_barrel_01"
+   ],
+   "group": "seating"
+  },
+  {
+   "id": "communal-table",
+   "file": "communal-table.glb",
+   "lod1": "communal-table_lod1.glb",
+   "footprintM": {
+    "width": 2.4,
+    "depth": 1.54,
+    "height": 0.76
+   },
+   "triangles": {
+    "lod0": 2532,
+    "lod1": 680
+   },
+   "bytes": {
+    "lod0": 469380,
+    "lod1": 117172
+   },
+   "categories": [
+    "restaurant",
+    "fast-food",
+    "cafe",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.8,
+   "clearPathM": 1.5,
+   "group": "seating"
+  },
+  {
+   "id": "umbrella-market-open-plain",
+   "file": "umbrella-market-open-plain.glb",
+   "lod1": "umbrella-market-open-plain_lod1.glb",
+   "footprintM": {
+    "width": 2.71,
+    "depth": 2.71,
+    "height": 2.68
+   },
+   "triangles": {
+    "lod0": 2360,
+    "lod1": 466
+   },
+   "bytes": {
+    "lod0": 315948,
+    "lod1": 71424
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "bar",
+    "fast-food",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 5.0,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "umbrella-market-open-striped",
+   "file": "umbrella-market-open-striped.glb",
+   "lod1": "umbrella-market-open-striped_lod1.glb",
+   "footprintM": {
+    "width": 2.71,
+    "depth": 2.71,
+    "height": 2.68
+   },
+   "triangles": {
+    "lod0": 2360,
+    "lod1": 466
+   },
+   "bytes": {
+    "lod0": 324384,
+    "lod1": 78136
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "bar",
+    "fast-food",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 5.0,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "umbrella-market-closed-plain",
+   "file": "umbrella-market-closed-plain.glb",
+   "lod1": "umbrella-market-closed-plain_lod1.glb",
+   "footprintM": {
+    "width": 0.5,
+    "depth": 0.5,
+    "height": 2.61
+   },
+   "triangles": {
+    "lod0": 1268,
+    "lod1": 206
+   },
+   "bytes": {
+    "lod0": 233084,
+    "lod1": 52036
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "bar",
+    "fast-food",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.7,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "umbrella-market-closed-striped",
+   "file": "umbrella-market-closed-striped.glb",
+   "lod1": "umbrella-market-closed-striped_lod1.glb",
+   "footprintM": {
+    "width": 0.5,
+    "depth": 0.5,
+    "height": 2.61
+   },
+   "triangles": {
+    "lod0": 1268,
+    "lod1": 206
+   },
+   "bytes": {
+    "lod0": 246148,
+    "lod1": 58024
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "bar",
+    "fast-food",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.7,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "umbrella-cantilever",
+   "file": "umbrella-cantilever.glb",
+   "lod1": "umbrella-cantilever_lod1.glb",
+   "footprintM": {
+    "width": 3.33,
+    "depth": 2.91,
+    "height": 2.89
+   },
+   "triangles": {
+    "lod0": 1608,
+    "lod1": 482
+   },
+   "bytes": {
+    "lod0": 267456,
+    "lod1": 73780
+   },
+   "categories": [
+    "restaurant",
+    "bar",
+    "cafe"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 5.2,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "awning-arm",
+   "file": "awning-arm.glb",
+   "lod1": "awning-arm_lod1.glb",
+   "footprintM": {
+    "width": 3.1,
+    "depth": 2.14,
+    "height": 2.88
+   },
+   "triangles": {
+    "lod0": 2016,
+    "lod1": 490
+   },
+   "bytes": {
+    "lod0": 318260,
+    "lod1": 90768
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "florist",
+    "grocery",
+    "specialty-food",
+    "retail",
+    "clothing",
+    "general"
+   ],
+   "lights": [],
+   "placement": "wall-mounted",
+   "minSidewalkM": 2.74,
+   "clearPathM": "whole sidewalk below 2.1 m head clearance",
+   "group": "shade"
+  },
+  {
+   "id": "patio-heater",
+   "file": "patio-heater.glb",
+   "lod1": "patio-heater_lod1.glb",
+   "footprintM": {
+    "width": 0.81,
+    "depth": 0.81,
+    "height": 2.28
+   },
+   "triangles": {
+    "lod0": 2428,
+    "lod1": 922
+   },
+   "bytes": {
+    "lod0": 323848,
+    "lod1": 89008
+   },
+   "categories": [
+    "bar",
+    "restaurant",
+    "cafe"
+   ],
+   "lights": [
+    "light_heater"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.1,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "string-lights",
+   "file": "string-lights.glb",
+   "lod1": "string-lights_lod1.glb",
+   "footprintM": {
+    "width": 5.1,
+    "depth": 0.5,
+    "height": 3.3
+   },
+   "triangles": {
+    "lod0": 2208,
+    "lod1": 1004
+   },
+   "bytes": {
+    "lod0": 244576,
+    "lod1": 65776
+   },
+   "categories": [
+    "bar",
+    "restaurant",
+    "fast-food"
+   ],
+   "lights": [
+    "light_patio"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.7,
+   "clearPathM": 1.5,
+   "group": "shade"
+  },
+  {
+   "id": "parklet-section",
+   "file": "parklet-section.glb",
+   "lod1": "parklet-section_lod1.glb",
+   "footprintM": {
+    "width": 2.64,
+    "depth": 2.07,
+    "height": 1.52
+   },
+   "triangles": {
+    "lod0": 5676,
+    "lod1": 1414
+   },
+   "bytes": {
+    "lod0": 511256,
+    "lod1": 147600
+   },
+   "categories": [
+    "restaurant",
+    "cafe",
+    "bar"
+   ],
+   "lights": [],
+   "placement": "parking-lane",
+   "minSidewalkM": 2.4,
+   "clearPathM": "whole sidewalk",
+   "needs": "a parking lane at least 2.0 m wide beside the shop, not at a hydrant, bus stop or crossing",
+   "group": "edges"
+  },
+  {
+   "id": "rope-barrier",
+   "file": "rope-barrier.glb",
+   "lod1": "rope-barrier_lod1.glb",
+   "footprintM": {
+    "width": 1.93,
+    "depth": 0.33,
+    "height": 0.98
+   },
+   "triangles": {
+    "lod0": 1356,
+    "lod1": 398
+   },
+   "bytes": {
+    "lod0": 239656,
+    "lod1": 67028
+   },
+   "categories": [
+    "restaurant",
+    "bar",
+    "cafe"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.6,
+   "clearPathM": 1.5,
+   "group": "edges"
+  },
+  {
+   "id": "planter-trough",
+   "file": "planter-trough.glb",
+   "lod1": "planter-trough_lod1.glb",
+   "footprintM": {
+    "width": 1.4,
+    "depth": 0.68,
+    "height": 0.92
+   },
+   "triangles": {
+    "lod0": 2508,
+    "lod1": 593
+   },
+   "bytes": {
+    "lod0": 396260,
+    "lod1": 92940
+   },
+   "categories": [
+    "florist",
+    "cafe",
+    "restaurant",
+    "salon",
+    "barber",
+    "nails",
+    "personal-care",
+    "retail",
+    "clothing",
+    "furniture"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.9,
+   "clearPathM": 1.5,
+   "group": "edges"
+  },
+  {
+   "id": "host-stand",
+   "file": "host-stand.glb",
+   "lod1": "host-stand_lod1.glb",
+   "footprintM": {
+    "width": 0.6,
+    "depth": 0.45,
+    "height": 1.37
+   },
+   "triangles": {
+    "lod0": 784,
+    "lod1": 138
+   },
+   "bytes": {
+    "lod0": 314300,
+    "lod1": 73488
+   },
+   "categories": [
+    "restaurant",
+    "bar"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.7,
+   "clearPathM": 1.5,
+   "group": "edges"
+  },
+  {
+   "id": "sandwich-board",
+   "file": "sandwich-board.glb",
+   "lod1": "sandwich-board_lod1.glb",
+   "footprintM": {
+    "width": 0.62,
+    "depth": 0.47,
+    "height": 0.94
+   },
+   "triangles": {
+    "lod0": 1092,
+    "lod1": 432
+   },
+   "bytes": {
+    "lod0": 270908,
+    "lod1": 78876
+   },
+   "categories": [
+    "cafe",
+    "restaurant",
+    "bar",
+    "fast-food",
+    "specialty-food",
+    "retail",
+    "general",
+    "florist",
+    "barber",
+    "salon",
+    "nails",
+    "hobby"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.7,
+   "clearPathM": 1.5,
+   "group": "edges"
+  },
+  {
+   "id": "menu-easel",
+   "file": "menu-easel.glb",
+   "lod1": "menu-easel_lod1.glb",
+   "footprintM": {
+    "width": 0.72,
+    "depth": 0.64,
+    "height": 1.66
+   },
+   "triangles": {
+    "lod0": 584,
+    "lod1": 260
+   },
+   "bytes": {
+    "lod0": 277244,
+    "lod1": 70496
+   },
+   "categories": [
+    "restaurant",
+    "cafe",
+    "bar",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.9,
+   "clearPathM": 1.5,
+   "group": "edges"
+  },
+  {
+   "id": "bus-tub",
+   "file": "bus-tub.glb",
+   "lod1": "bus-tub_lod1.glb",
+   "footprintM": {
+    "width": 0.48,
+    "depth": 0.35,
+    "height": 0.18
+   },
+   "triangles": {
+    "lod0": 752,
+    "lod1": 380
+   },
+   "bytes": {
+    "lod0": 93832,
+    "lod1": 34696
+   },
+   "categories": [
+    "fast-food",
+    "restaurant",
+    "cafe"
+   ],
+   "lights": [],
+   "placement": "table-top",
+   "minSidewalkM": null,
+   "clearPathM": null,
+   "group": "edges"
+  },
+  {
+   "id": "condiment-caddy",
+   "file": "condiment-caddy.glb",
+   "lod1": "condiment-caddy_lod1.glb",
+   "footprintM": {
+    "width": 0.24,
+    "depth": 0.13,
+    "height": 0.19
+   },
+   "triangles": {
+    "lod0": 868,
+    "lod1": 396
+   },
+   "bytes": {
+    "lod0": 124728,
+    "lod1": 45656
+   },
+   "categories": [
+    "fast-food",
+    "restaurant",
+    "cafe"
+   ],
+   "lights": [],
+   "placement": "table-top",
+   "minSidewalkM": null,
+   "clearPathM": null,
+   "group": "edges"
+  },
+  {
+   "id": "dog-bowl",
+   "file": "dog-bowl.glb",
+   "lod1": "dog-bowl_lod1.glb",
+   "footprintM": {
+    "width": 0.59,
+    "depth": 0.36,
+    "height": 0.48
+   },
+   "triangles": {
+    "lod0": 604,
+    "lod1": 318
+   },
+   "bytes": {
+    "lod0": 84012,
+    "lod1": 33928
+   },
+   "categories": [
+    "cafe",
+    "bar",
+    "specialty-food",
+    "grocery",
+    "hardware",
+    "retail"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.6,
+   "clearPathM": 1.5,
+   "group": "edges"
+  },
+  {
+   "id": "robot-kennel",
+   "file": "robot-kennel.glb",
+   "lod1": "robot-kennel_lod1.glb",
+   "footprintM": {
+    "width": 0.93,
+    "depth": 1.45,
+    "height": 1.4
+   },
+   "triangles": {
+    "lod0": 2448,
+    "lod1": 954
+   },
+   "bytes": {
+    "lod0": 398424,
+    "lod1": 122168
+   },
+   "categories": [
+    "electronics",
+    "fast-food",
+    "grocery",
+    "cafe"
+   ],
+   "lights": [
+    "light_dock"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.7,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "ai-barista-kiosk",
+   "file": "ai-barista-kiosk.glb",
+   "lod1": "ai-barista-kiosk_lod1.glb",
+   "footprintM": {
+    "width": 1.4,
+    "depth": 0.88,
+    "height": 2.16
+   },
+   "triangles": {
+    "lod0": 2356,
+    "lod1": 808
+   },
+   "bytes": {
+    "lod0": 427000,
+    "lod1": 106200
+   },
+   "categories": [
+    "cafe",
+    "electronics"
+   ],
+   "lights": [
+    "light_kiosk"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.1,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "kombucha-cart",
+   "file": "kombucha-cart.glb",
+   "lod1": "kombucha-cart_lod1.glb",
+   "footprintM": {
+    "width": 1.72,
+    "depth": 0.68,
+    "height": 1.35
+   },
+   "triangles": {
+    "lod0": 2624,
+    "lod1": 930
+   },
+   "bytes": {
+    "lod0": 405992,
+    "lod1": 106296
+   },
+   "categories": [
+    "cafe",
+    "specialty-food",
+    "grocery"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.9,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "treadmill-desk",
+   "file": "treadmill-desk.glb",
+   "lod1": "treadmill-desk_lod1.glb",
+   "footprintM": {
+    "width": 1.4,
+    "depth": 1.56,
+    "height": 1.35
+   },
+   "triangles": {
+    "lod0": 1904,
+    "lod1": 500
+   },
+   "bytes": {
+    "lod0": 362652,
+    "lod1": 90948
+   },
+   "categories": [
+    "cafe",
+    "electronics",
+    "furniture"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.8,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "tube-figure",
+   "file": "tube-figure.glb",
+   "lod1": "tube-figure_lod1.glb",
+   "footprintM": {
+    "width": 2.23,
+    "depth": 0.51,
+    "height": 3.75
+   },
+   "triangles": {
+    "lod0": 2392,
+    "lod1": 678
+   },
+   "bytes": {
+    "lod0": 272104,
+    "lod1": 80268
+   },
+   "categories": [
+    "auto",
+    "fuel",
+    "retail",
+    "electronics",
+    "furniture",
+    "general",
+    "hardware"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.8,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "scooter-pile",
+   "file": "scooter-pile.glb",
+   "lod1": "scooter-pile_lod1.glb",
+   "footprintM": {
+    "width": 2.56,
+    "depth": 1.68,
+    "height": 0.76
+   },
+   "triangles": {
+    "lod0": 3156,
+    "lod1": 612
+   },
+   "bytes": {
+    "lod0": 478012,
+    "lod1": 116508
+   },
+   "categories": [
+    "cafe",
+    "retail",
+    "electronics",
+    "general"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.9,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "pigeon-croissant",
+   "file": "pigeon-croissant.glb",
+   "lod1": "pigeon-croissant_lod1.glb",
+   "footprintM": {
+    "width": 0.61,
+    "depth": 1.13,
+    "height": 0.9
+   },
+   "triangles": {
+    "lod0": 5593,
+    "lod1": 1494
+   },
+   "bytes": {
+    "lod0": 597660,
+    "lod1": 164480
+   },
+   "categories": [
+    "cafe",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.4,
+   "clearPathM": 1.5,
+   "sourceModels": [
+    "croissant"
+   ],
+   "group": "funny"
+  },
+  {
+   "id": "flamingo-shades",
+   "file": "flamingo-shades.glb",
+   "lod1": "flamingo-shades_lod1.glb",
+   "footprintM": {
+    "width": 0.11,
+    "depth": 0.51,
+    "height": 0.87
+   },
+   "triangles": {
+    "lod0": 1008,
+    "lod1": 318
+   },
+   "bytes": {
+    "lod0": 143036,
+    "lod1": 42056
+   },
+   "categories": [
+    "florist",
+    "hobby",
+    "bar",
+    "retail"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.8,
+   "clearPathM": 1.5,
+   "group": "funny"
+  },
+  {
+   "id": "chess-table",
+   "file": "chess-table.glb",
+   "lod1": "chess-table_lod1.glb",
+   "footprintM": {
+    "width": 0.8,
+    "depth": 1.8,
+    "height": 0.85
+   },
+   "triangles": {
+    "lod0": 2892,
+    "lod1": 766
+   },
+   "bytes": {
+    "lod0": 481884,
+    "lod1": 111064
+   },
+   "categories": [
+    "cafe",
+    "hobby",
+    "general"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 4.0,
+   "clearPathM": 1.5,
+   "group": "funny"
+  }
+ ],
+ "groups": [
+  {
+   "id": "group-cafe-pair",
+   "file": "group-cafe-pair.glb",
+   "lod1": "group-cafe-pair_lod1.glb",
+   "footprintM": {
+    "width": 3.94,
+    "depth": 0.76,
+    "height": 0.94
+   },
+   "triangles": {
+    "lod0": 5916,
+    "lod1": 742
+   },
+   "bytes": {
+    "lod0": 1526976,
+    "lod1": 327456
+   },
+   "categories": [
+    "cafe",
+    "specialty-food"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.0,
+   "clearPathM": 1.5
+  },
+  {
+   "id": "group-restaurant-row",
+   "file": "group-restaurant-row.glb",
+   "lod1": "group-restaurant-row_lod1.glb",
+   "footprintM": {
+    "width": 6.43,
+    "depth": 0.7,
+    "height": 0.84
+   },
+   "triangles": {
+    "lod0": 6080,
+    "lod1": 828
+   },
+   "bytes": {
+    "lod0": 1110640,
+    "lod1": 243328
+   },
+   "categories": [
+    "restaurant"
+   ],
+   "lights": [],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 2.9,
+   "clearPathM": 1.5
+  },
+  {
+   "id": "group-bar-corner",
+   "file": "group-bar-corner.glb",
+   "lod1": "group-bar-corner_lod1.glb",
+   "footprintM": {
+    "width": 3.83,
+    "depth": 0.82,
+    "height": 2.24
+   },
+   "triangles": {
+    "lod0": 8032,
+    "lod1": 1496
+   },
+   "bytes": {
+    "lod0": 1590240,
+    "lod1": 372956
+   },
+   "categories": [
+    "bar",
+    "liquor"
+   ],
+   "lights": [
+    "light_heater"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.1,
+   "clearPathM": 1.5,
+   "sourceModels": [
+    "metal_stool_01"
+   ]
+  },
+  {
+   "id": "group-parklet-umbrellas",
+   "file": "group-parklet-umbrellas.glb",
+   "lod1": "group-parklet-umbrellas_lod1.glb",
+   "footprintM": {
+    "width": 5.06,
+    "depth": 2.74,
+    "height": 2.83
+   },
+   "triangles": {
+    "lod0": 10312,
+    "lod1": 1420
+   },
+   "bytes": {
+    "lod0": 1876552,
+    "lod1": 389672
+   },
+   "categories": [
+    "restaurant",
+    "cafe"
+   ],
+   "lights": [],
+   "placement": "parking-lane",
+   "minSidewalkM": 2.4,
+   "clearPathM": "whole sidewalk",
+   "needs": "a parking lane at least 2.0 m wide beside the shop, not at a hydrant, bus stop or crossing"
+  },
+  {
+   "id": "group-picnic-yard",
+   "file": "group-picnic-yard.glb",
+   "lod1": "group-picnic-yard_lod1.glb",
+   "footprintM": {
+    "width": 5.29,
+    "depth": 1.95,
+    "height": 3.2
+   },
+   "triangles": {
+    "lod0": 3948,
+    "lod1": 924
+   },
+   "bytes": {
+    "lod0": 1161096,
+    "lod1": 244384
+   },
+   "categories": [
+    "fast-food",
+    "restaurant",
+    "bar"
+   ],
+   "lights": [
+    "light_patio"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 4.2,
+   "clearPathM": 1.5
+  },
+  {
+   "id": "group-tech-cafe",
+   "file": "group-tech-cafe.glb",
+   "lod1": "group-tech-cafe_lod1.glb",
+   "footprintM": {
+    "width": 5.99,
+    "depth": 1.5,
+    "height": 2.16
+   },
+   "triangles": {
+    "lod0": 3780,
+    "lod1": 522
+   },
+   "bytes": {
+    "lod0": 1190696,
+    "lod1": 244152
+   },
+   "categories": [
+    "cafe",
+    "electronics"
+   ],
+   "lights": [
+    "light_kiosk"
+   ],
+   "placement": "sidewalk-building-side",
+   "minSidewalkM": 3.7,
+   "clearPathM": 1.5
+  }
+ ]
+}

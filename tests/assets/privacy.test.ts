@@ -37,6 +37,14 @@ const LICENSED = new Map([
   // Reviewed adult Rocketbox imports from Microsoft-Rocketbox@0943055db6ec570bcef9f2c8b41c9e5467c808f9.
   // Every FBX's pinned upstream hash matches source-files.json; these approvals are literal
   // output hashes, never derived from that mutable manifest or a directory-wide exception.
+  ["public/models/crowd/Female_Adult_02.glb", {
+    sha256: "e8b2b4d9e1a02b5fb9b1cbfef0fa81e196a344da0ee894b2daabffca3ec776b3",
+    license: "assets/imports/rocketbox-crowd/LICENSE.md",
+  }],
+  ["public/models/crowd/Male_Adult_03.glb", {
+    sha256: "abd84a87cc7b10f1e9f4f00f183d76d1a9beac675f424b5ee8ed53e61d23a831",
+    license: "assets/imports/rocketbox-crowd/LICENSE.md",
+  }],
   ["public/models/crowd/Female_Adult_01.glb", {
     sha256: "15f947a96bc013260204467dbf04a14a3bc6e3fc2ba230c9da3ef41c7ecd256d",
     license: "assets/imports/rocketbox-crowd/LICENSE.md",
@@ -129,7 +137,15 @@ export function photoSignature(b: Uint8Array): string | null {
   if (b.length > 20 && buf.readUInt32LE(0) === 0x46546c67) {
     const len = buf.readUInt32LE(12);
     const json = buf.subarray(20, 20 + len).toString("utf8");
-    if (/image\/jpe?g|\.jpe?g"/i.test(json)) return "GLB with a JPEG image";
+    try {
+      // Credit URLs in extras may point to the licensed source photograph.
+      // Actual texture declarations are in the glTF images array.
+      const document = JSON.parse(json) as { images?: Array<{ mimeType?: string; uri?: string }> };
+      if (document.images?.some(image => /^image\/jpe?g$/i.test(image.mimeType ?? "") ||
+          /(?:\.jpe?g(?:[?#]|$)|^data:image\/jpe?g[;,])/i.test(image.uri ?? ""))) return "GLB with a JPEG image";
+    } catch {
+      return "GLB with unreadable image declarations";
+    }
   }
   return null;
 }
@@ -138,6 +154,15 @@ const IMAGE_FILE = /\.(png|webp|gif|bmp|tiff?|avif|ktx2|exr|hdr)$/i;
 /** The Assets track's folders, where every image must be the output of a script in the repo. */
 const ASSET_DIRS = /^(assets|public\/models|public\/audio)\//;
 /** Images drawn by a script elsewhere (repo-relative image path -> the script that writes it). */
+// Named, pixel-reviewed architectural panels from the licensed source manifest.
+const landmarkTextures: Record<string, string> = {
+  "assets/blender/data/colmap/clock-surround.webp": "44084b73b4f4fadc2aea83ac77c6064b403daafd3f1d76916b57bcbe00f4b225",
+  "assets/blender/data/colmap/rotunda-central-relief.webp": "0b47c7008ae02be3b0a5055484c6a574513dc38132fd22b60bc7e8e26a87a52b",
+  "assets/blender/data/colmap/rotunda-left-relief.webp": "59811f068a437ee5cb14dc6eabdbc9638fcb95af200fd3e67b49d1de9d8d049f",
+  "assets/blender/data/colmap/second-street-marquee.webp": "0c86b97a590e0f2e00c8f2bafeebd2460a957e37f46a3eab49d75c38df284a8a",
+  "assets/blender/data/colmap/tower-arcade-band.webp": "9e4569d21cd7022c1927a7f2211c42e39a87fe50a15eb04d59405ee6e667461d",
+};
+
 const GENERATED: Record<string, string> = {
   "public/models/humanoid-impostor.png": "assets/blender/models/humanoid_impostor.py",
   "assets/imports/civilian-car/preview.png": "assets/imports/civilian-car/generate.py",
@@ -198,11 +223,20 @@ describe("privacy: the likeness reference photos never enter the repository", ()
     }
   });
 
-  it("every image in assets/, public/models/ and public/audio/ is drawn by a script in the repository", () => {
+  it("every image in the asset folders has a generator or a pinned licensed architectural source", () => {
     const orphans: string[] = [];
     for (const f of files) {
       const rel = relative(ROOT, f).split("\\").join("/");
       if (!ASSET_DIRS.test(rel) || !IMAGE_FILE.test(rel)) continue;
+      if (landmarkTextures[rel]) {
+        const sources = JSON.parse(readFileSync(join(ROOT, "assets/blender/data/colmap/sources.json"), "utf8")) as Array<{ surface: string; author: string; licenseUrl: string }>;
+        const surface = rel.split("/").at(-1)!.replace(/\.webp$/, "");
+        const source = sources.find(row => row.surface === surface);
+        expect(source?.author, rel).toBeTruthy();
+        expect(source?.licenseUrl, rel).toContain("creativecommons.org/");
+        expect(createHash("sha256").update(readFileSync(f)).digest("hex"), rel).toBe(landmarkTextures[rel]);
+        continue;
+      }
       const script = generatorOf(rel);
       const ok = script !== null && existsSync(join(ROOT, script)) && (rel.startsWith("assets/blender/lookdev/") || readFileSync(join(ROOT, script), "utf8").includes(rel.split("/").pop()!));
       if (!ok) orphans.push(rel);
