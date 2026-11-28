@@ -10,6 +10,8 @@
 
 use crate::data::{BayBridgeWest, LandmarksJs, hex, num, pair};
 use crate::geometry::{ALL, GroundGrid, MeshArrays, NO_BOTTOM, NO_TOP, Rgb, srgb_hex};
+pub mod lower_lights;
+
 use crate::suspension::{self, CableSpec, DeckColours, DeckSpec, DeckStandards, Frame, Run, SuspenderSpec, TrussSpec, cable_height_at};
 use crate::{Built, Collider};
 use serde_json::json;
@@ -284,6 +286,34 @@ const STRINGERS: usize = 6;
 const STRINGER_M: [f64; 2] = [0.35, 0.9];
 const FLOOR_BEAM_M: [f64; 2] = [0.5, 2.0];
 
+// The existing upper-deck layout uses the inferred 50 m pitch, a pole
+// just outside the traveled way, and the simple modeled housing.
+const UPPER_LAMP_CURB_OFFSET_M: f64 = 0.3;
+const UPPER_LAMP_CURB_HEIGHT_M: f64 = 0.2;
+
+pub(crate) fn upper_lamp_stations(p: &Plan) -> impl Iterator<Item = f64> + '_ {
+    let pitch = crate::lights::DECK_PITCH_M;
+    std::iter::successors(Some(p.c_a + pitch / 2.0), move |c| Some(c + pitch))
+        .take_while(move |c| *c < p.c_b)
+}
+
+pub(crate) fn align_upper_lights() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        suspension::features().members
+            && std::env::args().any(|arg| arg == "--bay-upper-lamp-alignment")
+            && !std::env::args().any(|arg| arg == "--no-bay-upper-lamp-alignment")
+    })
+}
+
+pub(crate) fn upper_lamp_lens(road_half: f64, side: f64, deck_y: f64) -> [f64; 2] {
+    let [reach, height] = crate::golden_gate::lamp_standard_lens(crate::lights::DECK_HEAD_M);
+    [
+        side * (road_half + UPPER_LAMP_CURB_OFFSET_M - reach),
+        deck_y + UPPER_LAMP_CURB_HEIGHT_M + height,
+    ]
+}
+
 /// The decks' structure (`BridgeFeatures::members`): each deck's floor
 /// system closed at its edges (the edge stringer's web, `DECK_SLAB_M` plus a
 /// floor beam's depth), its stringers under the slab and a floor beam
@@ -322,13 +352,22 @@ fn deck_members(p: &Plan, f: &Frame, k: &Colours, h: f64, panel: f64, roadway: f
     }
     let bhalf = roadway / 2.0;
     let head = crate::lights::DECK_HEAD_M;
-    let mut c = p.c_a + crate::lights::DECK_PITCH_M / 2.0;
-    while c < p.c_b {
+    for c in upper_lamp_stations(p) {
         for sgn in [-1.0, 1.0] {
-            crate::golden_gate::lamp_standard(steel, f, c, sgn * (bhalf + 0.3), -sgn, p.deck_top(c) + 0.2, head, k.steel);
+            crate::golden_gate::lamp_standard(
+                steel, f, c, sgn * (bhalf + UPPER_LAMP_CURB_OFFSET_M), -sgn,
+                p.deck_top(c) + UPPER_LAMP_CURB_HEIGHT_M, head, k.steel,
+            );
         }
-        c += crate::lights::DECK_PITCH_M;
     }
+}
+
+fn center_anchorage_opening() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::args().any(|arg| arg == "--bay-center-anchorage-opening")
+            && !std::env::args().any(|arg| arg == "--no-bay-center-anchorage-opening")
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -379,7 +418,6 @@ fn center_anchorage(js: &LandmarksJs, p: &Plan, f: &Frame, k: &Colours, h: f64, 
     let deck_half = h - 0.6 + 0.15;
     let wall_outer = deck_half + num(an, "housingWallM");
     let top = cables.anchor_top + 3.0;
-    let lintel = p.deck_top(c) + num(an, "deckClearanceM");
     let (hha, taper, collar) = (num(an, "housingHalfAlongM"), num(an, "housingTaperM"), num(an, "collarM"));
     for sgn in [-1.0, 1.0] {
         let mid = sgn * (deck_half + wall_outer) / 2.0;
@@ -394,7 +432,16 @@ fn center_anchorage(js: &LandmarksJs, p: &Plan, f: &Frame, k: &Colours, h: f64, 
             steel.box_(x, z, y - collar / 2.0, y + collar / 2.0, 0.8, collar / 2.0, f.yaw, k.steel_dark, ALL);
         }
     }
-    concrete.loft(&frame_rect(f, c, 0.0, hha - taper * 0.5, deck_half), lintel, &frame_rect(f, c, 0.0, hha - taper, deck_half), top, k.concrete, true);
+    // Nathan Holth's westbound photographs 08569–08571 show the W4 housings
+    // beside the roadway with open sky above it. The sign gantry is separate.
+    // https://historicbridges.org/bridges/browser/photos.php?bridgebrowser=california/baybridge/&gallerynum=1&gallerysize=1
+    if !center_anchorage_opening() {
+        let lintel = p.deck_top(c) + num(an, "deckClearanceM");
+        concrete.loft(
+            &frame_rect(f, c, 0.0, hha - taper * 0.5, deck_half), lintel,
+            &frame_rect(f, c, 0.0, hha - taper, deck_half), top, k.concrete, true,
+        );
+    }
     skirt.box_(cx, cz, bed, floor, half_along, half_across, f.yaw, k.concrete, NO_TOP);
     far.box_(cx, cz, bed, plinth_top, half_along, half_across, f.yaw, k.concrete, ALL);
     far.loft(&body0, plinth_top, &body1, block_top, k.concrete, true);
@@ -518,6 +565,10 @@ pub fn build_opened(js: &LandmarksJs, ground: &GroundGrid, ca: &DeckStandards, o
                 outer_parapet: None,
             },
         );
+    }
+    if lower_lights::enabled() {
+        let lamps = lower_lights::fixtures(&p, h, num(d, "panelM"));
+        lower_lights::draw(&lamps, &p, &f, &mut steel, k.steel);
     }
     end_portals(js, &p, &f, &k, h, &cables, &mut steel);
     if features.members {
