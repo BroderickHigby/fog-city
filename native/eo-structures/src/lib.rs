@@ -100,6 +100,7 @@ pub const EAST_SPAN_PAVING_ALPHA: u8 = 254;
 /// Deck colour alpha for vertices along the interior of a merged/shared deck seam.
 pub const SHARED_PAVEMENT_ALPHA: u8 = 253;
 pub mod skyway_lights;
+pub mod streetscape_input;
 mod census;
 pub mod cut_ground;
 mod chains;
@@ -129,6 +130,8 @@ mod joins_tests;
 mod mesh_tests;
 #[cfg(test)]
 mod synthetic;
+#[cfg(test)]
+mod transitions_tests;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -1057,6 +1060,18 @@ pub struct ClearanceEnvelope {
     pub headroom_m: f64,
 }
 
+/// Per-tunnel vertical headroom audit against a target vehicle envelope
+/// (e.g., 40 ft city bus or 20 ft box truck) across every covered station.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TunnelHeadroomAudit {
+    pub chain_id: u32,
+    pub way: String,
+    pub min_headroom_m: f64,
+    pub worst_s: f64,
+    pub worst_u: f64,
+    pub clears_vehicle: bool,
+}
+
 /// The deck under a lane at one point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeckPoint {
@@ -1348,6 +1363,10 @@ impl StructureWorld {
             };
             let mut w = walls::stub_walls(streets, &dims, &structure);
             let blocked = |x: f64, z: f64, r: f64, y0: f64, y1: f64| self.blocked(x, z, r, y0, y1);
+            let blocked_other = |ci: u32, x: f64, z: f64, r: f64, y0: f64, y1: f64| {
+                self.obstructions(x, z, r).iter().any(|o| o.chain != ci && o.lo < y1 && o.hi > y0)
+            };
+            w.extend(walls::sidehill_deck_walls(sweeps, streets, &dims, &blocked_other));
             w.extend(walls::leg_walls(streets, &blocked, &structure));
             w
         };
@@ -1675,7 +1694,7 @@ impl StructureWorld {
                                 Ok(i) => i,
                                 Err(i) => i.min(sw.st.len().saturating_sub(1)),
                             };
-                            Some(info.min_headroom_m(&st, idx, false))
+                            Some(info.min_headroom_m(sw, &st, idx, tunnel::is_box_section(c)))
                         })
                         .unwrap_or(BORE_CLEAR_M - tunnel::LIGHT_DROP_M)
                 } else {
@@ -1696,6 +1715,108 @@ impl StructureWorld {
             out[i].headroom_m = out[i].headroom_m.min(gap);
         }
         out
+    }
+
+    /// Audit every built covered tunnel bore against a vehicle height and width
+    /// (e.g., 40 ft city bus or 20 ft box truck), checking all lateral lane
+    /// positions across every covered station, crown luminaire drop, and vault
+    /// curvature.
+    pub fn audit_tunnel_headroom(
+        &self,
+        vehicle_height_m: f64,
+        vehicle_width_m: f64,
+    ) -> Vec<TunnelHeadroomAudit> {
+        let mut out = Vec::new();
+        for (c, sw) in self.chains.iter().zip(&self.tiles.sweeps) {
+            let Some(sw) = sw.as_ref().filter(|s| s.draw == sweep::Draw::Tunnel) else {
+                continue;
+            };
+            let Some(info) = sw.tunnel.as_ref() else {
+                continue;
+            };
+            let box_section = tunnel::is_box_section(c);
+            let mut min_h = f64::INFINITY;
+            let mut worst_s = 0.0;
+            let mut worst_u = 0.0;
+            let mut covered_any = false;
+            for (i, st) in sw.st.iter().enumerate() {
+                if !info.covered.get(i).copied().unwrap_or(false) {
+                    continue;
+                }
+                covered_any = true;
+                let (h, u) = info.vehicle_headroom_m(sw, st, i, box_section, vehicle_width_m);
+                if h < min_h {
+                    min_h = h;
+                    worst_s = st.s;
+                    worst_u = u;
+                }
+            }
+            if covered_any {
+                out.push(TunnelHeadroomAudit {
+                    chain_id: c.id,
+                    way: c.pieces.first().map(|p| p.way.clone()).unwrap_or_default(),
+                    min_headroom_m: min_h,
+                    worst_s,
+                    worst_u,
+                    clears_vehicle: min_h >= vehicle_height_m - 1e-6,
+                });
+            }
+        }
+        out
+    }
+
+    /// Audit built deck columns and overhead soffits against externally
+    /// supplied [`streetscape_input::LowerClearanceZone`] envelopes (lower
+    /// travel lanes, bike lanes, crossings, and pedestrian throughways).
+    pub fn audit_lower_clearance_zones(
+        &self,
+        zones: &[streetscape_input::LowerClearanceZone],
+    ) -> Vec<streetscape_input::ClearanceViolation> {
+        use streetscape_input::{ClearanceViolation, ClearanceViolationKind};
+        let mut violations = Vec::new();
+        for c in self.chains.iter().filter(|c| c.is_built() && c.kind == ChainKind::Deck) {
+            for (bi, bent) in c.supports.iter().enumerate() {
+                for col in &bent.columns {
+                    for zone in zones {
+                        if zone.blocks_column([col.x, col.z], col.radius, c.level) {
+                            violations.push(ClearanceViolation {
+                                chain_id: c.id,
+                                bent_index: Some(bi),
+                                at_xz: [col.x, col.z],
+                                lower_level_id: zone.level_id,
+                                reason: ClearanceViolationKind::ColumnInForbiddenZone,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for zone in zones {
+            let mut probes = zone.polygon_xz.clone();
+            if let Some(centroid) = zone.centroid_xz() {
+                probes.push(centroid);
+            }
+            for p in probes {
+                for env in self.level_envelopes_at(p[0], p[1]) {
+                    if env.level_id <= zone.level_id || env.kind != ChainKind::Deck {
+                        continue;
+                    }
+                    if !zone.vertical_clearance_ok(env.soffit_y) {
+                        violations.push(ClearanceViolation {
+                            chain_id: env.chain_id,
+                            bent_index: None,
+                            at_xz: p,
+                            lower_level_id: zone.level_id,
+                            reason: ClearanceViolationKind::InsufficientHeadroom {
+                                actual_m: env.soffit_y - zone.surface_y,
+                                required_m: zone.required_headroom_m,
+                            },
+                        });
+                    }
+                }
+            }
+        }
+        violations
     }
 
     /// Export `DeckTrafficSurface` with contiguous transverse `DeckRibbon`

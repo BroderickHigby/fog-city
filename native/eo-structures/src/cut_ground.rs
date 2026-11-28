@@ -98,6 +98,42 @@ pub fn terrain_cut_floor(cuts: &[&crate::TerrainCut], x: f64, z: f64, reach: f64
         .min_by(f64::total_cmp)
 }
 
+/// Synchronized terrain-cut query shared by renderer and collision heightfield.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TerrainCutMaskSample {
+    /// Lowered excavation floor if this point lies inside or within reach of an open cut.
+    pub floor: Option<f64>,
+    /// True when this point lies under a portal canopy cut (so ground triangles are removed
+    /// unless preserved above `buried_roof`).
+    pub inside_canopy: bool,
+    /// If under a buried-roof canopy (e.g. stacked portal), the roof elevation above which
+    /// hillside cover survives.
+    pub buried_roof: Option<f64>,
+}
+
+/// Evaluate both the open-cut floor and portal canopy mask at `(x, z)` from a
+/// single source of truth so renderer terrain meshes and Rapier collision
+/// heightfields agree identically across portals and cut-and-cover roofs.
+pub fn terrain_cut_mask_sample(
+    cuts: &[&crate::TerrainCut],
+    x: f64,
+    z: f64,
+    reach: f64,
+) -> TerrainCutMaskSample {
+    let floor = terrain_cut_floor(cuts, x, z, reach);
+    let mut inside_canopy = false;
+    let mut buried_roof: Option<f64> = None;
+    for cut in cuts {
+        if cut.canopy && cut.contains(x, z) {
+            inside_canopy = true;
+            if let Some(r) = cut.buried_roof {
+                buried_roof = Some(buried_roof.map_or(r, |prev| prev.min(r)));
+            }
+        }
+    }
+    TerrainCutMaskSample { floor, inside_canopy, buried_roof }
+}
+
 type Point = [f64; 3];
 
 /// One station interval of a curved approach or canopy.

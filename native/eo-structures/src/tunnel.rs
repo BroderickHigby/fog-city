@@ -127,28 +127,62 @@ impl TunnelInfo {
     }
 
     /// Minimum clear vertical headroom (metres) across the driven carriageway
-    /// `[-half, +half]` at station `i`, accounting for the vault arch, flat
-    /// soffit, and crown luminaire drop.
-    pub(crate) fn min_headroom_m(&self, st: &Station, i: usize, box_section: bool) -> f64 {
+    /// `[-half, +half]` at station `i`, accounting for the actual crowned or
+    /// banked carriageway floor, vault arch, flat soffit, and crown luminaire drop.
+    pub(crate) fn min_headroom_m(&self, sw: &Sweep, st: &Station, i: usize, box_section: bool) -> f64 {
+        self.vehicle_headroom_m(sw, st, i, box_section, 0.0).0
+    }
+
+    /// Worst-case clear headroom `(min_headroom_m, worst_u)` for a vehicle of
+    /// width `vehicle_width_m` positioned anywhere laterally across the driven
+    /// carriageway `[-st.half, +st.half]`, checking both roof corners and any
+    /// crown luminaire drop above the actual crowned/banked road floor.
+    pub(crate) fn vehicle_headroom_m(
+        &self,
+        sw: &Sweep,
+        st: &Station,
+        i: usize,
+        box_section: bool,
+        vehicle_width_m: f64,
+    ) -> (f64, f64) {
         let crown = self.crown_y(st.y);
-        if box_section || self.plaza_soffit.is_some() || matches!(self.island_section, Some(crate::IslandTunnelSection::Flat { .. })) {
-            return (crown - LIGHT_DROP_M - st.y).max(0.0);
-        }
-        let spring = st.y + self.island_section.map_or(SPRING_M, |s| s.height(1.0));
+        let flat = box_section
+            || self.plaza_soffit.is_some()
+            || matches!(self.island_section, Some(crate::IslandTunnelSection::Flat { .. }));
         let (uc, a) = crown_of(self.wall[i]);
         let a = a.max(1e-6);
-        let mut min_h = (crown - LIGHT_DROP_M - st.y).max(0.0);
-        for k in 0..=8 {
-            let u = -st.half + 2.0 * st.half * (k as f64 / 8.0);
-            let ratio = ((u - uc) / a).clamp(-1.0, 1.0);
-            let ceiling = match self.island_section {
-                Some(section) => st.y + section.height(ratio),
-                None => spring + (crown - spring) * (1.0 - ratio * ratio).max(0.0).sqrt(),
+        let spring = st.y + self.island_section.map_or(SPRING_M, |s| s.height(1.0));
+        let ceiling_at = |u: f64| -> f64 {
+            let base = if flat {
+                crown
+            } else {
+                let ratio = ((u - uc) / a).clamp(-1.0, 1.0);
+                match self.island_section {
+                    Some(section) => st.y + section.height(ratio),
+                    None => spring + (crown - spring) * (1.0 - ratio * ratio).max(0.0).sqrt(),
+                }
             };
-            let drop = if (u - uc).abs() <= 0.25 { LIGHT_DROP_M } else { 0.0 };
-            min_h = min_h.min((ceiling - drop - st.y).max(0.0));
+            let drop = if flat || (u - uc).abs() <= 0.25 { LIGHT_DROP_M } else { 0.0 };
+            base - drop
+        };
+
+        let half_v = (0.5 * vehicle_width_m).clamp(0.0, st.half);
+        let span = (st.half - half_v).max(0.0);
+        let steps = 8usize;
+        let mut worst = f64::INFINITY;
+        let mut worst_u = 0.0;
+        for k in 0..=steps {
+            let center = -span + 2.0 * span * (k as f64 / steps as f64);
+            for u in [center - half_v, center, center + half_v] {
+                let floor = road(sw, st, u);
+                let h = (ceiling_at(u) - floor).max(0.0);
+                if h < worst {
+                    worst = h;
+                    worst_u = u;
+                }
+            }
         }
-        min_h
+        (if worst.is_finite() { worst } else { 0.0 }, worst_u)
     }
 }
 
@@ -282,18 +316,39 @@ pub(crate) fn info(
             *k = i > 0 && i < last;
         }
     }
-    // For a direct Bridge <-> Tunnel portal handoff, keep the bore covered right
-    // up to the threshold station so the portal headwall meets the bridge deck
-    // directly with zero open-cut gap between deck and bore.
-    if bridge_handoff[0] && covered.len() >= 2 && covered.iter().any(|&c| c) {
-        covered[0] = true;
+    // For a direct Bridge <-> Tunnel portal handoff, keep the bore continuously
+    // covered right up to the threshold station (filling any shallow cover gap
+    // within `PORTAL_OPEN_M` of the threshold) so the portal headwall meets the
+    // bridge deck directly with zero open-cut gap between deck and bore.
+    if bridge_handoff[0] && covered.len() >= 2 {
+        if let Some(first_cov) = covered.iter().position(|&c| c) {
+            if st[first_cov].s - st[0].s <= PORTAL_OPEN_M + 1e-6 {
+                for c in &mut covered[..=first_cov] {
+                    *c = true;
+                }
+            } else {
+                covered[0] = true;
+            }
+        }
     }
-    if bridge_handoff[1] && covered.len() >= 2 && covered.iter().any(|&c| c) {
-        if let Some(last) = covered.last_mut() {
-            *last = true;
+    if bridge_handoff[1] && covered.len() >= 2 {
+        if let Some(last_cov) = covered.iter().rposition(|&c| c) {
+            let last_s = st.last().unwrap().s;
+            if last_s - st[last_cov].s <= PORTAL_OPEN_M + 1e-6 {
+                for c in &mut covered[last_cov..] {
+                    *c = true;
+                }
+            } else if let Some(last) = covered.last_mut() {
+                *last = true;
+            }
         }
     }
     TunnelInfo { covered, beside, wall, back, twin, kerb, island_section, plaza_soffit, bridge_handoff, upper_soffits }
+}
+
+/// True when a tunnel chain uses a rectangular box lining section.
+pub(crate) fn is_box_section(c: &Chain) -> bool {
+    presidio::applies(c)
 }
 
 /// The road's height at offset `u` of a station (the deck top's points).
