@@ -18,6 +18,7 @@ import os
 import stat
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +31,29 @@ import photoref_lib as pl  # noqa: E402
 EXT = {"image/jpeg": ".jpg", "image/png": ".png"}
 
 
-def fetch(url, dst):
+PAUSE_S = {"upload.wikimedia.org": 6.0}  # seconds between downloads per host (Wikimedia rate-limits originals)
+_last = {}
+
+
+def fetch(url, dst, attempts=5):
+    """One download, paced per host; 429 and 5xx back off (Retry-After honoured)."""
+    import urllib.error
+    host = urllib.parse.urlparse(url).hostname or ""
+    for k in range(attempts):
+        wait = PAUSE_S.get(host, 1.0) - (time.time() - _last.get(host, 0.0))
+        if wait > 0:
+            time.sleep(wait)
+        _last[host] = time.time()
+        try:
+            return _fetch_once(url, dst)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or k == attempts - 1:
+                raise
+            ra = e.headers.get("Retry-After") if e.headers else None
+            time.sleep(float(ra) if ra and ra.isdigit() else 30 * 2 ** k)
+
+
+def _fetch_once(url, dst):
     req = urllib.request.Request(url, headers={"User-Agent": pl.USER_AGENT})
     with urllib.request.urlopen(req, timeout=120) as r:
         ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
@@ -87,6 +110,12 @@ def main(argv=None):
         try:
             ctype, n = fetch(p["url"], tmp)
             size = check_image(tmp, ctype)
+            if p.get("url_is_original") and p.get("original_sha1"):
+                import hashlib
+                with open(tmp, "rb") as f:
+                    got = hashlib.sha1(f.read()).hexdigest()
+                if got != p["original_sha1"]:
+                    raise common.Refused(f"SHA-1 {got} is not the source's {p['original_sha1']}")
             dst = os.path.join(ref, "files", pid + EXT[ctype])
             os.replace(tmp, dst)
             os.chmod(dst, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)

@@ -28,14 +28,21 @@ import photoref_lib as pl  # noqa: E402
 
 DEFAULT_CARDS = os.path.join(common.TOOLS, "cards", "veg-cards.shots.json")
 THUMB_W = 2560
+MAX_ORIGINAL_BYTES = 20 * 1024 * 1024  # larger originals come as a 2560 px rendition
 EXTMETA = "LicenseShortName|License|LicenseUrl|Artist|Credit|DateTimeOriginal|DateTime|GPSLatitude|GPSLongitude|ImageDescription|ObjectName|AttributionRequired|Restrictions|Categories"
 PEOPLE_WORDS = ("portrait", "selfie", "people", "crowd", "wedding", "protest", "march", "parade", "festival", "rally", "man ", "woman", "girl", "boy", "child")
-OFF_TOPIC = ("interior", "toilet", "pizza", "food", "restaurant", "menu", "painting", "drawing", "artwork", "mushroom", "mycena", "fungus", "fungi",
+OFF_TOPIC = ("interior", "lobby", "eclipse", "infrared", "texting", "store", "shop", "toilet", "pizza", "food", "restaurant", "menu", "painting", "drawing", "artwork", "mushroom", "mycena", "fungus", "fungi",
              "night", "graffiti", "mural", "sign", "logo", "aerial", "map", "museum", "insect", "bird", "hummingbird")
-VEHICLE_WORDS = ("muni", "cable car", "streetcar", "tram", "train", "bus", "police", "crown victoria", "truck", "car ")
+VEHICLE_WORDS = ("muni", "cable car", "streetcar", "tram", "train", "bus", "police", "crown victoria", "truck", "car")
 VEG_WORDS = ("tree", "palm", "plant", "garden", "park", "forest", "hedge", "ivy", "lawn", "grass", "weed", "flower", "leaf", "leaves", "shrub",
              "eucalyptus", "cypress", "pine", "platanus", "plane", "ficus", "laurel", "lophostemon", "brisbane box", "metrosideros", "pohutukawa",
              "tristaniopsis", "water gum", "phoenix", "oxalis", "sorrel", "hedera", "sutro", "presidio", "dolores park", "canopy", "woods")
+def words_in(text, words):
+    """The words (or phrases) of `words` found in `text` as whole words, plural endings allowed ("street" holds no "tree")."""
+    import re
+    return [w.strip() for w in words if re.search(r"\b" + re.escape(w.strip()) + r"(s|es)?\b", text)]
+
+
 def exif_from(meta):
     """The EXIF fields we keep, from Commons' `metadata` list."""
     want = {"FocalLength", "FocalLengthIn35mmFilm", "Make", "Model", "DateTimeOriginal", "OffsetTimeOriginal", "GPSImgDirection",
@@ -92,8 +99,8 @@ def commons_rows(titles, card, how):
                 "gps": {"lat": lat, "lon": lon} if lat is not None and lon is not None else None,
                 "exif": ex, "focal_mm": _num(ex.get("FocalLength")), "focal_35mm": _num(ex.get("FocalLengthIn35mmFilm")),
                 "camera": " ".join(x for x in (ex.get("Make"), ex.get("Model")) if x) or None,
-                "people_words": [w.strip() for w in PEOPLE_WORDS if w in text], "veg_words": [w for w in VEG_WORDS if w in text],
-                "off_topic": [w for w in OFF_TOPIC if w in text], "vehicle_words": [w.strip() for w in VEHICLE_WORDS if w in text],
+                "people_words": words_in(text, PEOPLE_WORDS), "veg_words": words_in(text.replace("leaves", "leaf"), VEG_WORDS),
+                "off_topic": words_in(text, OFF_TOPIC), "vehicle_words": words_in(text, VEHICLE_WORDS),
             })
     return rows
 
@@ -120,6 +127,8 @@ def commons_for_card(card, radius, limit, log):
         r["found_by"] = how.get(r["title"])
         if r["gps"] and lat is not None:
             r["distance_m"] = round(pl.haversine_m(lat, lon, r["gps"]["lat"], r["gps"]["lon"]), 1)
+            if r["distance_m"] > radius:
+                r["kind"] = "species"  # the card's plant elsewhere in the city: a colour and form reference, not a pose match
         rows.append(r)
     log(f"{card['name']}: commons {len(titles)} files, {sum(r['licence_ok'] for r in rows)} with an accepted licence")
     return rows
@@ -226,9 +235,15 @@ def cmd_query(a):
         sel = [r for r in ok_c if r["id"] not in taken][: a.commons_per_card] + [r for r in gsel if r["id"] not in taken][: a.gbif_per_card]
         picked += sel
     for r in picked:
-        n, ctype = pl.head_size(r["url"])
-        r["bytes"] = n
-        r["head_content_type"] = ctype
+        if r["source"] == "wikimedia-commons" and r.get("original_bytes") and r["original_bytes"] <= MAX_ORIGINAL_BYTES:
+            # the original: its exact size and SHA-1 come from the API (photoref_fetch.py checks the SHA-1)
+            r["url"], r["bytes"], r["url_width"], r["url_height"] = r["original_url"], r["original_bytes"], r["width"], r["height"]
+            r["url_is_original"] = True
+        else:
+            n, ctype = pl.head_size(r["url"])
+            r["bytes"] = n
+            r["head_content_type"] = ctype
+            r["url_is_original"] = r.get("url") == r.get("original_url")
         r["status"] = "candidate"
         r["batch"] = a.batch
         r["approved"] = None
