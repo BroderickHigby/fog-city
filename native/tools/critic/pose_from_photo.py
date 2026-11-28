@@ -161,7 +161,8 @@ def main(argv=None):
         ex = exif_of_file(os.path.join(ref, row["file"])) if row.get("file") else exif_of_row(row)
         if row.get("file") and ex.get("lat") is None:
             ex.update({k: v for k, v in exif_of_row(row).items() if v is not None and ex.get(k) is None})
-        card = card or {"name": row["card"]}
+        if card is None:  # the photo's own card fills what EXIF lacks
+            card = next((c for c in common.load_json(a.cards) if c["name"] == row.get("card")), {"name": row.get("card")})
     elif a.file:
         ex = exif_of_file(a.file)
     else:
