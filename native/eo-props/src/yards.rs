@@ -688,12 +688,6 @@ pub fn items() -> &'static [YardItem] {
                     n(&|k| *k == ItemKind::Shed)
                 );
             }
-            // (`EO_YARD_ITEMS_TRACE=1`: each object's kind and place, for placing cameras.)
-            if std::env::var("EO_YARD_ITEMS_TRACE").is_ok_and(|v| v == "1") {
-                for i in &it {
-                    eprintln!("yards: object {:?} at {:.1} {:.1} yaw {:.2}", i.kind, i.x, i.z, i.yaw);
-                }
-            }
             out.extend(it);
         }
         out

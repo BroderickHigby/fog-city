@@ -44,13 +44,6 @@ fn the_real_sea_is_exposed_where_it_should_be() {
     let marin = at("Marin Headlands (land)", -122.49, 37.835);
     // the station's open water, 300 m north of NOAA 9414290 (where the ratio is taken)
     let station = at("NOAA 9414290's open water", -122.4659, 37.8063 + 300.0 / 110_574.0);
-    if let Ok(dir) = std::env::var("EO_WATER_EXPOSURE_DUMP") {
-        for (c, name) in ["swell", "wind", "fetch", "water"].iter().enumerate() {
-            let mut b = format!("P5\n{} {}\n255\n", e.width, e.height).into_bytes();
-            b.extend(e.texels.iter().map(|t| t[c]));
-            std::fs::write(PathBuf::from(&dir).join(format!("exposure-{name}.pgm")), b).unwrap();
-        }
-    }
     assert!(pacific[0] > 0.9 && pacific[3] > 0.5, "open Pacific {pacific:?}");
     assert!(mouth[0] > 0.6, "the Gate's mouth {mouth:?}");
     assert!(baker[0] > 0.5, "Baker Beach faces the swell {baker:?}");

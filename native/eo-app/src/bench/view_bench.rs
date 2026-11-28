@@ -440,20 +440,6 @@ impl PathTrack {
     }
 }
 
-/// `EO_VD_CAPTURE=seg:frame,...`: capture these path frames mid-path (their
-/// own camera, after that frame's streaming), as `capture-vd-<label>-<seg>-f<frame>.png`.
-pub fn capture_frames(seg: &str) -> Vec<usize> {
-    let mut v: Vec<usize> = std::env::var("EO_VD_CAPTURE")
-        .ok()
-        .map(|v| {
-            v.split(',')
-                .filter_map(|p| {
-                    let (s, f) = p.split_once(':')?;
-                    (s.trim() == seg).then(|| f.trim().parse().ok()).flatten()
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    v.sort_unstable();
-    v
+pub fn capture_frames(_seg: &str) -> Vec<usize> {
+    Vec::new()
 }

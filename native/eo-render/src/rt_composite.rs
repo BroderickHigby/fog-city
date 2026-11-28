@@ -102,10 +102,6 @@ pub fn splice_look_light(src: &str, on: bool) -> String {
         return src.to_string();
     }
     assert!(src.contains(HOOK_MARKER), "look_light.wgsl lost its RT_GI_HOOK marker");
-    // diagnostic (frame cost): the G-buffer's outputs composed, the hook not spliced.
-    if std::env::var_os("EO_RT_GI_NO_HOOK").is_some_and(|v| v == "1") {
-        return src.to_string();
-    }
     src.replace(HOOK_MARKER, HOOK)
 }
 

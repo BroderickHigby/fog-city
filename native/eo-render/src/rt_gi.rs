@@ -21,11 +21,6 @@
 //! What it leaves out: the surfaces the city's opaque pass does not shade
 //! (props, agents, trees, the far layer, glass drawn blended, water) keep the
 //! rig's light; the traced scene has no props, agents, trees or water.
-//!
-//! Frame-cost diagnostics: `EO_RT_GI_NO_HOOK=1` composes the G-buffer's
-//! outputs but not the hook (they stay zero, the composite leaves the frame);
-//! eo-app's `EO_RT_GI_DEVICE_ONLY=1` asks for the ray-query device with the
-//! option off.
 
 use crate::lighting;
 use crate::rt_scene::RtScene;
@@ -39,9 +34,8 @@ pub const GI_Z_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const G_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// The history's moments: frame count, the filter guide's mean and mean square.
 const MOMENTS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-/// The pass's tunables. Defaults are the stage R1 prototype's; every one
-/// can be overridden at start for experiments (`from_env`, `EO_RT_GI_*`;
-/// the traced scene's own are `rt_scene::RtSceneConfig`).
+/// The pass's tunables. Defaults are the stage R1 prototype's;
+/// the traced scene's own are `rt_scene::RtSceneConfig`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RtGiConfig {
     /// A ray's reach (m).
@@ -78,35 +72,8 @@ impl Default for RtGiConfig {
 }
 
 impl RtGiConfig {
-    /// The defaults with any `EO_RT_GI_<NAME>` given (reach, origin, origin_per_m,
-    /// hit_sky, frames, fade_start, fade_end, normal_power, plane, atrous, ssao,
-    /// weight, debug).
     pub fn from_env() -> Self {
-        let mut c = Self::default();
-        let f = |k: &str, v: &mut f32| {
-            if let Some(x) = std::env::var(format!("EO_RT_GI_{k}")).ok().and_then(|s| s.parse::<f32>().ok()) {
-                *v = x;
-            }
-        };
-        f("REACH", &mut c.reach_m);
-        f("ORIGIN", &mut c.origin_m);
-        f("ORIGIN_PER_M", &mut c.origin_per_m);
-        f("HIT_SKY", &mut c.hit_sky);
-        f("FRAMES", &mut c.max_frames);
-        f("FADE_START", &mut c.fade_start_m);
-        f("FADE_END", &mut c.fade_end_m);
-        f("NORMAL_POWER", &mut c.normal_power);
-        f("PLANE", &mut c.plane_m);
-        f("SSAO", &mut c.ssao_keep);
-        f("WEIGHT", &mut c.weight);
-        let mut x = c.atrous as f32;
-        f("ATROUS", &mut x);
-        c.atrous = (x as u32).min(4);
-        let mut x = c.debug as f32;
-        f("DEBUG", &mut x);
-        c.debug = x as u32;
-        c.max_frames = c.max_frames.max(1.0);
-        c
+        Self::default()
     }
 
     pub fn json(&self) -> serde_json::Value {

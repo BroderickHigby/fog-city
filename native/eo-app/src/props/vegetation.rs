@@ -436,38 +436,7 @@ impl VegGround {
                 }
             }
         };
-        let g = VegGround { grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles };
-        g.probe_from_env();
-        g
-    }
-
-    /// `EO_VEG_PROBE="x,z x,z ..."`: print what the sampler sees at those points (a diagnostic).
-    pub fn probe_from_env(&self) {
-        let Ok(v) = std::env::var("EO_VEG_PROBE") else { return };
-        for p in v.split_whitespace() {
-            let c: Vec<f64> = p.split(',').filter_map(|t| t.parse().ok()).collect();
-            if c.len() != 2 {
-                continue;
-            }
-            let (x, z) = (c[0], c[1]);
-            let y = self.grid.height(x, z);
-            let col = self.grid.colour(x, z);
-            let s = self.water.as_ref().map(|w| w.field.signed_at(x, z));
-            let class = self.land.as_ref().map(|l| l.class_at(x, z));
-            let green = eo_landmarks::ground_cover::installed().map(|c| (c.tone_name_at(x, z), c.tree_class_at(x, z)));
-            eprintln!(
-                "vegetation probe ({x:.1}, {z:.1}): y {y:?} colour {col:?} shore {s:?} class {class:?} green {green:?} building {} paved {:?} street tile {} naip {:?} -> {:?}",
-                self.street.buildings.contains(x, z),
-                self.street.paved_at(x, z),
-                self.street.tiles.contains_key(&eo_street::tile_key(x, z)),
-                self.naip_at(x, z, eo_landmarks::vegetation::NAIP_PLANT_BOX_M),
-                self.site(x, z)
-            );
-            if let Some(s) = self.site(x, z) {
-                let ring = |r: f64| (0..8).filter_map(|k| { let (sn, cs) = (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos(); self.site(x + cs * r, z + sn * r).map(|q| q.y) }).sum::<f64>() / 8.0 - s.y;
-                eprintln!("  knoll (top, face) {:?}, over the 25 m ring {:.2} m", eo_landmarks::flora2::knoll_site(&|x, z| self.site(x, z), &s, x, z, self.naip_at(x, z, eo_landmarks::vegetation::NAIP_PLANT_BOX_M)), -ring(25.0));
-            }
-        }
+        VegGround { grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles }
     }
 
     /// Inside the Presidio: its mapped park polygon, or Baker Beach's strip.

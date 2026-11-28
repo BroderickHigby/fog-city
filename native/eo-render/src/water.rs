@@ -424,10 +424,8 @@ pub struct WaterGpu {
     gg2: u32,
 }
 
-/// `EO_WATER_DEBUG`: the water pass draws its terms instead of the water (diagnostics).
 pub(crate) fn debug_mode() -> f32 {
-    static MODE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| std::env::var("EO_WATER_DEBUG").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0))
+    0.0
 }
 
 /// `EO_WATER_SPRAY=1` draws the spray (off by default: no normal card
@@ -1146,10 +1144,6 @@ impl WaterGpu {
     }
 
     fn install_plan(st: &mut State, key: [i64; 4], plan: eo_water::waves::Plan) {
-        if std::env::var("EO_WATER_LOG").is_ok_and(|v| v == "1") {
-            let s = &plan.state;
-            eprintln!("water: sea plan key {key:?} day {}: bay U10 {:.2} m/s Hs {:.2} m, Pacific U10 {:.2} m/s, swell Hs {:.2} m, amp bay {:?}", st.sea_day, s.bay.u10, s.bay.hs(), s.pacific.u10, s.swell.hs, plan.amp_bay);
-        }
         st.sea_key = Some(key);
         st.plan_gpu = Some(PlanGpu::of(&plan));
         st.plan = Some(plan);

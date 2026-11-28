@@ -630,9 +630,6 @@ impl StreetWorld {
             mesh::Apron::fit_curb(&mut plan, &city);
         }
         let t0 = std::time::Instant::now();
-        if std::env::var("EO_STREET_TRACE").is_ok() {
-            eprintln!("  street plan done: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
-        }
         // (a structure leg, `plan::Entry::structure_leg`, is not drawn: no
         // paint, no carriageway for the corridor queries, no stations.)
         let lines = paint::plan_markings(&city, &plan, &o);

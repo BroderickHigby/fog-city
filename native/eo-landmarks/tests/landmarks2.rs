@@ -283,11 +283,6 @@ fn the_harbour_docks_float_and_offer_berths() {
     println!("{} berths citywide, {} in Hyde Street Harbor", berths.len(), here_b.len());
     assert!(here_b.len() >= 20, "{} berths in Hyde Street Harbor", here_b.len());
     assert!(berths.iter().all(|b| b.beam >= 1.0 && b.length > 2.0 && w.oracle.is_water(b.centre[0], b.centre[1])));
-    if let Ok(p) = std::env::var("EO_DUMP_BERTHS") {
-        let v: Vec<serde_json::Value> = berths.iter().map(|b| serde_json::json!({"c": b.centre, "h": b.heading, "l": b.length, "b": b.beam, "f": b.finger})).collect();
-        let d: Vec<serde_json::Value> = docks.iter().map(|d| serde_json::json!({"line": d.line, "w": d.width})).collect();
-        std::fs::write(p, serde_json::to_string(&serde_json::json!({"berths": v, "docks": d})).unwrap()).unwrap();
-    }
 }
 
 /// (`--quay-fill`) The promenade is carried on from the quay apron to a walk

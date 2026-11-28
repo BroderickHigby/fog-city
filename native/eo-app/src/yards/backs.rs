@@ -305,11 +305,6 @@ pub fn back_instances(world: &PropsWorld, out: &mut Vec<GpuPropInstance>) -> Vec
             }
             for st in &placed {
                 stairs_n += 1;
-                if std::env::var("EO_YARD_ITEMS_TRACE").is_ok_and(|v| v == "1") {
-                    let (x, z) = wall.at((st.s0 + st.s1) / 2.0, 0.0);
-                    let g = ground((st.s0 + st.s1) / 2.0, 1.0);
-                    eprintln!("yards: drawn back stair at {x:.1} {z:.1} ground {g:.1} out {:.3} {:.3} doors {} top {:.1} span {:.1} {arch}", wall.n[0], wall.n[1], st.doors.len(), st.landings.first().map(|l| l.1).unwrap_or(0.0) - g, st.s1 - st.s0);
-                }
                 draw(out, &push, &wall, st, &ground, stair_paint, seed);
                 for (k, &y) in st.doors.iter().enumerate() {
                     let p = wall.at(st.sa, 0.0);

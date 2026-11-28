@@ -436,15 +436,6 @@ fn shore_rocks(
             eo_water::obstacles::set(obstacles);
         }
         let n = pieces.len();
-        if let Some(path) = std::env::var_os("EO_ROCK_DUMP") {
-            // a diagnostic list of the pieces (lon, lat, scan, source, scale), for a map over the imagery
-            let rows: Vec<String> = pieces.iter().map(|p| {
-                let (lon, lat) = place::lon_lat(p.pos[0], p.pos[2], plan);
-                // and the drawn shore field's signed distance and ground over the sea there
-                format!("{lon:.7},{lat:.7},{},{:?},{:.3},{:.3},{:.2},{:.2}", scan::KINDS[p.kind as usize], p.source, p.scale[0], p.wet, signed(p.pos[0], p.pos[2]), ground(p.pos[0], p.pos[2]).map(|g| g - sea).unwrap_or(f64::NAN))
-            }).collect();
-            std::fs::write(path, rows.join("\n")).ok();
-        }
         let claims = scan::Claims::new(crate::hill_rock::ROCK_PITCH_M, place::claim_discs(lib, &pieces));
         // the intertidal rocks' moves onto the drawn shore (drawn m): how far the surveyed shore is from the drawn
         let mut moved: Vec<f64> = shifts.iter().filter(|d| !d[0].is_nan()).map(|d| d[0].hypot(d[1])).collect();

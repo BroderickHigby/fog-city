@@ -2485,9 +2485,7 @@ fn finalise_junction(ni: usize, node: &mut Node, entries: &[Entry], drawn: &[[Ve
 
 /// `buildStreetscapePlan`'s geometric passes over a street city.
 pub fn build_plan(city: &StreetCity, o: &StreetOptions) -> Plan {
-    let trace = std::env::var("EO_STREET_TRACE").is_ok();
-    let t0 = std::time::Instant::now();
-    let lap = |what: &str| if trace { eprintln!("  plan {what}: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3) };
+    let lap = |_what: &str| {};
     let prepared = prepare(city, o);
     let mut entries = merge_short_runs(prepared, city);
     // (only with `StreetOptions::structures`.)

@@ -134,7 +134,7 @@ impl Default for FarOptions {
             morph_start: 0.7,
             tail: env_f32("EO_FARSHORE_TAIL").unwrap_or(6.0).clamp(0.05, 50.0),
             self_shadow: std::env::var("EO_FARSHORE_SHADOW").map_or(true, |v| v.trim() != "0"),
-            debug: std::env::var("EO_FARSHORE_DEBUG").is_ok_and(|v| v.trim() == "1"),
+            debug: false,
             dryness: season_dryness(),
             season_per_frame: eo_look::season::features().photo_season && env_f32("EO_FARSHORE_DRY").is_none(),
         }

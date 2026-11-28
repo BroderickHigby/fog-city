@@ -792,13 +792,6 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
             best = Some((score, j));
         }
     }
-    if std::env::var_os("EO_MOTION_DEBUG").is_some() {
-        for j in 1..strikes.len() - 1 {
-            let (p, a, b) = (strikes[j - 1], strikes[j], strikes[j + 1]);
-            let ta = (b - a) as f32 / hz;
-            eprintln!("{name} cycle {j} at {:.1} s: {ta:.2} s, {:.2} m/s (prev {:.2}), turn {:.1} deg (with prev)", a as f32 / hz, arc(a, b) / ta, arc(p, a) / ((a - p) as f32 / hz), turn_of(p, b));
-        }
-    }
     let (_, j) = best.ok_or_else(|| anyhow!("{name}: no straight, steady cycle among {} strikes (walking {v_ref:.2} m/s)", strikes.len()))?;
     let (p, a, b) = (strikes[j - 1], strikes[j], strikes[j + 1]);
     let ta = (b - a) as f32 / hz;

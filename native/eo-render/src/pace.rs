@@ -82,10 +82,8 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { count: 0, next: None, tiny_ms: 0.1, stats: PaceStats { submissions: 0, spikes: 0, prepaid: 0, tiny: 0 }, buf: None, last: 0 });
 
-/// `EO_PACE_LOG=1`: print every spike and the counted submissions since the last one.
 fn log_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_PACE_LOG").is_ok())
+    false
 }
 
 fn state() -> std::sync::MutexGuard<'static, State> {

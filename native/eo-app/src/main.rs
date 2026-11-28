@@ -16,8 +16,6 @@ mod car_access;
 mod house;
 mod play;
 mod props; // props
-mod agents_bench;
-mod people_capture; // people
 mod bench;
 mod boats; // the moored boats' poses each frame (on the drawn sea, the physics near the player)
 mod yards; // the measured rear-yard fences' block of the props arena (`--yard-detail`)
@@ -224,12 +222,6 @@ pub struct PerfArgs {
     /// Blender models) only for what is in view (`--no-view-detail` for A/B;
     /// `--view-margin-deg`, `--view-predict-s`, `--view-hold-s`).
     pub view_detail: eo_render::view_detail::ViewDetailConfig,
-    /// the bench streams during every path's measured frames
-    /// (`--stream-all-paths`; by default only the streaming paths do).
-    pub stream_all_paths: bool,
-    /// today's arena sizes even with view detail on (`--full-arenas`;
-    /// with it on the arenas are sized from its measured peaks, models.rs `VD_*`).
-    pub full_arenas: bool,
 }
 
 /// the drive's camera moves at 60 km/h of wall time so the streamers
@@ -263,8 +255,6 @@ impl Default for PerfArgs {
             upload_ring: true,
             submit_pacing: true,
             view_detail: eo_render::view_detail::ViewDetailConfig::on(),
-            stream_all_paths: false,
-            full_arenas: false,
         }
     }
 }
@@ -542,18 +532,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-models" => a.models = false,
             "--no-terrain-lod" => a.terrain_lod = false,
             "--no-kit" => a.kit = false,
-            "--slice1" => {
-                a.models = false;
-                a.terrain_lod = false;
-                a.kit = false;
-            }
-            "--slice2" => {
-                a.kit = false;
-                a.streets = false;
-            }
             "--no-pavement-repairs" => {}, // applied before the game or capture constructs its street world
             "--no-surveyed-junction" => {}, // read by StreetOptions::load
-            "--slice3" | "--no-streets" => a.streets = false,
+            "--no-streets" => a.streets = false,
             "--cache" => a.cache_dir = Some(val()?.into()),
             "--no-cache" => a.no_cache = true,
             "--stream-threads" => a.stream_threads = val()?.parse::<usize>()?.max(1),
@@ -591,18 +572,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-area-paint" => {} // read by eo_render::weathering::area_paint
             // the facades track: read by eo_render::facade::{glass_from_args, far_from_args, weather_from_args, canyon_from_args, far_relief_from_args, patina_from_args, window_depth_from_args} (models.rs: the shader features; kit.rs: the weather marks and the panes' depths; hlod_district.rs: the roof frames)
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--window-depth" | "--no-window-depth" => {}
-            // near kit buildings as their envelope box ("box"), or the box with the shader-only facade ("shader").
-            "--facade-test" => match val()?.as_str() {
-                "box" => eo_render::kit::FACADE_TEST.store(1, std::sync::atomic::Ordering::Relaxed),
-                "shader" => {
-                    eo_render::kit::FACADE_TEST.store(2, std::sync::atomic::Ordering::Relaxed);
-                    a.look.facade |= eo_render::facade::RUN_FACADE_TEST;
-                }
-                other => anyhow::bail!("--facade-test takes box or shader, not {other}"),
-            },
             "--no-agent-occlusion" => a.look.facade &= !eo_render::facade::RUN_AGENT_HZB, // agents not tested against the pyramid
             "--no-probe-defer" => a.look.facade &= !eo_render::facade::RUN_PROBE_DEFER, // a probe face on any frame
-            "--probe-yield" => a.look.facade |= eo_render::facade::RUN_PROBE_YIELD, // opt in
             // (opt in) the sun's first bounce off the sunlit walls, gathered from the far sun map (needs --far-shadows)
             "--sun-bounce" | "--no-sun-bounce" => a.look.sun_bounce = s == "--sun-bounce",
             "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach", // (`--sun-bounce`) the gather out to a wide street's far front
@@ -790,11 +761,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-ev100" => a.look.sky.ev100 = false,
             "--no-sky-vis" => a.look.sky.sky_vis = false,
             "--no-night-shaping" => a.look.sky.night_shaping = false,
-            "--sky-shots" => {} // bench/sky_shots.rs reads it
-            "--light-shots" => {} // bench/light_shots.rs reads it (the lighting reference cards)
-            "--structures-shots" => {} // bench/structures_shots.rs reads it (the grade-separated roads' capture card)
-            "--dusk-strip" => {} // bench/light_shots.rs reads it (the drawn hour across sunset and sunrise)
-            "--so-shots" => {} // so: bench/so_shots.rs reads it (the sky and ocean review cards)
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
@@ -862,8 +828,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-cc0-tiling" => a.look.cc0 &= !eo_render::cc0::RUN_TILING,
             "--no-cc0-grime" => a.look.cc0 &= !eo_render::cc0::RUN_GRIME,
             "--no-cc0-stains" => a.look.cc0 &= !eo_render::cc0::RUN_STAINS,
-            "--cc0-shots" => {}
-            "--clutter-shots" => {} // the facade clutter's capture card (bench/clutter_shots.rs)
             "--no-landmarks2" => a.landmarks2 = false,
             "--bridge-detail" => {} // read where the landmark set is built (`bridge_detail`: the opt-in detail preview)
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
@@ -884,8 +848,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--quay-fill" | "--no-quay-fill" => {} // read where the landmarks are composed (`quay_fill`)
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
-            s if a.props2.parse_flag(s) => {} // --no-props2, --no-furniture, --no-eztree, --no-overhead, --no-wires, --no-shared-poles, --no-joint-dedupe, --no-sign-models, --no-sign-post-merge, --no-sign-variants, --no-signal-models, --no-signal-poles, --no-signal-pole-variants, --no-arm-rise, --no-arm-name-signs, --no-push-buttons, --no-arm-rise-routes, --no-pole-cut, --no-signal-luminaires, --no-name-sign-matte, --no-arm-lower, --no-ramp-level, --no-rise-clearance, --no-arm-diameter, --no-arm-far, --no-one-cabinet, --no-cabinet-model, --no-pull-boxes, --no-sign-channels, --no-retro-viewer, --no-sign-back-aged, --no-signal-light, --no-props2-shading, --capture-props2, --tree-keep, --tree-sizes, --tree-species
-            "--agents-bench" | "--agents-capture" | "--people-capture" | "--people-lineup" => {} // + --people-capture, --people-lineup
+            s if a.props2.parse_flag(s) => {}
             "--no-rocketbox" => a.rocketbox = false, // people
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
             "--crowd" => agents::CROWD.store(true, std::sync::atomic::Ordering::Relaxed), // the population by place and hour (agents.rs)
@@ -918,17 +881,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-people-motion" => eo_agents::motion::set_steady_heads(false),
             "--people-idles" => eo_agents::motion::set_more_idles(true), // the wider standing repertoire baked (eo-agents motion.rs `MORE_IDLES`)
             "--no-people-idles" => eo_agents::motion::set_more_idles(false),
-            // read by eo_render::hlod::HlodOptions::from_env and bench/hlod_shots.rs
-            "--hlod-shots" => {}
-            "--far-shots" | "--far-diag" => {} // bench/far_shots.rs reads them
-            "--gs-shots" => {} // bench/gs_shots.rs reads it
+            // read by eo_render::hlod::HlodOptions::from_env
             s if eo_render::hlod::HlodOptions::FLAGS.iter().any(|(f, _)| *f == s) => {
                 if eo_render::hlod::HlodOptions::FLAGS.iter().any(|(f, v)| *f == s && *v) {
                     val()?;
                 }
-            }
-            "--ab-rounds" | "--densities" | "--ab-frames" | "--people-frames" | "--people-strip" => { // + --people-frames; + --people-strip
-                val()?;
             }
             "--agent-density" => a.agent_density = val()?.parse::<u32>()?.clamp(1, 64),
             // read by `groundscale_flags` (main) into the environment switches.
@@ -999,8 +956,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--view-margin-deg" => a.perf.view_detail.margin_deg = val()?.parse()?,
             "--view-predict-s" => a.perf.view_detail.predict_s = val()?.parse()?,
             "--view-hold-s" => a.perf.view_detail.hold_s = val()?.parse()?,
-            "--stream-all-paths" => a.perf.stream_all_paths = true,
-            "--full-arenas" => a.perf.full_arenas = true,
             "--pace" => {
                 a.perf.pace = match val()?.as_str() {
                     "realtime" => Pace::Realtime,
@@ -1042,9 +997,8 @@ eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any
     tier.apply(&mut a); // the tier, then the lighting switches over it
     // `--no-bounded-draws` restores the count emulation's bounds wherever it stands.
     a.bounded_draws = a.bounded_draws && !raw.iter().any(|s| s == "--no-bounded-draws");
-    // (`--rt-gi`, `--rt-reflect`) the device asks for ray queries (EO_RT_GI_DEVICE_ONLY=1, a
-    // frame-cost diagnostic: the device asks for them with the options off).
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || std::env::var_os("EO_RT_GI_DEVICE_ONLY").is_some_and(|v| v == "1"));
+    // (`--rt-gi`, `--rt-reflect`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect);
     if a.dive_site.is_some() {
         a.look.water_optics = !raw.iter().any(|flag| flag == "--no-water-optics");
         a.look.dive_exposure = !raw.iter().any(|flag| flag == "--no-dive-exposure");
@@ -1401,17 +1355,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 // the Ferry Building on the footway datum (eo-landmarks ferry_building.rs) and the
                 // corridor's streetcar rails in the drawn paving, a paint step over the junction paint.
                 if bay_tones {
-                    let trace = std::env::var("EO_TRACE_LOAD").is_ok();
-                    if let Some(fb) = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z)) {
-                        if trace {
-                            eprintln!("landmarks: Ferry Building floor {:.2} m, {:.1} x {:.1} m, bays {:?}, {} triangles, {:.0} ms", fb.base_y, fb.length_m, fb.depth_m, fb.bays, fb.triangles, fb.ms);
-                        }
-                    }
+                    let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z));
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
-                    match s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
-                        Ok(Some((n, m, tris))) if trace => eprintln!("landmarks: streetcar rails {n} tracks, {m:.0} m, {tris} triangles"),
-                        Err(e) => eprintln!("warning: streetcar rails not built ({e:#})"),
-                        _ => {}
+                    if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
+                        eprintln!("warning: streetcar rails not built ({e:#})");
                     }
                     // the corridor's surveyed palms (eo-landmarks palms.rs) from the street tree list.
                     if eo_landmarks::features::corridor_palms() {
@@ -1428,11 +1375,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                                         (d[0] as f64 / 10.0, d[1] as f64 / 10.0, dm(3), dm(4), i as u32)
                                     })
                                     .collect();
-                                if let Some((n, tris)) = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z)) {
-                                    if trace {
-                                        eprintln!("landmarks: corridor palms {n}, {tris} triangles");
-                                    }
-                                }
+                                let _ = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z));
                             }
                             Err(e) => eprintln!("warning: corridor palms not built ({e:#})"),
                         }
@@ -1583,21 +1526,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         _ => vec![],
     };
-    let box_floor_ms = t_floor.elapsed().as_secs_f64() * 1e3;
-    if std::env::var("EO_TRACE_LOAD").is_ok() {
-        eprintln!("surfaces: far box floors {box_floor_ms:.0} ms");
-    }
+    let _box_floor_ms = t_floor.elapsed().as_secs_f64() * 1e3;
     let box_floor_fn = |i: usize| box_floors.get(i).copied().flatten();
     let skip_claimed = |i: usize| landmark_claims.contains(city.buildings[i].id.trim_start_matches("sf-building-"));
     // the shore field (joined here: the ground under the rings' sea is
     // pressed to the seabed, the JS ground rule, while the water pass is on).
     let water = match water_job.map(|j| j.join()) {
-        Some(Ok(Ok(d))) => {
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!("water: shore field {} x {} ({}), spectrum, {:.0} ms", d.field.width, d.field.height, if d.field_from_cache { "cache" } else { "baked" }, d.ms);
-            }
-            Some(Arc::new(d))
-        }
+        Some(Ok(Ok(d))) => Some(Arc::new(d)),
         Some(Ok(Err(e))) => {
             eprintln!("warning: water not loaded ({e:#}); the flat sea draws");
             None
@@ -1726,11 +1661,6 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     // measured them, each the near tier's model as a card (props/lidar_trees.rs).
                     let far_species = eo_landmarks::vegetation::gg3().far_species;
                     let lidar = crate::props::lidar_trees::placed_in(g.0, g.1, g.2, g.3, &ground, &blocked, false);
-                    if std::env::var("EO_TRACE_LOAD").is_ok()
-                        && let Some(lt) = crate::props::lidar_trees::installed()
-                    {
-                        eprintln!("hlod: {} of the {} lidar trees stand (the rest on a footprint, the drawn street or water, a mapped beach or a face too steep)", lidar.len(), lt.header().trees);
-                    }
                     trees.extend(lidar.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
                     if cove_detail {
                         eo_render::hlod_trees::fill_black_point(&mut trees, cover, &ground, &blocked);
@@ -1750,9 +1680,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     let tint = (52 + (seed >> 8) % 16) | (g << 8) | ((40 + (seed >> 16) % 14) << 16) | (255 << 24);
                     trees.push(eo_render::hlod_trees::FarTree { pos: [x as f32, sw.ground(x, z) as f32, z as f32], height: lt.height_m as f32, crown: lt.crown_r_m as f32, tint, seed, species: 0 });
                 }
-                if std::env::var("EO_TRACE_LOAD").is_ok() {
-                    eprintln!("hlod: {} distant trees ({} street, {} park) in {:.0} ms (load thread)", trees.len(), street_n, trees.len() - street_n, t.elapsed().as_secs_f64() * 1e3);
-                }
+                let _ = (street_n, t);
                 // Ordered by block here, off the render thread (the GPU culls the blocks).
                 let mut list = eo_render::hlod_trees::into_blocks(trees);
                 if let Some(root) = canopy_root {
@@ -1887,31 +1815,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut bridge_walk = None;
     let mut promenades = Vec::new();
     let landmarks = if let Some(mut set) = landmark_set {
-        let t = Instant::now();
+        let _ = landmark_wait_ms;
         berths = std::mem::take(&mut set.berths);
-        if std::env::var("EO_TRACE_LOAD").is_ok() {
-            eprintln!("landmarks: waited {landmark_wait_ms:.0} ms for the bridge and wall thread (before the scene build)");
-            if let Some(c) = &set.census {
-                eprintln!(
-                    "landmarks2: shore edges {} visited: {} wall ({:.0} m), {} pier ({:.0} m), {} beach, {} county line; {} kept that the 4 m probe alone dropped; {} pier decks, {} piles",
-                    c.visited, c.wall, c.wall_m, c.pier, c.pier_m, c.beach, c.county_line, c.kept_by_far_probe, set.piers_built.0, set.piers_built.1
-                );
-            }
-            if set.docks_built.0 > 0 {
-                eprintln!("landmarks2: {} floating docks ({:.0} m), {} guide piles", set.docks_built.0, set.docks_built.2, set.docks_built.1);
-            }
-        }
         // The paved plazas and the promenade seawalls (built on their own thread
         // since the street world arrived; on the bare ground without one).
-        let pr = if let Some(job) = plaza_job {
-            let waited = std::time::Instant::now();
-            let (plazas, r, pr) = job.join().map_err(|_| anyhow::anyhow!("plaza thread panicked"))??;
+        let _pr = if let Some(job) = plaza_job {
+            let (plazas, _r, pr) = job.join().map_err(|_| anyhow::anyhow!("plaza thread panicked"))??;
             set.structures.extend(plazas.structures);
             set.promenade_surfaces.extend(plazas.promenade_surfaces);
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!("landmarks: waited {:.0} ms for the plaza and promenade thread", waited.elapsed().as_secs_f64() * 1e3);
-                eprintln!("landmarks: plazas {} ({} skipped: {:?}), {} children, {} pieces laid, {} under street paving, {} triangles, {:.0} ms (greens / plan / footprints / pieces / lay {:.0?})", r.plazas, r.skipped.len(), r.skipped, r.children, r.pieces, r.covered_by_street, r.triangles, r.ms, r.stage_ms);
-            }
             pr
         } else {
             let ground = |x: f64, z: f64| elevation.ground(x, z);
@@ -1920,9 +1831,6 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             }
             set.add_promenades(&ground, &ground)
         };
-        if std::env::var("EO_TRACE_LOAD").is_ok() {
-            eprintln!("landmarks: Ocean Beach seawall {} stations, {} stairs; Sunset Dunes seawall {} stations, {} flights", pr[0].0, pr[0].1, pr[1].0, pr[1].1);
-        }
         let base = authored.groups.len() as u32 + kit_set.as_ref().map(|k| k.groups.len() as u32).unwrap_or(0) + street_parts.as_ref().map(|p| p.0.groups.len() as u32).unwrap_or(0);
         if keep_footways || args.agents {
             promenades = std::mem::take(&mut set.promenade_surfaces);
@@ -1935,23 +1843,6 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             footway_decks.extend(eo_landmarks::floating_docks::walkable(&set.docks, eo_landmarks::LandmarksJs::get().sea_level_y));
         }
         let lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
-        if std::env::var("EO_TRACE_LOAD").is_ok() {
-            eprintln!(
-                "landmarks: {} landmarks, {} wall chunks, {} objects, {} groups, near {} / far {} / wire {} / always {} triangles, {:.0} ms (bridges {:.0} ms, shore {:.0} ms; cells / grow / push {:.0?} ms)",
-                set.landmarks.len(),
-                set.walls.len(),
-                lm.objects,
-                lm.groups.len(),
-                lm.near_triangles,
-                lm.far_triangles,
-                lm.wire_triangles,
-                lm.always_triangles,
-                t.elapsed().as_secs_f64() * 1e3,
-                set.build_ms,
-                set.walls_ms,
-                lm.append_ms
-            );
-        }
         Some(Arc::new(lm))
     } else {
         None
@@ -1959,23 +1850,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // the far layer's cells; a code-built authored building's box gets a group of its own (after every other group).
     let hlod = match (&kit_set, eo_render::hlod::HlodOptions::from_env().on && args.models && args.kit) {
         (Some(k), true) => {
-            let t = Instant::now();
             let before = authored.groups.len() + k.groups.len() + street_parts.as_ref().map(|p| p.0.groups.len()).unwrap_or(0) + landmarks.as_ref().map(|l| l.groups.len()).unwrap_or(0);
             let set = eo_render::hlod_bake::HlodSet::prepare(&city, k, &authored, &landmark_claims, &mut scene, before as u32);
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!(
-                    "hlod: {} cells of {} m, {} buildings ({} kit, {} Blender, {} code-built), {} claimed by landmarks, {} unmatched, {:.0} ms",
-                    set.cells.len(),
-                    eo_render::hlod_bake::CELL_M,
-                    set.covered,
-                    set.by_source[0],
-                    set.by_source[1],
-                    set.by_source[2],
-                    set.skipped_claimed,
-                    set.unmatched_plain,
-                    t.elapsed().as_secs_f64() * 1e3
-                );
-            }
             Some(Arc::new(set))
         }
         _ => None,
@@ -2226,10 +2102,6 @@ fn main() -> Result<()> {
     // while keeping default `medium` untouched and honoring every `--no-<feature>` kill switch.
     if args.look.aaa_buildings != 0 {
         eo_render::facade::set_play_defaults(true);
-    }
-    // `--agents-bench` (A/B cost) and `--agents-capture` (PNGs), see agents_bench.rs.
-    if agents_bench::requested() {
-        return agents_bench::run(&args, process_start);
     }
     if args.bench { bench::run(&args, process_start) } else { window::run(&args, process_start) }
 }

@@ -4,7 +4,6 @@
 //! layering along an axis: the mean step between neighbouring texels is the same along
 //! every axis (every lattice of the bake has the same period on all three axes, so the
 //! noise is isotropic; slices made apart from each other step far more along one axis).
-//! `EO_CLOUD_NOISE_DUMP=<dir>` writes slices of each as PNG for a look.
 
 use eo_render::clouds::{BASE_RES, CURL_RES, CloudNoise, DETAIL_RES, VOL_DETAIL_RES, VOL_WEATHER_RES, VolCloudNoise};
 use eo_render::{GpuContext, GpuOptions, read_mapped, wgpu};
@@ -34,14 +33,6 @@ fn read(ctx: &GpuContext, tex: &wgpu::Texture, res: u32, depth: u32) -> Vec<u8> 
         }
     }
     out
-}
-
-fn dump(dir: &str, name: &str, w: u32, h: u32, px: &[u8]) {
-    let f = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
-    e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
-    e.write_header().unwrap().write_image_data(px).unwrap();
 }
 
 /// For channel `c` of a cubic volume: (min, max, mean, the mean step across the wrap over the
@@ -98,21 +89,6 @@ fn the_cloud_noise_fills_its_range_tiles_and_has_no_layers() {
     let base = read(&ctx, &noise.base, BASE_RES, BASE_RES);
     let detail = read(&ctx, &noise.detail, DETAIL_RES, DETAIL_RES);
     let curl = read(&ctx, &noise.curl, CURL_RES, 1);
-    if let Ok(dir) = std::env::var("EO_CLOUD_NOISE_DUMP") {
-        let n = BASE_RES as usize;
-        // an xy slice (z = 0) and an xz slice (y = 0) of the base, and the detail's xy slice
-        dump(&dir, "base-xy", BASE_RES, BASE_RES, &base[..n * n * 4]);
-        let mut xz = vec![0u8; n * n * 4];
-        for z in 0..n {
-            for x in 0..n {
-                xz[(z * n + x) * 4..(z * n + x) * 4 + 4].copy_from_slice(&base[(z * n * n + x) * 4..(z * n * n + x) * 4 + 4]);
-            }
-        }
-        dump(&dir, "base-xz", BASE_RES, BASE_RES, &xz);
-        let d = DETAIL_RES as usize;
-        dump(&dir, "detail-xy", DETAIL_RES, DETAIL_RES, &detail[..d * d * 4]);
-        dump(&dir, "curl", CURL_RES, CURL_RES, &curl);
-    }
     for (name, v, res, chans) in [("base", &base, BASE_RES as usize, 4), ("detail", &detail, DETAIL_RES as usize, 3)] {
         for c in 0..chans {
             let (lo, hi, mean, seam, layer) = stats(v, res, c);

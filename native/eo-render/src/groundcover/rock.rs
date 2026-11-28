@@ -565,7 +565,7 @@ impl RockGpu {
         let shadow = shadow_pipe("gc-rock-shadow", false);
         let shadow_clip = shadow_pipe("gc-rock-shadow-clip", true);
         let bytes = [&vbuf, &ibuf, &rocks_buf, &visible, &args, &args_template, &stats, &tris_buf, &kinds_buf, &params_s, &params_c, &frame].iter().map(|b| b.size()).sum::<u64>() + tex_bytes;
-        let stats_on = std::env::var_os("EO_ROCK_STATS").is_some();
+        let stats_on = false;
         let build_ms = t0.elapsed().as_secs_f64() * 1e3;
         eprintln!(
             "scanned rock: {} pieces drawn from {} scans, {} vertices, {} indices, {:.0} MB on the GPU, built in {:.0} ms on a worker thread; level edges (px) {:?}",

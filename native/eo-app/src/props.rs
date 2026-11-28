@@ -266,7 +266,6 @@ impl Props2Args {
             "--no-props2-shading" => self.features = 0,
             "--no-fade" => self.features &= !eo_render::props::F_FADE,
             "--no-wind" => self.features &= !eo_render::props::F_WIND,
-            "--capture-props2" => self.capture = true,
             "--tree-keep" => self.tree_keep = true,
             "--no-tree-keep" => self.tree_keep = false,
             "--tree-sizes" => self.tree_sizes = true,
@@ -545,12 +544,7 @@ impl PropsRuntime {
         // the vegetation's ground: the scene's terrain vertices, copied now (the loader builds the rest).
         let veg_switches = eo_landmarks::vegetation::switches();
         let veg_grid = if veg_switches.any() {
-            let t = Instant::now();
-            let g = vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta);
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!("vegetation: terrain grid copied in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
-            }
-            g
+            vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta)
         } else {
             None
         };
@@ -1657,37 +1651,6 @@ fn fine_distance(k: Key, eye: Vec3) -> f32 {
     (dx * dx + dz * dz).sqrt()
 }
 
-/// `EO_VEG_NEAR="x,z x,z ..."`: print every plant (but grass and tufts)
-/// within 30 m of those points with the ground it stands on (a diagnostic:
-/// the near view cones of the shot eyes).
-fn trace_near(v: &vegetation::VegGround, plants: &[eo_landmarks::vegetation::Plant]) {
-    static EYES: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
-    let eyes = EYES.get_or_init(|| {
-        std::env::var("EO_VEG_NEAR")
-            .map(|s| {
-                s.split_whitespace()
-                    .filter_map(|p| {
-                        let c: Vec<f64> = p.split(',').filter_map(|t| t.parse().ok()).collect();
-                        (c.len() == 2).then(|| (c[0], c[1]))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    });
-    for p in plants {
-        if matches!(p.kind, eo_landmarks::vegetation::Kind::Grass | eo_landmarks::vegetation::Kind::Tuft | eo_landmarks::vegetation::Kind::Meadow(_)) {
-            continue;
-        }
-        for &(ex, ez) in eyes {
-            let d = (p.pos[0] - ex).hypot(p.pos[2] - ez);
-            if d <= 30.0 {
-                let s = v.site(p.pos[0], p.pos[2]);
-                eprintln!("vegetation near ({ex:.1}, {ez:.1}): {:?} at ({:.1}, {:.1}) {d:.1} m, cover {:?} slope {:.0} naip {:?}", p.kind, p.pos[0], p.pos[2], s.and_then(|s| s.cover), s.map(|s| s.slope_deg()).unwrap_or(f64::NAN), v.naip_at(p.pos[0], p.pos[2], 3.0));
-            }
-        }
-    }
-}
-
 /// What a fine cell's planting depends on besides the place: the season
 /// model's grass colour (`eo_look::season::current`, in 64 steps) and the
 /// bloom (`vegetation::bloom` on the sun's day, in 16 steps). A fine cell is
@@ -1712,12 +1675,8 @@ fn cook_fine(veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
         let (x0, z0) = (key.0 as f64 * c, key.1 as f64 * c);
         let mut plants = vec![];
         eo_landmarks::vegetation::plant_fine_with(x0, z0, x0 + c, z0 + c, &|x, z| v.site(x, z), eo_look::sun::day_of_year(), v.switches, &v.extra(), &mut plants);
-        trace_near(v, &plants);
         v.fine_root_clearance(&mut plants);
         vegetation::instances(&plants, &mut instances, &mut extra_counts);
-        if std::env::var("EO_TRACE_VEG").is_ok() {
-            eprintln!("vegetation: fine cell {key:?} {extra_counts:?}");
-        }
     }
     TilePack { key, ring: RING_FINE, instances, lives: vec![], parked: vec![], counts: HashMap::new(), ms: t0.elapsed().as_secs_f64() * 1e3, wires: vec![], lights: vec![], overhead_ms: 0.0, extra_counts }
 }
@@ -1820,31 +1779,19 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         let cover = eo_landmarks::ground_cover::installed();
         let planted: Vec<[f64; 2]> = props.iter().filter(|p| p.model == Model::Tree).map(|p| [p.pos[0], p.pos[2]]).collect();
         let clear2 = eo_props::lidar_trees::CLEAR_OF_PLANTED_M * eo_props::lidar_trees::CLEAR_OF_PLANTED_M;
-        let trace = std::env::var_os("EO_LIDAR_TREES_TRACE").is_some();
-        let mut why = [0usize; 6]; // building, paved, water, park class, near planted, placed
         for lt in eo_props::lidar_trees::in_box(x0, z0, x0 + t, z0 + t) {
             let (x, z) = (lt.x, lt.z);
             if eo_props::yards::in_yard(x, z) || lidar_trees::covers(x, z) {
                 continue; // `--yard-detail` with the canopy map: the yards draw it (eo-app yards.rs); hill parks use props/lidar_trees.rs
             }
-            let reason = if sw.buildings.contains(x, z) {
-                Some(0)
-            } else if sw.paved_at(x, z).is_some() {
-                Some(1)
-            } else if world.ground(x, z) < sea + 0.3 {
-                Some(2)
-            } else if cover.as_ref().is_some_and(|c| c.tree_class_at(x, z) != 0) {
-                Some(3)
-            } else if planted.iter().any(|p| (p[0] - x).powi(2) + (p[1] - z).powi(2) < clear2) {
-                Some(4)
-            } else {
-                None
-            };
-            if let Some(r) = reason {
-                why[r] += 1;
+            if sw.buildings.contains(x, z)
+                || sw.paved_at(x, z).is_some()
+                || world.ground(x, z) < sea + 0.3
+                || cover.as_ref().is_some_and(|c| c.tree_class_at(x, z) != 0)
+                || planted.iter().any(|p| (p[0] - x).powi(2) + (p[1] - z).powi(2) < clear2)
+            {
                 continue;
             }
-            why[5] += 1;
             let Some((id, sx, sy)) = eo_props::lidar_trees::model_for(lt) else { continue };
             let variant = species.and_then(|s| s.iter().position(|v| v == id)).unwrap_or(0) as u16;
             let yaw = ((x * 12.9898 + z * 78.233).sin() * 43758.5453).fract().abs() * std::f64::consts::TAU;
@@ -1853,27 +1800,16 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
                 props.push(tree);
             }
         }
-        if trace && why.iter().any(|&n| n > 0) {
-            eprintln!("yard lidar trees tile {key:?}: {} on a building, {} on the street, {} in water, {} in a park class, {} beside a planted tree, {} placed", why[0], why[1], why[2], why[3], why[4], why[5]);
-        }
     }
     // the coarse vegetation layer: coastal stands, scrub, hill rock.
     if let Some(v) = veg {
         let t = eo_street::STREET_TILE_M;
         let (x0, z0) = (key.0 as f64 * t, key.1 as f64 * t);
         eo_landmarks::vegetation::plant_coarse_with(x0, z0, x0 + t, z0 + t, &|x, z| v.site(x, z), v.switches, &v.extra(), &mut plants);
-        trace_near(v, &plants);
     }
     if let Some(roads) = vegetation::portal_ground(world.structures.as_ref()) {
         vegetation::retain_rooted(roads, &mut plants);
         props.retain(|p| !matches!(p.model, Model::Tree | Model::Palm) || roads.terrain_cut_at(p.pos[0], p.pos[2]).is_none());
-    }
-    if std::env::var("EO_TRACE_VEG").is_ok() && !plants.is_empty() {
-        let mut by: std::collections::BTreeMap<String, usize> = Default::default();
-        for p in &plants {
-            *by.entry(format!("{:?}", p.kind)).or_insert(0) += 1;
-        }
-        eprintln!("vegetation: tile {key:?} {by:?}");
     }
     let mut instances = Vec::with_capacity(props.len() + plants.len());
     let mut lives = vec![];

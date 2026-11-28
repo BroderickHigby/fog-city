@@ -803,7 +803,7 @@ fn bridges5_wgsl(js: &eo_landmarks::LandmarksJs) -> String {
     let h = eo_landmarks::golden_gate::structure_scale();
     let cell = eo_landmarks::golden_gate::cell_m(h);
     let (casings, members) = eo_landmarks::golden_gate::drawn_casings(js);
-    let probe: u32 = std::env::var("EO_BRIDGE_PROBE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+    let probe: u32 = 0;
     let mut s = String::new();
     s.push_str(&format!(
         "const LM_WEATHER_ON: bool = {};\nconst LM_CONCRETE2_ON: bool = {};\nconst LM_LEGCELLS_ON: bool = {};\nconst LM_PROBE: u32 = {}u;\n",
