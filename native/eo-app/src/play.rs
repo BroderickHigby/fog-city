@@ -835,7 +835,9 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
                 cb |= bit;
             }
         }
-        a.look.sky.cam_bits = cb;
+        // the opt-in camera bits are not the play look's: kept as the line set them
+        // (`--camera-hue` was cleared here, so a play-look shot never drew it).
+        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_HUE);
     }
 }
 
