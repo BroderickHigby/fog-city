@@ -46,10 +46,6 @@ fn opt_street_switch(name: &str, default: bool) -> bool {
     }
 }
 
-fn street_switch(name: &str, explicit: bool) -> bool {
-    opt_street_switch(name, explicit || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed))
-}
-
 pub struct Bases {
     pub models: ArenaBase,
     pub kit: KitArena,
@@ -265,32 +261,21 @@ pub fn make_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu:
     if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect) && !ctx.ray_query {
         eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
-    features.street_pbr |= street_switch("street-pbr", crate::street_pbr()); // the street's physically based surface (`--street-pbr`; no runtime gate, so only with its switch)
-    // the street track's round-2 passes (`--street-wear`, `--street-glare`, `--street-aggregate`, `--plaza-setts`, `--walk-relief`; no runtime gate, so only with their switches)
-    if street_switch("street-wear", crate::street_wear()) {
-        features.street |= eo_render::look::STREET_WEAR;
+    // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
+    let street_pbr_on = opt_street_switch("street-pbr", PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
+    features.street_pbr |= street_pbr_on;
+    if street_pbr_on {
+        features.street |= eo_render::look::STREET_WEAR
+            | eo_render::look::STREET_GLARE
+            | eo_render::look::STREET_AGGREGATE
+            | eo_render::look::PLAZA_SETTS
+            | eo_render::look::WALK_RELIEF
+            | eo_render::look::MATTE_WHEEL_PATHS
+            | eo_render::look::AGED_AGGREGATE;
     }
-    if street_switch("street-glare", crate::street_glare()) {
-        features.street |= eo_render::look::STREET_GLARE;
-    }
-    if street_switch("street-aggregate", crate::street_aggregate()) {
-        features.street |= eo_render::look::STREET_AGGREGATE;
-    }
-    if street_switch("plaza-setts", crate::plaza_setts()) {
-        features.street |= eo_render::look::PLAZA_SETTS;
-    }
-    if street_switch("walk-relief", crate::walk_relief()) {
-        features.street |= eo_render::look::WALK_RELIEF; // (`--walk-relief`)
-    }
-    if street_switch("matte-wheel-paths", crate::matte_wheel_paths()) {
-        features.street |= eo_render::look::MATTE_WHEEL_PATHS; // (`--matte-wheel-paths`)
-    }
-    if street_switch("aged-aggregate", crate::aged_aggregate()) {
-        features.street |= eo_render::look::AGED_AGGREGATE; // (`--aged-aggregate`)
-    }
-    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play` (`--no-*` overrides)
-    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed));
-    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed));
+    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play` or `--street-pbr` (`--no-*` overrides)
+    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || crate::street_pbr());
+    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || crate::street_pbr());
     if road_wear {
         features.street |= eo_render::look::ROAD_WEAR;
     }

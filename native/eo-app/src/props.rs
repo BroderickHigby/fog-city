@@ -217,55 +217,66 @@ impl Default for Props2Args {
 }
 
 impl Props2Args {
+    /// Toggle the traffic-signals & street-furniture detail group (`--signals` / `--no-signals`).
+    pub fn set_signals(&mut self, on: bool) {
+        self.signal_models = on;
+        self.signal_poles = on;
+        self.signal_pole_variants = on;
+        self.signal_light = on;
+        self.signal_luminaires = on;
+        self.arm_rise = on;
+        self.arm_name_signs = on;
+        self.push_buttons = on;
+        self.arm_rise_routes = on;
+        self.arm_lower = on;
+        self.ramp_level = on;
+        self.rise_clearance = on;
+        self.arm_diameter = on;
+        self.arm_far = on;
+        self.pole_cut = on;
+        self.name_sign_matte = on;
+        self.one_cabinet = on;
+        self.cabinet_model = on;
+        self.pull_boxes = on;
+        self.sign_channels = on;
+        self.sign_models = on;
+        self.sign_post_merge = on;
+        self.sign_variants = on;
+        self.shared_poles = on;
+        self.joint_dedupe = on;
+        self.street_v2 = on;
+        if on {
+            self.furniture = true;
+            self.overhead = true;
+            self.wires = true;
+            self.features |= eo_render::props::F_RETRO_VIEWER | eo_render::props::F_SIGN_BACK_AGED;
+        } else {
+            self.features &= !(eo_render::props::F_RETRO_VIEWER | eo_render::props::F_SIGN_BACK_AGED);
+        }
+    }
+
     /// One command-line flag; false when it is not a props2 flag.
     pub fn parse_flag(&mut self, s: &str) -> bool {
         match s {
             "--no-props2" => {
                 *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species };
             }
-            "--no-furniture" => self.furniture = false,
-            "--no-eztree" => self.eztree = false,
-            "--no-overhead" => {
-                self.overhead = false;
-                self.wires = false;
-            }
-            "--no-wires" => self.wires = false,
-            "--no-shared-poles" => self.shared_poles = false,
-            "--no-joint-dedupe" => self.joint_dedupe = false,
-            "--no-sign-models" => self.sign_models = false,
-            "--no-sign-post-merge" => self.sign_post_merge = false,
-            "--no-sign-variants" => self.sign_variants = false,
-            "--no-signal-models" => self.signal_models = false,
-            "--no-signal-poles" => self.signal_poles = false,
-            "--no-signal-pole-variants" => self.signal_pole_variants = false,
-            "--no-arm-rise" => self.arm_rise = false,
-            "--no-arm-name-signs" => self.arm_name_signs = false,
-            "--no-push-buttons" => self.push_buttons = false,
-            "--no-arm-rise-routes" => self.arm_rise_routes = false,
-            "--no-arm-lower" => self.arm_lower = false,
-            "--no-ramp-level" => self.ramp_level = false,
-            "--no-rise-clearance" => self.rise_clearance = false,
-            "--no-arm-diameter" => self.arm_diameter = false,
-            "--no-arm-far" => self.arm_far = false,
-            "--no-pole-cut" => self.pole_cut = false,
-            "--no-signal-luminaires" => self.signal_luminaires = false,
-            "--no-name-sign-matte" => self.name_sign_matte = false,
-            "--no-signal-light" => self.signal_light = false,
-            "--no-one-cabinet" => self.one_cabinet = false,
-            "--no-cabinet-model" => self.cabinet_model = false,
-            "--no-pull-boxes" => self.pull_boxes = false,
-            "--no-sign-channels" => self.sign_channels = false,
-            "--no-retro-viewer" => self.features &= !eo_render::props::F_RETRO_VIEWER,
-            "--no-sign-back-aged" => self.features &= !eo_render::props::F_SIGN_BACK_AGED,
+            "--signals" => self.set_signals(true),
+            "--no-signals" => self.set_signals(false),
             "--signal-light" => self.signal_light = true,
+            "--no-signal-light" => self.signal_light = false,
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
-            "--no-boats" => self.boats = false,
-            "--no-boat-motion" => self.features &= !eo_render::props::F_AFLOAT,
-            "--no-street-props-v2" => self.street_v2 = false,
-            "--no-props2-shading" => self.features = 0,
-            "--no-fade" => self.features &= !eo_render::props::F_FADE,
-            "--no-wind" => self.features &= !eo_render::props::F_WIND,
+            "--street-trees" => {
+                self.tree_keep = true;
+                self.tree_sizes = true;
+                self.tree_species = true;
+            }
+            "--no-street-trees" => {
+                self.tree_keep = false;
+                self.tree_sizes = false;
+                self.tree_species = false;
+            }
             "--tree-keep" => self.tree_keep = true,
             "--no-tree-keep" => self.tree_keep = false,
             "--tree-sizes" => self.tree_sizes = true,

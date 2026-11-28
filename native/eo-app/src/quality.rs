@@ -490,6 +490,24 @@ impl Switches {
             }
             // the sea's wind texture and lean: a `--no-` form wins wherever it stands
             // (`--no-water-lean` is also read by eo-water itself, `switches`)
+            "--water-detail" => {
+                self.water_wind = Some(true);
+                self.water_lean = Some(true);
+                0
+            }
+            "--no-water-detail" => {
+                self.water_wind = Some(false);
+                self.water_lean = Some(false);
+                0
+            }
+            "--street-trees" => {
+                self.tree_basins = Some(true);
+                return Ok(None);
+            }
+            "--no-street-trees" => {
+                self.tree_basins = Some(false);
+                return Ok(None);
+            }
             "--water-wind-texture" => {
                 self.water_wind = Some(self.water_wind != Some(false));
                 0
