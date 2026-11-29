@@ -331,6 +331,7 @@ switch it does not take.
 | `--house-photo-lod` / `--no-house-photo-lod` | With the optional furnished house enabled, use a reduced mesh for material parts more than 120 m from the camera. Foliage and architectural detail retain their full geometry at the house. Disabled by default. |
 | `--no-interior-lighting` | Disable the baked window and pendant light contribution in the Beaver Street house. |
 | `--play` | The player instead of the free camera |
+| `--play-look` | With `--shots`, `--scene-cards`, `--clip`, `--bench` or `--play --bench`: the frame interactive `--play` draws (its High tier, structures and tunnels, and every default it promotes, each `--no-<feature>` still honoured), so a capture or a timing is of the look the player sees. A shot's JSON records `play_look` and a `look_digest` (SHA-256 of every switch that decides the frame, the run's size, output, hour and timing left out). Without it the run is as before |
 | `--test-character ID` / `--no-test-character` | Opt in to a demo avatar in `--play`, or restore the standard avatar. See [Demo characters](#demo-characters). |
 | `--test-clip NAME`, `--list-test-clips` | Preview a named animation on the selected demo avatar, or print the roster and clip names. |
 | `--car-door-animation` / `--no-car-door-animation` | In local play with a main demo avatar, use the paired entry and exit clips and the sedan's driver-door hinge when pressing F. |
@@ -528,6 +529,11 @@ digits, `-`, `_`, `.`; it names the files) and one pose:
 - `eye` with `yaw` and `pitch` (degrees; yaw 0 looks north, -z, and 90 east,
   +x; pitch up positive), or `eye` with `look_at`, are game metres (x east,
   y up, z south).
+- `geo_eye` (`{"lat", "lon", "height_m", "heading", "pitch", "fov"}`) is a
+  photographer's stand, as a reference photo's EXIF gives it: the eye
+  `height_m` metres (times the people's scale) above the drawn street surface
+  (or the ground off the streets), facing compass `heading`, `pitch` degrees up
+  (default 0). The JSON records the drawn surface's height there.
 - Optional: `fov` (degrees, default 52, the game camera's), `far` (metres;
   default `--far` if given, else 20000 m so a view across the city is not
   cut short), `time_of_day`, `weather` (`clear`, `overcast`, `fog`,
@@ -1136,7 +1142,7 @@ take effect on the next launch. An absent file uses normal defaults.
 | `EO_PHOTOS_DIR` | Where photo mode saves its pictures (default: `photos` in the application-data folder the settings file is in) |
 | `EO_CUMULUS` | `1` draws the fair-weather cumulus field under a clear sky (off by default; the overcast, fog and rain decks are drawn either way) |
 | `EO_CAPTURE_HOLD_SKY` | `1` holds the sky's clock at `--world-time` for every pose of an `EO_CAPTURE_POSES` file, so the drifting clouds are the same in two runs (matched captures) |
-| `EO_BENCH_POSES` | A pose file (the `EO_CAPTURE_POSES` format): each pose a held-camera bench path `pose-<name>`, timed like the others (`--segments pose-a,pose-b` runs only those) |
+| `EO_BENCH_POSES` | A pose file (the `EO_CAPTURE_POSES` format, or a `--shots` file such as the critic cards, its shots' hour and weather not applied): each pose a held-camera bench path `pose-<name>`, timed like the others (`--segments pose-a,pose-b` runs only those) |
 | `EO_CAPTURE_STREETS` | `N` with `--bench --capture-props2`: the citywide street audit instead of the props cards: up to N street-level views spread over the whole map (a grid of cells over the street plan, the longest run of a class taken in turn in each: arterial, collector, residential), seen from the wider footway at eye height, written as `capture-<label>-street-NN-<class>.png` with the poses file, so a change to the street is judged across the city; deterministic (the same plan gives the same views) |
 | `EO_GRIME_STREET_V1` | `1` (a diagnostic) keeps the street weathering `--grime` drew before the road's cracks and the markings' wear were redrawn (the polygon crack network, the flaked paint, the scan's full holes), for matched A/B captures on one build |
 
