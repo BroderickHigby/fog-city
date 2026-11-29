@@ -388,17 +388,45 @@ fn agents_city_source() -> String {
     // skyline, and HLOD keep full `AAA_ALL`.
     let mut ag_f = f;
     ag_f.aaa_buildings = 0;
+    ag_f.street_pbr = false;
+    ag_f.street = 0;
+    ag_f.structure_weather = false;
+    ag_f.street_life = false;
+    ag_f.facade_clutter = false;
+    ag_f.shop_light = false;
+    ag_f.facade_glass = false;
+    ag_f.far_facades = false;
+    ag_f.facade_weather = false;
+    ag_f.canyon_glass = false;
+    ag_f.office_floors = false;
+    ag_f.room_depth = false;
+    ag_f.lit_rooms = false;
+    ag_f.house = false;
+    ag_f.seabed = false;
+    ag_f.cove_sediment = false;
+    let metal_ir_guard = (f.car_finish || f.car_signals) && f.tunnels;
+    let ambient = if f.car_finish && f.car_signals && f.tunnels {
+        crate::ambient::ShaderLevels::Plane
+    } else {
+        crate::ambient::ShaderLevels::Full
+    };
+    let shadows = if f.car_signals && f.tunnels {
+        crate::look::ShadowLevels::Near
+    } else {
+        crate::look::ShadowLevels::Full
+    };
     let mut src = crate::look::with_shader_features(ag_f, || {
-        crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false)
+        crate::look::city_shader_source_variant_probes(ambient, shadows, false)
     });
-    if f.car_finish && f.tunnels {
-        // (round 2 integration) the cars' finish (`--car-finish`) with the bores (`--tunnels`)
-        // and the light track's agents' code (the penumbra looked up first, the occluder light)
-        // was more than Apple's compiler takes (agent-opaque, XPC_ERROR_CONNECTION_INTERRUPTED,
-        // deterministic; aaa/vehicles alone builds it, with aaa/light merged it aborts): there
-        // the cars and people keep the tent and the occluder light's stand-in, as they did
-        // before round 2 (the city keeps both), and leave `SF_AAA_BRDF` / `SF_AAA_CLOUD_REFL`
-        // off in `agents_draw.wgsl` since `--car-materials` / `--car-finish` already shade cars.
+    if metal_ir_guard {
+        // (round 2 integration + Phase 4A) the cars' finish (`--car-finish`) or live
+        // signals (`--car-signals`) with the bores (`--tunnels`) and the light track's
+        // agents' code (the penumbra looked up first, the occluder light, far shadow
+        // horizon rings past 160 m) was more than Apple's compiler takes (agent-opaque,
+        // XPC_ERROR_CONNECTION_INTERRUPTED, deterministic): there the cars and people
+        // keep full 3-cascade near shadows (`ShadowLevels::Near`), the tent and the
+        // occluder light's stand-in (the city keeps all of them), and leave `SF_AAA_BRDF` /
+        // `SF_AAA_CLOUD_REFL` off in `agents_draw.wgsl`.
         return src.replacen("const LK_SHADOW_SOFT: bool = true;", "const LK_SHADOW_SOFT: bool = false;", 1).replacen("const SF_OCCLUDER_LIGHT: bool = true;", "const SF_OCCLUDER_LIGHT: bool = false;", 1);
     }
     if f.aaa_buildings & crate::look::AAA_BRDF != 0 {
@@ -583,15 +611,12 @@ impl AgentPipes {
 
     /// A camera pipeline over the agent vertices with fragment entry `fs` (`blend`: the glass list's).
     fn make(&self, label: &str, fs: &str, blend: bool) -> wgpu::RenderPipeline {
-        self.make_for(label, fs, blend, 0)
+        self.make_with_module(&self.module, label, fs, blend)
     }
 
-    /// `make` for the cars alone (`pipe` 1) or the people alone (2), agents_draw.wgsl
-    /// `AG_PIPE` (0: every agent, as `make`).
-    fn make_for(&self, label: &str, fs: &str, blend: bool, pipe: u32) -> wgpu::RenderPipeline {
+    /// `make` using a specialized WGSL `ShaderModule` (e.g. compile-time `const AG_PIPE`/`AG_PASS`).
+    fn make_with_module(&self, module: &wgpu::ShaderModule, label: &str, fs: &str, blend: bool) -> wgpu::RenderPipeline {
         let d = &self.device;
-        let constants = [("AG_PIPE", pipe as f64)];
-        let fs_options = wgpu::PipelineCompilationOptions { constants: if pipe == 0 { &[] } else { &constants }, ..Default::default() };
         let stride = std::mem::size_of::<AgentVertex>() as u64;
         let color = wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL };
         let ids = wgpu::ColorTargetState { format: IDS_FORMAT, blend: None, write_mask: if blend { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL } };
@@ -601,7 +626,7 @@ impl AgentPipes {
             label: Some(label),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
-                module: &self.module,
+                module,
                 entry_point: Some("agent_vs"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &Self::ATTRS })],
@@ -615,7 +640,7 @@ impl AgentPipes {
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState { count: self.sample_count, ..Default::default() },
-            fragment: Some(wgpu::FragmentState { module: &self.module, entry_point: Some(fs), compilation_options: fs_options, targets: if self.debug_ids { &targets_ids } else { &targets } }),
+            fragment: Some(wgpu::FragmentState { module, entry_point: Some(fs), compilation_options: Default::default(), targets: if self.debug_ids { &targets_ids } else { &targets } }),
             multiview_mask: None,
             cache: None,
         })
@@ -911,7 +936,7 @@ impl AgentsGpu {
             if contact_on { concat!("\n", include_str!("agents_contact.wgsl")) } else { "" }, // (`--car-contact`) only with it
             people_contact_wgsl() // (`--people-contact`) only with it
         );
-        let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(draw_src.into()) });
+        let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(draw_src.as_str().into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("agent-draw-layout"),
             bind_group_layouts: &[Some(&draw_bgl), Some(look.main_bind_group_layout()), Some(&data_bgl)],
@@ -921,16 +946,28 @@ impl AgentsGpu {
         let contact = contact_on.then(|| crate::agents_contact::Contact::new(d, &draw_module, [&draw_bgl, look.main_bind_group_layout(), &data_bgl]));
         let attrs = AgentPipes::ATTRS;
         let stride = std::mem::size_of::<AgentVertex>() as u64;
-        // (`--car-finish`, `--car-signals` + `--car-materials`) keep cars and people in
-        // separate pipelines (`AG_PIPE` 1 vs 2) so Apple's Metal compiler stays well within IR limits.
+        // (`--car-finish`, `--car-signals`) keep cars and people in separate compile-time
+        // WGSL `const` modules (`AG_PIPE` 1 vs 2) so naga/Metal fold dead branches before
+        // AIR lowering and stay well within Apple Metal's compiler IR limits.
         let sf = crate::look::shader_features();
-        let split_pipes = sf.car_finish || (sf.car_signals && sf.car_materials);
+        let split_pipes = sf.car_finish || sf.car_signals;
         let split = if split_pipes { person_mesh_split(lib) } else { None };
         let fs = if debug_ids { "agent_fs_ids" } else { "agent_fs" };
-        let cars = if split_pipes && (split.is_some() || lib.meta.people_models.is_empty()) { 1 } else { 0 };
-        let opaque = pipes.make_for("agent-opaque", fs, false, cars);
-        let glass = pipes.make_for("agent-glass", fs, true, cars);
-        let people_pipes = split.map(|k| (k, pipes.make_for("agent-opaque-people", fs, false, 2), pipes.make_for("agent-glass-people", fs, true, 2)));
+        let cars = if split_pipes && (split.is_some() || lib.meta.people_models.is_empty()) { 1u32 } else { 0u32 };
+        let make_pipe_module = |pipe: u32| -> wgpu::ShaderModule {
+            let src = draw_src.replacen("const AG_PIPE: u32 = 0u;", &format!("const AG_PIPE: u32 = {pipe}u;"), 1);
+            d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.into()) })
+        };
+        let (opaque, glass) = if cars == 0 {
+            (pipes.make("agent-opaque", fs, false), pipes.make("agent-glass", fs, true))
+        } else {
+            let m = make_pipe_module(cars);
+            (pipes.make_with_module(&m, "agent-opaque", fs, false), pipes.make_with_module(&m, "agent-glass", fs, true))
+        };
+        let people_pipes = split.map(|k| {
+            let m = make_pipe_module(2);
+            (k, pipes.make_with_module(&m, "agent-opaque-people", fs, false), pipes.make_with_module(&m, "agent-glass-people", fs, true))
+        });
         // the agents' screen motion for the temporal resolve (single-sample, no ids).
         let velocity = (sample_count == 1 && !debug_ids).then(|| {
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1768,6 +1805,13 @@ mod tests {
             assert!(types_wgsl.contains(&format!("const {name}: u32 = {val}u;")), "missing {name} = {val}");
         }
         assert!(include_str!("agents_draw.wgsl").contains("return SF_CAR_SIGNALS && (ag.misc.z & 16u) != 0u;"), "--no-injury-fx runtime bit 4 gate");
+        assert!(include_str!("agents_draw.wgsl").contains("if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars())"), "ag_sig_lamp_eval must be gated to car pipelines");
+
+        let sb = ShaderFeatures { soft_shadows: true, occluder_light: true, car_signals: true, structures: true, tunnels: true, ..ShaderFeatures::NONE };
+        let sb_src = with_shader_features(sb, super::agents_city_source);
+        assert!(sb_src.contains("const LK_SHADOW_SOFT: bool = false;") && sb_src.contains("const SF_OCCLUDER_LIGHT: bool = false;"), "car_signals + tunnels must trigger the Metal IR guard in agents_city_source");
+        let sb_no_tunnels = with_shader_features(ShaderFeatures { tunnels: false, ..sb }, super::agents_city_source);
+        assert!(sb_no_tunnels.contains("const LK_SHADOW_SOFT: bool = true;") && sb_no_tunnels.contains("const SF_OCCLUDER_LIGHT: bool = true;"), "car_signals without tunnels keeps soft shadows and occluder light");
 
         let validate = |label: &str, src: &str| {
             let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
