@@ -191,6 +191,10 @@ pub struct TileMesh {
     /// above the gutter flow line, on a marking its across-the-line coordinate
     /// (0..1), else -1.
     pub kerb: Vec<f32>,
+    /// (`--streetscape`) Optional 32-byte per-vertex layout semantics emitted by
+    /// `eo-streetscape` (`len == positions.len()` when active, empty on legacy
+    /// fallback for 0 cost when `--streetscape` is off).
+    pub semantics: Vec<eo_streetscape::VertexSemantics>,
     /// Temporary per-face flag marking `with_edges`-only hard paving (`wall_coping`,
     /// `--bikeways` island caps) so `paving::PavingTile` stays identical between
     /// `draw_tile(key, false)` and `draw_tile(key, true)` and never shifts ordinals.
@@ -264,11 +268,15 @@ impl TileMesh {
                     if area2 <= edge * ulp { continue; }
                 }
                 let k = self.positions.len() as u32;
+                let has_sem = !self.semantics.is_empty();
                 for (v,p) in triangle.into_iter().zip(positions) {
                     self.positions.push(p);
                     self.normals.push(v.interpolate(ids.map(|i| self.normals[i])));
                     self.colors.push(v.color(ids.map(|i| self.colors[i])));
                     self.kerb.push(v.interpolate(ids.map(|i| [self.kerb[i]]))[0]);
+                    if has_sem {
+                        self.semantics.push(self.semantics[ids[0]]);
+                    }
                 }
                 let face_idx = self.layers.len();
                 self.indices.extend_from_slice(&[k, k+1, k+2]);

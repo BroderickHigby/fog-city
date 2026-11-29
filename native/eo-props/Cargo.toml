@@ -10,6 +10,7 @@ publish = false
 anyhow = "1.0.104"
 eo-data = { path = "../eo-data" }
 eo-street = { path = "../eo-street" }
+eo-streetscape = { path = "../eo-streetscape" }
 eo-structures = { path = "../eo-structures" } # structures: decks the props keep clear of (`--structures`)
 eo-landmarks = { path = "../eo-landmarks" } # structures: the landmark deck luminaire rule (head height, pitch)
 flate2 = "1.1.11"

@@ -810,6 +810,7 @@ dependencies = [
  "eo-data",
  "eo-landmarks",
  "eo-street",
+ "eo-streetscape",
  "eo-structures",
  "flate2",
  "png",
@@ -889,6 +890,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eo-data",
+ "eo-streetscape",
  "flate2",
  "serde",
  "serde_json",

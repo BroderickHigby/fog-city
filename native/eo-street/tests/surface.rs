@@ -232,3 +232,147 @@ fn verge_banks_stay_off_the_paving() {
     assert!(pokes <= 1_300, "verge banks over paving: {pokes}"); // was 17,500
     assert!(near_building <= 10, "verge banks over paving beside buildings: {near_building}"); // was 750
 }
+
+#[test]
+fn streetscape_surface_is_closed_zero_fights_and_populates_semantics() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = ElevationGrid::load(&paths).unwrap();
+    let mut o = StreetOptions::load().unwrap();
+    o.streetscape = true;
+    let lift = o.open_ground_lift;
+    let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+    let w = StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: Arc::new(elev), carpet_lift: lift }, BuildingIndex::new(rings));
+
+    let keys: Vec<_> = w.tile_keys().into_iter().step_by(20).collect();
+    let (mut probes, mut holes, mut fights, mut ground, mut walk_probes, mut walk_holes) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut sem_verts = 0usize;
+    for k in &keys {
+        let m = w.cached_mesh(*k);
+        assert_eq!(m.semantics.len(), m.positions.len(), "every vertex must carry VertexSemantics under --streetscape");
+        sem_verts += m.semantics.len();
+        let refs = w.tiles[k].clone();
+        for (ei, i) in refs.spans {
+            let (ei, i) = (ei as usize, i as usize);
+            let e = &w.plan.entries[ei];
+            let g = &w.geoms[ei];
+            let (a, b) = (g.stations[i], g.stations[i + 1]);
+            let s = (a.s + b.s) / 2.0;
+            if s < e.s0() + 1.0 || s > e.s1() - 1.0 || e.in_yield_span(s) {
+                continue;
+            }
+            let f = e.frame(s, false);
+            for k in -3..=3 {
+                let u = e.half * 0.9 * k as f64 / 3.0;
+                let p = f.at(u);
+                probes += 1;
+                let hs = w.paved_heights(p[0], p[1]);
+                if hs.is_empty() {
+                    holes += 1;
+                    continue;
+                }
+                let mut hs2 = hs.clone();
+                hs2.sort_by(|x, y| x.partial_cmp(y).unwrap());
+                if hs2.windows(2).any(|q| q[1] - q[0] > 0.0005 && q[1] - q[0] < 0.008) {
+                    if fights < 5 {
+                        eprintln!("fight #{fights} at {:?}: {:?}", p, w.paved_layers(p[0], p[1]));
+                    }
+                    fights += 1;
+                }
+                if w.carpet_y(p[0], p[1]) > hs2[hs2.len() - 1] {
+                    ground += 1;
+                }
+            }
+            for (kk, side) in [(0usize, 1.0f64), (1, -1.0)] {
+                let walk = e.walks[kk];
+                if walk < w.o.min_sidewalk_width || e.walk_yield_spans[kk].iter().any(|sp| s >= sp[0] && s <= sp[1]) {
+                    continue;
+                }
+                let p = f.at(side * (e.half + walk * 0.5));
+                walk_probes += 1;
+                if w.paved_heights(p[0], p[1]).is_empty() {
+                    walk_holes += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "--streetscape {} tiles: probes {probes}, holes {holes}, fights {fights}, ground {ground}; walk probes {walk_probes}, walk holes {walk_holes}; semantic verts {sem_verts}",
+        keys.len()
+    );
+    assert!(probes > 50_000);
+    assert!(sem_verts > 100_000);
+    assert_eq!(fights, 0, "--streetscape must have 0 fighting surfaces");
+    assert!(holes * 1000 <= probes, "carriageway holes {holes} of {probes}");
+    assert!(walk_holes * 1000 <= walk_probes, "footway holes {walk_holes} of {walk_probes}");
+    assert!(ground * 10_000 <= probes * 12, "ground above the street {ground} of {probes}");
+}
+
+#[test]
+fn streetscape_verge_banks_stay_off_the_paving_zero_pokes() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = ElevationGrid::load(&paths).unwrap();
+    let mut o = StreetOptions::load().unwrap();
+    o.streetscape = true;
+    let lift = o.open_ground_lift;
+    let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+    let w = StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: Arc::new(elev), carpet_lift: lift }, BuildingIndex::new(rings));
+    let tri_h = |m: &eo_street::TileMesh, t: usize, x: f64, z: f64| -> Option<f64> {
+        let [a, b, c] = [m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]].map(|i| m.positions[i as usize]);
+        let (ax, az, bx, bz, cx, cz) = (a[0] as f64, a[2] as f64, b[0] as f64, b[2] as f64, c[0] as f64, c[2] as f64);
+        let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let wa = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        let wb = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        let wc = 1.0 - wa - wb;
+        if wa < -1e-6 || wb < -1e-6 || wc < -1e-6 {
+            return None;
+        }
+        Some(wa * a[1] as f64 + wb * b[1] as f64 + wc * c[1] as f64)
+    };
+    let (mut samples, mut pokes, mut near_building) = (0usize, 0usize, 0usize);
+    for k in w.tile_keys().into_iter().step_by(20) {
+        let center = w.cached_mesh(k);
+        let around: Vec<_> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (k.0 + i, k.1 + j))).map(|kk| w.cached_mesh(kk)).collect();
+        for (t, layer) in center.layers.iter().enumerate() {
+            if *layer != eo_street::Layer::Verge {
+                continue;
+            }
+            let [a, b, c] = [center.indices[3 * t], center.indices[3 * t + 1], center.indices[3 * t + 2]].map(|i| center.positions[i as usize]);
+            for (wa, wb) in [(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+                let wc = 1.0 - wa - wb;
+                let x = a[0] as f64 * wa + b[0] as f64 * wb + c[0] as f64 * wc;
+                let z = a[2] as f64 * wa + b[2] as f64 * wb + c[2] as f64 * wc;
+                let vy = a[1] as f64 * wa + b[1] as f64 * wb + c[1] as f64 * wc;
+                let mut paved: Option<f64> = None;
+                for m in &around {
+                    for (u, l2) in m.layers.iter().enumerate() {
+                        if matches!(l2, eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop | eo_street::Layer::Ramp | eo_street::Layer::Carriageway) {
+                            if let Some(h) = tri_h(m, u, x, z) {
+                                paved = Some(paved.map_or(h, |p: f64| p.max(h)));
+                            }
+                        }
+                    }
+                }
+                let Some(p) = paved else { continue };
+                samples += 1;
+                if vy > p + 0.01 {
+                    pokes += 1;
+                    if (0..8).any(|q| {
+                        let ang = q as f64 * std::f64::consts::FRAC_PI_4;
+                        w.buildings.contains(x + 2.0 * ang.cos(), z + 2.0 * ang.sin())
+                    }) {
+                        near_building += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("--streetscape verge samples over paving {samples}: above it by > 1 cm {pokes}, {near_building} within 2 m of a building");
+    assert!(samples > 10_000);
+    assert_eq!(pokes, 0, "--streetscape must have 0 verge banks poking over paving");
+    assert_eq!(near_building, 0, "--streetscape must have 0 verge banks over paving beside buildings");
+}

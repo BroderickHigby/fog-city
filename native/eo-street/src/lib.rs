@@ -36,6 +36,7 @@ mod driveway;
 mod roadbed;
 mod continuous;
 pub mod seams;
+pub mod streetscape_adapter;
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;
@@ -516,6 +517,9 @@ pub struct StreetWorld {
     /// (`--midblock-crossings`, `StreetOptions::midblock`) each run's crossings
     /// between junctions, by arc length.
     pub midblock: Vec<Vec<MidCrossing>>,
+    /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
+    /// solved world cache (empty when `--streetscape` is off).
+    pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -720,6 +724,7 @@ impl StreetWorld {
             bikeways: vec![],
             bike_dims: None,
             midblock: vec![],
+            streetscape_cache: Mutex::new(HashMap::new()),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -1644,6 +1649,9 @@ impl StreetWorld {
             self.finish_paving(key, &mut m);
         } else {
             m.edge_paving = Vec::new();
+        }
+        if self.o.streetscape {
+            self.apply_streetscape_tile_pass(key, &mut m);
         }
         m
     }
