@@ -212,7 +212,7 @@ fn setup2_with(ctx: &GpuContext, stand_ins: bool) -> (Renderer, eo_render::props
     let fonts = eo_props::sign_atlas::Fonts::system().unwrap();
     let (signs, _) = eo_props::sign_atlas::load_or_cook(&cache, &js, &fonts, &[], eo_props::sign_atlas::SIGN_FALLBACK_STREETS).unwrap();
     let oh = eo_props::overhead::OverheadJs::load().unwrap();
-    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false };
+    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, species_lod: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false };
     let lib = eo_render::props_lib::PropLibrary::cook_full(&paths.repo_root, &js, lens, &x, lib2::dome_standards(&ca).unwrap()).unwrap();
     r.attach_props(ctx, &lib).unwrap();
     (r, lib)
@@ -321,6 +321,52 @@ fn props2_luminaire_sockets_stand_in_their_glass() {
     let glow = |l: &eo_render::props_lib::PropLibrary| l.materials.iter().filter(|m| m.flags & eo_render::props_lib::P_LAMP_GLOW != 0).count();
     assert_eq!(glow(&lib_off), 0, "off: no glass material");
     assert_eq!(glow(&lib_on), sockets.len(), "on: one glass material per district light GLB");
+}
+
+/// The species' own distant forms (`--species-lod`, `LibExtras::species_lod`):
+/// off, every street species' window and far forms are one tree (street-ash, the
+/// export's silhouette 0) as before; on, they are as varied as the near forms
+/// (each species' own, from the same cooked species as its near form), the near
+/// forms and level edges are untouched, and the cache keys differ.
+#[test]
+fn props2_species_lod_only_with_its_switch() {
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let off = LibExtras { ez: Some(&ez), ..Default::default() };
+    let on = LibExtras { species_lod: true, ..off };
+    assert!(!LibExtras::default().species_lod, "off by default");
+    assert_ne!(PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome), "on and off cook different libraries");
+    let lib_off = PropLibrary::cook_full(&paths.repo_root, &js, lens, &off, dome).unwrap();
+    let lib_on = PropLibrary::cook_full(&paths.repo_root, &js, lens, &on, dome).unwrap();
+    assert_eq!(lib_off.tree_species, lib_on.tree_species);
+    let n = lib_on.tree_species.len();
+    assert!(n > 1, "{n} street species");
+    let model = |l: &PropLibrary, i: usize| l.models[lib2::TREE_BASE as usize + i];
+    let distinct = |l: &PropLibrary, k: usize| (0..n).map(|i| model(l, i).meshes[k]).collect::<std::collections::BTreeSet<_>>().len();
+    assert_eq!(distinct(&lib_off, 1), 1, "off: one window form for every species (the bug kept as the off path)");
+    assert_eq!(distinct(&lib_off, 2), 1, "off: one far form for every species");
+    let near = distinct(&lib_on, 0);
+    assert_eq!(distinct(&lib_on, 1), near, "on: the window forms as varied as the near forms");
+    assert_eq!(distinct(&lib_on, 2), near, "on: the far forms as varied as the near forms");
+    for i in 0..n {
+        let (mo, mn) = (model(&lib_off, i), model(&lib_on, i));
+        assert_eq!(mo.lod, mn.lod, "{}: level edges untouched", lib_on.tree_species[i]);
+        let tris = |l: &PropLibrary, m: u32| l.meshes[m as usize].count + l.meshes[m as usize].cut_count;
+        assert_eq!(tris(&lib_off, mo.meshes[0]), tris(&lib_on, mn.meshes[0]), "{}: near form untouched", lib_on.tree_species[i]);
+    }
+    // two species with different near forms have different window and far forms.
+    for i in 0..n {
+        for j in 0..n {
+            let (a, b) = (model(&lib_on, i), model(&lib_on, j));
+            if a.meshes[0] != b.meshes[0] {
+                assert!(a.meshes[1] != b.meshes[1] && a.meshes[2] != b.meshes[2], "{} and {} share a distant form", lib_on.tree_species[i], lib_on.tree_species[j]);
+            }
+        }
+    }
 }
 
 /// The crown cores' switch (`--tree-crowns`, `LibExtras::tree_crowns`): off, the

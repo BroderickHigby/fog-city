@@ -404,7 +404,28 @@ pub const AAA_BOUNCE: u32 = 4;
 pub const AAA_AERIAL: u32 = 8;
 pub const AAA_DETAIL: u32 = 16;
 pub const AAA_SKYLINE_FIELD: u32 = 32;
-pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD;
+/// (`--shade-fill`, with `AAA_BRDF`) the shaded surfaces' "azure skylight" fill and
+/// cool multiply by day (look_light.wgsl, fill (0.78, 0.93, 1.18), multiply
+/// (0.94, 1.00, 1.09)): a tint over the physical sky and bounce terms, which a
+/// shaded street's colour measured against photographs does not have (the shade
+/// of an urban canyon is near neutral: its sunlit walls cancel the sky's blue).
+/// Its own bit so it can be measured and taken out without the facade BRDF
+/// (`--no-skyline-brdf` cleared both); in `AAA_ALL`, so a tier's frame is unchanged.
+pub const AAA_SHADE_FILL: u32 = 64;
+/// (`--night-indigo`, with `AAA_BRDF`) the night's cool skylight add on unlit
+/// facades, roofs and asphalt (look_light.wgsl); its own bit as `AAA_SHADE_FILL`.
+pub const AAA_NIGHT_INDIGO: u32 = 128;
+/// (`--leaf-tint`, with `AAA_DETAIL`) the street trees' light through their
+/// leaves tinted (0.86, 0.96, 0.38) of the leaf's colour (props_draw.wgsl
+/// `t_col`): a fixed yellow-green over the leaf's own transmittance. Its own bit
+/// so the leaves' colour can be measured without it (`AAA_DETAIL` also carries
+/// the far towers' detail); in `AAA_ALL`, so a tier's frame is unchanged.
+pub const AAA_LEAF_TINT: u32 = 256;
+/// (`--leaf-sky-wrap`, with `AAA_DETAIL`) a sky-dome term added to every street
+/// tree leaf by day (props_draw.wgsl `sky_wrap`, 0.2 of the dome x the leaf's
+/// colour x AO squared), over the leaf's own sky light; its own bit as `AAA_LEAF_TINT`.
+pub const AAA_LEAF_SKY_WRAP: u32 = 512;
+pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_SHADE_FILL | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
 
 /// `--foliage-light`: leaves and palm fronds pass light through (props_draw.wgsl
 /// `pr_foliage`, hlod_trees.wgsl `ft_foliage`).
@@ -1590,6 +1611,10 @@ impl ShaderFeatures {
                 ("SF_AAA_DETAIL", self.aaa_buildings & AAA_DETAIL != 0),
                 ("SF_PALM", self.nature & NATURE_PALM != 0),
                 ("SF_AAA_SKYLINE_FIELD", self.aaa_buildings & AAA_SKYLINE_FIELD != 0),
+                ("SF_AAA_SHADE_FILL", self.aaa_buildings & AAA_SHADE_FILL != 0),
+                ("SF_AAA_NIGHT_INDIGO", self.aaa_buildings & AAA_NIGHT_INDIGO != 0),
+                ("SF_AAA_LEAF_TINT", self.aaa_buildings & AAA_LEAF_TINT != 0),
+                ("SF_AAA_LEAF_SKY_WRAP", self.aaa_buildings & AAA_LEAF_SKY_WRAP != 0),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))

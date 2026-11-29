@@ -2241,13 +2241,15 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let sh = lk_shadow(in.world, n) * select(1.0, sky_cloud_transmittance(in.world), SF_VOL_CLOUDS && sky_vol_clouds_on(skyu.cirrus));
         let vd = dot(in.world - look.cam_pos.xyz, look.cam_fwd.xyz);
         let fog = select(lk_smooth(look.fog.x, look.fog.y, vd), lk_fog_out, SF_AAA_DETAIL);
-        let t_col = select(s.albedo, s.albedo * vec3<f32>(0.86, 0.96, 0.38), SF_AAA_DETAIL);
+        // (`--leaf-tint`, `SF_AAA_LEAF_TINT`; look.rs `AAA_LEAF_TINT`)
+        let t_col = select(s.albedo, s.albedo * vec3<f32>(0.86, 0.96, 0.38), SF_AAA_DETAIL && SF_AAA_LEAF_TINT);
         let trans = look.key.xyz * t_col * (through * 0.35 + lobe * 0.6) * sh / LK_PI;
         c = vec4<f32>(c.rgb + trans * (1.0 - fog), c.a);
     }
 // sf:end
 // sf:AAA_DETAIL+
-    if ((m.flags & PR_LEAF) != 0u) {
+    // (`--leaf-sky-wrap`, `SF_AAA_LEAF_SKY_WRAP`; look.rs `AAA_LEAF_SKY_WRAP`)
+    if (SF_AAA_LEAF_SKY_WRAP && (m.flags & PR_LEAF) != 0u) {
         // Gentle sky-dome porous-canopy scatter weighted by canopy occlusion (`s.ao`,
         // zero direct sun leak into shaded canyons so `04`/`05a` stay grounded deep olive-green).
         let day_f = smoothstep(-0.04, 0.08, look.sun.y);

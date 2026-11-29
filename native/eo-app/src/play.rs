@@ -461,7 +461,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--low-camera" | "--default-camera" => {}
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {} // main's `roofs_flags`
-            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" => {} // main's `roofs_flags`
+            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // main's `roofs_flags`
             "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // main's `roofs_flags` (eo_street::ground, mesh, plan, seams)
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
@@ -572,6 +572,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-camera-resolve" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_RESOLVE,
             "--camera-print" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_PRINT,
             "--no-camera-print" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_PRINT,
+            "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
+            "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             "--crowd" => g.crowd = Some(true),
             "--no-crowd" => g.crowd = Some(false),
             "--people-shading" => g.people_shading = Some(true),
@@ -833,7 +835,9 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
                 cb |= bit;
             }
         }
-        a.look.sky.cam_bits = cb;
+        // the opt-in camera bits are not the play look's: kept as the line set them
+        // (`--camera-hue` was cleared here, so a play-look shot never drew it).
+        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_HUE);
     }
 }
 

@@ -58,6 +58,19 @@ fn play_look_keeps_each_kill_switch() {
     assert_eq!(off.look.nature | eo_render::look::NATURE_FOLIAGE, on.look.nature, "only the switched-off bit changes");
 }
 
+/// An opt-in camera bit given on the line survives the play look's camera defaults
+/// (`--camera-hue` was cleared by them: the hue curve never drew in a play-look shot).
+#[test]
+fn play_look_keeps_opt_in_camera_bits() {
+    let hue = eo_render::cine_post::CAM_BIT_HUE;
+    assert_eq!(play(&[]).0.look.sky.cam_bits & hue, 0, "off unless asked");
+    assert_ne!(play(&["--camera-hue"]).0.look.sky.cam_bits & hue, 0, "--play --camera-hue");
+    assert_ne!(main_parse(&["--play-look", "--camera-hue"]).look.sky.cam_bits & hue, 0, "--shots --play-look --camera-hue");
+    assert_eq!(main_parse(&["--play-look", "--camera-hue", "--no-camera-hue"]).look.sky.cam_bits & hue, 0, "the last wins");
+    // the play look's own bits are untouched by it
+    assert_eq!(main_parse(&["--play-look", "--camera-hue"]).look.sky.cam_bits & !hue, play(&[]).0.look.sky.cam_bits);
+}
+
 #[test]
 fn play_look_applies_to_play_bench() {
     let (p, g) = play(&[]);

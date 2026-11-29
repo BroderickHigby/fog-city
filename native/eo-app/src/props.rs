@@ -644,6 +644,8 @@ impl PropsRuntime {
                         overhead: overhead_js.as_ref(),
                         stand_ins: p2.stand_ins,
                         tree_crowns,
+                        // `--species-lod` (main's `roofs_flags`): each species' own window and far forms.
+                        species_lod: eo_props::eztree::species_lod_enabled(),
                         boats: bodies.as_deref(),
                         luminaires: p2.luminaires,
                         sign_models: sign_models.as_ref(),

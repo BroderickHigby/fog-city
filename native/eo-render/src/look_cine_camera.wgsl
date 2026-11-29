@@ -89,6 +89,61 @@ fn cam_gamut(c0: vec3<f32>) -> vec3<f32> {
     return clamp(vec3<f32>(l) + (c - vec3<f32>(l)) * k, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+/// Linear sRGB -> Oklab (cine_post.rs `oklab`).
+fn cam_oklab(c: vec3<f32>) -> vec3<f32> {
+    let x = max(c, vec3<f32>(0.0));
+    let lms = vec3<f32>(
+        dot(x, vec3<f32>(0.4122214708, 0.5363325363, 0.0514459929)),
+        dot(x, vec3<f32>(0.2119034982, 0.6806995451, 0.1073969566)),
+        dot(x, vec3<f32>(0.0883024619, 0.2817188376, 0.6299787005)),
+    );
+    let q = pow(lms, vec3<f32>(1.0 / 3.0));
+    return vec3<f32>(
+        dot(q, vec3<f32>(0.2104542553, 0.7936177850, -0.0040720468)),
+        dot(q, vec3<f32>(1.9779984951, -2.4285922050, 0.4505937099)),
+        dot(q, vec3<f32>(0.0259040371, 0.7827717662, -0.8086757660)),
+    );
+}
+
+/// Oklab -> linear sRGB (cine_post.rs `oklab_inv`).
+fn cam_oklab_inv(c: vec3<f32>) -> vec3<f32> {
+    let q = vec3<f32>(
+        dot(c, vec3<f32>(1.0, 0.3963377774, 0.2158037573)),
+        dot(c, vec3<f32>(1.0, -0.1055613458, -0.0638541728)),
+        dot(c, vec3<f32>(1.0, -0.0894841775, -1.2914855480)),
+    );
+    let lms = q * q * q;
+    return vec3<f32>(
+        dot(lms, vec3<f32>(4.0767416621, -3.3077115913, 0.2309699292)),
+        dot(lms, vec3<f32>(-1.2684380046, 2.6097574011, -0.3413193965)),
+        dot(lms, vec3<f32>(-0.0041960863, -0.7034186147, 1.7076147010)),
+    );
+}
+
+/// (`--camera-hue`, `SF_CAM_HUE`; CPU reference cine_post.rs `hue_tone`) the
+/// filmic curve on the luminance alone: a grey of the colour's luminance through
+/// `cam_agx` (so greys land where they did), the colour scaled by the display
+/// over the scene luminance (its chromaticity kept: the per-channel curve
+/// multiplied a shade's log chroma by about 1.8 two stops under grey), over
+/// `CAM_HUE_EV.x` EV its Oklab chroma faded to none at `.y` (its hue kept), then
+/// the display gamut's soft edge (`cam_gamut`), never a channel clipped alone.
+fn cam_hue_tone(x0: vec3<f32>) -> vec3<f32> {
+    let x = max(x0, vec3<f32>(0.0));
+    let y = dot(x, CAM_LW);
+    if (!(y > 1e-10)) {
+        return vec3<f32>(0.0);
+    }
+    let yd = dot(cam_agx(vec3<f32>(y)), CAM_LW);
+    var d = x * (yd / y);
+    let ev = log2(y / 0.18);
+    if (ev > CAM_HUE_EV.x) {
+        let k = 1.0 - smoothstep(CAM_HUE_EV.x, CAM_HUE_EV.y, ev);
+        let lab = cam_oklab(d);
+        d = cam_oklab_inv(vec3<f32>(lab.x, lab.yz * k));
+    }
+    return cam_gamut(d);
+}
+
 /// The local exposure's gain at a pixel of log2 luminance `lx` (exposed by the
 /// hour's exposure, the grid's units). The base luminance round it (the
 /// bilateral grid sliced at its own luminance, blended with the wider blur of
@@ -420,7 +475,13 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     if (SF_CAM_FLARE) {
         x = x + cam_spikes(pos, dims) * wbg;
     }
-    var d = to_srgb(cam_agx(x));
+    // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
+    var d: vec3<f32>;
+    if (SF_CAM_HUE) {
+        d = to_srgb(cam_hue_tone(x));
+    } else {
+        d = to_srgb(cam_agx(x));
+    }
     // the hour's grade (cine_post.rs bakes the camera's keys when the model is on).
     d = textureSampleLevel(cine_lut, cine_samp, d * cine.grade.y + vec3<f32>(cine.grade.z), 0.0).rgb;
     // (`--camera-tone`) the table is open at the top: its colour brought into the display's

@@ -523,9 +523,22 @@ impl Switches {
             | "--skyline-bounce" | "--no-skyline-bounce"
             | "--skyline-aerial" | "--no-skyline-aerial"
             | "--skyline-detail" | "--no-skyline-detail"
-            | "--skyline-field" | "--no-skyline-field" => {
+            | "--skyline-field" | "--no-skyline-field"
+            | "--shade-fill" | "--no-shade-fill"
+            | "--night-indigo" | "--no-night-indigo"
+            | "--leaf-tint" | "--no-leaf-tint"
+            | "--leaf-sky-wrap" | "--no-leaf-sky-wrap" => {
                 let (bit, on) = match flag {
-                    "--skyline-brdf" => (eo_render::look::AAA_BRDF, true),
+                    "--leaf-tint" => (eo_render::look::AAA_LEAF_TINT, true),
+                    "--no-leaf-tint" => (eo_render::look::AAA_LEAF_TINT, false),
+                    "--leaf-sky-wrap" => (eo_render::look::AAA_LEAF_SKY_WRAP, true),
+                    "--no-leaf-sky-wrap" => (eo_render::look::AAA_LEAF_SKY_WRAP, false),
+                    "--shade-fill" => (eo_render::look::AAA_SHADE_FILL, true),
+                    "--no-shade-fill" => (eo_render::look::AAA_SHADE_FILL, false),
+                    "--night-indigo" => (eo_render::look::AAA_NIGHT_INDIGO, true),
+                    "--no-night-indigo" => (eo_render::look::AAA_NIGHT_INDIGO, false),
+                    // (the shade fill and the night indigo were part of the BRDF's block: with it, as before)
+                    "--skyline-brdf" => (eo_render::look::AAA_BRDF | eo_render::look::AAA_SHADE_FILL | eo_render::look::AAA_NIGHT_INDIGO, true),
                     "--no-skyline-brdf" => (eo_render::look::AAA_BRDF, false),
                     "--building-clouds" => (eo_render::look::AAA_CLOUD_REFL, true),
                     "--no-building-clouds" => (eo_render::look::AAA_CLOUD_REFL, false),
@@ -533,7 +546,8 @@ impl Switches {
                     "--no-skyline-bounce" => (eo_render::look::AAA_BOUNCE, false),
                     "--skyline-aerial" => (eo_render::look::AAA_AERIAL, true),
                     "--no-skyline-aerial" => (eo_render::look::AAA_AERIAL, false),
-                    "--skyline-detail" => (eo_render::look::AAA_DETAIL, true),
+                    // (the leaves' tint and sky wrap were part of the detail's blocks: with it, as before)
+                    "--skyline-detail" => (eo_render::look::AAA_DETAIL | eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP, true),
                     "--no-skyline-detail" => (eo_render::look::AAA_DETAIL, false),
                     "--skyline-field" => (eo_render::look::AAA_SKYLINE_FIELD, true),
                     _ => (eo_render::look::AAA_SKYLINE_FIELD, false),
@@ -1432,9 +1446,14 @@ mod tests {
             (&["--aaa-buildings", "--quality", "low"], AAA_ALL),
             (&["--quality", "high", "--no-skyline-aerial"], AAA_ALL & !AAA_AERIAL),
             (&["--no-building-clouds", "--quality", "high"], AAA_ALL & !AAA_CLOUD_REFL),
-            (&["--skyline-brdf", "--skyline-bounce"], AAA_BRDF | AAA_BOUNCE),
+            (&["--skyline-brdf", "--skyline-bounce"], AAA_BRDF | eo_render::look::AAA_SHADE_FILL | eo_render::look::AAA_NIGHT_INDIGO | AAA_BOUNCE),
             (&["--aaa-buildings", "--no-skyline-detail"], AAA_ALL & !AAA_DETAIL),
             (&["--quality", "high", "--no-skyline-field"], AAA_ALL & !AAA_SKYLINE_FIELD),
+            (&["--quality", "high", "--no-shade-fill"], AAA_ALL & !eo_render::look::AAA_SHADE_FILL),
+            (&["--no-night-indigo", "--quality", "hyper"], AAA_ALL & !eo_render::look::AAA_NIGHT_INDIGO),
+            (&["--quality", "high", "--no-leaf-tint", "--no-leaf-sky-wrap"], AAA_ALL & !(eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP)),
+            (&["--skyline-detail"], AAA_DETAIL | eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP),
+            (&["--skyline-brdf", "--no-shade-fill"], AAA_BRDF | eo_render::look::AAA_NIGHT_INDIGO),
         ] {
             let a = parse(line);
             assert_eq!(a.look.aaa_buildings, want, "{line:?}");

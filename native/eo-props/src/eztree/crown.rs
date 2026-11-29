@@ -28,6 +28,15 @@ pub fn tree_crowns_enabled() -> bool {
     std::env::var("EO_TREE_CROWNS").is_ok_and(|v| v == "on" || v == "1")
 }
 
+/// `--species-lod` sets `EO_SPECIES_LOD=on` (eo-app main.rs `roofs_flags`): each
+/// street species' window and far forms are its own (eo-render props_lib2.rs).
+/// Off, every species past the near ring (70 m) and in every shadow cascade is
+/// the export's silhouette 0, street-ash: the export's silhouette tables are
+/// empty, so `street_tree_silhouette_for` returns 0 for all of them.
+pub fn species_lod_enabled() -> bool {
+    std::env::var("EO_SPECIES_LOD").is_ok_and(|v| v == "on" || v == "1")
+}
+
 /// `EzMesh::part` of a crown-core vertex.
 pub const PART_CORE: u8 = 2;
 
