@@ -1352,6 +1352,14 @@ impl ModelRuntime {
         self.stale_models + self.kit.as_ref().map(|k| k.stale_resident).unwrap_or(0)
     }
 
+    /// Work a pump does a slice at a time on the render thread is left: the
+    /// upload queue, the far layer's writes, the distant trees' list, stale kit
+    /// packs and models to evict (bench.rs `settle_p` pumps fast while it is,
+    /// a pump a frame while only worker threads are busy).
+    pub fn pump_bound(&self) -> bool {
+        self.uploads.pending() > 0 || self.stale() > 0 || self.hlod_trees == 2 || self.hlod.as_ref().is_some_and(|h| h.uploading())
+    }
+
     /// Models, maps and every kit pack wanted around the camera resident.
     pub fn settled(&self) -> bool {
         self.done() && self.uploads.pending() == 0 && self.kit.as_ref().map(|k| k.settled()).unwrap_or(true) && self.street.as_ref().map(|s| s.settled()).unwrap_or(true)

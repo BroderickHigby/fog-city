@@ -845,6 +845,12 @@ impl PropsRuntime {
                 && self.rings.iter().all(|r| r.outbox.is_empty() && r.pending.lock().unwrap().is_empty() && r.slots.values().all(|s| matches!(s, Slot::Resident { .. }))))
     }
 
+    /// Resident tiles no longer wanted are still being evicted, a few a pump
+    /// (`ModelRuntime::pump_bound`'s counterpart).
+    pub fn pump_bound(&self) -> bool {
+        self.on && self.evicting
+    }
+
     /// Once a frame on the render thread, before `Renderer::update`.
     /// `sim_time`: the simulation clock the signal controllers run on (None: own clock).
     pub fn pump(&mut self, ctx: &GpuContext, renderer: &Renderer, uploads: &mut UploadQueue, eye: Vec3, sim_time: Option<f64>, dt: f64) {

@@ -235,6 +235,9 @@ pub struct PerfArgs {
     /// today's arena sizes even with view detail on (`--full-arenas`;
     /// with it on the arenas are sized from its measured peaks, models.rs `VD_*`).
     pub full_arenas: bool,
+    /// a capture's or bench's settle pumps once a frame while it only waits on
+    /// worker threads (bench.rs `settle_p`; `--no-settle-pace`: every millisecond, as before).
+    pub settle_pace: bool,
 }
 
 /// the drive's camera moves at 60 km/h of wall time so the streamers
@@ -270,6 +273,7 @@ impl Default for PerfArgs {
             view_detail: eo_render::view_detail::ViewDetailConfig::on(),
             stream_all_paths: false,
             full_arenas: false,
+            settle_pace: true,
         }
     }
 }
@@ -1004,6 +1008,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-occlusion" => a.perf.occlusion = false,
             "--occlusion-check" => a.perf.occlusion_check = true,
             "--no-thread-priority" => a.perf.thread_priority = false,
+            "--no-settle-pace" => a.perf.settle_pace = false,
             "--worst-frames" => a.perf.worst_frames = val()?.parse()?,
             "--check-max" => a.perf.check_max = true,
             "--no-upload-ring" => a.perf.upload_ring = false,

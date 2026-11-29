@@ -1468,6 +1468,11 @@ impl HlodRuntime {
             && self.dstate.iter().all(|s| matches!(s, DState::Resident | DState::Failed | DState::Idle))
     }
 
+    /// Arrived cells or districts are still being written to the GPU (a slice an `update`).
+    pub fn uploading(&self) -> bool {
+        !self.uploads.is_empty()
+    }
+
     /// Why `settled` is false (for a settle that timed out).
     pub fn unsettled(&self) -> String {
         let count = |s: DState| self.dstate.iter().filter(|&&d| d == s).count();
