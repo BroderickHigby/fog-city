@@ -81,6 +81,7 @@ pub struct PlayGlobals {
     play_street_defaults: bool,
     play_facade_defaults: bool,
     yard_detail: Option<bool>,
+    species_lod: Option<bool>,
     road_wear: Option<bool>,
     pavement_age: Option<bool>,
     street_tapers: Option<bool>,
@@ -120,6 +121,10 @@ impl PlayGlobals {
             // SAFETY: called in play::intercept, or in main.rs right after parse_args for
             // `--play-look`, before window::run / bench spawns any worker threads.
             unsafe { std::env::set_var("EO_YARD_DETAIL", if v { "on" } else { "off" }) };
+        }
+        if let Some(v) = self.species_lod {
+            // SAFETY: as above (eo-props `eztree::species_lod_enabled` reads it).
+            unsafe { std::env::set_var("EO_SPECIES_LOD", if v { "on" } else { "off" }) };
         }
         if let Some(v) = self.road_wear { crate::models::set_play_road_wear(v); }
         if let Some(v) = self.pavement_age { crate::models::set_play_pavement_age(v); }
@@ -742,6 +747,13 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
     a.props2.tree_keep = want("--tree-keep", "--no-tree-keep");
     a.props2.tree_sizes = want("--tree-sizes", "--no-tree-sizes");
     a.props2.tree_species = want("--tree-species", "--no-tree-species");
+    // Vegetation V1/V2: each street species' own distant forms (`--species-lod`), the SF
+    // species table's street forms, and the cited size corrections and young-tree sizing
+    // (`--allometry-fix`, `--young-trees`, read with `--tree-sizes`). Each its own switch.
+    g.species_lod = Some(want("--species-lod", "--no-species-lod"));
+    a.props2.species_table = want("--species-table", "--no-species-table");
+    a.props2.allometry_fix = want("--allometry-fix", "--no-allometry-fix");
+    a.props2.young_trees = want("--young-trees", "--no-young-trees");
     g.road_wear = Some(want("--road-wear", "--no-road-wear"));
     g.pavement_age = Some(want("--pavement-age", "--no-pavement-age"));
     g.street_tapers = Some(want("--street-tapers", "--no-street-tapers"));

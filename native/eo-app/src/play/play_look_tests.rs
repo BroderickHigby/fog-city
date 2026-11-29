@@ -113,3 +113,60 @@ fn every_play_look_switch_parses_with_play_look() {
         assert!(parse_full(&raw(&["--play", name])).is_ok(), "--play refuses {name}");
     }
 }
+
+/// The vegetation switches (`--species-lod`, `--species-table`, `--allometry-fix`,
+/// `--young-trees`) as `(species_lod, species_table, allometry_fix, young_trees)`.
+fn vegetation(a: &Args, g: &PlayGlobals) -> (Option<bool>, bool, bool, bool) {
+    (g.species_lod, a.props2.species_table, a.props2.allometry_fix, a.props2.young_trees)
+}
+
+/// The street trees' species forms and size corrections are on in the play look, in
+/// `--play` and `--play-look` alike, and stay off without it.
+#[test]
+fn play_look_turns_the_vegetation_switches_on() {
+    let (p, g) = play(&[]);
+    assert_eq!(vegetation(&p, &g), (Some(true), true, true, true), "--play");
+    assert!(p.props2.tree_sizes, "the size corrections are read with --tree-sizes");
+    let m = main_parse(&["--play-look"]);
+    assert_eq!(vegetation(&m, m.play_globals.as_ref().unwrap()), (Some(true), true, true, true), "--play-look");
+    // without the play look: off, and no species-lod global to apply
+    let plain = main_parse(&[]);
+    assert!(plain.play_globals.is_none());
+    assert!(!plain.props2.species_table && !plain.props2.allometry_fix && !plain.props2.young_trees);
+    let (b, _, bg) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert_eq!(vegetation(&b, &bg), (None, false, false, false), "--play --bench alone keeps its old defaults");
+}
+
+/// Each vegetation `--no-` switch clears its own field and nothing else, in both entries.
+#[test]
+fn play_look_vegetation_kill_switches_clear_only_their_own() {
+    let cases: [(&str, (Option<bool>, bool, bool, bool)); 4] = [
+        ("--no-species-lod", (Some(false), true, true, true)),
+        ("--no-species-table", (Some(true), false, true, true)),
+        ("--no-allometry-fix", (Some(true), true, false, true)),
+        ("--no-young-trees", (Some(true), true, true, false)),
+    ];
+    let (on, on_g) = play(&[]);
+    for (flag, want) in cases {
+        let (p, g) = play(&[flag]);
+        assert_eq!(vegetation(&p, &g), want, "--play {flag}");
+        let m = main_parse(&["--play-look", flag]);
+        let mg = m.play_globals.clone().unwrap();
+        assert_eq!(vegetation(&m, &mg), want, "--play-look {flag}");
+        assert_same_frame(&p, &g, &m, flag);
+        // everything else in the frame is the play look's
+        let mut back = p.props2;
+        back.species_table = on.props2.species_table;
+        back.allometry_fix = on.props2.allometry_fix;
+        back.young_trees = on.props2.young_trees;
+        assert_eq!(format!("{back:?}"), format!("{:?}", on.props2), "--play {flag}: props2 otherwise unchanged");
+        assert_eq!(PlayGlobals { species_lod: on_g.species_lod, ..g }, on_g, "--play {flag}: globals otherwise unchanged");
+        assert_eq!(format!("{:?}", p.look), format!("{:?}", on.look), "--play {flag}: look unchanged");
+    }
+    // the last of a pair wins
+    let (p, g) = play(&["--no-species-table", "--species-table", "--species-lod", "--no-species-lod"]);
+    assert_eq!(vegetation(&p, &g), (Some(false), true, true, true));
+    // the --tree-* switches leave them alone
+    let (p, g) = play(&["--no-tree-sizes", "--no-tree-species"]);
+    assert_eq!(vegetation(&p, &g), (Some(true), true, true, true));
+}
