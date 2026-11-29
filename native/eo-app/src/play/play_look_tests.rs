@@ -178,3 +178,30 @@ fn play_look_vegetation_kill_switches_clear_only_their_own() {
     let (p, g) = play(&["--no-tree-sizes", "--no-tree-species"]);
     assert_eq!(vegetation(&p, &g), (Some(true), true, true, true));
 }
+
+/// `--arbor` and `--leaf-pbr` are the play look's (on in `--play` and in a `--play-look` shot,
+/// off in every other run unless given); each `--no-` form turns its feature off there, the last
+/// form on the line wins, and the frame's digest follows them.
+#[test]
+fn play_look_turns_the_arbor_switches_on() {
+    let (p, g) = play(&[]);
+    assert!(p.props2.arbor && p.props2.leaf_pbr, "--play draws the arbor trees and the leaf pipeline");
+    let m = main_parse(&["--play-look"]);
+    assert!(m.props2.arbor && m.props2.leaf_pbr, "a --play-look shot too");
+    assert_same_frame(&p, &g, &m, "the play look");
+    let plain = main_parse(&[]);
+    assert!(!plain.props2.arbor && !plain.props2.leaf_pbr, "off outside the play look");
+    let off = main_parse(&["--play-look", "--no-arbor", "--no-leaf-pbr"]);
+    assert!(!off.props2.arbor && !off.props2.leaf_pbr, "the kill switches");
+    assert!(!main_parse(&["--play-look", "--no-leaf-pbr"]).props2.leaf_pbr && main_parse(&["--play-look", "--no-leaf-pbr"]).props2.arbor, "one without the other");
+    assert!(main_parse(&["--play-look", "--no-arbor", "--arbor"]).props2.arbor, "the last wins");
+    let (q, h) = play(&["--no-arbor", "--no-leaf-pbr"]);
+    assert_same_frame(&q, &h, &off, "--play --no-arbor --no-leaf-pbr");
+    let digest = crate::bench::shots::look_digest;
+    assert_ne!(digest(&m), digest(&off), "the digest follows them");
+    // everything else in the play look stays as it was
+    let mut back = off.clone();
+    back.props2.arbor = true;
+    back.props2.leaf_pbr = true;
+    assert_eq!(digest(&back), digest(&m));
+}

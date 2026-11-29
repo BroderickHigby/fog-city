@@ -42,6 +42,8 @@ pub mod yard_items;
 pub mod yard_backs;
 /// The Golden Gate's coastal trees, scrub, grass, wildflowers and hill rock (render ids from `VEG_BASE`).
 pub mod vegetation_models;
+/// (`--arbor`) the arbor street trees (render ids from `ARBOR_BASE`, the library's last meshes).
+pub mod arbor_models;
 
 /// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
 pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
@@ -180,6 +182,14 @@ pub struct LibExtras<'a> {
     /// as the poles and the heads they carry (`SIGNAL_POLE_LOD`); off, to the hardware's
     /// `SIGNAL_HARDWARE_LOD` as before. `PropLibrary::key_with` hashes it only when on.
     pub rising_arm_far: bool,
+    /// (eo-app `--arbor`) the arbor street trees (`arbor_models`): render models
+    /// `ARBOR_BASE + slot`, the library's last meshes. None (the default): no such models, the
+    /// library as before; `PropLibrary::key_with` hashes them only when given.
+    pub arbor: Option<&'a eo_props::arbor::ArborLibrary>,
+    /// (eo-app `--leaf-pbr`, with `arbor`) the arbor leaves' materials carry their optics and
+    /// their alpha-tested parts draw in the leaf pipeline (props.rs, props_leaf_pbr.wgsl). Off
+    /// (the default): the regular cut-out pipeline; the key hashes it only when on.
+    pub leaf_pbr: bool,
 }
 
 /// What `cook_extras` reports back to the library.
