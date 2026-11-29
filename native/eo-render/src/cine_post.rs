@@ -341,9 +341,6 @@ pub const CAM_BIT_HUE: u32 = 128;
 /// hour's exposure. Off: the model's key and lift, as before.
 pub const CAM_BIT_METER: u32 = 256;
 pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER;
-/// The camera bits a play look keeps as the command line set them (opt-in, not
-/// the play look's own: eo-app play.rs `play_look_defaults_with`).
-pub const CAM_BITS_OPT_IN: u32 = CAM_BIT_HUE | CAM_BIT_METER;
 /// (`--photo-meter`) where the day meter's window lands, EV over middle grey
 /// (INFERRED from the photo library above; `EO_CAM_METER_EV` overrides it for a sweep).
 pub const CAM_PHOTO_METER_EV: f64 = 0.5;
