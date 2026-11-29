@@ -30,6 +30,7 @@ pub mod corridor;
 pub mod geom;
 pub mod grid;
 pub mod import_js;
+pub mod incidents;
 pub mod native;
 pub mod network;
 pub mod output;
