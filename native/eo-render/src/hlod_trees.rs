@@ -61,6 +61,47 @@ pub struct FarTree {
 pub const SPECIES_FORM_MASK: u32 = 15;
 pub const SPECIES_BAKED: u32 = 16;
 pub const SPECIES_MODEL_SHIFT: u32 = 8;
+/// (`--tree-impostors`) the tree draws as its impostor (tree_impostors.rs), its form's layer
+/// from `IMPOSTOR_SHIFT` up (12 bits), its `seed` the yaw, tint jitter and depth over width
+/// (`FarTree::impostor`), its height and crown the drawn top and reach (m). The card
+/// shader leaves it out once the impostors draw (hlod_trees.wgsl `ti:`).
+pub const SPECIES_IMPOSTOR: u32 = 32;
+pub const IMPOSTOR_SHIFT: u32 = 16;
+
+impl FarTree {
+    /// (`--tree-impostors`) A tree drawn as form `layer`'s impostor at its foot `pos`, turned
+    /// `yaw` (the props' sense), its model scaled by `scale`; `dims` the form's top and reach
+    /// (m at scale 1, `impostor_bake::form_dims`); `jitter` the leaf pipeline's tint jitter
+    /// (-1..1); `tint` the card's (drawn while the impostors are not yet up).
+    pub fn impostor(pos: [f32; 3], yaw: f32, scale: [f32; 3], layer: u32, dims: [f32; 2], jitter: f32, tint: u32) -> FarTree {
+        let s = scale[0].max(scale[2]).max(1e-3);
+        let ratio = (scale[2] / scale[0].max(1e-3)).clamp(0.7072, 1.4142);
+        let code = (((ratio.log2() + 0.5) * 255.0).round() as u32).min(255);
+        let turns = (yaw / std::f32::consts::TAU).rem_euclid(1.0);
+        let yaw16 = ((turns * 65536.0).round() as u32) & 0xffff;
+        let j = ((jitter.clamp(-1.0, 1.0) + 1.0) * 127.5).round() as u32;
+        FarTree { pos, height: scale[1] * dims[0], crown: s * dims[1], tint, seed: yaw16 | (j << 16) | (code << 24), species: SPECIES_IMPOSTOR | ((layer & 0xfff) << IMPOSTOR_SHIFT) }
+    }
+
+    /// (`--tree-impostors`) A list tree the near tier does not draw (the walk refused it):
+    /// nothing, as card or impostor.
+    pub fn hidden(pos: [f32; 3]) -> FarTree {
+        FarTree { pos, height: 0.0, crown: 0.0, tint: 0, seed: 0, species: SPECIES_IMPOSTOR }
+    }
+
+    /// (`--tree-impostors`) A tree of the round park crown (a ground cover park tree by its park
+    /// model, a measured tree: the near tier draws them as street species' models, which leave the
+    /// camera at their mid level's end too) as its form's impostor at its card's size, its yaw
+    /// from its seed (the near tier's own replaces it: `FarTrees::patch`); None for the other
+    /// forms, the baked canopy and a tagged tree.
+    pub fn park_impostor(&self, layout: crate::impostor_bake::Layout) -> Option<FarTree> {
+        if self.species & (SPECIES_FORM_MASK | SPECIES_BAKED | SPECIES_IMPOSTOR) != 0 {
+            return None;
+        }
+        let layer = layout.park(self.species >> SPECIES_MODEL_SHIFT)?;
+        Some(FarTree { species: SPECIES_IMPOSTOR | (layer << IMPOSTOR_SHIFT), seed: (self.seed & 0xffff) | (128 << 16) | (128 << 24), ..*self })
+    }
+}
 
 /// (`--crown-light`, hlod_trees.wgsl `ft_leaf_r`) A crown's leaf reflectance:
 /// its luminance held in a measured leaf's range (LOPEX93 broadleaf and
@@ -93,6 +134,13 @@ pub const FAR_PALM: u32 = 7;
 /// where the survey gives no crown (its 2.2 m default drew half-size crowns).
 pub const FAR_PALM_REACH: f32 = 0.44;
 
+/// List tree `i`'s card tint and seed (`street_trees_with`).
+pub fn street_tree_tint(i: usize, palm: bool) -> (u32, u32) {
+    let h = hash(i as u32 ^ 0x51ed);
+    let g = 70 + (h % 30) as u8;
+    (if palm { rgb(78, 96, 52) } else { rgb(52 + (h >> 8) as u8 % 16, g + 20, 40 + (h >> 16) as u8 % 14) }, h)
+}
+
 /// The street trees of the survey on the ground `ground` gives.
 pub fn street_trees(js: &eo_props::JsProps, ground: &dyn Fn(f64, f64) -> f64) -> Vec<FarTree> {
     street_trees_with(js, ground, false)
@@ -118,9 +166,7 @@ pub fn street_trees_with(js: &eo_props::JsProps, ground: &dyn Fn(f64, f64) -> f6
         let height = if height > 1.0 { height } else { dh };
         let crown = if crown > 0.5 { (crown * 0.5).min(height * 0.6) } else { dc };
         let crown = if palms && form == "palm" { crown.max(FAR_PALM_REACH * height) } else { crown };
-        let h = hash(i as u32 ^ 0x51ed);
-        let g = 70 + (h % 30) as u8;
-        let tint = if form == "palm" { rgb(78, 96, 52) } else { rgb(52 + (h >> 8) as u8 % 16, g + 20, 40 + (h >> 16) as u8 % 14) };
+        let (tint, h) = street_tree_tint(i, form == "palm");
         let species = ((match form { "pollard" => 4, "mature" => 5, "round" => 6, _ => 0 }) << SPECIES_MODEL_SHIFT) | if palms && form == "palm" { FAR_PALM } else { 0 };
         out.push(FarTree { pos: [x as f32, ground(x, z) as f32, z as f32], height, crown, tint, seed: h, species });
     }
@@ -340,6 +386,9 @@ pub struct TreeBlock {
 pub struct FarTreeList {
     pub trees: Vec<FarTree>,
     pub blocks: Vec<TreeBlock>,
+    /// (`--tree-impostors`) each tree's index in the street tree list (`u32::MAX`: not a list
+    /// tree), by which `FarTrees::patch` finds it; empty without (`into_blocks`).
+    pub street_ids: Vec<u32>,
     canopy: std::collections::VecDeque<cove_canopy::Level>,
 }
 
@@ -363,15 +412,28 @@ impl FarTreeList {
 /// Orders the trees by `BLOCK_M` block and makes the block table (on the
 /// gathering thread, not the render thread). A block's box holds every card
 /// of its trees: the crown's half width round the trunk, from its base to its top.
-pub fn into_blocks(mut trees: Vec<FarTree>) -> FarTreeList {
-    trees.truncate(CAPACITY as usize);
+pub fn into_blocks(trees: Vec<FarTree>) -> FarTreeList {
+    into_blocks_with(trees, vec![], 0.0)
+}
+
+/// `into_blocks`, each tree's street list index in `ids` (empty: none kept) kept beside it, and
+/// (`--tree-impostors`) each box grown by `pad` metres round and a fifth of its height up, for the
+/// trees `FarTrees::patch` moves or resizes to the near tier's own place and size.
+pub fn into_blocks_with(trees: Vec<FarTree>, ids: Vec<u32>, pad: f32) -> FarTreeList {
     let key = |t: &FarTree| ((t.pos[2] / BLOCK_M).floor() as i32, (t.pos[0] / BLOCK_M).floor() as i32);
-    trees.sort_by_key(key);
+    let keep = !ids.is_empty();
+    let mut pairs: Vec<(FarTree, u32)> = trees.into_iter().enumerate().map(|(i, t)| (t, ids.get(i).copied().unwrap_or(u32::MAX))).collect();
+    pairs.truncate(CAPACITY as usize);
+    pairs.sort_by_key(|p| key(&p.0));
+    let (mut trees, mut ids): (Vec<FarTree>, Vec<u32>) = pairs.into_iter().unzip();
+    if !keep {
+        ids.clear();
+    }
     let mut blocks: Vec<TreeBlock> = vec![];
     let mut last = None;
     for (i, t) in trees.iter().enumerate() {
         let k = key(t);
-        let (lo, hi) = ([t.pos[0] - t.crown, t.pos[1], t.pos[2] - t.crown], [t.pos[0] + t.crown, t.pos[1] + t.height, t.pos[2] + t.crown]);
+        let (lo, hi) = ([t.pos[0] - t.crown - pad, t.pos[1] - pad, t.pos[2] - t.crown - pad], [t.pos[0] + t.crown + pad, t.pos[1] + t.height * if pad > 0.0 { 1.2 } else { 1.0 } + pad, t.pos[2] + t.crown + pad]);
         match blocks.last_mut() {
             Some(b) if last == Some(k) => {
                 for a in 0..3 {
@@ -389,8 +451,9 @@ pub fn into_blocks(mut trees: Vec<FarTree>) -> FarTreeList {
     blocks.truncate(MAX_BLOCKS as usize);
     if let Some(b) = blocks.last() {
         trees.truncate((b.first + b.count) as usize);
+        ids.truncate(trees.len());
     }
-    FarTreeList { trees, blocks, canopy: Default::default() }
+    FarTreeList { trees, blocks, street_ids: ids, canopy: Default::default() }
 }
 
 #[repr(C)]
@@ -421,13 +484,22 @@ pub const LIST_WGSL: &str = include_str!("hlod_trees_list.wgsl");
 /// Black Point grove alone), the paths of the adapters (Metal) where a discard
 /// ends the invocation and leaves the light's screen derivatives undefined (ft_shade).
 pub fn draw_shader_source(fallback: bool, late_discard: bool) -> String {
+    draw_shader_source_with(fallback, late_discard, false)
+}
+
+/// `draw_shader_source`, and (`--tree-impostors`, `impostors`) a tree tagged `SPECIES_IMPOSTOR`
+/// left out once the impostors draw (the `ti:` block, its flag `ft_ti` at binding 4). Off: the
+/// text as before, byte for byte.
+pub fn draw_shader_source_with(fallback: bool, late_discard: bool, impostors: bool) -> String {
+    let ti = if impostors { format!("const FT_IMPOSTOR: u32 = {SPECIES_IMPOSTOR}u;\n@group(2) @binding(4) var<uniform> ft_ti: vec4<f32>;\n") } else { String::new() };
     let index = if fallback {
         "@group(2) @binding(3) var<storage, read> ft_list: array<u32>;\nfn ft_index(ii: u32) -> u32 { return ft_list[ii]; }\n"
     } else {
         "fn ft_index(ii: u32) -> u32 { return ii; }\n"
     };
+    let wgsl = crate::props::marker_select(WGSL, "ti", impostors);
     crate::look::sf_select(&format!(
-        "{}\nconst FT_VIEWS: u32 = {}u;\nconst FT_NORMALS: i32 = {};\nconst FT_FORM_MASK: u32 = {SPECIES_FORM_MASK}u;\nconst FT_BAKED: u32 = {SPECIES_BAKED}u;\nconst FT_MODEL_SHIFT: u32 = {SPECIES_MODEL_SHIFT}u;\nconst FT_LEAF_LUM: vec2<f32> = vec2<f32>({:?}, {:?});\nconst FT_LEAF_CHROMA: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});\nconst FT_LEAF_PULL: f32 = {:?};\n{WGSL}\n{index}const FT_LATE_DISCARD: bool = {late_discard};\n",
+        "{}\nconst FT_VIEWS: u32 = {}u;\nconst FT_NORMALS: i32 = {};\nconst FT_FORM_MASK: u32 = {SPECIES_FORM_MASK}u;\nconst FT_BAKED: u32 = {SPECIES_BAKED}u;\nconst FT_MODEL_SHIFT: u32 = {SPECIES_MODEL_SHIFT}u;\nconst FT_LEAF_LUM: vec2<f32> = vec2<f32>({:?}, {:?});\nconst FT_LEAF_CHROMA: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});\nconst FT_LEAF_PULL: f32 = {:?};\n{ti}{wgsl}\n{index}const FT_LATE_DISCARD: bool = {late_discard};\n",
         crate::look::city_shader_source_far(),
         cove_canopy::VIEWS,
         cove_canopy::LAYERS,
@@ -477,6 +549,35 @@ pub struct FarTrees {
     frame: std::sync::atomic::AtomicU32,
     /// The phase held (`set_phase_frozen`): every update draws the same screen door.
     phase_frozen: std::sync::atomic::AtomicBool,
+    /// (`--tree-impostors`) the impostors' pipeline (None without the switch or BC7), the card
+    /// shader's flag that they draw (`ft_ti`), the fallback's list (their group binds it), each
+    /// street list tree's slot in the buffer (`FarTreeList::street_ids`), and the patches
+    /// (`patch`) waiting for the list to be written.
+    impostors: Option<crate::tree_impostors::TreeImpostors>,
+    ti_flag: Option<wgpu::Buffer>,
+    list_buf: Option<wgpu::Buffer>,
+    slots: std::sync::Mutex<Vec<u32>>,
+    /// (`--tree-impostors`) the other tagged trees' slots by their place (`PatchKey::At`).
+    at_slots: std::sync::Mutex<std::collections::HashMap<[u32; 2], u32>>,
+    patches: std::sync::Mutex<Vec<(PatchKey, FarTree)>>,
+    /// (`--tree-impostors`) the far sun map's casters changed (the impostors came up, or the
+    /// estimates moved the trees): far_shadow.rs draws its rings again (`take_shadow_stale`).
+    shadow_stale: std::sync::atomic::AtomicBool,
+}
+
+/// (`--tree-impostors`) Which far tree a patch replaces: a street list tree by its index in the
+/// list, or another tagged tree (a park or measured tree) by its foot's x and z (f32 bits: the
+/// near tier and the far list place it from the same numbers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PatchKey {
+    Street(u32),
+    At([u32; 2]),
+}
+
+impl PatchKey {
+    pub fn at(x: f32, z: f32) -> Self {
+        PatchKey::At([x.to_bits(), z.to_bits()])
+    }
 }
 
 pub struct FarTreesInit<'a> {
@@ -493,6 +594,8 @@ pub struct FarTreesInit<'a> {
     pub fallback: bool,
     /// Place card alpha discards after lighting (for the non-compact fallback / cove-only paths).
     pub late_discard: bool,
+    /// (`--tree-impostors`, `tree_impostors::enabled`) the tagged trees as impostors.
+    pub impostors: bool,
 }
 
 impl FarTrees {
@@ -525,6 +628,7 @@ impl FarTrees {
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
         // the fallback's list of kept trees (one index each) and its one draw
         let list_buf = i.fallback.then(|| buffer("hlod-far-tree-list", CAPACITY as u64 * 4, U::STORAGE));
+        let list_buf_keep = list_buf.clone();
         let draw_buf = i.fallback.then(|| {
             use wgpu::util::DeviceExt;
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("hlod-far-tree-draw"), contents: bytemuck::cast_slice(&[6u32, 0, 0, 0]), usage: U::STORAGE | U::INDIRECT | U::COPY_DST })
@@ -542,6 +646,25 @@ impl FarTrees {
             // the fallback's list of kept trees (`draw_shader_source`'s `ft_list`)
             draw_entries.push(wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::VERTEX, ty: ro, count: None });
         }
+        // (`--tree-impostors`) the impostors' pipeline (the whole list, not the grove alone), and the
+        // card shader's flag that they draw
+        let impostors = (i.impostors && !cove_only)
+            .then(|| {
+                crate::tree_impostors::TreeImpostors::new(&crate::tree_impostors::TreeImpostorsInit {
+                    device: d,
+                    draw_bgl: i.draw_bgl,
+                    main_bgl: i.main_bgl,
+                    sample_count: i.sample_count,
+                    debug_ids: i.debug_ids,
+                    fallback: i.fallback,
+                    late_discard: i.late_discard,
+                })
+            })
+            .flatten();
+        let ti_flag = impostors.as_ref().map(|_| buffer("hlod-far-tree-impostor-flag", 16, U::UNIFORM | U::COPY_DST));
+        if ti_flag.is_some() {
+            draw_entries.push(wgpu::BindGroupLayoutEntry { binding: 4, visibility: wgpu::ShaderStages::VERTEX, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None });
+        }
         let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("hlod-far-trees-bgl"), entries: &draw_entries });
         let mut bg_entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() },
@@ -550,6 +673,9 @@ impl FarTrees {
         ];
         if let Some(l) = &list_buf {
             bg_entries.push(wgpu::BindGroupEntry { binding: 3, resource: l.as_entire_binding() });
+        }
+        if let Some(f) = &ti_flag {
+            bg_entries.push(wgpu::BindGroupEntry { binding: 4, resource: f.as_entire_binding() });
         }
         let bg = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("hlod-far-trees-bg"), layout: &bgl, entries: &bg_entries });
         // Cull: group 0 its own, group 1 the pyramid (the hzb variant), as the far cells' (hlod.rs).
@@ -594,7 +720,7 @@ impl FarTrees {
             let ph = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("hlod_tree_cull (list hzb)"), layout: Some(&lay_h), module: &lhm, entry_point: Some("tree_cull_list"), compilation_options: Default::default(), cache: None });
             (p, ph, dr)
         });
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("hlod_trees.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_shader_source(i.fallback, i.late_discard || cove_only).into()) });
+        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("hlod_trees.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_shader_source_with(i.fallback, i.late_discard || cove_only, ti_flag.is_some()).into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("hlod-far-trees-layout"), bind_group_layouts: &[Some(i.draw_bgl), Some(i.main_bgl), Some(&bgl)], immediate_size: 0 });
         let color = wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
         let ids = wgpu::ColorTargetState { format: crate::IDS_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
@@ -644,9 +770,76 @@ impl FarTrees {
             count: std::sync::atomic::AtomicU32::new(0),
             blocks: std::sync::atomic::AtomicU32::new(0),
             pending: std::sync::Mutex::new(None),
-            bytes: bytes + if i.canopy { cove_canopy::BYTES } else { 4 },
+            bytes: bytes + if i.canopy { cove_canopy::BYTES } else { 4 } + impostors.as_ref().map_or(0, |t| t.bytes + 16),
             frame: std::sync::atomic::AtomicU32::new(0),
             phase_frozen: std::sync::atomic::AtomicBool::new(false),
+            impostors,
+            ti_flag,
+            list_buf: list_buf_keep,
+            slots: Default::default(),
+            at_slots: Default::default(),
+            patches: Default::default(),
+            shadow_stale: Default::default(),
+        }
+    }
+
+    /// (`--tree-impostors`, far_shadow.rs) The tagged trees as the far sun map's casters.
+    pub fn encode_far_shadow(&self, device: &wgpu::Device, pass: &mut wgpu::RenderPass<'_>, views: &wgpu::Buffer, view_size: u64, offset: u32) {
+        if let Some(t) = &self.impostors {
+            t.encode_far_shadow(device, pass, views, view_size, offset, &self.buf, self.count());
+        }
+    }
+
+    /// (`--tree-impostors`) The impostors' pipeline, when drawn.
+    pub fn impostors(&self) -> Option<&crate::tree_impostors::TreeImpostors> {
+        self.impostors.as_ref()
+    }
+
+    /// (`--tree-impostors`) The baked set (`impostor_bake::load_or_bake`), each form's props
+    /// sphere in `fades`; written by `pump`. Returns the bytes allocated.
+    pub fn supply_impostors(&self, device: &wgpu::Device, set: crate::impostor_bake::ImpostorSet, fades: &[[f32; 4]]) -> u64 {
+        match &self.impostors {
+            Some(t) => t.supply(device, &self.buf, self.list_buf.as_ref(), set, fades),
+            None => 0,
+        }
+    }
+
+    /// (`--tree-impostors`) Trees as the near tier draws them (`FarTree::impostor`, or
+    /// `FarTree::hidden` for a list tree the walk refused), written in place of the list's own
+    /// (now, or once the list is written).
+    pub fn patch(&self, queue: &wgpu::Queue, trees: &[(PatchKey, FarTree)]) {
+        if self.impostors.is_none() || trees.is_empty() {
+            return;
+        }
+        if !self.idle() || self.count() == 0 {
+            self.patches.lock().unwrap().extend_from_slice(trees);
+            return;
+        }
+        self.write_patches(queue, trees);
+    }
+
+    /// (`--tree-impostors`) Whether the far map's tree casters changed since the last call.
+    pub fn take_shadow_stale(&self) -> bool {
+        self.shadow_stale.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn write_patches(&self, queue: &wgpu::Queue, trees: &[(PatchKey, FarTree)]) {
+        if trees.is_empty() {
+            return;
+        }
+        if trees.len() > 1000 {
+            self.shadow_stale.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let (slots, at) = (self.slots.lock().unwrap(), self.at_slots.lock().unwrap());
+        let n = self.count() as usize;
+        for (key, t) in trees {
+            let k = match key {
+                PatchKey::Street(id) => slots.get(*id as usize).copied(),
+                PatchKey::At(p) => at.get(p).copied(),
+            };
+            if let Some(k) = k.filter(|&k| (k as usize) < n) {
+                queue.write_buffer(&self.buf, k as u64 * std::mem::size_of::<FarTree>() as u64, bytemuck::bytes_of(t));
+            }
         }
     }
 
@@ -668,6 +861,26 @@ impl FarTrees {
         } else { CAPACITY };
         let n = list.trees.len().min(capacity as usize);
         let nb = list.blocks.iter().take_while(|b| (b.first + b.count) as usize <= n).count().min(MAX_BLOCKS as usize);
+        if self.impostors.is_some() {
+            // (`--tree-impostors`) each street list tree's slot, and each other tagged tree's by its place, for `patch`
+            let (mut slots, mut at) = (self.slots.lock().unwrap(), self.at_slots.lock().unwrap());
+            slots.clear();
+            at.clear();
+            for (k, t) in list.trees.iter().enumerate().take(n) {
+                match list.street_ids.get(k).copied().unwrap_or(u32::MAX) {
+                    u32::MAX if t.species & SPECIES_IMPOSTOR != 0 => {
+                        at.insert([t.pos[0].to_bits(), t.pos[2].to_bits()], k as u32);
+                    }
+                    u32::MAX => {}
+                    id => {
+                        if slots.len() <= id as usize {
+                            slots.resize(id as usize + 1, u32::MAX);
+                        }
+                        slots[id as usize] = k as u32;
+                    }
+                }
+            }
+        }
         let mut data = bytemuck::cast_slice(&list.trees[..n]).to_vec();
         data.extend_from_slice(bytemuck::cast_slice(&list.blocks[..nb]));
         *self.pending.lock().unwrap() = Some((data, 0, n as u32, nb as u32));
@@ -691,7 +904,10 @@ impl FarTrees {
         drop(uploads);
         if written != 0 { return written as u64; }
         let mut p = self.pending.lock().unwrap();
-        let Some((data, at, n, nb)) = p.as_mut() else { return 0 };
+        let Some((data, at, n, nb)) = p.as_mut() else {
+            drop(p);
+            return self.pump_impostors(queue);
+        };
         let tree_bytes = *n as usize * std::mem::size_of::<FarTree>();
         // Never across the trees / blocks boundary in one write.
         let end = if *at < tree_bytes { tree_bytes } else { data.len() };
@@ -710,6 +926,26 @@ impl FarTrees {
             *p = None;
         }
         take as u64
+    }
+
+    /// (`--tree-impostors`, every frame: the list's own pump stops once it is written) Once the
+    /// list is on the GPU, the patches that waited for it, then a frame of the impostors' layers.
+    /// Returns the bytes written.
+    pub fn pump_impostors(&self, queue: &wgpu::Queue) -> u64 {
+        let Some(t) = &self.impostors else { return 0 };
+        if !self.idle() || self.count() == 0 {
+            return 0;
+        }
+        let waiting = std::mem::take(&mut *self.patches.lock().unwrap());
+        self.write_patches(queue, &waiting);
+        let mut b = (waiting.len() * std::mem::size_of::<FarTree>()) as u64;
+        if !t.ready() {
+            b += t.pump(queue);
+            if t.ready() {
+                self.shadow_stale.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        b
     }
 
     /// No list pending (the trees are drawn, or none were supplied yet).
@@ -745,7 +981,21 @@ impl FarTrees {
         let z = if !on { 0.0 } else if self.crowns { 2.0 } else { 1.0 };
         let p = Params { range: [near, full, z, w] };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
-        let c = CullParams { planes, view_proj: view_proj.to_cols_array_2d(), cam: [eye.x, eye.y, eye.z, near], counts: [self.block_count(), self.crowns as u32, 0, 0], wide: [[0.0; 4]; 6], guard: [0.0; 4] };
+        // (`--tree-impostors`) the impostors from the street trees' hand-over (the blocks from there
+        // in 3D, a block box's nearest point), the cards told to leave the tagged trees
+        // (a block wholly nearer than that in 3D holds no tree past it by the props' measure, and the
+        // cards' own ground distance is never more than the 3D one)
+        let (mut cull_near, mut cull_3d) = (near, self.crowns);
+        if let (Some(t), Some(f)) = (&self.impostors, &self.ti_flag) {
+            t.update(queue, on, [near, full]);
+            let drawn = on && t.ready();
+            queue.write_buffer(f, 0, bytemuck::cast_slice(&[drawn as u32 as f32, 0.0, 0.0, 0.0]));
+            if drawn {
+                cull_near = cull_near.min(crate::tree_impostors::street_band()[0]);
+                cull_3d = true;
+            }
+        }
+        let c = CullParams { planes, view_proj: view_proj.to_cols_array_2d(), cam: [eye.x, eye.y, eye.z, cull_near], counts: [self.block_count(), cull_3d as u32, 0, 0], wide: [[0.0; 4]; 6], guard: [0.0; 4] };
         queue.write_buffer(&self.cull_params, 0, bytemuck::bytes_of(&c));
     }
 
@@ -839,6 +1089,15 @@ impl FarTrees {
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(2, &self.bg, &[]);
+        self.issue(pass, bound, n);
+        // (`--tree-impostors`) the tagged trees of the same blocks as impostors
+        if let Some(t) = &self.impostors {
+            t.draw(pass, |p| self.issue(p, bound, n));
+        }
+    }
+
+    /// The draws of the blocks the cull kept, with the pipeline and group set.
+    fn issue(&self, pass: &mut wgpu::RenderPass<'_>, bound: Option<u32>, n: u32) {
         if let Some((_, _, dr)) = &self.list {
             pass.draw_indirect(dr, 0); // the kept trees as one draw
             return;
@@ -866,6 +1125,86 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("fallback {fallback}, late {late}: {}", e.emit_to_string(&src)));
         }
+    }
+
+    /// (`--tree-impostors` off) the card shader is the file's text with the `ti:` block left out
+    /// and nothing added; on, the tagged trees are left to the impostors once they draw.
+    #[test]
+    fn tree_impostors_off_leaves_the_card_shader_as_it_was() {
+        let strip = |src: &str| {
+            let mut keep = true;
+            let mut out = String::new();
+            for l in src.lines() {
+                match l.trim() {
+                    "// ti:on+" => keep = false,
+                    "// ti:end" => keep = true,
+                    _ if keep => {
+                        out.push_str(l);
+                        out.push('\n');
+                    }
+                    _ => {}
+                }
+            }
+            out
+        };
+        assert_eq!(crate::props::marker_select(WGSL, "ti", false), strip(WGSL));
+        // (the features scoped to this thread: other tests set the process's own as they run; and
+        // the far trees' own part compared, past the city shader, whose landmark constants they set too)
+        let scoped = |f: &dyn Fn() -> String| crate::look::with_shader_features(crate::look::ShaderFeatures::NONE, f);
+        let own = |s: String| s[s.find("const FT_VIEWS").unwrap()..].to_string();
+        for (fallback, late) in [(false, false), (true, false), (true, true)] {
+            let off = scoped(&|| draw_shader_source_with(fallback, late, false));
+            assert_eq!(own(off.clone()), own(scoped(&|| draw_shader_source(fallback, late))));
+            assert!(!off.contains("FT_IMPOSTOR") && !off.contains("ft_ti") && !off.contains("ti:"));
+            let on = scoped(&|| draw_shader_source_with(fallback, late, true));
+            assert!(on.contains("if ((t.species & FT_IMPOSTOR) != 0u && ft_ti.x > 0.5)") && on.contains("var<uniform> ft_ti"));
+            let module = wgpu::naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&on)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap();
+        }
+    }
+
+    /// A tagged tree carries its form, yaw, size and jitter as the impostor shader reads them
+    /// (tree_impostors.wgsl `ti_yaw`, `ti_scale`), and its card box holds it.
+    #[test]
+    fn an_impostor_record_round_trips() {
+        let dims = [8.0, 3.0];
+        for (yaw, scale, jitter) in [(0.3f32, [1.1f32, 0.9, 1.15], 0.5f32), (-2.0, [0.8, 1.2, 0.75], -1.0), (7.0, [1.0, 1.0, 1.0], 0.0)] {
+            let t = FarTree::impostor([10.0, 2.0, -5.0], yaw, scale, 37, dims, jitter, 0xff00ff00);
+            assert_eq!(t.species, SPECIES_IMPOSTOR | (37 << IMPOSTOR_SHIFT));
+            assert_eq!(t.species & (SPECIES_FORM_MASK | SPECIES_BAKED), 0, "never a card form or the baked canopy");
+            let a = (t.seed & 0xffff) as f32 / 65536.0 * std::f32::consts::TAU;
+            assert!((a - yaw.rem_euclid(std::f32::consts::TAU)).abs() < 1e-3, "{a} vs {yaw}");
+            let j = ((t.seed >> 16) & 255) as f32 / 127.5 - 1.0;
+            assert!((j - jitter).abs() < 0.01);
+            let ratio = (((t.seed >> 24) & 255) as f32 / 255.0 - 0.5).exp2();
+            let s = t.crown / dims[1];
+            let (sx, sz) = if ratio >= 1.0 { (s / ratio, s) } else { (s, s * ratio) };
+            assert!((sx - scale[0]).abs() < 0.01 && (sz - scale[2]).abs() < 0.01 && (t.height / dims[0] - scale[1]).abs() < 1e-5, "{sx} {sz} vs {scale:?}");
+            assert_eq!(t.tint, 0xff00ff00, "the card's tint kept");
+        }
+        let h = FarTree::hidden([0.0; 3]);
+        assert!(h.height == 0.0 && h.crown == 0.0 && h.species & SPECIES_IMPOSTOR != 0);
+    }
+
+    #[test]
+    fn the_street_ids_follow_their_trees_through_the_blocks() {
+        let mut trees = vec![];
+        for i in 0..300u32 {
+            let (x, z) = ((i * 53 % 900) as f32 - 450.0, (i * 71 % 600) as f32 - 300.0);
+            trees.push(FarTree { pos: [x, 0.0, z], height: 8.0, crown: 2.0, tint: 0, seed: i, species: 0 });
+        }
+        let ids: Vec<u32> = (0..300).map(|i| if i % 3 == 0 { u32::MAX } else { 1000 + i }).collect();
+        let list = into_blocks_with(trees.clone(), ids.clone(), 4.0);
+        assert_eq!(list.street_ids.len(), list.trees.len());
+        for (t, &id) in list.trees.iter().zip(&list.street_ids) {
+            assert_eq!(id, ids[t.seed as usize], "a tree keeps its own index");
+        }
+        for b in &list.blocks {
+            for t in &list.trees[b.first as usize..(b.first + b.count) as usize] {
+                assert!(t.pos[0] - t.crown - 4.0 >= b.min[0] - 1e-3 && t.pos[1] + t.height * 1.2 + 4.0 <= b.max[1] + 1e-3, "the box is grown by the pad");
+            }
+        }
+        assert!(into_blocks(trees).street_ids.is_empty());
     }
 
     /// One all-wood green over the test area (class 1, the densest rule).

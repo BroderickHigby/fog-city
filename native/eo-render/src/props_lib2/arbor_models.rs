@@ -133,7 +133,10 @@ pub(crate) fn cook(out: &mut Out, repo: &std::path::Path, x: &LibExtras, m_bark:
                     shared.push((key, ids[k]));
                 }
             }
-            out.set(ARBOR_BASE + slot(t, v) as u32, ids, [TREE_NEAR_M, 200.0, 0.0, far], 3, 0.15 + WIND_PAD_M);
+            out.set(ARBOR_BASE + slot(t, v) as u32, ids, [TREE_NEAR_M, TREE_MID_END_M, 0.0, far], 3, 0.15 + WIND_PAD_M);
+            if x.tree_impostors {
+                out.camera_end(ARBOR_BASE + slot(t, v) as u32);
+            }
         }
     }
     out.sources.push(format!("arbor street trees: {} models, {} meshes (arbor cook {})", ARBOR_MODELS, out.meshes.len() as u32 - first_mesh, if lib.from_cache { "from cache" } else { "baked" }));

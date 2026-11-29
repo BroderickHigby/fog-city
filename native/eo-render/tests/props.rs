@@ -212,7 +212,7 @@ fn setup2_with(ctx: &GpuContext, stand_ins: bool) -> (Renderer, eo_render::props
     let fonts = eo_props::sign_atlas::Fonts::system().unwrap();
     let (signs, _) = eo_props::sign_atlas::load_or_cook(&cache, &js, &fonts, &[], eo_props::sign_atlas::SIGN_FALLBACK_STREETS).unwrap();
     let oh = eo_props::overhead::OverheadJs::load().unwrap();
-    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, species_lod: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false, arbor: None, leaf_pbr: false };
+    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, species_lod: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false, arbor: None, leaf_pbr: false, tree_impostors: false };
     let lib = eo_render::props_lib::PropLibrary::cook_full(&paths.repo_root, &js, lens, &x, lib2::dome_standards(&ca).unwrap()).unwrap();
     r.attach_props(ctx, &lib).unwrap();
     (r, lib)
@@ -471,6 +471,43 @@ fn props2_arbor_only_with_its_switch() {
     assert_eq!(bn[0], bytes(&lib_pbr)[0], "the same geometry");
     let keys = [PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome), PropLibrary::key_with(&js, &pbr, dome)];
     assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2], "three libraries");
+}
+
+/// (`--tree-impostors`) Off by default, the library as before byte for byte; on, every street
+/// tree model (the ez species' and the arbor slots') takes its mid level's end as its camera end
+/// (`cast[2]`, props_cull.wgsl `ti:`) and nothing else changes; the keys differ.
+#[test]
+fn props2_tree_impostors_only_with_their_switch() {
+    use eo_render::props_lib2::arbor_models::{ARBOR_BASE, ARBOR_MODELS};
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let arbor = eo_props::arbor::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    assert!(!LibExtras::default().tree_impostors, "off by default");
+    let off = LibExtras { ez: Some(&ez), arbor: Some(&arbor), ..Default::default() };
+    let on = LibExtras { tree_impostors: true, ..off };
+    let cook = |x: &LibExtras| PropLibrary::cook_full(&paths.repo_root, &js, lens, x, dome).unwrap();
+    let (lib_off, lib_on) = (cook(&off), cook(&on));
+    let geometry = |l: &PropLibrary| [bytemuck::cast_slice::<_, u8>(&l.vertices).to_vec(), bytemuck::cast_slice(&l.indices).to_vec(), bytemuck::cast_slice(&l.meshes).to_vec(), bytemuck::cast_slice(&l.materials).to_vec()];
+    assert!(geometry(&lib_off) == geometry(&lib_on) && lib_off.layers == lib_on.layers, "the same geometry, materials and maps");
+    assert!(lib_off.models.iter().all(|m| m.cast[2] == 0), "off: no camera end anywhere");
+    let species = lib_off.tree_species.len() as u32;
+    assert!(species > 0);
+    let street = |k: usize| (lib2::TREE_BASE..lib2::TREE_BASE + species).contains(&(k as u32)) || (ARBOR_BASE..ARBOR_BASE + ARBOR_MODELS).contains(&(k as u32));
+    for (k, (a, b)) in lib_off.models.iter().zip(&lib_on.models).enumerate() {
+        if street(k) && a.meshes[0] != eo_render::props_lib::NONE {
+            assert_eq!(b.cast[2], 1, "model {k}: a camera end, at its mid level's end");
+            assert_eq!(b.lod[1], lib2::TREE_MID_END_M);
+            assert_eq!(b.lod, a.lod, "model {k}: its levels and draw distance (its sun casters') as before");
+            assert!(a.meshes == b.meshes && a.center == b.center && a.radius == b.radius && [a.cast[0], a.cast[1], a.cast[3]] == [b.cast[0], b.cast[1], b.cast[3]]);
+        } else {
+            assert_eq!(bytemuck::bytes_of(a), bytemuck::bytes_of(b), "model {k}: as before");
+        }
+    }
+    assert_ne!(PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome));
 }
 
 fn kinds_fade_wires_lights(ctx: &GpuContext, r: Renderer, lib: eo_render::props_lib::PropLibrary) {

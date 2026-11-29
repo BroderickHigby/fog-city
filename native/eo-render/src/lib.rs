@@ -41,6 +41,8 @@ pub mod hlod_bake; // hlod
 pub mod hlod_district; // hlod
 pub mod hlod_lights; // hlod
 mod cove_canopy;
+pub mod impostor_bake; // (`--tree-impostors`) the distant trees' octahedral impostors' bake
+pub mod tree_impostors; // (`--tree-impostors`) their draw
 pub mod hlod_trees; // hlod
 pub mod kit;
 pub mod landmarks; // landmarks
@@ -332,6 +334,7 @@ impl GpuContext {
         if bc {
             wanted |= wgpu::Features::TEXTURE_COMPRESSION_BC;
         }
+        tree_impostors::set_supported(bc); // (`--tree-impostors`: BC7 layers)
         // (lighting) the lamp and headlight shadow maps' casters clip each triangle to its
         // atlas tile with it (light_shadow.rs; without it they discard the fragments outside).
         if adapter_features.contains(wgpu::Features::CLIP_DISTANCES) {
@@ -1727,6 +1730,7 @@ impl Renderer {
             debug_ids: self.debug_ids,
             fallback: use_list,
             late_discard: !self.compact,
+            impostors: tree_impostors::enabled(),
         });
         if let Some(c) = self.counts.as_ref().filter(|_| !self.bounded && !t.uses_list()) {
             t.register_counts(c); // (the bounded draws: its guards instead)

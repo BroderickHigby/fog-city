@@ -23,7 +23,8 @@
 //! or, while the far layer holds it, its cell's mesh (hlod_far_shadow.wgsl,
 //! the far layer's vertex layout); the terrain as the camera draws it; the
 //! grade-separated roads' concrete at its coarse level; landmarks' far items.
-//! Far trees and the far shore do not cast. The casters' depth gets a
+//! Far trees and the far shore do not cast, but for the far trees' impostors
+//! (`--tree-impostors`, tree_impostors_shadow.wgsl). The casters' depth gets a
 //! slope-scaled bias in the rasterizer (`CASTER_SLOPE_SCALE`), the receivers
 //! a normal offset and a pull-back (eo-look `recommend_bias` at the ring's
 //! texel).
@@ -380,6 +381,9 @@ impl FarShadowGpu {
                 st.overflow = true; // a tile drew with a bound short of its count: draw every ring again
             }
         }
+        if r.hlod_trees.get().is_some_and(|t| t.take_shadow_stale()) {
+            st.overflow = true; // (`--tree-impostors`) the far trees' casters came up or moved: every ring again
+        }
         let to_sun = r.look.frame().key_dir;
         let mut culls = [[[0f32; 4]; 6]; 2];
         let frozen = st.frozen;
@@ -595,6 +599,10 @@ impl FarShadowGpu {
                 pass.set_index_buffer(h.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 let cells = crate::hlod::MAX_CELLS;
                 crate::counted::draw_indexed(&mut pass, res.lists.as_ref(), 2 * p.ring + 1, &res.cell_draws, k * cells as u64 * crate::DRAW_ARGS_BYTES, &res.counts, k * 16 + 8, cells);
+            }
+            // (`--tree-impostors`) the far trees' impostors cast too
+            if let Some(t) = r.hlod_trees.get() {
+                t.encode_far_shadow(&self.device, &mut pass, &res.view_buf, std::mem::size_of::<View>() as u64, (k * SLOT) as u32);
             }
         }
         let mut st = self.state.lock().unwrap();

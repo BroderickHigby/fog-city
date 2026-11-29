@@ -724,6 +724,7 @@ impl PropsRuntime {
                         rising_arm_far: p2.signal_poles && p2.arm_far,
                         arbor: arbor.as_deref(),
                         leaf_pbr: p2.leaf_pbr && arbor.is_some(),
+                        tree_impostors: false,
                     };
                     let lib = PropLibrary::load_full(&paths.repo_root, &js, lens, &extras, dome, cache.as_deref())?;
                     // per face, how many of its wear variants cooked, in order (0: the code-built plate;

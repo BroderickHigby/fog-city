@@ -58,6 +58,11 @@ fn far_tree_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
         return out;
     }
     let t = ft_trees[ft_index(ii)];
+// ti:on+
+    if ((t.species & FT_IMPOSTOR) != 0u && ft_ti.x > 0.5) {
+        return out; // (`--tree-impostors`) drawn as its impostor (tree_impostors.wgsl)
+    }
+// ti:end
     let rel = t.pos - frame.cam_pos.xyz;
     // `--tree-crowns`: the hand-over at the props' own measure, the 3D distance to the crown.
     let crowns = ft.range.z > 1.5;
