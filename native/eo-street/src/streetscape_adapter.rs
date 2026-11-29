@@ -107,8 +107,10 @@ impl StreetWorld {
                     if seg.width.is_finite() && seg.width > 1.0 {
                         sw.width_m = Some(seg.width);
                     }
-                    sw.sidewalk_left_m = seg.sidewalk_left.or(seg.sidewalk_w);
-                    sw.sidewalk_right_m = seg.sidewalk_right.or(seg.sidewalk_w);
+                    // In `eo-street`, `sidewalk_left` (`walks[0]`) sits on `+n = (-dz, dx)`, which
+                    // matches `eo-streetscape`'s `+1` (`right_normal`), just like `parking[0]` and `cycle[0]`.
+                    sw.sidewalk_right_m = seg.sidewalk_left.or(seg.sidewalk_w);
+                    sw.sidewalk_left_m = seg.sidewalk_right.or(seg.sidewalk_w);
                     if seg.parking[0] > 0.5 {
                         sw.parking_right = ParkingSideHint::Parallel;
                     }
