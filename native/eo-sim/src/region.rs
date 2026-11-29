@@ -87,6 +87,9 @@ pub struct RegionConfig {
     /// The traffic by street class and hour (eo-app `--car-density`) in place of
     /// the JS pool's even spread and its fixed local target; None (the default) as before.
     pub traffic: Option<TrafficDensity>,
+    /// Opt-in living-city traffic incidents & emergency response (`--traffic-incidents`,
+    /// `--traffic-emergencies`, `--no-injury-fx`; all OFF by default).
+    pub incidents: crate::incidents::IncidentConfig,
 }
 
 /// (`--car-density`) The fleet put down and kept round the focus at each
@@ -153,6 +156,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
         }
     }
 
@@ -174,6 +178,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
         }
     }
 }
@@ -276,6 +281,8 @@ pub struct Region {
     pub focus: Focus,
     pub fleet: Fleet,
     pub crowd: Crowd,
+    pub incident_director: crate::incidents::IncidentDirector,
+    pub emergency_director: crate::emergency::EmergencyDirector,
     car_rng: Mulberry32,
     walker_rng: Mulberry32,
     local_timer: f64,
@@ -323,6 +330,8 @@ impl Region {
             focus,
             fleet: Fleet::default(),
             crowd: Crowd::default(),
+            incident_director: crate::incidents::IncidentDirector::new(cfg.incidents),
+            emergency_director: crate::emergency::EmergencyDirector::new(cfg.incidents.emergencies),
             car_rng: Mulberry32::new(car_seed),
             walker_rng: Mulberry32::new(car_seed ^ 0x5bd1_e995),
             local_timer: 0.0,
@@ -1285,6 +1294,10 @@ impl Region {
             self.fleet.act(&ctx, dt, &mut self.car_rng, parity);
         }
         self.fleet.settle_claims(net);
+        if self.incident_director.cfg.incidents || self.emergency_director.enabled {
+            self.incident_director.step(net, &mut self.fleet, time, dt);
+            self.emergency_director.step(net, &mut self.fleet, &mut self.incident_director, dt, self.cfg.seed_int);
+        }
         {
             let obstacle_reach = (!self.crowd.walkers.is_empty() && !self.fleet.cars.is_empty())
                 .then(|| self.fleet.index_walker_obstacles());

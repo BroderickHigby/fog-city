@@ -28,6 +28,7 @@ struct ModelOptions<'a> {
     report: Option<&'a Arc<vehicle_scale::ScaleReport>>,
     drive: bool,
     great_highway_pair: bool,
+    incidents: eo_sim::incidents::IncidentConfig,
 }
 
 struct Scenario {
@@ -341,6 +342,8 @@ fn record_network(
     let mut cfg = if focus.is_some() { RegionConfig::game_default(seed) } else { RegionConfig::js_pool(seed, s.people) };
     cfg.vehicle_pool = s.cars;
     cfg.lod = false;
+    cfg.incidents = models.incidents;
+    cfg.incidents.seed = seed;
     if models.great_highway_pair {
         cfg.vehicle_pool = 0;
         cfg.people = People::None;
@@ -905,7 +908,7 @@ fn replay(traces: &[Value], path: &std::path::Path) -> Result<String> {
 }
 
 fn main() -> Result<()> {
-    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps]";
+    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx]";
     let mut args = std::env::args().skip(1);
     let path = std::path::PathBuf::from(args.next().context(usage)?);
     let paths = eo_data::DataPaths::discover()?;
@@ -929,6 +932,7 @@ fn main() -> Result<()> {
             let mut mapped_stops = true;
             let mut drawn_walk_gaps = true;
             let mut seed = 1;
+            let mut incidents = eo_sim::incidents::IncidentConfig::default();
             while let Some(arg) = args.next() {
                 match arg.as_str() {
                     "--street-plan" if street_plan.is_none() => street_plan = Some(args.next().context(usage)?),
@@ -943,16 +947,22 @@ fn main() -> Result<()> {
                     "--no-traffic-bend-braking" => bend_braking = false,
                     "--no-mapped-stops" => mapped_stops = false,
                     "--no-drawn-walk-gaps" => drawn_walk_gaps = false,
+                    "--traffic-incidents" => incidents.incidents = true,
+                    "--no-traffic-incidents" => incidents.incidents = false,
+                    "--traffic-emergencies" => incidents.emergencies = true,
+                    "--no-traffic-emergencies" => incidents.emergencies = false,
+                    "--no-injury-fx" => incidents.injury_fx = false,
                     "--seed" => seed = args.next().context(usage)?.parse().context("traffic seed")?,
                     _ => anyhow::bail!("{usage}"),
                 }
             }
+            incidents.seed = seed;
             let options = CityOptions {
                 street_plan: street_plan.as_deref(), structure_levels: structure_levels.as_deref(),
                 driving_models: scale_report.as_ref().filter(|_| drive_models), passing, bend_braking, mapped_stops, drawn_walk_gaps, seed,
             };
             ensure!(!drive_models || scale_report.is_some(), "--drive-model-footprints needs --vehicle-scale-report");
-            let models = ModelOptions { report: scale_report.as_ref(), drive: drive_models, great_highway_pair: false };
+            let models = ModelOptions { report: scale_report.as_ref(), drive: drive_models, great_highway_pair: false, incidents };
             if let Some(name) = name {
                 replay(&[city_replay(&paths, &name, &options, models)?], &path)?
             } else {
