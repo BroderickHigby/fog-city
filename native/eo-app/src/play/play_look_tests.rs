@@ -113,3 +113,25 @@ fn every_play_look_switch_parses_with_play_look() {
         assert!(parse_full(&raw(&["--play", name])).is_ok(), "--play refuses {name}");
     }
 }
+
+/// `--arbor` and `--leaf-pbr` are opt-in and not the play look's: kept as the line gives them,
+/// in `--play` and in a `--play-look` shot alike, and in the frame's digest.
+#[test]
+fn play_look_keeps_the_arbor_switches() {
+    let (p, _) = play(&[]);
+    assert!(!p.props2.arbor && !p.props2.leaf_pbr, "off unless asked");
+    let (p, _) = play(&["--arbor", "--leaf-pbr"]);
+    assert!(p.props2.arbor && p.props2.leaf_pbr, "--play --arbor --leaf-pbr");
+    let m = main_parse(&["--play-look", "--arbor", "--leaf-pbr"]);
+    assert!(m.props2.arbor && m.props2.leaf_pbr, "--shots --play-look --arbor --leaf-pbr");
+    assert!(!main_parse(&["--play-look", "--arbor", "--no-arbor"]).props2.arbor, "the last wins");
+    assert!(!main_parse(&["--play-look", "--leaf-pbr", "--no-leaf-pbr"]).props2.leaf_pbr, "the last wins");
+    let plain = crate::bench::shots::look_digest(&main_parse(&["--play-look"]));
+    assert_ne!(plain, crate::bench::shots::look_digest(&main_parse(&["--play-look", "--arbor"])), "the digest follows --arbor");
+    assert_ne!(plain, crate::bench::shots::look_digest(&main_parse(&["--play-look", "--arbor", "--leaf-pbr"])), "and --leaf-pbr");
+    // the kill switches give the play look's own frame back
+    assert_eq!(plain, crate::bench::shots::look_digest(&main_parse(&["--play-look", "--no-arbor", "--no-leaf-pbr"])));
+    // an interactive play with the switches is the shot with them
+    let (p, g) = play(&["--arbor", "--leaf-pbr"]);
+    assert_same_frame(&p, &g, &m, "--arbor --leaf-pbr");
+}
