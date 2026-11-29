@@ -401,7 +401,7 @@ pub(crate) fn draw(p: &mut Painter, vp: Viewport, panel: &PhotoPanel) {
         }
         if let Some(n) = &row.note {
             let nb = p.text.baseline(note, ly + 1.0, 1.25);
-            p.text(x + 2.0, nb, n, note, ds::INK_MUTED);
+            p.text(x + 2.0, nb, n, note, rgba(154, 168, 186, 0.88));
         }
         if !sel && i + 1 < panel.rows.len() && i + 1 != panel.selected {
             p.rect(Rect::new(x + 2.0, ry + rh - 1.0, iw - 4.0, 1.0), ds::DIVIDER);

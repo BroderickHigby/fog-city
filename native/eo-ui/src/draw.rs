@@ -405,6 +405,39 @@ impl<'a> Painter<'a> {
         self.scratch.verts = verts;
     }
 
+    /// Smoothly feathered directional vision cone (radial + lateral vertex alpha fade, dithered).
+    /// `heading = 0` points up (`-Y`), sweeping `+-spread_rad`.
+    pub fn cone_gradient(&mut self, cx: f32, cy: f32, heading: f32, spread_rad: f32, radius: f32, color: Color) {
+        if color.a * self.opacity <= 0.0 || radius <= 0.5 || spread_rad <= 1e-3 {
+            return;
+        }
+        const SEG: u32 = 24;
+        const STOPS: [(f32, f32); 5] = [(0.14, 0.78), (0.34, 0.48), (0.58, 0.22), (0.80, 0.07), (1.0, 0.0)];
+        let (cx, cy) = (cx + self.dx, cy + self.dy);
+        let mut verts = std::mem::take(&mut self.scratch.verts);
+        verts.clear();
+        verts.push(v_dither([cx, cy], self.c(color), true));
+        let cols = SEG + 1;
+        for &(rt, ra) in &STOPS {
+            let r = radius * rt;
+            for k in 0..=SEG {
+                let u = (k as f32 / SEG as f32) * 2.0 - 1.0;
+                let a = heading + u * spread_rad;
+                let (sa, ca) = a.sin_cos();
+                let lat = (1.0 - u * u).max(0.0).powf(1.35);
+                let vc = self.c(color.alpha(ra * lat));
+                verts.push(v_dither([cx + sa * r, cy - ca * r], vc, true));
+            }
+        }
+        let rings = STOPS.len() as u32;
+        let idx = (0..SEG).flat_map(|k| [0, 1 + k, 2 + k]).chain((1..rings).flat_map(|ring| {
+            let (a, b) = (1 + (ring - 1) * cols, 1 + ring * cols);
+            (0..SEG).flat_map(move |k| [a + k, a + k + 1, b + k + 1, a + k, b + k + 1, b + k])
+        }));
+        self.list.tris(0, &verts, idx);
+        self.scratch.verts = verts;
+    }
+
     /// A filled ellipse (or a ring of width `ring`).
     pub fn ellipse(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, ring: f32, color: Color) {
         if color.a * self.opacity <= 0.0 {

@@ -1616,14 +1616,17 @@ impl Settings {
     /// World & Building Detail quality (0 = Low .. 3 = Ultra).
     pub fn world_detail_level(&self, play_defaults: bool) -> usize {
         let tier = self.performance.lighting.as_str();
+        let is_hyper_preset = self.features.preset.as_deref() == Some("hyper");
+        let bridge = self.features.effective_bool("bridgeDetail", tier, play_defaults);
+        let aaa = self.features.effective_bool("aaaBuildings", tier, play_defaults);
+        let pbr = self.features.effective_bool("streetPbr", tier, play_defaults);
         if self.performance.draw_distance == "low" {
             0
-        } else if self.features.effective_bool("bridgeDetail", tier, play_defaults)
-            && self.features.effective_bool("aaaBuildings", tier, play_defaults)
-            && self.features.effective_bool("streetPbr", tier, play_defaults)
+        } else if (bridge && aaa && pbr)
+            || ((is_hyper_preset || (tier == "hyper" && self.features.bridge_detail != Some(false))) && aaa && pbr)
         {
             3
-        } else if self.features.effective_bool("aaaBuildings", tier, play_defaults) {
+        } else if aaa {
             2
         } else {
             1
@@ -1665,10 +1668,11 @@ impl Settings {
     /// Foliage & Street Trees quality (0 = Low .. 3 = Ultra).
     pub fn foliage_detail_level(&self, play_defaults: bool) -> usize {
         let tier = self.performance.lighting.as_str();
+        let is_hyper_preset = self.features.preset.as_deref() == Some("hyper");
         let light = self.features.effective_bool("foliageLight", tier, play_defaults);
         let trees = self.features.effective_bool("streetTrees", tier, play_defaults);
         let yards = self.features.effective_bool("yardDetail", tier, play_defaults);
-        if (light && trees && yards) || (light && tier == "hyper") {
+        if (light && trees && yards) || (light && (is_hyper_preset || (tier == "hyper" && self.features.street_trees != Some(false)))) {
             3
         } else if light || trees || (matches!(tier, "high" | "hyper") && self.performance.draw_distance == "high") {
             2

@@ -520,7 +520,10 @@ impl Ui {
 
     pub fn set_pause_tab(&mut self, t: PauseTab) {
         self.pause_tab = t;
-        self.focus = if t == PauseTab::Settings { Some(6) } else { None };
+        self.focus = match t {
+            PauseTab::Settings | PauseTab::Quit => Some(6),
+            _ => None,
+        };
         self.scroll = 0.0;
         self.title_blur_valid = false;
         self.dirty = true;
@@ -1246,6 +1249,8 @@ impl Ui {
                 cycle_str(&mut self.settings.player.perf_readout, settings::PERF_READOUT_MODES);
                 self.settings.performance.show_fps = self.settings.player.perf_readout != "off";
             }
+            "sprintToggle" => self.settings.player.sprint_toggle = !self.settings.player.sprint_toggle,
+            "speedMph" => self.settings.player.speed_mph = !self.settings.player.speed_mph,
             _ => {}
         }
     }

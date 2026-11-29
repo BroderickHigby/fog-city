@@ -246,8 +246,8 @@ pub mod ds {
 
     // Surfaces & glass layers.
     pub const CANVAS_DEEP: Color = hex(0x06090f);
-    pub const GLASS_SHEET: Color = rgba(9, 13, 20, 0.74);
-    pub const GLASS_SHEET_OPAQUE: Color = rgba(9, 13, 20, 0.90);
+    pub const GLASS_SHEET: Color = rgba(9, 13, 20, 0.83);
+    pub const GLASS_SHEET_OPAQUE: Color = rgba(9, 13, 20, 0.92);
     pub const GLASS_SIDEBAR: Color = rgba(6, 9, 15, 0.42);
     pub const GLASS_ELEVATED: Color = rgba(16, 23, 34, 0.78);
     pub const ROW_REST: Color = rgba(255, 255, 255, 0.035);

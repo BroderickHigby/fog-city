@@ -71,8 +71,11 @@ fn fs_fill(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let c0 = vec2<i32>(floor(f));
     let t = f - floor(f);
 
-    // Sharpened bilinear land-cover fill.
-    let s = smoothstep(vec2<f32>(0.3), vec2<f32>(0.7), t);
+    // Sharpened bilinear land-cover fill at peninsula scale; smoothly relax toward
+    // linear when zoomed in so 10m park/plaza texels never show hard square blocks.
+    let zoom_soft = smoothstep(0.55, 1.45, v.view.z);
+    let edge_lo = mix(0.30, 0.12, zoom_soft);
+    let s = smoothstep(vec2<f32>(edge_lo), vec2<f32>(1.0 - edge_lo), t);
     let c00 = texel(c0);
     let c10 = texel(c0 + vec2<i32>(1, 0));
     let c01 = texel(c0 + vec2<i32>(0, 1));
@@ -84,34 +87,39 @@ fn fs_fill(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     // Analytic coastal shoreline glow & deep offshore bay gradient.
     let shore_str = v.size.w;
     if (shore_str > 0.01 && v.lcs.x > 2.0) {
+        let w10 = select(0.0, 1.0, c10 == 80u);
+        let w01 = select(0.0, 1.0, c01 == 80u);
         let w_self = mix(
-            mix(select(0.0, 1.0, c00 == 80u), select(0.0, 1.0, c10 == 80u), s.x),
-            mix(select(0.0, 1.0, c01 == 80u), select(0.0, 1.0, c11 == 80u), s.x),
+            mix(select(0.0, 1.0, c00 == 80u), w10, s.x),
+            mix(w01, select(0.0, 1.0, c11 == 80u), s.x),
             s.y
         );
-        let w1 = 0.25 * (
-            is_water(c0 + vec2<i32>(1, 0)) + is_water(c0 + vec2<i32>(-1, 0))
-            + is_water(c0 + vec2<i32>(0, 1)) + is_water(c0 + vec2<i32>(0, -1))
-        );
-        let w2 = 0.25 * (
-            is_water(c0 + vec2<i32>(2, 0)) + is_water(c0 + vec2<i32>(-2, 0))
-            + is_water(c0 + vec2<i32>(0, 2)) + is_water(c0 + vec2<i32>(0, -2))
-        );
-        let w4 = 0.25 * (
-            is_water(c0 + vec2<i32>(4, 0)) + is_water(c0 + vec2<i32>(-4, 0))
-            + is_water(c0 + vec2<i32>(0, 4)) + is_water(c0 + vec2<i32>(0, -4))
-        );
-        // Deepen open bay water further offshore.
-        let offshore = smoothstep(0.55, 1.0, w2 * 0.5 + w4 * 0.5) * w_self;
-        col = vec4<f32>(mix(col.rgb, pal.land[5].rgb, offshore * 0.72), 1.0);
-        // Delicate coastal turquoise-slate glow on water bordering land.
-        let water_near_land = w_self * clamp(1.0 - (w1 * 0.65 + w2 * 0.35), 0.0, 1.0);
-        let shore_glow = vec3<f32>(0.251, 0.494, 0.651);
-        col = vec4<f32>(mix(col.rgb, shore_glow, water_near_land * 0.36 * shore_str), 1.0);
+        // Reuse already-fetched c10/c01 for (+1,0) and (0,+1).
+        let w1 = 0.25 * (w10 + is_water(c0 + vec2<i32>(-1, 0)) + w01 + is_water(c0 + vec2<i32>(0, -1)));
+        // Offshore water-only fetches (skipped on interior land pixels, cutting land fetches 16 -> 6).
+        if (w_self > 0.01) {
+            let w2 = 0.25 * (
+                is_water(c0 + vec2<i32>(2, 0)) + is_water(c0 + vec2<i32>(-2, 0))
+                + is_water(c0 + vec2<i32>(0, 2)) + is_water(c0 + vec2<i32>(0, -2))
+            );
+            let w4 = 0.25 * (
+                is_water(c0 + vec2<i32>(4, 0)) + is_water(c0 + vec2<i32>(-4, 0))
+                + is_water(c0 + vec2<i32>(0, 4)) + is_water(c0 + vec2<i32>(0, -4))
+            );
+            // Deepen open bay water further offshore.
+            let offshore = smoothstep(0.55, 1.0, w2 * 0.5 + w4 * 0.5) * w_self;
+            col = vec4<f32>(mix(col.rgb, pal.land[5].rgb, offshore * 0.72), 1.0);
+            // Delicate coastal turquoise-slate glow on water bordering land.
+            let water_near_land = w_self * clamp(1.0 - (w1 * 0.65 + w2 * 0.35), 0.0, 1.0);
+            let shore_glow = vec3<f32>(0.251, 0.494, 0.651);
+            col = vec4<f32>(mix(col.rgb, shore_glow, water_near_land * 0.36 * shore_str), 1.0);
+        }
         // Crisp delicate coastal contour highlight on land bordering water.
-        let land_near_water = (1.0 - w_self) * smoothstep(0.04, 0.50, w1);
-        let coast_line = vec3<f32>(0.540, 0.715, 0.835);
-        col = vec4<f32>(mix(col.rgb, coast_line, land_near_water * 0.28 * shore_str), 1.0);
+        if (w_self < 0.99) {
+            let land_near_water = (1.0 - w_self) * smoothstep(0.04, 0.50, w1);
+            let coast_line = vec3<f32>(0.540, 0.715, 0.835);
+            col = vec4<f32>(mix(col.rgb, coast_line, land_near_water * 0.28 * shore_str), 1.0);
+        }
     }
 
     // Whisper-quiet zoom-adaptive cartographic coordinate grid (500 m / 1000 m).

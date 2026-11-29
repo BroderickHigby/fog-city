@@ -435,16 +435,17 @@ fn title_screen(p: &mut Painter, c: &mut Ctx) {
         return;
     }
 
-    // 3. Asymmetric left-to-right obsidian gradient scrim (exact 1:1 to `ref_title_screen`).
+    // 3. Asymmetric left-to-right obsidian gradient scrim (smooth multi-stop falloff, zero luminance knee).
     let sh = theme::hex(0x0b1019);
     p.linear_dithered(
         Rect::new(0.0, 0.0, w, h),
         Dir::ToRight,
         &[
-            (0.0, sh.with_a(0.95)),
-            (0.22, sh.with_a(0.88)),
-            (0.36, sh.with_a(0.46)),
-            (0.52, sh.with_a(0.0)),
+            (0.0, sh.with_a(0.94)),
+            (0.14, sh.with_a(0.86)),
+            (0.28, sh.with_a(0.62)),
+            (0.42, sh.with_a(0.24)),
+            (0.56, sh.with_a(0.0)),
             (1.0, sh.with_a(0.0)),
         ],
     );
@@ -530,15 +531,20 @@ fn title_screen(p: &mut Painter, c: &mut Ctx) {
 
     // 6. Loading Stage (when starting).
     if starting {
-        let stage_bottom = h - c.len(Len::Clamp(theme::px(68.0), theme::vh(8.5), theme::px(96.0)));
+        let stage_bottom = h - c.len(Len::Clamp(theme::px(78.0), theme::vh(9.6), theme::px(108.0)));
         loading_stage(p, c, x0, stage_bottom, w - 2.0 * x0);
     }
 
-    // 7. Bottom Footer Bar (`BUILD 1.0 · OPEN-DATA SAN FRANCISCO` left, `[ENTER] Select` right, quiet attribution).
-    let foot_y = h - c.len(Len::Clamp(theme::px(44.0), theme::vh(5.4), theme::px(58.0)));
+    // 7. Bottom Footer Bar (`BUILD 1.0 · OPEN-DATA SAN FRANCISCO` left, `[ENTER] Select` right, legible attribution).
+    p.linear_dithered(
+        Rect::new(0.0, h - 46.0, w, 46.0),
+        Dir::ToTop,
+        &[(0.0, rgba(6, 9, 14, 0.68)), (0.55, rgba(6, 9, 14, 0.30)), (1.0, rgba(6, 9, 14, 0.0))],
+    );
+    let foot_y = h - c.len(Len::Clamp(theme::px(54.0), theme::vh(6.2), theme::px(68.0)));
     let meta_st = st(Stack::TitleSans, 400, c.len(Len::Clamp(theme::px(10.5), theme::vw(0.68), theme::px(12.5)))).tracking(0.08).upper();
     let mb = p.text.baseline(meta_st, foot_y, 1.15);
-    p.text_shadowed(x0, mb, "Build 1.0 \u{b7} Open-Data San Francisco", meta_st, rgba(188, 200, 214, 0.56), 0.50);
+    p.text_shadowed(x0, mb, "Build 1.0 \u{b7} Open-Data San Francisco", meta_st, rgba(196, 208, 222, 0.68), 0.62);
 
     if !starting && c.title_view == TitleView::Main {
         let ks = st(Stack::TitleSans, 500, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.72), theme::px(13.0)))).tracking(0.06);
@@ -550,27 +556,27 @@ fn title_screen(p: &mut Painter, c: &mut Ctx) {
         let sel_x = right - sel_w;
         let key_x = sel_x - 10.0 - key_w;
         let kr = Rect::new(key_x, foot_y - 3.0, key_w, key_h);
-        p.rrect(kr, 4.0, rgba(14, 19, 27, 0.52));
-        p.rrect_stroke(kr, 4.0, 1.0, rgba(235, 240, 248, 0.52));
+        p.rrect(kr, 4.0, rgba(14, 19, 27, 0.56));
+        p.rrect_stroke(kr, 4.0, 1.0, rgba(235, 240, 248, 0.54));
         let kb = p.text.baseline(ks, kr.y + (key_h - ks.size * 1.1) * 0.5, 1.1);
-        p.text(kr.x + 8.0, kb, "ENTER", ks, rgba(240, 244, 249, 0.90));
+        p.text(kr.x + 8.0, kb, "ENTER", ks, rgba(240, 244, 249, 0.92));
         let sb = p.text.baseline(sel_st, kr.y + (key_h - sel_st.size * 1.1) * 0.5, 1.1);
-        p.text_shadowed(sel_x, sb, "Select", sel_st, rgba(236, 240, 246, 0.90), 0.55);
+        p.text_shadowed(sel_x, sb, "Select", sel_st, rgba(236, 240, 246, 0.92), 0.62);
     }
 
-    // Quiet single-line provenance attribution along the very bottom edge (per AGENTS.md).
-    let attr_st = st(Stack::TitleSans, 400, 8.8).tracking(0.02);
+    // Legible shadowed single-line provenance attribution along the bottom edge (per AGENTS.md).
+    let attr_st = st(Stack::TitleSans, 400, 9.8).tracking(0.02);
     let aw = p.text_width(TITLE_CREDIT, attr_st);
     let max_aw = (w - 2.0 * x0).max(240.0);
-    let attr_col = rgba(178, 190, 206, 0.34);
+    let attr_col = rgba(210, 220, 232, 0.68);
     if aw <= max_aw {
-        let ab = p.text.baseline(attr_st, h - 18.0, 1.15);
-        p.text((w - aw) * 0.5, ab, TITLE_CREDIT, attr_st, attr_col);
+        let ab = p.text.baseline(attr_st, h - 20.0, 1.15);
+        p.text_shadowed((w - aw) * 0.5, ab, TITLE_CREDIT, attr_st, attr_col, 0.72);
     } else {
-        let fitted = st(Stack::TitleSans, 400, (8.8 * max_aw / aw).max(7.2)).tracking(0.01);
+        let fitted = st(Stack::TitleSans, 400, (9.8 * max_aw / aw).max(8.4)).tracking(0.01);
         let fw = p.text_width(TITLE_CREDIT, fitted);
-        let ab = p.text.baseline(fitted, h - 16.0, 1.15);
-        p.text((w - fw) * 0.5, ab, TITLE_CREDIT, fitted, attr_col);
+        let ab = p.text.baseline(fitted, h - 19.0, 1.15);
+        p.text_shadowed((w - fw) * 0.5, ab, TITLE_CREDIT, fitted, attr_col, 0.72);
     }
 }
 
@@ -1049,10 +1055,10 @@ fn player_settings_rows(c: &Ctx) -> Vec<SettingRow> {
             SettingRow {
                 label: "Sprint Mode",
                 value: if pl.sprint_toggle { "Toggle".into() } else { "Hold".into() },
-                kind: RowKind::Toggle,
-                action: Action::PlayerToggle("sprintToggle"),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("sprintToggle", 0),
                 frac: None,
-                toggle_on: pl.sprint_toggle,
+                toggle_on: false,
                 desc: "Choose whether Shift holds sprint continuously or toggles sprint on press.",
                 live: true,
             },
@@ -1091,10 +1097,10 @@ fn player_settings_rows(c: &Ctx) -> Vec<SettingRow> {
             SettingRow {
                 label: "Speed Units",
                 value: if pl.speed_mph { "MPH".into() } else { "KM/H".into() },
-                kind: RowKind::Toggle,
-                action: Action::PlayerToggle("speedMph"),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("speedMph", 0),
                 frac: None,
-                toggle_on: pl.speed_mph,
+                toggle_on: false,
                 desc: "Selects Miles Per Hour (MPH) or Kilometres Per Hour (KM/H) on the driving speedometer.",
                 live: true,
             },
@@ -1201,7 +1207,7 @@ fn player_settings_screen(p: &mut Painter, c: &mut Ctx, in_pause: bool) {
 
     let rows = player_settings_rows(c);
     let row_count = rows.len().max(1);
-    let row_h = ((avail_h / 10.0).clamp(42.0, 62.0)).floor();
+    let row_h = ((avail_h / 10.0).clamp(44.0, 76.0)).floor();
     let total_h = row_count as f32 * row_h;
     c.scroll_max = (total_h - avail_h).max(0.0);
 
@@ -1393,43 +1399,140 @@ fn player_settings_screen(p: &mut Painter, c: &mut Ctx, in_pause: bool) {
     let desc_h = paragraph(p, ix, iy, iw, active_row.desc, desc_st, 1.44, rgba(176, 186, 198, 0.86));
     iy += desc_h + 12.0;
 
-    // On Controls tab, include a clean compact keybindings reference right inside the card.
-    if c.player_tab == PlayerSettingsTab::Controls && card.bottom() - iy > 130.0 {
-        let kb_hdr = st(Stack::Pause, 600, 11.0).tracking(0.10).upper();
-        let kb_b = p.text.baseline(kb_hdr, iy, 1.1);
-        p.text(ix, kb_b, "Keybindings", kb_hdr, ds::ACCENT);
-        iy += 18.0;
-        let bindings = [
-            ("WASD", "Move / Drive"),
-            ("Shift", "Sprint"),
-            ("E", "Enter Vehicle"),
-            ("P", "Photo Mode"),
-            ("M", "City Map"),
-            ("Esc", "Pause Menu"),
-        ];
-        let half_w = iw * 0.5;
-        let k_st = st(Stack::HudMono, 600, 11.0);
-        let l_st = st(Stack::Pause, 400, 11.5);
-        for (bi, (k, lbl)) in bindings.iter().enumerate() {
-            let bx = ix + (bi % 2) as f32 * half_w;
-            let by = iy + (bi / 2) as f32 * 24.0;
-            let kt_w = p.text_width(k, k_st);
-            let kw = (kt_w + 12.0).max(28.0);
-            let kr = Rect::new(bx, by, kw, 19.0);
-            p.rrect(kr, 4.0, rgba(10, 14, 21, 0.72));
-            p.rrect_stroke(kr, 4.0, 1.0, rgba(255, 255, 255, 0.14));
-            let b1 = p.text.baseline(k_st, kr.y + (19.0 - k_st.size * 1.1) * 0.5, 1.1);
-            p.text(kr.x + (kw - kt_w) * 0.5, b1, k, k_st, ds::INK);
-            let b2 = p.text.baseline(l_st, kr.y + (19.0 - l_st.size * 1.1) * 0.5, 1.1);
-            p.text(kr.right() + 8.0, b2, lbl, l_st, ds::INK_SEC);
-        }
-    }
-
-    // 4c. Bottom Hardware Impact Meter (on Graphics & Display) + Live/Restart Status Footer.
+    // Contextual live summary block inside the right card so every tab feels balanced and informative.
     let footer_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(11.5), theme::vw(0.80), theme::px(13.5))));
     let footer_y = card.bottom() - pad - footer_st.size * 1.15;
     let fb = p.text.baseline(footer_st, footer_y, 1.15);
     let show_gpu_meter = matches!(c.player_tab, PlayerSettingsTab::Graphics | PlayerSettingsTab::Display);
+    let lower_limit = if show_gpu_meter { footer_y - 54.0 } else { footer_y - 22.0 };
+    let sec_hdr = st(Stack::Pause, 600, 11.0).tracking(0.10).upper();
+
+    match c.player_tab {
+        PlayerSettingsTab::Controls if lower_limit - iy > 96.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let kb_b = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, kb_b, "Keybindings", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let bindings = [
+                ("WASD", "Move / Drive"),
+                ("Shift", "Sprint"),
+                ("E", "Enter Vehicle"),
+                ("P", "Photo Mode"),
+                ("M", "City Map"),
+                ("Esc", "Pause Menu"),
+            ];
+            let half_w = iw * 0.5;
+            let row_step = if lower_limit - iy > 102.0 { 28.0 } else { 24.0 };
+            let k_st = st(Stack::HudMono, 600, 11.0);
+            let l_st = st(Stack::Pause, 400, 12.0);
+            for (bi, (k, lbl)) in bindings.iter().enumerate() {
+                let bx = ix + (bi % 2) as f32 * half_w;
+                let by = iy + (bi / 2) as f32 * row_step;
+                let kt_w = p.text_width(k, k_st);
+                let kw = (kt_w + 12.0).max(28.0);
+                let kr = Rect::new(bx, by, kw, 20.0);
+                p.rrect(kr, 4.0, rgba(10, 14, 21, 0.72));
+                p.rrect_stroke(kr, 4.0, 1.0, rgba(255, 255, 255, 0.14));
+                let b1 = p.text.baseline(k_st, kr.y + (20.0 - k_st.size * 1.1) * 0.5, 1.1);
+                p.text(kr.x + (kw - kt_w) * 0.5, b1, k, k_st, ds::INK);
+                let b2 = p.text.baseline(l_st, kr.y + (20.0 - l_st.size * 1.1) * 0.5, 1.1);
+                p.text(kr.right() + 9.0, b2, lbl, l_st, ds::INK_SEC);
+            }
+        }
+        PlayerSettingsTab::Audio if lower_limit - iy > 96.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let hb2 = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, hb2, "Active City Sound Mix", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let s = c.settings;
+            let channels: [(&str, f32); 4] = [
+                ("Master", s.audio_volume as f32),
+                ("Ambience", s.player.ambience_vol as f32),
+                ("Vehicles", s.player.vehicles_vol as f32),
+                ("Music", s.audio_mix.music as f32),
+            ];
+            let half_w = (iw - 18.0) * 0.5;
+            let l_st = st(Stack::Pause, 400, 11.5);
+            let m_st = st(Stack::HudMono, 500, 11.0);
+            let step = if lower_limit - iy > 88.0 { 36.0 } else { 30.0 };
+            for (ci, (name, frac)) in channels.iter().enumerate() {
+                let bx = ix + (ci % 2) as f32 * (half_w + 18.0);
+                let by = iy + (ci / 2) as f32 * step;
+                let lb = p.text.baseline(l_st, by, 1.1);
+                p.text(bx, lb, name, l_st, ds::INK_SEC);
+                let pct = format!("{}%", (frac * 100.0).round() as i32);
+                let pw = p.text_width(&pct, m_st);
+                let pb = p.text.baseline(m_st, by, 1.1);
+                p.text(bx + half_w - pw, pb, &pct, m_st, ds::INK);
+                let tr = Rect::new(bx, by + 17.0, half_w, 4.0);
+                p.rrect(tr, 2.0, rgba(255, 255, 255, 0.12));
+                let fw = (half_w * frac.clamp(0.0, 1.0)).max(2.0);
+                p.rrect(Rect::new(tr.x, tr.y, fw, tr.h), 2.0, ds::ACCENT.alpha(0.85));
+            }
+        }
+        PlayerSettingsTab::Interface if lower_limit - iy > 96.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let hb2 = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, hb2, "Active HUD Modules", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let pl = &c.settings.player;
+            let modules: [(&str, &str, bool); 4] = [
+                ("Minimap", if pl.show_minimap { "Visible" } else { "Hidden" }, pl.show_minimap),
+                ("Compass", if pl.show_compass { "Visible" } else { "Hidden" }, pl.show_compass),
+                ("Speedometer", if pl.speed_mph { "MPH" } else { "KM/H" }, true),
+                ("Key Prompts", if pl.show_prompts { "Enabled" } else { "Hidden" }, pl.show_prompts),
+            ];
+            let half_w = (iw - 14.0) * 0.5;
+            let step = if lower_limit - iy > 88.0 { 36.0 } else { 30.0 };
+            let l_st = st(Stack::Pause, 400, 11.5);
+            let v_st = st(Stack::Pause, 500, 11.5);
+            for (mi, (name, val, on)) in modules.iter().enumerate() {
+                let bx = ix + (mi % 2) as f32 * (half_w + 14.0);
+                let by = iy + (mi / 2) as f32 * step;
+                let chip = Rect::new(bx, by, half_w, 26.0);
+                p.rrect(chip, 6.0, rgba(10, 14, 21, 0.50));
+                p.rrect_stroke(chip, 6.0, 1.0, rgba(255, 255, 255, 0.08));
+                p.ellipse(chip.x + 11.0, chip.y + 13.0, 3.0, 3.0, 0.0, if *on { ds::LIVE } else { ds::INK_MUTED });
+                let lb = p.text.baseline(l_st, chip.y + (26.0 - l_st.size * 1.1) * 0.5, 1.1);
+                p.text(chip.x + 20.0, lb, name, l_st, ds::INK_SEC);
+                let vw = p.text_width(val, v_st);
+                let vb = p.text.baseline(v_st, chip.y + (26.0 - v_st.size * 1.1) * 0.5, 1.1);
+                p.text(chip.right() - 10.0 - vw, vb, val, v_st, if *on { ds::INK } else { ds::INK_MUTED });
+            }
+        }
+        PlayerSettingsTab::Display if lower_limit - iy > 76.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let hb2 = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, hb2, "Output Summary", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let pl = &c.settings.player;
+            let cells: [(&str, &str); 3] = [
+                ("Mode", pl.display_mode_label()),
+                ("Target", pl.fps_cap_label()),
+                ("V-Sync", if pl.vsync { "Enabled" } else { "Off" }),
+            ];
+            let gap = 10.0;
+            let cw = (iw - 2.0 * gap) / 3.0;
+            let k_st = st(Stack::Pause, 500, 10.0).tracking(0.08).upper();
+            let v_st = st(Stack::Pause, 500, 12.0);
+            for (ci, (k, val)) in cells.iter().enumerate() {
+                let cr = Rect::new(ix + ci as f32 * (cw + gap), iy, cw, 40.0);
+                p.rrect(cr, 6.0, rgba(10, 14, 21, 0.50));
+                p.rrect_stroke(cr, 6.0, 1.0, rgba(255, 255, 255, 0.08));
+                let kb = p.text.baseline(k_st, cr.y + 6.0, 1.1);
+                p.text(cr.x + 10.0, kb, k, k_st, ds::INK_MUTED);
+                let vb = p.text.baseline(v_st, cr.y + 20.0, 1.1);
+                p.text(cr.x + 10.0, vb, val, v_st, ds::INK);
+            }
+        }
+        _ => {}
+    }
+
+    // 4c. Bottom Hardware Impact Meter (on Graphics & Display) + Live/Restart Status Footer.
 
     if show_gpu_meter {
         let load = c.settings.gpu_load_estimate(c.play_defaults);
@@ -1846,8 +1949,9 @@ fn pause_quit(p: &mut Painter, c: &mut Ctx, body: Rect) {
     if qon {
         p.rrect(Rect::new(qr.x, qr.y + 5.0, 3.0, bh - 10.0), 1.5, ds::CAUTION);
     }
+    icons::close_x(p, Rect::new(qr.x + 15.0, qr.y + (bh - 12.0) * 0.5, 12.0, 12.0), ds::CAUTION);
     let b1 = p.text.baseline(bs, qr.y + (bh - bs.size * 1.1) * 0.5, 1.1);
-    p.text(qr.x + 16.0, b1, "Quit to Title", bs, ds::INK);
+    p.text(qr.x + 36.0, b1, "Quit to Title", bs, ds::INK);
     y += bh + 10.0;
 
     let br = Rect::new(card.x + pad, y, bw, bh);
@@ -1857,8 +1961,9 @@ fn pause_quit(p: &mut Painter, c: &mut Ctx, body: Rect) {
     if bon {
         p.rrect(Rect::new(br.x, br.y + 5.0, 3.0, bh - 10.0), 1.5, ds::ACCENT);
     }
+    icons::back_arrow(p, Rect::new(br.x + 15.0, br.y + (bh - 12.0) * 0.5, 12.0, 12.0), if bon { ds::ACCENT_BRIGHT } else { ds::INK_SEC });
     let b2 = p.text.baseline(bs, br.y + (bh - bs.size * 1.1) * 0.5, 1.1);
-    p.text(br.x + 16.0, b2, "Stay in City", bs, if bon { ds::INK } else { ds::INK_SEC });
+    p.text(br.x + 36.0, b2, "Stay in City", bs, if bon { ds::INK } else { ds::INK_SEC });
 }
 
 fn pause_sheet_empty(p: &mut Painter, _c: &mut Ctx, body: Rect, tab: PauseTab, eyebrow: &str, title_txt: &str, lead: &str, sub: &str) {
@@ -1891,20 +1996,8 @@ fn pause_sheet_empty(p: &mut Painter, _c: &mut Ctx, body: Rect, tab: PauseTab, e
 }
 
 fn view_cone_layered(p: &mut Painter, x: f32, y: f32, heading: f32, radius: f32) {
-    for (scale, alpha) in [(1.0f32, 0.14f32), (0.68, 0.18), (0.38, 0.24)] {
-        let r = radius * scale;
-        let spread = 32.0f32.to_radians();
-        let steps = 10;
-        let mut pts = p.take_points();
-        pts.push([x, y]);
-        for i in 0..=steps {
-            let a = heading - spread + (2.0 * spread) * (i as f32 / steps as f32);
-            let (sa, ca) = a.sin_cos();
-            pts.push([x + sa * r, y - ca * r]);
-        }
-        p.polygon(&pts, ds::ACCENT_BRIGHT.alpha(alpha));
-        p.give_points(pts);
-    }
+    // Continuous radial + lateral vertex-colored beam fade (zero concentric step bands).
+    p.cone_gradient(x, y, heading, 36.0f32.to_radians(), radius, ds::ACCENT_BRIGHT.alpha(0.46));
 }
 
 fn arrow(p: &mut Painter, x: f32, y: f32, heading: f32, size: f32, fill: Color, stroke: Color) {
@@ -1949,8 +2042,8 @@ fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str
     let pill = Rect::new(x0, y0, pw, ph);
 
     // Floating translucent stadium pill (NO backdrop blur pass — strictly <= 0.30 ms budget!).
-    p.shadow(pill, ph * 0.5, 4.0, 14.0, rgba(3, 6, 12, 0.38));
-    p.rrect(pill, ph * 0.5, rgba(22, 29, 40, 0.54));
+    p.shadow(pill, ph * 0.5, 4.0, 14.0, rgba(3, 6, 12, 0.46));
+    p.rrect(pill, ph * 0.5, rgba(14, 20, 30, 0.70));
     p.rrect_stroke(pill, ph * 0.5, 1.0, rgba(255, 255, 255, 0.24));
 
     // Glowing warm copper-amber downward heading chevron at top center.
@@ -1985,7 +2078,7 @@ fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str
             continue;
         }
         let tx = cx + diff * px_per_deg;
-        let edge_fade = (1.0 - (diff.abs() / (span_deg * 0.5)).powf(2.0)).clamp(0.0, 1.0);
+        let edge_fade = (1.0 - (diff.abs() / (span_deg * 0.52)).powf(2.4)).clamp(0.0, 1.0);
         if edge_fade <= 0.02 {
             continue;
         }
@@ -2022,13 +2115,17 @@ fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str
     }
     p.set_scissor(None, screen);
 
-    // Shadowed street · district whisper cleanly centered directly beneath the compass pill!
+    // Shadowed street · district whisper cleanly centered directly beneath the compass pill
+    // with a feathered dark halo so white text reads effortlessly over sunlit sky & glass.
     if !street_district.is_empty() {
         let loc_sz = c.len(Len::Clamp(theme::px(12.0), theme::vw(0.88), theme::px(16.0)));
         let loc_st = st(Stack::HudDisplay, 600, loc_sz).tracking(0.08).upper();
         let lw = p.text_width(street_district, loc_st);
-        let lb = p.text.baseline(loc_st, pill.bottom() + 9.0, 1.15);
-        p.text_shadowed(cx - lw * 0.5, lb, street_district, loc_st, theme::hex(0xf6f4ef), 0.82);
+        let loc_y = pill.bottom() + 9.0;
+        let halo = Rect::new(cx - lw * 0.5 - 12.0, loc_y + 1.0, lw + 24.0, loc_sz + 3.0);
+        p.shadow(halo, loc_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
+        let lb = p.text.baseline(loc_st, loc_y, 1.15);
+        p.text_shadowed(cx - lw * 0.5, lb, street_district, loc_st, theme::hex(0xf8f6f1), 0.92);
     }
 }
 
@@ -2044,20 +2141,21 @@ fn hud_driving_speedometer(p: &mut Painter, c: &mut Ctx, speed_kph: f32, ex: f32
     let cx = vp.w - ex - rad;
     let cy = vp.h - ey - rad;
 
-    // 1. Floating translucent dark circular plate + subtle crisp rim (`ref_hud_driving_v2` 1:1).
+    // 1. Floating translucent dark circular plate (NO closed 360-deg rim so bottom D3 gap stays open!).
     let plate_r = Rect::new(cx - rad, cy - rad, rad * 2.0, rad * 2.0);
     p.shadow(plate_r, rad, 8.0, 18.0, rgba(2, 5, 10, 0.44));
-    p.ellipse(cx, cy, rad, rad, 0.0, rgba(18, 24, 34, 0.56));
-    p.ellipse(cx, cy, rad, rad, 1.2, rgba(255, 255, 255, 0.22));
+    p.ellipse(cx, cy, rad, rad, 0.0, rgba(16, 22, 32, 0.60));
 
     let start_rad = -125.0f32.to_radians();
     let full_sweep = 250.0f32.to_radians();
 
-    // 2. Outer 250-degree scale arc + radial tick marks (`0, 20, ..., 180`).
+    // 2. Outer 250-degree scale arc + glowing active white progress arc + radial ticks (`0, 20, ..., 180`).
     let outer_r = rad - 2.0;
-    p.arc(cx, cy, outer_r, outer_r - 2.2, start_rad, full_sweep, true, rgba(255, 255, 255, 0.30));
+    p.arc(cx, cy, outer_r, outer_r - 2.2, start_rad, full_sweep, true, rgba(255, 255, 255, 0.26));
     if frac > 0.005 {
-        p.arc(cx, cy, outer_r, outer_r - 2.6, start_rad, frac * full_sweep, true, rgba(246, 244, 239, 0.85));
+        let sweep = frac * full_sweep;
+        p.arc(cx, cy, outer_r + 1.4, outer_r - 4.4, start_rad, sweep, true, rgba(246, 244, 239, 0.26));
+        p.arc(cx, cy, outer_r, outer_r - 3.2, start_rad, sweep, true, rgba(250, 248, 244, 0.94));
     }
 
     // 37 ticks (every 5 units from 0 to 180) + scale numbers every 20 units.
@@ -2066,8 +2164,8 @@ fn hud_driving_speedometer(p: &mut Painter, c: &mut Ctx, speed_kph: f32, ex: f32
         let tf = ti as f32 / 36.0;
         let a = start_rad + tf * full_sweep;
         let major = ti % 4 == 0;
-        let r0 = outer_r - 4.0;
-        let r1 = r0 - if major { 9.0 } else { 4.5 };
+        let r0 = outer_r - 3.5;
+        let r1 = r0 - if major { 8.0 } else { 4.2 };
         let (sa, ca) = a.sin_cos();
         let p0 = [cx + sa * r0, cy - ca * r0];
         let p1 = [cx + sa * r1, cy - ca * r1];
@@ -2084,18 +2182,18 @@ fn hud_driving_speedometer(p: &mut Painter, c: &mut Ctx, speed_kph: f32, ex: f32
             c.fmt.clear();
             let _ = write!(c.fmt, "{val}");
             let lbl = std::mem::take(c.fmt);
-            let nr = outer_r - c.len(Len::Clamp(theme::px(21.0), theme::vw(1.42), theme::px(27.0)));
+            let nr = outer_r - c.len(Len::Clamp(theme::px(20.0), theme::vw(1.42), theme::px(26.5)));
             let nx = cx + sa * nr;
             let ny = cy - ca * nr;
             let nw = p.text_width(&lbl, num_st);
             let nb = p.text.baseline(num_st, ny - num_st.size * 0.55, 1.1);
-            p.text(nx - nw * 0.5, nb, &lbl, num_st, rgba(224, 232, 242, if lit { 0.92 } else { 0.72 }));
+            p.text(nx - nw * 0.5, nb, &lbl, num_st, rgba(224, 232, 242, if lit { 0.94 } else { 0.72 }));
             *c.fmt = lbl;
         }
     }
 
-    // 3. Inner glowing warm copper-amber progress ring + active white arc + radial needle!
-    let inner_r = rad * 0.65;
+    // 3. Inner glowing warm copper-amber progress ring + unobstructed outer/inner leading pointers!
+    let inner_r = rad * 0.635;
     let ring_w = 5.0;
     p.arc(cx, cy, inner_r, inner_r - ring_w, start_rad, full_sweep, true, rgba(229, 154, 75, 0.24));
     p.arc(cx, cy, inner_r + 3.0, inner_r - ring_w - 3.0, start_rad, full_sweep, true, rgba(229, 154, 75, 0.14));
@@ -2105,13 +2203,29 @@ fn hud_driving_speedometer(p: &mut Painter, c: &mut Ctx, speed_kph: f32, ex: f32
         p.arc(cx, cy, inner_r, inner_r - ring_w, start_rad, sweep, true, theme::hex(0xf6d4aa));
     }
 
-    // Crisp luminous radial needle pointing from inner ring outward to exact current speed.
+    // Precision rim pointer (strictly inside tick band) + glowing inner arc tip (strictly clear of numerals!).
     let needle_a = start_rad + frac * full_sweep;
     let (ns, nc) = needle_a.sin_cos();
-    let n0 = [cx + ns * (inner_r - 12.0), cy - nc * (inner_r - 12.0)];
-    let n1 = [cx + ns * (outer_r - 14.0), cy - nc * (outer_r - 14.0)];
-    p.polyline(&[n0, n1], 3.0, false, ds::ACCENT.alpha(0.45));
-    p.polyline(&[n0, n1], 1.8, false, theme::hex(0xffffff));
+    let tip_in = outer_r - (rad * 0.082).clamp(6.0, 10.5);
+    let tip_out = outer_r + 1.5;
+    let out0 = [cx + ns * tip_in, cy - nc * tip_in];
+    let out1 = [cx + ns * tip_out, cy - nc * tip_out];
+    p.polyline(&[out0, out1], 4.0, false, ds::ACCENT.alpha(0.45));
+    p.polyline(&[out0, out1], 2.0, false, theme::hex(0xffffff));
+
+    let in0 = [cx + ns * (inner_r - ring_w - 1.5), cy - nc * (inner_r - ring_w - 1.5)];
+    let in1 = [cx + ns * (inner_r + 1.0), cy - nc * (inner_r + 1.0)];
+    p.polyline(&[in0, in1], 3.4, false, ds::ACCENT.alpha(0.50));
+    p.polyline(&[in0, in1], 1.8, false, theme::hex(0xffffff));
+    let head_r = inner_r - ring_w * 0.5;
+    let glow_r = (rad * 0.068).clamp(5.5, 8.5);
+    p.radial(
+        cx + ns * head_r,
+        cy - nc * head_r,
+        glow_r,
+        glow_r,
+        &[(0.0, theme::hex(0xfff4e0).alpha(0.75)), (0.5, ds::ACCENT.alpha(0.32)), (1.0, ds::ACCENT.with_a(0.0))],
+    );
 
     // 4. Center Hero Speed Numeral (`42`) & Unit (`MPH` / `KM/H`).
     let hero_sz = c.len(Len::Clamp(theme::px(36.0), theme::vw(3.05), theme::px(58.0)));
