@@ -230,6 +230,12 @@ fn base_args() -> Args {
     }
 }
 
+/// (tests) Whether `--connect`'s parser takes this line.
+#[cfg(test)]
+pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
+    parse(raw).map(|_| ())
+}
+
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
     let mut a = base_args();
     let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0 };
@@ -327,6 +333,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--low-camera" | "--default-camera" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
+            s if eo_props::ground_plants::FLAGS.contains(&s) => {} // main's `roofs_flags`: the ground plants
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"

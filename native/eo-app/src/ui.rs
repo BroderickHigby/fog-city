@@ -184,6 +184,7 @@ impl Flags {
                 "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
                 "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
                 s if args.props2.parse_flag(s) => {}
+                s if eo_props::ground_plants::FLAGS.contains(&s) => {} // main's `roofs_flags`: the ground plants
                 // read by main's `groundscale_flags`.
                 "--ground-scale" | "--height-scale" | "--people-scale" | "--vehicle-scale" => {
                     val()?;

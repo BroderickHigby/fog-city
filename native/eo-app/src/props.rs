@@ -16,6 +16,7 @@
 
 mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
+pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
@@ -544,7 +545,8 @@ impl PropsRuntime {
         let cache = crate::cache_dir(args);
         // the vegetation's ground: the scene's terrain vertices, copied now (the loader builds the rest).
         let veg_switches = eo_landmarks::vegetation::switches();
-        let veg_grid = if veg_switches.any() {
+        // (the ground plants are planted in the vegetation's fine cells: the grid with them too.)
+        let veg_grid = if veg_switches.any() || eo_props::ground_plants::any() {
             let t = Instant::now();
             let g = vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta);
             if std::env::var("EO_TRACE_LOAD").is_ok() {
@@ -818,7 +820,7 @@ impl PropsRuntime {
                     };
                     let epoch = veg_epoch();
                     let pack = match ring {
-                        RING_FINE => cook_fine(facts.veg.as_deref(), key),
+                        RING_FINE => cook_fine(&world, facts.veg.as_deref(), key),
                         RING_MID => hill_rock::cook_mid(facts.veg.as_deref(), key),
                         _ => cook(&world, &source, &junctions, key, &p2, &facts),
                     };
@@ -1265,7 +1267,7 @@ impl PropsRuntime {
     fn pump_ring(&mut self, ring: u8, ctx: &GpuContext, renderer: &Renderer, uploads: &mut UploadQueue, eye: Vec3, evict_all: bool) {
         let Some(veg) = self.veg.clone() else { return };
         let fine = ring == RING_FINE;
-        if (fine && !veg.switches.ground_cover) || (!fine && !hill_rock::props_rock_enabled(&veg)) {
+        if (fine && !veg.switches.ground_cover && !eo_props::ground_plants::any()) || (!fine && !hill_rock::props_rock_enabled(&veg)) {
             return;
         }
         let r = &mut self.rings[ring as usize - 1];
@@ -1695,7 +1697,8 @@ fn trace_near(v: &vegetation::VegGround, plants: &[eo_landmarks::vegetation::Pla
 /// bloom (`vegetation::bloom` on the sun's day, in 16 steps). A fine cell is
 /// cooked again when it changes (`PropsRuntime::pump`).
 fn veg_epoch() -> u32 {
-    veg_epoch_on(eo_look::sun::day_of_year(), eo_landmarks::vegetation::gg3())
+    // (the ground plants' bloom follows the day; nothing with their switches off.)
+    veg_epoch_on(eo_look::sun::day_of_year(), eo_landmarks::vegetation::gg3()) ^ ground_plants::epoch()
 }
 
 fn veg_epoch_on(day: f64, g3: eo_landmarks::vegetation::Gg3) -> u32 {
@@ -1705,11 +1708,12 @@ fn veg_epoch_on(day: f64, g3: eo_landmarks::vegetation::Gg3) -> u32 {
 }
 
 /// Plant one fine cell (grass, tufts, wildflowers) as instances (worker thread).
-fn cook_fine(veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
+fn cook_fine(world: &PropsWorld, veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
     let t0 = Instant::now();
     let mut instances = vec![];
     let mut extra_counts: HashMap<&'static str, usize> = HashMap::new();
-    if let Some(v) = veg {
+    // (with the ground plants on the ring runs without the ground cover too: its grass only with it.)
+    if let Some(v) = veg.filter(|v| v.switches.ground_cover) {
         let c = vegetation::FINE_CELL_M;
         let (x0, z0) = (key.0 as f64 * c, key.1 as f64 * c);
         let mut plants = vec![];
@@ -1720,6 +1724,12 @@ fn cook_fine(veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
         if std::env::var("EO_TRACE_VEG").is_ok() {
             eprintln!("vegetation: fine cell {key:?} {extra_counts:?}");
         }
+    }
+    // (`--basin-plants` .. `--wall-ivy`) the street's ground plants of the cell.
+    if eo_props::ground_plants::any() {
+        let c = vegetation::FINE_CELL_M;
+        let (x0, z0) = (key.0 as f64 * c, key.1 as f64 * c);
+        ground_plants::cell_instances(world, x0, z0, x0 + c, z0 + c, eo_look::sun::day_of_year(), &mut instances, &mut extra_counts);
     }
     TilePack { key, ring: RING_FINE, instances, lives: vec![], parked: vec![], counts: HashMap::new(), ms: t0.elapsed().as_secs_f64() * 1e3, wires: vec![], lights: vec![], overhead_ms: 0.0, extra_counts }
 }

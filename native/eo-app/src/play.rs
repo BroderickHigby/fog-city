@@ -465,6 +465,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // main's `roofs_flags` (eo_street::ground, mesh, plan, seams)
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
+            s if eo_props::ground_plants::FLAGS.contains(&s) => {} // main's `roofs_flags`: the ground plants, kept as the line gives them
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs)
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs)

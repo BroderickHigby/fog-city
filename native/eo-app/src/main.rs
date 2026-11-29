@@ -989,6 +989,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_look::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the colour and camera)
             s if eo_landmarks::vegetation::GG3_SWITCHES.contains(&s) => {} // read by its crate (the coastal vegetation)
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) => {} // read by its crate (the second grass pass)
+            s if eo_props::ground_plants::FLAGS.contains(&s) => {} // `roofs_flags`: the ground plants (eo-props ground_plants)
             s if eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the third grass pass)
             s if eo_landmarks::flora::FLORA_SWITCHES.contains(&s) => {} // read by its crate (the flora pass)
             s if eo_landmarks::flora2::FLORA2_SWITCHES.contains(&s) => {} // read by its crate (the second flora pass)
@@ -2195,6 +2196,10 @@ fn roofs_flags() {
         // SAFETY: as above.
         unsafe { std::env::set_var("EO_SPECIES_LOD", "on") };
     }
+    // The ground plants (`--basin-plants`, `--kerb-plantings`, `--crack-weeds`, `--wall-ivy`,
+    // all with `--ground-plants`; off by default, `--no-<part>` and `--no-ground-plants` win
+    // when last): set before the props library, its shader or any tile is made.
+    eo_props::ground_plants::set_switches(eo_props::ground_plants::bits_from_args(&a));
 }
 
 /// `--no-external`: the optional sets are read only from the folders their

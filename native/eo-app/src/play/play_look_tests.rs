@@ -106,3 +106,25 @@ fn every_play_look_switch_parses_with_play_look() {
         assert!(parse_full(&raw(&["--play", name])).is_ok(), "--play refuses {name}");
     }
 }
+
+/// The ground plants' switches (eo-props `ground_plants`; main's `roofs_flags` reads them
+/// from the raw line before anything is built) parse in `--play`, in `--shots --play-look`
+/// and in `--connect`, and the play look leaves them as the line gives them: none of its
+/// defaults touch them, so a play-look shot draws exactly the parts asked for.
+#[test]
+fn play_look_keeps_the_ground_plant_switches_as_given() {
+    use eo_props::ground_plants::{self as gp, bits_from_args};
+    for line in [&["--basin-plants"][..], &["--kerb-plantings", "--wall-ivy"], &["--ground-plants", "--no-crack-weeds"], &["--ground-plants", "--no-ground-plants"]] {
+        let want = bits_from_args(line);
+        let (p, _) = play(line);
+        let m = main_parse(&[&["--play-look"], line].concat());
+        let s = main_parse(&[&["--shots", "cards.json", "--out", "caps", "--play-look"], line].concat());
+        // the play look's frame is the same with or without them (they are not its switches) ...
+        assert_eq!(format!("{:?}", p.look), format!("{:?}", play(&[]).0.look), "{line:?}: --play's look");
+        assert_eq!(format!("{:?}", m.look), format!("{:?}", s.look), "{line:?}");
+        // ... and the bits main reads are the line's, --play-look or not.
+        assert_eq!(bits_from_args(&[&["--play", "--play-look"], line].concat()), want, "{line:?}");
+        assert!(gp::FLAGS.iter().all(|f| play_look_switches().iter().all(|s| s != f)), "the play look never sets a ground-plant switch");
+        assert!(crate::net::parse_connect_for_test(&raw(&[&["--connect", "local"], line].concat())).is_ok(), "{line:?}: --connect accepts them");
+    }
+}
