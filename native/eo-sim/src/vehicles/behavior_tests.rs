@@ -1871,7 +1871,7 @@ fn vehicle_holds_indefinitely_without_timeout_creep_for_slow_pedestrian() {
     }
     assert!(stopped_arc.is_some(), "vehicle must come to a full stop before pedestrian");
     assert_eq!(fleet.cars[0].speed, 0.0, "vehicle must remain stopped after 30 s with zero timeout-creep");
-    assert!(max_decel <= EMERGENCY_BRAKE_DECEL + 0.05, "deceleration {max_decel:.2} m/s^2 exceeded physical brake limit");
+    assert!(max_decel <= DECEL + 0.05, "deceleration {max_decel:.2} m/s^2 exceeded physical brake limit");
 
     // Once the walker clears, the vehicle smoothly resumes.
     let empty = Grid::new(PERSON_CELL_M);

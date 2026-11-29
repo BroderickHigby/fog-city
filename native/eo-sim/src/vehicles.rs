@@ -43,8 +43,9 @@ use crate::signals::{GREEN, RED, YELLOW};
 pub const NO_LINK: u16 = u16::MAX;
 pub const KIND_NAMES: [&str; 4] = ["sedan", "taxi", "truck", "bus"];
 const LOCAL_CORNER_SPEED_MPS: f64 = 4.0;
-/// Maximum physical dry-asphalt ABS emergency braking deceleration (m/s^2, ~0.92 g).
-const EMERGENCY_BRAKE_DECEL: f64 = 9.0;
+/// Dry-asphalt ABS emergency braking limit (m/s^2, ~0.92 g), engaged ONLY when
+/// a sudden pedestrian hazard lies strictly inside service braking distance `v^2 / (2 * DECEL)`.
+const ABS_EMERGENCY_DECEL: f64 = 9.0;
 
 mod stops;
 
@@ -2715,13 +2716,9 @@ impl Fleet {
         }
         // People: physical braking-distance perception + safe hold (never creeps on timeout).
         let person_gap = self.person_gap[i];
-        let mut emergency_person_brake = false;
         if person_gap.is_finite() {
             let clear = person_gap - PERSON_STOP_MARGIN_M;
-            let pt = if clear <= 0.05 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
-            if clear < speed * speed / (2.0 * DECEL) + 0.5 {
-                emergency_person_brake = true;
-            }
+            let pt = if clear <= 0.0 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
             target = target.min(pt);
             self.cars[i].person_hold = if speed <= 0.05 { self.cars[i].person_hold + dt } else { 0.0 };
         } else {
@@ -2729,17 +2726,12 @@ impl Fleet {
         }
         let crossing_hold = self.crossing_hold[i];
         if crossing_hold.is_finite() && crossing_hold < 22.0 {
-            if crossing_hold < speed * speed / (2.0 * DECEL) + 0.5 {
-                emergency_person_brake = true;
-            }
             target = target.min(if crossing_hold <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * crossing_hold).sqrt() });
         }
 
-        // Rate limiter: bounded strictly by physical braking/acceleration (no teleport stops).
+        // Rate limiter: bounded strictly by physical service braking/acceleration (no teleport stops).
         let c = &mut self.cars[i];
-        let base_decel = kind_decel(c.kind);
-        let decel_limit = if emergency_person_brake { EMERGENCY_BRAKE_DECEL.max(base_decel) } else { base_decel };
-        let rate = if target < c.speed { decel_limit } else { kind_accel(c.kind) };
+        let rate = if target < c.speed { kind_decel(c.kind) } else { kind_accel(c.kind) };
         c.speed += js_clamp(target - c.speed, -rate * dt, rate * dt);
         if target <= 0.02 && c.speed < 0.045 {
             c.speed = 0.0;
@@ -3281,13 +3273,14 @@ impl Fleet {
             }
         }
         let pg = self.person_gap[i];
+        let base_decel = kind_decel(c.kind);
         if pg.is_finite() {
-            let clear = pg - PERSON_STOP_MARGIN_M;
+            let clear = (pg - PERSON_STOP_MARGIN_M).max(0.0);
             let t = if clear <= 0.05 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
-            let decel = if clear < speed * speed / (2.0 * DECEL) + 0.5 {
-                EMERGENCY_BRAKE_DECEL
+            let decel = if speed > 0.2 && clear < speed * speed / (2.0 * base_decel) {
+                ABS_EMERGENCY_DECEL.max(base_decel)
             } else {
-                DECEL
+                base_decel
             };
             if t < speed {
                 speed = t.max(speed - decel * dt);
@@ -3300,13 +3293,8 @@ impl Fleet {
         let ch = self.crossing_hold[i];
         if !passing && ch.is_finite() && ch < 20.0 {
             let t = if ch <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * ch).sqrt() };
-            let decel = if ch < speed * speed / (2.0 * DECEL) + 0.5 {
-                EMERGENCY_BRAKE_DECEL
-            } else {
-                DECEL
-            };
             if t < speed {
-                speed = t.max(speed - decel * dt);
+                speed = t.max(speed - base_decel * dt);
             }
             if t <= 0.02 && speed < 0.06 {
                 speed = 0.0;
