@@ -606,6 +606,12 @@ pub struct Furniture {
     pub tree_species: bool,
     /// The list trees joined to the current DataSF records (with `--tree-sizes` or `--tree-species`).
     pub tree_join: Option<crate::tree_survey::TreeJoin>,
+    /// `--arbor` (`arbor::enabled()` when the world was built): a hero species' tree is tagged
+    /// for its arbor model (`arbor::tag_variant`). Off, no variant changes.
+    pub arbor: bool,
+    /// (`--arbor`) every list tree's arbor variant (`arbor::assign_variants` over the list: no
+    /// two of a species within `arbor::NEIGHBOUR_M` alike); empty without the switch.
+    pub arbor_variants: Vec<u8>,
     lamp_colour: [f32; 3],
     node_cache: Mutex<HashMap<u32, Arc<Vec<Item>>>>,
     entry_cache: Mutex<HashMap<u32, Arc<EntryFurniture>>>,
@@ -756,6 +762,8 @@ impl Furniture {
             tree_sizes: tree_sizes(),
             tree_species: tree_species(),
             tree_join: None,
+            arbor: crate::arbor::enabled(),
+            arbor_variants: vec![],
             lamp_colour,
             node_cache: Mutex::new(HashMap::new()),
             entry_cache: Mutex::new(HashMap::new()),
@@ -774,6 +782,18 @@ impl Furniture {
                 }
                 Err(e) => eprintln!("street trees: sf-tree-sizes not loaded ({e:#}); --tree-sizes and --tree-species do nothing"),
             }
+        }
+        // (`--arbor`) every list tree's variant, its neighbours of its species unlike it.
+        if f.arbor {
+            let t = &w.js.trees;
+            let n = (t.data.len() / t.stride.max(1)) as u32;
+            let pts: Vec<([f64; 2], Option<crate::arbor::Taxon>)> = (0..n)
+                .map(|i| {
+                    let r = f.tree(w, i);
+                    ([r.x, r.z], if r.form == "palm" { None } else { crate::arbor::taxon_for_genus(&r.genus) })
+                })
+                .collect();
+            f.arbor_variants = crate::arbor::assign_variants(&pts, crate::arbor::NEIGHBOUR_M);
         }
         // The lamps' `through` is the CA throughway minimum (`STREET_LIGHT_THROUGH_M`).
         for k in f.kinds.iter_mut() {
@@ -2217,6 +2237,15 @@ impl<'a> Walk<'a> {
             }
             let it = &self.items[placed.unwrap()];
             self.tree_fates.push(TreeFate { id, why: "placed", at: [it.x, it.z], variant: it.variant, scale: [it.scale as f32, it.height_scale as f32] });
+            // (`--arbor`) a hero species' tree carries its arbor model (its genus class's
+            // species, its assigned variant) above its street form (`arbor::tag_variant`).
+            if f.arbor && t.form != "palm" {
+                if let Some(taxon) = crate::arbor::taxon_for_genus(&t.genus) {
+                    let it = &mut self.items[placed.unwrap()];
+                    let v = f.arbor_variants.get(id as usize).copied().unwrap_or(0) as usize;
+                    it.variant = crate::arbor::tag_variant(it.variant as u16, taxon, v) as u32;
+                }
+            }
             self.claimed.insert((Layer::Tree, id));
             self.mark_surveyed(placed);
         }

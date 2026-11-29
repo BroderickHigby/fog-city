@@ -1,0 +1,158 @@
+//! Arbor: the in-repo street-tree generator (`--arbor`, off by default;
+//! `--no-arbor`). It grows each hero street-tree species of San Francisco
+//! from its own habit (`species.rs`): a trunk that flares into buttress lobes
+//! where it meets the ground (and runs on under it, so it stands in the
+//! sidewalk on any grade), a branch hierarchy shaped by the species' crown
+//! (a pollard's knuckled head for the London plane, a central leader with
+//! whorled or spiral limbs for the Brisbane box and the magnolia, a low fork
+//! into spreading scaffolds for the gum, the Christmas tree and the fig), and
+//! leaf-cluster cards from the species' own baked spray
+//! (`scripts/vegetation/bake-twig-cards.py`; `cards.rs`), folded along their
+//! stems so a crown has depth from the side.
+//!
+//! Every tree its own shape: each species grows a pool of `VARIANTS` trees,
+//! each from its own seed (height, spread, outline, lobes, lean and sweep,
+//! stems, limbs, gaps and tints within the species' habit: `grow.rs`), each in
+//! three levels: near (at most `NEAR_TRIANGLES`), mid (`MID_TRIANGLES`) and far
+//! (shared by `FAR_SHARE` variants: at 200 m and more a crown is a few dozen
+//! pixels). A tree takes its variant from its position (`instance_hash`), never
+//! one a tree of its species within `NEIGHBOUR_M` already has
+//! (`assign_variants`, over the whole street-tree list once), and the renderer
+//! adds its own scale and tint jitter from the same hash (eo-app
+//! `ArborFacts::place`).
+//!
+//! What it reuses of the ez-tree port (`crate::eztree`), which it leaves as it
+//! is (so `--no-arbor` draws today's trees exactly): the mesh type (`EzMesh`,
+//! so the renderer's tree path uploads it unchanged), the crown-cover rule and
+//! its search (`EzData::crown_cover`: a level's leaf cards are scaled, within a
+//! cap, until their opaque area over the crown's side silhouette reaches the
+//! rule's minimum; `mesh.rs` `crown_search`), the crown-normal weights
+//! (`EzData::crown_normal`), the bark cell of the vegetation atlas, the walk's
+//! leaf clearance (`street_tree_min_leaf_clearance_m`) and the cook's cached
+//! file (`cook.rs`, the same scheme: a key over the sources, a digest-checked
+//! payload, an atomic write).
+//!
+//! A placed street tree is tagged for its arbor model in the furniture walk
+//! (`furniture`, only with the switch on): its genus class from the survey
+//! picks the species (`taxon_for_genus`), `assign_variants` the variant, and
+//! the prop's `variant` carries both above the street form's index
+//! (`tag_variant`; eo-app reads them back with `untag_variant`). Off, no prop
+//! is tagged and nothing here runs.
+
+mod cards;
+mod cook;
+mod grow;
+mod mesh;
+mod species;
+
+pub use cards::{CARDS_PROVENANCE, CardFile, CardOptics, Cards};
+pub use cook::{ArborLibrary, cook_all, cook_all_with};
+pub use mesh::{ArborForm, Level, MID_TRIANGLES, NEAR_TRIANGLES, build_forms};
+pub use species::{ArborSpecies, Habit, TAXA, Taxon, species, taxon_for_genus};
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Variants (seeds) grown per species.
+pub const VARIANTS: usize = 16;
+/// Variants sharing one far form (the first of each group of this many grows it).
+pub const FAR_SHARE: usize = 4;
+/// The radius `assign_variants` keeps a species' variants apart in (m, survey positions).
+pub const NEIGHBOUR_M: f64 = 20.0;
+/// Trees of one species nearer than this (m) never share a variant (a planted row's and the
+/// opposite kerb's neighbours; in the densest clusters of the list, more than the pool's 16 of a
+/// species stand within `NEIGHBOUR_M`).
+pub const ADJACENT_M: f64 = 12.0;
+/// List records nearer than this (m) are one planting slot (the list repeats some trees; the
+/// walk seats one tree a slot).
+pub const SAME_SLOT_M: f64 = 1.0;
+/// A street tree prop's `variant`: the street form's index below this bit, the arbor slot
+/// (1 + taxon x VARIANTS + variant) from it (`tag_variant`).
+pub const TAG_SHIFT: u16 = 8;
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Set before the furniture world is built (eo-app, from `--arbor`).
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// The arbor model slot of a species' variant (`0 .. TAXA.len() * VARIANTS`).
+pub fn slot(taxon: Taxon, variant: usize) -> usize {
+    taxon as usize * VARIANTS + variant % VARIANTS
+}
+
+/// A street tree prop's variant with its arbor species and variant above the street form's index.
+pub fn tag_variant(street: u16, taxon: Taxon, variant: usize) -> u16 {
+    debug_assert!(street < (1 << TAG_SHIFT));
+    street | ((slot(taxon, variant) as u16 + 1) << TAG_SHIFT)
+}
+
+/// `tag_variant` read back: the street form's index, and the arbor slot where tagged.
+pub fn untag_variant(v: u16) -> (u16, Option<usize>) {
+    let tag = v >> TAG_SHIFT;
+    let street = v & ((1 << TAG_SHIFT) - 1);
+    if tag == 0 || tag as usize > TAXA.len() * VARIANTS { (v, None) } else { (street, Some(tag as usize - 1)) }
+}
+
+/// A tree's seed from its position (x, z in metres, to the centimetre): the same tree the same
+/// every run, two trees two seeds. The convention for per-instance variety (splitmix64 of the
+/// packed position).
+pub fn instance_hash(x: f64, z: f64) -> u64 {
+    let (ix, iz) = ((x * 100.0).round() as i64 as u64, (z * 100.0).round() as i64 as u64);
+    let mut v = ix.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ iz.rotate_left(32) ^ 0xA5A5_5A5A_C3C3_3C3C;
+    v = (v ^ (v >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    v = (v ^ (v >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    v ^ (v >> 31)
+}
+
+/// Each tree's variant (its species' pool index; trees with no species get 0): in list order,
+/// the first in its position hash's own order of the pool (`instance_hash`: a start and an odd
+/// stride) that no earlier tree of its species within `radius` has; where a cluster is denser
+/// than the pool (more than 16 of a species within `radius`), the one whose nearest use is
+/// farthest, so a tree's nearest neighbours of its species never share its variant.
+pub fn assign_variants(points: &[([f64; 2], Option<Taxon>)], radius: f64) -> Vec<u8> {
+    use std::collections::HashMap;
+    let cell = |p: [f64; 2]| ((p[0] / radius).floor() as i64, (p[1] / radius).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    let mut out = vec![0u8; points.len()];
+    for (i, &(p, taxon)) in points.iter().enumerate() {
+        let Some(t) = taxon else { continue };
+        let (cx, cz) = cell(p);
+        // the nearest earlier tree of the species with each variant, within `radius` (a list
+        // record under 1 m away is the same planting slot: the walk seats one tree there)
+        let mut nearest = [f64::INFINITY; VARIANTS];
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                for &j in grid.get(&(cx + dx, cz + dz)).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    let (q, tj) = points[j];
+                    let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+                    if tj == Some(t) && d < radius && d >= SAME_SLOT_M {
+                        let k = out[j] as usize;
+                        nearest[k] = nearest[k].min(d);
+                    }
+                }
+            }
+        }
+        let h = instance_hash(p[0], p[1]);
+        let start = (h % VARIANTS as u64) as usize;
+        let stride = 1 + 2 * ((h >> 24) % (VARIANTS as u64 / 2)) as usize;
+        // the first free one in the hash's order; in a cluster denser than the pool, the one
+        // whose nearest use is farthest (so the nearest neighbours still differ)
+        let order = (0..VARIANTS).map(|k| (start + k * stride) % VARIANTS);
+        let pick = order
+            .clone()
+            .find(|&v| nearest[v].is_infinite())
+            .or_else(|| order.clone().find(|&v| nearest[v] >= ADJACENT_M))
+            .unwrap_or_else(|| order.fold(start, |best, v| if nearest[v] > nearest[best] { v } else { best }));
+        out[i] = pick as u8;
+        grid.entry((cx, cz)).or_default().push(i);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;
