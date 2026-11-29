@@ -176,9 +176,12 @@ mod tests {
     #[test]
     fn the_pool_fits_the_mesh_cap() {
         // every species of every switch: one mesh a variant, two far forms, two masks for ivy,
-        // on top of the default library's 705 meshes (the bench log of 2026-11-28), under the cap.
+        // with the arbor trees (near and mid a variant, a far form a group) on top of the play
+        // look's library before them (727 meshes on 2026-11-29: the default 705 and species-lod's
+        // 22), under the cap. tests/props_mesh_budget.rs cooks the whole library and counts it.
         let t = gp::table();
         let n: u32 = t.iter().map(|s| s.variants + if gp::levels(s.form) > 1 { 2 } else { 0 } + if gp::levels(s.form) > 2 { 2 } else { 0 }).sum();
-        assert!(705 + n <= crate::props::PROP_MESH_MAX, "{n} ground-plant meshes over the cap");
+        let arbor = 2 * crate::props_lib2::arbor_models::ARBOR_MODELS + (eo_props::arbor::TAXA.len() * eo_props::arbor::VARIANTS / eo_props::arbor::FAR_SHARE) as u32;
+        assert!(727 + arbor + n <= crate::props::PROP_MESH_MAX, "{n} ground-plant and {arbor} arbor meshes over the cap");
     }
 }

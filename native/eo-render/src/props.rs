@@ -907,9 +907,16 @@ impl DrawParts {
 }
 
 /// The most meshes a props library may hold: props_cull.wgsl `PR_MESH_MAX` (the offsets
-/// pass keeps each view's per-mesh counts in one workgroup array of PR_VIEWS x this: 24 KB,
-/// over WebGPU's 16 KB floor but under the 32 KB Apple's GPUs give; checked at build).
-pub const PROP_MESH_MAX: u32 = 1024;
+/// pass keeps each view's per-mesh counts in one workgroup array of PR_VIEWS x this:
+/// `PROP_CULL_WG_BYTES`, 30,792 bytes, over WebGPU's 16 KB floor but under the 32 KB Apple's
+/// GPUs give; checked at build). The play look's library holds 1173 (eo-render
+/// tests/props_mesh_budget.rs); past 1362 the offsets pass must be split per view.
+pub const PROP_MESH_MAX: u32 = 1280;
+/// The offsets pass's workgroup memory (bytes): props_cull.wgsl `pr_wg` (PR_VIEWS x
+/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS) and `pr_wg_tail` (PR_VIEWS x 2), u32 each.
+pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12) * 4;
+/// The workgroup memory Apple's GPUs give a compute pass (bytes): the cull's ceiling.
+pub const PROP_CULL_WG_CEILING: u32 = 32 * 1024;
 
 impl PropsGpu {
     /// Build on any thread (pipelines, buffers, texture mips): `init` from `Renderer::props_init`.
@@ -921,7 +928,7 @@ impl PropsGpu {
         if mesh_count == 0 || mesh_count > PROP_MESH_MAX {
             return Err(anyhow!("props library has {mesh_count} meshes (1..={PROP_MESH_MAX} supported)"));
         }
-        let wg_bytes = (6 * PROP_MESH_MAX + 6 + 12) * 4; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
+        let wg_bytes = PROP_CULL_WG_BYTES; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
         if d.limits().max_compute_workgroup_storage_size < wg_bytes {
             return Err(anyhow!("the props cull needs {wg_bytes} bytes of compute workgroup storage (props_cull.wgsl `offsets`); the device gives {}", d.limits().max_compute_workgroup_storage_size));
         }
@@ -1851,6 +1858,22 @@ mod wind_tests {
         assert!(cull.contains(&format!("const PR_MESH_MAX: u32 = {PROP_MESH_MAX}u;")));
         assert!(include_str!("props_types.wgsl").contains("const PR_VIEWS: u32 = 6u;"));
         assert!(cull.contains(&format!("var<workgroup> pr_wg: array<u32, {}>;", 6 * PROP_MESH_MAX)));
+    }
+
+    #[test]
+    fn the_cull_workgroup_memory_stays_under_32_kb() {
+        // every workgroup array of props_cull.wgsl (u32 elements), as the shader declares them
+        let cull = include_str!("props_cull.wgsl");
+        let words: u32 = cull
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("var<workgroup> "))
+            .map(|l| {
+                let n = l.split("array<u32, ").nth(1).and_then(|r| r.split('>').next()).unwrap_or_else(|| panic!("props_cull.wgsl: a workgroup variable that is not a u32 array: {l}"));
+                n.trim().parse::<u32>().unwrap_or_else(|e| panic!("props_cull.wgsl: {l}: {e}"))
+            })
+            .sum();
+        assert_eq!(words * 4, PROP_CULL_WG_BYTES, "PROP_CULL_WG_BYTES is the shader's workgroup memory");
+        assert!(PROP_CULL_WG_BYTES <= PROP_CULL_WG_CEILING, "the offsets pass needs {PROP_CULL_WG_BYTES} bytes of workgroup memory, over {PROP_CULL_WG_CEILING}: split it per view");
     }
 
     #[test]

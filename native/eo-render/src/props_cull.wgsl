@@ -217,9 +217,10 @@ fn pr_write_cmd(slot: u32, count: u32, instances: u32, first: u32, base_vertex: 
 
 // Up to PR_MESH_MAX meshes (eo-render props.rs `PROP_MESH_MAX`): each view's per-mesh counts,
 // then (in place) their exclusive prefix sum; a mesh's count is the gap to the next offset
-// (the view's total past the last). One array, so 1024 meshes need ~24 KB of workgroup memory (props.rs checks the device gives it).
-const PR_MESH_MAX: u32 = 1024u;
-var<workgroup> pr_wg: array<u32, 6144>; // PR_VIEWS * PR_MESH_MAX
+// (the view's total past the last). One array, so 1280 meshes need 30,792 bytes (~30 KB) of
+// workgroup memory with the two small arrays, under Apple's 32 KB (props.rs checks the device gives it).
+const PR_MESH_MAX: u32 = 1280u;
+var<workgroup> pr_wg: array<u32, 7680>; // PR_VIEWS * PR_MESH_MAX
 var<workgroup> pr_wg_total: array<u32, 6>; // PR_VIEWS
 var<workgroup> pr_wg_tail: array<u32, 12>; // PR_VIEWS * 2
 
