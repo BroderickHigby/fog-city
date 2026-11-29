@@ -787,10 +787,19 @@ impl Furniture {
         if f.arbor {
             let t = &w.js.trees;
             let n = (t.data.len() / t.stride.max(1)) as u32;
-            let pts: Vec<([f64; 2], Option<crate::arbor::Taxon>)> = (0..n)
+            // (with the DataSF join) a tree's trunk slenderness: its recorded diameter (not the
+            // list's 3.0 in placeholder) over its height
+            let slender = |i: u32, h: Option<f64>| -> Option<f64> {
+                let j = f.tree_join.as_ref()?;
+                let k = (*j.record.get(i as usize)?)?;
+                let dbh_in = j.table.trees.get(k as usize)?.dbh_in.filter(|d| *d > 3.0)?;
+                h.filter(|h| *h > 1.0).map(|h| dbh_in * 0.0254 / h)
+            };
+            let pts: Vec<crate::arbor::TreePoint> = (0..n)
                 .map(|i| {
                     let r = f.tree(w, i);
-                    ([r.x, r.z], if r.form == "palm" { None } else { crate::arbor::taxon_for_genus(&r.genus) })
+                    let taxon = if r.form == "palm" { None } else { crate::arbor::taxon_for_genus(&r.genus) };
+                    ([r.x, r.z], taxon, taxon.and_then(|_| slender(i, r.height_m)))
                 })
                 .collect();
             f.arbor_variants = crate::arbor::assign_variants(&pts, crate::arbor::NEIGHBOUR_M);

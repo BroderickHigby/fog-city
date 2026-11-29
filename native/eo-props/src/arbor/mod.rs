@@ -48,7 +48,7 @@ mod species;
 pub use cards::{CARDS_PROVENANCE, CardFile, CardOptics, Cards};
 pub use cook::{ArborLibrary, cook_all, cook_all_with};
 pub use mesh::{ArborForm, Level, MID_TRIANGLES, NEAR_TRIANGLES, build_forms};
-pub use species::{ArborSpecies, Habit, TAXA, Taxon, species, taxon_for_genus};
+pub use species::{ArborSpecies, Habit, SLENDER_RANGE, TAXA, Taxon, slenderness, species, taxon_for_genus};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -109,17 +109,23 @@ pub fn instance_hash(x: f64, z: f64) -> u64 {
     v ^ (v >> 31)
 }
 
-/// Each tree's variant (its species' pool index; trees with no species get 0): in list order,
-/// the first in its position hash's own order of the pool (`instance_hash`: a start and an odd
-/// stride) that no earlier tree of its species within `radius` has; where a cluster is denser
-/// than the pool (more than 16 of a species within `radius`), the one whose nearest use is
-/// farthest, so a tree's nearest neighbours of its species never share its variant.
-pub fn assign_variants(points: &[([f64; 2], Option<Taxon>)], radius: f64) -> Vec<u8> {
+/// One tree for `assign_variants`: its place, its species (None: not a hero species), and its
+/// trunk's slenderness where the survey gives it (its breast-height diameter over its height).
+pub type TreePoint = ([f64; 2], Option<Taxon>, Option<f64>);
+
+/// Each tree's variant (its species' pool index; trees with no species get 0), in list order:
+/// of the variants no earlier tree of its species within `radius` has, the one whose trunk's
+/// slenderness (`slenderness`) is nearest the tree's own where the survey gives it, else the
+/// first in its position hash's order of the pool (`instance_hash`: a start and an odd stride);
+/// where a cluster is denser than the pool (more than 16 of a species within `radius`), the
+/// same among those none within `ADJACENT_M` has, else the one whose nearest use is farthest, so
+/// a tree's nearest neighbours of its species never share its variant.
+pub fn assign_variants(points: &[TreePoint], radius: f64) -> Vec<u8> {
     use std::collections::HashMap;
     let cell = |p: [f64; 2]| ((p[0] / radius).floor() as i64, (p[1] / radius).floor() as i64);
     let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     let mut out = vec![0u8; points.len()];
-    for (i, &(p, taxon)) in points.iter().enumerate() {
+    for (i, &(p, taxon, slender)) in points.iter().enumerate() {
         let Some(t) = taxon else { continue };
         let (cx, cz) = cell(p);
         // the nearest earlier tree of the species with each variant, within `radius` (a list
@@ -128,7 +134,7 @@ pub fn assign_variants(points: &[([f64; 2], Option<Taxon>)], radius: f64) -> Vec
         for dz in -1..=1 {
             for dx in -1..=1 {
                 for &j in grid.get(&(cx + dx, cz + dz)).map(|v| v.as_slice()).unwrap_or(&[]) {
-                    let (q, tj) = points[j];
+                    let (q, tj, _) = points[j];
                     let d = (q[0] - p[0]).hypot(q[1] - p[1]);
                     if tj == Some(t) && d < radius && d >= SAME_SLOT_M {
                         let k = out[j] as usize;
@@ -142,12 +148,18 @@ pub fn assign_variants(points: &[([f64; 2], Option<Taxon>)], radius: f64) -> Vec
         let stride = 1 + 2 * ((h >> 24) % (VARIANTS as u64 / 2)) as usize;
         // the first free one in the hash's order; in a cluster denser than the pool, the one
         // whose nearest use is farthest (so the nearest neighbours still differ)
-        let order = (0..VARIANTS).map(|k| (start + k * stride) % VARIANTS);
-        let pick = order
-            .clone()
-            .find(|&v| nearest[v].is_infinite())
-            .or_else(|| order.clone().find(|&v| nearest[v] >= ADJACENT_M))
-            .unwrap_or_else(|| order.fold(start, |best, v| if nearest[v] > nearest[best] { v } else { best }));
+        let order: Vec<usize> = (0..VARIANTS).map(|k| (start + k * stride) % VARIANTS).collect();
+        // among the allowed, the trunk nearest the tree's own (or the hash's first)
+        let best = |ok: &dyn Fn(usize) -> bool| -> Option<usize> {
+            let mut c = order.iter().copied().filter(|&v| ok(v));
+            match slender.filter(|k| k.is_finite() && *k > 0.0) {
+                Some(k) => c.min_by(|&a, &b| (slenderness(t, a) / k).ln().abs().total_cmp(&(slenderness(t, b) / k).ln().abs())),
+                None => c.next(),
+            }
+        };
+        let pick = best(&|v| nearest[v].is_infinite())
+            .or_else(|| best(&|v| nearest[v] >= ADJACENT_M))
+            .unwrap_or_else(|| order.iter().copied().fold(start, |b, v| if nearest[v] > nearest[b] { v } else { b }));
         out[i] = pick as u8;
         grid.entry((cx, cz)).or_default().push(i);
     }

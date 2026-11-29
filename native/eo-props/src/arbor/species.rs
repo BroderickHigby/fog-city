@@ -70,7 +70,8 @@ pub struct ArborSpecies {
     pub bottom_p: f64,
     pub top_p: f64,
     pub habit: Habit,
-    /// Trunk diameter at breast height (1.37 m): the DataSF list's median for the genus (module note).
+    /// Trunk diameter at breast height (1.37 m): the DataSF list's median for the genus (module
+    /// note), at `height_m`; each variant's trunk is its height times its own `slenderness`.
     pub dbh_m: f64,
     /// The root flare: the trunk's radius at the ground over its radius at breast height,
     /// and how many buttress lobes it splits into.
@@ -302,6 +303,21 @@ static SPECIES: [ArborSpecies; 6] = [
         sources: &["https://plants.ces.ncsu.edu/plants/magnolia-grandiflora/"],
     },
 ];
+
+/// The slenderest and stoutest variants' trunks, against the species' median slenderness (its
+/// `dbh_m` over its `height_m`): the pool spans the street's range, a 9 in plane under a 10 m
+/// crown to a 20 in one under the same (DataSF's Platanus on one block run 7-15 in).
+pub const SLENDER_RANGE: (f64, f64) = (0.55, 1.7);
+
+/// A variant's trunk slenderness (breast-height diameter over the tree's height): the species'
+/// median times a step of `SLENDER_RANGE`, the steps dealt to the variants in a scattered order
+/// (7 x variant mod 16) so the hash's order of the pool does not follow it.
+pub fn slenderness(t: Taxon, variant: usize) -> f64 {
+    let sp = species(t);
+    let n = super::VARIANTS;
+    let step = ((variant % n) * 7 % n) as f64 / (n - 1) as f64;
+    sp.dbh_m / sp.height_m * SLENDER_RANGE.0 * (SLENDER_RANGE.1 / SLENDER_RANGE.0).powf(step)
+}
 
 /// The hero species a surveyed tree of this genus class draws as (`--arbor`), or None.
 pub fn taxon_for_genus(genus: &str) -> Option<Taxon> {

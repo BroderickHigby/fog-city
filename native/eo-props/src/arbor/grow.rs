@@ -341,7 +341,8 @@ impl Grower<'_> {
 /// What a variant draws within the species' habit: its height (+-8 %), spread (+-12 %) and crown
 /// base (+-8 %); its outline's widest point (+-0.06), exponents (+-10 %), lobes (two to four, of
 /// 6-18 % of the radius, at their own phase) and offset off the trunk (+-6 % of the crown); its
-/// trunk's lean (to 4 degrees, 1.5 to 8 for a multi-stem) and sweep; its stem count (one of the
+/// trunk's lean (to 4 degrees, 1.5 to 8 for a multi-stem) and sweep; its trunk's slenderness
+/// (`species::slenderness`); its stem count (one of the
 /// species' cited forms); its limbs' count and angles (in the species' ranges); one to three
 /// gaps in its foliage; its leaves' and bark's tints (+-7 %, +-6 %).
 pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skeleton {
@@ -368,7 +369,9 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
     };
     let bark_tint = rng.range(0.94, 1.06);
     let mut g = Grower { sp, rng, env, branches: vec![] };
-    let r_bh = 0.5 * sp.dbh_m;
+    // the trunk at its own slenderness (a street's trees of one species stand on trunks of 7 to
+    // 15 in under crowns of one size)
+    let r_bh = 0.5 * h * super::species::slenderness(sp.taxon, variant);
     let stems = sp.stems[g.rng.int(0, 2) as usize].max(1);
     let fork_y = sp.fork * h * g.rng.range(0.9, 1.1);
     let mut trunks = vec![];
