@@ -222,6 +222,8 @@ pub struct SignalPhase {
     pub all_red_s: f64,
     pub protected_turns: Vec<u64>,
     pub permissive_turns: Vec<u64>,
+    #[serde(default)]
+    pub vehicle_movements: Vec<u64>,
     pub ped_heads: Vec<PedSignalHead>,
 }
 
@@ -304,7 +306,8 @@ pub fn build_street_contract(
     let veh_max_w = rb.vehicle_width_max()?;
     let headroom_loc = rb.headroom_local()?;
     let headroom_fwy = rb.headroom_freeway()?;
-    let corner_r_min = rb.corner_radius_min()?;
+    let corner_r_max = rb.corner_radius_max()?;
+    let lane_w_urban = rb.lane_width_urban()?;
     let par_len = rb.parking_parallel_length()?;
     let par_min_len = rb.parking_parallel_min_length()?;
     let par_w = rb.parking_parallel_width()?;
@@ -429,7 +432,7 @@ pub fn build_street_contract(
                         max_length_m: max_l,
                         max_width_m: max_w,
                         max_height_m: headroom,
-                        min_turn_radius_m: corner_r_min,
+                        min_turn_radius_m: corner_r_max + lane_w_urban,
                     },
                     left_change_legal: !is_bike && same_dir_n >= 2,
                     right_change_legal: !is_bike && same_dir_n >= 2,
@@ -448,64 +451,123 @@ pub fn build_street_contract(
         }
 
         // Emit taper transitions & zipper merge zones + dedicated turn-pocket lanes where S2 has tapers!
+        let tc_len = crate::geom2d::polyline_length(&tc.centerline);
+        let orig_len = c.length().max(1e-6);
         for (ti, t) in sec.tapers.iter().enumerate() {
-            let matching_lanes: Vec<u64> = c_lane_indices
+            let motor_indices: Vec<usize> = c_lane_indices
                 .iter()
-                .map(|&li| lanes[li].id)
-                .filter(|_| true)
+                .copied()
+                .filter(|&li| lanes[li].kind.is_drivable_motor_lane())
                 .collect();
-            if matching_lanes.is_empty() {
+            if motor_indices.is_empty() {
                 continue;
             }
             if t.kind == TaperKind::TurnPocket || t.kind == TaperKind::Split1To2 {
                 let role = t.pocket_role.unwrap_or(LaneRole::LeftTurnOnly);
                 let pocket_id = stable_id("pocket-lane", &format!("{}:{ti}", c.id));
-                let base_li = c_lane_indices[0];
+                // Pick the forward (+1) drivable motor lane closest to the median (fallback: first motor lane).
+                let fwd_motors: Vec<usize> = motor_indices
+                    .iter()
+                    .copied()
+                    .filter(|&li| lanes[li].direction > 0)
+                    .collect();
+                let base_li = if !fwd_motors.is_empty() {
+                    // `strips` are sorted -u..+u: in RHT (+u forward) index 0 is closest to median;
+                    // in LHT (-u forward) the last forward lane is closest to median.
+                    if side == DrivingSide::Right {
+                        fwd_motors[0]
+                    } else {
+                        *fwd_motors.last().unwrap()
+                    }
+                } else {
+                    motor_indices[0]
+                };
                 let mut pocket = lanes[base_li].clone();
                 pocket.id = pocket_id;
                 pocket.kind = StripKind::TurnOnly;
                 pocket.role = role;
                 pocket.left_change_legal = false;
                 pocket.right_change_legal = false;
-                // Offset pocket lane laterally toward the median/turn side per `DrivingSide`.
-                let pocket_shift = match (side, role) {
-                    (DrivingSide::Right, LaneRole::LeftTurnOnly) => -rb.turn_lane_width()? * 0.5,
-                    (DrivingSide::Right, LaneRole::RightTurnOnly) => rb.turn_lane_width()? * 0.5,
-                    (DrivingSide::Left, LaneRole::RightTurnOnly) => rb.turn_lane_width()? * 0.5,
-                    (DrivingSide::Left, LaneRole::LeftTurnOnly) => -rb.turn_lane_width()? * 0.5,
+                // Offset pocket lane laterally from the base lane's own travel-ordered centerline:
+                // in (x east, z south), `offset_polyline` uses `right_normal`, so `-shift` is left of travel
+                // and `+shift` is right of travel regardless of RHT/LHT.
+                let base_pts_2d: Vec<P2> = lanes[base_li].centerline_3d.iter().map(|p| [p[0], p[2]]).collect();
+                let shift_mag = 0.5 * (lanes[base_li].width_m + rb.turn_lane_width()?);
+                let pocket_shift = match role {
+                    LaneRole::LeftTurnOnly => -shift_mag,
+                    LaneRole::RightTurnOnly => shift_mag,
                     _ => 0.0,
                 };
-                let shifted = offset_polyline(&tc.centerline, pocket_shift);
+                let shifted = offset_polyline(&base_pts_2d, pocket_shift);
                 pocket.centerline_3d = shifted.iter().map(|p| [p[0], 0.0, p[1]]).collect();
+                let base_id = lanes[base_li].id;
                 let new_li = lanes.len();
                 lanes.push(pocket);
                 c_lane_indices.push(new_li);
 
+                let taper_len = (t.s_end - t.s_start).min(tc_len * 0.45).max(1.0);
+                let storage_len = (orig_len - t.s_end).max(0.0).min(tc_len * 0.40);
+                let start_s = (tc_len - taper_len - storage_len).max(0.0);
+
                 tapers.push(TaperTransition {
-                    from_lane_id: matching_lanes[0],
-                    to_lane_ids: vec![matching_lanes[0], pocket_id],
+                    from_lane_id: base_id,
+                    to_lane_ids: vec![base_id, pocket_id],
                     kind: t.kind,
-                    start_s: t.s_start,
-                    length_m: (t.s_end - t.s_start).max(1.0),
+                    start_s,
+                    length_m: taper_len,
                     merge_priority: t.merge_priority,
                 });
             } else if t.kind == TaperKind::Drop2To1 {
-                let cont_id = matching_lanes[0];
-                let drop_id = *matching_lanes.get(1).unwrap_or(&cont_id);
+                // Pick two same-direction motor lanes (prefer forward +1, else any direction with >= 2 lanes).
+                let fwd_motors: Vec<usize> = motor_indices
+                    .iter()
+                    .copied()
+                    .filter(|&li| lanes[li].direction > 0)
+                    .collect();
+                let bwd_motors: Vec<usize> = motor_indices
+                    .iter()
+                    .copied()
+                    .filter(|&li| lanes[li].direction < 0)
+                    .collect();
+                let pair_list = if fwd_motors.len() >= 2 {
+                    &fwd_motors
+                } else if bwd_motors.len() >= 2 {
+                    &bwd_motors
+                } else {
+                    &motor_indices
+                };
+                let (cont_li, drop_li) = if pair_list.len() >= 2 {
+                    let dir = lanes[pair_list[0]].direction;
+                    // Inner (median-side) lane continues, outer (curb-side) lane drops.
+                    let inner_first = (side == DrivingSide::Right && dir > 0)
+                        || (side == DrivingSide::Left && dir < 0);
+                    if inner_first {
+                        (pair_list[0], *pair_list.last().unwrap())
+                    } else {
+                        (*pair_list.last().unwrap(), pair_list[0])
+                    }
+                } else {
+                    (pair_list[0], pair_list[0])
+                };
+                let cont_id = lanes[cont_li].id;
+                let drop_id = lanes[drop_li].id;
+                let taper_len = (t.s_end - t.s_start).min(tc_len * 0.75).max(1.0);
+                let start_s = (tc_len - taper_len).max(0.0);
+                let end_s = tc_len.max(start_s + 1.0);
                 tapers.push(TaperTransition {
                     from_lane_id: drop_id,
                     to_lane_ids: vec![cont_id],
                     kind: TaperKind::Drop2To1,
-                    start_s: t.s_start,
-                    length_m: (t.s_end - t.s_start).max(1.0),
+                    start_s,
+                    length_m: taper_len,
                     merge_priority: MergePriority::ZipperAlternate,
                 });
                 merges.push(MergeZone {
                     id: stable_id("merge", &format!("{}:{ti}", c.id)),
                     continuing_lane_id: cont_id,
                     dropping_lane_id: drop_id,
-                    start_s: t.s_start,
-                    end_s: t.s_end,
+                    start_s,
+                    end_s,
                     priority: MergePriority::ZipperAlternate,
                 });
                 // Dotted lane-drop marking along taper.
@@ -816,7 +878,9 @@ pub fn build_street_contract(
                 ParkingSideHint::None => continue,
             };
 
-            let curb_side: i8 = if strip.center_u() >= 0.0 { 1 } else { -1 };
+            let strip_side: i8 = if strip.center_u() >= 0.0 { 1 } else { -1 };
+            // `curb_side` is relative to the vehicle's travel direction (+1 right of travel, -1 left of travel).
+            let curb_side: i8 = if strip.direction < 0 { -strip_side } else { strip_side };
             // Find adjacent travel lane matching this side's flow direction.
             let adj_lane_id = c_lanes
                 .iter()
@@ -835,19 +899,27 @@ pub fn build_street_contract(
                 let rn = right_normal(dir);
                 let center = add(p_mid, scale(rn, strip.center_u()));
                 let flow_dir = if strip.direction < 0 { scale(dir, -1.0) } else { dir };
-                let heading = flow_dir[1].atan2(flow_dir[0]) + (curb_side as f64) * angle_offset;
-                let bdir = [heading.cos(), heading.sin()];
-                let (poly_half_l, poly_half_w) = if angle_offset.abs() < 0.01 {
-                    (bay_len * 0.48, bay_w * 0.45)
+                // World yaw convention shared with `eo-sim`: `atan2(dx, dz)` so `(sin(yaw), cos(yaw)) == flow_dir`.
+                // Turning toward the curb changes yaw by `-curb_side * angle_offset`.
+                let heading = flow_dir[0].atan2(flow_dir[1]) - (curb_side as f64) * angle_offset;
+                let bdir = [heading.sin(), heading.cos()];
+                let half_stripe = line_w_min * 0.5;
+                let (eff_len, eff_w) = if angle_offset.abs() < 0.01 {
+                    ((bay_len - half_stripe).max(bay_len * 0.9), (bay_w - half_stripe).max(bay_w * 0.9))
                 } else {
-                    (bay_w * 0.46, (bay_len * angle_offset.sin()) * 0.46)
+                    (bay_w, bay_len * angle_offset.sin())
                 };
                 let bpoly = rect_along(
-                    sub(center, scale(bdir, poly_half_l)),
-                    add(center, scale(bdir, poly_half_l)),
-                    poly_half_w,
+                    sub(center, scale(bdir, eff_len * 0.5)),
+                    add(center, scale(bdir, eff_len * 0.5)),
+                    eff_w * 0.5,
                 );
-                if !overlaps_any_mask(&bpoly, c.level_id, &no_park_masks) {
+                let corners_clear = bpoly.iter().chain(std::iter::once(&center)).all(|&pt| {
+                    !no_park_masks
+                        .iter()
+                        .any(|m| m.level_id == c.level_id && crate::geom2d::point_in_polygon(pt, &m.polygon_2d))
+                });
+                if corners_clear && !overlaps_any_mask(&bpoly, c.level_id, &no_park_masks) {
                     parking_bays.push(ParkingBay {
                         id: stable_id("bay", &format!("{}:{}:{ord}", c.id, strip.ordinal)),
                         corridor_id: c.id,
@@ -855,14 +927,14 @@ pub fn build_street_contract(
                         kind: bay_kind,
                         origin_3d: [center[0], 0.0, center[1]],
                         heading_rad: heading,
-                        length_m: if angle_offset.abs() < 0.01 { bay_len } else { bay_w },
-                        width_m: if angle_offset.abs() < 0.01 { bay_w } else { bay_len * angle_offset.sin() },
+                        length_m: eff_len,
+                        width_m: eff_w,
                         curb_side,
                         envelope: VehicleEnvelope {
-                            max_length_m: par_min_len.min(bay_len - gutter_w).max(par_min_len * 0.75),
-                            max_width_m: bay_w.min(veh_max_w),
+                            max_length_m: par_min_len.min(eff_len - gutter_w).max(par_min_len * 0.75),
+                            max_width_m: eff_w.min(veh_max_w),
                             max_height_m: headroom_loc,
-                            min_turn_radius_m: corner_r_min,
+                            min_turn_radius_m: corner_r_max,
                         },
                         adjacent_lane_id: adj_lane_id,
                         entry_s: (s - bay_len * 0.5).max(0.0),
@@ -905,7 +977,7 @@ pub fn build_street_contract(
                 level_id: 0,
                 kind,
                 origin_3d: [st.center[0], 0.0, st.center[1]],
-                heading_rad: st.heading_rad,
+                heading_rad: st.heading_rad.cos().atan2(st.heading_rad.sin()),
                 length_m: st.length_m,
                 width_m: st.width_m,
                 curb_side: side.sign_i8(),
@@ -913,7 +985,7 @@ pub fn build_street_contract(
                     max_length_m: st.length_m - 0.2,
                     max_width_m: st.width_m - 0.2,
                     max_height_m: headroom_loc,
-                    min_turn_radius_m: corner_r_min,
+                    min_turn_radius_m: corner_r_max,
                 },
                 adjacent_lane_id: 0,
                 entry_s: 0.0,
@@ -936,7 +1008,7 @@ pub fn build_street_contract(
                 level_id: 0,
                 kind: ParkingBayKind::DrivewayPad,
                 origin_3d: [mid[0], 0.0, mid[1]],
-                heading_rad: dir[1].atan2(dir[0]),
+                heading_rad: dir[0].atan2(dir[1]),
                 length_m: len_m,
                 width_m: d.width_m,
                 curb_side: side.sign_i8(),
@@ -944,7 +1016,7 @@ pub fn build_street_contract(
                     max_length_m: (len_m - gutter_w).max(par_min_len * 0.75),
                     max_width_m: d.width_m.min(veh_max_w),
                     max_height_m: headroom_loc,
-                    min_turn_radius_m: corner_r_min,
+                    min_turn_radius_m: corner_r_max,
                 },
                 adjacent_lane_id: 0,
                 entry_s: 0.0,
@@ -1152,13 +1224,14 @@ pub fn build_street_contract(
                         all_red_s,
                         protected_turns: protected_opposing,
                         permissive_turns: Vec::new(),
+                        vehicle_movements: Vec::new(),
                         ped_heads: Vec::new(), // ZERO conflicting ped WALK during protected turn arrow!
                     });
                     phase_id += 1;
                 }
 
                 // 2) Main through + permissive turn phase + synchronized parallel pedestrian WALK/FDW!
-                let protected_thru: Vec<u64> = axis_arcs
+                let thru_arcs: Vec<u64> = axis_arcs
                     .iter()
                     .filter(|a| a.movement == TurnMovement::Through)
                     .map(|a| a.id)
@@ -1184,16 +1257,6 @@ pub fn build_street_contract(
                     if (if is_axis_0(cw_dir) { 0 } else { 1 }) != axis {
                         continue;
                     }
-                    // Ensure no protected turn in this phase conflicts with `cw.id`!
-                    let conflicts_protected = protected_thru.iter().any(|&aid| {
-                        j_arcs
-                            .iter()
-                            .find(|a| a.id == aid)
-                            .is_some_and(|a| a.yields_to_crosswalks.contains(&cw.id))
-                    });
-                    if conflicts_protected {
-                        continue;
-                    }
                     let fdw_s = (cw.length_m / ped_speed).ceil().max(ped_buf_s);
                     min_phase_green = min_phase_green.max(ped_lpi_s + ped_walk_s + fdw_s + ped_buf_s);
                     ped_heads.push(PedSignalHead {
@@ -1216,8 +1279,9 @@ pub fn build_street_contract(
                     green_s: min_phase_green,
                     yellow_s,
                     all_red_s,
-                    protected_turns: protected_thru,
+                    protected_turns: Vec::new(),
                     permissive_turns: permissive,
+                    vehicle_movements: thru_arcs,
                     ped_heads,
                 });
                 phase_id += 1;

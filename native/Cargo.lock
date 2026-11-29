@@ -872,6 +872,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "eo-data",
+ "eo-streetscape",
  "flate2",
  "serde",
  "serde_json",

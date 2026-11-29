@@ -680,6 +680,7 @@ fn integrate_arc_exact(mut x: f64, mut z: f64, mut yaw: f64, signed_dist: f64, c
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::DrivingSideExt;
     use crate::consts::FIXED_STEP_S;
     use crate::contract::{NoParkMask, VehicleEnvelope};
     use crate::standards::Standards;

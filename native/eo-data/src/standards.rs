@@ -539,8 +539,9 @@ mod deviation_tests {
 
 /// Driving handedness of a jurisdiction. Mirrors lane order, turn paths, stop
 /// bars, signal heads, emergency pull-over side, and curbside parking polarity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DrivingSide {
+    #[default]
     Right,
     Left,
 }
@@ -549,7 +550,7 @@ impl DrivingSide {
     /// +1.0 for Right-Hand Traffic (RHT), -1.0 for Left-Hand Traffic (LHT),
     /// matching `drivingSideSign` in street-options.
     #[inline]
-    pub fn sign(self) -> f64 {
+    pub const fn sign(self) -> f64 {
         match self {
             DrivingSide::Right => 1.0,
             DrivingSide::Left => -1.0,
@@ -557,7 +558,7 @@ impl DrivingSide {
     }
 
     #[inline]
-    pub fn sign_i8(self) -> i8 {
+    pub const fn sign_i8(self) -> i8 {
         match self {
             DrivingSide::Right => 1,
             DrivingSide::Left => -1,
@@ -566,7 +567,14 @@ impl DrivingSide {
 
     /// Lateral sign of the curbside side of forward travel (+1 right in RHT, -1 left in LHT).
     #[inline]
-    pub fn curb_side_sign(self) -> f64 {
+    pub const fn curb_side_sign(self) -> f64 {
+        self.sign()
+    }
+
+    /// Lateral sign in `(dz, -dx)` left-normal coordinates toward the passing lane
+    /// (`+1.0` left in RHT, `-1.0` right in LHT).
+    #[inline]
+    pub const fn passing_side_sign(self) -> f64 {
         self.sign()
     }
 
@@ -578,9 +586,10 @@ impl DrivingSide {
 }
 
 /// Regional rule for clearing an approaching emergency vehicle corridor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EmergencyCorridorRule {
     /// Pull to the curb/shoulder side (`DrivingSide::curb_side_sign()`), e.g., CA CVC §21806 / Japan Art. 40.
+    #[default]
     CurbPullOver,
     /// Multi-lane European emergency corridor between inner and adjacent lanes (*Rettungsgasse*).
     CenterRettungsgasse,

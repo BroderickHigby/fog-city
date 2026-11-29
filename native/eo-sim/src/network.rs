@@ -27,8 +27,8 @@ use eo_data::sim_source::TrafficTurn;
 
 use crate::consts::{APPROACH_COMFORT_DECEL, TURN_LATERAL_ACCEL, TURN_RADIUS_MIN};
 use crate::contract::{
-    ContractLaneRole, DrivingSide, EmergencyCorridorRule, IntersectionSignalPlan, MergePriority,
-    ParkingMap, PedCrosswalkBand, StreetContract, TaperKind,
+    ContractLaneRole, DrivingSide, DrivingSideExt, EmergencyCorridorRule, IntersectionSignalPlan,
+    MergePriority, ParkingMap, PedCrosswalkBand, StreetContract, TaperKind,
 };
 use crate::geom::{self, LaneRole, Movement, P2, Plan, SiblingExit};
 use crate::signals::{JunctionInput, SignalJunction};
@@ -1246,6 +1246,9 @@ impl Network {
                     let solid_line_s = (preselect_start_s + taper_len).clamp(preselect_start_s, from_len);
                     for to_cid in &taper.to_lane_ids {
                         if let Some(&to_idx) = local_idx.get(to_cid) {
+                            if to_idx == from_idx {
+                                continue;
+                            }
                             let target_role = build.lanes[to_idx as usize].role;
                             build.split_pockets.push(SplitPocket {
                                 from_lane: from_idx,

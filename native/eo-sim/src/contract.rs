@@ -13,89 +13,52 @@ use serde::{Deserialize, Serialize};
 use crate::geom::{LaneRole, Movement, P2};
 use crate::output::{FLAG_TURN_LEFT, FLAG_TURN_RIGHT};
 
-/// Which side of the carriageway traffic keeps to (mirrored across all lanes,
-/// turn arcs, passing side, stop bars, curbside parking, and siren pull-overs).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum DrivingSide {
-    #[default]
-    Right,
-    Left,
+pub use eo_data::standards::{DrivingSide, EmergencyCorridorRule};
+
+/// Simulation-specific turn and blinker helpers derived from [`DrivingSide`].
+pub trait DrivingSideExt {
+    /// Curb-side turn movement (Right in RHT, Left in LHT).
+    fn curb_turn(self) -> Movement;
+    /// Across-opposing-traffic / median-side turn (Left in RHT, Right in LHT).
+    fn median_turn(self) -> Movement;
+    /// Blinker bit toward the curb/shoulder (Right in RHT, Left in LHT).
+    fn curb_blinker_flag(self) -> u16;
+    /// Blinker bit toward the traffic/passing side (Left in RHT, Right in LHT).
+    fn traffic_blinker_flag(self) -> u16;
 }
 
-impl DrivingSide {
-    /// `+1.0` for right-hand traffic, `-1.0` for left-hand traffic.
+impl DrivingSideExt for DrivingSide {
     #[inline]
-    pub const fn sign(self) -> f64 {
-        match self {
-            DrivingSide::Right => 1.0,
-            DrivingSide::Left => -1.0,
-        }
-    }
-
-    /// Lateral sign toward the near-side kerb in the travel frame where `+1` is
-    /// right of travel and `-1` is left of travel (`+1.0` in RHT, `-1.0` in LHT).
-    #[inline]
-    pub const fn curb_side_sign(self) -> f64 {
-        self.sign()
-    }
-
-    /// Lateral sign in `(dz, -dx)` left-normal coordinates toward the passing lane
-    /// (`+1.0` left in RHT, `-1.0` right in LHT).
-    #[inline]
-    pub const fn passing_side_sign(self) -> f64 {
-        self.sign()
-    }
-
-    /// Mirror a lateral offset defined in right-hand coordinates into `self`.
-    #[inline]
-    pub fn mirror_lateral(self, lateral_rht: f64) -> f64 {
-        lateral_rht * self.sign()
-    }
-
-    /// Curb-side turn movement (Right in RHT, Left in LHT).
-    #[inline]
-    pub const fn curb_turn(self) -> Movement {
+    fn curb_turn(self) -> Movement {
         match self {
             DrivingSide::Right => Movement::Right,
             DrivingSide::Left => Movement::Left,
         }
     }
 
-    /// Across-opposing-traffic / median-side turn (Left in RHT, Right in LHT).
     #[inline]
-    pub const fn median_turn(self) -> Movement {
+    fn median_turn(self) -> Movement {
         match self {
             DrivingSide::Right => Movement::Left,
             DrivingSide::Left => Movement::Right,
         }
     }
 
-    /// Blinker bit toward the curb/shoulder (Right in RHT, Left in LHT).
     #[inline]
-    pub const fn curb_blinker_flag(self) -> u16 {
+    fn curb_blinker_flag(self) -> u16 {
         match self {
             DrivingSide::Right => FLAG_TURN_RIGHT,
             DrivingSide::Left => FLAG_TURN_LEFT,
         }
     }
 
-    /// Blinker bit toward the traffic/passing side (Left in RHT, Right in LHT).
     #[inline]
-    pub const fn traffic_blinker_flag(self) -> u16 {
+    fn traffic_blinker_flag(self) -> u16 {
         match self {
             DrivingSide::Right => FLAG_TURN_LEFT,
             DrivingSide::Left => FLAG_TURN_RIGHT,
         }
     }
-}
-
-/// Regional emergency-vehicle yielding law bound by rulebook (e.g. CA CVC §21806
-/// curb pull-over vs European multi-lane center *Rettungsgasse*).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum EmergencyCorridorRule {
-    #[default]
-    CurbPullOver,
-    CenterRettungsgasse,
 }
 
 /// Physical swept envelope permitted on a lane, turn arc, or parking bay.

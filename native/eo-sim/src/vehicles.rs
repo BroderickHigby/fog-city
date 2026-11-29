@@ -33,6 +33,7 @@
 use std::collections::HashMap;
 
 use crate::consts::*;
+use crate::contract::DrivingSideExt;
 use crate::corridor::{Params, idm_accel};
 use crate::geom::{self, Movement, P2, Plan, PlanKind, js_clamp};
 use crate::grid::Grid;
@@ -2453,13 +2454,18 @@ impl Fleet {
         let lane = &net.lanes[lane_id as usize];
         let Some(zm) = lane.zipper_merge else { return (false, None) };
         let c = &self.cars[i];
-        let taper_hold = (zm.merge_end_s - c.len * 0.5 - MIN_BUMPER_GAP).max(zm.merge_start_s);
+        let base_hold = (zm.merge_end_s - c.len * 0.5 - MIN_BUMPER_GAP).max(zm.merge_start_s);
         let cont = &net.lanes[zm.continuing_lane as usize];
         if !cont.alive || !cont.allows_vehicle(u16::from(c.kind), c.len, c.wid) {
-            return (false, Some(taper_hold));
+            return (false, Some(base_hold));
         }
         let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, c.arc);
         let (cont_s, cont_lat) = geom::project_arc(&cont.pts, &cont.cum, [x, z]);
+        let lateral = cont_lat.abs().max(0.5);
+        let min_dist = geom::passing_distance(lateral);
+        let taper_hold = base_hold
+            .min(cont.length - min_dist - 1.5)
+            .max(zm.merge_start_s);
         let (cx0, cz0, ..) = geom::at_arc(&cont.pts, &cont.cum, cont_s);
         let lat_step = (cx0 - x) * dz - (cz0 - z) * dx;
         let merge_side: i8 = if lat_step >= 0.0 { 1 } else { -1 };
@@ -2469,8 +2475,6 @@ impl Fleet {
         if self.cars[i].arc < zm.merge_start_s || !self.shift_clear[i] || self.cars[i].claim_node != NONE {
             return (false, Some(taper_hold));
         }
-        let lateral = cont_lat.abs().max(0.5);
-        let min_dist = geom::passing_distance(lateral);
         let remaining_taper = (zm.merge_end_s - self.cars[i].arc).max(0.0);
         let shift_dist = (self.cars[i].speed * 1.4).max(min_dist).min(remaining_taper.max(min_dist));
         let cont_end = (cont_s + shift_dist).min(cont.length - 1.0);
