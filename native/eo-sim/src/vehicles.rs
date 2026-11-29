@@ -93,6 +93,12 @@ pub struct Car {
     pub parked: bool,
     /// Emergency lightbar strobe active (`FLAG_EMERGENCY_STROBE`).
     pub emergency_strobe: bool,
+    /// Temporary signed left-normal lateral pull-over / lane-bypass offset (m, 0.0 normally).
+    pub lateral_offset: f64,
+    /// Civilian car actively yielding inside an emergency siren corridor.
+    pub yielding_to_siren: bool,
+    /// Active emergency unit permitted cautious red-light crossing once cross traffic is clear.
+    pub emergency_red_override: bool,
     horn_until: f64,
     horn_ready_at: f64,
     pass_signal_at: Option<f64>,
@@ -761,6 +767,9 @@ impl Fleet {
             reversing: false,
             parked: false,
             emergency_strobe: false,
+            lateral_offset: 0.0,
+            yielding_to_siren: false,
+            emergency_red_override: false,
             horn_until: 0.0,
             horn_ready_at: 0.0,
             pass_signal_at: None,
@@ -841,6 +850,9 @@ impl Fleet {
             reversing: false,
             parked: false,
             emergency_strobe,
+            lateral_offset: 0.0,
+            yielding_to_siren: false,
+            emergency_red_override: emergency_strobe,
             horn_until: 0.0,
             horn_ready_at: 0.0,
             pass_signal_at: None,
@@ -1072,6 +1084,12 @@ impl Fleet {
         } else {
             lane.vehicle_pose(car.arc.clamp(0.0, lane.length), car.len)
         };
+        let (x, z) = if car.lateral_offset.abs() > 1e-6 && !car.cornering() {
+            let (s, c) = yaw.sin_cos();
+            (x + c * car.lateral_offset, z - s * car.lateral_offset)
+        } else {
+            (x, z)
+        };
         self.x[i] = x;
         self.z[i] = z;
         self.yaw[i] = yaw;
@@ -1168,14 +1186,28 @@ impl Fleet {
         for k in 0..n {
             let i = self.order[k].1 as usize;
             let lane = self.order[k].0 >> 32;
-            match self.order.get(k + 1) {
-                Some(&(key, j)) if key >> 32 == lane => {
-                    let j = j as usize;
+            let mut next_k = k + 1;
+            let mut found = None;
+            while let Some(&(key, j)) = self.order.get(next_k) {
+                if key >> 32 != lane {
+                    break;
+                }
+                let j = j as usize;
+                let lat_sep = (self.cars[j].lateral_offset - self.cars[i].lateral_offset).abs();
+                let need_sep = (self.cars[i].wid + self.cars[j].wid) * 0.5 + 0.25;
+                if lat_sep < need_sep {
+                    found = Some(j);
+                    break;
+                }
+                next_k += 1;
+            }
+            match found {
+                Some(j) => {
                     self.leader_gap[i] = self.cars[j].arc - self.cars[i].arc;
                     self.leader_len[i] = self.cars[j].len;
                     self.leader_speed[i] = self.cars[j].speed;
                 }
-                _ => {
+                None => {
                     self.leader_gap[i] = f64::INFINITY;
                     self.leader_len[i] = 4.0;
                 }
@@ -2491,8 +2523,20 @@ impl Fleet {
         } else {
             SIGNAL_LOOKAHEAD
         };
+        let cautious_emergency_pass = self.cars[i].emergency_red_override
+            && self.cars[i].emergency_strobe
+            && !self.cross_gap[i].is_finite()
+            && !self.person_gap[i].is_finite()
+            && !self.crossing_hold[i].is_finite();
         let hold_at_line = mapped_hold
-            || ((matches!(sig, Some(RED | YELLOW)) || stop_armed) && remaining <= signal_lookahead);
+            || (((matches!(sig, Some(RED | YELLOW)) && !cautious_emergency_pass) || stop_armed)
+                && remaining <= signal_lookahead);
+        if cautious_emergency_pass && matches!(sig, Some(RED | YELLOW)) && remaining <= signal_lookahead {
+            target = target.min(5.0);
+        }
+        if self.cars[i].yielding_to_siren {
+            target = 0.0;
+        }
         let node_hold = len / 2.0 + 1.8;
         // `junctionHoldFor(edge, car)`: clear of every movement's swept path through the node.
         let geometric_hold = if link.is_some() { lane.hold_for(kind) } else { 0.0 };

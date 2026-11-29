@@ -27,6 +27,7 @@ pub mod bikes;
 pub mod consts;
 pub mod contract;
 pub mod corridor;
+pub mod emergency;
 pub mod geom;
 pub mod grid;
 pub mod import_js;
