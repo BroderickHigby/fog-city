@@ -1,0 +1,2111 @@
+{
+ "meta": {
+  "generator": "scripts/world-data/build-sf-ground-plants.py",
+  "plantFinder": {
+   "dataset": "vmnk-skih",
+   "licence": "PDDL-1.0",
+   "name": "San Francisco Plant Finder",
+   "retrieved": "2026-11-28T23:03:57Z",
+   "sha256": "ed79628c7c3f3154986607601b9df0a6d763837d6c427ea4fdcf3e5eb815f15b",
+   "url": "https://data.sfgov.org/d/vmnk-skih"
+  },
+  "rule": "values cited per species in `sources`; fields in `inferred` were chosen from the approved reference photographs",
+  "units": "lengths m; colours sRGB 0-255; months 1-12",
+  "version": "sf-ground-plants-v1"
+ },
+ "species": [
+  {
+   "cell_m": 0.25,
+   "common": "Bermuda buttercup",
+   "flower": {
+    "bloom_months": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "count": [
+     1,
+     4
+    ],
+    "florets": [
+     3,
+     9
+    ],
+    "kind": "cup",
+    "peak_months": [
+     2,
+     3
+    ],
+    "petals": 5,
+    "scape_m": [
+     0.1,
+     0.28
+    ],
+    "size_m": [
+     0.018,
+     0.025
+    ],
+    "srgb": [
+     [
+      238,
+      202,
+      32
+     ],
+     [
+      242,
+      214,
+      58
+     ]
+    ]
+   },
+   "form": "trifoliate",
+   "height_m": [
+    0.05,
+    0.18
+   ],
+   "id": "oxalis",
+   "inferred": [
+    "height_m",
+    "spread_m",
+    "leaves",
+    "leaf_len_m",
+    "leaf_wid_m",
+    "flower.count",
+    "flower.florets",
+    "flower.size_m",
+    "flower.scape_m",
+    "leaf_srgb"
+   ],
+   "latin": "Oxalis pes-caprae",
+   "leaf_len_m": [
+    0.012,
+    0.022
+   ],
+   "leaf_shape": "obcordate",
+   "leaf_srgb": [
+    [
+     90,
+     130,
+     70
+    ],
+    [
+     100,
+     140,
+     78
+    ],
+    [
+     82,
+     120,
+     64
+    ]
+   ],
+   "leaf_wid_m": [
+    0.016,
+    0.028
+   ],
+   "lean_deg": 10,
+   "leaves": [
+    28,
+    50
+   ],
+   "note": "",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "flower.petals",
+      "flower.srgb"
+     ],
+     "note": "five petals, yellow",
+     "url": "https://en.wikipedia.org/wiki/Oxalis_pes-caprae"
+    },
+    {
+     "fields": [
+      "form",
+      "uses"
+     ],
+     "note": "low-growing perennial from bulbs; urban areas, gardens, turf",
+     "url": "https://www.cal-ipc.org/plants/profile/oxalis-pes-caprae-profile/"
+    },
+    {
+     "fields": [
+      "flower.bloom_months"
+     ],
+     "note": "the stage brief (yellow flowers January to April, leaves all year); no fetched source gave months",
+     "url": ""
+    }
+   ],
+   "spread_m": [
+    0.18,
+    0.42
+   ],
+   "stem_srgb": [
+    104,
+    126,
+    58
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "basin"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.4,
+   "common": "dandelion",
+   "flower": {
+    "bloom_months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "count": [
+     1,
+     5
+    ],
+    "florets": [
+     40,
+     100
+    ],
+    "kind": "head",
+    "peak_months": [
+     3,
+     4,
+     5
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.075,
+     0.3
+    ],
+    "size_m": [
+     0.02,
+     0.035
+    ],
+    "srgb": [
+     [
+      244,
+      196,
+      20
+     ],
+     [
+      240,
+      186,
+      18
+     ]
+    ]
+   },
+   "form": "rosette",
+   "height_m": [
+    0.03,
+    0.12
+   ],
+   "id": "dandelion",
+   "inferred": [
+    "height_m",
+    "spread_m",
+    "leaves",
+    "flower.count",
+    "flower.peak_months",
+    "leaf_srgb"
+   ],
+   "latin": "Taraxacum officinale",
+   "leaf_len_m": [
+    0.05,
+    0.22
+   ],
+   "leaf_shape": "runcinate",
+   "leaf_srgb": [
+    [
+     66,
+     100,
+     52
+    ],
+    [
+     76,
+     108,
+     58
+    ],
+    [
+     60,
+     90,
+     48
+    ]
+   ],
+   "leaf_wid_m": [
+    0.012,
+    0.05
+   ],
+   "lean_deg": 8,
+   "leaves": [
+    6,
+    16
+   ],
+   "note": "leaf lengths capped at 22 cm (the cited range reaches 45 cm in lawns; kerb and basin plants are smaller)",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_wid_m",
+      "leaf_shape",
+      "flower.florets"
+     ],
+     "note": "leaves 5-45 cm x 1-10 cm, lobed and toothed; 40-100 florets",
+     "url": "https://en.wikipedia.org/wiki/Taraxacum_officinale"
+    },
+    {
+     "fields": [
+      "flower.scape_m",
+      "flower.size_m",
+      "flower.srgb",
+      "flower.bloom_months"
+     ],
+     "note": "heads 2-3.5 cm on 3-12 in stalks; bright yellow; nearly year-round in mild climates",
+     "url": "https://ipm.ucanr.edu/PMG/WEEDS/dandelion.html"
+    }
+   ],
+   "spread_m": [
+    0.1,
+    0.4
+   ],
+   "stem_srgb": [
+    120,
+    130,
+    70
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "basin",
+    "crack"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.4,
+   "common": "broadleaf and buckhorn plantain",
+   "flower": {
+    "bloom_months": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "count": [
+     1,
+     6
+    ],
+    "florets": [
+     20,
+     40
+    ],
+    "kind": "spike",
+    "peak_months": [
+     5,
+     6,
+     7
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.08,
+     0.35
+    ],
+    "size_m": [
+     0.02,
+     0.08
+    ],
+    "srgb": [
+     [
+      124,
+      114,
+      72
+     ],
+     [
+      132,
+      120,
+      80
+     ]
+    ]
+   },
+   "form": "rosette",
+   "height_m": [
+    0.02,
+    0.1
+   ],
+   "id": "plantain",
+   "inferred": [
+    "height_m",
+    "leaves",
+    "flower.count",
+    "flower.florets",
+    "leaf_srgb"
+   ],
+   "latin": "Plantago major / Plantago lanceolata",
+   "leaf_len_m": [
+    0.05,
+    0.2
+   ],
+   "leaf_shape": "ribbed",
+   "leaf_srgb": [
+    [
+     70,
+     100,
+     56
+    ],
+    [
+     80,
+     108,
+     62
+    ],
+    [
+     62,
+     92,
+     50
+    ]
+   ],
+   "leaf_wid_m": [
+    0.015,
+    0.07
+   ],
+   "lean_deg": 8,
+   "leaves": [
+    5,
+    14
+   ],
+   "note": "even variants the broad oval P. major, odd the narrow ribbed P. lanceolata",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_wid_m",
+      "spread_m"
+     ],
+     "note": "leaves 3-18 cm x 2-11 cm; rosette 15-30 cm",
+     "url": "https://en.wikipedia.org/wiki/Plantago_major"
+    },
+    {
+     "fields": [
+      "flower.size_m",
+      "flower.srgb",
+      "flower.bloom_months"
+     ],
+     "note": "spikes 3-20 cm, greenish-brown; Apr-Sep",
+     "url": "https://ipm.ucanr.edu/PMG/WEEDS/broadleaf_plantain.html"
+    },
+    {
+     "fields": [
+      "leaf_len_m",
+      "flower.scape_m"
+     ],
+     "note": "leaves 8-25 cm; spikes 2-8 cm on stalks to 2.5 ft; Apr-Aug",
+     "url": "https://ipm.ucanr.edu/PMG/WEEDS/buckhorn_plantain.html"
+    }
+   ],
+   "spread_m": [
+    0.1,
+    0.3
+   ],
+   "stem_srgb": [
+    112,
+    118,
+    72
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "basin",
+    "crack"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.2,
+   "common": "annual bluegrass",
+   "flower": {
+    "bloom_months": [
+     12,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ],
+    "count": [
+     2,
+     10
+    ],
+    "florets": [
+     8,
+     16
+    ],
+    "kind": "panicle",
+    "peak_months": [
+     2,
+     3,
+     4
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.05,
+     0.2
+    ],
+    "size_m": [
+     0.05,
+     0.075
+    ],
+    "srgb": [
+     [
+      176,
+      180,
+      128
+     ],
+     [
+      164,
+      172,
+      120
+     ]
+    ]
+   },
+   "form": "tuft",
+   "height_m": [
+    0.05,
+    0.2
+   ],
+   "id": "poa",
+   "inferred": [
+    "spread_m",
+    "leaves",
+    "leaf_len_m",
+    "leaf_wid_m",
+    "flower.count",
+    "flower.florets",
+    "leaf_srgb",
+    "flower.peak_months"
+   ],
+   "latin": "Poa annua",
+   "leaf_len_m": [
+    0.04,
+    0.16
+   ],
+   "leaf_shape": "linear",
+   "leaf_srgb": [
+    [
+     86,
+     116,
+     62
+    ],
+    [
+     76,
+     106,
+     56
+    ],
+    [
+     96,
+     122,
+     68
+    ]
+   ],
+   "leaf_wid_m": [
+    0.002,
+    0.004
+   ],
+   "lean_deg": 12,
+   "leaves": [
+    24,
+    60
+   ],
+   "note": "",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "form",
+      "flower.bloom_months"
+     ],
+     "note": "3-12 in, low dense clumps; mostly Dec-Jul",
+     "url": "https://ipm.ucanr.edu/PMG/WEEDS/annual_bluegrass.html"
+    },
+    {
+     "fields": [
+      "flower.size_m"
+     ],
+     "note": "panicle 5-7.5 cm, triangular",
+     "url": "https://en.wikipedia.org/wiki/Poa_annua"
+    }
+   ],
+   "spread_m": [
+    0.05,
+    0.16
+   ],
+   "stem_srgb": [
+    128,
+    136,
+    82
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "basin",
+    "crack"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.25,
+   "common": "silvery thread moss, fire moss",
+   "flower": null,
+   "form": "cushion",
+   "height_m": [
+    0.005,
+    0.015
+   ],
+   "id": "moss",
+   "inferred": [
+    "spread_m",
+    "leaves",
+    "leaf_len_m",
+    "leaf_wid_m"
+   ],
+   "latin": "Bryum argenteum / Ceratodon purpureus",
+   "leaf_len_m": [
+    0.004,
+    0.009
+   ],
+   "leaf_shape": "linear",
+   "leaf_srgb": [
+    [
+     132,
+     146,
+     98
+    ],
+    [
+     104,
+     116,
+     58
+    ],
+    [
+     122,
+     104,
+     56
+    ]
+   ],
+   "leaf_wid_m": [
+    0.001,
+    0.002
+   ],
+   "lean_deg": 0,
+   "leaves": [
+    60,
+    140
+   ],
+   "note": "leaf_len_m is a drawn shoot (many leaves of 1 mm), not one leaf",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "leaf_srgb"
+     ],
+     "note": "stems 5-15 mm; silvery-green; paving gaps, asphalt, concrete",
+     "url": "https://en.wikipedia.org/wiki/Bryum_argenteum"
+    },
+    {
+     "fields": [
+      "leaf_srgb"
+     ],
+     "note": "yellow-green to red; sidewalk cracks",
+     "url": "https://en.wikipedia.org/wiki/Ceratodon_purpureus"
+    }
+   ],
+   "spread_m": [
+    0.04,
+    0.16
+   ],
+   "stem_srgb": [
+    96,
+    96,
+    60
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "crack"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.5,
+   "common": "fallen leaves",
+   "flower": null,
+   "form": "litter",
+   "height_m": [
+    0.004,
+    0.02
+   ],
+   "id": "litter",
+   "inferred": [
+    "height_m",
+    "spread_m",
+    "leaves",
+    "leaf_len_m",
+    "leaf_wid_m",
+    "leaf_srgb"
+   ],
+   "latin": "-",
+   "leaf_len_m": [
+    0.04,
+    0.12
+   ],
+   "leaf_shape": "ovate",
+   "leaf_srgb": [
+    [
+     132,
+     98,
+     58
+    ],
+    [
+     110,
+     80,
+     48
+    ],
+    [
+     152,
+     122,
+     74
+    ],
+    [
+     96,
+     82,
+     56
+    ]
+   ],
+   "leaf_wid_m": [
+    0.025,
+    0.08
+   ],
+   "lean_deg": 0,
+   "leaves": [
+    6,
+    22
+   ],
+   "note": "the street trees' dry leaves lying in the basins (veg-kerb-weeds photographs)",
+   "plant_finder": null,
+   "sources": [],
+   "spread_m": [
+    0.25,
+    0.55
+   ],
+   "stem_srgb": [
+    90,
+    70,
+    50
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "basin",
+    "bed"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.4,
+   "common": "sweet alyssum",
+   "flower": {
+    "bloom_months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "count": [
+     6,
+     16
+    ],
+    "florets": [
+     10,
+     24
+    ],
+    "kind": "cluster",
+    "peak_months": [
+     3,
+     4,
+     5,
+     6,
+     9,
+     10
+    ],
+    "petals": 4,
+    "scape_m": [
+     0.0,
+     0.0
+    ],
+    "size_m": [
+     0.004,
+     0.006
+    ],
+    "srgb": [
+     [
+      240,
+      238,
+      228
+     ],
+     [
+      236,
+      234,
+      224
+     ],
+     [
+      176,
+      128,
+      196
+     ]
+    ]
+   },
+   "form": "mat",
+   "height_m": [
+    0.05,
+    0.2
+   ],
+   "id": "alyssum",
+   "inferred": [
+    "stems",
+    "leaves",
+    "flower.count",
+    "flower.florets",
+    "leaf_srgb",
+    "flower.peak_months"
+   ],
+   "latin": "Lobularia maritima",
+   "leaf_len_m": [
+    0.01,
+    0.04
+   ],
+   "leaf_shape": "linear",
+   "leaf_srgb": [
+    [
+     88,
+     112,
+     66
+    ],
+    [
+     96,
+     120,
+     72
+    ]
+   ],
+   "leaf_wid_m": [
+    0.003,
+    0.005
+   ],
+   "lean_deg": 6,
+   "leaves": [
+    4,
+    9
+   ],
+   "note": "",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "spread_m",
+      "leaf_len_m",
+      "leaf_wid_m",
+      "flower.size_m",
+      "flower.petals",
+      "flower.srgb",
+      "flower.bloom_months"
+     ],
+     "note": "5-30 cm tall, 20-30 cm wide; leaves 1-4 cm x 3-5 mm; flowers 5 mm, 4 petals, white; year-round without frost; walls, waste ground",
+     "url": "https://en.wikipedia.org/wiki/Lobularia_maritima"
+    }
+   ],
+   "spread_m": [
+    0.12,
+    0.3
+   ],
+   "stem_srgb": [
+    104,
+    116,
+    70
+   ],
+   "stems": [
+    8,
+    18
+   ],
+   "uses": [
+    "crack",
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.4,
+   "common": "common sow-thistle",
+   "flower": {
+    "bloom_months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "count": [
+     3,
+     10
+    ],
+    "florets": [
+     80,
+     200
+    ],
+    "kind": "head",
+    "peak_months": [
+     3,
+     4,
+     5,
+     6,
+     7
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.02,
+     0.06
+    ],
+    "size_m": [
+     0.015,
+     0.025
+    ],
+    "srgb": [
+     [
+      238,
+      208,
+      66
+     ],
+     [
+      232,
+      200,
+      60
+     ]
+    ]
+   },
+   "form": "upright",
+   "height_m": [
+    0.15,
+    0.8
+   ],
+   "id": "sowthistle",
+   "inferred": [
+    "spread_m",
+    "stems",
+    "leaves",
+    "leaf_len_m",
+    "leaf_wid_m",
+    "flower.count",
+    "flower.florets",
+    "flower.size_m",
+    "flower.scape_m",
+    "leaf_srgb",
+    "flower.peak_months"
+   ],
+   "latin": "Sonchus oleraceus",
+   "leaf_len_m": [
+    0.06,
+    0.22
+   ],
+   "leaf_shape": "runcinate",
+   "leaf_srgb": [
+    [
+     92,
+     116,
+     80
+    ],
+    [
+     102,
+     124,
+     88
+    ]
+   ],
+   "leaf_wid_m": [
+    0.02,
+    0.06
+   ],
+   "lean_deg": 10,
+   "leaves": [
+    4,
+    9
+   ],
+   "note": "",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "leaf_shape",
+      "form"
+     ],
+     "note": "30-100 cm; annual, upright hollow stem; runcinate leaves",
+     "url": "https://en.wikipedia.org/wiki/Sonchus_oleraceus"
+    },
+    {
+     "fields": [
+      "flower.bloom_months"
+     ],
+     "note": "Jepson eFlora search snippet: flowers all year (page itself not reachable)",
+     "url": "https://ucjeps.berkeley.edu/eflora/eflora_display.php?tid=5118"
+    }
+   ],
+   "spread_m": [
+    0.15,
+    0.4
+   ],
+   "stem_srgb": [
+    112,
+    132,
+    82
+   ],
+   "stems": [
+    1,
+    3
+   ],
+   "uses": [
+    "crack"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.5,
+   "common": "lily of the Nile",
+   "flower": {
+    "bloom_months": [
+     6,
+     7,
+     8
+    ],
+    "count": [
+     1,
+     4
+    ],
+    "florets": [
+     30,
+     70
+    ],
+    "kind": "umbel",
+    "peak_months": [
+     7
+    ],
+    "petals": 6,
+    "scape_m": [
+     0.6,
+     1.0
+    ],
+    "size_m": [
+     0.025,
+     0.045
+    ],
+    "srgb": [
+     [
+      100,
+      116,
+      204
+     ],
+     [
+      118,
+      104,
+      196
+     ],
+     [
+      232,
+      234,
+      242
+     ]
+    ]
+   },
+   "form": "strap",
+   "height_m": [
+    0.25,
+    0.55
+   ],
+   "id": "agapanthus",
+   "inferred": [
+    "height_m",
+    "spread_m",
+    "stems",
+    "flower.count",
+    "flower.florets",
+    "leaf_srgb",
+    "flower.peak_months"
+   ],
+   "latin": "Agapanthus praecox subsp. orientalis",
+   "leaf_len_m": [
+    0.2,
+    0.6
+   ],
+   "leaf_shape": "strap",
+   "leaf_srgb": [
+    [
+     52,
+     86,
+     46
+    ],
+    [
+     60,
+     94,
+     52
+    ],
+    [
+     46,
+     78,
+     42
+    ]
+   ],
+   "leaf_wid_m": [
+    0.03,
+    0.05
+   ],
+   "lean_deg": 6,
+   "leaves": [
+    6,
+    12
+   ],
+   "note": "`stems` is the clump's fans (shoots), `leaves` per fan; scapes shorter than the cited 0.6 m are left out",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_wid_m",
+      "leaves",
+      "flower.scape_m",
+      "flower.srgb",
+      "flower.size_m",
+      "flower.bloom_months"
+     ],
+     "note": "orientalis: up to 20 leaves 20-70 cm x 3-5 cm; scapes 0.8-1 m; blue to white; tepals under 50 mm; late spring to summer",
+     "url": "https://en.wikipedia.org/wiki/Agapanthus_praecox"
+    }
+   ],
+   "spread_m": [
+    0.35,
+    0.8
+   ],
+   "stem_srgb": [
+    86,
+    116,
+    56
+   ],
+   "stems": [
+    2,
+    4
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.8,
+   "common": "Mexican bush sage",
+   "flower": {
+    "bloom_months": [
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
+    "count": [
+     4,
+     12
+    ],
+    "florets": [
+     10,
+     24
+    ],
+    "kind": "spike",
+    "peak_months": [
+     9,
+     10
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.0,
+     0.0
+    ],
+    "size_m": [
+     0.12,
+     0.25
+    ],
+    "srgb": [
+     [
+      124,
+      62,
+      156
+     ],
+     [
+      140,
+      78,
+      172
+     ],
+     [
+      116,
+      58,
+      140
+     ]
+    ]
+   },
+   "form": "spikes",
+   "height_m": [
+    0.5,
+    1.2
+   ],
+   "id": "salvia",
+   "inferred": [
+    "stems",
+    "leaves",
+    "leaf_len_m",
+    "leaf_wid_m",
+    "flower.count",
+    "flower.florets",
+    "flower.size_m",
+    "leaf_srgb",
+    "flower.peak_months"
+   ],
+   "latin": "Salvia leucantha",
+   "leaf_len_m": [
+    0.05,
+    0.12
+   ],
+   "leaf_shape": "lanceolate",
+   "leaf_srgb": [
+    [
+     96,
+     114,
+     86
+    ],
+    [
+     106,
+     122,
+     94
+    ]
+   ],
+   "leaf_wid_m": [
+    0.01,
+    0.02
+   ],
+   "lean_deg": 10,
+   "leaves": [
+    6,
+    12
+   ],
+   "note": "flower.size_m is a spike's length; spreads capped to the kerb strip",
+   "plant_finder": {
+    "bloom_time": "Summer;Fall",
+    "flower_color": "White;Purple",
+    "latin": "Salvia leucantha",
+    "plant_type": "Shrub (evergreen)",
+    "sidewalk_landscaping": true,
+    "size_at_maturity": "4-6 ft"
+   },
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "spread_m",
+      "form",
+      "leaf_shape",
+      "flower.srgb"
+     ],
+     "note": "to 1.3 m, 2 m wide; upright stems arching at tips; linear-lanceolate leaves; velvety purple calyx",
+     "url": "https://en.wikipedia.org/wiki/Salvia_leucantha"
+    },
+    {
+     "fields": [
+      "flower.bloom_months"
+     ],
+     "note": "search snippet only (page not reachable): late summer to frost",
+     "url": "https://www.missouribotanicalgarden.org/PlantFinder/PlantFinderDetails.aspx?taxonid=277622"
+    }
+   ],
+   "spread_m": [
+    0.6,
+    1.3
+   ],
+   "stem_srgb": [
+    128,
+    120,
+    132
+   ],
+   "stems": [
+    8,
+    18
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.8,
+   "common": "rosemary",
+   "flower": {
+    "bloom_months": [
+     12,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "count": [
+     20,
+     60
+    ],
+    "florets": [
+     2,
+     3
+    ],
+    "kind": "axil",
+    "peak_months": [
+     2,
+     3
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.0,
+     0.0
+    ],
+    "size_m": [
+     0.008,
+     0.012
+    ],
+    "srgb": [
+     [
+      152,
+      170,
+      222
+     ],
+     [
+      126,
+      138,
+      214
+     ],
+     [
+      196,
+      200,
+      236
+     ]
+    ]
+   },
+   "form": "mound",
+   "height_m": [
+    0.35,
+    1.1
+   ],
+   "id": "rosemary",
+   "inferred": [
+    "height_m",
+    "spread_m",
+    "stems",
+    "leaves",
+    "flower.count",
+    "flower.size_m",
+    "flower.peak_months"
+   ],
+   "latin": "Salvia rosmarinus",
+   "leaf_len_m": [
+    0.02,
+    0.04
+   ],
+   "leaf_shape": "needle",
+   "leaf_srgb": [
+    [
+     58,
+     78,
+     58
+    ],
+    [
+     68,
+     88,
+     66
+    ],
+    [
+     54,
+     72,
+     54
+    ]
+   ],
+   "leaf_wid_m": [
+    0.002,
+    0.005
+   ],
+   "lean_deg": 8,
+   "leaves": [
+    40,
+    80
+   ],
+   "note": "heights between the prostrate and the upright forms (a kerb strip's clipped mounds); `leaves` per twig",
+   "plant_finder": {
+    "bloom_time": "Spring;Summer",
+    "flower_color": "Blue",
+    "latin": "Rosmarinus officinalis",
+    "plant_type": "Shrub (evergreen)",
+    "sidewalk_landscaping": true,
+    "size_at_maturity": "1-3 ft"
+   },
+   "sources": [
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_wid_m",
+      "leaf_srgb",
+      "flower.srgb",
+      "flower.florets",
+      "flower.bloom_months"
+     ],
+     "note": "leaves 2-4 cm x 2-5 mm, needle-like; flowers white, pink, purple, deep blue, 2-3 along branches; spring-summer, Dec-Feb recorded",
+     "url": "https://en.wikipedia.org/wiki/Rosemary"
+    }
+   ],
+   "spread_m": [
+    0.6,
+    1.2
+   ],
+   "stem_srgb": [
+    104,
+    92,
+    76
+   ],
+   "stems": [
+    6,
+    14
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.5,
+   "common": "Spanish and French lavender",
+   "flower": {
+    "bloom_months": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "count": [
+     10,
+     26
+    ],
+    "florets": [
+     12,
+     24
+    ],
+    "kind": "lavender",
+    "peak_months": [
+     5,
+     6
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.1,
+     0.3
+    ],
+    "size_m": [
+     0.02,
+     0.05
+    ],
+    "srgb": [
+     [
+      108,
+      78,
+      160
+     ],
+     [
+      128,
+      94,
+      178
+     ],
+     [
+      96,
+      70,
+      150
+     ]
+    ]
+   },
+   "form": "spikes",
+   "height_m": [
+    0.25,
+    0.55
+   ],
+   "id": "lavender",
+   "inferred": [
+    "spread_m",
+    "stems",
+    "leaves",
+    "leaf_wid_m",
+    "flower.count",
+    "flower.florets",
+    "flower.peak_months"
+   ],
+   "latin": "Lavandula stoechas / Lavandula dentata",
+   "leaf_len_m": [
+    0.01,
+    0.04
+   ],
+   "leaf_shape": "linear",
+   "leaf_srgb": [
+    [
+     124,
+     138,
+     112
+    ],
+    [
+     116,
+     132,
+     106
+    ],
+    [
+     132,
+     144,
+     120
+    ]
+   ],
+   "leaf_wid_m": [
+    0.002,
+    0.005
+   ],
+   "lean_deg": 8,
+   "leaves": [
+    10,
+    18
+   ],
+   "note": "even variants carry the stoechas bracts on their spikes",
+   "plant_finder": {
+    "bloom_time": "spring;summer",
+    "flower_color": "Purple",
+    "latin": "Lavandula stoechas 'Willow Vale'",
+    "plant_type": "Shrub (evergreen)",
+    "sidewalk_landscaping": true,
+    "size_at_maturity": "1-3 ft"
+   },
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "leaf_len_m",
+      "flower.scape_m",
+      "flower.size_m",
+      "flower.srgb",
+      "flower.bloom_months"
+     ],
+     "note": "30-100 cm; leaves 1-4 cm; stalks 10-30 cm; spike 2 cm with sterile bracts 10-50 mm; late spring to early summer",
+     "url": "https://en.wikipedia.org/wiki/Lavandula_stoechas"
+    },
+    {
+     "fields": [
+      "leaf_srgb"
+     ],
+     "note": "linear, toothed, gray-green leaves; purple flowers",
+     "url": "https://en.wikipedia.org/wiki/Lavandula_dentata"
+    }
+   ],
+   "spread_m": [
+    0.4,
+    0.9
+   ],
+   "stem_srgb": [
+    120,
+    130,
+    100
+   ],
+   "stems": [
+    14,
+    30
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.8,
+   "common": "California lilac, Carmel creeper",
+   "flower": {
+    "bloom_months": [
+     2,
+     3,
+     4
+    ],
+    "count": [
+     8,
+     20
+    ],
+    "florets": [
+     16,
+     34
+    ],
+    "kind": "panicle",
+    "peak_months": [
+     3
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.0,
+     0.0
+    ],
+    "size_m": [
+     0.025,
+     0.06
+    ],
+    "srgb": [
+     [
+      92,
+      112,
+      204
+     ],
+     [
+      74,
+      94,
+      192
+     ],
+     [
+      120,
+      136,
+      214
+     ]
+    ]
+   },
+   "form": "mound",
+   "height_m": [
+    0.4,
+    1.1
+   ],
+   "id": "ceanothus",
+   "inferred": [
+    "spread_m",
+    "stems",
+    "leaves",
+    "leaf_wid_m",
+    "flower.count",
+    "flower.florets",
+    "flower.size_m",
+    "flower.peak_months"
+   ],
+   "latin": "Ceanothus thyrsiflorus / C. griseus var. horizontalis",
+   "leaf_len_m": [
+    0.015,
+    0.04
+   ],
+   "leaf_shape": "elliptic",
+   "leaf_srgb": [
+    [
+     40,
+     64,
+     40
+    ],
+    [
+     46,
+     72,
+     44
+    ],
+    [
+     36,
+     58,
+     36
+    ]
+   ],
+   "leaf_wid_m": [
+    0.008,
+    0.02
+   ],
+   "lean_deg": 6,
+   "leaves": [
+    24,
+    44
+   ],
+   "note": "`leaves` per twig; flower.size_m is a panicle's length",
+   "plant_finder": {
+    "bloom_time": "Spring;Winter",
+    "flower_color": "Blue",
+    "latin": "Ceanothus griseus horizontalis",
+    "plant_type": "Shrub (evergreen)",
+    "sidewalk_landscaping": true,
+    "size_at_maturity": "1-3 ft"
+   },
+   "sources": [
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_srgb",
+      "flower.srgb"
+     ],
+     "note": "leaves about 4 cm, glossy green; tiny blue flowers in clusters, spring",
+     "url": "https://en.wikipedia.org/wiki/Ceanothus_thyrsiflorus"
+    },
+    {
+     "fields": [
+      "height_m",
+      "flower.bloom_months"
+     ],
+     "note": "2-3 ft, prostrate mound; winter to spring",
+     "url": "https://calscape.org/Ceanothus-'Carmel-Creeper'-(Carmel-Creeper-Ceanothus)"
+    }
+   ],
+   "spread_m": [
+    0.8,
+    1.5
+   ],
+   "stem_srgb": [
+    96,
+    82,
+    66
+   ],
+   "stems": [
+    5,
+    11
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.5,
+   "common": "red valerian",
+   "flower": {
+    "bloom_months": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "count": [
+     1,
+     1
+    ],
+    "florets": [
+     28,
+     56
+    ],
+    "kind": "cyme",
+    "peak_months": [
+     5,
+     6
+    ],
+    "petals": 0,
+    "scape_m": [
+     0.0,
+     0.0
+    ],
+    "size_m": [
+     0.05,
+     0.1
+    ],
+    "srgb": [
+     [
+      186,
+      46,
+      74
+     ],
+     [
+      214,
+      108,
+      150
+     ],
+     [
+      236,
+      226,
+      228
+     ]
+    ]
+   },
+   "form": "upright",
+   "height_m": [
+    0.3,
+    0.8
+   ],
+   "id": "valerian",
+   "inferred": [
+    "spread_m",
+    "stems",
+    "leaves",
+    "leaf_wid_m",
+    "flower.florets",
+    "flower.size_m",
+    "leaf_srgb",
+    "flower.peak_months"
+   ],
+   "latin": "Centranthus ruber",
+   "leaf_len_m": [
+    0.05,
+    0.1
+   ],
+   "leaf_shape": "lanceolate",
+   "leaf_srgb": [
+    [
+     98,
+     124,
+     104
+    ],
+    [
+     108,
+     132,
+     110
+    ]
+   ],
+   "leaf_wid_m": [
+    0.015,
+    0.035
+   ],
+   "lean_deg": 10,
+   "leaves": [
+    3,
+    6
+   ],
+   "note": "a cyme is cited at 100+ flowers; drawn with 28-56 larger florets (`florets` is drawn, not botanical); `leaves` is pairs per stem",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "height_m",
+      "form",
+      "leaf_len_m",
+      "flower.srgb",
+      "flower.bloom_months"
+     ],
+     "note": "to 80 cm, multi-stemmed; opposite oval or lanceolate leaves 5-10 cm; red, pink or white; early summer into fall; old walls",
+     "url": "https://en.wikipedia.org/wiki/Centranthus_ruber"
+    }
+   ],
+   "spread_m": [
+    0.3,
+    0.6
+   ],
+   "stem_srgb": [
+    116,
+    136,
+    112
+   ],
+   "stems": [
+    6,
+    16
+   ],
+   "uses": [
+    "kerb",
+    "crack"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.4,
+   "common": "tree aeonium",
+   "flower": null,
+   "form": "succulent",
+   "height_m": [
+    0.15,
+    0.8
+   ],
+   "id": "aeonium",
+   "inferred": [
+    "spread_m",
+    "stems",
+    "leaves"
+   ],
+   "latin": "Aeonium arboreum / Aeonium haworthii",
+   "leaf_len_m": [
+    0.03,
+    0.08
+   ],
+   "leaf_shape": "spatulate",
+   "leaf_srgb": [
+    [
+     92,
+     124,
+     64
+    ],
+    [
+     104,
+     130,
+     104
+    ],
+    [
+     64,
+     34,
+     44
+    ],
+    [
+     86,
+     116,
+     60
+    ]
+   ],
+   "leaf_wid_m": [
+    0.015,
+    0.03
+   ],
+   "lean_deg": 8,
+   "leaves": [
+    18,
+    36
+   ],
+   "note": "drawn without its (spring, monocarpic) panicles",
+   "plant_finder": {
+    "bloom_time": "",
+    "flower_color": "",
+    "latin": "Aeonium spp.",
+    "plant_type": "Shrub (evergreen)",
+    "sidewalk_landscaping": true,
+    "size_at_maturity": "1-3 ft"
+   },
+   "sources": [
+    {
+     "fields": [
+      "form",
+      "height_m",
+      "leaf_srgb"
+     ],
+     "note": "subshrub, stems 1-3 cm thick, rosettes 10-25 cm; green, often purple",
+     "url": "https://en.wikipedia.org/wiki/Aeonium_arboreum"
+    },
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_wid_m",
+      "height_m"
+     ],
+     "note": "densely branched to 0.6 m; rosettes 6-11 cm; leaves 3-5.5 x 1.5-3 cm",
+     "url": "https://en.wikipedia.org/wiki/Aeonium_haworthii"
+    }
+   ],
+   "spread_m": [
+    0.2,
+    0.7
+   ],
+   "stem_srgb": [
+    120,
+    110,
+    96
+   ],
+   "stems": [
+    1,
+    7
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 1.0,
+   "common": "English and Algerian ivy",
+   "flower": null,
+   "form": "vine",
+   "height_m": [
+    1.2,
+    3.0
+   ],
+   "id": "ivy",
+   "inferred": [
+    "height_m",
+    "spread_m",
+    "stems",
+    "leaves"
+   ],
+   "latin": "Hedera helix / Hedera canariensis",
+   "leaf_len_m": [
+    0.05,
+    0.12
+   ],
+   "leaf_shape": "palmate",
+   "leaf_srgb": [
+    [
+     38,
+     58,
+     36
+    ],
+    [
+     46,
+     66,
+     42
+    ],
+    [
+     60,
+     84,
+     52
+    ]
+   ],
+   "leaf_wid_m": [
+    0.05,
+    0.12
+   ],
+   "lean_deg": 0,
+   "leaves": [
+    70,
+    110
+   ],
+   "note": "one patch of the juvenile climbing form; `leaves` per square metre; an instance scales it to its wall",
+   "plant_finder": null,
+   "sources": [
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_shape"
+     ],
+     "note": "juvenile leaves palmately five-lobed, 50-100 mm, petioles 15-20 mm; clinging rootlets",
+     "url": "https://en.wikipedia.org/wiki/Hedera_helix"
+    },
+    {
+     "fields": [
+      "leaf_len_m",
+      "leaf_srgb"
+     ],
+     "note": "leaves 5-20 cm, 1-5 lobes, glossy dark green",
+     "url": "https://en.wikipedia.org/wiki/Hedera_canariensis"
+    }
+   ],
+   "spread_m": [
+    1.2,
+    3.0
+   ],
+   "stem_srgb": [
+    88,
+    70,
+    52
+   ],
+   "stems": [
+    2,
+    4
+   ],
+   "uses": [
+    "ivy"
+   ],
+   "variants": 12
+  },
+  {
+   "cell_m": 0.5,
+   "common": "planting bed (soil and bark mulch)",
+   "flower": null,
+   "form": "bed",
+   "height_m": [
+    0.015,
+    0.03
+   ],
+   "id": "bed",
+   "inferred": [
+    "height_m",
+    "leaf_srgb"
+   ],
+   "latin": "-",
+   "leaf_len_m": [
+    0.0,
+    0.0
+   ],
+   "leaf_shape": "none",
+   "leaf_srgb": [
+    [
+     74,
+     60,
+     46
+    ],
+    [
+     96,
+     68,
+     46
+    ],
+    [
+     60,
+     46,
+     36
+    ],
+    [
+     84,
+     72,
+     58
+    ]
+   ],
+   "leaf_wid_m": [
+    0.0,
+    0.0
+   ],
+   "lean_deg": 0,
+   "leaves": [
+    0,
+    0
+   ],
+   "note": "not a plant: the soil a kerb strip's plants stand in, a unit square an instance scales to the strip",
+   "plant_finder": null,
+   "sources": [],
+   "spread_m": [
+    1.0,
+    1.0
+   ],
+   "stem_srgb": [
+    70,
+    58,
+    46
+   ],
+   "stems": [
+    1,
+    1
+   ],
+   "uses": [
+    "kerb"
+   ],
+   "variants": 4
+  }
+ ]
+}
