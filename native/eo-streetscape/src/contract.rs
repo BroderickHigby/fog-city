@@ -298,6 +298,9 @@ pub fn build_street_contract(
 ) -> Result<StreetContract> {
     let side = rb.driving_side();
     let emergency_rule = rb.emergency_corridor_rule();
+    let gutter_w = rb.gutter_width()?;
+    let bike_w_min = rb.bike_lane_width_min()?;
+    let urban_speed = rb.speed_urban_mps()?;
     let veh_max_w = rb.vehicle_width_max()?;
     let headroom_loc = rb.headroom_local()?;
     let headroom_fwy = rb.headroom_freeway()?;
@@ -392,8 +395,18 @@ pub fn build_street_contract(
                 }
                 let pts3: Vec<[f64; 3]> = pts2.iter().map(|p| [p[0], 0.0, p[1]]).collect();
                 let is_bike = s.kind == StripKind::BikeOnly;
-                let max_w = if is_bike { (s.width() * 0.7).min(1.0) } else { s.width().min(veh_max_w) };
-                let max_l = if is_bike { 2.2 } else if c.is_motorway_or_ramp() { 16.5 } else { 12.2 };
+                let max_w = if is_bike {
+                    s.width().min(bike_w_min * 0.75)
+                } else {
+                    s.width().min(veh_max_w)
+                };
+                let max_l = if is_bike {
+                    par_w
+                } else if c.is_motorway_or_ramp() {
+                    par_len * 2.5
+                } else {
+                    par_len * 2.0
+                };
                 let lane_id = stable_id("lane", &format!("{}:{}", c.id, s.ordinal));
                 let same_dir_n = dir_counts.get(&s.direction).copied().unwrap_or(1);
                 let lane_idx = lanes.len();
@@ -407,7 +420,11 @@ pub fn build_street_contract(
                     direction: s.direction,
                     centerline_3d: pts3,
                     width_m: s.width(),
-                    speed_limit_mps: if is_bike { sec.speed_limit_mps.min(7.0) } else { sec.speed_limit_mps },
+                    speed_limit_mps: if is_bike {
+                        sec.speed_limit_mps.min(urban_speed * 0.6)
+                    } else {
+                        sec.speed_limit_mps
+                    },
                     envelope: VehicleEnvelope {
                         max_length_m: max_l,
                         max_width_m: max_w,
@@ -743,8 +760,8 @@ pub fn build_street_contract(
         });
     }
     for bs in &source.bus_stops {
-        let half_l = bs.length_m.unwrap_or(18.0) * 0.5;
-        let r_w = par_w + 1.0;
+        let half_l = bs.length_m.unwrap_or(par_len * 3.0) * 0.5;
+        let r_w = par_w + gutter_w;
         let mut poly = vec![
             [bs.pos[0] - half_l, bs.pos[1] - r_w],
             [bs.pos[0] + half_l, bs.pos[1] - r_w],
@@ -842,7 +859,7 @@ pub fn build_street_contract(
                         width_m: if angle_offset.abs() < 0.01 { bay_w } else { bay_len * angle_offset.sin() },
                         curb_side,
                         envelope: VehicleEnvelope {
-                            max_length_m: par_min_len.min(bay_len - 0.6).max(4.5),
+                            max_length_m: par_min_len.min(bay_len - gutter_w).max(par_min_len * 0.75),
                             max_width_m: bay_w.min(veh_max_w),
                             max_height_m: headroom_loc,
                             min_turn_radius_m: corner_r_min,
@@ -924,7 +941,7 @@ pub fn build_street_contract(
                 width_m: d.width_m,
                 curb_side: side.sign_i8(),
                 envelope: VehicleEnvelope {
-                    max_length_m: (len_m - 0.5).max(4.5),
+                    max_length_m: (len_m - gutter_w).max(par_min_len * 0.75),
                     max_width_m: d.width_m.min(veh_max_w),
                     max_height_m: headroom_loc,
                     min_turn_radius_m: corner_r_min,
@@ -1130,7 +1147,7 @@ pub fn build_street_contract(
                 if !protected_opposing.is_empty() {
                     phases.push(SignalPhase {
                         id: phase_id,
-                        green_s: 12.0,
+                        green_s: ped_walk_s + yellow_s + all_red_s,
                         yellow_s,
                         all_red_s,
                         protected_turns: protected_opposing,
@@ -1160,7 +1177,7 @@ pub fn build_street_contract(
 
                 // Parallel crosswalks run along this axis (crossing the perpendicular legs!).
                 let mut ped_heads = Vec::new();
-                let mut min_phase_green = 20.0f64;
+                let mut min_phase_green = ped_lpi_s + ped_walk_s * 2.0 + ped_buf_s;
                 for &cwi in &j_cw_indices {
                     let cw = &crosswalks[cwi];
                     let cw_dir = normalize(sub(cw.center_line[1], cw.center_line[0]));
@@ -1177,7 +1194,7 @@ pub fn build_street_contract(
                     if conflicts_protected {
                         continue;
                     }
-                    let fdw_s = (cw.length_m / ped_speed).ceil().max(4.0);
+                    let fdw_s = (cw.length_m / ped_speed).ceil().max(ped_buf_s);
                     min_phase_green = min_phase_green.max(ped_lpi_s + ped_walk_s + fdw_s + ped_buf_s);
                     ped_heads.push(PedSignalHead {
                         crosswalk_id: cw.id,

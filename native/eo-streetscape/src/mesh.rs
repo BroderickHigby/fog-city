@@ -206,7 +206,7 @@ pub fn build_meshes(
         .iter()
         .zip(net.corridors.iter().zip(sections.iter()))
     {
-        if tc.centerline.len() < 2 {
+        if tc.centerline.len() < 2 || tc.carriageway_polygon.len() < 3 {
             continue;
         }
         let prof = &heights.profiles[tc.corridor_idx];
@@ -252,9 +252,9 @@ pub fn build_meshes(
             let s0 = tc.trim_start_m;
             let scale_u = |u: f64, ds: f64| -> f64 {
                 if u >= 0.0 {
-                    u * (sec.carriageway_half_right_at(s0 + ds) / base_r)
+                    u * (sec.carriageway_half_right_at(s0 + ds) * tc.right_scale / base_r)
                 } else {
-                    u * (sec.carriageway_half_left_at(s0 + ds) / base_l)
+                    u * (sec.carriageway_half_left_at(s0 + ds) * tc.left_scale / base_l)
                 }
             };
             let edge_lo = offset_polyline_varying(&tc.centerline, |ds| scale_u(strip.u_lo, ds));

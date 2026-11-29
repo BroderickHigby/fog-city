@@ -81,18 +81,17 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
     }
     let rtree = SpatialIndex2D::bulk_load(items);
 
-    // Check corridor <-> junction overlaps on the same level_id.
+    // Check ALL same-level road polygon pairs: corridor<->corridor, corridor<->junction,
+    // and junction<->junction!
     for i in 0..road_polys.len() {
-        let (li, idi, pi, is_j_i) = road_polys[i];
+        let (li, idi, pi, _) = road_polys[i];
         let (mn, mx) = bbox(pi);
         for j_idx in rtree.query_aabb(mn, mx) {
             if j_idx <= i {
                 continue;
             }
-            let (lj, idj, pj, is_j_j) = road_polys[j_idx];
-            if li != lj || (is_j_i == is_j_j && !is_j_i) {
-                // Only flag corridor<->junction or junction<->junction conflicts here
-                // (crossing corridors on same level were already split at S1).
+            let (lj, idj, pj, _) = road_polys[j_idx];
+            if li != lj {
                 continue;
             }
             if polygons_strictly_overlap(pi, pj, 0.12) {

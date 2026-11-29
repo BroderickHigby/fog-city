@@ -270,17 +270,17 @@ pub fn build_blocks_and_sidewalks(
             let sign_f = side_sgn as f64;
             let inner_edge = offset_polyline_varying(&tc.centerline, |ds| {
                 let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds)
+                    sec.carriageway_half_right_at(s0 + ds) * tc.right_scale
                 } else {
-                    sec.carriageway_half_left_at(s0 + ds)
+                    sec.carriageway_half_left_at(s0 + ds) * tc.left_scale
                 };
                 sign_f * h
             });
             let outer_edge = offset_polyline_varying(&tc.centerline, |ds| {
                 let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds)
+                    sec.carriageway_half_right_at(s0 + ds) * tc.right_scale
                 } else {
-                    sec.carriageway_half_left_at(s0 + ds)
+                    sec.carriageway_half_left_at(s0 + ds) * tc.left_scale
                 };
                 sign_f * (h + outer_span)
             });

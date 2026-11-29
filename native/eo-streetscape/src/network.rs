@@ -416,6 +416,73 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         }
     }
 
+    // 4b. Snap & split T-junction / ramp endpoints that sit inside a same-level corridor's
+    //     carriageway envelope (e.g., farm lane stopping 0.6 m short of a rural highway,
+    //     or exit ramp starting on an unmerged half-carriageway next to a merged median corridor!).
+    for i in 0..merged_ways.len() {
+        let li = merged_ways[i].0.layer;
+        if merged_ways[i].0.points.len() < 2 {
+            continue;
+        }
+        for at_start in [true, false] {
+            let p_end = if at_start {
+                merged_ways[i].0.points[0]
+            } else {
+                *merged_ways[i].0.points.last().unwrap()
+            };
+            // Skip endpoints that already coincide with another same-level way's endpoint.
+            let already_joined = (0..merged_ways.len()).any(|j| {
+                j != i
+                    && merged_ways[j].0.layer == li
+                    && (dist(p_end, merged_ways[j].0.points[0]) < 0.25
+                        || dist(p_end, *merged_ways[j].0.points.last().unwrap()) < 0.25)
+            });
+            if already_joined {
+                continue;
+            }
+            let mut best: Option<(usize, f64, P2, f64)> = None;
+            for j in 0..merged_ways.len() {
+                if j == i || merged_ways[j].0.layer != li {
+                    continue;
+                }
+                let wj = &merged_ways[j].0;
+                let half_j = est_way_half_width(wj, lane_w, parking_w, gutter_w) + merged_ways[j].2 * 0.5;
+                let snap_tol = (half_j + lane_w * 0.35).max(1.5);
+                if !bboxes_overlap((p_end, p_end), way_bboxes[j], snap_tol) {
+                    continue;
+                }
+                if let Some((sj, _, d, q)) = project_point_to_polyline(p_end, &wj.points) {
+                    let tot_j = polyline_length(&wj.points);
+                    if d <= snap_tol && sj > 0.25 && sj < tot_j - 0.25 {
+                        if best.is_none_or(|b| d < b.3) {
+                            best = Some((j, sj, q, d));
+                        }
+                    }
+                }
+            }
+            if let Some((j, sj, q, d)) = best {
+                if d > 1e-3 {
+                    if at_start {
+                        merged_ways[i].0.points.insert(0, q);
+                        // Shift existing split params of `i` by the prepended connector length.
+                        for sp in &mut split_params[i] {
+                            if *sp > 0.0 {
+                                *sp += d;
+                            }
+                        }
+                    } else {
+                        merged_ways[i].0.points.push(q);
+                        if let Some(last) = split_params[i].last_mut() {
+                            *last += d;
+                        }
+                    }
+                }
+                split_params[j].push(sj);
+                split_crossings += 1;
+            }
+        }
+    }
+
     // Build split corridors with deterministic stable IDs.
     let mut corridors: Vec<Corridor> = Vec::new();
     for (idx, (w, src_ids, median_w, ev)) in merged_ways.into_iter().enumerate() {
