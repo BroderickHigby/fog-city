@@ -136,6 +136,10 @@ pub trait GroundProvider: Send + Sync {
     }
     /// Mapped carriageway nearest this elevation for an arrival with no height hint.
     fn arrival_road_y(&self, _x: f64, _z: f64, _near_y: f64) -> Option<f64> { None }
+    /// True when an arrival probe at `(x, z, y)` only met an earth/ground skirt
+    /// (no street, sidewalk, or deck paving at that level), so an elevated
+    /// graded approach overhead should still be checked.
+    fn arrival_on_ground_skirt(&self, _x: f64, _z: f64, _y: f64) -> bool { false }
 
     /// Sea floor and still-water surface for a playable water column, in world metres.
     fn water_column(&self, _x: f64, _z: f64) -> Option<(f64, f64)> { None }
@@ -1528,7 +1532,10 @@ impl CollisionWorld {
     /// and parked cars with a known floor use level-relative probes instead.
     pub fn arrival_y(&self, x: f64, z: f64) -> f64 {
         let local = self.surface_y(x, z);
-        if !self.multi_level() || local > self.floor_y(x, z) + tuning::capsule::CONTROLLER_OFFSET_M {
+        if !self.multi_level()
+            || (local > self.floor_y(x, z) + tuning::capsule::CONTROLLER_OFFSET_M
+                && !self.ground.arrival_on_ground_skirt(x, z, local))
+        {
             return local;
         }
         let Some(road) = self.ground.arrival_road_y(x, z, local) else { return local };
