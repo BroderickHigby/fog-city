@@ -163,6 +163,22 @@ pub struct StreetOptions {
     /// run, kerb ramps both sides, limit lines for the traffic arriving, the
     /// lane lines and a bike lane's island broken across it. Off: as before.
     pub midblock: bool,
+    /// (`--streetscape` / `--no-streetscape`) Opt-in worldwide `eo-streetscape`
+    /// layout, per-vertex `VertexSemantics`, bound `StreetContract`, roadside
+    /// zones, zero-fight surface cleanup, and retaining-wall verge closure.
+    /// Off by default so the legacy `eo-street` builder stays the untouched fallback.
+    pub streetscape: bool,
+}
+
+/// `--streetscape` / `--no-streetscape` for every street world this process builds (default: false).
+static STREETSCAPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_streetscape(on: bool) {
+    STREETSCAPE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape() -> bool {
+    STREETSCAPE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--survey-parking` for every street world this process builds (as `set_tapers`).
@@ -232,6 +248,14 @@ impl StreetOptions {
             if let Some(path) = std::env::var_os("EO_SURVEYED_JUNCTION") {
                 let survey = crate::mesh::surveyed_junction::Survey::read(Path::new(&path))?;
                 options.surveyed_junction = Some(std::sync::Arc::new(survey));
+            }
+        }
+        // Honor explicit CLI kill switches `--streetscape` / `--no-streetscape` (last flag wins).
+        for arg in std::env::args_os() {
+            if arg == "--streetscape" {
+                options.streetscape = true;
+            } else if arg == "--no-streetscape" {
+                options.streetscape = false;
             }
         }
         Ok(options)
@@ -358,6 +382,7 @@ impl StreetOptions {
             bikeways: bikeways(),
             survey_parking: survey_parking(),
             midblock: midblock(),
+            streetscape: streetscape(),
         })
     }
 
@@ -387,7 +412,12 @@ impl StreetOptions {
         }
         // the switches that move kerbs or cut ramps (`--street-tapers`, `--survey-parking`,
         // `--midblock-crossings`): their own keys; none of them on, the key as before
-        for (on, name) in [(self.tapers, "tapers-v1"), (self.survey_parking, "survey-parking-v1"), (self.midblock, "midblock-v1")] {
+        for (on, name) in [
+            (self.tapers, "tapers-v1"),
+            (self.survey_parking, "survey-parking-v1"),
+            (self.midblock, "midblock-v1"),
+            (self.streetscape, "streetscape-v1"),
+        ] {
             if on {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });
                 tag.push_str(name);
