@@ -707,43 +707,88 @@ impl DrivePilot {
     pub fn done(&self) -> bool {
         self.s >= polyline_length(&self.path) - 12.0
     }
-    fn point_at(&self, s: f64) -> [f64; 2] {
-        let mut left = s.max(0.0);
-        for w in self.path.windows(2) {
-            let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
-            if left <= l {
-                let t = left / l.max(1e-9);
-                return [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t];
+    /// A forward scan over this frame's guide. Visiting nearby stations in
+    /// order only measures the intervening edges once, even on a long freeway.
+    fn forward_sampler(&self) -> impl FnMut(f64) -> [f64; 2] + '_ {
+        let mut edges = self.path.windows(2).map(|w| {
+            let delta = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+            (w[0], delta, delta[0].hypot(delta[1]))
+        });
+        let mut edge = edges.next();
+        let mut start = 0.0;
+        move |station| {
+            while let Some((a, delta, length)) = edge {
+                if station <= start + length {
+                    let t = (station - start).max(0.0) / length.max(1e-9);
+                    return [a[0] + t * delta[0], a[1] + t * delta[1]];
+                }
+                start += length;
+                edge = edges.next();
             }
-            left -= l;
+            *self.path.last().unwrap()
         }
-        *self.path.last().unwrap()
+    }
+
+    /// Anticipate the turn before committing the car to it at cruise speed.
+    /// Sample in metres so adding points along a straight changes no radius.
+    fn speed_for_bends(&self, car: &crate::vehicle::VehicleSpec) -> f64 {
+        let lateral = 0.5 * crate::vehicle::feel::LATERAL_ACCEL_TARGET_MPS2;
+        let braking = 0.5 * car.service_brake_decel_mps2;
+        let step = car.wheelbase;
+        if self.target_mps <= 0. || !self.target_mps.is_finite() || !(step > 0. && braking > 0.) {
+            return self.target_mps;
+        }
+        let mut limit_sq = self.target_mps.powi(2);
+        let mut distance = 0.;
+        let mut guide = self.forward_sampler();
+        let mut a = guide(self.s - step);
+        let mut b = guide(self.s);
+        // Keep half the available acceleration for tracking the road while
+        // braking. A bend further than the stopping distance cannot bind.
+        while 2. * braking * distance < limit_sq {
+            let c = guide(self.s + distance + step);
+            if c == b { break; }
+            let ab = [b[0] - a[0], b[1] - a[1]];
+            let bc = [c[0] - b[0], c[1] - b[1]];
+            let cross = (ab[0] * bc[1] - ab[1] * bc[0]).abs();
+            if cross > 1e-8 {
+                let chord = (c[0] - a[0]).hypot(c[1] - a[1]);
+                let radius = ab[0].hypot(ab[1]) * bc[0].hypot(bc[1]) * chord / (2. * cross);
+                limit_sq = limit_sq.min(lateral * radius + 2. * braking * distance);
+            }
+            (a, b) = (b, c);
+            distance += step;
+        }
+        limit_sq.sqrt()
     }
     pub fn input(&mut self, player: &Player, world: &CollisionWorld) -> StepInput {
         let Mode::Driving(i) = player.mode else { return StepInput::default() };
         let v = &player.vehicles[i];
         let p = v.datum(world);
         // Progress: the nearest arc length ahead of the last one.
-        let mut best = (f64::MAX, self.s);
-        let mut s = self.s;
-        while s < self.s + 30.0 {
-            let q = self.point_at(s);
-            let d = (q[0] - p.x).hypot(q[1] - p.z);
-            if d < best.0 {
-                best = (d, s);
+        self.s = {
+            let mut guide = self.forward_sampler();
+            let mut best = (f64::MAX, self.s);
+            let mut s = self.s;
+            while s < self.s + 30.0 {
+                let q = guide(s);
+                let d = (q[0] - p.x).hypot(q[1] - p.z);
+                if d < best.0 {
+                    best = (d, s);
+                }
+                s += 0.5;
             }
-            s += 0.5;
-        }
-        self.s = best.1;
+            best.1
+        };
         let speed = v.forward_speed(world);
         let look = 6.0 + speed.abs() * 0.6;
-        let t = self.point_at(self.s + look);
+        let t = self.forward_sampler()(self.s + look);
         let yaw = v.yaw(world);
         let want = (t[0] - p.x).atan2(t[1] - p.z);
         let err = (want - yaw).sin().atan2((want - yaw).cos());
         // Positive steer turns left = toward +yaw.
         let steer = (err * 2.0).clamp(-0.98, 0.98);
-        let dv = self.target_mps - speed;
+        let dv = self.speed_for_bends(&v.spec) - speed;
         StepInput { throttle: (dv * 0.4).clamp(0.0, 1.0), brake: (-dv * 0.3).clamp(0.0, 1.0), steer, analog_steer: true, ..Default::default() }
     }
 }
