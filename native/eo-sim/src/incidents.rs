@@ -205,6 +205,29 @@ impl IncidentDirector {
         std::mem::take(&mut self.audio_events)
     }
 
+    /// Per-vehicle sideband incident visual FX bits (`INCIDENT_FX_SMOKE` / `INCIDENT_FX_DEBRIS`).
+    /// Strictly zero when `--no-injury-fx` (`!cfg.injury_fx`) or when no incident involves `vehicle_id`.
+    pub fn vehicle_fx_bits(&self, vehicle_id: u32) -> u8 {
+        if !self.cfg.injury_fx || self.active.is_empty() {
+            return 0;
+        }
+        let mut bits = 0u8;
+        for inc in &self.active {
+            if inc.resolved || inc.blockage.cleared {
+                continue;
+            }
+            if inc.vehicle_ids.contains(&vehicle_id) {
+                if inc.blockage.smoke_fx {
+                    bits |= crate::output::INCIDENT_FX_SMOKE;
+                }
+                if inc.blockage.debris_fx {
+                    bits |= crate::output::INCIDENT_FX_DEBRIS;
+                }
+            }
+        }
+        bits
+    }
+
     /// All currently un-cleared lane blockages (empty when incidents are off).
     pub fn active_blockages(&self) -> Vec<LaneBlockage> {
         self.active

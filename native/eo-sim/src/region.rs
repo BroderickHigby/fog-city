@@ -1327,6 +1327,8 @@ impl Region {
         out.time = time;
         out.step = self.step_index;
         out.vehicles.clear();
+        out.vehicle_incident_fx.clear();
+        let emit_incident_fx = self.incident_director.cfg.injury_fx && !self.incident_director.active.is_empty();
         let hour = (self.cfg.hour + time / 3600.0).rem_euclid(24.0);
         let ambient_headlamps = !(6.5..18.5).contains(&hour);
         for (i, c) in self.fleet.cars.iter().enumerate() {
@@ -1382,6 +1384,9 @@ impl Region {
                 flags,
                 id: c.id,
             });
+            if emit_incident_fx {
+                out.vehicle_incident_fx.push(self.incident_director.vehicle_fx_bits(c.id));
+            }
         }
         out.walkers.clear();
         for (i, w) in self.crowd.walkers.iter().enumerate() {

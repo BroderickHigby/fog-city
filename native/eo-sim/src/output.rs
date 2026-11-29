@@ -123,6 +123,11 @@ pub struct CorridorInstance {
 
 const _: () = assert!(std::mem::size_of::<CorridorInstance>() == 36);
 
+/// Sideband per-vehicle incident visual FX bits (`AgentBuffer::vehicle_incident_fx`),
+/// keeping `AgentInstance` strictly 32 bytes and preserving `FLAG_LEVEL_MASK`/`FLAG_SURFACE_Y`.
+pub const INCIDENT_FX_SMOKE: u8 = 1 << 0;
+pub const INCIDENT_FX_DEBRIS: u8 = 1 << 1;
+
 /// One region's agents after a step.
 #[derive(Clone, Debug, Default)]
 pub struct AgentBuffer {
@@ -130,12 +135,20 @@ pub struct AgentBuffer {
     pub time: f64,
     pub step: u64,
     pub vehicles: Vec<AgentInstance>,
+    /// Optional per-vehicle incident FX sideband parallel to `vehicles` (`INCIDENT_FX_*`).
+    /// Empty whenever no living-city incidents are active (zero overhead on baseline).
+    pub vehicle_incident_fx: Vec<u8>,
     pub walkers: Vec<AgentInstance>,
 }
 
 impl AgentBuffer {
     pub fn bytes(&self) -> (&[u8], &[u8]) {
         (bytemuck::cast_slice(&self.vehicles), bytemuck::cast_slice(&self.walkers))
+    }
+
+    #[inline]
+    pub fn incident_fx_for(&self, index: usize) -> u8 {
+        self.vehicle_incident_fx.get(index).copied().unwrap_or(0)
     }
 }
 
