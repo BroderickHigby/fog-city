@@ -857,6 +857,62 @@ impl Furniture {
         t
     }
 
+    /// (eo-render `--tree-impostors`) List tree `id` as the walk most likely places it, for
+    /// the distant impostors before any ribbon near it has been walked: at its surveyed point on
+    /// the terrain and the footway's lift, its street form as `tree_spec` picks it (its survey form's at station 0
+    /// where the species is not drawn), its scale and height scale by `seat`'s rules at the middle
+    /// of their random spans, its arbor tag (`--arbor`), a yaw from its index. None for a palm.
+    /// The walk's own placement replaces it once a tile holding it is planned
+    /// (`TilePlacement::trees`).
+    pub fn tree_estimate(&self, w: &PropsWorld, id: u32) -> Option<crate::Prop> {
+        let t = self.tree(w, id);
+        if t.form == "palm" {
+            return None;
+        }
+        let variants = self.variant_count(self.k("tree"));
+        let species_variant = if self.tree_species {
+            let species = self.tree_join.as_ref().and_then(|j| j.species(t.id));
+            crate::eztree::species_tree_variant(&t.genus, species, variants, t.leaf.as_deref())
+        } else {
+            None
+        };
+        let variant = species_variant.or_else(|| crate::eztree::surveyed_tree_variant(&t.form, variants, 0.0, t.leaf.as_deref()).ok()).unwrap_or(0);
+        let species = crate::eztree::street_tree_species().ok().and_then(|s| s.get(variant)).and_then(|id| crate::eztree::ez_species(id).ok());
+        // `seat`'s scale, its random part at its middle
+        let mut scale = 0.82 + 0.25;
+        if let Some(c) = t.crown_m.filter(|c| *c > 0.0) {
+            let half = species.map(|s| s.max_half_crown_m).filter(|v| *v != 0.0 && v.is_finite()).unwrap_or(self.js.consts.street_tree_max_half_crown);
+            let factor = species.and_then(|s| s.crown_factor).filter(|v| *v != 0.0).unwrap_or(1.0);
+            let drawn = if t.sized { crate::eztree::street_crown_widths().get(variant).copied().filter(|w| w.is_finite() && *w > 0.5) } else { None };
+            let width = drawn.unwrap_or(2.0 * half);
+            let (lo, hi) = if t.sized { TREE_SIZED_SCALE } else { (0.82, 1.35) };
+            scale = clamp(c * factor / width, lo, hi);
+        }
+        let mut height_scale = scale * 1.02;
+        if let (Some(h), Some(sp)) = (t.height_m.filter(|h| *h > 0.0), species)
+            && sp.height_m > 0.0
+        {
+            let clear = sp.clearance_m.filter(|v| *v != 0.0).unwrap_or(2.8);
+            let clearance = self.js.consts.street_tree_min_leaf_clearance_m / clear;
+            let floor = if t.sized { clearance } else { (0.82f64).max(clearance) };
+            let max_h = sp.max_height_m.filter(|v| *v != 0.0).unwrap_or(f64::INFINITY);
+            let ceiling = floor.max((1.4f64).min(max_h / sp.height_m));
+            let hf = sp.height_factor.filter(|v| *v != 0.0).unwrap_or(1.0);
+            height_scale = clamp(h * hf / sp.height_m, floor, ceiling);
+        }
+        let mut tagged = variant as u16;
+        if self.arbor
+            && let Some(taxon) = crate::arbor::taxon_for_genus(&t.genus)
+        {
+            tagged = crate::arbor::tag_variant(tagged, taxon, self.arbor_variants.get(id as usize).copied().unwrap_or(0) as usize);
+        }
+        let yaw = (crate::arbor::instance_hash(t.x, t.z) & 0xffff) as f64 / 65536.0 * std::f64::consts::TAU;
+        // on the terrain plus the footway's lift, as the far list stands it (`PropsWorld::ground`, the
+        // drawn street surface, takes tens of milliseconds a point: the walk's own place replaces this)
+        let y = w.street.ground(t.x, t.z) + w.street.o.footway_lift;
+        Some(crate::Prop { model: crate::Model::Tree, pos: [t.x, y, t.z], yaw, scale: [scale as f32, height_scale as f32, scale as f32], variant: tagged, live: crate::Live::None })
+    }
+
     /// The runtime's seed id of a ribbon: its first piece's stable key.
     fn entry_seed(&self, w: &PropsWorld, ei: usize, ids: Option<&SeedIds>) -> String {
         if let Some(s) = ids.and_then(|m| m.entries.get(&(ei as u32))) {
