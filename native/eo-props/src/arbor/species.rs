@@ -10,9 +10,13 @@
 //! (q75 6.0), Magnolia 7.6 / 3.0 (q75 4.4). A crown here sits between the median and
 //! the upper quartile: a placed tree is scaled to its own recorded size (the
 //! same size its ez form would draw), and a crown grown near the typical size
-//! keeps its leaves near their true size. Trunk diameters are modelling
-//! values for trees of those sizes (not measured per species; a placed
-//! tree's trunk scales with its crown).
+//! keeps its leaves near their true size. Trunk diameters are the medians of
+//! the genus's (or species') trees in DataSF's current list
+//! (`public/data/sf/sf-tree-sizes.json.gz`, tkzw-k3nq, PDDL; records over the
+//! list's 3.0 in placeholder): Platanus 11 in (0.28 m), Tristaniopsis 6 in
+//! (0.15 m), Metrosideros 12 in (0.30 m), Ficus microcarpa 13 in (0.33 m),
+//! Lophostemon 9 in (0.23 m), Magnolia grandiflora 8 in (0.20 m); a placed
+//! tree's trunk scales with its height.
 //!
 //! Habits are from the sources the species table cites (eo-props
 //! `sf-tree-species-v1.json`, the V2 table): NCSU Extension Gardener Plant
@@ -66,7 +70,7 @@ pub struct ArborSpecies {
     pub bottom_p: f64,
     pub top_p: f64,
     pub habit: Habit,
-    /// Trunk diameter at breast height (1.37 m).
+    /// Trunk diameter at breast height (1.37 m): the DataSF list's median for the genus (module note).
     pub dbh_m: f64,
     /// The root flare: the trunk's radius at the ground over its radius at breast height,
     /// and how many buttress lobes it splits into.
@@ -123,7 +127,7 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.4,
         top_p: 2.8,
         habit: Habit::Pollard,
-        dbh_m: 0.42,
+        dbh_m: 0.28,
         flare: 1.5,
         buttress: 5,
         stems: [1, 1, 1],
@@ -154,7 +158,7 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.0,
         top_p: 1.9,
         habit: Habit::Fork,
-        dbh_m: 0.26,
+        dbh_m: 0.15,
         flare: 1.3,
         buttress: 3,
         stems: [1, 2, 2],
@@ -185,7 +189,7 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 1.8,
         top_p: 2.2,
         habit: Habit::Fork,
-        dbh_m: 0.45,
+        dbh_m: 0.30,
         flare: 1.55,
         buttress: 4,
         stems: [1, 2, 3],
@@ -216,7 +220,7 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.4,
         top_p: 2.6,
         habit: Habit::Fork,
-        dbh_m: 0.42,
+        dbh_m: 0.33,
         flare: 1.55,
         buttress: 6,
         stems: [1, 1, 1],
@@ -247,7 +251,7 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.0,
         top_p: 1.7,
         habit: Habit::Leader { whorl: 3 },
-        dbh_m: 0.34,
+        dbh_m: 0.23,
         flare: 1.35,
         buttress: 4,
         stems: [1, 1, 1],
@@ -278,7 +282,7 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.0,
         top_p: 1.35,
         habit: Habit::Leader { whorl: 1 },
-        dbh_m: 0.3,
+        dbh_m: 0.20,
         flare: 1.3,
         buttress: 3,
         stems: [1, 1, 1],
