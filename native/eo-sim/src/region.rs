@@ -1314,6 +1314,8 @@ impl Region {
         out.time = time;
         out.step = self.step_index;
         out.vehicles.clear();
+        let hour = (self.cfg.hour + time / 3600.0).rem_euclid(24.0);
+        let ambient_headlamps = !(6.5..18.5).contains(&hour);
         for (i, c) in self.fleet.cars.iter().enumerate() {
             let mut flags = 0;
             if c.braking {
@@ -1322,10 +1324,23 @@ impl Region {
             if c.speed <= 0.02 {
                 flags |= FLAG_STOPPED;
             }
-            if c.turn_side > 0 {
+            if c.hazards {
+                flags |= crate::output::FLAG_HAZARDS;
+            } else if c.turn_side > 0 {
                 flags |= FLAG_TURN_LEFT;
             } else if c.turn_side < 0 {
                 flags |= FLAG_TURN_RIGHT;
+            }
+            if c.reversing {
+                flags |= crate::output::FLAG_REVERSE;
+            }
+            if c.parked {
+                flags |= crate::output::FLAG_PARKED;
+            } else if ambient_headlamps || self.fleet.level[i] < 0 || c.emergency_strobe {
+                flags |= crate::output::FLAG_HEADLAMPS;
+            }
+            if c.emergency_strobe {
+                flags |= crate::output::FLAG_EMERGENCY_STROBE;
             }
             if c.cornering() {
                 flags |= FLAG_CORNERING;

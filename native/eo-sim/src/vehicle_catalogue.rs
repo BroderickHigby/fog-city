@@ -11,7 +11,7 @@ pub const RENDERED_SEED: u32 = 1;
 pub fn kind_name(kind: u16) -> &'static str {
     match kind {
         KIND_TAXI => "taxi",
-        KIND_TRUCK => "truck",
+        KIND_TRUCK | crate::output::KIND_AMBULANCE | crate::output::KIND_TOW_TRUCK => "truck",
         KIND_BUS => "bus",
         _ => "sedan",
     }

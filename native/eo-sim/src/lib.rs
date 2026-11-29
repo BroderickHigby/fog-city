@@ -32,6 +32,7 @@ pub mod import_js;
 pub mod native;
 pub mod network;
 pub mod output;
+pub mod parking;
 pub mod pedestrians;
 pub mod region;
 pub mod rng;

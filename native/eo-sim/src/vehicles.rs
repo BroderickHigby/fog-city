@@ -85,6 +85,14 @@ pub struct Car {
     pub travelled: f64,
     pub braking: bool,
     pub turn_side: i8,
+    /// Dual amber hazard flashers active (`FLAG_HAZARDS`).
+    pub hazards: bool,
+    /// White reverse lamps active while backing (`FLAG_REVERSE`).
+    pub reversing: bool,
+    /// Parked engine-off state (`FLAG_PARKED`, suppresses headlamps).
+    pub parked: bool,
+    /// Emergency lightbar strobe active (`FLAG_EMERGENCY_STROBE`).
+    pub emergency_strobe: bool,
     horn_until: f64,
     horn_ready_at: f64,
     pass_signal_at: Option<f64>,
@@ -721,6 +729,10 @@ impl Fleet {
             travelled: 0.0,
             braking: false,
             turn_side: 0,
+            hazards: false,
+            reversing: false,
+            parked: false,
+            emergency_strobe: false,
             horn_until: 0.0,
             horn_ready_at: 0.0,
             pass_signal_at: None,

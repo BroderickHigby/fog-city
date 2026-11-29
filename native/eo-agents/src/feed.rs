@@ -14,8 +14,8 @@
 
 use crate::catalog::AgentsJs;
 use crate::library::Library;
-use crate::{AGENT_BLINK_ON, CLIP_IDLE, CLIP_PHONE, CLIP_TALK, GpuAgent, hex_packed};
-use eo_sim::output::{FLAG_CROSSING, FLAG_LEVEL_MASK, FLAG_PARTY, FLAG_PARTY_SLOT_MASK, FLAG_PARTY_SLOT_SHIFT, FLAG_SURFACE_Y, FLAG_TURN_LEFT, FLAG_TURN_RIGHT, KIND_WALKER_BASE, level_of_flags};
+use crate::{AGENT_BLINK_ON, AGENT_STROBE_KIND_SHIFT, AGENT_STROBE_PHASE, CLIP_IDLE, CLIP_PHONE, CLIP_TALK, GpuAgent, hex_packed};
+use eo_sim::output::{FLAG_CROSSING, FLAG_EMERGENCY_STROBE, FLAG_LEVEL_MASK, FLAG_PARTY, FLAG_PARTY_SLOT_MASK, FLAG_PARTY_SLOT_SHIFT, FLAG_SURFACE_Y, FLAG_TURN_LEFT, FLAG_TURN_RIGHT, KIND_AMBULANCE, KIND_POLICE, KIND_TOW_TRUCK, KIND_WALKER_BASE, level_of_flags};
 use eo_sim::world::Frame;
 use glam::Quat;
 use std::collections::HashMap;
@@ -736,8 +736,49 @@ fn vacant_exit(point: [f64; 2], tangent: [f64; 2], [lo, hi]: [f64; 2],
 
 /// Turn signals blink at 1.5 Hz (CA Vehicle Code 24952: 60-120 flashes a minute).
 pub const BLINK_HZ: f64 = 1.5;
+/// Emergency lightbar strobe alternation cadence (~5 Hz, CPU clock).
+pub const STROBE_HZ: f64 = 5.0;
 /// Steer is limited to the catalogue's arcade lock.
 pub const MAX_STEER_RAD: f32 = 0.6;
+
+/// Pack `eo_sim::output::AgentInstance::flags` into `GpuAgent::flags`:
+/// strips structure level (`FLAG_LEVEL_MASK`) and `FLAG_SURFACE_Y`, preserves all live
+/// vehicle lamp bits (`FLAG_BRAKING`, `FLAG_STOPPED`, `FLAG_TURN_LEFT/RIGHT`/`FLAG_HAZARDS`,
+/// `FLAG_REVERSE`, `FLAG_HEADLAMPS`, `FLAG_EMERGENCY_STROBE`, `FLAG_PARKED`, `FLAG_HORN`),
+/// and writes `AGENT_BLINK_ON`, `AGENT_STROBE_PHASE`, `AGENT_STROBE_KIND`, `AGENT_CORRIDOR`,
+/// and `bore_flags` into their disjoint bit ranges.
+pub fn pack_vehicle_gpu_flags(
+    inst_flags: u16,
+    kind: u16,
+    blink_on: bool,
+    strobe_phase: bool,
+    bore: Option<f64>,
+    corridor: bool,
+) -> u32 {
+    let mut flags = (inst_flags & !(FLAG_LEVEL_MASK | FLAG_SURFACE_Y)) as u32;
+    if blink_on && inst_flags & (FLAG_TURN_LEFT | FLAG_TURN_RIGHT) != 0 {
+        flags |= AGENT_BLINK_ON;
+    }
+    if inst_flags & FLAG_EMERGENCY_STROBE != 0 {
+        if strobe_phase {
+            flags |= AGENT_STROBE_PHASE;
+        }
+        let strobe_kind: u32 = match kind {
+            KIND_POLICE => 0,
+            KIND_AMBULANCE => 1,
+            KIND_TOW_TRUCK => 2,
+            _ => 3,
+        };
+        flags |= strobe_kind << AGENT_STROBE_KIND_SHIFT;
+    }
+    if corridor {
+        flags |= crate::AGENT_CORRIDOR;
+    }
+    if let Some(depth) = bore {
+        flags |= crate::bore_flags(depth);
+    }
+    flags
+}
 
 #[derive(Clone, Copy)]
 struct Car {
@@ -1007,10 +1048,8 @@ impl Feeder {
                 }
                 let rot = Quat::from_rotation_y(a.heading) * Quat::from_rotation_x(-a.pitch);
                 let spin = (a.anim as f64 / car.wheel_radius).rem_euclid(std::f64::consts::TAU) as f32;
-                let mut flags = a.flags as u32 | crate::AGENT_CORRIDOR;
-                if blink && a.flags & (FLAG_TURN_LEFT | FLAG_TURN_RIGHT) != 0 {
-                    flags |= AGENT_BLINK_ON;
-                }
+                let strobe = fract(frame.time * STROBE_HZ) < 0.5;
+                let flags = pack_vehicle_gpu_flags(a.flags, a.kind, blink, strobe, None, true);
                 let (pos, rot, speed) = self.physical.get(&((1 << 63) | u64::from(a.id))).copied().unwrap_or(([x,y,z], rot.to_array(), a.speed));
                 if self.separate {
                     let (s, c) = f64::from(a.heading).sin_cos();
@@ -1074,6 +1113,7 @@ impl Feeder {
         let t0 = Instant::now();
         let lib = self.lib.clone();
         let blink = fract(frame.time * BLINK_HZ) < 0.5;
+        let strobe = fract(frame.time * STROBE_HZ) < 0.5;
         if self.carriageways.is_none() {
             if let Ground::Street(w) = &self.ground {
                 self.carriageways = Some(Carriageways::build(w));
@@ -1132,14 +1172,8 @@ impl Feeder {
                     crowd.vehicles.push(self.vehicle_footprint(&lib, car, pos, rotation, [s, c]));
                 }
                 let spin = (a.anim as f64 / car.wheel_radius).rem_euclid(std::f64::consts::TAU) as f32;
-                // (the level rides in the instance flags; the renderer gets the lamp flags only.)
-                let mut flags = (a.flags & !(FLAG_LEVEL_MASK | FLAG_SURFACE_Y)) as u32;
-                if blink && a.flags & (FLAG_TURN_LEFT | FLAG_TURN_RIGHT) != 0 {
-                    flags |= AGENT_BLINK_ON;
-                }
-                if let Some(depth) = bore {
-                    flags |= crate::bore_flags(depth);
-                }
+                // (the level rides in the instance flags; the renderer gets the lamp & strobe flags.)
+                let flags = pack_vehicle_gpu_flags(a.flags, a.kind, blink, strobe, bore, false);
                 out.push(GpuAgent {
                     pos,
                     model: car.model,
@@ -1445,4 +1479,37 @@ pub fn player_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spi
         clip_phase: 0.0,
         clip: 0,
     })
+}
+
+#[cfg(test)]
+mod lamp_flag_tests {
+    use super::*;
+    use eo_sim::output::*;
+
+    #[test]
+    fn gpu_agent_flags_pack_live_lamps_and_emergency_strobe_cleanly() {
+        let inst = FLAG_BRAKING | FLAG_HAZARDS | FLAG_REVERSE | FLAG_HEADLAMPS | FLAG_SURFACE_Y | level_flags(2);
+        let packed = pack_vehicle_gpu_flags(inst, KIND_SEDAN, true, false, None, false);
+        assert_ne!(packed & FLAG_BRAKING as u32, 0);
+        assert_eq!(packed & FLAG_HAZARDS as u32, FLAG_HAZARDS as u32);
+        assert_ne!(packed & FLAG_REVERSE as u32, 0);
+        assert_ne!(packed & FLAG_HEADLAMPS as u32, 0);
+        assert_ne!(packed & AGENT_BLINK_ON, 0);
+        assert_eq!(packed & (FLAG_LEVEL_MASK | FLAG_SURFACE_Y) as u32, 0, "level & surface_y stripped");
+
+        let police = pack_vehicle_gpu_flags(FLAG_EMERGENCY_STROBE | FLAG_HEADLAMPS, KIND_POLICE, false, true, Some(40.0), false);
+        assert_ne!(police & FLAG_EMERGENCY_STROBE as u32, 0);
+        assert_ne!(police & AGENT_STROBE_PHASE, 0);
+        assert_eq!((police & crate::AGENT_STROBE_KIND_MASK) >> AGENT_STROBE_KIND_SHIFT, 0);
+        assert_eq!(crate::bore_depth_of_flags(police), Some(40.0));
+
+        let ambulance = pack_vehicle_gpu_flags(FLAG_EMERGENCY_STROBE, KIND_AMBULANCE, false, false, None, false);
+        assert_eq!(ambulance & AGENT_STROBE_PHASE, 0);
+        assert_eq!((ambulance & crate::AGENT_STROBE_KIND_MASK) >> AGENT_STROBE_KIND_SHIFT, 1);
+
+        let tow = pack_vehicle_gpu_flags(FLAG_EMERGENCY_STROBE | FLAG_HAZARDS, KIND_TOW_TRUCK, true, true, None, true);
+        assert_eq!((tow & crate::AGENT_STROBE_KIND_MASK) >> AGENT_STROBE_KIND_SHIFT, 2);
+        assert_ne!(tow & crate::AGENT_CORRIDOR, 0);
+        assert_ne!(tow & AGENT_BLINK_ON, 0);
+    }
 }
