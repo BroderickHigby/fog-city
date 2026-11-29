@@ -676,6 +676,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // the traffic by street class and hour: each lane round the focus at its class's density (eo-sim `TrafficDensity`; off by default).
             "--car-density" => crate::agents::set_car_density(true),
             "--no-car-density" => crate::agents::set_car_density(false),
+            // opt-in living-city traffic incidents and emergency services (both OFF by default so baseline holds 0 collisions).
+            "--traffic-incidents" => crate::agents::set_traffic_incidents(true),
+            "--no-traffic-incidents" => crate::agents::set_traffic_incidents(false),
+            "--traffic-emergencies" => crate::agents::set_traffic_emergencies(true),
+            "--no-traffic-emergencies" => crate::agents::set_traffic_emergencies(false),
+            "--no-injury-fx" => crate::agents::set_injury_fx(false),
             // the cars' panels cooked taut (the paint's normals filtered) and their badges as pressed chrome emblems (eo-agents `filter_panel_normals`, agents_draw.wgsl `ag_car_badge`; off by default; needs --car-materials).
             "--car-panels" => eo_render::agents::set_car_panels(true),
             "--no-car-panels" => eo_render::agents::set_car_panels(false),
