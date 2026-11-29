@@ -299,6 +299,9 @@ struct Green {
     beds: bool,
     /// tile-ground-cover.js `treeClassOf` (0 none), for the park trees.
     tree_class: u8,
+    /// (`--mown-grass`) OSM `landuse=meadow` or `natural=grassland` (kind "meadow" or
+    /// "grassland"): grass left to grow, which `tree_class_of` lumps with `landuse=grass`.
+    meadow: bool,
     /// Kept ground the sand round a beach does not cover (`beach_sand_fit`):
     /// a lawn, garden, pitch, playground or other tended green, a paved
     /// green, inland water. Wild cover (scrub, heath, grassland, wetland,
@@ -339,6 +342,35 @@ pub struct GroundCover {
 }
 
 const CELL: f64 = 64.0;
+
+/// (`--mown-grass`, `--no-mown-grass`; off by default, on in the play look) The
+/// city's mapped grass as OSM tags it: `landuse=grass` is mown and tended grass
+/// (the lawns of Dolores Park, the Sunset's medians, the verges), planted as a lawn
+/// unless the park rules find it wild (too steep to mow, the Presidio's land cover,
+/// or cured and bare in the summer aerial image: eo-app props `wild_park`), and its
+/// ground keeps its lawn tone on a slope where that image shows it irrigated (eo-app
+/// ground_tone.rs); only `landuse=meadow` and `natural=grassland` are grass left to
+/// grow. Off, every grass polygon (tree class 7) is planted as wild grassland, shrubs,
+/// scrub mounds, meadow and seed stalks, and the frame is as before.
+static MOWN_GRASS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0); // 0 the command line, 1 off, 2 on
+
+/// Set `--mown-grass` for this process (the play look's default), before the world loads.
+pub fn set_mown_grass(on: bool) {
+    MOWN_GRASS.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `--mown-grass` is on: as set, else the last of `--mown-grass` and
+/// `--no-mown-grass` on the command line (neither: off).
+pub fn mown_grass() -> bool {
+    match MOWN_GRASS.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            static LINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *LINE.get_or_init(|| std::env::args().rev().find(|a| a == "--mown-grass" || a == "--no-mown-grass").is_some_and(|a| a == "--mown-grass"))
+        }
+    }
+}
 
 /// tile-ground-cover.js `TREE_CLASS` by green kind (`treeClassOf`).
 pub fn tree_class_of(kind: &str) -> u8 {
@@ -384,6 +416,7 @@ impl GroundCover {
                 tone,
                 beds: g.kind == "playground" && tone == Some("playSurface"),
                 tree_class,
+                meadow: matches!(g.kind.as_str(), "meadow" | "grassland"),
                 own_ground: g.kind != "park" && (tone.is_none() || TENDED.contains(&g.kind.as_str())),
             });
         }
@@ -396,7 +429,7 @@ impl GroundCover {
                     mx[k] = mx[k].max(p[k]);
                 }
             }
-            list.push(Green { ring: w.polygon.clone(), holes: w.holes.clone(), min: mn, max: mx, order: (2, 0.0), tone: Some("water"), beds: false, tree_class: 0, own_ground: true });
+            list.push(Green { ring: w.polygon.clone(), holes: w.holes.clone(), min: mn, max: mx, order: (2, 0.0), tone: Some("water"), beds: false, tree_class: 0, meadow: false, own_ground: true });
         }
         let mut cells: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
         for (i, g) in list.iter().enumerate() {
@@ -465,6 +498,12 @@ impl GroundCover {
     /// The park-tree class at (x, z) (`treeClassOf` of the green painted there; 0 none).
     pub fn tree_class_at(&self, x: f64, z: f64) -> u8 {
         self.top(x, z).map(|g| g.tree_class).unwrap_or(0)
+    }
+
+    /// (`--mown-grass`) Whether the green painted at (x, z) is mapped as grass left to grow
+    /// (OSM `landuse=meadow`, `natural=grassland`), not as mown grass (`landuse=grass`).
+    pub fn meadow_at(&self, x: f64, z: f64) -> bool {
+        self.top(x, z).is_some_and(|g| g.meadow)
     }
 
     /// `beachSandSampler`: inside a mapped beach, or within `BEACH_SAND_REACH_M`
@@ -693,5 +732,36 @@ mod sand_tests {
         // the hue is the JS pair's
         let (a, b) = (sand_tone(5.0, 9.0, true), sand_tone(5.0, 9.0, false));
         assert!((a[0] / a[2] - b[0] / b[2]).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod mown_grass_tests {
+    use super::*;
+
+    fn area(id: &str, kind: &str, x0: f64, x1: f64) -> Area {
+        Area { id: id.into(), kind: kind.into(), ground: "vegetated".into(), surface: String::new(), polygon: vec![[x0, 0.0], [x1, 0.0], [x1, 10.0], [x0, 10.0]], holes: vec![] }
+    }
+
+    #[test]
+    fn only_a_meadow_or_grassland_is_grass_left_to_grow() {
+        // (`--mown-grass`) OSM landuse=grass, landuse=meadow and natural=grassland share the tone
+        // "grass" and tree class 7; only the last two are meadow
+        let park = Area { polygon: vec![[-5.0, -5.0], [60.0, -5.0], [60.0, 15.0], [-5.0, 15.0]], ..area("p", "park", 0.0, 0.0) };
+        let c = GroundCover::new(&[park, area("g", "grass", 0.0, 10.0), area("m", "meadow", 20.0, 30.0), area("w", "grassland", 40.0, 50.0)], &[], &[]);
+        for (x, kind, meadow) in [(5.0, "grass", false), (25.0, "meadow", true), (45.0, "grassland", true), (35.0, "park", false)] {
+            assert_eq!(c.tone_name_at(x, 5.0), Some("grass"), "{kind}: the tone");
+            assert_eq!(c.tree_class_at(x, 5.0), if kind == "park" { 2 } else { 7 }, "{kind}: the tree class");
+            assert_eq!(c.meadow_at(x, 5.0), meadow, "{kind}");
+        }
+        assert!(!c.meadow_at(100.0, 5.0), "no green: not a meadow");
+    }
+
+    #[test]
+    fn the_switch_is_set_or_read_from_the_line() {
+        set_mown_grass(true);
+        assert!(mown_grass());
+        set_mown_grass(false);
+        assert!(!mown_grass());
     }
 }
