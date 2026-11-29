@@ -265,11 +265,11 @@ fn street_life_decals_are_deterministic_seamless_and_by_land_use() {
     assert!(mean(LandUse::Retail as u8, 2) > mean(LandUse::House as u8, 2), "more litter in front of shops than homes");
 }
 
-/// A debugging aid: the life decals over a point (EO_SL_AT=x,z), their parameters.
+/// A debugging aid: the life decals over a point, their parameters.
 #[test]
 #[ignore]
 fn street_life_at_a_point() {
-    let at: Vec<f64> = std::env::var("EO_SL_AT").unwrap_or("-1714.9,2511.3".into()).split(',').map(|v| v.parse().unwrap()).collect();
+    let at = [-1714.9_f64, 2511.3];
     let paths = eo_data::DataPaths::discover().unwrap();
     let city = Arc::new(eo_data::City::load(&paths).unwrap());
     let elev = eo_data::ElevationGrid::load(&paths).unwrap();
@@ -281,8 +281,7 @@ fn street_life_at_a_point() {
     let classes: Vec<u8> = city.buildings.iter().map(|b| uses.get(&b.id).and_then(|u| LandUse::from_metadata(u)).unwrap_or_else(|| LandUse::from_osm(&b.tags.building, &b.tags.amenity)) as u8).collect();
     let cx = Context { level: 1, classes: &classes, structures: None, trees: Trees::get(), hot: Hotspots::get() };
     let key = eo_street::tile_key(at[0], at[1]);
-    // EO_SL_R: how far round the point (m, default 8)
-    let reach: f32 = std::env::var("EO_SL_R").ok().and_then(|r| r.parse().ok()).unwrap_or(8.0);
+    let reach: f32 = 8.0;
     let mut v = vec![];
     street_life::place(&sw, key, &cx, &mut v);
     for d in &v {

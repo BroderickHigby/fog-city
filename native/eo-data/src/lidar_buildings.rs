@@ -313,10 +313,16 @@ impl LidarMassingTable {
 // Discovery, extraction from external/lidar/<area>/, and deterministic cache
 // ---------------------------------------------------------------------------
 
+static MASSING_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_massing_enabled(on: bool) {
+    MASSING_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Resolve the LiDAR root directory: `EO_LIDAR_DIR` if set and non-empty,
 /// else `<repo_root>/external/lidar` when default external folders are enabled.
 pub fn lidar_root(repo_root: &Path) -> Option<PathBuf> {
-    if std::env::var("EO_LIDAR_MASSING").is_ok_and(|v| v == "off" || v == "0") {
+    if !MASSING_ON.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
     if let Some(v) = std::env::var_os("EO_LIDAR_DIR").filter(|v| !v.is_empty()) {

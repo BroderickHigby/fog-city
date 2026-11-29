@@ -168,9 +168,6 @@ impl Predictor {
         self.player.set_weather(self.weather.at(c.seq));
         let replayed = self.replay_after(c.seq);
         let after = self.player.position(&self.cw);
-        if std::env::var_os("EO_NET_DEBUG").is_some() {
-            eprintln!("client: correction {} at seq {} (state pos {:?}), replayed {replayed} to seq {}, before {before:?} after {after:?}", c.id, c.seq, state.character.position, self.seq);
-        }
         self.finish_correction(c, before, after, replayed, t0)
     }
 

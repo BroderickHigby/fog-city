@@ -1,14 +1,10 @@
-//! Text: CSS font stacks resolved against the fonts the operating system
-//! provides (as the browser does for the JS game, which ships no font
-//! files), glyphs rasterised with `ab_glyph` into one R8 atlas, and shaped
-//! runs cached by content so an unchanged label is never re-shaped.
+//! Text: cross-platform system font stacks resolved at runtime, glyphs
+//! rasterised with `ab_glyph` into one R8 atlas, and shaped runs cached by
+//! content so an unchanged label is never re-shaped.
 //!
-//! Font licences: the stacks name system fonts (Bahnschrift, Segoe UI,
-//! Segoe UI Variable, Consolas, Arial on Windows). They are read from the
-//! system font folder at run time and never copied or redistributed, the
-//! same use the browser makes of them. When none of a stack is installed
-//! the fallback is Kenney's `kenpixel.ttf` (CC0 1.0), copied from three.js
-//! to `native/assets/fonts/` with its licence note beside it.
+//! System fonts are read from the operating system font folders at runtime
+//! and never redistributed. When none of a stack is installed, the fallback
+//! is Kenney's `kenpixel.ttf` (CC0 1.0) in `native/assets/fonts/`.
 
 use ab_glyph::{Font, FontVec, GlyphId, PxScale, ScaleFont, VariableFont, point};
 use std::collections::HashMap;
@@ -16,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::theme::{self, FontStack};
 
-/// Which CSS stack a style draws from.
+/// Which font stack a style draws from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stack {
     TitleDisplay,
@@ -42,8 +38,7 @@ impl Stack {
     }
 }
 
-/// A text style: the CSS `font-family`, `font-weight`, `font-stretch`,
-/// `font-size`, `letter-spacing` (em) and `text-transform: uppercase`.
+/// A text style: family stack, weight, stretch, pixel size, tracking (em) and case.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub stack: Stack,
@@ -79,7 +74,7 @@ struct FaceKey {
     stretch: u16,
 }
 
-/// What a stack resolved to, for the report.
+/// What a stack resolved to, for diagnostics.
 #[derive(Clone, Debug)]
 pub struct Resolved {
     pub css_family: String,
@@ -108,12 +103,27 @@ fn font_dirs() -> Vec<PathBuf> {
             v.push(PathBuf::from(l).join("Microsoft").join("Windows").join("Fonts"));
         }
     } else {
-        v.push(PathBuf::from("/usr/share/fonts/truetype"));
-        v.push(PathBuf::from("/usr/share/fonts"));
+        // macOS system font folders.
         v.push(PathBuf::from("/System/Library/Fonts"));
-        // macOS keeps Arial and the other single-face files here (the folder above holds collections).
         v.push(PathBuf::from("/System/Library/Fonts/Supplemental"));
         v.push(PathBuf::from("/Library/Fonts"));
+        // Linux standard font roots and common distribution subdirectories.
+        for d in [
+            "/usr/share/fonts/truetype/inter",
+            "/usr/share/fonts/opentype/inter",
+            "/usr/share/fonts/truetype/noto",
+            "/usr/share/fonts/noto",
+            "/usr/share/fonts/google-noto",
+            "/usr/share/fonts/truetype/dejavu",
+            "/usr/share/fonts/truetype/liberation",
+            "/usr/share/fonts/truetype/ubuntu",
+            "/usr/share/fonts/TTF",
+            "/usr/share/fonts/truetype",
+            "/usr/share/fonts",
+            "/usr/local/share/fonts",
+        ] {
+            v.push(PathBuf::from(d));
+        }
     }
     v
 }
@@ -130,14 +140,24 @@ fn find(dirs: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
     None
 }
 
-/// One CSS family name to a file and variation coordinates, the way the
-/// browser's font matching picks a face for a weight (CSS Fonts 4 §5.2:
-/// a weight above 500 takes the nearest heavier face first).
+/// Map one family name to a system font file and variation/collection parameters.
 fn resolve_family(name: &str, weight: u16, stretch: u16, dirs: &[PathBuf]) -> Option<(PathBuf, Vec<(&'static str, f32)>)> {
     let w = weight as f32;
     let bold = weight >= 600;
     match name.to_ascii_lowercase().as_str() {
+        "sf pro display" => find(dirs, &["SFNS.ttf"]).map(|p| {
+            (p, vec![("wght", w.clamp(100.0, 900.0)), ("wdth", (stretch as f32).clamp(60.0, 140.0)), ("opsz", 48.0)])
+        }),
+        "sf pro text" => find(dirs, &["SFNS.ttf"]).map(|p| {
+            (p, vec![("wght", w.clamp(100.0, 900.0)), ("wdth", (stretch as f32).clamp(60.0, 140.0)), ("opsz", 17.0)])
+        }),
+        "sf mono" | "sfmono-regular" => find(dirs, &["SFNSMono.ttf"]).map(|p| (p, vec![("wght", w.clamp(300.0, 900.0))])),
+        "menlo" => {
+            let index = if bold { 1.0 } else { 0.0 };
+            find(dirs, &["Menlo.ttc"]).map(|p| (p, vec![(COLLECTION_INDEX, index)]))
+        }
         "bahnschrift" => find(dirs, &["bahnschrift.ttf"]).map(|p| (p, vec![("wght", w.clamp(300.0, 700.0)), ("wdth", (stretch as f32).clamp(75.0, 100.0))])),
+        "segoe ui variable display" => find(dirs, &["SegUIVar.ttf"]).map(|p| (p, vec![("wght", w.clamp(300.0, 700.0)), ("opsz", 36.0)])),
         "segoe ui variable text" => find(dirs, &["SegUIVar.ttf"]).map(|p| (p, vec![("wght", w.clamp(300.0, 700.0)), ("opsz", 10.5)])),
         "segoe ui" => {
             let file = match weight {
@@ -150,9 +170,6 @@ fn resolve_family(name: &str, weight: u16, stretch: u16, dirs: &[PathBuf]) -> Op
             };
             find(dirs, &[file, "segoeui.ttf"]).map(|p| (p, vec![]))
         }
-        // macOS ships the stacks' first families as collections (Avenir Next.ttc,
-        // Avenir Next Condensed.ttc): the face for a weight is its index in the
-        // collection (Regular 7, Medium 5, Demi Bold 2, Bold 0, Heavy 8, Ultra Light 10).
         "avenir next" | "avenir next condensed" => {
             let file = if name.eq_ignore_ascii_case("avenir next") { "Avenir Next.ttc" } else { "Avenir Next Condensed.ttc" };
             let index = match weight {
@@ -165,9 +182,71 @@ fn resolve_family(name: &str, weight: u16, stretch: u16, dirs: &[PathBuf]) -> Op
             };
             find(dirs, &[file]).map(|p| (p, vec![(COLLECTION_INDEX, index)]))
         }
+        "helvetica neue" => {
+            let index = match weight {
+                0..=200 => 12.0,
+                201..=299 => 5.0,
+                300..=375 => 7.0,
+                376..=475 => 0.0,
+                476..=575 => 10.0,
+                _ => 1.0,
+            };
+            find(dirs, &["HelveticaNeue.ttc"]).map(|p| (p, vec![(COLLECTION_INDEX, index)]))
+        }
+        "inter" => {
+            if let Some(p) = find(dirs, &["InterVariable.ttf", "Inter-VariableFont_opsz,wght.ttf", "Inter-VariableFont_slnt,wght.ttf"]) {
+                return Some((p, vec![("wght", w.clamp(100.0, 900.0))]));
+            }
+            let file = match weight {
+                0..=350 => "Inter-Light.ttf",
+                351..=450 => "Inter-Regular.ttf",
+                451..=550 => "Inter-Medium.ttf",
+                551..=650 => "Inter-SemiBold.ttf",
+                _ => "Inter-Bold.ttf",
+            };
+            find(dirs, &[file, "Inter-Regular.ttf"]).map(|p| (p, vec![]))
+        }
+        "noto sans" => {
+            let file = match weight {
+                0..=450 => "NotoSans-Regular.ttf",
+                451..=550 => "NotoSans-Medium.ttf",
+                551..=650 => "NotoSans-SemiBold.ttf",
+                _ => "NotoSans-Bold.ttf",
+            };
+            find(dirs, &[file, "NotoSans-Regular.ttf"]).map(|p| (p, vec![]))
+        }
+        "cascadia mono" => find(dirs, &["CascadiaMono.ttf"]).map(|p| (p, vec![("wght", w.clamp(300.0, 700.0))])),
         "arial narrow" => find(dirs, if bold { &["ARIALNB.TTF", "arialnb.ttf", "Arial Narrow Bold.ttf"] } else { &["ARIALN.TTF", "arialn.ttf", "Arial Narrow.ttf"] }).map(|p| (p, vec![])),
-        "consolas" | "ui-monospace" | "monospace" => find(dirs, if bold { &["consolab.ttf"] } else { &["consola.ttf"] }).map(|p| (p, vec![])),
-        "sans-serif" => find(dirs, if bold { &["arialbd.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf"] } else { &["arial.ttf", "DejaVuSans.ttf", "Arial.ttf"] }).map(|p| (p, vec![])),
+        "dejavu sans" => find(dirs, if bold { &["DejaVuSans-Bold.ttf"] } else { &["DejaVuSans.ttf"] }).map(|p| (p, vec![])),
+        "dejavu sans mono" => find(dirs, if bold { &["DejaVuSansMono-Bold.ttf"] } else { &["DejaVuSansMono.ttf"] }).map(|p| (p, vec![])),
+        "liberation mono" => find(dirs, if bold { &["LiberationMono-Bold.ttf"] } else { &["LiberationMono-Regular.ttf"] }).map(|p| (p, vec![])),
+        "consolas" => find(dirs, if bold { &["consolab.ttf"] } else { &["consola.ttf"] }).map(|p| (p, vec![])),
+        "ui-monospace" | "monospace" => {
+            if let Some(p) = find(dirs, &["SFNSMono.ttf"]) {
+                return Some((p, vec![("wght", w.clamp(300.0, 900.0))]));
+            }
+            if let Some(p) = find(dirs, &["Menlo.ttc"]) {
+                return Some((p, vec![(COLLECTION_INDEX, if bold { 1.0 } else { 0.0 })]));
+            }
+            find(
+                dirs,
+                if bold {
+                    &["consolab.ttf", "DejaVuSansMono-Bold.ttf", "LiberationMono-Bold.ttf"]
+                } else {
+                    &["consola.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"]
+                },
+            )
+            .map(|p| (p, vec![]))
+        }
+        "sans-serif" => find(
+            dirs,
+            if bold {
+                &["arialbd.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "Arial Bold.ttf"]
+            } else {
+                &["arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Arial.ttf"]
+            },
+        )
+        .map(|p| (p, vec![])),
         _ => None,
     }
 }
@@ -179,7 +258,7 @@ pub struct Run {
     style_bits: [u32; 6],
     generation: u32,
     pub glyphs: Vec<PlacedGlyph>,
-    /// Advance width including the trailing letter-spacing, as CSS lays it out.
+    /// Advance width including trailing letter-spacing.
     pub width: f32,
     pub ascent: f32,
     pub descent: f32,
@@ -308,36 +387,17 @@ impl TextSystem {
         v
     }
 
-    fn face(&mut self, stack: Stack, weight: u16, stretch: u16) -> u16 {
-        let key = FaceKey { stack, weight, stretch };
-        if let Some(&i) = self.face_of.get(&key) {
-            return i;
-        }
-        let mut chosen: Option<(String, PathBuf, Vec<(&'static str, f32)>)> = None;
-        for fam in stack.families() {
-            if let Some((p, v)) = resolve_family(fam, weight, stretch, &self.dirs) {
-                chosen = Some((fam.to_string(), p, v));
-                break;
-            }
-        }
-        if chosen.is_none() {
-            if let Some(p) = &self.fallback {
-                chosen = Some(("kenpixel (CC0 fallback)".into(), p.clone(), vec![]));
-            }
-        }
-        let Some((family, path, vars)) = chosen else {
-            panic!("no font found for {:?}: none of {:?} is installed and the CC0 fallback is missing", stack, stack.families());
-        };
+    fn try_load_face(&mut self, family: String, path: PathBuf, vars: Vec<(&'static str, f32)>) -> Option<Face> {
         let bytes = match self.file_bytes.get(&path) {
             Some(b) => b.clone(),
             None => {
-                let b = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+                let b = std::fs::read(&path).ok()?;
                 self.file_bytes.insert(path.clone(), b.clone());
                 b
             }
         };
         let index = vars.iter().find(|(t, _)| *t == COLLECTION_INDEX).map(|(_, i)| *i as u32).unwrap_or(0);
-        let mut font = FontVec::try_from_vec_and_index(bytes, index).unwrap_or_else(|e| panic!("parse {} (face {index}): {e}", path.display()));
+        let mut font = FontVec::try_from_vec_and_index(bytes, index).ok()?;
         let mut applied = vec![];
         for (tag, value) in vars.iter().filter(|(t, _)| *t != COLLECTION_INDEX) {
             let t: [u8; 4] = tag.as_bytes().try_into().unwrap();
@@ -345,8 +405,33 @@ impl TextSystem {
                 applied.push((tag.to_string(), *value));
             }
         }
+        Some(Face { font, resolved: Resolved { css_family: family, file: path, variations: applied } })
+    }
+
+    fn face(&mut self, stack: Stack, weight: u16, stretch: u16) -> u16 {
+        let key = FaceKey { stack, weight, stretch };
+        if let Some(&i) = self.face_of.get(&key) {
+            return i;
+        }
+        let mut loaded: Option<Face> = None;
+        for fam in stack.families() {
+            if let Some((path, vars)) = resolve_family(fam, weight, stretch, &self.dirs) {
+                if let Some(face) = self.try_load_face(fam.to_string(), path, vars) {
+                    loaded = Some(face);
+                    break;
+                }
+            }
+        }
+        if loaded.is_none() {
+            if let Some(p) = self.fallback.clone() {
+                loaded = self.try_load_face("kenpixel (CC0 fallback)".into(), p, vec![]);
+            }
+        }
+        let Some(face) = loaded else {
+            panic!("no font found for {:?}: none of {:?} is installed and the CC0 fallback is missing", stack, stack.families());
+        };
         let i = self.faces.len() as u16;
-        self.faces.push(Face { font, resolved: Resolved { css_family: family, file: path, variations: applied } });
+        self.faces.push(face);
         self.face_of.insert(key, i);
         i
     }
@@ -364,8 +449,7 @@ impl TextSystem {
         (s.ascent(), -s.descent())
     }
 
-    /// The baseline y for text whose CSS line box starts at `top` with
-    /// `line_height` (a multiple of the font size), half-leading split.
+    /// The baseline y for text whose line box starts at `top` with `line_height`.
     pub fn baseline(&mut self, style: TextStyle, top: f32, line_height: f32) -> f32 {
         let (a, d) = self.metrics(style);
         let lh = line_height * style.size;
@@ -379,8 +463,7 @@ impl TextSystem {
         (h, bits)
     }
 
-    /// The shaped run for `text` in `style`, shaped once and then served from
-    /// the cache (no allocation on a hit).
+    /// The shaped run for `text` in `style`, shaped once and then served from cache.
     pub fn run(&mut self, text: &str, style: TextStyle) -> &Run {
         let (h, bits) = Self::key(text, style);
         let generation = self.atlas.generation;
@@ -388,7 +471,6 @@ impl TextSystem {
         if !hit {
             let mut run = self.shape(text, style);
             if run.generation != self.atlas.generation {
-                // The atlas filled and was cleared while shaping: shape again into the fresh one.
                 run = self.shape(text, style);
             }
             run.text = text.to_string();
@@ -447,8 +529,7 @@ impl TextSystem {
         Run { text: String::new(), style_bits: [0; 6], generation, glyphs, width: pen, ascent, descent }
     }
 
-    /// Rasterise (or find) one glyph at a pen position; the bitmap is placed
-    /// relative to the pen origin, at a quarter-pixel horizontal phase.
+    /// Rasterise (or find) one glyph at a pen position at quarter-pixel phase.
     fn raster(&mut self, face: u16, id: GlyphId, size: f32, pen: f32) -> Option<PlacedGlyph> {
         let base = pen.floor();
         let sub = (((pen - base) * SUBPIXEL).round() as u8).min(SUBPIXEL as u8 - 1);

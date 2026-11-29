@@ -67,8 +67,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CLIPS_ROOT_ENV: &str = eo_data::external::PEOPLE_MOTIONS.env;
 pub const STYLES_ROOT_ENV: &str = eo_data::external::PEOPLE_STYLES.env;
-/// `--no-rocketbox-motions` as an environment switch (children of a test inherit it).
-pub const OFF_ENV: &str = "EO_NO_ROCKETBOX_MOTIONS";
 /// Bump when this cook changes (part of the agent library's cache key).
 /// 2: the players' emote loops (wave, point, sit, photo) after the phone loops.
 /// 3: the emote loops at their final rates.
@@ -100,7 +98,7 @@ pub fn set_enabled(on: bool) {
 }
 
 pub fn enabled() -> bool {
-    !OFF.load(Ordering::Relaxed) && std::env::var_os(OFF_ENV).is_none_or(|v| v.is_empty() || v == "0")
+    !OFF.load(Ordering::Relaxed)
 }
 
 static STEADY: AtomicBool = AtomicBool::new(false);
@@ -790,13 +788,6 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
         let score = (va - v_ref).abs() / v_ref + (ta - tp).abs() / ta + turn / 20.0;
         if best.is_none_or(|(s, _)| score < s) {
             best = Some((score, j));
-        }
-    }
-    if std::env::var_os("EO_MOTION_DEBUG").is_some() {
-        for j in 1..strikes.len() - 1 {
-            let (p, a, b) = (strikes[j - 1], strikes[j], strikes[j + 1]);
-            let ta = (b - a) as f32 / hz;
-            eprintln!("{name} cycle {j} at {:.1} s: {ta:.2} s, {:.2} m/s (prev {:.2}), turn {:.1} deg (with prev)", a as f32 / hz, arc(a, b) / ta, arc(p, a) / ((a - p) as f32 / hz), turn_of(p, b));
         }
     }
     let (_, j) = best.ok_or_else(|| anyhow!("{name}: no straight, steady cycle among {} strikes (walking {v_ref:.2} m/s)", strikes.len()))?;

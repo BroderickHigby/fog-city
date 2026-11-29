@@ -743,29 +743,7 @@ pub fn build(inp: &Inputs, materials: Option<&Materials<'_>>) -> Option<Detail> 
     };
     let index = patches.iter().enumerate().map(|(i, p)| (p.key, i)).collect();
     let d = Detail { patches, keys: kept, lattice: l, stats, index };
-    // EO_TERRAIN_DETAIL_PROBE="x,z,dx,dz": the drawn base, the relief and the DEM along a line (diagnostic)
-    if let Some(v) = std::env::var("EO_TERRAIN_DETAIL_PROBE").ok() {
-        let f: Vec<f64> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
-        if f.len() == 4 {
-            for k in 0..40 {
-                let (x, z) = (f[0] + f[2] * k as f64 * 3.0, f[1] + f[3] * k as f64 * 3.0);
-                let fx = (x - l.vx(0)) / l.cell;
-                let fz = (z - l.vz(0)) / l.cell;
-                let (qx, qz) = (fx.floor() as i64, fz.floor() as i64);
-                let base = drawn_base_q(inp, qx, qz, (fx - qx as f64) as f32, (fz - qz as f64) as f32);
-                let (lat, lon) = inp.frame.lat_lon(x, z);
-                let dh = dem.and_then(|dm| dm.height(lon, lat));
-                let kn = dem.and_then(|dm| knoll_at(inp, dm, x, z));
-                eprintln!("probe {:6.1} m: base {:8.2} drawn {:?} dem {:?} raw {:.2} knoll {:?} gully {:?} relief {:?}", k as f64 * 3.0, base, d.height(x, z), dh, (inp.raw_ground)(x, z), kn, kn.map(|(_, f, dn)| eo_landmarks::flora2::gully_m(x, z, dn, f)), d.relief_height(x, z));
-            }
-        }
-    }
     Some(d)
-}
-
-fn drawn_base_q(inp: &Inputs, qx: i64, qz: i64, u: f32, v: f32) -> f32 {
-    let h = inp.vertex_height;
-    cell_tri(h(qx, qz), h(qx + 1, qz), h(qx, qz + 1), h(qx + 1, qz + 1), u, v)
 }
 
 // ---- sand ----------------------------------------------------------------------

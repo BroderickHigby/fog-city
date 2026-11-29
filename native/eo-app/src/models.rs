@@ -46,10 +46,6 @@ fn opt_street_switch(name: &str, default: bool) -> bool {
     }
 }
 
-fn street_switch(name: &str, explicit: bool) -> bool {
-    opt_street_switch(name, explicit || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed))
-}
-
 pub struct Bases {
     pub models: ArenaBase,
     pub kit: KitArena,
@@ -164,8 +160,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         index: world.scene.indices.len() as u32,
         object: objects.len() as u32,
     };
-    // the arenas' sizes (today's with --no-view-detail or --full-arenas).
-    let sized = args.perf.view_detail.enabled && !args.perf.full_arenas;
+    // the arenas' sizes (full sizes with --no-view-detail).
+    let sized = args.perf.view_detail.enabled;
     let model_arena = (sized && !set.buildings.is_empty()).then(|| model_arena_bound(set));
     let (model_v, model_i) = model_arena.unwrap_or((set.vertex_capacity, set.index_capacity));
     let kit_default = (args.kit_vertices, args.kit_indices, args.kit_objects) == KIT_ARENA_DEFAULT;
@@ -249,8 +245,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         let first = structures.object_base as usize;
         objects.splice(first..first + structures.object_capacity as usize, p.objects(structures_placement, structures));
     }
-    // the opt-in features' shader code: what is off at start is compiled out of every pipeline (stage P1;
-    // `EO_SHADER_FEATURES=all`, a diagnostic: every feature's code compiled in, as before the stage).
+    // the opt-in features' shader code: what is off at start is compiled out of every pipeline (stage P1).
     let features = eo_render::look::ShaderFeatures::of(&args.look, crate::structures::drawn(world).is_some(), args.structures.as_ref().is_some_and(|s| s.tunnels), args.facade_clutter > 0);
     // the playable house's materials, lights and optics: with the house loaded (`--beaver-house`, `--house-*`).
     let features = eo_render::look::ShaderFeatures { house: world.house.is_some(), ..features };
@@ -261,8 +256,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the landmark decks' rooms and the player on them: with the decks built (`--no-landmark-access` builds none).
     let features = eo_render::look::ShaderFeatures { landmark_access: world.landmarks.as_ref().is_some_and(|l| l.access), ..features };
     // the sea bed's habitats (`--underwater-habitats`, `--cove-detail`, `--black-point-intertidal`): with a seabed object in the world.
-    let features = eo_render::look::ShaderFeatures { seabed: objects.iter().any(|o| o.kind & 255 == eo_render::scene::ObjectKind::Seabed as u32), ..features };
-    let mut features = if std::env::var("EO_SHADER_FEATURES").is_ok_and(|v| v == "all") { eo_render::look::ShaderFeatures::ALL } else { features };
+    let mut features = eo_render::look::ShaderFeatures { seabed: objects.iter().any(|o| o.kind & 255 == eo_render::scene::ObjectKind::Seabed as u32), ..features };
     // the facades track's switches (`--facade-glass`, `--far-facades`, `--facade-weather`, `--canyon-glass`; off: compiled out, the frame as before).
     features.facade_glass |= eo_render::facade::glass_from_args();
     features.far_facades |= eo_render::facade::far_from_args();
@@ -271,72 +265,27 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     features.far_relief |= eo_render::facade::far_relief_from_args(); // (`--far-relief`: no runtime gate, so only with its switch)
     features.facade_patina |= eo_render::facade::patina_from_args(); // (`--facade-patina`: no runtime gate, so only with its switch)
     features.window_depth |= eo_render::facade::window_depth_from_args(); // (`--window-depth`: no runtime gate, so only with its switch)
-    for w in std::env::var("EO_SHADER_FEATURES").unwrap_or_default().split(',') {
-        match w {
-            "lx" => features.lx_bits = u32::MAX,
-            "grime" => features.grime = true,
-            "street_life" => features.street_life = true,
-            "structures" => features.structures = true,
-            "tunnels" => features.tunnels = true,
-            "shop_light" => features.shop_light = true,
-            "clutter" => features.facade_clutter = true,
-            "cinematic" => features.cinematic = true, // (`--look cinematic`, stage L0)
-            "house" => features.house = true,
-            "blender_camera" => features.blender_camera = true,
-            "player_contact" => features.player_contact = true,
-            "photo_mode" => features.photo_mode = true,
-            "landmark_access" => features.landmark_access = true,
-            "seabed" => features.seabed = true,
-            "cove_sediment" => features.cove_sediment = true,
-            "facade_glass" => features.facade_glass = true,
-            "far_facades" => features.far_facades = true,
-            "facade_weather" => features.facade_weather = true,
-            "canyon_glass" => features.canyon_glass = true,
-            "far_relief" => features.far_relief = true,
-            "facade_patina" => features.facade_patina = true,
-            "window_depth" => features.window_depth = true,
-            "street_pbr" => features.street_pbr = true, // (`--street-pbr`)
-            "wet_surfaces" => features.wet_surfaces = true, // (`--wet-surfaces`)
-            "screen_reflect" => features.screen_reflect = true, // (`--screen-reflect`)
-            "probe_sky" => features.probe_sky = true, // (`--probe-sky`)
-            "wet_relief" => features.wet_relief = true, // (`--wet-relief`)
-            "lamp_streaks" => features.lamp_streaks = true, // (`--lamp-streaks`)
-            "aaa_buildings" => features.aaa_buildings = eo_render::look::AAA_ALL, // (`--aaa-buildings`)
-            _ => {}
-        }
-    }
     // (`--rt-gi`) only on a device with ray queries; otherwise off, the frame as before, and one line saying so.
     features.rt_gi = args.look.lighting.rt_gi && ctx.ray_query;
     features.rt_reflect = args.look.lighting.rt_reflect && ctx.ray_query;
     if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect) && !ctx.ray_query {
         eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
-    features.street_pbr |= street_switch("street-pbr", crate::street_pbr()); // the street's physically based surface (`--street-pbr`; no runtime gate, so only with its switch)
-    // the street track's round-2 passes (`--street-wear`, `--street-glare`, `--street-aggregate`, `--plaza-setts`, `--walk-relief`; no runtime gate, so only with their switches)
-    if street_switch("street-wear", crate::street_wear()) {
-        features.street |= eo_render::look::STREET_WEAR;
+    // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
+    let street_pbr_on = opt_street_switch("street-pbr", PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
+    features.street_pbr |= street_pbr_on;
+    if street_pbr_on {
+        features.street |= eo_render::look::STREET_WEAR
+            | eo_render::look::STREET_GLARE
+            | eo_render::look::STREET_AGGREGATE
+            | eo_render::look::PLAZA_SETTS
+            | eo_render::look::WALK_RELIEF
+            | eo_render::look::MATTE_WHEEL_PATHS
+            | eo_render::look::AGED_AGGREGATE;
     }
-    if street_switch("street-glare", crate::street_glare()) {
-        features.street |= eo_render::look::STREET_GLARE;
-    }
-    if street_switch("street-aggregate", crate::street_aggregate()) {
-        features.street |= eo_render::look::STREET_AGGREGATE;
-    }
-    if street_switch("plaza-setts", crate::plaza_setts()) {
-        features.street |= eo_render::look::PLAZA_SETTS;
-    }
-    if street_switch("walk-relief", crate::walk_relief()) {
-        features.street |= eo_render::look::WALK_RELIEF; // (`--walk-relief`)
-    }
-    if street_switch("matte-wheel-paths", crate::matte_wheel_paths()) {
-        features.street |= eo_render::look::MATTE_WHEEL_PATHS; // (`--matte-wheel-paths`)
-    }
-    if street_switch("aged-aggregate", crate::aged_aggregate()) {
-        features.street |= eo_render::look::AGED_AGGREGATE; // (`--aged-aggregate`)
-    }
-    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play` (`--no-*` overrides)
-    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed));
-    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed));
+    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play` or `--street-pbr` (`--no-*` overrides)
+    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || crate::street_pbr());
+    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || crate::street_pbr());
     if road_wear {
         features.street |= eo_render::look::ROAD_WEAR;
     }
@@ -492,18 +441,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         }
         // the surf strip along the mapped beaches (eo-water surf_strip, eo-render surf.rs); drawn unless `EO_SURF=0`
         if eo_render::surf::enabled() {
-            let t = std::time::Instant::now();
             let beaches = eo_water::load_beaches(&world.paths.repo_root).unwrap_or_default();
             let strips = eo_water::surf_strip::build_strips(&data.field, &beaches);
-            let built = t.elapsed().as_secs_f64() * 1e3;
             r.bytes.vertex += r.attach_surf(ctx, &strips);
-            if std::env::var("EO_TRACE_LOAD").is_ok() || std::env::var("EO_SURF_TRACE").is_ok() {
-                for st in &strips {
-                    let p = st.points[st.points.len() / 2];
-                    eprintln!("surf: strip {:.0} m long at ({:.0}, {:.0}), {}", st.length(), p[0], p[1], if st.climate.pacific { "Pacific" } else { "bay" });
-                }
-                eprintln!("surf: {} strips built in {built:.0} ms, attached in {:.0} ms", strips.len(), t.elapsed().as_secs_f64() * 1e3 - built);
-            }
         }
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
@@ -856,8 +796,7 @@ impl ModelRuntime {
                     "shop lights: level {level}, {} lights in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
                     st.lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
                 );
-                // (stage N2) the rooms' fronts table; `EO_SHOP_INTERIORS=0` (diagnostic) keeps N1's rooms.
-                let table = if std::env::var("EO_SHOP_INTERIORS").is_ok_and(|v| v == "0") { vec![] } else { eo_render::shop_lights::fronts_table(&fronts) };
+                let table = eo_render::shop_lights::fronts_table(&fronts);
                 let _ = tx.send((lights, table));
             });
             out
@@ -1212,9 +1151,6 @@ impl ModelRuntime {
             }
         }
         let ms = t.elapsed().as_secs_f64() * 1e3;
-        if ms > 5.0 && std::env::var("EO_TRACE_PUMP").is_ok() {
-            eprintln!("slow pump {ms:.2} ms: {bytes} B, {} writes, {} jobs done, kit ready {}, queued {}", st.writes, st.jobs_done, self.kit_ready, self.uploads.pending());
-        }
         self.stats.max_pump_ms = self.stats.max_pump_ms.max(ms);
         self.stats.max_pump_bytes = self.stats.max_pump_bytes.max(bytes);
         Ok(PumpFrame { bytes })

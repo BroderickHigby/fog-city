@@ -135,9 +135,6 @@ pub fn item_instances(world: &PropsWorld, clear: &[backs::Clear], out: &mut Vec<
         if it.kind == ItemKind::Carts && !within(x, z, 2.0, &|u, v| sw.buildings.contains(u, v)) {
             continue;
         }
-        if std::env::var("EO_YARD_ITEMS_TRACE").is_ok_and(|v| v == "1") {
-            eprintln!("yards: drawn object {:?} at {x:.1} {z:.1} yaw {yaw:.2}", it.kind);
-        }
         let u = |k: u32| ((s.rotate_left(k * 5) >> 8) as f64) / (1u32 << 24) as f64;
         match it.kind {
             ItemKind::Carts => {

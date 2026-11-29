@@ -35,9 +35,15 @@ pub struct LidarTree {
     pub crown_r_m: f64,
 }
 
-/// `--yard-lidar-trees` sets `EO_YARD_LIDAR_TREES=on`, `--no-yard-lidar-trees` sets it `off`.
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether residential LiDAR trees are enabled (`--yard-lidar-trees`).
 pub fn enabled() -> bool {
-    std::env::var("EO_YARD_LIDAR_TREES").is_ok_and(|v| v == "on" || v == "1")
+    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The species a measured tree may take: the street library's leafy ones

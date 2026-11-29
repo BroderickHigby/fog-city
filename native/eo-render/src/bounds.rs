@@ -77,12 +77,9 @@ pub const COOLDOWN: u32 = 60;
 /// Read-back slots (frames whose counters can be in flight at once).
 pub const FEEDBACK_SLOTS: usize = 6;
 
-/// `EO_BOUNDS_CAPACITY=1`: draw every bounded list at its capacity (the same
-/// commands as the indirect count would draw, slowly): a diagnostic, to tell
-/// a fault of the bounds from one of what they draw.
+/// Diagnostic hook (off by default).
 pub fn at_capacity_forced() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_BOUNDS_CAPACITY").is_ok_and(|v| v == "1"))
+    false
 }
 
 /// Which guard of a sample covers the view of a later frame.

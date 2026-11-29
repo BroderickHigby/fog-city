@@ -1106,11 +1106,8 @@ impl AgentRuntime {
                                 eprintln!("agents: renderer failed: {e:#}");
                             }
                             // (`--tunnels`) the cars in a tunnel's bore lit by the bore: their pipelines
-                            // (`EO_AGENTS_NO_BORE_LIGHT=1`, a diagnostic: lit by the sun and sky as before, the evidence's other side).
                             if let (Some(a), true) = (renderer.agents.get(), self.structures.as_ref().is_some_and(|s| !s.bores().is_empty())) {
-                                if std::env::var_os("EO_AGENTS_NO_BORE_LIGHT").is_none() {
-                                    a.enable_bores();
-                                }
+                                a.enable_bores();
                             }
                             self.lib_ready_ms = Some(self.started.elapsed().as_secs_f64() * 1e3);
                             self.traffic_models = Some(traffic_models);

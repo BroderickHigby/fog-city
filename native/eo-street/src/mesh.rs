@@ -149,12 +149,17 @@ const COPING_UPSTAND_M: f64 = 0.10;
 /// cast-in-place wall's 12 in top; INFERRED, no SF standard recorded).
 const COPING_WIDTH_M: f64 = 0.30;
 
-/// (`--no-wall-coping`, `EO_WALL_COPING=0`) a retaining wall behind a walk is
-/// a bare face up to the ground, as before; on (the default) a wall over
-/// `COPING_MIN_RISE_M` stands `COPING_UPSTAND_M` proud, capped by a coping.
+static WALL_COPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static JUNCTION_GROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_wall_coping(on: bool) {
+    WALL_COPING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-wall-coping`) a retaining wall behind a walk over `COPING_MIN_RISE_M`
+/// stands `COPING_UPSTAND_M` proud, capped by a coping when on (default).
 pub fn wall_coping() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_WALL_COPING").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    WALL_COPING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A bank whose run another paving cuts shorter than this at both ends is
@@ -166,14 +171,14 @@ const BANK_SLIVER_M: f64 = 0.1;
 /// grid's half on the 1.25 plan's metres (an INFERRED sampling of a smooth surface).
 pub const JUNCTION_GROUND_STEP_M: f64 = 4.0;
 
-/// (`--no-junction-ground`, `EO_JUNCTION_GROUND=0`) a junction's pad is one
-/// flat fan from an apex at its approaches' mean datum, and its corners blend
-/// their datums in a straight line from mouth to mouth, as the JS drew them;
-/// on (the default), both follow the ground between the mouths (an acute
-/// fork's pad, cut back tens of metres, was one slab across its slope).
+pub fn set_junction_ground(on: bool) {
+    JUNCTION_GROUND.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-junction-ground`) junction pads and corners follow the ground between
+/// mouths when on (default).
 pub fn junction_ground() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_JUNCTION_GROUND").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    JUNCTION_GROUND.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Geometry of one tile, ready for the GPU (positions in world metres).

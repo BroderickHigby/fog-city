@@ -226,56 +226,66 @@ impl Default for Props2Args {
 }
 
 impl Props2Args {
+    /// Toggle the traffic-signals & street-furniture detail group (`--signals` / `--no-signals`).
+    pub fn set_signals(&mut self, on: bool) {
+        self.signal_models = on;
+        self.signal_poles = on;
+        self.signal_pole_variants = on;
+        self.signal_light = on;
+        self.signal_luminaires = on;
+        self.arm_rise = on;
+        self.arm_name_signs = on;
+        self.push_buttons = on;
+        self.arm_rise_routes = on;
+        self.arm_lower = on;
+        self.ramp_level = on;
+        self.rise_clearance = on;
+        self.arm_diameter = on;
+        self.arm_far = on;
+        self.pole_cut = on;
+        self.name_sign_matte = on;
+        self.one_cabinet = on;
+        self.cabinet_model = on;
+        self.pull_boxes = on;
+        self.sign_channels = on;
+        self.sign_models = on;
+        self.sign_post_merge = on;
+        self.sign_variants = on;
+        self.shared_poles = on;
+        self.joint_dedupe = on;
+        self.street_v2 = on;
+        if on {
+            self.furniture = true;
+            self.overhead = true;
+            self.wires = true;
+            self.features |= eo_render::props::F_RETRO_VIEWER | eo_render::props::F_SIGN_BACK_AGED;
+        } else {
+            self.features &= !(eo_render::props::F_RETRO_VIEWER | eo_render::props::F_SIGN_BACK_AGED);
+        }
+    }
+
     /// One command-line flag; false when it is not a props2 flag.
     pub fn parse_flag(&mut self, s: &str) -> bool {
         match s {
             "--no-props2" => {
                 *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees };
             }
-            "--no-furniture" => self.furniture = false,
-            "--no-eztree" => self.eztree = false,
-            "--no-overhead" => {
-                self.overhead = false;
-                self.wires = false;
-            }
-            "--no-wires" => self.wires = false,
-            "--no-shared-poles" => self.shared_poles = false,
-            "--no-joint-dedupe" => self.joint_dedupe = false,
-            "--no-sign-models" => self.sign_models = false,
-            "--no-sign-post-merge" => self.sign_post_merge = false,
-            "--no-sign-variants" => self.sign_variants = false,
-            "--no-signal-models" => self.signal_models = false,
-            "--no-signal-poles" => self.signal_poles = false,
-            "--no-signal-pole-variants" => self.signal_pole_variants = false,
-            "--no-arm-rise" => self.arm_rise = false,
-            "--no-arm-name-signs" => self.arm_name_signs = false,
-            "--no-push-buttons" => self.push_buttons = false,
-            "--no-arm-rise-routes" => self.arm_rise_routes = false,
-            "--no-arm-lower" => self.arm_lower = false,
-            "--no-ramp-level" => self.ramp_level = false,
-            "--no-rise-clearance" => self.rise_clearance = false,
-            "--no-arm-diameter" => self.arm_diameter = false,
-            "--no-arm-far" => self.arm_far = false,
-            "--no-pole-cut" => self.pole_cut = false,
-            "--no-signal-luminaires" => self.signal_luminaires = false,
-            "--no-name-sign-matte" => self.name_sign_matte = false,
-            "--no-signal-light" => self.signal_light = false,
-            "--no-one-cabinet" => self.one_cabinet = false,
-            "--no-cabinet-model" => self.cabinet_model = false,
-            "--no-pull-boxes" => self.pull_boxes = false,
-            "--no-sign-channels" => self.sign_channels = false,
-            "--no-retro-viewer" => self.features &= !eo_render::props::F_RETRO_VIEWER,
-            "--no-sign-back-aged" => self.features &= !eo_render::props::F_SIGN_BACK_AGED,
+            "--signals" => self.set_signals(true),
+            "--no-signals" => self.set_signals(false),
             "--signal-light" => self.signal_light = true,
+            "--no-signal-light" => self.signal_light = false,
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
-            "--no-boats" => self.boats = false,
-            "--no-boat-motion" => self.features &= !eo_render::props::F_AFLOAT,
-            "--no-street-props-v2" => self.street_v2 = false,
-            "--no-props2-shading" => self.features = 0,
-            "--no-fade" => self.features &= !eo_render::props::F_FADE,
-            "--no-wind" => self.features &= !eo_render::props::F_WIND,
-            "--capture-props2" => self.capture = true,
+            "--street-trees" => {
+                self.tree_keep = true;
+                self.tree_sizes = true;
+                self.tree_species = true;
+            }
+            "--no-street-trees" => {
+                self.tree_keep = false;
+                self.tree_sizes = false;
+                self.tree_species = false;
+            }
             "--tree-keep" => self.tree_keep = true,
             "--no-tree-keep" => self.tree_keep = false,
             "--tree-sizes" => self.tree_sizes = true,
@@ -1670,37 +1680,6 @@ fn fine_distance(k: Key, eye: Vec3) -> f32 {
     (dx * dx + dz * dz).sqrt()
 }
 
-/// `EO_VEG_NEAR="x,z x,z ..."`: print every plant (but grass and tufts)
-/// within 30 m of those points with the ground it stands on (a diagnostic:
-/// the near view cones of the shot eyes).
-fn trace_near(v: &vegetation::VegGround, plants: &[eo_landmarks::vegetation::Plant]) {
-    static EYES: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
-    let eyes = EYES.get_or_init(|| {
-        std::env::var("EO_VEG_NEAR")
-            .map(|s| {
-                s.split_whitespace()
-                    .filter_map(|p| {
-                        let c: Vec<f64> = p.split(',').filter_map(|t| t.parse().ok()).collect();
-                        (c.len() == 2).then(|| (c[0], c[1]))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    });
-    for p in plants {
-        if matches!(p.kind, eo_landmarks::vegetation::Kind::Grass | eo_landmarks::vegetation::Kind::Tuft | eo_landmarks::vegetation::Kind::Meadow(_)) {
-            continue;
-        }
-        for &(ex, ez) in eyes {
-            let d = (p.pos[0] - ex).hypot(p.pos[2] - ez);
-            if d <= 30.0 {
-                let s = v.site(p.pos[0], p.pos[2]);
-                eprintln!("vegetation near ({ex:.1}, {ez:.1}): {:?} at ({:.1}, {:.1}) {d:.1} m, cover {:?} slope {:.0} naip {:?}", p.kind, p.pos[0], p.pos[2], s.and_then(|s| s.cover), s.map(|s| s.slope_deg()).unwrap_or(f64::NAN), v.naip_at(p.pos[0], p.pos[2], 3.0));
-            }
-        }
-    }
-}
-
 /// What a fine cell's planting depends on besides the place: the season
 /// model's grass colour (`eo_look::season::current`, in 64 steps) and the
 /// bloom (`vegetation::bloom` on the sun's day, in 16 steps). A fine cell is
@@ -1725,12 +1704,8 @@ fn cook_fine(veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
         let (x0, z0) = (key.0 as f64 * c, key.1 as f64 * c);
         let mut plants = vec![];
         eo_landmarks::vegetation::plant_fine_with(x0, z0, x0 + c, z0 + c, &|x, z| v.site(x, z), eo_look::sun::day_of_year(), v.switches, &v.extra(), &mut plants);
-        trace_near(v, &plants);
         v.fine_root_clearance(&mut plants);
         vegetation::instances(&plants, &mut instances, &mut extra_counts);
-        if std::env::var("EO_TRACE_VEG").is_ok() {
-            eprintln!("vegetation: fine cell {key:?} {extra_counts:?}");
-        }
     }
     TilePack { key, ring: RING_FINE, instances, lives: vec![], parked: vec![], counts: HashMap::new(), ms: t0.elapsed().as_secs_f64() * 1e3, wires: vec![], lights: vec![], overhead_ms: 0.0, extra_counts }
 }
@@ -1833,31 +1808,19 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         let cover = eo_landmarks::ground_cover::installed();
         let planted: Vec<[f64; 2]> = props.iter().filter(|p| p.model == Model::Tree).map(|p| [p.pos[0], p.pos[2]]).collect();
         let clear2 = eo_props::lidar_trees::CLEAR_OF_PLANTED_M * eo_props::lidar_trees::CLEAR_OF_PLANTED_M;
-        let trace = std::env::var_os("EO_LIDAR_TREES_TRACE").is_some();
-        let mut why = [0usize; 6]; // building, paved, water, park class, near planted, placed
         for lt in eo_props::lidar_trees::in_box(x0, z0, x0 + t, z0 + t) {
             let (x, z) = (lt.x, lt.z);
             if eo_props::yards::in_yard(x, z) || lidar_trees::covers(x, z) {
                 continue; // `--yard-detail` with the canopy map: the yards draw it (eo-app yards.rs); hill parks use props/lidar_trees.rs
             }
-            let reason = if sw.buildings.contains(x, z) {
-                Some(0)
-            } else if sw.paved_at(x, z).is_some() {
-                Some(1)
-            } else if world.ground(x, z) < sea + 0.3 {
-                Some(2)
-            } else if cover.as_ref().is_some_and(|c| c.tree_class_at(x, z) != 0) {
-                Some(3)
-            } else if planted.iter().any(|p| (p[0] - x).powi(2) + (p[1] - z).powi(2) < clear2) {
-                Some(4)
-            } else {
-                None
-            };
-            if let Some(r) = reason {
-                why[r] += 1;
+            if sw.buildings.contains(x, z)
+                || sw.paved_at(x, z).is_some()
+                || world.ground(x, z) < sea + 0.3
+                || cover.as_ref().is_some_and(|c| c.tree_class_at(x, z) != 0)
+                || planted.iter().any(|p| (p[0] - x).powi(2) + (p[1] - z).powi(2) < clear2)
+            {
                 continue;
             }
-            why[5] += 1;
             let Some((id, sx, sy)) = eo_props::lidar_trees::model_for(lt) else { continue };
             let variant = species.and_then(|s| s.iter().position(|v| v == id)).unwrap_or(0) as u16;
             let yaw = ((x * 12.9898 + z * 78.233).sin() * 43758.5453).fract().abs() * std::f64::consts::TAU;
@@ -1866,27 +1829,16 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
                 props.push(tree);
             }
         }
-        if trace && why.iter().any(|&n| n > 0) {
-            eprintln!("yard lidar trees tile {key:?}: {} on a building, {} on the street, {} in water, {} in a park class, {} beside a planted tree, {} placed", why[0], why[1], why[2], why[3], why[4], why[5]);
-        }
     }
     // the coarse vegetation layer: coastal stands, scrub, hill rock.
     if let Some(v) = veg {
         let t = eo_street::STREET_TILE_M;
         let (x0, z0) = (key.0 as f64 * t, key.1 as f64 * t);
         eo_landmarks::vegetation::plant_coarse_with(x0, z0, x0 + t, z0 + t, &|x, z| v.site(x, z), v.switches, &v.extra(), &mut plants);
-        trace_near(v, &plants);
     }
     if let Some(roads) = vegetation::portal_ground(world.structures.as_ref()) {
         vegetation::retain_rooted(roads, &mut plants);
         props.retain(|p| !matches!(p.model, Model::Tree | Model::Palm) || roads.terrain_cut_at(p.pos[0], p.pos[2]).is_none());
-    }
-    if std::env::var("EO_TRACE_VEG").is_ok() && !plants.is_empty() {
-        let mut by: std::collections::BTreeMap<String, usize> = Default::default();
-        for p in &plants {
-            *by.entry(format!("{:?}", p.kind)).or_insert(0) += 1;
-        }
-        eprintln!("vegetation: tile {key:?} {by:?}");
     }
     let mut instances = Vec::with_capacity(props.len() + plants.len());
     let mut lives = vec![];

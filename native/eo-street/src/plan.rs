@@ -1735,12 +1735,15 @@ pub(crate) fn convex_hull(mut p: Vec<P2>) -> Vec<P2> {
     h
 }
 
-/// (`--no-walk-yield-strict`, `EO_WALK_YIELD_STRICT=0`) a walk keeps the
-/// junction guard over any lesser road's mouth, as the JS did; on (the
-/// default), only over the mouth of a road its own run meets at a junction.
+static WALK_YIELD_STRICT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_walk_yield_strict(on: bool) {
+    WALK_YIELD_STRICT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-walk-yield-strict`) strict junction walk yield (default on).
 pub fn walk_yield_strict() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_WALK_YIELD_STRICT").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    WALK_YIELD_STRICT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) fn carriageway_order(entries: &[Entry], city: &StreetCity) -> Vec<usize> {
@@ -2489,9 +2492,7 @@ fn finalise_junction(ni: usize, node: &mut Node, entries: &[Entry], drawn: &[[Ve
 
 /// `buildStreetscapePlan`'s geometric passes over a street city.
 pub fn build_plan(city: &StreetCity, o: &StreetOptions) -> Plan {
-    let trace = std::env::var("EO_STREET_TRACE").is_ok();
-    let t0 = std::time::Instant::now();
-    let lap = |what: &str| if trace { eprintln!("  plan {what}: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3) };
+    let lap = |_what: &str| {};
     let prepared = prepare(city, o);
     let mut entries = merge_short_runs(prepared, city);
     // (only with `StreetOptions::structures`.)

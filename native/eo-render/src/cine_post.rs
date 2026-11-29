@@ -167,15 +167,7 @@ impl CineUniform {
         let p = if tone { tone_params(sun_alt_deg) } else { camera_params(sun_alt_deg) };
         u.cam0 = [p.shadow_contrast as f32, p.highlight_contrast as f32, p.max_lift_ev as f32, 1.0];
         u.cam1 = [p.window[0] as f32, p.window[1] as f32, p.compensation_ev as f32, p.max_cut_ev as f32];
-        // (`EO_CAM_DEBUG=1`: the meter's state drawn as bars along the frame's top, for tuning.)
-        // (`EO_CAM_DEBUG=2`: the frame's exposed log luminance written in place of the picture.)
-        static DEBUG: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-        let debug = *DEBUG.get_or_init(|| match std::env::var("EO_CAM_DEBUG").as_deref() {
-            Ok("1") => 1.0,
-            Ok("2") => 2.0,
-            _ => 0.0,
-        });
-        u.cam2 = [p.grain as f32, CAM_FLARE_GAIN as f32, debug, CAM_LATERAL_CA as f32];
+        u.cam2 = [p.grain as f32, CAM_FLARE_GAIN as f32, 0.0, CAM_LATERAL_CA as f32];
         u.cam3 = [p.shadow_room_ev as f32, p.highlight_room_ev as f32, p.detail as f32, p.knee_ev as f32];
         u.cam4 = [p.highlight_expand as f32, p.top_ev as f32, CAM_GLARE_VEIL as f32, p.f_number as f32];
         if tone {

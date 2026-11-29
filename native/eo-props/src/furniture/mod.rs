@@ -801,7 +801,7 @@ impl Furniture {
             light_ways,
             dist_ways,
             lamp_through_m: w.std.throughway_min,
-            guard_pack: std::env::var("EO_FURNITURE_PACK_GUARD").map(|v| v != "0").unwrap_or(true),
+            guard_pack: true,
             surveyed_first: surveyed_first(),
             tree_keep: tree_keep(),
             tree_sizes: tree_sizes(),

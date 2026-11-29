@@ -44,7 +44,7 @@ pub fn expansion_joints(g: &GoldenGate, site: &Site) -> [f64; 2] {
 fn finish_switches() -> (bool, bool, bool, bool) {
     static ON: OnceLock<(bool, bool, bool, bool)> = OnceLock::new();
     *ON.get_or_init(|| {
-        let mut finish = std::env::var("EO_GOLDEN_GATE_FINISH").is_ok_and(|v| v == "on");
+        let mut finish = false;
         let mut surfaces = std::env::var("EO_GOLDEN_GATE_SURFACES").is_ok_and(|v| v == "on");
         let (mut disable_finish, mut disable_surfaces) = (false, false);
         let (mut pavement, mut disable_pavement) = (false, false);

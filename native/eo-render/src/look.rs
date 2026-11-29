@@ -4141,7 +4141,17 @@ impl LookGpu {
             ao_params: [
                 if ao_made.is_some() { 1.0 } else { 0.0 },
                 1.0 / focal_px,
-                std::env::var("EO_LOOK_DEBUG").or_else(|_| std::env::var("EO_AO_DEBUG")).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0),
+                {
+                    // Radiance probe read-back (`EO_LOOK_DEBUG=10..18`, also read as `EO_AO_DEBUG`; eo-look `probe`).
+                    static PROBE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+                    *PROBE.get_or_init(|| {
+                        std::env::var("EO_LOOK_DEBUG")
+                            .or_else(|_| std::env::var("EO_AO_DEBUG"))
+                            .ok()
+                            .and_then(|v| v.parse::<f32>().ok())
+                            .unwrap_or(0.0)
+                    })
+                },
                 // the occlusion's additions that run: bit 0 (`--sun-bounce`) the gather (it reads
                 // ring 1 of the far sun map, in the occlusion pass), bit 1 (`--ao-albedo`) the albedo's multi-bounce,
                 // bit 2 (`--occluder-light`) the light of what hides the sky, bit 3 (`--sky-vis`) the canyon-scale sky visibility,

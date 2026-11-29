@@ -484,7 +484,7 @@ impl Default for SkyOptions {
             atmosphere: true,
             contact: true,
             cove_cumulus: false,
-            cumulus: std::env::var("EO_CUMULUS").is_ok_and(|v| v == "1"),
+            cumulus: false,
             cloud_depth_haze: false,
             phys_sky: true,
             ap_lut: true,
@@ -2129,9 +2129,6 @@ impl SkyGpu {
                     let k = eo_sky::night::scene_meter(f.model.sun.altitude_deg, &r.hist, *shoulder);
                     let range = eo_sky::night::SCENE_METER_RANGE_EV.exp2();
                     let m = (r.prior * k / terms.exposure_target.max(1e-12)).clamp(1.0 / range, range);
-                    if std::env::var_os("EO_SCENE_METER_LOG").is_some() {
-                        eprintln!("scene meter: frame {} reading {} factor {:+.2} EV (prior {:.4})", s.frame, r.frame, m.log2(), terms.exposure_target);
-                    }
                     m
                 }
                 _ => 1.0,

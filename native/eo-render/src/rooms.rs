@@ -385,10 +385,8 @@ pub const FRAME_MAX_Q: u8 = 127;
 impl RoomFixes {
     pub fn from_args() -> Self {
         let args: Vec<String> = std::env::args().collect();
-        let no_atlas = args.iter().any(|a| a == "--no-room-atlas")
-            || matches!(std::env::var("EO_ROOM_ATLAS").as_deref(), Ok("off") | Ok("0"));
-        let force_atlas = args.iter().any(|a| a == "--room-atlas")
-            || matches!(std::env::var("EO_ROOM_ATLAS").as_deref(), Ok("on") | Ok("1"));
+        let no_atlas = args.iter().any(|a| a == "--no-room-atlas");
+        let force_atlas = args.iter().any(|a| a == "--room-atlas");
         Self {
             frames: !args.iter().any(|a| a == "--no-room-frames"),
             dim: !args.iter().any(|a| a == "--no-room-dim"),

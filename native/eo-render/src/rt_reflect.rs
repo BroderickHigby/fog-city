@@ -33,9 +33,7 @@ const Z_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const G_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const MOMENTS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
-/// The pass's tunables (`from_env`, `EO_RT_REFLECT_<NAME>`: REACH, ORIGIN,
-/// ORIGIN_PER_M, HIT_SKY, FRAMES, FADE_START, FADE_END, MAX_ROUGH, CLAMP,
-/// ATROUS, WEIGHT, DEBUG).
+/// The pass's tunables.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RtReflectConfig {
     /// A ray's reach (m); past it the sky.
@@ -70,30 +68,7 @@ impl Default for RtReflectConfig {
 
 impl RtReflectConfig {
     pub fn from_env() -> Self {
-        let mut c = Self::default();
-        let f = |k: &str, v: &mut f32| {
-            if let Some(x) = std::env::var(format!("EO_RT_REFLECT_{k}")).ok().and_then(|s| s.parse::<f32>().ok()) {
-                *v = x;
-            }
-        };
-        f("REACH", &mut c.reach_m);
-        f("ORIGIN", &mut c.origin_m);
-        f("ORIGIN_PER_M", &mut c.origin_per_m);
-        f("HIT_SKY", &mut c.hit_sky);
-        f("FRAMES", &mut c.max_frames);
-        f("FADE_START", &mut c.fade_start_m);
-        f("FADE_END", &mut c.fade_end_m);
-        f("MAX_ROUGH", &mut c.max_rough);
-        f("CLAMP", &mut c.clamp);
-        f("WEIGHT", &mut c.weight);
-        let mut x = c.atrous as f32;
-        f("ATROUS", &mut x);
-        c.atrous = (x as u32).min(3);
-        let mut x = c.debug as f32;
-        f("DEBUG", &mut x);
-        c.debug = x as u32;
-        c.max_frames = c.max_frames.max(1.0);
-        c
+        Self::default()
     }
 
     pub fn json(&self) -> serde_json::Value {
