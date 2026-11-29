@@ -1629,12 +1629,12 @@ fn turn_pocket_preselects_upstream_and_enforces_pocket_role_in_rht_and_lht() {
                 ],
                 turn_arcs: vec![
                     TurnArc {
-                        id: 10, from_lane_id: 1, to_lane_id: 3, movement: TurnMovement::Through,
+                        id: 10, junction_id: 1, from_lane_id: 1, to_lane_id: 3, movement: TurnMovement::Through,
                         points_3d: vec![[junc_x, 0.0, 0.0], [junc_x + 12.0, 0.0, 0.0]],
                         envelope: env, yields_to_crosswalks: vec![],
                     },
                     TurnArc {
-                        id: 11, from_lane_id: 2, to_lane_id: 4, movement: turn_move,
+                        id: 11, junction_id: 1, from_lane_id: 2, to_lane_id: 4, movement: turn_move,
                         points_3d: vec![[junc_x, 0.0, pocket_z], [turn_exit_pts[0][0], 0.0, turn_exit_pts[0][1]]],
                         envelope: env, yields_to_crosswalks: vec![],
                     },
@@ -1759,10 +1759,11 @@ fn zipper_merge_alternates_two_lanes_into_one_with_zero_overlaps_and_no_overshoo
                 turn_arcs: vec![],
                 tapers: vec![],
                 merges: vec![MergeZone {
+                    id: 1,
                     dropping_lane_id: 2,
                     continuing_lane_id: 1,
-                    merge_start_s: merge_start,
-                    merge_end_s: merge_end,
+                    start_s: merge_start,
+                    end_s: merge_end,
                     priority: MergePriority::ZipperAlternate,
                 }],
                 conflicts: vec![],
@@ -1999,12 +2000,12 @@ fn curb_turning_car_yields_to_cyclist_on_bikeway_in_rht_and_lht() {
                 ],
                 turn_arcs: vec![
                     TurnArc {
-                        id: 10, from_lane_id: 1, to_lane_id: 3, movement: turn_move,
+                        id: 10, junction_id: 1, from_lane_id: 1, to_lane_id: 3, movement: turn_move,
                         points_3d: vec![[50.0, 0.0, 0.0], [50.0, 0.0, 10.0 * s]],
                         envelope: env, yields_to_crosswalks: vec![],
                     },
                     TurnArc {
-                        id: 11, from_lane_id: 2, to_lane_id: 4, movement: TurnMovement::Through,
+                        id: 11, junction_id: 1, from_lane_id: 2, to_lane_id: 4, movement: TurnMovement::Through,
                         points_3d: vec![[50.0, 0.0, bike_z], [60.0, 0.0, bike_z]],
                         envelope: bike_env, yields_to_crosswalks: vec![],
                     },

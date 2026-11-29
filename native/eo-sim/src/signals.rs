@@ -863,17 +863,17 @@ mod tests {
         let env = VehicleEnvelope { max_length_m: 12.0, max_width_m: 2.6, max_height_m: 4.1, min_turn_radius_m: 12.0 };
         let arcs = vec![
             TurnArc {
-                id: 101, from_lane_id: 1, to_lane_id: 2, movement: TurnMovement::Left,
+                id: 101, junction_id: 1, from_lane_id: 1, to_lane_id: 2, movement: TurnMovement::Left,
                 points_3d: vec![[0.0, 0.0, 0.0], [10.0, 0.0, -10.0]], envelope: env,
                 yields_to_crosswalks: vec![201],
             },
             TurnArc {
-                id: 102, from_lane_id: 3, to_lane_id: 4, movement: TurnMovement::Through,
+                id: 102, junction_id: 1, from_lane_id: 3, to_lane_id: 4, movement: TurnMovement::Through,
                 points_3d: vec![[0.0, 0.0, 0.0], [0.0, 0.0, -20.0]], envelope: env,
                 yields_to_crosswalks: vec![201],
             },
         ];
-        let conflicts = vec![TurnConflict { arc_a: 101, arc_b: 102 }];
+        let conflicts = vec![TurnConflict { arc_a: 101, arc_b: 102, point_xz: [0.0, -5.0] }];
         let p0_green = 10.0;
         let p0_yel = t.yellow_min_s;
         let p0_red = t.all_red_min_s;
@@ -882,19 +882,22 @@ mod tests {
         let p1_red = t.all_red_min_s.max(buf);
         let plan = IntersectionSignalPlan {
             junction_id: 1,
-            centre_xz: [0.0, 0.0],
+            center_xz: [0.0, 0.0],
+            driving_side: crate::contract::DrivingSide::Right,
             cycle_s: p0_green + p0_yel + p0_red + p1_green + p1_yel + p1_red,
             lpi_s: lpi,
             turn_on_red_allowed: t.turn_on_red_allowed,
             phases: vec![
                 // Phase 0: protected left arrow 101 (crosswalk 201 is steady DON'T WALK).
                 SignalPhase {
+                    id: 0,
                     green_s: p0_green, yellow_s: p0_yel, all_red_s: p0_red,
                     protected_turns: vec![101], permissive_turns: vec![], vehicle_movements: vec![],
                     ped_heads: vec![],
                 },
                 // Phase 1: through 102 + permissive turn 103 + crosswalk 201 with LPI.
                 SignalPhase {
+                    id: 1,
                     green_s: p1_green, yellow_s: p1_yel, all_red_s: p1_red,
                     protected_turns: vec![], permissive_turns: vec![103], vehicle_movements: vec![102],
                     ped_heads: vec![PedSignalHead {

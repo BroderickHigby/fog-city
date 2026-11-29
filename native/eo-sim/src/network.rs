@@ -1227,8 +1227,8 @@ impl Network {
                 build.zipper_merges.push(ZipperMerge {
                     dropping_lane: drop_idx,
                     continuing_lane: cont_idx,
-                    merge_start_s: mz.merge_start_s,
-                    merge_end_s: mz.merge_end_s,
+                    merge_start_s: mz.start_s,
+                    merge_end_s: mz.end_s,
                     priority: mz.priority,
                 });
             }

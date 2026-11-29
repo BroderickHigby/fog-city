@@ -211,6 +211,8 @@ impl TurnMovement {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TurnArc {
     pub id: u64,
+    #[serde(default)]
+    pub junction_id: u64,
     pub from_lane_id: u64,
     pub to_lane_id: u64,
     pub movement: TurnMovement,
@@ -250,18 +252,22 @@ pub struct TaperTransition {
 /// Active 2->1 zipper/merge zone binding a dropping lane to a continuing lane.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MergeZone {
-    pub dropping_lane_id: u64,
+    #[serde(default)]
+    pub id: u64,
     pub continuing_lane_id: u64,
-    pub merge_start_s: f64,
-    pub merge_end_s: f64,
+    pub dropping_lane_id: u64,
+    pub start_s: f64,
+    pub end_s: f64,
     pub priority: MergePriority,
 }
 
 /// Pair of conflicting junction turn arcs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TurnConflict {
     pub arc_a: u64,
     pub arc_b: u64,
+    #[serde(default)]
+    pub point_xz: P2,
 }
 
 /// Legal shoulder / parking-lane pull-over clearance for emergency yielding.
@@ -422,20 +428,61 @@ impl ParkingMap {
     }
 }
 
+/// One ADA/standards curb ramp connecting a sidewalk throughway to a crosswalk mouth.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CurbRampSpec {
+    pub id: u64,
+    #[serde(default)]
+    pub cluster_id: u64,
+    #[serde(default)]
+    pub corridor_idx: usize,
+    #[serde(default)]
+    pub level_id: i8,
+    #[serde(default)]
+    pub side: i8,
+    #[serde(default)]
+    pub kerb_point: P2,
+    #[serde(default)]
+    pub outward_normal: P2,
+    #[serde(default)]
+    pub width_m: f64,
+    #[serde(default)]
+    pub run_m: f64,
+    #[serde(default)]
+    pub polygon: Vec<P2>,
+}
+
 /// One crosswalk band linking two curb ramps across a carriageway.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PedCrosswalkBand {
     pub id: u64,
-    pub ends_3d: [[f64; 3]; 2],
-    pub width_m: f64,
-    pub marked: bool,
+    #[serde(default)]
+    pub cluster_id: u64,
+    #[serde(default)]
+    pub corridor_idx: usize,
+    #[serde(default)]
     pub level_id: i8,
+    #[serde(default)]
+    pub center_line: [P2; 2],
+    pub width_m: f64,
+    #[serde(default)]
+    pub length_m: f64,
+    #[serde(default)]
+    pub polygon_2d: Vec<P2>,
+    #[serde(default)]
+    pub ramp_ids: [Option<u64>; 2],
+    #[serde(default)]
+    pub signalized: bool,
 }
 
 impl PedCrosswalkBand {
-    pub fn length_m(&self) -> f64 {
-        let [a, b] = self.ends_3d;
-        (b[0] - a[0]).hypot(b[2] - a[2])
+    pub fn span_length_m(&self) -> f64 {
+        if self.length_m > 0.0 {
+            self.length_m
+        } else {
+            let [a, b] = self.center_line;
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        }
     }
 }
 
@@ -443,11 +490,15 @@ impl PedCrosswalkBand {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PedestrianGraph {
     #[serde(default)]
-    pub throughways: Vec<Vec<[f64; 3]>>,
+    pub throughway_loops: Vec<Vec<P2>>,
     #[serde(default)]
-    pub curb_ramps: Vec<[f64; 3]>,
+    pub curb_ramps: Vec<CurbRampSpec>,
     #[serde(default)]
     pub crosswalks: Vec<PedCrosswalkBand>,
+    #[serde(default)]
+    pub plazas: Vec<Vec<P2>>,
+    #[serde(default)]
+    pub stairways: Vec<Vec<P2>>,
 }
 
 /// One controlled crosswalk's pedestrian signal head timing (synchronized to both ends).
@@ -456,8 +507,8 @@ pub struct PedSignalHead {
     pub crosswalk_id: u64,
     pub walk_s: f64,
     pub fdw_s: f64,
-    pub dont_walk_s: f64,
     pub buffer_s: f64,
+    pub dont_walk_s: f64,
     pub crosswalk_len_m: f64,
     pub walk_speed_mps: f64,
     pub ends_3d: [[f64; 3]; 2],
@@ -466,6 +517,8 @@ pub struct PedSignalHead {
 /// One phase of an intersection signal controller.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SignalPhase {
+    #[serde(default)]
+    pub id: u32,
     pub green_s: f64,
     pub yellow_s: f64,
     pub all_red_s: f64,
@@ -487,7 +540,9 @@ pub struct SignalPhase {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IntersectionSignalPlan {
     pub junction_id: u64,
-    pub centre_xz: P2,
+    pub center_xz: P2,
+    #[serde(default)]
+    pub driving_side: DrivingSide,
     pub cycle_s: f64,
     pub lpi_s: f64,
     pub phases: Vec<SignalPhase>,
@@ -612,5 +667,103 @@ mod tests {
         let json = serde_json::to_string(&contract).unwrap();
         let parsed: StreetContract = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, contract);
+    }
+
+    #[test]
+    fn street_contract_deserializes_exact_streetscape_json_payload() {
+        // Exact JSON shape emitted by `eo_streetscape::contract::StreetContract` (#39),
+        // including `center_xz`, `driving_side`, `MergeZone::{id, start_s, end_s}`,
+        // `TurnArc::junction_id`, `TurnConflict::point_xz`, `PedCrosswalkBand`,
+        // `PedestrianGraph::{throughway_loops, curb_ramps, crosswalks, plazas, stairways}`,
+        // `SignalPhase::id` (without `vehicle_movements`), `markings`, and `traffic_plan`.
+        let payload = r#"{
+            "driving_side": "Left",
+            "rulebook_id": "jp-tokyo",
+            "traffic_graph": {
+                "lanes": [{
+                    "id": 1001, "corridor_id": 10, "way_id": "way-1", "level_id": 0,
+                    "kind": "Travel", "role": "AllMovements", "direction": 1,
+                    "centerline_3d": [[0.0, 0.0, 0.0], [50.0, 0.0, 0.0]],
+                    "width_m": 3.25, "speed_limit_mps": 11.1,
+                    "envelope": { "max_length_m": 12.0, "max_width_m": 2.5, "max_height_m": 3.8, "min_turn_radius_m": 12.0 },
+                    "left_change_legal": false, "right_change_legal": true
+                }],
+                "turn_arcs": [{
+                    "id": 2001, "junction_id": 500, "from_lane_id": 1001, "to_lane_id": 1002,
+                    "movement": "Left", "points_3d": [[50.0, 0.0, 0.0], [56.0, 0.0, -6.0]],
+                    "envelope": { "max_length_m": 12.0, "max_width_m": 2.5, "max_height_m": 3.8, "min_turn_radius_m": 12.0 },
+                    "yields_to_crosswalks": [3001]
+                }],
+                "tapers": [{
+                    "from_lane_id": 1001, "to_lane_ids": [1002, 1003],
+                    "kind": "Split1To2", "start_s": 10.0, "length_m": 20.0,
+                    "merge_priority": "ZipperAlternate"
+                }],
+                "merges": [{
+                    "id": 4001, "continuing_lane_id": 1002, "dropping_lane_id": 1003,
+                    "start_s": 12.0, "end_s": 36.0, "priority": "ZipperAlternate"
+                }],
+                "conflicts": [{
+                    "arc_a": 2001, "arc_b": 2002, "point_xz": [54.0, -2.0]
+                }],
+                "emergency_corridor": "CurbPullOver",
+                "emergency_shoulders": []
+            },
+            "parking_map": {
+                "bays": [],
+                "no_park_masks": []
+            },
+            "pedestrian_graph": {
+                "throughway_loops": [[[0.0, 4.0], [50.0, 4.0], [50.0, 7.0], [0.0, 7.0]]],
+                "curb_ramps": [{
+                    "id": 6001, "cluster_id": 500, "corridor_idx": 0, "level_id": 0,
+                    "side": 1, "kerb_point": [48.0, 3.5], "outward_normal": [0.0, -1.0],
+                    "width_m": 1.22, "run_m": 1.8, "polygon": [[47.4, 3.5], [48.6, 3.5], [48.6, 5.3], [47.4, 5.3]]
+                }],
+                "crosswalks": [{
+                    "id": 3001, "cluster_id": 500, "corridor_idx": 0, "level_id": 0,
+                    "center_line": [[48.0, -3.5], [48.0, 3.5]], "width_m": 3.05, "length_m": 7.0,
+                    "polygon_2d": [[46.5, -3.5], [49.5, -3.5], [49.5, 3.5], [46.5, 3.5]],
+                    "ramp_ids": [6001, null], "signalized": true
+                }],
+                "plazas": [[[10.0, 10.0], [20.0, 10.0], [20.0, 20.0]]],
+                "stairways": [[[25.0, 10.0], [28.0, 10.0], [28.0, 14.0]]]
+            },
+            "signal_plans": [{
+                "junction_id": 500,
+                "center_xz": [54.0, 0.0],
+                "driving_side": "Left",
+                "cycle_s": 60.0,
+                "lpi_s": 3.0,
+                "phases": [{
+                    "id": 0, "green_s": 24.0, "yellow_s": 3.0, "all_red_s": 2.0,
+                    "protected_turns": [2001], "permissive_turns": [],
+                    "ped_heads": [{
+                        "crosswalk_id": 3001, "walk_s": 7.0, "fdw_s": 7.0, "buffer_s": 3.0,
+                        "dont_walk_s": 43.0, "crosswalk_len_m": 7.0, "walk_speed_mps": 1.0,
+                        "ends_3d": [[48.0, 0.0, -3.5], [48.0, 0.0, 3.5]]
+                    }]
+                }],
+                "turn_on_red_allowed": false
+            }],
+            "markings": [{ "kind": "StopBar", "points": [[45.0, -3.0], [45.0, 0.0]] }],
+            "traffic_plan": { "sections": [], "junctions": [], "limit_lines": [] }
+        }"#;
+        let parsed: StreetContract = serde_json::from_str(payload).expect("streetscape payload must deserialize cleanly");
+        assert_eq!(parsed.driving_side, DrivingSide::Left);
+        assert_eq!(parsed.rulebook_id, "jp-tokyo");
+        assert_eq!(parsed.traffic_graph.turn_arcs[0].junction_id, 500);
+        assert_eq!(parsed.traffic_graph.merges[0].id, 4001);
+        assert_eq!(parsed.traffic_graph.merges[0].start_s, 12.0);
+        assert_eq!(parsed.traffic_graph.merges[0].end_s, 36.0);
+        assert_eq!(parsed.traffic_graph.conflicts[0].point_xz, [54.0, -2.0]);
+        assert_eq!(parsed.pedestrian_graph.throughway_loops.len(), 1);
+        assert_eq!(parsed.pedestrian_graph.curb_ramps[0].id, 6001);
+        assert_eq!(parsed.pedestrian_graph.crosswalks[0].span_length_m(), 7.0);
+        assert_eq!(parsed.pedestrian_graph.plazas.len(), 1);
+        assert_eq!(parsed.pedestrian_graph.stairways.len(), 1);
+        assert_eq!(parsed.signal_plans[0].center_xz, [54.0, 0.0]);
+        assert_eq!(parsed.signal_plans[0].driving_side, DrivingSide::Left);
+        assert_eq!(parsed.signal_plans[0].phases[0].id, 0);
     }
 }
