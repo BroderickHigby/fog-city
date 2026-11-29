@@ -385,7 +385,7 @@ pub struct LookOptions {
     /// The natural-detail shading (`NATURE_*` bits; eo-app `--foliage-light`,
     /// `--temporal-lod-fade`, `--turf`, `--palm-detail`, `--hill-cover`, `--ground-cover`, `--bare-ground`,
     /// `--palm-variety`, `--crown-light`, `--far-palms`, `--prop-far-shadow`, `--hill-relief`, `--leaf-shade`,
-    /// `--wet-foliage`, `--lawn-albedo`): 0 (the default) is the frame as before,
+    /// `--wet-foliage`, `--lawn-albedo`, `--lawn-pattern`): 0 (the default) is the frame as before,
     /// and each bit's shader code is compiled out while it is off (`sf_select`).
     pub nature: u32,
     /// AAA photoreal building & skyline shaders (`AAA_*` bits; eo-app `--aaa-buildings`
@@ -496,6 +496,13 @@ pub const NATURE_WET_FOLIAGE: u32 = 8192;
 /// `--lawn-albedo` (with `--turf`): a mown lawn's tone held to a measured turf's
 /// luminance, 0.06-0.10 (landmarks_surface.wgsl `NT_TURF_LUM`).
 pub const NATURE_LAWN_ALBEDO: u32 = 16384;
+/// `--lawn-pattern` (with `--turf`): a park lawn's pattern as the city's parks are
+/// photographed (landmarks_surface.wgsl `nt_lawn_pattern`): faint mower stripes that
+/// come and go and wander, each pass its own strength, in place of the even 14 %
+/// square wave; the tones on a warped field turned off the noise lattice, weaker
+/// irrigation patches, clover clumps, and dry patches graded into the green over
+/// metres with a ragged foot.
+pub const NATURE_LAWN_PATTERN: u32 = 32768;
 /// `--street-wear` (the street track, round 2; street_pbr.wgsl `sw_*`): the
 /// carriageway's distress as laid out by its causes (transverse and lane-joint
 /// cracks, fatigue cracking in the wheel paths, sealed with meandering tar
@@ -548,7 +555,7 @@ pub const ROAD_WEAR: u32 = 128;
 /// poor one worn, cracked and patched.
 pub const PAVEMENT_AGE: u32 = 256;
 /// Every natural-detail bit.
-pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO;
+pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO | NATURE_LAWN_PATTERN;
 
 impl Default for LookOptions {
     fn default() -> Self {
@@ -1699,7 +1706,7 @@ fn night_gain(on: bool, f: &LookFrame) -> f32 {
 
 /// A shader file's natural-detail blocks for the features compiled in now: the
 /// lines between `// sf:NAME+` and `// sf:end` are kept only with the bit NAME
-/// (`FOLIAGE`, `LOD_FADE`, `TURF`, `PALM`, `HILLS`, `COVER`, `BARE`, `PALM_VARIETY`, `CROWN`, `FAR_PALMS`, `PROP_FAR`, `HILL_RELIEF`, `LEAF_SHADE`, `WET_FOLIAGE`, `LAWN_ALBEDO`: `NATURE_*`) in, those between `// sf:NAME-`
+/// (`FOLIAGE`, `LOD_FADE`, `TURF`, `PALM`, `HILLS`, `COVER`, `BARE`, `PALM_VARIETY`, `CROWN`, `FAR_PALMS`, `PROP_FAR`, `HILL_RELIEF`, `LEAF_SHADE`, `WET_FOLIAGE`, `LAWN_ALBEDO`, `LAWN_PATTERN`: `NATURE_*`) in, those between `// sf:NAME-`
 /// and `// sf:end` only without it, and the marker lines are dropped (`NAME|OTHER`:
 /// either bit; `NAME&OTHER`: both; `!NAME`: without it; blocks do not nest). With every
 /// bit out the text is the file as it was before the bits existed, so a shader
@@ -1727,6 +1734,7 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "LEAF_SHADE" => f.nature & NATURE_LEAF_SHADE != 0,
         "WET_FOLIAGE" => f.nature & NATURE_WET_FOLIAGE != 0,
         "LAWN_ALBEDO" => f.nature & NATURE_LAWN_ALBEDO != 0,
+        "LAWN_PATTERN" => f.nature & NATURE_LAWN_PATTERN != 0,
         "VOL_CLOUDS" => f.volumetric_clouds,
         "WEATHER_FX" => f.weather_fx,
         "WEATHER_FX_FLOOR" => f.weather_fx && weather_fx_floor,

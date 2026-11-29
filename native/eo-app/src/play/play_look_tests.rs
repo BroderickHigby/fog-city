@@ -37,6 +37,7 @@ fn play_look_in_shots_equals_interactive_play() {
         &["--no-foliage-light"][..],
         &["--no-crowd", "--no-cine-camera"][..],
         &["--no-yard-detail", "--no-tree-species", "--no-camera-print"][..],
+        &["--no-lawn-pattern", "--no-mown-grass", "--no-drip-grime"][..],
         &["--quality", "hyper"][..],
     ] {
         let (p, g) = play(extra);

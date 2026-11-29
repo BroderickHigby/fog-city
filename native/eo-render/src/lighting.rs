@@ -116,6 +116,22 @@ mod tests {
     }
 
     #[test]
+    fn drip_grime_composes_with_the_patina_and_the_weather() {
+        // (`--drip-grime`) facade.rs writes FP_DRIP_GRIME from the command line (off under the test
+        // harness): the city shader holds the branch behind the constant, and parses with it on
+        let f = look::ShaderFeatures { facade_patina: true, facade_weather: true, grime: true, lx_bits: u32::MAX, cinematic: true, ..look::ShaderFeatures::NONE };
+        look::with_shader_features(f, || {
+            let src = look::city_shader_source();
+            assert_eq!(src.matches("const FP_DRIP_GRIME: bool = false;").count(), 1, "off by default, one constant");
+            assert!(src.contains("grime = FP_GRIME_MEAN;"), "the field's mean behind the constant");
+            assert!(src.contains("if (FP_DRIP_GRIME && SF_FACADE_PATINA && fw_on()) {"), "set only on a kit wall whose run-off is drawn");
+            let on = src.replacen("const FP_DRIP_GRIME: bool = false;", "const FP_DRIP_GRIME: bool = true;", 1);
+            parse("city, drip grime", &on);
+            parse("city, drip grime, far layer", &look::city_shader_source_far().replacen("const FP_DRIP_GRIME: bool = false;", "const FP_DRIP_GRIME: bool = true;", 1));
+        });
+    }
+
+    #[test]
     fn options_are_off_by_default_and_each_sets_its_own_bit() {
         assert_eq!(LightingOptions::default(), LightingOptions::OFF);
         assert_eq!(look::LookOptions::default().lighting, LightingOptions::OFF);
@@ -351,6 +367,9 @@ mod tests {
             look::NATURE_FOLIAGE | look::NATURE_CROWN | look::NATURE_LEAF_SHADE | look::NATURE_WET_FOLIAGE,
             look::NATURE_LAWN_ALBEDO,
             look::NATURE_TURF | look::NATURE_LAWN_ALBEDO,
+            look::NATURE_LAWN_PATTERN,
+            look::NATURE_TURF | look::NATURE_LAWN_PATTERN,
+            look::NATURE_TURF | look::NATURE_LAWN_ALBEDO | look::NATURE_LAWN_PATTERN | look::NATURE_COVER | look::NATURE_BARE,
             look::NATURE_ALL,
         ] {
             sets.push((format!("nature {bit}"), look::ShaderFeatures { nature: bit, ..none })); // (`--foliage-light`, `--temporal-lod-fade`, `--turf`, `--palm-detail`, `--hill-cover`, `--ground-cover`, `--bare-ground`, `--palm-variety`, `--crown-light`, `--far-palms`, `--prop-far-shadow`)
@@ -466,6 +485,13 @@ mod tests {
                 let lawn_albedo = f.nature & look::NATURE_LAWN_ALBEDO != 0 && f.nature & look::NATURE_TURF != 0;
                 assert_eq!(city.contains("alb = alb * mix(1.0, nt_lawn_k, w.x);"), lawn_albedo, "{name}: the lawn's scale follows both bits");
                 assert_eq!(city.contains("nt_lawn_k = clamp(l, NT_TURF_LUM.x, NT_TURF_LUM.y)"), lawn_albedo, "{name}: set from the tone with both bits");
+                // (`--lawn-pattern`) with `--turf`: the lawn's pattern in place of the even stripes and tiled tones
+                let turf = f.nature & look::NATURE_TURF != 0;
+                let lawn_pattern = f.nature & look::NATURE_LAWN_PATTERN != 0 && turf;
+                assert_eq!(city.contains("fn nt_lawn_pattern("), lawn_pattern, "{name}: the lawn's pattern follows both bits");
+                assert_eq!(city.contains("alb = nt_lawn_pattern(alb, w, p, v, fw);"), lawn_pattern, "{name}: its hook follows both bits");
+                assert_eq!(city.contains("alb = alb * (1.0 - NT_TURF_STRIPE * lean * toward * sk);"), turf && !lawn_pattern, "{name}: the old stripes without it");
+                assert_eq!(city.contains("let patchy = st_noise(p / 41.0"), turf && !lawn_pattern, "{name}: the old patches without it");
                 let stages = if prop_far { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT };
                 assert_eq!(look::far_map_stages(), stages, "{name}: the far map reaches the vertex stage with the bit only");
                 let agents = format!(

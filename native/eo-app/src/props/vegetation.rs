@@ -305,6 +305,20 @@ pub(crate) fn retain_rooted(roads: &eo_structures::StructureWorld, plants: &mut 
     plants.retain(|p| roads.terrain_cut_at(p.pos[0], p.pos[2]).is_none());
 }
 
+/// (`--mown-grass`, ground_tone.rs) The box the terrain's lawn tone reads the city planting
+/// map over (m, game): a terrain vertex's 8 m cell and a little more, so a path through a
+/// lawn does not read as its open ground.
+const LAWN_TONE_BOX_M: f64 = 12.0;
+
+/// (`--mown-grass`, ground_tone.rs) Whether the city planting map (the summer NAIP image's
+/// shares) shows (x, z) as anything but the cured or bare open ground `wild_park` finds:
+/// an irrigated lawn, or trees over one. False with no map or no image there.
+pub fn irrigated_at(x: f64, z: f64) -> bool {
+    let Some(c) = city_planting() else { return false };
+    let gs = eo_data::groundscale::scale();
+    c.shares(x / gs, z / gs, LAWN_TONE_BOX_M / gs).is_some_and(|n| !(n.low + n.bare >= WILD_PARK_OPEN && n.lush < WILD_PARK_LUSH && n.green < WILD_PARK_LUSH))
+}
+
 /// What the plants read: the drawn terrain, the street world (footprints,
 /// paved surfaces), the open spaces' greens, the land cover, the shore field.
 /// (`--no-city-planting`, Docs/HILLS-PLAN.md H6a) The hill builder's planting map
@@ -679,14 +693,22 @@ impl VegGround {
                 _ => None,
             }
         } else {
-            let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z))));
+            let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z), c.meadow_at(x, z))));
+            // (`--mown-grass`) OSM's `landuse=grass` is mown grass: only a meadow or grassland is
+            // wild by its tag; the rest meets the park's rules below (too steep, the Presidio's
+            // cover, cured in the image) like the park's own grass, or is a lawn.
+            let mown = eo_landmarks::ground_cover::mown_grass();
             match green {
-                Some((name, tc)) => match name {
-                    "grass" if tc == 7 => Some(Cover::WildGrass),
+                Some((name, tc, meadow)) => match name {
+                    "grass" if tc == 7 && (meadow || !mown) => Some(Cover::WildGrass),
                     // the Presidio's park polygon spans forest, scrub and bluffs: there the land cover
                     // decides; a park's slope too steep to mow (INFERRED 18 degrees) is wild grass.
                     "grass" if self.in_presidio(x, z) && class == 10 => Some(Cover::Wood),
                     "grass" if self.in_presidio(x, z) && (class == 20 || class == 90) => Some(Cover::Scrub),
+                    // (`--mown-grass`) mapped mown grass the summer image shows irrigated is mown on any
+                    // slope (Dolores Park's steep lawn is): the slope rule below is for open ground whose
+                    // green, on a hillside, is as likely evergreen scrub as turf
+                    "grass" if tc == 7 && mown && !meadow && self.city.is_some() && !self.wild_park(x, z) => Some(Cover::Lawn),
                     "grass" if slope > 18.0 || (self.in_presidio(x, z) && class == 60) => Some(Cover::WildGrass),
                     "grass" if self.wild_park(x, z) => Some(Cover::WildGrass),
                     "grass" => Some(Cover::Lawn),
