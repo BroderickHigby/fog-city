@@ -42,6 +42,8 @@ pub mod yard_items;
 pub mod yard_backs;
 /// The Golden Gate's coastal trees, scrub, grass, wildflowers and hill rock (render ids from `VEG_BASE`).
 pub mod vegetation_models;
+/// The street's ground plants (eo-props `ground_plants`; `--basin-plants` .. `--wall-ivy`), after the yards' models.
+pub mod ground_plant_models;
 
 /// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
 pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
@@ -83,7 +85,8 @@ pub const YARD_FENCE: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
 pub const YARD_ITEM_BASE: u32 = YARD_FENCE + 1;
 /// The backs of the yards' houses (`yard_backs.rs`; with the objects' switch's plants, off with `--no-yard-stairs`).
 pub const YARD_BACK_BASE: u32 = YARD_ITEM_BASE + yard_items::COUNT;
-pub const RENDER_MODEL_COUNT: usize = (YARD_BACK_BASE + yard_backs::COUNT) as usize;
+/// (the ground plants' slots last: `ground_plant_models`, empty without their switches.)
+pub const RENDER_MODEL_COUNT: usize = (ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT) as usize;
 /// A pole lamp leaves out the triangles of its light's mesh wholly below this (m over its foot):
 /// the district lights' base cover (`lampCobra-v2`, `lampBanner-v2`: 0.185 m round to 0.39 m
 /// up, wider than the mast pole). The post (one tube from 0.3 m inside the cover to its top)

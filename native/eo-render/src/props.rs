@@ -198,7 +198,7 @@ pub(crate) fn pr_types_src() -> String {
         crate::props_lib2::YARD_FENCE,
         crate::props_lib2::YARD_ITEM_BASE,
         crate::props_lib2::YARD_BACK_BASE + crate::props_lib2::yard_backs::COUNT,
-        include_str!("props_types.wgsl")
+        crate::props_lib2::ground_plant_models::types_wgsl(include_str!("props_types.wgsl"))
     )
 }
 

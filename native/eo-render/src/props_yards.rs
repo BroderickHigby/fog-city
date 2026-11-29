@@ -206,7 +206,7 @@ mod tests {
         let types = crate::props::pr_types_src();
         assert!(types.contains(&format!("const PR_YARD_ITEM_BASE: u32 = {}u;", crate::props_lib2::YARD_ITEM_BASE)));
         let end = crate::props_lib2::YARD_BACK_BASE + crate::props_lib2::yard_backs::COUNT;
-        assert_eq!(end as usize, crate::props_lib2::RENDER_MODEL_COUNT, "the yard models are the library's last");
+        assert_eq!(end, crate::props_lib2::ground_plant_models::GROUND_PLANT_BASE, "the yard models are the library's last before the ground plants' slots");
         assert!(types.contains(&format!("const PR_YARD_ITEM_END: u32 = {end}u;")));
         assert!(include_str!("props_draw.wgsl").contains("pr_yard_item(&s, inst, m.params.w, in.local, in.uv, dlx, dly)"));
         assert!(super::FENCE_STUB_WGSL.contains("fn pr_yard_item(s: ptr<function, Surface>, inst: PrInstance, kind: f32, local: vec3<f32>, uv: vec2<f32>, dlx: vec3<f32>, dly: vec3<f32>) {}"));
