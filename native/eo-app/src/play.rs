@@ -509,6 +509,12 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-car-density" => g.car_density = Some(false),
             "--car-panels" => g.car_panels = Some(true),
             "--no-car-panels" => g.car_panels = Some(false),
+            "--structure-weather" => a.look.structure_weather = true,
+            "--no-structure-weather" => a.look.structure_weather = false,
+            "--car-signals" => a.look.car_signals = true,
+            "--no-car-signals" => a.look.car_signals = false,
+            "--injury-fx" => a.look.injury_fx = true,
+            "--no-injury-fx" => a.look.injury_fx = false,
             "--night-photometry" | "--no-night-photometry" => a.look.sky.night_photometry = s == "--night-photometry",
             "--lamp-bounce" | "--no-lamp-bounce" => a.look.sky.lamp_bounce = s == "--lamp-bounce",
             "--urban-sky" | "--no-urban-sky" => a.look.sky.urban_sky = s == "--urban-sky",
@@ -606,7 +612,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina"
             | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
-            | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
+            | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--streetscape-look" | "--no-streetscape-look" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
@@ -3281,6 +3287,11 @@ mod play_defaults_tests {
         assert!(a.look.sky.wet_surfaces && a.look.sky.screen_reflect && a.look.sky.wet_relief && a.look.sky.lamp_streaks);
         assert_eq!((a.look.car_materials, a.look.car_contact, a.look.car_reflections, a.look.car_finish), (1, 1, 1, 1));
         assert_eq!((a.look.car_lamps, a.look.car_wet), (0, 0), "car-lamps/car-wet remain opt-in for Apple Metal compiler safety");
+        assert!(!a.look.structure_weather && !a.look.car_signals && a.look.injury_fx, "Phase 4A switches remain opt-in with injury_fx enabled by default");
+        let (a_on, _, _) = parse_full(&raw(&["--play", "--streetscape-look", "--structure-weather", "--car-signals", "--no-injury-fx"])).unwrap();
+        assert!(a_on.look.structure_weather && a_on.look.car_signals && !a_on.look.injury_fx);
+        let (a_off, _, _) = parse_full(&raw(&["--play", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--no-injury-fx", "--injury-fx"])).unwrap();
+        assert!(!a_off.look.structure_weather && !a_off.look.car_signals && a_off.look.injury_fx);
         assert!(a.look.sky.night_photometry && a.look.sky.lamp_bounce && a.look.sky.urban_sky && a.look.sky.office_floors && a.look.sky.luminaires && a.props2.luminaires);
         assert_ne!(a.look.nature & eo_render::look::NATURE_FOLIAGE, 0);
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_ALBEDO, 0);

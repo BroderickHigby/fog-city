@@ -23,14 +23,19 @@
 //!   `world`     the clock, the worker pool, the off-thread runner
 //!   `output`    the 32-byte instance record
 
+pub mod bikes;
 pub mod consts;
+pub mod contract;
 pub mod corridor;
+pub mod emergency;
 pub mod geom;
 pub mod grid;
 pub mod import_js;
+pub mod incidents;
 pub mod native;
 pub mod network;
 pub mod output;
+pub mod parking;
 pub mod pedestrians;
 pub mod region;
 pub mod rng;

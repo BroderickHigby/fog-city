@@ -90,21 +90,30 @@
 //! table's values, unscaled.
 
 mod bents;
+mod deck_seams;
+pub use deck_seams::enabled as joined_road_decks;
 mod east_span;
-pub use east_span::{pavement_enabled as east_span_pavement, pavement_joints as east_span_paving_joints};
+mod shared_ramp_joints;
+pub use east_span::{shoulders_enabled as east_span_shoulders, pavement_enabled as east_span_pavement, pavement_joints as east_span_paving_joints};
 /// Deck colour alpha reserved for the registered eastern carriageways.
 pub const EAST_SPAN_PAVING_ALPHA: u8 = 254;
+/// Deck colour alpha for vertices along the interior of a merged/shared deck seam.
+pub const SHARED_PAVEMENT_ALPHA: u8 = 253;
 pub mod skyway_lights;
+pub mod streetscape_input;
 mod census;
 pub mod cut_ground;
 mod chains;
 mod clear;
+mod freeway_openings;
 mod index;
 mod joins;
 mod landmark;
 mod mesh;
 mod merge_surface;
 mod profile;
+mod road_support;
+pub use road_support::traffic_axle_heights;
 mod route;
 mod section;
 mod solve;
@@ -113,7 +122,7 @@ mod tiles;
 mod tunnel;
 mod tunnel_clearance;
 mod island_section;
-pub use island_section::IslandTunnelSection;
+pub use island_section::{IslandTunnelSection, stacked_portal_cover};
 mod walls;
 #[cfg(test)]
 mod joins_tests;
@@ -121,6 +130,8 @@ mod joins_tests;
 mod mesh_tests;
 #[cfg(test)]
 mod synthetic;
+#[cfg(test)]
+mod transitions_tests;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -176,6 +187,7 @@ pub const BORE_CLEAR_M: f64 = 6.1;
 /// The bore's lining tint and its luminaire strip's (sRGB; `tunnel.rs`), so
 /// a renderer can tell them from the decks' concrete and joints (stage A8).
 pub const TUNNEL_TILE_TINT: [u8; 3] = tunnel::TILE_TINT;
+pub const TUNNEL_WALL_TILE_TINT: [u8; 3] = tunnel::WALL_TILE_TINT;
 pub const TUNNEL_LUMINAIRE_RGB: [u8; 3] = tunnel::LUMINAIRE_RGB;
 
 /// How far a bent's column footprint reaches past the deck edge, and so how
@@ -403,6 +415,16 @@ pub fn freeway_clearance(highway: &str) -> bool {
     matches!(highway, "motorway" | "motorway_link" | "trunk" | "trunk_link")
 }
 
+/// Filter placed surface scans against the three-dimensional space needed
+/// above a traveled highway or bridge. Disabled unless requested.
+pub fn highway_rock_clearance() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::args().any(|a| a == "--highway-rock-clearance")
+            && !std::env::args().any(|a| a == "--no-highway-rock-clearance")
+    })
+}
+
 /// What a chain is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChainKind {
@@ -566,6 +588,7 @@ pub struct Crossing {
 /// A grade-separated road between two nodes, with its profile.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chain {
+    shoulders: Option<east_span::ShoulderSection>,
     pub id: u32,
     /// OSM `layer` (a bridge without one is 1, a tunnel without one -1).
     pub level: i8,
@@ -693,12 +716,28 @@ impl Chain {
 
     /// Half the section width at station `s`.
     pub fn half_at(&self, s: f64) -> f64 {
-        self.piece_at(s).half
+        self.piece_at(s).half + self.shoulders.as_ref().map_or(0.0, |v| v.at(s, self.length()))
+    }
+
+    /// Width of the paved deck through each gradual lane-width transition.
+    /// The edge and its collision queries follow the same taper as the mesh.
+    pub fn paved_half_at(&self, s: f64) -> f64 {
+        let taper = section::WIDTH_TAPER_M;
+        let mut half = self.piece_at(s).half;
+        for parts in self.pieces.windows(2) {
+            let (a, b) = (&parts[0], &parts[1]);
+            let offset = s - a.s1;
+            if (a.half - b.half).abs() > 1e-6 && offset.abs() < taper * 0.5 {
+                half = a.half + (b.half - a.half) * (0.5 + offset / taper);
+            }
+        }
+        half + self.shoulders.as_ref().map_or(0.0, |v| v.at(s, self.length()))
     }
 
     /// The widest half section along it.
     pub fn max_half(&self) -> f64 {
         self.pieces.iter().map(|p| p.half).fold(0.0, f64::max)
+            + self.shoulders.as_ref().map_or(0.0, |v| v.width)
     }
 
     /// The span holding station `s`: (start, end).
@@ -794,6 +833,8 @@ pub struct Bore {
     pub chain: u32,
     /// Measured inner section of the stacked Yerba Buena traffic decks, when enabled.
     pub island_section: Option<IslandTunnelSection>,
+    /// Flat soffit elevation for a covered underpass beneath an authored plaza.
+    pub plaza_soffit: Option<f64>,
     /// The stations of its first and last covered station.
     pub s0: f64,
     pub s1: f64,
@@ -872,10 +913,16 @@ impl Bore {
             if u.abs() > reach {
                 continue;
             }
-            let above = y - (a.y + (b.y - a.y) * t);
-            let ceiling = self.island_section.map_or(BORE_ABOVE_M, |section| {
-                section.height(u / reach) + (BORE_ABOVE_M - BORE_CLEAR_M)
-            });
+            let floor = a.y + (b.y - a.y) * t;
+            let above = y - floor;
+            let ceiling = self
+                .plaza_soffit
+                .map(|top| top - floor + (BORE_ABOVE_M - BORE_CLEAR_M))
+                .unwrap_or_else(|| {
+                    self.island_section.map_or(BORE_ABOVE_M, |section| {
+                        section.height(u / reach) + (BORE_ABOVE_M - BORE_CLEAR_M)
+                    })
+                });
             if !(-BORE_BELOW_M..=ceiling).contains(&above) {
                 continue;
             }
@@ -957,6 +1004,9 @@ pub struct TerrainCut {
     /// slope into the bore behind the face). An open cut's ring (`false`):
     /// the terrain inside it, and one cell round it, is lowered to `floor`.
     pub canopy: bool,
+    /// When set on a canopy cut, terrain above this buried roof slab elevation
+    /// stays intact while ground below it is cut open for the traffic bore.
+    pub buried_roof: Option<f64>,
 }
 
 impl TerrainCut {
@@ -976,6 +1026,50 @@ impl TerrainCut {
 pub struct StructureSurface {
     pub street: Vec<[[f64; 3]; 3]>,
     pub barrier: Vec<[[f64; 3]; 3]>,
+}
+
+/// Contiguous transverse carriageway rows exported for traffic simulation,
+/// matching `eo_data::sim_source::TrafficRibbon` field-for-field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeckRibbon {
+    pub columns: usize,
+    pub runs: Vec<Vec<[f32; 3]>>,
+}
+
+/// Complete deck surface + ribbon export for any built bridge, ramp, or tunnel
+/// (generic across all decks, not restricted to any single location).
+#[derive(Clone, Debug)]
+pub struct DeckTrafficSurface {
+    pub chain_id: u32,
+    pub level_id: i8,
+    pub kind: ChainKind,
+    pub way: String,
+    pub points: Vec<[f64; 3]>,
+    pub ribbon: Option<DeckRibbon>,
+    pub lanes: Vec<eo_data::sim_source::TrafficDeckLane>,
+}
+
+/// Vertical clearance envelope for one stacked level at a plan coordinate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClearanceEnvelope {
+    pub chain_id: u32,
+    pub level_id: i8,
+    pub kind: ChainKind,
+    pub deck_y: f64,
+    pub soffit_y: f64,
+    pub headroom_m: f64,
+}
+
+/// Per-tunnel vertical headroom audit against a target vehicle envelope
+/// (e.g., 40 ft city bus or 20 ft box truck) across every covered station.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TunnelHeadroomAudit {
+    pub chain_id: u32,
+    pub way: String,
+    pub min_headroom_m: f64,
+    pub worst_s: f64,
+    pub worst_u: f64,
+    pub clears_vehicle: bool,
 }
 
 /// The deck under a lane at one point.
@@ -1256,9 +1350,10 @@ impl StructureWorld {
                 }
             }
         }
-        self.clear = clear::ClearIndex::build(&self.chains, &self.tiles.sweeps, dims.barrier_h, dims.barrier_base);
-        // stage A9: retaining walls where the joined street meets the structures.
-        let walls = {
+        self.clear = clear::ClearIndex::build(&self.chains, &self.tiles.sweeps, &dims);
+        // stage A9: retaining walls where the joined street meets the structures,
+        // plus sidehill cut retaining walls along steep hillside deck approaches.
+        let (walls, sidehill_walls) = {
             let (chains, sweeps) = (&self.chains, &self.tiles.sweeps);
             let joins = streets.o.structures.clone();
             let structure = |j: usize| -> Option<(u8, [u8; 3])> {
@@ -1269,11 +1364,20 @@ impl StructureWorld {
             };
             let mut w = walls::stub_walls(streets, &dims, &structure);
             let blocked = |x: f64, z: f64, r: f64, y0: f64, y1: f64| self.blocked(x, z, r, y0, y1);
+            let blocked_other = |ci: u32, x: f64, z: f64, r: f64, y0: f64, y1: f64| {
+                self.obstructions(x, z, r).iter().any(|o| o.chain != ci && o.lo < y1 && o.hi > y0)
+            };
+            let sidehill = walls::sidehill_deck_walls(sweeps, streets, &dims, &blocked_other);
             w.extend(walls::leg_walls(streets, &blocked, &structure));
-            w
+            (w, sidehill)
         };
-        self.census.walls = walls.len();
-        self.tiles.add_walls(walls);
+        let mut all_walls = walls;
+        for (chain_id, wall) in sidehill_walls {
+            self.clear.add_wall(chain_id, &wall);
+            all_walls.push(wall);
+        }
+        self.census.walls = all_walls.len();
+        self.tiles.add_walls(all_walls);
         // stage A7: the bores' lights and the tunnels' cuts.
         self.lights.clear();
         self.cuts.clear();
@@ -1353,6 +1457,12 @@ impl StructureWorld {
     /// The same swept traffic space used to clip the tunnel linings and street surfaces.
     pub fn road_openings(&self) -> &eo_street::road_openings::RoadOpenings {
         &self.tiles.openings
+    }
+
+    /// Above-ground traffic clearances used for scan placement, separate from
+    /// tunnel openings that cut terrain and street meshes.
+    pub fn exposed_road_openings(&self) -> &eo_street::road_openings::RoadOpenings {
+        &self.tiles.exposed_openings
     }
 
     /// Every terrain cut (stage A7; none without `--tunnels`), by chain then station.
@@ -1496,7 +1606,7 @@ impl StructureWorld {
             let i = si as usize;
             let (t, d, _) = index::project([x, z], c.points[i], c.points[i + 1]);
             let s = c.cum[i] + t * (c.cum[i + 1] - c.cum[i]);
-            if d > c.half_at(s) + DECK_QUERY_MARGIN_M {
+            if d > c.paved_half_at(s) + DECK_QUERY_MARGIN_M {
                 continue;
             }
             if best.is_none_or(|b| d < b.0 || (d == b.0 && ci < b.1)) {
@@ -1523,7 +1633,7 @@ impl StructureWorld {
         }
         let sw = self.tiles.sweeps.get(chain as usize)?.as_ref()?;
         let (s, dist) = c.project(x, z);
-        if dist > c.half_at(s) + DECK_QUERY_MARGIN_M || s <= 0.0 || s >= c.length() {
+        if dist > c.paved_half_at(s) + DECK_QUERY_MARGIN_M || s <= 0.0 || s >= c.length() {
             return None;
         }
         if let Some(y) = mesh::near_deck_height(sw, s, x, z) {
@@ -1555,6 +1665,216 @@ impl StructureWorld {
         let mut out: Vec<(i8, DeckPoint)> = self.deck_levels.iter().filter_map(|&l| self.deck_at(x, z, l).map(|d| (l, d))).collect();
         out.sort_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.0.cmp(&b.0)));
         out
+    }
+
+    /// Elevation-isolated stacked deck lookup: selects the built level whose
+    /// vertical envelope is closest to `approach_y` within `max_delta_m` so
+    /// vehicles and pedestrians on stacked decks never snap to the wrong level.
+    pub fn deck_at_near(&self, x: f64, z: f64, approach_y: f64, max_delta_m: f64) -> Option<(i8, DeckPoint)> {
+        self.decks_at(x, z)
+            .into_iter()
+            .filter(|(_, d)| (d.y - approach_y).abs() <= max_delta_m)
+            .min_by(|a, b| (a.1.y - approach_y).abs().total_cmp(&(b.1.y - approach_y).abs()))
+    }
+
+    /// Vertical clearance envelopes of every built structure level over (x, z),
+    /// sorted lowest to highest. Each envelope records its `level_id`, `deck_y`,
+    /// structural `soffit_y`, and clear `headroom_m` below the next higher level
+    /// (or bore ceiling for tunnels).
+    pub fn level_envelopes_at(&self, x: f64, z: f64) -> Vec<ClearanceEnvelope> {
+        let decks = self.decks_at(x, z);
+        let mut out: Vec<ClearanceEnvelope> = decks
+            .iter()
+            .map(|&(level_id, d)| {
+                let c = &self.chains[d.chain as usize];
+                let depth = if c.kind == ChainKind::Deck { c.depth_at(d.s) } else { 0.0 };
+                let headroom_m = if c.kind == ChainKind::Tunnel {
+                    self.tiles
+                        .sweeps
+                        .get(c.id as usize)
+                        .and_then(Option::as_ref)
+                        .and_then(|sw| {
+                            let info = sw.tunnel.as_ref()?;
+                            let st = sw.lerp(d.s);
+                            let idx = match sw.st.binary_search_by(|q| q.s.total_cmp(&d.s)) {
+                                Ok(i) => i,
+                                Err(i) => i.min(sw.st.len().saturating_sub(1)),
+                            };
+                            Some(info.min_headroom_m(sw, &st, idx, tunnel::is_box_section(c)))
+                        })
+                        .unwrap_or(BORE_CLEAR_M - tunnel::LIGHT_DROP_M)
+                } else {
+                    f64::INFINITY
+                };
+                ClearanceEnvelope {
+                    chain_id: c.id,
+                    level_id,
+                    kind: c.kind,
+                    deck_y: d.y,
+                    soffit_y: d.y - depth,
+                    headroom_m,
+                }
+            })
+            .collect();
+        for i in 0..out.len().saturating_sub(1) {
+            let gap = (out[i + 1].soffit_y - out[i].deck_y).max(0.0);
+            out[i].headroom_m = out[i].headroom_m.min(gap);
+        }
+        out
+    }
+
+    /// Audit every built covered tunnel bore against a vehicle height and width
+    /// (e.g., 40 ft city bus or 20 ft box truck), checking all lateral lane
+    /// positions across every covered station, crown luminaire drop, and vault
+    /// curvature.
+    pub fn audit_tunnel_headroom(
+        &self,
+        vehicle_height_m: f64,
+        vehicle_width_m: f64,
+    ) -> Vec<TunnelHeadroomAudit> {
+        let mut out = Vec::new();
+        for (c, sw) in self.chains.iter().zip(&self.tiles.sweeps) {
+            let Some(sw) = sw.as_ref().filter(|s| s.draw == sweep::Draw::Tunnel) else {
+                continue;
+            };
+            let Some(info) = sw.tunnel.as_ref() else {
+                continue;
+            };
+            let box_section = tunnel::is_box_section(c);
+            let mut min_h = f64::INFINITY;
+            let mut worst_s = 0.0;
+            let mut worst_u = 0.0;
+            let mut covered_any = false;
+            for (i, st) in sw.st.iter().enumerate() {
+                if !info.covered.get(i).copied().unwrap_or(false) {
+                    continue;
+                }
+                covered_any = true;
+                let (h, u) = info.vehicle_headroom_m(sw, st, i, box_section, vehicle_width_m);
+                if h < min_h {
+                    min_h = h;
+                    worst_s = st.s;
+                    worst_u = u;
+                }
+            }
+            if covered_any {
+                out.push(TunnelHeadroomAudit {
+                    chain_id: c.id,
+                    way: c.pieces.first().map(|p| p.way.clone()).unwrap_or_default(),
+                    min_headroom_m: min_h,
+                    worst_s,
+                    worst_u,
+                    clears_vehicle: min_h >= vehicle_height_m - 1e-6,
+                });
+            }
+        }
+        out
+    }
+
+    /// Audit built deck columns and overhead soffits against externally
+    /// supplied [`streetscape_input::LowerClearanceZone`] envelopes (lower
+    /// travel lanes, bike lanes, crossings, and pedestrian throughways).
+    pub fn audit_lower_clearance_zones(
+        &self,
+        zones: &[streetscape_input::LowerClearanceZone],
+    ) -> Vec<streetscape_input::ClearanceViolation> {
+        use streetscape_input::{ClearanceViolation, ClearanceViolationKind};
+        let mut violations = Vec::new();
+        for c in self.chains.iter().filter(|c| c.is_built() && c.kind == ChainKind::Deck) {
+            for (bi, bent) in c.supports.iter().enumerate() {
+                for col in &bent.columns {
+                    for zone in zones {
+                        if zone.blocks_column([col.x, col.z], col.radius, c.level) {
+                            violations.push(ClearanceViolation {
+                                chain_id: c.id,
+                                bent_index: Some(bi),
+                                at_xz: [col.x, col.z],
+                                lower_level_id: zone.level_id,
+                                reason: ClearanceViolationKind::ColumnInForbiddenZone,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for zone in zones {
+            let mut probes = zone.polygon_xz.clone();
+            if let Some(centroid) = zone.centroid_xz() {
+                probes.push(centroid);
+            }
+            for p in probes {
+                for env in self.level_envelopes_at(p[0], p[1]) {
+                    if env.level_id <= zone.level_id || env.kind != ChainKind::Deck {
+                        continue;
+                    }
+                    if !zone.vertical_clearance_ok(env.soffit_y) {
+                        violations.push(ClearanceViolation {
+                            chain_id: env.chain_id,
+                            bent_index: None,
+                            at_xz: p,
+                            lower_level_id: zone.level_id,
+                            reason: ClearanceViolationKind::InsufficientHeadroom {
+                                actual_m: env.soffit_y - zone.surface_y,
+                                required_m: zone.required_headroom_m,
+                            },
+                        });
+                    }
+                }
+            }
+        }
+        violations
+    }
+
+    /// Audit all built elevated decks and bents against every lower-level
+    /// clearance zone supplied by a [`streetscape_input::StructureSectionSource`].
+    pub fn audit_streetscape_source(
+        &self,
+        source: &dyn streetscape_input::StructureSectionSource,
+    ) -> Vec<streetscape_input::ClearanceViolation> {
+        self.audit_lower_clearance_zones(source.lower_clearance_zones())
+    }
+
+    /// Export `DeckTrafficSurface` with contiguous transverse `DeckRibbon`
+    /// geometry for ALL built decks, ramps, and tunnels (generic across all
+    /// structures, not restricted to any single location).
+    pub fn traffic_deck_surfaces(&self) -> Vec<DeckTrafficSurface> {
+        let mut surfaces = Vec::new();
+        let mut lanes = self.landmark_lanes.clone();
+        for chain in &self.chains {
+            if !chain.is_built() || chain.level == 0 {
+                continue;
+            }
+            for piece in &chain.pieces {
+                if piece.s1 <= piece.s0 || self.way_level(&piece.way) != chain.level {
+                    continue;
+                }
+                let start = chain.stations.partition_point(|&s| s <= piece.s0);
+                let end = chain.stations.partition_point(|&s| s < piece.s1);
+                let sweep = self.tiles.sweeps.get(chain.id as usize).and_then(Option::as_ref);
+                let points = std::iter::once(piece.s0)
+                    .chain(chain.stations[start..end].iter().copied())
+                    .chain(std::iter::once(piece.s1))
+                    .map(|s| {
+                        let f = chain.frame(s);
+                        let y = sweep
+                            .filter(|sw| sw.draw != sweep::Draw::Tunnel)
+                            .map_or_else(|| chain.deck_point(s).y, |sw| sw.top(&sw.lerp(s), 0.0));
+                        [f.x, y, f.z]
+                    })
+                    .collect();
+                let ribbon = sweep.and_then(|sw| sw.traffic_ribbon(piece.s0, piece.s1));
+                surfaces.push(DeckTrafficSurface {
+                    chain_id: chain.id,
+                    level_id: chain.level,
+                    kind: chain.kind,
+                    way: piece.way.clone(),
+                    points,
+                    ribbon,
+                    lanes: lanes.remove(&piece.way).unwrap_or_default(),
+                });
+            }
+        }
+        surfaces
     }
 
     /// Level of an OSM way id (`"<id>"` or `"sf-street-<id>"`) for the
@@ -1602,6 +1922,7 @@ impl StructureWorld {
                 surfaces.push(eo_data::sim_source::TrafficDeckSurface {
                     way: piece.way.clone(),
                     points,
+                    ribbon: None,
                     lanes: lanes.remove(&piece.way).unwrap_or_default(),
                 });
             }

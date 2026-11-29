@@ -4,7 +4,7 @@
 //! width comes from an entry id here (the `caMetric()` rule of CLAUDE.md).
 
 use anyhow::{Context, Result, anyhow};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 use crate::{DataPaths, Road};
@@ -525,5 +525,694 @@ mod deviation_tests {
         assert!(terrain_heights_follow_plan_in(&reg).is_err(), "a factor other than the plan's refuses");
         let reg: Vec<Deviation> = CALIFORNIA_STREET_DEVIATIONS.iter().copied().filter(|d| d.id != TERRAIN_HEIGHTS_DEVIATION).collect();
         assert!(!terrain_heights_follow_plan_in(&reg).unwrap(), "no entry: heights stay surveyed");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Worldwide hierarchical multi-region street rulebook registry (D1).
+// Preserves CaStandards and california-street-standards.json 100% untouched
+// and binding for San Francisco, while allowing any jurisdiction worldwide
+// (city -> state -> country fallback) with zero region-specific Rust branches.
+// An entry with no verified metricValue across the entire parent chain returns
+// an Err and never becomes a silent default.
+// ---------------------------------------------------------------------------
+
+/// Driving handedness of a jurisdiction. Mirrors lane order, turn paths, stop
+/// bars, signal heads, emergency pull-over side, and curbside parking polarity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DrivingSide {
+    #[default]
+    Right,
+    Left,
+}
+
+impl DrivingSide {
+    /// +1.0 for Right-Hand Traffic (RHT), -1.0 for Left-Hand Traffic (LHT),
+    /// matching `drivingSideSign` in street-options.
+    #[inline]
+    pub const fn sign(self) -> f64 {
+        match self {
+            DrivingSide::Right => 1.0,
+            DrivingSide::Left => -1.0,
+        }
+    }
+
+    #[inline]
+    pub const fn sign_i8(self) -> i8 {
+        match self {
+            DrivingSide::Right => 1,
+            DrivingSide::Left => -1,
+        }
+    }
+
+    /// Lateral sign of the curbside side of forward travel (+1 right in RHT, -1 left in LHT).
+    #[inline]
+    pub const fn curb_side_sign(self) -> f64 {
+        self.sign()
+    }
+
+    /// Lateral sign in `(dz, -dx)` left-normal coordinates toward the passing lane
+    /// (`+1.0` left in RHT, `-1.0` right in LHT).
+    #[inline]
+    pub const fn passing_side_sign(self) -> f64 {
+        self.sign()
+    }
+
+    /// Mirror a right-hand-traffic lateral offset into this jurisdiction's handedness.
+    #[inline]
+    pub fn mirror_lateral(self, lateral_rht: f64) -> f64 {
+        lateral_rht * self.sign()
+    }
+}
+
+/// Regional rule for clearing an approaching emergency vehicle corridor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum EmergencyCorridorRule {
+    /// Pull to the curb/shoulder side (`DrivingSide::curb_side_sign()`), e.g., CA CVC §21806 / Japan Art. 40.
+    #[default]
+    CurbPullOver,
+    /// Multi-lane European emergency corridor between inner and adjacent lanes (*Rettungsgasse*).
+    CenterRettungsgasse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CenterLineColor {
+    Yellow,
+    White,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CrosswalkStyle {
+    Continental,
+    Zebra,
+    Ladder,
+    Transverse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SignalPlacementStyle {
+    FarSideMastArm,
+    NearSidePole,
+    HorizontalOverhead,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RulebookMeta {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    pub driving_side: DrivingSide,
+    pub emergency_corridor_rule: EmergencyCorridorRule,
+    pub center_line_color: CenterLineColor,
+    pub crosswalk_style: CrosswalkStyle,
+    pub signal_placement: SignalPlacementStyle,
+    pub turn_on_red_allowed: bool,
+}
+
+#[derive(Deserialize)]
+struct RulebookFile {
+    #[serde(default)]
+    jurisdiction: Option<RulebookMeta>,
+    entries: Vec<Entry>,
+}
+
+/// One loaded jurisdiction layer (e.g., city, state, or country).
+#[derive(Clone, Debug)]
+pub struct RulebookLayer {
+    pub id: String,
+    pub meta: Option<RulebookMeta>,
+    metric: HashMap<String, serde_json::Value>,
+    known: HashSet<String>,
+}
+
+impl RulebookLayer {
+    pub fn from_bytes(fallback_id: &str, bytes: &[u8]) -> Result<Self> {
+        let src: RulebookFile = serde_json::from_slice(bytes)?;
+        let id = src.jurisdiction.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| fallback_id.to_string());
+        let known = src.entries.iter().map(|e| e.id.clone()).collect();
+        let metric = src
+            .entries
+            .into_iter()
+            .filter_map(|e| e.metric_value.filter(|v| !v.is_null()).map(|v| (e.id, v)))
+            .collect();
+        Ok(Self { id, meta: src.jurisdiction, metric, known })
+    }
+}
+
+/// Hierarchical worldwide street rulebook (`city -> state -> country`).
+/// Every lookup checks the most-specific layer first and walks up to its parent(s).
+/// Missing or unverified (`null`) values return `Err` — never a silent default.
+#[derive(Clone, Debug)]
+pub struct Rulebook {
+    pub meta: RulebookMeta,
+    /// Ordered most-specific first (e.g. `[city, state, country]`).
+    layers: Vec<RulebookLayer>,
+}
+
+impl Rulebook {
+    /// California + San Francisco jurisdiction metadata (derived from CA MUTCD 2026 & CVC).
+    pub fn sf_meta() -> RulebookMeta {
+        RulebookMeta {
+            id: "us-ca-sf".to_string(),
+            name: "San Francisco / California".to_string(),
+            parent: None,
+            driving_side: DrivingSide::Right,
+            emergency_corridor_rule: EmergencyCorridorRule::CurbPullOver,
+            center_line_color: CenterLineColor::Yellow,
+            crosswalk_style: CrosswalkStyle::Continental,
+            signal_placement: SignalPlacementStyle::FarSideMastArm,
+            turn_on_red_allowed: true,
+        }
+    }
+
+    /// Build a hierarchical rulebook from an ordered chain of layers (`[city, state, country]`).
+    pub fn from_chain(layers: Vec<RulebookLayer>, fallback_meta: Option<RulebookMeta>) -> Result<Self> {
+        if layers.is_empty() {
+            return Err(anyhow!("rulebook chain cannot be empty"));
+        }
+        let meta = layers
+            .iter()
+            .find_map(|l| l.meta.clone())
+            .or(fallback_meta)
+            .ok_or_else(|| anyhow!("rulebook chain has no jurisdiction metadata"))?;
+        Ok(Self { meta, layers })
+    }
+
+    /// Load a bundled verified rulebook by jurisdiction ID (`"us-ca-sf"`, `"jp-tokyo"`, `"nl-amsterdam"`).
+    pub fn bundled(jurisdiction_id: &str) -> Result<Self> {
+        match jurisdiction_id {
+            "us-ca-sf" | "sf" | "us-ca" => {
+                let layer = RulebookLayer::from_bytes(
+                    "us-ca-sf",
+                    include_bytes!("../../../scripts/world-data/sources/california-street-standards.json"),
+                )?;
+                Self::from_chain(vec![layer], Some(Self::sf_meta()))
+            }
+            "jp-tokyo" | "tokyo" => {
+                let layer = RulebookLayer::from_bytes(
+                    "jp-tokyo",
+                    include_bytes!("../../../scripts/world-data/sources/tokyo-jp-street-standards.json"),
+                )?;
+                Self::from_chain(vec![layer], None)
+            }
+            "nl-amsterdam" | "amsterdam" => {
+                let layer = RulebookLayer::from_bytes(
+                    "nl-amsterdam",
+                    include_bytes!("../../../scripts/world-data/sources/amsterdam-nl-street-standards.json"),
+                )?;
+                Self::from_chain(vec![layer], None)
+            }
+            other => Err(anyhow!("unknown bundled street rulebook jurisdiction \"{other}\"")),
+        }
+    }
+
+    /// Load a rulebook from `scripts/world-data/sources/` using `DataPaths`, resolving
+    /// any `parent` chain recursively (city -> state -> country).
+    pub fn load(paths: &DataPaths, jurisdiction_id: &str) -> Result<Self> {
+        let dir = paths.repo_root.join("scripts/world-data/sources");
+        let file_for = |id: &str| -> std::path::PathBuf {
+            match id {
+                "us-ca-sf" | "sf" | "us-ca" => dir.join("california-street-standards.json"),
+                "jp-tokyo" | "tokyo" => dir.join("tokyo-jp-street-standards.json"),
+                "nl-amsterdam" | "amsterdam" => dir.join("amsterdam-nl-street-standards.json"),
+                other => dir.join(format!("{other}-street-standards.json")),
+            }
+        };
+        let mut layers = Vec::new();
+        let mut visited = HashSet::new();
+        let mut current = Some(jurisdiction_id.to_string());
+        while let Some(id) = current {
+            if !visited.insert(id.clone()) {
+                return Err(anyhow!("cycle in rulebook parent chain at \"{id}\""));
+            }
+            let p = file_for(&id);
+            let bytes = std::fs::read(&p).with_context(|| format!("reading rulebook {}", p.display()))?;
+            let layer = RulebookLayer::from_bytes(&id, &bytes)?;
+            let parent = layer.meta.as_ref().and_then(|m| m.parent.clone());
+            layers.push(layer);
+            current = parent;
+        }
+        let fallback_meta = if matches!(jurisdiction_id, "us-ca-sf" | "sf" | "us-ca") {
+            Some(Self::sf_meta())
+        } else {
+            None
+        };
+        Self::from_chain(layers, fallback_meta)
+    }
+
+    pub fn id(&self) -> &str {
+        &self.meta.id
+    }
+
+    pub fn driving_side(&self) -> DrivingSide {
+        self.meta.driving_side
+    }
+
+    pub fn emergency_corridor_rule(&self) -> EmergencyCorridorRule {
+        self.meta.emergency_corridor_rule
+    }
+
+    pub fn center_line_color(&self) -> CenterLineColor {
+        self.meta.center_line_color
+    }
+
+    pub fn crosswalk_style(&self) -> CrosswalkStyle {
+        self.meta.crosswalk_style
+    }
+
+    pub fn signal_placement(&self) -> SignalPlacementStyle {
+        self.meta.signal_placement
+    }
+
+    pub fn turn_on_red_allowed(&self) -> bool {
+        self.meta.turn_on_red_allowed
+    }
+
+    /// Which jurisdiction layer in the chain (`city -> state -> country`) supplied `id`.
+    pub fn source_of(&self, id: &str) -> Option<&str> {
+        self.layers.iter().find(|l| l.metric.contains_key(id)).map(|l| l.id.as_str())
+    }
+
+    /// True if any layer knows `id` (verified or unverified).
+    pub fn knows(&self, id: &str) -> bool {
+        self.layers.iter().any(|l| l.known.contains(id))
+    }
+
+    pub fn metric_value(&self, id: &str) -> Result<&serde_json::Value> {
+        self.layers
+            .iter()
+            .find_map(|l| l.metric.get(id))
+            .ok_or_else(|| anyhow!("rulebook \"{}\" has no verified metric value for \"{id}\"", self.meta.id))
+    }
+
+    pub fn metric(&self, id: &str) -> Result<f64> {
+        self.metric_value(id)?
+            .as_f64()
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\" is not a verified scalar", self.meta.id))
+    }
+
+    pub fn metric_key(&self, id: &str, key: &str) -> Result<f64> {
+        self.metric_value(id)?
+            .get(key)
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] has no verified scalar", self.meta.id))
+    }
+
+    pub fn metric_bool(&self, id: &str, key: &str) -> Result<bool> {
+        self.metric_value(id)?
+            .get(key)
+            .and_then(|v| v.as_bool())
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] has no verified boolean", self.meta.id))
+    }
+
+    pub fn metric_range(&self, id: &str, key: &str) -> Result<[f64; 2]> {
+        let arr = self
+            .metric_value(id)?
+            .get(key)
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] is not a range", self.meta.id))?;
+        match (arr.first().and_then(|x| x.as_f64()), arr.get(1).and_then(|x| x.as_f64())) {
+            (Some(a), Some(b)) => Ok([a, b]),
+            _ => Err(anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] is not a numeric range", self.meta.id)),
+        }
+    }
+
+    pub fn metric_list(&self, id: &str, key: &str) -> Result<Vec<f64>> {
+        let arr = self
+            .metric_value(id)?
+            .get(key)
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] is not a list", self.meta.id))?;
+        arr.iter()
+            .map(|x| x.as_f64().ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] has non-numeric item", self.meta.id)))
+            .collect()
+    }
+
+    // --- Typed zero-literal accessors shared identically across all worldwide regions ---
+
+    pub fn lane_width_urban(&self) -> Result<f64> {
+        self.metric(CITY_LANE_ID)
+    }
+    pub fn lane_width_arterial(&self) -> Result<f64> {
+        self.metric(STATE_URBAN_LANE_ID)
+    }
+    pub fn lane_width_highway(&self) -> Result<f64> {
+        self.metric(STATE_LANE_ID)
+    }
+    pub fn lane_width_transit(&self) -> Result<f64> {
+        self.metric_key("travel-lane-clearance-at-bulbout-transit-sf", "min")
+    }
+    pub fn lane_width_freight(&self) -> Result<f64> {
+        self.metric("travel-lane-clearance-at-bulbout-freight-sf")
+    }
+    pub fn turn_lane_width(&self) -> Result<f64> {
+        self.metric_key("left-turn-lane-width-state-highway", "urbanLowSpeedMin")
+    }
+    pub fn twltl_width(&self) -> Result<f64> {
+        self.metric_key("twltl-width-state-highway", "min")
+    }
+    pub fn ramp_lane_width(&self) -> Result<f64> {
+        self.metric("ramp-lane-width-min")
+    }
+    pub fn bike_lane_width_min(&self) -> Result<f64> {
+        self.metric("bike-lane-class-ii-width-min")
+    }
+    pub fn bike_lane_width_adjacent_parking(&self) -> Result<f64> {
+        self.metric("bike-lane-class-ii-width-adjacent-parking")
+    }
+    pub fn bike_lane_separated_width(&self) -> Result<f64> {
+        self.metric_key("bike-lane-class-iv-one-way-width", "preferred")
+    }
+    pub fn bike_lane_buffer_width(&self) -> Result<f64> {
+        self.metric_key("bike-lane-class-iv-buffer", "postsOrBarrierMin")
+    }
+    pub fn parking_parallel_width(&self) -> Result<f64> {
+        self.metric_key("parking-space-marking-layout", "laneWidth")
+    }
+    pub fn parking_parallel_length(&self) -> Result<f64> {
+        self.metric_key("parking-stall-desirable-size", "length")
+    }
+    pub fn parking_parallel_min_length(&self) -> Result<f64> {
+        self.metric_key("parking-stall-desirable-size", "minLength")
+    }
+    pub fn parking_offstreet_stall(&self) -> Result<(f64, f64)> {
+        Ok((
+            self.metric_key("parking-stall-off-street-sf", "width")?,
+            self.metric_key("parking-stall-off-street-sf", "length")?,
+        ))
+    }
+    pub fn parking_curb_distance(&self) -> Result<f64> {
+        self.metric("parking-curb-distance")
+    }
+    pub fn shoulder_right_width(&self) -> Result<f64> {
+        self.metric_key("shoulder-width-conventional-highway", "right")
+    }
+    pub fn shoulder_left_median_width(&self) -> Result<f64> {
+        self.metric_key("shoulder-width-conventional-highway", "leftCurbedMedianUrbanLe45")
+    }
+    pub fn ramp_shoulders(&self) -> Result<(f64, f64)> {
+        Ok((
+            self.metric_key("ramp-shoulder-width", "left")?,
+            self.metric_key("ramp-shoulder-width", "right")?,
+        ))
+    }
+    pub fn curb_height(&self) -> Result<f64> {
+        self.metric("curb-height-sf-standard")
+    }
+    pub fn gutter_width(&self) -> Result<f64> {
+        self.metric_key("gutter-pan-state-highway", "typicalWidth")
+    }
+    pub fn gutter_cross_slope(&self) -> Result<f64> {
+        self.metric_key("gutter-pan-state-highway", "crossSlope")
+    }
+    pub fn carriageway_cross_slope(&self) -> Result<f64> {
+        self.metric("traveled-way-cross-slope-new")
+    }
+    pub fn sidewalk_cross_slope(&self) -> Result<f64> {
+        self.metric_key("sidewalk-cross-slope-sf", "designMax")
+    }
+    pub fn sidewalk_width_commercial(&self) -> Result<f64> {
+        self.metric_key("sidewalk-width-sf-commercial-throughway", "minimum")
+    }
+    pub fn sidewalk_width_residential(&self) -> Result<f64> {
+        self.metric_key("sidewalk-width-sf-neighborhood-residential", "minimum")
+    }
+    pub fn sidewalk_width_industrial(&self) -> Result<f64> {
+        self.metric_key("sidewalk-width-sf-industrial", "minimum")
+    }
+    pub fn sidewalk_width_alley(&self) -> Result<f64> {
+        self.metric_key("sidewalk-width-sf-alley", "minimum")
+    }
+    pub fn sidewalk_throughway_default(&self) -> Result<f64> {
+        self.metric_key("sidewalk-throughway-zone-sf", "default")
+    }
+    pub fn sidewalk_throughway_min(&self) -> Result<f64> {
+        self.metric_key("sidewalk-throughway-zone-sf", "alleyOrAdaMin")
+    }
+    pub fn sidewalk_furnishing_min(&self) -> Result<f64> {
+        self.metric_key("sidewalk-furnishing-zone-sf", "withTreesMin")
+    }
+    pub fn sidewalk_frontage_min(&self) -> Result<f64> {
+        self.metric_key("sidewalk-frontage-zone-sf", "allStreets")
+    }
+    pub fn sidewalk_edge_zone(&self) -> Result<f64> {
+        self.metric_key("sidewalk-edge-zone-sf", "verticalElementOffsetFromCurb")
+    }
+    pub fn sidewalk_scoring_grid(&self) -> Result<f64> {
+        self.metric("sidewalk-scoring-grid-sf")
+    }
+    pub fn curb_ramp_width(&self) -> Result<f64> {
+        self.metric_key("curb-ramp-width", "sfMin")
+    }
+    pub fn curb_ramp_slope(&self) -> Result<f64> {
+        self.metric_key("curb-ramp-running-slope-sf", "designMax")
+    }
+    pub fn curb_ramp_flare_slope(&self) -> Result<f64> {
+        self.metric_key("curb-ramp-flare-slope", "sfDesignMax")
+    }
+    pub fn detectable_warning_depth(&self) -> Result<f64> {
+        self.metric_key("detectable-warning-size", "depthMin")
+    }
+    pub fn corner_radius_min(&self) -> Result<f64> {
+        self.metric_key("corner-radius-minor-street-state", "min")
+    }
+    pub fn corner_radius_max(&self) -> Result<f64> {
+        self.metric_key("corner-radius-minor-street-state", "max")
+    }
+    pub fn driveway_width_standard(&self) -> Result<f64> {
+        self.metric_key("driveway-width-sf", "standard")
+    }
+    pub fn driveway_wing_width(&self) -> Result<f64> {
+        self.metric_key("driveway-width-sf-bsp", "wingEach")
+    }
+    pub fn driveway_apron_depth(&self) -> Result<f64> {
+        self.metric_key("driveway-apron-sf", "apronDepthApprox")
+    }
+    pub fn driveway_lip_height(&self) -> Result<f64> {
+        self.metric_key("driveway-apron-sf", "lip")
+    }
+    pub fn taper_turn_bay_urban(&self) -> Result<f64> {
+        self.metric_key("left-turn-bay-taper-urban", "restricted")
+    }
+    pub fn turn_storage_min(&self) -> Result<f64> {
+        self.metric("left-turn-storage-min-unsignalized")
+    }
+    /// Cited lane-reduction taper length (m) for speed `speed_mps` and lateral offset `width_change_m`.
+    pub fn taper_lane_reduction(&self, speed_mps: f64, width_change_m: f64) -> Result<f64> {
+        let low_div = self.metric_key("lane-reduction-taper", "lowSpeedDivisor")?;
+        let high_from = self.metric_key("lane-reduction-taper", "highSpeedFrom")?;
+        let high_fac = self.metric_key("lane-reduction-taper", "highSpeedFactor")?;
+        let min_urban = self.metric_key("lane-reduction-taper", "minUrban")?;
+        let w = width_change_m.abs();
+        let computed = if speed_mps >= high_from {
+            high_fac * speed_mps * w
+        } else {
+            (w * speed_mps * speed_mps) / low_div.max(1e-6)
+        };
+        Ok(computed.max(min_urban))
+    }
+    pub fn no_park_crosswalk_daylighting(&self) -> Result<f64> {
+        self.metric_key("no-parking-crosswalk-daylighting", "approachSide")
+    }
+    pub fn no_park_fire_hydrant(&self) -> Result<f64> {
+        self.metric("no-parking-fire-hydrant")
+    }
+    pub fn no_park_signalized_approach(&self) -> Result<f64> {
+        self.metric_key("no-parking-signalized-approach", "nearSide")
+    }
+    pub fn no_park_driveway(&self) -> Result<f64> {
+        self.metric("no-parking-driveway")
+    }
+    pub fn no_park_curb_ramp(&self) -> Result<f64> {
+        self.metric("curb-ramp-no-parking")
+    }
+    pub fn tree_spacing_medium(&self) -> Result<f64> {
+        let r = self.metric_range("street-tree-spacing-sf", "mediumOnCenter")?;
+        Ok((r[0] + r[1]) * 0.5)
+    }
+    pub fn tree_basin_size(&self) -> Result<(f64, f64)> {
+        Ok((
+            self.metric_key("street-tree-basin-sf", "basinAcrossWalk11")?,
+            self.metric_key("street-tree-basin-sf", "basinAlongWalk11")?,
+        ))
+    }
+    pub fn tree_hydrant_clearance(&self) -> Result<f64> {
+        self.metric_key("street-tree-spacing-sf", "hydrant")
+    }
+    pub fn line_width_local_min(&self) -> Result<f64> {
+        self.metric_key("line-width-local", "min")
+    }
+    pub fn line_width_local_max(&self) -> Result<f64> {
+        self.metric_key("line-width-local", "max")
+    }
+    pub fn double_line_spacing(&self) -> Result<f64> {
+        self.metric("double-yellow-spacing")
+    }
+    pub fn broken_line_urban(&self) -> Result<(f64, f64)> {
+        Ok((
+            self.metric_key("broken-line-pattern-le40mph", "line")?,
+            self.metric_key("broken-line-pattern-le40mph", "gap")?,
+        ))
+    }
+    pub fn dotted_drop_line(&self) -> Result<(f64, f64)> {
+        Ok((
+            self.metric_key("dotted-line-pattern", "laneDropLine")?,
+            self.metric_key("dotted-line-pattern", "laneDropGap")?,
+        ))
+    }
+    pub fn limit_line_width(&self) -> Result<f64> {
+        self.metric_key("limit-line-width", "min")
+    }
+    pub fn limit_line_setback(&self) -> Result<f64> {
+        self.metric_key("limit-line-setback-from-crosswalk", "minFromCrosswalk")
+    }
+    pub fn crosswalk_min_width(&self) -> Result<f64> {
+        self.metric_key("crosswalk-min-width", "general")
+    }
+    pub fn crosswalk_bar_width(&self) -> Result<f64> {
+        Ok(self.metric_range("crosswalk-continental-bars", "barWidth")?[1])
+    }
+    pub fn crosswalk_bar_spacing(&self) -> Result<f64> {
+        Ok(self.metric_range("crosswalk-continental-bars", "spacing")?[0])
+    }
+    pub fn yellow_change_s(&self, speed_mps: f64) -> Result<f64> {
+        let mph = (speed_mps * 2.23693629).round() as i32;
+        let bucket = match mph {
+            ..=17 => "15",
+            18..=22 => "20",
+            23..=27 => "25",
+            28..=32 => "30",
+            33..=37 => "35",
+            38..=42 => "40",
+            43..=47 => "45",
+            48..=52 => "50",
+            53..=57 => "55",
+            _ => "60+",
+        };
+        self.metric_key("yellow-change-min-by-posted-speed", bucket)
+    }
+    pub fn all_red_clearance_s(&self) -> Result<f64> {
+        self.metric_key("red-clearance", "typicalMax")
+    }
+    pub fn ped_walk_min_s(&self) -> Result<f64> {
+        self.metric_key("ped-walk-interval", "min")
+    }
+    pub fn ped_walk_speed_mps(&self) -> Result<f64> {
+        self.metric_key("ped-clearance-walking-speed", "default")
+    }
+    pub fn ped_buffer_s(&self) -> Result<f64> {
+        self.metric("ped-buffer-interval")
+    }
+    pub fn ped_lpi_s(&self) -> Result<f64> {
+        self.metric("ped-leading-interval")
+    }
+    pub fn max_grade_freeway(&self) -> Result<f64> {
+        self.metric_key("freeway-profile-grade-max", "mountainous")
+    }
+    pub fn max_grade_connector(&self) -> Result<f64> {
+        self.metric("connector-profile-grade-max")
+    }
+    pub fn max_grade_ramp(&self) -> Result<f64> {
+        self.metric("ramp-profile-grade-max")
+    }
+    pub fn headroom_freeway(&self) -> Result<f64> {
+        self.metric("structure-vertical-clearance-freeway")
+    }
+    pub fn headroom_local(&self) -> Result<f64> {
+        self.metric("structure-vertical-clearance-local")
+    }
+    pub fn vehicle_width_max(&self) -> Result<f64> {
+        self.metric("vehicle-width-max")
+    }
+    pub fn speed_urban_mps(&self) -> Result<f64> {
+        self.metric("speed-prima-facie-business-residence")
+    }
+    pub fn speed_highway_mps(&self) -> Result<f64> {
+        self.metric_key("speed-max-statewide", "max")
+    }
+    pub fn barrier_height(&self) -> Result<f64> {
+        self.metric("concrete-barrier-type-60m-height")
+    }
+    pub fn barrier_base_width(&self) -> Result<f64> {
+        self.metric("concrete-barrier-type-60m-base-width")
+    }
+    pub fn ramp_running_slope_max(&self) -> Result<f64> {
+        self.metric("ramp-running-slope-max")
+    }
+}
+
+#[cfg(test)]
+mod rulebook_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_rulebooks_resolve_all_verified_parameters_without_region_branches() {
+        for (id, want_side, want_color) in [
+            ("us-ca-sf", DrivingSide::Right, CenterLineColor::Yellow),
+            ("jp-tokyo", DrivingSide::Left, CenterLineColor::White),
+            ("nl-amsterdam", DrivingSide::Right, CenterLineColor::White),
+        ] {
+            let rb = Rulebook::bundled(id).unwrap_or_else(|e| panic!("{id} failed: {e}"));
+            assert_eq!(rb.driving_side(), want_side, "{id}");
+            assert_eq!(rb.center_line_color(), want_color, "{id}");
+            assert!(rb.lane_width_urban().unwrap() > 2.5, "{id}");
+            assert!(rb.lane_width_arterial().unwrap() > 2.8, "{id}");
+            assert!(rb.lane_width_highway().unwrap() >= 3.5, "{id}");
+            assert!(rb.turn_lane_width().unwrap() > 2.5, "{id}");
+            assert!(rb.bike_lane_width_min().unwrap() > 1.0, "{id}");
+            assert!(rb.bike_lane_separated_width().unwrap() >= 2.0, "{id}");
+            assert!(rb.parking_parallel_width().unwrap() >= 2.0, "{id}");
+            assert!(rb.parking_parallel_length().unwrap() >= 6.0, "{id}");
+            assert!(rb.curb_height().unwrap() >= 0.1, "{id}");
+            assert!(rb.gutter_width().unwrap() >= 0.3, "{id}");
+            assert!(rb.sidewalk_width_commercial().unwrap() >= 3.0, "{id}");
+            assert!(rb.sidewalk_width_residential().unwrap() >= 2.0, "{id}");
+            assert!(rb.sidewalk_throughway_min().unwrap() >= 1.2, "{id}");
+            assert!(rb.corner_radius_min().unwrap() >= 4.0, "{id}");
+            assert!(rb.no_park_crosswalk_daylighting().unwrap() >= 5.0, "{id}");
+            assert!(rb.no_park_fire_hydrant().unwrap() >= 2.0, "{id}");
+            assert!(rb.taper_lane_reduction(11.18, 3.0).unwrap() >= 30.0, "{id}");
+            assert!(rb.yellow_change_s(11.18).unwrap() >= 3.0, "{id}");
+            assert!(rb.all_red_clearance_s().unwrap() >= 1.0, "{id}");
+            assert!(rb.ped_walk_min_s().unwrap() >= 4.0, "{id}");
+            assert!(rb.ped_walk_speed_mps().unwrap() >= 0.8, "{id}");
+            assert!(rb.headroom_freeway().unwrap() >= 4.5, "{id}");
+            assert!(rb.vehicle_width_max().unwrap() >= 2.5, "{id}");
+            assert!(rb.metric("definitely-missing-entry").is_err(), "{id}: missing key must error");
+        }
+    }
+
+    #[test]
+    fn hierarchical_city_state_country_fallback_works_and_errors_on_null() {
+        let city = RulebookLayer::from_bytes(
+            "demo-city",
+            br#"{
+                "jurisdiction": {
+                    "id": "demo-city", "name": "Demo City", "parent": "demo-country",
+                    "drivingSide": "Left", "emergencyCorridorRule": "CurbPullOver",
+                    "centerLineColor": "White", "crosswalkStyle": "Zebra",
+                    "signalPlacement": "HorizontalOverhead", "turnOnRedAllowed": false
+                },
+                "entries": [
+                    { "id": "travel-lane-clearance-at-bulbout-auto-sf", "metricValue": 2.85 },
+                    { "id": "unverified-only", "metricValue": null }
+                ]
+            }"#,
+        )
+        .unwrap();
+        let country = RulebookLayer::from_bytes(
+            "demo-country",
+            include_bytes!("../../../scripts/world-data/sources/tokyo-jp-street-standards.json"),
+        )
+        .unwrap();
+        let rb = Rulebook::from_chain(vec![city, country], None).unwrap();
+        assert_eq!(rb.lane_width_urban().unwrap(), 2.85);
+        assert_eq!(rb.source_of(CITY_LANE_ID), Some("demo-city"));
+        assert_eq!(rb.source_of("curb-height-sf-standard"), Some("jp-tokyo"));
+        assert!(rb.metric("unverified-only").is_err(), "null metricValue must never become a silent default");
+        assert_eq!(DrivingSide::Left.mirror_lateral(1.5), -1.5);
+        assert_eq!(DrivingSide::Right.mirror_lateral(1.5), 1.5);
     }
 }

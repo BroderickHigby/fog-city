@@ -721,8 +721,8 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
         } else {
             pud = sky_puddle(world.xz, select(-1.0, kerb, asphalt)) * w;
         }
-        if (SF_STREET_PBR) {
-            pud = max(pud, sp_pond); // (`--street-pbr`, street_pbr.wgsl) the water the street's relief holds
+        if (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) {
+            pud = max(pud, sp_pond); // (`--street-pbr`, `--streetscape-look`, `--structure-weather`) the water the street/deck relief holds
         }
     }
     if (cine && n_geom.y > 0.7) {
@@ -759,8 +759,8 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
     var pud = 0.0;
     if (n_geom.y > 0.95) {
         pud = sky_puddle(world.xz, select(-1.0, kerb, asphalt)) * w;
-        if (SF_STREET_PBR) {
-            pud = max(pud, sp_pond); // (`--street-pbr`, street_pbr.wgsl) the water the street's relief holds
+        if (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) {
+            pud = max(pud, sp_pond); // (`--street-pbr`, `--streetscape-look`, `--structure-weather`) the water the street/deck relief holds
         }
     }
     if (cine && n_geom.y > 0.7) {
@@ -1236,7 +1236,7 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
     var ph = vec2<f32>(0.0);
     // (`--wet-relief`) where the street pass measured its relief's water: the ponds it holds
     let relief = sky_wr_on();
-    let held = relief && SF_STREET_PBR && sp_pond_water > -1.0;
+    let held = relief && (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) && sp_pond_water > -1.0;
     if (n_geom.y > 0.95) {
         if (held) {
             ph = sky_wr_pond(world.xz, fp);
@@ -1454,7 +1454,7 @@ fn sky_wr_darken(a: vec3<f32>) -> vec3<f32> {
 /// The film's roughness over the look's at a surface of roughness `rough`
 /// (asphalt or concrete), and the streak lobes' factor (`sky_wr_alpha_k`).
 fn sky_wr_film_k(rough: f32, asphalt: bool) -> f32 {
-    let mean = select(ST_CONCRETE_ROUGHNESS, select(ST_ASPHALT_ROUGHNESS, SP_ASPHALT_ROUGH, SF_STREET_PBR), asphalt);
+    let mean = select(ST_CONCRETE_ROUGHNESS, select(ST_ASPHALT_ROUGHNESS, SP_ASPHALT_ROUGH, SF_STREET_PBR || SF_STREETSCAPE_LOOK), asphalt);
     let k = clamp(rough / max(mean, 0.05), SKY_WR_FILM_K.x, SKY_WR_FILM_K.y);
     sky_wr_alpha_k = k * k;
     return k;

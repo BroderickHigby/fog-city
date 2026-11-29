@@ -110,6 +110,10 @@ pub struct Built {
 /// generators), so the set's list is empty until a JS source adds one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LandmarkLight {
+    /// A near-field emitting mesh supplies the visible source at this position.
+    pub meshed_lens: bool,
+    /// A shielded light mounted under the upper deck of a road bridge.
+    pub covered_road: bool,
     /// The luminaire; the source sits `source_lift_m` above it.
     pub pos: [f64; 3],
     /// What it stands on (a tower leg's foot, a deck).

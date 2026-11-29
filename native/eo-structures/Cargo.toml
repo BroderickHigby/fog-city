@@ -11,3 +11,4 @@ anyhow = "1.0.104"
 eo-data = { path = "../eo-data" }
 eo-landmarks = { path = "../eo-landmarks" }
 eo-street = { path = "../eo-street" }
+eo-streetscape = { path = "../eo-streetscape" }

@@ -16,11 +16,14 @@ use serde_json::json;
 
 pub mod aging;
 pub mod safety_net;
+pub mod roadside_rail;
+pub mod toll_plaza;
 pub(crate) mod floorbeams;
 mod marin;
 pub use marin::{approach_finish, deck_pavement, expansion_joints, surveyed_surfaces, wheel_wear};
 pub(crate) use marin::{abutment, apron_median};
 pub(crate) mod lamps;
+pub use lamps::{amber_aperture, amber_downward_zones, amber_lens_luminance, emitting_lenses, zonal_lens};
 mod cables;
 pub use cables::{LAMP2_CURB_OFFSET_M, lamp2_luminaire};
 mod legs;
@@ -407,13 +410,29 @@ pub struct Plan<'a> {
 impl Plan<'_> {
     pub fn deck_top(&self, c: f64) -> f64 {
         if c <= 0.0 {
-            return self.y_south + (self.y_tower - self.y_south) * ((c - self.c_south) / (0.0 - self.c_south)).max(0.0).min(1.0);
+            let grade = self.y_south + (self.y_tower - self.y_south) * ((c - self.c_south) / (0.0 - self.c_south)).clamp(0., 1.);
+            return self.south_road(c).map_or(grade, |([y, _], weight)| grade + weight * (y - grade));
         }
         if c <= self.l {
             let t = (c - self.l / 2.0) / (self.l / 2.0);
             return self.y_tower + (self.y_mid - self.y_tower) * (1.0 - t * t);
         }
         self.y_tower + (self.y_north - self.y_tower) * ((c - self.l) / (self.c_north - self.l)).max(0.0).min(1.0)
+    }
+
+    fn south_road(&self, c: f64) -> Option<([f64; 2], f64)> {
+        if !surveyed_surfaces() || c >= 0. {
+            return None;
+        }
+        let section = eo_data::bridge_survey::gate_south_road(c - self.c_south)?;
+        // Keep the surveyed curve into Fort Point. Past the south arch,
+        // rejoin the profile shared by the suspended deck at the tower.
+        let t = (c / self.arch_south_c).clamp(0., 1.);
+        Some((section, t * t * (3. - 2. * t)))
+    }
+
+    pub(crate) fn crossfall(&self, c: f64, offset: f64) -> f64 {
+        self.south_road(c).map_or(0., |([_, slope], weight)| slope * weight * offset)
     }
 }
 
@@ -1786,7 +1805,7 @@ impl Ctx<'_> {
         let half = num(d, "roadwayM") / 2.0;
         let head = crate::lights::DECK_HEAD_M;
         if surveyed_surfaces() {
-            self.measured_standards(orange);
+            self.measured_standards(orange, far);
             return;
         }
         if self.cable_detail {
@@ -1891,17 +1910,57 @@ const PIER_END_RATIO: f64 = 1.3;
 const PIER_END_POWER: f64 = 1.35;
 const PIER_STEP_M: f64 = 1.5;
 
+// Inferred dimensions of the simple standard's luminaire housing.
+const LAMP_CASE_REACH_M: [f64; 2] = [0.3, 1.2];
+const LAMP_CASE_DROP_M: f64 = 0.1;
+const LAMP_CASE_DEPTH_M: f64 = 0.26;
+
+/// Across offset toward the road, and height above the mounting base, at
+/// the center of the simple luminaire's underside.
+pub(crate) fn lamp_standard_lens(head: f64) -> [f64; 2] {
+    [
+        (LAMP_CASE_REACH_M[0] + LAMP_CASE_REACH_M[1]) / 2.0,
+        head - LAMP_CASE_DROP_M - LAMP_CASE_DEPTH_M / 2.0,
+    ]
+}
+
 /// A lamp standard on a bridge's curb line (`BridgeFeatures::members`): a
 /// pole from its base `head` metres up, a short arm reaching `toward` (+-1
-/// across) over the roadway and the luminaire's housing at its end, over the
-/// deck luminaire lights.rs places at the curb. INFERRED: the sections.
+/// across) over the roadway, and the luminaire's housing at its end.
+/// INFERRED: the sections.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lamp_standard(m: &mut MeshArrays, frame: &Frame, c: f64, s: f64, toward: f64, y: f64, head: f64, colour: Rgb) {
     let [x, z] = frame.point(c, s);
     m.box_(x, z, y, y + 0.9, 0.3, 0.3, frame.yaw, colour, NO_BOTTOM);
     m.beam(frame.P(c, s, y + 0.9), frame.P(c, s, y + head - 0.25), 0.24, 0.24, colour);
     m.beam(frame.P(c, s, y + head - 0.6), frame.P(c, s + toward * 0.7, y + head), 0.12, 0.16, colour);
-    m.beam(frame.P(c, s + toward * 0.3, y + head - 0.1), frame.P(c, s + toward * 1.2, y + head - 0.1), 0.42, 0.26, colour);
+    let [start, end] = LAMP_CASE_REACH_M.map(|reach| frame.P(c, s + toward * reach, y + head - LAMP_CASE_DROP_M));
+    m.beam(start, end, 0.42, LAMP_CASE_DEPTH_M, colour);
+}
+
+#[cfg(test)]
+mod lamp_standard_tests {
+    use super::*;
+
+    #[test]
+    fn simple_lamp_emitter_centres_on_the_rendered_underside() {
+        let frame = Frame::new([12.0, 28.0], [0.6, 0.8]);
+        let [reach, height] = lamp_standard_lens(10.0);
+        for side in [-1.0, 1.0] {
+            let mut lamp = MeshArrays::new("simple bridge lamp");
+            let pole = side * 9.0;
+            lamp_standard(&mut lamp, &frame, 5.0, pole, -side, 32.0, 10.0, [1.0; 3]);
+            let lens = frame.P(5.0, pole - side * reach, 32.0 + height);
+
+            assert!(lamp.positions.chunks_exact(12).zip(lamp.normals.chunks_exact(12)).any(|(face, normal)| {
+                normal[1] < -0.999_999
+                    && (0..3).all(|axis| {
+                        let center = (face[axis] + face[axis + 3] + face[axis + 6] + face[axis + 9]) / 4.0;
+                        (center - lens[axis]).abs() < 1e-7
+                    })
+            }));
+        }
+    }
 }
 
 /// `Math.round` (halves toward +infinity).
@@ -1990,10 +2049,12 @@ pub(crate) fn build_at(js: &LandmarksJs, ground: &GroundGrid, ca: &DeckStandards
     let site = Site::new(g);
     let ground_at = |x: f64, z: f64| ground.at(x, z);
     let plan = plan(js, &site, &ground_at);
-    suspension::record_deck_line("golden-gate-bridge", [plan.c_south, plan.y_south, plan.l, plan.y_tower, plan.y_mid, plan.c_north, plan.y_north, num(d, "widthM") / 2.0]);
+    suspension::record_deck_line("golden-gate-bridge", [plan.c_south, plan.deck_top(plan.c_south), plan.l, plan.y_tower, plan.y_mid, plan.c_north, plan.y_north, num(d, "widthM") / 2.0]);
     let offset = |c: f64| site.centre_offset(c);
+    let crossfall = |c, s| plan.crossfall(c, s);
     let mut frame = Frame::new(site.axis_point(0.0, 0.0), site.axis);
     frame.offset = Some(&offset);
+    frame.crossfall = Some(&crossfall);
     let orange = paint_orange(d, &features, bridge_detail);
     let concrete = concrete_colours(js, &features);
     let k = Colours {
@@ -2024,6 +2085,16 @@ pub(crate) fn build_at(js: &LandmarksJs, ground: &GroundGrid, ca: &DeckStandards
     let suspenders = ctx.cables(&mut wires, &mut far);
     ctx.truss(&mut orange_m, &mut far);
     ctx.deck(&mut deck_m, &mut orange_m, &mut far, ca);
+    if let Some(section) = ca.roadside {
+        let rail = roadside_rail::Layout::new(&plan, ctx.frame, ctx.d, section);
+        rail.draw(&mut orange_m, &mut wires, &mut far, ctx.k.orange);
+    }
+    let plaza = eo_data::toll_plaza::enabled().then(|| {
+        let mut near = MeshArrays::new("golden-gate-bridge:toll-plaza");
+        toll_plaza::geometry(&mut near, true);
+        toll_plaza::geometry(&mut far, false);
+        near.freeze()
+    });
     ctx.approach_span(&mut orange_m, &mut concrete_m, &mut far, plan.c_south, plan.c_start, plan.c_south);
     if approach_finish() {
         ctx.marin_abutment(&mut deck_m, &mut concrete_m, &mut far, contact, ca);
@@ -2088,6 +2159,7 @@ pub(crate) fn build_at(js: &LandmarksJs, ground: &GroundGrid, ca: &DeckStandards
             ("concrete".into(), concrete_m.freeze()),
             ("cables".into(), wires.freeze()),
         ];
+    if let Some(mesh) = plaza { groups.push((toll_plaza::DRAW.into(), mesh)); }
     if let Some(fabric) = safety_fabric { groups.push((safety_net::DRAW.into(), fabric)); }
     Built {
         id: g.id.clone(),

@@ -392,6 +392,19 @@ pub struct LookOptions {
     /// / `--no-aaa-buildings` and per-feature `--no-skyline-*` / `--no-building-clouds`):
     /// 0 (the default in `medium`) compiles out completely; enabled in `high`/`hyper` and `--play`.
     pub aaa_buildings: u32,
+    /// Photoreal bridge, viaduct & tunnel weathering (`--structure-weather` /
+    /// `--no-structure-weather`; `SF_STRUCTURE_WEATHER`, structures.wgsl): expansion joints,
+    /// drainage scuppers, concrete pour lifts, damp fascia streaks, barrier scuffs, and
+    /// tunnel tile/crown luminaire response. Off by default (compiled out).
+    pub structure_weather: bool,
+    /// Live traffic & emergency vehicle lighting (`--car-signals` / `--no-car-signals`;
+    /// `SF_CAR_SIGNALS`, agents_draw.wgsl, agents_lamps.wgsl): ~1.4 Hz turn blinkers, dual
+    /// hazards, red brake + CHMSL, white reverse lamps, auto headlamps, emergency lightbar
+    /// strobes with ground spill, and optional incident smoke/debris FX. Off by default.
+    pub car_signals: bool,
+    /// Optional severe-incident smoke/steam/debris FX when `--car-signals` is on
+    /// (`--no-injury-fx` disables them while keeping turn/brake/reverse/strobe signals active).
+    pub injury_fx: bool,
 }
 
 /// `--aaa-buildings` sub-feature bits (`LookOptions::aaa_buildings`, `ShaderFeatures::aaa_buildings`):
@@ -531,6 +544,11 @@ pub const ROAD_WEAR: u32 = 128;
 /// a new surface dark and filmed, without old repairs or cracks; an old or
 /// poor one worn, cracked and patched.
 pub const PAVEMENT_AGE: u32 = 256;
+/// `--streetscape-look` (street_pbr.wgsl `ssl_*`, street.rs `StreetVertexSemantics`,
+/// weathering.wgsl, cc0_decals.rs): layout-driven street & sidewalk PBR/weathering
+/// consuming explicit per-vertex layout semantics from `eo-streetscape` with clean
+/// legacy `eo-street` fallback. Off by default (compiled out via `SF_STREETSCAPE_LOOK`).
+pub const STREETSCAPE_LOOK: u32 = 512;
 /// Every natural-detail bit.
 pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO;
 
@@ -584,6 +602,9 @@ impl Default for LookOptions {
             car_finish: 0,
             nature: 0,
             aaa_buildings: 0,
+            structure_weather: false,
+            car_signals: false,
+            injury_fx: true,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1316,6 +1337,12 @@ pub struct ShaderFeatures {
     /// Compile-time gated (like `street_pbr`/`nature`): `ALL` and `NONE` leave it 0 so default `medium`
     /// and `tests/shader_features` bit-parity tests stay unchanged.
     pub aaa_buildings: u32,
+    /// Photoreal bridge, viaduct & tunnel weathering (`--structure-weather`; `SF_STRUCTURE_WEATHER`,
+    /// `// sf:STRUCTURE_WEATHER`). Opt-in (`ALL` and `NONE` leave it false).
+    pub structure_weather: bool,
+    /// Live traffic & emergency vehicle lighting (`--car-signals`; `SF_CAR_SIGNALS`,
+    /// `// sf:CAR_SIGNALS`). Opt-in (`ALL` and `NONE` leave it false).
+    pub car_signals: bool,
 }
 
 impl ShaderFeatures {
@@ -1336,6 +1363,8 @@ impl ShaderFeatures {
         nature: 0, // the nature track
         volumetric_clouds: true, weather_fx: true,
         aaa_buildings: 0,
+        structure_weather: false,
+        car_signals: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1352,6 +1381,8 @@ impl ShaderFeatures {
         nature: 0, // the nature track
         volumetric_clouds: true, weather_fx: true,
         aaa_buildings: 0,
+        structure_weather: false,
+        car_signals: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1420,6 +1451,8 @@ impl ShaderFeatures {
             volumetric_clouds: o.sky.volumetric_clouds,
             weather_fx: o.sky.weather_fx,
             aaa_buildings: o.aaa_buildings & AAA_ALL,
+            structure_weather: structures && o.structure_weather,
+            car_signals: o.car_signals,
         }
     }
 
@@ -1523,6 +1556,8 @@ impl ShaderFeatures {
         l.sky.weather_fx &= self.weather_fx;
         l.aaa_buildings &= self.aaa_buildings;
         l.sky.aaa_aerial &= (self.aaa_buildings & AAA_AERIAL) != 0;
+        l.structure_weather &= self.structure_weather;
+        l.car_signals &= self.car_signals;
         l
     }
 
@@ -1568,6 +1603,9 @@ impl ShaderFeatures {
                 ("SF_AGED_AGGREGATE", self.street & AGED_AGGREGATE != 0),
                 ("SF_ROAD_WEAR", self.street & ROAD_WEAR != 0),
                 ("SF_PAVEMENT_AGE", self.street & PAVEMENT_AGE != 0),
+                ("SF_STREETSCAPE_LOOK", self.street & STREETSCAPE_LOOK != 0),
+                ("SF_STRUCTURE_WEATHER", self.structure_weather),
+                ("SF_CAR_SIGNALS", self.car_signals),
                 // the light track
                 ("SF_SUN_BOUNCE", self.sun_bounce),
                 ("SF_AO_ALBEDO", self.ao_albedo),
@@ -1719,6 +1757,9 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         // (`--road-wear`, `--pavement-age`) their code out of every pipeline without them: the shader as before
         "ROAD_WEAR" => f.street & ROAD_WEAR != 0,
         "PAVEMENT_AGE" => f.street & PAVEMENT_AGE != 0,
+        "STREETSCAPE_LOOK" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
+        "STRUCTURE_WEATHER" => f.structure_weather && weather_fx_floor,
+        "CAR_SIGNALS" => f.car_signals,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -1784,16 +1825,18 @@ pub fn with_shader_features<R>(f: ShaderFeatures, body: impl FnOnce() -> R) -> R
 
 /// Where draw.wgsl's `VOut` takes the playable house's varyings.
 const HOUSE_VARYINGS_MARK: &str = "    // HOUSE_VARYINGS";
+/// Where draw.wgsl's `VOut` takes the streetscape layout semantics varyings (`--streetscape-look`).
+const STREETSCAPE_VARYINGS_MARK: &str = "    // STREETSCAPE_VARYINGS";
 
-/// draw.wgsl with the playable house's varyings for `house`
-/// (`ShaderFeatures::house`, `SF_HOUSE`). With the house the enclosure share
-/// (`house_z`) and the table light's measured radiance from either face
-/// (`table_fixture`, `table_reverse`) ride in `VOut`; without it none of the
-/// nine floats is written or interpolated, and the accessors return what the
-/// vertex shader wrote for every object then (each writer sits behind
-/// `house_bit`: 0 and two zero vectors), so the default frame is the same and
-/// its vertices carry the varyings they carried before the house.
+/// draw.wgsl with the playable house's varyings for `house` (`SF_HOUSE`), without streetscape varyings.
 pub fn draw_wgsl(house: bool) -> String {
+    draw_wgsl_with(house, false)
+}
+
+/// draw.wgsl with optional playable-house (`SF_HOUSE`) and streetscape-layout (`SF_STREETSCAPE_LOOK`)
+/// varyings and sideband storage binding. When either feature is off, zero varyings and zero bindings
+/// are emitted so the default shader compiles identically.
+pub fn draw_wgsl_with(house: bool, streetscape: bool) -> String {
     let (fields, access) = if house {
         (
             "    @location(8) house_z: f32,\n    @location(9) table_fixture: vec4<f32>,\n    @location(10) table_reverse: vec4<f32>,\n",
@@ -1811,9 +1854,60 @@ pub fn draw_wgsl(house: bool) -> String {
              fn vo_set_house(out: ptr<function, VOut>, z: f32, fixture: vec4<f32>, reverse: vec4<f32>) {}\n",
         )
     };
+    let (ss_fields, ss_access) = if streetscape {
+        (
+            "    @location(11) ss_uv_wp: vec4<f32>,\n    @location(12) ss_gut_w: vec4<f32>,\n    @location(13) @interpolate(flat) ss_meta: vec4<u32>,\n",
+            "struct StreetSem {\n\
+                 ids: u32,\n\
+                 uv_x: f32,\n\
+                 uv_y: f32,\n\
+                 wheel_path: f32,\n\
+                 stop_dist: f32,\n\
+                 gutter_dist: f32,\n\
+                 wear_seed: u32,\n\
+                 flags: u32,\n\
+             };\n\
+             @group(0) @binding(32) var<storage, read> street_sem: array<StreetSem>;\n\
+             fn vo_ss_uv_wp(in: VOut) -> vec4<f32> { return in.ss_uv_wp; }\n\
+             fn vo_ss_gut_w(in: VOut) -> vec4<f32> { return in.ss_gut_w; }\n\
+             fn vo_ss_meta(in: VOut) -> vec4<u32> { return in.ss_meta; }\n\
+             fn vo_set_streetscape(out: ptr<function, VOut>, kind: u32, vidx: u32) {\n\
+                 (*out).ss_uv_wp = vec4<f32>(0.0, 0.0, -2.0, -1.0);\n\
+                 (*out).ss_gut_w = vec4<f32>(-1.0, 0.0, 0.0, 0.0);\n\
+                 (*out).ss_meta = vec4<u32>(0u);\n\
+                 if (kind != 6u && kind != 7u) { return; }\n\
+                 let hdr = street_sem[0u];\n\
+                 let cap = hdr.wear_seed;\n\
+                 if (cap == 0u || vidx < hdr.ids || vidx >= hdr.ids + cap) { return; }\n\
+                 let sm = street_sem[1u + (vidx - hdr.ids)];\n\
+                 let valid = (sm.flags & 0x80000000u) != 0u\n\
+                     || sm.ids != 0u || sm.wear_seed != 0u || sm.flags != 0u\n\
+                     || sm.uv_x != 0.0 || sm.uv_y != 0.0\n\
+                     || sm.wheel_path != 0.0 || sm.stop_dist != 0.0 || sm.gutter_dist != 0.0;\n\
+                 if (!valid) { return; }\n\
+                 (*out).ss_uv_wp = vec4<f32>(sm.uv_x, sm.uv_y, sm.wheel_path, sm.stop_dist);\n\
+                 let low_w = select(0.0, 1.0, (sm.flags & 16u) != 0u);\n\
+                 let red_w = select(0.0, 1.0, (sm.flags & 1u) != 0u || (sm.flags & 128u) != 0u);\n\
+                 (*out).ss_gut_w = vec4<f32>(sm.gutter_dist, low_w, red_w, 1.0);\n\
+                 (*out).ss_meta = vec4<u32>(sm.ids, sm.wear_seed, sm.flags, 1u);\n\
+             }\n",
+        )
+    } else {
+        (
+            "",
+            "fn vo_ss_uv_wp(in: VOut) -> vec4<f32> { return vec4<f32>(0.0, 0.0, -2.0, -1.0); }\n\
+             fn vo_ss_gut_w(in: VOut) -> vec4<f32> { return vec4<f32>(-1.0, 0.0, 0.0, 0.0); }\n\
+             fn vo_ss_meta(in: VOut) -> vec4<u32> { return vec4<u32>(0u); }\n\
+             fn vo_set_streetscape(out: ptr<function, VOut>, kind: u32, vidx: u32) {}\n",
+        )
+    };
     let src = include_str!("draw.wgsl");
     debug_assert_eq!(src.matches(HOUSE_VARYINGS_MARK).count(), 1);
-    format!("{}\n// generated by look.rs draw_wgsl (the playable house's varyings, SF_HOUSE = {house})\n{access}", src.replacen(HOUSE_VARYINGS_MARK, &format!("{fields}    //"), 1))
+    debug_assert_eq!(src.matches(STREETSCAPE_VARYINGS_MARK).count(), 1);
+    let body = src
+        .replacen(HOUSE_VARYINGS_MARK, &format!("{fields}    //"), 1)
+        .replacen(STREETSCAPE_VARYINGS_MARK, &format!("{ss_fields}    //"), 1);
+    format!("{body}\n// generated by look.rs draw_wgsl_with (SF_HOUSE = {house}, SF_STREETSCAPE_LOOK = {streetscape})\n{access}\n{ss_access}")
 }
 
 /// The split city pass's classes (draw.wgsl `CITY_GENERAL`, `CITY_STREET`,
@@ -1865,6 +1959,7 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_AAA_BOUNCE",
                 "SF_AAA_DETAIL",
                 "SF_AAA_SKYLINE_FIELD",
+                "SF_CAR_SIGNALS",
             ],
         ),
         CITY_LANDMARK => fold_const_false(
@@ -1890,17 +1985,21 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_STREET_AGGREGATE",
                 "SF_PLAZA_SETTS",
                 "SF_WALK_RELIEF",
+                "SF_STREETSCAPE_LOOK",
+                "SF_STRUCTURE_WEATHER",
+                "SF_CAR_SIGNALS",
             ],
         ),
         CITY_GENERAL => fold_const_false(
             s,
             &[
-                // `CITY_GENERAL` never runs `street_surface` (only `sp_paint_*` behind `SF_STREET_PBR`).
+                // `CITY_GENERAL` never runs `street_surface` (only `sp_paint_*` / `ssl_paint` behind `SF_STREET_PBR` / `SF_STREETSCAPE_LOOK`).
                 "SF_STREET_WEAR",
                 "SF_STREET_GLARE",
                 "SF_STREET_AGGREGATE",
                 "SF_PLAZA_SETTS",
                 "SF_WALK_RELIEF",
+                "SF_CAR_SIGNALS",
             ],
         ),
         _ => s,
@@ -1921,6 +2020,9 @@ pub fn city_shader_source_blend() -> String {
             "SF_STREET_AGGREGATE",
             "SF_PLAZA_SETTS",
             "SF_WALK_RELIEF",
+            "SF_STREETSCAPE_LOOK",
+            "SF_STRUCTURE_WEATHER",
+            "SF_CAR_SIGNALS",
             "SF_FAR_FACADE",
             "SF_STRUCTURES",
             "SF_AAA_BOUNCE",
@@ -1966,6 +2068,9 @@ pub fn props_city_source(src: String) -> String {
             "SF_STREET_AGGREGATE",
             "SF_PLAZA_SETTS",
             "SF_WALK_RELIEF",
+            "SF_STREETSCAPE_LOOK",
+            "SF_STRUCTURE_WEATHER",
+            "SF_CAR_SIGNALS",
             "SF_FACADE_GLASS",
             "SF_FACADE_WEATHER",
             "SF_CANYON_GLASS",
@@ -2249,6 +2354,8 @@ pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, 
                 "SF_STREET_AGGREGATE",
                 "SF_PLAZA_SETTS",
                 "SF_WALK_RELIEF",
+                "SF_STREETSCAPE_LOOK",
+                "SF_STRUCTURE_WEATHER",
                 "SF_FACADE_GLASS",
                 "SF_FACADE_WEATHER",
                 "SF_CANYON_GLASS",
@@ -2287,6 +2394,9 @@ pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, 
             "SF_AGED_AGGREGATE",
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
+            "SF_STREETSCAPE_LOOK",
+            "SF_STRUCTURE_WEATHER",
+            "SF_CAR_SIGNALS",
             "SF_FACADE_GLASS",
             "SF_FACADE_WEATHER",
             "SF_CANYON_GLASS",
@@ -2316,9 +2426,11 @@ pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, 
 }
 
 fn city_shader_parts(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
+    let f = shader_features();
+    let streetscape_on = single_probe && shadow != ShadowLevels::Far && (f.street & STREETSCAPE_LOOK != 0);
     format!(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-        draw_wgsl(shader_features().house), // the playable house's varyings with SF_HOUSE only
+        draw_wgsl_with(f.house, streetscape_on), // the playable house's and streetscape's varyings only when active
         street_constants_wgsl(),
         look_common_source(),
         crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), shader_features().rt_gi || shader_features().rt_reflect), // (`--rt-gi`, `--rt-reflect`) the hook, with an option only

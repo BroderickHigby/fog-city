@@ -559,13 +559,17 @@ fn lights_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (m.model_class == LT_PERSON) {
         return;
     }
-    // A parked car (eo-app props: stopped, speed 0, wheels never turned) has its lamps off.
-    if (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0) {
-        return;
-    }
+    // A parked car (explicit LT_FLAG_PARKED under `--car-signals`, or legacy stopped/zero-speed)
+    // has its driving lamps off, while emergency strobes & dual hazards still emit ground spill.
+    let parked = (LT_CAR_SIGNALS && (a.flags & LT_FLAG_PARKED) != 0u) || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0);
     if (distance(a.pos, skyu.eye.xyz) > lt.scale.w + 20.0) {
         return;
     }
+    if (parked) {
+        lt_signal_lights(a, m, true);
+        return;
+    }
+    lt_signal_lights(a, m, false);
     // The headlamps: above the front wheels' pivots, at the nose; aimed 14 m
     // ahead and 1.15 m down (vehicle-presentation.js VEHICLE_LIGHTS), cone
     // 0.42 rad, penumbra 0.55.
@@ -701,7 +705,7 @@ fn lights_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocati
     // (`--shop-light`) the street lamps and vehicle lamps first, then the shop
     // windows' lights in what room is left (none without them: one pass).
     // (`--car-lamps`) the cars' rear lamps with them: they never take a street lamp's or a low beam's room.
-    let phases = select(1u, 2u, lt.shops.x > 0.0 || lt_bounce_on() || LT_CAR_LAMPS);
+    let phases = select(1u, 2u, lt.shops.x > 0.0 || lt_bounce_on() || LT_CAR_LAMPS || LT_CAR_SIGNALS);
     for (var phase = 0u; phase < phases; phase = phase + 1u) {
         for (var i = lid; i < n; i = i + 64u) {
             let l = lt_frame[i];
@@ -712,8 +716,8 @@ fn lights_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocati
                 // its lens's image in the wet street (the streak list, sky_streaks.wgsl).
                 continue;
             }
-            // (`--lamp-bounce`: the pools with the shops, last; `--car-lamps`, `--rear-lamps`: the rear lamps' and the signals' lenses with the shops)
-            let late = l.kind == SHOP_KIND || (LT_LAMP_BOUNCE && l.kind == LT_BOUNCE_KIND) || (LT_CAR_LAMPS && l.kind == LT_REAR_KIND) || ((SG_ON || RL_ON) && (l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND));
+            // (`--lamp-bounce`: the pools with the shops, last; `--car-lamps`, `--rear-lamps`, `--car-signals`: rear/signal lights after streetlamps/headlamps)
+            let late = l.kind == SHOP_KIND || (LT_LAMP_BOUNCE && l.kind == LT_BOUNCE_KIND) || (LT_CAR_LAMPS && l.kind == LT_REAR_KIND) || (LT_CAR_SIGNALS && l.kind == 2u) || ((SG_ON || RL_ON) && (l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND));
             if (phases == 2u && late != (phase == 1u)) {
                 continue;
             }

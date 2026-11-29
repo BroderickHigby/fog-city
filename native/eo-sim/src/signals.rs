@@ -12,12 +12,70 @@
 //! `SignalTiming`. Evaluation is a pure function of the simulation clock, so
 //! any thread may ask any junction for its aspect without shared state.
 
+use crate::contract::{IntersectionSignalPlan, TurnArc, TurnConflict};
 use crate::geom::{P2, class_rank, design_speed, js_clamp};
 use crate::standards::SignalTiming;
 
 pub const RED: u8 = 0;
 pub const YELLOW: u8 = 1;
 pub const GREEN: u8 = 2;
+
+/// Vehicle signal head indication evaluated from the single simulation clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VehicleHeadAspect {
+    RedBall,
+    YellowBall,
+    GreenBall,
+    RedArrow,
+    YellowArrow,
+    GreenArrow,
+    FlashingYellowArrow,
+}
+
+impl VehicleHeadAspect {
+    /// True when the indication permits entering the intersection (ball or arrow).
+    #[inline]
+    pub const fn permits_entry(self) -> bool {
+        matches!(
+            self,
+            VehicleHeadAspect::GreenBall
+                | VehicleHeadAspect::GreenArrow
+                | VehicleHeadAspect::FlashingYellowArrow
+        )
+    }
+
+    /// True when the indication is a permissive turn requiring yield to opposing
+    /// traffic and conflicting crosswalk pedestrians.
+    #[inline]
+    pub const fn is_permissive(self) -> bool {
+        matches!(self, VehicleHeadAspect::GreenBall | VehicleHeadAspect::FlashingYellowArrow)
+    }
+
+    /// True when the indication is a protected arrow (conflicting ped heads MUST be steady DON'T WALK).
+    #[inline]
+    pub const fn is_protected_arrow(self) -> bool {
+        matches!(self, VehicleHeadAspect::GreenArrow | VehicleHeadAspect::YellowArrow)
+    }
+}
+
+/// Pedestrian signal head indication evaluated from the single simulation clock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PedHeadAspect {
+    /// Steady DON'T WALK (upraised hand).
+    DontWalk,
+    /// Steady WALK (walking person).
+    Walk,
+    /// Flashing DON'T WALK with remaining countdown seconds (`crosswalk_len_m / walk_speed_mps`).
+    FlashingDontWalk { countdown_s: f64 },
+}
+
+impl PedHeadAspect {
+    /// True while pedestrians are legally inside or starting the crosswalk (`Walk` or `FlashingDontWalk`).
+    #[inline]
+    pub const fn active(self) -> bool {
+        !matches!(self, PedHeadAspect::DontWalk)
+    }
+}
 
 /// One approach of an axis, as the plan's timing reads it.
 #[derive(Clone, Debug)]
@@ -485,6 +543,82 @@ impl SignalJunction {
         let axis = self.axis_crossed_by_bearing(bearing);
         self.axes.get(axis).and_then(|a| a.ped.as_ref()).map(|_| axis)
     }
+
+    /// Synchronized vehicle head indication (ball or arrow) from the same clock.
+    pub fn vehicle_head_at(&self, axis: usize, protected_arrow: bool, seconds: f64) -> VehicleHeadAspect {
+        match (self.aspect_at(axis, seconds), protected_arrow) {
+            (GREEN, true) => VehicleHeadAspect::GreenArrow,
+            (YELLOW, true) => VehicleHeadAspect::YellowArrow,
+            (_, true) => VehicleHeadAspect::RedArrow,
+            (GREEN, false) => VehicleHeadAspect::GreenBall,
+            (YELLOW, false) => VehicleHeadAspect::YellowBall,
+            (_, false) => VehicleHeadAspect::RedBall,
+        }
+    }
+
+    /// Synchronized pedestrian signal head indication (`Walk`, `FlashingDontWalk` with
+    /// remaining countdown seconds, or steady `DontWalk`) from the same clock.
+    pub fn ped_head_at(&self, crossed: usize, seconds: f64) -> PedHeadAspect {
+        if self.degenerate || self.orphan || !(self.cycle_s > 0.0) {
+            return PedHeadAspect::DontWalk;
+        }
+        let Some(ped) = self.axes.get(crossed).and_then(|a| a.ped.as_ref()) else {
+            return PedHeadAspect::DontWalk;
+        };
+        let u = positive_modulo(seconds - self.offset_s, self.cycle_s);
+        let since = positive_modulo(u - ped.walk_start_s, self.cycle_s);
+        if since < ped.walk_s {
+            PedHeadAspect::Walk
+        } else if since < ped.walk_s + ped.clearance_s {
+            PedHeadAspect::FlashingDontWalk {
+                countdown_s: (ped.walk_s + ped.clearance_s - since).max(0.0),
+            }
+        } else {
+            PedHeadAspect::DontWalk
+        }
+    }
+
+    /// Verify zero phase contradictions across the entire signal cycle:
+    /// 1. At most one vehicle axis is GREEN or YELLOW at any instant.
+    /// 2. Whenever a crosswalk shows WALK or FLASHING DON'T WALK, the crossed
+    ///    vehicle axis MUST be RED (including through its pedestrian buffer).
+    pub fn verify_phase_invariants(&self) -> Result<(), String> {
+        if self.orphan || self.degenerate || !(self.cycle_s > 0.0) {
+            return Ok(());
+        }
+        let steps = ((self.cycle_s * 20.0).ceil() as usize).max(20);
+        let mut samples: Vec<f64> = (0..steps).map(|k| self.offset_s + self.cycle_s * (k as f64) / (steps as f64)).collect();
+        for &edge in &self.intervals {
+            samples.push(self.offset_s + edge + 1e-4);
+            samples.push(self.offset_s + edge - 1e-4);
+        }
+        for axis in &self.axes {
+            if let Some(p) = &axis.ped {
+                for &edge in &[p.walk_start_s, p.walk_start_s + p.walk_s, p.clearance_end_s, p.buffer_end_s] {
+                    samples.push(self.offset_s + edge + 1e-4);
+                    samples.push(self.offset_s + edge - 1e-4);
+                }
+            }
+        }
+        for t in samples {
+            let active_axes: Vec<usize> = (0..self.phase_count)
+                .filter(|&a| self.aspect_at(a, t) != RED)
+                .collect();
+            if active_axes.len() > 1 {
+                return Err(format!("conflicting active vehicle axes {active_axes:?} at t={t:.3}s"));
+            }
+            for crossed in 0..self.axes.len() {
+                let ped_head = self.ped_head_at(crossed, t);
+                let rem = self.ped_remaining(crossed, t);
+                if (ped_head.active() || rem > 1e-6) && self.aspect_at(crossed, t) != RED {
+                    return Err(format!(
+                        "pedestrian head {ped_head:?} (rem={rem:.2}s) contradicts non-RED crossed axis {crossed} at t={t:.3}s"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `crossingPedestrianIndication`: 0 dont-walk, 1 buffer, 2 clearance, 3 walk.
@@ -499,5 +633,300 @@ pub fn ped_indication(j: &SignalJunction, crossed: usize, seconds: f64, length_m
         1
     } else {
         0
+    }
+}
+
+/// Evaluate one vehicle movement/lane/arc ID on a creator-bound [`IntersectionSignalPlan`]
+/// from the single simulation clock (including CA MUTCD LPI hold on vehicle ball/permissive turns).
+pub fn evaluate_plan_vehicle(plan: &IntersectionSignalPlan, id: u64, seconds: f64) -> VehicleHeadAspect {
+    if !(plan.cycle_s > 0.0) || plan.phases.is_empty() {
+        return VehicleHeadAspect::GreenBall;
+    }
+    let u = positive_modulo(seconds, plan.cycle_s);
+    let is_protected_anywhere = plan.phases.iter().any(|p| p.protected_turns.contains(&id));
+    let mut cursor = 0.0;
+    for phase in &plan.phases {
+        let phase_len = phase.green_s + phase.yellow_s + phase.all_red_s;
+        if u < cursor + phase_len {
+            let local = u - cursor;
+            let in_protected = phase.protected_turns.contains(&id);
+            let in_permissive = phase.permissive_turns.contains(&id);
+            let in_vehicle = phase.vehicle_movements.contains(&id);
+            if !in_protected && !in_permissive && !in_vehicle {
+                return if is_protected_anywhere {
+                    VehicleHeadAspect::RedArrow
+                } else {
+                    VehicleHeadAspect::RedBall
+                };
+            }
+            // CA MUTCD 4I.06 Leading Pedestrian Interval: hold concurrent vehicle ball / permissive turns
+            // while pedestrians receive their head start.
+            let lpi = if !phase.ped_heads.is_empty() && !in_protected {
+                plan.lpi_s.max(0.0).min(phase.green_s)
+            } else {
+                0.0
+            };
+            if local < lpi {
+                return VehicleHeadAspect::RedBall;
+            }
+            if local < phase.green_s {
+                return if in_protected {
+                    VehicleHeadAspect::GreenArrow
+                } else if in_permissive && !phase.ped_heads.is_empty() {
+                    VehicleHeadAspect::FlashingYellowArrow
+                } else {
+                    VehicleHeadAspect::GreenBall
+                };
+            }
+            if local < phase.green_s + phase.yellow_s {
+                return if in_protected {
+                    VehicleHeadAspect::YellowArrow
+                } else {
+                    VehicleHeadAspect::YellowBall
+                };
+            }
+            return if in_protected {
+                VehicleHeadAspect::RedArrow
+            } else {
+                VehicleHeadAspect::RedBall
+            };
+        }
+        cursor += phase_len;
+    }
+    if is_protected_anywhere {
+        VehicleHeadAspect::RedArrow
+    } else {
+        VehicleHeadAspect::RedBall
+    }
+}
+
+/// Evaluate one pedestrian crosswalk head on a creator-bound [`IntersectionSignalPlan`]
+/// from the single simulation clock (synchronized to both ends of the crosswalk).
+pub fn evaluate_plan_ped(plan: &IntersectionSignalPlan, crosswalk_id: u64, seconds: f64) -> PedHeadAspect {
+    if !(plan.cycle_s > 0.0) || plan.phases.is_empty() {
+        return PedHeadAspect::DontWalk;
+    }
+    let u = positive_modulo(seconds, plan.cycle_s);
+    let mut cursor = 0.0;
+    for phase in &plan.phases {
+        let phase_len = phase.green_s + phase.yellow_s + phase.all_red_s;
+        if u < cursor + phase_len {
+            let local = u - cursor;
+            if let Some(head) = phase.ped_heads.iter().find(|h| h.crosswalk_id == crosswalk_id) {
+                let speed = head.walk_speed_mps.max(0.5);
+                let fdw = (head.crosswalk_len_m / speed).max(head.fdw_s);
+                if local < head.walk_s {
+                    return PedHeadAspect::Walk;
+                }
+                if local < head.walk_s + fdw {
+                    return PedHeadAspect::FlashingDontWalk {
+                        countdown_s: (head.walk_s + fdw - local).max(0.0),
+                    };
+                }
+            }
+            return PedHeadAspect::DontWalk;
+        }
+        cursor += phase_len;
+    }
+    PedHeadAspect::DontWalk
+}
+
+/// Verify zero phase contradictions on a creator-bound [`IntersectionSignalPlan`]:
+/// 1. No two conflicting turn arcs (`TurnConflict`) receive green/yellow concurrently.
+/// 2. No protected arrow (`GreenArrow`/`YellowArrow`) runs while any crosswalk in its
+///    `yields_to_crosswalks` list shows `Walk` or `FlashingDontWalk`.
+/// 3. Every pedestrian head completes `walk + fdw + buffer` within its phase duration.
+pub fn verify_contract_plan(
+    plan: &IntersectionSignalPlan,
+    conflicts: &[TurnConflict],
+    turn_arcs: &[TurnArc],
+) -> Result<(), String> {
+    if !(plan.cycle_s > 0.0) || plan.phases.is_empty() {
+        return Err("signal plan has empty phases or non-positive cycle".into());
+    }
+    for (pi, phase) in plan.phases.iter().enumerate() {
+        let phase_len = phase.green_s + phase.yellow_s + phase.all_red_s;
+        for head in &phase.ped_heads {
+            let speed = head.walk_speed_mps.max(0.5);
+            let min_fdw = head.crosswalk_len_m / speed;
+            if head.fdw_s + 1e-6 < min_fdw {
+                return Err(format!(
+                    "phase {pi} crosswalk {} fdw {:.2}s < crosswalk_len/walk_speed {:.2}s",
+                    head.crosswalk_id, head.fdw_s, min_fdw
+                ));
+            }
+            if head.walk_s + head.fdw_s + head.buffer_s > phase_len + 1e-6 {
+                return Err(format!(
+                    "phase {pi} crosswalk {} ped total {:.2}s exceeds phase length {:.2}s",
+                    head.crosswalk_id,
+                    head.walk_s + head.fdw_s + head.buffer_s,
+                    phase_len
+                ));
+            }
+        }
+    }
+    let steps = ((plan.cycle_s * 10.0).ceil() as usize).max(20);
+    for k in 0..steps {
+        let t = plan.cycle_s * (k as f64) / (steps as f64);
+        for c in conflicts {
+            let a = evaluate_plan_vehicle(plan, c.arc_a, t);
+            let b = evaluate_plan_vehicle(plan, c.arc_b, t);
+            let a_active = !matches!(a, VehicleHeadAspect::RedBall | VehicleHeadAspect::RedArrow);
+            let b_active = !matches!(b, VehicleHeadAspect::RedBall | VehicleHeadAspect::RedArrow);
+            if a_active && b_active {
+                return Err(format!(
+                    "conflicting turn arcs {} ({a:?}) and {} ({b:?}) both active at t={t:.2}s",
+                    c.arc_a, c.arc_b
+                ));
+            }
+        }
+        for arc in turn_arcs {
+            let aspect = evaluate_plan_vehicle(plan, arc.id, t);
+            if aspect.is_protected_arrow() {
+                for &cw in &arc.yields_to_crosswalks {
+                    let ped = evaluate_plan_ped(plan, cw, t);
+                    if ped.active() {
+                        return Err(format!(
+                            "protected arrow arc {} ({aspect:?}) contradicts active crosswalk {} ({ped:?}) at t={t:.2}s",
+                            arc.id, cw
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract::{PedSignalHead, SignalPhase, TurnMovement, VehicleEnvelope};
+    use crate::standards::Standards;
+
+    fn timing() -> SignalTiming {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let standards = Standards::load(&paths).unwrap();
+        SignalTiming::from_standards(&standards).unwrap()
+    }
+
+    #[test]
+    fn signal_junction_has_zero_phase_contradictions_across_full_cycle() {
+        let t = timing();
+        let member = |lane: u32| MemberInput {
+            lane,
+            highway: "secondary".into(),
+            posted_mps: t.prima_facie_mps,
+            recorded_mps: Some(t.prima_facie_mps),
+            stop_offset_m: 12.0,
+            carriageway_half_m: Some(7.0),
+        };
+        let j = SignalJunction::build(
+            &JunctionInput {
+                signal_ids: vec!["s1".into()],
+                centre: [0.0, 0.0],
+                phase_offset: 0.0,
+                orphan: false,
+                axes: vec![
+                    AxisInput { bearing: 0.0, members: vec![member(0), member(1)] },
+                    AxisInput { bearing: std::f64::consts::FRAC_PI_2, members: vec![member(2), member(3)] },
+                ],
+                crossing_m: vec![14.0, 14.0],
+                tile: None,
+            },
+            &t,
+        );
+        j.verify_phase_invariants().unwrap();
+        let ped = j.axes[0].ped.as_ref().unwrap();
+        // Verify WALK -> FDW countdown -> DON'T WALK sequence on axis 0.
+        assert_eq!(j.ped_head_at(0, j.offset_s + ped.walk_start_s + 0.5), PedHeadAspect::Walk);
+        match j.ped_head_at(0, j.offset_s + ped.walk_start_s + ped.walk_s + 1.0) {
+            PedHeadAspect::FlashingDontWalk { countdown_s } => {
+                let expected = ped.crossing_m / t.ped_speed_mps - 1.0;
+                assert!((countdown_s - expected).abs() < 1e-6);
+            }
+            other => panic!("expected FlashingDontWalk, got {other:?}"),
+        }
+        assert_eq!(j.ped_head_at(0, j.offset_s + ped.clearance_end_s + 0.5), PedHeadAspect::DontWalk);
+    }
+
+    #[test]
+    fn contract_signal_plan_synchronizes_lpi_protected_arrows_and_ped_countdown() {
+        let t = timing();
+        let cw_len = 14.0;
+        let fdw = cw_len / t.ped_speed_mps;
+        let walk = t.ped_walk_s;
+        let buf = t.ped_buffer_s;
+        let lpi = t.ped_lpi_s;
+        assert!(lpi >= 3.0 - 1e-6, "CA MUTCD 4I.06 LPI from standards");
+
+        let env = VehicleEnvelope { max_length_m: 12.0, max_width_m: 2.6, max_height_m: 4.1, min_turn_radius_m: 12.0 };
+        let arcs = vec![
+            TurnArc {
+                id: 101, junction_id: 1, from_lane_id: 1, to_lane_id: 2, movement: TurnMovement::Left,
+                points_3d: vec![[0.0, 0.0, 0.0], [10.0, 0.0, -10.0]], envelope: env,
+                yields_to_crosswalks: vec![201],
+            },
+            TurnArc {
+                id: 102, junction_id: 1, from_lane_id: 3, to_lane_id: 4, movement: TurnMovement::Through,
+                points_3d: vec![[0.0, 0.0, 0.0], [0.0, 0.0, -20.0]], envelope: env,
+                yields_to_crosswalks: vec![201],
+            },
+        ];
+        let conflicts = vec![TurnConflict { arc_a: 101, arc_b: 102, point_xz: [0.0, -5.0] }];
+        let p0_green = 10.0;
+        let p0_yel = t.yellow_min_s;
+        let p0_red = t.all_red_min_s;
+        let p1_green = (walk + fdw).max(20.0);
+        let p1_yel = t.yellow_min_s;
+        let p1_red = t.all_red_min_s.max(buf);
+        let plan = IntersectionSignalPlan {
+            junction_id: 1,
+            center_xz: [0.0, 0.0],
+            driving_side: crate::contract::DrivingSide::Right,
+            cycle_s: p0_green + p0_yel + p0_red + p1_green + p1_yel + p1_red,
+            lpi_s: lpi,
+            turn_on_red_allowed: t.turn_on_red_allowed,
+            phases: vec![
+                // Phase 0: protected left arrow 101 (crosswalk 201 is steady DON'T WALK).
+                SignalPhase {
+                    id: 0,
+                    green_s: p0_green, yellow_s: p0_yel, all_red_s: p0_red,
+                    protected_turns: vec![101], permissive_turns: vec![], vehicle_movements: vec![],
+                    ped_heads: vec![],
+                },
+                // Phase 1: through 102 + permissive turn 103 + crosswalk 201 with LPI.
+                SignalPhase {
+                    id: 1,
+                    green_s: p1_green, yellow_s: p1_yel, all_red_s: p1_red,
+                    protected_turns: vec![], permissive_turns: vec![103], vehicle_movements: vec![102],
+                    ped_heads: vec![PedSignalHead {
+                        crosswalk_id: 201, walk_s: walk, fdw_s: fdw, dont_walk_s: p0_green + p0_yel + p0_red,
+                        buffer_s: buf, crosswalk_len_m: cw_len, walk_speed_mps: t.ped_speed_mps,
+                        ends_3d: [[0.0, 0.0, 0.0], [cw_len, 0.0, 0.0]],
+                    }],
+                },
+            ],
+        };
+        verify_contract_plan(&plan, &conflicts, &arcs).unwrap();
+
+        // Protected phase: arrow green, conflicting ped head steady DON'T WALK.
+        assert_eq!(evaluate_plan_vehicle(&plan, 101, 2.0), VehicleHeadAspect::GreenArrow);
+        assert_eq!(evaluate_plan_ped(&plan, 201, 2.0), PedHeadAspect::DontWalk);
+
+        // Phase 1 LPI window: ped has WALK while concurrent vehicles hold RedBall!
+        let p1_start = p0_green + p0_yel + p0_red;
+        assert_eq!(evaluate_plan_ped(&plan, 201, p1_start + 1.0), PedHeadAspect::Walk);
+        assert_eq!(evaluate_plan_vehicle(&plan, 102, p1_start + 1.0), VehicleHeadAspect::RedBall);
+        assert_eq!(evaluate_plan_vehicle(&plan, 103, p1_start + 1.0), VehicleHeadAspect::RedBall);
+
+        // After LPI: through gets GreenBall, permissive turn gets FlashingYellowArrow.
+        assert_eq!(evaluate_plan_vehicle(&plan, 102, p1_start + lpi + 0.5), VehicleHeadAspect::GreenBall);
+        assert_eq!(evaluate_plan_vehicle(&plan, 103, p1_start + lpi + 0.5), VehicleHeadAspect::FlashingYellowArrow);
+
+        // Negative test: injecting a protected arrow during active WALK MUST be caught.
+        let mut bad = plan;
+        bad.phases[1].protected_turns.push(101);
+        assert!(verify_contract_plan(&bad, &conflicts, &arcs).is_err());
     }
 }

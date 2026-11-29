@@ -300,7 +300,7 @@ pub(crate) fn traffic_sections_with_lines(
     plan: &Plan,
     options: &StreetOptions,
     markings: &[Vec<crate::paint::Line>],
-    surface: impl Fn(usize, f64, f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>),
+    surface: impl Fn(usize, f64, f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>, Option<eo_data::sim_source::TrafficRibbon>),
 ) -> Vec<eo_data::sim_source::TrafficSection> {
     use crate::paint::Paint;
     use eo_data::sim_source::{TrafficLane, TrafficPaint, TrafficSection};
@@ -318,12 +318,7 @@ pub(crate) fn traffic_sections_with_lines(
             .map(|lane| TrafficLane { direction: lane.dir, lateral: lane.lateral, width: lane.width })
             .collect();
         let (mark, gap) = crate::paint::broken_line_pattern(&city.segments[entry.road], &entry.highway, options);
-        let mut start = 0;
-        for &index in &entry.pieces {
-            let source = &city.segments[index];
-            // The merge keeps the first point at each seam and appends the
-            // remaining prepared points of the next piece.
-            let end = start + dedupe_points(&source.points).len() - 1;
+        for (source, start, end) in entry.source_pieces(city) {
             if let Some(way) = source.street_id.as_deref().and_then(|id| id.strip_prefix("sf-street-")) {
                 if !source.separated {
                     let (begin, finish) = (entry.cum[start], entry.cum[end]);
@@ -351,7 +346,7 @@ pub(crate) fn traffic_sections_with_lines(
                             });
                         }
                     }
-                    let (surface, carriageway_spans) = surface(ei, begin, finish);
+                    let (surface, carriageway_spans, ribbon) = surface(ei, begin, finish);
                     sections.push(TrafficSection {
                         way: way.into(),
                         points: entry.points[start..=end].to_vec(),
@@ -371,16 +366,25 @@ pub(crate) fn traffic_sections_with_lines(
                         crosses_road: entry.yield_spans.iter().any(|[a, b]| *a < entry.cum[end] && *b > entry.cum[start]),
                         surface,
                         carriageway_spans,
+                        ribbon,
                     });
                 }
             }
-            start = end;
         }
     }
     sections
 }
 
 impl Entry {
+    pub(crate) fn source_pieces<'a>(&'a self, city: &'a StreetCity) -> impl Iterator<Item = (&'a Segment, usize, usize)> {
+        self.pieces.iter().scan(0, |start, &index| {
+            let source = &city.segments[index];
+            // The merge keeps the first point at each seam and appends the
+            // remaining prepared points of the next piece.
+            let end = *start + dedupe_points(&source.points).len() - 1;
+            Some((source, std::mem::replace(start, end), end))
+        })
+    }
     pub fn frame(&self, s: f64, miter: bool) -> Frame {
         frame_at(&self.points, &self.cum, clamp(s, 0.0, self.length), miter)
     }

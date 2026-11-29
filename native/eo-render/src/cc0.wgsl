@@ -1878,6 +1878,9 @@ fn cc0_reset_post() {
     cc0_p_n = vec3<f32>(0.0);
     cc0_p_metal = 0.0;
     cc0_p_plaza = vec4<f32>(0.0);
+// sf:STREETSCAPE_LOOK+
+    ssl_reset_lane();
+// sf:end
 }
 
 // Street decals (cc0_decals.rs): the tile's grid cell under the fragment, each
@@ -1885,6 +1888,9 @@ fn cc0_reset_post() {
 // cracks) change `f` in the JS set's normalised space; the rest (oil, covers,
 // gum, stains) is carried to `cc0_street_post`.
 fn cc0_street_decals(f: ptr<function, StTap>, world: vec3<f32>, cls: u32, dpx: vec3<f32>, dpy: vec3<f32>, mean: vec3<f32>, mean_rough: f32, mean_ao: f32) {
+// sf:STREETSCAPE_LOOK+
+    ssl_reset_lane();
+// sf:end
 // sf:ROAD_WEAR|PAVEMENT_AGE+
     // (`--pavement-age`) past the decals' reach the pavement's age is still read, and nothing else
     let far = length(frame.cam_pos.xyz - world) > CC0_EXTRA_FAR;
@@ -1937,6 +1943,11 @@ fn cc0_street_decals(f: ptr<function, StTap>, world: vec3<f32>, cls: u32, dpx: v
         // Decal-space gradients (metres per pixel along / across).
         let gxa = vec2<f32>(dot(dpx.xz, ax), dot(dpx.xz, px));
         let gya = vec2<f32>(dot(dpy.xz, ax), dot(dpy.xz, px));
+// sf:STREETSCAPE_LOOK+
+        if (asphalt && (kind & 255u) == CC0_DK_LANE) {
+            ssl_note_lane(world, along, across, ax, px, d1.xy, kind, seed);
+        }
+// sf:end
 // sf:ROAD_WEAR|PAVEMENT_AGE+
         if (SF_PAVEMENT_AGE && k8 == CC0_DK_SURFACE) {
             // (`--pavement-age`, street_pbr.wgsl `rw_*`) the pavement's age and condition from the city's survey
@@ -2135,8 +2146,8 @@ fn cc0_street_decals(f: ptr<function, StTap>, world: vec3<f32>, cls: u32, dpx: v
                     cc0_p_rough = vec2<f32>(0.55, max(cc0_p_rough.y, a));
                 }
             } else if (kind == CC0_DK_KERB_PAINT) {
-                // weathering (`--grime`; placed only with it): the kerb's paint, faded and chipped.
-                if ((cls == SC_KERB_FACE || cls == SC_KERB_TOP) && wx_level() != 0u) {
+                // weathering (`--grime` / `--streetscape-look`): the kerb's red daylighting paint, faded and chipped.
+                if ((cls == SC_KERB_FACE || cls == SC_KERB_TOP) && (wx_level() != 0u || SF_STREETSCAPE_LOOK)) {
                     let pc = wx_kerb_paint(world, along, d1.x, seed, length(gxa) + length(gya));
                     cc0_p_alb = vec4<f32>(mix(cc0_p_alb.rgb, pc.rgb, pc.w), max(cc0_p_alb.w, pc.w));
                     cc0_p_rough = vec2<f32>(0.7, max(cc0_p_rough.y, pc.w));

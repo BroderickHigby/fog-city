@@ -33,6 +33,7 @@
 use std::collections::HashMap;
 
 use crate::consts::*;
+use crate::contract::DrivingSideExt;
 use crate::corridor::{Params, idm_accel};
 use crate::geom::{self, Movement, P2, Plan, PlanKind, js_clamp};
 use crate::grid::Grid;
@@ -43,6 +44,9 @@ use crate::signals::{GREEN, RED, YELLOW};
 pub const NO_LINK: u16 = u16::MAX;
 pub const KIND_NAMES: [&str; 4] = ["sedan", "taxi", "truck", "bus"];
 const LOCAL_CORNER_SPEED_MPS: f64 = 4.0;
+/// Dry-asphalt ABS emergency braking limit (m/s^2, ~0.92 g), engaged ONLY when
+/// a sudden pedestrian hazard lies strictly inside service braking distance `v^2 / (2 * DECEL)`.
+const ABS_EMERGENCY_DECEL: f64 = 9.0;
 
 mod stops;
 
@@ -83,9 +87,25 @@ pub struct Car {
     pub travelled: f64,
     pub braking: bool,
     pub turn_side: i8,
+    /// Dual amber hazard flashers active (`FLAG_HAZARDS`).
+    pub hazards: bool,
+    /// White reverse lamps active while backing (`FLAG_REVERSE`).
+    pub reversing: bool,
+    /// Parked engine-off state (`FLAG_PARKED`, suppresses headlamps).
+    pub parked: bool,
+    /// Emergency lightbar strobe active (`FLAG_EMERGENCY_STROBE`).
+    pub emergency_strobe: bool,
+    /// Temporary signed left-normal lateral pull-over / lane-bypass offset (m, 0.0 normally).
+    pub lateral_offset: f64,
+    /// Civilian car actively yielding inside an emergency siren corridor.
+    pub yielding_to_siren: bool,
+    /// Active emergency unit permitted cautious red-light crossing once cross traffic is clear.
+    pub emergency_red_override: bool,
     horn_until: f64,
     horn_ready_at: f64,
     pass_signal_at: Option<f64>,
+    /// Upstream turn intent for 1->2 turn-pocket pre-selection and junction routing.
+    pub intended_movement: Option<Movement>,
     /// Level of detail: stepped every `SIM_TIER_FAR_EVERY` steps with the summed time.
     pub far: bool,
     pub lod_debt: f64,
@@ -184,8 +204,8 @@ pub struct Fleet {
     crossing_hold: Vec<f64>,
     // Per-step route advance allowed by the position of a contacted chassis.
     physical_advance: Vec<f64>,
-    pedestrian_advance: Vec<f64>,
     pass_clear: Vec<bool>,
+    shift_clear: Vec<bool>,
     pass_bounds: Option<[[f64; 2]; 2]>,
     order: Vec<(u64, u32)>,
     grid: Option<Grid>,
@@ -221,6 +241,8 @@ pub struct FleetStats {
     pub late_corners: u64,
     pub hazard_horns: u64,
     pub passes_started: u64,
+    pub pocket_entries: u64,
+    pub merges_completed: u64,
     /// Junction entries from a signalised lane showing red by a car not already past its bar (must stay 0).
     pub red_entries: u64,
     /// Entries on red by a car committed past the bar when the light changed (legal: it entered on yellow).
@@ -242,11 +264,39 @@ pub struct StepCtx<'a> {
     pub landing_clear: &'a dyn Fn(TrafficObstacle) -> bool,
 }
 
-fn presented(kind: u8) -> (f64, f64) {
-    (PRESENTED_LENGTH[kind as usize] as f64, PRESENTED_WIDTH[kind as usize] as f64)
+pub(crate) fn presented(kind: u8) -> (f64, f64) {
+    match u16::from(kind) {
+        0..=3 => (PRESENTED_LENGTH[kind as usize] as f64, PRESENTED_WIDTH[kind as usize] as f64),
+        crate::output::KIND_BICYCLE => (crate::bikes::BICYCLE_PROFILE.length_m, crate::bikes::BICYCLE_PROFILE.width_m),
+        crate::output::KIND_MOTORCYCLE => (crate::bikes::MOTORCYCLE_PROFILE.length_m, crate::bikes::MOTORCYCLE_PROFILE.width_m),
+        crate::output::KIND_POLICE => (PRESENTED_LENGTH[0] as f64, PRESENTED_WIDTH[0] as f64),
+        crate::output::KIND_AMBULANCE | crate::output::KIND_TOW_TRUCK => (PRESENTED_LENGTH[2] as f64, PRESENTED_WIDTH[2] as f64),
+        _ => (PRESENTED_LENGTH[0] as f64, PRESENTED_WIDTH[0] as f64),
+    }
+}
+
+#[inline]
+fn kind_accel(kind: u8) -> f64 {
+    match u16::from(kind) {
+        crate::output::KIND_BICYCLE => crate::bikes::BICYCLE_PROFILE.accel_mps2,
+        crate::output::KIND_MOTORCYCLE => crate::bikes::MOTORCYCLE_PROFILE.accel_mps2,
+        _ => ACCEL,
+    }
+}
+
+#[inline]
+fn kind_decel(kind: u8) -> f64 {
+    match u16::from(kind) {
+        crate::output::KIND_BICYCLE => crate::bikes::BICYCLE_PROFILE.decel_mps2,
+        crate::output::KIND_MOTORCYCLE => crate::bikes::MOTORCYCLE_PROFILE.decel_mps2,
+        _ => DECEL,
+    }
 }
 
 fn model_dimensions(net: &Network, seed: u32, id: u32, kind: u8) -> (f64, f64) {
+    if kind >= 4 {
+        return presented(kind);
+    }
     net.driving_model(seed, id, kind).and_then(|model| model.driving_dimensions())
         .unwrap_or_else(|| presented(kind))
 }
@@ -271,7 +321,7 @@ impl Landing {
     }
 
     fn hold(self, lane: &Lane) -> f64 {
-        let hold = lane.hold[self.kind as usize];
+        let hold = lane.hold_for(self.kind);
         match lane.control {
             ControlKind::MappedStop { stop_offset_m, .. } => hold.max(stop_offset_m + self.len / 2.0),
             _ => hold,
@@ -279,7 +329,7 @@ impl Landing {
     }
 
     pub(crate) fn unfit(self, net: &Network, lane: LaneId, arc: f64, speed: f64) -> bool {
-        if arc < self.len / 2.0 || !net.any_reachable_for(lane, arc, self.len, self.wid) {
+        if arc < self.len / 2.0 || !net.any_reachable_for_kind(lane, arc, u16::from(self.kind), self.len, self.wid) {
             return true;
         }
         let lane = &net.lanes[lane as usize];
@@ -317,18 +367,21 @@ fn curved_person_motion<'a>(
             let from = &net.lanes[car.corner_from as usize];
             (-car.corner_s, MovementPose::new(from, lane, plan, car.len))
         })
-    } else if car.claim_node == lane.end_node {
+    } else {
         lane.links.get(car.next as usize).filter(|link| link.drivable).and_then(|link| {
             let plan = link.plan.as_ref()?;
             let to = &net.lanes[link.to as usize];
             let start = lane.length - plan.entry_setback - car.arc;
+            let short_line = plan.is_measured_short_line();
+            if car.claim_node != lane.end_node && !short_line {
+                return None;
+            }
+            let leaves_ray = short_line && (plan.lateral_step > 1e-6 || plan.theta.abs() > 1e-6);
             // A straight seam can still lead directly into a curved lane.
             (lane.level == to.level && (0.0..reach).contains(&start)
-                && (plan.kind != PlanKind::Line || to.bend_within(plan.exit_arc, reach - start, car.len)))
+                && (plan.kind != PlanKind::Line || leaves_ray || to.bend_within(plan.exit_arc, reach - start, car.len)))
                 .then(|| (start, MovementPose::new(lane, to, plan, car.len)))
         })
-    } else {
-        None
     };
     (corner.is_some() || (!car.cornering() && lane.bend_within(car.arc, reach, car.len)))
         .then(move || move |distance: f64| {
@@ -417,6 +470,56 @@ pub fn cross_corridor_gap(ax: f64, az: f64, ayaw: f64, alen: f64, awid: f64, bx:
     if enter > look { None } else { Some(enter.max(0.0)) }
 }
 
+/// Seamless mid-block straight continuation across an uncontrolled polyline split
+/// (`ControlKind::None`, straight `Through` `PlanKind::Line` seam on the same level).
+fn seamless_through_next<'a>(net: &'a Network, lane: &'a Lane, car: &Car) -> Option<(&'a Lane, f64, f64)> {
+    if car.cornering() || lane.control != ControlKind::None {
+        return None;
+    }
+    let link = if car.next != NO_LINK {
+        lane.links.get(car.next as usize)
+    } else if lane.links.len() == 1 {
+        lane.links.first()
+    } else {
+        None
+    }?;
+    if !link.drivable || link.movement != Movement::Through {
+        return None;
+    }
+    let plan = link.plan.as_ref()?;
+    if plan.kind != PlanKind::Line || plan.arc_len > 1.5 {
+        return None;
+    }
+    let to = net.lanes.get(link.to as usize)?;
+    if !to.alive || to.level != lane.level {
+        return None;
+    }
+    let seam = (lane.length - plan.entry_setback).max(0.0);
+    Some((to, seam, plan.exit_arc))
+}
+
+fn ahead_limit(net: &Network, lane: &Lane, car: &Car, look: f64) -> f64 {
+    let rem = (lane.length - car.arc).max(0.0);
+    if let Some((to, seam, exit_arc)) = seamless_through_next(net, lane, car) {
+        let first = (seam - car.arc).max(0.0);
+        let second = (to.length - exit_arc).max(0.0);
+        look.min(first + second)
+    } else {
+        look.min(rem)
+    }
+}
+
+fn ahead_pose(net: &Network, lane: &Lane, car: &Car, advance: f64) -> (f64, f64, f64) {
+    if let Some((to, seam, exit_arc)) = seamless_through_next(net, lane, car) {
+        let first = (seam - car.arc).max(0.0);
+        if advance > first {
+            let onto = (exit_arc + (advance - first)).clamp(0.0, to.length);
+            return to.vehicle_pose(onto, car.len);
+        }
+    }
+    lane.vehicle_pose((car.arc + advance).clamp(0.0, lane.length), car.len)
+}
+
 /// The gap to a body near a bend. Use the same vehicle
 /// pose as movement, since the ray along the current heading can point into
 /// the other lane even when the driving path curves away from it.
@@ -429,6 +532,29 @@ fn bend_gap(lane: &Lane, car: &Car, other_size: [f64; 2], other_poses: &[(f64, f
     for step in 0..=count {
         let advance = look * step as f64 / count as f64;
         let (x, z, yaw) = lane.vehicle_pose(car.arc + advance, car.len);
+        if other_poses.iter().any(|&(ox, oz, heading)| {
+            let (dx, dz) = (x - ox, z - oz);
+            dx * dx + dz * dz <= reach_squared && geom::obb_penetration(
+                (x, z, yaw, car.len, car.wid), (ox, oz, heading, length, width),
+            ) > 0.0
+        }) {
+            return Some(look * step.saturating_sub(1) as f64 / count as f64);
+        }
+    }
+    None
+}
+
+fn bend_gap_ahead(
+    net: &Network, lane: &Lane, car: &Car, other_size: [f64; 2], other_poses: &[(f64, f64, f64)], look: f64,
+) -> Option<f64> {
+    let look = ahead_limit(net, lane, car, look).max(0.0);
+    let [length, width] = other_size;
+    let reach = (car.len.hypot(car.wid) + length.hypot(width)) / 2.0;
+    let reach_squared = reach * reach;
+    let count = ((look / JUNCTION_SWEEP_STEP_M).ceil() as usize).max(1);
+    for step in 0..=count {
+        let advance = look * step as f64 / count as f64;
+        let (x, z, yaw) = ahead_pose(net, lane, car, advance);
         if other_poses.iter().any(|&(ox, oz, heading)| {
             let (dx, dz) = (x - ox, z - oz);
             dx * dx + dz * dz <= reach_squared && geom::obb_penetration(
@@ -459,8 +585,25 @@ fn adjacent_bend_gap(
     bend_gap(lane, car, [other.len, other.wid], poses, look)
 }
 
+fn adjacent_bend_gap_ahead(
+    net: &Network, lane: &Lane, car: &Car, other_lane: &Lane, other: &Car, body: (f64, f64, f64), look: f64, other_look: f64,
+) -> Option<f64> {
+    const MAX_SAMPLES: usize = (CROSS_LOOK_MAX / JUNCTION_SWEEP_STEP_M) as usize + 2;
+    let travel = ahead_limit(net, other_lane, other, other_look).min(CROSS_LOOK_MAX).max(0.0);
+    let count = (travel / JUNCTION_SWEEP_STEP_M).ceil() as usize;
+    let mut poses = [(0.0, 0.0, 0.0); MAX_SAMPLES];
+    let poses = &mut poses[..=count];
+    poses[0] = body;
+    for (step, pose) in poses.iter_mut().enumerate().skip(1) {
+        let advance = travel * step as f64 / count as f64;
+        *pose = ahead_pose(net, other_lane, other, advance);
+    }
+    bend_gap_ahead(net, lane, car, [other.len, other.wid], poses, look)
+}
+
 struct CornerSurface<'a> {
-    through_exit: Option<&'a Lane>,
+    lanes: [&'a Lane; 2],
+    through_exit: bool,
     plan: &'a Plan,
     ends: [Option<f64>; 2],
     pad: Option<&'a crate::network::JunctionSurface>,
@@ -471,7 +614,8 @@ impl<'a> CornerSurface<'a> {
     fn new(from: &'a Lane, to: &'a Lane, plan: &'a Plan) -> Self {
         let pad = from.junction_to(to);
         Self {
-            through_exit: pad.filter(|_| geom::classify_movement(&from.pts, &to.pts) == Movement::Through).map(|_| to),
+            lanes: [from, to],
+            through_exit: pad.is_some() && geom::classify_movement(&from.pts, &to.pts) == Movement::Through,
             plan,
             ends: [from.surface_at(from.length - plan.entry_setback), to.surface_at(plan.exit_arc)],
             pad,
@@ -488,6 +632,9 @@ impl<'a> CornerSurface<'a> {
     }
 
     fn at(&self, position: P2, fraction: f64) -> Option<f64> {
+        if self.same_level && let Some(y) = self.lanes.iter().find_map(|lane| lane.pavement_height_at(position)) {
+            return Some(y);
+        }
         let fallback = self.fallback(fraction);
         let Some(pad) = self.pad else { return fallback };
         if let Some(y) = pad.height_near(position, fallback.unwrap_or_default()) {
@@ -495,17 +642,19 @@ impl<'a> CornerSurface<'a> {
         }
         let length = self.plan.arc_len;
         let station = fraction * length;
-        if let Some(exit) = self.through_exit {
-            // The straight continuation beyond the pad follows its receiving road.
-            let arc = self.plan.exit_arc - (length - station);
-            if arc >= 0.0 {
-                return exit.surface_at(arc).or(fallback);
-            }
-        }
         let seams = self.plan.junction_grade_seams.get_or_init(|| {
             pad.movement_seams(self.plan, |arc| self.fallback(arc / length).unwrap_or_default())
         });
         let next = seams.partition_point(|knot| knot[0] <= station);
+        if next > 0 && self.through_exit {
+            // Follow the receiving grade once the path has left the pad.
+            // Before reaching it, an offset approach can project to a
+            // positive receiving arc while still on the approach pavement.
+            let arc = self.plan.exit_arc - (length - station);
+            if arc >= 0.0 {
+                return self.lanes[1].surface_at(arc).or(fallback);
+            }
+        }
         let start = next.checked_sub(1).map(|i| seams[i])
             .or_else(|| self.fallback(0.0).map(|y| [0.0, y]));
         let end = seams.get(next).copied()
@@ -613,6 +762,7 @@ impl Fleet {
         self.person_gap.push(f64::INFINITY);
         self.crossing_hold.push(f64::INFINITY);
         self.pass_clear.push(false);
+        self.shift_clear.push(true);
     }
 
     /// `spawnCar(edge, color, random, entityId)`: the JS draw sequence, so a
@@ -634,7 +784,7 @@ impl Fleet {
         for attempt in 0..10 {
             let cand = if attempt == 0 { first } else { lanes[(rng.next_f64() * lanes.len() as f64) as usize] };
             let lane = &net.lanes[cand as usize];
-            if !lane.fits_vehicle(len, wid) {
+            if !lane.allows_vehicle(u16::from(kind), len, wid) {
                 continue;
             }
             let segs = (lane.pts.len().saturating_sub(1)).max(1);
@@ -659,7 +809,7 @@ impl Fleet {
                 // Start a live car wholly on the lane, behind the junction
                 // hold, with a reachable exit and body clearance.
                 arc >= len / 2.0
-                    && lane.length - arc >= lane.hold[kind as usize].max(len / 2.0)
+                    && lane.length - arc >= lane.hold_for(kind).max(len / 2.0)
                     && net.any_reachable_for(cand, arc, len, wid)
                     && !self.slot_occupied(net, cand, arc, (len, wid), None)
             } else {
@@ -704,9 +854,17 @@ impl Fleet {
             travelled: 0.0,
             braking: false,
             turn_side: 0,
+            hazards: false,
+            reversing: false,
+            parked: false,
+            emergency_strobe: false,
+            lateral_offset: 0.0,
+            yielding_to_siren: false,
+            emergency_red_override: false,
             horn_until: 0.0,
             horn_ready_at: 0.0,
             pass_signal_at: None,
+            intended_movement: None,
             far: false,
             lod_debt: 0.0,
         });
@@ -715,6 +873,89 @@ impl Fleet {
         let i = self.cars.len() - 1;
         self.write_pose(net, i);
         true
+    }
+
+    /// Spawn a specific vehicle kind (`0..=8`: sedan..bus, bicycle, motorcycle, police,
+    /// ambulance, tow truck) onto `lane` at `arc`, respecting lane modal role & envelope.
+    pub fn spawn_kind(
+        &mut self,
+        net: &Network,
+        lane: LaneId,
+        arc: f64,
+        speed: f64,
+        kind: u16,
+        seed_int: u32,
+    ) -> Option<usize> {
+        let l = net.lanes.get(lane as usize)?;
+        if !l.alive {
+            return None;
+        }
+        let kind_u8 = kind as u8;
+        let id = self.next_id;
+        let (len, wid) = model_dimensions(net, seed_int, id, kind_u8);
+        if !l.allows_vehicle(kind, len, wid) {
+            return None;
+        }
+        let pace = driver_pace(id, seed_int, DRIVER_PACE_MIN, DRIVER_PACE_SPAN);
+        let base_max = match kind {
+            crate::output::KIND_BICYCLE => l.max_speed.min(crate::bikes::BICYCLE_PROFILE.cruise_mps),
+            crate::output::KIND_MOTORCYCLE => l.max_speed.min(crate::bikes::MOTORCYCLE_PROFILE.cruise_mps),
+            _ => l.max_speed,
+        };
+        let emergency_strobe = matches!(
+            kind,
+            crate::output::KIND_POLICE | crate::output::KIND_AMBULANCE | crate::output::KIND_TOW_TRUCK
+        );
+        self.cars.push(Car {
+            id,
+            kind: kind_u8,
+            len,
+            wid,
+            pace,
+            lane,
+            arc: arc.clamp(0.0, l.length),
+            speed,
+            max_speed: base_max * pace,
+            next: NO_LINK,
+            corner_from: NONE,
+            corner_link: NO_LINK,
+            corner_s: 0.0,
+            corner_replan: None,
+            claim_node: NONE,
+            claim_move: 0,
+            claim_exit: 0.0,
+            claim_stall: 0.0,
+            claim_yield: 0.0,
+            junction_wait: 0.0,
+            stop_released: false,
+            stop_hold: 0.0,
+            stop_arrival: None,
+            terminal_timer: 0.0,
+            gridlock_stall: 0.0,
+            cross_wait: 0.0,
+            person_hold: 0.0,
+            travelled: 0.0,
+            braking: false,
+            turn_side: 0,
+            hazards: false,
+            reversing: false,
+            parked: false,
+            emergency_strobe,
+            lateral_offset: 0.0,
+            yielding_to_siren: false,
+            emergency_red_override: emergency_strobe,
+            horn_until: 0.0,
+            horn_ready_at: 0.0,
+            pass_signal_at: None,
+            intended_movement: None,
+            far: false,
+            lod_debt: 0.0,
+        });
+        self.next_id += 1;
+        self.push_pose_slots();
+        let i = self.cars.len() - 1;
+        self.write_pose(net, i);
+        Some(i)
     }
 
     /// hand car `i` off (to another region): it leaves this fleet with its
@@ -743,6 +984,7 @@ impl Fleet {
         self.person_gap.swap_remove(i);
         self.crossing_hold.swap_remove(i);
         self.pass_clear.swap_remove(i);
+        self.shift_clear.swap_remove(i);
         CarHandoff { car, pose }
     }
 
@@ -772,11 +1014,11 @@ impl Fleet {
 
     pub(crate) fn landing_blocked(&self, net: &Network, lane: LaneId, arc: f64, landing: Landing) -> bool {
         let l = &net.lanes[lane as usize];
-        if !l.fits_vehicle(landing.len, landing.wid) {
+        if !l.allows_vehicle(u16::from(landing.kind), landing.len, landing.wid) {
             return true;
         }
         let has_exits = l.links.iter().any(|k| k.drivable);
-        if has_exits && !net.any_reachable_for(lane, arc, landing.len, landing.wid) {
+        if has_exits && !net.any_reachable_for_kind(lane, arc, u16::from(landing.kind), landing.len, landing.wid) {
             return true;
         }
         if has_exits && arc > l.length - landing.hold(l) {
@@ -812,6 +1054,53 @@ impl Fleet {
             }
             if !shares_surface {
                 continue;
+            }
+            // Reject slots intersecting an active cornering vehicle's remaining
+            // sweep or a vehicle's claimed upcoming junction turn sweep.
+            let check_sweep = |from: &Lane, to: &Lane, plan: &Plan, start_s: f64, olen: f64, owid: f64| -> bool {
+                let rem = (plan.arc_len - start_s).max(0.0);
+                let bound = rem + (geom::hypot(len, wid) + geom::hypot(olen, owid)) * 0.5 + INSERT_MARGIN;
+                if geom::hypot(self.x[j] - x, self.z[j] - z) > bound + (from.length - o.arc).max(0.0) {
+                    return false;
+                }
+                let motion = MovementPose::new(from, to, plan, olen);
+                let count = ((rem / JUNCTION_SWEEP_STEP_M).ceil() as usize).clamp(1, 32);
+                for step in 0..=count {
+                    let s = start_s + rem * step as f64 / count as f64;
+                    let (sx, sz, syaw) = motion.at(s);
+                    if geom::obb_penetration(
+                        (x, z, yaw, len + INSERT_MARGIN, wid + INSERT_MARGIN),
+                        (sx, sz, syaw, olen, owid),
+                    ) > 0.0 {
+                        return true;
+                    }
+                }
+                false
+            };
+            if o.cornering() && !o.passing() {
+                if let Some(plan) = o.corner_plan(net) {
+                    let from = &net.lanes[o.corner_from as usize];
+                    let to = &net.lanes[o.lane as usize];
+                    if check_sweep(from, to, plan, o.corner_s, o.len, o.wid) {
+                        return true;
+                    }
+                }
+            } else if !o.cornering() && o.claim_node != NONE && o.next != NO_LINK {
+                let from = &net.lanes[o.lane as usize];
+                if let Some(link) = from.links.get(o.next as usize)
+                    && let Some(plan) = link.plan.as_ref()
+                {
+                    let to = &net.lanes[link.to as usize];
+                    if check_sweep(from, to, plan, 0.0, o.len, o.wid) {
+                        return true;
+                    }
+                }
+            }
+            if o.lane != lane_id {
+                let spawn_stop = 4.5 * 4.5 / (2.0 * DECEL) + MIN_BUMPER_GAP;
+                if cross_corridor_gap(x, z, yaw, len, wid, self.x[j], self.z[j], self.yaw[j], o.len, o.wid, spawn_stop).is_some() {
+                    return true;
+                }
             }
             let reach = (geom::hypot(len, wid) + geom::hypot(o.len, o.wid)) / 2.0 + INSERT_MARGIN;
             if geom::hypot(self.x[j] - x, self.z[j] - z) > reach {
@@ -861,7 +1150,7 @@ impl Fleet {
 
     fn repair_landing(&self, net: &Network, lane: LaneId, arc: f64, landing: Landing) -> Option<f64> {
         let l = &net.lanes[lane as usize];
-        if !l.fits_vehicle(landing.len, landing.wid) {
+        if !l.allows_vehicle(u16::from(landing.kind), landing.len, landing.wid) {
             return None;
         }
         if !self.landing_blocked(net, lane, arc, landing) {
@@ -933,6 +1222,12 @@ impl Fleet {
         } else {
             lane.vehicle_pose(car.arc.clamp(0.0, lane.length), car.len)
         };
+        let (x, z) = if car.lateral_offset.abs() > 1e-6 && !car.cornering() {
+            let (s, c) = yaw.sin_cos();
+            (x + c * car.lateral_offset, z - s * car.lateral_offset)
+        } else {
+            (x, z)
+        };
         self.x[i] = x;
         self.z[i] = z;
         self.yaw[i] = yaw;
@@ -945,7 +1240,7 @@ impl Fleet {
                 surface.at([x, z], fraction)
             })
         } else {
-            lane.surface_at(car.arc)
+            lane.surface_at_position(car.arc, [x, z])
         };
         self.surface_y[i] = surface.unwrap_or(f64::NAN);
     }
@@ -1020,7 +1315,6 @@ impl Fleet {
     pub fn sense(&mut self, net: &Network, walkers_x: &[f64], walkers_z: &[f64], walker_grid: &Grid, bands: &[Band]) {
         let n = self.cars.len();
         self.physical_advance.clear();
-        self.pedestrian_advance.clear();
         // Lane order (`updateCarSpacing`'s byEdge buckets, sorted by arc).
         self.order.clear();
         for (i, c) in self.cars.iter().enumerate() {
@@ -1030,14 +1324,28 @@ impl Fleet {
         for k in 0..n {
             let i = self.order[k].1 as usize;
             let lane = self.order[k].0 >> 32;
-            match self.order.get(k + 1) {
-                Some(&(key, j)) if key >> 32 == lane => {
-                    let j = j as usize;
+            let mut next_k = k + 1;
+            let mut found = None;
+            while let Some(&(key, j)) = self.order.get(next_k) {
+                if key >> 32 != lane {
+                    break;
+                }
+                let j = j as usize;
+                let lat_sep = (self.cars[j].lateral_offset - self.cars[i].lateral_offset).abs();
+                let need_sep = (self.cars[i].wid + self.cars[j].wid) * 0.5 + 0.25;
+                if lat_sep < need_sep {
+                    found = Some(j);
+                    break;
+                }
+                next_k += 1;
+            }
+            match found {
+                Some(j) => {
                     self.leader_gap[i] = self.cars[j].arc - self.cars[i].arc;
                     self.leader_len[i] = self.cars[j].len;
                     self.leader_speed[i] = self.cars[j].speed;
                 }
-                _ => {
+                None => {
                     self.leader_gap[i] = f64::INFINITY;
                     self.leader_len[i] = 4.0;
                 }
@@ -1072,7 +1380,8 @@ impl Fleet {
         let grid = self.grid.as_ref().unwrap();
         for i in 0..n {
             let c = &self.cars[i];
-            let mut look = cross_lookahead(c.speed.max(0.0));
+            let full_look = cross_lookahead(c.speed.max(0.0));
+            let mut look = full_look;
             if c.cornering() {
                 let arc_len = c.corner_plan(net).map_or(0.5, |p| p.arc_len);
                 look = look.min((arc_len - c.corner_s).max(1.0));
@@ -1090,13 +1399,17 @@ impl Fleet {
             let (fx, fz) = (yaw.sin(), yaw.cos());
             let lane = &net.lanes[c.lane as usize];
             let on_bend = !c.cornering() && lane.bend_within(c.arc, look, c.len);
+            let query_look = if !c.cornering() && seamless_through_next(net, lane, c).is_some() { full_look } else { look };
             let (x0, z0, x1, z1) = if on_bend {
-                let radius = look + (c.len.hypot(c.wid)
+                let radius = query_look + (c.len.hypot(c.wid)
                     + f64::from(PRESENTED_LENGTH[3]).hypot(f64::from(PRESENTED_WIDTH[3]))) / 2.0;
                 (x - radius, z - radius, x + radius, z + radius)
             } else {
-                (x.min(x + fx * look) - 8.0, z.min(z + fz * look) - 8.0,
-                    x.max(x + fx * look) + 8.0, z.max(z + fz * look) + 8.0)
+                // Pad wide enough to see fast perpendicular cross-traffic before
+                // an un-noded crossing enters braking distance.
+                let pad = 18.0_f64;
+                (x.min(x + fx * query_look) - pad, z.min(z + fz * query_look) - pad,
+                    x.max(x + fx * query_look) + pad, z.max(z + fz * query_look) + pad)
             };
             let mut best = f64::INFINITY;
             let cars = &self.cars;
@@ -1145,6 +1458,35 @@ impl Fleet {
                     }
                     return;
                 }
+                // Some paved lane paths cross or graze around sharp bends between
+                // routing nodes (including immediately past an uncontrolled straight
+                // polyline split). Look ahead seamlessly on both paths so the yielding
+                // driver brakes before the conflict while the other body approaches.
+                if !c.cornering() && !o.cornering() && o.speed > STALL_SPEED_MS
+                    && lane.end_node != other_lane.end_node && lane.start_node != other_lane.end_node
+                    && lane.end_node != other_lane.start_node && lane.start_node != other_lane.start_node
+                    && priority_yields(c, o)
+                {
+                    let my_reach = ahead_limit(net, lane, c, query_look);
+                    let other_reach = ahead_limit(net, other_lane, o, other_look);
+                    let (a, b, ay) = ahead_pose(net, lane, c, my_reach);
+                    let (u, v, oy) = ahead_pose(net, other_lane, o, other_reach);
+                    let a_nose = [a + ay.sin() * c.len * 0.5, b + ay.cos() * c.len * 0.5];
+                    let u_nose = [u + oy.sin() * o.len * 0.5, v + oy.cos() * o.len * 0.5];
+                    let paths_cross = geom::segments_cross([x, z], a_nose, [xs[j], zs[j]], u_nose);
+                    let other_on_bend = other_lane.bend_within(o.arc, other_look, o.len);
+                    let pad = (c.len.hypot(c.wid) + o.len.hypot(o.wid)) * 0.5;
+                    let bboxes_near = (on_bend || other_on_bend)
+                        && x.min(a_nose[0]) - pad <= xs[j].max(u_nose[0])
+                        && x.max(a_nose[0]) + pad >= xs[j].min(u_nose[0])
+                        && z.min(a_nose[1]) - pad <= zs[j].max(u_nose[1])
+                        && z.max(a_nose[1]) + pad >= zs[j].min(u_nose[1]);
+                    if (paths_cross || bboxes_near)
+                        && let Some(gap) = adjacent_bend_gap_ahead(net, lane, c, other_lane, o, body, query_look, other_look)
+                    {
+                        best = best.min(gap);
+                    }
+                }
                 let Some(gap) = cross_corridor_gap(x, z, yaw, c.len, c.wid, xs[j], zs[j], yaws[j], o.len, o.wid, look) else {
                     return;
                 };
@@ -1164,12 +1506,18 @@ impl Fleet {
             let c = &self.cars[i];
             let (x, z, yaw) = (self.x[i], self.z[i], self.yaw[i]);
             let (fx, fz) = (yaw.sin(), yaw.cos());
-            let stopping = c.speed * c.speed / (2.0 * PERSON_DECEL) + c.len / 2.0 + PERSON_STOP_MARGIN_M;
+            let stopping = c.speed * c.speed / (2.0 * PERSON_DECEL) + c.speed * 0.35 + c.len / 2.0 + PERSON_STOP_MARGIN_M;
             let reach = stopping.clamp(PERSON_SCAN_MIN_M, PERSON_SCAN_MAX_M);
             let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
             let mut best = f64::INFINITY;
-            // (people walk at grade: a car on a deck or in a tunnel meets none.)
-            let at_grade = self.level[i] == 0;
+            // (people walk at grade: a car on a deck or in a tunnel meets none,
+            // except when descending a ramp directly onto an at-grade street within reach.)
+            let lane = &net.lanes[c.lane as usize];
+            let entering_grade = !c.cornering()
+                && c.next != NO_LINK
+                && lane.length - c.arc <= reach
+                && lane.links.get(c.next as usize).is_some_and(|l| net.lanes[l.to as usize].level == 0);
+            let at_grade = self.level[i] == 0 || entering_grade;
             if at_grade && !walkers_x.is_empty() {
                 let (x0, x1) = (x.min(x + fx * reach) - half, x.max(x + fx * reach) + half);
                 let (z0, z1) = (z.min(z + fz * reach) - half, z.max(z + fz * reach) + half);
@@ -1186,7 +1534,7 @@ impl Fleet {
                 // The pose check already covers the front and rear of the
                 // body. Scan the stopping distance and room for one sample.
                 let sweep = (c.speed * c.speed / (2.0 * PERSON_DECEL)
-                    + PERSON_EMERGENCY_M + JUNCTION_SWEEP_STEP_M).min(reach);
+                    + PERSON_STOP_MARGIN_M + JUNCTION_SWEEP_STEP_M).min(reach);
                 if let Some(pose) = curved_person_motion(net, c, sweep) {
                     let radius = sweep + c.len.hypot(c.wid) / 2.0 + PERSON_CAPSULE_R_M;
                     let mut gap = f64::INFINITY;
@@ -1198,67 +1546,135 @@ impl Fleet {
                         }
                     });
                     if gap.is_finite() {
-                        // Off-axis contact already includes the person's capsule and
-                        // the last clear chassis pose. Use that bound for movement.
-                        self.pedestrian_advance.resize(n, f64::INFINITY);
-                        self.pedestrian_advance[i] = gap;
+                        // Physical braking distance brings the chassis to rest strictly
+                        // before contact without instantaneous displacement clamping.
                         best = best.min(gap + PERSON_STOP_MARGIN_M);
                     }
                 }
             }
             self.person_gap[i] = if best.is_finite() { best.max(0.0) } else { f64::INFINITY };
             // Occupied crosswalks the car's path crosses within the yield lookahead
-            // (`occupiedCrossingHold`): stop with the nose short of the band.
+            // (`occupiedCrossingHold`): covers straight approaches AND permissive turns
+            // (both approaching and while sweeping toward an occupied exit crosswalk).
             let mut hold = f64::INFINITY;
-            if !bands.is_empty() && !c.cornering() && at_grade {
-                let lane = &net.lanes[c.lane as usize];
-                let look = 22.0 + c.len / 2.0;
-                let mut travelled = 0.0;
-                let (sx, sz, _, _, seg) = geom::at_arc(&lane.pts, &lane.cum, c.arc.clamp(0.0, lane.length));
-                let mut prev = [sx, sz];
-                let mut k = seg + 1;
-                let mut on_next = false;
-                loop {
-                    let p = if !on_next && k < lane.pts.len() {
-                        lane.pts[k]
-                    } else {
-                        // Continue onto the chosen next lane's first stretch.
-                        if on_next || c.next == NO_LINK {
-                            break;
-                        }
-                        on_next = true;
-                        match lane.links.get(c.next as usize) {
-                            Some(l) => {
-                                let o = &net.lanes[l.to as usize];
-                                o.pts[o.pts.len().min(2) - 1]
-                            }
-                            None => break,
-                        }
-                    };
-                    let seg_len = geom::hypot(p[0] - prev[0], p[1] - prev[1]);
+            if !bands.is_empty() && at_grade {
+                let check_seg = |a: P2, b: P2, travelled: f64, hold: &mut f64| -> f64 {
+                    let seg_len = geom::hypot(b[0] - a[0], b[1] - a[1]);
+                    if seg_len <= 1e-9 {
+                        return 0.0;
+                    }
                     for band in bands {
-                        if geom::segments_cross(prev, p, band.a, band.b) {
+                        if geom::segments_cross(a, b, band.a, band.b) {
                             let (ax, az) = (band.b[0] - band.a[0], band.b[1] - band.a[1]);
-                            let den = (p[0] - prev[0]) * az - (p[1] - prev[1]) * ax;
+                            let den = (b[0] - a[0]) * az - (b[1] - a[1]) * ax;
                             let t = if den.abs() > 1e-9 {
-                                ((band.a[0] - prev[0]) * az - (band.a[1] - prev[1]) * ax) / den
+                                ((band.a[0] - a[0]) * az - (band.a[1] - a[1]) * ax) / den
                             } else {
                                 0.0
                             };
                             let d = travelled + t.clamp(0.0, 1.0) * seg_len;
-                            hold = hold.min(d - 1.8 - c.len / 2.0);
+                            *hold = hold.min(d - 1.8 - c.len / 2.0);
                         }
                     }
-                    travelled += seg_len;
-                    prev = p;
-                    k += 1;
-                    if travelled > look {
-                        break;
+                    seg_len
+                };
+                if c.cornering() {
+                    if let Some(plan) = c.corner_plan(net) {
+                        let mut prev = [x, z];
+                        let mut travelled = 0.0;
+                        let rem_arc = (plan.arc_len - c.corner_s).max(0.0);
+                        let steps = ((rem_arc / 2.5).ceil() as usize).clamp(1, 8);
+                        for s in 1..=steps {
+                            let d = c.corner_s + rem_arc * (s as f64) / (steps as f64);
+                            let (px, pz, _) = plan.pose_at(d);
+                            travelled += check_seg(prev, [px, pz], travelled, &mut hold);
+                            prev = [px, pz];
+                        }
+                        let exit_lane = &net.lanes[c.lane as usize];
+                        let exit_end = (plan.exit_arc + 10.0).min(exit_lane.length);
+                        if exit_end > plan.exit_arc + 0.1 {
+                            let (ex, ez, ..) = geom::at_arc(&exit_lane.pts, &exit_lane.cum, exit_end);
+                            check_seg(prev, [ex, ez], travelled, &mut hold);
+                        }
+                    }
+                } else {
+                    let lane = &net.lanes[c.lane as usize];
+                    let look = 22.0 + c.len / 2.0;
+                    let mut travelled = 0.0;
+                    let (sx, sz, _, _, seg) = geom::at_arc(&lane.pts, &lane.cum, c.arc.clamp(0.0, lane.length));
+                    let mut prev = [sx, sz];
+                    for &p in lane.pts.iter().skip(seg + 1) {
+                        travelled += check_seg(prev, p, travelled, &mut hold);
+                        prev = p;
+                        if travelled > look {
+                            break;
+                        }
+                    }
+                    if travelled <= look && c.next != NO_LINK {
+                        if let Some(l) = lane.links.get(c.next as usize) {
+                            if let Some(plan) = &l.plan {
+                                let steps = ((plan.arc_len / 3.0).ceil() as usize).clamp(1, 6);
+                                for s in 1..=steps {
+                                    let (px, pz, _) = plan.pose_at(plan.arc_len * (s as f64) / (steps as f64));
+                                    travelled += check_seg(prev, [px, pz], travelled, &mut hold);
+                                    prev = [px, pz];
+                                    if travelled > look {
+                                        break;
+                                    }
+                                }
+                            }
+                            if travelled <= look {
+                                let o = &net.lanes[l.to as usize];
+                                let exit_start = l.plan.as_ref().map_or(0.0, |p| p.exit_arc);
+                                let exit_end = (exit_start + 12.0).min(o.length);
+                                let (ex, ez, ..) = geom::at_arc(&o.pts, &o.cum, exit_end);
+                                check_seg(prev, [ex, ez], travelled, &mut hold);
+                            }
+                        }
                     }
                 }
             }
             self.crossing_hold[i] = hold;
             self.pass_clear[i] = false;
+            self.shift_clear[i] = true;
+            let cur_lane = &net.lanes[c.lane as usize];
+            if !c.cornering() && (!cur_lane.split_pockets.is_empty() || cur_lane.zipper_merge.is_some()) {
+                let target_lane = cur_lane
+                    .zipper_merge
+                    .map(|zm| zm.continuing_lane)
+                    .or_else(|| cur_lane.split_pockets.first().map(|p| p.to_lane));
+                if let Some(tl) = target_lane {
+                    let b = &net.lanes[tl as usize];
+                    let (_, lat) = geom::project_arc(&b.pts, &b.cum, [x, z]);
+                    let lateral = lat.abs().max(cur_lane.width);
+                    let (bx0, bz0, ..) = geom::at_arc(&b.pts, &b.cum, geom::project_arc(&b.pts, &b.cum, [x, z]).0);
+                    let signed = (bx0 - x) * fz - (bz0 - z) * fx;
+                    let side_sign = if signed >= 0.0 { 1.0 } else { -1.0 };
+                    let (px, pz) = (fz * side_sign, -fx * side_sign);
+                    let forward = geom::passing_distance(lateral).max(c.speed * 2.0) + c.len;
+                    let rear = c.len;
+                    let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
+                    let corners = [
+                        [x - fx * rear - px * half, z - fz * rear - pz * half],
+                        [x - fx * rear + px * (lateral + half), z - fz * rear + pz * (lateral + half)],
+                        [x + fx * forward - px * half, z + fz * forward - pz * half],
+                        [x + fx * forward + px * (lateral + half), z + fz * forward + pz * (lateral + half)],
+                    ];
+                    let lo = [corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), corners.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)];
+                    let hi = [corners.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), corners.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)];
+                    let mut safe = true;
+                    walker_grid.query(lo[0], lo[1], hi[0], hi[1], |w| {
+                        let rx = walkers_x[w as usize] - x;
+                        let rz = walkers_z[w as usize] - z;
+                        let fwd = rx * fx + rz * fz;
+                        let toward = rx * px + rz * pz;
+                        if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&toward) {
+                            safe = false;
+                        }
+                    });
+                    self.shift_clear[i] = safe;
+                }
+            }
             let Some(pass) = net.lanes[c.lane as usize].passing else { continue };
             if c.cornering() || c.speed <= STALL_SPEED_MS || !self.leader_gap[i].is_finite() || hold.is_finite() {
                 continue;
@@ -1269,12 +1685,20 @@ impl Fleet {
             let forward = c.max_speed * (p.change_s + p.time_gap_s) + c.len;
             let rear = c.max_speed * p.time_gap_s + c.len;
             let lateral = (a.pts[0][0] - b.pts[0][0]).hypot(a.pts[0][1] - b.pts[0][1]);
+            // Passing-side unit normal: +left in RHT, -left (= right) in LHT, derived geometrically from target lane.
+            let signed_lat = (b.pts[0][0] - a.pts[0][0]) * fz - (b.pts[0][1] - a.pts[0][1]) * fx;
+            let side_sign = if signed_lat.abs() > 1e-6 {
+                signed_lat.signum()
+            } else {
+                net.driving_side.passing_side_sign()
+            };
+            let (px, pz) = (fz * side_sign, -fx * side_sign);
             let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
             let corners = [
-                [x - fx * rear - fz * half, z - fz * rear + fx * half],
-                [x - fx * rear + fz * (lateral + half), z - fz * rear - fx * (lateral + half)],
-                [x + fx * forward - fz * half, z + fz * forward + fx * half],
-                [x + fx * forward + fz * (lateral + half), z + fz * forward - fx * (lateral + half)],
+                [x - fx * rear - px * half, z - fz * rear - pz * half],
+                [x - fx * rear + px * (lateral + half), z - fz * rear + pz * (lateral + half)],
+                [x + fx * forward - px * half, z + fz * forward - pz * half],
+                [x + fx * forward + px * (lateral + half), z + fz * forward + pz * (lateral + half)],
             ];
             let lo = [corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), corners.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)];
             let hi = [corners.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), corners.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)];
@@ -1286,8 +1710,8 @@ impl Fleet {
                 let rx = walkers_x[w as usize] - x;
                 let rz = walkers_z[w as usize] - z;
                 let fwd = rx * fx + rz * fz;
-                let left = rx * fz - rz * fx;
-                if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&left) {
+                let toward_pass = rx * px + rz * pz;
+                if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&toward_pass) {
                     safe = false;
                 }
             });
@@ -1346,8 +1770,6 @@ impl Fleet {
             if person && let Some(pose) = curved_person_motion(net, c, look) {
                 let swept = person_sweep_gap([x, z], obstacle.length.max(obstacle.width) / 2.0, c, look, &pose);
                 if swept.is_finite() {
-                    self.pedestrian_advance.resize(self.cars.len(), f64::INFINITY);
-                    self.pedestrian_advance[i] = self.pedestrian_advance[i].min(swept);
                     self.person_gap[i] = self.person_gap[i].min(swept + PERSON_STOP_MARGIN_M);
                 }
             }
@@ -1605,7 +2027,7 @@ impl Fleet {
             let k = (rng.next_f64() * alive as f64) as usize;
             let cand = (if pool > 0 { scratch[k] as usize } else { k }) as LaneId;
             let lane = &net.lanes[cand as usize];
-            if !lane.alive || !lane.fits_vehicle(landing.len, landing.wid) {
+            if !lane.alive || !lane.allows_vehicle(u16::from(landing.kind), landing.len, landing.wid) {
                 continue;
             }
             let segs = lane.pts.len().saturating_sub(1).max(1);
@@ -1698,7 +2120,7 @@ impl Fleet {
         self.weights.clear();
         let mut any_legal = false;
         for (k, link) in lane.links.iter().enumerate() {
-            if !net.lanes[link.to as usize].fits_vehicle(c.len, c.wid) || !net.link_reachable(c.lane, k, c.arc) {
+            if !net.lanes[link.to as usize].allows_vehicle(u16::from(c.kind), c.len, c.wid) || !net.link_reachable(c.lane, k, c.arc) {
                 continue;
             }
             if link.legal {
@@ -1723,6 +2145,13 @@ impl Fleet {
             })
         });
         let any_open = self.weights.iter().any(|&(k, _)| !net.lanes[lane.links[k as usize].to as usize].terminus);
+        let match_intent = c.intended_movement.filter(|&want| {
+            self.weights.iter().any(|&(k, _)| {
+                let link = &lane.links[k as usize];
+                let to = &net.lanes[link.to as usize];
+                link.movement == want && (!any_legal || link.legal) && (!any_open || !to.terminus)
+            })
+        });
         let mut total = 0.0;
         for w in self.weights.iter_mut() {
             let link = &lane.links[w.0 as usize];
@@ -1732,6 +2161,11 @@ impl Fleet {
             } else {
                 lane.role.route_weight(link.movement)
             };
+            if let Some(want) = match_intent {
+                if link.movement != want {
+                    weight = 0.0;
+                }
+            }
             let ns = to.pts[0];
             if geom::hypot(ns[0] - a[0], ns[1] - a[1]) < 0.5 {
                 weight *= 0.15;
@@ -1773,7 +2207,7 @@ impl Fleet {
         let lane = &net.lanes[c.lane as usize];
         let pass = lane.passing?;
         let to = &net.lanes[pass.to as usize];
-        if !to.alive || !to.fits_vehicle(c.len, c.wid) || to.width < c.wid || lane.width < c.wid
+        if !to.alive || !to.allows_vehicle(u16::from(c.kind), c.len, c.wid) || to.width < c.wid || lane.width < c.wid
             || !to.links.iter().any(|l| l.legal && l.drivable && l.movement == Movement::Through)
         {
             return None;
@@ -1784,7 +2218,7 @@ impl Fleet {
         let duration = distance / c.speed;
         let end = c.arc + distance;
         let buffer = c.len / 2.0 + MIN_BUMPER_GAP;
-        let junction = to.hold[c.kind as usize].max(TURN_SIGNAL_DIST);
+        let junction = to.hold_for(c.kind).max(TURN_SIGNAL_DIST);
         let braking = c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL);
         if c.arc - buffer < pass.span[0] || end + buffer > pass.span[1]
             || to.length - end < junction + braking + buffer
@@ -1837,16 +2271,24 @@ impl Fleet {
             }
             return false;
         };
+        let source = &ctx.net.lanes[self.cars[i].lane as usize];
+        let dest = &ctx.net.lanes[target as usize];
+        let (x, z, dx, dz, _) = geom::at_arc(&source.pts, &source.cum, self.cars[i].arc);
+        let (tx, tz, _, _, _) = geom::at_arc(&dest.pts, &dest.cum, end);
+        let lateral_step = (tx - x) * dz - (tz - z) * dx;
+        let pass_turn_side = if lateral_step.abs() > 1e-6 {
+            if lateral_step > 0.0 { 1 } else { -1 }
+        } else if ctx.net.driving_side.passing_side_sign() > 0.0 {
+            1
+        } else {
+            -1
+        };
         let c = &mut self.cars[i];
         let since = *c.pass_signal_at.get_or_insert(ctx.time);
-        c.turn_side = 1;
+        c.turn_side = pass_turn_side;
         if ctx.time - since < p.change_s / 3.0 {
             return false;
         }
-        let source = &ctx.net.lanes[c.lane as usize];
-        let dest = &ctx.net.lanes[target as usize];
-        let (x, z, dx, dz, _) = geom::at_arc(&source.pts, &source.cum, c.arc);
-        let (tx, tz, _, _, _) = geom::at_arc(&dest.pts, &dest.cum, end);
         let Some(plan) = geom::passing_plan([x, z], [tx, tz], [dx, dz], source.length - c.arc, end) else {
             c.pass_signal_at = None;
             c.turn_side = 0;
@@ -1864,24 +2306,301 @@ impl Fleet {
         true
     }
 
+    /// Check whether a lane-change target lane `target` has a safe longitudinal gap around
+    /// projected station `to_s` for car `i` shifting with speed `c.speed` over `duration`.
+    fn target_lane_gap_clear(
+        &self,
+        net: &Network,
+        i: usize,
+        target: LaneId,
+        to_s: f64,
+        duration: f64,
+        rear_scale: f64,
+    ) -> bool {
+        let c = &self.cars[i];
+        let p = Params::with_time_gap(net.following_time_gap_s.unwrap_or(2.0));
+        for (j, other) in self.cars.iter().enumerate() {
+            if j == i {
+                continue;
+            }
+            let on_target = other.lane == target || (other.passing() && other.corner_from == target);
+            if !on_target {
+                continue;
+            }
+            let other_s = if other.lane == target {
+                other.arc
+            } else {
+                let tl = &net.lanes[target as usize];
+                geom::project_arc(&tl.pts, &tl.cum, [self.x[j], self.z[j]]).0
+            };
+            let delta = other_s - to_s;
+            let half = (c.len + other.len) * 0.5;
+            if delta >= 0.0 {
+                let gap = delta - half;
+                let need = MIN_BUMPER_GAP + c.speed * (p.time_gap_s * 0.4) + (c.speed - other.speed).max(0.0) * duration;
+                if gap < need {
+                    return false;
+                }
+            } else {
+                let gap = -delta - half;
+                let closing = other.speed - c.speed;
+                let need = (MIN_BUMPER_GAP + other.speed * (p.time_gap_s * 0.35) + closing.max(0.0) * duration) * rear_scale;
+                if gap < need || idm_accel(&p, other.speed, other.max_speed, Some((gap, closing))) < -DECEL * 0.9 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// 1->2 lane split / turn-only pocket pre-selection upstream of the solid channelizing line.
+    /// Returns `(shifted_now, optional_mandatory_hold_arc)`.
+    fn try_split_pocket(&mut self, ctx: &StepCtx, i: usize) -> (bool, Option<f64>) {
+        let net = ctx.net;
+        let lane_id = self.cars[i].lane;
+        let lane = &net.lanes[lane_id as usize];
+        if lane.split_pockets.is_empty() || self.cars[i].claim_node != NONE {
+            return (false, None);
+        }
+        let c = &self.cars[i];
+        let mut chosen = None;
+        for &pocket in &lane.split_pockets {
+            if c.arc < pocket.preselect_start_s - TURN_SIGNAL_DIST || c.arc >= pocket.solid_line_s {
+                continue;
+            }
+            let to = &net.lanes[pocket.to_lane as usize];
+            if !to.alive || !to.allows_vehicle(u16::from(c.kind), c.len, c.wid) {
+                continue;
+            }
+            let (wants, mandatory) = match c.intended_movement {
+                Some(want) => {
+                    let ok = pocket.target_role.allows(want)
+                        && (pocket.target_role.is_turn_only()
+                            || !lane.role.allows(want)
+                            || (pocket.target_role == geom::LaneRole::ThroughOnly && want == Movement::Through));
+                    (ok, true)
+                }
+                None => {
+                    if pocket.target_role == geom::LaneRole::BusOnly && u16::from(c.kind) == crate::output::KIND_BUS {
+                        (true, false)
+                    } else if pocket.target_role.is_turn_only()
+                        && to.links.iter().any(|l| l.legal && l.drivable)
+                    {
+                        let h = c.id.wrapping_mul(2_654_435_761) ^ ctx.seed_int ^ pocket.to_lane;
+                        ((h % 100) < 28, false)
+                    } else {
+                        (false, false)
+                    }
+                }
+            };
+            if wants {
+                chosen = Some((pocket, mandatory));
+                break;
+            }
+        }
+        let Some((pocket, mandatory)) = chosen else {
+            return (false, None);
+        };
+        let to = &net.lanes[pocket.to_lane as usize];
+        let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, c.arc);
+        let (to_s, to_lat) = geom::project_arc(&to.pts, &to.cum, [x, z]);
+        let (tx0, tz0, ..) = geom::at_arc(&to.pts, &to.cum, to_s);
+        let lat_step = (tx0 - x) * dz - (tz0 - z) * dx;
+        let turn_side: i8 = if lat_step >= 0.0 { 1 } else { -1 };
+        self.cars[i].turn_side = turn_side;
+        if self.cars[i].arc < pocket.preselect_start_s {
+            return (false, None);
+        }
+        let lateral = to_lat.abs().max(0.5);
+        let min_dist = geom::passing_distance(lateral);
+        let avail = (pocket.solid_line_s - self.cars[i].arc).max(0.0);
+        let hold_arc = (pocket.solid_line_s - min_dist - 0.5).max(pocket.preselect_start_s);
+        if !self.shift_clear[i] {
+            return (false, mandatory.then_some(hold_arc));
+        }
+        let shift_dist = (self.cars[i].speed * 1.5).max(min_dist).min(avail.max(min_dist));
+        let to_end = to_s + shift_dist;
+        let min_clear_end = to.hold_for(self.cars[i].kind).min(to.length * 0.35);
+        if to_end > to.length - min_clear_end - 0.5 {
+            return (false, mandatory.then_some(hold_arc));
+        }
+        let duration = shift_dist / self.cars[i].speed.max(2.0);
+        if !self.target_lane_gap_clear(net, i, pocket.to_lane, to_s, duration, 1.0) {
+            return (false, mandatory.then_some(hold_arc));
+        }
+        let (tx, tz, ..) = geom::at_arc(&to.pts, &to.cum, to_end);
+        let Some(plan) = geom::passing_plan([x, z], [tx, tz], [dx, dz], lane.length - self.cars[i].arc, to_end) else {
+            return (false, mandatory.then_some(hold_arc));
+        };
+        let c = &mut self.cars[i];
+        c.corner_from = c.lane;
+        c.corner_link = NO_LINK;
+        c.corner_s = 0.0;
+        c.arc = to_end - plan.arc_len;
+        c.lane = pocket.to_lane;
+        c.next = NO_LINK;
+        c.corner_replan = Some(Box::new(plan));
+        c.max_speed = c.max_speed.min(to.max_speed * c.pace);
+        c.pass_signal_at = None;
+        self.stats.pocket_entries += 1;
+        (true, None)
+    }
+
+    /// 2->1 lane-drop zipper merge with gap acceptance and hard taper-end hold.
+    /// Returns `(merged_now, optional_taper_end_hold_arc)`.
+    fn try_zipper_merge(&mut self, ctx: &StepCtx, i: usize) -> (bool, Option<f64>) {
+        let net = ctx.net;
+        let lane_id = self.cars[i].lane;
+        let lane = &net.lanes[lane_id as usize];
+        let Some(zm) = lane.zipper_merge else { return (false, None) };
+        let c = &self.cars[i];
+        let base_hold = (zm.merge_end_s - c.len * 0.5 - MIN_BUMPER_GAP).max(zm.merge_start_s);
+        let cont = &net.lanes[zm.continuing_lane as usize];
+        if !cont.alive || !cont.allows_vehicle(u16::from(c.kind), c.len, c.wid) {
+            return (false, Some(base_hold));
+        }
+        let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, c.arc);
+        let (cont_s, cont_lat) = geom::project_arc(&cont.pts, &cont.cum, [x, z]);
+        let lateral = cont_lat.abs().max(0.5);
+        let min_dist = geom::passing_distance(lateral);
+        let taper_hold = base_hold
+            .min(cont.length - min_dist - 1.5)
+            .max(zm.merge_start_s);
+        let (cx0, cz0, ..) = geom::at_arc(&cont.pts, &cont.cum, cont_s);
+        let lat_step = (cx0 - x) * dz - (cz0 - z) * dx;
+        let merge_side: i8 = if lat_step >= 0.0 { 1 } else { -1 };
+        if c.arc >= zm.merge_start_s - TURN_SIGNAL_DIST {
+            self.cars[i].turn_side = merge_side;
+        }
+        if self.cars[i].arc < zm.merge_start_s || !self.shift_clear[i] || self.cars[i].claim_node != NONE {
+            return (false, Some(taper_hold));
+        }
+        let remaining_taper = (zm.merge_end_s - self.cars[i].arc).max(0.0);
+        let shift_dist = (self.cars[i].speed * 1.4).max(min_dist).min(remaining_taper.max(min_dist));
+        let cont_end = (cont_s + shift_dist).min(cont.length - 1.0);
+        if cont_end <= cont_s + 1.0 {
+            return (false, Some(taper_hold));
+        }
+        // Keep dropping-lane leaders ahead clear of the lateral swing.
+        let lead_clear = !self.leader_gap[i].is_finite()
+            || self.leader_gap[i] >= (self.cars[i].len + self.leader_len[i]) * 0.5 + MIN_BUMPER_GAP + 1.5;
+        if !lead_clear {
+            return (false, Some(taper_hold));
+        }
+        let rear_scale = match zm.priority {
+            crate::contract::MergePriority::ZipperAlternate => 0.85,
+            crate::contract::MergePriority::LeftYields => if merge_side < 0 { 1.35 } else { 0.85 },
+            crate::contract::MergePriority::RightYields => if merge_side > 0 { 1.35 } else { 0.85 },
+        };
+        let duration = shift_dist / self.cars[i].speed.max(2.0);
+        if !self.target_lane_gap_clear(net, i, zm.continuing_lane, cont_s, duration, rear_scale) {
+            return (false, Some(taper_hold));
+        }
+        let (tx, tz, ..) = geom::at_arc(&cont.pts, &cont.cum, cont_end);
+        let Some(plan) = geom::passing_plan([x, z], [tx, tz], [dx, dz], lane.length - self.cars[i].arc, cont_end) else {
+            return (false, Some(taper_hold));
+        };
+        let c = &mut self.cars[i];
+        c.corner_from = c.lane;
+        c.corner_link = NO_LINK;
+        c.corner_s = 0.0;
+        c.arc = cont_end - plan.arc_len;
+        c.lane = zm.continuing_lane;
+        c.next = NO_LINK;
+        c.corner_replan = Some(Box::new(plan));
+        c.max_speed = c.max_speed.min(cont.max_speed * c.pace);
+        c.pass_signal_at = None;
+        self.stats.merges_completed += 1;
+        (true, None)
+    }
+
+    /// Zipper-alternation courtesy gap on a continuing lane for a single merging vehicle
+    /// directly ahead in an incoming 2->1 lane drop.
+    fn zipper_yield_gap(&self, net: &Network, i: usize) -> f64 {
+        let c = &self.cars[i];
+        let lane = &net.lanes[c.lane as usize];
+        if lane.incoming_merges.is_empty() {
+            return f64::INFINITY;
+        }
+        let look = cross_lookahead(c.speed).max(26.0) + c.len;
+        let mut best_gap = f64::INFINITY;
+        for &drop_id in &lane.incoming_merges {
+            let drop_lane = &net.lanes[drop_id as usize];
+            let Some(zm) = drop_lane.zipper_merge else { continue };
+            let should_yield = match zm.priority {
+                crate::contract::MergePriority::ZipperAlternate => true,
+                crate::contract::MergePriority::LeftYields => {
+                    // Yield only if continuing lane is on the left (dropping lane on the right, lat < 0).
+                    let (_, lat) = geom::project_arc(&lane.pts, &lane.cum, drop_lane.pts[0]);
+                    lat < 0.0
+                }
+                crate::contract::MergePriority::RightYields => {
+                    // Yield only if continuing lane is on the right (dropping lane on the left, lat > 0).
+                    let (_, lat) = geom::project_arc(&lane.pts, &lane.cum, drop_lane.pts[0]);
+                    lat > 0.0
+                }
+            };
+            if !should_yield {
+                continue;
+            }
+            for (j, other) in self.cars.iter().enumerate() {
+                if j == i || other.lane != drop_id || other.cornering() {
+                    continue;
+                }
+                if other.arc < zm.merge_start_s - 2.0 || other.arc > zm.merge_end_s + 1.0 {
+                    continue;
+                }
+                let (other_s, _) = geom::project_arc(&lane.pts, &lane.cum, [self.x[j], self.z[j]]);
+                let ahead = other_s - c.arc;
+                if ahead <= 0.0 || ahead > look {
+                    continue;
+                }
+                // True 1-for-1 alternation: yield only if no continuing car is already between us and the merger.
+                let another_cont_ahead = self.cars.iter().enumerate().any(|(k, cont_car)| {
+                    k != i && cont_car.lane == c.lane && !cont_car.cornering()
+                        && cont_car.arc > c.arc && cont_car.arc < other_s
+                });
+                if !another_cont_ahead {
+                    let gap = ahead - (c.len + other.len) * 0.5;
+                    best_gap = best_gap.min(gap);
+                }
+            }
+        }
+        best_gap
+    }
+
     fn step_car(&mut self, ctx: &StepCtx, i: usize, dt: f64, rng: &mut Mulberry32) {
         let net = ctx.net;
         if self.cars[i].cornering() {
             self.step_corner(ctx, i, dt);
             return;
         }
-        if self.try_pass(ctx, i) {
+        let (shifted_pocket, pocket_hold_arc) = self.try_split_pocket(ctx, i);
+        if shifted_pocket {
             self.step_corner(ctx, i, dt);
             return;
         }
+        let (merged_zipper, zipper_hold_arc) = self.try_zipper_merge(ctx, i);
+        if merged_zipper {
+            self.step_corner(ctx, i, dt);
+            return;
+        }
+        if pocket_hold_arc.is_none() && zipper_hold_arc.is_none() && self.try_pass(ctx, i) {
+            self.step_corner(ctx, i, dt);
+            return;
+        }
+        let shift_hold_arc = match (pocket_hold_arc, zipper_hold_arc) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let lane_id = self.cars[i].lane;
         let lane = &net.lanes[lane_id as usize];
         let remaining0 = lane.length - self.cars[i].arc;
-        let kind = self.cars[i].kind as usize;
+        let kind = self.cars[i].kind;
         let freeway = geom::freeway(&lane.highway);
 
         // Choose the onward lane early so braking and the turn cap know the manoeuvre.
-        let mut choice_distance = (TURN_SIGNAL_DIST + 2.0).max(lane.hold[kind] + TURN_APPROACH_M);
+        let mut choice_distance = (TURN_SIGNAL_DIST + 2.0).max(lane.hold_for(kind) + TURN_APPROACH_M);
         if freeway {
             let speed = self.cars[i].speed;
             choice_distance += speed * speed / (2.0 * APPROACH_COMFORT_DECEL);
@@ -1892,13 +2611,13 @@ impl Fleet {
             self.cars[i].turn_side =
                 if k != NO_LINK { lane.links[k as usize].plan.as_ref().map_or(0, |p| p.turn_side) } else { 0 };
         }
-        let turn_blocked = self.check_right_turn_approach(net, i, dt);
+        let turn_blocked = self.check_curb_turn_approach(net, i, dt);
         let next = self.cars[i].next;
         let link = if next != NO_LINK { lane.links.get(next as usize) } else { None };
         let plan = link.and_then(|l| l.plan.as_ref());
         // A corner reached late re-plans from where the car stands, so its entry is here.
         let entry_setback = plan.map_or(0.0, |p| if remaining0 < p.entry_setback - 1e-6 { remaining0 } else { p.entry_setback });
-        let terminus = lane.terminus || (next == NO_LINK && remaining0 < 2.0 + self.cars[i].len);
+        let terminus = lane.zipper_merge.is_none() && (lane.terminus || (next == NO_LINK && remaining0 < 2.0 + self.cars[i].len));
 
         let c = &self.cars[i];
         let (len, speed) = (c.len, c.speed);
@@ -1936,13 +2655,13 @@ impl Fleet {
 
         // Signal / stop control.
         let nose = len / 2.0;
-        let (sig, bar_hold, bar_depth) = match lane.control {
-            ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m } => {
+        let (sig, bar_hold, bar_depth, drawn) = match lane.control {
+            ControlKind::Signal { junction, axis, stop_offset_m, bar_depth_m, drawn } => {
                 let a = net.junctions[junction as usize].aspect_at(axis as usize, ctx.time);
-                (Some(a), Some(stop_offset_m + nose), bar_depth_m)
+                (Some(a), Some(stop_offset_m + nose), bar_depth_m, drawn)
             }
-            ControlKind::MappedStop { stop_offset_m, bar_depth_m, .. } => (None, Some(stop_offset_m + nose), bar_depth_m),
-            _ => (None, None, 0.5),
+            ControlKind::MappedStop { stop_offset_m, bar_depth_m, .. } => (None, Some(stop_offset_m + nose), bar_depth_m, false),
+            _ => (None, None, 0.5, false),
         };
         let stop_at = bar_hold.unwrap_or(LEGACY_STOP_LINE + nose);
         let mapped = stops::stop_station(net, c);
@@ -1962,10 +2681,30 @@ impl Fleet {
                 self.stats.stop_sign_stops += 1;
             }
         }
-        let hold_at_line = mapped_hold || ((sig == Some(RED) || sig == Some(YELLOW) || stop_armed) && remaining <= SIGNAL_LOOKAHEAD);
+        // The drawn bar can be well upstream of the junction on a skewed
+        // approach. Include the braking distance to the line in the horizon.
+        let signal_lookahead = if drawn {
+            (stop_at + speed * speed / (2.0 * APPROACH_COMFORT_DECEL) + 2.0).max(SIGNAL_LOOKAHEAD)
+        } else {
+            SIGNAL_LOOKAHEAD
+        };
+        let cautious_emergency_pass = self.cars[i].emergency_red_override
+            && self.cars[i].emergency_strobe
+            && !self.cross_gap[i].is_finite()
+            && !self.person_gap[i].is_finite()
+            && !self.crossing_hold[i].is_finite();
+        let hold_at_line = mapped_hold
+            || (((matches!(sig, Some(RED | YELLOW)) && !cautious_emergency_pass) || stop_armed)
+                && remaining <= signal_lookahead);
+        if cautious_emergency_pass && matches!(sig, Some(RED | YELLOW)) && remaining <= signal_lookahead {
+            target = target.min(5.0);
+        }
+        if self.cars[i].yielding_to_siren {
+            target = 0.0;
+        }
         let node_hold = len / 2.0 + 1.8;
         // `junctionHoldFor(edge, car)`: clear of every movement's swept path through the node.
-        let geometric_hold = if link.is_some() { lane.hold[kind] } else { 0.0 };
+        let geometric_hold = if link.is_some() { lane.hold_for(kind) } else { 0.0 };
         let approach_hold = if link.is_some() {
             mapped.map_or_else(|| geometric_hold.min(bar_hold.unwrap_or(f64::INFINITY)), |station| lane.length - station)
         } else { 0.0 };
@@ -2007,17 +2746,18 @@ impl Fleet {
                     && frontmost
                     && exit_clear
                     && !turn_blocked
+                    && !self.cyclist_curb_turn_conflict(net, i)
                     && (if mapped.is_some() {
                         self.mapped_stop_clear(ctx, i, m)
                     } else {
-                        link.movement != Movement::Left || !self.opposing_traffic(ctx, i, m)
+                        link.movement != net.driving_side.median_turn() || !self.opposing_traffic(ctx, i, m)
                     })
                     && self.box_compatible(net, end_node, m, i);
                 let unowned_stop = approach_hold.max(entry_setback);
                 if ready
                     && remaining
                         <= unowned_stop + (speed * speed / (2.0 * APPROACH_COMFORT_DECEL)).max(2.0) + speed * dt + 0.1
-                    && (link.movement == Movement::Right || self.turn_path_clear(net, i, next as usize))
+                    && (link.movement == net.driving_side.curb_turn() || self.turn_path_clear(net, i, next as usize))
                     && self.swept_claims_clear(net, end_node, m, i)
                 {
                     self.take_claim(i, end_node, m);
@@ -2049,7 +2789,11 @@ impl Fleet {
             let stop_at = stop_at.max(entry_setback);
             let dist = remaining - stop_at;
             if dist >= 0.0 {
-                let stop_speed = (2.0 * DECEL * dist.max(0.0)).sqrt();
+                let stop_speed = if drawn {
+                    (2.0 * APPROACH_COMFORT_DECEL * (dist - 0.35).max(0.0)).sqrt()
+                } else {
+                    (2.0 * DECEL * dist).sqrt()
+                };
                 target = target.min(if dist < 1.4 { stop_speed.min(0.9) } else { stop_speed });
                 if dist <= 0.35 {
                     target = 0.0;
@@ -2072,6 +2816,25 @@ impl Fleet {
             target = target.min((2.0 * DECEL * (remaining - node_hold).max(0.0)).sqrt());
             if remaining <= node_hold + 0.3 {
                 target = 0.0;
+            }
+        }
+        // Mandatory pocket pre-selection or 2->1 zipper-merge taper-end safety hold.
+        if let Some(hold_arc) = shift_hold_arc {
+            let dist = (hold_arc - self.cars[i].arc).max(0.0);
+            if dist <= 0.35 {
+                target = 0.0;
+            } else {
+                target = target.min((2.0 * APPROACH_COMFORT_DECEL * dist).sqrt());
+            }
+        }
+        // Zipper-merge 1-for-1 courtesy gap on continuing lanes.
+        let zipper_gap = self.zipper_yield_gap(net, i);
+        if zipper_gap.is_finite() {
+            if zipper_gap <= FOLLOW_SETTLE_GAP {
+                target = 0.0;
+            } else {
+                let room = zipper_gap - FOLLOW_SETTLE_GAP;
+                target = target.min((2.0 * FOLLOW_DECEL * room).sqrt());
             }
         }
         // Leader, at the settle gap.
@@ -2115,14 +2878,11 @@ impl Fleet {
                 }
             }
         }
-        // People.
+        // People: physical braking-distance perception + safe hold (never creeps on timeout).
         let person_gap = self.person_gap[i];
         if person_gap.is_finite() {
             let clear = person_gap - PERSON_STOP_MARGIN_M;
-            let mut pt = if clear <= 0.0 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
-            if self.cars[i].person_hold > PERSON_HOLD_MAX_S {
-                pt = pt.max(PERSON_CREEP_MS);
-            }
+            let pt = if clear <= 0.0 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
             target = target.min(pt);
             self.cars[i].person_hold = if speed <= 0.05 { self.cars[i].person_hold + dt } else { 0.0 };
         } else {
@@ -2130,12 +2890,19 @@ impl Fleet {
         }
         let crossing_hold = self.crossing_hold[i];
         if crossing_hold.is_finite() && crossing_hold < 22.0 {
-            target = target.min(if crossing_hold <= 0.3 { 0.0 } else { (2.0 * DECEL * crossing_hold).sqrt() });
+            target = target.min(if crossing_hold <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * crossing_hold).sqrt() });
         }
 
-        // Rate limiter.
+        // Rate limiter: bounded strictly by physical braking/acceleration (no teleport stops).
+        // Engage dry-asphalt ABS ONLY when a sudden pedestrian intrusion lies strictly inside
+        // normal service braking distance `v^2 / (2 * base_decel)`.
         let c = &mut self.cars[i];
-        let rate = if target < c.speed { DECEL } else { ACCEL };
+        let base_decel = kind_decel(c.kind);
+        let abs_needed = c.speed > 0.2
+            && person_gap.is_finite()
+            && (person_gap - PERSON_STOP_MARGIN_M).max(0.0) < c.speed * c.speed / (2.0 * base_decel);
+        let decel_limit = if abs_needed { ABS_EMERGENCY_DECEL.max(base_decel) } else { base_decel };
+        let rate = if target < c.speed { decel_limit } else { kind_accel(c.kind) };
         c.speed += js_clamp(target - c.speed, -rate * dt, rate * dt);
         if target <= 0.02 && c.speed < 0.045 {
             c.speed = 0.0;
@@ -2155,12 +2922,15 @@ impl Fleet {
         }
 
         let c = &mut self.cars[i];
-        let mut advance = (c.speed * dt).min(self.pedestrian_advance.get(i).copied().unwrap_or(f64::INFINITY));
-        if advance < c.speed * dt {
-            c.speed = advance / dt;
-            c.braking = true;
+        let mut advance = (c.speed * dt).min(self.physical_advance.get(i).copied().unwrap_or(f64::INFINITY));
+        if let Some(hold_arc) = shift_hold_arc {
+            let max_adv = (hold_arc - c.arc).max(0.0);
+            if advance > max_adv {
+                advance = max_adv;
+                c.speed = c.speed.min(if dt > 0.0 { advance / dt } else { 0.0 });
+                c.braking = true;
+            }
         }
-        advance = advance.min(self.physical_advance.get(i).copied().unwrap_or(f64::INFINITY));
         if let Some(station) = mapped.filter(|_| mapped_hold) {
             let remaining_to_stop = (station - c.arc).max(0.0);
             if advance >= remaining_to_stop {
@@ -2182,13 +2952,6 @@ impl Fleet {
                 c.braking = true;
             }
         }
-        if person_gap.is_finite() {
-            let max_adv = (person_gap - PERSON_EMERGENCY_M).max(0.0);
-            if advance > max_adv {
-                advance = max_adv;
-                c.speed = c.speed.min(if dt > 0.0 { advance / dt } else { 0.0 });
-            }
-        }
         if leader_gap.is_finite() {
             let max_adv = (leader_gap - (len + self.leader_len[i]) / 2.0 - MIN_BUMPER_GAP).max(0.0);
             if advance > max_adv {
@@ -2200,8 +2963,10 @@ impl Fleet {
         if let Some(link) = link {
             if remaining - advance <= entry_setback {
                 if (!hold_at_line || committed) && owned {
-                    let lead = (advance - (remaining - entry_setback).max(0.0)).max(0.0);
-                    if self.turn_path_clear(net, i, next as usize) && self.begin_corner(net, i, link.to, lead)
+                    let to_entry = (remaining - entry_setback).max(0.0);
+                    if !self.cyclist_curb_turn_conflict(net, i)
+                        && self.turn_path_clear(net, i, next as usize)
+                        && self.begin_corner(net, i, link.to, to_entry, advance, dt)
                     {
                         if sig == Some(RED) {
                             if committed {
@@ -2228,19 +2993,97 @@ impl Fleet {
         }
     }
 
-    /// Check the approaching driver's right turn before claiming space.
-    /// If the original turn is blocked, try the curb-side link to the same segment.
-    /// Returns true when the driver must wait.
-    fn check_right_turn_approach(&mut self, net: &Network, i: usize, dt: f64) -> bool {
+    /// Curb-side turn cyclist yielding (CVC §21717 / worldwide equivalent):
+    /// a motor vehicle making a curb-side turn (Right in RHT, Left in LHT) yields to
+    /// approaching or crossing cyclists on adjacent `BikeOnly` lanes (including two-way
+    /// Class IV contraflow cyclists) until the cyclist clears the turn path.
+    fn cyclist_curb_turn_conflict(&self, net: &Network, i: usize) -> bool {
+        let c = &self.cars[i];
+        if crate::bikes::is_bicycle(c.kind) || c.next == NO_LINK {
+            return false;
+        }
+        let lane = &net.lanes[c.lane as usize];
+        let Some(link) = lane.links.get(c.next as usize) else { return false };
+        if link.movement != net.driving_side.curb_turn() {
+            return false;
+        }
+        let remaining = lane.length - c.arc;
+        let car_clear_time = remaining / c.speed.max(2.0) + 3.0;
+        let end_pos = *lane.pts.last().unwrap_or(&net.nodes[lane.end_node as usize].pos);
+        let lane_dir = {
+            let n = lane.pts.len();
+            let (dx, dz) = (lane.pts[n - 1][0] - lane.pts[n - 2][0], lane.pts[n - 1][1] - lane.pts[n - 2][1]);
+            let l = dx.hypot(dz).max(1e-6);
+            [dx / l, dz / l]
+        };
+        for (j, other) in self.cars.iter().enumerate() {
+            if j == i || !crate::bikes::is_bicycle(other.kind) {
+                continue;
+            }
+            let bike_lane = &net.lanes[other.lane as usize];
+            if bike_lane.level != lane.level {
+                continue;
+            }
+            if other.cornering() {
+                let from_lane = &net.lanes[other.corner_from as usize];
+                let d_box = geom::hypot(self.x[j] - end_pos[0], self.z[j] - end_pos[1]);
+                if from_lane.end_node == lane.end_node
+                    || from_lane.segment == lane.segment
+                    || d_box <= lane.width + bike_lane.width + 10.0
+                {
+                    return true;
+                }
+                continue;
+            }
+            if bike_lane.role != geom::LaneRole::BikeOnly {
+                continue;
+            }
+            let bike_end = *bike_lane.pts.last().unwrap_or(&net.nodes[bike_lane.end_node as usize].pos);
+            let bike_dir = {
+                let n = bike_lane.pts.len();
+                let (dx, dz) = (bike_lane.pts[n - 1][0] - bike_lane.pts[n - 2][0], bike_lane.pts[n - 1][1] - bike_lane.pts[n - 2][1]);
+                let l = dx.hypot(dz).max(1e-6);
+                [dx / l, dz / l]
+            };
+            let aligned = lane_dir[0] * bike_dir[0] + lane_dir[1] * bike_dir[1];
+            let end_near = geom::hypot(bike_end[0] - end_pos[0], bike_end[1] - end_pos[1])
+                <= lane.width + bike_lane.width + 6.0;
+            // Same approach (with-flow, matching node OR offset same-corridor/segment bikeway).
+            let with_flow = aligned > 0.5
+                && (bike_lane.end_node == lane.end_node || bike_lane.segment == lane.segment || end_near);
+            // Contraflow two-way bikeway approaching the same intersection.
+            let contraflow = aligned < -0.5
+                && (bike_lane.segment == lane.segment || bike_lane.start_node == lane.end_node || end_near);
+            if with_flow {
+                let bike_rem = (bike_lane.length - other.arc).max(0.0);
+                let conflict_reach = (other.speed.max(3.5) * car_clear_time).max(16.0);
+                if bike_rem <= conflict_reach {
+                    return true;
+                }
+            } else if contraflow {
+                let d_node = geom::hypot(self.x[j] - end_pos[0], self.z[j] - end_pos[1]);
+                if d_node <= 16.0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Check the approaching driver's curb-side turn (Right in RHT, Left in LHT)
+    /// before claiming space. If the original turn is blocked, try a wider outer
+    /// exit lane on the same receiving segment. Returns true when the driver must wait.
+    fn check_curb_turn_approach(&mut self, net: &Network, i: usize, dt: f64) -> bool {
         let c = &self.cars[i];
         let current = c.next as usize;
         let lane = &net.lanes[c.lane as usize];
-        let Some(link) = lane.links.get(current).filter(|l| l.movement == Movement::Right) else { return false };
+        let curb_turn = net.driving_side.curb_turn();
+        let Some(link) = lane.links.get(current).filter(|l| l.movement == curb_turn) else { return false };
         let Some(plan) = &link.plan else { return false };
         let remaining = lane.length - c.arc;
         let hold = match lane.control {
-            ControlKind::Signal { stop_offset_m, .. } => lane.hold[c.kind as usize].min(stop_offset_m + c.len / 2.0),
-            _ => lane.hold[c.kind as usize],
+            ControlKind::Signal { stop_offset_m, .. } => lane.hold_for(c.kind).min(stop_offset_m + c.len / 2.0),
+            _ => lane.hold_for(c.kind),
         };
         let claim_range = hold.max(plan.entry_setback) + (c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL)).max(2.0) + c.speed * dt + 0.1;
         if c.claim_node == lane.end_node || remaining > claim_range
@@ -2251,15 +3094,17 @@ impl Fleet {
         let target = &net.lanes[link.to as usize];
         let [x0, z0] = target.pts[0];
         let [x1, z1] = target.pts[1];
-        let lateral = |to: LaneId| {
+        let side_sign = net.driving_side.sign();
+        // Positive toward the wider/outer side of a curb-side turn (+left in RHT, +right in LHT).
+        let outward = |to: LaneId| {
             let [x, z] = net.lanes[to as usize].pts[0];
-            (x - x0) * (z1 - z0) - (z - z0) * (x1 - x0)
+            ((x - x0) * (z1 - z0) - (z - z0) * (x1 - x0)) * side_sign
         };
         let alternative = lane.links.iter().enumerate().filter(|(_, other)| {
             let out = &net.lanes[other.to as usize];
             other.movement == link.movement && out.segment == target.segment
-                && out.fits_vehicle(c.len, c.wid) && lateral(other.to) > 0.0
-        }).max_by(|(_, a), (_, b)| lateral(a.to).total_cmp(&lateral(b.to)));
+                && out.allows_vehicle(u16::from(c.kind), c.len, c.wid) && outward(other.to) > 0.0
+        }).max_by(|(_, a), (_, b)| outward(a.to).total_cmp(&outward(b.to)));
         if let Some((index, other)) = alternative {
             if link.legal && other.legal && other.drivable
                 && (target.terminus || !net.lanes[other.to as usize].terminus)
@@ -2299,7 +3144,15 @@ impl Fleet {
         let release = (exit.length - plan.exit_arc).clamp(0.0, len / 2.0 + CLAIM_RELEASE_MARGIN_M);
         let total = plan.arc_len + release;
         let query_radius = total + len * 0.5 + f64::from(PRESENTED_LENGTH[3]) + CROSS_LOOK_MIN;
-        let count = ((total / JUNCTION_SWEEP_STEP_M).ceil() as usize).max(1);
+        // A corner of the body moves farther than its centre on a turn.
+        // Use the outer corner's radius to set the sampling density for
+        // the tail swing, especially on long vehicles.
+        let steps_per_metre = if plan.kind == PlanKind::Arc {
+            (1.0 + len.hypot(wid) / (2.0 * plan.radius)) / JUNCTION_SWEEP_STEP_M
+        } else {
+            1.0 / JUNCTION_SWEEP_STEP_M
+        };
+        let count = ((total * steps_per_metre).ceil() as usize).max(1);
         let mut clear = true;
         grid.query(x0 - query_radius, z0 - query_radius, x0 + query_radius, z0 + query_radius, |j| {
             let j = j as usize;
@@ -2331,16 +3184,14 @@ impl Fleet {
         clear
     }
 
-    /// Limit an approach to the start of an adjacent vehicle's reserved sweep.
+    /// Limit an approach to the start of a nearby vehicle's reserved sweep.
     /// As the holder advances, the space behind its tail becomes available again.
     fn reserved_turn_gap(&self, net: &Network, i: usize) -> f64 {
         let c = &self.cars[i];
         let lane = &net.lanes[c.lane as usize];
         let remaining = lane.length - c.arc;
         let look = cross_lookahead(c.speed).min(remaining);
-        if remaining > lane.hold[c.kind as usize] + look {
-            return f64::INFINITY;
-        }
+        let approach_reach = lane.hold_for(c.kind) + look;
         let Some(s) = self.slot(lane.end_node) else { return f64::INFINITY };
         let slot = &self.claims[s];
         let node = &net.nodes[lane.end_node as usize];
@@ -2350,17 +3201,25 @@ impl Fleet {
             let o = &self.cars[j];
             let (from, ix) = node.movements[slot.movement[k] as usize];
             let approach = &net.lanes[from as usize];
-            if from == c.lane || lane.level != approach.level || lane.segment != approach.segment
-                || approach.links[ix as usize].movement != Movement::Right
-                || (!o.cornering() && o.lane != from)
-            {
+            let link = &approach.links[ix as usize];
+            if from == c.lane || link.movement != net.driving_side.curb_turn() || (!o.cornering() && o.lane != from) {
+                continue;
+            }
+            let exit = &net.lanes[link.to as usize];
+            let alongside = lane.level == approach.level && lane.segment == approach.segment && remaining <= approach_reach;
+            // A long body turning into its receiving road can sweep over
+            // that road's opposing approach, even with a distinct lane.
+            let opposite_exit = lane.level == exit.level && lane.segment == exit.segment;
+            if !alongside && !opposite_exit {
                 continue;
             }
             let progress = if o.cornering() { o.corner_s } else { 0.0 };
-            let plan = if o.cornering() { o.corner_plan(net) } else { approach.links[ix as usize].plan.as_ref() };
+            let plan = if o.cornering() { o.corner_plan(net) } else { link.plan.as_ref() };
             let Some(plan) = plan else { continue };
             let (len, wid) = (o.len, o.wid);
-            let exit = &net.lanes[approach.links[ix as usize].to as usize];
+            if !alongside && remaining > approach_reach + plan.exit_arc + len / 2.0 {
+                continue;
+            }
             let motion = MovementPose::new(approach, exit, plan, len);
             let tail = plan.arc_len - progress;
             let n = ((tail / JUNCTION_SWEEP_STEP_M).ceil() as usize).max(1);
@@ -2408,24 +3267,58 @@ impl Fleet {
                 return false;
             }
             let distance = approach.length - c.arc;
-            if distance > approach.hold[c.kind as usize] + TURN_APPROACH_M + c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL) {
+            if distance > approach.hold_for(c.kind) + TURN_APPROACH_M + c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL) {
                 return false;
             }
+            let curb_turn = net.driving_side.curb_turn();
             approach.links.iter().enumerate().any(|(k, l)| {
                 (c.next == NO_LINK || c.next as usize == k)
-                    && l.legal && l.drivable && matches!(l.movement, Movement::Through | Movement::Right)
+                    && l.legal && l.drivable && (l.movement == Movement::Through || l.movement == curb_turn)
                     && net.movement_index(lane.end_node, other, k as u16)
                         .is_some_and(|m| net.movements_conflict(lane.end_node, movement, m))
             })
         })
     }
 
+    /// Bound movement along a straight join and its receiving lane. The next
+    /// junction's controls and reservation are evaluated on the lane step.
+    fn straight_advance(&self, net: &Network, i: usize, to: LaneId, exit: f64, arc: f64, mut advance: f64) -> f64 {
+        let c = &self.cars[i];
+        let lane = &net.lanes[to as usize];
+        if arc + advance > exit {
+            let nose = c.len / 2.0;
+            let control_hold = match lane.control {
+                ControlKind::Signal { .. } | ControlKind::MappedStop { .. } | ControlKind::Stop { enforced: true, .. } => {
+                    net.stop_offset(to) + nose
+                }
+                _ => 0.0,
+            };
+            let hold = if lane.terminus { nose + 1.8 } else { lane.hold_for(c.kind) };
+            let setback = lane.links.iter().filter(|link| link.drivable).filter_map(|link| link.plan.as_ref())
+                .fold(hold.max(control_hold), |setback, plan| setback.max(plan.entry_setback));
+            let limit = (lane.length - setback).clamp(exit, lane.length);
+            advance = advance.min((limit - arc).max(0.0));
+        }
+        let start = self.order.partition_point(|e| (e.0 >> 32) < to as u64);
+        for &(key, j) in &self.order[start..] {
+            if key >> 32 != to as u64 {
+                break;
+            }
+            let other = &self.cars[j as usize];
+            if j as usize != i && other.lane == to && other.arc >= arc {
+                let room = other.arc - arc - (c.len + other.len) / 2.0 - MIN_BUMPER_GAP;
+                advance = advance.min(room.max(0.0));
+            }
+        }
+        advance
+    }
+
     /// `beginCorner`: commit to the movement. A corner reached past its
     /// memoised entry is re-planned from where the car stands
     /// (`cornerFilletAt`); one that cannot be re-planned is refused.
-    fn begin_corner(&mut self, net: &Network, i: usize, to: LaneId, lead: f64) -> bool {
+    fn begin_corner(&mut self, net: &Network, i: usize, to: LaneId, to_entry: f64, advance: f64, dt: f64) -> bool {
         let c = &self.cars[i];
-        if !net.lanes[to as usize].fits_vehicle(c.len, c.wid) {
+        if !net.lanes[to as usize].allows_vehicle(u16::from(c.kind), c.len, c.wid) {
             return false;
         }
         let from = c.lane;
@@ -2443,17 +3336,23 @@ impl Fleet {
         if replan.is_some() {
             self.stats.late_corners += 1;
         }
+        let plan = replan.as_deref().or(memo);
+        let (arc_len, exit, kind) = plan.map_or((0.5, 0.0, PlanKind::Line), |p| (p.arc_len, p.exit_arc, p.kind));
+        let measured = plan.is_some_and(Plan::is_measured_short_line);
+        let lead = (advance - to_entry).max(0.0);
+        let progress = if measured {
+            self.straight_advance(net, i, to, exit, exit - arc_len, lead)
+        } else if arc_len == 0.0 {
+            lead
+        } else {
+            lead.min(arc_len)
+        };
         let c = &mut self.cars[i];
         c.corner_replan = replan;
-        let (arc_len, exit, kind) = c
-            .corner_replan
-            .as_deref()
-            .or(memo)
-            .map_or((0.5, 0.0, PlanKind::Line), |p| (p.arc_len, p.exit_arc, p.kind));
         c.claim_exit = exit;
         c.corner_from = from;
         c.corner_link = link_index;
-        c.corner_s = if arc_len == 0.0 { lead } else { lead.min(arc_len) };
+        c.corner_s = progress;
         c.lane = to;
         c.arc = exit - (arc_len - c.corner_s);
         c.next = NO_LINK;
@@ -2461,8 +3360,17 @@ impl Fleet {
         c.stop_released = false;
         c.stop_hold = 0.0;
         c.stop_arrival = None;
-        c.travelled += lead;
-        if kind == PlanKind::Line && arc_len <= lead {
+        if measured {
+            let moved = to_entry + progress;
+            c.travelled += moved;
+            if progress < lead {
+                c.speed = c.speed.min(moved / dt);
+                c.braking = true;
+            }
+        } else {
+            c.travelled += lead;
+        }
+        if kind == PlanKind::Line && arc_len <= progress {
             self.finish_corner(net, i);
         }
         true
@@ -2470,6 +3378,7 @@ impl Fleet {
 
     fn finish_corner(&mut self, net: &Network, i: usize) {
         let c = &self.cars[i];
+        let was_passing = c.passing();
         let (arc_len, exit) = c.corner_plan(net).map_or((0.5, 0.0), |p| (p.arc_len, p.exit_arc));
         let c = &mut self.cars[i];
         c.arc = (exit + (c.corner_s - arc_len).max(0.0)).min(net.lanes[c.lane as usize].length);
@@ -2478,6 +3387,9 @@ impl Fleet {
         c.corner_s = 0.0;
         c.corner_replan = None;
         c.turn_side = 0;
+        if !was_passing {
+            c.intended_movement = None;
+        }
     }
 
     fn step_corner(&mut self, ctx: &StepCtx, i: usize, dt: f64) {
@@ -2532,27 +3444,44 @@ impl Fleet {
             }
         }
         let pg = self.person_gap[i];
+        let base_decel = kind_decel(c.kind);
         if pg.is_finite() {
-            let clear = pg - PERSON_STOP_MARGIN_M;
-            let t = if clear <= 0.0 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
+            let clear = (pg - PERSON_STOP_MARGIN_M).max(0.0);
+            let t = if clear <= 0.05 { 0.0 } else { (2.0 * PERSON_DECEL * clear).sqrt() };
+            let decel = if speed > 0.2 && clear < speed * speed / (2.0 * base_decel) {
+                ABS_EMERGENCY_DECEL.max(base_decel)
+            } else {
+                base_decel
+            };
             if t < speed {
-                speed = t.max(speed - DECEL * dt);
+                speed = t.max(speed - decel * dt);
             }
             if t <= 0.02 && speed < 0.06 {
                 speed = 0.0;
             }
         }
-        let pedestrian_advance = self.pedestrian_advance.get(i).copied().unwrap_or(f64::INFINITY);
-        if pedestrian_advance < speed * dt {
-            speed = pedestrian_advance / dt;
+        // Permissive-turn exit crosswalk yielding during a corner sweep.
+        let ch = self.crossing_hold[i];
+        if !passing && ch.is_finite() && ch < 20.0 {
+            let t = if ch <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * ch).sqrt() };
+            if t < speed {
+                speed = t.max(speed - base_decel * dt);
+            }
+            if t <= 0.02 && speed < 0.06 {
+                speed = 0.0;
+            }
         }
         let mut advance = (speed * dt).min(self.physical_advance.get(i).copied().unwrap_or(f64::INFINITY));
         if passing {
             advance = advance.min((lg - (c.len + self.leader_len[i]) / 2.0 - MIN_BUMPER_GAP).max(0.0));
         }
-        if pg.is_finite() {
-            let room = (pg - PERSON_EMERGENCY_M).max(0.0);
-            advance = advance.min(room);
+        if c.corner_plan(net).is_some_and(Plan::is_measured_short_line) {
+            let room = (lg - (c.len + self.leader_len[i]) / 2.0 - MIN_BUMPER_GAP).max(0.0);
+            let clear = self.straight_advance(net, i, c.lane, exit, c.arc, advance.min(room));
+            if clear < advance {
+                advance = clear;
+                speed = speed.min(advance / dt);
+            }
         }
         let c = &mut self.cars[i];
         c.braking = speed < 0.05 || speed < c.speed;
@@ -2642,6 +3571,10 @@ fn yields_to(c: &Car, o: &Car) -> bool {
     if c.speed <= 0.5 && o.speed > 0.5 {
         return false;
     }
+    priority_yields(c, o)
+}
+
+fn priority_yields(c: &Car, o: &Car) -> bool {
     let mine = (c.claim_node != NONE) as i32;
     let theirs = (o.claim_node != NONE) as i32;
     if mine != theirs {

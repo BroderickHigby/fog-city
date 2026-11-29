@@ -66,6 +66,29 @@ impl Standards {
             .ok_or_else(|| anyhow!("California street standard \"{id}\" [{key}] has no verified metric value"))
     }
 
+    /// `caMetric(id, key)` for a `[min, max]` range array.
+    pub fn metric_key_range(&self, id: &str, key: &str) -> Result<[f64; 2]> {
+        let arr = self
+            .metric
+            .get(id)
+            .and_then(|v| v.get(key))
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| anyhow!("California street standard \"{id}\" [{key}] is not a range"))?;
+        match (arr.first().and_then(|x| x.as_f64()), arr.get(1).and_then(|x| x.as_f64())) {
+            (Some(a), Some(b)) => Ok([a, b]),
+            _ => Err(anyhow!("California street standard \"{id}\" [{key}] is not a numeric range")),
+        }
+    }
+
+    /// `caMetric(id, key)` for a verified boolean policy flag.
+    pub fn metric_key_bool(&self, id: &str, key: &str) -> Result<bool> {
+        self.metric
+            .get(id)
+            .and_then(|v| v.get(key))
+            .and_then(|v| v.as_bool())
+            .ok_or_else(|| anyhow!("California street standard \"{id}\" [{key}] has no verified boolean value"))
+    }
+
     /// The keys of an object-valued entry, in file order.
     pub fn metric_table(&self, id: &str) -> Result<Vec<(String, f64)>> {
         let obj = self
@@ -96,6 +119,10 @@ pub struct SignalTiming {
     pub ped_total_speed_mps: f64,
     pub ped_total_start_behind_m: f64,
     pub ped_buffer_s: f64,
+    /// CA MUTCD 4I.06 Leading Pedestrian Interval (`ped-leading-interval`).
+    pub ped_lpi_s: f64,
+    /// CA CVC §21453(b) right-turn-on-red policy (`turn-on-red-after-stop`).
+    pub turn_on_red_allowed: bool,
     /// Table 4D-102(CA): ascending (mph, open "+" row, seconds).
     pub yellow_by_posted: Vec<(f64, bool, f64)>,
     /// CVC 22352 prima facie business/residence speed, m/s.
@@ -132,6 +159,8 @@ impl SignalTiming {
             ped_total_speed_mps: s.metric_key("ped-total-crossing-walking-speed", "speed")?,
             ped_total_start_behind_m: s.metric_key("ped-total-crossing-walking-speed", "startBehindCurb")?,
             ped_buffer_s: s.metric("ped-buffer-interval")?,
+            ped_lpi_s: s.metric("ped-leading-interval")?,
+            turn_on_red_allowed: s.metric_key_bool("turn-on-red-after-stop", "right")?,
             yellow_by_posted,
             prima_facie_mps: s.metric("speed-prima-facie-business-residence")?,
             green_min_s: 6.0,
@@ -211,6 +240,34 @@ pub struct StreetDims {
     pub following_time_gap_s: f64,
     /// Enough vertical clearance to keep two traffic streams independent.
     pub surface_clearance_m: f64,
+    /// Maximum legal vehicle width (`vehicle-width-max`).
+    pub vehicle_width_max_m: f64,
+    /// Turn-bay and lane-reduction taper standards (`left-turn-bay-taper-urban`,
+    /// `left-turn-storage-min-unsignalized`, `lane-reduction-taper`).
+    pub turn_bay_taper_m: f64,
+    pub turn_bay_storage_min_m: f64,
+    pub lane_drop_taper_min_urban_m: f64,
+    pub lane_drop_low_speed_divisor: f64,
+    pub lane_drop_high_speed_from_mps: f64,
+    pub lane_drop_high_speed_factor: f64,
+    /// On-street & off-street parking stall standards (`parking-stall-desirable-size`,
+    /// `parking-space-marking-layout`, `parking-stall-off-street-sf`).
+    pub parallel_stall_width_m: f64,
+    pub parallel_stall_length_m: f64,
+    pub parallel_stall_min_length_m: f64,
+    pub off_street_stall_width_m: f64,
+    pub off_street_stall_length_m: f64,
+    pub off_street_compact_width_m: f64,
+    pub off_street_compact_length_m: f64,
+    /// Shoulder width for emergency pull-over clearance (`shoulder-width-conventional-highway`).
+    pub shoulder_right_m: f64,
+    pub shoulder_left_m: f64,
+    /// Sourced bicycle lane widths (`bike-lane-class-ii-*`, `bike-lane-class-iv-*`,
+    /// `bike-lane-dashed-before-intersection`).
+    pub bike_lane_min_m: f64,
+    pub bike_lane_adjacent_parking_m: f64,
+    pub bike_lane_class_iv_m: f64,
+    pub bike_lane_dashed_min_m: f64,
 }
 
 impl StreetDims {
@@ -230,7 +287,38 @@ impl StreetDims {
             limit_line_width_m: s.metric_key("limit-line-width", "max")?,
             following_time_gap_s: s.metric("following-time-gap")?,
             surface_clearance_m: s.metric("structure-vertical-clearance-local")?,
+            vehicle_width_max_m: s.metric("vehicle-width-max")?,
+            turn_bay_taper_m: s.metric_key("left-turn-bay-taper-urban", "restricted")?,
+            turn_bay_storage_min_m: s.metric("left-turn-storage-min-unsignalized")?,
+            lane_drop_taper_min_urban_m: s.metric_key("lane-reduction-taper", "minUrban")?,
+            lane_drop_low_speed_divisor: s.metric_key("lane-reduction-taper", "lowSpeedDivisor")?,
+            lane_drop_high_speed_from_mps: s.metric_key("lane-reduction-taper", "highSpeedFrom")?,
+            lane_drop_high_speed_factor: s.metric_key("lane-reduction-taper", "highSpeedFactor")?,
+            parallel_stall_width_m: s.metric_key("parking-stall-desirable-size", "width")?,
+            parallel_stall_length_m: s.metric_key("parking-stall-desirable-size", "length")?,
+            parallel_stall_min_length_m: s.metric_key("parking-stall-desirable-size", "minLength")?,
+            off_street_stall_width_m: s.metric_key("parking-stall-off-street-sf", "width")?,
+            off_street_stall_length_m: s.metric_key("parking-stall-off-street-sf", "length")?,
+            off_street_compact_width_m: s.metric_key("parking-stall-off-street-sf", "compactWidth")?,
+            off_street_compact_length_m: s.metric_key("parking-stall-off-street-sf", "compactLength")?,
+            shoulder_right_m: s.metric_key("shoulder-width-conventional-highway", "right")?,
+            shoulder_left_m: s.metric_key("shoulder-width-conventional-highway", "leftCurbedMedianUrbanLe45")?,
+            bike_lane_min_m: s.metric("bike-lane-class-ii-width-min")?,
+            bike_lane_adjacent_parking_m: s.metric("bike-lane-class-ii-width-adjacent-parking")?,
+            bike_lane_class_iv_m: s.metric_key("bike-lane-class-iv-one-way-width", "preferred")?,
+            bike_lane_dashed_min_m: s.metric_key("bike-lane-dashed-before-intersection", "min")?,
         })
+    }
+
+    /// CA MUTCD 3B.09 / HDM lane-reduction taper length for a lateral shift `w_m`
+    /// at posted speed `speed_mps`.
+    pub fn lane_drop_taper_m(&self, width_m: f64, speed_mps: f64) -> f64 {
+        let computed = if speed_mps >= self.lane_drop_high_speed_from_mps {
+            width_m * speed_mps * self.lane_drop_high_speed_factor
+        } else {
+            width_m * speed_mps * speed_mps / self.lane_drop_low_speed_divisor
+        };
+        computed.max(self.lane_drop_taper_min_urban_m)
     }
 
     /// `ceilToCm` in sf-data.js.

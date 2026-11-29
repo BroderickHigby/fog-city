@@ -66,6 +66,89 @@ fn is_deck(c: StructureClass) -> bool {
     c == StructureClass::DeckSurface
 }
 
+#[test]
+fn a_banked_girder_stays_under_the_pavement_at_a_join() {
+    let world = meshed(&curved_deck(), vec![], StructureOptions::default());
+    let chain = built(&world, "2001");
+    let mut sweep = world.tiles.sweeps[chain.id as usize].as_ref().unwrap().clone();
+    let dims = world.tiles.dims.as_ref().unwrap();
+    let mut row = sweep.st[0];
+    row.x = 0.0;
+    row.y = 20.0;
+    row.ox = 1.0;
+    row.oz = 0.0;
+    row.fill = false;
+    row.bank = 0.2;
+    row.crown = [0.0; 2];
+    row.barrier = [true, false];
+    row.merge_inside = [false, true];
+    row.clip = [-row.half, row.half];
+    row.meet = [f64::NAN; 2];
+    sweep.st = [0.0, 4.0].map(|s| crate::sweep::Station { s, z: s, ..row }).to_vec();
+    let mut mesh = crate::mesh::Builder::default();
+    crate::mesh::run(&mut mesh, &sweep, chain, &[0, 1], 0, dims, false);
+    let asphalt = tris_of(&mesh.m, &is_deck);
+    let concrete = tris_of(&mesh.m, &|class| class == StructureClass::Concrete);
+    for step in 1..=10 {
+        let x = -row.half + f64::from(step) * row.half / 10.0;
+        let paved = ray_down(&asphalt, x, 2.0).unwrap();
+        assert!(ray_down(&concrete, x, 2.0).is_some_and(|top| top < paved), "concrete crosses the bank at {x}");
+    }
+}
+
+#[test]
+fn distant_deck_retains_bends_crossfall_and_soffit_changes() {
+    let w = meshed(&curved_deck(), vec![], StructureOptions::default());
+    let deck = built(&w, "2001");
+    let mut sweep = w.tiles.sweeps[deck.id as usize].as_ref().unwrap().clone();
+    let mut row = sweep.st[0];
+    row.crown = [0.0; 2];
+    row.meet = [f64::NAN; 2];
+    row.bank = 0.0;
+    row.fill = false;
+    row.y = 20.0;
+    row.x = 0.0;
+    row.ox = 1.0;
+    row.oz = 0.0;
+    sweep.st = (0..9).map(|i| {
+        let s = i as f64 * 4.0;
+        crate::sweep::Station { s, z: s, ..row }
+    }).collect();
+    assert_eq!(sweep.align_far_stations(&[0, 4]), [0, 4]);
+    sweep.st[2].x += 0.45;
+    assert!(sweep.align_far_stations(&[0, 4]).contains(&2));
+    sweep.st[2].x = 0.0;
+    sweep.st[2].bank = 0.30 / row.half;
+    assert!(sweep.align_far_stations(&[0, 4]).contains(&2));
+    sweep.st[2].bank = 0.0;
+    assert_eq!(sweep.align_far_stations(&[0, 8]), [0, 8]);
+    sweep.st[4].depth += 0.45;
+    assert!(sweep.align_far_stations(&[0, 8]).contains(&4));
+}
+
+#[test]
+fn type_60m_barrier_supports_the_width_of_the_lamp_foot() {
+    let mut segments = vec![];
+    way(&mut segments, "9001", "motorway_link", 14.0, 0.0, [0.0, -200.0], [0.0, 200.0], true);
+    let c = case(segments, &[("9001", 1, true, false)], &flat);
+    let w = meshed(&c, vec![], StructureOptions::default());
+    let chain = built(&w, "9001");
+    let concrete = all_tris(&w, 0, &|class| class == StructureClass::Concrete);
+    let seats = w.barrier_at(chain.id, chain.length() / 2.0);
+    let width = standards().metric("concrete-barrier-type-60m-base-width").unwrap();
+    let height = standards().metric("concrete-barrier-type-60m-height").unwrap();
+    let top_half = (width - height * crate::section::BARRIER_FACE_DEG.to_radians().tan()) / 2.0;
+    assert_eq!(seats.len(), 2);
+    for seat in seats {
+        for shoulder in [-0.98, 0.0, 0.98] {
+            let x = seat.x + shoulder * top_half * seat.inward[0];
+            let z = seat.z + shoulder * top_half * seat.inward[1];
+            let surface = ray_down(&concrete, x, z).expect("lamp foot hangs past the cap");
+            assert!((surface - seat.top_y).abs() < 0.002, "cap at {surface} vs seat at {}", seat.top_y);
+        }
+    }
+}
+
 /// A deck along a quarter circle of radius 150 m (24 pieces), at grade
 /// beyond both ends, over a street crossing it.
 fn curved_deck() -> Case {

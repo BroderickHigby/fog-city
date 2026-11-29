@@ -472,7 +472,7 @@ fn place_lanes(out: &mut Vec<Decal>, world: &StreetWorld, ei: usize, run: u32, l
         return;
     }
     let kept = |i: usize| g.keep.get(i).copied().unwrap_or(true);
-    let (wear, age_on) = (road_wear(), pavement_age());
+    let (wear, age_on) = (road_wear() || crate::street::streetscape_look(), pavement_age());
     let mut s0 = 0usize;
     while s0 + 1 < n {
         let mut s1 = s0 + 1;
@@ -616,13 +616,14 @@ pub fn place_with(world: &StreetWorld, key: (i32, i32), weather: bool) -> Vec<De
             "tertiary" | "tertiary_link" => 0.6,
             _ => 0.4,
         };
-        // (`--road-wear`, `--pavement-age`) the lanes' wear and the pavement's age, in place of the strips below.
-        if road_wear() || pavement_age() {
+        // (`--road-wear`, `--pavement-age`, `--streetscape-look`) the lanes' wear and the pavement's age, in place of the strips below.
+        let ssl_on = crate::street::streetscape_look();
+        if road_wear() || pavement_age() || ssl_on {
             place_lanes(&mut out, world, ei as usize, run, &lns, spans[k].1 as usize, spans[j].1 as usize + 1, &hot);
         }
         // Wheel paths and drip lines: one strip per straight stretch (heading change under 2 degrees, at most 36 m).
         let mut s0 = spans[k].1 as usize;
-        let last = if road_wear() { s0 } else { spans[j].1 as usize + 1 };
+        let last = if road_wear() || ssl_on { s0 } else { spans[j].1 as usize + 1 };
         while s0 < last {
             let mut s1 = s0 + 1;
             let a0 = &g.stations[s0];
@@ -649,7 +650,7 @@ pub fn place_with(world: &StreetWorld, key: (i32, i32), weather: bool) -> Vec<De
         // vehicle approach side of each end with an intersection approach (right-hand
         // traffic: the -n kerb toward the run's end, the +n kerb toward its start; a
         // one-way run's both kerbs at its end), placed with the stretch that holds the end's span.
-        if weather && std_.daylighting_m > 0.0 {
+        if (weather || ssl_on) && std_.daylighting_m > 0.0 {
             if let (Some(f0), Some(f1)) = (g.stations.first(), g.stations.last()) {
                 let last_span = g.stations.len().saturating_sub(2) as u32;
                 for (at_end, toward) in [(true, e.approach_end.is_some()), (false, e.approach_start.is_some())] {
