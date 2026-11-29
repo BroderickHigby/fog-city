@@ -447,14 +447,14 @@ impl Gen {
 
     /// A seed head (a dandelion's clock): a low sphere of white pappus.
     fn puff(&mut self, p: V, rad: f32, r: &mut Rng) {
-        let c = [0.62, 0.62, 0.6];
-        let n = if self.level == 0 { 10 } else { 5 };
+        let c = [0.7, 0.7, 0.68];
+        let n = if self.level == 0 { 22 } else { 6 };
         for k in 0..n {
             let z = 1.0 - 2.0 * (k as f32 + 0.5) / n as f32;
             let a = k as f32 * GOLDEN;
             let rr = (1.0 - z * z).sqrt();
             let d = [rr * a.cos(), z, rr * a.sin()];
-            self.diamond(p, d, ortho(d), rad, rad * 0.9, vary(c, r, 0.05, 0.0), Part::Flower);
+            self.diamond(madd(p, d, -0.35 * rad), d, ortho(d), rad, rad * 0.45, vary(c, r, 0.05, 0.0), Part::Flower);
         }
     }
 }
@@ -1348,7 +1348,7 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
             }
             p = [q[0], q[1], 0.01];
             pts.push(p);
-            if r.f() < 0.07 && runners.len() + stack.len() < 24 {
+            if r.f() < 0.12 && runners.len() + stack.len() < 40 {
                 let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
                 stack.push((p, norm([side, 0.6 + 0.4 * r.f(), 0.0])));
             }
@@ -1359,7 +1359,7 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
     }
     let length: f32 = runners.iter().map(|p| (p.len() - 1) as f32 * step).sum();
     let area = 0.6 * w * h;
-    let want = (r.range(sp.leaves) * area).clamp(8.0, 440.0);
+    let want = (r.range(sp.leaves) * area).clamp(8.0, 460.0);
     let every = (length / want).max(0.02);
     let grow = g.grow_k();
     let mut k = 0u32;
@@ -1396,7 +1396,7 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
                 }
                 let lobes = 3 + (r.f() * 2.99) as u32;
                 let rr = 0.5 * size * grow.min(1.7);
-                let lobe_w = 0.55 + 0.25 * r.f();
+                let lobe_w = 0.32 + 0.16 * r.f();
                 let rf = move |a: f32| {
                     // lobes round the terminal one (angle 0 toward the tip), a cordate base.
                     let mut m: f32 = 0.0;
@@ -1406,9 +1406,9 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
                         let da = (((a - c + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)) - std::f32::consts::PI) / lobe_w;
                         m = m.max((-da * da).exp() * if l == 0 { 1.0 } else { 0.8 });
                     }
-                    rr * (0.42 + 0.58 * m)
+                    rr * (0.34 + 0.66 * m)
                 };
-                let rim = if g.level == 0 { 11 } else { 6 };
+                let rim = if g.level == 0 { 13 } else { 6 };
                 g.fan(madd(at, tipd, rr * 0.25), tipd, n, rim, &rf, rr * 0.08, mul(c, 0.85), c, Part::Leaf);
             }
         }
@@ -1475,7 +1475,7 @@ mod tests {
                     let m = grow(sp, v, l);
                     assert!(m.triangles() > 0, "{} v{v} l{l}: empty", sp.id);
                     let cap = match sp.form {
-                        Form::Vine => [7000, 2000, 300][l as usize],
+                        Form::Vine => [8500, 2400, 300][l as usize],
                         Form::Mound | Form::Spikes | Form::Upright | Form::Strap | Form::Succulent => [6500, 2400, 0][l as usize],
                         _ => [1800, 700, 0][l as usize],
                     };

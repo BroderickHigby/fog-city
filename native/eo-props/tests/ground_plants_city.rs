@@ -57,7 +57,7 @@ fn ground_plants_on_the_city_are_neighbour_distinct_and_grounded() {
         assert!(!w.street.buildings.contains(x, z), "{} at ({x:.1}, {z:.1}) inside a building", t[p.species as usize].id);
         // (a basin's plants stand on the basin's panel, laid at its highest corner: on a steep
         // street up to its grade times its half length over the paving.)
-        let tol = if p.site == gp::Site::Basin { 0.25 } else { 0.12 };
+        let tol = if p.site == gp::Site::Basin || p.site == gp::Site::Kerb { 0.25 } else { 0.12 };
         assert!((p.pos[1] - g).abs() < tol, "{} at ({x:.1}, {z:.1}): {:.2} against the ground's {g:.2}", t[p.species as usize].id, p.pos[1]);
     }
 }

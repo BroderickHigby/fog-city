@@ -534,8 +534,8 @@
    ],
    "lean_deg": 12,
    "leaves": [
-    24,
-    60
+    34,
+    70
    ],
    "note": "",
    "plant_finder": null,
@@ -558,8 +558,8 @@
     }
    ],
    "spread_m": [
-    0.05,
-    0.16
+    0.08,
+    0.22
    ],
    "stem_srgb": [
     128,
@@ -681,35 +681,35 @@
    ],
    "latin": "-",
    "leaf_len_m": [
-    0.04,
-    0.12
+    0.03,
+    0.09
    ],
    "leaf_shape": "ovate",
    "leaf_srgb": [
     [
-     132,
-     98,
-     58
-    ],
-    [
      110,
-     80,
-     48
+     88,
+     62
     ],
     [
-     152,
-     122,
-     74
-    ],
-    [
-     96,
-     82,
+     94,
+     76,
      56
+    ],
+    [
+     126,
+     106,
+     80
+    ],
+    [
+     82,
+     70,
+     54
     ]
    ],
    "leaf_wid_m": [
-    0.025,
-    0.08
+    0.02,
+    0.06
    ],
    "lean_deg": 0,
    "leaves": [
@@ -1571,8 +1571,8 @@
     100
    ],
    "stems": [
-    14,
-    30
+    24,
+    44
    ],
    "uses": [
     "kerb"
@@ -1813,8 +1813,8 @@
    ],
    "lean_deg": 10,
    "leaves": [
-    3,
-    6
+    5,
+    9
    ],
    "note": "a cyme is cited at 100+ flowers; drawn with 28-56 larger florets (`florets` is drawn, not botanical); `leaves` is pairs per stem",
    "plant_finder": null,
@@ -1955,8 +1955,8 @@
    "flower": null,
    "form": "vine",
    "height_m": [
-    1.2,
-    3.0
+    0.7,
+    2.0
    ],
    "id": "ivy",
    "inferred": [
@@ -1973,19 +1973,19 @@
    "leaf_shape": "palmate",
    "leaf_srgb": [
     [
-     38,
-     58,
-     36
-    ],
-    [
-     46,
-     66,
-     42
+     52,
+     74,
+     44
     ],
     [
      60,
      84,
-     52
+     50
+    ],
+    [
+     74,
+     98,
+     58
     ]
    ],
    "leaf_wid_m": [
@@ -1994,8 +1994,8 @@
    ],
    "lean_deg": 0,
    "leaves": [
-    70,
-    110
+    100,
+    150
    ],
    "note": "one patch of the juvenile climbing form; `leaves` per square metre; an instance scales it to its wall",
    "plant_finder": null,
@@ -2018,8 +2018,8 @@
     }
    ],
    "spread_m": [
-    1.2,
-    3.0
+    1.6,
+    3.6
    ],
    "stem_srgb": [
     88,
@@ -2027,8 +2027,8 @@
     52
    ],
    "stems": [
-    2,
-    4
+    6,
+    11
    ],
    "uses": [
     "ivy"
@@ -2057,24 +2057,24 @@
    "leaf_shape": "none",
    "leaf_srgb": [
     [
-     74,
-     60,
-     46
+     104,
+     90,
+     74
     ],
     [
      96,
-     68,
-     46
+     82,
+     66
     ],
     [
-     60,
-     46,
-     36
+     112,
+     96,
+     78
     ],
     [
-     84,
-     72,
-     58
+     88,
+     76,
+     62
     ]
    ],
    "leaf_wid_m": [

@@ -234,7 +234,7 @@ fn basin(b: &Prop, o: &mut Out) {
     } else {
         ids(&[("poa", 0.3), ("dandelion", 0.2), ("plantain", 0.2), ("litter", 0.3)])
     };
-    let (pitch, keep) = if h < 0.16 { (0.45, 0.35) } else if h < 0.66 { (0.24, 0.92) } else if h < 0.88 { (0.22, 0.75) } else { (0.3, 0.45) };
+    let (pitch, keep) = if h < 0.16 { (0.45, 0.35) } else if h < 0.66 { (0.24, 0.92) } else if h < 0.88 { (0.19, 0.9) } else { (0.26, 0.6) };
     let grad = [(slope * az[0]) as f32, (slope * az[1]) as f32];
     let (nu, nv) = ((across / pitch).ceil() as i32, (along / pitch).ceil() as i32);
     for i in 0..nu {
@@ -327,7 +327,7 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         }
     }
     // plant spacing: the scheme's mean spread, a little under (beds are planted full).
-    let pitch = scheme.iter().map(|s| 0.5 * (table()[s.0].spread_m[0] + table()[s.0].spread_m[1]) as f64).sum::<f64>() / scheme.len() as f64 * 0.75;
+    let pitch = scheme.iter().map(|s| 0.5 * (table()[s.0].spread_m[0] + table()[s.0].spread_m[1]) as f64).sum::<f64>() / scheme.len() as f64 * 0.58;
     let pitch = pitch.max(0.25);
     let nu = ((u1 - u0) / pitch).floor().max(1.0) as i32;
     let nv = ((s1 - s0) / pitch).floor().max(1.0) as i32;
@@ -347,7 +347,14 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
             let pickv = 0.8 * unit(drift.wrapping_mul(0x9e37_79b9)) as f64 + 0.2 * unit(r.rotate_left(17)) as f64;
             let id = pick(&scheme, pickv);
             let in_b = basin.is_some_and(|bs| in_basin(bs, x, z, 0.0));
-            let y = if in_b { let b = basin.unwrap(); b.pos[1] } else { w.ground(x, z) + 0.012 };
+            // (in the basin: on its panel, tilted with the street's grade along the kerb.)
+            let y = match basin.filter(|_| in_b) {
+                Some(b) => {
+                    let (c, _, az) = basin_frame(b);
+                    b.pos[1] + ((x - c[0]) * az[0] + (z - c[1]) * az[1]) * basins::slope_of(b.variant) + 0.002
+                }
+                None => w.ground(x, z) + 0.012,
+            };
             // a strip plant is no wider than the strip leaves it (its spread held to the bed).
             let sp = &table()[id];
             let fit = ((u1 - u0) / sp.spread_m[1] as f64).clamp(0.55, 1.0) as f32;
@@ -515,7 +522,7 @@ fn ivy(w: &PropsWorld, e: &Entry, o: &mut Out) {
             while s < r1 - 0.6 {
                 q += 1;
                 let rq = h.rotate_left(7 + q) ^ q.wrapping_mul(0x9e37_79b9);
-                let scale = 0.8 + 1.0 * unit(rq) as f32;
+                let scale = 0.8 + 0.7 * unit(rq) as f32;
                 let wid = 0.5 * (sp.spread_m[0] + sp.spread_m[1]) as f64 * scale as f64;
                 let sc = s + 0.5 * wid;
                 let Some(u) = facade(w, e, k, sc.min(r1)) else { break };
@@ -523,7 +530,7 @@ fn ivy(w: &PropsWorld, e: &Entry, o: &mut Out) {
                 // the patch faces the street: its local +Z from the wall toward the kerb.
                 let (vx, vz) = (-side * f.nx, -side * f.nz);
                 let yaw = vx.atan2(vz) as f32;
-                let up = (0.8 + 0.6 * unit(rq.rotate_left(9))).min(1.8) as f32;
+                let up = (0.7 + 0.5 * unit(rq.rotate_left(9))) as f32;
                 let c = cell_of(sp, x, z);
                 if o.taken.insert((id as u16, c.0, c.1)) {
                     let (seed, _, _, _, tint) = jitter(sp, x, z);
