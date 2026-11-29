@@ -850,13 +850,13 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
             // hue-preserving curve and the stills camera's day key
             ("--camera-hue", "--no-camera-hue", eo_render::cine_post::CAM_BIT_HUE),
             ("--photo-meter", "--no-photo-meter", eo_render::cine_post::CAM_BIT_METER),
+            ("--camera-chroma", "--no-camera-chroma", eo_render::cine_post::CAM_BIT_CHROMA),
         ] {
             if want(on, off) {
                 cb |= bit;
             }
         }
-        // (`--camera-chroma`, opt-in until the blind panel judges it) kept as the line set it
-        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA);
+        a.look.sky.cam_bits = cb;
     }
 }
 

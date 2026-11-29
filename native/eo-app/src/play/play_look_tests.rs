@@ -75,13 +75,13 @@ fn play_look_draws_hue_and_photo_meter() {
     assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-hue", "--no-photo-meter"])), bits(&play(&[]).0) & !(hue | meter));
     // outside the play look, opt-in as before
     assert_eq!(bits(&main_parse(&[])) & (hue | meter), 0);
-    // (`--camera-chroma`) opt-in, kept by the play look, the last wins
+    // (`--camera-chroma`) on in the play look too, its kill switch clearing only its bit
     let chroma = eo_render::cine_post::CAM_BIT_CHROMA;
-    assert_eq!(bits(&play(&[]).0) & chroma, 0);
-    assert_ne!(bits(&main_parse(&["--play-look", "--camera-chroma"])) & chroma, 0);
-    assert_ne!(bits(&play(&["--camera-chroma"]).0) & chroma, 0);
-    assert_eq!(bits(&main_parse(&["--play-look", "--camera-chroma", "--no-camera-chroma"])) & chroma, 0);
-    assert_eq!(bits(&main_parse(&["--play-look", "--camera-chroma"])) & !chroma, bits(&play(&[]).0));
+    assert_ne!(bits(&play(&[]).0) & chroma, 0);
+    assert_ne!(bits(&main_parse(&["--play-look"])) & chroma, 0);
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-chroma"])) & chroma, 0);
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-chroma"])), bits(&play(&[]).0) & !chroma);
+    assert_eq!(bits(&main_parse(&[])) & chroma, 0, "opt-in outside the play look");
 }
 
 #[test]
