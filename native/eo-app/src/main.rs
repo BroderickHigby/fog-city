@@ -600,8 +600,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lamp-spread" => {} // read by eo_render::sky::lamp_spread_enabled
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
             "--no-area-paint" => {} // read by eo_render::weathering::area_paint
-            // the facades track: read by eo_render::facade::{glass_from_args, far_from_args, weather_from_args, canyon_from_args, far_relief_from_args, patina_from_args, window_depth_from_args} (models.rs: the shader features; kit.rs: the weather marks and the panes' depths; hlod_district.rs: the roof frames)
-            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--window-depth" | "--no-window-depth" => {}
+            // the facades track: read by eo_render::facade::{glass_from_args, far_from_args, weather_from_args, canyon_from_args, far_relief_from_args, patina_from_args, drip_grime_from_args, window_depth_from_args} (models.rs: the shader features; kit.rs: the weather marks and the panes' depths; hlod_district.rs: the roof frames)
+            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--drip-grime" | "--no-drip-grime" | "--window-depth" | "--no-window-depth" => {}
             // near kit buildings as their envelope box ("box"), or the box with the shader-only facade ("shader").
             "--facade-test" => match val()?.as_str() {
                 "box" => eo_render::kit::FACADE_TEST.store(1, std::sync::atomic::Ordering::Relaxed),
@@ -762,6 +762,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-wet-foliage" => a.look.nature &= !eo_render::look::NATURE_WET_FOLIAGE,
             "--lawn-albedo" => a.look.nature |= eo_render::look::NATURE_LAWN_ALBEDO,
             "--no-lawn-albedo" => a.look.nature &= !eo_render::look::NATURE_LAWN_ALBEDO,
+            "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
+            "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
+            "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
             "--no-fog" => a.look.sky.fog = false,
             "--no-shafts" => a.look.sky.shafts = false,
             "--no-moon-stars" => a.look.sky.moon_stars = false,

@@ -89,6 +89,7 @@ pub struct PlayGlobals {
     midblock_crossings: Option<bool>,
     rocketbox_motions: Option<bool>,
     palm_detail: Option<bool>,
+    mown_grass: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
     crowd: Option<bool>,
@@ -129,6 +130,7 @@ impl PlayGlobals {
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.rocketbox_motions { eo_agents::motion::set_enabled(v); }
         if let Some(v) = self.palm_detail { eo_landmarks::features::set_palm_detail(v); }
+        if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
         if let Some(v) = self.crowd { crate::agents::CROWD.store(v, Relaxed); }
@@ -557,6 +559,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-wet-foliage" => a.look.nature &= !eo_render::look::NATURE_WET_FOLIAGE,
             "--lawn-albedo" => a.look.nature |= eo_render::look::NATURE_LAWN_ALBEDO,
             "--no-lawn-albedo" => a.look.nature &= !eo_render::look::NATURE_LAWN_ALBEDO,
+            "--mown-grass" => g.mown_grass = Some(true),
+            "--no-mown-grass" => g.mown_grass = Some(false),
+            "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
+            "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
             "--cine-camera" | "--no-cine-camera" => a.look.sky.cine_camera = s == "--cine-camera",
             "--camera-tone" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_TONE,
             "--no-camera-tone" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_TONE,
@@ -605,7 +611,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--people-idles" => g.people_idles = Some(true),
             "--no-people-idles" => g.people_idles = Some(false),
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather"
-            | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina"
+            | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--drip-grime" | "--no-drip-grime"
             | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
@@ -814,12 +820,15 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
         ("--leaf-shade", "--no-leaf-shade", eo_render::look::NATURE_LEAF_SHADE),
         ("--wet-foliage", "--no-wet-foliage", eo_render::look::NATURE_WET_FOLIAGE),
         ("--lawn-albedo", "--no-lawn-albedo", eo_render::look::NATURE_LAWN_ALBEDO),
+        ("--lawn-pattern", "--no-lawn-pattern", eo_render::look::NATURE_LAWN_PATTERN),
     ] {
         if want(on, off) {
             nat |= bit;
         }
     }
     a.look.nature = nat;
+    // (`--mown-grass`) OSM's mown grass planted and toned as lawn, not as wild grassland
+    g.mown_grass = Some(want("--mown-grass", "--no-mown-grass"));
     // 10. Camera model under cinematic look (tone, white balance, lens halation, flare, print)
     a.look.sky.cine_camera = a.look.look.is_cinematic() && want("--cine-camera", "--no-cine-camera");
     if a.look.sky.cine_camera {
@@ -3286,6 +3295,8 @@ mod play_defaults_tests {
         assert!(a.look.sky.night_photometry && a.look.sky.lamp_bounce && a.look.sky.urban_sky && a.look.sky.office_floors && a.look.sky.luminaires && a.props2.luminaires);
         assert_ne!(a.look.nature & eo_render::look::NATURE_FOLIAGE, 0);
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_ALBEDO, 0);
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_PATTERN, 0, "--lawn-pattern is the play look's");
+        assert_eq!(g.mown_grass, Some(true), "--mown-grass is the play look's");
         assert!(a.look.sky.cine_camera);
         assert_ne!(a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_TONE, 0);
         assert!(g.play_street_defaults && g.play_facade_defaults);
@@ -3358,6 +3369,32 @@ mod play_defaults_tests {
         assert_eq!(g.midblock_crossings, Some(false));
         assert_eq!(g.crowd, Some(false));
         assert_eq!(g.people_groups, Some(false));
+    }
+
+    #[test]
+    fn lawn_pattern_is_a_play_default_with_its_kill_switch() {
+        let on = parse_full(&raw(&["--play"])).unwrap().0.look.nature;
+        let off = parse_full(&raw(&["--play", "--no-lawn-pattern"])).unwrap().0.look.nature;
+        assert_ne!(on & eo_render::look::NATURE_LAWN_PATTERN, 0);
+        assert_eq!(off & eo_render::look::NATURE_LAWN_PATTERN, 0, "--no-lawn-pattern turns it off");
+        assert_eq!(on & !eo_render::look::NATURE_LAWN_PATTERN, off, "and nothing else");
+        // the play look's line (eo-app --play-look) accepts both forms
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--lawn-pattern") && names.iter().any(|n| n == "--no-lawn-pattern"));
+        // outside the play look it is opt-in, as the other nature bits
+        let (a, _, _) = parse_full(&raw(&["--play", "--bench", "--lawn-pattern"])).unwrap();
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_PATTERN, 0);
+    }
+
+    #[test]
+    fn mown_grass_is_a_play_default_with_its_kill_switch() {
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.mown_grass, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-mown-grass"])).unwrap().2.mown_grass, Some(false), "--no-mown-grass turns it off");
+        assert_eq!(parse_full(&raw(&["--play", "--no-mown-grass", "--mown-grass"])).unwrap().2.mown_grass, Some(true), "the last word wins");
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--mown-grass") && names.iter().any(|n| n == "--no-mown-grass"));
+        // outside the play look it is left to the command line (eo_landmarks::ground_cover::mown_grass)
+        assert_eq!(parse_full(&raw(&["--play", "--bench"])).unwrap().2.mown_grass, None);
     }
 
     #[test]
