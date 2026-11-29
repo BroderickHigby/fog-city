@@ -67,19 +67,21 @@ pub const TERRAIN_CAP_MARGIN_M: f64 = 8.0;
 pub const STREET_TILE_M: f64 = 128.0;
 
 /// The tile caches' budgets (bytes; `tile_cache`): past one, the tiles read
-/// longest ago are forgotten and rebuilt when next asked for.
+/// longest ago are forgotten and rebuilt when next asked for; a tile nobody
+/// read for `tile_cache::IDLE_S` is forgotten too.
 /// Measured over the city (sampled tiles, 2026-11-28): a near mesh ~320 KB
 /// (3 ms to build), a walking surface ~290 KB (it reads the 3 x 3 meshes
 /// round it), paving ~260 KB, a drawn mesh with its ground ~490 KB (~40 ms
-/// with its overlay), an overlay ~180 KB. The street's near packs load
-/// within 250 m of the camera (eo-render `StreetRadii`), ~24 tiles; each
-/// budget holds several times that. Until then each cache kept 512 to 2048
-/// tiles, up to ~2.4 GB together, and dropped them all when full.
-const MESH_CACHE_BYTES: usize = 96 << 20;
-const SURFACE_CACHE_BYTES: usize = 48 << 20;
-const PAVING_CACHE_BYTES: usize = 48 << 20;
-const DRAWN_CACHE_BYTES: usize = 64 << 20;
-const OVERLAY_CACHE_BYTES: usize = 48 << 20;
+/// with its overlay), an overlay ~180 KB. The load's sweeps need about what
+/// the old entry caps held (2048 meshes, 1024 surfaces, 512 paving, 2048
+/// overlays; a quarter of them thrashed the structures' joins); the drawn
+/// meshes, read round the camera (the street's near packs within 250 m,
+/// collision), about 500.
+const MESH_CACHE_BYTES: usize = 640 << 20;
+const SURFACE_CACHE_BYTES: usize = 288 << 20;
+const PAVING_CACHE_BYTES: usize = 128 << 20;
+const DRAWN_CACHE_BYTES: usize = 256 << 20;
+const OVERLAY_CACHE_BYTES: usize = 352 << 20;
 
 pub fn tile_key(x: f64, z: f64) -> (i32, i32) {
     ((x / STREET_TILE_M).floor() as i32, (z / STREET_TILE_M).floor() as i32)
