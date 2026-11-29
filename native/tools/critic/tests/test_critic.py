@@ -316,6 +316,13 @@ class GuardAndLockTests(TempDirs):
         self.assertFalse(r["valid"])
         self.assertEqual([o["pid"] for o in r["overlapping_eo_app"]], [5151])
 
+    def test_eo_app_names(self):
+        import re
+        for name in ("eo-app", "eo-app-fix", "eo-app-base-8ab8"):
+            self.assertTrue(re.fullmatch(gpu_lock.EO_APP_NAME, name), name)
+        for name in ("eo_app-d0240572a275", "xeo-app", "eo-apps", "run-eo.sh"):
+            self.assertFalse(re.fullmatch(gpu_lock.EO_APP_NAME, name), name)
+
     def test_overlap_watch_ignores_the_queue(self):
         # ours waits in the shared runner while another session's eo-app runs: no overlap
         me = os.getpid()

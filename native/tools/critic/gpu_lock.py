@@ -185,10 +185,14 @@ class GpuLock:
 # The watcher.
 
 
+# eo-app and its renamed copies (eo-app-fix, eo-app-base-8ab8707d, ...): the sessions keep binaries under such names
+EO_APP_NAME = "eo-app(-.*)?"
+
+
 def list_eo_apps():
-    """[(pid, ppid, command)] of every process named eo-app."""
+    """[(pid, ppid, command)] of every process named eo-app or eo-app-<anything>."""
     try:
-        r = subprocess.run(["pgrep", "-x", "eo-app"], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["pgrep", "-x", EO_APP_NAME], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return []
     pids = [p for p in r.stdout.split() if p.isdigit()]
