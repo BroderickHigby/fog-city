@@ -749,9 +749,20 @@ pub fn volumetric_decks(w: &WeatherState) -> Decks {
 pub const FAIR_CUMULUS_SLAB_M: [f64; 2] = HEIGHTS[0];
 
 /// (`--fair-cumulus`) The clear rung's volumetric cumulus cover (the shader's
-/// weather-map threshold, `cloud0.z`). PROVISIONAL: `volumetric_cover(Clear)`
-/// until the drawn dome cover is measured on the sky probes.
-pub const FAIR_CUMULUS_COVER: f64 = 0.40;
+/// weather-map threshold, `cloud0.z`), calibrated on the drawn sky: a KSFO fair day
+/// (`ksfo_clear_day_shares`) has scattered low cloud (SCT, 3.5 oktas, `COVER_OKTAS`)
+/// in two or more of its 10:00-16:59 reports and few or none in the rest, 2.5
+/// oktas over the day (INFERRED: the middle of FEW and SCT), 0.31 of the sky. On the
+/// LCL slab `volumetric_cover(Clear)`'s 0.40 drew 0.41 of the sky (the mean cloud
+/// share of the sky seen in eight play-look views at 12.5 h, day 150: five photo
+/// cards and three sky probes); 0.30 is that share scaled to 0.31.
+pub const FAIR_CUMULUS_COVER: f64 = 0.30;
+
+/// `FAIR_CUMULUS_COVER`, or `EO_FAIR_CUMULUS_COVER` (0..1) for a calibration sweep.
+pub fn fair_cumulus_cover() -> f64 {
+    static C: OnceLock<f64> = OnceLock::new();
+    *C.get_or_init(|| std::env::var("EO_FAIR_CUMULUS_COVER").ok().and_then(|v| v.parse::<f64>().ok()).map_or(FAIR_CUMULUS_COVER, |v| v.clamp(0.0, 1.0)))
+}
 
 /// The volumetric decks, with `fair` (`--fair-cumulus`) the clear rung's slab
 /// `FAIR_CUMULUS_SLAB_M` and its cover `FAIR_CUMULUS_COVER`; the other rungs as before.
@@ -782,7 +793,7 @@ pub fn volumetric_decks_with(w: &WeatherState, fair: bool) -> Decks {
     // day's sky state leaves (`sky_state_kept`); without it the weather's cover
     // whatever the day's sky.
     let kept = if eo_look::features::daylight().vol_sky_state { sky_state_kept(w) } else { 1.0 };
-    let cover = if fair && w.kind == Kind::Clear { FAIR_CUMULUS_COVER } else { volumetric_cover(w.kind) };
+    let cover = if fair && w.kind == Kind::Clear { fair_cumulus_cover() } else { volumetric_cover(w.kind) };
     d.coverage = kept * cover;
     d.low_opacity = match w.kind {
         Kind::Overcast => 0.88,
