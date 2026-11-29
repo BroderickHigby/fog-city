@@ -53,6 +53,8 @@ pub const KIND_MOTORCYCLE: u16 = 5;
 pub const KIND_POLICE: u16 = 6;
 pub const KIND_AMBULANCE: u16 = 7;
 pub const KIND_TOW_TRUCK: u16 = 8;
+/// Number of distinct vehicle kinds (`KIND_SEDAN..=KIND_TOW_TRUCK`).
+pub const VEHICLE_KIND_COUNT: usize = 9;
 /// Walkers: `KIND_WALKER_BASE + Activity as u16` (walk, wait, talk, phone, browse, stand, carry).
 pub const KIND_WALKER_BASE: u16 = 16;
 
