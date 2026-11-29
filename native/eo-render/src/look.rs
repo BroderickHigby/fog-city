@@ -3735,6 +3735,8 @@ impl LookGpu {
             // the ground the sky light sees from the eye (eo-look `phys::ground_albedo_at`).
             let eye = s.cur_cam.map_or([0.0; 3], |c| [c.1.x as f64, c.1.y as f64, c.1.z as f64]);
             let ground = eo_look::phys::ground_albedo_at(eye);
+            // (`--sky-ground-light`) the region's ground under the air (eo-look `phys::regional_albedo`).
+            let air_ground = opts.sky_ground_light.then(eo_look::phys::regional_albedo);
             // what a daylight is made for (`DaylightKey`), its sun and its weight (eo-sky `frame::daylight_weight`)
             let made_for = |hour: f64, sun: eo_look::sun::Sun| {
                 let weight = eo_look::phys::weather_weight(sun.altitude_deg, w.profile.overcast);
@@ -3749,7 +3751,7 @@ impl LookGpu {
                     if let Some((_, d)) = s.soft_daylight.iter().find(|(k, _)| *k == key) {
                         return d.clone();
                     }
-                    let d = Arc::new(Daylight::new_with_ground(sun.dir(), density, weight, ground));
+                    let d = Arc::new(Daylight::new_with_ground_light(sun.dir(), density, weight, ground, air_ground));
                     s.soft_daylight.push((key, d.clone()));
                     if s.soft_daylight.len() > 3 {
                         s.soft_daylight.remove(0);
@@ -3763,7 +3765,7 @@ impl LookGpu {
             } else {
                 let (key, weight) = made_for(s.hour, f.model.sun);
                 if s.daylight.as_ref().is_none_or(|(k, _)| *k != key) {
-                    s.daylight = Some((key, Arc::new(Daylight::new_with_ground(f.model.sun.dir(), density, weight, ground))));
+                    s.daylight = Some((key, Arc::new(Daylight::new_with_ground_light(f.model.sun.dir(), density, weight, ground, air_ground))));
                 }
                 s.daylight.as_ref().unwrap().1.clone()
             };

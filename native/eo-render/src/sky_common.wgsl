@@ -87,12 +87,14 @@ struct Sky {
     atmo_s: vec4<f32>,
     // rgb Rayleigh scattering at sea level (1/km), w its scale height (km)
     atmo_r: vec4<f32>,
-    // rgb ozone's peak absorption (1/km), w unused
+    // rgb ozone's peak absorption (1/km), w (`--haze-medium`) the cinematic haze's scale height (m), 0 its own
     atmo_o: vec4<f32>,
     // the second high deck (eo_sky::clouds::Decks::cirrus): x height (m), y opacity; unread
     cirrus: vec4<f32>,
     // (`--far-street-light`) the far streets' lamp light: rgb colour x units per lux x lamps on, w on (sky.rs)
     spare: vec4<f32>,
+    // (`--sky-ground-light`) rgb the ground's albedo under the air (`at_ms_main`), w on
+    atmo_g: vec4<f32>,
 };
 
 const SKY_CLOUDS: u32 = 1u;
