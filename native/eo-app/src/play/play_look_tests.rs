@@ -107,24 +107,37 @@ fn every_play_look_switch_parses_with_play_look() {
     }
 }
 
-/// The ground plants' switches (eo-props `ground_plants`; main's `roofs_flags` reads them
-/// from the raw line before anything is built) parse in `--play`, in `--shots --play-look`
-/// and in `--connect`, and the play look leaves them as the line gives them: none of its
-/// defaults touch them, so a play-look shot draws exactly the parts asked for.
+/// The ground plants (eo-props `ground_plants`) are on in the play look, every part, as
+/// the owner asked (2026-11-29: default in the game); each `--no-<part>` turns its part off
+/// and `--no-ground-plants` all of them, in `--play`, `--shots --play-look` and
+/// `--play --bench --play-look` alike. Without the play look they stay off unless asked for, and
+/// `--connect` takes them as the line gives them.
 #[test]
-fn play_look_keeps_the_ground_plant_switches_as_given() {
-    use eo_props::ground_plants::{self as gp, bits_from_args};
-    for line in [&["--basin-plants"][..], &["--kerb-plantings", "--wall-ivy"], &["--ground-plants", "--no-crack-weeds"], &["--ground-plants", "--no-ground-plants"]] {
-        let want = bits_from_args(line);
-        let (p, _) = play(line);
-        let m = main_parse(&[&["--play-look"], line].concat());
-        let s = main_parse(&[&["--shots", "cards.json", "--out", "caps", "--play-look"], line].concat());
-        // the play look's frame is the same with or without them (they are not its switches) ...
-        assert_eq!(format!("{:?}", p.look), format!("{:?}", play(&[]).0.look), "{line:?}: --play's look");
-        assert_eq!(format!("{:?}", m.look), format!("{:?}", s.look), "{line:?}");
-        // ... and the bits main reads are the line's, --play-look or not.
-        assert_eq!(bits_from_args(&[&["--play", "--play-look"], line].concat()), want, "{line:?}");
-        assert!(gp::FLAGS.iter().all(|f| play_look_switches().iter().all(|s| s != f)), "the play look never sets a ground-plant switch");
-        assert!(crate::net::parse_connect_for_test(&raw(&[&["--connect", "local"], line].concat())).is_ok(), "{line:?}: --connect accepts them");
+fn the_play_look_plants_the_ground_and_keeps_each_kill_switch() {
+    use eo_props::ground_plants::{ALL, BASIN, CRACK, IVY, KERB};
+    let all = ALL;
+    for (line, want) in [
+        (&[][..], all),
+        (&["--no-basin-plants"][..], all & !BASIN),
+        (&["--no-kerb-plantings", "--no-wall-ivy"][..], all & !(KERB | IVY)),
+        (&["--no-crack-weeds"][..], all & !CRACK),
+        (&["--no-ground-plants"][..], 0),
+        (&["--no-basin-plants", "--basin-plants"][..], all),
+    ] {
+        assert_eq!(play(line).0.props2.ground_plants, want, "--play {line:?}");
+        assert_eq!(play(&[&["--bench", "--play-look"], line].concat()).0.props2.ground_plants, want, "--play --bench --play-look {line:?}");
+        assert_eq!(main_parse(&[&["--play-look"], line].concat()).props2.ground_plants, want, "--play-look {line:?}");
+        let shots = main_parse(&[&["--shots", "cards.json", "--out", "caps", "--play-look"], line].concat());
+        assert_eq!(shots.props2.ground_plants, want, "--shots --play-look {line:?}");
+    }
+    // without the play look: off, unless the line asks.
+    assert_eq!(play(&["--bench"]).0.props2.ground_plants, 0, "--play --bench keeps its old defaults");
+    assert_eq!(main_parse(&["--shots", "cards.json", "--out", "caps"]).props2.ground_plants, 0);
+    assert_eq!(main_parse(&["--shots", "cards.json", "--out", "caps", "--kerb-plantings"]).props2.ground_plants, KERB);
+    assert_eq!(main_parse(&["--ground-plants", "--no-crack-weeds"]).props2.ground_plants, all & !CRACK);
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--wall-ivy"])).is_ok(), "--connect accepts them");
+    // the switches are the play look's (main accepts them with --play-look).
+    for f in ["--basin-plants", "--no-basin-plants", "--no-ground-plants", "--no-wall-ivy"] {
+        assert!(play_look_switches().iter().any(|s| s == f), "{f}");
     }
 }

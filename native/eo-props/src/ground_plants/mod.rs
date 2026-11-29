@@ -1,6 +1,7 @@
-//! San Francisco's ground plants (stage V8; each part off by default, behind
-//! its own switch): the plants of the street's ground, grown by a seeded
-//! generator so no two neighbouring plants are the same plant.
+//! San Francisco's ground plants (stage V8; each part behind its own switch,
+//! on in the play look and off elsewhere unless asked, eo-app): the plants of
+//! the street's ground, grown by a seeded generator so no two neighbouring
+//! plants are the same plant.
 //!
 //! * `--basin-plants`: the tree basins (`basins.rs`) grow Bermuda buttercup
 //!   (Oxalis pes-caprae), dandelion and plantain rosettes, annual bluegrass and
@@ -47,9 +48,9 @@ pub const ALL: u32 = BASIN | KERB | CRACK | IVY;
 
 static SWITCHES: AtomicU32 = AtomicU32::new(0);
 
-/// The command-line switches (eo-app's parsers accept them; main reads them with
-/// `bits_from_args` before any thread starts): each part's on and off form, and
-/// `--ground-plants` / `--no-ground-plants` for all four.
+/// The command-line switches (eo-app's `Props2Args::parse_flag` reads them with
+/// `apply_flag`; the play look turns every part on): each part's on and off form,
+/// and `--ground-plants` / `--no-ground-plants` for all four.
 pub const FLAGS: &[&str] = &[
     "--basin-plants",
     "--no-basin-plants",
@@ -67,27 +68,37 @@ pub const FLAGS: &[&str] = &[
 /// word on a part wins; `--ground-plants` turns all four on, `--no-ground-plants`
 /// all four off). None given: all off.
 pub fn bits_from_args<S: AsRef<str>>(args: &[S]) -> u32 {
-    let mut bits = 0;
-    for a in args {
-        match a.as_ref() {
-            "--basin-plants" => bits |= BASIN,
-            "--no-basin-plants" => bits &= !BASIN,
-            "--kerb-plantings" => bits |= KERB,
-            "--no-kerb-plantings" => bits &= !KERB,
-            "--crack-weeds" => bits |= CRACK,
-            "--no-crack-weeds" => bits &= !CRACK,
-            "--wall-ivy" => bits |= IVY,
-            "--no-wall-ivy" => bits &= !IVY,
-            "--ground-plants" => bits = ALL,
-            "--no-ground-plants" => bits = 0,
-            _ => {}
-        }
-    }
-    bits
+    args.iter().fold(0, |b, a| apply_flag(b, a.as_ref()))
 }
 
-/// Set before the props world is built and the library cooked (eo-app, from
-/// `--basin-plants`, `--kerb-plantings`, `--crack-weeds`, `--wall-ivy`; all off
+/// The bits after one more command-line word (unchanged for any other word).
+pub fn apply_flag(bits: u32, flag: &str) -> u32 {
+    match flag {
+        "--basin-plants" => bits | BASIN,
+        "--no-basin-plants" => bits & !BASIN,
+        "--kerb-plantings" => bits | KERB,
+        "--no-kerb-plantings" => bits & !KERB,
+        "--crack-weeds" => bits | CRACK,
+        "--no-crack-weeds" => bits & !CRACK,
+        "--wall-ivy" => bits | IVY,
+        "--no-wall-ivy" => bits & !IVY,
+        "--ground-plants" => ALL,
+        "--no-ground-plants" => 0,
+        _ => bits,
+    }
+}
+
+/// The parts' switches, in bit order: (on, off, bit).
+pub const PARTS: [(&str, &str, u32); 4] = [
+    ("--basin-plants", "--no-basin-plants", BASIN),
+    ("--kerb-plantings", "--no-kerb-plantings", KERB),
+    ("--crack-weeds", "--no-crack-weeds", CRACK),
+    ("--wall-ivy", "--no-wall-ivy", IVY),
+];
+
+/// Set before the props world is built and the library cooked (eo-app
+/// `props::ground_plants::apply`, from `Props2Args::ground_plants`: `--basin-plants`,
+/// `--kerb-plantings`, `--crack-weeds`, `--wall-ivy`, on in the play look; all off
 /// with `--no-ground-plants`).
 pub fn set_switches(bits: u32) {
     SWITCHES.store(bits & ALL, Ordering::Relaxed);

@@ -184,7 +184,6 @@ impl Flags {
                 "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
                 "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
                 s if args.props2.parse_flag(s) => {}
-                s if eo_props::ground_plants::FLAGS.contains(&s) => {} // main's `roofs_flags`: the ground plants
                 // read by main's `groundscale_flags`.
                 "--ground-scale" | "--height-scale" | "--people-scale" | "--vehicle-scale" => {
                     val()?;
@@ -343,6 +342,7 @@ fn default_args() -> Args {
 
 pub fn run(flags: Result<Flags>, process_start: Instant) -> Result<()> {
     let flags = flags?;
+    crate::props::ground_plants::apply(&flags.args); // the ground plants' parts, before anything is built
     match flags.mode.clone() {
         Mode::Window => window::run(&flags, process_start),
         Mode::Capture(list) => capture(&flags.args, &list, process_start),

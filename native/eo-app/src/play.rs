@@ -156,6 +156,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
     }
     Some(parse_full(&raw).and_then(|(args, opts, globals)| {
         globals.apply();
+        crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, process_start) }
     }))
@@ -465,7 +466,6 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // main's `roofs_flags` (eo_street::ground, mesh, plan, seams)
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
-            s if eo_props::ground_plants::FLAGS.contains(&s) => {} // main's `roofs_flags`: the ground plants, kept as the line gives them
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs)
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs)
@@ -819,6 +819,16 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
         }
     }
     a.look.nature = nat;
+    // V8. The street's ground plants (eo-props `ground_plants`; the owner's word of 2026-11-29:
+    // default in the game): every part on, each `--no-<part>` turning its part off and
+    // `--no-ground-plants` all of them.
+    let all = want("--ground-plants", "--no-ground-plants");
+    a.props2.ground_plants = 0;
+    for (on, off, bit) in eo_props::ground_plants::PARTS {
+        if want(on, off) && all {
+            a.props2.ground_plants |= bit;
+        }
+    }
     // 10. Camera model under cinematic look (tone, white balance, lens halation, flare, print)
     a.look.sky.cine_camera = a.look.look.is_cinematic() && want("--cine-camera", "--no-cine-camera");
     if a.look.sky.cine_camera {

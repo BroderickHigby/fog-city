@@ -12,6 +12,13 @@ use eo_render::props::GpuPropInstance;
 use eo_render::props_lib2::ground_plant_models as gpm;
 use std::collections::HashMap;
 
+/// Set the parts the line (and the play look) asked for into eo-props: called by every
+/// mode right after its arguments are parsed, before the world, the props library or
+/// any shader is made (the library's models and the props shader's range follow it).
+pub fn apply(args: &crate::Args) {
+    gp::set_switches(args.props2.ground_plants);
+}
+
 /// The lamp word's top byte: the lean over `ground_plant_models::LEAN_MAX`, 0-255.
 pub fn lean_byte(lean: f32) -> u32 {
     ((lean / gpm::LEAN_MAX).clamp(0.0, 1.0) * 255.0).round() as u32
