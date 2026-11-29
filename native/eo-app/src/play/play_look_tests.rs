@@ -113,3 +113,34 @@ fn every_play_look_switch_parses_with_play_look() {
         assert!(parse_full(&raw(&["--play", name])).is_ok(), "--play refuses {name}");
     }
 }
+
+/// The sky track's switches (`--fair-cumulus`, `--haze-medium`, `--sky-ground-light`): on in the play
+/// look, each `--no-` turns its own feature off and nothing else, and off
+/// outside the play look unless asked.
+#[test]
+fn play_look_draws_the_sky_tracks_features() {
+    let (on, _) = play(&[]);
+    assert!(on.look.sky.fair_cumulus && on.look.sky.haze_medium && on.look.sky.sky_ground_light, "the play look draws them");
+    let m = main_parse(&["--play-look"]);
+    assert!(m.look.sky.fair_cumulus && m.look.sky.haze_medium && m.look.sky.sky_ground_light);
+    for (flag, get) in [
+        ("--no-fair-cumulus", (|a: &Args| a.look.sky.fair_cumulus) as fn(&Args) -> bool),
+        ("--no-haze-medium", |a: &Args| a.look.sky.haze_medium),
+        ("--no-sky-ground-light", |a: &Args| a.look.sky.sky_ground_light),
+    ] {
+        let off = main_parse(&["--play-look", flag]);
+        assert!(!get(&off), "{flag}");
+        let (p_off, _) = play(&[flag]);
+        assert!(!get(&p_off), "--play {flag}");
+        // only its own field moves
+        let mut back = off.look.clone();
+        back.sky.fair_cumulus = true;
+        back.sky.haze_medium = true;
+        back.sky.sky_ground_light = true;
+        assert_eq!(format!("{back:?}"), format!("{:?}", m.look), "{flag} changes only its feature");
+    }
+    let plain = main_parse(&["--shots", "cards.json", "--out", "caps"]);
+    assert!(!plain.look.sky.fair_cumulus && !plain.look.sky.haze_medium && !plain.look.sky.sky_ground_light, "off without the play look");
+    let asked = main_parse(&["--shots", "cards.json", "--out", "caps", "--fair-cumulus", "--haze-medium", "--sky-ground-light"]);
+    assert!(asked.look.sky.fair_cumulus && asked.look.sky.haze_medium && asked.look.sky.sky_ground_light, "asked for without the play look");
+}
