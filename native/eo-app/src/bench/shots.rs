@@ -1213,6 +1213,9 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     let t0 = Instant::now();
     let cam = shot.cam;
     eprintln!("shots: {}: eye ({:.1}, {:.1}, {:.1}), heading {:.1}, pitch {:.1}, {} h, {}", shot.name, cam.eye.x, cam.eye.y, cam.eye.z, compass(cam.yaw as f64), (cam.pitch as f64).to_degrees(), shot.hour, weather_name(shot.weather));
+    if let Some(w) = crate::bench::capture_street_world() {
+        eprintln!("shots: {}: street caches: {}", shot.name, w.tile_caches_line());
+    }
     // the shot's world clock first (its weather, game day and live date follow it)
     if let Some(t) = shot.info.get("world_time_s").and_then(Value::as_f64) {
         set_world_clock(io.renderer, t, 0.0);

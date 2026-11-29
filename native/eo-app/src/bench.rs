@@ -2389,6 +2389,11 @@ pub(crate) fn process_memory() -> (u64, u64, u64) {
 /// building (a pose that drifted into a building when the plan changed).
 static CAPTURE_BUILDINGS: std::sync::OnceLock<std::sync::Arc<eo_street::StreetWorld>> = std::sync::OnceLock::new();
 
+/// The street world of this capture (the shots log its tile caches).
+pub(crate) fn capture_street_world() -> Option<&'static std::sync::Arc<eo_street::StreetWorld>> {
+    CAPTURE_BUILDINGS.get()
+}
+
 /// an eye higher than this above the ground is an aerial view; a
 /// footprint under it is a roof, not a wall in front of it.
 const CAPTURE_STREET_LEVEL_M: f32 = 30.0;

@@ -266,6 +266,13 @@ pub struct OverlayGrid {
     pub island_faces: Vec<([[f64; 3]; 4], [f64; 2])>,
 }
 
+impl crate::tile_cache::HeapBytes for OverlayGrid {
+    fn heap_bytes(&self) -> usize {
+        use crate::tile_cache::vec_bytes;
+        std::mem::size_of::<Self>() + vec_bytes(&self.pos) + vec_bytes(&self.nrm) + vec_bytes(&self.drawn) + vec_bytes(&self.kerb) + vec_bytes(&self.island_tris) + vec_bytes(&self.island_faces)
+    }
+}
+
 /// 0: not told (read `EO_STREET_GROUND`); 1 off; 2 on.
 static ON: AtomicU8 = AtomicU8::new(0);
 
@@ -366,8 +373,8 @@ impl StreetWorld {
     /// before it are dropped.
     pub fn set_ground_water(&self, water: crate::GroundWater) {
         if self.ground_water.set(water).is_ok() {
-            self.drawn_cache.lock().unwrap().clear();
-            self.overlay_cache.lock().unwrap().clear();
+            self.drawn_cache.clear();
+            self.overlay_cache.clear();
         }
     }
 
@@ -376,8 +383,8 @@ impl StreetWorld {
     /// before it are dropped.
     pub fn set_ground_cut(&self, cut: crate::GroundCut) {
         if self.ground_cut.set(cut).is_ok() {
-            self.drawn_cache.lock().unwrap().clear();
-            self.overlay_cache.lock().unwrap().clear();
+            self.drawn_cache.clear();
+            self.overlay_cache.clear();
         }
     }
 
@@ -622,16 +629,10 @@ impl StreetWorld {
         if !self.o.pavement_repairs || !street_ground_on() || !self.tiles.contains_key(&key) {
             return None;
         }
-        if let Some(g) = self.overlay_cache.lock().unwrap().get(&key) {
-            return g.clone();
+        if let Some(g) = self.overlay_cache.get(key) {
+            return g;
         }
-        let g = self.build_overlay_grid(key).map(Arc::new);
-        let mut c = self.overlay_cache.lock().unwrap();
-        if c.len() > 2048 {
-            c.clear();
-        }
-        c.insert(key, g.clone());
-        g
+        self.overlay_cache.insert(key, self.build_overlay_grid(key).map(Arc::new))
     }
 
     fn build_overlay_grid(&self, key: (i32, i32)) -> Option<OverlayGrid> {
@@ -1487,8 +1488,8 @@ impl StreetWorld {
         if !self.o.pavement_repairs || !street_ground_on() {
             return paving;
         }
-        if let Some(m) = self.drawn_cache.lock().unwrap().get(&key) {
-            return m.clone();
+        if let Some(m) = self.drawn_cache.get(key) {
+            return m;
         }
         let over = self.ground_overlay(key);
         let out = if over.indices.is_empty() {
@@ -1504,11 +1505,6 @@ impl StreetWorld {
             m.layers.extend_from_slice(&over.layers);
             std::sync::Arc::new(m)
         };
-        let mut c = self.drawn_cache.lock().unwrap();
-        if c.len() > 2048 {
-            c.clear();
-        }
-        c.insert(key, out.clone());
-        out
+        self.drawn_cache.insert(key, out)
     }
 }
