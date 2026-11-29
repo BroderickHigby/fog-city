@@ -679,6 +679,13 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // the cars' panels cooked taut (the paint's normals filtered) and their badges as pressed chrome emblems (eo-agents `filter_panel_normals`, agents_draw.wgsl `ag_car_badge`; off by default; needs --car-materials).
             "--car-panels" => eo_render::agents::set_car_panels(true),
             "--no-car-panels" => eo_render::agents::set_car_panels(false),
+            // Phase 4A (`--structure-weather`, `--car-signals`, `--no-injury-fx`; all opt-in, off by default on medium/high/hyper).
+            "--structure-weather" => a.look.structure_weather = true,
+            "--no-structure-weather" => a.look.structure_weather = false,
+            "--car-signals" => a.look.car_signals = true,
+            "--no-car-signals" => a.look.car_signals = false,
+            "--injury-fx" => a.look.injury_fx = true,
+            "--no-injury-fx" => a.look.injury_fx = false,
             "--night-photometry" => a.look.sky.night_photometry = true,
             "--no-night-photometry" => a.look.sky.night_photometry = false,
             "--lamp-bounce" => a.look.sky.lamp_bounce = true,
@@ -880,7 +887,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-furniture-models" => eo_render::props_lib2::furniture_models::set_enabled(false), // missing-GLB furniture as boxes, as before
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks (eo-landmarks access.rs)
             "--street-pbr" | "--no-street-pbr" => {} // read where the shader features are chosen (`street_pbr`)
-            "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare" | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {} // read where the shader features are chosen (`street_wear`, `street_glare`, ...)
+            "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare" | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--streetscape-look" | "--no-streetscape-look" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {} // read where the shader features are chosen (`street_wear`, `street_glare`, ...)
             "--quay-fill" | "--no-quay-fill" => {} // read where the landmarks are composed (`quay_fill`)
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
@@ -1107,6 +1114,14 @@ pub fn road_wear() -> bool {
 /// `--no-pavement-age` wins.
 pub fn pavement_age() -> bool {
     last_switch("pavement-age").unwrap_or(false)
+}
+
+/// `--streetscape-look`: layout-driven street & sidewalk PBR/weathering
+/// (eo-render `StreetVertexSemantics`, `street_pbr.wgsl` `ssl_*`, `SF_STREETSCAPE_LOOK`),
+/// accepting explicit per-vertex layout semantics with clean legacy fallback.
+/// Off by default; the last of it and `--no-streetscape-look` wins.
+pub fn streetscape_look() -> bool {
+    last_switch("streetscape-look").unwrap_or(false)
 }
 
 /// `--street-tapers` (a world switch: the server must agree): where a run
