@@ -195,6 +195,11 @@ pub fn build_blocks_and_sidewalks(
         if point_in_polygon(probe, &face) && inside_any_ground_road(probe, jlayout) {
             continue;
         }
+        // Reject any DCEL face that overlaps a ground carriageway or junction (e.g. a dead-end
+        // stub or unjoined alley sticking into a block loop — prevents sidewalk-in-lane intrusion!).
+        if overlaps_any_ground_road_poly(&face, jlayout) {
+            continue;
+        }
 
         let area_m2 = polygon_area(&face);
         let kerb_inner = inset_polygon(&face, curb_h);
@@ -308,6 +313,10 @@ pub fn build_blocks_and_sidewalks(
 }
 
 fn overlaps_any_ground_road(poly: &[P2], _own_tc: &TrimmedCorridor, jlayout: &JunctionLayout) -> bool {
+    overlaps_any_ground_road_poly(poly, jlayout)
+}
+
+fn overlaps_any_ground_road_poly(poly: &[P2], jlayout: &JunctionLayout) -> bool {
     for tc in &jlayout.trimmed_corridors {
         if tc.level_id == 0 && polygons_strictly_overlap(poly, &tc.carriageway_polygon, 0.12) {
             return true;

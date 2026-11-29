@@ -15,7 +15,7 @@ use crate::stable_id;
 use anyhow::Result;
 use eo_data::standards::Rulebook;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LevelKind {
@@ -139,23 +139,44 @@ fn classify_level(w: &SourceWay) -> LevelKind {
     }
 }
 
-fn is_footway_way(hw: &str) -> bool {
-    matches!(hw, "footway" | "path")
+fn is_foldable_non_motor_way(hw: &str) -> bool {
+    matches!(hw, "footway" | "path" | "cycleway" | "pedestrian" | "bridleway" | "track")
+}
+
+/// Estimated carriageway half-width of a raw way from rulebook (used for S1 cluster radii
+/// and short-link convergence so wide arterials absorb tight median connectors generically).
+fn est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64) -> f64 {
+    if let Some(wm) = w.width_m {
+        if wm.is_finite() && wm > 1.0 {
+            return wm * 0.5;
+        }
+    }
+    let lanes = w.lanes.unwrap_or(if w.oneway == SourceOneway::Both { 2 } else { 1 }).max(1) as f64;
+    let park_extra = if w.parking_left != crate::ingest::ParkingSideHint::None
+        || w.parking_right != crate::ingest::ParkingSideHint::None
+    {
+        parking_w
+    } else {
+        0.0
+    };
+    0.5 * lanes * lane_w + park_extra + gutter_w
 }
 
 /// Run S1 Network Cleanup from S0 `SourceNetwork` using `Rulebook` parameters (zero literals).
 pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<CleanedNetwork> {
     let lane_w = rulebook.lane_width_urban()?;
+    let parking_w = rulebook.parking_parallel_width()?;
+    let gutter_w = rulebook.gutter_width()?;
     let walk_w = rulebook.sidewalk_width_commercial()?;
     let curb_h = rulebook.curb_height()?;
+    let corner_r = rulebook.corner_radius_min()?;
 
     // Thresholds derived strictly from rulebook dimensions (no magic street literals).
-    let footway_fold_max_dist = lane_w * 3.0 + walk_w * 2.0;
-    let divided_merge_max_dist = lane_w * 4.0 + rulebook.twltl_width()?;
-    let cluster_radius = (lane_w + curb_h * 4.0).max(2.0);
-    let short_connector_max = lane_w * 2.0;
+    let footway_fold_max_dist = lane_w * 3.5 + walk_w * 2.5;
+    let divided_merge_max_dist = lane_w * 4.5 + rulebook.twltl_width()?;
+    let cluster_radius = (lane_w * 1.4 + curb_h * 4.0).max(2.5);
 
-    // 1. Separate vehicle/stair/plaza ways from candidate parallel footways.
+    // 1. Separate vehicle/stair/plaza ways from candidate parallel footways/cycleways.
     let mut vehicle_ways: Vec<SourceWay> = Vec::new();
     let mut foot_ways: Vec<SourceWay> = Vec::new();
     for w in &source.ways {
@@ -165,14 +186,15 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         }
         let mut w_clean = w.clone();
         w_clean.points = pts;
-        if is_footway_way(&w_clean.highway) && !w_clean.stairway {
+        if is_foldable_non_motor_way(&w_clean.highway) && !w_clean.stairway && !w_clean.shared_plaza {
             foot_ways.push(w_clean);
         } else {
             vehicle_ways.push(w_clean);
         }
     }
 
-    // 2. Fold parallel mapped footways into sidewalk evidence on host vehicle ways.
+    // 2. Fold parallel mapped footways & separated cycleways into sidewalk / bikeway evidence
+    //    on their host vehicle ways (never drawn as separate overlapping ribbons!).
     let mut sidewalk_ev: Vec<SidewalkEvidence> = vec![
         SidewalkEvidence { left_present: false, right_present: false, folded_footway_ids: Vec::new() };
         vehicle_ways.len()
@@ -191,7 +213,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 if d <= footway_fold_max_dist {
                     let v_cum = arc_lengths(&vw.points);
                     let (_, v_dir) = sample_polyline(&vw.points, &v_cum, s);
-                    if dot(f_dir, v_dir).abs() >= 0.85 {
+                    if dot(f_dir, v_dir).abs() >= 0.78 {
                         if best.is_none_or(|b| d < b.1) {
                             best = Some((vi, d, signed_off));
                         }
@@ -200,15 +222,43 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             }
         }
         if let Some((vi, _, signed_off)) = best {
-            if signed_off >= 0.0 {
+            if fw.highway == "cycleway" {
+                if signed_off >= 0.0 {
+                    vehicle_ways[vi].bike_right = true;
+                } else {
+                    vehicle_ways[vi].bike_left = true;
+                }
+                vehicle_ways[vi].bike_separated = true;
+            } else if signed_off >= 0.0 {
                 sidewalk_ev[vi].right_present = true;
             } else {
                 sidewalk_ev[vi].left_present = true;
             }
             sidewalk_ev[vi].folded_footway_ids.push(fw.id);
             folded_footways += 1;
+        } else if fw.highway == "cycleway" || fw.highway == "pedestrian" {
+            // Standalone non-parallel cycleway/pedestrian path stays separate when not inside a vehicle road.
+            let near_any_vehicle = vehicle_ways.iter().any(|vw| {
+                vw.layer == fw.layer
+                    && project_point_to_polyline(f_mid, &vw.points)
+                        .is_some_and(|(_, _, d, _)| d < est_way_half_width(vw, lane_w, parking_w, gutter_w) + walk_w)
+            });
+            if !near_any_vehicle {
+                standalone_footways.push(fw);
+            } else {
+                folded_footways += 1;
+            }
         } else {
-            standalone_footways.push(fw);
+            let near_any_vehicle = vehicle_ways.iter().any(|vw| {
+                vw.layer == fw.layer
+                    && project_point_to_polyline(f_mid, &vw.points)
+                        .is_some_and(|(_, _, d, _)| d < est_way_half_width(vw, lane_w, parking_w, gutter_w) + walk_w)
+            });
+            if !near_any_vehicle {
+                standalone_footways.push(fw);
+            } else {
+                folded_footways += 1;
+            }
         }
     }
 
@@ -441,9 +491,9 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         (c.level_id, pt)
     };
 
-    // Spatial hash per level_id for fast O(N) endpoint clustering.
+    // Spatial hash per level_id for fast O(N) deterministic endpoint clustering.
     let cell = cluster_radius.max(1.0);
-    let mut buckets: HashMap<(i8, i64, i64), Vec<usize>> = HashMap::new();
+    let mut buckets: BTreeMap<(i8, i64, i64), Vec<usize>> = BTreeMap::new();
     for eid in 0..num_ends {
         let (lvl, pt) = end_pos(&corridors, eid);
         let gx = (pt[0] / cell).floor() as i64;
@@ -463,31 +513,116 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         buckets.entry((lvl, gx, gz)).or_default().push(eid);
     }
 
-    // Absorb ultra-short connectors between multi-way nodes into one junction cluster
-    // (eliminates Dedman Ct / Sloat short-connector folding generically!).
-    let mut deg: HashMap<usize, usize> = HashMap::new();
-    for eid in 0..num_ends {
-        *deg.entry(find(&mut parent, eid)).or_default() += 1;
-    }
+    // Absorb short connectors between multi-way nodes into one unified junction cluster
+    // (eliminates divided-road double junctions, offset-T pairs, Dedman Ct, Sloat short links,
+    // and Masonic slip triangles generically worldwide!) AND merge closely-spaced multi-leg clusters
+    // whose estimated junction footprints would overlap on the same `level_id`!
+    let corridor_est_half: Vec<f64> = corridors
+        .iter()
+        .map(|c| {
+            let lanes = c.lanes.unwrap_or(if c.oneway == SourceOneway::Both { 2 } else { 1 }).max(1) as f64;
+            let p_ext = if c.parking_left != crate::ingest::ParkingSideHint::None
+                || c.parking_right != crate::ingest::ParkingSideHint::None
+            {
+                parking_w
+            } else {
+                0.0
+            };
+            0.5 * lanes * lane_w + p_ext + gutter_w + c.divided_median_m * 0.5
+        })
+        .collect();
+
     let mut absorbed = vec![false; corridors.len()];
-    for ci in 0..corridors.len() {
-        if corridors[ci].roundabout {
-            continue;
+    for _pass in 0..4 {
+        let mut changed = false;
+        let mut deg: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut root_max_half: BTreeMap<usize, f64> = BTreeMap::new();
+        let mut root_pts: BTreeMap<usize, (i8, Vec<P2>)> = BTreeMap::new();
+        for eid in 0..num_ends {
+            let ci = eid / 2;
+            if absorbed[ci] {
+                continue;
+            }
+            let r = find(&mut parent, eid);
+            *deg.entry(r).or_default() += 1;
+            let eh = corridor_est_half[ci];
+            let entry_h = root_max_half.entry(r).or_insert(0.0);
+            if eh > *entry_h {
+                *entry_h = eh;
+            }
+            let (lvl, pt) = end_pos(&corridors, eid);
+            root_pts.entry(r).or_insert_with(|| (lvl, Vec::new())).1.push(pt);
         }
-        if corridors[ci].length() <= short_connector_max {
+
+        // 5a. Absorb short connectors whose length cannot fit both endpoint junction footprints.
+        for ci in 0..corridors.len() {
+            if absorbed[ci] || corridors[ci].roundabout {
+                continue;
+            }
             let r0 = find(&mut parent, 2 * ci);
             let r1 = find(&mut parent, 2 * ci + 1);
-            if r0 != r1 && deg.get(&r0).copied().unwrap_or(0) >= 2 && deg.get(&r1).copied().unwrap_or(0) >= 2 {
-                unite(&mut parent, 2 * ci, 2 * ci + 1);
+            if r0 == r1 {
                 absorbed[ci] = true;
+                changed = true;
+                continue;
             }
+            let d0 = deg.get(&r0).copied().unwrap_or(0);
+            let d1 = deg.get(&r1).copied().unwrap_or(0);
+            if d0 >= 2 && d1 >= 2 {
+                let h0 = root_max_half.get(&r0).copied().unwrap_or(lane_w);
+                let h1 = root_max_half.get(&r1).copied().unwrap_or(lane_w);
+                let min_clear_len = h0 + h1 + corner_r;
+                if corridors[ci].length() <= min_clear_len {
+                    unite(&mut parent, 2 * ci, 2 * ci + 1);
+                    absorbed[ci] = true;
+                    changed = true;
+                }
+            }
+        }
+
+        // 5b. Merge distinct multi-leg clusters on the same level whose junction radii overlap.
+        let multi_roots: Vec<(usize, i8, P2, f64)> = root_pts
+            .iter()
+            .filter_map(|(&r, (lvl, pts))| {
+                if deg.get(&r).copied().unwrap_or(0) >= 3 && !pts.is_empty() {
+                    let n = pts.len() as f64;
+                    let c = [
+                        pts.iter().map(|p| p[0]).sum::<f64>() / n,
+                        pts.iter().map(|p| p[1]).sum::<f64>() / n,
+                    ];
+                    let h = root_max_half.get(&r).copied().unwrap_or(lane_w);
+                    Some((r, *lvl, c, h))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for a in 0..multi_roots.len() {
+            for b in (a + 1)..multi_roots.len() {
+                if multi_roots[a].1 != multi_roots[b].1 {
+                    continue;
+                }
+                let d_ab = dist(multi_roots[a].2, multi_roots[b].2);
+                if d_ab < multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.5 {
+                    let ra = find(&mut parent, multi_roots[a].0);
+                    let rb = find(&mut parent, multi_roots[b].0);
+                    if ra != rb {
+                        unite(&mut parent, ra, rb);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if !changed {
+            break;
         }
     }
 
-    // Filter out absorbed short connectors and remap cluster indices cleanly.
+    // Filter out absorbed short connectors and remap cluster indices deterministically.
     let mut kept_corridors = Vec::with_capacity(corridors.len());
-    let mut old_to_new: HashMap<usize, usize> = HashMap::new();
-    let mut absorbed_by_root: HashMap<usize, Vec<String>> = HashMap::new();
+    let mut old_to_new: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut absorbed_by_root: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     for (ci, c) in corridors.into_iter().enumerate() {
         let r0 = find(&mut parent, 2 * ci);
         let r1 = find(&mut parent, 2 * ci + 1);

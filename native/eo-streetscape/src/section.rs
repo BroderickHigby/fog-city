@@ -605,8 +605,8 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             cursor_l -= gutter_w;
         }
 
-        let carriage_right_m = cursor_r;
-        let carriage_left_m = -cursor_l;
+        let mut carriage_right_m = cursor_r;
+        let mut carriage_left_m = -cursor_l;
 
         // Kerb / barrier / sidewalk zones / rural verge+ditch.
         let mut kerb_l = 0.0;
@@ -636,7 +636,6 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
                 u_hi: cursor_l,
                 parking_hint: ParkingSideHint::None,
             });
-            ord += 1;
             kerb_l = barrier_w;
             kerb_r = barrier_w;
         } else if c.rural_verge_ditch {
@@ -770,12 +769,18 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             TaperHintKind::Drop2To1Zipper => {
                 let drop_len = rb.taper_lane_reduction(speed_mps, lw)?.min(len_m * 0.8);
                 let s_start = (len_m - drop_len).max(0.0);
+                // Narrow cleanly from full width at `s_start` down to target reduced width at `len_m`
+                // so the downstream narrower corridor welds with 0.0 mm width & crown step!
+                let drop_l = if left_n >= 2 { lw } else { (carriage_left_m - lw).max(0.0).min(lw * 0.5) };
+                let drop_r = if right_n >= 2 { lw } else { (carriage_right_m - lw).max(0.0).min(lw * 0.5) };
+                carriage_left_m = (carriage_left_m - drop_l).max(lw * 0.5);
+                carriage_right_m = (carriage_right_m - drop_r).max(lw * 0.5);
                 tapers.push(TaperSpan {
                     kind: TaperKind::Drop2To1,
                     s_start,
                     s_end: len_m,
-                    delta_left_m: lw * 0.5,
-                    delta_right_m: lw * 0.5,
+                    delta_left_m: drop_l,
+                    delta_right_m: drop_r,
                     expanding: false,
                     pocket_role: None,
                     merge_priority: MergePriority::ZipperAlternate,

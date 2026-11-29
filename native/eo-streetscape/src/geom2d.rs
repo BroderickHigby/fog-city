@@ -4,7 +4,7 @@
 //! zero new external dependencies. Operates in double-precision (`f64`) tile or
 //! world coordinates `[x, z]` (x east, z south).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 pub type P2 = [f64; 2];
@@ -630,7 +630,7 @@ impl PlanarDcel {
         }
 
         // 2. Quantized spatial hash for deterministic vertex welding.
-        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        let mut grid: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut vertices: Vec<P2> = Vec::new();
         let cell = snap * 2.0;
         let mut intern = |p: P2| -> usize {

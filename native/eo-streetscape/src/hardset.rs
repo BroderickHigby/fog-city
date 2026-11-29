@@ -1,6 +1,6 @@
-//! M0 Worldwide Hard Set: 32 real San Francisco failure/stress sites (including
-//! all 18 quarantined sites from `eo-structures`/`eo-street` audit) + 12 worldwide
-//! synthetic/extract topologies (Tokyo LHT, London LHT, Amsterdam/Paris RHT,
+//! M0 Worldwide Hard Set: 33 real San Francisco failure/stress sites (including
+//! all 18 quarantined sites from `eo-structures`/`eo-street` audit + Sickles Ave #19)
+//! + 12 worldwide synthetic/extract topologies (Tokyo LHT, London LHT, Amsterdam/Paris RHT,
 //! rural kerb-free verge/ditch, cul-de-sac + parking lot, stack interchange,
 //! 1->2 turn pocket, 2->1 zipper merge, bridge->hill->ground->tunnel corridor).
 
@@ -73,7 +73,7 @@ pub struct WorldTopologyCase {
     pub description: &'static str,
 }
 
-/// The 32 fixed San Francisco Hard Set sites (18 quarantined hack sites + 14 iconic SF hard cases).
+/// The 33 fixed San Francisco Hard Set sites (18 quarantined hack sites + Sickles Ave #19 + 14 iconic SF hard cases).
 pub const SF_HARD_SET: &[SfHardSetSite] = &[
     // --- 18 Quarantined SF ground-street / junction hack sites (from #13) ---
     SfHardSetSite {
@@ -461,6 +461,18 @@ pub const SF_HARD_SET: &[SfHardSetSite] = &[
         osm_ways: &[],
         quarantined_from: None,
         failure_summary: "Wide divided coastal boulevard meeting Sloat Blvd with sand verges, multi-use promenade, and turn pockets.",
+    },
+    SfHardSetSite {
+        id: "sickles-ave-i280-join",
+        name: "Sickles Ave & I-280 Ramp Seam Join (from #19 audit)",
+        category: HardSetCategory::VerticalTransition,
+        source_xz_1x: [-3167.71, 7431.42],
+        game_xz_1_25x: [-3959.64, 9289.27],
+        lat_lon: [37.71110, -122.45535],
+        radius_m: 100.0,
+        osm_ways: &[],
+        quarantined_from: Some("eo-structures/tests/joins.rs (#19 Sickles Ave seam)"),
+        failure_summary: "Grade-separated ramp/street join on steep Sickles Ave hillside flagged in #19 seam convergence audit.",
     },
 ];
 
