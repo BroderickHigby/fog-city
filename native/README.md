@@ -168,6 +168,9 @@ tapered plain joints, kerbside bikeways, surveyed kerbside parking and
 mid-block crossings (`--street-tapers --bikeways --survey-parking
 --midblock-crossings`), rear-yard detail (`--yard-detail`), surveyed street
 tree keeping, sizing and species (`--tree-keep --tree-sizes --tree-species`),
+the SF species table's street forms with the cited allometry overrides and
+young-tree sizing (`--species-table --allometry-fix --young-trees`), each
+species' own distant forms (`--species-lod`),
 kit facade glass/weathering/patina/window depth, indirect light and soft
 shadows, wet reflections, vehicle detail, crowds and pedestrian shading,
 night photometry, foliage/nature shading, and the cinematic camera model
