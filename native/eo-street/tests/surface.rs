@@ -376,3 +376,118 @@ fn streetscape_verge_banks_stay_off_the_paving_zero_pokes() {
     assert_eq!(pokes, 0, "--streetscape must have 0 verge banks poking over paving");
     assert_eq!(near_building, 0, "--streetscape must have 0 verge banks over paving beside buildings");
 }
+
+#[test]
+fn streetscape_citywide_edge_cases_solve_cleanly_with_signals_and_zero_pokes() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = ElevationGrid::load(&paths).unwrap();
+    let mut o = StreetOptions::load().unwrap();
+    o.streetscape = true;
+    let lift = o.open_ground_lift;
+    let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+    let w = StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: Arc::new(elev), carpet_lift: lift }, BuildingIndex::new(rings));
+
+    // 1. Long straight segments crossing a tile with both endpoints outside the 32 m halo
+    //    must still produce a solved `StreetscapeWorld` (was 461 `None` tiles citywide).
+    for k in [(31, 16), (30, 64), (32, 27), (42, 58)] {
+        let sw = w.streetscape_tile(k).unwrap_or_else(|| panic!("tile {k:?} must solve via segment-AABB ingest"));
+        let rep = eo_streetscape::validate::validate_world(&sw);
+        assert!(rep.is_zero_error(), "tile {k:?} failed validation: {rep:?}");
+    }
+
+    // 2. Signalized downtown tiles must populate synchronized signal plans with 0 contradictions.
+    let market_entry = w
+        .plan
+        .entries
+        .iter()
+        .find(|e| w.city.segments[e.road].street_name == "Market Street" && e.length > 40.0)
+        .expect("Market Street entry");
+    let mid = market_entry.frame(market_entry.length * 0.5, false).at(0.0);
+    let mk = eo_street::tile_key(mid[0], mid[1]);
+    let mut sig_plans = 0usize;
+    for dj in -1..=1 {
+        for di in -1..=1 {
+            if let Some(sw) = w.streetscape_tile((mk.0 + di, mk.1 + dj)) {
+                let rep = eo_streetscape::validate::validate_world(&sw);
+                assert!(rep.is_zero_error(), "downtown tile failed validation: {rep:?}");
+                sig_plans += sw.contract.signal_plans.len();
+            }
+        }
+    }
+    assert!(sig_plans > 0, "expected real SF signal plans around Market Street tile {mk:?}");
+
+    // 3. Steep hillside tile (-45, -29) where exterior & block sidewalks meet must have 0 unwelded seams.
+    let hillside = w.streetscape_tile((-45, -29)).expect("tile (-45, -29) must solve");
+    let hrep = eo_streetscape::validate::validate_world(&hillside);
+    assert_eq!(hrep.unwelded_seams, 0, "hillside tile (-45, -29) had unwelded seams: {:?}", hrep.defects);
+    assert!(hrep.is_zero_error(), "hillside tile (-45, -29) had errors: {hrep:?}");
+
+    // 4. Former citywide fighting-surface edge tiles (folded quads, multi-sheet stacks, verge fights)
+    //    must hold 0 fights under exact 2D clip + verge anti-fight.
+    for k in [(34, 56), (-79, 11), (-49, 62), (-46, 68), (-45, 45), (23, -9)] {
+        let refs = w.tiles[&k].clone();
+        for (ei, i) in refs.spans {
+            let (ei, i) = (ei as usize, i as usize);
+            let e = &w.plan.entries[ei];
+            let g = &w.geoms[ei];
+            let s = (g.stations[i].s + g.stations[i + 1].s) / 2.0;
+            if s < e.s0() + 1.0 || s > e.s1() - 1.0 || e.in_yield_span(s) {
+                continue;
+            }
+            let f = e.frame(s, false);
+            for kk in -3..=3 {
+                let p = f.at(e.half * 0.9 * kk as f64 / 3.0);
+                let mut hs = w.paved_heights(p[0], p[1]);
+                hs.sort_by(|x, y| x.partial_cmp(y).unwrap());
+                assert!(
+                    !hs.windows(2).any(|q| q[1] - q[0] > 0.0005 && q[1] - q[0] < 0.008),
+                    "tile {k:?} fight at {:?}: {:?}",
+                    p,
+                    w.paved_layers(p[0], p[1])
+                );
+            }
+        }
+    }
+
+    // 5. Former single citywide verge-poke tile (27, 44) must hold 0 pokes > 1 cm over paving.
+    let center = w.cached_mesh((27, 44));
+    let around: Vec<_> = (-1..=1)
+        .flat_map(|j| (-1..=1).map(move |i| (27 + i, 44 + j)))
+        .map(|kk| w.cached_mesh(kk))
+        .collect();
+    let tri_h = |m: &eo_street::TileMesh, t: usize, x: f64, z: f64| -> Option<f64> {
+        let [a, b, c] = [m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]].map(|i| m.positions[i as usize]);
+        let (ax, az, bx, bz, cx, cz) = (a[0] as f64, a[2] as f64, b[0] as f64, b[2] as f64, c[0] as f64, c[2] as f64);
+        let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if det.abs() < 1e-12 { return None; }
+        let wa = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        let wb = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        let wc = 1.0 - wa - wb;
+        if wa < -1e-6 || wb < -1e-6 || wc < -1e-6 { return None; }
+        Some(wa * a[1] as f64 + wb * b[1] as f64 + wc * c[1] as f64)
+    };
+    for (t, layer) in center.layers.iter().enumerate() {
+        if *layer != eo_street::Layer::Verge { continue; }
+        let [a, b, c] = [center.indices[3 * t], center.indices[3 * t + 1], center.indices[3 * t + 2]].map(|i| center.positions[i as usize]);
+        for (wa, wb) in [(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+            let wc = 1.0 - wa - wb;
+            let x = a[0] as f64 * wa + b[0] as f64 * wb + c[0] as f64 * wc;
+            let z = a[2] as f64 * wa + b[2] as f64 * wb + c[2] as f64 * wc;
+            let vy = a[1] as f64 * wa + b[1] as f64 * wb + c[1] as f64 * wc;
+            let mut paved: Option<f64> = None;
+            for m in &around {
+                for (u, l2) in m.layers.iter().enumerate() {
+                    if matches!(l2, eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop | eo_street::Layer::Ramp | eo_street::Layer::Carriageway) {
+                        if let Some(h) = tri_h(m, u, x, z) {
+                            paved = Some(paved.map_or(h, |p: f64| p.max(h)));
+                        }
+                    }
+                }
+            }
+            if let Some(p) = paved {
+                assert!(vy <= p + 0.01, "tile (27, 44) verge poke at ({x:.1}, {z:.1}): {vy:.3} > {p:.3}");
+            }
+        }
+    }
+}

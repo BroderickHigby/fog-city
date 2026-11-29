@@ -520,6 +520,8 @@ pub struct StreetWorld {
     /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
     /// solved world cache (empty when `--streetscape` is off).
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
+    /// Lazy tile-bucketed signal & crossing points for `--streetscape` (empty when off).
+    pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -750,6 +752,7 @@ impl StreetWorld {
             bike_dims: None,
             midblock: vec![],
             streetscape_cache: Mutex::new(HashMap::new()),
+            streetscape_poi: std::sync::OnceLock::new(),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
