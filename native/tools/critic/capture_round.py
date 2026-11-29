@@ -111,10 +111,37 @@ def play_flags(mode, settle=True):
     return list(PLAY_LOOK_EXPLICIT)
 
 
-def gated(cmd):
-    """`EO_GPU_GATE` (a command that runs its arguments holding a shared GPU slot, as other sessions on this Mac use) before the eo-app command."""
+# The sessions' shared runner (one eo-app at a time across them, a free-memory floor, the GPU
+# slots, peak memory logged), looked for in the critic folder when EO_GPU_GATE names none.
+SHARED_RUNNER = os.path.join("tools", "run-eo.sh")
+
+# Switches added to every --play-look run while a known defect stands (recorded per side).
+# --no-boat-motion: the boats' sea sampling leaks ~0.33 GB/s while a shot settles (eo-player
+# harbour Sea::try_sample); drop it once that fix lands.
+PLAY_LOOK_WORKAROUNDS = ["--no-boat-motion"]
+
+
+def gate_command():
+    """`EO_GPU_GATE` (a command that runs its arguments holding the shared slot), else the critic folder's tools/run-eo.sh when present."""
     gate = os.environ.get("EO_GPU_GATE")
-    return shlex.split(gate) + cmd if gate else cmd
+    if gate:
+        return shlex.split(gate)
+    try:
+        runner = os.path.join(common.critic_dir(create=False), SHARED_RUNNER)
+    except common.Refused:
+        return []
+    return [runner] if os.path.isfile(runner) and os.access(runner, os.X_OK) else []
+
+
+def gated(cmd):
+    """The eo-app command behind the shared runner (gate_command), so no two eo-app processes load the city at once."""
+    return gate_command() + cmd
+
+
+def workarounds(binary, mode, probe=None):
+    """PLAY_LOOK_WORKAROUNDS the binary accepts, for a --play-look run."""
+    probe = probe or accepts
+    return [f for f in PLAY_LOOK_WORKAROUNDS if mode == "native" and probe(binary, f)]
 
 
 def native_dir(binary):
@@ -183,14 +210,15 @@ def cmd_capture(a):
     co = common.checkout_state(nd)
     if co["changed_tracked_files"] and not a.allow_dirty:
         raise common.Refused(f"the checkout at {nd} has {co['changed_tracked_files']} changed tracked files: capture from a clean worktree at the recorded commit (or --allow-dirty, recorded)")
-    flags = play_flags(mode) + ["--width", str(a.width), "--height", str(a.height)] + list(a.switch or [])
+    wk = workarounds(binary, mode)
+    flags = play_flags(mode) + wk + ["--width", str(a.width), "--height", str(a.height)] + list(a.switch or [])
     man = load_round(rd) or {"id": a.round, "made": common.now_iso(), "cards": {}, "sides": {}, "captures": {}}
     man["cards_file"] = os.path.basename(a.cards)
     man["cards_sha256"] = common.sha256_file(a.cards)
     side = {
         "binary": binary, "binary_sha256": common.sha256_file(binary), "checkout": co, "play_look": mode,
         "provisional": mode != "native", "switches": list(a.switch or []), "flags": flags, "switch_digest": switch_digest(flags),
-        "size": [a.width, a.height], "started": common.now_iso(), "gpu_gate": os.environ.get("EO_GPU_GATE"),
+        "size": [a.width, a.height], "started": common.now_iso(), "gpu_gate": gate_command(), "workarounds": wk,
         "environment": {k: v for k, v in sorted(os.environ.items()) if k.startswith("EO_")},
     }
     if mode != "native":
@@ -276,7 +304,7 @@ def cmd_bench(a):
     nd = native_dir(binary)
     out_dir = os.path.join(rd, "bench", a.side)
     os.makedirs(out_dir, exist_ok=True)
-    flags = ["--bench", "--check-max", "--out", out_dir, "--label", a.side] + play_flags(mode, settle=False) + (["--segments", a.segments] if a.segments else []) + list(a.switch or [])
+    flags = ["--bench", "--check-max", "--out", out_dir, "--label", a.side] + play_flags(mode, settle=False) + workarounds(binary, mode) + (["--segments", a.segments] if a.segments else []) + list(a.switch or [])
     lock = gpu_lock.GpuLock(f"critic bench {a.round}/{a.side}", " ".join([binary] + flags))
     lock.acquire(a.wait_lock, log=log)
     try:

@@ -47,9 +47,13 @@ python3 -I report.py --round R                           # report.md and report.
   defaults (`PLAY_LOOK_EXPLICIT`) and marks the round provisional. With
   `--play-look` a shot waits at most 150 s (`--settle-timeout`): the shop
   lights never settle by day, so a still whose only unsettled part is the
-  shop lights is kept. `EO_GPU_GATE` names a command that runs its
-  arguments holding a shared GPU slot (the one other sessions on the
-  machine use); every eo-app run goes through it.
+  shop lights is kept. Every eo-app run goes through the sessions' shared
+  runner, `EO_CRITIC_DIR/tools/run-eo.sh` (one eo-app at a time, a
+  free-memory floor, the GPU slots, peak memory logged), or the command
+  `EO_GPU_GATE` names. While the boats' sea sampling leaks memory as a shot
+  settles, every `--play-look` run adds `--no-boat-motion`
+  (`PLAY_LOOK_WORKAROUNDS`, recorded per side). Build with
+  `CARGO_BUILD_JOBS=6`, one build at a time, and leave no eo-app running.
 - `gpu_lock.py` is an atomic `mkdir` lock with stale-lock detection (a
   gone pid, a reused pid, a half-made lock) and a watcher that samples
   `eo-app` processes every 2 s: any outside the run's own process tree marks

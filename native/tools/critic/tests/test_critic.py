@@ -366,11 +366,25 @@ class CaptureTests(TempDirs):
     def test_gpu_gate_prefix(self):
         os.environ.pop("EO_GPU_GATE", None)
         self.assertEqual(capture_round.gated(["eo-app", "--x"]), ["eo-app", "--x"])
+        # the shared runner in the critic folder is used when present and executable
+        runner = os.path.join(os.environ["EO_CRITIC_DIR"], "tools", "run-eo.sh")
+        os.makedirs(os.path.dirname(runner))
+        with open(runner, "w") as f:
+            f.write("#!/bin/sh\nexec \"$@\"\n")
+        self.assertEqual(capture_round.gated(["eo-app"]), ["eo-app"])  # not executable yet
+        os.chmod(runner, 0o755)
+        self.assertEqual(capture_round.gated(["eo-app"]), [os.path.join(common.critic_dir(create=False), "tools", "run-eo.sh"), "eo-app"])
         os.environ["EO_GPU_GATE"] = "/some/gate.sh --slot"
         try:
             self.assertEqual(capture_round.gated(["eo-app"]), ["/some/gate.sh", "--slot", "eo-app"])
         finally:
             os.environ.pop("EO_GPU_GATE")
+
+    def test_play_look_workarounds(self):
+        yes = lambda b, f: True
+        self.assertEqual(capture_round.workarounds("eo-app", "native", yes), capture_round.PLAY_LOOK_WORKAROUNDS)
+        self.assertEqual(capture_round.workarounds("eo-app", "explicit", yes), [])
+        self.assertEqual(capture_round.workarounds("eo-app", "native", lambda b, f: False), [])
 
     def test_binary_detection(self):
         # a stand-in for eo-app's parser: refuses switches it does not know before loading anything
