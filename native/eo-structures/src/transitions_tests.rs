@@ -69,14 +69,17 @@ fn case1_bridge_hill_ground_vertical_curve_crown_and_sidehill_walls() {
     }
 
     // Uphill side-hill cut retaining wall must be emitted where the steep +x
-    // cliff rises above the fill-mode approach barrier beyond verge_max_drop.
+    // cliff rises above the fill-mode approach barrier beyond verge_max_drop,
+    // and every drawn wall triangle must lie inside the clearance envelope so
+    // props cannot spawn inside it.
     assert!(
         w.census().walls > 0,
         "expected uphill side-hill cut retaining walls along steep hillside approach"
     );
 
     // Downhill concrete fascia must extend below the natural downhill slope so
-    // no floating gap appears under the fill-mode approach.
+    // no floating gap appears under the fill-mode approach, and every drawn
+    // non-metal triangle must sit inside `StructureWorld::obstructions`.
     let mut min_concrete_y = f64::INFINITY;
     for key in w.tile_keys() {
         if let Some(m) = w.render_tile_shared(key, 0) {
@@ -84,6 +87,26 @@ fn case1_bridge_hill_ground_vertical_curve_crown_and_sidehill_walls() {
                 if cls == StructureClass::Concrete as u8 {
                     min_concrete_y = min_concrete_y.min(f64::from(p[1]));
                 }
+            }
+            for t in m.indices.chunks_exact(3) {
+                if m.classes[t[0] as usize] == StructureClass::Metal as u8 {
+                    continue;
+                }
+                let pts = [t[0], t[1], t[2]].map(|i| m.positions[i as usize].map(f64::from));
+                let g = [
+                    (pts[0][0] + pts[1][0] + pts[2][0]) / 3.0,
+                    (pts[0][1] + pts[1][1] + pts[2][1]) / 3.0,
+                    (pts[0][2] + pts[1][2] + pts[2][2]) / 3.0,
+                ];
+                let obs = w.obstructions(g[0], g[2], 0.0);
+                let gap = obs
+                    .iter()
+                    .map(|o| if g[1] < o.lo { o.lo - g[1] } else if g[1] > o.hi { g[1] - o.hi } else { 0.0 })
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    gap <= 2e-3,
+                    "hillside drawn triangle centroid {g:?} fell outside clearance envelope by {gap:.3} m"
+                );
             }
         }
     }

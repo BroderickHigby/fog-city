@@ -252,7 +252,7 @@ pub(crate) fn sidehill_deck_walls(
     streets: &StreetWorld,
     dims: &Dims,
     blocked_other: &dyn Fn(u32, f64, f64, f64, f64, f64) -> bool,
-) -> Vec<Wall> {
+) -> Vec<(u32, Wall)> {
     let o = &streets.o;
     let bw = dims.barrier_base;
     let mut out = vec![];
@@ -266,12 +266,15 @@ pub(crate) fn sidehill_deck_walls(
             let mut run: Vec<Sec> = vec![];
             let mut flush = |run: &mut Vec<Sec>| {
                 if run.len() >= 2 && run.last().unwrap().s - run[0].s >= WALL_MIN_LEN_M {
-                    out.push(Wall {
-                        kind: Kind::Cut,
-                        era: sw.era,
-                        rgb: sw.tint,
-                        secs: std::mem::take(run),
-                    });
+                    out.push((
+                        chain_id,
+                        Wall {
+                            kind: Kind::Cut,
+                            era: sw.era,
+                            rgb: sw.tint,
+                            secs: std::mem::take(run),
+                        },
+                    ));
                 } else {
                     run.clear();
                 }

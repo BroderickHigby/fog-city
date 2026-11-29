@@ -119,6 +119,14 @@ struct Col {
     hi: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct WallQuad {
+    chain: u32,
+    quad: [[f64; 2]; 4],
+    lo: f64,
+    hi: f64,
+}
+
 /// The envelope's indexes (built with the meshes).
 #[derive(Debug, Default)]
 pub(crate) struct ClearIndex {
@@ -128,6 +136,9 @@ pub(crate) struct ClearIndex {
     /// 32 m cell of a column's centre -> index into `columns`.
     col_cells: HashMap<(i32, i32), Vec<u32>>,
     columns: Vec<Col>,
+    /// 32 m cell -> index into `wall_quads` (sidehill deck retaining walls).
+    wall_cells: HashMap<(i32, i32), Vec<u32>>,
+    wall_quads: Vec<WallQuad>,
     /// Drawn approach triangles outside the landmark deck, by centroid cell.
     abutments: HashMap<(i32, i32), Vec<(u32, [[f64; 3]; 3])>>,
     abutment_reach: f64,
@@ -260,6 +271,46 @@ impl ClearIndex {
         self.abutments.entry((cell_of(x), cell_of(z))).or_default().push((chain, tri));
     }
 
+    /// Index a retaining wall's swept body and coping in the clearance envelope
+    /// so props keep clear of it and every drawn triangle lies inside the envelope.
+    pub(crate) fn add_wall(&mut self, chain: u32, wall: &crate::walls::Wall) {
+        let cope_out = match wall.kind {
+            crate::walls::Kind::Cut | crate::walls::Kind::Leg => crate::walls::COPING_OUT_M,
+            crate::walls::Kind::Fill | crate::walls::Kind::Skirt => 0.0,
+        };
+        let cope_h = match wall.kind {
+            crate::walls::Kind::Cut | crate::walls::Kind::Leg => crate::walls::COPING_H_M,
+            crate::walls::Kind::Fill | crate::walls::Kind::Skirt => 0.0,
+        };
+        let pad = ENVELOPE_PAD_M;
+        let pad_y = ENVELOPE_PAD_Y_M;
+        for pair in wall.secs.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let d0 = -cope_out;
+            let da = a.thick + cope_out;
+            let db = b.thick + cope_out;
+            let at = |s: &crate::walls::Sec, d: f64| [s.p[0] + s.o[0] * d, s.p[1] + s.o[1] * d];
+            let quad = [at(&a, d0), at(&a, da), at(&b, db), at(&b, d0)];
+            let lo = a.foot.min(b.foot) - pad_y;
+            let hi = a.top.max(b.top) + cope_h + pad_y;
+            let idx = self.wall_quads.len() as u32;
+            self.wall_quads.push(WallQuad { chain, quad, lo, hi });
+            let (mut x0, mut x1) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut z0, mut z1) = (f64::INFINITY, f64::NEG_INFINITY);
+            for p in quad {
+                x0 = x0.min(p[0]);
+                x1 = x1.max(p[0]);
+                z0 = z0.min(p[1]);
+                z1 = z1.max(p[1]);
+            }
+            for gz in cell_of(z0 - pad)..=cell_of(z1 + pad) {
+                for gx in cell_of(x0 - pad)..=cell_of(x1 + pad) {
+                    self.wall_cells.entry((gx, gz)).or_default().push(idx);
+                }
+            }
+        }
+    }
+
     pub fn build(chains: &[Chain], sweeps: &[Option<Sweep>], dims: &crate::section::Dims) -> Self {
         let mut ix = ClearIndex {
             barrier_h: dims.barrier_h,
@@ -342,6 +393,31 @@ impl StructureWorld {
                     let lo = ys.into_iter().fold(f64::INFINITY, f64::min) - pad_y;
                     let hi = ys.into_iter().fold(f64::NEG_INFINITY, f64::max) + pad_y;
                     if !f(Obstruction { chain, part: Part::Deck, lo, hi }) { return; }
+                }
+            }
+        }
+        // sidehill deck retaining walls: filed into every 32 m cell they overlap.
+        if !ix.wall_quads.is_empty() {
+            let wr = r + pad;
+            let in_tri = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+                let s0 = cross([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
+                let s1 = cross([c[0] - b[0], c[1] - b[1]], [x - b[0], z - b[1]]);
+                let s2 = cross([a[0] - c[0], a[1] - c[1]], [x - c[0], z - c[1]]);
+                (s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)
+            };
+            for gz in cell_of(z - wr)..=cell_of(z + wr) {
+                for gx in cell_of(x - wr)..=cell_of(x + wr) {
+                    let Some(list) = ix.wall_cells.get(&(gx, gz)) else { continue };
+                    for &wi in list {
+                        let w = ix.wall_quads[wi as usize];
+                        let q = w.quad;
+                        let hit = in_tri(q[0], q[1], q[2])
+                            || in_tri(q[0], q[2], q[3])
+                            || (0..4).any(|i| crate::index::project([x, z], q[i], q[(i + 1) % 4]).1 <= wr);
+                        if hit && !f(Obstruction { chain: w.chain, part: Part::Fill, lo: w.lo, hi: w.hi }) {
+                            return;
+                        }
+                    }
                 }
             }
         }

@@ -1351,8 +1351,9 @@ impl StructureWorld {
             }
         }
         self.clear = clear::ClearIndex::build(&self.chains, &self.tiles.sweeps, &dims);
-        // stage A9: retaining walls where the joined street meets the structures.
-        let walls = {
+        // stage A9: retaining walls where the joined street meets the structures,
+        // plus sidehill cut retaining walls along steep hillside deck approaches.
+        let (walls, sidehill_walls) = {
             let (chains, sweeps) = (&self.chains, &self.tiles.sweeps);
             let joins = streets.o.structures.clone();
             let structure = |j: usize| -> Option<(u8, [u8; 3])> {
@@ -1366,12 +1367,17 @@ impl StructureWorld {
             let blocked_other = |ci: u32, x: f64, z: f64, r: f64, y0: f64, y1: f64| {
                 self.obstructions(x, z, r).iter().any(|o| o.chain != ci && o.lo < y1 && o.hi > y0)
             };
-            w.extend(walls::sidehill_deck_walls(sweeps, streets, &dims, &blocked_other));
+            let sidehill = walls::sidehill_deck_walls(sweeps, streets, &dims, &blocked_other);
             w.extend(walls::leg_walls(streets, &blocked, &structure));
-            w
+            (w, sidehill)
         };
-        self.census.walls = walls.len();
-        self.tiles.add_walls(walls);
+        let mut all_walls = walls;
+        for (chain_id, wall) in sidehill_walls {
+            self.clear.add_wall(chain_id, &wall);
+            all_walls.push(wall);
+        }
+        self.census.walls = all_walls.len();
+        self.tiles.add_walls(all_walls);
         // stage A7: the bores' lights and the tunnels' cuts.
         self.lights.clear();
         self.cuts.clear();
