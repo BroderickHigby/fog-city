@@ -2492,6 +2492,80 @@ fn nt_rpv(mi: f32, mv: f32, cg: f32, cp: f32) -> f32 {
     return m * f * (1.0 + (1.0 - NT_TURF_RHO0) / (1.0 + g));
 }
 
+// sf:end
+// sf:TURF&LAWN_PATTERN+
+// (`--lawn-pattern`) a park lawn as the city's parks are photographed (Dolores Park,
+// the Presidio's lawns, the Sunset's medians), not a striped pitch: the parks' rotary
+// mowers leave faint stripes, a few per cent where a pass is fresh and none where the
+// grass has grown out, each pass its own strength, its line wandering with the
+// mower's path (the even 14 % square wave read as a striped carpet). The tones lie
+// on a warped field turned off the noise lattice (value noise on the world's axes,
+// thresholded, reads as tiles): broad irrigation patches at half the swing, clover
+// in darker, bluer clumps a metre or two across, and the dry and worn patches graded
+// into the green over metres with a ragged foot (a hard threshold drew a cut edge).
+const NT_LP_STRIPE: f32 = 0.045; // the freshest pass's lean contrast
+const NT_LP_LUSH: f32 = 0.07; // the irrigation patches' luminance swing
+const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.82, 0.92, 1.0); // white clover's leaves over the grass's (darker, bluer)
+const NT_LP_DRY: f32 = 0.6; // the driest patch's straw
+
+fn nt_lp_turn(q: vec2<f32>, a: f32) -> vec2<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec2<f32>(q.x * c - q.y * s, q.x * s + q.y * c);
+}
+
+// two octaves (s0 and 0.37 s0), each on a lattice turned its own way, the finer
+// faded to its mean where a pixel spans it.
+fn nt_lp_field(q: vec2<f32>, s0: f32, fw: f32, seed: f32) -> f32 {
+    let a = st_noise(nt_lp_turn(q / s0, 0.64 + seed) + vec2<f32>(seed * 3.1, seed * 1.7));
+    let k = 1.0 - smoothstep(0.15 * s0, 0.5 * s0, fw);
+    let b = mix(0.5, st_noise(nt_lp_turn(q / (s0 * 0.37), 1.07 + seed) + vec2<f32>(seed * 5.3, 2.9)), k);
+    return a * 0.65 + b * 0.35;
+}
+
+// The lawn's tones and stripes over the tone `c` (x mown lawn, y any grass), at `p`
+// seen along `v`, a pixel spanning `fw` metres.
+fn nt_lawn_pattern(c: vec3<f32>, w: vec2<f32>, p: vec2<f32>, v: vec3<f32>, fw: f32) -> vec3<f32> {
+    var alb = c;
+    // the slow warp every field is carried on (up to 7 m over 29 m): no edge runs straight
+    let wp = nt_lp_turn(p / 29.0, 0.4);
+    let q = p + (vec2<f32>(st_noise(wp + vec2<f32>(1.7, 9.2)), st_noise(wp + vec2<f32>(6.3, 2.8))) - 0.5) * 14.0;
+    // irrigation and soil (38 m and 14 m): lusher and bluer, or thinner and yellower
+    let lush = (nt_lp_field(q, 38.0, fw, 0.0) - 0.5) * 2.0;
+    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.06, 1.01, 0.88), vec3<f32>(0.95, 1.02, 1.04), lush > 0.0), abs(lush) * 0.5);
+    alb = alb * (1.0 + NT_LP_LUSH * lush);
+    // clumps and tufts (2.2 m and 0.7 m), turned, gone where a pixel spans them
+    let ck = 1.0 - smoothstep(0.4, 1.4, fw);
+    let tk = 1.0 - smoothstep(0.12, 0.45, fw);
+    let clump = (st_noise(nt_lp_turn(p / 2.2, 0.9) + vec2<f32>(4.4, 0.7)) - 0.5) * ck + (st_noise(nt_lp_turn(p / 0.7, 1.9) + vec2<f32>(9.2, 5.5)) - 0.5) * tk * 0.6;
+    alb = alb * (1.0 + 0.22 * clump);
+    // clover: rounded clumps a metre or two across in the mown lawn, a darker, bluer green
+    let cl = smoothstep(0.6, 0.76, nt_lp_field(q, 4.5, fw, 2.0)) * (1.0 - smoothstep(0.5, 1.6, fw)) * w.x;
+    alb = alb * mix(vec3<f32>(1.0), NT_LP_CLOVER, cl);
+    // dry and worn patches (23 m and 8.5 m): graded over metres, their foot ragged (1.3 m)
+    let rag = (nt_lp_field(q, 1.3, fw, 4.0) - 0.5) * 0.16 * (1.0 - smoothstep(0.2, 0.6, fw));
+    let dry = smoothstep(0.58, 0.84, nt_lp_field(q, 23.0, fw, 6.0) + rag) * w.x;
+    let straw = vec3<f32>(dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.5, 1.12, 0.62);
+    alb = mix(alb, straw, dry * NT_LP_DRY);
+    // the mower's passes along the street grid's axis, their line wandering 0.8 m either way
+    let d = GF_AXIS;
+    let pd = vec2<f32>(-d.y, d.x);
+    let wander = (st_noise(vec2<f32>(dot(p, d) / 19.0, dot(p, pd) / 41.0) + vec2<f32>(3.3, 7.7)) - 0.5) * 1.6;
+    let across = (dot(p, pd) + wander) / NT_TURF_STRIPE_M;
+    let sk = (1.0 - smoothstep(0.25, 0.6, fw / NT_TURF_STRIPE_M)) * w.x * (1.0 - dry);
+    if (sk > 0.0) {
+        // how fresh the passes are (this week's, or grown out): most of a lawn faint or none
+        let fresh = smoothstep(0.45, 0.85, nt_lp_field(q, 47.0, fw, 8.0));
+        // each pair of passes its own strength (the step falls where the lean is nil)
+        let pk = 0.55 + 0.45 * st_hash(vec2<f32>(floor(across * 0.5), 17.3));
+        let lean = sin(across * 3.14159265);
+        let toward = dot(vec2<f32>(v.x, v.z), d); // + : the eye stands where the blades lean
+        alb = alb * (1.0 - NT_LP_STRIPE * lean * toward * sk * fresh * pk);
+    }
+    return alb;
+}
+// sf:end
+// sf:TURF+
 fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     if (w.y <= 0.0 || n.y < 0.5) {
         return;
@@ -2527,6 +2601,8 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     // The pixel's footprint (m): what is finer than it averages out.
     let fw = max(length(dpx), length(dpy));
     let p = world.xz;
+// sf:end
+// sf:TURF&!LAWN_PATTERN+
     // irrigation and soil patches (40 m and 13 m): lusher and bluer, or thinner and yellower.
     let patchy = st_noise(p / 41.0 + vec2<f32>(7.1, 3.9)) * 0.6 + st_noise(p / 13.0 + vec2<f32>(1.3, 8.4)) * 0.4;
     let lush = (patchy - 0.5) * 2.0;
@@ -2551,6 +2627,11 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let toward = dot(vec2<f32>(v.x, v.z), d); // + : the eye stands where the blades lean
         alb = alb * (1.0 - NT_TURF_STRIPE * lean * toward * sk);
     }
+// sf:end
+// sf:TURF&LAWN_PATTERN+
+    alb = nt_lawn_pattern(alb, w, p, v, fw); // (`--lawn-pattern`) in place of the tones and stripes above
+// sf:end
+// sf:TURF+
     (*s).albedo = mix((*s).albedo, alb * canopy, w.y);
 }
 // sf:end

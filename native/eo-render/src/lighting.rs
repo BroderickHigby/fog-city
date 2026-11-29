@@ -351,6 +351,9 @@ mod tests {
             look::NATURE_FOLIAGE | look::NATURE_CROWN | look::NATURE_LEAF_SHADE | look::NATURE_WET_FOLIAGE,
             look::NATURE_LAWN_ALBEDO,
             look::NATURE_TURF | look::NATURE_LAWN_ALBEDO,
+            look::NATURE_LAWN_PATTERN,
+            look::NATURE_TURF | look::NATURE_LAWN_PATTERN,
+            look::NATURE_TURF | look::NATURE_LAWN_ALBEDO | look::NATURE_LAWN_PATTERN | look::NATURE_COVER | look::NATURE_BARE,
             look::NATURE_ALL,
         ] {
             sets.push((format!("nature {bit}"), look::ShaderFeatures { nature: bit, ..none })); // (`--foliage-light`, `--temporal-lod-fade`, `--turf`, `--palm-detail`, `--hill-cover`, `--ground-cover`, `--bare-ground`, `--palm-variety`, `--crown-light`, `--far-palms`, `--prop-far-shadow`)
@@ -466,6 +469,13 @@ mod tests {
                 let lawn_albedo = f.nature & look::NATURE_LAWN_ALBEDO != 0 && f.nature & look::NATURE_TURF != 0;
                 assert_eq!(city.contains("alb = alb * mix(1.0, nt_lawn_k, w.x);"), lawn_albedo, "{name}: the lawn's scale follows both bits");
                 assert_eq!(city.contains("nt_lawn_k = clamp(l, NT_TURF_LUM.x, NT_TURF_LUM.y)"), lawn_albedo, "{name}: set from the tone with both bits");
+                // (`--lawn-pattern`) with `--turf`: the lawn's pattern in place of the even stripes and tiled tones
+                let turf = f.nature & look::NATURE_TURF != 0;
+                let lawn_pattern = f.nature & look::NATURE_LAWN_PATTERN != 0 && turf;
+                assert_eq!(city.contains("fn nt_lawn_pattern("), lawn_pattern, "{name}: the lawn's pattern follows both bits");
+                assert_eq!(city.contains("alb = nt_lawn_pattern(alb, w, p, v, fw);"), lawn_pattern, "{name}: its hook follows both bits");
+                assert_eq!(city.contains("alb = alb * (1.0 - NT_TURF_STRIPE * lean * toward * sk);"), turf && !lawn_pattern, "{name}: the old stripes without it");
+                assert_eq!(city.contains("let patchy = st_noise(p / 41.0"), turf && !lawn_pattern, "{name}: the old patches without it");
                 let stages = if prop_far { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT };
                 assert_eq!(look::far_map_stages(), stages, "{name}: the far map reaches the vertex stage with the bit only");
                 let agents = format!(
