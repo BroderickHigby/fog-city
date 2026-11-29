@@ -28,7 +28,7 @@
 
 use super::cards::{CardOptics, Cards};
 use super::grow::{Branch, Card, Skeleton, V3, add, cross, dot, grow, len, mul, norm, perpendicular, rotate, sub};
-use super::hero::{ArborSpecies, Taxon, species};
+use super::hero::{ArborSpecies, Habit, Taxon, species};
 use crate::eztree::{EzData, EzMesh, EzUserData};
 use anyhow::Result;
 
@@ -96,7 +96,7 @@ impl ArborForm {
 /// Sides of a branch's tube at a level (0: not drawn). `squeeze` 0.. thins the wood when a
 /// level's wood is over its share of the budget (`WOOD_SHARE`): twigs go first, then the
 /// branches' sides, then the thin branches.
-fn sides(b: &Branch, level: Level, squeeze: u32) -> u32 {
+fn sides(b: &Branch, level: Level, squeeze: u32, leader: bool) -> u32 {
     let r = b.radii[0];
     match level {
         Level::Near => match b.level {
@@ -123,8 +123,17 @@ fn sides(b: &Branch, level: Level, squeeze: u32) -> u32 {
         },
         Level::Mid => match b.level {
             0 => 6,
+            // (a leader's crown of many scaffold limbs, the Brisbane box's, keeps only its
+            // stoutest past 70 m, where its leaves hide the rest; a pollard's or a fork's limbs
+            // carry its crown)
             1 => {
-                if squeeze >= 2 && r < 0.04 { 0 } else if squeeze >= 1 { 3 } else { 4 }
+                if (squeeze >= 2 && r < 0.04) || (leader && ((squeeze >= 3 && r < 0.06) || (squeeze >= 4 && r < 0.08))) {
+                    0
+                } else if squeeze >= 1 {
+                    3
+                } else {
+                    4
+                }
             }
             2 => {
                 if squeeze == 0 && r > 0.035 { 3 } else { 0 }
@@ -473,7 +482,7 @@ pub fn build_forms(taxon: Taxon, variant: usize) -> Result<Vec<ArborForm>> {
             let mut wood = 0;
             for b in &sk.branches {
                 let cut = if level == Level::Far { sk.env.y0 + 0.5 } else { f64::INFINITY };
-                wood += tube(&mut out, sp, b, sides(b, level, squeeze), bark, height, flare_phase, level, cut, squeeze, sk.bark_tint);
+                wood += tube(&mut out, sp, b, sides(b, level, squeeze, matches!(sp.habit, Habit::Leader { .. })), bark, height, flare_phase, level, cut, squeeze, sk.bark_tint);
             }
             if wood as f64 <= budget as f64 * WOOD_SHARE || squeeze >= 4 {
                 break (out, wood);
