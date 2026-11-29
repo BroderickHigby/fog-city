@@ -16,7 +16,16 @@
 //! Measured (2026-11-28): budgets of 96/48/48/64/48 MB without the idle rule
 //! made the structures' joins thrash (70.8 s to 164 s of the load, the mesh
 //! cache hitting 46 %), so each budget is close to the old cap's bytes.
-use std::collections::{BTreeMap, HashMap};
+//!
+//! A read only stamps its entry under the lock (a hash lookup, as the old
+//! entry-capped maps did): the walking surface is read per probe from many
+//! threads at once (the props' planning, the overlay lattice, foundations),
+//! and keeping a recency tree up to date on every read held the lock long
+//! enough to make the props' tile planning twice as slow (2026-11-29). The
+//! oldest tiles are found when one must go: a scan of the entries on an
+//! insert past the budget (an insert follows a tile build, milliseconds),
+//! and the idle tiles once each time the clock's second advances.
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 type Key = (i32, i32);
@@ -60,13 +69,14 @@ struct Entry<V> {
 
 struct Inner<V> {
     map: HashMap<Key, Entry<V>>,
-    /// Entries by last use, oldest first.
-    order: BTreeMap<u64, Key>,
+    /// Reads and inserts so far: an entry's `stamp` is this at its last use.
     clock: u64,
     bytes: usize,
-    /// Seconds since the cache was made, as last read; reads since then.
+    /// Seconds since the cache was made, as last read; reads since then;
+    /// `now_s` when the idle tiles were last swept.
     now_s: u32,
     ops: u32,
+    swept_s: u32,
     /// reads that found their tile, and tiles built and kept (`insert`).
     hits: u64,
     misses: u64,
@@ -77,23 +87,28 @@ impl<V> Inner<V> {
         self.clock += 1;
         let (clock, now_s) = (self.clock, self.now_s);
         let e = self.map.get_mut(&key)?;
-        self.order.remove(&e.stamp);
         e.stamp = clock;
         e.used_s = now_s;
-        self.order.insert(clock, key);
         Some(e)
     }
 
-    /// Forget the oldest tiles while more than `budget` bytes are held (the
-    /// newest stays, whatever its size) or while the oldest is idle.
+    /// Forget the tiles nobody read for `IDLE_S` (an entry's `used_s` grows
+    /// with its `stamp`, so these are the oldest), then the oldest while more
+    /// than `budget` bytes are held (the newest stays, whatever its size).
     fn evict(&mut self, budget: usize) {
-        while let Some((&stamp, &key)) = self.order.first_key_value() {
-            let e = &self.map[&key];
-            let idle = e.used_s.saturating_add(IDLE_S) < self.now_s;
-            if !(idle || (self.bytes > budget && self.map.len() > 1)) {
-                break;
-            }
-            self.order.remove(&stamp);
+        if self.swept_s != self.now_s {
+            self.swept_s = self.now_s;
+            let now_s = self.now_s;
+            let mut freed = 0;
+            self.map.retain(|_, e| {
+                let keep = e.used_s.saturating_add(IDLE_S) >= now_s;
+                freed += if keep { 0 } else { e.bytes };
+                keep
+            });
+            self.bytes -= freed;
+        }
+        while self.bytes > budget && self.map.len() > 1 {
+            let Some((&key, _)) = self.map.iter().min_by_key(|(_, e)| e.stamp) else { break };
             if let Some(e) = self.map.remove(&key) {
                 self.bytes -= e.bytes;
             }
@@ -119,7 +134,7 @@ pub(crate) struct TileCache<V> {
 impl<V: Clone + HeapBytes> TileCache<V> {
     /// A cache holding at most `budget` bytes (always the newest tile, whatever its size).
     pub(crate) fn new(budget: usize) -> Self {
-        let inner = Inner { map: HashMap::new(), order: BTreeMap::new(), clock: 0, bytes: 0, now_s: 0, ops: 0, hits: 0, misses: 0 };
+        let inner = Inner { map: HashMap::new(), clock: 0, bytes: 0, now_s: 0, ops: 0, swept_s: 0, hits: 0, misses: 0 };
         Self { budget, started: std::time::Instant::now(), inner: Mutex::new(inner) }
     }
 
@@ -156,7 +171,6 @@ impl<V: Clone + HeapBytes> TileCache<V> {
         let bytes = value.heap_bytes();
         let (stamp, used_s) = (c.clock, c.now_s);
         c.map.insert(key, Entry { value: value.clone(), stamp, bytes, used_s });
-        c.order.insert(stamp, key);
         c.bytes += bytes;
         c.evict(self.budget);
         value
@@ -166,7 +180,6 @@ impl<V: Clone + HeapBytes> TileCache<V> {
     pub(crate) fn clear(&self) {
         let mut c = self.inner.lock().unwrap();
         c.map.clear();
-        c.order.clear();
         c.bytes = 0;
     }
 
