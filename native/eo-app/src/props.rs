@@ -557,18 +557,9 @@ impl PropsRuntime {
         }
         let paths = world.paths.clone();
         let cache = crate::cache_dir(args);
-        // the vegetation's ground: the scene's terrain vertices, copied now (the loader builds the rest).
+        // the vegetation's ground: the scene's terrain vertices, copied at the load (main.rs `load_world`; the loader builds the rest).
         let veg_switches = eo_landmarks::vegetation::switches();
-        let veg_grid = if veg_switches.any() {
-            let t = Instant::now();
-            let g = vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta);
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!("vegetation: terrain grid copied in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
-            }
-            g
-        } else {
-            None
-        };
+        let veg_grid = if veg_switches.any() { world.terrain_grid.clone() } else { None };
         let veg_water = world.water.clone();
         let city = world.city.clone(); // the furniture frontage and the service drops read the loaded buildings
         let structures = world.structures.clone(); // the grade-separated roads (`--structures`)

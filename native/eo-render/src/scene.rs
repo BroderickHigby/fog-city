@@ -1042,6 +1042,8 @@ pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::Str
             mx[k] = mx[k].max(o.max[k]);
         }
     }
+    // the survey's rasters are read only while the terrain is built
+    terrain_detail::release_sources();
     stats.build_ms = t0.elapsed().as_secs_f64() * 1e3;
     Ok(Scene { vertices: b.vertices, indices: b.indices, objects: b.objects, stats, world_min: mn, world_max: mx })
 }

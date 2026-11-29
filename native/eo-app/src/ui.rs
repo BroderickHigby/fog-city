@@ -502,7 +502,7 @@ struct Street {
 impl Street {
     fn new(ctx: &GpuContext, args: &Args, process_start: Instant) -> Result<Street> {
         let mut world = load_world(args)?;
-        let (renderer, bases) = make_renderer(ctx, &world, args, wgpu::TextureFormat::Rgba8UnormSrgb, false)?;
+        let (renderer, bases) = make_renderer(ctx, &mut world, args, wgpu::TextureFormat::Rgba8UnormSrgb, false)?;
         let targets = Targets::new(&ctx.device, W, H, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
         let heading = folsom_heading(&world);
         let start = Vec3::new(crate::bench::spawn()[0], 0.0, crate::bench::spawn()[1]);
@@ -1070,7 +1070,7 @@ mod window {
             }
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
-            let (renderer, base) = make_renderer(&ctx, &self.world, &self.args, format, false)?;
+            let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, self.cam.eye, self.process_start);
             let land = eo_data::LandCover::load(&self.world.paths).ok();

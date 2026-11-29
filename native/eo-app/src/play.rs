@@ -1032,7 +1032,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     if opts.render {
         let ctx = GpuContext::new(GpuContext::create_instance(&gpu_opts), None, gpu_opts)?;
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let (renderer, bases) = make_renderer(&ctx, &world, args, format, false)?;
+        let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, false)?;
         let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("play-offscreen"),
             size: wgpu::Extent3d { width: args.width, height: args.height, depth_or_array_layers: 1 },
@@ -1651,7 +1651,7 @@ mod window {
             config.format = format;
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
-            let (renderer, base) = make_renderer(&ctx, &self.world, &self.args, format, false)?;
+            let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
             let targets = Targets::new(&ctx.device, config.width, config.height, format, self.args.msaa);
             let p = self.player.position(&self.cw);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, Vec3::new(p.x as f32, p.y as f32, p.z as f32), self.process_start);
@@ -1696,11 +1696,11 @@ mod window {
                     if self.player.mode == Mode::OnFoot && !self.car_access.is_active() && interact {
                         door.toggle(feet);
                     }
-                    if door.advance(dt, feet, &mut self.world.scene, &mut self.cw)
+                    if door.advance(dt, feet, &mut self.cw)
                         && let Some(g) = &mut self.gfx
                     {
                         g.renderer.look.set_front_door_angle(door.opening_angle());
-                        door.upload(&self.world.scene, &g.renderer, &g.ctx.queue);
+                        door.upload(&g.renderer, &g.ctx.queue);
                     }
                 }
                 self.player.look(frame.look_yaw, frame.look_pitch);
@@ -3131,7 +3131,7 @@ mod house_tests {
             body.feet()
         );
         for _ in 0..35 {
-            door.advance(1. / 60., body.feet(), &mut world.scene, &mut cw);
+            door.advance(1. / 60., body.feet(), &mut cw);
             cw.physics.step();
         }
         let outside = house.point(5.89, 1.03, -0.35);
@@ -3224,7 +3224,7 @@ mod house_tests {
         assert!(door.toggle(resident));
         let in_swing = house.point(5.91, 0., 0.93);
         for _ in 0..12 {
-            door.advance(0.1, in_swing, &mut world.scene, &mut cw);
+            door.advance(0.1, in_swing, &mut cw);
             cw.physics.step();
         }
         assert!(
@@ -3232,7 +3232,7 @@ mod house_tests {
             "the door closed through a person standing in its swing"
         );
         for _ in 0..35 {
-            door.advance(1. / 60., resident, &mut world.scene, &mut cw);
+            door.advance(1. / 60., resident, &mut cw);
             cw.physics.step();
         }
         assert!(door.is_shut());

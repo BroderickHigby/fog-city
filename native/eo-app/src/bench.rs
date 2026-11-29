@@ -610,7 +610,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let t_r = Instant::now();
     // the check renders object ids (ground truth).
-    let (renderer, bases) = make_renderer(&ctx, &world, args, format, args.perf.occlusion_check)?;
+    let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
@@ -2323,8 +2323,29 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     Ok(())
 }
 
-/// Working set, peak working set, private bytes of this process (Windows; zeros elsewhere).
-fn process_memory() -> (u64, u64, u64) {
+/// Working set, peak working set, private bytes of this process (Windows; on
+/// macOS resident, peak resident and the physical footprint, which also holds
+/// the GPU's private allocations on unified memory; zeros elsewhere).
+pub(crate) fn process_memory() -> (u64, u64, u64) {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+            fn getrusage(who: i32, usage: *mut i64) -> i32;
+            fn getpid() -> i32;
+        }
+        // `struct rusage_info_v4` (sys/resource.h, 296 bytes): ri_resident_size and
+        // ri_phys_footprint are its 9th and 10th u64 (after the 16-byte uuid and 6 counters).
+        const RUSAGE_INFO_V4: i32 = 4;
+        let mut ri = [0u64; 64];
+        // `struct rusage`: two 16-byte timevals, then ru_maxrss (bytes on macOS).
+        let mut ru = [0i64; 32];
+        // SAFETY: both buffers are larger than the structs the calls fill.
+        let ok = unsafe { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, ri.as_mut_ptr()) == 0 && getrusage(0, ru.as_mut_ptr()) == 0 };
+        if ok {
+            return (ri[8], ru[4].max(0) as u64, ri[9]);
+        }
+    }
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -2367,6 +2388,11 @@ fn process_memory() -> (u64, u64, u64) {
 /// world is loaded, so every capture can say when its eye stands inside a
 /// building (a pose that drifted into a building when the plan changed).
 static CAPTURE_BUILDINGS: std::sync::OnceLock<std::sync::Arc<eo_street::StreetWorld>> = std::sync::OnceLock::new();
+
+/// The street world of this capture (the shots log its tile caches).
+pub(crate) fn capture_street_world() -> Option<&'static std::sync::Arc<eo_street::StreetWorld>> {
+    CAPTURE_BUILDINGS.get()
+}
 
 /// an eye higher than this above the ground is an aerial view; a
 /// footprint under it is a roof, not a wall in front of it.
@@ -2569,5 +2595,21 @@ mod budget_tests {
         assert_eq!(budget_verdict(&[], &[]), "not run");
         assert_eq!(budget_verdict(&["street_walk"], &[]), "PASS");
         assert_eq!(budget_verdict(&["street_walk"], &["street_walk median 12.000 ms".into()]), "FAIL");
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    /// The bench's (and each shot's) process memory is read on macOS too: a
+    /// live process has pages resident and a footprint, and its peak is at
+    /// least what it holds now.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn process_memory_reads_this_process() {
+        let held = vec![1u8; 64 << 20];
+        let (resident, peak, private) = super::process_memory();
+        assert!(resident >= 64 << 20 && private >= 64 << 20, "resident {resident}, private {private}");
+        assert!(peak >= resident, "peak {peak} below resident {resident}");
+        drop(held);
     }
 }

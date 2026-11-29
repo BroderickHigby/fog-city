@@ -84,6 +84,11 @@ impl Naip {
         t
     }
 
+    /// Forget the tiles decoded so far (~12.6 MB each); a later read decodes its tile again.
+    pub fn forget_tiles(&self) {
+        self.tiles.lock().unwrap().clear();
+    }
+
     /// The NAIP colour (sRGB bytes, as delivered) of the pixel holding (lon, lat).
     pub fn sample_rgb(&self, lon: f64, lat: f64) -> Option<[u8; 3]> {
         let (c, r) = GRID.pixel(lon, lat)?;

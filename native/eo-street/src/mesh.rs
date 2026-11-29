@@ -198,6 +198,13 @@ pub struct TileMesh {
     pub(crate) edge_paving: Vec<bool>,
 }
 
+impl crate::tile_cache::HeapBytes for TileMesh {
+    fn heap_bytes(&self) -> usize {
+        use crate::tile_cache::vec_bytes;
+        std::mem::size_of::<Self>() + vec_bytes(&self.positions) + vec_bytes(&self.normals) + vec_bytes(&self.colors) + vec_bytes(&self.indices) + vec_bytes(&self.layers) + vec_bytes(&self.kerb) + vec_bytes(&self.edge_paving)
+    }
+}
+
 impl TileMesh {
     pub(crate) fn mark_edge_paving(&mut self, from_face: usize) {
         let len = self.layers.len();

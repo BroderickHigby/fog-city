@@ -1273,6 +1273,25 @@ pub struct World {
     /// The drawn east sidewalk, kept at its own elevation for crowd contacts.
     pub bridge_walk: Option<Arc<eo_agents::feed::Decks>>,
     pub promenades: Vec<eo_landmarks::promenade::Surfaces>,
+    /// The terrain's drawn heights and colours on the elevation grid, copied out of
+    /// `scene` once at the load for the vegetation and the ocean floor (None when
+    /// neither reads them): `scene`'s vertices are freed once uploaded.
+    pub terrain_grid: Option<Arc<props::vegetation::TerrainGrid>>,
+    /// `scene.vertices` and `scene.indices` were freed after the renderer took them
+    /// (`release_scene_geometry`); the objects and the stats stay.
+    pub scene_released: bool,
+}
+
+impl World {
+    /// Free the static scene's CPU vertices and indices (~0.9 GB for the city) once the
+    /// renderer has them. Nothing reads them after `make_renderer`: the front door keeps
+    /// its own leaf, the vegetation and the ocean floor read `terrain_grid`, and the
+    /// objects (which later code filters by kind) stay.
+    pub fn release_scene_geometry(&mut self) {
+        self.scene.vertices = Vec::new();
+        self.scene.indices = Vec::new();
+        self.scene_released = true;
+    }
 }
 
 /// the JS street ground materials' scanned sets, as
@@ -2057,8 +2076,17 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         None => (None, Arc::new(vec![])),
     };
-    let mut world = World { marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
-    if args.look.ocean_life && args.look.water {
+    let mut world = World { terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let marine = args.look.ocean_life && args.look.water;
+    // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
+    if marine || eo_landmarks::vegetation::switches().any() {
+        let t = Instant::now();
+        world.terrain_grid = props::vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta).map(Arc::new);
+        if std::env::var("EO_TRACE_LOAD").is_ok() {
+            eprintln!("vegetation: terrain grid copied in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
+    }
+    if marine {
         world.marine_floor = Some(ocean_habitat::sampler(&world, args.look.look.is_cinematic() && eo_render::farshore::world_edge_on())?);
     }
     Ok(world)
