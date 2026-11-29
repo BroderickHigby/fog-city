@@ -288,7 +288,7 @@ def otsu(values, bins=64):
 
 
 AUTO_RULES = {
-    "sky": "sRGB-encoded: blue >= red, luminance >= 0.25 x the frame's 99.5th percentile, saturation <= 0.6, 4-connected to the top row",
+    "sky": "sRGB-encoded: blue >= red, luminance >= 0.25 x the frame's 99.5th percentile, saturation <= 0.8, 4-connected to the top row",
     "veg": "sRGB-encoded: green > 1.03 x red and green > 1.03 x blue, max channel >= 0.03, not sky",
     "veg_sun/veg_shade": "veg split at Otsu's threshold of log2 display-linear luminance within veg",
 }
@@ -303,7 +303,7 @@ def auto_masks(fr):
     for r, g, b, y in zip(rr, gg, bb, lum):
         mx, mn = max(r, g, b), min(r, g, b)
         sat = (mx - mn) / mx if mx > 0 else 0.0
-        cand.append(1 if (b >= r and y >= 0.25 * ref and sat <= 0.6) else 0)
+        cand.append(1 if (b >= r and y >= 0.25 * ref and sat <= 0.8) else 0)
     sky = _flood_from_top(cand, fr.w, fr.h)
     veg = []
     for r, g, b, s in zip(rr, gg, bb, sky):

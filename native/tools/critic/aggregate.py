@@ -217,8 +217,11 @@ def summarise(rows):
     for r in main:
         if r["overall"]["mean"] is not None:
             ov.setdefault((r["card"], r["role"]), []).append(r["overall"]["mean"])
+    game = [list(u.values()) for kk, u in units.items() if kk[1] != "photo"]
     out["agreement"] = {"metric": "Krippendorff's alpha, interval", "units": "card x role x item, values from each critic",
-                        "all_items": alpha_all, "per_item": per_item, "overall_score": krippendorff_alpha(list(ov.values()))}
+                        "all_items": alpha_all, "per_item": per_item, "overall_score": krippendorff_alpha(list(ov.values())),
+                        # the photo-versus-game split inflates alpha; agreement on the game images alone is what before/after rests on
+                        "game_images_only": krippendorff_alpha(game)}
     # defects
     freq = {}
     listing = []
@@ -270,7 +273,7 @@ def main(argv=None):
         print(f"  photo found {pd['found']}/{pd['trials']} ({pd['rate']:.0%})")
     p = k["preference"]
     print(f"  after better {p['after_better']}, before better {p['before_better']}, tie {p['tie']} (sign test p {p['sign_test_p']})")
-    print(f"  alpha {k['agreement']['all_items']}")
+    print(f"  alpha {k['agreement']['all_items']} (game images only {k['agreement']['game_images_only']})")
     print(f"wrote {os.path.join(rd, 'aggregate.json')}")
     return 0
 

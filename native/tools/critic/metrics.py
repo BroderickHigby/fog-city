@@ -29,6 +29,7 @@ import common  # noqa: E402
 import imaging as im  # noqa: E402
 
 DEFAULT_MAX_EDGE = 960
+METRICS_VERSION = 2  # in the photo-metrics cache key: a change to masks or metrics re-measures every photo
 SUN_SHADE = [("veg_sun", "veg_shade", "veg"), ("ground_sun", "ground_shade", "ground"), ("wall_sun", "wall_shade", "wall")]
 PCTS = (5, 25, 50, 75, 95)
 HOUR_BINS = [(6, 9), (9, 11), (11, 13), (13, 15), (15, 17), (17, 20)]
@@ -327,12 +328,19 @@ def bands_from(rows):
     return out
 
 
+MIN_BAND_PHOTOS = 5  # an IQR from fewer photos is too thin to judge against
+
+
+def band_n(entry):
+    return max((v.get("n", 0) for v in (entry or {}).values() if isinstance(v, dict)), default=0)
+
+
 def against_bands(region, bands_cls, hour):
-    """One region's flat metrics against its class's band (the hour bin's when it has 2+ photos, else all hours)."""
+    """One region's flat metrics against its class's band (the hour bin's when it has MIN_BAND_PHOTOS photos, else all hours)."""
     if not bands_cls:
         return None
     b = hour_bin(hour)
-    entry = bands_cls.get(b) if bands_cls.get(b) and max((v.get("n", 0) for v in bands_cls[b].values() if isinstance(v, dict)), default=0) >= 2 else bands_cls.get("all")
+    entry = bands_cls.get(b) if band_n(bands_cls.get(b)) >= MIN_BAND_PHOTOS else bands_cls.get("all")
     if not entry:
         return None
     rows = {}
@@ -398,7 +406,7 @@ def photo_metrics(ref, p, max_edge=DEFAULT_MAX_EDGE):
     os.makedirs(cache, exist_ok=True)
     ann = os.path.join(ref, "annotations", p["id"] + ".json")
     ann = ann if os.path.exists(ann) else None
-    key = p["sha256"][:16] + ("-" + common.sha256_file(ann)[:8] if ann else "") + f"-{max_edge}"
+    key = p["sha256"][:16] + ("-" + common.sha256_file(ann)[:8] if ann else "") + f"-{max_edge}-v{METRICS_VERSION}"
     cp = os.path.join(cache, key + ".json")
     if os.path.exists(cp):
         return common.load_json(cp)
@@ -448,7 +456,10 @@ def cmd_round(a):
             common.save_json(os.path.join(rd, "metrics", side, card + ".json"), out)
             row = {"metrics_file": os.path.join("metrics", side, card + ".json")}
             if bands:
-                bc = bands.get("by_card", {}).get(card) or bands["classes"]
+                bc = bands.get("by_card", {}).get(card) or {}
+                if band_n((bc.get("veg") or {}).get("all")) < MIN_BAND_PHOTOS:
+                    bc = bands["classes"]  # too few photos of this card: the city-wide band
+                row["band_scope"] = "card" if bc is not bands["classes"] else "city"
                 row["against_bands"] = {cls: against_bands(out["regions"][cls], bc.get(cls), hour) for cls in ("veg", "veg_sun", "veg_shade", "sky", "frame") if cls in out["regions"] and out["regions"][cls].get("pixels")}
             row["flat"] = {cls: {k: v for k, (v, _) in flat(reg).items()} for cls, reg in out["regions"].items() if reg.get("pixels")}
             row["sun_shade_ev_gap"] = out["sun_shade_ev_gap"]

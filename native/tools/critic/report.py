@@ -191,6 +191,9 @@ def build(rd, not_run, top_n):
                     return fmt(v) + (" ✓" if band["q25"] <= v <= band["q75"] else " ✗")
                 md.append(f"| {label} | {space} | {ph_s} | {bs} | {mark(vals['before'])} | {mark(vals['after'])} |")
                 ht.append(f"<tr><td>{label}</td><td>{html.escape(space)}</td><td>{ph_s}</td><td>{bs}</td><td>{mark(vals['before'])}</td><td>{mark(vals['after'])}</td></tr>")
+            scope = next((r.get("band_scope") for r in cs["sides"].values() if r.get("band_scope")), None)
+            if scope:
+                both(f"Bands: {'this card' if scope == 'card' else 'city-wide (fewer than 5 approved photos of this card)'}; ✓ inside the IQR, ✗ outside.")
             ba = cs.get("before_after")
             ht.append("</table>")
             if ba:
@@ -240,7 +243,8 @@ def build(rd, not_run, top_n):
         pd, pr, ag = k["photo_detection"], k["preference"], k["agreement"]
         both(f"Photo found in {pd['found']} of {pd['trials']} sets (rate {fmt(pd['rate'], 2)}; mean confidence {fmt(pd['mean_confidence_found'], 2)} when found).")
         both(f"Blind preference: after better {pr['after_better']}, before better {pr['before_better']}, tie {pr['tie']} (sign test p {fmt(pr['sign_test_p'], 3)}).")
-        both(f"Agreement: Krippendorff's alpha (interval) {fmt(ag['all_items'], 3)} over all items; {fmt(ag['overall_score'], 3)} on each image's mean.")
+        both(f"Agreement: Krippendorff's alpha (interval) {fmt(ag['all_items'], 3)} over all items; {fmt(ag.get('game_images_only'), 3)} on the game images alone "
+             f"(the photo-versus-game split inflates the first); {fmt(ag['overall_score'], 3)} on each image's mean.")
         # top defects with crops
         md.append("\n## Top defects\n")
         ht.append("<h2>Top defects</h2>")
