@@ -351,14 +351,18 @@ def validate_form(form, key_c):
 
 
 def cmd_lock(a):
+    """Lock every complete form by SHA-256. Append-only: a locked form is never relocked or changed, and a form
+    completed later is added with its own time, marked when the round was aggregated before it."""
     rd = common.round_dir(a.round, create=False)
     key = common.load_json(os.path.join(rd, "blind-key.json"))
     lp = os.path.join(rd, "locks.json")
-    if os.path.exists(lp):
-        raise common.Refused(f"{lp} exists: forms are locked once")
-    locks, bad = {"round": a.round, "locked": common.now_iso(), "forms": {}}, {}
+    locks = common.load_json(lp) if os.path.exists(lp) else {"round": a.round, "locked": common.now_iso(), "forms": {}}
+    aggregated = os.path.exists(os.path.join(rd, "aggregate.json"))
+    bad, added = {}, []
     os.makedirs(os.path.join(rd, "forms"), exist_ok=True)
     for cid, c in key["critics"].items():
+        if cid in locks["forms"]:
+            continue
         fp = os.path.join(c["folder"], "form.json")
         form = common.load_json(fp)
         problems = validate_form(form, c)
@@ -367,12 +371,16 @@ def cmd_lock(a):
             continue
         dst = os.path.join(rd, "forms", cid + ".json")
         shutil.copyfile(fp, dst)
-        locks["forms"][cid] = {"packet_form": fp, "copy": os.path.relpath(dst, rd), "sha256": common.sha256_file(dst)}
+        entry = {"packet_form": fp, "copy": os.path.relpath(dst, rd), "sha256": common.sha256_file(dst), "locked": common.now_iso()}
+        if aggregated:
+            entry["after_an_aggregate"] = a.note or "locked after the round was aggregated from the forms locked earlier"
+        locks["forms"][cid] = entry
+        added.append(cid)
     locks["incomplete"] = bad
     common.save_json(lp, locks)
     for cid, p in bad.items():
         print(f"{cid}: NOT locked ({len(p)} problems): {p[:4]}")
-    print(f"locked {len(locks['forms'])} forms in {lp}")
+    print(f"locked {len(added)} more forms, {len(locks['forms'])} in all, in {lp}")
     return 0 if not bad else 1
 
 
@@ -392,6 +400,7 @@ def main(argv=None):
     p.set_defaults(fn=lambda a: (print("\n".join(audit(a.folder)) or "clean"), 0)[1])
     p = sub.add_parser("lock")
     p.add_argument("--round", required=True)
+    p.add_argument("--note", help="recorded on forms locked after the round was aggregated (how they were checked)")
     p.set_defaults(fn=cmd_lock)
     a = ap.parse_args(argv)
     try:

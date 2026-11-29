@@ -604,12 +604,16 @@ class BlindTests(TempDirs):
         blind_pack.main(["pack", "--round", rid, "--critics", "3"])
         # an unfilled form is not locked
         self.assertEqual(blind_pack.main(["lock", "--round", rid]), 1)
-        os.unlink(os.path.join(rd, "locks.json"))
+        self.assertEqual(common.load_json(os.path.join(rd, "locks.json"))["forms"], {})
         scores = {"photo": 5, "after": 3, "before": 2, "sentinel": 1}
         key = fill_forms(rd, lambda role, persona: scores[role] if persona != "photographer" else {"photo": 5, "after": 2, "before": 2, "sentinel": 4}[role])
         self.assertEqual(blind_pack.main(["lock", "--round", rid]), 0)
-        with self.assertRaises(common.Refused):
-            blind_pack.cmd_lock(type("A", (), {"round": rid})())  # locked once
+        locked = common.load_json(os.path.join(rd, "locks.json"))["forms"]
+        self.assertEqual(len(locked), 3)
+        self.assertFalse(any("after_an_aggregate" in e for e in locked.values()))
+        # locking again changes nothing: a locked form is never relocked
+        self.assertEqual(blind_pack.main(["lock", "--round", rid]), 0)
+        self.assertEqual(common.load_json(os.path.join(rd, "locks.json"))["forms"], locked)
         out = aggregate.aggregate(rd)
         self.assertEqual(out["forms_locked"], 3)
         self.assertEqual(out["sentinel"]["dropped"], [cid for cid, c in key["critics"].items() if c["persona_id"] == "photographer"])
@@ -641,6 +645,26 @@ class BlindTests(TempDirs):
         self.assertTrue(any("names no feature" in p for p in blind_pack.validate_form(form, c)))
         form["sets"][0]["scores"]["X"]["crown_form"] = 7
         self.assertTrue(any("not an integer 0-5" in p for p in blind_pack.validate_form(form, c)))
+
+    def test_a_late_form_is_added_and_marked(self):
+        rid, rd = make_round(self.tmp)
+        blind_pack.main(["pack", "--round", rid, "--critics", "2"])
+        key = fill_forms(rd, lambda role, persona: {"photo": 5, "after": 3, "before": 2, "sentinel": 1}[role])
+        late = sorted(key["critics"])[0]
+        fp = os.path.join(key["critics"][late]["folder"], "form.json")
+        good = common.load_json(fp)
+        broken = json.loads(json.dumps(good))
+        broken["sets"][0]["photo_pick"] = None
+        common.save_json(fp, broken)
+        self.assertEqual(blind_pack.main(["lock", "--round", rid]), 1)
+        first = common.load_json(os.path.join(rd, "locks.json"))["forms"]
+        self.assertEqual(list(first), [c for c in sorted(key["critics"]) if c != late])
+        common.save_json(os.path.join(rd, "aggregate.json"), aggregate.aggregate(rd))
+        common.save_json(fp, good)
+        self.assertEqual(blind_pack.main(["lock", "--round", rid, "--note", "checked against a snapshot"]), 0)
+        now = common.load_json(os.path.join(rd, "locks.json"))["forms"]
+        self.assertEqual({k: v for k, v in now.items() if k != late}, first)
+        self.assertEqual(now[late]["after_an_aggregate"], "checked against a snapshot")
 
     def test_report(self):
         rid, rd = make_round(self.tmp)

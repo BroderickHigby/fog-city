@@ -33,7 +33,7 @@ python3 -I capture_round.py capture --round R --side sentinel --only veg-plane-f
 python3 -I capture_round.py bench --round R --side after --segments street_walk,kit_street
 python3 -I metrics.py round R
 python3 -I blind_pack.py pack --round R --critics 5      # then each critic fills its packet's form.json
-python3 -I blind_pack.py lock --round R                  # SHA-256 of every form, before anything is revealed
+python3 -I blind_pack.py lock --round R                  # SHA-256 of every complete form, before anything is revealed (append-only)
 python3 -I aggregate.py --round R
 python3 -I report.py --round R                           # report.md and report.html in the round folder
 ```
