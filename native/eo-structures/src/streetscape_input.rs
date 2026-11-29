@@ -444,6 +444,145 @@ impl StructureSectionSource for StaticSectionSource {
     }
 }
 
+impl From<eo_streetscape::structures_handoff::StructureRegime> for StructureRegime {
+    fn from(r: eo_streetscape::structures_handoff::StructureRegime) -> Self {
+        match r {
+            eo_streetscape::structures_handoff::StructureRegime::Ground => Self::Ground,
+            eo_streetscape::structures_handoff::StructureRegime::Deck => Self::Deck,
+            eo_streetscape::structures_handoff::StructureRegime::Tunnel => Self::Tunnel,
+            eo_streetscape::structures_handoff::StructureRegime::CutAndCover => Self::CutAndCover,
+            eo_streetscape::structures_handoff::StructureRegime::Below => Self::Below,
+        }
+    }
+}
+
+impl From<eo_streetscape::structures_handoff::StructureBarrierKind> for BarrierKind {
+    fn from(b: eo_streetscape::structures_handoff::StructureBarrierKind) -> Self {
+        match b {
+            eo_streetscape::structures_handoff::StructureBarrierKind::None => Self::None,
+            eo_streetscape::structures_handoff::StructureBarrierKind::ConcreteType60 => Self::ConcreteBarrier,
+            eo_streetscape::structures_handoff::StructureBarrierKind::Guardrail => Self::Guardrail,
+            eo_streetscape::structures_handoff::StructureBarrierKind::Parapet => Self::Parapet,
+        }
+    }
+}
+
+impl From<eo_streetscape::structures_handoff::GoreKind> for GoreKind {
+    fn from(g: eo_streetscape::structures_handoff::GoreKind) -> Self {
+        match g {
+            eo_streetscape::structures_handoff::GoreKind::Merge => Self::Merge,
+            eo_streetscape::structures_handoff::GoreKind::Diverge => Self::Diverge,
+            eo_streetscape::structures_handoff::GoreKind::TollFunnel => Self::TollFunnel,
+            eo_streetscape::structures_handoff::GoreKind::BridgeTunnelPortal => Self::BridgeTunnelPortal,
+        }
+    }
+}
+
+impl From<&eo_streetscape::structures_handoff::CorridorSectionSpec> for CorridorSectionSpec {
+    fn from(c: &eo_streetscape::structures_handoff::CorridorSectionSpec) -> Self {
+        Self {
+            way_id: c.way_id.clone(),
+            corridor_id: c.corridor_id,
+            level_id: c.level_id,
+            regime: c.regime.into(),
+            driving_side_sign: c.driving_side_sign,
+            stations: c
+                .stations
+                .iter()
+                .map(|st| SectionStation {
+                    s_m: st.s_m,
+                    half_left_m: st.half_left_m,
+                    half_right_m: st.half_right_m,
+                    crown_m: st.crown_m,
+                    cross_fall: st.cross_fall,
+                    lanes: st
+                        .lanes
+                        .iter()
+                        .map(|l| SectionLane {
+                            lane_id: l.lane_id,
+                            lateral_center_m: l.lateral_center_m,
+                            width_m: l.width_m,
+                            dir: l.dir,
+                            role: l.role,
+                        })
+                        .collect(),
+                    shoulder_left_m: st.shoulder_left_m,
+                    shoulder_right_m: st.shoulder_right_m,
+                    barrier_left: st.barrier_left.into(),
+                    barrier_right: st.barrier_right.into(),
+                    walkway_left_m: st.walkway_left_m,
+                    walkway_right_m: st.walkway_right_m,
+                    min_headroom_m: st.min_headroom_m,
+                    max_bank_slope: st.max_bank_slope,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<&eo_streetscape::structures_handoff::GoreJoinSpec> for GoreJoinSpec {
+    fn from(g: &eo_streetscape::structures_handoff::GoreJoinSpec) -> Self {
+        Self {
+            node_id: g.node_id,
+            level_id: g.level_id,
+            major_way: g.major_way.clone(),
+            minor_way: g.minor_way.clone(),
+            kind: g.kind.into(),
+            gore_nose_xz: g.gore_nose_xz,
+            taper_start_s: g.taper_start_s,
+            taper_end_s: g.taper_end_s,
+            shared_seam_y: g.shared_seam_y,
+            abutment_cross_profile: g.abutment_cross_profile.clone(),
+        }
+    }
+}
+
+impl From<&eo_streetscape::structures_handoff::LowerClearanceZone> for LowerClearanceZone {
+    fn from(z: &eo_streetscape::structures_handoff::LowerClearanceZone) -> Self {
+        Self {
+            level_id: z.level_id,
+            polygon_xz: z.polygon_xz.clone(),
+            surface_y: z.surface_y,
+            required_headroom_m: z.required_headroom_m,
+            forbid_columns: z.forbid_columns,
+        }
+    }
+}
+
+impl StaticSectionSource {
+    /// Adapt a live M6 [`eo_streetscape::structures_handoff::StructuresHandoff`]
+    /// into a [`StructureSectionSource`] consumable by `eo-structures`.
+    pub fn from_streetscape_handoff(
+        handoff: &eo_streetscape::structures_handoff::StructuresHandoff,
+    ) -> Self {
+        let mut corridors = HashMap::with_capacity(handoff.corridors.len());
+        for c in &handoff.corridors {
+            let spec = CorridorSectionSpec::from(c);
+            let key = spec.way_id.strip_prefix("sf-street-").unwrap_or(&spec.way_id).to_string();
+            corridors.insert(key, spec);
+        }
+        let gores = handoff.gores.iter().map(GoreJoinSpec::from).collect();
+        let lower_zones = handoff
+            .lower_clearance_zones
+            .iter()
+            .map(LowerClearanceZone::from)
+            .collect();
+        Self { corridors, gores, lower_zones }
+    }
+}
+
+impl From<&eo_streetscape::structures_handoff::StructuresHandoff> for StaticSectionSource {
+    fn from(handoff: &eo_streetscape::structures_handoff::StructuresHandoff) -> Self {
+        Self::from_streetscape_handoff(handoff)
+    }
+}
+
+impl From<&eo_streetscape::StreetscapeWorld> for StaticSectionSource {
+    fn from(world: &eo_streetscape::StreetscapeWorld) -> Self {
+        Self::from_streetscape_handoff(&world.handoff)
+    }
+}
+
 /// Build a ruled asymmetric funnel / toll-plaza taper deck mesh from a
 /// [`CorridorSectionSpec`] using rulebook barrier dimensions read from `standards`.
 pub fn build_funnel_mesh_with_standards(

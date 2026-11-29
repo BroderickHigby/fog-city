@@ -1825,6 +1825,15 @@ impl StructureWorld {
         violations
     }
 
+    /// Audit all built elevated decks and bents against every lower-level
+    /// clearance zone supplied by a [`streetscape_input::StructureSectionSource`].
+    pub fn audit_streetscape_source(
+        &self,
+        source: &dyn streetscape_input::StructureSectionSource,
+    ) -> Vec<streetscape_input::ClearanceViolation> {
+        self.audit_lower_clearance_zones(source.lower_clearance_zones())
+    }
+
     /// Export `DeckTrafficSurface` with contiguous transverse `DeckRibbon`
     /// geometry for ALL built decks, ramps, and tunnels (generic across all
     /// structures, not restricted to any single location).

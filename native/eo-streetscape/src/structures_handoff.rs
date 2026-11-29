@@ -238,5 +238,46 @@ pub fn build_structures_handoff(
         }
     }
 
+    // Cross-level portal/abutment transitions: `clean_network` isolates clusters by `level_id`,
+    // so a TunnelBore (level -1) meeting a Ground/BridgeDeck approach (level 0/+1) forms two
+    // colocated endpoint clusters; emit a `BridgeTunnelPortal` GoreJoinSpec at their shared seam.
+    let is_tunnel = |k: LevelKind| matches!(k, LevelKind::TunnelBore | LevelKind::CutAndCover);
+    for i in 0..net.clusters.len() {
+        let ca = &net.clusters[i];
+        if ca.legs.len() != 1 {
+            continue;
+        }
+        let corr_a = &net.corridors[ca.legs[0].corridor_idx];
+        for j in (i + 1)..net.clusters.len() {
+            let cb = &net.clusters[j];
+            if cb.legs.len() != 1 || ca.level_id == cb.level_id {
+                continue;
+            }
+            let d = (ca.center[0] - cb.center[0]).hypot(ca.center[1] - cb.center[1]);
+            if d > 0.5 {
+                continue;
+            }
+            let corr_b = &net.corridors[cb.legs[0].corridor_idx];
+            if is_tunnel(corr_a.level_kind) != is_tunnel(corr_b.level_kind) {
+                let half = sections[ca.legs[0].corridor_idx]
+                    .max_carriage_half()
+                    .max(sections[cb.legs[0].corridor_idx].max_carriage_half());
+                let crown = cross_fall * half;
+                handoff.gores.push(GoreJoinSpec {
+                    node_id: ca.id,
+                    level_id: corr_a.level_id.min(corr_b.level_id),
+                    major_way: corr_a.source_way_ids.first().cloned().unwrap_or_default(),
+                    minor_way: corr_b.source_way_ids.first().cloned().unwrap_or_default(),
+                    kind: GoreKind::BridgeTunnelPortal,
+                    gore_nose_xz: ca.center,
+                    taper_start_s: 0.0,
+                    taper_end_s: 0.0,
+                    shared_seam_y: None,
+                    abutment_cross_profile: vec![[-half, 0.0], [0.0, crown], [half, 0.0]],
+                });
+            }
+        }
+    }
+
     Ok(handoff)
 }

@@ -589,3 +589,222 @@ fn case6_generic_all_deck_traffic_ribbon_export() {
         );
     }
 }
+
+/// Case 7 (Seam 2 M6 end-to-end): Live `eo_streetscape::structures_handoff::StructuresHandoff`
+/// adapted into `eo_structures::streetscape_input::StructureSectionSource`, covering:
+/// 1. Continuous bridge <-> hill <-> ground <-> tunnel corridor with `BridgeTunnelPortal` gore,
+/// 2. Merge/diverge funnel geometry + welded-normal deck mesh construction from M6 specs,
+/// 3. Lower-clearance zones emitted by `eo-streetscape` audited directly against a meshed
+///    multi-level `StructureWorld` via `audit_streetscape_source`.
+#[test]
+fn case7_m6_streetscape_handoff_bridge_hill_ground_tunnel_funnel_and_lower_clearance() {
+    use eo_streetscape::heights::{ElevationSampler, FlatElevation};
+    use eo_streetscape::ingest::{
+        GlobalFrame, SourceNetwork, SourceOneway, SourceWay, TaperHintKind,
+        build_world_hardset_network,
+    };
+    use eo_streetscape::StreetscapeWorld;
+
+    let ca = standards();
+
+    // --- 1. Bridge <-> Hill <-> Ground <-> Tunnel vertical transition corridor ---
+    struct HillTerrain;
+    impl ElevationSampler for HillTerrain {
+        fn sample_ground(&self, x: f64, z: f64) -> f64 {
+            // Ravine under the bridge (-120..-40), hillside cut (-40..20), ground (20..60),
+            // and rising ridge over the tunnel bore (60..140).
+            if x < -40.0 {
+                2.0
+            } else if x < 20.0 {
+                2.0 + 0.12 * (x + 40.0) + 0.20 * z
+            } else if x < 60.0 {
+                9.2
+            } else {
+                9.2 + 0.30 * (x - 60.0)
+            }
+        }
+    }
+
+    let bhgt_src = build_world_hardset_network("bridge-hill-ground-tunnel-corridor")
+        .expect("bridge-hill-ground-tunnel hardset");
+    let bhgt_world = StreetscapeWorld::build(&bhgt_src, &HillTerrain)
+        .expect("StreetscapeWorld::build for bridge-hill-ground-tunnel");
+    let bhgt_source = StaticSectionSource::from(&bhgt_world);
+    let bhgt_iface: &dyn StructureSectionSource = &bhgt_source;
+
+    let bridge_spec = bhgt_iface
+        .corridor_section("vt-bridge")
+        .expect("M6 handoff must export vt-bridge");
+    let hill_spec = bhgt_iface
+        .corridor_section("vt-hill")
+        .expect("M6 handoff must export vt-hill");
+    let ground_spec = bhgt_iface
+        .corridor_section("vt-ground")
+        .expect("M6 handoff must export vt-ground");
+    let tunnel_spec = bhgt_iface
+        .corridor_section("vt-tunnel")
+        .expect("M6 handoff must export vt-tunnel");
+
+    assert_eq!(bridge_spec.regime, StructureRegime::Deck);
+    assert_eq!(bridge_spec.level_id, 1);
+    assert_eq!(hill_spec.regime, StructureRegime::Ground);
+    assert_eq!(ground_spec.regime, StructureRegime::Ground);
+    assert_eq!(tunnel_spec.regime, StructureRegime::Tunnel);
+    assert_eq!(tunnel_spec.level_id, -1);
+    assert!(
+        tunnel_spec.stations.iter().all(|st| st.min_headroom_m >= ca.metric("structure-vertical-clearance-freeway").unwrap() - 0.05),
+        "tunnel corridor must carry rulebook freeway vertical clearance"
+    );
+
+    let portal_gore = bhgt_iface
+        .gore_joins()
+        .iter()
+        .find(|g| g.kind == GoreKind::BridgeTunnelPortal)
+        .expect("M6 handoff must emit BridgeTunnelPortal gore at ground<->tunnel threshold");
+    assert!(
+        portal_gore.shared_seam_y.is_some(),
+        "BridgeTunnelPortal gore must carry solved shared_seam_y from S8 heights"
+    );
+    assert!(
+        portal_gore.abutment_cross_profile.len() >= 3,
+        "BridgeTunnelPortal gore must carry abutment cross-fall profile"
+    );
+
+    // Build a real 3D funnel/abutment deck mesh directly from the M6 bridge CorridorSectionSpec + portal gore.
+    let bridge_cl: Vec<[f64; 3]> = (0..=8)
+        .map(|i| {
+            let s = i as f64 * 10.0;
+            let y = portal_gore.shared_seam_y.unwrap_or(9.2) + 0.015 * (80.0 - s);
+            [-120.0 + s, y, 0.0]
+        })
+        .collect();
+    let bridge_mesh = crate::streetscape_input::build_funnel_mesh_with_standards(
+        &bridge_spec,
+        Some(portal_gore),
+        &bridge_cl,
+        &ca,
+        6,
+    )
+    .expect("build_funnel_mesh_with_standards for M6 bridge");
+    assert!(!bridge_mesh.is_empty(), "M6 bridge mesh must be non-empty");
+    assert!(
+        bridge_mesh.classes.contains(&(StructureClass::DeckSurface as u8))
+            && bridge_mesh.classes.contains(&(StructureClass::Concrete as u8)),
+        "M6 motorway bridge mesh must emit both DeckSurface and Concrete barriers"
+    );
+
+    // --- 2. Merge / Diverge Funnel from live eo-streetscape motorway interchange + taper ---
+    let mut funnel_src = SourceNetwork::empty(
+        "m6-merge-diverge-funnel",
+        "us-ca-sf",
+        GlobalFrame::at_lat_lon(37.7749, -122.4194, 1.0),
+    );
+    let mut main_in = SourceWay::simple("fwy-main-in", "I-80 EB In", "motorway", vec![[-120.0, 0.0], [0.0, 0.0]]);
+    main_in.oneway = SourceOneway::Forward;
+    main_in.bridge = true;
+    main_in.layer = 1;
+    main_in.lanes = Some(3);
+    main_in.taper_hint = TaperHintKind::Drop2To1Zipper;
+
+    let mut main_out = SourceWay::simple("fwy-main-out", "I-80 EB Out", "motorway", vec![[0.0, 0.0], [120.0, 0.0]]);
+    main_out.oneway = SourceOneway::Forward;
+    main_out.bridge = true;
+    main_out.layer = 1;
+    main_out.lanes = Some(2);
+
+    let mut off_ramp = SourceWay::simple("fwy-diverge-ramp", "Exit Ramp", "motorway_link", vec![[0.0, 0.0], [60.0, 18.0], [120.0, 42.0]]);
+    off_ramp.oneway = SourceOneway::Forward;
+    off_ramp.bridge = true;
+    off_ramp.layer = 1;
+    off_ramp.lanes = Some(1);
+
+    let mut lower_st = SourceWay::simple("lower-arterial", "Surface Arterial", "secondary", vec![[-40.0, -90.0], [-40.0, 90.0]]);
+    lower_st.lanes = Some(4);
+
+    funnel_src.ways.extend([main_in, main_out, off_ramp, lower_st]);
+    let funnel_world = StreetscapeWorld::build(&funnel_src, &FlatElevation(0.0))
+        .expect("StreetscapeWorld::build for merge/diverge funnel");
+    let funnel_source = StaticSectionSource::from(&funnel_world);
+    let funnel_iface: &dyn StructureSectionSource = &funnel_source;
+
+    let funnel_spec = funnel_iface
+        .corridor_section("fwy-main-in")
+        .expect("M6 handoff must export tapered fwy-main-in");
+    assert!(
+        funnel_spec.stations.len() >= 3,
+        "tapered corridor must export multi-station section profile"
+    );
+    let funnel_gore = funnel_iface
+        .gore_joins()
+        .iter()
+        .find(|g| matches!(g.kind, GoreKind::Merge | GoreKind::Diverge))
+        .expect("M6 handoff must export Merge/Diverge GoreJoinSpec at ramp junction");
+    assert!(funnel_gore.taper_end_s > funnel_gore.taper_start_s);
+
+    let funnel_cl: Vec<[f64; 3]> = (0..=10)
+        .map(|i| {
+            let s = i as f64 * 12.0;
+            [-120.0 + s, 10.0, 0.0]
+        })
+        .collect();
+    let funnel_mesh = crate::streetscape_input::build_funnel_mesh_with_standards(
+        &funnel_spec,
+        Some(funnel_gore),
+        &funnel_cl,
+        &ca,
+        6,
+    )
+    .expect("build_funnel_mesh_with_standards for merge/diverge funnel");
+    assert!(!funnel_mesh.is_empty());
+    // Every DeckSurface normal must be unit upward.
+    for (n, &cls) in funnel_mesh.normals.iter().zip(&funnel_mesh.classes) {
+        if cls == StructureClass::DeckSurface as u8 {
+            let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            assert!((len - 1.0).abs() < 1e-4 && n[1] > 0.7, "invalid funnel normal {n:?}");
+        }
+    }
+
+    // --- 3. LowerClearanceZones emitted by eo-streetscape audited against real StructureWorld ---
+    assert!(
+        !funnel_iface.lower_clearance_zones().is_empty(),
+        "M6 handoff must export LowerClearanceZone for ground street under elevated freeway"
+    );
+    let mut segs = vec![];
+    // Elevated EW deck crossing over the exact NS ground arterial at x = -40!
+    way(&mut segs, "800", "motorway", 14.0, 0.0, [-360.0, 0.0], [-240.0, 0.0], false);
+    way(&mut segs, "801", "motorway", 14.0, 0.0, [-240.0, 0.0], [180.0, 0.0], true);
+    way(&mut segs, "802", "motorway", 14.0, 0.0, [180.0, 0.0], [320.0, 0.0], false);
+    way(&mut segs, "803", "secondary", 12.0, 3.0, [-40.0, -160.0], [-40.0, 160.0], false);
+    let sc = case(
+        segs,
+        &[
+            ("800", 0, false, false),
+            ("801", 1, true, false),
+            ("802", 0, false, false),
+            ("803", 0, false, false),
+        ],
+        &flat,
+    );
+    let sw = meshed_world(&sc, StructureOptions::default());
+    let deck_801 = built(&sw, "801");
+    assert!(deck_801.is_built(), "overpass deck held: {:?}", deck_801.status);
+
+    let violations = sw.audit_streetscape_source(funnel_iface);
+    assert!(
+        violations.is_empty(),
+        "built overpass violated eo-streetscape LowerClearanceZone: {violations:?}"
+    );
+
+    // Negative check: verify that an overly strict headroom requirement on the live streetscape zone is caught.
+    let mut tight_source = funnel_source.clone();
+    for z in &mut tight_source.lower_zones {
+        z.required_headroom_m = 50.0;
+    }
+    let caught = sw.audit_streetscape_source(&tight_source);
+    assert!(
+        caught
+            .iter()
+            .any(|v| matches!(v.reason, ClearanceViolationKind::InsufficientHeadroom { .. })),
+        "audit_streetscape_source must flag insufficient headroom over streetscape zone"
+    );
+}

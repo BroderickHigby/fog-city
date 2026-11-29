@@ -920,6 +920,7 @@ dependencies = [
  "eo-data",
  "eo-landmarks",
  "eo-street",
+ "eo-streetscape",
 ]
 
 [[package]]
