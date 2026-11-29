@@ -38,6 +38,9 @@ const LP_FWD_SHARE: f32 = 0.3;
 // transmission falls by e per this much thickness past a thin leaf's (mm)
 const LP_T_MM: f32 = 0.5;
 const LP_THIN_MM: f32 = 0.2;
+// a card seen edge-on: |face . eye| under x is gone, from x to y its alpha test rises to LP_EDGE_TEST
+const LP_EDGE_FACE: vec2<f32> = vec2<f32>(0.06, 0.34);
+const LP_EDGE_TEST: f32 = 0.92;
 // an instance's tint jitter at its word's full -1..1
 const LP_TINT: f32 = 0.06;
 // the orm map's thickness at 1 (mm)
@@ -80,7 +83,12 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     let dpx = dpdx(in.world);
     let dpy = dpdy(in.world);
     let tex = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy);
-    if (tex.a < pr.lens.y) {
+    // a card turning edge-on keeps only its densest leaves: its alpha test rises from the props'
+    // to LP_EDGE_TEST as the card's own face turns from LP_EDGE_FACE.y to LP_EDGE_FACE.x of the eye,
+    // and it is gone under LP_EDGE_FACE.x (seen edge-on, a card's sprays smeared into streaks)
+    let face = abs(dot(normalize(cross(dpx, dpy)), normalize(frame.cam_pos.xyz - in.world)));
+    let edge = 1.0 - smoothstep(LP_EDGE_FACE.x, LP_EDGE_FACE.y, face);
+    if (face < LP_EDGE_FACE.x || tex.a < mix(pr.lens.y, LP_EDGE_TEST, edge)) {
         discard;
     }
     let orm = textureSampleGrad(kit_orm, kit_sampler, in.uv, m.layer, duvx, duvy);
