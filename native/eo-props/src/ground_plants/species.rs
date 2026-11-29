@@ -83,6 +83,10 @@ pub struct Species {
     pub cell_m: f32,
     /// The pool's size (variants baked).
     pub variants: u32,
+    /// (the regional look, `region::Look::apply`; not in the table) the share of the
+    /// leaves grown cured to straw, each leaf by its own draw. 0: none (the table's plant).
+    #[serde(default)]
+    pub dry_share: f32,
 }
 
 #[derive(Deserialize)]

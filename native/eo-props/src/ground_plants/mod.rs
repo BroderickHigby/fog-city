@@ -31,6 +31,7 @@
 
 pub mod generator;
 pub mod placement;
+pub mod region; // the regional look (design stage): place and season move a species' traits
 pub mod rng;
 pub mod species;
 

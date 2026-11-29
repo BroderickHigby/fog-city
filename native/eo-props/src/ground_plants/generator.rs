@@ -464,6 +464,16 @@ fn leaf_colour(sp: &Species, r: &mut Rng) -> V {
     vary(lin3(*r.pick(&sp.leaf_srgb)), r, 0.12, 0.05)
 }
 
+/// One leaf's colour: its plant's green, a little off, or with the place's dry share
+/// (`Species::dry_share`, the regional look's cure) cured straw. No draw is spent on
+/// the dry share when it is 0, so a place with no cure grows exactly the plant before.
+fn leaf_c(sp: &Species, r: &mut Rng, base: V, v: f32, h: f32) -> V {
+    if sp.dry_share > 0.0 && r.f() < sp.dry_share {
+        return vary(lin3(*r.pick(&super::region::STRAW_SRGB)), r, 0.12, 0.04);
+    }
+    vary(base, r, v, h)
+}
+
 fn flower_colour(sp: &Species, r: &mut Rng) -> V {
     let f = sp.flower.as_ref().unwrap();
     lin3(*r.pick(&f.srgb))
@@ -527,7 +537,7 @@ fn trifoliate(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
         let droop = 0.15 + 0.35 * r.f();
         let fold = 0.15 + 0.45 * r.f();
         let flecked = r.f() < 0.3;
-        let c = vary(base, r, 0.1, 0.04);
+        let c = leaf_c(sp, r, base, 0.1, 0.04);
         let rot0 = r.f() * std::f32::consts::TAU;
         if !g.kept(k) {
             continue;
@@ -592,7 +602,7 @@ fn rosette(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
         let wid = r.range(sp.leaf_wid_m) * if narrow { 0.45 } else { 1.0 } * (0.6 + 0.4 * age);
         let el = (0.08 + (1.0 - age) * 0.7 + r.sym(0.1)).max(0.03);
         let d = dir_ae(az, el);
-        let c = vary(base, r, 0.1, 0.05);
+        let c = leaf_c(sp, r, base, 0.1, 0.05);
         // the oldest leaves yellow or redden at their tips.
         let c1 = if age > 0.8 && r.f() < 0.4 { [c[0] * 1.5, c[1] * 1.05, c[2] * 0.6] } else { c };
         let curl = -(0.2 + 0.5 * r.f()) * age;
@@ -658,7 +668,7 @@ fn tuft(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
         let d = dir_ae(a + r.sym(0.6), el);
         let len = h * (0.45 + 0.55 * r.f()) * r.range(sp.leaf_len_m) / sp.leaf_len_m[1];
         let len = len.max(0.03);
-        let c = vary(base, r, 0.16, 0.06);
+        let c = leaf_c(sp, r, base, 0.16, 0.06);
         let dead = r.f() < 0.07;
         let c = if dead { [0.16, 0.14, 0.08] } else { c };
         let droop = 0.3 + 0.9 * r.f();
@@ -782,7 +792,7 @@ fn mat(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
             let along = norm(sub(pts[i + 1], pts[i]));
             let side = rot(ortho(along), along, j as f32 * GOLDEN);
             let d = norm(add(mul(along, 0.6), side));
-            let c = vary(base, r, 0.1, 0.03);
+            let c = leaf_c(sp, r, base, 0.1, 0.03);
             let l = r.range(sp.leaf_len_m);
             let w = r.range(sp.leaf_wid_m);
             leaf_k += 1;
@@ -826,7 +836,7 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
         // the basal rosette of an annual in its first weeks (some withered).
         for k in 0..r.int([3.0, 6.0]) {
             let d = dir_ae(k as f32 * GOLDEN, 0.15 + 0.3 * r.f());
-            let c = vary(base, r, 0.1, 0.05);
+            let c = leaf_c(sp, r, base, 0.1, 0.05);
             let l = r.range(sp.leaf_len_m);
             leaf_k += 1;
             if g.kept(leaf_k) {
@@ -861,7 +871,7 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
                 let a = a0 + q as f32 * std::f32::consts::PI;
                 let side = rot(ortho(along), along, a);
                 let d = norm(add(mul(along, 0.55), side));
-                let c = vary(base, r, 0.08, 0.03);
+                let c = leaf_c(sp, r, base, 0.08, 0.03);
                 let l = r.range(sp.leaf_len_m) * size;
                 let w = r.range(sp.leaf_wid_m) * size;
                 leaf_k += 1;
@@ -936,7 +946,7 @@ fn strap(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
             let d = dir_ae(az, el);
             let len = r.range(sp.leaf_len_m) * (0.6 + 0.4 * outer);
             let wid = r.range(sp.leaf_wid_m);
-            let c = vary(base, r, 0.1, 0.04);
+            let c = leaf_c(sp, r, base, 0.1, 0.04);
             let curl = -(0.35 + 0.55 * r.f()) * (0.3 + outer);
             leaf_k += 1;
             if !g.kept(leaf_k) {
@@ -1030,7 +1040,7 @@ fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
                 let a = a0 + s as f32 * std::f32::consts::PI;
                 let sd = rot(ortho(along), along, a);
                 let ld = norm(add(mul(along, if lavender { 0.9 } else { 0.35 }), sd));
-                let c = vary(base, r, 0.08, 0.03);
+                let c = leaf_c(sp, r, base, 0.08, 0.03);
                 let l = r.range(sp.leaf_len_m) * (1.0 - 0.4 * t);
                 let w = r.range(sp.leaf_wid_m);
                 leaf_k += 1;
@@ -1156,7 +1166,7 @@ fn mound(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
             a0 += if rosemary { std::f32::consts::FRAC_PI_2 + r.sym(0.2) } else { GOLDEN };
             let ang = if rosemary { 0.7 + 0.5 * r.f() } else { 0.9 + 0.5 * r.f() };
             let ld = norm(add(mul(along, ang.cos()), mul(sd, ang.sin())));
-            let c = vary(base, r, 0.1, 0.03);
+            let c = leaf_c(sp, r, base, 0.1, 0.03);
             let l = r.range(sp.leaf_len_m) * (1.0 - 0.3 * t);
             let w = r.range(sp.leaf_wid_m);
             leaf_k += 1;
@@ -1268,7 +1278,7 @@ fn succulent(g: &mut Gen, sp: &Species, r: &mut Rng, variant: u32) {
         g.tube(&pts, rad, rad * 0.8, if g.level == 0 { 5 } else { 3 }, mul(stem, 0.85), stem, Part::Stem);
         let n = r.int(sp.leaves);
         let lmax = r.range(sp.leaf_len_m) * if small { 0.7 } else { 1.0 };
-        let c = vary(base, r, 0.08, 0.03);
+        let c = leaf_c(sp, r, base, 0.08, 0.03);
         let a0 = r.f() * std::f32::consts::TAU;
         for j in 0..n {
             let age = 1.0 - j as f32 / n as f32;
@@ -1315,7 +1325,7 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
             for i in 0..=nx {
                 let x = (i as f32 / nx as f32 - 0.5) * w;
                 let y = j as f32 / ny as f32 * h;
-                let c = vary(base, r, 0.25, 0.05);
+                let c = leaf_c(sp, r, base, 0.25, 0.05);
                 idx[j * (nx + 1) + i] = g.vert([x, y, 0.05 + 0.03 * r.f()], [0.0, 0.25, 1.0], [0.5, 0.8], c, Part::Leaf);
             }
         }
@@ -1386,7 +1396,7 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
                 let n = norm([r.sym(0.35), up, 1.0]);
                 let tipd = norm([r.sym(0.8), -1.0, 0.0]);
                 let young = (pts.len() - i) < 4;
-                let c = vary(base, r, 0.14, 0.05);
+                let c = leaf_c(sp, r, base, 0.14, 0.05);
                 let c = if young { [c[0] * 1.35, c[1] * 1.3, c[2] * 0.9] } else { c };
                 if !g.kept(k) {
                     continue;
