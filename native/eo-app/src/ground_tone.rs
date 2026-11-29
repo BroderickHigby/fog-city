@@ -168,6 +168,7 @@ pub fn ground_tone<'a>(cover: Option<&'a GroundCover>, water: Option<&'a WaterDa
     let sand_limit = eo_landmarks::features::shore_ground("beach-sand-limit");
     let season_seam = eo_landmarks::features::shore_ground("season-seam");
     let dryness = eo_render::farshore::season_dryness() as f64;
+    let mown_grass = eo_landmarks::ground_cover::mown_grass(); // (`--mown-grass`)
     move |x: f32, z: f32| -> Option<u32> {
         let cover = cover?;
         let (x, z) = (x as f64, z as f64);
@@ -216,6 +217,12 @@ pub fn ground_tone<'a>(cover: Option<&'a GroundCover>, water: Option<&'a WaterDa
         // (`--bare-ground`) bare ground and the revetments' rock, marked for the city shader
         if let Some(c) = eo_render::ground2::bare_ground(x, z, class, park.map(|p| p.0), shore, above_sea, slope) {
             return Some(pack(c, eo_render::ground2::BARE_ALPHA));
+        }
+        // (`--mown-grass`) a mapped lawn the summer image shows irrigated keeps its lawn tone on a
+        // slope too (the 16 m share the slope rule reads counts the paths through it as open ground,
+        // so Dolores Park's lawns ran to straw and scrub): only a cured or bare one runs dry.
+        if mown_grass && slope > eo_render::ground2::LAWN_FLAT && park.is_some_and(|p| p.0 == "grass") && crate::props::vegetation::irrigated_at(x, z) {
+            return park.map(|p| pack(p.1, 255));
         }
         if let Some(c) = open_ground.sample(x, z, class, park, shore, above_sea, slope) {
             return Some(pack(c, 255));
