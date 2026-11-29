@@ -341,7 +341,44 @@ fn sx_tile(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, 
     let edge = SX_TILE_EDGE_M / SX_TILE_M;
     let cu = sign(ru) * smoothstep(0.5 - edge, 0.5, abs(ru)) * clamp(1.0 - 2.0 * f_u / SX_TILE_M, 0.0, 1.0);
     let cv = sign(rv) * smoothstep(0.5 - edge, 0.5, abs(rv)) * clamp(1.0 - 2.0 * f_v / SX_TILE_M, 0.0, 1.0);
-    let tn = vec2<f32>((h1 - 0.5) * 0.006 * resolved + cu * 0.12, (h2 - 0.5) * 0.006 * resolved + cv * 0.12);
+    var tn = vec2<f32>((h1 - 0.5) * 0.006 * resolved + cu * 0.12, (h2 - 0.5) * 0.006 * resolved + cv * 0.12);
+// sf:STRUCTURE_WEATHER+
+    if (SF_STRUCTURE_WEATHER) {
+        // (`--structure-weather`) enhanced glazed ceramic tunnel tile: stronger pillowed cushion
+        // bevel into soiled grout, height-stratified crown soot & lower-wall road spray even when
+        // `--grime` is off, crazed/replaced tile gloss variance, and vault ring seepage streaks.
+        let sw_k = select(1.0, 0.45, wx_level() != 0u) * sx_era_k(in.object);
+        let h_sw = st_hash(cell * vec2<f32>(1.9, 0.7) + vec2<f32>(19.3, 6.1));
+        // Crazed/matte tiles vs bright glazed intact tiles & occasional mismatched replacement
+        let intact_r = mix(0.11, 0.21, h2);
+        let crazed = select(0.0, 1.0, h_sw > 0.86);
+        rough = mix(mix(intact_r, 0.38, crazed * resolved), 0.92, grout);
+        if (h_sw < 0.05 && resolved > 0.05) {
+            albedo = mix(albedo, albedo * vec3<f32>(1.06, 1.05, 1.02), 0.45 * resolved);
+        }
+        // Crown exhaust soot & darkened grout lines
+        let crown = smoothstep(0.22, 0.94, -n.y);
+        let soot_band = (0.55 + 0.45 * st_noise(vec2<f32>(u * 0.08, v * 2.1 + 1.7))) * crown;
+        albedo = albedo * (1.0 - min(0.36 * sw_k * soot_band, 0.55));
+        albedo = mix(albedo, albedo * (1.0 - 0.45 * sw_k * (0.5 + 0.5 * crown)), grout);
+        // Lower-wall mineral road-spray band & vault-ring construction-joint seepage
+        if (abs(n.y) < 0.6) {
+            let spray_top = 1.05 + 0.30 * st_noise(vec2<f32>(u * 0.5, 4.1));
+            let spray = (1.0 - smoothstep(0.12, spray_top, v)) * (0.55 + 0.45 * st_noise(vec2<f32>(u * 3.3, v * 5.2)));
+            albedo = mix(albedo, albedo * SX_WX_SPRAY_TINT, clamp(spray * 0.62 * sw_k, 0.0, 0.65));
+            rough = mix(rough, 0.68, spray * 0.55 * sw_k);
+            // Periodic concrete vault ring construction joint seepage (every 12 m)
+            let ring_d = sx_dist(u, 12.0);
+            let ring_s = (1.0 - smoothstep(0.08, 0.65, ring_d)) * smoothstep(0.35, 0.78, st_noise(vec2<f32>(u * 1.4, v * 0.4 + 2.7)));
+            let seep = ring_s * (0.35 + 0.65 * smoothstep(1.2, 4.2, v)) * sw_k;
+            let rusty = st_hash(vec2<f32>(floor(u / 12.0 + 0.5), 9.7)) < 0.55;
+            albedo = mix(albedo, select(SX_BLOOM, albedo * WX_RUST_TINT, rusty), clamp(seep * 0.42, 0.0, 0.48));
+            rough = mix(rough, 0.55, seep * 0.4);
+        }
+        // Crisper pillow-bevel normal roll & per-tile glaze waviness so crown luminaires shimmer tile-by-tile
+        tn = vec2<f32>((h1 - 0.5) * 0.011 * resolved + cu * 0.19, (h2 - 0.5) * 0.011 * resolved + cv * 0.19);
+    }
+// sf:end
     s.albedo = clamp(albedo, vec3<f32>(0.02), vec3<f32>(0.85));
     s.rough = clamp(rough, 0.08, 1.0);
     s.metal = 0.0;
@@ -373,7 +410,15 @@ fn sx_tile(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, 
             // a sharp line where the glaze is the smoother, spread and dimmer where not.
             let a = max(s.rough * s.rough, 1e-3);
             let size = SX_LAMP_HALF_M / path;
-            let cover = min(1.0, size / a) * (1.0 - smoothstep(size, size + 2.0 * a, abs(miss)));
+            var cover = min(1.0, size / a) * (1.0 - smoothstep(size, size + 2.0 * a, abs(miss)));
+// sf:STRUCTURE_WEATHER+
+            if (SF_STRUCTURE_WEATHER) {
+                // Secondary softer ceramic glaze halo + subtle fixture-bay modulation down the wall
+                let halo = min(1.0, size / (a * 3.5 + 0.015)) * (1.0 - smoothstep(size, size + 6.0 * a + 0.03, abs(miss))) * 0.28;
+                let bay = 0.86 + 0.14 * smoothstep(0.08, 0.32, sx_dist(u, 2.4));
+                cover = (cover + halo) * bay;
+            }
+// sf:end
             let fr = 0.04 + 0.96 * pow(1.0 - clamp(dot(s.n, vw), 0.0, 1.0), 5.0);
             sx_glint = SX_LAMP_RGB * (fr * cover * (1.0 - grout));
         }
@@ -531,6 +576,105 @@ fn sx_concrete(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f3
         // stage A9 (`--grime`): aged as its era says.
         sx_weather(&albedo, &rough, in, n, SxFace(column, under, web, top, band, wall, along, across, f_al, f_ac, joint), sx_era_k(in.object));
     }
+// sf:STRUCTURE_WEATHER+
+    if (SF_STRUCTURE_WEATHER) {
+        // (`--structure-weather`) weathered concrete pour lifts, form tie cones,
+        // damp fascia/scupper streaks, soffit joint seepage, and traffic-face barrier scuffs.
+        let era_k = sx_era_k(in.object);
+        let sw_k = select(1.0, 0.55, wx_level() != 0u) * era_k;
+        let wet_k = select(0.0, smoothstep(0.02, 0.35, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
+
+        // 1. Weathered concrete pour lifts & snap-tie cone holes on walls, webs, columns.
+        if (wall || web || column) {
+            let lift_coord = select(across, along - 0.5, column);
+            let lift_fw = select(f_ac, f_al, column);
+            let lift_p = select(SX_SW_LIFT_M, SX_LIFT_M, column);
+            let li = floor(lift_coord / lift_p);
+            let hl = st_hash(vec2<f32>(li, floor(in.world.x * 0.05) + 3.7));
+            let lift_seam = sx_line(sx_dist(lift_coord, lift_p), 0.018, lift_fw);
+            let lift_res = clamp(2.0 - 4.0 * lift_fw / lift_p, 0.0, 1.0);
+            // Subtle batch tone & cement hue per pour lift
+            let batch_t = 1.0 + (hl - 0.5) * 0.09 * lift_res;
+            let batch_h = mix(vec3<f32>(0.985, 0.995, 1.015), vec3<f32>(1.018, 1.0, 0.975), fract(hl * 5.7));
+            albedo = albedo * batch_t * batch_h * (1.0 - 0.24 * lift_seam);
+            ao = ao * (1.0 - 0.28 * lift_seam);
+            // Recessed horizontal rustication lip normal lean
+            let ld_s = fract(lift_coord / lift_p + 0.5) - 0.5;
+            if (abs(ld_s) * lift_p < 0.035 && lift_res > 0.1) {
+                let sgn = sign(ld_s);
+                tn = tn + select(vec2<f32>(0.0, sgn * 0.24 * lift_seam), vec2<f32>(sgn * 0.24 * lift_seam, 0.0), column);
+            }
+            // Snap-tie / taper-tie cone holes on panel-formed walls & webs
+            if (!column && dist < 55.0) {
+                let tx = (fract(along / SX_SW_TIE_X) - 0.5) * SX_SW_TIE_X;
+                let ty = (fract(across / SX_SW_TIE_Y) - 0.5) * SX_SW_TIE_Y;
+                let tr = length(vec2<f32>(tx, ty));
+                let tie_fw = max(f_al, f_ac);
+                let hole = (1.0 - smoothstep(0.014, 0.022 + tie_fw, tr)) * clamp(1.5 - 3.0 * tie_fw / 0.04, 0.0, 1.0);
+                albedo = albedo * (1.0 - 0.42 * hole);
+                ao = ao * (1.0 - 0.45 * hole);
+                // Faint vertical rust weep tail hanging under older tie holes
+                let weep = (1.0 - smoothstep(0.0, 0.028 + f_al, abs(tx))) * smoothstep(0.0, -0.02, ty) * (1.0 - smoothstep(0.05, 0.26, -ty)) * sw_k * 0.55;
+                albedo = mix(albedo, albedo * WX_RUST_TINT, clamp(weep, 0.0, 0.45));
+            }
+        }
+
+        // 2. Damp fascia streaks & scupper-outlet drip curtains (works even without `--grime`).
+        if ((band && n.y <= 0.08) || web) {
+            let scup_d = sx_dist(along, SX_SW_SCUPPER_PITCH);
+            let near_scup = 1.0 - smoothstep(0.18, 1.25, scup_d);
+            let near_exp = 1.0 - smoothstep(0.25, 1.80, sx_dist(along, SX_SW_EXP_PITCH));
+            let drop = select(-0.25 - v, SX_WX_BAND_TOP - v, band);
+            let dens = clamp((0.30 + 0.55 * wear + 0.60 * near_scup + 0.50 * near_exp) * sw_k, 0.0, 1.0);
+            let st_s = sx_streaks(along, drop, 1.6 + 2.0 * max(wear, near_scup), dens, f_al, 14.3);
+            let damp_c = clamp(st_s.x * (0.65 + 0.45 * near_scup + 0.35 * wet_k), 0.0, 1.0);
+            albedo = albedo * mix(vec3<f32>(1.0), vec3<f32>(0.52, 0.51, 0.48), damp_c * 0.65);
+            // Damp fascia stays slightly glossier than dry powdery concrete
+            rough = mix(rough, 0.54, damp_c * (0.45 + 0.35 * wet_k));
+            // Calcium efflorescence fringe along heavy joint/scupper leaks
+            let effl = near_exp * smoothstep(0.25, 0.72, st_s.x) * select(0.0, 1.0, st_s.y > 0.55) * sw_k;
+            albedo = mix(albedo, SX_BLOOM, clamp(effl * 0.55, 0.0, 0.55));
+        }
+
+        // 3. Soffit expansion-joint damp & efflorescence bands.
+        if (under) {
+            let near_exp = 1.0 - smoothstep(0.25, 1.60, sx_dist(along, SX_SW_EXP_PITCH));
+            let damp_n = sx_fbm(vec2<f32>(along, across) * 0.45 + vec2<f32>(2.3, 6.1));
+            let seep = near_exp * smoothstep(0.32, 0.75, damp_n) * sw_k;
+            albedo = albedo * (1.0 - 0.22 * seep);
+            rough = mix(rough, 0.58, seep * 0.45);
+            let salt = (joint * 0.8 + near_exp * 0.65) * smoothstep(0.50, 0.82, damp_n) * sw_k;
+            albedo = mix(albedo, SX_BLOOM, clamp(salt * 0.52, 0.0, 0.55));
+        }
+
+        // 4. Traffic-face concrete barrier scuffs (rubber tyre rub along toe + bumper scrapes).
+        if (band && n.y > 0.08) {
+            // Sloped Jersey/Type-60 toe tyre rub (v ~ 0.04..0.38 m above deck)
+            let toe_band = smoothstep(0.02, 0.08, v) * (1.0 - smoothstep(0.24, 0.42, v));
+            let rub_run = smoothstep(0.42, 0.76, st_noise(vec2<f32>(along * 0.32, 3.7)) * 0.65 + st_noise(vec2<f32>(along * 1.4, v * 8.0)) * 0.35);
+            let tyre_rub = toe_band * rub_run * (0.65 + 0.35 * sw_k);
+            albedo = mix(albedo, vec3<f32>(0.045, 0.045, 0.048), clamp(tyre_rub * 0.68, 0.0, 0.72));
+            rough = mix(rough, 0.52, tyre_rub * 0.45);
+            // Higher glancing bumper/mirror scrapes (v ~ 0.46..0.88 m)
+            let mid_band = smoothstep(0.44, 0.54, v) * (1.0 - smoothstep(0.76, 0.92, v));
+            let sc_n = st_noise(vec2<f32>(along * 0.55 + 9.1, v * 14.0));
+            let scrape = mid_band * smoothstep(0.66, 0.86, sc_n) * (0.5 + 0.5 * sw_k);
+            let dark_scrape = scrape * smoothstep(0.4, 0.7, st_noise(vec2<f32>(along * 0.19, 1.3)));
+            let chalk_scrape = scrape * (1.0 - dark_scrape);
+            albedo = albedo * (1.0 - 0.38 * dark_scrape) + vec3<f32>(0.08) * chalk_scrape;
+            // Lower exhaust / splash grime film along barrier base
+            let splash = (1.0 - smoothstep(0.0, 0.34, v)) * (0.6 + 0.4 * st_noise(vec2<f32>(along * 1.8, v * 7.0))) * sw_k;
+            albedo = albedo * (1.0 - 0.28 * splash);
+        }
+
+        // Wet darkened concrete surfaces when raining.
+        if (wet_k > 0.01 && !under) {
+            let exp_wet = select(0.45, 1.0, top || (band && n.y > 0.08));
+            albedo = albedo * mix(1.0, 0.72, wet_k * exp_wet);
+            rough = mix(rough, 0.44, wet_k * exp_wet * 0.65);
+        }
+    }
+// sf:end
     s.albedo = clamp(albedo, vec3<f32>(0.02), vec3<f32>(0.85));
     s.rough = clamp(rough, 0.3, 1.0);
     s.metal = 0.0;
@@ -648,7 +792,21 @@ fn sx_bore_light_at(s: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, kin
     }
     // the luminaire's diffuser.
     if ((kind & SX_LUMINAIRE_BIT) != 0u) {
-        lit = lit + SX_LAMP_RGB * (SX_LUMINAIRE_OVER * e_int * th);
+        var lum_mod = 1.0;
+// sf:STRUCTURE_WEATHER+
+        if (SF_STRUCTURE_WEATHER) {
+            // Discrete linear fixture segments separated by dark mounting/ballast collars every 2.4 m,
+            // smoothly filtered by distance so they never shimmer down the bore.
+            let dist_l = length(world - frame.cam_pos.xyz);
+            let keep_l = 1.0 - smoothstep(35.0, 85.0, dist_l);
+            let s_pos = world.x * 0.71 + world.z * 0.70;
+            let collar = 1.0 - smoothstep(0.05, 0.14, sx_dist(s_pos, 2.4));
+            let seg_h = st_hash(vec2<f32>(floor(s_pos / 2.4), 3.7));
+            let flicker_age = 0.90 + 0.18 * seg_h;
+            lum_mod = mix(1.0, (1.0 - 0.72 * collar) * flicker_age, keep_l);
+        }
+// sf:end
+        lit = lit + SX_LAMP_RGB * (SX_LUMINAIRE_OVER * e_int * th * lum_mod);
     }
     // three's range fog on view depth, as look_light.
     var vd = dot(world - look.cam_pos.xyz, look.cam_fwd.xyz);
@@ -666,3 +824,154 @@ fn sx_bore_light_at(s: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, kin
     lit = mix(lit, vec3<f32>(e_int * th * (1.0 + SX_BORE_BOUNCE) * 0.5 / LK_PI) * SX_LAMP_RGB, fog);
     return vec4<f32>(lit, s.alpha);
 }
+// sf:STRUCTURE_WEATHER+
+
+// Elevated bridge/viaduct & tunnel roadway weathering (`--structure-weather`, draw.wgsl `street_surface`):
+// steel/elastomer deck expansion joints, cast-iron curb-toe drainage scuppers, deck wheel-path polish,
+// and wet scupper/rut puddle pooling. Compiled out cleanly when `SF_STRUCTURE_WEATHER` is false.
+fn sx_deck_weather(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    kd: f32,
+    n_geom: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    in_bore: bool,
+) {
+    let fw = wx_fw(dpx, dpy);
+    let dist = length(frame.cam_pos.xyz - world);
+    let g = wx_kerb_grad();
+    let gl = length(g);
+    let framed = gl > 0.25;
+    let nrm = select(vec2<f32>(0.0, 1.0), g / gl, framed);
+    let tan = vec2<f32>(-nrm.y, nrm.x);
+    let tile = floor(world.xz / CC0_TILE_M);
+    let along = dot(world.xz - tile * CC0_TILE_M, tan);
+    let wet = select(0.0, smoothstep(0.02, 0.35, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
+
+    var a = (*s).albedo;
+    var rough = (*s).rough;
+    var metal = (*s).metal;
+    var ao = (*s).ao;
+    var lean = vec2<f32>(0.0);
+    var dip = 0.0;
+
+    // 1. Deck lane wheel-path polish & barrier-toe grime along elevated decks and tunnel bores.
+    if (framed && kd >= 0.0) {
+        let shoulder = 1.0 - smoothstep(0.0, 0.85, kd);
+        let grime_n = 0.55 + 0.45 * st_noise(vec2<f32>(along * 0.45, kd * 3.1 + 1.7));
+        a = a * (1.0 - 0.26 * shoulder * grime_n);
+        rough = min(1.0, rough + 0.06 * shoulder);
+
+        if (SP_LANE_M > 0.0 && SP_TRACK_M > 0.0) {
+            let x = kd - ST_GUTTER_WIDTH; // offset inward from barrier/gutter toe (CaStandards)
+            if (x > 0.0) {
+                let lx = x - SP_LANE_M * floor(x / SP_LANE_M) - 0.5 * SP_LANE_M;
+                let dt = abs(abs(lx) - 0.5 * SP_TRACK_M);
+                let wp = exp(-0.5 * (dt / 0.32) * (dt / 0.32)) * smoothstep(0.0, 0.45, x);
+                let p_k = select(1.0, 0.45, SF_STREET_PBR);
+                a = a * mix(vec3<f32>(1.0), vec3<f32>(1.07, 1.07, 1.08), wp * p_k);
+                // Inside bores the tyre polish picks up overhead crown luminaires crisply.
+                let target_r = select(sp_wheel_polish(), 0.32, in_bore);
+                rough = mix(rough, target_r, 0.62 * wp * p_k * (1.0 - wet));
+                dip = max(dip, SP_RUT_M * 0.65 * wp * (0.5 + 0.5 * st_noise(vec2<f32>(along / 4.2, kd * 0.4))));
+            }
+        }
+    }
+
+    // 2. Modular steel/elastomer expansion joints across bridges & viaducts (every SX_SW_EXP_PITCH).
+    if (!in_bore && framed && dist < 110.0) {
+        let far_j = 1.0 - smoothstep(70.0, 110.0, dist);
+        let j_pos = fract(along / SX_SW_EXP_PITCH + 0.5) - 0.5;
+        let dx = j_pos * SX_SW_EXP_PITCH;
+        let adx = abs(dx);
+        let header_w = SX_SW_EXP_HALF + 0.34;
+        if (adx < header_w + fw) {
+            // Elastomeric concrete header pour strips framing the steel armor plates
+            let header = (1.0 - smoothstep(header_w - 0.02, header_w + 0.02 + fw, adx)) * far_j;
+            let hdr_col = vec3<f32>(0.24, 0.235, 0.225) * (0.94 + 0.12 * st_noise(world.xz * 2.3 + 5.1));
+            a = mix(a, hdr_col, header * 0.85);
+            rough = mix(rough, 0.80, header * 0.8);
+            let h_seam = wx_band(abs(adx - header_w), 0.012, fw) * far_j;
+            a = a * (1.0 - 0.50 * h_seam);
+            ao = ao * (1.0 - 0.42 * h_seam);
+
+            // Twin weathered steel armor plates with subtle finger-joint serrations near camera
+            let plate = (1.0 - smoothstep(SX_SW_EXP_HALF - 0.01, SX_SW_EXP_HALF + 0.01 + fw, adx)) * far_j;
+            if (plate > 0.01) {
+                let teeth_k = wx_keep(0.05, fw);
+                let tooth = sin(kd * 6.2831853 / 0.14) * 0.018 * teeth_k;
+                let seal_d = abs(dx - tooth);
+                let seal = (1.0 - smoothstep(0.020, 0.028 + 0.5 * fw, seal_d)) * plate;
+                let steel_wear = 0.78 + 0.28 * st_noise(vec2<f32>(kd * 0.9, along * 0.2));
+                let steel_col = vec3<f32>(0.22, 0.23, 0.245) * steel_wear;
+                let rust_edge = smoothstep(0.65, 0.95, adx / SX_SW_EXP_HALF) * (0.5 + 0.5 * st_noise(world.xz * 5.0));
+                let plate_col = mix(steel_col, steel_col * WX_RUST_TINT, rust_edge * 0.45);
+                a = mix(a, plate_col, plate);
+                metal = mix(metal, 0.78, plate * (1.0 - seal));
+                rough = mix(rough, mix(0.34, 0.56, rust_edge), plate * (1.0 - seal));
+                // Central neoprene compression seal groove
+                a = mix(a, vec3<f32>(0.022, 0.023, 0.025), seal);
+                metal = mix(metal, 0.0, seal);
+                rough = mix(rough, 0.74, seal);
+                ao = mix(ao, ao * 0.42, seal);
+                // Normal lip on armor edges catching low sun
+                let lip = wx_band(abs(adx - 0.032), 0.014, fw) * plate * wx_keep(0.03, fw);
+                lean = lean + tan * (sign(dx) * 0.35 * lip);
+            }
+        }
+    }
+
+    // 3. Cast-iron bridge drainage scuppers along curb/barrier toe (offset half-pitch from expansion joints).
+    if (!in_bore && framed && kd >= 0.0 && kd < 1.15 && dist < 85.0) {
+        let far_s = 1.0 - smoothstep(55.0, 85.0, dist);
+        let s_along = along + 0.5 * SX_SW_SCUPPER_PITCH;
+        let ds_a = sx_dist(s_along, SX_SW_SCUPPER_PITCH);
+        let scup_cx = 0.05 + 0.5 * SX_SW_SCUPPER_W;
+        let ds_c = abs(kd - scup_cx);
+        // Damp silt & iron-oxide drainage halo around scupper inlet
+        let halo_r = length(vec2<f32>(ds_a / 1.15, (kd - 0.16) / 0.65));
+        let halo = (1.0 - smoothstep(0.25, 1.0, halo_r)) * far_s;
+        if (halo > 0.01) {
+            a = a * mix(vec3<f32>(1.0), vec3<f32>(0.58, 0.54, 0.49), halo * 0.55);
+            rough = mix(rough, 0.48, halo * 0.35);
+            dip = max(dip, SP_GUTTER_DIP_M * 1.15 * halo);
+        }
+        // Cast-iron slotted grate frame
+        let in_grate = (1.0 - smoothstep(0.5 * SX_SW_SCUPPER_LEN - 0.01, 0.5 * SX_SW_SCUPPER_LEN + 0.01 + fw, ds_a))
+            * (1.0 - smoothstep(0.5 * SX_SW_SCUPPER_W - 0.01, 0.5 * SX_SW_SCUPPER_W + 0.01 + fw, ds_c))
+            * far_s;
+        if (in_grate > 0.01) {
+            let rim = max(
+                smoothstep(0.5 * SX_SW_SCUPPER_LEN - 0.04, 0.5 * SX_SW_SCUPPER_LEN - 0.01, ds_a),
+                smoothstep(0.5 * SX_SW_SCUPPER_W - 0.035, 0.5 * SX_SW_SCUPPER_W - 0.01, ds_c),
+            );
+            let bar_p = 0.042;
+            let bar_f = abs(fract(s_along / bar_p) - 0.5);
+            let slot_k = wx_keep(bar_p, fw);
+            let slot = mix(0.45, smoothstep(0.18, 0.30, bar_f), slot_k) * (1.0 - rim);
+            let iron_col = mix(vec3<f32>(0.095, 0.09, 0.085), vec3<f32>(0.16, 0.095, 0.065), st_noise(world.xz * 7.0) * 0.55);
+            a = mix(a, mix(iron_col, vec3<f32>(0.015, 0.015, 0.016), slot), in_grate);
+            metal = mix(metal, mix(0.68, 0.05, slot), in_grate);
+            rough = mix(rough, mix(0.46, 0.90, slot), in_grate);
+            ao = mix(ao, ao * mix(0.75, 0.24, slot), in_grate);
+        }
+    }
+
+    // 4. Wet deck scupper & wheel-rut puddle pooling (outdoor decks only).
+    if (!in_bore && wet > 0.01) {
+        let drain_dip = SP_GUTTER_DIP_M * 0.75 * (1.0 - smoothstep(0.0, 0.85, max(kd, 0.0)));
+        dip = max(dip, drain_dip);
+        sp_wet_relief(&a, &rough, world.xz, dip, fw, select(SP_WET_DARKEN, 1.0, SF_STREET_PBR));
+        rough = mix(rough, min(rough, 0.30), wet * 0.75);
+    }
+
+    (*s).albedo = a;
+    (*s).rough = clamp(rough, 0.08, 1.0);
+    (*s).metal = clamp(metal, 0.0, 1.0);
+    (*s).ao = ao;
+    if (any(lean != vec2<f32>(0.0))) {
+        sp_lean(s, lean);
+    }
+}
+// sf:end

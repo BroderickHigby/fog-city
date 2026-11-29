@@ -73,6 +73,152 @@ pub mod class {
     pub const EAST_SPAN_ROAD: u8 = 9;
 }
 
+/// Per-vertex layout semantics emitted by `eo-streetscape` (`--streetscape-look`).
+///
+/// Exact 32-byte `#[repr(C)]` layout shared byte-for-byte with WGSL `StreetSem`
+/// (`draw.wgsl` binding 32, allocated only when `--streetscape-look` is active) so
+/// streaming uploads require zero CPU repacking and leave the 20-byte static city
+/// `Vertex` untouched.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable, PartialEq)]
+pub struct StreetVertexSemantics {
+    pub surface_kind: u8,
+    pub material_id: u8,
+    pub lane_id: u16,
+    /// `[longitudinal_m, lateral_m]` in strip / block-perimeter coordinates.
+    pub uv: [f32; 2],
+    /// `-1.0..=1.0` across lane (`±0.52` wheel paths; `-2.0` off-lane).
+    pub wheel_path_coord: f32,
+    /// Metres upstream of stop bar (`-1.0` if N/A).
+    pub stop_line_dist_m: f32,
+    /// Metres from gutter flow line (`-1.0` if N/A).
+    pub gutter_dist_m: f32,
+    pub wear_seed: u32,
+    pub flags: u32,
+}
+const _: () = assert!(std::mem::size_of::<StreetVertexSemantics>() == 32);
+
+/// `StreetVertexSemantics::surface_kind` codes (0..=8 mirror `class::*`).
+pub mod sem_kind {
+    pub const ASPHALT: u8 = 0;
+    pub const GUTTER: u8 = 1;
+    pub const JUNCTION_PAD: u8 = 2;
+    pub const CURB_FACE: u8 = 3;
+    pub const CURB_TOP: u8 = 4;
+    pub const SIDEWALK: u8 = 5;
+    pub const CURB_RAMP: u8 = 6;
+    pub const MARKING: u8 = 7;
+    pub const VERGE: u8 = 8;
+    pub const GRASS: u8 = 9;
+    pub const DRIVEWAY_APRON: u8 = 10;
+    pub const PARKING_LOT: u8 = 11;
+    pub const RETAINING_WALL: u8 = 12;
+    pub const PLAZA: u8 = 13;
+    pub const BIKE_LANE: u8 = 14;
+    pub const MEDIAN: u8 = 15;
+}
+
+/// `StreetVertexSemantics::flags` bits (coordinated with `eo-streetscape`).
+pub mod sem_flags {
+    pub const RED_CURB: u32 = 1 << 0;
+    pub const CROSSWALK: u32 = 1 << 1;
+    pub const JUNCTION: u32 = 1 << 2;
+    pub const TACTILE_DOME: u32 = 1 << 3;
+    pub const LOW_SPOT: u32 = 1 << 4;
+    pub const TAPER: u32 = 1 << 5;
+    pub const BUS_STOP: u32 = 1 << 6;
+    pub const NO_PARK_ZONE: u32 = 1 << 7;
+    /// Internal validity bit set automatically by `to_gpu_with_semantics` so
+    /// zero-initialized GPU arena slots unambiguously fall back to legacy `eo-street`.
+    pub const VALID: u32 = 1 << 31;
+}
+
+/// Sideband GPU storage buffer holding per-vertex `StreetVertexSemantics` for the
+/// near-pack street arena (`--streetscape-look`). Slot 0 is a 32-byte header
+/// (`ids = arena.vertex_base`, `wear_seed = arena.vertex_capacity`); vertex `v`
+/// within the street arena sits at slot `1 + v`. Holds only a 32-byte zeroed
+/// placeholder unless `--streetscape-look` attaches the arena.
+pub struct StreetSemGpu {
+    placeholder: wgpu::Buffer,
+    live: std::sync::OnceLock<wgpu::Buffer>,
+}
+
+impl StreetSemGpu {
+    pub fn new(device: &wgpu::Device) -> Self {
+        use wgpu::util::DeviceExt;
+        let hdr = StreetVertexSemantics { wheel_path_coord: -2.0, stop_line_dist_m: -1.0, gutter_dist_m: -1.0, ..Default::default() };
+        let placeholder = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("street-sem-placeholder"),
+            contents: bytemuck::bytes_of(&hdr),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+        Self { placeholder, live: std::sync::OnceLock::new() }
+    }
+
+    /// Allocate the arena-sized sideband buffer and write slot 0 header. Returns bytes allocated.
+    pub fn attach(&self, device: &wgpu::Device, queue: &wgpu::Queue, arena: StreetArena) -> u64 {
+        if arena.vertex_capacity == 0 || self.live.get().is_some() {
+            return 0;
+        }
+        let stride = std::mem::size_of::<StreetVertexSemantics>() as u64;
+        let bytes = (1 + arena.vertex_capacity as u64) * stride;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("street-sem-arena"),
+            size: bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Header slot 0: ids = vertex_base (as u32 split across surface_kind/material_id/lane_id),
+        // wear_seed = vertex_capacity.
+        let mut hdr = [0u32; 8];
+        hdr[0] = arena.vertex_base;
+        hdr[6] = arena.vertex_capacity;
+        queue.write_buffer(&buf, 0, bytemuck::cast_slice(&hdr));
+        let _ = self.live.set(buf);
+        bytes
+    }
+
+    pub fn buffer(&self) -> &wgpu::Buffer {
+        self.live.get().unwrap_or(&self.placeholder)
+    }
+
+    pub fn live_buffer(&self) -> Option<&wgpu::Buffer> {
+        self.live.get()
+    }
+
+    pub fn write(&self, queue: &wgpu::Queue, offset: u64, data: &[u8]) {
+        if let Some(buf) = self.live.get() {
+            queue.write_buffer(buf, offset, data);
+        }
+    }
+}
+
+/// (`--streetscape-look`) whether layout-driven streetscape rendering is active.
+static STREETSCAPE_LOOK: AtomicBool = AtomicBool::new(false);
+
+pub fn set_streetscape_look(on: bool) {
+    STREETSCAPE_LOOK.store(on, Ordering::Relaxed);
+}
+
+pub fn streetscape_look() -> bool {
+    STREETSCAPE_LOOK.load(Ordering::Relaxed)
+}
+
+/// Optional provider of explicit per-vertex `StreetVertexSemantics` for a cooked tile
+/// (wired by `eo-streetscape` integration; unset on legacy `eo-street`, which cleanly
+/// falls back in shader).
+type SemanticsProvider = Arc<dyn Fn((i32, i32), &TileMesh) -> Option<Vec<StreetVertexSemantics>> + Send + Sync>;
+static SEMANTICS_PROVIDER: std::sync::OnceLock<SemanticsProvider> = std::sync::OnceLock::new();
+
+pub fn set_semantics_provider(f: SemanticsProvider) {
+    let _ = SEMANTICS_PROVIDER.set(f);
+}
+
+pub fn tile_semantics(key: (i32, i32), mesh: &TileMesh) -> Option<Vec<StreetVertexSemantics>> {
+    let sem = SEMANTICS_PROVIDER.get()?(key, mesh)?;
+    (sem.len() == mesh.positions.len()).then_some(sem)
+}
+
 impl StreetPalette {
     pub fn new(material: u32) -> Self {
         Self { base: material }
@@ -295,8 +441,20 @@ pub fn smooth_carriageway(m: &TileMesh) -> Option<Vec<[f32; 3]>> {
 /// Returns (vertices, indices of the street object, of the plain object, of
 /// the street ground: drawn as terrain, in the terrain's own colours).
 pub fn to_gpu(m: &TileMesh, pal: Option<&StreetPalette>) -> (Vec<Vertex>, Vec<u32>, Vec<u32>, Vec<u32>) {
-    let smooth = if SMOOTH_CARRIAGEWAY.load(Ordering::Relaxed) { smooth_carriageway(m) } else { None };
+    let (v, tex, plain, ground, _) = to_gpu_with_semantics(m, None, pal);
+    (v, tex, plain, ground)
+}
+
+/// Same as `to_gpu`, accepting optional explicit per-vertex `StreetVertexSemantics`
+/// from `eo-streetscape` (`None` falls back cleanly to legacy `eo-street` encoding).
+pub fn to_gpu_with_semantics(
+    m: &TileMesh,
+    semantics: Option<&[StreetVertexSemantics]>,
+    pal: Option<&StreetPalette>,
+) -> (Vec<Vertex>, Vec<u32>, Vec<u32>, Vec<u32>, Option<Vec<StreetVertexSemantics>>) {
+    let smooth = if SMOOTH_CARRIAGEWAY.load(Ordering::Relaxed) || STREETSCAPE_LOOK.load(Ordering::Relaxed) { smooth_carriageway(m) } else { None };
     let normals = smooth.as_deref().unwrap_or(&m.normals);
+    let valid_sem = semantics.filter(|s| s.len() == m.positions.len());
     let mut vcls: Vec<(u8, bool)> = vec![(class::PAINT, false); m.positions.len()];
     for (t, layer) in m.layers.iter().enumerate() {
         for k in 0..3 {
@@ -343,7 +501,12 @@ pub fn to_gpu(m: &TileMesh, pal: Option<&StreetPalette>) -> (Vec<Vertex>, Vec<u3
             plain.extend_from_slice(tri)
         }
     }
-    (vertices, tex, plain, ground)
+    let sem_out = valid_sem.map(|s| {
+        s.iter()
+            .map(|&v| StreetVertexSemantics { flags: v.flags | sem_flags::VALID, ..v })
+            .collect()
+    });
+    (vertices, tex, plain, ground, sem_out)
 }
 
 fn bounds(v: &[Vertex]) -> ([f32; 3], [f32; 3]) {
@@ -478,6 +641,8 @@ pub struct StreetPack {
     pub triangles: u64,
     /// the tile's street decals (when the CC0 decal buffers are attached).
     pub decals: Option<crate::cc0_decals::TileDecals>,
+    /// optional per-vertex layout semantics bytes (`--streetscape-look`, `eo-streetscape`).
+    pub sem_bytes: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -546,6 +711,10 @@ pub struct StreetRuntime {
     pub near_out_of_view: usize,
     /// the arena freed space since a tile was deferred.
     freed: bool,
+    /// True once any tile has uploaded explicit `StreetVertexSemantics`; when
+    /// true, subsequent legacy tiles zero their vertex slice so recycled slots
+    /// never leak stale semantics.
+    sem_ever_written: bool,
     /// Reusable per-frame scratch sets (`update`) to avoid heap allocations.
     wanted_scratch: HashSet<u32>,
     gone_scratch: HashSet<u32>,
@@ -559,14 +728,17 @@ pub fn cook_pack(set: &StreetSet, tile: u32) -> StreetPack {
     let t0 = Instant::now();
     let key = set.tiles[tile as usize].key;
     let mesh = set.world.drawn_mesh(key);
-    let (verts, tex, plain, ground) = to_gpu(&mesh, set.palette.as_ref());
+    let explicit_sem = streetscape_look().then(|| tile_semantics(key, &mesh)).flatten();
+    let (verts, tex, plain, ground, sem) = to_gpu_with_semantics(&mesh, explicit_sem.as_deref(), set.palette.as_ref());
     let (min, max) = if verts.is_empty() { ([0.0; 3], [0.0; 3]) } else { bounds(&verts) };
     // the tile's wear decals, placed on the plan of it and its neighbours.
     let decals = crate::cc0::DECALS_WANTED
         .load(Ordering::Relaxed)
         .then(|| crate::cc0_decals::pack(key, eo_street::STREET_TILE_M as f32, crate::cc0_decals::place(&set.world, key)));
+    let sem_bytes = sem.map(|s| bytemuck::cast_slice(&s).to_vec());
     StreetPack {
         decals,
+        sem_bytes,
         tile,
         nv: verts.len() as u32,
         vbytes: bytemuck::cast_slice(&verts).to_vec(),
@@ -648,6 +820,7 @@ impl StreetRuntime {
             hold: Default::default(),
             near_out_of_view: 0,
             freed: false,
+            sem_ever_written: false,
             wanted_scratch: HashSet::new(),
             gone_scratch: HashSet::new(),
         }
@@ -818,6 +991,17 @@ impl StreetRuntime {
             Write { target: Target::Vertex, offset: (ar.vertex_base + v) as u64 * vs, data: Data::Bytes(std::mem::take(&mut p.vbytes)) },
             Write { target: Target::Index, offset: (ar.index_base + i) as u64 * 4, data: Data::Words(idx) },
         ];
+        let ss = std::mem::size_of::<StreetVertexSemantics>() as u64;
+        if let Some(sem_bytes) = p.sem_bytes.take() {
+            self.sem_ever_written = true;
+            bulk.push(Write { target: Target::StreetSemantics, offset: (1 + v as u64) * ss, data: Data::Bytes(sem_bytes) });
+        } else if self.sem_ever_written && streetscape_look() && p.nv > 0 {
+            bulk.push(Write {
+                target: Target::StreetSemantics,
+                offset: (1 + v as u64) * ss,
+                data: Data::Bytes(vec![0u8; p.nv as usize * ss as usize]),
+            });
+        }
         let mut finish = vec![Write { target: Target::Object, offset: (ar.object_base + o) as u64 * os, data: Data::Objects(objects) }];
         // the decal records and cells with the pack, the slot header last (nothing reads a half-written slot).
         if let Some(d) = p.decals.take() {
@@ -979,5 +1163,111 @@ mod tests {
         SMOOTH_CARRIAGEWAY.store(false, Ordering::Relaxed);
         let (v_off, _, _, _) = to_gpu(&m, None);
         assert_eq!(v_off[1].normal & 0x00ff_ffff, eo_assets::glb::pack_normal(Vec3::from(na)) & 0x00ff_ffff, "off: each primitive's own normal, as before");
+    }
+
+    #[test]
+    fn street_vertex_semantics_layout_and_fallback() {
+        assert_eq!(std::mem::size_of::<StreetVertexSemantics>(), 32);
+        assert_eq!(std::mem::align_of::<StreetVertexSemantics>(), 4);
+        let sem = StreetVertexSemantics {
+            surface_kind: sem_kind::ASPHALT,
+            material_id: 3,
+            lane_id: 42,
+            uv: [12.5, -1.2],
+            wheel_path_coord: 0.52,
+            stop_line_dist_m: 4.5,
+            gutter_dist_m: 1.8,
+            wear_seed: 0x1234_5678,
+            flags: sem_flags::BUS_STOP | sem_flags::LOW_SPOT,
+        };
+        let words: &[u32] = bytemuck::cast_slice(bytemuck::bytes_of(&sem));
+        assert_eq!(words[0] & 0xff, sem_kind::ASPHALT as u32);
+        assert_eq!((words[0] >> 8) & 0xff, 3);
+        assert_eq!(words[0] >> 16, 42);
+        assert_eq!(words[6], 0x1234_5678);
+        assert_eq!(words[7], sem_flags::BUS_STOP | sem_flags::LOW_SPOT);
+
+        let wgsl = include_str!("street_pbr.wgsl");
+        for (name, val) in [
+            ("SSL_KIND_CARRIAGEWAY", sem_kind::ASPHALT),
+            ("SSL_KIND_GUTTER", sem_kind::GUTTER),
+            ("SSL_KIND_JUNCTION", sem_kind::JUNCTION_PAD),
+            ("SSL_KIND_KERB_FACE", sem_kind::CURB_FACE),
+            ("SSL_KIND_KERB_TOP", sem_kind::CURB_TOP),
+            ("SSL_KIND_SIDEWALK", sem_kind::SIDEWALK),
+            ("SSL_KIND_CURB_RAMP", sem_kind::CURB_RAMP),
+            ("SSL_KIND_DRIVEWAY", sem_kind::DRIVEWAY_APRON),
+            ("SSL_KIND_PARKING_LOT", sem_kind::PARKING_LOT),
+            ("SSL_KIND_PLAZA", sem_kind::PLAZA),
+            ("SSL_KIND_BIKE_LANE", sem_kind::BIKE_LANE),
+            ("SSL_KIND_MEDIAN", sem_kind::MEDIAN),
+        ] {
+            assert!(wgsl.contains(&format!("const {name}: u32 = {val}u;")), "missing {name} = {val}");
+        }
+
+        let mut m = TileMesh::default();
+        for p in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0]] {
+            m.positions.push(p);
+            m.normals.push([0.0, 1.0, 0.0]);
+            m.colors.push(0);
+            m.kerb.push(1.2);
+        }
+        m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+        m.layers.extend_from_slice(&[Layer::Carriageway, Layer::Carriageway]);
+        let (verts_fb, _, _, _, sem_fb) = to_gpu_with_semantics(&m, None, None);
+        assert_eq!(verts_fb.len(), 4);
+        assert!(sem_fb.is_none(), "None input returns None semantics");
+
+        let custom = vec![sem; 4];
+        let (verts_ex, _, _, _, sem_ex) = to_gpu_with_semantics(&m, Some(&custom), None);
+        let sem_ex = sem_ex.expect("explicit semantics preserved");
+        assert_eq!(verts_ex.len(), sem_ex.len());
+        let expected = StreetVertexSemantics { flags: sem.flags | sem_flags::VALID, ..sem };
+        assert!(sem_ex.iter().all(|s| *s == expected));
+        // Zeroed arena slots have VALID clear and all words zero (legacy fallback).
+        let zeroed = StreetVertexSemantics::default();
+        assert_eq!(zeroed.flags & sem_flags::VALID, 0);
+        assert!(bytemuck::bytes_of(&zeroed).iter().all(|&b| b == 0));
+
+        // Mismatched semantics slice length falls back safely to None without panicking.
+        let (_, _, _, _, sem_bad) = to_gpu_with_semantics(&m, Some(&custom[..2]), None);
+        assert!(sem_bad.is_none());
+    }
+
+    #[test]
+    fn streetscape_look_shaders_validate_on_and_off() {
+        use crate::look::{CITY_GENERAL, CITY_LANDMARK, CITY_STREET, PAVEMENT_AGE, ROAD_WEAR, STREETSCAPE_LOOK, ShaderFeatures, city_shader_source_class, with_shader_features};
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        // Off: zero streetscape functions and zero binding 32 in default shaders.
+        with_shader_features(ShaderFeatures::NONE, || {
+            let s = city_shader_source_class(CITY_STREET);
+            assert!(!s.contains("fn ssl_street"), "ssl_street compiled out when off");
+            assert!(!s.contains("@binding(32)"), "binding 32 compiled out when off");
+            validate("street-off", &s);
+        });
+        // On standalone & stacked with street_pbr + road_wear + pavement_age + grime.
+        for f in [
+            ShaderFeatures { street: STREETSCAPE_LOOK, ..ShaderFeatures::NONE },
+            ShaderFeatures { street_pbr: true, grime: true, street: STREETSCAPE_LOOK | ROAD_WEAR | PAVEMENT_AGE, ..ShaderFeatures::NONE },
+        ] {
+            with_shader_features(f, || {
+                for (name, class) in [("street", CITY_STREET), ("general", CITY_GENERAL), ("landmark", CITY_LANDMARK)] {
+                    let s = city_shader_source_class(class);
+                    validate(&format!("streetscape-{name}"), &s);
+                    if class == CITY_STREET || class == CITY_GENERAL {
+                        assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = true;"), "{name}");
+                        assert!(s.contains("fn ssl_street"), "{name}");
+                        assert!(s.contains("@binding(32)"), "{name}");
+                    } else {
+                        assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = false;"), "{name} folded false");
+                    }
+                }
+            });
+        }
     }
 }
