@@ -69,6 +69,13 @@ fn play_look_keeps_opt_in_camera_bits() {
     assert_eq!(main_parse(&["--play-look", "--camera-hue", "--no-camera-hue"]).look.sky.cam_bits & hue, 0, "the last wins");
     // the play look's own bits are untouched by it
     assert_eq!(main_parse(&["--play-look", "--camera-hue"]).look.sky.cam_bits & !hue, play(&[]).0.look.sky.cam_bits);
+    // (`--photo-meter`) likewise
+    let meter = eo_render::cine_post::CAM_BIT_METER;
+    assert_eq!(play(&[]).0.look.sky.cam_bits & meter, 0, "off unless asked");
+    assert_ne!(play(&["--photo-meter"]).0.look.sky.cam_bits & meter, 0, "--play --photo-meter");
+    assert_ne!(main_parse(&["--play-look", "--photo-meter", "--camera-hue"]).look.sky.cam_bits & (meter | hue), 0);
+    assert_eq!(main_parse(&["--play-look", "--photo-meter", "--camera-hue"]).look.sky.cam_bits & !(meter | hue), play(&[]).0.look.sky.cam_bits);
+    assert_eq!(main_parse(&["--play-look", "--photo-meter", "--no-photo-meter"]).look.sky.cam_bits & meter, 0, "the last wins");
 }
 
 #[test]

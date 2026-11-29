@@ -167,6 +167,10 @@ impl CineUniform {
         let p = if tone { tone_params(sun_alt_deg) } else { camera_params(sun_alt_deg) };
         u.cam0 = [p.shadow_contrast as f32, p.highlight_contrast as f32, p.max_lift_ev as f32, 1.0];
         u.cam1 = [p.window[0] as f32, p.window[1] as f32, p.compensation_ev as f32, p.max_cut_ev as f32];
+        if bits & CAM_BIT_METER != 0 {
+            // (`--photo-meter`) a stills camera's day key
+            u.cam1[2] = photo_meter_compensation(sun_alt_deg, photo_meter_ev()) as f32;
+        }
         // (`EO_CAM_DEBUG=1`: the meter's state drawn as bars along the frame's top, for tuning.)
         // (`EO_CAM_DEBUG=2`: the frame's exposed log luminance written in place of the picture.)
         static DEBUG: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
@@ -323,7 +327,38 @@ pub const CAM_BIT_PRINT: u32 = 64;
 /// (`wb_preset_sat`) and the grade keys' (`hue_key`) are 1 under it. Off: the
 /// per-channel curve, as before.
 pub const CAM_BIT_HUE: u32 = 128;
-pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE;
+/// `--photo-meter`: by day the meter keys the frame as a stills camera does, its
+/// window's log-average `CAM_PHOTO_METER_EV` over middle grey in place of the
+/// model's -0.5 (`camera_params`), faded in with the day's share squared as the
+/// model's own key is (the blue hour and the night keep theirs). Measured: the
+/// model's day frames sat about 1.2 EV under 32 openly licensed San Francisco
+/// photos (eo-photoref `bands.json`, `critic/metrics.py`: the frame's median
+/// display-linear luminance 0.07-0.09 against 0.19 [0.13-0.24], a clear sky's
+/// 0.24-0.39 against 0.57 [0.43-0.75]). Only the meter's uniform changes (the
+/// shaders are the same text); the meter still never darkens a sunlit frame
+/// under the hour's exposure. Off: the model's key, as before.
+pub const CAM_BIT_METER: u32 = 256;
+pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER;
+/// The camera bits a play look keeps as the command line set them (opt-in, not
+/// the play look's own: eo-app play.rs `play_look_defaults_with`).
+pub const CAM_BITS_OPT_IN: u32 = CAM_BIT_HUE | CAM_BIT_METER;
+/// (`--photo-meter`) where the day meter's window lands, EV over middle grey
+/// (INFERRED from the photo library above; `EO_CAM_METER_EV` overrides it for a sweep).
+pub const CAM_PHOTO_METER_EV: f64 = 0.5;
+
+/// (`--photo-meter`) the day key, `EO_CAM_METER_EV` when set (a tuning sweep), else `CAM_PHOTO_METER_EV`.
+pub fn photo_meter_ev() -> f64 {
+    static EV: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *EV.get_or_init(|| std::env::var("EO_CAM_METER_EV").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && v.abs() <= 3.0).unwrap_or(CAM_PHOTO_METER_EV))
+}
+
+/// (`--photo-meter`) the meter's compensation at a sun altitude with the day key
+/// `day_ev`: the model's (`camera_params`) moved by the day key's difference x the
+/// day's share squared, as the model fades its own key in.
+pub fn photo_meter_compensation(sun_alt_deg: f64, day_ev: f64) -> f64 {
+    let day = day_share(sun_alt_deg);
+    camera_params(sun_alt_deg).compensation_ev + (day_ev - camera_params(90.0).compensation_ev) * day * day
+}
 /// (`--camera-hue`) the highlights' roll to white: the Oklab chroma fades from
 /// `[0]` EV over middle grey (scene luminance, exposed) and is gone at `[1]`
 /// (a film's highlights desaturate as its layers saturate; under the knee a
@@ -1751,6 +1786,45 @@ impl CineGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--photo-meter` moves only the meter's key, only by day, and draws the same shader text.
+    #[test]
+    fn photo_meter_moves_only_the_day_key() {
+        let key = |u: &CineUniform| u.cam1[2] as f64;
+        for alt in [-30.0, -9.0, -4.0, 0.0, 2.0, 10.0, 30.0, 70.0] {
+            let off = CineUniform::with_camera_bits(alt, CAM_BIT_TONE | CAM_BIT_HUE);
+            let on = CineUniform::with_camera_bits(alt, CAM_BIT_TONE | CAM_BIT_HUE | CAM_BIT_METER);
+            let mut same = on;
+            same.cam1[2] = off.cam1[2];
+            assert_eq!(bytemuck::bytes_of(&same), bytemuck::bytes_of(&off), "{alt} deg: only the key moves");
+            let day = day_share(alt);
+            let want = key(&off) + (CAM_PHOTO_METER_EV - camera_params(90.0).compensation_ev) * day * day;
+            assert!((key(&on) - want).abs() < 1e-5, "{alt} deg: {} against {want}", key(&on));
+            if day == 0.0 {
+                assert_eq!(key(&on), key(&off), "{alt} deg: the night keeps its key");
+            }
+        }
+        // by day it is the photo key, brighter than the model's
+        let noon = CineUniform::with_camera_bits(70.0, CAM_BIT_TONE | CAM_BIT_METER);
+        assert!((key(&noon) - CAM_PHOTO_METER_EV).abs() < 1e-5);
+        assert!(CAM_PHOTO_METER_EV > camera_params(70.0).compensation_ev);
+        // continuous in the sun's altitude
+        let mut prev = photo_meter_compensation(-20.0, CAM_PHOTO_METER_EV);
+        for i in 1..=400 {
+            let c = photo_meter_compensation(-20.0 + i as f64 * 0.1, CAM_PHOTO_METER_EV);
+            assert!((c - prev).abs() < 0.05, "a step of {} EV at {} deg", c - prev, -20.0 + i as f64 * 0.1);
+            prev = c;
+        }
+        // the shaders are the same text with it
+        for bits in [CAM_BIT_TONE | CAM_BIT_HUE, CAM_BITS_ALL & !CAM_BIT_METER] {
+            let text = |b: u32| {
+                let f = crate::look::ShaderFeatures { cinematic: true, camera: true, camera_bits: b, ..crate::look::ShaderFeatures::NONE };
+                crate::look::with_shader_features(f, || (shader_source(), camera_compute_source()))
+            };
+            assert_eq!(text(bits), text(bits | CAM_BIT_METER), "the shader text with --photo-meter");
+        }
+        assert_eq!(CAM_BITS_ALL & CAM_BIT_METER, CAM_BIT_METER);
+    }
     use wgpu::naga;
 
     /// (`--wb-high-sun`) a high sun's warmth is taken out, a low sun's kept as before.
