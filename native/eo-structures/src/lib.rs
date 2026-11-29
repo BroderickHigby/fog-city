@@ -1919,10 +1919,13 @@ impl StructureWorld {
                         [f.x, y, f.z]
                     })
                     .collect();
+                let ribbon = sweep
+                    .and_then(|sw| sw.traffic_ribbon(piece.s0, piece.s1))
+                    .map(|r| eo_data::sim_source::TrafficRibbon { columns: r.columns, runs: r.runs });
                 surfaces.push(eo_data::sim_source::TrafficDeckSurface {
                     way: piece.way.clone(),
                     points,
-                    ribbon: None,
+                    ribbon,
                     lanes: lanes.remove(&piece.way).unwrap_or_default(),
                 });
             }
