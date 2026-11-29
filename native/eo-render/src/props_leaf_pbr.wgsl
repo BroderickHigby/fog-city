@@ -19,7 +19,13 @@
 // 0.3-0.45 on the glossy evergreens, widened where a pixel spans many leaves
 // (Toksvig, as the props' wet leaves) so a crown does not sparkle. No hashed
 // palette: the colour is the card's (the species' cited leaf reflectance) times
-// the crown's light baked at the card (its vertex colour).
+// the tree's tint. The crown's light baked at the card (its vertex colour's
+// tone, 0.4 deep in the crown to 1 on its shell) is the share of the sky and the
+// ground a leaf inside the crown still sees: it occludes the ambient light, the
+// sky's reflection in the cuticle and the sky through the leaf, not the sun,
+// which the cascades shadow leaf by leaf (as an albedo it dimmed the sunlit
+// leaves and left the inner ones' cuticles mirroring the open sky, a grey-blue
+// sheen over the crown).
 //
 // Light through a leaf: of the light on its far face (the sun when it is behind
 // the leaf, shadowed there and thinned by the clouds, a share of it forward
@@ -30,17 +36,18 @@
 // ratios of transmittance to
 // reflectance (the props' `--leaf-shade` values), times the species'
 // transmission (`rough_flatten`: a thin mesophytic leaf 1, the leathery
-// evergreens less) and falling with the texel's thickness past a thin leaf's
-// 0.2 mm (the veins thicker than the blade). Carried on the emission, which
+// evergreens less, their blade's thickness in it) and falling with the texel's
+// thickness only past the species' blade (`thin_absorption`, mm: the midribs and
+// veins; counting the blade twice left a leathery crown's light through its
+// leaves at a third of a real one's). Carried on the emission, which
 // look_light adds before its fog (at the practicals' gain, divided out here as
 // the props' leaves do).
 
 const LP_T_OVER_R: vec3<f32> = vec3<f32>(0.8, 0.95, 0.35);
 const LP_FWD_G: f32 = 0.5;
 const LP_FWD_SHARE: f32 = 0.3;
-// transmission falls by e per this much thickness past a thin leaf's (mm)
+// transmission falls by e per this much thickness past the species' blade (mm)
 const LP_T_MM: f32 = 0.5;
-const LP_THIN_MM: f32 = 0.2;
 // a card seen edge-on: |face . eye| under x is gone, from x to y its alpha test rises to LP_EDGE_TEST
 const LP_EDGE_FACE: vec2<f32> = vec2<f32>(0.06, 0.34);
 const LP_EDGE_TEST: f32 = 0.92;
@@ -136,20 +143,23 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     // the tree's own tint (eo-app `ArborFacts::place`: its instance's `slope`, -1..1): +-6 % in
     // value, the red a little more than the blue (older and younger foliage)
     let jt = pr_instances[in.inst].slope;
-    let tint = 1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7);
+    // the crown's light at the card (arbor mesh.rs `emit_cards`: the tone times the variant's
+    // tint, whose green is its value): an occlusion; the tint's hue stays on the leaf
+    let tone = clamp(in.color.g, 0.05, 1.0);
+    let tint = in.color / tone * (1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7));
     albedo = albedo * tint;
     upper = upper * tint;
     var s: Surface;
-    s.albedo = in.color * albedo;
+    s.albedo = albedo;
     s.rough = clamp(rough, 0.03, 1.0);
     s.metal = 0.0;
-    s.ao = nt.a;
+    s.ao = nt.a * tone;
     s.n = sn;
     s.alpha = 1.0;
     s.env = 0;
     // light through the leaf
     let thick = orm.a * LP_THICK_FULL_MM;
-    let t = in.color * upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - LP_THIN_MM, 0.0) / LP_T_MM);
+    let t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {
         sh = lk_shadow(in.world, -n);
