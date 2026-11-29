@@ -58,17 +58,23 @@ fn play_look_keeps_each_kill_switch() {
     assert_eq!(off.look.nature | eo_render::look::NATURE_FOLIAGE, on.look.nature, "only the switched-off bit changes");
 }
 
-/// An opt-in camera bit given on the line survives the play look's camera defaults
-/// (`--camera-hue` was cleared by them: the hue curve never drew in a play-look shot).
+/// The play look draws the hue-preserving curve and the stills camera's day key
+/// (the photo-library round's measured look, the owner's default since 2026-11-29),
+/// each with its kill switch; outside the play look they stay opt-in.
 #[test]
-fn play_look_keeps_opt_in_camera_bits() {
+fn play_look_draws_hue_and_photo_meter() {
     let hue = eo_render::cine_post::CAM_BIT_HUE;
-    assert_eq!(play(&[]).0.look.sky.cam_bits & hue, 0, "off unless asked");
-    assert_ne!(play(&["--camera-hue"]).0.look.sky.cam_bits & hue, 0, "--play --camera-hue");
-    assert_ne!(main_parse(&["--play-look", "--camera-hue"]).look.sky.cam_bits & hue, 0, "--shots --play-look --camera-hue");
-    assert_eq!(main_parse(&["--play-look", "--camera-hue", "--no-camera-hue"]).look.sky.cam_bits & hue, 0, "the last wins");
-    // the play look's own bits are untouched by it
-    assert_eq!(main_parse(&["--play-look", "--camera-hue"]).look.sky.cam_bits & !hue, play(&[]).0.look.sky.cam_bits);
+    let meter = eo_render::cine_post::CAM_BIT_METER;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_eq!(bits(&play(&[]).0) & (hue | meter), hue | meter, "on in --play");
+    assert_eq!(bits(&main_parse(&["--play-look"])) & (hue | meter), hue | meter, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-hue"])) & (hue | meter), meter, "--no-camera-hue");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-photo-meter"])) & (hue | meter), hue, "--no-photo-meter");
+    assert_eq!(bits(&play(&["--no-camera-hue", "--no-photo-meter"]).0) & (hue | meter), 0, "both off");
+    // only their bits move
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-hue", "--no-photo-meter"])), bits(&play(&[]).0) & !(hue | meter));
+    // outside the play look, opt-in as before
+    assert_eq!(bits(&main_parse(&[])) & (hue | meter), 0);
 }
 
 #[test]

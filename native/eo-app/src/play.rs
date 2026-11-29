@@ -575,6 +575,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-camera-print" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_PRINT,
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
+            "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--crowd" => g.crowd = Some(true),
             "--no-crowd" => g.crowd = Some(false),
             "--people-shading" => g.people_shading = Some(true),
@@ -841,14 +843,16 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
             ("--lens-flare", "--no-lens-flare", eo_render::cine_post::CAM_BIT_FLARE),
             ("--camera-resolve", "--no-camera-resolve", eo_render::cine_post::CAM_BIT_RESOLVE),
             ("--camera-print", "--no-camera-print", eo_render::cine_post::CAM_BIT_PRINT),
+            // (the photo-library round, 2026-11-29: the owner's measured look by default) the
+            // hue-preserving curve and the stills camera's day key
+            ("--camera-hue", "--no-camera-hue", eo_render::cine_post::CAM_BIT_HUE),
+            ("--photo-meter", "--no-photo-meter", eo_render::cine_post::CAM_BIT_METER),
         ] {
             if want(on, off) {
                 cb |= bit;
             }
         }
-        // the opt-in camera bits are not the play look's: kept as the line set them
-        // (`--camera-hue` was cleared here, so a play-look shot never drew it).
-        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_HUE);
+        a.look.sky.cam_bits = cb;
     }
 }
 
