@@ -348,6 +348,7 @@ fn default_args() -> Args {
 
 pub fn run(flags: Result<Flags>, process_start: Instant) -> Result<()> {
     let flags = flags?;
+    crate::props::ground_plants::apply(&flags.args); // the ground plants' parts, before anything is built
     match flags.mode.clone() {
         Mode::Window => window::run(&flags, process_start),
         Mode::Capture(list) => capture(&flags.args, &list, process_start),

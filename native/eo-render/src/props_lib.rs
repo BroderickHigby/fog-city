@@ -618,6 +618,19 @@ impl PropLibrary {
         if eo_props::yards::backs_enabled() {
             h.update(include_bytes!("props_lib2/yard_backs.rs"));
         }
+        // the ground plants only with one of their switches (off: the key as before): which,
+        // and everything that grows them.
+        if eo_props::ground_plants::any() {
+            h.update(b"ground-plants");
+            h.update(eo_props::ground_plants::switches().to_le_bytes());
+            h.update(include_bytes!("props_lib2/ground_plant_models.rs"));
+            h.update(include_bytes!("../../eo-props/src/ground_plants/generator.rs"));
+            h.update(include_bytes!("../../eo-props/src/ground_plants/mod.rs"));
+            h.update(include_bytes!("../../eo-props/src/ground_plants/rng.rs"));
+            h.update(include_bytes!("../../eo-props/src/ground_plants/species.rs"));
+            h.update(include_bytes!("../../eo-props/src/ground_plants/placement.rs"));
+            h.update(eo_props::ground_plants::species::TABLE_JSON.as_bytes());
+        }
         for p in js.street_props.values() {
             h.update(p.sha256.as_bytes());
         }
@@ -1257,6 +1270,8 @@ impl PropLibrary {
             if eo_props::yards::backs_enabled() {
                 crate::props_lib2::yard_backs::cook(&mut out); // the houses' backs (`--no-yard-stairs`: the library as before)
             }
+            // the ground plants (`--basin-plants` .. `--wall-ivy`; none on: the library as before)
+            crate::props_lib2::ground_plant_models::cook(&mut out);
             // (`--arbor`) the arbor trees, the library's last meshes (off: the library as before)
             let arbor = crate::props_lib2::arbor_models::cook(&mut out, repo, extras, m_bark);
             (info, arbor)

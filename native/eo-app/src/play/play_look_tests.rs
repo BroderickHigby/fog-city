@@ -237,3 +237,38 @@ fn play_look_draws_the_sky_tracks_features() {
     let asked = main_parse(&["--shots", "cards.json", "--out", "caps", "--fair-cumulus", "--haze-medium", "--sky-ground-light"]);
     assert!(asked.look.sky.fair_cumulus && asked.look.sky.haze_medium && asked.look.sky.sky_ground_light, "asked for without the play look");
 }
+
+/// The ground plants (eo-props `ground_plants`) are on in the play look, every part, as
+/// the owner asked (2026-11-29: default in the game); each `--no-<part>` turns its part off
+/// and `--no-ground-plants` all of them, in `--play`, `--shots --play-look` and
+/// `--play --bench --play-look` alike. Without the play look they stay off unless asked for, and
+/// `--connect` takes them as the line gives them.
+#[test]
+fn the_play_look_plants_the_ground_and_keeps_each_kill_switch() {
+    use eo_props::ground_plants::{ALL, BASIN, CRACK, IVY, KERB};
+    let all = ALL;
+    for (line, want) in [
+        (&[][..], all),
+        (&["--no-basin-plants"][..], all & !BASIN),
+        (&["--no-kerb-plantings", "--no-wall-ivy"][..], all & !(KERB | IVY)),
+        (&["--no-crack-weeds"][..], all & !CRACK),
+        (&["--no-ground-plants"][..], 0),
+        (&["--no-basin-plants", "--basin-plants"][..], all),
+    ] {
+        assert_eq!(play(line).0.props2.ground_plants, want, "--play {line:?}");
+        assert_eq!(play(&[&["--bench", "--play-look"], line].concat()).0.props2.ground_plants, want, "--play --bench --play-look {line:?}");
+        assert_eq!(main_parse(&[&["--play-look"], line].concat()).props2.ground_plants, want, "--play-look {line:?}");
+        let shots = main_parse(&[&["--shots", "cards.json", "--out", "caps", "--play-look"], line].concat());
+        assert_eq!(shots.props2.ground_plants, want, "--shots --play-look {line:?}");
+    }
+    // without the play look: off, unless the line asks.
+    assert_eq!(play(&["--bench"]).0.props2.ground_plants, 0, "--play --bench keeps its old defaults");
+    assert_eq!(main_parse(&["--shots", "cards.json", "--out", "caps"]).props2.ground_plants, 0);
+    assert_eq!(main_parse(&["--shots", "cards.json", "--out", "caps", "--kerb-plantings"]).props2.ground_plants, KERB);
+    assert_eq!(main_parse(&["--ground-plants", "--no-crack-weeds"]).props2.ground_plants, all & !CRACK);
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--wall-ivy"])).is_ok(), "--connect accepts them");
+    // the switches are the play look's (main accepts them with --play-look).
+    for f in ["--basin-plants", "--no-basin-plants", "--no-ground-plants", "--no-wall-ivy"] {
+        assert!(play_look_switches().iter().any(|s| s == f), "{f}");
+    }
+}

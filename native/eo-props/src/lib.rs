@@ -30,6 +30,7 @@ pub mod clearance;
 pub mod data;
 pub mod eztree;
 pub mod furniture;
+pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
 pub mod lidar_trees; // residential trees measured from the USGS lidar (eo-app `--yard-lidar-trees`)
 pub mod overhead;
 pub mod pads;
@@ -219,6 +220,13 @@ pub struct Standards {
     pub sign_lateral_typical: f64,
     pub sign_lateral_limited: f64,
     pub throughway_min: f64,
+    /// The clear path's default width (`sidewalk-throughway-zone-sf` `default`, 6 ft), m.
+    pub sidewalk_throughway: f64,
+    /// The frontage zone at the property line (`sidewalk-frontage-zone-sf` `allStreets`), m.
+    pub sidewalk_frontage: f64,
+    /// The furnishing zone's least width where it holds trees (`sidewalk-furnishing-zone-sf`
+    /// `withTreesMin`, 3 ft), m: a kerb planting strip narrower than it is only the basin.
+    pub furnishing_with_trees: f64,
     /// How near the kerb face a vertical element may stand (`sidewalk-edge-zone-sf`
     /// `verticalElementOffsetFromCurb`, 18 in): the controller cabinet's back, m.
     pub kerb_vertical_offset: f64,
@@ -269,6 +277,9 @@ impl Standards {
             sign_lateral_typical: ca.metric_key("sign-lateral-offset-urban", "typicalFromCurbFace")?,
             sign_lateral_limited: ca.metric_key("sign-lateral-offset-urban", "minWhereLimited")?,
             throughway_min: ca.metric_key("sidewalk-throughway-zone-sf", "alleyOrAdaMin")?,
+            sidewalk_throughway: ca.metric_key("sidewalk-throughway-zone-sf", "default")?,
+            sidewalk_frontage: ca.metric_key("sidewalk-frontage-zone-sf", "allStreets")?,
+            furnishing_with_trees: ca.metric_key("sidewalk-furnishing-zone-sf", "withTreesMin")?,
             kerb_vertical_offset: ca.metric_key("sidewalk-edge-zone-sf", "verticalElementOffsetFromCurb")?,
             hydrant_clear: ca.metric("no-parking-fire-hydrant")?,
             signal_approach_near_side: ca.metric_key("no-parking-signalized-approach", "nearSide")?,
@@ -337,6 +348,8 @@ pub struct PropsWorld {
     pub(crate) kerb_rules: std::sync::OnceLock<parking_rules::KerbRules>,
     /// The ribbon each list tree belongs to (nearest centreline), computed once.
     tree_owner: Mutex<HashMap<u32, u32>>,
+    /// (`ground_plants`) each ribbon's ground plants, planned on first use.
+    ground_cache: Mutex<HashMap<u32, Arc<Vec<ground_plants::GroundPlant>>>>,
     /// `--tree-basins` (`basins::tree_basins()` when the world was built): a basin under each street tree.
     pub tree_basins: bool,
     /// The street-furniture walk's world (built on first use). // props2
@@ -403,6 +416,7 @@ impl PropsWorld {
             mouths: std::sync::OnceLock::new(),
             kerb_rules: std::sync::OnceLock::new(),
             tree_owner: Mutex::new(HashMap::new()),
+            ground_cache: Mutex::new(HashMap::new()),
             tree_basins: basins::tree_basins(),
             furniture: std::sync::OnceLock::new(),
             clear_dims: std::sync::OnceLock::new(),
@@ -636,6 +650,63 @@ impl PropsWorld {
         }
         c.insert(ei, ep.clone());
         ep
+    }
+
+    /// (`ground_plants`) The ground plants of ribbon `ei` for the switches that are on
+    /// (none for a structure's leg), planned once from its props.
+    pub fn entry_ground_plants(&self, ei: u32) -> Arc<Vec<ground_plants::GroundPlant>> {
+        if let Some(p) = self.ground_cache.lock().unwrap().get(&ei) {
+            return p.clone();
+        }
+        let e = &self.street.plan.entries[ei as usize];
+        let mut out = vec![];
+        if ground_plants::any() && e.structure_leg.is_none() {
+            let ep = self.entry_props(ei);
+            ground_plants::placement::plan_entry(self, e, &ep.props, &mut out);
+        }
+        let out = Arc::new(out);
+        let mut c = self.ground_cache.lock().unwrap();
+        if c.len() > 4096 {
+            c.clear();
+        }
+        c.insert(ei, out.clone());
+        out
+    }
+
+    /// (`ground_plants`) Every ground plant whose foot is in [x0, x1) x [z0, z1) (a props
+    /// fine cell), from the ribbons of the street tiles round it, one per lattice cell of
+    /// its species (the first ribbon's, in ribbon order), in a fixed order.
+    pub fn ground_plants_in(&self, x0: f64, z0: f64, x1: f64, z1: f64) -> Vec<ground_plants::GroundPlant> {
+        if !ground_plants::any() {
+            return vec![];
+        }
+        let t = eo_street::STREET_TILE_M;
+        let pad = 16.0;
+        let mut entries: Vec<u32> = vec![];
+        for tz in ((z0 - pad) / t).floor() as i32..=((z1 + pad) / t).floor() as i32 {
+            for tx in ((x0 - pad) / t).floor() as i32..=((x1 + pad) / t).floor() as i32 {
+                if let Some(tile) = self.street.tiles.get(&(tx, tz)) {
+                    entries.extend(tile.spans.iter().map(|s| s.0));
+                }
+            }
+        }
+        entries.sort_unstable();
+        entries.dedup();
+        let table = ground_plants::table();
+        let mut taken = std::collections::HashSet::new();
+        let mut out = vec![];
+        for ei in entries {
+            for p in self.entry_ground_plants(ei).iter() {
+                if p.pos[0] < x0 || p.pos[0] >= x1 || p.pos[2] < z0 || p.pos[2] >= z1 {
+                    continue;
+                }
+                let c = ground_plants::cell_of(&table[p.species as usize], p.pos[0], p.pos[2]);
+                if taken.insert((p.species, c.0, c.1)) {
+                    out.push(*p);
+                }
+            }
+        }
+        out
     }
 
     /// The street-furniture walk's world (its JS export and the frontage attributes of the

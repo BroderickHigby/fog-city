@@ -163,6 +163,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
     }
     Some(parse_full(&raw).and_then(|(args, opts, globals)| {
         globals.apply();
+        crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, process_start) }
     }))
@@ -856,6 +857,16 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
     a.look.nature = nat;
     // (`--mown-grass`) OSM's mown grass planted and toned as lawn, not as wild grassland
     g.mown_grass = Some(want("--mown-grass", "--no-mown-grass"));
+    // V8. The street's ground plants (eo-props `ground_plants`; the owner's word of 2026-11-29:
+    // default in the game): every part on, each `--no-<part>` turning its part off and
+    // `--no-ground-plants` all of them.
+    let all = want("--ground-plants", "--no-ground-plants");
+    a.props2.ground_plants = 0;
+    for (on, off, bit) in eo_props::ground_plants::PARTS {
+        if want(on, off) && all {
+            a.props2.ground_plants |= bit;
+        }
+    }
     // 10. Camera model under cinematic look (tone, white balance, lens halation, flare, print)
     a.look.sky.cine_camera = a.look.look.is_cinematic() && want("--cine-camera", "--no-cine-camera");
     if a.look.sky.cine_camera {

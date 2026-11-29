@@ -16,6 +16,7 @@
 
 mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
+pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
@@ -84,6 +85,12 @@ pub struct Props2Args {
     pub surveyed_furniture: bool,
     /// `--tree-basins` (quality.rs; every tier): a basin under each street tree (eo-props `basins`).
     pub tree_basins: bool,
+    /// The street's ground plants' parts (eo-props `ground_plants` bits): `--basin-plants`,
+    /// `--kerb-plantings`, `--crack-weeds`, `--wall-ivy` (`--ground-plants` all four; `--no-<part>`,
+    /// `--no-ground-plants`; the last word wins). Off by default; on in the play look
+    /// (play.rs `play_look_defaults_with`), each `--no-` form still winning. Set into eo-props
+    /// (`ground_plants::apply`) before the world, the props library or a shader is made.
+    pub ground_plants: u32,
     /// The moored boats at the floating docks' berths (eo-props `boats`); `--no-boats`
     /// (or `--no-props2`) leaves them out of the library and draws none.
     pub boats: bool,
@@ -230,7 +237,7 @@ pub struct Props2Args {
 
 impl Default for Props2Args {
     fn default() -> Self {
-        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, leaf_pbr: false }
+        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, leaf_pbr: false }
     }
 }
 
@@ -239,7 +246,7 @@ impl Props2Args {
     pub fn parse_flag(&mut self, s: &str) -> bool {
         match s {
             "--no-props2" => {
-                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees, arbor: self.arbor, leaf_pbr: self.leaf_pbr };
+                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, ground_plants: self.ground_plants, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees, arbor: self.arbor, leaf_pbr: self.leaf_pbr };
             }
             "--no-furniture" => self.furniture = false,
             "--no-eztree" => self.eztree = false,
@@ -301,6 +308,7 @@ impl Props2Args {
             "--no-arbor" => self.arbor = false,
             "--leaf-pbr" => self.leaf_pbr = true,
             "--no-leaf-pbr" => self.leaf_pbr = false,
+            s if eo_props::ground_plants::FLAGS.contains(&s) => self.ground_plants = eo_props::ground_plants::apply_flag(self.ground_plants, s),
             _ => return false,
         }
         true
@@ -636,7 +644,8 @@ impl PropsRuntime {
         let cache = crate::cache_dir(args);
         // the vegetation's ground: the scene's terrain vertices, copied now (the loader builds the rest).
         let veg_switches = eo_landmarks::vegetation::switches();
-        let veg_grid = if veg_switches.any() {
+        // (the ground plants are planted in the vegetation's fine cells: the grid with them too.)
+        let veg_grid = if veg_switches.any() || eo_props::ground_plants::any() {
             let t = Instant::now();
             let g = vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta);
             if std::env::var("EO_TRACE_LOAD").is_ok() {
@@ -927,7 +936,7 @@ impl PropsRuntime {
                     };
                     let epoch = veg_epoch();
                     let pack = match ring {
-                        RING_FINE => cook_fine(facts.veg.as_deref(), key),
+                        RING_FINE => cook_fine(&world, facts.veg.as_deref(), key),
                         RING_MID => hill_rock::cook_mid(facts.veg.as_deref(), key),
                         _ => cook(&world, &source, &junctions, key, &p2, &facts),
                     };
@@ -1374,7 +1383,7 @@ impl PropsRuntime {
     fn pump_ring(&mut self, ring: u8, ctx: &GpuContext, renderer: &Renderer, uploads: &mut UploadQueue, eye: Vec3, evict_all: bool) {
         let Some(veg) = self.veg.clone() else { return };
         let fine = ring == RING_FINE;
-        if (fine && !veg.switches.ground_cover) || (!fine && !hill_rock::props_rock_enabled(&veg)) {
+        if (fine && !veg.switches.ground_cover && !eo_props::ground_plants::any()) || (!fine && !hill_rock::props_rock_enabled(&veg)) {
             return;
         }
         let r = &mut self.rings[ring as usize - 1];
@@ -1804,7 +1813,8 @@ fn trace_near(v: &vegetation::VegGround, plants: &[eo_landmarks::vegetation::Pla
 /// bloom (`vegetation::bloom` on the sun's day, in 16 steps). A fine cell is
 /// cooked again when it changes (`PropsRuntime::pump`).
 fn veg_epoch() -> u32 {
-    veg_epoch_on(eo_look::sun::day_of_year(), eo_landmarks::vegetation::gg3())
+    // (the ground plants' bloom follows the day; nothing with their switches off.)
+    veg_epoch_on(eo_look::sun::day_of_year(), eo_landmarks::vegetation::gg3()) ^ ground_plants::epoch()
 }
 
 fn veg_epoch_on(day: f64, g3: eo_landmarks::vegetation::Gg3) -> u32 {
@@ -1814,11 +1824,12 @@ fn veg_epoch_on(day: f64, g3: eo_landmarks::vegetation::Gg3) -> u32 {
 }
 
 /// Plant one fine cell (grass, tufts, wildflowers) as instances (worker thread).
-fn cook_fine(veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
+fn cook_fine(world: &PropsWorld, veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
     let t0 = Instant::now();
     let mut instances = vec![];
     let mut extra_counts: HashMap<&'static str, usize> = HashMap::new();
-    if let Some(v) = veg {
+    // (with the ground plants on the ring runs without the ground cover too: its grass only with it.)
+    if let Some(v) = veg.filter(|v| v.switches.ground_cover) {
         let c = vegetation::FINE_CELL_M;
         let (x0, z0) = (key.0 as f64 * c, key.1 as f64 * c);
         let mut plants = vec![];
@@ -1829,6 +1840,12 @@ fn cook_fine(veg: Option<&vegetation::VegGround>, key: Key) -> TilePack {
         if std::env::var("EO_TRACE_VEG").is_ok() {
             eprintln!("vegetation: fine cell {key:?} {extra_counts:?}");
         }
+    }
+    // (`--basin-plants` .. `--wall-ivy`) the street's ground plants of the cell.
+    if eo_props::ground_plants::any() {
+        let c = vegetation::FINE_CELL_M;
+        let (x0, z0) = (key.0 as f64 * c, key.1 as f64 * c);
+        ground_plants::cell_instances(world, x0, z0, x0 + c, z0 + c, eo_look::sun::day_of_year(), &mut instances, &mut extra_counts);
     }
     TilePack { key, ring: RING_FINE, instances, lives: vec![], parked: vec![], counts: HashMap::new(), ms: t0.elapsed().as_secs_f64() * 1e3, wires: vec![], lights: vec![], overhead_ms: 0.0, extra_counts }
 }

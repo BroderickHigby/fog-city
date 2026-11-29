@@ -2261,6 +2261,8 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
+    props::ground_plants::apply(&args);
     // `--play-look`: the play look's statics, before the world loads or any worker starts.
     if let Some(g) = &args.play_globals {
         g.apply();
