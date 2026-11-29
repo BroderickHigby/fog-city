@@ -50,7 +50,12 @@ python3 -I report.py --round R                           # report.md and report.
   shop lights is kept. Every eo-app run goes through the sessions' shared
   runner, `EO_CRITIC_DIR/tools/run-eo.sh` (one eo-app at a time, a
   free-memory floor, the GPU slots, peak memory logged), or the command
-  `EO_GPU_GATE` names. While the boats' sea sampling leaks memory as a shot
+  `EO_GPU_GATE` names; another session's eo-app that runs while this run
+  waits its turn there is not an overlap, one that runs beside it is. A
+  prebuilt binary runs in the checkout it was built in (`--binary B
+  --checkout <checkout>/native`: it reads that folder's `native/` tables
+  while the folder exists), and a card whose checkout moved or changed
+  during the side is refused. While the boats' sea sampling leaks memory as a shot
   settles, every `--play-look` run adds `--no-boat-motion`
   (`PLAY_LOOK_WORKAROUNDS`, recorded per side). Build with
   `CARGO_BUILD_JOBS=6`, one build at a time, and leave no eo-app running.

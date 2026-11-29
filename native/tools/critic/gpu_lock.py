@@ -226,7 +226,12 @@ def in_tree(pid, root, ppid=None, parent=parent_of):
 
 
 class OverlapWatch:
-    """Samples eo-app processes every `every_s`; any outside `root`'s tree is an overlap."""
+    """Samples eo-app processes every `every_s`; one outside `root`'s tree while one inside it runs is an overlap.
+
+    While no eo-app of `root`'s tree is running (the run still waits its turn in the
+    sessions' shared runner, or has finished) another eo-app is that runner's turn, not
+    an overlap: those samples are only counted (`queued_samples`).
+    """
 
     def __init__(self, root=None, every_s=SAMPLE_S, lister=list_eo_apps, parent=parent_of):
         self.root = root or os.getpid()
@@ -235,15 +240,23 @@ class OverlapWatch:
         self.parent = parent
         self.overlaps = {}
         self.samples = 0
+        self.own_samples = 0
+        self.queued_samples = 0
         self._stop = threading.Event()
         self._thread = None
 
     def sample(self):
         self.samples += 1
         t = common.now_iso()
-        for pid, ppid, cmd in self.lister():
-            if in_tree(pid, self.root, ppid, self.parent):
-                continue
+        procs = list(self.lister())
+        mine = {pid for pid, ppid, _ in procs if in_tree(pid, self.root, ppid, self.parent)}
+        foreign = [(pid, cmd) for pid, _, cmd in procs if pid not in mine]
+        if not mine:
+            if foreign:
+                self.queued_samples += 1
+            return
+        self.own_samples += 1
+        for pid, cmd in foreign:
             o = self.overlaps.setdefault(pid, {"pid": pid, "command": cmd, "first_seen": t})
             o["last_seen"] = t
 
@@ -271,7 +284,8 @@ class OverlapWatch:
     def report(self):
         ov = [o for k, o in sorted(self.overlaps.items()) if k != -1]
         failed = self.overlaps.get(-1)
-        return {"valid": not ov and not failed, "samples": self.samples, "every_s": self.every_s,
+        return {"valid": not ov and not failed, "samples": self.samples, "own_samples": self.own_samples,
+                "queued_samples": self.queued_samples, "every_s": self.every_s,
                 "overlapping_eo_app": ov, "sampling_failed": failed}
 
 

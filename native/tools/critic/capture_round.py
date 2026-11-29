@@ -2,7 +2,7 @@
 """Capture a critic round: every card one pose per eo-app process, in the play look.
 
   capture_round.py capture --round ID --side before|after|sentinel|NAME [--cards FILE] [--only a,b]
-                   [--binary PATH] [--width 1920 --height 1080] [--play-look auto|native|explicit]
+                   [--binary PATH [--checkout NATIVE_DIR]] [--width 1920 --height 1080] [--play-look auto|native|explicit]
                    [--switch=--no-cine-camera ...] [--allow-dirty] [--wait-lock S]
   capture_round.py bench --round ID --side NAME [--segments a,b] [--switch=...]   # per-pass timings, under the lock
   capture_round.py place-eyes --cards SRC.json --write DST.json [--binary PATH]    # eye 1.6 m over the drawn ground
@@ -149,6 +149,25 @@ def native_dir(binary):
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(binary))))
 
 
+def checkout_dir(binary, checkout=None):
+    """The native/ folder eo-app runs in, so it reads that checkout's public/ data: `checkout`, else the one the binary sits in.
+
+    A binary also reads native/ tables from the folder it was built in while that folder
+    exists (eo-data `native_dir`), so a prebuilt binary is run in its own build checkout.
+    """
+    nd = os.path.abspath(os.path.expanduser(checkout)) if checkout else native_dir(binary)
+    if not os.path.isdir(os.path.join(nd, "eo-data")) or not os.path.isfile(os.path.join(os.path.dirname(nd), "public", "data", "sf", "sf-city.json.gz")):
+        raise common.Refused(f"{nd} is not a checkout's native/ folder (eo-data/ beside ../public/data/sf/sf-city.json.gz); pass --checkout")
+    return nd
+
+
+def checkout_moved(was, now):
+    """Why the checkout no longer matches the side's record (None: it does)."""
+    if now.get("commit") != was.get("commit") or now.get("changed_tracked_files") != was.get("changed_tracked_files"):
+        return f"the checkout changed during the side: {str(was.get('commit'))[:8]} with {was.get('changed_tracked_files')} changed files, now {str(now.get('commit'))[:8]} with {now.get('changed_tracked_files')}"
+    return None
+
+
 def switch_digest(flags):
     """SHA-256 of the switch set (order kept: a later switch can override an earlier one)."""
     return hashlib.sha256("\0".join(flags).encode()).hexdigest()
@@ -206,7 +225,7 @@ def cmd_capture(a):
         if len(cards) != len(only):
             raise common.Refused(f"--only names cards that are not in {a.cards}: {sorted(set(only) - {c['name'] for c in cards})}")
     mode = play_mode(binary, a.play_look)
-    nd = native_dir(binary)
+    nd = checkout_dir(binary, a.checkout)
     co = common.checkout_state(nd)
     if co["changed_tracked_files"] and not a.allow_dirty:
         raise common.Refused(f"the checkout at {nd} has {co['changed_tracked_files']} changed tracked files: capture from a clean worktree at the recorded commit (or --allow-dirty, recorded)")
@@ -216,7 +235,7 @@ def cmd_capture(a):
     man["cards_file"] = os.path.basename(a.cards)
     man["cards_sha256"] = common.sha256_file(a.cards)
     side = {
-        "binary": binary, "binary_sha256": common.sha256_file(binary), "checkout": co, "play_look": mode,
+        "binary": binary, "binary_sha256": common.sha256_file(binary), "checkout": co, "checkout_dir": nd, "play_look": mode,
         "provisional": mode != "native", "switches": list(a.switch or []), "flags": flags, "switch_digest": switch_digest(flags),
         "size": [a.width, a.height], "started": common.now_iso(), "gpu_gate": gate_command(), "workarounds": wk,
         "environment": {k: v for k, v in sorted(os.environ.items()) if k.startswith("EO_")},
@@ -248,10 +267,11 @@ def cmd_capture(a):
                         code = "timeout"
                 watch.stop()
                 secs = time.time() - t0
+                moved = checkout_moved(co, common.checkout_state(nd))
                 png, mj = os.path.join(out_dir, name + ".png"), os.path.join(out_dir, name + ".json")
                 entry = {"side": a.side, "exit_code": code, "waited_for_quiet_s": round(waited, 1), "seconds": round(secs, 1), "command": cmd, "overlap": watch.report(),
                          "log": os.path.relpath(os.path.join(out_dir, name + ".log"), rd)}
-                problems = []
+                problems = [moved] if moved else []
                 if code != 0 or not os.path.exists(png) or not os.path.exists(mj):
                     problems.append(f"eo-app exit {code}; png {os.path.exists(png)}, manifest {os.path.exists(mj)}")
                 else:
@@ -301,7 +321,7 @@ def cmd_bench(a):
     binary = os.path.abspath(a.binary)
     rd = common.round_dir(a.round)
     mode = play_mode(binary, a.play_look)
-    nd = native_dir(binary)
+    nd = checkout_dir(binary, a.checkout)
     out_dir = os.path.join(rd, "bench", a.side)
     os.makedirs(out_dir, exist_ok=True)
     flags = ["--bench", "--check-max", "--out", out_dir, "--label", a.side] + play_flags(mode, settle=False) + workarounds(binary, mode) + (["--segments", a.segments] if a.segments else []) + list(a.switch or [])
@@ -344,7 +364,7 @@ def cmd_place_eyes(a):
     try:
         gpu_lock.wait_quiet(a.quiet, a.wait_lock, log=log)  # --quiet 0: the probe reads ground heights, not pixels or timings
         with open(os.path.join(probe_dir, "probe.log"), "w") as lf:
-            code = subprocess.call(gated(cmd), cwd=native_dir(binary), stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
+            code = subprocess.call(gated(cmd), cwd=checkout_dir(binary, a.checkout), stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
     finally:
         lock.release()
     if code != 0:
@@ -395,6 +415,7 @@ def main(argv=None):
             p.add_argument("--switch", action="append", help="one more eo-app switch for this side (repeat; --switch=--no-x)")
         if name != "show":
             p.add_argument("--binary", default=DEFAULT_BINARY)
+            p.add_argument("--checkout", help="the native/ folder eo-app runs in (default: the one the binary sits in); a prebuilt binary runs in the checkout it was built in")
             p.add_argument("--wait-lock", type=float, default=3600.0)
             p.add_argument("--quiet", type=float, default=60.0, help="seconds with no other eo-app before each run (0: no wait)")
         if name == "capture":

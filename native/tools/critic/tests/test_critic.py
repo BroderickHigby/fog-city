@@ -315,6 +315,21 @@ class GuardAndLockTests(TempDirs):
         self.assertFalse(r["valid"])
         self.assertEqual([o["pid"] for o in r["overlapping_eo_app"]], [5151])
 
+    def test_overlap_watch_ignores_the_queue(self):
+        # ours waits in the shared runner while another session's eo-app runs: no overlap
+        me = os.getpid()
+        procs = [(5151, 1, "eo-app theirs")]
+        w = gpu_lock.OverlapWatch(root=me, lister=lambda: procs, parent=lambda pid: None)
+        w.sample()
+        procs[:] = [(4242, me, "eo-app mine")]
+        w.sample()
+        r = w.report()
+        self.assertTrue(r["valid"])
+        self.assertEqual((r["queued_samples"], r["own_samples"]), (1, 1))
+        procs.append((6161, 1, "eo-app late"))
+        w.sample()
+        self.assertEqual([o["pid"] for o in w.report()["overlapping_eo_app"]], [6161])
+
     def test_overlap_watch_follows_grandchildren(self):
         me = os.getpid()
         tree = {7001: 7000, 7000: me}
@@ -385,6 +400,22 @@ class CaptureTests(TempDirs):
         self.assertEqual(capture_round.workarounds("eo-app", "native", yes), capture_round.PLAY_LOOK_WORKAROUNDS)
         self.assertEqual(capture_round.workarounds("eo-app", "explicit", yes), [])
         self.assertEqual(capture_round.workarounds("eo-app", "native", lambda b, f: False), [])
+
+    def test_checkout_dir(self):
+        # a prebuilt binary outside any checkout runs in the checkout named by --checkout
+        co = os.path.join(self.tmp, "wt")
+        os.makedirs(os.path.join(co, "native", "eo-data"))
+        os.makedirs(os.path.join(co, "public", "data", "sf"))
+        open(os.path.join(co, "public", "data", "sf", "sf-city.json.gz"), "w").close()
+        loose = os.path.join(self.tmp, "bin", "eo-app")
+        with self.assertRaises(common.Refused):
+            capture_round.checkout_dir(loose)
+        self.assertEqual(capture_round.checkout_dir(loose, os.path.join(co, "native")), os.path.join(co, "native"))
+        self.assertEqual(capture_round.checkout_dir(os.path.join(co, "native", "target", "release", "eo-app")), os.path.join(co, "native"))
+        was = {"commit": "abc", "changed_tracked_files": 0}
+        self.assertIsNone(capture_round.checkout_moved(was, dict(was)))
+        self.assertIn("changed during the side", capture_round.checkout_moved(was, {"commit": "def", "changed_tracked_files": 0}))
+        self.assertIn("changed during the side", capture_round.checkout_moved(was, {"commit": "abc", "changed_tracked_files": 2}))
 
     def test_binary_detection(self):
         # a stand-in for eo-app's parser: refuses switches it does not know before loading anything
