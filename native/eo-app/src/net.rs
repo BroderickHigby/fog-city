@@ -1869,7 +1869,7 @@ mod window {
             }
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
-            let (renderer, base) = make_renderer(&ctx, &self.world, &self.args, format, false)?;
+            let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let eye = Vec3::new(self.spawn[0] as f32, 0.0, self.spawn[1] as f32);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, eye, self.process_start);

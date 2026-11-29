@@ -358,7 +358,7 @@ pub fn park_tree_canopy_ok(x: f64, z: f64) -> bool {
 }
 
 pub struct VegGround {
-    pub grid: TerrainGrid,
+    pub grid: Arc<TerrainGrid>,
     pub street: Arc<eo_street::StreetWorld>,
     portal_ground: Option<Arc<eo_structures::StructureWorld>>,
     pub land: Option<eo_data::LandCover>,
@@ -386,7 +386,7 @@ pub struct VegGround {
 }
 
 impl VegGround {
-    pub fn new(grid: TerrainGrid, street: Arc<eo_street::StreetWorld>, portal_ground: Option<Arc<eo_structures::StructureWorld>>, land: Option<eo_data::LandCover>, water: Option<Arc<eo_water::WaterData>>, switches: Switches, repo_root: &std::path::Path) -> Self {
+    pub fn new(grid: Arc<TerrainGrid>, street: Arc<eo_street::StreetWorld>, portal_ground: Option<Arc<eo_structures::StructureWorld>>, land: Option<eo_data::LandCover>, water: Option<Arc<eo_water::WaterData>>, switches: Switches, repo_root: &std::path::Path) -> Self {
         let tm = eo_street::STREET_TILE_M;
         let mut tiles = HashSet::new();
         for j in 0..grid.h {

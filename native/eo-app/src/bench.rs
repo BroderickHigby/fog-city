@@ -610,7 +610,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let t_r = Instant::now();
     // the check renders object ids (ground truth).
-    let (renderer, bases) = make_renderer(&ctx, &world, args, format, args.perf.occlusion_check)?;
+    let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),

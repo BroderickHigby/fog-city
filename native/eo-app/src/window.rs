@@ -114,7 +114,7 @@ impl App {
         config.format = format;
         config.present_mode = if self.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&ctx.device, &config);
-        let (renderer, base): (Renderer, _) = make_renderer(&ctx, &self.world, &self.args, format, false)?;
+        let (renderer, base): (Renderer, _) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
         let targets = Targets::new(&ctx.device, config.width, config.height, format, self.msaa);
         println!(
             "adapter {} ({:?}); indirect count {}; {} static objects, {} triangles loaded; {} Blender buildings streaming",

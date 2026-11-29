@@ -146,7 +146,17 @@ const AMBIENT_THREADS: usize = 4;
 /// enough that a lamp near a corner finds its own street, not the crossing one.
 const PALETTE_CELL_M: f64 = 16.0;
 
-pub fn make_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
+/// The renderer, with the static scene uploaded; the world's CPU copy of the scene's
+/// vertices and indices is freed after (`World::release_scene_geometry`), so a world
+/// makes one renderer.
+pub fn make_renderer(ctx: &GpuContext, world: &mut World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
+    anyhow::ensure!(!world.scene_released, "the static scene's vertices were freed after this world's first renderer");
+    let made = build_renderer(ctx, world, args, format, debug_ids)?;
+    world.release_scene_geometry();
+    Ok(made)
+}
+
+fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
     let set = &world.authored;
     let mut objects = world.scene.objects.clone();
     let models = ArenaBase {
