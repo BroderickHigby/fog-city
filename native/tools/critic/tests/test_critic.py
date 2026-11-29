@@ -9,6 +9,7 @@ import math
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -400,6 +401,28 @@ class CaptureTests(TempDirs):
         self.assertEqual(capture_round.workarounds("eo-app", "native", yes), capture_round.PLAY_LOOK_WORKAROUNDS)
         self.assertEqual(capture_round.workarounds("eo-app", "explicit", yes), [])
         self.assertEqual(capture_round.workarounds("eo-app", "native", lambda b, f: False), [])
+
+    def test_run_limit_starts_with_eo_app(self):
+        import time as _t
+
+        class W:
+            own_started = None
+        # queued (no eo-app of ours yet) longer than the queue limit: stopped as a queue timeout
+        w = W()
+        code, queued, ran = capture_round.run_gated(["sleep", "30"], self.tmp, subprocess.DEVNULL, w, run_limit_s=100, queue_limit_s=0.3, poll_s=0.05)
+        self.assertEqual(code, "queue timeout")
+        self.assertEqual(ran, 0.0)
+        # a long queue wait is not counted against the run: it finishes normally
+        w = W()
+        code, queued, ran = capture_round.run_gated(["sleep", "0.4"], self.tmp, subprocess.DEVNULL, w, run_limit_s=0.2, queue_limit_s=10, poll_s=0.05)
+        self.assertEqual(code, 0)
+        # eo-app running past the run limit: stopped, the whole process group with it
+        w = W()
+        w.own_started = _t.time()
+        t0 = _t.time()
+        code, queued, ran = capture_round.run_gated(["sh", "-c", "sleep 30 & sleep 30"], self.tmp, subprocess.DEVNULL, w, run_limit_s=0.2, queue_limit_s=10, poll_s=0.05)
+        self.assertEqual(code, "timeout")
+        self.assertLess(_t.time() - t0, 10)
 
     def test_checkout_dir(self):
         # a prebuilt binary outside any checkout runs in the checkout named by --checkout

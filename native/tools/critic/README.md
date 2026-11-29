@@ -55,7 +55,9 @@ python3 -I report.py --round R                           # report.md and report.
   prebuilt binary runs in the checkout it was built in (`--binary B
   --checkout <checkout>/native`: it reads that folder's `native/` tables
   while the folder exists), and a card whose checkout moved or changed
-  during the side is refused. While the boats' sea sampling leaks memory as a shot
+  during the side is refused. A run's 40-minute limit starts when its eo-app
+  does; waiting for the runner's turn has its own limit (`--queue-limit`,
+  8 h), and both times are recorded. While the boats' sea sampling leaks memory as a shot
   settles, every `--play-look` run adds `--no-boat-motion`
   (`PLAY_LOOK_WORKAROUNDS`, recorded per side). Build with
   `CARGO_BUILD_JOBS=6`, one build at a time, and leave no eo-app running.

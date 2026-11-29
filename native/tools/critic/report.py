@@ -158,7 +158,7 @@ def build(rd, not_run, top_n):
             e = sides.get(side)
             if e and e.get("png"):
                 t = thumb(os.path.join(rd, e["png"]), img_dir, f"{card}-{side}.jpg")
-                cells.append((side, t, f"{'valid' if e['valid'] else 'REFUSED: ' + '; '.join(e['problems'])}; sha256 {e['sha256'][:12]}; {e.get('seconds')} s"
+                cells.append((side, t, f"{'valid' if e['valid'] else 'REFUSED: ' + '; '.join(e['problems'])}; sha256 {e['sha256'][:12]}; " + (f"{e['run_s']} s run, {e['queued_s']} s queued" if e.get("run_s") is not None else f"{e.get('seconds')} s")
                                        + (f"; {e['overlap_accepted']}" if e.get("overlap_accepted") else "")))
                 if e.get("overlap_accepted"):
                     missing.append(f"{card} {side}: not on an idle GPU ({e['overlap_accepted']})")

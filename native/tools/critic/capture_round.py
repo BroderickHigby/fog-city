@@ -37,7 +37,8 @@ import gpu_lock  # noqa: E402
 
 DEFAULT_CARDS = os.path.join(common.TOOLS, "cards", "veg-cards.shots.json")
 DEFAULT_BINARY = os.path.join(common.REPO, "native", "target", "release", "eo-app")
-PROCESS_TIMEOUT_S = 2400
+PROCESS_TIMEOUT_S = 2400  # one eo-app run, from the moment it starts
+QUEUE_LIMIT_S = 8 * 3600  # waiting for the shared runner's turn (run-eo.sh is first come, first served)
 
 # The `--play` defaults as main.rs's `--shots` accepts them (eo-app play.rs
 # `parse_full`, 8ab8707d): the High tier with the grade-separated roads and
@@ -161,6 +162,38 @@ def checkout_dir(binary, checkout=None):
     return nd
 
 
+def run_gated(cmd, cwd, out, watch, run_limit_s=PROCESS_TIMEOUT_S, queue_limit_s=QUEUE_LIMIT_S, poll_s=2.0):
+    """Run `gated(cmd)`; the run's time limit starts when its eo-app does (`watch.own_started`), so waiting in the
+    shared runner's queue is not counted against it. Returns (exit code, or "timeout" / "queue timeout", seconds queued, seconds run).
+
+    The runner, its GPU gate and eo-app share one new process group, stopped together (SIGTERM, then SIGKILL) at a limit.
+    """
+    import signal
+    t0 = time.time()
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    code = None
+    while code is None:
+        try:
+            code = p.wait(timeout=poll_s)
+        except subprocess.TimeoutExpired:
+            now, started = time.time(), watch.own_started
+            if (started and now - started > run_limit_s) or (not started and now - t0 > queue_limit_s):
+                for sig, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, 15)):
+                    try:
+                        os.killpg(p.pid, sig)
+                    except (ProcessLookupError, PermissionError):
+                        break
+                    try:
+                        p.wait(timeout=grace)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                code = "timeout" if started else "queue timeout"
+    end = time.time()
+    began = watch.own_started or end
+    return code, round(min(began, end) - t0, 1), round(max(0.0, end - began), 1)
+
+
 def checkout_moved(was, now):
     """Why the checkout no longer matches the side's record (None: it does)."""
     if now.get("commit") != was.get("commit") or now.get("changed_tracked_files") != was.get("changed_tracked_files"):
@@ -261,15 +294,12 @@ def cmd_capture(a):
                 watch = gpu_lock.OverlapWatch().start()
                 t0 = time.time()
                 with open(os.path.join(out_dir, name + ".log"), "w") as lf:
-                    try:
-                        code = subprocess.call(gated(cmd), cwd=nd, stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
-                    except subprocess.TimeoutExpired:
-                        code = "timeout"
+                    code, queued, ran = run_gated(gated(cmd), nd, lf, watch, queue_limit_s=a.queue_limit)
                 watch.stop()
                 secs = time.time() - t0
                 moved = checkout_moved(co, common.checkout_state(nd))
                 png, mj = os.path.join(out_dir, name + ".png"), os.path.join(out_dir, name + ".json")
-                entry = {"side": a.side, "exit_code": code, "waited_for_quiet_s": round(waited, 1), "seconds": round(secs, 1), "command": cmd, "overlap": watch.report(),
+                entry = {"side": a.side, "exit_code": code, "waited_for_quiet_s": round(waited, 1), "seconds": round(secs, 1), "queued_s": queued, "run_s": ran, "command": cmd, "overlap": watch.report(),
                          "log": os.path.relpath(os.path.join(out_dir, name + ".log"), rd)}
                 problems = [moved] if moved else []
                 if code != 0 or not os.path.exists(png) or not os.path.exists(mj):
@@ -331,12 +361,12 @@ def cmd_bench(a):
         gpu_lock.wait_quiet(a.quiet, a.wait_lock, log=log)
         watch = gpu_lock.OverlapWatch().start()
         with open(os.path.join(out_dir, "bench.log"), "w") as lf:
-            code = subprocess.call(gated([binary] + flags), cwd=nd, stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
+            code, queued, ran = run_gated(gated([binary] + flags), nd, lf, watch, queue_limit_s=a.queue_limit)
         watch.stop()
     finally:
         lock.release()
     man = load_round(rd) or {"id": a.round, "cards": {}, "sides": {}, "captures": {}}
-    man.setdefault("bench", {})[a.side] = {"flags": flags, "exit_code": code, "overlap": watch.report(), "play_look": mode,
+    man.setdefault("bench", {})[a.side] = {"flags": flags, "exit_code": code, "queued_s": queued, "run_s": ran, "overlap": watch.report(), "play_look": mode,
                                            "files": sorted(f for f in os.listdir(out_dir) if f.endswith(".json"))}
     common.save_json(os.path.join(rd, "round.json"), man)
     log(f"bench {a.side}: exit {code}, valid {watch.report()['valid']}")
@@ -363,8 +393,10 @@ def cmd_place_eyes(a):
     lock.acquire(a.wait_lock, log=log)
     try:
         gpu_lock.wait_quiet(a.quiet, a.wait_lock, log=log)  # --quiet 0: the probe reads ground heights, not pixels or timings
+        watch = gpu_lock.OverlapWatch().start()
         with open(os.path.join(probe_dir, "probe.log"), "w") as lf:
-            code = subprocess.call(gated(cmd), cwd=checkout_dir(binary, a.checkout), stdout=lf, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT_S)
+            code, _, _ = run_gated(gated(cmd), checkout_dir(binary, a.checkout), lf, watch, queue_limit_s=a.queue_limit)
+        watch.stop()
     finally:
         lock.release()
     if code != 0:
@@ -418,6 +450,7 @@ def main(argv=None):
             p.add_argument("--checkout", help="the native/ folder eo-app runs in (default: the one the binary sits in); a prebuilt binary runs in the checkout it was built in")
             p.add_argument("--wait-lock", type=float, default=3600.0)
             p.add_argument("--quiet", type=float, default=60.0, help="seconds with no other eo-app before each run (0: no wait)")
+            p.add_argument("--queue-limit", type=float, default=QUEUE_LIMIT_S, help="seconds a run may wait for the shared runner's turn (its own limit, %d s, starts with eo-app)" % PROCESS_TIMEOUT_S)
         if name == "capture":
             p.add_argument("--cards", default=DEFAULT_CARDS)
             p.add_argument("--only")
