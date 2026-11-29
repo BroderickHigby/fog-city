@@ -1278,6 +1278,7 @@ pub fn build_street_contract(
             crosses_road: false,
             surface,
             carriageway_spans: spans,
+            ribbon: None,
         });
     }
     let tp_junctions: Vec<TrafficJunction> = jlayout
@@ -1289,6 +1290,7 @@ pub fn build_street_contract(
                 .iter()
                 .filter_map(|m| net.corridors[m.corridor_idx].source_way_ids.first().cloned())
                 .collect(),
+            covered_ways: Vec::new(),
             center: [j.center[0] as f32, 0.0, j.center[1] as f32],
             rim: j.polygon.iter().map(|p| [p[0] as f32, 0.0, p[1] as f32]).collect(),
             triangles: Vec::new(),
@@ -1332,7 +1334,10 @@ pub fn build_street_contract(
         traffic_plan: TrafficPlan {
             sections: tp_sections,
             junctions: tp_junctions,
+            pavement_patches: Vec::new(),
+            limit_lines: Vec::new(),
             surveyed_routes: None,
+            through_bends: Vec::new(),
         },
     })
 }
