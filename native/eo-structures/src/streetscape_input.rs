@@ -179,6 +179,7 @@ impl CorridorSectionSpec {
 
     /// Build a paint [`Section`] at `s_m` honoring `driving_side_sign` (`+1`
     /// RHT / `-1` LHT) and all rulebook line widths from `dims`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn to_section_at(&self, s_m: f64, dims: &Dims) -> Option<Section> {
         let st = self.sample(s_m)?;
         let half = 0.5 * st.total_width();

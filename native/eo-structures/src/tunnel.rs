@@ -532,7 +532,7 @@ pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8
         });
     }
     let box_section = presidio::applies(c);
-    let lining = if box_section { sw.tint } else { TILE_TINT };
+    let lining = if box_section || info.plaza_soffit.is_some() { sw.tint } else { TILE_TINT };
     // the bore.
     for (a, z) in stretches(info, idx, true) {
         let part = &idx[a..=z];
@@ -560,12 +560,20 @@ pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8
             continue;
         }
         mesh::strip(b, sw, part, StructureClass::Concrete, lining, &|st| bore_outline(sw, st, info, at(st), lod, box_section));
-        if lod < 2 && !box_section {
+        if lod < 2 && !box_section && info.plaza_soffit.is_none() {
             mesh::strip(b, sw, part, StructureClass::Metal, LUMINAIRE_RGB, &|st| luminaire(st, info, at(st)));
         }
     }
     if box_section && lod < 2 {
         presidio::ceiling_lights(b, c, sw, idx);
+    }
+    if lod < 2 && let Some(soffit) = info.plaza_soffit {
+        let range = sw.st[idx[0]].s..sw.st[*idx.last().unwrap()].s;
+        for light in lights(c, sw).into_iter().filter(|l| range.contains(&l.s)) {
+            let st = Station { slope: 0., ..sw.lerp(light.s) };
+            let centre = [light.pos[0], soffit, light.pos[2]];
+            ceiling_fixture(b, &st, centre, 0., LIGHT_DROP_M);
+        }
     }
     // the open cut's walls (stage A9: with a coping).
     for (a, z) in stretches(info, idx, false) {
@@ -670,7 +678,7 @@ fn portal(b: &mut Builder, sw: &Sweep, st: &Station, info: &TunnelInfo, i: usize
     // own, the centre wall kept): a band of `ARCH_W_M` round the opening
     // from the walkways up the jambs and over the vault, standing
     // `ARCH_PROUD_M` proud of the face, and its coping along the top.
-    if lod < 2 {
+    if lod < 2 && info.plaza_soffit.is_none() {
         let arch = |k: usize| if info.twin[i][k] { (info.back[i][k] - info.wall[i][k]).clamp(0.0, ARCH_W_M) } else { ARCH_W_M };
         portal_arch(b, st, &ring, out, rgb, arch(0), arch(1));
         let (c, h) = (crate::walls::COPING_OUT_M, crate::walls::COPING_H_M);
