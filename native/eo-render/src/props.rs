@@ -174,12 +174,14 @@ fn prop_draw_source() -> String {
 fn prop_shader_validates_each_combination_using_tree_wind_weight() {
     use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_LEAF_SHADE};
     for nature in [0, NATURE_CROWN, NATURE_LEAF_SHADE, NATURE_CROWN | NATURE_LEAF_SHADE] {
-        for aaa_buildings in [0, AAA_DETAIL] {
+        // (`--leaf-palette`) with the detail, the leaves' palette in and out
+        for aaa_buildings in [0, AAA_DETAIL, AAA_DETAIL | crate::look::AAA_LEAF_PALETTE] {
             let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
             let source = crate::look::with_shader_features(features, prop_draw_source);
             wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| {
                 panic!("nature={nature} detail={aaa_buildings}: {}", e.emit_to_string(&source))
             });
+            assert!(source.contains(&format!("const SF_AAA_LEAF_PALETTE: bool = {};", aaa_buildings & crate::look::AAA_LEAF_PALETTE != 0)), "the palette follows its bit");
         }
     }
 }
