@@ -581,6 +581,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
+            "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
+            "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
             "--crowd" => g.crowd = Some(true),
             "--no-crowd" => g.crowd = Some(false),
             "--people-shading" => g.people_shading = Some(true),
@@ -853,7 +855,8 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
                 cb |= bit;
             }
         }
-        a.look.sky.cam_bits = cb;
+        // (`--camera-chroma`, opt-in until the blind panel judges it) kept as the line set it
+        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA);
     }
 }
 

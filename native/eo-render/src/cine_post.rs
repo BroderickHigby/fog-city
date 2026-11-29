@@ -340,7 +340,19 @@ pub const CAM_BIT_HUE: u32 = 128;
 /// are the same text); the meter still never darkens a sunlit frame under the
 /// hour's exposure. Off: the model's key and lift, as before.
 pub const CAM_BIT_METER: u32 = 256;
-pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER;
+/// `--camera-chroma` (with `--camera-hue` and `--white-balance`): the hue-preserving
+/// curve renders colour as a stills camera's standard profile does, the scene's
+/// chroma raised `CAM_HUE_CHROMA` about its luminance before the curve (the hour
+/// preset's saturation slot, `cam7.w`, 1 under the hue curve without it). The blind
+/// panel of round r1-camera-hue preferred the per-channel curve's colour 16 of 25
+/// pairs to none ("grey wash", "muddy black-green" shade), and in Oklab the sunlit
+/// leaves' chroma under the hue curve read 0.051 (median of seven SF views) against
+/// 0.061 [0.050-0.088] in 32 SF photos. The hue stays the scene's. Off: chroma 1.
+pub const CAM_BIT_CHROMA: u32 = 512;
+pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA;
+/// (`--camera-chroma`) the profile's chroma gain about luminance (INFERRED: 0.061 / 0.051,
+/// rounded down so the shaded leaves, 0.025 against 0.027, are not pushed past the photos).
+pub const CAM_HUE_CHROMA: f64 = 1.15;
 /// (`--photo-meter`) where the day meter's window lands, EV over middle grey
 /// (INFERRED from the photo library above; `EO_CAM_METER_EV` overrides it for a sweep).
 pub const CAM_PHOTO_METER_EV: f64 = 0.5;
@@ -1747,7 +1759,8 @@ impl CineGpu {
             // (`--white-balance`) the hour's preset, in the scene before the curve.
             let p = wb_preset(&w);
             // (`--camera-hue`) the hour's balance kept, its saturation not (the colour is the scene's).
-            let sat = if crate::look::shader_features().camera_bits & CAM_BIT_HUE != 0 { 1.0 } else { wb_preset_sat(&w) };
+            let bits = crate::look::shader_features().camera_bits;
+            let sat = if bits & CAM_BIT_HUE != 0 { if bits & CAM_BIT_CHROMA != 0 { CAM_HUE_CHROMA } else { 1.0 } } else { wb_preset_sat(&w) };
             u.cam7 = [p[0] as f32, p[1] as f32, p[2] as f32, sat as f32];
         }
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
@@ -1832,14 +1845,17 @@ mod tests {
             prev = c;
         }
         // the shaders are the same text with it
-        for bits in [CAM_BIT_TONE | CAM_BIT_HUE, CAM_BITS_ALL & !CAM_BIT_METER] {
+        for bits in [CAM_BIT_TONE | CAM_BIT_HUE, CAM_BITS_ALL & !(CAM_BIT_METER | CAM_BIT_CHROMA)] {
             let text = |b: u32| {
                 let f = crate::look::ShaderFeatures { cinematic: true, camera: true, camera_bits: b, ..crate::look::ShaderFeatures::NONE };
                 crate::look::with_shader_features(f, || (shader_source(), camera_compute_source()))
             };
             assert_eq!(text(bits), text(bits | CAM_BIT_METER), "the shader text with --photo-meter");
+            assert_eq!(text(bits), text(bits | CAM_BIT_CHROMA), "the shader text with --camera-chroma (a uniform only)");
         }
         assert_eq!(CAM_BITS_ALL & CAM_BIT_METER, CAM_BIT_METER);
+        assert_eq!(CAM_BITS_ALL & CAM_BIT_CHROMA, CAM_BIT_CHROMA);
+        assert!(CAM_HUE_CHROMA > 1.0 && CAM_HUE_CHROMA <= wb_preset_sat(&[0.0, 0.0, 0.0, 0.0, 1.0, 0.0]).max(1.18), "a camera profile's gain, not past the per-channel curve's");
     }
     use wgpu::naga;
 
