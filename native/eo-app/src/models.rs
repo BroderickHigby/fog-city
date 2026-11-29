@@ -333,6 +333,11 @@ pub fn make_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu:
     if pavement_age {
         features.street |= eo_render::look::PAVEMENT_AGE;
     }
+    let streetscape_look = opt_street_switch("streetscape-look", crate::streetscape_look());
+    eo_render::street::set_streetscape_look(streetscape_look);
+    if streetscape_look {
+        features.street |= eo_render::look::STREETSCAPE_LOOK;
+    }
     eo_render::look::set_shader_features(features);
     let mut r = Renderer::from_init(
         ctx,
@@ -362,6 +367,9 @@ pub fn make_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu:
                 .min(world.landmarks.as_ref().and_then(|l| l.blend_first).unwrap_or(u32::MAX)),
         },
     )?;
+    if streetscape_look && street.vertex_capacity > 0 {
+        r.bytes.vertex += r.attach_street_semantics(ctx, street);
+    }
     // the house's first layer in the texture array: after the kit's bake and the shore rock (main.rs `load_world`).
     let house_first_layer = set.materials.layers.len() + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some());
     r.look.kitchen_frame = world.house.as_ref().map(|house| house.kitchen_frame()).unwrap_or_default();

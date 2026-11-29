@@ -427,8 +427,8 @@ impl Tints {
 /// 5.10), anything else the light warm grey of the older viaducts.
 pub fn finish_of(c: [u8; 3]) -> u32 {
     let warm = (c[0] as f32 - c[2] as f32) / (c[1] as f32).max(1.0);
-    if c == eo_structures::TUNNEL_TILE_TINT {
-        // stage A8: the bore's lining (only with `--tunnels`; no deck carries this tint).
+    if c == eo_structures::TUNNEL_TILE_TINT || c == [222, 208, 167] {
+        // stage A8 / Phase 4A: the bore's glazed-tile lining (only with `--tunnels`).
         FINISH_TILE
     } else if warm > 0.2 {
         FINISH_BANDED
@@ -925,6 +925,15 @@ fn a9_wgsl() -> String {
         ("SX_TH_ZONE_M", THRESHOLD_ZONE_M),
         ("SX_TH_OVER", threshold_over_interior()),
         ("SX_TH_SPEED", threshold_speed().unwrap_or(0.0)),
+        // Phase 4A (`--structure-weather`): bridge deck joints, scuppers, pour lifts & form tie grid.
+        ("SX_SW_EXP_PITCH", 36.0),
+        ("SX_SW_EXP_HALF", 0.14),
+        ("SX_SW_SCUPPER_PITCH", 18.0),
+        ("SX_SW_SCUPPER_LEN", 0.56),
+        ("SX_SW_SCUPPER_W", 0.32),
+        ("SX_SW_LIFT_M", 1.83),
+        ("SX_SW_TIE_X", 1.20),
+        ("SX_SW_TIE_Y", 0.90),
     ] {
         s.push_str(&format!("const {k}: f32 = {v:.6};\n"));
     }
@@ -2110,6 +2119,44 @@ mod tests {
         let src = wgsl();
         for k in ["SX_ERA_SHIFT", "SX_TH_OVER", "SX_TH_ZONE_M", "SX_TH_SPEED", "SX_WX_SOIL", "fn sx_weather", "fn sx_tile_weather", "fn sx_threshold"] {
             assert!(src.contains(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn structure_weather_constants_finish_and_shaders_validate() {
+        use crate::look::{CITY_GENERAL, CITY_LANDMARK, CITY_STREET, ShaderFeatures, city_shader_source_class, with_shader_features};
+        assert_eq!(finish_of([222, 208, 167]), FINISH_TILE, "warm tunnel tile tint maps to glazed tile");
+        let src = wgsl();
+        for k in ["SX_SW_EXP_PITCH", "SX_SW_SCUPPER_PITCH", "SX_SW_LIFT_M", "SX_SW_TIE_X", "fn sx_deck_weather"] {
+            assert!(src.contains(k), "{k}");
+        }
+        let validate = |label: &str, s: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(s).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(s)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        with_shader_features(ShaderFeatures::NONE, || {
+            let s = city_shader_source_class(CITY_STREET);
+            assert!(!s.contains("fn sx_deck_weather"), "sx_deck_weather stripped when off");
+            validate("sw-off", &s);
+        });
+        for f in [
+            ShaderFeatures { structures: true, structure_weather: true, ..ShaderFeatures::NONE },
+            ShaderFeatures { structures: true, tunnels: true, grime: true, street_pbr: true, structure_weather: true, ..ShaderFeatures::NONE },
+        ] {
+            with_shader_features(f, || {
+                for (name, class) in [("street", CITY_STREET), ("general", CITY_GENERAL), ("landmark", CITY_LANDMARK)] {
+                    let s = city_shader_source_class(class);
+                    validate(&format!("sw-{name}"), &s);
+                    if class == CITY_LANDMARK {
+                        assert!(s.contains("const SF_STRUCTURE_WEATHER: bool = false;"));
+                    } else {
+                        assert!(s.contains("const SF_STRUCTURE_WEATHER: bool = true;"));
+                        assert!(s.contains("fn sx_deck_weather"));
+                    }
+                }
+            });
         }
     }
 }

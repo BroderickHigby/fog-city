@@ -695,6 +695,12 @@ pub struct Dims {
     pub parking_m: f64,
     /// The design vehicle's width (CVC 35100).
     pub vehicle_m: f64,
+    /// Detectable warning pad depth from back of curb (Caltrans A88A note 10; SFPW RX-6 note 3).
+    pub dome_depth_m: f64,
+    /// Truncated-dome center-to-center spacing on SF curb ramps (SFPW RX-6 Details 3-4).
+    pub dome_spacing_m: f64,
+    /// Truncated-dome base radius (Caltrans A88A; SFPW RX-6).
+    pub dome_radius_m: f64,
 }
 
 /// The dimensions from the table (0 where an entry has no verified value:
@@ -705,10 +711,14 @@ pub fn dims() -> Dims {
         let Some(t) = eo_data::DataPaths::discover().ok().and_then(|p| eo_data::CaStandards::load(&p).ok()) else {
             return Dims::default();
         };
+        let mid = |r: [f64; 2]| 0.5 * (r[0] + r[1]);
         Dims {
             lane_m: t.metric("travel-lane-width-state-highway-urban-low-speed-min").unwrap_or(0.0),
             parking_m: t.metric_key("parking-space-marking-layout", "laneWidth").unwrap_or(0.0),
             vehicle_m: t.metric("vehicle-width-max").unwrap_or(0.0),
+            dome_depth_m: t.metric_key("detectable-warning-size", "depthMin").unwrap_or(0.0),
+            dome_spacing_m: t.metric_range("detectable-warning-dome-geometry", "spacingSF").map(mid).unwrap_or(0.0),
+            dome_radius_m: t.metric_range("detectable-warning-dome-geometry", "baseDia").map(|r| 0.5 * mid(r)).unwrap_or(0.0),
         }
     })
 }
@@ -727,6 +737,9 @@ pub fn wgsl() -> String {
         ("SP_LANE_M", d.lane_m),
         ("SP_PARKING_M", d.parking_m),
         ("SP_TRACK_M", d.vehicle_m * TRACK_SHARE),
+        ("SSL_DOME_DEPTH_M", d.dome_depth_m),
+        ("SSL_DOME_SPACING_M", d.dome_spacing_m),
+        ("SSL_DOME_RADIUS_M", d.dome_radius_m),
         ("SP_ARRIS_SHARE", ARRIS_SHARE),
         ("SP_ARRIS_BREAK", ARRIS_BREAK),
         ("SP_SLAB_TILT", SLAB_TILT_RAD),
