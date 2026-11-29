@@ -469,6 +469,56 @@ pub fn cross_corridor_gap(ax: f64, az: f64, ayaw: f64, alen: f64, awid: f64, bx:
     if enter > look { None } else { Some(enter.max(0.0)) }
 }
 
+/// Seamless mid-block straight continuation across an uncontrolled polyline split
+/// (`ControlKind::None`, straight `Through` `PlanKind::Line` seam on the same level).
+fn seamless_through_next<'a>(net: &'a Network, lane: &'a Lane, car: &Car) -> Option<(&'a Lane, f64, f64)> {
+    if car.cornering() || lane.control != ControlKind::None {
+        return None;
+    }
+    let link = if car.next != NO_LINK {
+        lane.links.get(car.next as usize)
+    } else if lane.links.len() == 1 {
+        lane.links.first()
+    } else {
+        None
+    }?;
+    if !link.drivable || link.movement != Movement::Through {
+        return None;
+    }
+    let plan = link.plan.as_ref()?;
+    if plan.kind != PlanKind::Line || plan.arc_len > 1.5 {
+        return None;
+    }
+    let to = net.lanes.get(link.to as usize)?;
+    if !to.alive || to.level != lane.level {
+        return None;
+    }
+    let seam = (lane.length - plan.entry_setback).max(0.0);
+    Some((to, seam, plan.exit_arc))
+}
+
+fn ahead_limit(net: &Network, lane: &Lane, car: &Car, look: f64) -> f64 {
+    let rem = (lane.length - car.arc).max(0.0);
+    if let Some((to, seam, exit_arc)) = seamless_through_next(net, lane, car) {
+        let first = (seam - car.arc).max(0.0);
+        let second = (to.length - exit_arc).max(0.0);
+        look.min(first + second)
+    } else {
+        look.min(rem)
+    }
+}
+
+fn ahead_pose(net: &Network, lane: &Lane, car: &Car, advance: f64) -> (f64, f64, f64) {
+    if let Some((to, seam, exit_arc)) = seamless_through_next(net, lane, car) {
+        let first = (seam - car.arc).max(0.0);
+        if advance > first {
+            let onto = (exit_arc + (advance - first)).clamp(0.0, to.length);
+            return to.vehicle_pose(onto, car.len);
+        }
+    }
+    lane.vehicle_pose((car.arc + advance).clamp(0.0, lane.length), car.len)
+}
+
 /// The gap to a body near a bend. Use the same vehicle
 /// pose as movement, since the ray along the current heading can point into
 /// the other lane even when the driving path curves away from it.
@@ -481,6 +531,29 @@ fn bend_gap(lane: &Lane, car: &Car, other_size: [f64; 2], other_poses: &[(f64, f
     for step in 0..=count {
         let advance = look * step as f64 / count as f64;
         let (x, z, yaw) = lane.vehicle_pose(car.arc + advance, car.len);
+        if other_poses.iter().any(|&(ox, oz, heading)| {
+            let (dx, dz) = (x - ox, z - oz);
+            dx * dx + dz * dz <= reach_squared && geom::obb_penetration(
+                (x, z, yaw, car.len, car.wid), (ox, oz, heading, length, width),
+            ) > 0.0
+        }) {
+            return Some(look * step.saturating_sub(1) as f64 / count as f64);
+        }
+    }
+    None
+}
+
+fn bend_gap_ahead(
+    net: &Network, lane: &Lane, car: &Car, other_size: [f64; 2], other_poses: &[(f64, f64, f64)], look: f64,
+) -> Option<f64> {
+    let look = ahead_limit(net, lane, car, look).max(0.0);
+    let [length, width] = other_size;
+    let reach = (car.len.hypot(car.wid) + length.hypot(width)) / 2.0;
+    let reach_squared = reach * reach;
+    let count = ((look / JUNCTION_SWEEP_STEP_M).ceil() as usize).max(1);
+    for step in 0..=count {
+        let advance = look * step as f64 / count as f64;
+        let (x, z, yaw) = ahead_pose(net, lane, car, advance);
         if other_poses.iter().any(|&(ox, oz, heading)| {
             let (dx, dz) = (x - ox, z - oz);
             dx * dx + dz * dz <= reach_squared && geom::obb_penetration(
@@ -509,6 +582,22 @@ fn adjacent_bend_gap(
         *pose = other_lane.vehicle_pose(arc, other.len);
     }
     bend_gap(lane, car, [other.len, other.wid], poses, look)
+}
+
+fn adjacent_bend_gap_ahead(
+    net: &Network, lane: &Lane, car: &Car, other_lane: &Lane, other: &Car, body: (f64, f64, f64), look: f64, other_look: f64,
+) -> Option<f64> {
+    const MAX_SAMPLES: usize = (CROSS_LOOK_MAX / JUNCTION_SWEEP_STEP_M) as usize + 2;
+    let travel = ahead_limit(net, other_lane, other, other_look).min(CROSS_LOOK_MAX).max(0.0);
+    let count = (travel / JUNCTION_SWEEP_STEP_M).ceil() as usize;
+    let mut poses = [(0.0, 0.0, 0.0); MAX_SAMPLES];
+    let poses = &mut poses[..=count];
+    poses[0] = body;
+    for (step, pose) in poses.iter_mut().enumerate().skip(1) {
+        let advance = travel * step as f64 / count as f64;
+        *pose = ahead_pose(net, other_lane, other, advance);
+    }
+    bend_gap_ahead(net, lane, car, [other.len, other.wid], poses, look)
 }
 
 struct CornerSurface<'a> {
@@ -1243,7 +1332,8 @@ impl Fleet {
         let grid = self.grid.as_ref().unwrap();
         for i in 0..n {
             let c = &self.cars[i];
-            let mut look = cross_lookahead(c.speed.max(0.0));
+            let full_look = cross_lookahead(c.speed.max(0.0));
+            let mut look = full_look;
             if c.cornering() {
                 let arc_len = c.corner_plan(net).map_or(0.5, |p| p.arc_len);
                 look = look.min((arc_len - c.corner_s).max(1.0));
@@ -1261,13 +1351,17 @@ impl Fleet {
             let (fx, fz) = (yaw.sin(), yaw.cos());
             let lane = &net.lanes[c.lane as usize];
             let on_bend = !c.cornering() && lane.bend_within(c.arc, look, c.len);
+            let query_look = if !c.cornering() && seamless_through_next(net, lane, c).is_some() { full_look } else { look };
             let (x0, z0, x1, z1) = if on_bend {
-                let radius = look + (c.len.hypot(c.wid)
+                let radius = query_look + (c.len.hypot(c.wid)
                     + f64::from(PRESENTED_LENGTH[3]).hypot(f64::from(PRESENTED_WIDTH[3]))) / 2.0;
                 (x - radius, z - radius, x + radius, z + radius)
             } else {
-                (x.min(x + fx * look) - 8.0, z.min(z + fz * look) - 8.0,
-                    x.max(x + fx * look) + 8.0, z.max(z + fz * look) + 8.0)
+                // Pad wide enough to see fast perpendicular cross-traffic before
+                // an un-noded crossing enters braking distance.
+                let pad = 18.0_f64;
+                (x.min(x + fx * query_look) - pad, z.min(z + fz * query_look) - pad,
+                    x.max(x + fx * query_look) + pad, z.max(z + fz * query_look) + pad)
             };
             let mut best = f64::INFINITY;
             let cars = &self.cars;
@@ -1316,18 +1410,31 @@ impl Fleet {
                     }
                     return;
                 }
-                // Some paved lane paths cross between routing nodes. Look
-                // ahead on both paths so the yielding driver brakes before
-                // the crossing, while the other body is still approaching.
+                // Some paved lane paths cross or graze around sharp bends between
+                // routing nodes (including immediately past an uncontrolled straight
+                // polyline split). Look ahead seamlessly on both paths so the yielding
+                // driver brakes before the conflict while the other body approaches.
                 if !c.cornering() && !o.cornering() && o.speed > STALL_SPEED_MS
                     && lane.end_node != other_lane.end_node && lane.start_node != other_lane.end_node
                     && lane.end_node != other_lane.start_node && lane.start_node != other_lane.start_node
                     && priority_yields(c, o)
                 {
-                    let (a, b, _) = lane.vehicle_pose((c.arc + look).min(lane.length), c.len);
-                    let (u, v, _) = other_lane.vehicle_pose((o.arc + other_look).min(other_lane.length), o.len);
-                    if geom::segments_cross([x, z], [a, b], [xs[j], zs[j]], [u, v])
-                        && let Some(gap) = adjacent_bend_gap(lane, c, other_lane, o, body, look, other_look)
+                    let my_reach = ahead_limit(net, lane, c, query_look);
+                    let other_reach = ahead_limit(net, other_lane, o, other_look);
+                    let (a, b, ay) = ahead_pose(net, lane, c, my_reach);
+                    let (u, v, oy) = ahead_pose(net, other_lane, o, other_reach);
+                    let a_nose = [a + ay.sin() * c.len * 0.5, b + ay.cos() * c.len * 0.5];
+                    let u_nose = [u + oy.sin() * o.len * 0.5, v + oy.cos() * o.len * 0.5];
+                    let paths_cross = geom::segments_cross([x, z], a_nose, [xs[j], zs[j]], u_nose);
+                    let other_on_bend = other_lane.bend_within(o.arc, other_look, o.len);
+                    let pad = (c.len.hypot(c.wid) + o.len.hypot(o.wid)) * 0.5;
+                    let bboxes_near = (on_bend || other_on_bend)
+                        && x.min(a_nose[0]) - pad <= xs[j].max(u_nose[0])
+                        && x.max(a_nose[0]) + pad >= xs[j].min(u_nose[0])
+                        && z.min(a_nose[1]) - pad <= zs[j].max(u_nose[1])
+                        && z.max(a_nose[1]) + pad >= zs[j].min(u_nose[1]);
+                    if (paths_cross || bboxes_near)
+                        && let Some(gap) = adjacent_bend_gap_ahead(net, lane, c, other_lane, o, body, query_look, other_look)
                     {
                         best = best.min(gap);
                     }

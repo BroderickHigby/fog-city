@@ -2106,3 +2106,84 @@ fn native_source_with_sourced_sf_bikeways_builds_folsom_bike_lanes() {
     }
     assert!(fleet.cars[bi].travelled > 3.0, "cyclist rides smoothly along sourced SF bikeway");
 }
+
+#[test]
+fn un_noded_split_seam_crossing_and_grazing_bend_yield_without_overlap() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let dims = crate::standards::StreetDims::from_standards(&standards).unwrap();
+    let timing = SignalTiming::from_standards(&standards).unwrap();
+    let lane_w = dims.city_lane_m;
+    let mk_lane = |key: &str, pts: Vec<P2>, max_speed: f64| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: lane_w,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+
+    // Case 1: A bus approaches a mid-block straight polyline split 5.8 m before an
+    // un-noded perpendicular crossing while a fast sedan approaches from the side.
+    let mut net = Network::new(timing.clone());
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("north-1", vec![[0.0, 60.0], [0.0, 5.8]], 7.2),
+            mk_lane("north-2", vec![[0.0, 5.8], [0.0, -60.0]], 7.2),
+            mk_lane("west", vec![[60.0, 0.0], [-60.0, 0.0]], 9.0),
+        ],
+        ..Default::default()
+    });
+    let mut fleet = Fleet::default();
+    let bus_i = fleet.spawn_kind(&net, 0, 32.0, 6.2, crate::output::KIND_BUS, 1).unwrap();
+    let car_i = fleet.spawn_kind(&net, 2, 24.0, 8.9, crate::output::KIND_SEDAN, 1).unwrap();
+    let mut rng = Mulberry32::new(7);
+    let grid = Grid::new(PERSON_CELL_M);
+    for step in 1..=600 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 7, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+        let pa = (fleet.x[bus_i], fleet.z[bus_i], fleet.yaw[bus_i], fleet.cars[bus_i].len, fleet.cars[bus_i].wid);
+        let pb = (fleet.x[car_i], fleet.z[car_i], fleet.yaw[car_i], fleet.cars[car_i].len, fleet.cars[car_i].wid);
+        assert_eq!(geom::obb_penetration(pa, pb), 0.0, "split-seam crossing overlap at {time:.2}s");
+    }
+    assert!(fleet.cars[bus_i].travelled > 35.0 && fleet.cars[car_i].travelled > 35.0, "both vehicles clear the crossing");
+
+    // Case 2: A sharp bend on a separate segment grazes within 2.15 m of a straight
+    // lane without crossing centerlines; swept bend detection must prevent corner contact.
+    let mut net2 = Network::new(timing);
+    net2.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("straight", vec![[80.0, 0.0], [-80.0, 0.0]], 6.5),
+            mk_lane("graze", vec![[40.0, 30.0], [30.0, 12.0], [0.0, 2.15], [-2.0, 24.0]], 6.5),
+        ],
+        ..Default::default()
+    });
+    let mut fleet2 = Fleet::default();
+    let straight_i = fleet2.spawn_kind(&net2, 0, 50.0, 6.5, crate::output::KIND_SEDAN, 1).unwrap();
+    let bend_i = fleet2.spawn_kind(&net2, 1, 22.0, 4.5, crate::output::KIND_SEDAN, 1).unwrap();
+    let mut rng2 = Mulberry32::new(7);
+    for step in 1..=600 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net2, time, seed_int: 7, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet2.sense(&net2, &[], &[], &grid, &[]);
+        fleet2.act(&ctx, FIXED_STEP_S, &mut rng2, step);
+        fleet2.settle_claims(&net2);
+        let pa = (fleet2.x[straight_i], fleet2.z[straight_i], fleet2.yaw[straight_i], fleet2.cars[straight_i].len, fleet2.cars[straight_i].wid);
+        let pb = (fleet2.x[bend_i], fleet2.z[bend_i], fleet2.yaw[bend_i], fleet2.cars[bend_i].len, fleet2.cars[bend_i].wid);
+        assert_eq!(geom::obb_penetration(pa, pb), 0.0, "grazing bend overlap at {time:.2}s");
+    }
+    assert!(fleet2.cars[straight_i].travelled > 30.0, "straight car clears grazing bend");
+}
