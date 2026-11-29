@@ -226,6 +226,7 @@ fn base_args() -> Args {
         player_contact: false, // below, from `Presence`
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
+        play_globals: None,
     }
 }
 

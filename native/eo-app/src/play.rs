@@ -42,6 +42,8 @@ const PLAYER_HITCH_BUDGET_MS: f64 = 2.0;
 
 mod trace;
 #[cfg(test)]
+mod play_look_tests;
+#[cfg(test)]
 mod bridge_road_tests;
 #[cfg(test)]
 mod promenade_tests;
@@ -70,8 +72,12 @@ struct PlayOpts {
     collision_threads: usize,
 }
 
-#[derive(Default, Debug, PartialEq, Eq)]
-struct PlayGlobals {
+/// The play look's process-wide switches (statics and the one environment
+/// variable the world builders read), set by `play_look_defaults` and applied
+/// once before any worker thread starts: by `intercept` for `--play`, by
+/// main.rs for `--play-look` (`Args::play_globals`).
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct PlayGlobals {
     play_street_defaults: bool,
     play_facade_defaults: bool,
     yard_detail: Option<bool>,
@@ -102,7 +108,7 @@ struct PlayGlobals {
 }
 
 impl PlayGlobals {
-    fn apply(&self) {
+    pub fn apply(&self) {
         use std::sync::atomic::Ordering::Relaxed;
         if self.play_street_defaults {
             crate::models::set_play_street_defaults(true);
@@ -111,7 +117,8 @@ impl PlayGlobals {
             eo_render::facade::set_play_defaults(true);
         }
         if let Some(v) = self.yard_detail {
-            // SAFETY: called in play::intercept before window::run / bench spawns any worker threads.
+            // SAFETY: called in play::intercept, or in main.rs right after parse_args for
+            // `--play-look`, before window::run / bench spawns any worker threads.
             unsafe { std::env::set_var("EO_YARD_DETAIL", if v { "on" } else { "off" }) };
         }
         if let Some(v) = self.road_wear { crate::models::set_play_road_wear(v); }
@@ -249,6 +256,7 @@ fn base_args() -> Args {
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
+        play_globals: None, // set below for `--play` and `--play-look`
     }
 }
 
@@ -268,13 +276,12 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut test_character = crate::test_characters::Options::default();
     let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2 };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
+    // The play look: interactive play always, `--play --bench` only when `--play-look` asks
+    // (so the walk/drive bench can time the frame the player sees).
+    let look_defaults = interactive_play || raw.iter().any(|s| s == "--play-look");
     let mut tier = crate::quality::Switches::default(); // `--quality` and the lighting switches
-    if interactive_play {
-        // Full playable game mode: High quality tier + grade-separated roads & tunnels by default;
-        // any explicit `--quality`, `--no-structures`, `--no-tunnels` or `--no-<feature>` overrides it.
-        tier.take("--quality", Some("high"))?;
-        tier.take("--structures", None)?;
-        tier.take("--tunnels", None)?;
+    if look_defaults {
+        play_tier(&mut tier)?;
     }
     let mut it = raw.iter();
     while let Some(s) = it.next() {
@@ -284,7 +291,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
-            "--play" => {}
+            "--play" | "--play-look" => {}
             "--vehicle" => o.vehicle.model = VehicleModel::parse(&val()?)?,
             "--cargo-kg" => o.vehicle.cargo_kg = val()?.parse()?,
             "--occupants-kg" => o.vehicle.occupants_kg = val()?.parse()?,
@@ -454,7 +461,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--low-camera" | "--default-camera" => {}
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {} // main's `roofs_flags`
-            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" => {} // main's `roofs_flags`
+            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // main's `roofs_flags`
             "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // main's `roofs_flags` (eo_street::ground, mesh, plan, seams)
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
@@ -565,6 +572,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-camera-resolve" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_RESOLVE,
             "--camera-print" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_PRINT,
             "--no-camera-print" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_PRINT,
+            "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
+            "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
+            "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--crowd" => g.crowd = Some(true),
             "--no-crowd" => g.crowd = Some(false),
             "--people-shading" => g.people_shading = Some(true),
@@ -600,6 +611,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
+            // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
+            // play_look_defaults reads it from `raw`.
+            flag if play_look_switches().iter().any(|n| n == flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("--play: unknown argument {other} (see native/eo-app/src/play.rs)"),
         }
@@ -607,158 +621,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     tier.apply(&mut a);
     a.bench = o.bench;
     crate::apply_cove_look(&mut a, raw);
-    if interactive_play {
-        // Promote every merged AAA feature into the default playable game mode while
-        // preserving every `--no-<feature>` kill switch.
-        let want = |on: &str, off: &str| flag_default(raw, on, off, true);
-        // 1. Diveable SF coastal habitats, kelp reefs, rocky intertidal & underwater optics
-        let ocean = want("--ocean-life", "--no-ocean-life");
-        let reef = ocean && want("--ocean-reef", "--no-ocean-reef");
-        let coastal = reef && want("--coastal-habitat", "--no-coastal-habitat");
-        let rocky = coastal && want("--rocky-reef", "--no-rocky-reef");
-        a.look.ocean_life = ocean;
-        a.look.ocean_reef = reef;
-        a.look.dive_detail = want("--dive-detail", "--no-dive-detail");
-        a.look.coastal_habitat = coastal;
-        a.look.reef_materials = rocky && want("--reef-materials", "--no-reef-materials");
-        a.look.dive_daylight = coastal && want("--dive-daylight", "--no-dive-daylight") && want("--water-optics", "--no-water-optics");
-        a.look.reef_kelp = rocky && want("--reef-kelp", "--no-reef-kelp");
-        a.look.reef_canopy_light = rocky && want("--reef-canopy-light", "--no-reef-canopy-light") && want("--water-optics", "--no-water-optics");
-        a.look.reef_rocks = rocky && want("--reef-rocks", "--no-reef-rocks");
-        let cove = want("--cove-detail", "--no-cove-detail");
-        a.cove_detail = cove;
-        a.look.cove_detail = cove;
-        a.look.cove_canopy = cove && want("--cove-canopy", "--no-cove-canopy");
-        a.look.cove_sediment = cove && want("--cove-sediment", "--no-cove-sediment");
-        a.look.cove_daylight = cove && want("--cove-daylight", "--no-cove-daylight");
-        a.cove_pile_contact = cove && want("--cove-pile-contact", "--no-cove-pile-contact");
-        let intertidal = cove && want("--black-point-intertidal", "--no-black-point-intertidal");
-        a.black_point_intertidal = intertidal;
-        a.black_point_rockweed = intertidal && want("--black-point-rockweed", "--no-black-point-rockweed");
-        a.underwater_habitats = want("--underwater-habitats", "--no-underwater-habitats");
-        a.look.water_optics = want("--water-optics", "--no-water-optics");
-        a.look.dive_exposure = want("--dive-exposure", "--no-dive-exposure");
-        // 2. Playable furnished 21 Beaver Street house in the city map (keeps downtown spawn unless `--beaver-house`/`--house-*` asked)
-        if want("--beaver-house", "--no-beaver-house") {
-            a.beaver_house = true;
-            if want("--house-finishes", "--no-house-finishes") {
-                a.house_finishes = true;
-                if want("--house-patina", "--no-house-patina") {
-                    a.house_patina = true;
-                    if want("--house-furniture", "--no-house-furniture") {
-                        a.house_furniture = true;
-                        if want("--house-photo", "--no-house-photo") {
-                            a.house_photo = true;
-                        }
-                    }
-                }
-            }
-        }
-        // 3. Street PBR, Wave 3a rear yards, Wave 4 surveyed street trees & street-look, and Facades tracks
-        // (`--tree-crowns` remains opt-in: its 70-200 m hull blobs street trees).
-        g.play_street_defaults = true;
-        g.play_facade_defaults = true;
-        g.yard_detail = Some(want("--yard-detail", "--no-yard-detail"));
-        a.props2.tree_keep = want("--tree-keep", "--no-tree-keep");
-        a.props2.tree_sizes = want("--tree-sizes", "--no-tree-sizes");
-        a.props2.tree_species = want("--tree-species", "--no-tree-species");
-        g.road_wear = Some(want("--road-wear", "--no-road-wear"));
-        g.pavement_age = Some(want("--pavement-age", "--no-pavement-age"));
-        g.street_tapers = Some(want("--street-tapers", "--no-street-tapers"));
-        g.bikeways = Some(want("--bikeways", "--no-bikeways"));
-        g.survey_parking = Some(want("--survey-parking", "--no-survey-parking"));
-        g.midblock_crossings = Some(want("--midblock-crossings", "--no-midblock-crossings"));
-        // 4. Light track (sky chromaticity, multi-bounce AO, canyon/soffit bounce, wall sun bounce, denoised screen GI/AO, physical sun penumbra)
-        a.look.dome_env = want("--dome-env", "--no-dome-env");
-        a.look.ao_albedo = want("--ao-albedo", "--no-ao-albedo");
-        a.look.occluder_light = a.look.lighting.ambient_volume > 0 && want("--occluder-light", "--no-occluder-light");
-        a.look.sun_bounce = a.look.lighting.far_shadows > 0 && want("--sun-bounce", "--no-sun-bounce");
-        a.look.screen_gi = want("--screen-gi", "--no-screen-gi");
-        a.look.soft_shadows = want("--soft-shadows", "--no-soft-shadows");
-        // 5. Reflect track (porosity & puddles, Hi-Z GGX screen reflections, rut ponding, wet tail-lamp streaks)
-        a.look.sky.wet_surfaces = want("--wet-surfaces", "--no-wet-surfaces");
-        a.look.sky.screen_reflect = want("--screen-reflect", "--no-screen-reflect");
-        a.look.sky.wet_relief = a.look.sky.wet_surfaces && want("--wet-relief", "--no-wet-relief");
-        a.look.sky.lamp_streaks = want("--lamp-streaks", "--no-lamp-streaks");
-        // 6. Vehicles track (Metal-safe set with `--tunnels`: car-lamps/car-wet remain opt-in due to MTLCompilerService abort)
-        a.look.car_materials = u8::from(want("--car-materials", "--no-car-materials"));
-        a.look.car_contact = u8::from(want("--car-contact", "--no-car-contact"));
-        a.look.car_reflections = u8::from(want("--car-reflections", "--no-car-reflections"));
-        a.look.car_finish = u8::from(want("--car-finish", "--no-car-finish"));
-        g.car_panels = Some(want("--car-panels", "--no-car-panels"));
-        g.car_density = Some(want("--car-density", "--no-car-density"));
-        // 7. People & Crowds track
-        let crowd = want("--crowd", "--no-crowd");
-        g.crowd = Some(crowd);
-        g.people_groups = Some(crowd && want("--people-groups", "--no-people-groups"));
-        g.people_crosswalks = Some(crowd && want("--people-crosswalks", "--no-people-crosswalks"));
-        g.people_windows = Some(crowd && want("--people-windows", "--no-people-windows"));
-        g.people_stagger = Some(crowd && want("--people-stagger", "--no-people-stagger"));
-        g.people_evening = Some(crowd && want("--people-evening", "--no-people-evening"));
-        g.people_space = Some(crowd && want("--people-space", "--no-people-space"));
-        g.people_shading = Some(want("--people-shading", "--no-people-shading"));
-        g.people_bounce = Some(want("--people-bounce", "--no-people-bounce"));
-        g.people_capsules = Some(want("--people-capsules", "--no-people-capsules"));
-        g.people_lamps = Some(want("--people-lamps", "--no-people-lamps"));
-        g.people_motion = Some(want("--people-motion", "--no-people-motion"));
-        g.people_idles = Some(want("--people-idles", "--no-people-idles"));
-        // 8. Night photometry, lit interiors, luminaires & signal spill
-        a.look.sky.night_photometry = want("--night-photometry", "--no-night-photometry");
-        a.look.sky.lamp_bounce = want("--lamp-bounce", "--no-lamp-bounce");
-        a.look.sky.urban_sky = want("--urban-sky", "--no-urban-sky");
-        a.look.sky.office_floors = want("--office-floors", "--no-office-floors");
-        a.look.sky.room_depth = want("--room-depth", "--no-room-depth");
-        a.look.sky.lamp_units = want("--lamp-units", "--no-lamp-units");
-        let lum = want("--luminaires", "--no-luminaires");
-        a.look.sky.luminaires = lum;
-        a.props2.luminaires = lum;
-        a.look.sky.rear_lamps = want("--rear-lamps", "--no-rear-lamps");
-        a.look.sky.signal_spill = want("--signal-spill", "--no-signal-spill");
-        a.look.sky.lit_rooms = want("--lit-rooms", "--no-lit-rooms");
-        a.look.sky.wire_light = want("--wire-light", "--no-wire-light");
-        // 9. Nature track (subsurface foliage, palms, hillside turf & relief)
-        let mut nat = 0u32;
-        for (on, off, bit) in [
-            ("--foliage-light", "--no-foliage-light", eo_render::look::NATURE_FOLIAGE),
-            ("--temporal-lod-fade", "--no-temporal-lod-fade", eo_render::look::NATURE_LOD_FADE),
-            ("--turf", "--no-turf", eo_render::look::NATURE_TURF),
-            ("--palm-detail", "--no-palm-detail", eo_render::look::NATURE_PALM),
-            ("--hill-cover", "--no-hill-cover", eo_render::look::NATURE_HILLS),
-            ("--ground-cover", "--no-ground-cover", eo_render::look::NATURE_COVER),
-            ("--bare-ground", "--no-bare-ground", eo_render::look::NATURE_BARE),
-            ("--palm-variety", "--no-palm-variety", eo_render::look::NATURE_PALM_VARIETY),
-            ("--crown-light", "--no-crown-light", eo_render::look::NATURE_CROWN),
-            ("--far-palms", "--no-far-palms", eo_render::look::NATURE_FAR_PALMS),
-            ("--prop-far-shadow", "--no-prop-far-shadow", eo_render::look::NATURE_PROP_FAR),
-            ("--hill-relief", "--no-hill-relief", eo_render::look::NATURE_HILL_RELIEF),
-            ("--leaf-shade", "--no-leaf-shade", eo_render::look::NATURE_LEAF_SHADE),
-            ("--wet-foliage", "--no-wet-foliage", eo_render::look::NATURE_WET_FOLIAGE),
-            ("--lawn-albedo", "--no-lawn-albedo", eo_render::look::NATURE_LAWN_ALBEDO),
-        ] {
-            if want(on, off) {
-                nat |= bit;
-            }
-        }
-        a.look.nature = nat;
-        // 10. Camera model under cinematic look (tone, white balance, lens halation, flare, print)
-        a.look.sky.cine_camera = a.look.look.is_cinematic() && want("--cine-camera", "--no-cine-camera");
-        if a.look.sky.cine_camera {
-            let mut cb = 0u32;
-            for (on, off, bit) in [
-                ("--camera-tone", "--no-camera-tone", eo_render::cine_post::CAM_BIT_TONE),
-                ("--white-balance", "--no-white-balance", eo_render::cine_post::CAM_BIT_WB),
-                ("--lens-halation", "--no-lens-halation", eo_render::cine_post::CAM_BIT_HALATION),
-                ("--camera-sharpen", "--no-camera-sharpen", eo_render::cine_post::CAM_BIT_SHARPEN),
-                ("--lens-flare", "--no-lens-flare", eo_render::cine_post::CAM_BIT_FLARE),
-                ("--camera-resolve", "--no-camera-resolve", eo_render::cine_post::CAM_BIT_RESOLVE),
-                ("--camera-print", "--no-camera-print", eo_render::cine_post::CAM_BIT_PRINT),
-            ] {
-                if want(on, off) {
-                    cb |= bit;
-                }
-            }
-            a.look.sky.cam_bits = cb;
-        }
+    if look_defaults {
+        play_look_defaults(raw, &mut a, &mut g);
+        a.play_globals = Some(g.clone());
     }
     if let Some(name) = &o.dive {
         anyhow::ensure!(crate::ocean_habitat::STARTS.iter().any(|s| s.0 == name), "unknown swim site {name}; choose bay, black-point, pacific, channel, east-bay, south-bay, shelf, reef or kelp");
@@ -781,6 +646,201 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     }
     o.vehicle.validated()?;
     Ok((a, o, g))
+}
+
+/// `--play`'s tier before the switches are read: High, with the grade-separated
+/// roads and tunnels; any explicit `--quality`, `--no-structures` or
+/// `--no-tunnels` later on the line overrides it. Shared with main.rs for
+/// `--play-look`.
+pub fn play_tier(tier: &mut crate::quality::Switches) -> Result<()> {
+    tier.take("--quality", Some("high"))?;
+    tier.take("--structures", None)?;
+    tier.take("--tunnels", None)?;
+    Ok(())
+}
+
+/// The play look over `a` (after `tier.apply` and `apply_cove_look`): every
+/// merged feature `--play` promotes to a default, each with its
+/// `--no-<feature>` kill switch read from `raw`. Shared with main.rs, so
+/// `--shots`, `--scene-cards`, `--clip` and `--bench` with `--play-look` draw
+/// exactly the frame the player sees.
+pub fn play_look_defaults(raw: &[String], a: &mut Args, g: &mut PlayGlobals) {
+    play_look_defaults_with(a, g, &mut |on, off| flag_default(raw, on, off, true));
+}
+
+/// Every switch `play_look_defaults` reads, both forms (main.rs accepts them
+/// with `--play-look` even where it has no switch of its own).
+pub fn play_look_switches() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut a = base_args();
+        let mut tier = crate::quality::Switches::default();
+        play_tier(&mut tier).expect("the play tier's own switches parse");
+        tier.apply(&mut a); // so every switch behind a tier condition is read too
+        let mut names = Vec::new();
+        play_look_defaults_with(&mut a, &mut PlayGlobals::default(), &mut |on, off| {
+            names.extend([on.to_string(), off.to_string()]);
+            true
+        });
+        names.sort();
+        names.dedup();
+        names
+    })
+}
+
+fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnMut(&str, &str) -> bool) {
+    // Promote every merged AAA feature into the default playable game mode while
+    // preserving every `--no-<feature>` kill switch.
+    // 1. Diveable SF coastal habitats, kelp reefs, rocky intertidal & underwater optics
+    let ocean = want("--ocean-life", "--no-ocean-life");
+    let reef = ocean && want("--ocean-reef", "--no-ocean-reef");
+    let coastal = reef && want("--coastal-habitat", "--no-coastal-habitat");
+    let rocky = coastal && want("--rocky-reef", "--no-rocky-reef");
+    a.look.ocean_life = ocean;
+    a.look.ocean_reef = reef;
+    a.look.dive_detail = want("--dive-detail", "--no-dive-detail");
+    a.look.coastal_habitat = coastal;
+    a.look.reef_materials = rocky && want("--reef-materials", "--no-reef-materials");
+    a.look.dive_daylight = coastal && want("--dive-daylight", "--no-dive-daylight") && want("--water-optics", "--no-water-optics");
+    a.look.reef_kelp = rocky && want("--reef-kelp", "--no-reef-kelp");
+    a.look.reef_canopy_light = rocky && want("--reef-canopy-light", "--no-reef-canopy-light") && want("--water-optics", "--no-water-optics");
+    a.look.reef_rocks = rocky && want("--reef-rocks", "--no-reef-rocks");
+    let cove = want("--cove-detail", "--no-cove-detail");
+    a.cove_detail = cove;
+    a.look.cove_detail = cove;
+    a.look.cove_canopy = cove && want("--cove-canopy", "--no-cove-canopy");
+    a.look.cove_sediment = cove && want("--cove-sediment", "--no-cove-sediment");
+    a.look.cove_daylight = cove && want("--cove-daylight", "--no-cove-daylight");
+    a.cove_pile_contact = cove && want("--cove-pile-contact", "--no-cove-pile-contact");
+    let intertidal = cove && want("--black-point-intertidal", "--no-black-point-intertidal");
+    a.black_point_intertidal = intertidal;
+    a.black_point_rockweed = intertidal && want("--black-point-rockweed", "--no-black-point-rockweed");
+    a.underwater_habitats = want("--underwater-habitats", "--no-underwater-habitats");
+    a.look.water_optics = want("--water-optics", "--no-water-optics");
+    a.look.dive_exposure = want("--dive-exposure", "--no-dive-exposure");
+    // 2. Playable furnished 21 Beaver Street house in the city map (keeps downtown spawn unless `--beaver-house`/`--house-*` asked)
+    if want("--beaver-house", "--no-beaver-house") {
+        a.beaver_house = true;
+        if want("--house-finishes", "--no-house-finishes") {
+            a.house_finishes = true;
+            if want("--house-patina", "--no-house-patina") {
+                a.house_patina = true;
+                if want("--house-furniture", "--no-house-furniture") {
+                    a.house_furniture = true;
+                    if want("--house-photo", "--no-house-photo") {
+                        a.house_photo = true;
+                    }
+                }
+            }
+        }
+    }
+    // 3. Street PBR, Wave 3a rear yards, Wave 4 surveyed street trees & street-look, and Facades tracks
+    // (`--tree-crowns` remains opt-in: its 70-200 m hull blobs street trees).
+    g.play_street_defaults = true;
+    g.play_facade_defaults = true;
+    g.yard_detail = Some(want("--yard-detail", "--no-yard-detail"));
+    a.props2.tree_keep = want("--tree-keep", "--no-tree-keep");
+    a.props2.tree_sizes = want("--tree-sizes", "--no-tree-sizes");
+    a.props2.tree_species = want("--tree-species", "--no-tree-species");
+    g.road_wear = Some(want("--road-wear", "--no-road-wear"));
+    g.pavement_age = Some(want("--pavement-age", "--no-pavement-age"));
+    g.street_tapers = Some(want("--street-tapers", "--no-street-tapers"));
+    g.bikeways = Some(want("--bikeways", "--no-bikeways"));
+    g.survey_parking = Some(want("--survey-parking", "--no-survey-parking"));
+    g.midblock_crossings = Some(want("--midblock-crossings", "--no-midblock-crossings"));
+    // 4. Light track (sky chromaticity, multi-bounce AO, canyon/soffit bounce, wall sun bounce, denoised screen GI/AO, physical sun penumbra)
+    a.look.dome_env = want("--dome-env", "--no-dome-env");
+    a.look.ao_albedo = want("--ao-albedo", "--no-ao-albedo");
+    a.look.occluder_light = a.look.lighting.ambient_volume > 0 && want("--occluder-light", "--no-occluder-light");
+    a.look.sun_bounce = a.look.lighting.far_shadows > 0 && want("--sun-bounce", "--no-sun-bounce");
+    a.look.screen_gi = want("--screen-gi", "--no-screen-gi");
+    a.look.soft_shadows = want("--soft-shadows", "--no-soft-shadows");
+    // 5. Reflect track (porosity & puddles, Hi-Z GGX screen reflections, rut ponding, wet tail-lamp streaks)
+    a.look.sky.wet_surfaces = want("--wet-surfaces", "--no-wet-surfaces");
+    a.look.sky.screen_reflect = want("--screen-reflect", "--no-screen-reflect");
+    a.look.sky.wet_relief = a.look.sky.wet_surfaces && want("--wet-relief", "--no-wet-relief");
+    a.look.sky.lamp_streaks = want("--lamp-streaks", "--no-lamp-streaks");
+    // 6. Vehicles track (Metal-safe set with `--tunnels`: car-lamps/car-wet remain opt-in due to MTLCompilerService abort)
+    a.look.car_materials = u8::from(want("--car-materials", "--no-car-materials"));
+    a.look.car_contact = u8::from(want("--car-contact", "--no-car-contact"));
+    a.look.car_reflections = u8::from(want("--car-reflections", "--no-car-reflections"));
+    a.look.car_finish = u8::from(want("--car-finish", "--no-car-finish"));
+    g.car_panels = Some(want("--car-panels", "--no-car-panels"));
+    g.car_density = Some(want("--car-density", "--no-car-density"));
+    // 7. People & Crowds track
+    let crowd = want("--crowd", "--no-crowd");
+    g.crowd = Some(crowd);
+    g.people_groups = Some(crowd && want("--people-groups", "--no-people-groups"));
+    g.people_crosswalks = Some(crowd && want("--people-crosswalks", "--no-people-crosswalks"));
+    g.people_windows = Some(crowd && want("--people-windows", "--no-people-windows"));
+    g.people_stagger = Some(crowd && want("--people-stagger", "--no-people-stagger"));
+    g.people_evening = Some(crowd && want("--people-evening", "--no-people-evening"));
+    g.people_space = Some(crowd && want("--people-space", "--no-people-space"));
+    g.people_shading = Some(want("--people-shading", "--no-people-shading"));
+    g.people_bounce = Some(want("--people-bounce", "--no-people-bounce"));
+    g.people_capsules = Some(want("--people-capsules", "--no-people-capsules"));
+    g.people_lamps = Some(want("--people-lamps", "--no-people-lamps"));
+    g.people_motion = Some(want("--people-motion", "--no-people-motion"));
+    g.people_idles = Some(want("--people-idles", "--no-people-idles"));
+    // 8. Night photometry, lit interiors, luminaires & signal spill
+    a.look.sky.night_photometry = want("--night-photometry", "--no-night-photometry");
+    a.look.sky.lamp_bounce = want("--lamp-bounce", "--no-lamp-bounce");
+    a.look.sky.urban_sky = want("--urban-sky", "--no-urban-sky");
+    a.look.sky.office_floors = want("--office-floors", "--no-office-floors");
+    a.look.sky.room_depth = want("--room-depth", "--no-room-depth");
+    a.look.sky.lamp_units = want("--lamp-units", "--no-lamp-units");
+    let lum = want("--luminaires", "--no-luminaires");
+    a.look.sky.luminaires = lum;
+    a.props2.luminaires = lum;
+    a.look.sky.rear_lamps = want("--rear-lamps", "--no-rear-lamps");
+    a.look.sky.signal_spill = want("--signal-spill", "--no-signal-spill");
+    a.look.sky.lit_rooms = want("--lit-rooms", "--no-lit-rooms");
+    a.look.sky.wire_light = want("--wire-light", "--no-wire-light");
+    // 9. Nature track (subsurface foliage, palms, hillside turf & relief)
+    let mut nat = 0u32;
+    for (on, off, bit) in [
+        ("--foliage-light", "--no-foliage-light", eo_render::look::NATURE_FOLIAGE),
+        ("--temporal-lod-fade", "--no-temporal-lod-fade", eo_render::look::NATURE_LOD_FADE),
+        ("--turf", "--no-turf", eo_render::look::NATURE_TURF),
+        ("--palm-detail", "--no-palm-detail", eo_render::look::NATURE_PALM),
+        ("--hill-cover", "--no-hill-cover", eo_render::look::NATURE_HILLS),
+        ("--ground-cover", "--no-ground-cover", eo_render::look::NATURE_COVER),
+        ("--bare-ground", "--no-bare-ground", eo_render::look::NATURE_BARE),
+        ("--palm-variety", "--no-palm-variety", eo_render::look::NATURE_PALM_VARIETY),
+        ("--crown-light", "--no-crown-light", eo_render::look::NATURE_CROWN),
+        ("--far-palms", "--no-far-palms", eo_render::look::NATURE_FAR_PALMS),
+        ("--prop-far-shadow", "--no-prop-far-shadow", eo_render::look::NATURE_PROP_FAR),
+        ("--hill-relief", "--no-hill-relief", eo_render::look::NATURE_HILL_RELIEF),
+        ("--leaf-shade", "--no-leaf-shade", eo_render::look::NATURE_LEAF_SHADE),
+        ("--wet-foliage", "--no-wet-foliage", eo_render::look::NATURE_WET_FOLIAGE),
+        ("--lawn-albedo", "--no-lawn-albedo", eo_render::look::NATURE_LAWN_ALBEDO),
+    ] {
+        if want(on, off) {
+            nat |= bit;
+        }
+    }
+    a.look.nature = nat;
+    // 10. Camera model under cinematic look (tone, white balance, lens halation, flare, print)
+    a.look.sky.cine_camera = a.look.look.is_cinematic() && want("--cine-camera", "--no-cine-camera");
+    if a.look.sky.cine_camera {
+        let mut cb = 0u32;
+        for (on, off, bit) in [
+            ("--camera-tone", "--no-camera-tone", eo_render::cine_post::CAM_BIT_TONE),
+            ("--white-balance", "--no-white-balance", eo_render::cine_post::CAM_BIT_WB),
+            ("--lens-halation", "--no-lens-halation", eo_render::cine_post::CAM_BIT_HALATION),
+            ("--camera-sharpen", "--no-camera-sharpen", eo_render::cine_post::CAM_BIT_SHARPEN),
+            ("--lens-flare", "--no-lens-flare", eo_render::cine_post::CAM_BIT_FLARE),
+            ("--camera-resolve", "--no-camera-resolve", eo_render::cine_post::CAM_BIT_RESOLVE),
+            ("--camera-print", "--no-camera-print", eo_render::cine_post::CAM_BIT_PRINT),
+        ] {
+            if want(on, off) {
+                cb |= bit;
+            }
+        }
+        // the opt-in camera bits are not the play look's: kept as the line set them
+        // (`--camera-hue` was cleared here, so a play-look shot never drew it; `--photo-meter` too).
+        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BITS_OPT_IN);
+    }
 }
 
 fn load_world(args: &Args) -> Result<World> {

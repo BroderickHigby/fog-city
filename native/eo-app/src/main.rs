@@ -198,6 +198,11 @@ pub struct Args {
     /// at full detail further out (eo-render `Tiers::with_car_detail`); 0 (the
     /// default) as before. Set by `quality::Switches::apply`.
     pub car_detail: u8,
+    /// The play look's process-wide switches (`--play`, or `--play-look` on
+    /// `--shots`, `--scene-cards`, `--clip`, `--bench`; play.rs
+    /// `play_look_defaults`), applied before the world loads; None without
+    /// them, the frame as before.
+    pub play_globals: Option<play::PlayGlobals>,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -423,8 +428,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
+        play_globals: None, // `--play-look`, below
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
+    // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
+    let play_look = raw.iter().any(|s| s == "--play-look");
+    if play_look {
+        play::play_tier(&mut tier)?;
+    }
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
     let mut it = raw.iter();
@@ -780,6 +791,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-camera-resolve" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_RESOLVE,
             "--camera-print" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_PRINT,
             "--no-camera-print" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_PRINT,
+            "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
+            "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
+            "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--no-meter" => a.look.sky.meter = false, // the camera meter off (the hour's exposure curve alone)
             "--no-atmosphere" => a.look.sky.atmosphere = false, // the JS analytic dome instead of the atmosphere tables
             "--no-contact-shadows" => a.look.sky.contact = false,
@@ -938,7 +953,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--low-camera" | "--default-camera" => {}
             // read by `roofs_flags` (main) into the environment switches.
             "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {}
-            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--no-ground-beach-fit" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" => {} // `roofs_flags`
+            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--no-ground-beach-fit" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // `roofs_flags`
             "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // `roofs_flags` (eo_street::ground, mesh, plan, seams)
             "--no-external" => {} // read by `external_flag` (main): the optional sets only from their variables
             "--no-far-facade" => {} // `roofs_flags`: the far boxes as before (eo-render far_box.rs)
@@ -1035,6 +1050,10 @@ eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any
                 println!("\nHighway and bridge review switches\n  {}", ROAD_REVIEW_SWITCHES.join(" "));
                 std::process::exit(0);
             }
+            "--play-look" => {}
+            // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
+            // play_look_defaults reads it from `raw` below.
+            flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("unknown argument {other} (try --help)"),
         }
@@ -1057,6 +1076,11 @@ eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any
         a.black_point_intertidal = a.cove_detail && !raw.iter().any(|s| s == "--no-black-point-intertidal");
     }
     apply_cove_look(&mut a, raw);
+    if play_look {
+        let mut g = play::PlayGlobals::default();
+        play::play_look_defaults(raw, &mut a, &mut g);
+        a.play_globals = Some(g);
+    }
     if scene_cards && !sized {
         (a.width, a.height) = (2560, 1440);
     }
@@ -2167,6 +2191,12 @@ fn roofs_flags() {
         // SAFETY: as above.
         unsafe { std::env::set_var("EO_TREE_CROWNS", "on") };
     }
+    // `--species-lod` (off by default): each street species' window and far forms are its
+    // own (eo-render props_lib2.rs), not street-ash for all; `--no-species-lod` wins.
+    if a.iter().any(|x| x == "--species-lod") && !a.iter().any(|x| x == "--no-species-lod") {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("EO_SPECIES_LOD", "on") };
+    }
 }
 
 /// `--no-external`: the optional sets are read only from the folders their
@@ -2220,6 +2250,10 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // `--play-look`: the play look's statics, before the world loads or any worker starts.
+    if let Some(g) = &args.play_globals {
+        g.apply();
+    }
     eo_kit::typology::set_detail(args.kit_detail);
     // Enable play-mode facade defaults (glass depth, weather, canyon glass, patina, window depth)
     // whenever `--aaa-buildings` (`--quality high`/`hyper`) is active so `--shots` captures match `--play`

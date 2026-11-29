@@ -140,7 +140,7 @@ pub(crate) use water_bench::dive_camera;
 mod sign_shots; // signs
 mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
-mod shots; // offscreen geo-referenced shots (`--shots FILE.json`)
+pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
 struct Segment {
     name: &'static str,
@@ -635,10 +635,16 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     if !args.perf.occlusion_check {
         segs.extend(sky_shots::extra_segments(segments(&world, args, aspect, args.far)));
     }
-    // `EO_BENCH_POSES=<pose file>` (the `EO_CAPTURE_POSES` format): a held camera at each
-    // pose, timed as a path `pose-<name>` (`--segments pose-a,pose-b` runs just those).
+    // `EO_BENCH_POSES=<pose file>` (the `EO_CAPTURE_POSES` format, or a `--shots` file such as
+    // the critic cards): a held camera at each pose, timed as a path `pose-<name>`
+    // (`--segments pose-a,pose-b` runs just those).
     if let Ok(f) = std::env::var("EO_BENCH_POSES") {
-        for crate::props::CapturePose { name, camera: mut cam, .. } in crate::props::read_poses(std::path::Path::new(&f))? {
+        let path = std::path::Path::new(&f);
+        let poses = match shots::bench_cameras(&world, args, aspect, path)? {
+            Some(cams) => cams,
+            None => crate::props::read_poses(path)?.into_iter().map(|p| (p.name, p.camera)).collect(),
+        };
+        for (name, mut cam) in poses {
             cam.aspect = aspect;
             let name: &'static str = Box::leak(format!("pose-{name}").into_boxed_str());
             segs.push(Segment { name, description: format!("held camera at pose {name} of {f}"), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
@@ -2141,6 +2147,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         out["cine_camera"]["lens_flare"] = json!(bit(CAM_BIT_FLARE));
         out["cine_camera"]["camera_resolve"] = json!(bit(CAM_BIT_RESOLVE));
         out["cine_camera"]["camera_print"] = json!(bit(CAM_BIT_PRINT));
+        out["cine_camera"]["camera_hue"] = json!(bit(eo_render::cine_post::CAM_BIT_HUE));
+        out["cine_camera"]["photo_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_METER));
+        out["cine_camera"]["photo_meter_ev"] = json!(bit(eo_render::cine_post::CAM_BIT_METER).then(eo_render::cine_post::photo_meter_ev));
     }
     if renderer.far_shadow.attached() {
         // the far sun shadow maps (`--far-shadows`): rings, bytes, what they drew over the run.
