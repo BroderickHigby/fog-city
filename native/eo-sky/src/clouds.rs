@@ -727,14 +727,42 @@ fn kept_share(raw: f64, faded: f64) -> f64 {
 }
 
 pub fn volumetric_decks(w: &WeatherState) -> Decks {
+    volumetric_decks_with(w, false)
+}
+
+/// (`--fair-cumulus`) The clear rung's volumetric slab: the clear deck's own
+/// (`HEIGHTS[0]`, 900-2100 m) in place of `VOL_HEIGHTS[0]` (1620-3550 m).
+///
+/// A fair-weather cumulus's flat base is the lifting condensation level, about
+/// 125 m per kelvin of the surface air's dew-point depression (Lawrence 2005,
+/// "The relationship between relative humidity and the dewpoint temperature in
+/// moist air", BAMS 86, 225-233); 900 m is a depression of 7.2 K (INFERRED for a
+/// San Francisco late-spring afternoon; the clear deck's base, `HEIGHTS`). Its
+/// top is held by the stable layer over the base: cumulus humilis has a vertical
+/// extent of "some tens to hundreds of metres" and a flattened look where that
+/// layer is close (WMO International Cloud Atlas, cumulus: observation from
+/// aircraft, and explanatory remarks). The volumetric shader grows a cloud to
+/// about a third of its slab and its most developed to 0.96 of it
+/// (sky_clouds.wgsl `vc_shape`), so the 1.2 km slab draws humilis of ~400 m and
+/// mediocris to ~1.1 km where the 1.9 km slab drew 0.6-1.9 km towers (the
+/// "cartoon cotton" of the blind review) from a base 700 m too high.
+pub const FAIR_CUMULUS_SLAB_M: [f64; 2] = HEIGHTS[0];
+
+/// (`--fair-cumulus`) The clear rung's volumetric cumulus cover (the shader's
+/// weather-map threshold, `cloud0.z`). PROVISIONAL: `volumetric_cover(Clear)`
+/// until the drawn dome cover is measured on the sky probes.
+pub const FAIR_CUMULUS_COVER: f64 = 0.40;
+
+/// The volumetric decks, with `fair` (`--fair-cumulus`) the clear rung's slab
+/// `FAIR_CUMULUS_SLAB_M` and its cover `FAIR_CUMULUS_COVER`; the other rungs as before.
+pub fn volumetric_decks_with(w: &WeatherState, fair: bool) -> Decks {
     let mut d = decks(w);
     let s = w.severity.clamp(0.0, 4.0);
     let i = (s.floor() as usize).min(3);
     let t = s - i as f64;
-    let mut h = [
-        VOL_HEIGHTS[i][0] + (VOL_HEIGHTS[i + 1][0] - VOL_HEIGHTS[i][0]) * t,
-        VOL_HEIGHTS[i][1] + (VOL_HEIGHTS[i + 1][1] - VOL_HEIGHTS[i][1]) * t,
-    ];
+    let rung = |k: usize| if fair && k == 0 { FAIR_CUMULUS_SLAB_M } else { VOL_HEIGHTS[k] };
+    let (h0, h1) = (rung(i), rung(i + 1));
+    let mut h = [h0[0] + (h1[0] - h0[0]) * t, h0[1] + (h1[1] - h0[1]) * t];
     if w.kind == Kind::Overcast {
         h = VOL_OVERCAST_HEIGHTS;
     } else if w.kind == Kind::Damp {
@@ -754,7 +782,8 @@ pub fn volumetric_decks(w: &WeatherState) -> Decks {
     // day's sky state leaves (`sky_state_kept`); without it the weather's cover
     // whatever the day's sky.
     let kept = if eo_look::features::daylight().vol_sky_state { sky_state_kept(w) } else { 1.0 };
-    d.coverage = kept * volumetric_cover(w.kind);
+    let cover = if fair && w.kind == Kind::Clear { FAIR_CUMULUS_COVER } else { volumetric_cover(w.kind) };
+    d.coverage = kept * cover;
     d.low_opacity = match w.kind {
         Kind::Overcast => 0.88,
         _ => p.deck_low.max(0.92),
@@ -1214,6 +1243,26 @@ mod tests {
         assert!((cover(SkyState::FairCumulus) - volumetric_cover(Kind::Clear)).abs() < 1e-12, "fair {}", cover(SkyState::FairCumulus));
         // a weather with no low deck keeps the volumetric cover whole
         assert_eq!(kept_share(0.0, 0.0), 1.0);
+    }
+
+    /// (`--fair-cumulus`) the clear rung draws the clear deck's slab, base at the
+    /// LCL and a humilis-to-mediocris depth; every other weather is untouched, and
+    /// off it is the slab before.
+    #[test]
+    fn fair_cumulus_takes_the_clear_decks_slab_alone() {
+        let clear = crate::weather::preset(Kind::Clear);
+        let on = volumetric_decks_with(&clear, true);
+        assert_eq!([on.low_base_m, on.low_top_m], FAIR_CUMULUS_SLAB_M);
+        assert!((800.0..=1200.0).contains(&on.low_base_m), "base {} m: the LCL", on.low_base_m);
+        assert!(on.low_top_m - on.low_base_m <= 1300.0, "depth {} m", on.low_top_m - on.low_base_m);
+        assert!((on.coverage - FAIR_CUMULUS_COVER * sky_state_kept(&clear)).abs() < 1e-12);
+        let off = volumetric_decks_with(&clear, false);
+        assert_eq!(format!("{off:?}"), format!("{:?}", volumetric_decks(&clear)), "off: the decks before");
+        assert_eq!([off.low_base_m, off.low_top_m], VOL_HEIGHTS[0]);
+        for kind in [Kind::Damp, Kind::Overcast, Kind::Fog, Kind::Drizzle, Kind::LightRain, Kind::SunRain, Kind::Rain, Kind::HeavyRain, Kind::Storm] {
+            let w = crate::weather::preset(kind);
+            assert_eq!(format!("{:?}", volumetric_decks_with(&w, true)), format!("{:?}", volumetric_decks(&w)), "{kind:?}");
+        }
     }
 
     #[test]
