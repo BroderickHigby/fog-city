@@ -456,7 +456,7 @@ class CaptureTests(TempDirs):
 # ---------------------------------------------------------------------------
 
 
-def make_round(tmp, cards=("veg-a", "veg-b"), sentinel=True):
+def make_round(tmp, cards=("veg-a", "veg-b"), sentinel=True, extra=()):
     """A round with synthetic captures and an approved photo per card."""
     rid = "test-round"
     rd = common.round_dir(rid)
@@ -464,11 +464,11 @@ def make_round(tmp, cards=("veg-a", "veg-b"), sentinel=True):
     os.makedirs(os.path.join(ref, "files"), exist_ok=True)
     man = {"id": rid, "cards": {}, "sides": {s: {"size": [96, 54], "play_look": "explicit", "provisional": True, "binary_sha256": "0" * 64,
                                                   "checkout": {"commit": "abc", "branch": "b", "changed_tracked_files": 0}, "switches": []}
-                                              for s in ("before", "after", "sentinel")}, "captures": {}}
+                                              for s in ("before", "after", "sentinel") + tuple(extra)}, "captures": {}}
     lib = {"version": 1, "photos": [], "batches": {}}
     for k, card in enumerate(cards):
         man["cards"][card] = {"name": card, "_brief": "Eye-level view along a street with trees, midday.", "_subject": "trees", "_where": "Somewhere", "time_of_day": 12.5}
-        for side, tint in (("before", 0), ("after", 20), ("sentinel", 60)):
+        for side, tint in (("before", 0), ("after", 20), ("sentinel", 60)) + tuple((x, 30 + 5 * i) for i, x in enumerate(extra)):
             if side == "sentinel" and not sentinel:
                 continue
             d = os.path.join(rd, "captures", side)
@@ -627,6 +627,23 @@ class BlindTests(TempDirs):
         self.assertIn("the bench (not asked)", text)
         with open(html_p) as f:
             self.assertIn(report.VERDICT, f.read())
+
+
+    def test_report_extra_side(self):
+        # a third game side (after2) is measured and shown, never packed
+        rid, rd = make_round(self.tmp, extra=("after2",))
+        metrics.main(["round", rid])
+        blind_pack.main(["pack", "--round", rid, "--critics", "2"])
+        key = common.load_json(os.path.join(rd, "blind-key.json"))
+        self.assertNotIn("after2", json.dumps(key))
+        fill_forms(rd, lambda role, persona: {"photo": 5, "after": 3, "before": 2, "sentinel": 1}[role])
+        blind_pack.main(["lock", "--round", rid])
+        common.save_json(os.path.join(rd, "aggregate.json"), aggregate.aggregate(rd))
+        md, _ = report.build(rd, [], 4)
+        with open(md) as f:
+            text = f.read()
+        self.assertIn("| before | after | after2 |", text)
+        self.assertIn("![after2]", text)
 
 
 class AgreementTests(unittest.TestCase):

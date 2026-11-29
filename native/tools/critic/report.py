@@ -116,6 +116,8 @@ def build(rd, not_run, top_n):
     both(f"# Critic round {man['id']}", f"<h1>Critic round {html.escape(man['id'])}</h1>")
     both(f"**{VERDICT}**", f"<p class=verdict><b>{VERDICT}</b></p>")
     both("Automated metrics are regression signals only; the panel's scores are not the visual gate's review.")
+    # game sides: before, after, then any further one (after2, ...), the sentinel last
+    game_sides = ["before", "after"] + sorted(x for x in man.get("sides", {}) if x not in ("before", "after", "sentinel"))
     # sides
     md.append("\n## Commits and switches\n")
     ht.append("<h2>Commits and switches</h2><table><tr><th>side</th><th>commit</th><th>checkout</th><th>play look</th><th>switches</th><th>binary sha256</th></tr>")
@@ -123,7 +125,7 @@ def build(rd, not_run, top_n):
     for side, s in man.get("sides", {}).items():
         co = s.get("checkout", {})
         pl = s["play_look"] + (" (provisional)" if s.get("provisional") else "")
-        sw = " ".join(s.get("switches") or []) or "(none)"
+        sw = " ".join((s.get("workarounds") or []) + (s.get("switches") or [])) or "(none)"
         md.append(f"| {side} | {co.get('commit', '')[:10]} | {co.get('branch')}, {co.get('changed_tracked_files')} changed | {pl} | `{sw}` | {s['binary_sha256'][:12]} |")
         ht.append(f"<tr><td>{side}</td><td>{co.get('commit', '')[:10]}</td><td>{html.escape(str(co.get('branch')))}, {co.get('changed_tracked_files')} changed</td><td>{pl}</td><td><code>{html.escape(sw)}</code></td><td>{s['binary_sha256'][:12]}</td></tr>")
         if s.get("provisional"):
@@ -152,7 +154,7 @@ def build(rd, not_run, top_n):
             cells.append(("photo", t, attr))
         else:
             missing.append(f"{card}: no approved reference photo")
-        for side in ("before", "after", "sentinel"):
+        for side in game_sides + ["sentinel"]:
             e = sides.get(side)
             if e and e.get("png"):
                 t = thumb(os.path.join(rd, e["png"]), img_dir, f"{card}-{side}.jpg")
@@ -168,13 +170,14 @@ def build(rd, not_run, top_n):
         # metrics against bands
         cs = (summ or {}).get("cards", {}).get(card)
         if cs:
-            md.append("\n| metric | space | photos | band median [IQR] | before | after |\n|---|---|---|---|---|---|")
-            ht.append("<table><tr><th>metric</th><th>space</th><th>photos</th><th>band median [IQR]</th><th>before</th><th>after</th></tr>")
+            cols = [x for x in game_sides if x in cs["sides"]]
+            md.append("\n| metric | space | photos | band median [IQR] | " + " | ".join(cols) + " |\n|---|---|---|---|" + "---|" * len(cols))
+            ht.append("<table><tr><th>metric</th><th>space</th><th>photos</th><th>band median [IQR]</th>" + "".join(f"<th>{x}</th>" for x in cols) + "</tr>")
             for cls, k, label in KEY_METRICS:
                 vals = {}
                 band = None
                 space = ""
-                for side in ("before", "after"):
+                for side in cols:
                     row = cs["sides"].get(side, {})
                     vals[side] = row.get("flat", {}).get(cls, {}).get(k)
                     ab = ((row.get("against_bands") or {}).get(cls) or {}).get("metrics", {}).get(k)
@@ -189,8 +192,8 @@ def build(rd, not_run, top_n):
                     if v is None or not band:
                         return fmt(v)
                     return fmt(v) + (" ✓" if band["q25"] <= v <= band["q75"] else " ✗")
-                md.append(f"| {label} | {space} | {ph_s} | {bs} | {mark(vals['before'])} | {mark(vals['after'])} |")
-                ht.append(f"<tr><td>{label}</td><td>{html.escape(space)}</td><td>{ph_s}</td><td>{bs}</td><td>{mark(vals['before'])}</td><td>{mark(vals['after'])}</td></tr>")
+                md.append(f"| {label} | {space} | {ph_s} | {bs} | " + " | ".join(mark(vals[x]) for x in cols) + " |")
+                ht.append(f"<tr><td>{label}</td><td>{html.escape(space)}</td><td>{ph_s}</td><td>{bs}</td>" + "".join(f"<td>{mark(vals[x])}</td>" for x in cols) + "</tr>")
             scope = next((r.get("band_scope") for r in cs["sides"].values() if r.get("band_scope")), None)
             if scope:
                 both(f"Bands: {'this card' if scope == 'card' else 'city-wide (fewer than 5 approved photos of this card)'}; ✓ inside the IQR, ✗ outside.")
