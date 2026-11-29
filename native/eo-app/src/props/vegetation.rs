@@ -705,6 +705,10 @@ impl VegGround {
                     // decides; a park's slope too steep to mow (INFERRED 18 degrees) is wild grass.
                     "grass" if self.in_presidio(x, z) && class == 10 => Some(Cover::Wood),
                     "grass" if self.in_presidio(x, z) && (class == 20 || class == 90) => Some(Cover::Scrub),
+                    // (`--mown-grass`) mapped mown grass the summer image shows irrigated is mown on any
+                    // slope (Dolores Park's steep lawn is): the slope rule below is for open ground whose
+                    // green, on a hillside, is as likely evergreen scrub as turf
+                    "grass" if tc == 7 && mown && !meadow && self.city.is_some() && !self.wild_park(x, z) => Some(Cover::Lawn),
                     "grass" if slope > 18.0 || (self.in_presidio(x, z) && class == 60) => Some(Cover::WildGrass),
                     "grass" if self.wild_park(x, z) => Some(Cover::WildGrass),
                     "grass" => Some(Cover::Lawn),
