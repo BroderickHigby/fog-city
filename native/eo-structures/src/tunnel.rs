@@ -89,6 +89,8 @@ pub(crate) const ARCH_PROUD_M: f64 = 0.3;
 /// whole wall and vault (reference sheet 5.10, Broadway Tunnel interior,
 /// first-hand photo notes; no measured reflectance is sourced). INFERRED.
 pub(crate) const TILE_TINT: [u8; 3] = [222, 208, 168];
+/// Identifies the same tile material with discrete wall lights.
+pub(crate) const WALL_TILE_TINT: [u8; 3] = [222, 208, 167];
 /// The luminaire strip (sRGB): a light grey housing.
 pub(crate) const LUMINAIRE_RGB: [u8; 3] = [200, 200, 196];
 
@@ -109,9 +111,79 @@ pub(crate) struct TunnelInfo {
     /// The walkway kerb's height (`StreetOptions::curb_face_height`).
     pub kerb: f64,
     pub island_section: Option<crate::IslandTunnelSection>,
+    pub plaza_soffit: Option<f64>,
+    /// True at `[start, end]` when this tunnel meets a bridge deck directly at
+    /// a shared portal threshold (no ground approach cut between them).
+    pub bridge_handoff: [bool; 2],
     /// At the upper island approaches the slab and the back of both
     /// retaining walls end at the same bearing above the lower carriageway.
     pub upper_soffits: Option<Vec<f64>>,
+}
+
+impl TunnelInfo {
+    pub(crate) fn crown_y(&self, floor: f64) -> f64 {
+        self.plaza_soffit
+            .unwrap_or_else(|| floor + self.island_section.map_or(BORE_CLEAR_M, |s| s.crown()))
+    }
+
+    /// Minimum clear vertical headroom (metres) across the driven carriageway
+    /// `[-half, +half]` at station `i`, accounting for the actual crowned or
+    /// banked carriageway floor, vault arch, flat soffit, and crown luminaire drop.
+    pub(crate) fn min_headroom_m(&self, sw: &Sweep, st: &Station, i: usize, box_section: bool) -> f64 {
+        self.vehicle_headroom_m(sw, st, i, box_section, 0.0).0
+    }
+
+    /// Worst-case clear headroom `(min_headroom_m, worst_u)` for a vehicle of
+    /// width `vehicle_width_m` positioned anywhere laterally across the driven
+    /// carriageway `[-st.half, +st.half]`, checking both roof corners and any
+    /// crown luminaire drop above the actual crowned/banked road floor.
+    pub(crate) fn vehicle_headroom_m(
+        &self,
+        sw: &Sweep,
+        st: &Station,
+        i: usize,
+        box_section: bool,
+        vehicle_width_m: f64,
+    ) -> (f64, f64) {
+        let crown = self.crown_y(st.y);
+        let flat = box_section
+            || self.plaza_soffit.is_some()
+            || matches!(self.island_section, Some(crate::IslandTunnelSection::Flat { .. }));
+        let (uc, a) = crown_of(self.wall[i]);
+        let a = a.max(1e-6);
+        let spring = st.y + self.island_section.map_or(SPRING_M, |s| s.height(1.0));
+        let ceiling_at = |u: f64| -> f64 {
+            let base = if flat {
+                crown
+            } else {
+                let ratio = ((u - uc) / a).clamp(-1.0, 1.0);
+                match self.island_section {
+                    Some(section) => st.y + section.height(ratio),
+                    None => spring + (crown - spring) * (1.0 - ratio * ratio).max(0.0).sqrt(),
+                }
+            };
+            let drop = if flat || (u - uc).abs() <= 0.25 { LIGHT_DROP_M } else { 0.0 };
+            base - drop
+        };
+
+        let half_v = (0.5 * vehicle_width_m).clamp(0.0, st.half);
+        let span = (st.half - half_v).max(0.0);
+        let steps = 8usize;
+        let mut worst = f64::INFINITY;
+        let mut worst_u = 0.0;
+        for k in 0..=steps {
+            let center = -span + 2.0 * span * (k as f64 / steps as f64);
+            for u in [center - half_v, center, center + half_v] {
+                let floor = road(sw, st, u);
+                let h = (ceiling_at(u) - floor).max(0.0);
+                if h < worst {
+                    worst = h;
+                    worst_u = u;
+                }
+            }
+        }
+        (if worst.is_finite() { worst } else { 0.0 }, worst_u)
+    }
 }
 
 /// Half the bore's inside width (roadway and walkways) at a station, with
@@ -129,7 +201,16 @@ const TWIN_ALONG_DEG: f64 = 30.0;
 /// open; each side's walls, stopping halfway to a twin bore (`twins`: the
 /// other drawn tunnel chains) running alongside closer than the two bores'
 /// widths.
-pub(crate) fn info(st: &[Station], streets: &eo_street::StreetWorld, kerb: f64, paved: [bool; 2], twins: &[&Chain], island: Option<(crate::island_section::Dimensions, crate::IslandTunnelSection)>) -> TunnelInfo {
+pub(crate) fn info(
+    st: &[Station],
+    streets: &eo_street::StreetWorld,
+    kerb: f64,
+    paved: [bool; 2],
+    bridge_handoff: [bool; 2],
+    twins: &[&Chain],
+    island: Option<(crate::island_section::Dimensions, crate::IslandTunnelSection)>,
+    plaza_soffit: Option<f64>,
+) -> TunnelInfo {
     let island_section = island.map(|(_, shape)| shape);
     let upper_soffits = island.and_then(|(dims, shape)| dims.upper_soffits(shape, st, twins));
     let crown = island_section.map_or(BORE_CLEAR_M, |section| section.crown());
@@ -229,7 +310,45 @@ pub(crate) fn info(st: &[Station], streets: &eo_street::StreetWorld, kerb: f64, 
             covered[i] |= overhead;
         }
     }
-    TunnelInfo { covered, beside, wall, back, twin, kerb, island_section, upper_soffits }
+    if plaza_soffit.is_some() && covered.len() >= 3 {
+        let last = covered.len() - 1;
+        for (i, k) in covered.iter_mut().enumerate() {
+            *k = i > 0 && i < last;
+        }
+    }
+    // For a direct Bridge <-> Tunnel portal handoff, keep the bore continuously
+    // covered right up to the threshold station (filling any shallow cover gap
+    // within `PORTAL_OPEN_M` of the threshold) so the portal headwall meets the
+    // bridge deck directly with zero open-cut gap between deck and bore.
+    if bridge_handoff[0] && covered.len() >= 2 {
+        if let Some(first_cov) = covered.iter().position(|&c| c) {
+            if st[first_cov].s - st[0].s <= PORTAL_OPEN_M + 1e-6 {
+                for c in &mut covered[..=first_cov] {
+                    *c = true;
+                }
+            } else {
+                covered[0] = true;
+            }
+        }
+    }
+    if bridge_handoff[1] && covered.len() >= 2 {
+        if let Some(last_cov) = covered.iter().rposition(|&c| c) {
+            let last_s = st.last().unwrap().s;
+            if last_s - st[last_cov].s <= PORTAL_OPEN_M + 1e-6 {
+                for c in &mut covered[last_cov..] {
+                    *c = true;
+                }
+            } else if let Some(last) = covered.last_mut() {
+                *last = true;
+            }
+        }
+    }
+    TunnelInfo { covered, beside, wall, back, twin, kerb, island_section, plaza_soffit, bridge_handoff, upper_soffits }
+}
+
+/// True when a tunnel chain uses a rectangular box lining section.
+pub(crate) fn is_box_section(c: &Chain) -> bool {
+    presidio::applies(c)
 }
 
 /// The road's height at offset `u` of a station (the deck top's points).
@@ -249,8 +368,8 @@ fn bore_outline(sw: &Sweep, st: &Station, info: &TunnelInfo, i: usize, lod: u8, 
     let w = info.wall[i];
     let (wy_p, wy_n) = (road(sw, st, st.half) + info.kerb, road(sw, st, -st.half) + info.kerb);
     let spring = st.y + info.island_section.map_or(SPRING_M, |section| section.height(1.0));
-    let crown = st.y + info.island_section.map_or(BORE_CLEAR_M, |section| section.crown());
-    if box_section || matches!(info.island_section, Some(crate::IslandTunnelSection::Flat { .. })) {
+    let crown = info.crown_y(st.y);
+    if box_section || info.plaza_soffit.is_some() || matches!(info.island_section, Some(crate::IslandTunnelSection::Flat { .. })) {
         return vec![p(w[0], wy_p, 0.3), p(w[0], crown, 0.15), p(-w[1], crown, 0.15), p(-w[1], wy_n, 0.3)];
     }
     let (uc, a) = crown_of(w);
@@ -329,10 +448,29 @@ fn coping(sw: &Sweep, st: &Station, info: &TunnelInfo, i: usize, side: f64) -> V
 
 /// The luminaire under the crown: a small box, its faces looking out.
 fn luminaire(st: &Station, info: &TunnelInfo, i: usize) -> Vec<P> {
-    let crown = st.y + info.island_section.map_or(BORE_CLEAR_M, |section| section.crown());
+    let crown = info.crown_y(st.y);
     let (uc, _) = crown_of(info.wall[i]);
     let (hw, d) = (0.15, 0.12);
     vec![p(uc + hw, crown - 0.02, 0.0), p(uc + hw, crown - d, 0.0), p(uc - hw, crown - d, 0.0), p(uc - hw, crown - 0.02, 0.0)]
+}
+
+fn ceiling_fixture(b: &mut Builder, st: &Station, centre: V3, u: f64, half_length: f64) {
+    let ring = |drop: f64| [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)].map(|(end, side)| {
+        let along = end * half_length;
+        let across = side * LIGHT_DROP_M;
+        [centre[0] + along * st.tx + across * st.nx, centre[1] + along * st.slope - drop, centre[2] + along * st.tz + across * st.nz]
+    });
+    let top = ring(0.0);
+    let lens = ring(LIGHT_DROP_M);
+    let face = |b: &mut Builder, points: [V3; 4], normal: V3, tint| {
+        let verts = points.map(|point| b.v(point, normal, tint, 0.0, [st.s, u], StructureClass::Metal));
+        b.quad(verts, normal);
+    };
+    for (k, normal) in [[-st.tx, 0.0, -st.tz], [st.nx, 0.0, st.nz], [st.tx, 0.0, st.tz], [-st.nx, 0.0, -st.nz]].into_iter().enumerate() {
+        let j = (k + 1) % 4;
+        face(b, [top[k], top[j], lens[j], lens[k]], normal, [64, 64, 62]);
+    }
+    face(b, lens, mesh::normal3(st, [0.0, -1.0]), LUMINAIRE_RGB);
 }
 
 /// Runs of consecutive positions of `idx` whose stations are all `want`
@@ -394,7 +532,7 @@ pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8
         });
     }
     let box_section = presidio::applies(c);
-    let lining = if box_section { sw.tint } else { TILE_TINT };
+    let lining = if box_section || info.plaza_soffit.is_some() { sw.tint } else { TILE_TINT };
     // the bore.
     for (a, z) in stretches(info, idx, true) {
         let part = &idx[a..=z];
@@ -422,12 +560,20 @@ pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8
             continue;
         }
         mesh::strip(b, sw, part, StructureClass::Concrete, lining, &|st| bore_outline(sw, st, info, at(st), lod, box_section));
-        if lod < 2 && !box_section {
+        if lod < 2 && !box_section && info.plaza_soffit.is_none() {
             mesh::strip(b, sw, part, StructureClass::Metal, LUMINAIRE_RGB, &|st| luminaire(st, info, at(st)));
         }
     }
     if box_section && lod < 2 {
         presidio::ceiling_lights(b, c, sw, idx);
+    }
+    if lod < 2 && let Some(soffit) = info.plaza_soffit {
+        let range = sw.st[idx[0]].s..sw.st[*idx.last().unwrap()].s;
+        for light in lights(c, sw).into_iter().filter(|l| range.contains(&l.s)) {
+            let st = Station { slope: 0., ..sw.lerp(light.s) };
+            let centre = [light.pos[0], soffit, light.pos[2]];
+            ceiling_fixture(b, &st, centre, 0., LIGHT_DROP_M);
+        }
     }
     // the open cut's walls (stage A9: with a coping).
     for (a, z) in stretches(info, idx, false) {
@@ -440,7 +586,8 @@ pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8
         }
     }
     let lining = lining_start..b.m.indices.len();
-    // portals: a step from an open station to a covered one (or back).
+    // portals: a step from an open station to a covered one (or back), plus
+    // direct Bridge <-> Tunnel portal handoffs at covered chain ends.
     for q in 0..idx.len().saturating_sub(1) {
         let (i, j) = (idx[q], idx[q + 1]);
         if info.covered[i] == info.covered[j] {
@@ -448,6 +595,15 @@ pub(crate) fn run(b: &mut Builder, sw: &Sweep, c: &Chain, idx: &[usize], lod: u8
         }
         let (k, open_dir) = if info.covered[j] { (j, -1.0) } else { (i, 1.0) };
         portal(b, sw, &sw.st[k], info, k, open_dir, lod, box_section);
+    }
+    if info.bridge_handoff[0] && !idx.is_empty() && idx[0] == 0 && info.covered[0] {
+        portal(b, sw, &sw.st[0], info, 0, -1.0, lod, box_section);
+    }
+    if info.bridge_handoff[1] {
+        let last_st = sw.st.len() - 1;
+        if idx.last().copied() == Some(last_st) && info.covered[last_st] {
+            portal(b, sw, &sw.st[last_st], info, last_st, 1.0, lod, box_section);
+        }
     }
     lining
 }
@@ -476,10 +632,10 @@ fn portal(b: &mut Builder, sw: &Sweep, st: &Station, info: &TunnelInfo, i: usize
     let (wp, wn) = (wing(0), wing(1));
     let ring = bore_outline(sw, st, info, i, lod, box_section);
     // the hillside over the face: the highest ground beside and over it.
-    let roof = st.y + info.island_section.map_or(BORE_CLEAR_M, |section| section.crown()) + ROOF_M;
+    let roof = info.crown_y(st.y) + ROOF_M;
     // The lower portal ends at the intermediate slab. The upper headwall
     // carries the hillside above the westbound road in this shared opening.
-    let top = if matches!(info.island_section, Some(crate::IslandTunnelSection::Flat { .. })) {
+    let top = if info.plaza_soffit.is_some() || matches!(info.island_section, Some(crate::IslandTunnelSection::Flat { .. })) {
         roof
     } else {
         info.beside[i][0].max(info.beside[i][1]).max(roof) + PARAPET_M
@@ -522,7 +678,7 @@ fn portal(b: &mut Builder, sw: &Sweep, st: &Station, info: &TunnelInfo, i: usize
     // own, the centre wall kept): a band of `ARCH_W_M` round the opening
     // from the walkways up the jambs and over the vault, standing
     // `ARCH_PROUD_M` proud of the face, and its coping along the top.
-    if lod < 2 {
+    if lod < 2 && info.plaza_soffit.is_none() {
         let arch = |k: usize| if info.twin[i][k] { (info.back[i][k] - info.wall[i][k]).clamp(0.0, ARCH_W_M) } else { ARCH_W_M };
         portal_arch(b, st, &ring, out, rgb, arch(0), arch(1));
         let (c, h) = (crate::walls::COPING_OUT_M, crate::walls::COPING_H_M);
@@ -656,7 +812,7 @@ fn light_groups(c: &Chain, sw: &Sweep) -> Vec<crate::TunnelLight> {
         let mut s = s0 + LIGHT_PITCH_M / 2.0;
         while s < s1 {
             let st = sw.lerp(s);
-            let y = st.y + info.island_section.map_or(BORE_CLEAR_M, |section| section.crown()) - LIGHT_DROP_M;
+            let y = info.crown_y(st.y) - LIGHT_DROP_M;
             let k = station_index(sw, &st).min(n - 1);
             let (uc, a) = crown_of(info.wall[k]);
             let q = st.at(uc, y);
@@ -698,7 +854,17 @@ pub(crate) fn bores(c: &Chain, sw: &Sweep) -> Vec<crate::Bore> {
                 mn = [mn[0].min(p.x - r), mn[1].min(p.z - r)];
                 mx = [mx[0].max(p.x + r), mx[1].max(p.z + r)];
             }
-            out.push(crate::Bore { chain: c.id, island_section: info.island_section, s0: sw.st[a].s, s1: sw.st[i].s, portal: [a > 0, i + 1 < n], points, min: mn, max: mx });
+            out.push(crate::Bore {
+                chain: c.id,
+                island_section: info.island_section,
+                plaza_soffit: info.plaza_soffit,
+                s0: sw.st[a].s,
+                s1: sw.st[i].s,
+                portal: [a > 0 || info.bridge_handoff[0], i + 1 < n || info.bridge_handoff[1]],
+                points,
+                min: mn,
+                max: mx,
+            });
         }
         i += 1;
     }
@@ -760,7 +926,7 @@ pub(crate) fn cuts(c: &Chain, sw: &Sweep) -> Vec<crate::TerrainCut> {
                 mn = [mn[0].min(q[0]), mn[1].min(q[1])];
                 mx = [mx[0].max(q[0]), mx[1].max(q[1])];
             }
-            out.push(crate::TerrainCut { chain: c.id, s0: span[0].s, s1: span[span.len() - 1].s, ring, floor, min: mn, max: mx, canopy: false });
+            out.push(crate::TerrainCut { chain: c.id, s0: span[0].s, s1: span[span.len() - 1].s, ring, floor, min: mn, max: mx, canopy: false, buried_roof: None });
             // each portal's canopy: PORTAL_OPEN_M back over the bore, out to
             // the headwall's wings.
             for (face, into) in [(lo, -1.0), (hi, 1.0)] {
@@ -781,10 +947,39 @@ pub(crate) fn cuts(c: &Chain, sw: &Sweep) -> Vec<crate::TerrainCut> {
                     mx = [mx[0].max(q[0]), mx[1].max(q[1])];
                 }
                 let floor = sw.st[face].y - CUT_BELOW_M;
-                out.push(crate::TerrainCut { chain: c.id, s0: s0.min(s1), s1: s0.max(s1), ring, floor, min: mn, max: mx, canopy: true });
+                let buried_roof = info.plaza_soffit.map(|top| top + ROOF_M).or_else(|| match info.island_section {
+                    Some(shape @ crate::IslandTunnelSection::Flat { .. }) if crate::stacked_portal_cover() => {
+                        Some(pts.iter().map(|p| p.y + shape.crown() + ROOF_M).fold(f64::NEG_INFINITY, f64::max))
+                    }
+                    _ => None,
+                });
+                out.push(crate::TerrainCut { chain: c.id, s0: s0.min(s1), s1: s0.max(s1), ring, floor, min: mn, max: mx, canopy: true, buried_roof });
             }
         }
         i += 1;
+    }
+    // Emit portal canopies for direct Bridge <-> Tunnel handoffs where the bore
+    // meets the bridge deck at the covered chain endpoint with no open cut.
+    for (end_idx, face, into) in [(0usize, 0usize, 1.0f64), (1usize, n.saturating_sub(1), -1.0f64)] {
+        if !info.bridge_handoff[end_idx] || n < 2 || !info.covered[face] {
+            continue;
+        }
+        let s0 = sw.st[face].s;
+        let s1 = (s0 + into * PORTAL_OPEN_M).clamp(sw.st[0].s, sw.st[n - 1].s);
+        let k = 6;
+        let wing = |q: usize| [0, 1].map(|j| if info.twin[q][j] { info.back[q][j] } else { info.wall[q][j] + WING_M });
+        let w = wing(face);
+        let pts: Vec<crate::sweep::Station> = (0..=k).map(|m| sw.lerp(s0 + (s1 - s0) * m as f64 / k as f64)).collect();
+        let mut ring: Vec<[f64; 2]> = pts.iter().map(|st| st.at(w[0], 0.0)).map(|q| [q[0], q[2]]).collect();
+        ring.extend(pts.iter().rev().map(|st| st.at(-w[1], 0.0)).map(|q| [q[0], q[2]]));
+        let (mut mn, mut mx) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for q in &ring {
+            mn = [mn[0].min(q[0]), mn[1].min(q[1])];
+            mx = [mx[0].max(q[0]), mx[1].max(q[1])];
+        }
+        let floor = sw.st[face].y - CUT_BELOW_M;
+        let buried_roof = Some(pts.iter().map(|p| info.crown_y(p.y) + ROOF_M).fold(f64::NEG_INFINITY, f64::max));
+        out.push(crate::TerrainCut { chain: c.id, s0: s0.min(s1), s1: s0.max(s1), ring, floor, min: mn, max: mx, canopy: true, buried_roof });
     }
     out
 }

@@ -94,7 +94,8 @@ pub fn suspender_groups(wires: &mut MeshArrays, frame: &Frame, runs: &[Run], att
 /// the night's luminaire there).
 pub const LAMP2_CURB_OFFSET_M: f64 = 0.25;
 pub fn lamp2_luminaire(head: f64) -> (f64, f64) {
-    (0.75, head - 0.1 - 0.13)
+    let [reach, height] = super::lamp_standard_lens(head);
+    (reach, height)
 }
 
 impl Ctx<'_> {

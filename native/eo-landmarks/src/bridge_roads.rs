@@ -218,8 +218,8 @@ impl Span<'_> {
     }
 }
 
-/// The asphalt has constant height across each station and linearly follows
-/// the drawn panel between stations. Paint and the underside do not carry tires.
+/// The asphalt follows the drawn cross-section and interpolates between the
+/// same panel stations. Paint and the underside do not carry tires.
 pub fn surfaces(
     js: &LandmarksJs,
     sample: &dyn Fn(f64, f64) -> Option<f64>,
@@ -232,8 +232,10 @@ pub fn surfaces(
         let ground = crate::set::ground_of(js, "golden-gate-bridge", sample);
         let p = golden_gate::plan(js, &site, &|x, z| ground.at(x, z));
         let offset = |c| site.centre_offset(c);
+        let crossfall = |c, s| p.crossfall(c, s);
         let mut frame = Frame::new(site.axis_point(0., 0.), site.axis);
         frame.offset = Some(&offset);
+        frame.crossfall = Some(&crossfall);
         let span = Span {
             frame,
             ends: [p.c_south, p.c_north],
@@ -245,7 +247,7 @@ pub fn surfaces(
             LandmarkDeck::GoldenGate,
             |c| p.deck_top(c),
             Some(ca),
-            Some(num(&g.dimensions, "innerBarrierM")),
+            ca.roadside.is_none().then(|| num(&g.dimensions, "innerBarrierM")),
             |a, b| [0., p.l].iter().any(|t| b > t - zone && a < t + zone),
         );
         if golden_gate::approach_finish() {
@@ -264,6 +266,15 @@ pub fn surfaces(
             for [a, b, c, d] in panels {
                 gate.road.extend([[a, b, c], [a, c, d]]);
             }
+        }
+        if let Some(section) = ca.roadside {
+            golden_gate::roadside_rail::Layout::new(&p, &span.frame, &g.dimensions, section)
+                .collision(&mut gate.barrier);
+        }
+        if eo_data::toll_plaza::enabled() {
+            let mut plaza = MeshArrays::new("Golden Gate toll canopy and islands");
+            golden_gate::toll_plaza::geometry(&mut plaza,false);
+            gate.barrier.extend(mesh_faces(&plaza));
         }
         gate.carriageway_faces = gate.road.len();
         if golden_gate::safety_net::enabled() {

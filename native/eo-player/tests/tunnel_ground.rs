@@ -148,6 +148,7 @@ fn the_terrain_stops_at_the_actual_canopy_edge() {
         min: [l, l],
         max: [r, r],
         canopy: true,
+        buried_roof: None,
     };
     let mut w = CollisionWorld::new(Arc::new(Portal(c)), Arc::new(BuildingSet::empty()), 1);
     w.load_blocking(DVec3::ZERO, 40.);

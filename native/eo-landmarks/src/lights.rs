@@ -59,6 +59,8 @@ pub(crate) const WARM_WHITE_SRGB: u32 = 0xffd2a1;
 
 pub(crate) fn light(pos: [f64; 3], base: [f64; 3], colour: [f32; 3], candela: f64, range: f64, angle: f64, penumbra: f64) -> LandmarkLight {
     LandmarkLight {
+        meshed_lens: false,
+        covered_road: false,
         pos,
         base,
         colour_linear: colour,
@@ -84,7 +86,7 @@ fn deck_lamp(at: [f64; 2], deck_y: f64) -> LandmarkLight {
 /// The two amber enclosures tested in the DOE/PNNL Golden Gate roadway
 /// lighting study, appendices D and E (2012), in CIE 1931 x,y. Average at
 /// equal photopic luminance so the tint does not change the lamp's candela.
-fn golden_gate_lens() -> [f32; 3] {
+pub fn golden_gate_lens() -> [f32; 3] {
     let a = eo_sky::lights::xy_unit_color(0.5588, 0.4337);
     let b = eo_sky::lights::xy_unit_color(0.5507, 0.4275);
     std::array::from_fn(|i| ((a[i] + b[i]) * 0.5) as f32)
@@ -126,10 +128,13 @@ pub fn bridge_lights(js: &LandmarksJs, gg_ground: &GroundGrid, bb_ground: &Groun
             // A given luminaire keeps its output when mounted at a different
             // height. Inverse-square falloff at the measured lens position
             // adjusts the pavement illuminance. Both tested shoeboxes took S50 lamps.
-            let deck_y = plan.deck_top(lamp.station);
+            let deck_y = plan.deck_top(lamp.station) + plan.crossfall(lamp.station, lamp.head);
             let mut light = deck_lamp(at, deck_y);
-            light.pos[1] = deck_y + lamp.lens_height();
-            if !lamp.tall { light.colour_linear = lens; }
+            light.pos[1] = plan.deck_top(lamp.station) + lamp.lens_height();
+            if !lamp.tall {
+                light.colour_linear = lens;
+                light.meshed_lens = crate::golden_gate::emitting_lenses();
+            }
             out.push(light);
         }
     } else if crate::suspension::features().cable_detail {
@@ -167,13 +172,24 @@ pub fn bridge_lights(js: &LandmarksJs, gg_ground: &GroundGrid, bb_ground: &Groun
         }
     }
     let bhalf = crate::data::num(&b.dimensions, "roadwayM") / 2.0;
-    let mut c = bp.c_a + DECK_PITCH_M / 2.0;
-    while c < bp.c_b {
+    let aligned = crate::bay_bridge::align_upper_lights();
+    for c in crate::bay_bridge::upper_lamp_stations(&bp) {
         let y = bp.deck_top(c);
-        for s in [-bhalf, bhalf] {
-            out.push(deck_lamp(f.point(c, s), y));
+        for side in [-1.0, 1.0] {
+            let (s, head_y) = if aligned {
+                let [s, head_y] = crate::bay_bridge::upper_lamp_lens(bhalf, side, y);
+                (s, head_y)
+            } else {
+                (side * bhalf, y + DECK_HEAD_M)
+            };
+            let mut lamp = deck_lamp(f.point(c, s), y);
+            lamp.pos[1] = head_y;
+            out.push(lamp);
         }
-        c += DECK_PITCH_M;
+    }
+    if crate::bay_bridge::lower_lights::enabled() {
+        let lamps = crate::bay_bridge::lower_lights::fixtures(&bp, hp, crate::data::num(&b.dimensions, "panelM"));
+        out.extend(crate::bay_bridge::lower_lights::lights(&lamps, &bp, &f, 2. * bhalf));
     }
     let runs = crate::bay_bridge::main_cable_runs(js, &bp);
     let warm = unit_luminance(WARM_WHITE_SRGB);

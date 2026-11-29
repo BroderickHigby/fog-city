@@ -180,6 +180,9 @@ pub fn claimed_records() -> std::collections::HashSet<String> {
 /// (skyline.rs draws them; the kit and the far boxes do not).
 pub fn claimed_records_with(opts: Options) -> std::collections::HashSet<String> {
     let mut c = if opts.buildings { claimed_records() } else { Default::default() };
+    if eo_data::toll_plaza::enabled() {
+        c.insert("112072211".into()); // Bridge Patrol is part of the surveyed toll plaza.
+    }
     if opts.skyline {
         c.extend(crate::skyline::claims());
     }
@@ -497,6 +500,7 @@ pub fn merge(name: &str, list: &[&Frozen]) -> Frozen {
         out.normals.extend_from_slice(&r.normals);
         out.colors.extend_from_slice(&r.colors);
         out.indices.extend(r.indices.iter().map(|i| i + base));
+        out.lens_quads.extend(r.lens_quads.iter().map(|i| i + base));
         out.pavement_quads.extend(r.pavement_quads.iter().map(|i| i + base));
         out.marking_quads.extend(r.marking_quads.iter().map(|i| i + base));
         if wire {

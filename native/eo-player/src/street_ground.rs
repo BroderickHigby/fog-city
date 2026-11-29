@@ -128,6 +128,16 @@ impl GroundProvider for StreetGround {
         self.world.carriageway_near(x, z, near_y)
     }
 
+    fn arrival_on_ground_skirt(&self, x: f64, z: f64, y: f64) -> bool {
+        let on_paving = self.world.paved_layers(x, z).iter().any(|&(h, l)| {
+            !matches!(l, Layer::Ground | Layer::Verge) && (h - y).abs() <= 0.25
+        });
+        let on_deck = self
+            .decks()
+            .is_some_and(|w| w.decks_at(x, z).iter().any(|(_, d)| (d.y - y).abs() <= 0.25));
+        !on_paving && !on_deck
+    }
+
     fn multi_level(&self) -> bool {
         self.decks().is_some()
     }

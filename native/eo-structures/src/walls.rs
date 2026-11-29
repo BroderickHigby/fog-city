@@ -197,6 +197,15 @@ pub(crate) fn stub_walls(streets: &StreetWorld, dims: &Dims, structure: &dyn Fn(
                 let s = st.s;
                 let fill_thick = if bank { o.verge_reach } else { 0.0 } + crate::tunnel::WALL_M;
                 let low = [0.5 * fill_thick, fill_thick + BESIDE_M].iter().map(|&w| ground_at(w)).fold(f64::INFINITY, f64::min);
+                let high = [GAP_M + crate::tunnel::WALL_M, GAP_M + crate::tunnel::WALL_M + BESIDE_M]
+                    .iter()
+                    .map(|&w| ground_at(w))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                // Side-hill cross-slope: uphill hillside above bank limit needs a cut wall;
+                // downhill hillside below bank limit needs a fill/side-hill retaining wall,
+                // even when the road centerline sits near natural grade (`raise ~ 0`).
+                let sidehill_cut = high - edge > o.verge_max_drop && high - edge > o.curb_face_height;
+                let sidehill_fill = edge - low > o.verge_max_drop;
                 // (a kerbless side at its datum has no bank: any drop shows its underside.)
                 // (the carpet the street holds under its edge, as drawn, or the bare ground
                 // there, whichever is lower; never deeper than a bank would carry.)
@@ -205,12 +214,12 @@ pub(crate) fn stub_walls(streets: &StreetWorld, dims: &Dims, structure: &dyn Fn(
                     ground_at(0.5 * SKIRT_M).min(streets.carpet_y(q[0], q[1])).max(edge - o.verge_max_drop)
                 };
                 let p = at(GAP_M);
-                let kind_sec = if -raise > o.curb_face_height {
-                    // lowered into a cut: the wall holds the ground at the street's own datum.
-                    let top = edge - raise + crate::tunnel::PARAPET_M;
+                let kind_sec = if -raise > o.curb_face_height || sidehill_cut {
+                    // lowered into a cut or bench-cut into a steep uphill slope.
+                    let top = (edge - raise).max(high) + crate::tunnel::PARAPET_M;
                     Some((Kind::Cut, Sec { p, o: o2, s, edge, top, foot: edge - crate::tunnel::EMBED_M, thick: crate::tunnel::WALL_M }))
-                } else if raise > o.verge_max_drop && edge - low > o.verge_max_drop {
-                    // raised past what its bank carries: the wall holds the fill.
+                } else if (raise > o.verge_max_drop || sidehill_fill) && edge - low > o.verge_max_drop {
+                    // raised past what its bank carries or perched over a steep downhill drop.
                     Some((Kind::Fill, Sec { p, o: o2, s, edge, top: edge + dims.barrier_h, foot: low - crate::tunnel::EMBED_M, thick: fill_thick }))
                 } else if !bank && edge - skirt_low > SKIRT_MIN_M {
                     Some((Kind::Skirt, Sec { p: at(0.0), o: o2, s, edge, top: edge, foot: skirt_low - crate::tunnel::EMBED_M, thick: SKIRT_M }))
@@ -226,6 +235,95 @@ pub(crate) fn stub_walls(streets: &StreetWorld, dims: &Dims, structure: &dyn Fn(
                     }
                     None => flush(&mut run),
                 }
+            }
+            flush(&mut run);
+        }
+    }
+    out
+}
+
+/// Uphill cut retaining walls along fill-mode bridge/approach embankments
+/// cutting into steep side-hills where natural hillside cross-slope exceeds
+/// `StreetOptions::verge_max_drop` above the uphill barrier top.
+/// (Downhill fill/viaduct walls are swept directly by `mesh::outline` down to
+/// `ground_side - EMBED_M`.)
+pub(crate) fn sidehill_deck_walls(
+    sweeps: &[Option<crate::sweep::Sweep>],
+    streets: &StreetWorld,
+    dims: &Dims,
+    blocked_other: &dyn Fn(u32, f64, f64, f64, f64, f64) -> bool,
+) -> Vec<(u32, Wall)> {
+    let o = &streets.o;
+    let bw = dims.barrier_base;
+    let mut out = vec![];
+    for (ci, sw) in sweeps.iter().enumerate() {
+        let Some(sw) = sw.as_ref() else { continue };
+        if sw.draw != crate::sweep::Draw::Deck || sw.st.len() < 2 {
+            continue;
+        }
+        let chain_id = ci as u32;
+        for (side, sgn) in [(0usize, 1.0f64), (1, -1.0)] {
+            let mut run: Vec<Sec> = vec![];
+            let mut flush = |run: &mut Vec<Sec>| {
+                if run.len() >= 2 && run.last().unwrap().s - run[0].s >= WALL_MIN_LEN_M {
+                    out.push((
+                        chain_id,
+                        Wall {
+                            kind: Kind::Cut,
+                            era: sw.era,
+                            rgb: sw.tint,
+                            secs: std::mem::take(run),
+                        },
+                    ));
+                } else {
+                    run.clear();
+                }
+            };
+            for st in &sw.st {
+                if !st.fill || st.merge_inside[side] {
+                    flush(&mut run);
+                    continue;
+                }
+                let o3 = norm([sgn * st.nx, 0.0, sgn * st.nz]);
+                let o2 = [o3[0], o3[2]];
+                let edge_u = sgn * (st.half + bw);
+                let at = |w: f64| [st.x + st.ox * edge_u + o2[0] * w, st.z + st.oz * edge_u + o2[1] * w];
+                let edge = sw.top(st, sgn * st.half);
+                let barrier_top = edge + if st.barrier[side] { dims.barrier_h } else { 0.0 };
+                let beside = at(GAP_M + 0.3);
+                let paved_beyond = matches!(streets.paved_layer_at(beside[0], beside[1]), Some(l) if l != Layer::Verge);
+                let building = (1..=6).any(|k| {
+                    let q = at(GAP_M + 0.5 * k as f64);
+                    streets.buildings.contains(q[0], q[1])
+                });
+                if paved_beyond || building {
+                    flush(&mut run);
+                    continue;
+                }
+                let high = [GAP_M + crate::tunnel::WALL_M, GAP_M + crate::tunnel::WALL_M + BESIDE_M]
+                    .iter()
+                    .map(|&w| {
+                        let q = at(w);
+                        natural(streets, q[0], q[1])
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max);
+                if high - barrier_top > o.verge_max_drop && high - edge > o.curb_face_height {
+                    let mid = at(GAP_M + 0.5 * crate::tunnel::WALL_M);
+                    let top = high + crate::tunnel::PARAPET_M;
+                    if !blocked_other(chain_id, mid[0], mid[1], 0.3, barrier_top + 0.2, top) {
+                        run.push(Sec {
+                            p: at(GAP_M),
+                            o: o2,
+                            s: st.s,
+                            edge,
+                            top,
+                            foot: edge - crate::tunnel::EMBED_M,
+                            thick: crate::tunnel::WALL_M,
+                        });
+                        continue;
+                    }
+                }
+                flush(&mut run);
             }
             flush(&mut run);
         }

@@ -11,6 +11,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod bridge_readings;
+mod toll_readings;
+pub mod toll_plaza;
 pub mod bridge_survey;
 pub mod skyway_readings;
 pub mod parking_junctions;
@@ -589,6 +591,7 @@ impl City {
 
         let gs = s;
         movable_spans::add_to(&mut raw.roads);
+        toll_plaza::register_roads(&mut raw.roads);
         let roads = raw
             .roads
             .into_iter()

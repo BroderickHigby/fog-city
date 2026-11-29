@@ -102,6 +102,87 @@ pub(crate) fn portal_landing(streets: &StreetWorld, c: &Chain, e: usize) -> Opti
     steep.then_some(Rise { to: y, grade })
 }
 
+/// Use the actual road stations on open approaches and raised decks.
+pub(crate) fn exposed_openings(
+    sweeps: &[Option<Sweep>],
+    streets: &StreetWorld,
+    chains: &[Chain],
+    clear: [f64; 2],
+) -> RoadOpenings {
+    let mut spaces = RoadOpenings::default();
+    for (ei, e) in streets.plan.entries.iter().enumerate() {
+        let freeway = crate::freeway_clearance(&e.highway);
+        if e.structure_leg.is_some() || !freeway {
+            continue;
+        }
+        let g = &streets.geoms[ei];
+        let edge = |i: usize| {
+            [-e.half, e.half].map(|u| {
+                let [x, z] = g.stations[i].at(u);
+                [x, streets.o.cross_section_y(g.datums[i], u, e.half), z]
+            })
+        };
+        for (i, &drawn) in g.keep.iter().enumerate() {
+            if drawn {
+                spaces.add(ei as u32, edge(i), edge(i + 1), streets.o.road_lift, clear[usize::from(freeway)]);
+            }
+        }
+    }
+    for (chain, sweep) in chains.iter().zip(sweeps) {
+        let Some(sw) = sweep.as_ref().filter(|sw| sw.draw == Draw::Deck) else {
+            continue;
+        };
+        let above = clear[usize::from(crate::freeway_clearance(&chain.pieces[0].highway))];
+        for pair in sw.st.windows(2) {
+            let section = |st: &sweep::Station| [-st.half, st.half].map(|u| st.at(u, sw.top(st, u)));
+            spaces.add(chain.id, section(&pair[0]), section(&pair[1]), crate::section::EDGE_THICK_M, above);
+        }
+    }
+    spaces
+}
+
+/// Generic deck-over-tunnel opening clearance: whenever any built bridge deck
+/// passes over a tunnel portal or open-cut approach, register the bridge
+/// carriageway envelope so rising tunnel portal headwalls/parapets are clipped
+/// cleanly beneath the bridge slab rather than poking through its asphalt.
+pub(crate) fn deck_over_tunnel_openings(
+    sweeps: &[Option<Sweep>],
+    chains: &[Chain],
+    dims: &crate::section::Dims,
+) -> RoadOpenings {
+    let mut spaces = RoadOpenings::default();
+    let has_tunnels = sweeps.iter().any(|sw| sw.as_ref().is_some_and(|s| s.draw == Draw::Tunnel));
+    if !has_tunnels {
+        return spaces;
+    }
+    for (chain, sweep) in chains.iter().zip(sweeps) {
+        let Some(sw) = sweep.as_ref().filter(|sw| sw.draw == Draw::Deck) else {
+            continue;
+        };
+        let crosses_tunnel = chain.crossings.iter().any(|x| {
+            x.chain.and_then(|id| chains.get(id as usize)).is_some_and(|c| c.kind == ChainKind::Tunnel)
+        });
+        if !crosses_tunnel {
+            continue;
+        }
+        let above = if crate::freeway_clearance(&chain.pieces[0].highway) {
+            dims.clearance_freeway
+        } else {
+            dims.clearance_local
+        };
+        for pair in sw.st.windows(2) {
+            let section = |st: &sweep::Station| {
+                [-st.half, st.half].map(|u| {
+                    let u = sw.clamp_u(st, u);
+                    st.at(u, sw.top(st, u))
+                })
+            };
+            spaces.add(chain.id, section(&pair[0]), section(&pair[1]), crate::section::EDGE_THICK_M, above);
+        }
+    }
+    spaces
+}
+
 pub(crate) fn openings(
     sweeps: &[Option<Sweep>],
     streets: &StreetWorld,
@@ -282,19 +363,63 @@ pub(crate) fn clip_concrete(
                     m.indices.extend_from_slice(face);
                     continue;
                 };
-                for triangle in pieces {
-                    let k = m.positions.len() as u32;
-                    for v in triangle {
-                        m.positions.push(v.pos.map(|x| x as f32));
-                        m.normals.push(v.interpolate(ids.map(|i| m.normals[i])));
-                        m.colors.push(v.color(ids.map(|i| m.colors[i])));
-                        m.uv.push(v.interpolate(ids.map(|i| m.uv[i])));
-                        m.classes.push(class);
-                        m.eras.push(m.eras[ids[0]]);
-                    }
-                    m.indices.extend_from_slice(&[k, k + 1, k + 2]);
-                }
+                append_clipped(m, ids, class, pieces);
             }
         }
+    }
+}
+
+/// Trim concrete inside the finite clearance of the drawn roadway.
+pub(crate) fn clip_road_clearance(mesh: &mut StructureMesh, first: usize, roads: &RoadOpenings) {
+    if roads.is_empty() {
+        return;
+    }
+    let faces = &mesh.indices[first..];
+    if faces.is_empty() {
+        return;
+    }
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for &index in faces {
+        let p = mesh.positions[index as usize];
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    if !roads.intersects_bounds(lo, hi) {
+        return;
+    }
+    let faces = mesh.indices.split_off(first);
+    for face in faces.chunks_exact(3) {
+        let ids = [face[0], face[1], face[2]].map(|v| v as usize);
+        let class = mesh.classes[ids[0]];
+        if class == crate::StructureClass::Concrete as u8
+            && let Some(pieces) = roads.clip(ids.map(|i| mesh.positions[i]))
+        {
+            append_clipped(mesh, ids, class, pieces);
+        } else {
+            mesh.indices.extend_from_slice(face);
+        }
+    }
+}
+
+fn append_clipped(
+    m: &mut StructureMesh,
+    ids: [usize; 3],
+    class: u8,
+    pieces: Vec<[eo_street::road_openings::Vertex; 3]>,
+) {
+    for triangle in pieces {
+        let k = m.positions.len() as u32;
+        for v in triangle {
+            m.positions.push(v.pos.map(|x| x as f32));
+            m.normals.push(v.interpolate(ids.map(|i| m.normals[i])));
+            m.colors.push(v.color(ids.map(|i| m.colors[i])));
+            m.uv.push(v.interpolate(ids.map(|i| m.uv[i])));
+            m.classes.push(class);
+            m.eras.push(m.eras[ids[0]]);
+        }
+        m.indices.extend_from_slice(&[k, k + 1, k + 2]);
     }
 }

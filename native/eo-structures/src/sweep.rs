@@ -19,6 +19,22 @@ use crate::{Chain, ChainKind, EndKind};
 /// Stations are no further apart than this (`STATION_MAX_M`; the profile's own).
 const STEP_M: f64 = crate::STATION_MAX_M;
 
+/// Maximum position error when joining across a skipped pavement station.
+/// This is a mesh tolerance measured against the near deck, in world metres.
+const FAR_DECK_ERROR_M: f64 = 0.10;
+/// Coarse bridge solids can span two ordinary coarse steps where their section
+/// interpolates to the same tolerance as the pavement.
+const COARSE_DECK_STEP: usize = 8;
+
+/// Adaptive distant deck LOD alignment (`--distant-road-surfaces` / `--no-distant-road-surfaces`).
+pub(crate) fn distant_road_surfaces() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::args().any(|a| a == "--distant-road-surfaces")
+            && !std::env::args().any(|a| a == "--no-distant-road-surfaces")
+    })
+}
+
 /// Toward a shallower neighbour span the superstructure eases its depth over
 /// this length (at most a quarter of the span) on the deeper side of the
 /// bent, so the soffit never steps and never drops under the depth the
@@ -89,6 +105,8 @@ pub(crate) struct Station {
     pub tx: f64,
     pub tz: f64,
     pub slope: f64,
+    /// Cross-fall / superelevation slope (`dy / du`) in the sweep's frame.
+    pub bank: f64,
     /// Deck top at the centreline.
     pub y: f64,
     pub half: f64,
@@ -103,6 +121,8 @@ pub(crate) struct Station {
     pub crown: [f64; 2],
     /// Barriers stand on the +n and -n edges.
     pub barrier: [bool; 2],
+    /// Edges inside a merged or gore shared pavement (suppress exterior gutter wear).
+    pub merge_inside: [bool; 2],
     /// Wear the renderer reads: nearness to an expansion joint (0..1), a drain
     /// streak on the fascia below a drain inlet (0..1, +n and -n).
     pub joint: f64,
@@ -130,10 +150,17 @@ pub(crate) struct Sweep {
     pub st: Vec<Station>,
     /// Station indices each level of detail uses (near, far, coarse).
     pub levels: [Vec<usize>; 3],
+    /// Keep the near lateral columns at distant levels when the near section
+    /// cannot be drawn as a simple strip.
+    pub far_crossfall: bool,
     /// Each piece's section, and its carriageway tint.
     pub sections: Vec<Section>,
     pub asphalt: Vec<[u8; 3]>,
     pub east_pavement: bool,
+    pub gate_south_landing: bool,
+    /// True at `[start, end]` when this chain hands off directly between a
+    /// bridge deck and a tunnel bore at a shared portal threshold.
+    pub bridge_tunnel_handoff: [bool; 2],
     pub tint: [u8; 3],
     /// `StreetOptions` cross slope, gutter width and depth.
     pub cross: [f64; 3],
@@ -184,7 +211,8 @@ impl Sweep {
     /// surface where its fascia clips the section (so the two meet with no
     /// step: a linear warp from the far end of the drawn range).
     pub fn top(&self, st: &Station, u: f64) -> f64 {
-        let y = st.y + self.crown_at(st, u);
+        let surface = |u| st.y + self.crown_at(st, u) + st.bank * u;
+        let y = surface(u);
         let mut warp = 0.0;
         for k in 0..2 {
             if !st.meet[k].is_finite() {
@@ -196,14 +224,135 @@ impl Sweep {
                 continue;
             }
             let t = ((u - uf) / span).clamp(0.0, 1.0);
-            warp += (st.meet[k] - (st.y + self.crown_at(st, ub))) * t;
+            warp += (st.meet[k] - surface(ub)) * t;
         }
-        y + warp
+        let y = y + warp;
+        if self.gate_south_landing
+            && let Some((height, weight)) =
+                eo_data::bridge_survey::gate_south_landing([st.x + u * st.ox, st.z + u * st.oz])
+        {
+            return y + weight * (height - y);
+        }
+        y
     }
 
     /// `u` brought inside the drawn range of a station's deck top.
     pub fn clamp_u(&self, st: &Station, u: f64) -> f64 {
         u.clamp(st.clip[0], st.clip[1])
+    }
+
+    pub(crate) fn carriageway_row<'a>(&'a self, station: &'a Station) -> impl Iterator<Item = [f64; 3]> + 'a {
+        deck_offsets(station.half, self.cross[1]).map(move |u| {
+            let u = self.clamp_u(station, u);
+            station.at(u, self.top(station, u))
+        })
+    }
+
+    /// Keep the usual far station cadence on straight, even pavement, and
+    /// subdivide where a chord moves the drivable section or either edge.
+    pub(crate) fn align_far_stations(&self, nominal: &[usize]) -> Vec<usize> {
+        let mut retained = Vec::with_capacity(nominal.len());
+        let Some(&first) = nominal.first() else { return retained };
+        retained.push(first);
+        let mut pending = Vec::new();
+        for ends in nominal.windows(2) {
+            pending.push((ends[0], ends[1]));
+            while let Some((lo, hi)) = pending.pop() {
+                if let Some(at) = self.far_chord_break(lo, hi) {
+                    pending.extend([(at, hi), (lo, at)]);
+                } else {
+                    retained.push(hi);
+                }
+            }
+        }
+        retained
+    }
+
+    fn far_chord_break(&self, lo: usize, hi: usize) -> Option<usize> {
+        if hi <= lo + 1 {
+            return None;
+        }
+        let (a, b) = (&self.st[lo], &self.st[hi]);
+        let length = b.s - a.s;
+        let mut worst = (FAR_DECK_ERROR_M.powi(2), None);
+        for i in lo + 1..hi {
+            let row = &self.st[i];
+            let t = (row.s - a.s) / length;
+            let error_at = |before: f64, actual: f64, after: f64| {
+                actual - (before + (after - before) * t)
+            };
+            if row.barrier != a.barrier || row.barrier != b.barrier
+                || row.merge_inside != a.merge_inside || row.merge_inside != b.merge_inside
+            {
+                return Some(i);
+            }
+            if hi - lo > 4 {
+                let soffit_error = error_at(a.y - a.depth, row.y - row.depth, b.y - b.depth).abs();
+                let fill_error = row.fill && (0..3).any(|side| {
+                    error_at(a.ground[side], row.ground[side], b.ground[side]).abs() > FAR_DECK_ERROR_M
+                });
+                if soffit_error > FAR_DECK_ERROR_M || fill_error {
+                    return Some(i);
+                }
+            }
+            for ((before, actual), after) in self.carriageway_row(a).zip(self.carriageway_row(row)).zip(self.carriageway_row(b)) {
+                let error = (0..3).map(|d| error_at(before[d], actual[d], after[d]).powi(2)).sum::<f64>();
+                if error > worst.0 {
+                    worst = (error, Some(i));
+                }
+            }
+        }
+        worst.1
+    }
+
+    fn needs_far_crossfall(&self) -> bool {
+        self.gate_south_landing
+            || self.st.windows(2).any(|w| (w[0].bank - w[1].bank).abs() > 1e-6)
+            || self.st.iter().filter(|row| row.crown != [0.0; 2]).any(|row| {
+                let [lo, hi] = row.clip;
+                let y0 = self.top(row, lo);
+                let y1 = self.top(row, hi);
+                hi > lo && deck_offsets(row.half, self.cross[1]).any(|u| {
+                    let u = self.clamp_u(row, u);
+                    let linear = y0 + (y1 - y0) * (u - lo) / (hi - lo);
+                    (self.top(row, u) - linear).abs() > FAR_DECK_ERROR_M
+                })
+            })
+    }
+
+    /// Export contiguous transverse carriageway rows over `[start, end]` for
+    /// any built deck, ramp, or tunnel (generic for all structures).
+    pub(crate) fn traffic_ribbon(&self, start: f64, end: f64) -> Option<crate::DeckRibbon> {
+        let near = &self.levels[0];
+        if near.len() < 2 || end <= start {
+            return None;
+        }
+        let first = near.partition_point(|&row| self.st[row].s < start - 1e-5);
+        let last = near.partition_point(|&row| self.st[row].s <= end + 1e-5);
+        let rows = &near[first..last];
+        if rows.len() < 2 {
+            return None;
+        }
+        let mut runs: Vec<Vec<[f32; 3]>> = Vec::new();
+        let mut current: Vec<[f32; 3]> = Vec::new();
+        let mut columns = self.carriageway_row(&self.st[rows[0]]).count();
+        for &row in rows {
+            let st = &self.st[row];
+            let pts: Vec<[f32; 3]> = self.carriageway_row(st).map(|p| p.map(|v| v as f32)).collect();
+            if pts.len() != columns {
+                if current.len() >= 2 * columns {
+                    runs.push(std::mem::take(&mut current));
+                } else {
+                    current.clear();
+                }
+                columns = pts.len();
+            }
+            current.extend(pts);
+        }
+        if current.len() >= 2 * columns {
+            runs.push(current);
+        }
+        (!runs.is_empty() && columns >= 2).then_some(crate::DeckRibbon { columns, runs })
     }
 
     /// The station at `s` between stations (linear; the sweep is straight between them).
@@ -231,6 +380,7 @@ impl Sweep {
             tx: l(a.tx, b.tx),
             tz: l(a.tz, b.tz),
             slope: l(a.slope, b.slope),
+            bank: l(a.bank, b.bank),
             y: l(a.y, b.y),
             half: l(a.half, b.half),
             depth: l(a.depth, b.depth),
@@ -239,6 +389,7 @@ impl Sweep {
             fill: a.fill && b.fill,
             crown: [l(a.crown[0], b.crown[0]), l(a.crown[1], b.crown[1])],
             barrier: [a.barrier[0] && b.barrier[0], a.barrier[1] && b.barrier[1]],
+            merge_inside: [a.merge_inside[0] && b.merge_inside[0], a.merge_inside[1] && b.merge_inside[1]],
             joint: l(a.joint, b.joint),
             streak: [l(a.streak[0], b.streak[0]), l(a.streak[1], b.streak[1])],
             clip: [l(a.clip[0], b.clip[0]), l(a.clip[1], b.clip[1])],
@@ -250,7 +401,9 @@ impl Sweep {
 /// What the sweeps read besides the chain.
 pub(crate) struct Ctx<'a> {
     pub streets: &'a StreetWorld,
+    pub lower_roads: Option<&'a crate::freeway_openings::LowerRoadFootprint<'a>>,
     pub chains: &'a [Chain],
+    pub seams: &'a [[Option<crate::deck_seams::Section>; 2]],
     pub dims: &'a Dims,
     /// Class-model lane width of a way (`CaStandards::class_lane_width`; the
     /// city lane where the way is unknown).
@@ -275,12 +428,13 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
     let len = c.length();
     let o = &ctx.streets.o;
     let dims = ctx.dims;
+    let travel_colors = crate::section::travel_edge_colors();
     let sections: Vec<Section> = c
         .pieces
         .iter()
         .map(|p| {
             let seg = &ctx.streets.city.segments[p.segment];
-            section(seg, p, c.class, dims, (ctx.class_lane)(&p.way), ctx.scale)
+            section(seg, p, c.class, dims, (ctx.class_lane)(&p.way), ctx.scale, travel_colors)
         })
         .collect();
     let asphalt: Vec<[u8; 3]> = c
@@ -355,16 +509,6 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
     }
 
     // ---- per station ------------------------------------------------------------
-    let half_at = |s: f64| -> f64 {
-        let mut h = c.half_at(s);
-        for w in c.pieces.windows(2) {
-            if (w[0].half - w[1].half).abs() > 1e-6 && (s - w[0].s1).abs() < WIDTH_TAPER_M / 2.0 {
-                let t = (s - (w[0].s1 - WIDTH_TAPER_M / 2.0)) / WIDTH_TAPER_M;
-                h = w[0].half + (w[1].half - w[0].half) * t.clamp(0.0, 1.0);
-            }
-        }
-        h
-    };
     let depth_at = |s: f64| -> f64 {
         if c.depths.len() != c.bents.len() + 1 || draw != Draw::Deck {
             return 0.0;
@@ -385,7 +529,16 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
         }
         d
     };
-    // chains sharing each end's node (for the gore barriers).
+    // chains sharing each end's node (for the gore barriers and direct Bridge <-> Tunnel handoffs).
+    let bridge_tunnel_handoff: [bool; 2] = [0, 1].map(|e| {
+        c.ends[e].kind == EndKind::Shared
+            && ctx.chains.iter().any(|d| {
+                d.id != c.id
+                    && d.is_built()
+                    && crate::deck_seams::is_bridge_tunnel_pair(c, d)
+                    && d.ends.iter().any(|x| x.node == c.ends[e].node)
+            })
+    });
     let gore: [Vec<&Chain>; 2] = [0, 1].map(|e| {
         if c.ends[e].kind != EndKind::Shared {
             return vec![];
@@ -395,6 +548,7 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
             .filter(|d| d.id != c.id && d.is_built() && matches!(d.kind, ChainKind::Deck | ChainKind::Landmark | ChainKind::Below) && d.ends.iter().any(|x| x.node == c.ends[e].node))
             .collect()
     });
+    let shared_ramp_joints = crate::shared_ramp_joints::enabled();
     // the decks this one is solved to meet (stage A5): no barrier on either's
     // roadway anywhere along it, and the minor's deck top clipped at the
     // major's fascia (the major of the pair draws the shared surface).
@@ -413,10 +567,18 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
     let mut st: Vec<Station> = keys
         .iter()
         .map(|&(s, vertex)| {
-            let f = frame_at(&c.points, &c.cum, s, vertex);
+            let mut f = frame_at(&c.points, &c.cum, s, vertex);
+            if s == 0.0 || s == len {
+                if let Some(seam) = ctx.seams.get(c.id as usize).and_then(|s_ends| s_ends[usize::from(s == len)]) {
+                    f.nx = seam.nx;
+                    f.nz = seam.nz;
+                    f.miter = seam.miter;
+                }
+            }
             let (tx, tz) = (f.nz, -f.nx);
-            let half = half_at(s);
+            let half = c.paved_half_at(s);
             let y = c.y_at(s);
+            let bank = 0.0;
             let depth = depth_at(s);
             let edge = half + b;
             let g = |u: f64| ctx.streets.ground(f.x + f.nx * f.miter * u, f.z + f.nz * f.miter * u);
@@ -455,10 +617,24 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
                 }
             }
             let mut barrier = [draw == Draw::Deck; 2];
+            let joins_here = |d: &Chain, sd: f64, dy: f64| {
+                if shared_ramp_joints && d.level == c.level && !d.shares_end(c) {
+                    crate::shared_ramp_joints::within_merge_elevation_band(
+                        dy,
+                        half,
+                        d.paved_half_at(sd),
+                        o.cross_slope,
+                        o.gutter_depth,
+                    )
+                } else {
+                    true
+                }
+            };
             let on_roadway = |d: &Chain, u: f64| {
                 let p = [f.x + f.nx * f.miter * u, f.z + f.nz * f.miter * u];
                 let (sd, dist) = d.project(p[0], p[1]);
-                dist <= d.half_at(sd) + 0.25 && (d.y_at(sd) - y).abs() < GORE_DY_M
+                let dy = d.y_at(sd) - y;
+                dist <= d.paved_half_at(sd) + 0.25 && dy.abs() < GORE_DY_M && joins_here(d, sd, dy)
             };
             for (e, others) in gore.iter().enumerate() {
                 let d_end = if e == 0 { s } else { len - s };
@@ -476,13 +652,23 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
                     barrier[side] = false;
                 }
             }
+            let merge_inside = if draw == Draw::Deck {
+                [0, 1].map(|side| !barrier[side])
+            } else {
+                [false; 2]
+            };
             // the part of the deck top a major covers (to its fascia), and its surface at the cut.
             let (mut clip, mut meet) = ([-half, half], [f64::NAN; 2]);
             for d in &majors {
                 let fascia = |u: f64| -> Option<f64> {
                     let p = [f.x + f.nx * f.miter * u, f.z + f.nz * f.miter * u];
                     let (sd, dist) = d.project(p[0], p[1]);
-                    (sd > 1e-6 && sd < d.length() - 1e-6 && dist <= d.half_at(sd)).then(|| d.y_at(sd))
+                    if !(sd > 1e-6 && sd < d.length() - 1e-6 && dist <= d.paved_half_at(sd)) {
+                        return None;
+                    }
+                    let height = d.y_at(sd);
+                    let dy = height - y;
+                    joins_here(d, sd, dy).then_some(height)
                 };
                 const N: usize = 32;
                 let covered: Vec<bool> = (0..=N).map(|k| fascia(-half + 2.0 * half * k as f64 / N as f64).is_some()).collect();
@@ -533,6 +719,7 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
                 tx,
                 tz,
                 slope: c.slope_at(s),
+                bank,
                 y,
                 half,
                 depth,
@@ -541,6 +728,7 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
                 fill,
                 crown,
                 barrier,
+                merge_inside,
                 joint,
                 streak: [streak_v, 0.0],
                 clip,
@@ -548,6 +736,23 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
             }
         })
         .collect();
+    if let Some(lower_roads) = ctx.lower_roads.filter(|_| draw == Draw::Deck) {
+        // Keep both bounding intervals open whenever the transverse deck
+        // section overhangs a lower paved carriageway below the soffit.
+        let occupied: Vec<_> = st
+            .iter()
+            .map(|row| {
+                let edge = row.half + b;
+                let at = |u: f64| [row.x + row.ox * u, row.z + row.oz * u];
+                lower_roads.below(at(-edge), at(edge), row.y - row.depth - FILL_CLEAR_M)
+            })
+            .collect();
+        for (i, row) in st.iter_mut().enumerate() {
+            if occupied[i.saturating_sub(1)..=(i + 1).min(occupied.len() - 1)].contains(&true) {
+                row.fill = false;
+            }
+        }
+    }
     // (a drain inlet is at the +n barrier, the side of the column its
     // downspout runs down; the streak runs down that fascia.)
     // the abutment: where the superstructure leaves its fill, the station is
@@ -562,7 +767,7 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
             let t = if (mb - ma).abs() > 1e-12 { (-ma / (mb - ma)).clamp(0.0, 1.0) } else { 0.5 };
             let s = a.s + (bq.s - a.s) * t;
             if s > a.s + 1e-3 && s < bq.s - 1e-3 {
-                let tmp = Sweep { draw, st: vec![*a, *bq], levels: [vec![], vec![], vec![]], sections: vec![], asphalt: vec![], east_pavement: false, tint: [0; 3], cross: [0.0; 3], surfaces: [vec![], vec![]], ends: [EndKind::Free; 2], tunnel: None, era: 0 };
+                let tmp = Sweep { draw, st: vec![*a, *bq], levels: [vec![], vec![], vec![]], far_crossfall: false, sections: vec![], asphalt: vec![], east_pavement: false, gate_south_landing: false, bridge_tunnel_handoff: [false; 2], tint: [0; 3], cross: [0.0; 3], surfaces: [vec![], vec![]], ends: [EndKind::Free; 2], tunnel: None, era: 0 };
                 let mut p = tmp.lerp(s);
                 p.fill = a.fill;
                 out.push(p);
@@ -582,7 +787,10 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
     let paved = [c.ends[0].kind == EndKind::Paved, c.ends[1].kind == EndKind::Paved];
     let twins: Vec<&Chain> = ctx.chains.iter().filter(|d| d.id != c.id && d.kind == ChainKind::Tunnel && d.is_built() && d.heights.len() == d.stations.len()).collect();
     let island = ctx.dims.island.and_then(|dims| dims.section(c).map(|shape| (dims, shape)));
-    let tunnel = (draw == Draw::Tunnel).then(|| crate::tunnel::info(&st, ctx.streets, o.curb_face_height, paved, &twins, island));
+    let plaza_soffit = ctx.dims.plaza_soffit.filter(|_| c.pieces.iter().any(|p| p.way == "1525327158"));
+    let tunnel = (draw == Draw::Tunnel).then(|| {
+        crate::tunnel::info(&st, ctx.streets, o.curb_face_height, paved, bridge_tunnel_handoff, &twins, island, plaza_soffit)
+    });
     // ---- levels -------------------------------------------------------------------
     let n = st.len();
     let forced = |i: usize| -> bool {
@@ -595,11 +803,43 @@ pub(crate) fn sweep(ctx: &Ctx, c: &Chain, draw: Draw) -> Sweep {
         i == 0 || i + 1 == n || portal || (i > 0 && (st[i].s - st[i - 1].s).abs() < 1e-6) || (i + 1 < n && (st[i + 1].s - st[i].s).abs() < 1e-6) || c.bents.iter().any(|&b| (b - st[i].s).abs() < 1e-6)
     };
     let level = |every: usize| -> Vec<usize> { (0..n).filter(|&i| i % every == 0 || forced(i)).collect() };
-    let levels = [(0..n).collect(), level(2), level(4)];
+    let distant_surface = distant_road_surfaces();
+    let coarse_step = if distant_surface && matches!(draw, Draw::Deck | Draw::AtGrade) {
+        COARSE_DECK_STEP
+    } else {
+        4
+    };
+    let levels = [(0..n).collect(), level(2), level(coarse_step)];
     let ends = [c.ends[0].kind, c.ends[1].kind];
     let cross = [o.cross_slope, o.gutter_width, o.gutter_depth];
     let surfaces = [c.ends[0].surface.clone(), c.ends[1].surface.clone()];
     let era = crate::era_of(c, ctx.chains, ctx.scale) as u8;
     let east_pavement = crate::east_span_pavement() && crate::east_span::readings(c).is_some();
-    Sweep { draw, st, levels, sections, asphalt, east_pavement, tint: tint_of(c), cross, surfaces, ends, tunnel, era }
+    let gate_south_landing = draw == Draw::Deck
+        && eo_data::bridge_survey::gate_south_landing_enabled()
+        && c.pieces.iter().any(|piece| piece.way == "537838948");
+    let mut sweep = Sweep {
+        draw,
+        st,
+        levels,
+        far_crossfall: false,
+        sections,
+        asphalt,
+        east_pavement,
+        gate_south_landing,
+        bridge_tunnel_handoff,
+        tint: tint_of(c),
+        cross,
+        surfaces,
+        ends,
+        tunnel,
+        era,
+    };
+    if distant_surface {
+        sweep.far_crossfall = sweep.needs_far_crossfall();
+        for lod in 1..=2 {
+            sweep.levels[lod] = sweep.align_far_stations(&sweep.levels[lod]);
+        }
+    }
+    sweep
 }
