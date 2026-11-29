@@ -1593,6 +1593,9 @@ mod window {
             let format = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(caps.formats[0]);
             let mut config = surface.get_default_config(&ctx.adapter, size.width.max(1), size.height.max(1)).ok_or_else(|| anyhow!("surface unsupported by adapter"))?;
             config.format = format;
+            if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+                config.usage |= wgpu::TextureUsages::COPY_SRC;
+            }
             let plain = format.remove_srgb_suffix();
             if plain != format {
                 config.view_formats = vec![plain];
@@ -1842,6 +1845,7 @@ mod window {
                     let input = std::mem::take(&mut self.ui_input);
                     ui_event = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
                     self.ui_input.mouse = input.mouse;
+                    ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                     ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
                     ui_cues = ui.take_cues();
                     if ui_event == Some(eo_ui::Event::SettingsChanged) {
@@ -1876,8 +1880,14 @@ mod window {
                 ui.set_screen(eo_ui::Screen::Hud);
                 ui.photo = Some(ph.panel(aspect));
                 ui.set_time(self.process_start.elapsed().as_secs_f64());
+                let ui_view = if use_plain {
+                    surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                } else {
+                    surf.texture.create_view(&Default::default())
+                };
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
-                ui.draw(&g.ctx.device, &mut enc, &tv, g.config.format, None);
+                ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
+                ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             }
             let mut audio_in = crate::audio::FrameIn::player(&view, dt, &self.player, &self.cw, &mut g.agents, &g.renderer, &self.world.elevation);
             if self.paused {

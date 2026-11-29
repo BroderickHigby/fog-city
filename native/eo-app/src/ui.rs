@@ -951,7 +951,7 @@ fn offscreen(ctx: &GpuContext, w: u32, h: u32) -> Offscreen {
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
     });
     let srgb = color.create_view(&Default::default());
@@ -1092,9 +1092,10 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let (cw, ch) = (args.width.max(320), args.height.max(240));
     let off = offscreen(&ctx, cw, ch);
-    let want_hud = list.iter().any(|s| s.starts_with("hud") || s.starts_with("photo"));
-    // The world (for the street under the HUD) or just the city data (menus).
-    let mut street = if want_hud { Some(Street::new(&ctx, args, cw, ch, process_start)?) } else { None };
+    let want_3d = list.iter().any(|s| s.starts_with("hud") || s.starts_with("photo") || s.starts_with("pause") || s == "map");
+    // The world (for the 3D city behind HUD, Photo, and frosted-glass Pause/Map) or just the city data.
+    let mut street = if want_3d { Some(Street::new(&ctx, args, cw, ch, process_start)?) } else { None };
+    let mut street_settled = false;
     let paths = eo_data::DataPaths::discover()?;
     let city_own;
     let city: &eo_data::City = match &street {
@@ -1108,19 +1109,25 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     // Captures never touch the player's settings file.
     let mut ui = make_ui(&ctx, city, land.as_ref(), &paths.repo_root, None, args.structures.is_some_and(|o| o.tunnels));
     let heading = street.as_ref().map(|s| yaw_of(s.heading)).unwrap_or(1.2);
-    ui.hud = demo_hud(crate::bench::spawn(), heading);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     for name in list {
         let t0 = 100.0;
         ui.set_time(t0);
+        ui.hud = demo_hud(crate::bench::spawn(), heading);
         ui.settings = eo_ui::settings::Settings::default(); // every screen at the defaults
         ui.play_defaults = false;
         ui.capture_startup();
         ui.set_settings_category(eo_ui::SettingsCategory::Quality);
+        ui.clear_backdrop();
         match name.as_str() {
             "title" => {
                 ui.set_screen(Screen::Title);
                 ui.set_title_view(TitleView::Main);
+                ui.set_screen_age(3.2);
+            }
+            "title-exit" => {
+                ui.set_screen(Screen::Title);
+                ui.set_title_view(TitleView::Exit);
                 ui.set_screen_age(3.2);
             }
             "loading" => {
@@ -1165,13 +1172,22 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_scroll(0.0);
                 ui.set_screen_age(3.2);
             }
-            "pause-settings" | "pause-settings-lighting" | "pause-settings-world" | "pause-settings-experimental" => {
+            "pause-settings"
+            | "pause-settings-lighting"
+            | "pause-settings-world"
+            | "pause-settings-nature"
+            | "pause-settings-life"
+            | "pause-settings-audio"
+            | "pause-settings-experimental" => {
                 let cat = match name.as_str() {
                     "pause-settings-lighting" => {
                         ui.settings.apply_feature_preset("hyper");
                         eo_ui::SettingsCategory::Lighting
                     }
                     "pause-settings-world" => eo_ui::SettingsCategory::World,
+                    "pause-settings-nature" => eo_ui::SettingsCategory::Nature,
+                    "pause-settings-life" => eo_ui::SettingsCategory::Life,
+                    "pause-settings-audio" => eo_ui::SettingsCategory::AudioInput,
                     "pause-settings-experimental" => eo_ui::SettingsCategory::Experimental,
                     _ => eo_ui::SettingsCategory::Quality,
                 };
@@ -1187,15 +1203,36 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_pause_map_view(None);
                 ui.set_screen_age(1.0);
             }
+            "pause-journal" | "pause-inventory" | "pause-garage" | "pause-quit" => {
+                let tab = match name.as_str() {
+                    "pause-journal" => PauseTab::Journal,
+                    "pause-inventory" => PauseTab::Inventory,
+                    "pause-garage" => PauseTab::Garage,
+                    _ => PauseTab::Quit,
+                };
+                ui.set_screen(Screen::Pause);
+                ui.set_pause_tab(tab);
+                ui.set_screen_age(1.0);
+            }
             "map" => {
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
                 ui.set_pause_map_view(Some((crate::bench::spawn()[0], crate::bench::spawn()[1], eo_ui::theme::pause::LOCATE_SCALE)));
                 ui.set_screen_age(1.0);
             }
-            "hud" | "hud-drive" => {
+            "hud" | "hud-drive" | "hud-prompt" => {
                 ui.set_screen(Screen::Hud);
-                ui.hud.mode = if name == "hud-drive" { HudMode::Drive { speed_kph: 42.0 } } else { HudMode::OnFoot };
+                if name == "hud-drive" {
+                    ui.hud.mode = HudMode::Drive { speed_kph: 68.0 };
+                } else if name == "hud-prompt" {
+                    ui.hud.mode = HudMode::OnFoot;
+                    ui.hud.health = 0.82;
+                    ui.hud.armour = 0.65;
+                    ui.hud.wanted = 2;
+                    ui.hud.prompt = Some(("E".into(), "Enter vehicle".into()));
+                } else {
+                    ui.hud.mode = HudMode::OnFoot;
+                }
                 ui.set_screen_age(0.0);
             }
             "photo" | "photo-look" => {
@@ -1203,12 +1240,13 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.hud.mode = HudMode::OnFoot;
                 ui.set_screen_age(0.0);
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, loading, pause, settings, settings-hyper, settings-max, settings-lighting, settings-world, settings-nature, settings-life, settings-audio, settings-experimental, pause-settings, pause-settings-lighting, pause-settings-world, pause-settings-experimental, hud, hud-drive, map, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-journal, pause-inventory, pause-garage, pause-quit, settings, settings-hyper, settings-max, settings-lighting, settings-world, settings-nature, settings-life, settings-audio, settings-experimental, pause-settings, pause-settings-lighting, pause-settings-world, pause-settings-nature, pause-settings-life, pause-settings-audio, pause-settings-experimental, hud, hud-drive, hud-prompt, map, photo, photo-look, all)"),
         }
         let age_t0 = t0;
         ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
-        if name.starts_with("hud") || name.starts_with("photo") {
+        let needs_3d = name.starts_with("hud") || name.starts_with("photo") || name.starts_with("pause") || name == "map";
+        if needs_3d {
             let s = street.as_mut().unwrap();
             let mut cam = s.camera(0.0, 0.0, args.far, cw as f32 / ch as f32);
             // photo mode: a 50 mm lens looking down the street at f/2.8, focused 12 m out; the
@@ -1237,8 +1275,13 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 s.renderer.photo_mode.set(Some(eo_render::photo_mode::PhotoParams { accumulate: eo_render::photo_mode::SHOT_FRAMES, animate_grain: false, ..m.params() }));
                 ui.photo = Some(m.panel(cw as f64 / ch as f64));
             }
-            settle(&ctx, &s.renderer, &s.world, &mut s.models, &cam, 600.0)?;
-            s.settle_props(&ctx, cam.eye, 600.0)?;
+            if !street_settled || photo.is_some() {
+                settle(&ctx, &s.renderer, &s.world, &mut s.models, &cam, 600.0)?;
+                s.settle_props(&ctx, cam.eye, 600.0)?;
+                if photo.is_none() {
+                    street_settled = true;
+                }
+            }
             for _ in 0..if photo.is_some() { 64 } else { 2 } {
                 s.renderer.update(&ctx.queue, &cam);
                 let mut e = ctx.device.create_command_encoder(&Default::default());
@@ -1247,8 +1290,12 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             }
             s.renderer.photo_mode.set(None);
             // Show the HUD a moment after it changed (chips and the objective are up).
-            ui.set_time(age_t0 + 0.6);
+            let t_draw = if name.starts_with("hud") || name.starts_with("photo") { age_t0 + 0.6 } else { age_t0 + 3.0 / 60.0 };
+            ui.set_time(t_draw);
             ui.prepare(&ctx.device, &ctx.queue, &mut enc, cw, ch, &Input::default());
+            if ui.needs_backdrop_blur() {
+                ui.update_backdrop_from_texture(&ctx.device, &ctx.queue, &mut enc, &off.color, Some(&off.unorm));
+            }
         } else {
             clear(&mut enc, &off.unorm);
             ui.set_time(age_t0 + 3.0 / 60.0);
@@ -1629,6 +1676,9 @@ mod window {
             let format = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(caps.formats[0]);
             let mut config = surface.get_default_config(&ctx.adapter, size.width.max(1), size.height.max(1)).ok_or_else(|| anyhow!("surface unsupported"))?;
             config.format = format;
+            if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+                config.usage |= wgpu::TextureUsages::COPY_SRC;
+            }
             // The UI blends on the stored sRGB values through a non-sRGB view when the surface allows one.
             let plain = format.remove_srgb_suffix();
             if plain != format {
@@ -1728,7 +1778,7 @@ mod window {
             };
             let ui_format = if g.config.view_formats.contains(&plain_format) { plain_format } else { g.config.format };
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
-            if matches!(g.ui.screen, Screen::Hud | Screen::Loading) {
+            if matches!(g.ui.screen, Screen::Hud | Screen::Loading | Screen::Pause) {
                 g.models.set_camera(self.cam.eye);
                 let _ = g.models.pump(&g.ctx, &g.renderer, &self.world, self.cam.eye);
                 g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, self.cam.eye, None, dt as f64);
@@ -1738,6 +1788,9 @@ mod window {
             g.ui.set_time(self.clock.elapsed().as_secs_f64());
             let input = std::mem::take(&mut self.input);
             let event = g.ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
+            if g.ui.needs_backdrop_blur() && matches!(g.ui.screen, Screen::Pause | Screen::Hud) {
+                g.ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &frame.texture, None);
+            }
             g.ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             if event == Some(Event::SettingsChanged) {
                 g.audio.set_volume(&g.ui.settings); // audio
