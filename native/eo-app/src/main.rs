@@ -681,17 +681,22 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-traffic-incidents" => crate::agents::set_traffic_incidents(false),
             "--traffic-emergencies" => crate::agents::set_traffic_emergencies(true),
             "--no-traffic-emergencies" => crate::agents::set_traffic_emergencies(false),
-            "--no-injury-fx" => crate::agents::set_injury_fx(false),
             // the cars' panels cooked taut (the paint's normals filtered) and their badges as pressed chrome emblems (eo-agents `filter_panel_normals`, agents_draw.wgsl `ag_car_badge`; off by default; needs --car-materials).
             "--car-panels" => eo_render::agents::set_car_panels(true),
             "--no-car-panels" => eo_render::agents::set_car_panels(false),
-            // Phase 4A (`--structure-weather`, `--car-signals`, `--no-injury-fx`; all opt-in, off by default on medium/high/hyper).
+            // Phase 4A (`--structure-weather`, `--car-signals`, `--injury-fx`/`--no-injury-fx`; opt-in, off by default on medium/high/hyper).
             "--structure-weather" => a.look.structure_weather = true,
             "--no-structure-weather" => a.look.structure_weather = false,
             "--car-signals" => a.look.car_signals = true,
             "--no-car-signals" => a.look.car_signals = false,
-            "--injury-fx" => a.look.injury_fx = true,
-            "--no-injury-fx" => a.look.injury_fx = false,
+            "--injury-fx" => {
+                crate::agents::set_injury_fx(true);
+                a.look.injury_fx = true;
+            }
+            "--no-injury-fx" => {
+                crate::agents::set_injury_fx(false);
+                a.look.injury_fx = false;
+            }
             "--night-photometry" => a.look.sky.night_photometry = true,
             "--no-night-photometry" => a.look.sky.night_photometry = false,
             "--lamp-bounce" => a.look.sky.lamp_bounce = true,
@@ -893,7 +898,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-furniture-models" => eo_render::props_lib2::furniture_models::set_enabled(false), // missing-GLB furniture as boxes, as before
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks (eo-landmarks access.rs)
             "--street-pbr" | "--no-street-pbr" => {} // read where the shader features are chosen (`street_pbr`)
-            "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare" | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--streetscape-look" | "--no-streetscape-look" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {} // read where the shader features are chosen (`street_wear`, `street_glare`, ...)
+            "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare" | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--streetscape" | "--no-streetscape" | "--streetscape-look" | "--no-streetscape-look" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {} // read where the street world / shader features are chosen (`streetscape`, `streetscape_look`, ...)
             "--quay-fill" | "--no-quay-fill" => {} // read where the landmarks are composed (`quay_fill`)
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
@@ -1120,6 +1125,13 @@ pub fn road_wear() -> bool {
 /// `--no-pavement-age` wins.
 pub fn pavement_age() -> bool {
     last_switch("pavement-age").unwrap_or(false)
+}
+
+/// `--streetscape`: opt-in worldwide `eo-streetscape` layout & semantic tile
+/// pass (propagated to `StreetOptions::streetscape` and `TileMesh::semantics`).
+/// Off by default; the last of it and `--no-streetscape` wins.
+pub fn streetscape() -> bool {
+    last_switch("streetscape").unwrap_or(false)
 }
 
 /// `--streetscape-look`: layout-driven street & sidewalk PBR/weathering
@@ -2218,9 +2230,10 @@ fn main() -> Result<()> {
     eo_street::options::set_tapers(street_tapers());
     // (`--bikeways`) the same, for the kerbside bike lanes as the city's network builds them.
     eo_street::options::set_bikeways(bikeways());
-    // (`--survey-parking`, `--midblock-crossings`) the same, for the city's parking and mid-block crossings.
+    // (`--survey-parking`, `--midblock-crossings`, `--streetscape`) the same, for the city's parking, mid-block crossings, and worldwide streetscape engine.
     eo_street::options::set_survey_parking(last_switch("survey-parking").unwrap_or(false));
     eo_street::options::set_midblock(last_switch("midblock-crossings").unwrap_or(false));
+    eo_street::options::set_streetscape(streetscape());
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {

@@ -81,10 +81,14 @@ struct PlayGlobals {
     bikeways: Option<bool>,
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
+    streetscape: Option<bool>,
     rocketbox_motions: Option<bool>,
     palm_detail: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
+    traffic_incidents: Option<bool>,
+    traffic_emergencies: Option<bool>,
+    injury_fx: Option<bool>,
     crowd: Option<bool>,
     people_groups: Option<bool>,
     people_crosswalks: Option<bool>,
@@ -120,10 +124,14 @@ impl PlayGlobals {
         if let Some(v) = self.bikeways { eo_street::options::set_bikeways(v); }
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
+        if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
         if let Some(v) = self.rocketbox_motions { eo_agents::motion::set_enabled(v); }
         if let Some(v) = self.palm_detail { eo_landmarks::features::set_palm_detail(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
+        if let Some(v) = self.traffic_incidents { crate::agents::set_traffic_incidents(v); }
+        if let Some(v) = self.traffic_emergencies { crate::agents::set_traffic_emergencies(v); }
+        if let Some(v) = self.injury_fx { crate::agents::set_injury_fx(v); }
         if let Some(v) = self.crowd { crate::agents::CROWD.store(v, Relaxed); }
         if let Some(v) = self.people_groups { crate::agents::PEOPLE_GROUPS.store(v, Relaxed); }
         if let Some(v) = self.people_crosswalks { crate::agents::PEOPLE_CROSSWALKS.store(v, Relaxed); }
@@ -500,14 +508,26 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-car-finish" => a.look.car_finish = 0,
             "--car-density" => g.car_density = Some(true),
             "--no-car-density" => g.car_density = Some(false),
+            "--traffic-incidents" => g.traffic_incidents = Some(true),
+            "--no-traffic-incidents" => g.traffic_incidents = Some(false),
+            "--traffic-emergencies" => g.traffic_emergencies = Some(true),
+            "--no-traffic-emergencies" => g.traffic_emergencies = Some(false),
             "--car-panels" => g.car_panels = Some(true),
             "--no-car-panels" => g.car_panels = Some(false),
+            "--streetscape" => g.streetscape = Some(true),
+            "--no-streetscape" => g.streetscape = Some(false),
             "--structure-weather" => a.look.structure_weather = true,
             "--no-structure-weather" => a.look.structure_weather = false,
             "--car-signals" => a.look.car_signals = true,
             "--no-car-signals" => a.look.car_signals = false,
-            "--injury-fx" => a.look.injury_fx = true,
-            "--no-injury-fx" => a.look.injury_fx = false,
+            "--injury-fx" => {
+                a.look.injury_fx = true;
+                g.injury_fx = Some(true);
+            }
+            "--no-injury-fx" => {
+                a.look.injury_fx = false;
+                g.injury_fx = Some(false);
+            }
             "--night-photometry" | "--no-night-photometry" => a.look.sky.night_photometry = s == "--night-photometry",
             "--lamp-bounce" | "--no-lamp-bounce" => a.look.sky.lamp_bounce = s == "--lamp-bounce",
             "--urban-sky" | "--no-urban-sky" => a.look.sky.urban_sky = s == "--urban-sky",
@@ -3230,10 +3250,27 @@ mod play_defaults_tests {
         assert_eq!((a.look.car_materials, a.look.car_contact, a.look.car_reflections, a.look.car_finish), (1, 1, 1, 1));
         assert_eq!((a.look.car_lamps, a.look.car_wet), (0, 0), "car-lamps/car-wet remain opt-in for Apple Metal compiler safety");
         assert!(!a.look.structure_weather && !a.look.car_signals && a.look.injury_fx, "Phase 4A switches remain opt-in with injury_fx enabled by default");
-        let (a_on, _, _) = parse_full(&raw(&["--play", "--streetscape-look", "--structure-weather", "--car-signals", "--no-injury-fx"])).unwrap();
+        assert_eq!(g.streetscape, None, "--streetscape remains opt-in");
+        assert_eq!(g.traffic_incidents, None, "--traffic-incidents remains opt-in");
+        assert_eq!(g.traffic_emergencies, None, "--traffic-emergencies remains opt-in");
+        assert_eq!(g.injury_fx, None);
+        let (a_on, _, g_on) = parse_full(&raw(&["--play", "--streetscape", "--streetscape-look", "--structure-weather", "--car-signals", "--traffic-incidents", "--traffic-emergencies", "--no-injury-fx"])).unwrap();
         assert!(a_on.look.structure_weather && a_on.look.car_signals && !a_on.look.injury_fx);
-        let (a_off, _, _) = parse_full(&raw(&["--play", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--no-injury-fx", "--injury-fx"])).unwrap();
+        assert_eq!(g_on.streetscape, Some(true));
+        assert_eq!(g_on.traffic_incidents, Some(true));
+        assert_eq!(g_on.traffic_emergencies, Some(true));
+        assert_eq!(g_on.injury_fx, Some(false), "--no-injury-fx must update both Track 1 agents and Track 4 look");
+        let (a_off, _, g_off) = parse_full(&raw(&["--play", "--streetscape", "--no-streetscape", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--traffic-incidents", "--no-traffic-incidents", "--traffic-emergencies", "--no-traffic-emergencies", "--no-injury-fx", "--injury-fx"])).unwrap();
         assert!(!a_off.look.structure_weather && !a_off.look.car_signals && a_off.look.injury_fx);
+        assert_eq!(g_off.streetscape, Some(false));
+        assert_eq!(g_off.traffic_incidents, Some(false));
+        assert_eq!(g_off.traffic_emergencies, Some(false));
+        assert_eq!(g_off.injury_fx, Some(true), "--injury-fx must re-enable both Track 1 agents and Track 4 look");
+        // Verify main.rs parse_args_from unifies --no-injury-fx / --injury-fx across agents and look.
+        let main_off = crate::parse_args_from(&raw(&["--no-injury-fx"])).unwrap();
+        assert!(!main_off.look.injury_fx && !crate::agents::injury_fx());
+        let main_on = crate::parse_args_from(&raw(&["--injury-fx"])).unwrap();
+        assert!(main_on.look.injury_fx && crate::agents::injury_fx());
         assert!(a.look.sky.night_photometry && a.look.sky.lamp_bounce && a.look.sky.urban_sky && a.look.sky.office_floors && a.look.sky.luminaires && a.props2.luminaires);
         assert_ne!(a.look.nature & eo_render::look::NATURE_FOLIAGE, 0);
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_ALBEDO, 0);
