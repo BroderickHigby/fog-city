@@ -275,6 +275,19 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
         var cursor = 0u;
         for (var j = 0u; j < meshes; j = j + 1u) {
             let n = pr_wg_count(v, j, meshes);
+// lp:on+
+            // (`--leaf-pbr`) a routed mesh's alpha-tested part in a camera view keeps the slot of
+            // its own index, past the compacted list's (props.rs draws that range in the leaf pipeline)
+            if (cut && pr_lp_view(v) && j >= PR_LP_FIRST) {
+                let lp = pr_meshes[j];
+                if (n > 0u && lp.cut_count > 0u) {
+                    pr_write_cmd(k * meshes + j, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
+                } else {
+                    pr_write_cmd(k * meshes + j, 0u, 0u, 0u, 0, 0u);
+                }
+                continue;
+            }
+// lp:end
             if (n > 0u) {
                 let mesh = pr_meshes[j];
                 let count = select(mesh.count, mesh.cut_count, cut);
@@ -294,7 +307,12 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             continue;
         }
         let start = pr_wg_tail[list];
+// lp:off+
         for (var j = start + t; j < meshes; j = j + 256u) {
+// lp:on+
+        let end = select(meshes, PR_LP_FIRST, (list & 1u) == 1u && pr_lp_view(list / 2u));
+        for (var j = start + t; j < end; j = j + 256u) {
+// lp:end
             pr_write_cmd(list * meshes + j, 0u, 0u, 0u, 0, 0u);
         }
     }
