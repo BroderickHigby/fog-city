@@ -549,8 +549,8 @@ impl Switches {
                     "--no-skyline-bounce" => (eo_render::look::AAA_BOUNCE, false),
                     "--skyline-aerial" => (eo_render::look::AAA_AERIAL, true),
                     "--no-skyline-aerial" => (eo_render::look::AAA_AERIAL, false),
-                    // (the leaves' tint, sky wrap and palette were part of the detail's blocks: with it, as before)
-                    "--skyline-detail" => (eo_render::look::AAA_DETAIL | eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP | eo_render::look::AAA_LEAF_PALETTE, true),
+                    // (the leaves' tint and sky wrap were part of the detail's blocks: with it, as before; the palette is its own, off by default)
+                    "--skyline-detail" => (eo_render::look::AAA_DETAIL | eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP, true),
                     "--no-skyline-detail" => (eo_render::look::AAA_DETAIL, false),
                     "--skyline-field" => (eo_render::look::AAA_SKYLINE_FIELD, true),
                     _ => (eo_render::look::AAA_SKYLINE_FIELD, false),
@@ -1455,8 +1455,9 @@ mod tests {
             (&["--quality", "high", "--no-shade-fill"], AAA_ALL & !eo_render::look::AAA_SHADE_FILL),
             (&["--no-night-indigo", "--quality", "hyper"], AAA_ALL & !eo_render::look::AAA_NIGHT_INDIGO),
             (&["--quality", "high", "--no-leaf-tint", "--no-leaf-sky-wrap"], AAA_ALL & !(eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP)),
-            (&["--skyline-detail"], AAA_DETAIL | eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP | eo_render::look::AAA_LEAF_PALETTE),
-            (&["--quality", "high", "--no-leaf-palette"], AAA_ALL & !eo_render::look::AAA_LEAF_PALETTE),
+            (&["--skyline-detail"], AAA_DETAIL | eo_render::look::AAA_LEAF_TINT | eo_render::look::AAA_LEAF_SKY_WRAP),
+            (&["--quality", "high", "--leaf-palette"], AAA_ALL | eo_render::look::AAA_LEAF_PALETTE),
+            (&["--quality", "high", "--leaf-palette", "--no-leaf-palette"], AAA_ALL),
             (&["--skyline-brdf", "--no-shade-fill"], AAA_BRDF | eo_render::look::AAA_NIGHT_INDIGO),
         ] {
             let a = parse(line);

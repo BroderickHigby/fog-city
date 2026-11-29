@@ -433,9 +433,10 @@ pub const AAA_LEAF_SKY_WRAP: u32 = 512;
 /// cooked colour under the measured chroma (`--crown-light`). Measured on the
 /// Sacramento St card: near-leaf albedo luminance 0.069 under it, the bottom of a
 /// leaf's measured range, and the sunlit leaves 0.20 of the sky against 0.28 in
-/// 32 SF photos. Its own bit as `AAA_LEAF_TINT`; in `AAA_ALL`, so a tier's frame is unchanged.
+/// 32 SF photos. Off in every tier since 2026-11-29 (not in `AAA_ALL`: the owner's
+/// measured look by default); `--leaf-palette` draws it again.
 pub const AAA_LEAF_PALETTE: u32 = 1024;
-pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_SHADE_FILL | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP | AAA_LEAF_PALETTE;
+pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_SHADE_FILL | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
 
 /// `--foliage-light`: leaves and palm fronds pass light through (props_draw.wgsl
 /// `pr_foliage`, hlod_trees.wgsl `ft_foliage`).
