@@ -116,6 +116,22 @@ mod tests {
     }
 
     #[test]
+    fn drip_grime_composes_with_the_patina_and_the_weather() {
+        // (`--drip-grime`) facade.rs writes FP_DRIP_GRIME from the command line (off under the test
+        // harness): the city shader holds the branch behind the constant, and parses with it on
+        let f = look::ShaderFeatures { facade_patina: true, facade_weather: true, grime: true, lx_bits: u32::MAX, cinematic: true, ..look::ShaderFeatures::NONE };
+        look::with_shader_features(f, || {
+            let src = look::city_shader_source();
+            assert_eq!(src.matches("const FP_DRIP_GRIME: bool = false;").count(), 1, "off by default, one constant");
+            assert!(src.contains("grime = FP_GRIME_MEAN;"), "the field's mean behind the constant");
+            assert!(src.contains("if (FP_DRIP_GRIME && SF_FACADE_PATINA && fw_on()) {"), "set only on a kit wall whose run-off is drawn");
+            let on = src.replacen("const FP_DRIP_GRIME: bool = false;", "const FP_DRIP_GRIME: bool = true;", 1);
+            parse("city, drip grime", &on);
+            parse("city, drip grime, far layer", &look::city_shader_source_far().replacen("const FP_DRIP_GRIME: bool = false;", "const FP_DRIP_GRIME: bool = true;", 1));
+        });
+    }
+
+    #[test]
     fn options_are_off_by_default_and_each_sets_its_own_bit() {
         assert_eq!(LightingOptions::default(), LightingOptions::OFF);
         assert_eq!(look::LookOptions::default().lighting, LightingOptions::OFF);
