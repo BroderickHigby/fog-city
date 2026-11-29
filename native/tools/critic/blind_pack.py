@@ -177,8 +177,8 @@ For every set, fill in `form.json` in this folder:
    4 high-end production, 5 indistinguishable from a real photograph.
    Score the image you picked as the photograph too. `null` only where the
    item says so.
-3. `earned`: for any score of 4 or 5, name the visible feature that earns it
-   (image label, then item).
+3. `earned`: for any score of 4 or 5, name the visible feature that earns it,
+   under the image label, then the item: `{{"X": {{"crown_form": "..."}}}}`.
 4. `defects`: every defect you can see, one entry each: the image label, the
    region of a 3 x 3 grid (`r1c1` top left to `r3c3` bottom right), an item
    from the list below (or `other`) as `tag`, and the visible evidence.
@@ -311,6 +311,16 @@ def audit(folder):
     return problems
 
 
+
+def earned_for(earned, lab):
+    """A form's `earned` reasons for image `lab`: {"X": {item: why}}, or flat {"X.item": why} as some critics write it."""
+    earned = earned or {}
+    out = dict(earned.get(lab) or {}) if isinstance(earned.get(lab), dict) else {}
+    for k, v in earned.items():
+        if isinstance(k, str) and k.startswith(lab + ".") and k[len(lab) + 1:] not in out:
+            out[k[len(lab) + 1:]] = v
+    return out
+
 def validate_form(form, key_c):
     """Problems with one filled form (empty: complete)."""
     problems = []
@@ -332,7 +342,7 @@ def validate_form(form, key_c):
                     continue
                 if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 5:
                     problems.append(f"set {ks['set'][:8]} {lab}.{k}: {v!r} is not an integer 0-5")
-                elif v >= 4 and not str(((s.get("earned") or {}).get(lab) or {}).get(k) or "").strip():
+                elif v >= 4 and not str(earned_for(s.get("earned"), lab).get(k) or "").strip():
                     problems.append(f"set {ks['set'][:8]} {lab}.{k} = {v} names no feature that earns it")
         for d in s.get("defects") or []:
             if d.get("image") not in LABELS or d.get("region") not in REGIONS or not str(d.get("evidence") or "").strip():

@@ -129,7 +129,7 @@ def reveal(rd):
                 rows.append({"critic": cid, "persona": kc["persona_id"], "set": ks["set"], "card": ks["card"], "sentinel_set": ks["sentinel_set"],
                              "label": lab, "role": r["role"], "scores": sc, "overall": overall(sc),
                              "picked": s["photo_pick"] == lab, "photo_label": photo_label, "confidence": s["photo_confidence"],
-                             "defects": [d for d in s.get("defects") or [] if d.get("image") == lab], "earned": (s.get("earned") or {}).get(lab) or {},
+                             "defects": [d for d in s.get("defects") or [] if d.get("image") == lab], "earned": bp.earned_for(s.get("earned"), lab),
                              "source": r.get("source"), "size": r.get("size"), "aspect_crop_box": r.get("aspect_crop_box")})
     return key, locks, rows
 

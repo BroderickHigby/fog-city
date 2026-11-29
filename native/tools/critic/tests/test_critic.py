@@ -676,6 +676,15 @@ class BlindTests(TempDirs):
         self.assertIn("![after2]", text)
 
 
+class EarnedTests(unittest.TestCase):
+    def test_flat_and_nested_reasons(self):
+        e = {"X": {"crown_form": "dense lobes"}, "Y.stability": "no shimmer", "Y.crown_form": "", "Z": "not a dict"}
+        self.assertEqual(blind_pack.earned_for(e, "X"), {"crown_form": "dense lobes"})
+        self.assertEqual(blind_pack.earned_for(e, "Y"), {"stability": "no shimmer", "crown_form": ""})
+        self.assertEqual(blind_pack.earned_for(e, "Z"), {})
+        self.assertEqual(blind_pack.earned_for(None, "X"), {})
+
+
 class AgreementTests(unittest.TestCase):
     # Krippendorff (2011), "Computing Krippendorff's Alpha-Reliability": 4 observers, 12 units, missing data
     DATA = [
