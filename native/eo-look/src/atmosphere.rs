@@ -219,6 +219,9 @@ const MS_N: usize = 16;
 pub struct Tables {
     pub atm: Atmosphere,
     pub density: f64,
+    /// (`--sky-ground-light`) the albedo of the ground under the air, whose reflected
+    /// sunlight the multiple scattering takes (`integrate_ms`); 0 leaves it out.
+    pub ground: Rgb,
     trans: Vec<Rgb>,
     ms: Vec<Rgb>,
 }
@@ -239,7 +242,13 @@ fn v_of(mu: f64) -> f64 {
 
 impl Tables {
     pub fn new(atm: Atmosphere, density: f64) -> Self {
-        let mut t = Self { atm, density, trans: vec![[0.0; 3]; T_NH * T_NMU], ms: vec![[0.0; 3]; MS_N * MS_N] };
+        Self::with_ground(atm, density, [0.0; 3])
+    }
+
+    /// The tables with the ground's reflected light in the multiple scattering
+    /// (`ground`, a Lambertian albedo; `[0; 3]` is `new`).
+    pub fn with_ground(atm: Atmosphere, density: f64, ground: Rgb) -> Self {
+        let mut t = Self { atm, density, ground, trans: vec![[0.0; 3]; T_NH * T_NMU], ms: vec![[0.0; 3]; MS_N * MS_N] };
         for j in 0..T_NH {
             let h = h_of(j as f64 / (T_NH - 1) as f64);
             let r = R_GROUND_KM + h.max(0.001);
@@ -290,7 +299,11 @@ impl Tables {
     }
 
     /// Hillaire 2020 section 5.5 (sky_atmo_luts.wgsl `at_ms_main`): second order
-    /// over 64 directions, isotropic, and its geometric series.
+    /// over 64 directions, isotropic, and its geometric series. With a ground albedo
+    /// (`--sky-ground-light`) a direction that meets the ground also gathers the
+    /// sunlight the ground reflects there (Lambertian: albedo x the sun's transmittance
+    /// x its cosine / pi), the term Hillaire's table carries and Bruneton and Neyret
+    /// 2008 integrate as the ground's irradiance.
     fn integrate_ms(&self, r: f64, mu_s: f64) -> Rgb {
         let sun = [(1.0 - mu_s * mu_s).max(0.0).sqrt(), mu_s, 0.0];
         let mut l2 = [0.0; 3];
@@ -325,6 +338,15 @@ impl Tables {
                     l2[c] += trans[c] * scat * ts[c] / (4.0 * std::f64::consts::PI) * kint;
                     fms[c] += trans[c] * scat * kint;
                     trans[c] *= st;
+                }
+            }
+            if g > 0.0 && self.ground.iter().any(|&a| a > 0.0) {
+                let p = [dir[0] * len, r + dir[1] * len, dir[2] * len];
+                let pr = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+                let mu_g = (p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2]) / pr;
+                let ts = self.transmittance(pr + 1e-3, mu_g);
+                for c in 0..3 {
+                    l2[c] += trans[c] * ts[c] * mu_g.max(0.0) * self.ground[c] / std::f64::consts::PI;
                 }
             }
         }
@@ -394,13 +416,19 @@ impl Tables {
 
 /// The tables for a medium and density, cached (the last few asked for).
 pub fn tables(atm: &Atmosphere, density: f64) -> std::sync::Arc<Tables> {
+    tables_with_ground(atm, density, [0.0; 3])
+}
+
+/// `tables` with the ground's reflected light in the multiple scattering
+/// (`--sky-ground-light`, `Tables::with_ground`), cached by the albedo too.
+pub fn tables_with_ground(atm: &Atmosphere, density: f64, ground: Rgb) -> std::sync::Arc<Tables> {
     static CACHE: OnceLock<Mutex<Vec<std::sync::Arc<Tables>>>> = OnceLock::new();
     let c = CACHE.get_or_init(|| Mutex::new(Vec::new()));
     let mut v = c.lock().unwrap();
-    if let Some(t) = v.iter().find(|t| t.atm == *atm && t.density == density) {
+    if let Some(t) = v.iter().find(|t| t.atm == *atm && t.density == density && t.ground == ground) {
         return t.clone();
     }
-    let t = std::sync::Arc::new(Tables::new(*atm, density));
+    let t = std::sync::Arc::new(Tables::with_ground(*atm, density, ground));
     v.push(t.clone());
     if v.len() > 6 {
         v.remove(0);
@@ -582,6 +610,23 @@ mod tests {
         let card = 0.18 * (direct + diffuse) / std::f64::consts::PI;
         let r = luminance(z) / card;
         assert!((0.3..2.5).contains(&r), "zenith / card {r}");
+    }
+
+    /// (`--sky-ground-light`) the ground's reflected sunlight lifts the low sky most
+    /// and pales it; none with a black ground (the tables before).
+    #[test]
+    fn the_grounds_light_brightens_and_pales_the_low_sky() {
+        let atm = Atmosphere::coastal_clear();
+        let (a, b) = (tables(&atm, 2.0), tables_with_ground(&atm, 2.0, [0.12; 3]));
+        let s = sun_at(70.0);
+        let dir = |el: f64| [(el * DEG).cos() * -1.0, (el * DEG).sin(), 0.0];
+        let gain = |el: f64| luminance(b.sky_radiance(dir(el), s, 2.0)) / luminance(a.sky_radiance(dir(el), s, 2.0));
+        assert!(gain(3.0) > gain(45.0) && gain(45.0) > 1.0, "low {} high {}", gain(3.0), gain(45.0));
+        assert!((1.05..1.6).contains(&gain(3.0)), "low sky x{}", gain(3.0));
+        let blue = |t: &Tables| { let c = t.sky_radiance(dir(3.0), s, 2.0); c[2] / c[0] };
+        assert!(blue(&b) < blue(&a), "paler with the ground's light");
+        let z = tables_with_ground(&atm, 2.0, [0.0; 3]);
+        assert_eq!(z.sky_radiance(dir(10.0), s, 2.0), a.sky_radiance(dir(10.0), s, 2.0), "a black ground is the tables before");
     }
 
     #[test]

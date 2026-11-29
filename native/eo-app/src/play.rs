@@ -413,6 +413,12 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
             "--no-water-optics" => a.look.water_optics = false,
+            "--fair-cumulus" => a.look.sky.fair_cumulus = true,
+            "--no-fair-cumulus" => a.look.sky.fair_cumulus = false,
+            "--sky-ground-light" => a.look.sky.sky_ground_light = true,
+            "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
+            "--haze-medium" => a.look.sky.haze_medium = true,
+            "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
@@ -783,6 +789,10 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
     a.look.sky.screen_reflect = want("--screen-reflect", "--no-screen-reflect");
     a.look.sky.wet_relief = a.look.sky.wet_surfaces && want("--wet-relief", "--no-wet-relief");
     a.look.sky.lamp_streaks = want("--lamp-streaks", "--no-lamp-streaks");
+    // 5b. Sky track (San Francisco's fair-weather cumulus; the haze in the sky's own medium)
+    a.look.sky.fair_cumulus = want("--fair-cumulus", "--no-fair-cumulus");
+    a.look.sky.haze_medium = want("--haze-medium", "--no-haze-medium");
+    a.look.sky.sky_ground_light = want("--sky-ground-light", "--no-sky-ground-light");
     // 6. Vehicles track (Metal-safe set with `--tunnels`: car-lamps/car-wet remain opt-in due to MTLCompilerService abort)
     a.look.car_materials = u8::from(want("--car-materials", "--no-car-materials"));
     a.look.car_contact = u8::from(want("--car-contact", "--no-car-contact"));

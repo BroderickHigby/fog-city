@@ -1201,6 +1201,8 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
         }
         v["ground_albedo"] = json!(r(d.ground));
         v["ground_albedo_at_eye"] = json!(r(eo_look::phys::ground_albedo_at([eye.x as f64, eye.y as f64, eye.z as f64])));
+        // (`--sky-ground-light`) the ground under the air its tables were made with ([0; 3] without it)
+        v["air_ground_albedo"] = json!(r(d.ground_light()));
         v["weight"] = json!(d.weight);
         v["face_light"] = Value::Object(split);
         v["face_light_note"] = json!("the last physical daylight the renderer made (look units, irradiance on the face before shadow, occlusion and material); the specular and the scene's bounce are drawn on the GPU and not split here");
