@@ -1,12 +1,15 @@
 //! Compare recorded wheel positions with the roads drawn by the street and structure meshes.
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+#[cfg(test)]
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use eo_sim::vehicle_catalogue::ChassisGeometry;
 use eo_street::{Layer, StreetWorld};
-use eo_structures::{StructureSurface, StructureWorld};
+#[cfg(test)]
+use eo_structures::StructureSurface;
+use eo_structures::StructureWorld;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -209,11 +212,9 @@ pub(super) fn run(
 ) -> Result<Report> {
     let road_at_height = structures.map(|world| {
         move |[x, z]: [f64; 2], reference: f64, reach: f64| {
-            let structure_height =
-                structure_height_near([x, z], reference, |key| world.surface_tile_shared(key));
             route_support(
                 streets.carriageway_near(x, z, reference),
-                structure_height.into_iter(),
+                world.road_height_near([x, z], reference).into_iter(),
                 reference,
                 reach,
             )
@@ -242,6 +243,7 @@ pub(super) fn run(
     })
 }
 
+#[cfg(test)]
 fn structure_height_near(
     position: [f64; 2],
     reference: f64,
@@ -262,6 +264,7 @@ fn structure_height_near(
 
 /// Collision triangles identify the driven deck or bore floor independently
 /// of the lane polyline. There may be several road heights over one point.
+#[cfg(test)]
 fn road_triangle_heights(
     triangles: &[[[f64; 3]; 3]],
     [x, z]: [f64; 2],

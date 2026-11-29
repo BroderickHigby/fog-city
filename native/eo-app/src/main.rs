@@ -1059,6 +1059,13 @@ pub fn pavement_age() -> bool {
     group_switch("pavement-age", "street-pbr").unwrap_or(false)
 }
 
+/// `--streetscape`: opt-in worldwide `eo-streetscape` layout & semantic tile
+/// pass (propagated to `StreetOptions::streetscape` and `TileMesh::semantics`).
+/// Off by default; the last of it and `--no-streetscape` wins.
+pub fn streetscape() -> bool {
+    last_switch("streetscape").unwrap_or(false)
+}
+
 /// `--streetscape-look`: layout-driven street & sidewalk PBR/weathering
 /// (eo-render `StreetVertexSemantics`, `street_pbr.wgsl` `ssl_*`, `SF_STREETSCAPE_LOOK`),
 /// accepting explicit per-vertex layout semantics with clean legacy fallback.
@@ -1997,6 +2004,7 @@ fn main() -> Result<()> {
     eo_street::options::set_bikeways(bikeways());
     eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
     eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
+    eo_street::options::set_streetscape(streetscape());
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {

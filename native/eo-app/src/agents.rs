@@ -479,6 +479,11 @@ pub fn set_injury_fx(on: bool) {
     INJURY_FX.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(test)]
+pub fn injury_fx() -> bool {
+    INJURY_FX.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct AgentOpts {
     pub on: bool,

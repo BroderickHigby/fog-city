@@ -1949,6 +1949,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["street_wear"] = serde_json::json!(crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
     out["road_wear"] = serde_json::json!(crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
     out["pavement_age"] = serde_json::json!(crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
+    out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
     out["car_signals"] = serde_json::json!(args.look.car_signals); // live vehicle signals & emergency strobes (`--car-signals`)

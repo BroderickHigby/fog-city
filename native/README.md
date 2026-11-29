@@ -30,10 +30,11 @@ new blind review can change it.
 
 | Crate | What it holds |
 | --- | --- |
-| `eo-data` | Loaders for the city files in `public/data/sf/` (streets, footprints, elevation, land cover, roof colours) and the California street standards registry. No GPU. |
+| `eo-data` | Loaders for the city files in `public/data/sf/` (streets, footprints, elevation, land cover, roof colours) and the street standards / worldwide hierarchical rulebook registry (`us-ca-sf`, `jp-tokyo`, `nl-amsterdam`). No GPU. |
 | `eo-assets` | Hash-verified model loading (GLB), the binary model cache, the building kit's material registry and map bake, placement of the hand-built buildings, the scanned surface sets. |
 | `eo-kit` | The procedural building planner: classification, facade layout, storeys and bays, shop fronts, roofs, and the mesh emitters for each level of detail. No GPU. |
-| `eo-street` | The street surface: cross sections, junctions, corners, kerb ramps, crossings, lane paint, tile meshes, and the building floor and foundation rules. No GPU. |
+| `eo-streetscape` | Worldwide parametric street, junction, block-perimeter sidewalk, parking, roadside-zone, 3D elevation, and creator-bound `StreetContract` / `StructuresHandoff` / 32-byte `VertexSemantics` layout engine. No GPU. |
+| `eo-street` | The street surface: cross sections, junctions, corners, kerb ramps, crossings, lane paint, tile meshes, opt-in `--streetscape` adapter, and the building floor and foundation rules. No GPU. |
 | `eo-look` | The lighting model as pure functions: sun position, analytic sky, fog, the light rig, exposure, tone curve and shadow cascade fitting. No GPU. |
 | `eo-sky` | Weather schedule, clouds, marine layer, rain and wetness, moon and stars, street-lamp photometry. No GPU. |
 | `eo-water` | The shoreline field, the FFT ocean spectrum, wind, water optics, surf and the open-sea grid. No GPU. |

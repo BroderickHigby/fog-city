@@ -588,6 +588,20 @@ fn case6_generic_all_deck_traffic_ribbon_export() {
             s.way
         );
     }
+
+    // Confirm `traffic_surfaces()` exports the same generic `TrafficRibbon` into `eo_data::sim_source`.
+    let sim_surfaces = w.traffic_surfaces();
+    assert_eq!(sim_surfaces.len(), surfaces.len());
+    for (sim_s, deck_s) in sim_surfaces.iter().zip(&surfaces) {
+        assert_eq!(sim_s.way, deck_s.way);
+        let sim_r = sim_s
+            .ribbon
+            .as_ref()
+            .unwrap_or_else(|| panic!("TrafficDeckSurface for way {} missing TrafficRibbon", sim_s.way));
+        let deck_r = deck_s.ribbon.as_ref().unwrap();
+        assert_eq!(sim_r.columns, deck_r.columns);
+        assert_eq!(sim_r.runs.len(), deck_r.runs.len());
+    }
 }
 
 /// Case 7 (Seam 2 M6 end-to-end): Live `eo_streetscape::structures_handoff::StructuresHandoff`
