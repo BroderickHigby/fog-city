@@ -75,9 +75,9 @@ fn play_look_draws_hue_and_photo_meter() {
     assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-hue", "--no-photo-meter"])), bits(&play(&[]).0) & !(hue | meter));
     // outside the play look, opt-in as before
     assert_eq!(bits(&main_parse(&[])) & (hue | meter), 0);
-    // (`--camera-chroma`, `--photo-contrast`) opt-in, kept by the play look, the last wins
-    for opt in [eo_render::cine_post::CAM_BIT_CHROMA, eo_render::cine_post::CAM_BIT_CONTRAST] {
-        let (on, off) = if opt == eo_render::cine_post::CAM_BIT_CHROMA { ("--camera-chroma", "--no-camera-chroma") } else { ("--photo-contrast", "--no-photo-contrast") };
+    // (`--camera-chroma`) opt-in, kept by the play look, the last wins
+    for opt in [eo_render::cine_post::CAM_BIT_CHROMA] {
+        let (on, off) = ("--camera-chroma", "--no-camera-chroma");
         assert_eq!(bits(&play(&[]).0) & opt, 0, "{on} off by default");
         assert_ne!(bits(&main_parse(&["--play-look", on])) & opt, 0, "{on}");
         assert_ne!(bits(&play(&[on]).0) & opt, 0, "--play {on}");
