@@ -313,6 +313,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--poster-hoardings" | "--no-poster-hoardings" => {
                 a.props2.parse_flag(s);
             }
+            // the street trees' species table and size corrections (render-only: the server needs none).
+            "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
+                a.props2.parse_flag(s);
+            }
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
@@ -2651,5 +2655,18 @@ mod tests {
         assert!(!parsed(&[]));
         assert!(parsed(&["--poster-hoardings"]));
         assert!(!parsed(&["--poster-hoardings", "--no-poster-hoardings"]));
+    }
+
+    /// Online launches take the street trees' species table and size corrections.
+    #[test]
+    fn species_table_switches_online() {
+        let args = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            let p = parse(&raw).expect("the online arguments parse").0.props2;
+            (p.species_table, p.allometry_fix, p.young_trees)
+        };
+        assert_eq!(args(&[]), (false, false, false));
+        assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
+        assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
     }
 }

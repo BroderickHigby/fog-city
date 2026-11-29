@@ -12,12 +12,15 @@
    "files": {
     "Data/TS6_Growth_coefficients.csv": "85829e053d29a1ecdc272f7153d9309983a32c1cac3bc51accd022df28806b76",
     "Data/TS2_Regional_species_and_counts.csv": "5e47dca7d3ebd9d8a84c7b314d814c24af9dba12ed79ab4bfd154a0d0fbffc04",
-    "Data/TS1_Regional_information.csv": "4a57afd4703eb30d1f44bf974b2dc77cd8afd5dc09960524aa7661cf513aba47"
+    "Data/TS1_Regional_information.csv": "4a57afd4703eb30d1f44bf974b2dc77cd8afd5dc09960524aa7661cf513aba47",
+    "Data/TS3_Raw_tree_data.csv": "ec5e01dc60fa826f18ca3b3f30aa79bf6e3481f038f30f1dc55cdab095efc663"
    }
   },
   "units": "DBH in centimetres; crown diameter (crown) and total tree height (height) in metres; ageDbh: DBH (cm) from years since planting",
   "equations": "TS4_Growth_eqn_forms.csv: lin a+bx; quad a+bx+cx^2; cub a+bx+cx^2+dx^3; quart +ex^4; loglogw1..4 exp(a+b ln(ln(x+1)) + w mse/2) and expow1..4 exp(a+bx + w mse/2) with mse = c and w = 1, sqrt(x), x, x^2; prediction clamped to [min, max] (the equation's application range) and DBH to dbhCm (the species' measured range)",
   "rule": "A list species is sized with the database record of the same species in NoCalC (Berkeley, CA: San Francisco's region), else the same species in the nearest other region (order: regionOrder), else the genus (its most-measured species) in that order, else for a Myrtaceae genus Melaleuca quinquenervia (SoCalC), for a conifer genus Pinus radiata (NoCalC), else the median over the NoCalC broadleaf species (broadleaf); palms and palm-like monocots are not sized.",
+  "young": "(--young-trees only) the placeholder-DBH rule: see young.sources and eo-data tree_sizes",
+  "overrides": "(--allometry-fix only) a list species named in an override's applies is sized with its record instead of its match, the prediction then held to heightMaxM and crownMaxM (metres) and to crownPerHeight [lo, hi]: a crown wider than hi x the height is cut to that, a crown narrower than lo x the height cuts the height to crown / lo; null bounds do nothing. The equations and every species' match are unchanged.",
   "regionOrder": [
    "NoCalC",
    "SoCalC",
@@ -3666,5 +3669,635 @@
   84,
   91,
   92
- ]
+ ],
+ "overrides": [
+  {
+   "species": "Corymbia ficifolia",
+   "applies": [
+    "Corymbia ficifolia :: Red Flowering Gum"
+   ],
+   "record": {
+    "key": "SoCalC/Eucalyptus ficifolia",
+    "region": "SoCalC",
+    "city": "Santa Monica, California",
+    "species": "Eucalyptus ficifolia",
+    "common": "red flowering gum",
+    "spCode": "EUFI81",
+    "treeType": "BEL",
+    "n": 32,
+    "crown": {
+     "eq": "cub",
+     "a": 0.27156,
+     "b": 0.29607,
+     "c": -0.00392,
+     "d": 2e-05,
+     "min": 1.0,
+     "max": 17.92
+    },
+    "height": {
+     "eq": "loglogw4",
+     "a": 0.10924,
+     "b": 1.54013,
+     "c": 1e-05,
+     "min": 1.6,
+     "max": 12.96
+    },
+    "ageDbh": {
+     "eq": "quad",
+     "a": 2.53379,
+     "b": 0.62042,
+     "c": 0.0238,
+     "min": 2.53,
+     "max": 108.66
+    },
+    "dbhCm": [
+     2.5,
+     100.0
+    ]
+   },
+   "heightMaxM": 12.19,
+   "crownMaxM": null,
+   "crownPerHeight": null,
+   "why": "The database measured red flowering gum under its former name, Eucalyptus ficifolia (moved to Corymbia by Hill and Johnson 1995), in Santa Monica; the list's name missed it and fell to the Myrtaceae stand-in, a paperbark (Melaleuca quinquenervia).",
+   "sources": [
+    {
+     "field": "record",
+     "tag": "REF",
+     "source": "RDS-2016-0005 TS2_Regional_species_and_counts.csv: SoCalC Eucalyptus ficifolia, 'red flowering gum', 32 trees"
+    },
+    {
+     "field": "heightMaxM",
+     "tag": "REF",
+     "source": "SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 540, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/540 (maximum height 40 ft, canopy 60 ft); UF/IFAS Fact Sheet ST239, Corymbia ficifolia (height 30 to 40 feet, spread 15 to 25 feet), read 2026-11-28: https://ask.ifas.ufl.edu/publication/ST239/pdf"
+    }
+   ]
+  },
+  {
+   "species": "Tristaniopsis laurina",
+   "applies": [
+    "Tristania laurina",
+    "Tristaniopsis laurina 'Elegant' :: Small-leaf Tristania 'Elegant'",
+    "Tristaniopsis laurina :: Swamp Myrtle"
+   ],
+   "record": {
+    "key": "NoCalC/Pittosporum undulatum",
+    "region": "NoCalC",
+    "city": "Berkeley, California",
+    "species": "Pittosporum undulatum",
+    "common": "victorian box",
+    "spCode": "PIUN",
+    "treeType": "BEM",
+    "n": 31,
+    "crown": {
+     "eq": "loglogw2",
+     "a": -0.41356,
+     "b": 1.91669,
+     "c": 0.00729,
+     "min": 0.65,
+     "max": 9.55
+    },
+    "height": {
+     "eq": "quad",
+     "a": 2.28894,
+     "b": 0.29578,
+     "c": -0.00235,
+     "min": 2.78,
+     "max": 11.32
+    },
+    "ageDbh": {
+     "eq": "loglogw1",
+     "a": 1.08072,
+     "b": 1.9017,
+     "c": 0.10108,
+     "min": 1.68,
+     "max": 52.08
+    },
+    "dbhCm": [
+     2.5,
+     53.3
+    ]
+   },
+   "heightMaxM": 12.19,
+   "crownMaxM": 9.14,
+   "crownPerHeight": null,
+   "why": "The database has no water gum and no Tristaniopsis; the Myrtaceae stand-in was a paperbark measured in southern California. Victorian box is a broadleaf evergreen of the same rounded form and size class (SelecTree: water gum 40 ft by 30 ft, Victorian box 40 ft by 40 ft), measured in San Francisco's own region (Berkeley).",
+   "sources": [
+    {
+     "field": "record",
+     "tag": "INFERRED",
+     "source": "the stand-in chosen by form and size: SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 1486, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/1486 (Tristaniopsis laurina: rounded, evergreen) and SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 1097, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/1097 (Pittosporum undulatum: rounded, evergreen, 40 ft by 40 ft)"
+    },
+    {
+     "field": "heightMaxM, crownMaxM",
+     "tag": "REF",
+     "source": "SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 1486, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/1486 (maximum height 40 ft, canopy 30 ft)"
+    }
+   ]
+  },
+  {
+   "species": "Cupressus macrocarpa",
+   "applies": [
+    "Cupressus macrocarpa :: Monterey Cypress"
+   ],
+   "record": {
+    "key": "NoCalC/Pinus radiata",
+    "region": "NoCalC",
+    "city": "Berkeley, California",
+    "species": "Pinus radiata",
+    "common": "Monterey pine",
+    "spCode": "PIRA",
+    "treeType": "CEL",
+    "n": 35,
+    "crown": {
+     "eq": "lin",
+     "a": 2.38939,
+     "b": 0.14434,
+     "min": 2.79,
+     "max": 18.99
+    },
+    "height": {
+     "eq": "quad",
+     "a": 0.34861,
+     "b": 0.39871,
+     "c": -0.00177,
+     "min": 1.45,
+     "max": 22.75
+    },
+    "ageDbh": {
+     "eq": "lin",
+     "a": 2.80551,
+     "b": 1.60318,
+     "min": 2.81,
+     "max": 115.03
+    },
+    "dbhCm": [
+     2.5,
+     127.2
+    ]
+   },
+   "heightMaxM": 21.34,
+   "crownMaxM": 12.19,
+   "crownPerHeight": [
+    0.429,
+    1.0
+   ],
+   "why": "The database has no cypress; the conifer stand-in, Monterey pine, grows on past the cypress's published size (21.9 m tall with a 15.4 m crown at 90 cm DBH), so the cypress keeps the pine's curve, measured in San Francisco's region, held to its own maximum.",
+   "sources": [
+    {
+     "field": "record",
+     "tag": "INFERRED",
+     "source": "no Cupressus or Hesperocyparis record in RDS-2016-0005; the build's conifer stand-in kept"
+    },
+    {
+     "field": "heightMaxM, crownMaxM",
+     "tag": "REF",
+     "source": "SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 476, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/476 (maximum height 70 ft, canopy 40 ft); UF/IFAS Fact Sheet ST224, Hesperocyparis macrocarpa (height 40 to 70 feet, spread 30 to 40 feet), read 2026-11-28: https://ask.ifas.ufl.edu/publication/ST224/pdf"
+    },
+    {
+     "field": "crownPerHeight",
+     "tag": "REF",
+     "source": "UF/IFAS Fact Sheet ST224: spread 30 to 40 ft over height 40 to 70 ft (30/70 to 40/40)"
+    }
+   ]
+  },
+  {
+   "species": "Eucalyptus polyanthemos",
+   "applies": [
+    "Eucalyptus polyanthemos :: Silver Dollar Eucalyptus"
+   ],
+   "record": {
+    "key": "NoCalC/Eucalyptus globulus",
+    "region": "NoCalC",
+    "city": "Berkeley, California",
+    "species": "Eucalyptus globulus",
+    "common": "blue gum eucalyptus",
+    "spCode": "EUGL",
+    "treeType": "BEL",
+    "n": 67,
+    "crown": {
+     "eq": "quad",
+     "a": 0.69946,
+     "b": 0.22521,
+     "c": -0.00051,
+     "min": 1.11,
+     "max": 22.25
+    },
+    "height": {
+     "eq": "cub",
+     "a": 1.74868,
+     "b": 0.74848,
+     "c": -0.00619,
+     "d": 2e-05,
+     "min": 3.11,
+     "max": 34.98
+    },
+    "ageDbh": {
+     "eq": "quad",
+     "a": 1.84032,
+     "b": 2.33198,
+     "c": -0.00865,
+     "min": 1.84,
+     "max": 140.07
+    },
+    "dbhCm": [
+     2.9,
+     184.0
+    ]
+   },
+   "heightMaxM": 24.38,
+   "crownMaxM": 13.72,
+   "crownPerHeight": [
+    0.5625,
+    null
+   ],
+   "why": "Silver dollar gum takes the genus's most-measured record, blue gum, whose height curve is a blue gum's: 23 m at 40 cm DBH on a 9 m crown. Silver dollar gum is round-crowned (SelecTree: rounded, 45 ft wide on 80 ft), so its height is held to its crown over that ratio.",
+   "sources": [
+    {
+     "field": "record",
+     "tag": "REF",
+     "source": "the build's genus match (Eucalyptus, NoCalC, most measured)"
+    },
+    {
+     "field": "heightMaxM, crownMaxM",
+     "tag": "REF",
+     "source": "SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 561, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/561 (rounded; maximum height 80 ft, canopy 45 ft)"
+    },
+    {
+     "field": "crownPerHeight",
+     "tag": "INFERRED",
+     "source": "SelecTree's maximum canopy over maximum height (45/80), applied at every size"
+    }
+   ]
+  },
+  {
+   "species": "Prunus serrulata",
+   "applies": [
+    "Prunus serralata 'Kwanzan'",
+    "Prunus serrulata 'Akebono' :: 'Akebono' Cherry",
+    "Prunus serrulata 'Amanagawa' :: Flowering Cherry Tree 'Amanagawa'",
+    "Prunus serrulata 'Kwanzan' :: Kwanzan Flowering Cherry",
+    "Prunus serrulata 'Mt. Fuji' :: Mt. Fuji Cherry Tree",
+    "Prunus serrulata 'Royal Burgundy' :: Royal Burgundy Flowering Cherry Tree",
+    "Prunus serrulata :: Ornamental Cherry"
+   ],
+   "record": {
+    "key": "PacfNW/Prunus serrulata",
+    "region": "PacfNW",
+    "city": "Longview, Oregon",
+    "species": "Prunus serrulata",
+    "common": "Kwanzan cherry",
+    "spCode": "PRSE2",
+    "treeType": "BDS",
+    "n": 38,
+    "crown": {
+     "eq": "quad",
+     "a": 0.40377,
+     "b": 0.45231,
+     "c": -0.0025,
+     "min": 0.93,
+     "max": 15.62
+    },
+    "height": {
+     "eq": "cub",
+     "a": 1.54418,
+     "b": 0.31365,
+     "c": -0.00561,
+     "d": 4e-05,
+     "min": 1.9,
+     "max": 12.47
+    },
+    "ageDbh": {
+     "eq": "lin",
+     "a": -0.65197,
+     "b": 1.81238,
+     "min": 1.16,
+     "max": 79.09
+    },
+    "dbhCm": [
+     1.3,
+     79.0
+    ]
+   },
+   "heightMaxM": 10.97,
+   "crownMaxM": 9.14,
+   "crownPerHeight": [
+    null,
+    1.2
+   ],
+   "why": "The Kwanzan cherry record (Longview, WA) gives a crown nearly twice the tree's height (14.5 m on 7.7 m at 40 cm DBH); the published Kwanzan is about as wide as tall.",
+   "sources": [
+    {
+     "field": "record",
+     "tag": "REF",
+     "source": "the build's species match (PacfNW, 'Kwanzan cherry'); every list cultivar of the species and the misspelling 'Prunus serralata'"
+    },
+    {
+     "field": "heightMaxM, crownMaxM, crownPerHeight",
+     "tag": "REF",
+     "source": "NC State Extension Plant Toolbox, Prunus serrulata 'Kwanzan' (height 25-36 ft, width 25-30 ft), read 2026-11-28: https://plants.ces.ncsu.edu/plants/prunus-serrulata-kwanzan/; SelecTree (UFEI, Cal Poly San Luis Obispo), tree record 1181, read 2026-11-28: https://selectree.calpoly.edu/tree-detail/1181 (rounded; maximum height 30 ft, canopy 30 ft)"
+    }
+   ]
+  }
+ ],
+ "young": {
+  "placeholderDbhIn": 3.0,
+  "plantedTrunkAreaIn2": 2.24,
+  "neighbourAfterYears": 8.0,
+  "neighbourM": 100.0,
+  "neighbourMin": 3,
+  "priorYears": 8.0,
+  "plantedDbhCm": 4.29,
+  "nurseryYears": 1.99,
+  "byAge": [
+   {
+    "age": 0,
+    "n": 212,
+    "dbhCm": [
+     2.5,
+     2.5,
+     3.0
+    ],
+    "heightM": [
+     1.5,
+     2.0,
+     3.0
+    ],
+    "crownM": [
+     0.7,
+     1.0,
+     1.3
+    ]
+   },
+   {
+    "age": 1,
+    "n": 141,
+    "dbhCm": [
+     1.6,
+     3.0,
+     4.4
+    ],
+    "heightM": [
+     2.0,
+     3.0,
+     4.0
+    ],
+    "crownM": [
+     0.65,
+     1.3,
+     1.8
+    ]
+   },
+   {
+    "age": 2,
+    "n": 191,
+    "dbhCm": [
+     2.9,
+     4.3,
+     5.5
+    ],
+    "heightM": [
+     2.5,
+     3.5,
+     4.0
+    ],
+    "crownM": [
+     1.3,
+     1.8,
+     2.4
+    ]
+   },
+   {
+    "age": 3,
+    "n": 215,
+    "dbhCm": [
+     4.6,
+     5.8,
+     7.4
+    ],
+    "heightM": [
+     3.0,
+     4.0,
+     5.0
+    ],
+    "crownM": [
+     1.7,
+     2.2,
+     2.8
+    ]
+   },
+   {
+    "age": 4,
+    "n": 207,
+    "dbhCm": [
+     5.8,
+     7.1,
+     9.3
+    ],
+    "heightM": [
+     4.0,
+     4.5,
+     6.0
+    ],
+    "crownM": [
+     2.0,
+     2.7,
+     3.5
+    ]
+   },
+   {
+    "age": 5,
+    "n": 312,
+    "dbhCm": [
+     6.9,
+     9.1,
+     11.9
+    ],
+    "heightM": [
+     3.73,
+     5.0,
+     6.5
+    ],
+    "crownM": [
+     2.5,
+     3.2,
+     4.2
+    ]
+   },
+   {
+    "age": 6,
+    "n": 210,
+    "dbhCm": [
+     8.6,
+     11.4,
+     14.27
+    ],
+    "heightM": [
+     4.2,
+     5.1,
+     7.0
+    ],
+    "crownM": [
+     3.0,
+     3.8,
+     4.8
+    ]
+   },
+   {
+    "age": 7,
+    "n": 266,
+    "dbhCm": [
+     9.7,
+     12.5,
+     15.27
+    ],
+    "heightM": [
+     4.5,
+     6.0,
+     8.0
+    ],
+    "crownM": [
+     3.0,
+     4.1,
+     5.4
+    ]
+   },
+   {
+    "age": 8,
+    "n": 239,
+    "dbhCm": [
+     9.9,
+     13.6,
+     18.0
+    ],
+    "heightM": [
+     4.8,
+     6.0,
+     7.5
+    ],
+    "crownM": [
+     3.2,
+     4.3,
+     5.5
+    ]
+   },
+   {
+    "age": 9,
+    "n": 206,
+    "dbhCm": [
+     12.78,
+     17.0,
+     23.83
+    ],
+    "heightM": [
+     5.0,
+     6.5,
+     9.0
+    ],
+    "crownM": [
+     3.5,
+     4.4,
+     6.0
+    ]
+   },
+   {
+    "age": 10,
+    "n": 401,
+    "dbhCm": [
+     12.95,
+     17.2,
+     21.6
+    ],
+    "heightM": [
+     5.0,
+     7.2,
+     9.0
+    ],
+    "crownM": [
+     3.9,
+     5.3,
+     6.9
+    ]
+   },
+   {
+    "age": 11,
+    "n": 155,
+    "dbhCm": [
+     13.5,
+     18.0,
+     23.4
+    ],
+    "heightM": [
+     5.5,
+     7.0,
+     10.0
+    ],
+    "crownM": [
+     3.5,
+     5.2,
+     6.8
+    ]
+   },
+   {
+    "age": 12,
+    "n": 244,
+    "dbhCm": [
+     15.93,
+     21.15,
+     28.8
+    ],
+    "heightM": [
+     6.0,
+     8.0,
+     10.0
+    ],
+    "crownM": [
+     4.4,
+     5.8,
+     7.77
+    ]
+   }
+  ],
+  "sources": [
+   {
+    "field": "placeholderDbhIn",
+    "tag": "REF",
+    "source": "the list itself (counted by this build: the commonest recorded DBH, far above the next)"
+   },
+   {
+    "field": "plantedTrunkAreaIn2",
+    "tag": "REF",
+    "source": "San Francisco requires a 24-inch box tree where a street tree is required (SF Public Works, Plant a Street Tree: '24\" box minimum nursery container for required trees', read 2026-11-28: https://sfpublicworks.org/plant-street-tree); the WCISA appraisal size of a 24-inch box (largest commonly available nursery tree, LCANT) is 2.24 sq in of trunk for Monterey cypress, red flowering gum, silver dollar gum and Victorian box (SelecTree tree records 476, 540, 561, 1097, read 2026-11-28; 2.09 for water gum, 1486)"
+   },
+   {
+    "field": "plantedTrunkAreaIn2",
+    "tag": "INFERRED",
+    "source": "the appraisal's trunk area taken as the DBH at planting (nursery calipers are measured lower on the trunk)"
+   },
+   {
+    "field": "byAge",
+    "tag": "REF",
+    "source": "RDS-2016-0005 Data/TS3_Raw_tree_data.csv: every region's trees with an Age (years since planted) of 0 to 12, a DBH and a height; quartiles of DBH, height and average crown diameter (AvgCdia) per year"
+   },
+   {
+    "field": "nurseryYears",
+    "tag": "INFERRED",
+    "source": "the age at which byAge's median DBH reaches the planting stock's trunk (linear between years), for every species"
+   },
+   {
+    "field": "byAge hold",
+    "tag": "INFERRED",
+    "source": "a young San Francisco tree is held to byAge's upper quartile (its stock is a 24-inch box, its trunk byAge's median at about 2 years)"
+   },
+   {
+    "field": "neighbourAfterYears, priorYears",
+    "tag": "INFERRED",
+    "source": "the young window: past it a placeholder is taken as a record not updated, the block's measured trees being better evidence than a curve"
+   },
+   {
+    "field": "neighbourM, neighbourMin",
+    "tag": "INFERRED",
+    "source": "about one block round the tree (San Francisco's 50-vara blocks are 275 by 412.5 ft, 84 by 126 m)"
+   }
+  ]
+ }
 }
