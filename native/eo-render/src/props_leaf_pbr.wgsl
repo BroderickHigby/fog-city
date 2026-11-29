@@ -24,7 +24,10 @@
 // Light through a leaf: of the light on its far face (the sun when it is behind
 // the leaf, shadowed there and thinned by the clouds, a share of it forward
 // scattered; the sky and ground on that side, occluded as the near side is), the
-// leaf passes its albedo times LOPEX93's band ratios of transmittance to
+// leaf passes its upper face's albedo (its mesophyll's colour, whichever face the
+// eye sees: transmittance is the same both ways; the pale, felted lower faces
+// made the light through a crown seen from below grey-blue) times LOPEX93's band
+// ratios of transmittance to
 // reflectance (the props' `--leaf-shade` values), times the species'
 // transmission (`rough_flatten`: a thin mesophytic leaf 1, the leathery
 // evergreens less) and falling with the texel's thickness past a thin leaf's
@@ -100,10 +103,13 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     }
     // the face seen: as baked from the front; from behind, each texel's other face
     let baked_under = orm.r;
+    let ratio = max(m.emissive.rgb, vec3<f32>(1e-3));
+    // the texel's upper face (the bake shows the lower one where `baked_under`): the light
+    // through a leaf is its mesophyll's colour whichever face the eye sees
+    var upper = tex.rgb * mix(vec3<f32>(1.0), 1.0 / ratio, baked_under);
     var albedo = tex.rgb;
     var rough = orm.g;
     if (!front) {
-        let ratio = max(m.emissive.rgb, vec3<f32>(1e-3));
         albedo = albedo * mix(ratio, 1.0 / ratio, baked_under);
         rough = mix(m.emissive.w, m.params.x, baked_under);
     }
@@ -130,7 +136,9 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     // the tree's own tint (eo-app `ArborFacts::place`: its instance's `slope`, -1..1): +-6 % in
     // value, the red a little more than the blue (older and younger foliage)
     let jt = pr_instances[in.inst].slope;
-    albedo = albedo * (1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7));
+    let tint = 1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7);
+    albedo = albedo * tint;
+    upper = upper * tint;
     var s: Surface;
     s.albedo = in.color * albedo;
     s.rough = clamp(rough, 0.03, 1.0);
@@ -141,7 +149,7 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     s.env = 0;
     // light through the leaf
     let thick = orm.a * LP_THICK_FULL_MM;
-    let t = s.albedo * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - LP_THIN_MM, 0.0) / LP_T_MM);
+    let t = in.color * upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - LP_THIN_MM, 0.0) / LP_T_MM);
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {
         sh = lk_shadow(in.world, -n);
