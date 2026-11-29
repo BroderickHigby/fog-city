@@ -23,6 +23,7 @@
 //!   `world`     the clock, the worker pool, the off-thread runner
 //!   `output`    the 32-byte instance record
 
+pub mod bikes;
 pub mod consts;
 pub mod contract;
 pub mod corridor;

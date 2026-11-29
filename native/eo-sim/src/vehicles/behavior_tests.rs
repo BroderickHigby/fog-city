@@ -1928,3 +1928,181 @@ fn permissive_turn_yields_to_occupied_exit_crosswalk() {
     assert_eq!(fleet.cars[0].lane, 1);
     assert!(fleet.z[0] > 12.0, "turning car completes exit once crosswalk clears");
 }
+
+#[test]
+fn curb_turning_car_yields_to_cyclist_on_bikeway_in_rht_and_lht() {
+    use crate::contract::{
+        ContractLaneRole, DrivableLane, DrivingSide, EmergencyCorridorRule, StreetContract,
+        StripKind, TrafficGraph, TurnArc, TurnMovement, VehicleEnvelope as ContractEnvelope,
+    };
+
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let dims = crate::standards::StreetDims::from_standards(&standards).unwrap();
+    let timing = SignalTiming::from_standards(&standards).unwrap();
+    let w = dims.city_lane_m;
+    let bw = dims.bike_lane_min_m;
+    let env = ContractEnvelope {
+        max_length_m: 13.0,
+        max_width_m: dims.vehicle_width_max_m,
+        max_height_m: 4.2,
+        min_turn_radius_m: 12.0,
+    };
+    let bike_env = ContractEnvelope {
+        max_length_m: 2.4,
+        max_width_m: bw,
+        max_height_m: 2.5,
+        min_turn_radius_m: 3.0,
+    };
+
+    for side in [DrivingSide::Right, DrivingSide::Left] {
+        let s = side.sign(); // +1 RHT (curb at +z), -1 LHT (curb at -z)
+        let bike_z = (w * 0.5 + bw * 0.5) * s;
+        let turn_move = if side == DrivingSide::Right { TurnMovement::Right } else { TurnMovement::Left };
+        let contract = StreetContract {
+            driving_side: side,
+            rulebook_id: "bike-yield-test".into(),
+            traffic_graph: TrafficGraph {
+                lanes: vec![
+                    // Motor approach heading East (+x) at z = 0.
+                    DrivableLane {
+                        id: 1, corridor_id: 1, way_id: "Main".into(), level_id: 0,
+                        kind: StripKind::Travel, role: ContractLaneRole::AllMovements, direction: 1,
+                        centerline_3d: vec![[0.0, 0.0, 0.0], [50.0, 0.0, 0.0]],
+                        width_m: w, speed_limit_mps: 11.0, envelope: env,
+                        left_change_legal: false, right_change_legal: false,
+                    },
+                    // Adjacent curb-side BikeOnly lane heading East (+x).
+                    DrivableLane {
+                        id: 2, corridor_id: 1, way_id: "Main".into(), level_id: 0,
+                        kind: StripKind::BikeOnly, role: ContractLaneRole::BikeOnly, direction: 1,
+                        centerline_3d: vec![[0.0, 0.0, bike_z], [50.0, 0.0, bike_z]],
+                        width_m: bw, speed_limit_mps: crate::bikes::BICYCLE_PROFILE.cruise_mps, envelope: bike_env,
+                        left_change_legal: false, right_change_legal: false,
+                    },
+                    // Curb-side turn exit for motor vehicle (South +z in RHT, North -z in LHT).
+                    DrivableLane {
+                        id: 3, corridor_id: 2, way_id: "Side".into(), level_id: 0,
+                        kind: StripKind::Travel, role: ContractLaneRole::AllMovements, direction: 1,
+                        centerline_3d: vec![[50.0, 0.0, 0.0], [50.0, 0.0, 60.0 * s]],
+                        width_m: w, speed_limit_mps: 10.0, envelope: env,
+                        left_change_legal: false, right_change_legal: false,
+                    },
+                    // Straight bikeway continuation across the intersection.
+                    DrivableLane {
+                        id: 4, corridor_id: 3, way_id: "Main".into(), level_id: 0,
+                        kind: StripKind::BikeOnly, role: ContractLaneRole::BikeOnly, direction: 1,
+                        centerline_3d: vec![[50.0, 0.0, bike_z], [110.0, 0.0, bike_z]],
+                        width_m: bw, speed_limit_mps: crate::bikes::BICYCLE_PROFILE.cruise_mps, envelope: bike_env,
+                        left_change_legal: false, right_change_legal: false,
+                    },
+                ],
+                turn_arcs: vec![
+                    TurnArc {
+                        id: 10, from_lane_id: 1, to_lane_id: 3, movement: turn_move,
+                        points_3d: vec![[50.0, 0.0, 0.0], [50.0, 0.0, 10.0 * s]],
+                        envelope: env, yields_to_crosswalks: vec![],
+                    },
+                    TurnArc {
+                        id: 11, from_lane_id: 2, to_lane_id: 4, movement: TurnMovement::Through,
+                        points_3d: vec![[50.0, 0.0, bike_z], [60.0, 0.0, bike_z]],
+                        envelope: bike_env, yields_to_crosswalks: vec![],
+                    },
+                ],
+                tapers: vec![],
+                merges: vec![],
+                conflicts: vec![],
+                emergency_corridor: EmergencyCorridorRule::CurbPullOver,
+                emergency_shoulders: vec![],
+            },
+            parking_map: Default::default(),
+            pedestrian_graph: Default::default(),
+            signal_plans: vec![],
+        };
+
+        let mut net = Network::new(timing.clone());
+        let ids = net.add_contract(&contract, &dims);
+        let motor_in = ids[&1];
+        let bike_in = ids[&2];
+        let motor_out = ids[&3];
+        let bike_out = ids[&4];
+
+        let mut fleet = Fleet::default();
+        let mut rng = Mulberry32::new(83);
+        // Sedan cannot spawn on BikeOnly; bicycle can.
+        assert!(fleet.spawn_kind(&net, bike_in, 20.0, 5.0, crate::output::KIND_SEDAN, 83).is_none());
+        let car_i = fleet.spawn_kind(&net, motor_in, 34.0, 6.0, crate::output::KIND_SEDAN, 83).unwrap();
+        let bike_i = fleet.spawn_kind(&net, bike_in, 36.0, 5.0, crate::output::KIND_BICYCLE, 83).unwrap();
+        let moto_i = fleet.spawn_kind(&net, motor_in, 12.0, 6.0, crate::output::KIND_MOTORCYCLE, 83).unwrap();
+        fleet.cars[car_i].intended_movement = Some(side.curb_turn());
+        fleet.cars[moto_i].intended_movement = Some(side.curb_turn());
+
+        let grid = Grid::new(PERSON_CELL_M);
+        let mut car_yielded_to_bike = false;
+        let mut bike_cleared_step = None;
+        let mut car_turned_step = None;
+        for step in 1..=1200 {
+            let time = step as f64 * FIXED_STEP_S;
+            let ctx = StepCtx { net: &net, time, seed_int: 83, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+            fleet.sense(&net, &[], &[], &grid, &[]);
+            if fleet.cyclist_curb_turn_conflict(&net, car_i) {
+                car_yielded_to_bike = true;
+            }
+            fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+            fleet.settle_claims(&net);
+            if bike_cleared_step.is_none() && fleet.cars[bike_i].lane == bike_out && !fleet.cars[bike_i].cornering() {
+                bike_cleared_step = Some(step);
+            }
+            if car_turned_step.is_none() && fleet.cars[car_i].lane == motor_out && !fleet.cars[car_i].cornering() {
+                car_turned_step = Some(step);
+            }
+            for a in 0..fleet.cars.len() {
+                for b in (a + 1)..fleet.cars.len() {
+                    let pa = (fleet.x[a], fleet.z[a], fleet.yaw[a], fleet.cars[a].len, fleet.cars[a].wid);
+                    let pb = (fleet.x[b], fleet.z[b], fleet.yaw[b], fleet.cars[b].len, fleet.cars[b].wid);
+                    assert_eq!(geom::obb_penetration(pa, pb), 0.0, "{side:?} bike/car overlap ({a},{b}) at {time:.2}s");
+                }
+            }
+        }
+        assert!(car_yielded_to_bike, "{side:?} curb-turning car must detect and yield to cyclist");
+        assert!(bike_cleared_step.is_some(), "{side:?} cyclist must clear intersection");
+        assert!(car_turned_step.is_some(), "{side:?} turning car must complete turn after cyclist passes");
+        assert!(
+            bike_cleared_step.unwrap() <= car_turned_step.unwrap(),
+            "{side:?} cyclist must pass before turning car completes turn"
+        );
+        assert_eq!(fleet.cars[moto_i].lane, motor_out, "{side:?} motorcycle must complete legal motor turn");
+    }
+}
+
+#[test]
+fn native_source_with_sourced_sf_bikeways_builds_folsom_bike_lanes() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let bikeways = std::sync::Arc::new(eo_data::bikeways::Bikeways::load(&paths).unwrap());
+    let src = crate::native::load(&paths).unwrap().with_bikeways(bikeways);
+    let [x, z] = eo_data::groundscale::plan([1503.0, -350.0]);
+    let tiles = src.resident_tiles(x, z, 260.0);
+    let mut net = src.new_network();
+    net.add(src.build(&tiles));
+
+    let bike_lanes: Vec<LaneId> = net
+        .alive_lanes()
+        .filter(|&id| net.lanes[id as usize].role == geom::LaneRole::BikeOnly)
+        .collect();
+    assert!(!bike_lanes.is_empty(), "sourced sf-bikeways.json.gz must generate BikeOnly lanes on SoMa streets");
+
+    let mut fleet = Fleet::default();
+    let sample = bike_lanes[0];
+    assert!(fleet.spawn_kind(&net, sample, 5.0, 4.0, crate::output::KIND_SEDAN, 1).is_none());
+    let bi = fleet.spawn_kind(&net, sample, 5.0, 4.0, crate::output::KIND_BICYCLE, 1).unwrap();
+    let mut rng = Mulberry32::new(1);
+    let grid = Grid::new(PERSON_CELL_M);
+    for step in 1..=120 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 1, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &grid, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+    }
+    assert!(fleet.cars[bi].travelled > 3.0, "cyclist rides smoothly along sourced SF bikeway");
+}

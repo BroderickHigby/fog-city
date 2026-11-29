@@ -113,6 +113,8 @@ pub struct NativeSource {
     driving_side: DrivingSide,
     /// Regional emergency-vehicle yielding rulebook.
     emergency_rule: EmergencyCorridorRule,
+    /// Sourced city bikeways (`sf-bikeways.json.gz`), emitting `LaneRole::BikeOnly` lanes.
+    bikeways: Option<Arc<eo_data::bikeways::Bikeways>>,
 }
 
 /// One straight piece of a drawn carriageway's centreline (`--crowd`;
@@ -787,7 +789,12 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None }
+    }
+
+    pub fn with_bikeways(mut self, bikeways: Arc<eo_data::bikeways::Bikeways>) -> Self {
+        self.bikeways = Some(bikeways);
+        self
     }
 
     pub fn with_driving_side(mut self, side: DrivingSide) -> Self {
@@ -1542,6 +1549,81 @@ impl NativeSource {
                         level: self.level_of(road),
                     });
                     metas.push(LaneMeta { seg: si, end: end_node, paint_node, reverse: dir_decreasing });
+                }
+            }
+            // Sourced Class II / Class IV bikeways -> dedicated BikeOnly lanes on the curb side.
+            if let Some(bw_index) = &self.bikeways
+                && self.level_of(road) == 0 && road.layer == 0 && !road.bridge && !road.tunnel
+                && centreline.len() >= 2
+            {
+                let a = centreline[0];
+                let b = *centreline.last().unwrap();
+                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let len = dx.hypot(dz);
+                if len > 1e-3
+                    && let Some((bw, _)) = bw_index.segment_at(
+                        mid,
+                        [dx / len, dz / len],
+                        s.half + self.dims.bike_lane_class_iv_m,
+                        25.0,
+                    )
+                    && (bw.class == 2 || bw.class == 4)
+                {
+                    let bike_w = crate::bikes::bike_lane_width_m(bw, &self.dims);
+                    for (bi, (dir_decreasing, offset)) in crate::bikes::bike_lane_offsets(
+                        bw,
+                        s.half,
+                        bike_w,
+                        forward > 0,
+                        backward > 0,
+                        self.driving_side,
+                    )
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let (start_node, end_node) = if dir_decreasing {
+                            (s.nodes[1], s.nodes[0])
+                        } else {
+                            (s.nodes[0], s.nodes[1])
+                        };
+                        let tile = TileKey::of(end_node[0], end_node[1]);
+                        if !want.contains(&tile) {
+                            continue;
+                        }
+                        let points = geom::junction_lane_points(centreline, offset, dir_decreasing);
+                        let index = build.lanes.len() as LaneId;
+                        if let Some(env) = VehicleEnvelope::new(
+                            crate::bikes::BICYCLE_PROFILE.length_m + 0.5,
+                            bike_w,
+                        ) {
+                            build.vehicle_envelopes.push((index, env));
+                        }
+                        build.lanes.push(LaneBuild {
+                            key: format!(
+                                "{}-bike-{}-{}",
+                                s.key,
+                                if dir_decreasing { "reverse" } else { "forward" },
+                                bi + 1
+                            ),
+                            segment: s.key.clone(),
+                            street: road.name.clone(),
+                            highway: road.highway.clone(),
+                            role: LaneRole::BikeOnly,
+                            painted_through_mapped: true,
+                            width: bike_w,
+                            points,
+                            start_node,
+                            end_node,
+                            max_speed: crate::bikes::BICYCLE_PROFILE.cruise_mps,
+                            control: ControlKind::None,
+                            outgoing: None,
+                            legal: None,
+                            tile: Some(tile),
+                            level: 0,
+                        });
+                        metas.push(LaneMeta { seg: si, end: end_node, paint_node: end_node, reverse: dir_decreasing });
+                    }
                 }
             }
         }

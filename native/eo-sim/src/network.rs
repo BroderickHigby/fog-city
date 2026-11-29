@@ -352,6 +352,18 @@ impl Lane {
         self.role.allows_vehicle_kind(kind) && self.fits_vehicle(length, width)
     }
 
+    /// Junction setback hold for any vehicle kind (`0..=8`, safe across two-wheelers & emergency units).
+    #[inline]
+    pub fn hold_for(&self, kind: u8) -> f64 {
+        let slot = match u16::from(kind) {
+            crate::output::KIND_TAXI => 1,
+            crate::output::KIND_TRUCK | crate::output::KIND_AMBULANCE | crate::output::KIND_TOW_TRUCK => 2,
+            crate::output::KIND_BUS => 3,
+            _ => 0,
+        };
+        self.hold[slot]
+    }
+
     pub fn surface_at(&self, arc: f64) -> Option<f64> {
         if !self.pavement_patches.is_empty() {
             let (x, z, ..) = geom::at_arc(&self.pts, &self.cum, arc.clamp(0.0, self.length));

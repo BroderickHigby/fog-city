@@ -256,11 +256,39 @@ pub struct StepCtx<'a> {
     pub landing_clear: &'a dyn Fn(TrafficObstacle) -> bool,
 }
 
-fn presented(kind: u8) -> (f64, f64) {
-    (PRESENTED_LENGTH[kind as usize] as f64, PRESENTED_WIDTH[kind as usize] as f64)
+pub(crate) fn presented(kind: u8) -> (f64, f64) {
+    match u16::from(kind) {
+        0..=3 => (PRESENTED_LENGTH[kind as usize] as f64, PRESENTED_WIDTH[kind as usize] as f64),
+        crate::output::KIND_BICYCLE => (crate::bikes::BICYCLE_PROFILE.length_m, crate::bikes::BICYCLE_PROFILE.width_m),
+        crate::output::KIND_MOTORCYCLE => (crate::bikes::MOTORCYCLE_PROFILE.length_m, crate::bikes::MOTORCYCLE_PROFILE.width_m),
+        crate::output::KIND_POLICE => (PRESENTED_LENGTH[0] as f64, PRESENTED_WIDTH[0] as f64),
+        crate::output::KIND_AMBULANCE | crate::output::KIND_TOW_TRUCK => (PRESENTED_LENGTH[2] as f64, PRESENTED_WIDTH[2] as f64),
+        _ => (PRESENTED_LENGTH[0] as f64, PRESENTED_WIDTH[0] as f64),
+    }
+}
+
+#[inline]
+fn kind_accel(kind: u8) -> f64 {
+    match u16::from(kind) {
+        crate::output::KIND_BICYCLE => crate::bikes::BICYCLE_PROFILE.accel_mps2,
+        crate::output::KIND_MOTORCYCLE => crate::bikes::MOTORCYCLE_PROFILE.accel_mps2,
+        _ => ACCEL,
+    }
+}
+
+#[inline]
+fn kind_decel(kind: u8) -> f64 {
+    match u16::from(kind) {
+        crate::output::KIND_BICYCLE => crate::bikes::BICYCLE_PROFILE.decel_mps2,
+        crate::output::KIND_MOTORCYCLE => crate::bikes::MOTORCYCLE_PROFILE.decel_mps2,
+        _ => DECEL,
+    }
 }
 
 fn model_dimensions(net: &Network, seed: u32, id: u32, kind: u8) -> (f64, f64) {
+    if kind >= 4 {
+        return presented(kind);
+    }
     net.driving_model(seed, id, kind).and_then(|model| model.driving_dimensions())
         .unwrap_or_else(|| presented(kind))
 }
@@ -285,7 +313,7 @@ impl Landing {
     }
 
     fn hold(self, lane: &Lane) -> f64 {
-        let hold = lane.hold[self.kind as usize];
+        let hold = lane.hold_for(self.kind);
         match lane.control {
             ControlKind::MappedStop { stop_offset_m, .. } => hold.max(stop_offset_m + self.len / 2.0),
             _ => hold,
@@ -684,7 +712,7 @@ impl Fleet {
                 // Start a live car wholly on the lane, behind the junction
                 // hold, with a reachable exit and body clearance.
                 arc >= len / 2.0
-                    && lane.length - arc >= lane.hold[kind as usize].max(len / 2.0)
+                    && lane.length - arc >= lane.hold_for(kind).max(len / 2.0)
                     && net.any_reachable_for(cand, arc, len, wid)
                     && !self.slot_occupied(net, cand, arc, (len, wid), None)
             } else {
@@ -745,6 +773,86 @@ impl Fleet {
         let i = self.cars.len() - 1;
         self.write_pose(net, i);
         true
+    }
+
+    /// Spawn a specific vehicle kind (`0..=8`: sedan..bus, bicycle, motorcycle, police,
+    /// ambulance, tow truck) onto `lane` at `arc`, respecting lane modal role & envelope.
+    pub fn spawn_kind(
+        &mut self,
+        net: &Network,
+        lane: LaneId,
+        arc: f64,
+        speed: f64,
+        kind: u16,
+        seed_int: u32,
+    ) -> Option<usize> {
+        let l = net.lanes.get(lane as usize)?;
+        if !l.alive {
+            return None;
+        }
+        let kind_u8 = kind as u8;
+        let id = self.next_id;
+        let (len, wid) = model_dimensions(net, seed_int, id, kind_u8);
+        if !l.allows_vehicle(kind, len, wid) {
+            return None;
+        }
+        let pace = driver_pace(id, seed_int, DRIVER_PACE_MIN, DRIVER_PACE_SPAN);
+        let base_max = match kind {
+            crate::output::KIND_BICYCLE => l.max_speed.min(crate::bikes::BICYCLE_PROFILE.cruise_mps),
+            crate::output::KIND_MOTORCYCLE => l.max_speed.min(crate::bikes::MOTORCYCLE_PROFILE.cruise_mps),
+            _ => l.max_speed,
+        };
+        let emergency_strobe = matches!(
+            kind,
+            crate::output::KIND_POLICE | crate::output::KIND_AMBULANCE | crate::output::KIND_TOW_TRUCK
+        );
+        self.cars.push(Car {
+            id,
+            kind: kind_u8,
+            len,
+            wid,
+            pace,
+            lane,
+            arc: arc.clamp(0.0, l.length),
+            speed,
+            max_speed: base_max * pace,
+            next: NO_LINK,
+            corner_from: NONE,
+            corner_link: NO_LINK,
+            corner_s: 0.0,
+            corner_replan: None,
+            claim_node: NONE,
+            claim_move: 0,
+            claim_exit: 0.0,
+            claim_stall: 0.0,
+            claim_yield: 0.0,
+            junction_wait: 0.0,
+            stop_released: false,
+            stop_hold: 0.0,
+            stop_arrival: None,
+            terminal_timer: 0.0,
+            gridlock_stall: 0.0,
+            cross_wait: 0.0,
+            person_hold: 0.0,
+            travelled: 0.0,
+            braking: false,
+            turn_side: 0,
+            hazards: false,
+            reversing: false,
+            parked: false,
+            emergency_strobe,
+            horn_until: 0.0,
+            horn_ready_at: 0.0,
+            pass_signal_at: None,
+            intended_movement: None,
+            far: false,
+            lod_debt: 0.0,
+        });
+        self.next_id += 1;
+        self.push_pose_slots();
+        let i = self.cars.len() - 1;
+        self.write_pose(net, i);
+        Some(i)
     }
 
     /// hand car `i` off (to another region): it leaves this fleet with its
@@ -1916,7 +2024,7 @@ impl Fleet {
         let duration = distance / c.speed;
         let end = c.arc + distance;
         let buffer = c.len / 2.0 + MIN_BUMPER_GAP;
-        let junction = to.hold[c.kind as usize].max(TURN_SIGNAL_DIST);
+        let junction = to.hold_for(c.kind).max(TURN_SIGNAL_DIST);
         let braking = c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL);
         if c.arc - buffer < pass.span[0] || end + buffer > pass.span[1]
             || to.length - end < junction + braking + buffer
@@ -2118,7 +2226,7 @@ impl Fleet {
         }
         let shift_dist = (self.cars[i].speed * 1.5).max(min_dist).min(avail.max(min_dist));
         let to_end = to_s + shift_dist;
-        let min_clear_end = to.hold[self.cars[i].kind as usize].min(to.length * 0.35);
+        let min_clear_end = to.hold_for(self.cars[i].kind).min(to.length * 0.35);
         if to_end > to.length - min_clear_end - 0.5 {
             return (false, mandatory.then_some(hold_arc));
         }
@@ -2291,11 +2399,11 @@ impl Fleet {
         let lane_id = self.cars[i].lane;
         let lane = &net.lanes[lane_id as usize];
         let remaining0 = lane.length - self.cars[i].arc;
-        let kind = self.cars[i].kind as usize;
+        let kind = self.cars[i].kind;
         let freeway = geom::freeway(&lane.highway);
 
         // Choose the onward lane early so braking and the turn cap know the manoeuvre.
-        let mut choice_distance = (TURN_SIGNAL_DIST + 2.0).max(lane.hold[kind] + TURN_APPROACH_M);
+        let mut choice_distance = (TURN_SIGNAL_DIST + 2.0).max(lane.hold_for(kind) + TURN_APPROACH_M);
         if freeway {
             let speed = self.cars[i].speed;
             choice_distance += speed * speed / (2.0 * APPROACH_COMFORT_DECEL);
@@ -2387,7 +2495,7 @@ impl Fleet {
             || ((matches!(sig, Some(RED | YELLOW)) || stop_armed) && remaining <= signal_lookahead);
         let node_hold = len / 2.0 + 1.8;
         // `junctionHoldFor(edge, car)`: clear of every movement's swept path through the node.
-        let geometric_hold = if link.is_some() { lane.hold[kind] } else { 0.0 };
+        let geometric_hold = if link.is_some() { lane.hold_for(kind) } else { 0.0 };
         let approach_hold = if link.is_some() {
             mapped.map_or_else(|| geometric_hold.min(bar_hold.unwrap_or(f64::INFINITY)), |station| lane.length - station)
         } else { 0.0 };
@@ -2429,6 +2537,7 @@ impl Fleet {
                     && frontmost
                     && exit_clear
                     && !turn_blocked
+                    && !self.cyclist_curb_turn_conflict(net, i)
                     && (if mapped.is_some() {
                         self.mapped_stop_clear(ctx, i, m)
                     } else {
@@ -2584,8 +2693,9 @@ impl Fleet {
 
         // Rate limiter: bounded strictly by physical braking/acceleration (no teleport stops).
         let c = &mut self.cars[i];
-        let decel_limit = if emergency_person_brake { EMERGENCY_BRAKE_DECEL } else { DECEL };
-        let rate = if target < c.speed { decel_limit } else { ACCEL };
+        let base_decel = kind_decel(c.kind);
+        let decel_limit = if emergency_person_brake { EMERGENCY_BRAKE_DECEL.max(base_decel) } else { base_decel };
+        let rate = if target < c.speed { decel_limit } else { kind_accel(c.kind) };
         c.speed += js_clamp(target - c.speed, -rate * dt, rate * dt);
         if target <= 0.02 && c.speed < 0.045 {
             c.speed = 0.0;
@@ -2647,7 +2757,8 @@ impl Fleet {
             if remaining - advance <= entry_setback {
                 if (!hold_at_line || committed) && owned {
                     let to_entry = (remaining - entry_setback).max(0.0);
-                    if self.turn_path_clear(net, i, next as usize)
+                    if !self.cyclist_curb_turn_conflict(net, i)
+                        && self.turn_path_clear(net, i, next as usize)
                         && self.begin_corner(net, i, link.to, to_entry, advance, dt)
                     {
                         if sig == Some(RED) {
@@ -2675,6 +2786,83 @@ impl Fleet {
         }
     }
 
+    /// Curb-side turn cyclist yielding (CVC §21717 / worldwide equivalent):
+    /// a motor vehicle making a curb-side turn (Right in RHT, Left in LHT) yields to
+    /// approaching or crossing cyclists on adjacent `BikeOnly` lanes (including two-way
+    /// Class IV contraflow cyclists) until the cyclist clears the turn path.
+    fn cyclist_curb_turn_conflict(&self, net: &Network, i: usize) -> bool {
+        let c = &self.cars[i];
+        if crate::bikes::is_bicycle(c.kind) || c.next == NO_LINK {
+            return false;
+        }
+        let lane = &net.lanes[c.lane as usize];
+        let Some(link) = lane.links.get(c.next as usize) else { return false };
+        if link.movement != net.driving_side.curb_turn() {
+            return false;
+        }
+        let remaining = lane.length - c.arc;
+        let car_clear_time = remaining / c.speed.max(2.0) + 3.0;
+        let end_pos = *lane.pts.last().unwrap_or(&net.nodes[lane.end_node as usize].pos);
+        let lane_dir = {
+            let n = lane.pts.len();
+            let (dx, dz) = (lane.pts[n - 1][0] - lane.pts[n - 2][0], lane.pts[n - 1][1] - lane.pts[n - 2][1]);
+            let l = dx.hypot(dz).max(1e-6);
+            [dx / l, dz / l]
+        };
+        for (j, other) in self.cars.iter().enumerate() {
+            if j == i || !crate::bikes::is_bicycle(other.kind) {
+                continue;
+            }
+            let bike_lane = &net.lanes[other.lane as usize];
+            if bike_lane.level != lane.level {
+                continue;
+            }
+            if other.cornering() {
+                let from_lane = &net.lanes[other.corner_from as usize];
+                let d_box = geom::hypot(self.x[j] - end_pos[0], self.z[j] - end_pos[1]);
+                if from_lane.end_node == lane.end_node
+                    || from_lane.segment == lane.segment
+                    || d_box <= lane.width + bike_lane.width + 10.0
+                {
+                    return true;
+                }
+                continue;
+            }
+            if bike_lane.role != geom::LaneRole::BikeOnly {
+                continue;
+            }
+            let bike_end = *bike_lane.pts.last().unwrap_or(&net.nodes[bike_lane.end_node as usize].pos);
+            let bike_dir = {
+                let n = bike_lane.pts.len();
+                let (dx, dz) = (bike_lane.pts[n - 1][0] - bike_lane.pts[n - 2][0], bike_lane.pts[n - 1][1] - bike_lane.pts[n - 2][1]);
+                let l = dx.hypot(dz).max(1e-6);
+                [dx / l, dz / l]
+            };
+            let aligned = lane_dir[0] * bike_dir[0] + lane_dir[1] * bike_dir[1];
+            let end_near = geom::hypot(bike_end[0] - end_pos[0], bike_end[1] - end_pos[1])
+                <= lane.width + bike_lane.width + 6.0;
+            // Same approach (with-flow, matching node OR offset same-corridor/segment bikeway).
+            let with_flow = aligned > 0.5
+                && (bike_lane.end_node == lane.end_node || bike_lane.segment == lane.segment || end_near);
+            // Contraflow two-way bikeway approaching the same intersection.
+            let contraflow = aligned < -0.5
+                && (bike_lane.segment == lane.segment || bike_lane.start_node == lane.end_node || end_near);
+            if with_flow {
+                let bike_rem = (bike_lane.length - other.arc).max(0.0);
+                let conflict_reach = (other.speed.max(3.5) * car_clear_time).max(16.0);
+                if bike_rem <= conflict_reach {
+                    return true;
+                }
+            } else if contraflow {
+                let d_node = geom::hypot(self.x[j] - end_pos[0], self.z[j] - end_pos[1]);
+                if d_node <= 16.0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// Check the approaching driver's curb-side turn (Right in RHT, Left in LHT)
     /// before claiming space. If the original turn is blocked, try a wider outer
     /// exit lane on the same receiving segment. Returns true when the driver must wait.
@@ -2687,8 +2875,8 @@ impl Fleet {
         let Some(plan) = &link.plan else { return false };
         let remaining = lane.length - c.arc;
         let hold = match lane.control {
-            ControlKind::Signal { stop_offset_m, .. } => lane.hold[c.kind as usize].min(stop_offset_m + c.len / 2.0),
-            _ => lane.hold[c.kind as usize],
+            ControlKind::Signal { stop_offset_m, .. } => lane.hold_for(c.kind).min(stop_offset_m + c.len / 2.0),
+            _ => lane.hold_for(c.kind),
         };
         let claim_range = hold.max(plan.entry_setback) + (c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL)).max(2.0) + c.speed * dt + 0.1;
         if c.claim_node == lane.end_node || remaining > claim_range
@@ -2796,7 +2984,7 @@ impl Fleet {
         let lane = &net.lanes[c.lane as usize];
         let remaining = lane.length - c.arc;
         let look = cross_lookahead(c.speed).min(remaining);
-        let approach_reach = lane.hold[c.kind as usize] + look;
+        let approach_reach = lane.hold_for(c.kind) + look;
         let Some(s) = self.slot(lane.end_node) else { return f64::INFINITY };
         let slot = &self.claims[s];
         let node = &net.nodes[lane.end_node as usize];
@@ -2872,7 +3060,7 @@ impl Fleet {
                 return false;
             }
             let distance = approach.length - c.arc;
-            if distance > approach.hold[c.kind as usize] + TURN_APPROACH_M + c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL) {
+            if distance > approach.hold_for(c.kind) + TURN_APPROACH_M + c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL) {
                 return false;
             }
             let curb_turn = net.driving_side.curb_turn();
@@ -2898,7 +3086,7 @@ impl Fleet {
                 }
                 _ => 0.0,
             };
-            let hold = if lane.terminus { nose + 1.8 } else { lane.hold[c.kind as usize] };
+            let hold = if lane.terminus { nose + 1.8 } else { lane.hold_for(c.kind) };
             let setback = lane.links.iter().filter(|link| link.drivable).filter_map(|link| link.plan.as_ref())
                 .fold(hold.max(control_hold), |setback, plan| setback.max(plan.entry_setback));
             let limit = (lane.length - setback).clamp(exit, lane.length);
