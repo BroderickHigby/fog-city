@@ -423,6 +423,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--clip FILE.json --out DIR` | Moving clips along camera paths: every frame drawn at 60 Hz of wall time, every `60 / fps`-th written as `DIR/<name>/NNNN.png` with `DIR/<name>.json`; each clip is `{"name", "seconds", "fps", "time_of_day", "fov", "keys": [{"t", "eye", "look_at"}]}` in game metres (`bench/clip.rs`) |
 | `--shots-only a,b` | Only the shots or cards whose name contains `a` or `b` |
 | `--settle-timeout S` | The most a shot waits for streaming to settle (600 s) |
+| `--no-settle-pace` | A settle (shots and bench paths) pumps every millisecond throughout, as before; by default it pumps once a frame (60 Hz) while only worker threads are left to wait on, and every millisecond while it has uploads, evictions or the ambient volume to land |
 | `--card8-seconds S`, `--card8-fps N`, `--card8-speed M` | Card 8's length (30 s), frames written per second (10) and speed (the player's run, 5.6 m/s) |
 
 Neither needs `--bench`. Every world switch and kill switch applies, and

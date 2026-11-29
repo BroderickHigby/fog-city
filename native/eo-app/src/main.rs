@@ -227,6 +227,9 @@ pub struct PerfArgs {
     /// Blender models) only for what is in view (`--no-view-detail` for A/B;
     /// `--view-margin-deg`, `--view-predict-s`, `--view-hold-s`).
     pub view_detail: eo_render::view_detail::ViewDetailConfig,
+    /// a capture's or bench's settle pumps once a frame while it only waits on
+    /// worker threads (bench.rs `settle_p`; `--no-settle-pace`: every millisecond, as before).
+    pub settle_pace: bool,
 }
 
 /// the drive's camera moves at 60 km/h of wall time so the streamers
@@ -260,6 +263,7 @@ impl Default for PerfArgs {
             upload_ring: true,
             submit_pacing: true,
             view_detail: eo_render::view_detail::ViewDetailConfig::on(),
+            settle_pace: true,
         }
     }
 }
@@ -884,6 +888,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-occlusion" => a.perf.occlusion = false,
             "--occlusion-check" => a.perf.occlusion_check = true,
             "--no-thread-priority" => a.perf.thread_priority = false,
+            "--no-settle-pace" => a.perf.settle_pace = false,
             "--worst-frames" => a.perf.worst_frames = val()?.parse()?,
             "--check-max" => a.perf.check_max = true,
             "--no-upload-ring" => a.perf.upload_ring = false,
@@ -1136,6 +1141,10 @@ pub struct World {
     /// city, being built on its own thread.
     pub kit: Option<Arc<KitSet>>,
     pub kit_city_rx: Option<Receiver<Result<(Arc<eo_kit::city::KitCity>, String), String>>>,
+    /// (`--shop-light`) the shop windows' lights, placed beside the load from
+    /// the moment the planner's city is built (models.rs `spawn_shop_lights`),
+    /// with the level they were placed at; taken by `ModelRuntime::start`.
+    pub shop_lights: Option<(u8, Receiver<models::ShopLights>)>,
     /// Slice 4: street tiles (groups after the kit's) and the street world.
     pub street: Option<Arc<eo_render::street::StreetSet>>,
     pub load_ms: LoadTimes,
@@ -1396,6 +1405,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let t = Instant::now();
     let mut kit_set = None;
     let mut kit_city_rx = None;
+    let mut shop_lights = None;
     if args.kit {
         let mut excluded: HashSet<String> = authored.group_of_record.keys().cloned().collect();
         for id in eo_kit::city::load_exclusions() {
@@ -1428,6 +1438,16 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         kit_city_rx = Some(eo_render::kit::spawn_kit_city(city.clone(), paths.repo_root.clone(), set.palette.clone(), args.streets, street_tag));
         set.streets = street_world.clone();
         kit_set = Some(Arc::new(set));
+        // (`--shop-light`) the shop windows' lights are placed beside the rest of
+        // the load as soon as the planner's city is built (15 s on 4 threads),
+        // not from the first pump after the renderer is made, when a capture's
+        // first settle waited on them.
+        let level = args.look.sky.shop_light;
+        if level > 0 && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
+            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level);
+            kit_city_rx = Some(city_rx);
+            shop_lights = Some((level, lights));
+        }
     }
     let house_has_scans = finishes.as_ref().is_some_and(|f| !f.scans.is_empty());
     let finish_maps = finishes.map(house::Finishes::into_maps).unwrap_or_default();
@@ -1900,7 +1920,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         None => (None, Arc::new(vec![])),
     };
-    let mut world = World { terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

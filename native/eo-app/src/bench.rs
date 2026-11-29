@@ -525,17 +525,30 @@ fn settle(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut Mod
     settle_p(ctx, renderer, world, models, None, cam, timeout_s)
 }
 
+/// (`--no-settle-pace` clears it) A settle that only waits on worker threads
+/// pumps once a frame (`SETTLE_IDLE_PERIOD`), as play does, not every millisecond.
+static SETTLE_PACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// A settle's pump period while nothing is left for this thread to write or
+/// evict (60 Hz). Every pump is also a `Renderer::update`, which steps the
+/// world clock a frame (the shots pin it): at a millisecond's pause the clocks
+/// that run ran several times the wall (some 500 pumps a second) for the whole wait.
+const SETTLE_IDLE_PERIOD: std::time::Duration = std::time::Duration::from_micros(16_667);
+/// ... and its pause while something is (as before the pacing).
+const SETTLE_BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
 /// `settle`, also until the street props around `cam` are resident.
 fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut ModelRuntime, mut props: Option<&mut crate::props::PropsRuntime>, cam: &Camera, timeout_s: f64) -> Result<f64> {
     let t = Instant::now();
     models.set_camera(cam.eye);
     let mut last = Instant::now(); // the view clock moves with the wall while settling
     let mut next_note_s = 60.0; // a long settle says what it waits on once a minute
+    let pace = SETTLE_PACE.load(std::sync::atomic::Ordering::Relaxed);
     loop {
         let now = Instant::now();
+        let vis_writes = renderer.vis_writes();
         renderer.observe_view(cam, Some(view_bench::advance((now - last).as_secs_f64())));
         last = now;
-        models.pump(ctx, renderer, world, cam.eye)?;
+        let pumped = models.pump(ctx, renderer, world, cam.eye)?;
         if let Some(p) = props.as_deref_mut() {
             p.pump(ctx, renderer, &mut models.uploads, cam.eye, None, 0.0); // props
         }
@@ -558,7 +571,17 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
             eprintln!("settle: still waiting after {next_note_s:.0} s: {}, props settled {} {}", models.unsettled(), props.as_deref().is_none_or(|p| p.settled()), renderer.ambient.unsettled());
             next_note_s += 60.0;
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        // Pumping faster lands sooner only what this thread writes or evicts a
+        // slice a pump (the upload queue, the far layer's and the distant trees'
+        // writes, stale packs and props, the ambient volume, the traced scene);
+        // with none of it left the settle waits on worker threads, a pump a frame.
+        let busy = pumped.bytes > 0
+            || renderer.vis_writes() != vis_writes
+            || models.pump_bound()
+            || props.as_deref().is_some_and(|p| p.pump_bound())
+            || !renderer.ambient.settled()
+            || !rt_ready;
+        std::thread::sleep(if pace && !busy { SETTLE_IDLE_PERIOD.saturating_sub(now.elapsed()) } else { SETTLE_BUSY_PAUSE });
     }
     ctx.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| anyhow!("{e}"))?;
     Ok(t.elapsed().as_secs_f64() * 1e3)
@@ -566,6 +589,7 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
 
 pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     shots::preflight()?; // a shots file that does not parse stops here, before the world loads
+    SETTLE_PACE.store(args.perf.settle_pace, std::sync::atomic::Ordering::Relaxed);
     // the render thread above normal (workers lower themselves when started).
     hitch::set_worker_priority_lowered(args.perf.thread_priority);
     let raised = args.perf.thread_priority && hitch::raise_render_thread();

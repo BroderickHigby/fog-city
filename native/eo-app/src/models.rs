@@ -742,8 +742,40 @@ pub struct ModelRuntime {
 const TAG_TEXTURES: u64 = 1 << 60;
 const TAG_MODEL: u64 = 1 << 61;
 /// (`--shop-light`) The shop windows' lights are placed on this many worker
-/// threads (the kit planner again for every retail ground floor: ~4 s on 8).
+/// threads (the kit planner again for every retail ground floor, each on its
+/// street-front floor: 16 s on 4 walking the city by place, eo-render
+/// `shop_lights::by_place`; 220 s in index order).
 const SHOP_LIGHT_THREADS: usize = 4;
+
+/// The planner's city as the load hands it on (`World::kit_city_rx`).
+pub type KitCityRx = std::sync::mpsc::Receiver<Result<(std::sync::Arc<eo_kit::city::KitCity>, String), String>>;
+/// (`--shop-light`) The shop windows' lights and (stage N2) the rooms' fronts table.
+pub type ShopLights = (Vec<eo_render::shop_lights::GpuShopLight>, Vec<[u32; 4]>);
+
+/// (`--shop-light`) Place the shop windows' lights at `level` on a thread of
+/// their own as soon as the planner's city arrives on `city`, which is handed
+/// on unchanged (the first receiver); the lights arrive on the second. The
+/// load starts it the moment the city is spawned (main.rs `load_world`), so
+/// the placement runs beside the rest of the load, not after the renderer.
+pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
+    let (city_tx, city_out) = std::sync::mpsc::channel();
+    let (tx, out) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        eo_render::hitch::worker_started();
+        let Ok(r) = city.recv() else { return };
+        let kc = r.as_ref().ok().map(|(kc, _)| kc.clone());
+        let _ = city_tx.send(r);
+        let Some(kc) = kc else { return };
+        let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts(&kc, &set, level, SHOP_LIGHT_THREADS);
+        eprintln!(
+            "shop lights: level {level}, {} lights in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
+            st.lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
+        );
+        let table = eo_render::shop_lights::fronts_table(&fronts);
+        let _ = tx.send((lights, table));
+    });
+    (city_out, out)
+}
 
 impl ModelRuntime {
     pub fn start(world: &mut World, args: &Args, bases: Bases, camera: Vec3, process_start: Instant) -> Self {
@@ -764,7 +796,9 @@ impl ModelRuntime {
         // (only when the renderer attached the far layer's GPU side).
         // (and, `--shop-light`, to the shop windows' lights' placement)
         let want_hlod = world.hlod.is_some() && bases.far_layer;
-        let want_shops = args.look.sky.shop_light > 0 && world.kit.is_some();
+        // (`--shop-light`) placed during the load (`World::shop_lights`) when its level is this run's, else from here.
+        let early_shops = world.shop_lights.take().filter(|(level, _)| *level == args.look.sky.shop_light).map(|(_, rx)| rx);
+        let want_shops = early_shops.is_none() && args.look.sky.shop_light > 0 && world.kit.is_some();
         let (kit_city_rx, hlod_city_rx, shop_city_rx) = match world.kit_city_rx.take() {
             Some(rx) if want_hlod || want_shops => {
                 let (a, ar) = std::sync::mpsc::channel();
@@ -785,22 +819,7 @@ impl ModelRuntime {
             }
             rx => (rx, None, None),
         };
-        let shop_rx = shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| {
-            let level = args.look.sky.shop_light;
-            let (tx, out) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                eo_render::hitch::worker_started();
-                let Ok(Ok((kc, _))) = rx.recv() else { return };
-                let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts(&kc, &set, level, SHOP_LIGHT_THREADS);
-                eprintln!(
-                    "shop lights: level {level}, {} lights in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
-                    st.lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
-                );
-                let table = eo_render::shop_lights::fronts_table(&fronts);
-                let _ = tx.send((lights, table));
-            });
-            out
-        });
+        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, args.look.sky.shop_light).1));
         let hlod = match (&world.hlod, &world.kit, hlod_city_rx) {
             (Some(set), Some(kit), Some(rx)) => {
                 let opts = eo_render::hlod::HlodOptions::from_env();
@@ -1304,6 +1323,14 @@ impl ModelRuntime {
     /// earlier camera's, still being evicted a few a frame).
     pub fn stale(&self) -> usize {
         self.stale_models + self.kit.as_ref().map(|k| k.stale_resident).unwrap_or(0)
+    }
+
+    /// Work a pump does a slice at a time on the render thread is left: the
+    /// upload queue, the far layer's writes, the distant trees' list, stale kit
+    /// packs and models to evict (bench.rs `settle_p` pumps fast while it is,
+    /// a pump a frame while only worker threads are busy).
+    pub fn pump_bound(&self) -> bool {
+        self.uploads.pending() > 0 || self.stale() > 0 || self.hlod_trees == 2 || self.hlod.as_ref().is_some_and(|h| h.uploading())
     }
 
     /// Models, maps and every kit pack wanted around the camera resident.
