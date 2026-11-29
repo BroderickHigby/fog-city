@@ -27,7 +27,7 @@ pub mod theme;
 
 use draw::{DrawList, ImageId, Painter, Rect, Scratch, UiGpu};
 use map::{MapGpu, MapMesh, MapTarget, MapView, StreetIndex, Style};
-pub use settings::{SettingsCategory, StartupSnapshot};
+pub use settings::{PlayerSettingsTab, SettingsCategory, StartupSnapshot};
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use text::TextSystem;
@@ -43,6 +43,7 @@ pub mod key {
     pub const ESCAPE: u32 = 32;
     pub const TAB: u32 = 64;
     pub const SHIFT_TAB: u32 = 128;
+    pub const RESET: u32 = 256;
 }
 
 /// what the interface did this frame, for its sounds (bits in [`Ui::cues`];
@@ -237,21 +238,15 @@ pub(crate) enum Action {
     TitleExit,
     Back,
     Close,
-    Motion,
     InvertY,
     Slider(&'static str),
     ResScale,
-    SettingsCat(SettingsCategory),
-    FeaturePreset(&'static str),
-    Feature(&'static str),
-    TimeSlider,
-    TimeChip(usize),
-    WeatherPrev,
-    WeatherNext,
-    Option(&'static str),
-    /// A world row (`settings::WORLD_OPTIONS`).
-    World(&'static str),
-    Fps,
+    PlayerTab(PlayerSettingsTab),
+    PauseSettingsTab(PlayerSettingsTab),
+    PlayerCycle(&'static str, i32),
+    PlayerToggle(&'static str),
+    PlayerSlider(&'static str),
+    ResetDefaults,
     Volume,
     Mix(&'static str),
     Resume,
@@ -287,6 +282,7 @@ pub struct UiStats {
 pub(crate) struct MapState {
     gpu: MapGpu,
     streets: StreetIndex,
+    geo: eo_data::geo::GeoFrame,
     hud: MapTarget,
     hud_image: ImageId,
     pause: Option<MapTarget>,
@@ -330,6 +326,12 @@ pub struct Ui {
     pub title_view: TitleView,
     pub pause_tab: PauseTab,
     pub settings_cat: SettingsCategory,
+    pub player_tab: PlayerSettingsTab,
+    /// True when the host rendered a live 3D San Francisco scene directly behind
+    /// the Title screen (skipping the tilted fallback map canvas).
+    pub live_scene_bg: bool,
+    /// True when the host populates `preview_image` via `update_backdrop_from_texture`.
+    pub scene_preview: bool,
     /// True when hosted inside interactive `--play` (controls effective default
     /// display for unset feature-group toggles).
     pub play_defaults: bool,
@@ -381,6 +383,7 @@ pub struct Ui {
     pub photo: Option<photo::PhotoPanel>,
     last_photo: Option<photo::PhotoPanel>,
     has_backdrop: bool,
+    backdrop_from_scene: bool,
     title_blur_valid: bool,
     title_blur_at: f64,
 }
@@ -400,6 +403,7 @@ impl Ui {
             MapState {
                 gpu: mg,
                 streets: StreetIndex::build(m.city),
+                geo: eo_data::geo::GeoFrame::of_city(&m.city.meta),
                 hud,
                 hud_image,
                 pause: None,
@@ -420,6 +424,9 @@ impl Ui {
             title_view: TitleView::Main,
             pause_tab: PauseTab::Map,
             settings_cat: SettingsCategory::Quality,
+            player_tab: PlayerSettingsTab::Graphics,
+            live_scene_bg: false,
+            scene_preview: false,
             play_defaults: false,
             startup: None,
             settings,
@@ -456,6 +463,7 @@ impl Ui {
             photo: None,
             last_photo: None,
             has_backdrop: false,
+            backdrop_from_scene: false,
             title_blur_valid: false,
             title_blur_at: -1.0,
         }
@@ -488,6 +496,7 @@ impl Ui {
             self.scroll = 0.0;
             self.hover_t = [0.0; HOVER_SLOTS];
             self.has_backdrop = false;
+            self.backdrop_from_scene = false;
             self.title_blur_valid = false;
             if s == Screen::Pause {
                 self.pause_tab = PauseTab::Map;
@@ -499,27 +508,56 @@ impl Ui {
 
     pub fn set_title_view(&mut self, v: TitleView) {
         self.title_view = v;
-        self.focus = Some(0);
+        self.focus = if v == TitleView::Settings { Some(6) } else { Some(0) };
         self.scroll = 0.0;
         self.title_blur_valid = false;
         if v == TitleView::Main {
             self.has_backdrop = false;
+            self.backdrop_from_scene = false;
         }
         self.dirty = true;
     }
 
     pub fn set_pause_tab(&mut self, t: PauseTab) {
         self.pause_tab = t;
-        self.focus = None;
+        self.focus = if t == PauseTab::Settings { Some(6) } else { None };
         self.scroll = 0.0;
+        self.title_blur_valid = false;
         self.dirty = true;
     }
 
     pub fn set_settings_category(&mut self, cat: SettingsCategory) {
         self.settings_cat = cat;
-        self.focus = None;
+        self.player_tab = match cat {
+            SettingsCategory::AudioInput => PlayerSettingsTab::Audio,
+            _ => PlayerSettingsTab::Graphics,
+        };
+        self.focus = Some(6);
         self.scroll = 0.0;
         self.dirty = true;
+    }
+
+    pub fn set_player_settings_tab(&mut self, tab: PlayerSettingsTab) {
+        self.player_tab = tab;
+        self.focus = Some(6);
+        self.scroll = 0.0;
+        self.dirty = true;
+    }
+
+    /// Tell the UI whether the host rendered a live 3D San Francisco scene directly behind Title/Loading.
+    pub fn set_live_scene_bg(&mut self, live: bool) {
+        if self.live_scene_bg != live {
+            self.live_scene_bg = live;
+            self.dirty = true;
+        }
+    }
+
+    /// Tell the UI whether a sharp 3D San Francisco preview frame is available for Settings' right card.
+    pub fn set_scene_preview(&mut self, ready: bool) {
+        if self.scene_preview != ready {
+            self.scene_preview = ready;
+            self.dirty = true;
+        }
     }
 
     /// Record the restart-bound settings the process started with so the
@@ -616,13 +654,15 @@ impl Ui {
         }
         if !self.needs_backdrop_blur() {
             self.has_backdrop = false;
+            self.backdrop_from_scene = false;
             self.title_blur_valid = false;
-        } else if self.screen == Screen::Title && self.title_view != TitleView::Main {
-            // Re-blur the slowly drifting Title map at 4 Hz (imperceptible behind a 1/8-res Dual-Kawase blur).
+        } else if (self.screen == Screen::Pause && self.pause_tab == PauseTab::Map)
+            || (self.screen == Screen::Title && self.title_view != TitleView::Main && !self.backdrop_from_scene)
+        {
+            // Self-blur the full-bleed map (Pause Map floating chrome, or Title Settings fallback) at 4 Hz.
             let refresh = !self.title_blur_valid || (self.now - self.title_blur_at).abs() >= 0.25;
             if refresh {
                 if let Some(split) = self.gpu.backdrop_split {
-                    // Ensure screen dimensions are uploaded before encoding the mip1 pass.
                     self.gpu.globals.screen[0] = self.vp.w;
                     self.gpu.globals.screen[1] = self.vp.h;
                     self.gpu.globals.screen[3] = 1.0;
@@ -660,13 +700,17 @@ impl Ui {
     /// Clear any cached external backdrop blur state (graceful fallback to deeper glass tint).
     pub fn clear_backdrop(&mut self) {
         self.has_backdrop = false;
+        self.backdrop_from_scene = false;
         self.title_blur_valid = false;
+        self.scene_preview = false;
+        self.live_scene_bg = false;
+        self.gpu.has_preview = false;
         self.gpu.globals.screen[3] = 0.0;
     }
 
     /// Capture and Dual-Kawase blur an external 3D scene framebuffer (`src`) for
-    /// Pause and Photo Mode frosted glass. Zero-cost no-op when `needs_backdrop_blur()`
-    /// is false or on Title screens (which self-blur their own backdrop).
+    /// Pause, Settings and Photo Mode frosted glass, while saving a crisp 1/2-res
+    /// unblurred `preview_image` for the Settings inspection card.
     pub fn update_backdrop_from_texture(
         &mut self,
         device: &wgpu::Device,
@@ -675,11 +719,15 @@ impl Ui {
         src: &wgpu::Texture,
         src_view: Option<&wgpu::TextureView>,
     ) {
-        if !matches!(self.screen, Screen::Pause) && !(self.screen == Screen::Hud && self.photo.is_some()) {
+        if !self.needs_backdrop_blur() || (self.screen == Screen::Pause && self.pause_tab == PauseTab::Map) {
             return;
         }
         let ok = self.gpu.blur_from_texture(device, queue, enc, src, src_view);
         self.has_backdrop = ok;
+        self.backdrop_from_scene = ok;
+        if ok {
+            self.scene_preview = true;
+        }
         self.gpu.globals.screen[3] = if ok { 1.0 } else { 0.0 };
         self.gpu.write_globals(queue);
     }
@@ -768,7 +816,7 @@ impl Ui {
                         }
                         m.pause = Some(t);
                     }
-                    let (cx, cz, s) = self.pause_view.unwrap_or((self.hud.player[0], self.hud.player[1], theme::pause::OPEN_SCALE));
+                    let (cx, cz, s) = self.pause_view.unwrap_or_else(|| screens::pause_default_view(self.hud.player, self.vp, Some(m.geo)));
                     let v = MapView { cx, cz, s, w, h };
                     if m.gpu.render(queue, enc, m.pause.as_mut().unwrap(), v) {
                         rendered += 1;
@@ -798,7 +846,10 @@ impl Ui {
             screen: self.screen,
             title_view: self.title_view,
             pause_tab: self.pause_tab,
-            settings_cat: self.settings_cat,
+            player_tab: self.player_tab,
+            live_scene_bg: self.live_scene_bg,
+            scene_preview: self.scene_preview,
+            preview_image: self.gpu.preview_image,
             play_defaults: self.play_defaults,
             startup: self.startup.as_ref(),
             settings: &self.settings,
@@ -807,6 +858,7 @@ impl Ui {
             mem: &mut self.hud_mem,
             hits: &mut self.hits,
             focus: self.focus,
+            hover: self.hover,
             hover_t: &self.hover_t,
             scroll: self.scroll,
             scroll_max: 0.0,
@@ -817,6 +869,7 @@ impl Ui {
                 pause_image: m.pause_image,
                 title_image: m.title_image,
                 streets: &m.streets,
+                geo: m.geo,
                 pause_view: m.pause.as_ref().and_then(|t| t.current),
                 bounds: m.gpu.bounds,
             }),
@@ -889,19 +942,31 @@ impl Ui {
             self.focus = Some(self.focus.map(|f| (f + n - 1) % n).unwrap_or(n - 1));
             self.cues |= cue::MOVE; // audio
         }
+        if k & key::RESET != 0
+            && ((self.screen == Screen::Title && self.title_view == TitleView::Settings)
+                || (self.screen == Screen::Pause && self.pause_tab == PauseTab::Settings))
+        {
+            self.cues |= cue::CONFIRM;
+            self.settings.reset_defaults();
+            self.save_settings();
+            return Some(Event::SettingsChanged);
+        }
         if k & (key::LEFT | key::RIGHT) != 0 {
             let dir = if k & key::RIGHT != 0 { 1.0 } else { -1.0 };
+            let idir = if k & key::RIGHT != 0 { 1 } else { -1 };
             match self.focused_action() {
                 Some((Action::Slider(key), _)) => {
-                    self.cues |= cue::TOGGLE; // audio
+                    self.cues |= cue::TOGGLE;
                     self.settings.input.step(key, dir);
+                    if key == "lookX" {
+                        self.settings.input.look_y = self.settings.input.look_x;
+                    }
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
                 Some((Action::Volume, _)) => {
-                    self.cues |= cue::TOGGLE; // audio
-                    self.settings.audio_volume = (self.settings.audio_volume + dir * settings::AUDIO_VOLUME_STEP).clamp(0.0, 1.0);
-                    self.settings.audio_volume = (self.settings.audio_volume * 100.0).round() / 100.0;
+                    self.cues |= cue::TOGGLE;
+                    self.settings.audio_volume = ((self.settings.audio_volume + dir * settings::AUDIO_VOLUME_STEP).clamp(0.0, 1.0) * 100.0).round() / 100.0;
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
@@ -926,29 +991,34 @@ impl Ui {
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
-                Some((Action::TimeSlider, _)) => {
+                Some((Action::PlayerCycle(key, _), _)) => {
                     self.cues |= cue::TOGGLE;
-                    self.settings.features.step_time(dir);
+                    self.step_player_cycle(key, idir);
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
-                Some((Action::WeatherPrev | Action::WeatherNext, _)) => {
+                Some((Action::PlayerToggle(key), _)) => {
                     self.cues |= cue::TOGGLE;
-                    self.settings.features.cycle_weather(if dir > 0.0 { 1 } else { -1 });
+                    self.toggle_player_setting(key);
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
-                Some((Action::SettingsCat(_), _)) => {
+                Some((Action::PlayerSlider(key), _)) => {
+                    self.cues |= cue::TOGGLE;
+                    self.step_player_slider(key, dir);
+                    self.save_settings();
+                    return Some(Event::SettingsChanged);
+                }
+                Some((Action::PlayerTab(_), _)) => {
                     self.cues |= cue::OPEN;
-                    let all = SettingsCategory::ALL;
-                    let i = all.iter().position(|c| *c == self.settings_cat).unwrap_or(0);
-                    let next = (i as i32 + if dir > 0.0 { 1 } else { -1 }).rem_euclid(all.len() as i32) as usize;
-                    self.set_settings_category(all[next]);
+                    let all = PlayerSettingsTab::ALL;
+                    let i = all.iter().position(|c| *c == self.player_tab).unwrap_or(0);
+                    let next = (i as i32 + idir).rem_euclid(all.len() as i32) as usize;
+                    self.set_player_settings_tab(all[next]);
                     return None;
                 }
                 _ => {
-                    // In the title's main view left/right move like up/down.
-                    if n > 0 && matches!(self.screen, Screen::Title) {
+                    if n > 0 && matches!(self.screen, Screen::Title) && self.title_view == TitleView::Main {
                         self.focus = Some(self.focus.map(|f| (f + if dir > 0.0 { 1 } else { n - 1 }) % n).unwrap_or(0));
                     }
                 }
@@ -990,20 +1060,13 @@ impl Ui {
             Action::Start | Action::Observe if self.ready => cue::START,
             Action::Start | Action::Observe | Action::MapPane => 0,
             Action::Back => cue::BACK,
-            Action::TitleSettings | Action::TitleExit | Action::Quit | Action::Tab(_) | Action::SettingsCat(_) => cue::OPEN,
-            Action::Motion
-            | Action::InvertY
+            Action::TitleSettings | Action::TitleExit | Action::Quit | Action::Tab(_) | Action::PlayerTab(_) | Action::PauseSettingsTab(_) => cue::OPEN,
+            Action::InvertY
             | Action::Slider(_)
             | Action::ResScale
-            | Action::FeaturePreset(_)
-            | Action::Feature(_)
-            | Action::TimeSlider
-            | Action::TimeChip(_)
-            | Action::WeatherPrev
-            | Action::WeatherNext
-            | Action::Option(_)
-            | Action::World(_)
-            | Action::Fps
+            | Action::PlayerCycle(_, _)
+            | Action::PlayerToggle(_)
+            | Action::PlayerSlider(_)
             | Action::Volume
             | Action::Mix(_) => cue::TOGGLE,
             _ => cue::CONFIRM,
@@ -1011,8 +1074,12 @@ impl Ui {
         self.activate(action, rect, input.mouse)
     }
 
+    fn pause_default_view(&self) -> (f32, f32, f32) {
+        screens::pause_default_view(self.hud.player, self.vp, self.map.as_ref().map(|m| m.geo))
+    }
+
     fn pause_view_or_default(&self) -> (f32, f32, f32) {
-        self.pause_view.unwrap_or((self.hud.player[0], self.hud.player[1], theme::pause::OPEN_SCALE))
+        self.pause_view.unwrap_or_else(|| self.pause_default_view())
     }
 
     fn zoom_pause(&mut self, k: f32) {
@@ -1046,7 +1113,6 @@ impl Ui {
                 _ => self.set_title_view(TitleView::Main),
             },
             Action::Close => return Some(Event::Exit),
-            Action::Motion => self.settings.background_motion = !self.settings.background_motion,
             Action::InvertY => {
                 self.settings.input.invert_y = !self.settings.input.invert_y;
                 self.save_settings();
@@ -1102,59 +1168,40 @@ impl Ui {
                     return Some(Event::SettingsChanged);
                 }
             }
-            Action::SettingsCat(cat) => self.set_settings_category(cat),
-            Action::FeaturePreset(k) => {
-                self.settings.apply_feature_preset(k);
+            Action::PlayerTab(tab) => self.set_player_settings_tab(tab),
+            Action::PauseSettingsTab(tab) => {
+                self.player_tab = tab;
+                self.set_pause_tab(PauseTab::Settings);
+            }
+            Action::PlayerCycle(key, dir) => {
+                let d = if dir == 0 {
+                    if let Some(m) = mouse {
+                        if m[0] < rect.x + rect.w * 0.5 { -1 } else { 1 }
+                    } else {
+                        1
+                    }
+                } else {
+                    dir
+                };
+                self.step_player_cycle(key, d);
                 self.save_settings();
                 return Some(Event::SettingsChanged);
             }
-            Action::Feature(k) => {
-                let tier = self.settings.performance.lighting.clone();
-                self.settings.features.toggle(k, &tier, self.play_defaults);
+            Action::PlayerToggle(key) => {
+                self.toggle_player_setting(key);
                 self.save_settings();
                 return Some(Event::SettingsChanged);
             }
-            Action::TimeSlider => {
+            Action::PlayerSlider(key) => {
                 if let Some(m) = mouse {
                     let f = ((m[0] - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0) as f64;
-                    self.settings.features.set_time_frac(f);
+                    self.set_player_slider_frac(key, f);
                     self.save_settings();
                     return Some(Event::SettingsChanged);
                 }
             }
-            Action::TimeChip(i) => {
-                if let Some(&(_, hour, live)) = settings::TIME_CHIPS.get(i) {
-                    self.settings.features.time_of_day = hour;
-                    self.settings.features.live_sf_time = if live { Some(true) } else { None };
-                    self.save_settings();
-                    return Some(Event::SettingsChanged);
-                }
-            }
-            Action::WeatherPrev => {
-                self.settings.features.cycle_weather(-1);
-                self.save_settings();
-                return Some(Event::SettingsChanged);
-            }
-            Action::WeatherNext => {
-                self.settings.features.cycle_weather(1);
-                self.save_settings();
-                return Some(Event::SettingsChanged);
-            }
-            Action::Option(k) => {
-                self.settings.performance.cycle(k);
-                if self.settings.features.preset.is_some() {
-                    self.settings.features.preset = Some("custom".into());
-                }
-                self.save_settings();
-                return Some(Event::SettingsChanged);
-            }
-            Action::World(k) => {
-                self.settings.world.cycle(k);
-                self.save_settings();
-                return Some(Event::SettingsChanged);
-            }
-            Action::Fps => {
-                self.settings.performance.show_fps = !self.settings.performance.show_fps;
+            Action::ResetDefaults => {
+                self.settings.reset_defaults();
                 self.save_settings();
                 return Some(Event::SettingsChanged);
             }
@@ -1172,5 +1219,74 @@ impl Ui {
             Action::MapPane => {}
         }
         None
+    }
+
+    fn step_player_cycle(&mut self, key: &str, dir: i32) {
+        let cycle_str = |slot: &mut String, list: &[&str]| {
+            let i = list.iter().position(|v| *v == slot.as_str()).unwrap_or(0) as i32;
+            *slot = list[(i + dir).rem_euclid(list.len() as i32) as usize].to_string();
+        };
+        match key {
+            "preset" => self.settings.step_graphics_preset(dir),
+            "displayMode" => cycle_str(&mut self.settings.player.display_mode, settings::DISPLAY_MODES),
+            "resolution" => self.settings.step_resolution(dir),
+            "shadows" => self.settings.step_shadow_quality(dir, self.play_defaults),
+            "lighting" => self.settings.step_lighting_quality(dir, self.play_defaults),
+            "world" => self.settings.step_world_detail(dir, self.play_defaults),
+            "foliage" => self.settings.step_foliage_detail(dir, self.play_defaults),
+            "fpsCap" => cycle_str(&mut self.settings.player.fps_cap, settings::FPS_CAPS),
+            "antialiasing" => {
+                cycle_str(&mut self.settings.performance.antialiasing, settings::ANTIALIAS_LEVELS);
+                if self.settings.features.preset.is_some() {
+                    self.settings.features.preset = Some("custom".into());
+                }
+            }
+            "hudVisibility" => cycle_str(&mut self.settings.player.hud_visibility, settings::HUD_VISIBILITY_MODES),
+            "perfReadout" => {
+                cycle_str(&mut self.settings.player.perf_readout, settings::PERF_READOUT_MODES);
+                self.settings.performance.show_fps = self.settings.player.perf_readout != "off";
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_player_setting(&mut self, key: &str) {
+        let pl = &mut self.settings.player;
+        match key {
+            "vsync" => pl.vsync = !pl.vsync,
+            "muteUnfocused" => pl.mute_unfocused = !pl.mute_unfocused,
+            "spatialAudio" => pl.spatial_audio = !pl.spatial_audio,
+            "sprintToggle" => pl.sprint_toggle = !pl.sprint_toggle,
+            "showMinimap" => pl.show_minimap = !pl.show_minimap,
+            "showCompass" => pl.show_compass = !pl.show_compass,
+            "speedMph" => pl.speed_mph = !pl.speed_mph,
+            "showPrompts" => pl.show_prompts = !pl.show_prompts,
+            _ => {}
+        }
+    }
+
+    fn step_player_slider(&mut self, key: &str, dir: f64) {
+        match key {
+            "trafficDensity" => self.settings.set_traffic_density(self.settings.player.traffic_density + dir * 0.05),
+            "fov" => self.settings.player.fov_deg = (self.settings.player.fov_deg + dir * 1.0).clamp(60.0, 105.0).round(),
+            "brightness" => self.settings.player.brightness = ((self.settings.player.brightness + dir * 0.05).clamp(0.5, 1.5) * 20.0).round() / 20.0,
+            "ambience" => self.settings.player.ambience_vol = ((self.settings.player.ambience_vol + dir * 0.05).clamp(0.0, 1.0) * 20.0).round() / 20.0,
+            "vehicles" => self.settings.player.vehicles_vol = ((self.settings.player.vehicles_vol + dir * 0.05).clamp(0.0, 1.0) * 20.0).round() / 20.0,
+            "driveSens" => self.settings.player.drive_sensitivity = ((self.settings.player.drive_sensitivity + dir * 0.05).clamp(0.2, 3.0) * 20.0).round() / 20.0,
+            _ => {}
+        }
+    }
+
+    fn set_player_slider_frac(&mut self, key: &str, frac: f64) {
+        let f = frac.clamp(0.0, 1.0);
+        match key {
+            "trafficDensity" => self.settings.set_traffic_density(0.20 + f * 0.80),
+            "fov" => self.settings.player.fov_deg = (60.0 + f * 45.0).round(),
+            "brightness" => self.settings.player.brightness = (((0.5 + f * 1.0) * 20.0).round() / 20.0).clamp(0.5, 1.5),
+            "ambience" => self.settings.player.ambience_vol = ((f * 20.0).round() / 20.0).clamp(0.0, 1.0),
+            "vehicles" => self.settings.player.vehicles_vol = ((f * 20.0).round() / 20.0).clamp(0.0, 1.0),
+            "driveSens" => self.settings.player.drive_sensitivity = (((0.2 + f * 2.8) * 20.0).round() / 20.0).clamp(0.2, 3.0),
+            _ => {}
+        }
     }
 }

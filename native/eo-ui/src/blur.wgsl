@@ -49,3 +49,8 @@ fn fs_up(i: VsOut) -> @location(0) vec4<f32> {
     sum += textureSampleLevel(src_tex, samp, i.uv + vec2<f32>(d.x, d.y), 0.0).rgb * 2.0;
     return vec4<f32>(sum * (1.0 / 12.0), 1.0);
 }
+
+@fragment
+fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureSampleLevel(src_tex, samp, i.uv, 0.0).rgb, 1.0);
+}

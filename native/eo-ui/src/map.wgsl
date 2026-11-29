@@ -108,10 +108,10 @@ fn fs_fill(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let water_near_land = w_self * clamp(1.0 - (w1 * 0.65 + w2 * 0.35), 0.0, 1.0);
         let shore_glow = vec3<f32>(0.251, 0.494, 0.651);
         col = vec4<f32>(mix(col.rgb, shore_glow, water_near_land * 0.36 * shore_str), 1.0);
-        // Crisp subtle coastal highlight on land bordering water.
-        let land_near_water = (1.0 - w_self) * smoothstep(0.05, 0.55, w1);
-        let coast_line = vec3<f32>(0.510, 0.675, 0.800);
-        col = vec4<f32>(mix(col.rgb, coast_line, land_near_water * 0.16 * shore_str), 1.0);
+        // Crisp delicate coastal contour highlight on land bordering water.
+        let land_near_water = (1.0 - w_self) * smoothstep(0.04, 0.50, w1);
+        let coast_line = vec3<f32>(0.540, 0.715, 0.835);
+        col = vec4<f32>(mix(col.rgb, coast_line, land_near_water * 0.28 * shore_str), 1.0);
     }
 
     // Whisper-quiet zoom-adaptive cartographic coordinate grid (500 m / 1000 m).

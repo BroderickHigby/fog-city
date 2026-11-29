@@ -391,11 +391,11 @@ pub mod hud {
     pub const MAP_MASSING: f32 = 0.0;
 
     // Coastal-Editorial HUD minimap palette.
-    pub const MAP_GROUND: Color = hex(0x121821);
-    pub const MAP_ROAD: Color = hex(0x516075);
-    pub const MAP_ROAD_MINOR: Color = hex(0x3a4658);
-    pub const MAP_ROAD_ARTERIAL: Color = hex(0x7a8596);
-    pub const MAP_ROAD_FREEWAY: Color = hex(0xc48a4b);
+    pub const MAP_GROUND: Color = hex(0x101824);
+    pub const MAP_ROAD: Color = hex(0x4b5e76);
+    pub const MAP_ROAD_MINOR: Color = hex(0x364457);
+    pub const MAP_ROAD_ARTERIAL: Color = hex(0x6e849e);
+    pub const MAP_ROAD_FREEWAY: Color = hex(0xea9d52);
     pub const MAP_SIDEWALK: Color = hex(0x232c38);
     pub const MAP_PARK: Color = hex(0x172d25);
     pub const MAP_WATER: Color = hex(0x091724);
@@ -486,8 +486,8 @@ pub mod pause {
 
     // Map zoom (px per metre).
     pub const MAX_SCALE: f32 = 6.0;
-    pub const OPEN_SCALE: f32 = 0.55;
-    pub const LOCATE_SCALE: f32 = 1.25;
+    pub const OPEN_SCALE: f32 = 0.118;
+    pub const LOCATE_SCALE: f32 = 0.95;
     pub const ZOOM_STEP: f32 = 1.6;
 }
 
@@ -512,26 +512,26 @@ pub mod map {
     use super::*;
 
     // Pause interactive map palette.
-    pub const WATER_DEEP: Color = hex(0x06101b);
-    pub const WATER: Color = hex(0x0a1a2b);
-    pub const SHORE_GLOW: Color = rgba(64, 126, 166, 0.32);
-    pub const SHORE_LINE: Color = rgba(130, 172, 204, 0.16);
-    pub const LAND: Color = hex(0x161d27);
-    pub const PARK: Color = hex(0x152b24);
-    pub const WOOD: Color = hex(0x11241e);
-    pub const SAND: Color = hex(0x2b2a26);
-    pub const BUILDING: Color = hex(0x1f2937);
+    pub const WATER_DEEP: Color = hex(0x08121e);
+    pub const WATER: Color = hex(0x0b1725);
+    pub const SHORE_GLOW: Color = rgba(68, 134, 174, 0.36);
+    pub const SHORE_LINE: Color = rgba(142, 186, 214, 0.28);
+    pub const LAND: Color = hex(0x111a26);
+    pub const PARK: Color = hex(0x1a3629);
+    pub const WOOD: Color = hex(0x152e22);
+    pub const SAND: Color = hex(0x282926);
+    pub const BUILDING: Color = hex(0x1b2636);
     pub const BUILDING_EDGE: Color = rgba(10, 15, 22, 0.55);
     pub const PIER: Color = hex(0x212c38);
-    pub const GRID: Color = rgba(165, 192, 220, 0.035);
+    pub const GRID: Color = rgba(165, 192, 220, 0.032);
     /// Path, alley, residential, collector, arterial/blvd, freeway/bridge.
     pub const ROADS: [Color; 6] = [
-        hex(0x232e3d),
-        hex(0x293546),
-        hex(0x324054),
-        hex(0x4b5e76),
-        hex(0x9b8a72),
-        hex(0xd99148),
+        hex(0x222f40),
+        hex(0x273548),
+        hex(0x36475e),
+        hex(0x526780),
+        hex(0x7c90a8),
+        hex(0xea9d52),
     ];
     pub const FREEWAY_CASING: Color = hex(0x080e16);
 
@@ -557,9 +557,9 @@ pub mod map {
     pub const OBJECTIVE: Color = ds::ACCENT_BRIGHT;
     pub const PLAYER: Color = hex(0xffffff);
     /// Road widths in metres: path, alley, residential, collector, arterial, freeway.
-    pub const ROAD_WIDTH_M: [f32; 6] = [2.5, 6.0, 11.0, 14.0, 18.0, 24.0];
+    pub const ROAD_WIDTH_M: [f32; 6] = [2.5, 6.0, 11.0, 14.0, 18.0, 26.0];
     /// Pixel floor per class when zoomed out.
-    pub const ROAD_FLOOR_PX: [f32; 6] = [0.6, 0.5, 0.7, 1.0, 1.4, 2.0];
+    pub const ROAD_FLOOR_PX: [f32; 6] = [0.55, 0.55, 0.7, 1.0, 1.4, 2.7];
     /// The title backdrop bitmap dimensions.
     pub const BACKDROP_W: u32 = 3200;
     pub const BACKDROP_H: u32 = 2000;

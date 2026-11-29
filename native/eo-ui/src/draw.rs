@@ -588,11 +588,12 @@ struct Image {
 
 const BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// Self-contained 1/4-res Dual-Kawase backdrop blur targets and pipelines.
+/// Self-contained 1/4-res Dual-Kawase backdrop blur + 1/2-res sharp scene preview.
 struct BackdropBlur {
     layout: wgpu::BindGroupLayout,
     down_pipe: wgpu::RenderPipeline,
     up_pipe: wgpu::RenderPipeline,
+    copy_pipe: wgpu::RenderPipeline,
     ubuf_down1: wgpu::Buffer,
     ubuf_down2: wgpu::Buffer,
     ubuf_up: wgpu::Buffer,
@@ -601,6 +602,8 @@ struct BackdropBlur {
     mip2_size: (u32, u32),
     mip1: Option<(wgpu::Texture, wgpu::TextureView)>,
     mip2: Option<(wgpu::Texture, wgpu::TextureView)>,
+    preview_size: (u32, u32),
+    preview_tex: Option<(wgpu::Texture, wgpu::TextureView)>,
     bg_down2: Option<wgpu::BindGroup>,
     bg_up: Option<wgpu::BindGroup>,
     ui_bg: Option<wgpu::BindGroup>,
@@ -673,6 +676,7 @@ impl BackdropBlur {
             layout,
             down_pipe: mk_pipe("fs_down"),
             up_pipe: mk_pipe("fs_up"),
+            copy_pipe: mk_pipe("fs_copy"),
             ubuf_down1: mk_ubuf("eo-ui blur down1"),
             ubuf_down2: mk_ubuf("eo-ui blur down2"),
             ubuf_up: mk_ubuf("eo-ui blur up"),
@@ -681,6 +685,8 @@ impl BackdropBlur {
             mip2_size: (0, 0),
             mip1: None,
             mip2: None,
+            preview_size: (0, 0),
+            preview_tex: None,
             bg_down2: None,
             bg_up: None,
             ui_bg: None,
@@ -745,6 +751,28 @@ impl BackdropBlur {
         self.size = (w, h);
         self.mip1_size = m1;
         self.mip2_size = m2;
+    }
+
+    fn ensure_preview(&mut self, device: &wgpu::Device, w: u32, h: u32) -> bool {
+        let pw = (w / 2).clamp(320, 960).min(w.max(4));
+        let ph = (h / 2).clamp(180, 540).min(h.max(4));
+        if self.preview_size == (pw, ph) && self.preview_tex.is_some() {
+            return false;
+        }
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("eo-ui scene preview"),
+            size: wgpu::Extent3d { width: pw, height: ph, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: BLUR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        self.preview_tex = Some((tex, view));
+        self.preview_size = (pw, ph);
+        true
     }
 
     fn ensure_copy_src(&mut self, device: &wgpu::Device, sampler: &wgpu::Sampler, w: u32, h: u32, format: wgpu::TextureFormat) {
@@ -830,6 +858,8 @@ pub struct UiGpu {
     _fallback_backdrop: wgpu::Texture,
     default_backdrop_bg: wgpu::BindGroup,
     blur: BackdropBlur,
+    pub preview_image: ImageId,
+    pub has_preview: bool,
     pub cmds: Vec<Cmd>,
     pub backdrop_split: Option<usize>,
     pub globals: Globals,
@@ -950,6 +980,8 @@ impl UiGpu {
             _fallback_backdrop: fallback_backdrop,
             default_backdrop_bg,
             blur,
+            preview_image: 0,
+            has_preview: false,
             cmds: vec![],
             backdrop_split: None,
             globals: Globals::default(),
@@ -957,6 +989,7 @@ impl UiGpu {
             bytes_uploaded: 0,
         };
         s.add_image(device, &white_view);
+        s.preview_image = s.add_image(device, &white_view);
         s
     }
 
@@ -1008,6 +1041,21 @@ impl UiGpu {
         let usage = src.usage();
         if let Some(view) = src_view.filter(|_| usage.contains(wgpu::TextureUsages::TEXTURE_BINDING)) {
             self.blur.ensure_mips(device, queue, &self.backdrop_layout, &self.sampler, w, h);
+            let resized = self.blur.ensure_preview(device, w, h);
+            if resized {
+                let pv_view = &self.blur.preview_tex.as_ref().unwrap().1;
+                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("eo-ui preview image"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.atlas_view) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(pv_view) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    ],
+                });
+                self.images[self.preview_image as usize] = Image { bind };
+            }
             let bg_down1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("eo-ui blur down1 direct"),
                 layout: &self.blur.layout,
@@ -1017,12 +1065,30 @@ impl UiGpu {
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 ],
             });
+            let (_, pv) = self.blur.preview_tex.as_ref().unwrap();
+            BackdropBlur::run_pass(enc, "eo-ui scene preview", pv, &self.blur.copy_pipe, &bg_down1);
             let (_, v1) = self.blur.mip1.as_ref().unwrap();
             BackdropBlur::run_pass(enc, "eo-ui blur down1", v1, &self.blur.down_pipe, &bg_down1);
             self.blur.run_down2_up(enc);
+            self.has_preview = true;
             true
         } else if usage.contains(wgpu::TextureUsages::COPY_SRC) {
             self.blur.ensure_mips(device, queue, &self.backdrop_layout, &self.sampler, w, h);
+            let resized = self.blur.ensure_preview(device, w, h);
+            if resized {
+                let pv_view = &self.blur.preview_tex.as_ref().unwrap().1;
+                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("eo-ui preview image"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.atlas_view) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(pv_view) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    ],
+                });
+                self.images[self.preview_image as usize] = Image { bind };
+            }
             self.blur.ensure_copy_src(device, &self.sampler, w, h, src.format());
             let (copy_tex, _) = self.blur.copy_tex.as_ref().unwrap();
             enc.copy_texture_to_texture(
@@ -1030,9 +1096,12 @@ impl UiGpu {
                 copy_tex.as_image_copy(),
                 wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             );
+            let (_, pv) = self.blur.preview_tex.as_ref().unwrap();
+            BackdropBlur::run_pass(enc, "eo-ui scene preview", pv, &self.blur.copy_pipe, self.blur.bg_down1_copy.as_ref().unwrap());
             let (_, v1) = self.blur.mip1.as_ref().unwrap();
             BackdropBlur::run_pass(enc, "eo-ui blur down1", v1, &self.blur.down_pipe, self.blur.bg_down1_copy.as_ref().unwrap());
             self.blur.run_down2_up(enc);
+            self.has_preview = true;
             true
         } else {
             false

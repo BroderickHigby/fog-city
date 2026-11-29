@@ -40,6 +40,8 @@ pub const AUDIO_MIX_STORAGE_KEY: &str = "earthonline.audio.mix.v1";
 pub const WORLD_STORAGE_KEY: &str = "earth-online.world.v1";
 /// The feature-group, preset, time-of-day and weather record (native only).
 pub const FEATURES_STORAGE_KEY: &str = "earth-online.features.v1";
+/// Player display, audio mix, controls and HUD preferences (native only).
+pub const PLAYER_STORAGE_KEY: &str = "earth-online.player.v1";
 
 pub const GRAPHICS_LEVELS: &[&str] = &["high", "medium", "low"];
 pub const POST_EFFECT_LEVELS: &[&str] = &["high", "medium", "low", "off"];
@@ -1230,6 +1232,170 @@ impl StartupSnapshot {
     }
 }
 
+/// Player-facing top-level Settings tabs matching the streamlined PC game layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PlayerSettingsTab {
+    #[default]
+    Graphics,
+    Display,
+    Audio,
+    Controls,
+    Interface,
+}
+
+impl PlayerSettingsTab {
+    pub const ALL: [PlayerSettingsTab; 5] = [
+        PlayerSettingsTab::Graphics,
+        PlayerSettingsTab::Display,
+        PlayerSettingsTab::Audio,
+        PlayerSettingsTab::Controls,
+        PlayerSettingsTab::Interface,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PlayerSettingsTab::Graphics => "Graphics",
+            PlayerSettingsTab::Display => "Display",
+            PlayerSettingsTab::Audio => "Audio",
+            PlayerSettingsTab::Controls => "Controls",
+            PlayerSettingsTab::Interface => "Interface",
+        }
+    }
+}
+
+pub const DISPLAY_MODES: &[&str] = &["fullscreen", "borderless", "windowed"];
+pub const FPS_CAPS: &[&str] = &["30", "60", "120", "unlimited"];
+pub const HUD_VISIBILITY_MODES: &[&str] = &["full", "minimal", "off"];
+pub const PERF_READOUT_MODES: &[&str] = &["off", "fps", "detailed"];
+pub const PLAYER_RESOLUTIONS: &[&str] = &["native", "2560x1440", "1920x1080", "1280x720"];
+pub const QUALITY_TIERS: &[&str] = &["low", "medium", "high", "hyper"];
+pub const DETAIL_TIERS: &[&str] = &["Low", "Medium", "High", "Ultra"];
+
+/// Streamlined player-facing display, audio, control and interface preferences
+/// stored under `PLAYER_STORAGE_KEY` (omitted when at defaults so legacy files stay unchanged).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlayerSettings {
+    pub display_mode: String,
+    pub resolution: String,
+    pub vsync: bool,
+    pub fps_cap: String,
+    pub fov_deg: f64,
+    pub brightness: f64,
+    pub traffic_density: f64,
+    pub ambience_vol: f64,
+    pub vehicles_vol: f64,
+    pub mute_unfocused: bool,
+    pub spatial_audio: bool,
+    pub drive_sensitivity: f64,
+    pub sprint_toggle: bool,
+    pub hud_visibility: String,
+    pub show_minimap: bool,
+    pub show_compass: bool,
+    pub speed_mph: bool,
+    pub show_prompts: bool,
+    pub perf_readout: String,
+}
+
+impl Default for PlayerSettings {
+    fn default() -> Self {
+        Self {
+            display_mode: "borderless".into(),
+            resolution: "1920x1080".into(),
+            vsync: true,
+            fps_cap: "unlimited".into(),
+            fov_deg: 75.0,
+            brightness: 1.0,
+            traffic_density: 0.80,
+            ambience_vol: 0.85,
+            vehicles_vol: 0.80,
+            mute_unfocused: false,
+            spatial_audio: true,
+            drive_sensitivity: 1.0,
+            sprint_toggle: false,
+            hud_visibility: "full".into(),
+            show_minimap: true,
+            show_compass: true,
+            speed_mph: true,
+            show_prompts: true,
+            perf_readout: "off".into(),
+        }
+    }
+}
+
+impl PlayerSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn normalize(mut self) -> Self {
+        if !DISPLAY_MODES.contains(&self.display_mode.as_str()) {
+            self.display_mode = "borderless".into();
+        }
+        if !PLAYER_RESOLUTIONS.contains(&self.resolution.as_str()) {
+            self.resolution = "1920x1080".into();
+        }
+        if !FPS_CAPS.contains(&self.fps_cap.as_str()) {
+            self.fps_cap = "unlimited".into();
+        }
+        if !HUD_VISIBILITY_MODES.contains(&self.hud_visibility.as_str()) {
+            self.hud_visibility = "full".into();
+        }
+        if !PERF_READOUT_MODES.contains(&self.perf_readout.as_str()) {
+            self.perf_readout = "off".into();
+        }
+        self.fov_deg = if self.fov_deg.is_finite() { self.fov_deg.clamp(60.0, 105.0).round() } else { 75.0 };
+        self.brightness = if self.brightness.is_finite() { (self.brightness.clamp(0.5, 1.5) * 20.0).round() / 20.0 } else { 1.0 };
+        self.traffic_density = if self.traffic_density.is_finite() { (self.traffic_density.clamp(0.2, 1.0) * 20.0).round() / 20.0 } else { 0.80 };
+        self.ambience_vol = if self.ambience_vol.is_finite() { (self.ambience_vol.clamp(0.0, 1.0) * 20.0).round() / 20.0 } else { 0.85 };
+        self.vehicles_vol = if self.vehicles_vol.is_finite() { (self.vehicles_vol.clamp(0.0, 1.0) * 20.0).round() / 20.0 } else { 0.80 };
+        self.drive_sensitivity = if self.drive_sensitivity.is_finite() { (self.drive_sensitivity.clamp(0.2, 3.0) * 20.0).round() / 20.0 } else { 1.0 };
+        self
+    }
+
+    pub fn display_mode_label(&self) -> &'static str {
+        match self.display_mode.as_str() {
+            "fullscreen" => "Fullscreen",
+            "windowed" => "Windowed",
+            _ => "Borderless Window",
+        }
+    }
+
+    pub fn resolution_label(&self) -> &'static str {
+        match self.resolution.as_str() {
+            "native" => "Native",
+            "2560x1440" => "2560 x 1440",
+            "1280x720" => "1280 x 720",
+            _ => "1920 x 1080",
+        }
+    }
+
+    pub fn fps_cap_label(&self) -> &'static str {
+        match self.fps_cap.as_str() {
+            "30" => "30 FPS",
+            "60" => "60 FPS",
+            "120" => "120 FPS",
+            _ => "Unlimited",
+        }
+    }
+
+    pub fn hud_visibility_label(&self) -> &'static str {
+        match self.hud_visibility.as_str() {
+            "minimal" => "Minimal",
+            "off" => "Off",
+            _ => "Full",
+        }
+    }
+
+    pub fn perf_readout_label(&self) -> &'static str {
+        match self.perf_readout.as_str() {
+            "fps" => "FPS",
+            "detailed" => "Detailed",
+            _ => "Off",
+        }
+    }
+}
+
 /// Everything the menus edit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -1243,6 +1409,8 @@ pub struct Settings {
     pub world: WorldSettings,
     /// Canonical feature-group toggles, preset, live time of day and weather (`FEATURES_STORAGE_KEY`).
     pub features: FeatureSettings,
+    /// Streamlined player-facing display, audio, controls and HUD preferences (`PLAYER_STORAGE_KEY`).
+    pub player: PlayerSettings,
 }
 
 impl Default for Settings {
@@ -1255,6 +1423,7 @@ impl Default for Settings {
             background_motion: true,
             world: WorldSettings::default(),
             features: FeatureSettings::default(),
+            player: PlayerSettings::default(),
         }
     }
 }
@@ -1305,6 +1474,293 @@ impl Settings {
             .compiled_flags
             .iter()
             .any(|&(k, was)| !was && self.features.effective_bool(k, tier, play_defaults))
+    }
+
+    /// 0 = Low, 1 = Medium, 2 = High, 3 = Hyper, `None` = Custom.
+    pub fn graphics_preset_index(&self) -> Option<usize> {
+        match self.active_feature_preset() {
+            "low" => Some(0),
+            "medium" => Some(1),
+            "high" => Some(2),
+            "hyper" | "maxCinematic" => Some(3),
+            _ => None,
+        }
+    }
+
+    pub fn graphics_preset_label(&self) -> &'static str {
+        match self.graphics_preset_index() {
+            Some(0) => "LOW",
+            Some(1) => "MEDIUM",
+            Some(2) => "HIGH",
+            Some(3) => "HYPER",
+            _ => "CUSTOM",
+        }
+    }
+
+    /// Step player Graphics Quality preset (`LOW | MEDIUM | HIGH | HYPER`) and tune
+    /// all underlying quality dials + natural-lighting engine features automatically.
+    pub fn step_graphics_preset(&mut self, dir: i32) {
+        let cur = self.graphics_preset_index().unwrap_or(2) as i32;
+        let next = (cur + dir).rem_euclid(QUALITY_TIERS.len() as i32) as usize;
+        let key = QUALITY_TIERS[next];
+        self.apply_feature_preset(key);
+        self.player.traffic_density = match next {
+            0 => 0.35,
+            1 => 0.60,
+            2 => 0.80,
+            _ => 1.00,
+        };
+    }
+
+    /// 0 = Low, 1 = Medium, 2 = High, 3 = Ultra.
+    pub fn shadow_quality_level(&self, play_defaults: bool) -> usize {
+        if self.performance.shadows == "off" {
+            0
+        } else if self.features.effective_bool("softShadows", &self.performance.lighting, play_defaults) {
+            3
+        } else if matches!(self.performance.lighting.as_str(), "high" | "hyper") {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn step_shadow_quality(&mut self, dir: i32, play_defaults: bool) {
+        let cur = self.shadow_quality_level(play_defaults) as i32;
+        let next = (cur + dir).rem_euclid(4) as usize;
+        match next {
+            0 => {
+                self.performance.shadows = "off".into();
+                self.features.soft_shadows = Some(false);
+            }
+            1 => {
+                self.performance.shadows = "on".into();
+                self.features.soft_shadows = Some(false);
+                if self.performance.lighting == "low" {
+                    self.performance.lighting = "medium".into();
+                }
+            }
+            2 => {
+                self.performance.shadows = "on".into();
+                self.features.soft_shadows = Some(false);
+                if matches!(self.performance.lighting.as_str(), "low" | "medium") {
+                    self.performance.lighting = "high".into();
+                }
+            }
+            _ => {
+                self.performance.shadows = "on".into();
+                self.features.soft_shadows = Some(true);
+            }
+        }
+        self.features.preset = Some("custom".into());
+    }
+
+    /// Reflections & Natural Lighting quality (0 = Low .. 3 = Ultra).
+    pub fn lighting_quality_level(&self, play_defaults: bool) -> usize {
+        let tier = self.performance.lighting.as_str();
+        if self.performance.reflections == "off" {
+            0
+        } else if self.features.effective_bool("screenGi", tier, play_defaults)
+            && self.features.effective_bool("wetSurfaces", tier, play_defaults)
+        {
+            3
+        } else if self.features.effective_bool("volumetricClouds", tier, play_defaults)
+            && self.features.effective_bool("waterDetail", tier, play_defaults)
+        {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn step_lighting_quality(&mut self, dir: i32, play_defaults: bool) {
+        let cur = self.lighting_quality_level(play_defaults) as i32;
+        let next = (cur + dir).rem_euclid(4) as usize;
+        match next {
+            0 => {
+                self.performance.reflections = "off".into();
+                self.features.volumetric_clouds = Some(false);
+                self.features.water_detail = Some(false);
+                self.features.screen_gi = Some(false);
+                self.features.wet_surfaces = Some(false);
+                self.features.night_photometry = Some(false);
+            }
+            1 => {
+                self.performance.reflections = "on".into();
+                self.features.volumetric_clouds = Some(true);
+                self.features.water_detail = Some(false);
+                self.features.screen_gi = Some(false);
+                self.features.wet_surfaces = Some(false);
+                self.features.night_photometry = Some(false);
+            }
+            2 => {
+                self.performance.reflections = "on".into();
+                self.features.volumetric_clouds = Some(true);
+                self.features.water_detail = Some(true);
+                self.features.screen_gi = Some(false);
+                self.features.wet_surfaces = Some(false);
+                self.features.night_photometry = Some(true);
+            }
+            _ => {
+                self.performance.reflections = "on".into();
+                self.features.volumetric_clouds = Some(true);
+                self.features.water_detail = Some(true);
+                self.features.screen_gi = Some(true);
+                self.features.wet_surfaces = Some(true);
+                self.features.night_photometry = Some(true);
+            }
+        }
+        self.features.preset = Some("custom".into());
+    }
+
+    /// World & Building Detail quality (0 = Low .. 3 = Ultra).
+    pub fn world_detail_level(&self, play_defaults: bool) -> usize {
+        let tier = self.performance.lighting.as_str();
+        if self.performance.draw_distance == "low" {
+            0
+        } else if self.features.effective_bool("bridgeDetail", tier, play_defaults)
+            && self.features.effective_bool("aaaBuildings", tier, play_defaults)
+            && self.features.effective_bool("streetPbr", tier, play_defaults)
+        {
+            3
+        } else if self.features.effective_bool("aaaBuildings", tier, play_defaults) {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn step_world_detail(&mut self, dir: i32, play_defaults: bool) {
+        let cur = self.world_detail_level(play_defaults) as i32;
+        let next = (cur + dir).rem_euclid(4) as usize;
+        match next {
+            0 => {
+                self.performance.draw_distance = "low".into();
+                self.features.aaa_buildings = Some(false);
+                self.features.street_pbr = Some(false);
+                self.features.bridge_detail = Some(false);
+            }
+            1 => {
+                self.performance.draw_distance = "medium".into();
+                self.features.aaa_buildings = Some(false);
+                self.features.street_pbr = Some(true);
+                self.features.bridge_detail = Some(false);
+            }
+            2 => {
+                self.performance.draw_distance = "high".into();
+                self.features.aaa_buildings = Some(true);
+                self.features.street_pbr = Some(true);
+                self.features.bridge_detail = Some(false);
+            }
+            _ => {
+                self.performance.draw_distance = "high".into();
+                self.features.aaa_buildings = Some(true);
+                self.features.street_pbr = Some(true);
+                self.features.bridge_detail = Some(true);
+            }
+        }
+        self.features.preset = Some("custom".into());
+    }
+
+    /// Foliage & Street Trees quality (0 = Low .. 3 = Ultra).
+    pub fn foliage_detail_level(&self, play_defaults: bool) -> usize {
+        let tier = self.performance.lighting.as_str();
+        let light = self.features.effective_bool("foliageLight", tier, play_defaults);
+        let trees = self.features.effective_bool("streetTrees", tier, play_defaults);
+        let yards = self.features.effective_bool("yardDetail", tier, play_defaults);
+        if (light && trees && yards) || (light && tier == "hyper") {
+            3
+        } else if light || trees || (matches!(tier, "high" | "hyper") && self.performance.draw_distance == "high") {
+            2
+        } else if self.performance.draw_distance != "low" {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub fn step_foliage_detail(&mut self, dir: i32, play_defaults: bool) {
+        let cur = self.foliage_detail_level(play_defaults) as i32;
+        let next = (cur + dir).rem_euclid(4) as usize;
+        match next {
+            0 => {
+                self.features.foliage_light = Some(false);
+                self.features.street_trees = Some(false);
+                self.features.yard_detail = Some(false);
+            }
+            1 => {
+                self.features.foliage_light = Some(false);
+                self.features.street_trees = Some(false);
+                self.features.yard_detail = Some(false);
+                if self.performance.draw_distance == "low" {
+                    self.performance.draw_distance = "medium".into();
+                }
+            }
+            2 => {
+                self.features.foliage_light = Some(true);
+                self.features.street_trees = Some(false);
+                self.features.yard_detail = Some(false);
+            }
+            _ => {
+                self.features.foliage_light = Some(true);
+                self.features.street_trees = Some(true);
+                self.features.yard_detail = Some(true);
+            }
+        }
+        self.features.preset = Some("custom".into());
+    }
+
+    /// Set Traffic & Crowd Density (`0.20..=1.00`), updating `crowd` and `vehicles`.
+    pub fn set_traffic_density(&mut self, frac: f64) {
+        let v = ((frac.clamp(0.20, 1.0) * 20.0).round() / 20.0).clamp(0.20, 1.0);
+        self.player.traffic_density = v;
+        let tier = if v < 0.45 {
+            "low"
+        } else if v < 0.75 {
+            "medium"
+        } else {
+            "high"
+        };
+        self.performance.crowd = tier.into();
+        self.performance.vehicles = tier.into();
+        self.features.preset = Some("custom".into());
+    }
+
+    /// Sync Resolution selection to `internal_resolution`.
+    pub fn step_resolution(&mut self, dir: i32) {
+        let cur = PLAYER_RESOLUTIONS.iter().position(|v| *v == self.player.resolution).unwrap_or(2) as i32;
+        let next = (cur + dir).rem_euclid(PLAYER_RESOLUTIONS.len() as i32) as usize;
+        self.player.resolution = PLAYER_RESOLUTIONS[next].to_string();
+        self.performance.internal_resolution = match self.player.resolution.as_str() {
+            "native" => "native",
+            "2560x1440" => "1440p",
+            _ => "1080p",
+        }
+        .to_string();
+    }
+
+    /// Estimated GPU load `0.0..=1.0` from active preset, quality dials, resolution and density.
+    pub fn gpu_load_estimate(&self, play_defaults: bool) -> f32 {
+        let sh = self.shadow_quality_level(play_defaults) as f32 / 3.0;
+        let lt = self.lighting_quality_level(play_defaults) as f32 / 3.0;
+        let wd = self.world_detail_level(play_defaults) as f32 / 3.0;
+        let fg = self.foliage_detail_level(play_defaults) as f32 / 3.0;
+        let dens = self.player.traffic_density as f32;
+        let scale = self.performance.resolution_scale as f32;
+        let res_mul = match self.player.resolution.as_str() {
+            "1280x720" => 0.78,
+            "1920x1080" => 1.0,
+            "2560x1440" => 1.15,
+            _ => 1.12,
+        };
+        let base = 0.28 * sh + 0.30 * lt + 0.22 * wd + 0.12 * fg + 0.08 * dens;
+        (base * (0.65 + 0.35 * scale) * res_mul).clamp(0.14, 0.98)
+    }
+
+    /// Reset all player settings cleanly to defaults.
+    pub fn reset_defaults(&mut self) {
+        *self = Self::default();
+        self.apply_feature_preset("high");
     }
 }
 
@@ -1413,6 +1869,11 @@ impl Settings {
                 s.features = feat.normalize();
             }
         }
+        if let Some(pl) = v.get(PLAYER_STORAGE_KEY) {
+            if let Ok(player) = serde_json::from_value::<PlayerSettings>(pl.clone()) {
+                s.player = player.normalize();
+            }
+        }
         s
     }
 
@@ -1427,6 +1888,11 @@ impl Settings {
         if !self.features.is_empty() {
             if let Some(map) = obj.as_object_mut() {
                 map.insert(FEATURES_STORAGE_KEY.to_string(), serde_json::to_value(&self.features).unwrap_or_default());
+            }
+        }
+        if !self.player.is_default() {
+            if let Some(map) = obj.as_object_mut() {
+                map.insert(PLAYER_STORAGE_KEY.to_string(), serde_json::to_value(&self.player).unwrap_or_default());
             }
         }
         obj
