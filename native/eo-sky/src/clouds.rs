@@ -752,10 +752,11 @@ pub const FAIR_CUMULUS_SLAB_M: [f64; 2] = HEIGHTS[0];
 /// weather-map threshold, `cloud0.z`), calibrated on the drawn sky: a KSFO fair day
 /// (`ksfo_clear_day_shares`) has scattered low cloud (SCT, 3.5 oktas, `COVER_OKTAS`)
 /// in two or more of its 10:00-16:59 reports and few or none in the rest, 2.5
-/// oktas over the day (INFERRED: the middle of FEW and SCT), 0.31 of the sky. On the
-/// LCL slab `volumetric_cover(Clear)`'s 0.40 drew 0.41 of the sky (the mean cloud
-/// share of the sky seen in eight play-look views at 12.5 h, day 150: five photo
-/// cards and three sky probes); 0.30 is that share scaled to 0.31.
+/// oktas over the day (INFERRED: the middle of FEW and SCT), 0.31 of the sky. Measured
+/// on the LCL slab as the mean cloud share of the sky seen in eight play-look views at
+/// 12.5 h, day 150 (five photo cards and three sky probes): cover 0.22 drew 0.21 of the
+/// sky (1.7 oktas), 0.30 drew 0.36 (2.9 oktas), `volumetric_cover(Clear)`'s 0.40 drew
+/// 0.41. 0.30 is the drawn cover nearest the day's 2.5 oktas, inside its FEW-SCT range.
 pub const FAIR_CUMULUS_COVER: f64 = 0.30;
 
 /// `FAIR_CUMULUS_COVER`, or `EO_FAIR_CUMULUS_COVER` (0..1) for a calibration sweep.
