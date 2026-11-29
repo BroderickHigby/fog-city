@@ -168,8 +168,9 @@ impl CineUniform {
         u.cam0 = [p.shadow_contrast as f32, p.highlight_contrast as f32, p.max_lift_ev as f32, 1.0];
         u.cam1 = [p.window[0] as f32, p.window[1] as f32, p.compensation_ev as f32, p.max_cut_ev as f32];
         if bits & CAM_BIT_METER != 0 {
-            // (`--photo-meter`) a stills camera's day key
+            // (`--photo-meter`) a stills camera's day key and its reach
             u.cam1[2] = photo_meter_compensation(sun_alt_deg, photo_meter_ev()) as f32;
+            u.cam0[2] = photo_meter_lift(sun_alt_deg) as f32;
         }
         // (`EO_CAM_DEBUG=1`: the meter's state drawn as bars along the frame's top, for tuning.)
         // (`EO_CAM_DEBUG=2`: the frame's exposed log luminance written in place of the picture.)
@@ -334,9 +335,10 @@ pub const CAM_BIT_HUE: u32 = 128;
 /// model's day frames sat about 1.2 EV under 32 openly licensed San Francisco
 /// photos (eo-photoref `bands.json`, `critic/metrics.py`: the frame's median
 /// display-linear luminance 0.07-0.09 against 0.19 [0.13-0.24], a clear sky's
-/// 0.24-0.39 against 0.57 [0.43-0.75]). Only the meter's uniform changes (the
-/// shaders are the same text); the meter still never darkens a sunlit frame
-/// under the hour's exposure. Off: the model's key, as before.
+/// 0.24-0.39 against 0.57 [0.43-0.75]). By day it may also lift further
+/// (`CAM_PHOTO_METER_LIFT_EV`). Only the meter's uniform changes (the shaders
+/// are the same text); the meter still never darkens a sunlit frame under the
+/// hour's exposure. Off: the model's key and lift, as before.
 pub const CAM_BIT_METER: u32 = 256;
 pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER;
 /// The camera bits a play look keeps as the command line set them (opt-in, not
@@ -345,11 +347,23 @@ pub const CAM_BITS_OPT_IN: u32 = CAM_BIT_HUE | CAM_BIT_METER;
 /// (`--photo-meter`) where the day meter's window lands, EV over middle grey
 /// (INFERRED from the photo library above; `EO_CAM_METER_EV` overrides it for a sweep).
 pub const CAM_PHOTO_METER_EV: f64 = 0.5;
+/// (`--photo-meter`) the day meter's largest lift over the hour's exposure (EV), in place of
+/// the model's 1.3: a stills camera's auto exposure brings a street under a cumulus's shadow
+/// (the sun cut to a tenth, measured on the Long Bridge St card: probe 11 against the
+/// physical sun) up to its key; the model's 1.3 EV stopped short and left it dark and flat
+/// (the day keys +0.5 and +1.0 EV drew the same frame). The night's lift is kept.
+pub const CAM_PHOTO_METER_LIFT_EV: f64 = 2.5;
 
 /// (`--photo-meter`) the day key, `EO_CAM_METER_EV` when set (a tuning sweep), else `CAM_PHOTO_METER_EV`.
 pub fn photo_meter_ev() -> f64 {
     static EV: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *EV.get_or_init(|| std::env::var("EO_CAM_METER_EV").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && v.abs() <= 3.0).unwrap_or(CAM_PHOTO_METER_EV))
+}
+
+/// (`--photo-meter`) the meter's largest lift at a sun altitude: the model's moved to
+/// `CAM_PHOTO_METER_LIFT_EV` by the day's share, as the model blends its own.
+pub fn photo_meter_lift(sun_alt_deg: f64) -> f64 {
+    camera_params(sun_alt_deg).max_lift_ev + (CAM_PHOTO_METER_LIFT_EV - camera_params(90.0).max_lift_ev) * day_share(sun_alt_deg)
 }
 
 /// (`--photo-meter`) the meter's compensation at a sun altitude with the day key
@@ -1787,7 +1801,7 @@ impl CineGpu {
 mod tests {
     use super::*;
 
-    /// `--photo-meter` moves only the meter's key, only by day, and draws the same shader text.
+    /// `--photo-meter` moves only the meter's key and lift, only by day, and draws the same shader text.
     #[test]
     fn photo_meter_moves_only_the_day_key() {
         let key = |u: &CineUniform| u.cam1[2] as f64;
@@ -1796,12 +1810,17 @@ mod tests {
             let on = CineUniform::with_camera_bits(alt, CAM_BIT_TONE | CAM_BIT_HUE | CAM_BIT_METER);
             let mut same = on;
             same.cam1[2] = off.cam1[2];
-            assert_eq!(bytemuck::bytes_of(&same), bytemuck::bytes_of(&off), "{alt} deg: only the key moves");
+            same.cam0[2] = off.cam0[2];
+            assert_eq!(bytemuck::bytes_of(&same), bytemuck::bytes_of(&off), "{alt} deg: only the key and the lift move");
+            let lift = off.cam0[2] as f64 + (CAM_PHOTO_METER_LIFT_EV - camera_params(90.0).max_lift_ev) * day_share(alt);
+            assert!((on.cam0[2] as f64 - lift).abs() < 1e-5, "{alt} deg: the lift {} against {lift}", on.cam0[2]);
+            assert!(on.cam0[2] >= off.cam0[2], "{alt} deg: never less reach than the model's");
             let day = day_share(alt);
             let want = key(&off) + (CAM_PHOTO_METER_EV - camera_params(90.0).compensation_ev) * day * day;
             assert!((key(&on) - want).abs() < 1e-5, "{alt} deg: {} against {want}", key(&on));
             if day == 0.0 {
                 assert_eq!(key(&on), key(&off), "{alt} deg: the night keeps its key");
+                assert_eq!(on.cam0[2], off.cam0[2], "{alt} deg: the night keeps its lift");
             }
         }
         // by day it is the photo key, brighter than the model's
