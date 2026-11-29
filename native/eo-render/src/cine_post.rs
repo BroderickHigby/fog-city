@@ -172,6 +172,10 @@ impl CineUniform {
             u.cam1[2] = photo_meter_compensation(sun_alt_deg, photo_meter_ev()) as f32;
             u.cam0[2] = photo_meter_lift(sun_alt_deg) as f32;
         }
+        if bits & CAM_BIT_CONTRAST != 0 {
+            // (`--photo-contrast`) the shade's depth kept by day
+            u.cam0[0] = photo_shadow_contrast(sun_alt_deg) as f32;
+        }
         // (`EO_CAM_DEBUG=1`: the meter's state drawn as bars along the frame's top, for tuning.)
         // (`EO_CAM_DEBUG=2`: the frame's exposed log luminance written in place of the picture.)
         static DEBUG: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
@@ -349,7 +353,25 @@ pub const CAM_BIT_METER: u32 = 256;
 /// leaves' chroma under the hue curve read 0.051 (median of seven SF views) against
 /// 0.061 [0.050-0.088] in 32 SF photos. The hue stays the scene's. Off: chroma 1.
 pub const CAM_BIT_CHROMA: u32 = 512;
-pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA;
+/// `--photo-contrast`: by day the local exposure keeps more of the shade's depth,
+/// its strongest compression under middle grey `CAM_PHOTO_SHADOW_CONTRAST` in place of
+/// the model's 0.70 (`camera_params`), blended by the day's share (the night keeps its
+/// own). The second blind panel (r2-new-default) found the photo-exposed frame a "milky
+/// haze" that lifts the blacks, with a weak sun/shade split on facades; measured, the
+/// frame's 25th luminance percentile sat at 0.49-0.65 of its median on 4 of 7 SF views
+/// against 0.40 [0.25-0.47] in 32 SF photos (the 5th percentile is inside the photos').
+/// A uniform only (the shader text is the same). Off: the model's compression.
+pub const CAM_BIT_CONTRAST: u32 = 1024;
+pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA | CAM_BIT_CONTRAST;
+/// (`--photo-contrast`) the day's strongest shadow compression (1: none; INFERRED from the
+/// photos' lower-tone spread above, to be judged by the blind panel).
+pub const CAM_PHOTO_SHADOW_CONTRAST: f64 = 0.88;
+
+/// (`--photo-contrast`) the local exposure's shadow compression at a sun altitude: the
+/// model's moved to `CAM_PHOTO_SHADOW_CONTRAST` by the day's share.
+pub fn photo_shadow_contrast(sun_alt_deg: f64) -> f64 {
+    camera_params(sun_alt_deg).shadow_contrast + (CAM_PHOTO_SHADOW_CONTRAST - camera_params(90.0).shadow_contrast) * day_share(sun_alt_deg)
+}
 /// (`--camera-chroma`) the profile's chroma gain about luminance (INFERRED: 0.061 / 0.051,
 /// rounded down so the shaded leaves, 0.025 against 0.027, are not pushed past the photos).
 pub const CAM_HUE_CHROMA: f64 = 1.15;
@@ -1845,16 +1867,30 @@ mod tests {
             prev = c;
         }
         // the shaders are the same text with it
-        for bits in [CAM_BIT_TONE | CAM_BIT_HUE, CAM_BITS_ALL & !(CAM_BIT_METER | CAM_BIT_CHROMA)] {
+        for bits in [CAM_BIT_TONE | CAM_BIT_HUE, CAM_BITS_ALL & !(CAM_BIT_METER | CAM_BIT_CHROMA | CAM_BIT_CONTRAST)] {
             let text = |b: u32| {
                 let f = crate::look::ShaderFeatures { cinematic: true, camera: true, camera_bits: b, ..crate::look::ShaderFeatures::NONE };
                 crate::look::with_shader_features(f, || (shader_source(), camera_compute_source()))
             };
             assert_eq!(text(bits), text(bits | CAM_BIT_METER), "the shader text with --photo-meter");
             assert_eq!(text(bits), text(bits | CAM_BIT_CHROMA), "the shader text with --camera-chroma (a uniform only)");
+            assert_eq!(text(bits), text(bits | CAM_BIT_CONTRAST), "the shader text with --photo-contrast (a uniform only)");
         }
         assert_eq!(CAM_BITS_ALL & CAM_BIT_METER, CAM_BIT_METER);
         assert_eq!(CAM_BITS_ALL & CAM_BIT_CHROMA, CAM_BIT_CHROMA);
+        // (`--photo-contrast`) only the shadow compression moves, only by day, toward none
+        for alt in [-30.0, -4.0, 5.0, 30.0, 70.0] {
+            let off = CineUniform::with_camera_bits(alt, CAM_BIT_TONE | CAM_BIT_HUE);
+            let on = CineUniform::with_camera_bits(alt, CAM_BIT_TONE | CAM_BIT_HUE | CAM_BIT_CONTRAST);
+            let mut same = on;
+            same.cam0[0] = off.cam0[0];
+            assert_eq!(bytemuck::bytes_of(&same), bytemuck::bytes_of(&off), "{alt} deg: only the shadow compression moves");
+            assert!(on.cam0[0] >= off.cam0[0] && on.cam0[0] <= 1.0, "{alt} deg: {} against {}", on.cam0[0], off.cam0[0]);
+            if day_share(alt) == 0.0 {
+                assert_eq!(on.cam0[0], off.cam0[0], "{alt} deg: the night keeps its compression");
+            }
+        }
+        assert!((CineUniform::with_camera_bits(70.0, CAM_BIT_TONE | CAM_BIT_CONTRAST).cam0[0] as f64 - CAM_PHOTO_SHADOW_CONTRAST).abs() < 1e-5);
         assert!(CAM_HUE_CHROMA > 1.0 && CAM_HUE_CHROMA <= wb_preset_sat(&[0.0, 0.0, 0.0, 0.0, 1.0, 0.0]).max(1.18), "a camera profile's gain, not past the per-channel curve's");
     }
     use wgpu::naga;

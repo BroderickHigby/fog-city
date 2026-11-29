@@ -578,6 +578,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
             "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
+            "--photo-contrast" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CONTRAST,
+            "--no-photo-contrast" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CONTRAST,
             "--crowd" => g.crowd = Some(true),
             "--no-crowd" => g.crowd = Some(false),
             "--people-shading" => g.people_shading = Some(true),
@@ -838,13 +840,13 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
             // hue-preserving curve and the stills camera's day key
             ("--camera-hue", "--no-camera-hue", eo_render::cine_post::CAM_BIT_HUE),
             ("--photo-meter", "--no-photo-meter", eo_render::cine_post::CAM_BIT_METER),
-            ("--camera-chroma", "--no-camera-chroma", eo_render::cine_post::CAM_BIT_CHROMA),
         ] {
             if want(on, off) {
                 cb |= bit;
             }
         }
-        a.look.sky.cam_bits = cb;
+        // (`--camera-chroma`, `--photo-contrast`: opt-in until a blind panel judges them) kept as the line set them
+        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & (eo_render::cine_post::CAM_BIT_CHROMA | eo_render::cine_post::CAM_BIT_CONTRAST));
     }
 }
 
