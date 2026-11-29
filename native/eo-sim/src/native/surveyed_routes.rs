@@ -274,6 +274,7 @@ impl Routes {
             .lane_carriageway_spans
             .retain(|(i, _)| !changed.contains(i));
         build.lane_junctions.retain(|(i, _)| !changed.contains(i));
+        build.lane_pavement_patches.retain(|(i, _)| !changed.contains(i));
         build
             .passing
             .retain(|(i, pass)| !changed.contains(i) && !changed.contains(&pass.to));

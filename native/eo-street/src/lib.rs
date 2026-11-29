@@ -553,15 +553,34 @@ fn seg_index(e: &plan::Entry, a: [f64; 2]) -> usize {
 
 impl StreetWorld {
     pub fn traffic_plan(&self) -> eo_data::sim_source::TrafficPlan {
-        use eo_data::sim_source::{TrafficJunction, TrafficPlan};
+        use eo_data::sim_source::{TrafficJunction, TrafficLimitLine, TrafficPlan};
         let sections = plan::traffic_sections_with_lines(&self.city, &self.plan, &self.o, &self.lines, |ei, start, end| {
             self.traffic_surface(ei, start, end)
         });
+        let mut limit_lines = Vec::new();
         let junctions = self.plan.nodes.iter().filter_map(|node| {
+            let mut covered_ways = Vec::new();
             let mut ways: Vec<_> = node.approaches.iter().filter_map(|approach| {
                 let entry = &self.plan.entries[approach.entry];
                 let piece = if approach.at_start { entry.pieces.first()? } else { entry.pieces.last()? };
-                self.city.segments[*piece].street_id.as_deref()?.strip_prefix("sf-street-").map(str::to_owned)
+                let way = self.city.segments[*piece].street_id.as_deref()?.strip_prefix("sf-street-")?;
+                if let Some(edges) = self.traffic_limit_line_edges(node, approach) {
+                    limit_lines.push(TrafficLimitLine { way: way.into(), junction: node.position, edges });
+                }
+                if entry.structure_leg.is_none() && entry.pieces.len() > 1 {
+                    covered_ways.extend(entry.source_pieces(&self.city).filter_map(|(source, start, end)| {
+                        let covered = if approach.at_start {
+                            entry.cum[start] < entry.s0()
+                        } else {
+                            entry.cum[end] > entry.s1()
+                        };
+                        if !covered || source.separated {
+                            return None;
+                        }
+                        source.street_id.as_deref()?.strip_prefix("sf-street-").map(str::to_owned)
+                    }));
+                }
+                Some(way.to_owned())
             }).collect();
             ways.sort_unstable();
             ways.dedup();
@@ -569,7 +588,13 @@ impl StreetWorld {
                 return None;
             }
             let (center, rim, triangles) = self.traffic_junction_pad(node);
-            (rim.len() >= 3).then_some(TrafficJunction { ways, center, rim, triangles })
+            if rim.len() < 3 {
+                return None;
+            }
+            covered_ways.retain(|way| ways.binary_search(way).is_err());
+            covered_ways.sort_unstable();
+            covered_ways.dedup();
+            Some(TrafficJunction { ways, covered_ways, center, rim, triangles })
         }).collect();
         let surveyed_routes = self.o.surveyed_junction.as_ref().and_then(|s| s.traffic_routes.clone()).and_then(|mut routes| {
             for line in routes.approaches.iter_mut().map(|a| &mut a.line).chain(routes.circulation.iter_mut()) {
@@ -584,10 +609,10 @@ impl StreetWorld {
             }
             Some(routes)
         });
-        TrafficPlan { sections, junctions, surveyed_routes }
+        TrafficPlan { sections, junctions, limit_lines, surveyed_routes, through_bends: vec![], pavement_patches: vec![] }
     }
 
-    fn traffic_surface(&self, ei: usize, start: f64, end: f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>) {
+    fn traffic_surface(&self, ei: usize, start: f64, end: f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>, Option<eo_data::sim_source::TrafficRibbon>) {
         let entry = &self.plan.entries[ei];
         let geom = &self.geoms[ei];
         let stations = &geom.stations;
@@ -619,7 +644,7 @@ impl StreetWorld {
                 spans.push([i, i + 1]);
             }
         }
-        (samples.into_iter().map(|(_, point)| point).collect(), spans)
+        (samples.into_iter().map(|(_, point)| point).collect(), spans, self.traffic_ribbon(ei, start, end))
     }
 
     pub fn build(o: StreetOptions, city: StreetCity, terrain: Terrain, buildings: BuildingIndex) -> Self {

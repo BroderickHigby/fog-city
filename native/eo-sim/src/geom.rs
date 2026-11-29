@@ -61,6 +61,36 @@ pub fn dist_to_polyline(points: &[P2], x: f64, z: f64) -> f64 {
     best
 }
 
+/// Project `p` onto a polyline, returning `(arc_s, signed_left_lateral)`.
+/// Positive lateral is to the left of the polyline's forward direction `(dz, -dx)`.
+pub fn project_arc(points: &[P2], cum: &[f64], p: P2) -> (f64, f64) {
+    let mut best_d2 = f64::INFINITY;
+    let mut best_arc = 0.0;
+    let mut best_lat = 0.0;
+    for (i, w) in points.windows(2).enumerate() {
+        let (a, b) = (w[0], w[1]);
+        let dx = b[0] - a[0];
+        let dz = b[1] - a[1];
+        let len2 = dx * dx + dz * dz;
+        if len2 <= 1e-12 {
+            continue;
+        }
+        let len = len2.sqrt();
+        let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2).clamp(0.0, 1.0);
+        let qx = a[0] + dx * t;
+        let qz = a[1] + dz * t;
+        let rx = p[0] - qx;
+        let rz = p[1] - qz;
+        let d2 = rx * rx + rz * rz;
+        if d2 < best_d2 {
+            best_d2 = d2;
+            best_arc = cum[i] + t * len;
+            best_lat = (rx * dz - rz * dx) / len;
+        }
+    }
+    (best_arc, best_lat)
+}
+
 /// The length of a polyline inside the disc of radius `r` round `c` (each
 /// segment clipped to the circle).
 pub fn length_in_disc(points: &[P2], c: P2, r: f64) -> f64 {
@@ -171,16 +201,20 @@ pub enum LaneRole {
     ThroughOnly,
     ThroughLeft,
     ThroughRight,
+    BusOnly,
+    BikeOnly,
 }
 
 impl LaneRole {
     pub fn parse(s: &str) -> Self {
         match s {
-            "left-turn" | "center-turn" => LaneRole::LeftTurn,
-            "right-turn" => LaneRole::RightTurn,
+            "left-turn" | "center-turn" | "left-turn-only" => LaneRole::LeftTurn,
+            "right-turn" | "right-turn-only" => LaneRole::RightTurn,
             "through-only" => LaneRole::ThroughOnly,
             "through-left" => LaneRole::ThroughLeft,
             "through-right" => LaneRole::ThroughRight,
+            "bus-only" | "transit-only" => LaneRole::BusOnly,
+            "bike-only" | "cycle-lane" => LaneRole::BikeOnly,
             _ => LaneRole::Through,
         }
     }
@@ -194,7 +228,25 @@ impl LaneRole {
             LaneRole::ThroughOnly => m == Through,
             LaneRole::ThroughLeft => matches!(m, Through | Left),
             LaneRole::ThroughRight => matches!(m, Through | Right),
-            LaneRole::Through => true,
+            LaneRole::Through | LaneRole::BusOnly | LaneRole::BikeOnly => true,
+        }
+    }
+
+    /// True when this role restricts traffic strictly to one movement class
+    /// (turn-only pocket or through-only lane).
+    #[inline]
+    pub const fn is_turn_only(self) -> bool {
+        matches!(self, LaneRole::LeftTurn | LaneRole::RightTurn)
+    }
+
+    /// Vehicle-kind bitmask permitted to occupy this lane (`1 << kind`).
+    #[inline]
+    pub const fn allows_vehicle_kind(self, kind: u16) -> bool {
+        use crate::output::*;
+        match self {
+            LaneRole::BikeOnly => kind == KIND_BICYCLE,
+            LaneRole::BusOnly => matches!(kind, KIND_BUS | KIND_POLICE | KIND_AMBULANCE | KIND_TOW_TRUCK),
+            _ => kind != KIND_BICYCLE,
         }
     }
 
@@ -223,7 +275,7 @@ impl LaneRole {
                 Right => 1.6,
                 _ => 0.0,
             },
-            LaneRole::Through => match m {
+            LaneRole::Through | LaneRole::BusOnly | LaneRole::BikeOnly => match m {
                 Through => 4.0,
                 Left | Right => 1.6,
                 UTurn => 0.25,
@@ -350,6 +402,8 @@ pub fn autonomous_speed(highway: &str, maxspeed: &str, maxspeed_kmh: Option<f64>
 
 // ---------------------------------------------------------------- plans
 
+pub(crate) const LEGACY_LINE_MIN_M: f64 = 0.5;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PlanKind {
@@ -383,7 +437,7 @@ pub struct Plan {
 fn straight_join(p_in: P2, p_out: P2, yaw_in: f64, yaw_out: f64) -> Plan {
     let dx = p_out[0] - p_in[0];
     let dz = p_out[1] - p_in[1];
-    let arc_len = hypot(dx, dz).max(0.5);
+    let arc_len = hypot(dx, dz).max(LEGACY_LINE_MIN_M);
     let dyaw = wrap_pi(yaw_out - yaw_in);
     let lateral = (dx * -yaw_in.cos() + dz * yaw_in.sin()).abs();
     Plan {
@@ -511,7 +565,7 @@ fn cubic_arc(g: &[f64; 8], a: f64, b: f64) -> f64 {
 }
 
 /// `buildSmoothThroughMerge(edge, next, straight, tangentCap)`.
-fn smooth_through_merge(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, straight: &Plan, tangent_cap: f64) -> Option<Plan> {
+fn smooth_through_merge(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, template: &Plan, span: f64, tangent_cap: f64) -> Option<Plan> {
     let in_end = inp[inp.len() - 1];
     let in_prev = inp[inp.len() - 2];
     let out_start = out[0];
@@ -528,24 +582,39 @@ fn smooth_through_merge(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, strai
         .min(TURN_SETBACK_MAX)
         .min(tangent_cap);
     let room_out = (collinear_run_at(out, -1) - TURN_TANGENT_EPS).min(TURN_TANGENT_FRACTION * out_len);
-    let entry_setback = 8.0f64.min(room_in);
-    let exit_arc = 8.0f64.min(room_out);
+    let entry_setback = span.min(room_in);
+    let exit_arc = span.min(room_out);
     if !(entry_setback >= 1.5 && exit_arc >= 2.0) {
         return None;
     }
     let p0 = [in_end[0] - d_in[0] * entry_setback, in_end[1] - d_in[1] * entry_setback];
     let p3 = [out_start[0] + d_out[0] * exit_arc, out_start[1] + d_out[1] * exit_arc];
-    let mut plan = straight.clone();
+    let mut plan = template.clone();
     plan.entry_setback = entry_setback;
     plan.exit_arc = exit_arc;
     merge_curve(p0, p3, d_in, d_out, plan)
 }
 
+/// A through road keeps the steering tangent on both sides of a fitted fork.
+/// Spread the old fillet over its approach and receiving lane so earlier
+/// steering keeps long front overhangs inside the through kerb.
+pub(crate) fn smooth_through_bend(
+    inp: &[P2], in_len: f64, out: &[P2], out_len: f64, ordinary: &Plan, span: f64, tangent_cap: f64,
+) -> Option<Plan> {
+    if ordinary.kind != PlanKind::Arc || !ordinary.drivable() {
+        return None;
+    }
+    let mut plan = smooth_through_merge(inp, in_len, out, out_len, ordinary, span, tangent_cap)?;
+    plan.turn_side = 0;
+    Some(plan)
+}
+
 /// A mid-block transition between parallel lanes, tangent at both ends.
 pub(crate) fn passing_plan(from: P2, to: P2, heading: P2, entry_setback: f64, exit_arc: f64) -> Option<Plan> {
+    let lateral_step = (to[0] - from[0]) * heading[1] - (to[1] - from[1]) * heading[0];
     let template = Plan {
         kind: PlanKind::Merge,
-        turn_side: 1,
+        turn_side: if lateral_step >= 0.0 { 1 } else { -1 },
         theta: 0.0,
         radius: 0.0,
         arc_len: 0.0,
@@ -554,7 +623,7 @@ pub(crate) fn passing_plan(from: P2, to: P2, heading: P2, entry_setback: f64, ex
         entry_setback,
         exit_arc,
         speed_cap: 0.0,
-        lateral_step: (to[0] - from[0]) * heading[1] - (to[1] - from[1]) * heading[0],
+        lateral_step,
         g: [0.0; 8],
         lengths: None,
         junction_grade_seams: Default::default(),
@@ -569,12 +638,40 @@ pub(crate) fn passing_distance(lateral: f64) -> f64 {
     2.0 * lateral / MERGE_HEADING_LIMIT_RAD.tan()
 }
 
-fn merge_curve(p0: P2, p3: P2, d_in: P2, d_out: P2, mut plan: Plan) -> Option<Plan> {
+fn merge_curve(p0: P2, p3: P2, d_in: P2, d_out: P2, plan: Plan) -> Option<Plan> {
+    tangent_curve(p0, p3, d_in, d_out, plan, 1.0, MERGE_HEADING_LIMIT_RAD.cos())
+}
+
+/// Tangent continuation through the Golden Gate view-area junction. The
+/// longer handles were checked against swept asphalt for the rendered fleet.
+/// The usual merge heading limit applies to lane changes, while this guide
+/// follows the mapped bend. It must move forward and meet the same radius.
+pub(crate) fn view_area_continuation(inp: &[P2], out: &[P2], cap: f64) -> Option<Plan> {
+    let [a, b] = [inp[inp.len() - 2], inp[inp.len() - 1]];
+    let [c, d] = [out[0], out[1]];
+    let in_span = hypot(b[0] - a[0], b[1] - a[1]);
+    let out_span = hypot(d[0] - c[0], d[1] - c[1]);
+    let span = (in_span - TURN_TANGENT_EPS).min(out_span - TURN_TANGENT_EPS);
+    let entry = span.min(cap);
+    if entry <= 0.0 {
+        return None;
+    }
+    let d_in = [(b[0] - a[0]) / in_span, (b[1] - a[1]) / in_span];
+    let d_out = [(d[0] - c[0]) / out_span, (d[1] - c[1]) / out_span];
+    let p0 = [b[0] - d_in[0] * entry, b[1] - d_in[1] * entry];
+    let p3 = [c[0] + d_out[0] * span, c[1] + d_out[1] * span];
+    let mut plan = straight_join(b, c, d_in[0].atan2(d_in[1]), d_out[0].atan2(d_out[1]));
+    plan.entry_setback = entry;
+    plan.exit_arc = span;
+    tangent_curve(p0, p3, d_in, d_out, plan, 1.25, 0.0)
+}
+
+fn tangent_curve(p0: P2, p3: P2, d_in: P2, d_out: P2, mut plan: Plan, handles: f64, heading_cos: f64) -> Option<Plan> {
     let chord = hypot(p3[0] - p0[0], p3[1] - p0[1]);
     if !(chord >= 8.0) {
         return None;
     }
-    let control = chord / 3.0;
+    let control = handles * chord / 3.0;
     let p1 = [p0[0] + d_in[0] * control, p0[1] + d_in[1] * control];
     let p2 = [p3[0] - d_out[0] * control, p3[1] - d_out[1] * control];
     let g = [p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]];
@@ -587,7 +684,7 @@ fn merge_curve(p0: P2, p3: P2, d_in: P2, d_out: P2, mut plan: Plan) -> Option<Pl
             lengths[index] = lengths[index - 1] + cubic_arc(&g, (index - 1) as f64 / MERGE_SAMPLES as f64, t);
         }
         let speed = hypot(point.2, point.3);
-        if !(speed > 1e-6) || (point.2 * d_in[0] + point.3 * d_in[1]) / speed < MERGE_HEADING_LIMIT_RAD.cos() {
+        if !(speed > 1e-6) || (point.2 * d_in[0] + point.3 * d_in[1]) / speed < heading_cos {
             return None;
         }
         max_curv = max_curv.max((point.2 * point.5 - point.3 * point.4).abs() / (speed * speed * speed));
@@ -635,7 +732,7 @@ pub fn junction_plan(
         return Some(ordinary);
     }
     if ordinary.lateral_step > 0.025 && ordinary.lateral_step <= THROUGH_MOVE_MAX_LATERAL_M {
-        return Some(smooth_through_merge(inp, in_len, out, out_len, &ordinary, tangent_cap).unwrap_or(ordinary));
+        return Some(smooth_through_merge(inp, in_len, out, out_len, &ordinary, 8.0, tangent_cap).unwrap_or(ordinary));
     }
     if ordinary.lateral_step <= THROUGH_MOVE_MAX_LATERAL_M {
         return Some(ordinary);
@@ -661,10 +758,14 @@ pub fn junction_plan(
     if !painted_through_mapped && !(out_len >= TURN_SETBACK_MAX) {
         return Some(ordinary);
     }
-    Some(smooth_through_merge(inp, in_len, out, out_len, &ordinary, tangent_cap).unwrap_or(ordinary))
+    Some(smooth_through_merge(inp, in_len, out, out_len, &ordinary, 8.0, tangent_cap).unwrap_or(ordinary))
 }
 
 impl Plan {
+    pub(crate) fn is_measured_short_line(&self) -> bool {
+        self.kind == PlanKind::Line && self.arc_len > 0.0 && self.arc_len < LEGACY_LINE_MIN_M
+    }
+
     /// `movementIsDrivable` for this plan.
     pub fn drivable(&self) -> bool {
         match self.kind {
@@ -801,8 +902,11 @@ pub(crate) fn disc_sweep_hit(start: P2, end: P2, radius: f64, body: (f64, f64, f
         x.max(0.0).hypot(z.max(0.0)) + x.max(z).min(0.0)
     };
     let clearance = signed_clearance(from);
+    if allow_escape && clearance <= radius + 1e-9 && signed_clearance(to) > clearance {
+        return None;
+    }
     if clearance <= radius {
-        return if allow_escape && signed_clearance(to) > clearance { None } else { Some(0.0) };
+        return Some(0.0);
     }
     let slab = |bounds: P2| {
         let (mut enter, mut exit) = (0.0_f64, 1.0_f64);

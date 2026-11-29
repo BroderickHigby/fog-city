@@ -460,6 +460,25 @@ pub fn car_density_on() -> bool {
     CAR_DENSITY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Opt-in living-city traffic incidents (`--traffic-incidents`, OFF by default).
+static TRAFFIC_INCIDENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Opt-in emergency response dispatch (`--traffic-emergencies`, OFF by default).
+static TRAFFIC_EMERGENCIES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Incident smoke/debris/injury visual FX (`--no-injury-fx` disables).
+static INJURY_FX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_traffic_incidents(on: bool) {
+    TRAFFIC_INCIDENTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn set_traffic_emergencies(on: bool) {
+    TRAFFIC_EMERGENCIES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn set_injury_fx(on: bool) {
+    INJURY_FX.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct AgentOpts {
     pub on: bool,
@@ -643,6 +662,9 @@ fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>) -> Regi
         cfg.windows = PEOPLE_WINDOWS.load(std::sync::atomic::Ordering::Relaxed); // (`--people-windows`) browsing at shop windows only
         cfg.stagger = PEOPLE_STAGGER.load(std::sync::atomic::Ordering::Relaxed); // (`--people-stagger`) the groups' lines turned
     }
+    cfg.incidents.incidents = TRAFFIC_INCIDENTS.load(std::sync::atomic::Ordering::Relaxed);
+    cfg.incidents.emergencies = TRAFFIC_EMERGENCIES.load(std::sync::atomic::Ordering::Relaxed);
+    cfg.incidents.injury_fx = INJURY_FX.load(std::sync::atomic::Ordering::Relaxed);
     cfg
 }
 

@@ -1913,6 +1913,7 @@ impl StructureWorld {
                 surfaces.push(eo_data::sim_source::TrafficDeckSurface {
                     way: piece.way.clone(),
                     points,
+                    ribbon: None,
                     lanes: lanes.remove(&piece.way).unwrap_or_default(),
                 });
             }
