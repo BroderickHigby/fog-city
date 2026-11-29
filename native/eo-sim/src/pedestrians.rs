@@ -49,9 +49,10 @@ pub struct Leg {
     pub next_end: u8,
     pub arc: f64,
     pub dir: i8,
-    /// Origin footway arc and retreat direction, so a walker deadlocked
-    /// against a stopped vehicle mid-leg can step back onto its kerb cleanly.
+    /// Origin footway arc, lateral offset, and retreat direction, so a walker deadlocked
+    /// against a stopped vehicle mid-leg can step back onto its kerb cleanly with zero jump.
     origin_arc: f64,
+    origin_lateral: f64,
     origin_dir: i8,
     /// True once reversed mid-leg to step back onto the origin kerb (not counted as a completed crossing).
     retreating: bool,
@@ -72,6 +73,7 @@ impl Leg {
             arc,
             dir,
             origin_arc: 0.0,
+            origin_lateral: 0.0,
             origin_dir: -dir,
             retreating: false,
         }
@@ -517,14 +519,28 @@ impl Crowd {
         }
     }
 
-    /// A new vehicle must leave room for any pedestrian already at its landing pose.
+    /// A new vehicle must leave room for any pedestrian at its landing pose AND
+    /// inside its forward spawn braking corridor (spawn speeds reach up to 4.5 m/s).
     pub(crate) fn traffic_landing_clear(&self, body: TrafficObstacle, player: Option<TrafficObstacle>) -> bool {
         let [x, z] = body.pos;
+        let (fx, fz) = body.yaw.sin_cos();
         let chassis = (x, z, body.yaw, body.length, body.width);
-        let reach = body.length.hypot(body.width) / 2.0 + PERSON_CAPSULE_R_M;
+        let spawn_stop_m = 4.5 * 4.5 / (2.0 * PERSON_DECEL) + PERSON_STOP_MARGIN_M + 1.0;
+        let max_ahead = body.length * 0.5 + spawn_stop_m;
+        let half_w = body.width * 0.5 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
+        let reach = max_ahead.hypot(half_w) + PERSON_CAPSULE_R_M;
         let overlaps = |px: f64, pz: f64| {
-            (px - x).abs() <= reach && (pz - z).abs() <= reach
-                && geom::obb_clearance(px, pz, chassis) < PERSON_CAPSULE_R_M
+            let dx = px - x;
+            let dz = pz - z;
+            if dx.abs() > reach || dz.abs() > reach {
+                return false;
+            }
+            if geom::obb_clearance(px, pz, chassis) < PERSON_CAPSULE_R_M {
+                return true;
+            }
+            let fwd = dx * fx + dz * fz;
+            let lat = (dx * fz - dz * fx).abs();
+            fwd >= 0.0 && fwd <= max_ahead && lat <= half_w
         };
         if player.is_some_and(|p| p.level == body.level && overlaps(p.pos[0], p.pos[1])) {
             return false;
@@ -715,7 +731,10 @@ impl Crowd {
 pub(crate) fn position_at(net: &Network, w: &Walker, arc: f64) -> P2 {
     let (mut x, mut z, dx, dz) = w.at(net, arc);
     let keep_side = w.leg.filter(|l| l.kind == LegKind::Cross)
-        .map_or(0.0, |l| crossing_offset(arc, l.total) * f64::from(w.dir));
+        .map_or(0.0, |l| {
+            let sign = if l.retreating { -1.0 } else { 1.0 };
+            crossing_offset(arc, l.total) * f64::from(w.dir) * sign
+        });
     if w.lateral != 0.0 || keep_side != 0.0 || w.passing_offset != 0.0 {
         let lat = (w.lateral + keep_side + w.passing_offset)
             .clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
@@ -878,8 +897,9 @@ fn begin_leg(net: &Network, w: &mut Walker, pts: &[P2], next: FootwayId, next_en
         return;
     }
     let origin_arc = w.s;
+    let origin_lateral = w.lateral;
     let origin_dir = if w.dir == 0 { 1 } else { -w.dir };
-    w.leg = Some(Leg { pts: leg_pts, n: n as u8, cum, total, kind, next, next_end, arc, dir, origin_arc, origin_dir, retreating: false });
+    w.leg = Some(Leg { pts: leg_pts, n: n as u8, cum, total, kind, next, next_end, arc, dir, origin_arc, origin_lateral, origin_dir, retreating: false });
     w.s = 0.01;
     w.dir = 1;
     w.leg_blocked = 0.0;
@@ -1126,6 +1146,10 @@ fn route_at_end(ctx: &WalkCtx, w: &mut Walker, end: usize, stats: &mut CrowdStat
         if leg.kind == LegKind::Cross && !leg.retreating {
             stats.crossings_completed += 1;
         }
+        if leg.retreating {
+            w.lateral_hold.get_or_insert(leg.origin_lateral);
+            w.passing_offset = 0.0;
+        }
         return if adopt(net, w, leg.next, leg.next_end, leg.arc, leg.dir) { PathEnd::Continued } else { PathEnd::Reverse };
     }
     let f = &net.footways[w.footway as usize];
@@ -1341,6 +1365,64 @@ mod corner_tests {
         step_walker(&ctx, &mut walker, FIXED_STEP_S, f64::INFINITY, &mut stats);
         assert!((walker.s - before - walker.speed * FIXED_STEP_S).abs() < 1e-9);
     }
+
+    #[test]
+    fn a_retreating_crossing_walker_preserves_world_position_and_never_clips_vehicle() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let timing = SignalTiming::from_standards(&Standards::load(&paths).unwrap()).unwrap();
+        let mut net = Network::new(timing);
+        net.add(NetworkBuild {
+            footways: vec![FootwayBuild {
+                points: vec![[0.0, 0.0], [0.0, 20.0]],
+                highway: "residential".into(), segment: "street".into(),
+                road_side: 1, normal: [1.0, 0.0], cross_index: [None; 2],
+                original_arc_start: None, node_keys: None, tile: None,
+                ends: std::array::from_fn(|_| FootEndBuild {
+                    kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false,
+                }),
+            }],
+            ..Default::default()
+        });
+        let mut walker = Walker::new(1, 0, 10.0, 1, 1.2, 0.25, 1, false, 0.0);
+        let kerb = position_at(&net, &walker, walker.s);
+        walker.lateral_hold = Some(walker.lateral);
+        walker.lateral = 0.0;
+        begin_leg(&net, &mut walker, &[kerb, [10.0, kerb[1]]], 0, 0, LegKind::Cross, 10.0, 1);
+        walker.s = 3.0;
+        let [px, pz] = position_at(&net, &walker, walker.s);
+        // Place a stopped truck directly in front of the walker AND just beside the reversed normal.
+        let truck = TrafficObstacle {
+            pos: [px + 3.81 + PERSON_CAPSULE_R_M + 0.01, pz - 0.1],
+            yaw: std::f64::consts::FRAC_PI_2,
+            length: 7.62,
+            width: 2.44,
+            level: 0,
+        };
+        let fleet = Fleet::default();
+        let ctx = walk_context(&net, &fleet, Some(truck));
+        let mut stats = CrowdStats::default();
+        let mut prev_pos = [px, pz];
+        let mut retreated = false;
+        for _ in 0..600 {
+            step_walker(&ctx, &mut walker, FIXED_STEP_S, f64::INFINITY, &mut stats);
+            let cur = position_at(&net, &walker, walker.s);
+            let step_dist = geom::hypot(cur[0] - prev_pos[0], cur[1] - prev_pos[1]);
+            assert!(step_dist < 0.15, "walker jumped {step_dist:.3} m during leg retreat");
+            assert!(
+                geom::obb_clearance(cur[0], cur[1], (truck.pos[0], truck.pos[1], truck.yaw, truck.length, truck.width)) >= PERSON_CAPSULE_R_M - 0.02,
+                "retreating walker clipped stopped vehicle at {cur:?}"
+            );
+            if walker.leg.is_some_and(|l| l.retreating) {
+                retreated = true;
+            }
+            prev_pos = cur;
+        }
+        assert!(
+            retreated,
+            "blocked crossing walker should initiate retreat after 5 s (s={:.3}, blocked={:.3}, leg={:?}, pos={:?})",
+            walker.s, walker.leg_blocked, walker.leg.map(|l| (l.retreating, l.total)), prev_pos
+        );
+    }
 }
 
 /// `updateKerbWait`: true while the walker stands at the kerb.
@@ -1454,19 +1536,26 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
                     }
                     let rev_s = (leg.total - w.s).clamp(0.01, (leg.total - 0.01).max(0.01));
                     let rev_next = (rev_s + w.speed * dt).min(leg.total);
-                    let (rx0, rz0, _, _, _) = geom::at_arc(&rev_pts[..n], &rev_cum[..n], rev_s);
-                    let (rx1, rz1, _, _, _) = geom::at_arc(&rev_pts[..n], &rev_cum[..n], rev_next);
-                    if vehicle_hit_fraction(ctx, [rx0, rz0], [rx1, rz1], PERSON_CAPSULE_R_M, true) > 0.0 {
-                        leg.pts = rev_pts;
-                        leg.cum = rev_cum;
-                        leg.retreating = true;
-                        leg.next = w.footway;
-                        leg.arc = leg.origin_arc;
-                        leg.dir = leg.origin_dir;
-                        w.leg = Some(leg);
-                        w.s = rev_s;
-                        w.dir = 1;
-                        w.leg_blocked = 0.0;
+                    leg.pts = rev_pts;
+                    leg.cum = rev_cum;
+                    leg.retreating = true;
+                    leg.next = w.footway;
+                    leg.arc = leg.origin_arc;
+                    leg.dir = leg.origin_dir;
+                    // Negate lateral & passing offsets when reversing the polyline
+                    // normal so `position_at` stays on the exact same world point
+                    // with zero sideways jump into an adjacent stopped vehicle.
+                    let mut candidate = w.clone();
+                    candidate.leg = Some(leg);
+                    candidate.s = rev_s;
+                    candidate.dir = 1;
+                    candidate.lateral = -w.lateral;
+                    candidate.passing_offset = -w.passing_offset;
+                    candidate.leg_blocked = 0.0;
+                    let p0 = position_at(net, &candidate, rev_s);
+                    let p1 = position_at(net, &candidate, rev_next);
+                    if vehicle_hit_fraction(ctx, p0, p1, PERSON_CAPSULE_R_M, true) > 0.0 {
+                        *w = candidate;
                     }
                 }
             }

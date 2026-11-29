@@ -2188,3 +2188,71 @@ fn un_noded_split_seam_crossing_and_grazing_bend_yield_without_overlap() {
     }
     assert!(fleet2.cars[straight_i].travelled > 30.0, "straight car clears grazing bend");
 }
+
+#[test]
+fn replacement_spawn_respects_claimed_turn_sweep_and_pedestrian_braking_corridor() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let dims = crate::standards::StreetDims::from_standards(&standards).unwrap();
+    let timing = SignalTiming::from_standards(&standards).unwrap();
+    let lane_w = dims.city_lane_m;
+    let mk_lane = |key: &str, pts: Vec<P2>| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: lane_w,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+
+    // 1. Replacement spawn must reject a slot crossing another car's claimed turn sweep.
+    let mut net = Network::new(timing.clone());
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("approach", vec![[0.0, 50.0], [0.0, 6.0]]),
+            mk_lane("left-exit", vec![[-6.0, 0.0], [-50.0, 0.0]]),
+            mk_lane("cross-lane", vec![[-2.0, 1.0], [-2.0, 40.0]]),
+        ],
+        ..Default::default()
+    });
+    let mut fleet = Fleet::default();
+    let turner = fleet.spawn_kind(&net, 0, 38.0, 4.0, crate::output::KIND_SEDAN, 1).unwrap();
+    let probe = fleet.spawn_kind(&net, 1, 25.0, 4.0, crate::output::KIND_SEDAN, 1).unwrap();
+    fleet.cars[turner].next = 0;
+    fleet.cars[turner].claim_node = net.lanes[0].end_node;
+    assert!(
+        fleet.insert_blocked(&net, 2, 3.0, probe),
+        "replacement slot crossing an active claimed left-turn sweep must be rejected"
+    );
+
+    // 2. Pedestrian landing check must reject spawning within forward braking room of a walker.
+    let mut crowd = crate::pedestrians::Crowd::default();
+    crowd.x.push(0.0);
+    crowd.z.push(14.5); // 4.5 m ahead of car center (1.55 m ahead of front bumper)
+    let landing_body = TrafficObstacle {
+        pos: [0.0, 10.0],
+        yaw: 0.0,
+        length: f64::from(PRESENTED_LENGTH[0]),
+        width: f64::from(PRESENTED_WIDTH[0]),
+        level: 0,
+    };
+    assert!(
+        !crowd.traffic_landing_clear(landing_body, None),
+        "car spawning up to 4.5 m/s must not land inside braking distance of a walker ahead"
+    );
+    let far_clear_body = TrafficObstacle { pos: [0.0, 4.0], ..landing_body };
+    assert!(
+        crowd.traffic_landing_clear(far_clear_body, None),
+        "car with full stopping room ahead of walker may spawn"
+    );
+}

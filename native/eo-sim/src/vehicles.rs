@@ -1054,6 +1054,53 @@ impl Fleet {
             if !shares_surface {
                 continue;
             }
+            // Reject slots intersecting an active cornering vehicle's remaining
+            // sweep or a vehicle's claimed upcoming junction turn sweep.
+            let check_sweep = |from: &Lane, to: &Lane, plan: &Plan, start_s: f64, olen: f64, owid: f64| -> bool {
+                let rem = (plan.arc_len - start_s).max(0.0);
+                let bound = rem + (geom::hypot(len, wid) + geom::hypot(olen, owid)) * 0.5 + INSERT_MARGIN;
+                if geom::hypot(self.x[j] - x, self.z[j] - z) > bound + (from.length - o.arc).max(0.0) {
+                    return false;
+                }
+                let motion = MovementPose::new(from, to, plan, olen);
+                let count = ((rem / JUNCTION_SWEEP_STEP_M).ceil() as usize).clamp(1, 32);
+                for step in 0..=count {
+                    let s = start_s + rem * step as f64 / count as f64;
+                    let (sx, sz, syaw) = motion.at(s);
+                    if geom::obb_penetration(
+                        (x, z, yaw, len + INSERT_MARGIN, wid + INSERT_MARGIN),
+                        (sx, sz, syaw, olen, owid),
+                    ) > 0.0 {
+                        return true;
+                    }
+                }
+                false
+            };
+            if o.cornering() && !o.passing() {
+                if let Some(plan) = o.corner_plan(net) {
+                    let from = &net.lanes[o.corner_from as usize];
+                    let to = &net.lanes[o.lane as usize];
+                    if check_sweep(from, to, plan, o.corner_s, o.len, o.wid) {
+                        return true;
+                    }
+                }
+            } else if !o.cornering() && o.claim_node != NONE && o.next != NO_LINK {
+                let from = &net.lanes[o.lane as usize];
+                if let Some(link) = from.links.get(o.next as usize)
+                    && let Some(plan) = link.plan.as_ref()
+                {
+                    let to = &net.lanes[link.to as usize];
+                    if check_sweep(from, to, plan, 0.0, o.len, o.wid) {
+                        return true;
+                    }
+                }
+            }
+            if o.lane != lane_id {
+                let spawn_stop = 4.5 * 4.5 / (2.0 * DECEL) + MIN_BUMPER_GAP;
+                if cross_corridor_gap(x, z, yaw, len, wid, self.x[j], self.z[j], self.yaw[j], o.len, o.wid, spawn_stop).is_some() {
+                    return true;
+                }
+            }
             let reach = (geom::hypot(len, wid) + geom::hypot(o.len, o.wid)) / 2.0 + INSERT_MARGIN;
             if geom::hypot(self.x[j] - x, self.z[j] - z) > reach {
                 continue;
@@ -1462,8 +1509,14 @@ impl Fleet {
             let reach = stopping.clamp(PERSON_SCAN_MIN_M, PERSON_SCAN_MAX_M);
             let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
             let mut best = f64::INFINITY;
-            // (people walk at grade: a car on a deck or in a tunnel meets none.)
-            let at_grade = self.level[i] == 0;
+            // (people walk at grade: a car on a deck or in a tunnel meets none,
+            // except when descending a ramp directly onto an at-grade street within reach.)
+            let lane = &net.lanes[c.lane as usize];
+            let entering_grade = !c.cornering()
+                && c.next != NO_LINK
+                && lane.length - c.arc <= reach
+                && lane.links.get(c.next as usize).is_some_and(|l| net.lanes[l.to as usize].level == 0);
+            let at_grade = self.level[i] == 0 || entering_grade;
             if at_grade && !walkers_x.is_empty() {
                 let (x0, x1) = (x.min(x + fx * reach) - half, x.max(x + fx * reach) + half);
                 let (z0, z1) = (z.min(z + fz * reach) - half, z.max(z + fz * reach) + half);
@@ -2836,9 +2889,16 @@ impl Fleet {
             target = target.min(if crossing_hold <= 0.3 { 0.0 } else { (2.0 * PERSON_DECEL * crossing_hold).sqrt() });
         }
 
-        // Rate limiter: bounded strictly by physical service braking/acceleration (no teleport stops).
+        // Rate limiter: bounded strictly by physical braking/acceleration (no teleport stops).
+        // Engage dry-asphalt ABS ONLY when a sudden pedestrian intrusion lies strictly inside
+        // normal service braking distance `v^2 / (2 * base_decel)`.
         let c = &mut self.cars[i];
-        let rate = if target < c.speed { kind_decel(c.kind) } else { kind_accel(c.kind) };
+        let base_decel = kind_decel(c.kind);
+        let abs_needed = c.speed > 0.2
+            && person_gap.is_finite()
+            && (person_gap - PERSON_STOP_MARGIN_M).max(0.0) < c.speed * c.speed / (2.0 * base_decel);
+        let decel_limit = if abs_needed { ABS_EMERGENCY_DECEL.max(base_decel) } else { base_decel };
+        let rate = if target < c.speed { decel_limit } else { kind_accel(c.kind) };
         c.speed += js_clamp(target - c.speed, -rate * dt, rate * dt);
         if target <= 0.02 && c.speed < 0.045 {
             c.speed = 0.0;

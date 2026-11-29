@@ -902,8 +902,11 @@ pub(crate) fn disc_sweep_hit(start: P2, end: P2, radius: f64, body: (f64, f64, f
         x.max(0.0).hypot(z.max(0.0)) + x.max(z).min(0.0)
     };
     let clearance = signed_clearance(from);
+    if allow_escape && clearance <= radius + 1e-9 && signed_clearance(to) > clearance {
+        return None;
+    }
     if clearance <= radius {
-        return if allow_escape && signed_clearance(to) > clearance { None } else { Some(0.0) };
+        return Some(0.0);
     }
     let slab = |bounds: P2| {
         let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
