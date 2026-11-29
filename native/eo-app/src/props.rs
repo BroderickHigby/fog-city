@@ -208,12 +208,12 @@ pub struct Props2Args {
     /// `--tree-species` (off by default): a list tree draws as its species' or genus's street
     /// form, not its survey form's (eo-props `furniture::set_tree_species`).
     pub tree_species: bool,
-    /// `--arbor` (off by default; `--no-arbor`): a list tree of a hero species (London plane,
+    /// `--arbor` (on in the play look, off elsewhere; `--no-arbor`): a list tree of a hero species (London plane,
     /// water gum, NZ Christmas tree, Indian laurel fig, Brisbane box, southern magnolia, by its
     /// genus class) draws as that species' arbor tree (eo-props `arbor`; eo-render
     /// `props_lib2::arbor_models`) at the size its street form would draw. Off: the street forms as before.
     pub arbor: bool,
-    /// `--leaf-pbr` (off by default; `--no-leaf-pbr`; with `--arbor`): the arbor trees' leaves draw
+    /// `--leaf-pbr` (on in the play look, off elsewhere; `--no-leaf-pbr`; with `--arbor`): the arbor trees' leaves draw
     /// in their own pipeline (eo-render props_leaf_pbr.wgsl): two-faced leaves, their cuticle's
     /// gloss, light through them by their thickness. Off: the props' regular leaf shading.
     pub leaf_pbr: bool,
@@ -356,8 +356,9 @@ struct LibFacts {
     arbor: Option<ArborFacts>,
 }
 
-/// (`--arbor`) How far a placed arbor tree's crown may be stretched across against its height.
-const ARBOR_SPREAD: f32 = 1.25;
+/// (`--arbor`) How far a placed arbor tree's crown may be stretched across against its height (its
+/// trunk and limbs stretch with it: their girths are the survey's medians at the grown size).
+const ARBOR_SPREAD: f32 = 1.15;
 
 #[derive(Clone)]
 /// (`--arbor`) the sizes a placed street tree's arbor model is scaled by: the street form's

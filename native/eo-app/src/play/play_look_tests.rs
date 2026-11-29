@@ -114,24 +114,29 @@ fn every_play_look_switch_parses_with_play_look() {
     }
 }
 
-/// `--arbor` and `--leaf-pbr` are opt-in and not the play look's: kept as the line gives them,
-/// in `--play` and in a `--play-look` shot alike, and in the frame's digest.
+/// `--arbor` and `--leaf-pbr` are the play look's (on in `--play` and in a `--play-look` shot,
+/// off in every other run unless given); each `--no-` form turns its feature off there, the last
+/// form on the line wins, and the frame's digest follows them.
 #[test]
-fn play_look_keeps_the_arbor_switches() {
-    let (p, _) = play(&[]);
-    assert!(!p.props2.arbor && !p.props2.leaf_pbr, "off unless asked");
-    let (p, _) = play(&["--arbor", "--leaf-pbr"]);
-    assert!(p.props2.arbor && p.props2.leaf_pbr, "--play --arbor --leaf-pbr");
-    let m = main_parse(&["--play-look", "--arbor", "--leaf-pbr"]);
-    assert!(m.props2.arbor && m.props2.leaf_pbr, "--shots --play-look --arbor --leaf-pbr");
-    assert!(!main_parse(&["--play-look", "--arbor", "--no-arbor"]).props2.arbor, "the last wins");
-    assert!(!main_parse(&["--play-look", "--leaf-pbr", "--no-leaf-pbr"]).props2.leaf_pbr, "the last wins");
-    let plain = crate::bench::shots::look_digest(&main_parse(&["--play-look"]));
-    assert_ne!(plain, crate::bench::shots::look_digest(&main_parse(&["--play-look", "--arbor"])), "the digest follows --arbor");
-    assert_ne!(plain, crate::bench::shots::look_digest(&main_parse(&["--play-look", "--arbor", "--leaf-pbr"])), "and --leaf-pbr");
-    // the kill switches give the play look's own frame back
-    assert_eq!(plain, crate::bench::shots::look_digest(&main_parse(&["--play-look", "--no-arbor", "--no-leaf-pbr"])));
-    // an interactive play with the switches is the shot with them
-    let (p, g) = play(&["--arbor", "--leaf-pbr"]);
-    assert_same_frame(&p, &g, &m, "--arbor --leaf-pbr");
+fn play_look_turns_the_arbor_switches_on() {
+    let (p, g) = play(&[]);
+    assert!(p.props2.arbor && p.props2.leaf_pbr, "--play draws the arbor trees and the leaf pipeline");
+    let m = main_parse(&["--play-look"]);
+    assert!(m.props2.arbor && m.props2.leaf_pbr, "a --play-look shot too");
+    assert_same_frame(&p, &g, &m, "the play look");
+    let plain = main_parse(&[]);
+    assert!(!plain.props2.arbor && !plain.props2.leaf_pbr, "off outside the play look");
+    let off = main_parse(&["--play-look", "--no-arbor", "--no-leaf-pbr"]);
+    assert!(!off.props2.arbor && !off.props2.leaf_pbr, "the kill switches");
+    assert!(!main_parse(&["--play-look", "--no-leaf-pbr"]).props2.leaf_pbr && main_parse(&["--play-look", "--no-leaf-pbr"]).props2.arbor, "one without the other");
+    assert!(main_parse(&["--play-look", "--no-arbor", "--arbor"]).props2.arbor, "the last wins");
+    let (q, h) = play(&["--no-arbor", "--no-leaf-pbr"]);
+    assert_same_frame(&q, &h, &off, "--play --no-arbor --no-leaf-pbr");
+    let digest = crate::bench::shots::look_digest;
+    assert_ne!(digest(&m), digest(&off), "the digest follows them");
+    // everything else in the play look stays as it was
+    let mut back = off.clone();
+    back.props2.arbor = true;
+    back.props2.leaf_pbr = true;
+    assert_eq!(digest(&back), digest(&m));
 }
