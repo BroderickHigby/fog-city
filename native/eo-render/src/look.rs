@@ -410,7 +410,12 @@ pub const AAA_SKYLINE_FIELD: u32 = 32;
 /// shaded street's colour measured against photographs does not have (the shade
 /// of an urban canyon is near neutral: its sunlit walls cancel the sky's blue).
 /// Its own bit so it can be measured and taken out without the facade BRDF
-/// (`--no-skyline-brdf` cleared both); in `AAA_ALL`, so a tier's frame is unchanged.
+/// (`--no-skyline-brdf` cleared both). Off in every tier since 2026-11-29 (not in
+/// `AAA_ALL`): on shaded walls it added about 15 % over the physical shade light
+/// (sky reference x 0.185 x 0.71, tinted), and the second blind panel read the
+/// photo-exposed frame's shade as a "milky haze" with a weak sun/shade split on
+/// facades; without it the shaded darks fall 9-14 % (Dolores St, Dolores Park).
+/// `--shade-fill` (or `--skyline-brdf`) draws it again.
 pub const AAA_SHADE_FILL: u32 = 64;
 /// (`--night-indigo`, with `AAA_BRDF`) the night's cool skylight add on unlit
 /// facades, roofs and asphalt (look_light.wgsl); its own bit as `AAA_SHADE_FILL`.
@@ -436,7 +441,7 @@ pub const AAA_LEAF_SKY_WRAP: u32 = 512;
 /// 32 SF photos. Off in every tier since 2026-11-29 (not in `AAA_ALL`: the owner's
 /// measured look by default); `--leaf-palette` draws it again.
 pub const AAA_LEAF_PALETTE: u32 = 1024;
-pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_SHADE_FILL | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
+pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
 
 /// `--foliage-light`: leaves and palm fronds pass light through (props_draw.wgsl
 /// `pr_foliage`, hlod_trees.wgsl `ft_foliage`).

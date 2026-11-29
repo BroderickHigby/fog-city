@@ -1547,10 +1547,11 @@ mod tests {
         assert!(s_aaa.contains("const SF_AAA_BUILDINGS: bool = false;") && s_aaa.contains("const SF_AAA_BRDF: bool = false;") && s_aaa.contains("const SF_AAA_CLOUD_REFL: bool = false;"));
         let city_aaa = crate::look::with_shader_features(fb_aaa, crate::look::city_shader_source);
         assert!(city_aaa.contains("const SF_AAA_BUILDINGS: bool = true;") && city_aaa.contains("const SF_AAA_BRDF: bool = true;") && city_aaa.contains("const SF_AAA_SKYLINE_FIELD: bool = true;"));
-        // (`--no-shade-fill`, `--no-night-indigo`) their own bits in AAA_ALL: on in the tier's city, off alone.
-        assert!(city_aaa.contains("const SF_AAA_SHADE_FILL: bool = true;") && city_aaa.contains("const SF_AAA_NIGHT_INDIGO: bool = true;"));
-        let no_fill = crate::look::with_shader_features(crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL & !crate::look::AAA_SHADE_FILL, ..fb }, crate::look::city_shader_source);
-        assert!(no_fill.contains("const SF_AAA_SHADE_FILL: bool = false;") && no_fill.contains("const SF_AAA_BRDF: bool = true;"));
+        // (`--no-night-indigo`) its own bit in AAA_ALL: on in the tier's city; (`--shade-fill`) its
+        // own bit, out of AAA_ALL since 2026-11-29: off in the tier's city, on when asked.
+        assert!(city_aaa.contains("const SF_AAA_SHADE_FILL: bool = false;") && city_aaa.contains("const SF_AAA_NIGHT_INDIGO: bool = true;"));
+        let fill = crate::look::with_shader_features(crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL | crate::look::AAA_SHADE_FILL, ..fb }, crate::look::city_shader_source);
+        assert!(fill.contains("const SF_AAA_SHADE_FILL: bool = true;") && fill.contains("const SF_AAA_BRDF: bool = true;"));
         let s_no_bore = src(crate::look::ShaderFeatures { tunnels: false, ..fb_aaa });
         assert!(s_no_bore.contains("const SF_AAA_BRDF: bool = true;") && s_no_bore.contains("const SF_AAA_CLOUD_REFL: bool = true;") && s_no_bore.contains("const SF_AAA_SKYLINE_FIELD: bool = false;"));
     }
