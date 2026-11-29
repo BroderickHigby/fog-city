@@ -1,10 +1,9 @@
-//! The 2D layer: a draw list of textured, rounded, gradient-filled quads and
-//! fans, built by a `Painter` and drawn by `UiGpu` in one render pass with
-//! one pipeline (one draw call per image/scissor change; a HUD frame is one
-//! or two).
+//! The 2D layer: a draw list of rounded SDF quads, analytic drop shadows,
+//! frosted-glass panels, circular arcs, glyphs, images and fans, built by a
+//! `Painter` and drawn by `UiGpu` in one render pass with one pipeline.
 
 use crate::text::{ATLAS_SIZE, TextStyle, TextSystem};
-use crate::theme::Color;
+use crate::theme::{Color, rgba};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
@@ -13,6 +12,10 @@ pub const MODE_GLYPH: u32 = 1;
 pub const MODE_IMAGE: u32 = 2;
 pub const MODE_RADAR: u32 = 3;
 pub const MODE_ELLIPSE: u32 = 4;
+pub const MODE_SHADOW: u32 = 5;
+pub const MODE_GLASS: u32 = 6;
+pub const MODE_RRECT_STROKE: u32 = 7;
+pub const MODE_ARC: u32 = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -67,7 +70,7 @@ pub struct Cmd {
     pub count: u32,
 }
 
-/// A gradient direction (the CSS `<angle>` cases the stylesheets use).
+/// A gradient direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dir {
     /// `0deg`, `to top`
@@ -87,6 +90,9 @@ pub struct DrawList {
     pub cmds: Vec<Cmd>,
     image: ImageId,
     scissor: Option<[u32; 4]>,
+    force_new_cmd: bool,
+    /// Command count at the backdrop split boundary (for Title self-blur).
+    pub backdrop_split: Option<usize>,
 }
 
 impl DrawList {
@@ -96,10 +102,21 @@ impl DrawList {
         self.cmds.clear();
         self.image = 0;
         self.scissor = None;
+        self.force_new_cmd = false;
+        self.backdrop_split = None;
     }
+
+    /// Mark the boundary between background commands (to blur into `mip1`) and
+    /// foreground frosted-glass commands.
+    pub fn mark_backdrop_split(&mut self) {
+        self.backdrop_split = Some(self.cmds.iter().filter(|c| c.count > 0).count());
+        self.force_new_cmd = true;
+    }
+
     fn begin(&mut self, image: ImageId) {
         let start = self.idx.len() as u32;
-        let same = matches!(self.cmds.last(), Some(c) if (c.image == image || image == 0 || c.image == 0) && c.scissor == self.scissor);
+        let same = !self.force_new_cmd
+            && matches!(self.cmds.last(), Some(c) if (c.image == image || image == 0 || c.image == 0) && c.scissor == self.scissor);
         if same {
             let c = self.cmds.last_mut().unwrap();
             if image != 0 {
@@ -107,19 +124,22 @@ impl DrawList {
             }
             return;
         }
+        self.force_new_cmd = false;
         self.cmds.push(Cmd { image, scissor: self.scissor, start, count: 0 });
-        let _ = self.image;
         self.image = image;
     }
+
     fn end(&mut self) {
         let n = self.idx.len() as u32;
         if let Some(c) = self.cmds.last_mut() {
             c.count = n - c.start;
         }
     }
+
     pub fn set_scissor(&mut self, s: Option<[u32; 4]>) {
         self.scissor = s;
     }
+
     fn quad(&mut self, image: ImageId, v: [Vertex; 4]) {
         self.begin(image);
         let b = self.verts.len() as u32;
@@ -127,6 +147,7 @@ impl DrawList {
         self.idx.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
         self.end();
     }
+
     fn tris(&mut self, image: ImageId, v: &[Vertex], idx: impl Iterator<Item = u32>) {
         self.begin(image);
         let b = self.verts.len() as u32;
@@ -146,7 +167,7 @@ pub struct Scratch {
     ear: Option<earcut::Earcut<f32>>,
 }
 
-/// Builds a draw list: CSS-like primitives at an opacity and offset.
+/// Builds a draw list: crisp SDF primitives at an opacity and offset.
 pub struct Painter<'a> {
     pub list: &'a mut DrawList,
     pub text: &'a mut TextSystem,
@@ -160,6 +181,10 @@ fn v(pos: [f32; 2], color: u32) -> Vertex {
     Vertex { pos, color, q: 1.0, ..Default::default() }
 }
 
+fn v_dither(pos: [f32; 2], color: u32, dither: bool) -> Vertex {
+    Vertex { pos, uv: [if dither { 1.0 } else { 0.0 }, 0.0], color, q: 1.0, ..Default::default() }
+}
+
 impl<'a> Painter<'a> {
     pub fn new(list: &'a mut DrawList, text: &'a mut TextSystem, scratch: &'a mut Scratch) -> Self {
         Self { list, text, opacity: 1.0, dx: 0.0, dy: 0.0, scratch }
@@ -169,7 +194,7 @@ impl<'a> Painter<'a> {
         c.premul(self.opacity)
     }
 
-    /// A rounded rectangle (`border-radius`), antialiased by its SDF.
+    /// A rounded rectangle antialiased by its SDF.
     pub fn rrect(&mut self, r: Rect, radius: f32, color: Color) {
         if color.a * self.opacity <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
             return;
@@ -179,7 +204,8 @@ impl<'a> Painter<'a> {
         let half = [r.w * 0.5, r.h * 0.5];
         let (cx, cy) = (x + half[0], y + half[1]);
         let e = 1.0;
-        let mk = |px: f32, py: f32| Vertex { pos: [px, py], local: [px - cx, py - cy], half, color: col, radius: radius.min(half[0]).min(half[1]), q: 1.0, mode: MODE_FILL, uv: [0.0; 2] };
+        let rad = radius.min(half[0]).min(half[1]).max(0.0);
+        let mk = |px: f32, py: f32| Vertex { pos: [px, py], local: [px - cx, py - cy], half, color: col, radius: rad, q: 1.0, mode: MODE_FILL, uv: [0.0; 2] };
         self.list.quad(0, [mk(x - e, y - e), mk(x + r.w + e, y - e), mk(x + r.w + e, y + r.h + e), mk(x - e, y + r.h + e)]);
     }
 
@@ -213,44 +239,101 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// A rounded outline (`border` with `border-radius`): ring of width `w`.
+    /// Analytic AA SDF rounded-rect outline of width `w` (4 vertices).
     pub fn rrect_stroke(&mut self, r: Rect, radius: f32, w: f32, color: Color) {
-        // Drawn as the outer shape minus nothing: an SDF ring would need a mode;
-        // use four straight edges plus corner arcs approximated by the outer
-        // rounded rect clipped by an inner one drawn in the same colour band.
-        let segs = 6;
+        if color.a * self.opacity <= 0.0 || r.w <= 0.0 || r.h <= 0.0 || w <= 0.0 {
+            return;
+        }
         let col = self.c(color);
         let (x, y) = (r.x + self.dx, r.y + self.dy);
-        let ro = radius;
-        let corners = [(x + r.w - ro, y + ro, -90.0f32), (x + r.w - ro, y + r.h - ro, 0.0), (x + ro, y + r.h - ro, 90.0), (x + ro, y + ro, 180.0)];
-        let verts = &mut self.scratch.verts;
-        verts.clear();
-        // Outer ring, then the inner one on the same corner centres (the
-        // callers keep radius >= width; square boxes use `border`).
-        for rad in [ro, (ro - w).max(0.0)] {
-            for (cx, cy, a0) in corners {
-                for k in 0..=segs {
-                    let a = (a0 + 90.0 * k as f32 / segs as f32).to_radians();
-                    verts.push(v([cx + rad * a.cos(), cy + rad * a.sin()], col));
-                }
-            }
-        }
-        let n = verts.len() as u32 / 2;
-        let verts = std::mem::take(&mut self.scratch.verts);
-        self.list.tris(0, &verts, (0..n).flat_map(move |i| {
-            let j = (i + 1) % n;
-            [i, j, n + j, i, n + j, n + i]
-        }));
-        self.scratch.verts = verts;
+        let half = [r.w * 0.5, r.h * 0.5];
+        let (cx, cy) = (x + half[0], y + half[1]);
+        let rad = radius.min(half[0]).min(half[1]).max(0.0);
+        let e = 1.0;
+        let mk = |px: f32, py: f32| Vertex { pos: [px, py], local: [px - cx, py - cy], half, color: col, radius: rad, q: w, mode: MODE_RRECT_STROKE, uv: [0.0; 2] };
+        self.list.quad(0, [mk(x - e, y - e), mk(x + r.w + e, y - e), mk(x + r.w + e, y + r.h + e), mk(x - e, y + r.h + e)]);
     }
 
-    /// `linear-gradient(dir, stops...)` over a rectangle; stops are (0..1, colour).
-    pub fn linear(&mut self, r: Rect, dir: Dir, stops: &[(f32, Color)]) {
+    /// Analytic Gaussian-erf rounded-box drop shadow or ambient glow (4 vertices).
+    pub fn shadow(&mut self, r: Rect, radius: f32, offset_y: f32, sigma: f32, color: Color) {
+        if color.a * self.opacity <= 0.0 || r.w <= 0.0 || r.h <= 0.0 || sigma <= 0.0 {
+            return;
+        }
+        let col = self.c(color);
+        let sigma = sigma.max(1.0);
+        let pad = (sigma * 3.0).ceil();
+        let (x, y) = (r.x + self.dx, r.y + self.dy + offset_y);
+        let half = [r.w * 0.5, r.h * 0.5];
+        let (cx, cy) = (x + half[0], y + half[1]);
+        let rad = radius.min(half[0]).min(half[1]).max(0.0);
+        let mk = |px: f32, py: f32| Vertex {
+            pos: [px, py],
+            local: [px - cx, py - cy],
+            half,
+            color: col,
+            radius: rad,
+            q: sigma,
+            mode: MODE_SHADOW,
+            uv: [0.0; 2],
+        };
+        self.list.quad(0, [
+            mk(x - pad, y - pad),
+            mk(x + r.w + pad, y - pad),
+            mk(x + r.w + pad, y + r.h + pad),
+            mk(x - pad, y + r.h + pad),
+        ]);
+    }
+
+    /// Frosted-glass panel sampling the blurred backdrop, with top specular light catch
+    /// and subtle outer hairline rim (4 vertices). Respects `self.opacity` smoothly.
+    pub fn glass(&mut self, r: Rect, radius: f32, tint: Color, top_specular: f32, rim_alpha: f32) {
+        if self.opacity <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        // Pack straight glass tint premultiplied WITHOUT self.opacity; self.opacity travels in uv.x
+        // so fading a glass panel smoothly reveals the sharp backdrop without double-multiplying.
+        let col = tint.premul(1.0);
+        let panel_alpha = self.opacity.clamp(0.0, 1.0);
+        let (x, y) = (r.x + self.dx, r.y + self.dy);
+        let half = [r.w * 0.5, r.h * 0.5];
+        let (cx, cy) = (x + half[0], y + half[1]);
+        let rad = radius.min(half[0]).min(half[1]).max(0.0);
+        let e = if rad > 0.0 || rim_alpha > 0.0 || top_specular > 0.0 { 1.0 } else { 0.0 };
+        let mk = |px: f32, py: f32| Vertex {
+            pos: [px, py],
+            uv: [panel_alpha, top_specular],
+            local: [px - cx, py - cy],
+            half,
+            color: col,
+            radius: rad,
+            q: rim_alpha,
+            mode: MODE_GLASS,
+        };
+        self.list.quad(0, [mk(x - e, y - e), mk(x + r.w + e, y - e), mk(x + r.w + e, y + r.h + e), mk(x - e, y + r.h + e)]);
+    }
+
+    /// Analytic AA circular arc (4 vertices). `start_rad = 0` is 12 o'clock (-Y),
+    /// sweeping clockwise by `sweep_rad` (radians).
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc(&mut self, cx: f32, cy: f32, r_outer: f32, r_inner: f32, start_rad: f32, sweep_rad: f32, round_caps: bool, color: Color) {
+        if color.a * self.opacity <= 0.0 || r_outer <= r_inner || sweep_rad <= 1e-4 {
+            return;
+        }
+        let col = self.c(color);
+        let (cx, cy) = (cx + self.dx, cy + self.dy);
+        let ex = r_outer + 2.0;
+        let half = [r_outer, r_inner.max(0.0)];
+        let rad = if round_caps { 1.0 } else { 0.0 };
+        let uv = [start_rad, sweep_rad];
+        let mk = |px: f32, py: f32| Vertex { pos: [px, py], uv, local: [px - cx, py - cy], half, color: col, radius: rad, q: 1.0, mode: MODE_ARC };
+        self.list.quad(0, [mk(cx - ex, cy - ex), mk(cx + ex, cy - ex), mk(cx + ex, cy + ex), mk(cx - ex, cy + ex)]);
+    }
+
+    fn linear_impl(&mut self, r: Rect, dir: Dir, stops: &[(f32, Color)], dither: bool) {
         if stops.is_empty() || r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
         let (x, y) = (r.x + self.dx, r.y + self.dy);
-        // Position along the gradient line -> a rectangle slice.
         let slice = |t0: f32, t1: f32| -> ([f32; 2], [f32; 2], [f32; 2], [f32; 2]) {
             match dir {
                 Dir::ToBottom => ([x, y + r.h * t0], [x + r.w, y + r.h * t0], [x + r.w, y + r.h * t1], [x, y + r.h * t1]),
@@ -276,20 +359,29 @@ impl<'a> Painter<'a> {
             }
             let (a, b, cc, d) = slice(t0, t1);
             let (k0, k1) = (self.c(c0), self.c(c1));
-            self.list.quad(0, [v(a, k0), v(b, k0), v(cc, k1), v(d, k1)]);
+            self.list.quad(0, [v_dither(a, k0, dither), v_dither(b, k0, dither), v_dither(cc, k1, dither), v_dither(d, k1, dither)]);
         }
         self.scratch.pts = pts;
     }
 
-    /// `radial-gradient(<rx> <ry> at cx cy, stops...)` as rings of a fan,
-    /// clipped to nothing (the caller's box is the screen).
+    /// `linear-gradient(dir, stops...)` over a rectangle.
+    pub fn linear(&mut self, r: Rect, dir: Dir, stops: &[(f32, Color)]) {
+        self.linear_impl(r, dir, stops, false);
+    }
+
+    /// Band-free dithered linear gradient (for large dark scrims and full-screen vignettes).
+    pub fn linear_dithered(&mut self, r: Rect, dir: Dir, stops: &[(f32, Color)]) {
+        self.linear_impl(r, dir, stops, true);
+    }
+
+    /// Radial gradient as rings of a fan, with optional anti-banding dither.
     pub fn radial(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, stops: &[(f32, Color)]) {
-        const SEG: u32 = 72;
+        const SEG: u32 = 48;
         let (cx, cy) = (cx + self.dx, cy + self.dy);
         let c0 = self.c(stops[0].1);
         let mut verts = std::mem::take(&mut self.scratch.verts);
         verts.clear();
-        verts.push(v([cx, cy], c0));
+        verts.push(v_dither([cx, cy], c0, true));
         let mut rings = 0u32;
         for (t, c) in stops.iter() {
             if *t <= 0.0 {
@@ -298,7 +390,7 @@ impl<'a> Painter<'a> {
             let col = self.c(*c);
             for k in 0..SEG {
                 let a = std::f32::consts::TAU * k as f32 / SEG as f32;
-                verts.push(v([cx + rx * t * a.cos(), cy + ry * t * a.sin()], col));
+                verts.push(v_dither([cx + rx * t * a.cos(), cy + ry * t * a.sin()], col, true));
             }
             rings += 1;
         }
@@ -355,7 +447,7 @@ impl<'a> Painter<'a> {
         self.scratch.ring = p;
     }
 
-    /// A stroked polyline of width `w` (butt ends, mitre-less joins).
+    /// A stroked polyline of width `w`.
     pub fn polyline(&mut self, pts: &[[f32; 2]], w: f32, closed: bool, color: Color) {
         let n = pts.len();
         if n < 2 {
@@ -373,19 +465,26 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// An image (`ImageId`) over a rectangle with texture coordinates `uv`
-    /// (0..1), rounded corners and an opacity.
+    /// An image (`ImageId`) over a rectangle with texture coordinates `uv` (0..1), rounded corners and opacity.
     pub fn image(&mut self, r: Rect, image: ImageId, uv: [f32; 4], radius: f32, alpha: f32) {
         let col = Color { r: 255, g: 255, b: 255, a: alpha }.premul(self.opacity);
         let (x, y) = (r.x + self.dx, r.y + self.dy);
         let half = [r.w * 0.5, r.h * 0.5];
         let (cx, cy) = (x + half[0], y + half[1]);
-        let mk = |px: f32, py: f32, u: f32, vv: f32| Vertex { pos: [px, py], local: [px - cx, py - cy], half: if radius > 0.0 { half } else { [0.0; 2] }, color: col, radius, q: 1.0, mode: MODE_IMAGE, uv: [u, vv] };
+        let mk = |px: f32, py: f32, u: f32, vv: f32| Vertex {
+            pos: [px, py],
+            local: [px - cx, py - cy],
+            half: if radius > 0.0 { half } else { [0.0; 2] },
+            color: col,
+            radius,
+            q: 1.0,
+            mode: MODE_IMAGE,
+            uv: [u, vv],
+        };
         self.list.quad(image, [mk(x, y, uv[0], uv[1]), mk(x + r.w, y, uv[2], uv[1]), mk(x + r.w, y + r.h, uv[2], uv[3]), mk(x, y + r.h, uv[0], uv[3])]);
     }
 
-    /// An image on a projected quad: four screen corners, their texture
-    /// coordinates and their 1/w (perspective-correct across the quad).
+    /// An image on a projected quad: four screen corners, their texture coordinates and 1/w.
     pub fn image_projective(&mut self, corners: [[f32; 2]; 4], uvs: [[f32; 2]; 4], inv_w: [f32; 4], image: ImageId, alpha: f32) {
         let col = Color { r: 255, g: 255, b: 255, a: alpha }.premul(self.opacity);
         let mut q = [Vertex::default(); 4];
@@ -402,13 +501,13 @@ impl<'a> Painter<'a> {
         self.list.quad(image, q);
     }
 
-    /// The radar plate: every pixel back-projected to the ground (see ui.wgsl).
+    /// The radar plate: every pixel back-projected to the ground with a subtle inner edge vignette.
     pub fn radar(&mut self, r: Rect, radius: f32, image: ImageId) {
         let col = crate::theme::WHITE.premul(self.opacity);
         let (x, y) = (r.x + self.dx, r.y + self.dy);
         let half = [r.w * 0.5, r.h * 0.5];
         let (cx, cy) = (x + half[0], y + half[1]);
-        let mk = |px: f32, py: f32| Vertex { pos: [px, py], local: [px - cx, py - cy], half, color: col, radius, q: 1.0, mode: MODE_RADAR, uv: [0.0; 2] };
+        let mk = |px: f32, py: f32| Vertex { pos: [px, py], local: [px - cx, py - cy], half, color: col, radius, q: 1.0, mode: MODE_RADAR, uv: [1.0, 0.0] };
         self.list.quad(image, [mk(x, y), mk(x + r.w, y), mk(x + r.w, y + r.h), mk(x, y + r.h)]);
     }
 
@@ -420,8 +519,7 @@ impl<'a> Painter<'a> {
         let col = self.c(color);
         let ox = (x + self.dx).round();
         let oy = (baseline + self.dy).round();
-        let inv = 1.0 / ATLAS_SIZE as f32;
-        let _ = inv;
+        let _ = ATLAS_SIZE;
         let run = self.text.run(s, style);
         let width = run.width;
         if color.a * self.opacity <= 0.0 {
@@ -439,6 +537,17 @@ impl<'a> Painter<'a> {
         }
         self.list.end();
         width
+    }
+
+    /// Text with a crisp drop shadow for legibility over bright skies and streets.
+    pub fn text_shadowed(&mut self, x: f32, baseline: f32, s: &str, style: TextStyle, color: Color, shadow_alpha: f32) -> f32 {
+        if s.is_empty() {
+            return 0.0;
+        }
+        if shadow_alpha > 0.005 {
+            self.text(x, baseline + 1.25, s, style, rgba(2, 5, 10, (shadow_alpha * 0.85).clamp(0.0, 1.0)));
+        }
+        self.text(x, baseline, s, style, color)
     }
 
     pub fn text_width(&mut self, s: &str, style: TextStyle) -> f32 {
@@ -467,13 +576,244 @@ pub struct Globals {
     pub radar3: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct BlurUniform {
+    step: [f32; 4],
+}
+
 struct Image {
     bind: wgpu::BindGroup,
+}
+
+const BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// Self-contained 1/4-res Dual-Kawase backdrop blur targets and pipelines.
+struct BackdropBlur {
+    layout: wgpu::BindGroupLayout,
+    down_pipe: wgpu::RenderPipeline,
+    up_pipe: wgpu::RenderPipeline,
+    ubuf_down1: wgpu::Buffer,
+    ubuf_down2: wgpu::Buffer,
+    ubuf_up: wgpu::Buffer,
+    size: (u32, u32),
+    mip1_size: (u32, u32),
+    mip2_size: (u32, u32),
+    mip1: Option<(wgpu::Texture, wgpu::TextureView)>,
+    mip2: Option<(wgpu::Texture, wgpu::TextureView)>,
+    bg_down2: Option<wgpu::BindGroup>,
+    bg_up: Option<wgpu::BindGroup>,
+    ui_bg: Option<wgpu::BindGroup>,
+    copy_key: Option<(u32, u32, wgpu::TextureFormat)>,
+    copy_tex: Option<(wgpu::Texture, wgpu::TextureView)>,
+    bg_down1_copy: Option<wgpu::BindGroup>,
+}
+
+impl BackdropBlur {
+    fn new(device: &wgpu::Device) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("eo-ui blur"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("blur.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("eo-ui blur"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("eo-ui blur"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let mk_pipe = |fs: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("eo-ui blur"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_tri"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: BLUR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let mk_ubuf = |label| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: std::mem::size_of::<BlurUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            layout,
+            down_pipe: mk_pipe("fs_down"),
+            up_pipe: mk_pipe("fs_up"),
+            ubuf_down1: mk_ubuf("eo-ui blur down1"),
+            ubuf_down2: mk_ubuf("eo-ui blur down2"),
+            ubuf_up: mk_ubuf("eo-ui blur up"),
+            size: (0, 0),
+            mip1_size: (0, 0),
+            mip2_size: (0, 0),
+            mip1: None,
+            mip2: None,
+            bg_down2: None,
+            bg_up: None,
+            ui_bg: None,
+            copy_key: None,
+            copy_tex: None,
+            bg_down1_copy: None,
+        }
+    }
+
+    fn ensure_mips(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, ui_backdrop_layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, w: u32, h: u32) {
+        let w = w.max(4);
+        let h = h.max(4);
+        if self.size == (w, h) && self.mip1.is_some() {
+            return;
+        }
+        let m1 = ((w / 4).max(1), (h / 4).max(1));
+        let m2 = ((w / 8).max(1), (h / 8).max(1));
+        let mk_tex = |label, tw, th| {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: BLUR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = tex.create_view(&Default::default());
+            (tex, view)
+        };
+        let (t1, v1) = mk_tex("eo-ui blur mip1", m1.0, m1.1);
+        let (t2, v2) = mk_tex("eo-ui blur mip2", m2.0, m2.1);
+
+        let u1 = BlurUniform { step: [1.5 / w as f32, 1.5 / h as f32, 0.0, 0.0] };
+        let u2 = BlurUniform { step: [1.5 / m1.0 as f32, 1.5 / m1.1 as f32, 0.0, 0.0] };
+        let uu = BlurUniform { step: [1.25 / m2.0 as f32, 1.25 / m2.1 as f32, 0.0, 0.0] };
+        queue.write_buffer(&self.ubuf_down1, 0, bytemuck::bytes_of(&u1));
+        queue.write_buffer(&self.ubuf_down2, 0, bytemuck::bytes_of(&u2));
+        queue.write_buffer(&self.ubuf_up, 0, bytemuck::bytes_of(&uu));
+
+        let mk_bg = |ubuf: &wgpu::Buffer, view: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("eo-ui blur bg"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+                ],
+            })
+        };
+        self.bg_down2 = Some(mk_bg(&self.ubuf_down2, &v1));
+        self.bg_up = Some(mk_bg(&self.ubuf_up, &v2));
+        self.ui_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("eo-ui backdrop"),
+            layout: ui_backdrop_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&v1) }],
+        }));
+        self.mip1 = Some((t1, v1));
+        self.mip2 = Some((t2, v2));
+        self.size = (w, h);
+        self.mip1_size = m1;
+        self.mip2_size = m2;
+    }
+
+    fn ensure_copy_src(&mut self, device: &wgpu::Device, sampler: &wgpu::Sampler, w: u32, h: u32, format: wgpu::TextureFormat) {
+        let key = (w, h, format);
+        if self.copy_key == Some(key) && self.copy_tex.is_some() {
+            return;
+        }
+        let plain = format.remove_srgb_suffix();
+        let view_formats = if plain != format { vec![plain] } else { vec![] };
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("eo-ui blur copy src"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &view_formats,
+        });
+        let view = if plain != format {
+            tex.create_view(&wgpu::TextureViewDescriptor { format: Some(plain), ..Default::default() })
+        } else {
+            tex.create_view(&Default::default())
+        };
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("eo-ui blur copy bg"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.ubuf_down1.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+            ],
+        });
+        self.copy_tex = Some((tex, view));
+        self.bg_down1_copy = Some(bg);
+        self.copy_key = Some(key);
+    }
+
+    fn run_pass(enc: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup) {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipe);
+        pass.set_bind_group(0, bg, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    fn run_down2_up(&self, enc: &mut wgpu::CommandEncoder) {
+        let (_, v1) = self.mip1.as_ref().unwrap();
+        let (_, v2) = self.mip2.as_ref().unwrap();
+        Self::run_pass(enc, "eo-ui blur down2", v2, &self.down_pipe, self.bg_down2.as_ref().unwrap());
+        Self::run_pass(enc, "eo-ui blur up", v1, &self.up_pipe, self.bg_up.as_ref().unwrap());
+    }
 }
 
 /// GPU side of the 2D layer.
 pub struct UiGpu {
     layout: wgpu::BindGroupLayout,
+    backdrop_layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     shader: wgpu::ShaderModule,
     pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
@@ -487,7 +827,11 @@ pub struct UiGpu {
     sampler: wgpu::Sampler,
     images: Vec<Image>,
     _white: wgpu::Texture,
+    _fallback_backdrop: wgpu::Texture,
+    default_backdrop_bg: wgpu::BindGroup,
+    blur: BackdropBlur,
     pub cmds: Vec<Cmd>,
+    pub backdrop_split: Option<usize>,
     pub globals: Globals,
     last_globals: Option<Globals>,
     pub bytes_uploaded: u64,
@@ -495,7 +839,10 @@ pub struct UiGpu {
 
 impl UiGpu {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("eo-ui"), source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("eo-ui"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
+        });
         let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -516,7 +863,15 @@ impl UiGpu {
                 wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("eo-ui"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let backdrop_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("eo-ui backdrop"),
+            entries: &[tex_entry(0)],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("eo-ui"),
+            bind_group_layouts: &[Some(&layout), Some(&backdrop_layout)],
+            immediate_size: 0,
+        });
         let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("eo-ui globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -547,25 +902,38 @@ impl UiGpu {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        let white = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("eo-ui white"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            white.as_image_copy(),
-            &[255, 255, 255, 255],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-        );
+        let mk_1x1 = |label, pixel: [u8; 4]| {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                tex.as_image_copy(),
+                &pixel,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+                wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            );
+            tex
+        };
+        let white = mk_1x1("eo-ui white", [255, 255, 255, 255]);
         let white_view = white.create_view(&Default::default());
+        let fallback_backdrop = mk_1x1("eo-ui fallback backdrop", [6, 9, 15, 255]);
+        let fallback_backdrop_view = fallback_backdrop.create_view(&Default::default());
+        let default_backdrop_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("eo-ui fallback backdrop bg"),
+            layout: &backdrop_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&fallback_backdrop_view) }],
+        });
+        let blur = BackdropBlur::new(device);
         let mut s = Self {
             layout,
+            backdrop_layout,
             pipeline_layout,
             shader,
             pipelines: HashMap::new(),
@@ -579,7 +947,11 @@ impl UiGpu {
             sampler,
             images: vec![],
             _white: white,
+            _fallback_backdrop: fallback_backdrop,
+            default_backdrop_bg,
+            blur,
             cmds: vec![],
+            backdrop_split: None,
             globals: Globals::default(),
             last_globals: None,
             bytes_uploaded: 0,
@@ -619,6 +991,104 @@ impl UiGpu {
         self.images[id as usize] = Image { bind };
     }
 
+    /// Blur an external framebuffer texture into the 1/4-res backdrop mip for `MODE_GLASS`.
+    /// Returns `true` when the blurred backdrop is ready, `false` if unsupported.
+    pub fn blur_from_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        src_view: Option<&wgpu::TextureView>,
+    ) -> bool {
+        let (w, h) = (src.width(), src.height());
+        if w < 4 || h < 4 {
+            return false;
+        }
+        let usage = src.usage();
+        if let Some(view) = src_view.filter(|_| usage.contains(wgpu::TextureUsages::TEXTURE_BINDING)) {
+            self.blur.ensure_mips(device, queue, &self.backdrop_layout, &self.sampler, w, h);
+            let bg_down1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("eo-ui blur down1 direct"),
+                layout: &self.blur.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.blur.ubuf_down1.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            });
+            let (_, v1) = self.blur.mip1.as_ref().unwrap();
+            BackdropBlur::run_pass(enc, "eo-ui blur down1", v1, &self.blur.down_pipe, &bg_down1);
+            self.blur.run_down2_up(enc);
+            true
+        } else if usage.contains(wgpu::TextureUsages::COPY_SRC) {
+            self.blur.ensure_mips(device, queue, &self.backdrop_layout, &self.sampler, w, h);
+            self.blur.ensure_copy_src(device, &self.sampler, w, h, src.format());
+            let (copy_tex, _) = self.blur.copy_tex.as_ref().unwrap();
+            enc.copy_texture_to_texture(
+                src.as_image_copy(),
+                copy_tex.as_image_copy(),
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            let (_, v1) = self.blur.mip1.as_ref().unwrap();
+            BackdropBlur::run_pass(enc, "eo-ui blur down1", v1, &self.blur.down_pipe, self.blur.bg_down1_copy.as_ref().unwrap());
+            self.blur.run_down2_up(enc);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Render commands `0..split` (the Title screen's full-bleed background) directly
+    /// into the 1/4-res `mip1` target and run Dual-Kawase down2 + up for self-contained
+    /// Title frosted glass.
+    pub fn blur_self_background(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        w: u32,
+        h: u32,
+        cmd_count: usize,
+    ) -> bool {
+        if cmd_count == 0 || cmd_count > self.cmds.len() || w < 4 || h < 4 {
+            return false;
+        }
+        self.blur.ensure_mips(device, queue, &self.backdrop_layout, &self.sampler, w, h);
+        self.pipeline(device, BLUR_FORMAT);
+        let pipeline = &self.pipelines[&BLUR_FORMAT];
+        let (_, v1) = self.blur.mip1.as_ref().unwrap();
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("eo-ui title bg mip1"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: v1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.024, g: 0.035, b: 0.059, a: 1.0 }), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(1, &self.default_backdrop_bg, &[]);
+            pass.set_vertex_buffer(0, self.vbuf.slice(..));
+            pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+            let mut bound: Option<ImageId> = None;
+            for c in &self.cmds[..cmd_count] {
+                if bound != Some(c.image) {
+                    pass.set_bind_group(0, &self.images[c.image as usize].bind, &[]);
+                    bound = Some(c.image);
+                }
+                pass.draw_indexed(c.start..c.start + c.count, 0, 0..1);
+            }
+        }
+        self.blur.run_down2_up(enc);
+        true
+    }
+
     fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {
         self.pipelines.entry(format).or_insert_with(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -655,6 +1125,7 @@ impl UiGpu {
     /// Create the pipeline for a target format ahead of the first frame.
     pub fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
         let _ = self.pipeline(device, format);
+        let _ = self.pipeline(device, BLUR_FORMAT);
     }
 
     /// Upload a draw list (only call when it changed) and new atlas rows.
@@ -673,12 +1144,12 @@ impl UiGpu {
             queue.write_buffer(&self.vbuf, 0, bytemuck::cast_slice(&list.verts));
         }
         if ibytes > 0 {
-            // Index data must be a multiple of 4 bytes, which u32 always is.
             queue.write_buffer(&self.ibuf, 0, bytemuck::cast_slice(&list.idx));
         }
         self.bytes_uploaded += vbytes + ibytes;
         self.cmds.clear();
         self.cmds.extend(list.cmds.iter().filter(|c| c.count > 0).copied());
+        self.backdrop_split = list.backdrop_split;
         self.upload_atlas(queue, text);
     }
 
@@ -715,6 +1186,11 @@ impl UiGpu {
     ) {
         self.pipeline(device, format);
         let pipeline = &self.pipelines[&format];
+        let backdrop_bg = if self.globals.screen[3] > 0.5 {
+            self.blur.ui_bg.as_ref().unwrap_or(&self.default_backdrop_bg)
+        } else {
+            &self.default_backdrop_bg
+        };
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("eo-ui"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -732,6 +1208,7 @@ impl UiGpu {
             return;
         }
         pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, backdrop_bg, &[]);
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let size = [self.globals.screen[0] as u32, self.globals.screen[1] as u32];

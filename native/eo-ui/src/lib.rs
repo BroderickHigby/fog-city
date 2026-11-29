@@ -17,6 +17,7 @@
 //! or two draw calls.
 
 pub mod draw;
+pub mod icons;
 pub mod map;
 pub mod photo; // the photo mode panel
 mod screens;
@@ -254,7 +255,6 @@ pub(crate) enum Action {
     Volume,
     Mix(&'static str),
     Resume,
-    PauseSettings,
     Quit,
     QuitConfirm,
     Tab(PauseTab),
@@ -380,6 +380,9 @@ pub struct Ui {
     /// photo mode's panel: while set, it is drawn in place of the HUD.
     pub photo: Option<photo::PhotoPanel>,
     last_photo: Option<photo::PhotoPanel>,
+    has_backdrop: bool,
+    title_blur_valid: bool,
+    title_blur_at: f64,
 }
 
 impl Ui {
@@ -452,6 +455,9 @@ impl Ui {
             cues: 0, // audio
             photo: None,
             last_photo: None,
+            has_backdrop: false,
+            title_blur_valid: false,
+            title_blur_at: -1.0,
         }
     }
 
@@ -481,6 +487,8 @@ impl Ui {
             self.focus = Some(0);
             self.scroll = 0.0;
             self.hover_t = [0.0; HOVER_SLOTS];
+            self.has_backdrop = false;
+            self.title_blur_valid = false;
             if s == Screen::Pause {
                 self.pause_tab = PauseTab::Map;
                 self.pause_view = None;
@@ -493,6 +501,10 @@ impl Ui {
         self.title_view = v;
         self.focus = Some(0);
         self.scroll = 0.0;
+        self.title_blur_valid = false;
+        if v == TitleView::Main {
+            self.has_backdrop = false;
+        }
         self.dirty = true;
     }
 
@@ -561,6 +573,7 @@ impl Ui {
         let vp = Viewport { w: width as f32, h: height as f32 };
         if vp != self.vp {
             self.vp = vp;
+            self.title_blur_valid = false;
             self.dirty = true;
         }
         let dt = (self.now - self.last_now).clamp(0.0, 0.1) as f32;
@@ -601,12 +614,74 @@ impl Ui {
                 self.last_avoid.clone_from(&self.tag_avoid);
             }
         }
+        if !self.needs_backdrop_blur() {
+            self.has_backdrop = false;
+            self.title_blur_valid = false;
+        } else if self.screen == Screen::Title && self.title_view != TitleView::Main {
+            // Re-blur the slowly drifting Title map at 4 Hz (imperceptible behind a 1/8-res Dual-Kawase blur).
+            let refresh = !self.title_blur_valid || (self.now - self.title_blur_at).abs() >= 0.25;
+            if refresh {
+                if let Some(split) = self.gpu.backdrop_split {
+                    // Ensure screen dimensions are uploaded before encoding the mip1 pass.
+                    self.gpu.globals.screen[0] = self.vp.w;
+                    self.gpu.globals.screen[1] = self.vp.h;
+                    self.gpu.globals.screen[3] = 1.0;
+                    self.gpu.write_globals(queue);
+                    let ok = self.gpu.blur_self_background(device, queue, enc, width, height, split);
+                    self.has_backdrop = ok;
+                    self.title_blur_valid = ok;
+                    self.title_blur_at = self.now;
+                } else {
+                    self.has_backdrop = false;
+                    self.title_blur_valid = false;
+                }
+            } else {
+                self.has_backdrop = true;
+            }
+        } else {
+            self.title_blur_valid = false;
+        }
         self.write_globals(queue);
         self.stats.shaped_runs = self.text.shaped_runs;
         self.stats.rasterised_glyphs = self.text.rasterised_glyphs;
         self.stats.vertices = self.list.verts.len();
         self.stats.draw_calls = self.gpu.cmds.len();
         event
+    }
+
+    /// True when the current screen displays frosted-glass panels that benefit
+    /// from the 1/4-res Dual-Kawase backdrop blur (always `false` on HUD & Title Main).
+    pub fn needs_backdrop_blur(&self) -> bool {
+        self.screen == Screen::Pause
+            || (self.screen == Screen::Hud && self.photo.is_some())
+            || (self.screen == Screen::Title && self.title_view != TitleView::Main)
+    }
+
+    /// Clear any cached external backdrop blur state (graceful fallback to deeper glass tint).
+    pub fn clear_backdrop(&mut self) {
+        self.has_backdrop = false;
+        self.title_blur_valid = false;
+        self.gpu.globals.screen[3] = 0.0;
+    }
+
+    /// Capture and Dual-Kawase blur an external 3D scene framebuffer (`src`) for
+    /// Pause and Photo Mode frosted glass. Zero-cost no-op when `needs_backdrop_blur()`
+    /// is false or on Title screens (which self-blur their own backdrop).
+    pub fn update_backdrop_from_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        src: &wgpu::Texture,
+        src_view: Option<&wgpu::TextureView>,
+    ) {
+        if !matches!(self.screen, Screen::Pause) && !(self.screen == Screen::Hud && self.photo.is_some()) {
+            return;
+        }
+        let ok = self.gpu.blur_from_texture(device, queue, enc, src, src_view);
+        self.has_backdrop = ok;
+        self.gpu.globals.screen[3] = if ok { 1.0 } else { 0.0 };
+        self.gpu.write_globals(queue);
     }
 
     /// Record the UI pass over `view` (the 3D frame already in it).
@@ -627,6 +702,7 @@ impl Ui {
         let g = &mut self.gpu.globals;
         g.screen[0] = self.vp.w;
         g.screen[1] = self.vp.h;
+        g.screen[3] = if self.has_backdrop { 1.0 } else { 0.0 };
         if let Some(m) = &self.map {
             let h = &self.hud;
             let (s, c) = h.heading.sin_cos();
@@ -663,7 +739,7 @@ impl Ui {
             }
             Screen::Title | Screen::Loading => {
                 if m.title.is_none() {
-                    let t = m.gpu.target(device, Style::Pause, theme::map::BACKDROP_W, theme::map::BACKDROP_H, false);
+                    let t = m.gpu.target(device, Style::Title, theme::map::BACKDROP_W, theme::map::BACKDROP_H, false);
                     if m.title_image == 0 {
                         m.title_image = self.gpu.add_image(device, &t.view_tex);
                     } else {
@@ -914,7 +990,7 @@ impl Ui {
             Action::Start | Action::Observe if self.ready => cue::START,
             Action::Start | Action::Observe | Action::MapPane => 0,
             Action::Back => cue::BACK,
-            Action::TitleSettings | Action::TitleExit | Action::PauseSettings | Action::Quit | Action::Tab(_) | Action::SettingsCat(_) => cue::OPEN,
+            Action::TitleSettings | Action::TitleExit | Action::Quit | Action::Tab(_) | Action::SettingsCat(_) => cue::OPEN,
             Action::Motion
             | Action::InvertY
             | Action::Slider(_)
@@ -1083,7 +1159,6 @@ impl Ui {
                 return Some(Event::SettingsChanged);
             }
             Action::Resume => return Some(Event::Resume),
-            Action::PauseSettings => self.set_pause_tab(PauseTab::Settings),
             Action::Quit => self.set_pause_tab(PauseTab::Quit),
             Action::QuitConfirm => return Some(Event::QuitToTitle),
             Action::Tab(t) => self.set_pause_tab(t),

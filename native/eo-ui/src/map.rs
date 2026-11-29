@@ -1,15 +1,14 @@
-//! The map: a GPU mesh of the city's building footprints and roads (from
-//! `eo-data`), a land-cover fill, and render-to-texture targets for the HUD
-//! radar, the pause map and the title backdrop. A target is redrawn only
-//! when its view changes (the radar when the player leaves the middle of its
-//! texture, the pause map on a pan or zoom, the title once).
+//! The map: a GPU mesh of the city's building footprints and round-capped
+//! capsule road segments (from `eo-data`), a coastal-editorial land-cover fill,
+//! and render-to-texture targets for the HUD radar, the pause map and the title
+//! backdrop. A target is redrawn only when its view changes.
 
 use crate::theme::{self, Color};
 use bytemuck::{Pod, Zeroable};
 use eo_data::{City, LandCover};
 
 /// Mesh layers, in draw order: footprints, then road classes (path, alley,
-/// residential, collector, arterial, freeway).
+/// residential, collector, arterial, freeway), then underground tunnels.
 pub const LAYER_BUILDINGS: usize = 0;
 const TUNNELS: usize = 7;
 pub const LAYERS: usize = TUNNELS + 1;
@@ -22,9 +21,10 @@ pub struct MapVertex {
     pub dir: [f32; 2],
     pub ext: [f32; 2],
     pub class: u32,
+    /// Segment length in metres for capsule SDF roads, or `-1.0` for buildings.
+    pub seg_len: f32,
 }
 
-/// `cityRoadClassOf` in src/ui/city-map.js.
 pub fn road_class(highway: &str) -> usize {
     let h = highway;
     let is = |names: &[&str]| names.iter().any(|n| h == *n || h.strip_suffix("_link") == Some(n));
@@ -60,7 +60,6 @@ impl MapMesh {
 
     pub fn build_with_tunnels(city: &City, tunnels: bool) -> MapMesh {
         let t = std::time::Instant::now();
-        // Bucket every primitive by (layer, chunk) first.
         let chunk_of = |x: f32, z: f32| ((x / CHUNK_M).floor() as i32, (z / CHUNK_M).floor() as i32);
         let mut buckets: std::collections::BTreeMap<(usize, i32, i32), (Vec<MapVertex>, Vec<u32>)> = Default::default();
         let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -87,7 +86,7 @@ impl MapMesh {
             let base = e.0.len() as u32;
             for p in &b.ring {
                 grow(p[0], p[1]);
-                e.0.push(MapVertex { pos: *p, dir: [0.0; 2], ext: [0.0; 2], class: 0 });
+                e.0.push(MapVertex { pos: *p, dir: [0.0; 2], ext: [0.0; 2], class: 0, seg_len: -1.0 });
             }
             e.1.extend(tri.iter().map(|i| base + i));
         }
@@ -111,12 +110,12 @@ impl MapMesh {
                 let e = buckets.entry((layer, key.0, key.1)).or_default();
                 let base = e.0.len() as u32;
                 let c = (1 + cls) as u32 | if r.tunnel { 8 } else { 0 };
-                // Square caps: the quad runs half a width past each end, so
-                // consecutive segments overlap at their joints.
-                e.0.push(MapVertex { pos: a, dir, ext: [-1.0, -1.0], class: c });
-                e.0.push(MapVertex { pos: b, dir, ext: [1.0, -1.0], class: c });
-                e.0.push(MapVertex { pos: b, dir, ext: [1.0, 1.0], class: c });
-                e.0.push(MapVertex { pos: a, dir, ext: [-1.0, 1.0], class: c });
+                // Exact 1 quad / 6 indices per segment; fragment shader evaluates a
+                // round-capped capsule SDF for silky-smooth joints at every bend.
+                e.0.push(MapVertex { pos: a, dir, ext: [-1.0, -1.0], class: c, seg_len: l });
+                e.0.push(MapVertex { pos: b, dir, ext: [1.0, -1.0], class: c, seg_len: l });
+                e.0.push(MapVertex { pos: b, dir, ext: [1.0, 1.0], class: c, seg_len: l });
+                e.0.push(MapVertex { pos: a, dir, ext: [-1.0, 1.0], class: c, seg_len: l });
                 e.1.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
             }
         }
@@ -128,7 +127,6 @@ impl MapMesh {
             let first = idx.len() as u32;
             verts.extend_from_slice(&v);
             idx.extend(i.iter().map(|k| base + k));
-            // Chunk bounds padded for the widest road and footprints that straddle the line.
             let pad = 200.0;
             let b = [cx as f32 * CHUNK_M - pad, cz as f32 * CHUNK_M - pad, (cx + 1) as f32 * CHUNK_M + pad, (cz + 1) as f32 * CHUNK_M + pad];
             ranges[layer].push((b, first, i.len() as u32));
@@ -137,7 +135,7 @@ impl MapMesh {
     }
 }
 
-/// Nearest named street to a point (`closestStreet` in src/ui/pause-map.js).
+/// Nearest named street to a point.
 pub struct StreetIndex {
     cell: f32,
     cells: std::collections::HashMap<(i32, i32), Vec<(u32, u32)>>,
@@ -223,49 +221,101 @@ fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Which cartography a target draws.
+/// Which cartography style a map target draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Style {
-    /// The HUD radar and title plate: `--hud-map-*` tokens.
+    /// Perspective HUD minimap.
     Hud,
-    /// The pause map: `MAP_PALETTE`, widths and fades by zoom.
+    /// Full-bleed tilted nocturnal title vista.
+    Title,
+    /// Interactive pause cartographic map.
     Pause,
 }
 
-/// Palettes for one render: the main pass and the pass drawn under the
-/// roads (HUD sidewalks, the pause map's freeway casing).
+/// Palettes for one render: the main pass and the pass drawn under the roads
+/// (HUD sidewalks, or the pause/title freeway casing).
 pub fn palettes(style: Style, s: f32) -> (PaletteU, PaletteU) {
     let mut main = PaletteU::default();
     let mut under = PaletteU::default();
     match style {
         Style::Hud => {
             let h = theme::hud::MAP_GROUND;
-            main.land = [c4(h), c4(theme::hud::MAP_WATER), c4(theme::hud::MAP_PARK), c4(theme::hud::MAP_PARK), c4(h), c4(h)];
+            main.land = [c4(h), c4(theme::hud::MAP_WATER), c4(theme::hud::MAP_PARK), c4(theme::hud::MAP_PARK), c4(h), c4(theme::map::WATER_DEEP)];
             under.land = main.land;
             main.colors[0] = c4(theme::hud::MAP_ROOF);
             main.widths[0] = [0.0, 0.0, 1.0, 0.0];
             for cls in 0..6 {
-                // `hudMapRoadStyle`: width clamp(4, 22), sidewalk 2.4 m each side.
-                let w = theme::map::ROAD_WIDTH_M[cls].clamp(4.0, 22.0);
-                let major = cls >= 3;
-                let col = if major { theme::hud::MAP_ROAD } else { theme::hud::MAP_ROAD_MINOR };
+                let w = theme::map::ROAD_WIDTH_M[cls].clamp(4.0, 18.0);
+                let col = match cls {
+                    5 => theme::hud::MAP_ROAD_FREEWAY,
+                    4 => theme::hud::MAP_ROAD_ARTERIAL,
+                    3 => theme::hud::MAP_ROAD,
+                    _ => theme::hud::MAP_ROAD_MINOR,
+                };
                 let alpha = if cls == 0 { 0.0 } else { 1.0 };
                 main.colors[1 + cls] = c4(col);
                 main.widths[1 + cls] = [w * 0.5, 1.0, alpha, 0.0];
                 under.colors[1 + cls] = c4(theme::hud::MAP_SIDEWALK);
-                under.widths[1 + cls] = [w * 0.5 + 2.4, 1.0, alpha, 0.0];
+                under.widths[1 + cls] = [w * 0.5 + 2.2, 1.0, alpha, 0.0];
+            }
+        }
+        Style::Title => {
+            let m = theme::map::TITLE_LAND;
+            main.land = [
+                c4(m),
+                c4(theme::map::TITLE_WATER),
+                c4(theme::map::TITLE_PARK),
+                c4(theme::map::TITLE_WOOD),
+                c4(theme::map::TITLE_SAND),
+                c4(theme::map::TITLE_WATER_DEEP),
+            ];
+            under.land = main.land;
+            main.colors[0] = c4(theme::map::TITLE_BUILDING);
+            main.widths[0] = [0.0, 0.0, 0.92, 0.0];
+            let far = smooth(0.05, 0.6, s);
+            for cls in 0..6 {
+                let factor = match cls {
+                    0 => 0.55,
+                    5 => 0.55,
+                    _ => 0.78,
+                };
+                let metres = theme::map::ROAD_WIDTH_M[cls] * factor;
+                let floor = theme::map::ROAD_FLOOR_PX[cls] * (0.6 + 0.6 * far);
+                let alpha = match cls {
+                    0 => 0.0,
+                    1 => 0.65,
+                    _ => 1.0,
+                };
+                main.colors[1 + cls] = c4(theme::map::TITLE_ROADS[cls]);
+                main.widths[1 + cls] = [metres * 0.5, floor, alpha, 0.0];
+                if cls == 5 {
+                    under.colors[6] = c4(theme::map::TITLE_FREEWAY_CASING);
+                    let wpx = floor.max(metres * s) + 2.4;
+                    under.widths[6] = [wpx * 0.5 / s.max(1e-4), 0.0, 1.0, 0.0];
+                }
             }
         }
         Style::Pause => {
             let m = theme::map::LAND;
-            // WorldCover "bare" is not the JS map's sand (beach polygons): it stays land.
-            main.land = [c4(m), c4(theme::map::WATER), c4(theme::map::PARK), c4(theme::map::WOOD), c4(m), c4(theme::map::WATER_DEEP)];
+            main.land = [
+                c4(m),
+                c4(theme::map::WATER),
+                c4(theme::map::PARK),
+                c4(theme::map::WOOD),
+                c4(theme::map::SAND),
+                c4(theme::map::WATER_DEEP),
+            ];
             under.land = main.land;
             main.colors[0] = c4(theme::map::BUILDING);
-            main.widths[0] = [0.0, 0.0, smooth(0.55, 1.1, s), 0.0];
+            main.widths[0] = [0.0, 0.0, smooth(0.40, 0.95, s), 0.0];
             let far = smooth(0.05, 0.6, s);
             for cls in 0..6 {
-                let metres = theme::map::ROAD_WIDTH_M[cls] * if cls == 0 { 0.6 } else { 0.82 };
+                let factor = match cls {
+                    0 => 0.55,
+                    5 => 0.58,
+                    _ => 0.80,
+                };
+                let metres = theme::map::ROAD_WIDTH_M[cls] * factor;
                 let floor = theme::map::ROAD_FLOOR_PX[cls] * (0.6 + 0.6 * far);
                 let mut alpha = match cls {
                     0 => smooth(1.2, 2.0, s) * 0.8,
@@ -278,9 +328,8 @@ pub fn palettes(style: Style, s: f32) -> (PaletteU, PaletteU) {
                 main.colors[1 + cls] = c4(theme::map::ROADS[cls]);
                 main.widths[1 + cls] = [metres * 0.5, floor, alpha, 0.0];
                 if cls == 5 {
-                    // Casing: the freeway's width plus 2.2 px.
                     under.colors[6] = c4(theme::map::FREEWAY_CASING);
-                    let wpx = floor.max(metres * s) + 2.2;
+                    let wpx = floor.max(metres * s) + 2.6;
                     under.widths[6] = [wpx * 0.5 / s.max(1e-4), 0.0, 1.0, 0.0];
                 }
             }
@@ -372,7 +421,10 @@ impl MapGpu {
             &classes,
         );
         let landcover_view = lct.create_view(&Default::default());
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("eo-ui map"), source: wgpu::ShaderSource::Wgsl(include_str!("map.wgsl").into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("eo-ui map"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("map.wgsl").into()),
+        });
         let uniform = |binding, vis| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: vis,
@@ -391,10 +443,17 @@ impl MapGpu {
                 },
             ],
         });
-        let layout1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("eo-ui map palette"), entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)] });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("eo-ui map"), bind_group_layouts: &[Some(&layout0), Some(&layout1)], immediate_size: 0 });
+        let layout1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("eo-ui map palette"),
+            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("eo-ui map"),
+            bind_group_layouts: &[Some(&layout0), Some(&layout1)],
+            immediate_size: 0,
+        });
         let mk = |vs: &str, fs: &str, mesh: bool, samples: u32| {
-            let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Uint32];
+            let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Uint32, 4 => Float32];
             let buffers = [Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<MapVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("eo-ui map"),
@@ -485,7 +544,17 @@ impl MapGpu {
         }
         t.current = Some(view);
         t.renders += 1;
-        let u = ViewU { view: [view.cx, view.cz, view.s, 0.0], size: [view.w as f32, view.h as f32, 0.0, 0.0], lc: self.lc, lcs: self.lcs };
+        let (grid_str, shore_str) = match t.style {
+            Style::Pause => (1.0, 1.0),
+            Style::Title => (0.65, 0.85),
+            Style::Hud => (0.0, 0.55),
+        };
+        let u = ViewU {
+            view: [view.cx, view.cz, view.s, 0.0],
+            size: [view.w as f32, view.h as f32, grid_str, shore_str],
+            lc: self.lc,
+            lcs: self.lcs,
+        };
         queue.write_buffer(&t.vbuf, 0, bytemuck::bytes_of(&u));
         let (main, under) = palettes(t.style, view.s);
         queue.write_buffer(&t.pbuf[0], 0, bytemuck::bytes_of(&main));
@@ -512,7 +581,6 @@ impl MapGpu {
         pass.set_bind_group(1, &t.bind_pal[0], &[]);
         pass.set_pipeline(&self.fill[ms]);
         pass.draw(0..3, 0..1);
-        // The visible rectangle in metres.
         let (hw, hh) = (view.w as f32 * 0.5 / view.s, view.h as f32 * 0.5 / view.s);
         let rect = [view.cx - hw, view.cz - hh, view.cx + hw, view.cz + hh];
         pass.set_pipeline(&self.mesh[ms]);
@@ -547,7 +615,7 @@ impl MapGpu {
                     draw_layer(&mut pass, layer);
                 }
             }
-            Style::Pause => draw_layer(&mut pass, 6),
+            Style::Pause | Style::Title => draw_layer(&mut pass, 6),
         }
         pass.set_bind_group(1, &t.bind_pal[0], &[]);
         for layer in 1..TUNNELS {
