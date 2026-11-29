@@ -1843,6 +1843,7 @@ mod window {
                     ui.hud.heading = self.player.yaw as f32;
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
                     let input = std::mem::take(&mut self.ui_input);
+                    ui.set_scene_preview(ui.pause_tab == eo_ui::PauseTab::Settings);
                     ui_event = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
                     self.ui_input.mouse = input.mouse;
                     ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
@@ -2124,6 +2125,7 @@ mod window {
                                     KeyCode::Escape => eo_ui::key::ESCAPE,
                                     KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
                                     KeyCode::Tab => eo_ui::key::TAB,
+                                    KeyCode::KeyR => eo_ui::key::RESET,
                                     _ => 0,
                                 };
                                 self.raw.held.insert(name);

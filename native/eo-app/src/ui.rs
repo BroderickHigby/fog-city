@@ -1063,6 +1063,54 @@ impl Street {
     }
 }
 
+/// Aerial golden-hour skyline camera overlooking San Francisco Financial District,
+/// Transamerica Pyramid, Salesforce Tower, Bay and Golden Gate Bridge (`ref_title_screen` 1:1).
+fn title_skyline_camera(world: &World, far: f32, aspect: f32) -> Camera {
+    let gf = eo_data::geo::GeoFrame::of_city(&world.city.meta);
+    let [ex, ez] = gf.plan_xz(37.7848, -122.3878);
+    let [tx, tz] = gf.plan_xz(37.7944, -122.4090);
+    let ey = gf.game_y(245.0, None) as f32;
+    let ty = gf.game_y(58.0, None) as f32;
+    let d = Vec3::new((tx - ex) as f32, ty - ey, (tz - ez) as f32);
+    let horiz = d.x.hypot(d.z).max(1.0);
+    let yaw = d.x.atan2(-d.z);
+    let pitch = (d.y / horiz).atan();
+    Camera { far: far.max(12000.0), fov_y_deg: 44.0, ..Camera::new(Vec3::new(ex as f32, ey, ez as f32), yaw, pitch, aspect) }
+}
+
+/// Centerline street-canyon camera along a named San Francisco avenue near `(lat, lon)`
+/// facing west (`west_facing = true`) or east, used for Settings preview & Driving HUD.
+fn avenue_canyon_camera(world: &World, road_name: &str, lat: f64, lon: f64, eye_above_m: f32, pitch_rad: f32, far: f32, aspect: f32) -> Camera {
+    let gf = eo_data::geo::GeoFrame::of_city(&world.city.meta);
+    let [tx, tz] = gf.plan_xz(lat, lon);
+    let target = glam::Vec2::new(tx as f32, tz as f32);
+    let mut best = (f32::MAX, target, glam::Vec2::new(-1.0, 0.0));
+    for r in world.city.roads.iter().filter(|r| r.name == road_name) {
+        for w in r.points.windows(2) {
+            let (a, b) = (glam::Vec2::from(w[0]), glam::Vec2::from(w[1]));
+            let ab = b - a;
+            let len2 = ab.length_squared();
+            if len2 < 1.0 {
+                continue;
+            }
+            let t = ((target - a).dot(ab) / len2).clamp(0.0, 1.0);
+            let p = a + ab * t;
+            let d = p.distance(target);
+            if d < best.0 {
+                let mut dir = ab.normalize();
+                if dir.x > 0.0 {
+                    dir = -dir;
+                }
+                best = (d, p, dir);
+            }
+        }
+    }
+    let p = best.1;
+    let dir = Vec3::new(best.2.x, 0.0, best.2.y);
+    let g = world.elevation.ground(p.x as f64, p.y as f64) as f32;
+    Camera { far, ..Camera::new(Vec3::new(p.x, g + eye_above_m, p.y), yaw_of(dir), pitch_rad, aspect) }
+}
+
 fn gpu() -> Result<GpuContext> {
     let opts = GpuOptions::default();
     GpuContext::new(GpuContext::create_instance(&opts), None, opts)
@@ -1092,10 +1140,18 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let (cw, ch) = (args.width.max(320), args.height.max(240));
     let off = offscreen(&ctx, cw, ch);
-    let want_3d = list.iter().any(|s| s.starts_with("hud") || s.starts_with("photo") || s.starts_with("pause") || s == "map");
-    // The world (for the 3D city behind HUD, Photo, and frosted-glass Pause/Map) or just the city data.
+    let want_3d = list.iter().any(|s| {
+        s.starts_with("title")
+            || s == "loading"
+            || s.starts_with("settings")
+            || s.starts_with("hud")
+            || s.starts_with("photo")
+            || s.starts_with("pause")
+            || s == "map"
+    });
+    // The world (for real 3D golden-hour Title skyline, Settings canyon preview, HUD, Photo, and frosted Pause).
     let mut street = if want_3d { Some(Street::new(&ctx, args, cw, ch, process_start)?) } else { None };
-    let mut street_settled = false;
+    let mut last_cam_kind: Option<&str> = None;
     let paths = eo_data::DataPaths::discover()?;
     let city_own;
     let city: &eo_data::City = match &street {
@@ -1105,105 +1161,131 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             &city_own
         }
     };
+    let city_meta = city.meta.clone();
     let land = eo_data::LandCover::load(&paths).ok();
     // Captures never touch the player's settings file.
     let mut ui = make_ui(&ctx, city, land.as_ref(), &paths.repo_root, None, args.structures.is_some_and(|o| o.tunnels));
+    let gf = eo_data::geo::GeoFrame::of_city(&city_meta);
     let heading = street.as_ref().map(|s| yaw_of(s.heading)).unwrap_or(1.2);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     for name in list {
         let t0 = 100.0;
         ui.set_time(t0);
         ui.hud = demo_hud(crate::bench::spawn(), heading);
-        ui.settings = eo_ui::settings::Settings::default(); // every screen at the defaults
+        ui.settings = eo_ui::settings::Settings::default(); // every screen at defaults
         ui.play_defaults = false;
-        ui.capture_startup();
-        ui.set_settings_category(eo_ui::SettingsCategory::Quality);
         ui.clear_backdrop();
+        ui.set_player_settings_tab(eo_ui::PlayerSettingsTab::Graphics);
+
+        // Choose which 3D camera + golden-hour lighting backs this screen capture.
+        let mut cam_kind: Option<&str> = None;
+        let mut cam_hour: f64 = args.time_of_day;
         match name.as_str() {
             "title" => {
                 ui.set_screen(Screen::Title);
                 ui.set_title_view(TitleView::Main);
+                ui.set_live_scene_bg(true);
                 ui.set_screen_age(3.2);
+                cam_kind = Some("skyline");
+                cam_hour = 17.55;
             }
             "title-exit" => {
                 ui.set_screen(Screen::Title);
                 ui.set_title_view(TitleView::Exit);
+                ui.set_live_scene_bg(true);
                 ui.set_screen_age(3.2);
+                cam_kind = Some("skyline");
+                cam_hour = 17.55;
             }
             "loading" => {
                 ui.set_screen(Screen::Title);
                 ui.set_screen(Screen::Loading);
-                ui.loading = eo_ui::Loading { progress: 0.46, phase: "Building the city".into(), detail: "Streaming buildings around the start.".into() };
+                ui.set_live_scene_bg(true);
+                ui.loading = eo_ui::Loading { progress: 0.46, phase: "Building the city".into(), detail: "Streaming buildings around San Francisco.".into() };
                 ui.set_screen_age(4.0);
+                cam_kind = Some("skyline");
+                cam_hour = 17.55;
             }
-            "settings" => {
-                ui.set_screen(Screen::Title);
-                ui.set_title_view(TitleView::Settings);
-                ui.set_settings_category(eo_ui::SettingsCategory::Quality);
-                ui.set_scroll(0.0);
-                ui.set_screen_age(3.2);
-            }
-            "settings-hyper" | "settings-max" => {
-                ui.settings.apply_feature_preset(if name == "settings-max" { "maxCinematic" } else { "hyper" });
-                if name == "settings-hyper" {
-                    ui.settings.world.structures = "tunnels".into();
-                } else {
-                    ui.settings.features.time_of_day = Some(17.5);
-                    ui.settings.features.weather = Some("sun-rain".into());
-                }
-                ui.set_screen(Screen::Title);
-                ui.set_title_view(TitleView::Settings);
-                ui.set_settings_category(eo_ui::SettingsCategory::Quality);
-                ui.set_scroll(0.0);
-                ui.set_screen_age(3.2);
-            }
-            "settings-lighting" | "settings-world" | "settings-nature" | "settings-life" | "settings-audio" | "settings-experimental" => {
-                let cat = match name.as_str() {
-                    "settings-lighting" => eo_ui::SettingsCategory::Lighting,
-                    "settings-world" => eo_ui::SettingsCategory::World,
-                    "settings-nature" => eo_ui::SettingsCategory::Nature,
-                    "settings-life" => eo_ui::SettingsCategory::Life,
-                    "settings-audio" => eo_ui::SettingsCategory::AudioInput,
-                    _ => eo_ui::SettingsCategory::Experimental,
+            "settings"
+            | "settings-graphics"
+            | "settings-display"
+            | "settings-audio"
+            | "settings-controls"
+            | "settings-interface"
+            | "settings-low"
+            | "settings-hyper"
+            | "settings-max"
+            | "settings-lighting"
+            | "settings-world"
+            | "settings-nature"
+            | "settings-life"
+            | "settings-experimental" => {
+                let preset = match name.as_str() {
+                    "settings-low" => "low",
+                    "settings-hyper" | "settings-max" => "hyper",
+                    _ => "high",
+                };
+                ui.settings.apply_feature_preset(preset);
+                ui.capture_startup();
+                let tab = match name.as_str() {
+                    "settings-display" => eo_ui::PlayerSettingsTab::Display,
+                    "settings-audio" => eo_ui::PlayerSettingsTab::Audio,
+                    "settings-controls" => eo_ui::PlayerSettingsTab::Controls,
+                    "settings-interface" => eo_ui::PlayerSettingsTab::Interface,
+                    _ => eo_ui::PlayerSettingsTab::Graphics,
                 };
                 ui.set_screen(Screen::Title);
                 ui.set_title_view(TitleView::Settings);
-                ui.set_settings_category(cat);
+                ui.set_player_settings_tab(tab);
+                ui.set_live_scene_bg(true);
+                ui.set_scene_preview(true);
                 ui.set_scroll(0.0);
                 ui.set_screen_age(3.2);
+                cam_kind = Some("canyon");
+                cam_hour = 17.45;
             }
             "pause-settings"
+            | "pause-settings-graphics"
+            | "pause-settings-display"
+            | "pause-settings-audio"
+            | "pause-settings-controls"
+            | "pause-settings-interface"
             | "pause-settings-lighting"
             | "pause-settings-world"
             | "pause-settings-nature"
             | "pause-settings-life"
-            | "pause-settings-audio"
             | "pause-settings-experimental" => {
-                let cat = match name.as_str() {
-                    "pause-settings-lighting" => {
-                        ui.settings.apply_feature_preset("hyper");
-                        eo_ui::SettingsCategory::Lighting
-                    }
-                    "pause-settings-world" => eo_ui::SettingsCategory::World,
-                    "pause-settings-nature" => eo_ui::SettingsCategory::Nature,
-                    "pause-settings-life" => eo_ui::SettingsCategory::Life,
-                    "pause-settings-audio" => eo_ui::SettingsCategory::AudioInput,
-                    "pause-settings-experimental" => eo_ui::SettingsCategory::Experimental,
-                    _ => eo_ui::SettingsCategory::Quality,
+                ui.settings.apply_feature_preset("high");
+                ui.capture_startup();
+                let tab = match name.as_str() {
+                    "pause-settings-display" => eo_ui::PlayerSettingsTab::Display,
+                    "pause-settings-audio" => eo_ui::PlayerSettingsTab::Audio,
+                    "pause-settings-controls" => eo_ui::PlayerSettingsTab::Controls,
+                    "pause-settings-interface" => eo_ui::PlayerSettingsTab::Interface,
+                    _ => eo_ui::PlayerSettingsTab::Graphics,
                 };
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Settings);
-                ui.set_settings_category(cat);
+                ui.set_player_settings_tab(tab);
+                ui.set_scene_preview(true);
                 ui.set_scroll(0.0);
                 ui.set_screen_age(1.0);
+                cam_kind = Some("canyon");
+                cam_hour = 17.45;
             }
             "pause" => {
+                ui.capture_startup();
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
                 ui.set_pause_map_view(None);
+                // Place beacon near Financial District (Bush & Montgomery) matching `ref_pause_map`.
+                let [px, pz] = gf.plan_xz(37.7909, -122.4014);
+                ui.hud.player = [px as f32, pz as f32];
+                ui.hud.heading = 0.65;
                 ui.set_screen_age(1.0);
             }
             "pause-journal" | "pause-inventory" | "pause-garage" | "pause-quit" => {
+                ui.capture_startup();
                 let tab = match name.as_str() {
                     "pause-journal" => PauseTab::Journal,
                     "pause-inventory" => PauseTab::Inventory,
@@ -1213,47 +1295,70 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(tab);
                 ui.set_screen_age(1.0);
+                cam_kind = Some("canyon");
+                cam_hour = 17.45;
             }
             "map" => {
+                ui.capture_startup();
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
-                ui.set_pause_map_view(Some((crate::bench::spawn()[0], crate::bench::spawn()[1], eo_ui::theme::pause::LOCATE_SCALE)));
+                let [px, pz] = gf.plan_xz(37.7909, -122.4014);
+                ui.hud.player = [px as f32, pz as f32];
+                ui.hud.heading = 0.65;
+                ui.set_pause_map_view(Some((px as f32, pz as f32, eo_ui::theme::pause::LOCATE_SCALE)));
                 ui.set_screen_age(1.0);
             }
             "hud" | "hud-drive" | "hud-prompt" => {
+                ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 if name == "hud-drive" {
-                    ui.hud.mode = HudMode::Drive { speed_kph: 68.0 };
+                    // 42 MPH (~67.6 km/h) driving west down Bush Street / Financial District at 4:35 PM!
+                    ui.hud.mode = HudMode::Drive { speed_kph: 67.6 };
+                    ui.hud.hour = 16.58;
+                    cam_kind = Some("drive");
+                    cam_hour = 16.58;
                 } else if name == "hud-prompt" {
                     ui.hud.mode = HudMode::OnFoot;
                     ui.hud.health = 0.82;
                     ui.hud.armour = 0.65;
                     ui.hud.wanted = 2;
                     ui.hud.prompt = Some(("E".into(), "Enter vehicle".into()));
+                    cam_kind = Some("street");
                 } else {
                     ui.hud.mode = HudMode::OnFoot;
+                    cam_kind = Some("street");
                 }
                 ui.set_screen_age(0.0);
             }
             "photo" | "photo-look" => {
+                ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 ui.hud.mode = HudMode::OnFoot;
                 ui.set_screen_age(0.0);
+                cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-journal, pause-inventory, pause-garage, pause-quit, settings, settings-hyper, settings-max, settings-lighting, settings-world, settings-nature, settings-life, settings-audio, settings-experimental, pause-settings, pause-settings-lighting, pause-settings-world, pause-settings-nature, pause-settings-life, pause-settings-audio, pause-settings-experimental, hud, hud-drive, hud-prompt, map, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, map, photo, photo-look, all)"),
         }
         let age_t0 = t0;
-        ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
-        let needs_3d = name.starts_with("hud") || name.starts_with("photo") || name.starts_with("pause") || name == "map";
-        if needs_3d {
+        if let Some(kind) = cam_kind {
             let s = street.as_mut().unwrap();
-            let mut cam = s.camera(0.0, 0.0, args.far, cw as f32 / ch as f32);
-            // photo mode: a 50 mm lens looking down the street at f/2.8, focused 12 m out; the
-            // Camera page open on focus peaking (on: the 12 m plane's edges marked), or the Look
-            // page on monochrome's contrast filter.
+            let aspect = cw as f32 / ch as f32;
+            let mut cam = match kind {
+                "skyline" => title_skyline_camera(&s.world, args.far, aspect),
+                "canyon" => avenue_canyon_camera(&s.world, "California Street", 37.7928, -122.3992, 2.8, 0.06, args.far, aspect),
+                "drive" => {
+                    let c = avenue_canyon_camera(&s.world, "Bush Street", 37.7909, -122.4014, 2.4, 0.01, args.far, aspect);
+                    ui.hud.player = [c.eye.x, c.eye.z];
+                    ui.hud.heading = c.yaw;
+                    c
+                }
+                _ => s.camera(0.0, 0.0, args.far, aspect),
+            };
+            s.renderer.look.set_time_of_day(cam_hour);
+            // photo mode: a 50 mm lens looking down the street at f/2.8, focused 12 m out.
             let photo = (name.starts_with("photo") && crate::photo::enabled()).then(|| {
-                let mut m = crate::photo::PhotoMode::new(false, args.time_of_day);
+                let mut m = crate::photo::PhotoMode::new(false, cam_hour);
                 m.enter(&cam, cam.eye.as_dvec3() + glam::DVec3::new(0.0, -0.27, 0.0));
                 m.focal_mm = 50.0;
                 m.focus = crate::photo::Focus::Manual;
@@ -1275,11 +1380,11 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 s.renderer.photo_mode.set(Some(eo_render::photo_mode::PhotoParams { accumulate: eo_render::photo_mode::SHOT_FRAMES, animate_grain: false, ..m.params() }));
                 ui.photo = Some(m.panel(cw as f64 / ch as f64));
             }
-            if !street_settled || photo.is_some() {
+            if last_cam_kind != Some(kind) || photo.is_some() {
                 settle(&ctx, &s.renderer, &s.world, &mut s.models, &cam, 600.0)?;
                 s.settle_props(&ctx, cam.eye, 600.0)?;
                 if photo.is_none() {
-                    street_settled = true;
+                    last_cam_kind = Some(kind);
                 }
             }
             for _ in 0..if photo.is_some() { 64 } else { 2 } {
@@ -1289,7 +1394,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ctx.queue.submit([e.finish()]);
             }
             s.renderer.photo_mode.set(None);
-            // Show the HUD a moment after it changed (chips and the objective are up).
+            ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
             let t_draw = if name.starts_with("hud") || name.starts_with("photo") { age_t0 + 0.6 } else { age_t0 + 3.0 / 60.0 };
             ui.set_time(t_draw);
             ui.prepare(&ctx.device, &ctx.queue, &mut enc, cw, ch, &Input::default());
@@ -1297,6 +1402,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.update_backdrop_from_texture(&ctx.device, &ctx.queue, &mut enc, &off.color, Some(&off.unorm));
             }
         } else {
+            ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
             clear(&mut enc, &off.unorm);
             ui.set_time(age_t0 + 3.0 / 60.0);
             ui.prepare(&ctx.device, &ctx.queue, &mut enc, cw, ch, &Input::default());
@@ -1778,17 +1884,36 @@ mod window {
             };
             let ui_format = if g.config.view_formats.contains(&plain_format) { plain_format } else { g.config.format };
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
-            if matches!(g.ui.screen, Screen::Hud | Screen::Loading | Screen::Pause) {
-                g.models.set_camera(self.cam.eye);
-                let _ = g.models.pump(&g.ctx, &g.renderer, &self.world, self.cam.eye);
-                g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, self.cam.eye, None, dt as f64);
-                g.renderer.update(&g.ctx.queue, &self.cam);
+            let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
+            let render_cam = match g.ui.screen {
+                Screen::Title if g.ui.title_view == TitleView::Settings => {
+                    g.ui.set_live_scene_bg(true);
+                    g.ui.set_scene_preview(true);
+                    Some(avenue_canyon_camera(&self.world, "California Street", 37.7928, -122.3992, 2.8, 0.06, self.args.far, aspect))
+                }
+                Screen::Title | Screen::Loading => {
+                    g.ui.set_live_scene_bg(true);
+                    Some(title_skyline_camera(&self.world, self.args.far, aspect))
+                }
+                Screen::Hud | Screen::Pause => {
+                    g.ui.set_live_scene_bg(false);
+                    if g.ui.screen == Screen::Pause && g.ui.pause_tab == PauseTab::Settings {
+                        g.ui.set_scene_preview(true);
+                    }
+                    Some(self.cam.clone())
+                }
+            };
+            if let Some(rcam) = render_cam {
+                g.models.set_camera(rcam.eye);
+                let _ = g.models.pump(&g.ctx, &g.renderer, &self.world, rcam.eye);
+                g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, rcam.eye, None, dt as f64);
+                g.renderer.update(&g.ctx.queue, &rcam);
                 g.renderer.encode(&mut enc, &view, None, &g.targets.depth, None);
             }
             g.ui.set_time(self.clock.elapsed().as_secs_f64());
             let input = std::mem::take(&mut self.input);
             let event = g.ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
-            if g.ui.needs_backdrop_blur() && matches!(g.ui.screen, Screen::Pause | Screen::Hud) {
+            if g.ui.needs_backdrop_blur() && !(g.ui.screen == Screen::Pause && g.ui.pause_tab == PauseTab::Map) {
                 g.ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &frame.texture, None);
             }
             g.ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
@@ -1901,6 +2026,7 @@ mod window {
                         KeyCode::Escape => eo_ui::key::ESCAPE,
                         KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
                         KeyCode::Tab => eo_ui::key::TAB,
+                        KeyCode::KeyR => eo_ui::key::RESET,
                         _ => 0,
                     };
                 }
