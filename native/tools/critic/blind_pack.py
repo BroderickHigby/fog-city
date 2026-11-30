@@ -177,8 +177,8 @@ For every set, fill in `form.json` in this folder:
    4 high-end production, 5 indistinguishable from a real photograph.
    Score the image you picked as the photograph too. `null` only where the
    item says so.
-3. `earned`: for any score of 4 or 5, name the visible feature that earns it
-   (image label, then item).
+3. `earned`: for any score of 4 or 5, name the visible feature that earns it,
+   under the image label, then the item: `{{"X": {{"crown_form": "..."}}}}`.
 4. `defects`: every defect you can see, one entry each: the image label, the
    region of a 3 x 3 grid (`r1c1` top left to `r3c3` bottom right), an item
    from the list below (or `other`) as `tag`, and the visible evidence.
@@ -311,6 +311,16 @@ def audit(folder):
     return problems
 
 
+
+def earned_for(earned, lab):
+    """A form's `earned` reasons for image `lab`: {"X": {item: why}}, or flat {"X.item": why} as some critics write it."""
+    earned = earned or {}
+    out = dict(earned.get(lab) or {}) if isinstance(earned.get(lab), dict) else {}
+    for k, v in earned.items():
+        if isinstance(k, str) and k.startswith(lab + ".") and k[len(lab) + 1:] not in out:
+            out[k[len(lab) + 1:]] = v
+    return out
+
 def validate_form(form, key_c):
     """Problems with one filled form (empty: complete)."""
     problems = []
@@ -332,7 +342,7 @@ def validate_form(form, key_c):
                     continue
                 if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 5:
                     problems.append(f"set {ks['set'][:8]} {lab}.{k}: {v!r} is not an integer 0-5")
-                elif v >= 4 and not str(((s.get("earned") or {}).get(lab) or {}).get(k) or "").strip():
+                elif v >= 4 and not str(earned_for(s.get("earned"), lab).get(k) or "").strip():
                     problems.append(f"set {ks['set'][:8]} {lab}.{k} = {v} names no feature that earns it")
         for d in s.get("defects") or []:
             if d.get("image") not in LABELS or d.get("region") not in REGIONS or not str(d.get("evidence") or "").strip():
@@ -341,14 +351,18 @@ def validate_form(form, key_c):
 
 
 def cmd_lock(a):
+    """Lock every complete form by SHA-256. Append-only: a locked form is never relocked or changed, and a form
+    completed later is added with its own time, marked when the round was aggregated before it."""
     rd = common.round_dir(a.round, create=False)
     key = common.load_json(os.path.join(rd, "blind-key.json"))
     lp = os.path.join(rd, "locks.json")
-    if os.path.exists(lp):
-        raise common.Refused(f"{lp} exists: forms are locked once")
-    locks, bad = {"round": a.round, "locked": common.now_iso(), "forms": {}}, {}
+    locks = common.load_json(lp) if os.path.exists(lp) else {"round": a.round, "locked": common.now_iso(), "forms": {}}
+    aggregated = os.path.exists(os.path.join(rd, "aggregate.json"))
+    bad, added = {}, []
     os.makedirs(os.path.join(rd, "forms"), exist_ok=True)
     for cid, c in key["critics"].items():
+        if cid in locks["forms"]:
+            continue
         fp = os.path.join(c["folder"], "form.json")
         form = common.load_json(fp)
         problems = validate_form(form, c)
@@ -357,12 +371,16 @@ def cmd_lock(a):
             continue
         dst = os.path.join(rd, "forms", cid + ".json")
         shutil.copyfile(fp, dst)
-        locks["forms"][cid] = {"packet_form": fp, "copy": os.path.relpath(dst, rd), "sha256": common.sha256_file(dst)}
+        entry = {"packet_form": fp, "copy": os.path.relpath(dst, rd), "sha256": common.sha256_file(dst), "locked": common.now_iso()}
+        if aggregated:
+            entry["after_an_aggregate"] = a.note or "locked after the round was aggregated from the forms locked earlier"
+        locks["forms"][cid] = entry
+        added.append(cid)
     locks["incomplete"] = bad
     common.save_json(lp, locks)
     for cid, p in bad.items():
         print(f"{cid}: NOT locked ({len(p)} problems): {p[:4]}")
-    print(f"locked {len(locks['forms'])} forms in {lp}")
+    print(f"locked {len(added)} more forms, {len(locks['forms'])} in all, in {lp}")
     return 0 if not bad else 1
 
 
@@ -382,6 +400,7 @@ def main(argv=None):
     p.set_defaults(fn=lambda a: (print("\n".join(audit(a.folder)) or "clean"), 0)[1])
     p = sub.add_parser("lock")
     p.add_argument("--round", required=True)
+    p.add_argument("--note", help="recorded on forms locked after the round was aggregated (how they were checked)")
     p.set_defaults(fn=cmd_lock)
     a = ap.parse_args(argv)
     try:

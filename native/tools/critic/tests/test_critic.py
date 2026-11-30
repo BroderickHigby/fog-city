@@ -9,6 +9,7 @@ import math
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -315,6 +316,13 @@ class GuardAndLockTests(TempDirs):
         self.assertFalse(r["valid"])
         self.assertEqual([o["pid"] for o in r["overlapping_eo_app"]], [5151])
 
+    def test_eo_app_names(self):
+        import re
+        for name in ("eo-app", "eo-app-fix", "eo-app-base-8ab8"):
+            self.assertTrue(re.fullmatch(gpu_lock.EO_APP_NAME, name), name)
+        for name in ("eo_app-d0240572a275", "xeo-app", "eo-apps", "run-eo.sh"):
+            self.assertFalse(re.fullmatch(gpu_lock.EO_APP_NAME, name), name)
+
     def test_overlap_watch_ignores_the_queue(self):
         # ours waits in the shared runner while another session's eo-app runs: no overlap
         me = os.getpid()
@@ -400,6 +408,28 @@ class CaptureTests(TempDirs):
         self.assertEqual(capture_round.workarounds("eo-app", "native", yes), capture_round.PLAY_LOOK_WORKAROUNDS)
         self.assertEqual(capture_round.workarounds("eo-app", "explicit", yes), [])
         self.assertEqual(capture_round.workarounds("eo-app", "native", lambda b, f: False), [])
+
+    def test_run_limit_starts_with_eo_app(self):
+        import time as _t
+
+        class W:
+            own_started = None
+        # queued (no eo-app of ours yet) longer than the queue limit: stopped as a queue timeout
+        w = W()
+        code, queued, ran = capture_round.run_gated(["sleep", "30"], self.tmp, subprocess.DEVNULL, w, run_limit_s=100, queue_limit_s=0.3, poll_s=0.05)
+        self.assertEqual(code, "queue timeout")
+        self.assertEqual(ran, 0.0)
+        # a long queue wait is not counted against the run: it finishes normally
+        w = W()
+        code, queued, ran = capture_round.run_gated(["sleep", "0.4"], self.tmp, subprocess.DEVNULL, w, run_limit_s=0.2, queue_limit_s=10, poll_s=0.05)
+        self.assertEqual(code, 0)
+        # eo-app running past the run limit: stopped, the whole process group with it
+        w = W()
+        w.own_started = _t.time()
+        t0 = _t.time()
+        code, queued, ran = capture_round.run_gated(["sh", "-c", "sleep 30 & sleep 30"], self.tmp, subprocess.DEVNULL, w, run_limit_s=0.2, queue_limit_s=10, poll_s=0.05)
+        self.assertEqual(code, "timeout")
+        self.assertLess(_t.time() - t0, 10)
 
     def test_checkout_dir(self):
         # a prebuilt binary outside any checkout runs in the checkout named by --checkout
@@ -574,12 +604,16 @@ class BlindTests(TempDirs):
         blind_pack.main(["pack", "--round", rid, "--critics", "3"])
         # an unfilled form is not locked
         self.assertEqual(blind_pack.main(["lock", "--round", rid]), 1)
-        os.unlink(os.path.join(rd, "locks.json"))
+        self.assertEqual(common.load_json(os.path.join(rd, "locks.json"))["forms"], {})
         scores = {"photo": 5, "after": 3, "before": 2, "sentinel": 1}
         key = fill_forms(rd, lambda role, persona: scores[role] if persona != "photographer" else {"photo": 5, "after": 2, "before": 2, "sentinel": 4}[role])
         self.assertEqual(blind_pack.main(["lock", "--round", rid]), 0)
-        with self.assertRaises(common.Refused):
-            blind_pack.cmd_lock(type("A", (), {"round": rid})())  # locked once
+        locked = common.load_json(os.path.join(rd, "locks.json"))["forms"]
+        self.assertEqual(len(locked), 3)
+        self.assertFalse(any("after_an_aggregate" in e for e in locked.values()))
+        # locking again changes nothing: a locked form is never relocked
+        self.assertEqual(blind_pack.main(["lock", "--round", rid]), 0)
+        self.assertEqual(common.load_json(os.path.join(rd, "locks.json"))["forms"], locked)
         out = aggregate.aggregate(rd)
         self.assertEqual(out["forms_locked"], 3)
         self.assertEqual(out["sentinel"]["dropped"], [cid for cid, c in key["critics"].items() if c["persona_id"] == "photographer"])
@@ -611,6 +645,26 @@ class BlindTests(TempDirs):
         self.assertTrue(any("names no feature" in p for p in blind_pack.validate_form(form, c)))
         form["sets"][0]["scores"]["X"]["crown_form"] = 7
         self.assertTrue(any("not an integer 0-5" in p for p in blind_pack.validate_form(form, c)))
+
+    def test_a_late_form_is_added_and_marked(self):
+        rid, rd = make_round(self.tmp)
+        blind_pack.main(["pack", "--round", rid, "--critics", "2"])
+        key = fill_forms(rd, lambda role, persona: {"photo": 5, "after": 3, "before": 2, "sentinel": 1}[role])
+        late = sorted(key["critics"])[0]
+        fp = os.path.join(key["critics"][late]["folder"], "form.json")
+        good = common.load_json(fp)
+        broken = json.loads(json.dumps(good))
+        broken["sets"][0]["photo_pick"] = None
+        common.save_json(fp, broken)
+        self.assertEqual(blind_pack.main(["lock", "--round", rid]), 1)
+        first = common.load_json(os.path.join(rd, "locks.json"))["forms"]
+        self.assertEqual(list(first), [c for c in sorted(key["critics"]) if c != late])
+        common.save_json(os.path.join(rd, "aggregate.json"), aggregate.aggregate(rd))
+        common.save_json(fp, good)
+        self.assertEqual(blind_pack.main(["lock", "--round", rid, "--note", "checked against a snapshot"]), 0)
+        now = common.load_json(os.path.join(rd, "locks.json"))["forms"]
+        self.assertEqual({k: v for k, v in now.items() if k != late}, first)
+        self.assertEqual(now[late]["after_an_aggregate"], "checked against a snapshot")
 
     def test_report(self):
         rid, rd = make_round(self.tmp)
@@ -644,6 +698,15 @@ class BlindTests(TempDirs):
             text = f.read()
         self.assertIn("| before | after | after2 |", text)
         self.assertIn("![after2]", text)
+
+
+class EarnedTests(unittest.TestCase):
+    def test_flat_and_nested_reasons(self):
+        e = {"X": {"crown_form": "dense lobes"}, "Y.stability": "no shimmer", "Y.crown_form": "", "Z": "not a dict"}
+        self.assertEqual(blind_pack.earned_for(e, "X"), {"crown_form": "dense lobes"})
+        self.assertEqual(blind_pack.earned_for(e, "Y"), {"stability": "no shimmer", "crown_form": ""})
+        self.assertEqual(blind_pack.earned_for(e, "Z"), {})
+        self.assertEqual(blind_pack.earned_for(None, "X"), {})
 
 
 class AgreementTests(unittest.TestCase):
