@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """High-DPI (1024x1024 -> 512x512 LANCZOS) PBR texture generators for:
   3. Sauce Jars (2 SKUs):
-       - sauce-marinara   ("TELEGRAPH HILL KITCHEN" — Heirloom Marinara)
-       - sauce-pesto      ("TELEGRAPH HILL KITCHEN" — Sweet Basil Pesto)
+       - sauce-marinara   ("CORVETTO HILL KITCHEN" — Heirloom Marinara)
+       - sauce-pesto      ("CORVETTO HILL KITCHEN" — Sweet Basil Pesto)
   4. Olive Oil Bottle (1 SKU):
-       - olive-oil-bottle ("NAPA VALLEY ESTATE" — Cold-Pressed Extra Virgin Olive Oil)
+       - olive-oil-bottle ("OAKREST ESTATE" — Cold-Pressed Extra Virgin Olive Oil)
   6. Soup Cans (2 SKUs):
-       - soup-chowder     ("FISHERMAN'S WHARF CLAM CHOWDER")
-       - soup-tomato      ("SONOMA HEIRLOOM TOMATO BISQUE")
+       - soup-chowder     ("TIDEMILL CLAM CHOWDER")
+       - soup-tomato      ("TIDEMILL HEIRLOOM TOMATO BISQUE")
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ SAUCE_CONFIGS: dict[str, dict[str, Any]] = {
     "sauce-marinara": {
         "kind": "marinara",
         "title": "HEIRLOOM MARINARA",
-        "sub": "SAN MARZANO TOMATOES • FRESH BASIL & GARLIC",
+        "sub": "PLUM TOMATOES • FRESH BASIL & GARLIC",
         "net_wt": "NET WT 24 OZ (680g)",
         "accent": (148, 30, 20),
         "accent_dark": (104, 18, 12),
@@ -47,7 +47,7 @@ SAUCE_CONFIGS: dict[str, dict[str, Any]] = {
         "story": [
             "Simmered slow in North Beach with",
             "vine-ripened California plum tomatoes,",
-            "cold-pressed Napa olive oil, roasted",
+            "cold-pressed estate olive oil, roasted",
             "garlic, and sweet garden basil.",
         ],
         "seed": 701,
@@ -151,7 +151,7 @@ def _paint_sauce_interior(
 
 
 def generate_sauce_textures(sku: str) -> dict[str, dict[str, Any]]:
-    """Build 512x512 albedo, normal, and ORM maps for one Telegraph Hill Kitchen sauce jar."""
+    """Build 512x512 albedo, normal, and ORM maps for one Corvetto Hill Kitchen sauce jar."""
     cfg = SAUCE_CONFIGS[sku]
     albedo, height, ao, rough, metal = tc.make_blank_pbr(base_rough=196, base_metal=0, base_ao=248, base_height=128)
     albedo.paste((246, 239, 226, 255), (0, 0, tc.TEX_HI, tc.TEX_HI))
@@ -181,9 +181,9 @@ def generate_sauce_textures(sku: str) -> dict[str, dict[str, Any]]:
     da.rounded_rectangle((fcx - 166, ly0 + 22, fcx + 166, ly1 - 22), radius=10, outline=cfg["gold"] + (255,), width=2)
 
     tc.draw_text_tracked(da, fcx, ly0 + 48, "SAN FRANCISCO • SMALL BATCH", tc.get_font("copperplate_reg", 13), (126, 104, 62, 255), tracking=1.6)
-    f_br = tc.fit_font("baskerville_bold", "TELEGRAPH HILL", 300, 38)
-    tc.draw_text_centered(da, fcx, ly0 + 96, "TELEGRAPH HILL", f_br, (28, 26, 24, 255))
-    tc.draw_text_centered(dh, fcx, ly0 + 96, "TELEGRAPH HILL", f_br, (146,))
+    f_br = tc.fit_font("baskerville_bold", "CORVETTO HILL", 300, 38)
+    tc.draw_text_centered(da, fcx, ly0 + 96, "CORVETTO HILL", f_br, (28, 26, 24, 255))
+    tc.draw_text_centered(dh, fcx, ly0 + 96, "CORVETTO HILL", f_br, (146,))
     tc.draw_text_tracked(da, fcx, ly0 + 136, "K I T C H E N", tc.get_font("copperplate_bold", 20), (88, 76, 56, 255), tracking=3.2)
 
     # Delicate horizontal editorial divider rule
@@ -223,7 +223,7 @@ def generate_sauce_textures(sku: str) -> dict[str, dict[str, Any]]:
         ],
     )
     tc.draw_barcode(da, (14, ly0 + 186, 198, ly1 - 26), digits=cfg["barcode"])
-    tc.draw_text_centered(da, 136, ly0 + 48, "NORTH BEACH RECIPE", tc.get_font("copperplate_bold", 17), cfg["accent"] + (255,))
+    tc.draw_text_centered(da, 136, ly0 + 48, "FAMILY RECIPE", tc.get_font("copperplate_bold", 17), cfg["accent"] + (255,))
     for i, sl in enumerate(cfg["story"]):
         tc.draw_text_centered(da, 136, ly0 + 82 + i * 22, sl, tc.get_font("georgia_italic", 14), (48, 44, 38, 255))
 
@@ -263,7 +263,7 @@ def generate_sauce_textures(sku: str) -> dict[str, dict[str, Any]]:
     dao.ellipse((cx - br - 3, cy - br - 3, cx + br + 3, cy + br + 3), outline=182, width=6)
     tc.draw_text_centered(da, cx, cy - 8, "SAFETY", tc.get_font("din_cond", 20), cfg["lid_text"] + (255,))
     tc.draw_text_centered(da, cx, cy + 14, "BUTTON", tc.get_font("din_cond", 20), cfg["lid_text"] + (255,))
-    tc.draw_text_centered(da, cx, cy - int(rad * 0.56), "TELEGRAPH HILL KITCHEN", tc.get_font("copperplate_bold", 20), cfg["lid_text"] + (255,))
+    tc.draw_text_centered(da, cx, cy - int(rad * 0.56), "CORVETTO HILL KITCHEN", tc.get_font("copperplate_bold", 20), cfg["lid_text"] + (255,))
     tc.draw_text_centered(da, cx, cy + int(rad * 0.56), "POPS UP WHEN SEAL IS BROKEN", tc.get_font("avenir_demi", 14), cfg["lid_text"] + (255,))
 
     # ---------------- 3. INTERIOR SAUCE MESH TEXTURE ----------------
@@ -304,7 +304,7 @@ def _draw_olive_branch(draw: ImageDraw.ImageDraw, cx: int, cy: int, scale: float
         ]
         draw.polygon(pts, fill=(92, 118, 66, 255), outline=(56, 76, 38, 255))
         draw.line((pts[0], pts[2]), fill=(138, 162, 108, 210), width=1)
-    # Ripe green & deep Kalamata-purple Napa olives
+    # Ripe green & deep Kalamata-purple estate olives
     olives = [
         (-36, 6, (108, 134, 46)),
         (6, -4, (64, 44, 58)),
@@ -318,7 +318,7 @@ def _draw_olive_branch(draw: ImageDraw.ImageDraw, cx: int, cy: int, scale: float
 
 
 def generate_olive_oil_textures() -> dict[str, dict[str, Any]]:
-    """Build 512x512 albedo, normal, and ORM maps for Napa Valley Estate Olive Oil."""
+    """Build 512x512 albedo, normal, and ORM maps for Oakrest Estate Olive Oil."""
     albedo, height, ao, rough, metal = tc.make_blank_pbr(base_rough=212, base_metal=0, base_ao=248, base_height=128)
     albedo.paste((244, 238, 224, 255), (0, 0, tc.TEX_HI, tc.TEX_HI))
     da = ImageDraw.Draw(albedo)
@@ -361,9 +361,9 @@ def generate_olive_oil_textures() -> dict[str, dict[str, Any]]:
     # Estate vintage header
     tc.draw_text_tracked(da, fcx, ly0 + 94, "ESTATE GROWN • FIRST HARVEST", tc.get_font("copperplate_reg", 14), gold_dark + (255,), tracking=1.5)
     # Embossed gold serif estate title (100% readable dead-on without curving around cylinder!)
-    f_napa = tc.fit_font("didot_bold", "NAPA VALLEY", 304, 46)
-    tc.draw_text_centered(da, fcx, ly0 + 154, "NAPA VALLEY", f_napa, forest + (255,))
-    tc.draw_text_centered(dh, fcx, ly0 + 154, "NAPA VALLEY", f_napa, (148,))
+    f_napa = tc.fit_font("didot_bold", "OAKREST", 304, 46)
+    tc.draw_text_centered(da, fcx, ly0 + 154, "OAKREST", f_napa, forest + (255,))
+    tc.draw_text_centered(dh, fcx, ly0 + 154, "OAKREST", f_napa, (148,))
     f_est = tc.fit_font("copperplate_bold", "ESTATE", 280, 30)
     tc.draw_text_tracked(da, fcx, ly0 + 204, "ESTATE", f_est, gold_dark + (255,), tracking=6.5)
 
@@ -391,7 +391,7 @@ def generate_olive_oil_textures() -> dict[str, dict[str, Any]]:
     ]
     for i, ln in enumerate(notes):
         tc.draw_text_centered(da, 134, ly0 + 148 + i * 28, ln, tc.get_font("georgia_italic", 16), (54, 52, 46, 255))
-    tc.draw_text_centered(da, 134, ly0 + 356, "ACIDITY < 0.2% • COOC CERTIFIED", tc.get_font("avenir_bold", 13), gold_dark + (255,))
+    tc.draw_text_centered(da, 134, ly0 + 356, "ACIDITY < 0.2% • FIRST COLD PRESS", tc.get_font("avenir_bold", 13), gold_dark + (255,))
     tc.draw_barcode(da, (28, ly1 - 156, 238, ly1 - 54), digits="0 74821 40201 4")
 
     # Back Panel Right (`x = 772..1008`): Nutrition Facts
@@ -430,7 +430,7 @@ def generate_olive_oil_textures() -> dict[str, dict[str, Any]]:
     da.rectangle((cx0, tear_y, cx1, tear_y + 10), fill=(236, 204, 114, 255))
     dh.rectangle((cx0, tear_y, cx1, tear_y + 10), fill=164)
     dao.line((cx0, tear_y + 12, cx1, tear_y + 12), fill=186, width=4)
-    tc.draw_text_tracked(da, 512, cy0 + 118, "NAPA VALLEY ESTATE", tc.get_font("copperplate_bold", 22), (108, 82, 26, 255), tracking=3.0)
+    tc.draw_text_tracked(da, 512, cy0 + 118, "OAKREST ESTATE", tc.get_font("copperplate_bold", 22), (108, 82, 26, 255), tracking=3.0)
     dh.rectangle((340, cy0 + 104, 684, cy0 + 132), fill=146)
 
     # Capsule top disc
@@ -440,7 +440,7 @@ def generate_olive_oil_textures() -> dict[str, dict[str, Any]]:
     dr.ellipse((tx - tr - 6, ty - tr - 6, tx + tr + 6, ty + tr + 6), fill=50)
     da.ellipse((tx - tr + 14, ty - tr + 14, tx + tr - 14, ty + tr - 14), outline=(142, 112, 42, 255), width=3)
     dh.ellipse((tx - tr + 14, ty - tr + 14, tx + tr - 14, ty + tr - 14), outline=158, width=4)
-    tc.draw_text_centered(da, tx, ty - 10, "NAPA", tc.get_font("copperplate_bold", 20), (116, 88, 28, 255))
+    tc.draw_text_centered(da, tx, ty - 10, "OAKREST", tc.get_font("copperplate_bold", 20), (116, 88, 28, 255))
     tc.draw_text_centered(da, tx, ty + 14, "ESTATE", tc.get_font("copperplate_reg", 15), (116, 88, 28, 255))
 
     # Deep rich Tuscan cold-pressed golden-olive oil interior swatch
@@ -458,7 +458,7 @@ def generate_olive_oil_textures() -> dict[str, dict[str, Any]]:
 SOUP_CONFIGS: dict[str, dict[str, Any]] = {
     "soup-chowder": {
         "kind": "chowder",
-        "brand_top": "FISHERMAN'S WHARF",
+        "brand_top": "TIDEMILL",
         "title": "CLAM CHOWDER",
         "sub": "NEW ENGLAND & SF SOURDOUGH STYLE • CREAMY",
         "net_wt": "NET WT 18.5 OZ (524g)",
@@ -473,7 +473,7 @@ SOUP_CONFIGS: dict[str, dict[str, Any]] = {
     },
     "soup-tomato": {
         "kind": "tomato",
-        "brand_top": "SONOMA HEIRLOOM",
+        "brand_top": "TIDEMILL",
         "title": "TOMATO BISQUE",
         "sub": "ORGANIC VINE-RIPENED • SWEET CREAM & BASIL",
         "net_wt": "NET WT 18.5 OZ (524g)",
@@ -515,7 +515,7 @@ def generate_soup_textures(sku: str) -> dict[str, dict[str, Any]]:
 
     # Front Hero Composition centered at `x = 512`, tightened inside front 120° cylinder arc (`±160 px`)!
     fcx = 512
-    tc.draw_text_tracked(da, fcx, ly0 + 28, "SF CANNERY • EST. 1936", tc.get_font("avenir_demi", 13), cfg["gold"] + (255,), tracking=1.6)
+    tc.draw_text_tracked(da, fcx, ly0 + 28, "TIDEMILL CANNERY • EST. 1936", tc.get_font("avenir_demi", 13), cfg["gold"] + (255,), tracking=1.6)
     f_bt = tc.fit_font("clarendon_black", cfg["brand_top"], 312, 36)
     tc.draw_text_centered(da, fcx, ly0 + 78, cfg["brand_top"], f_bt, (254, 248, 234, 255), shadow_offset=(2, 3), shadow_fill=(0, 0, 0, 90))
 
@@ -616,6 +616,6 @@ def generate_soup_textures(sku: str) -> dict[str, dict[str, Any]]:
         if is_top:
             # Inkjet stamped expiration lot code on top lid
             tc.draw_text_centered(da, cx, cy - 12, "BEST BY OCT 2028", tc.get_font("din_alt", 18), (64, 68, 74, 195))
-            tc.draw_text_centered(da, cx, cy + 14, f"SF CANNERY L{cfg['seed']}", tc.get_font("din_alt", 16), (64, 68, 74, 185))
+            tc.draw_text_centered(da, cx, cy + 14, f"TIDEMILL L{cfg['seed']}", tc.get_font("din_alt", 16), (64, 68, 74, 185))
 
     return tc.save_pbr_set(sku, albedo, height, ao, rough, metal, normal_strength=3.0)

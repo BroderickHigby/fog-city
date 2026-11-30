@@ -361,7 +361,7 @@ def build_water_bottle_500ml():
         # Lower strength rib 5 + crisp lip into recessed label waist
         (0.0292, 0.0640),
         (0.0310, 0.0700),
-        (0.0310, 0.1280), # Recessed smooth waist under clean white MARIN SPRING label
+        (0.0310, 0.1280), # Recessed smooth waist under clean white OSTREL SPRING label
         (0.0320, 0.1310),
         # Upper contoured shoulder ring 1
         (0.0295, 0.1350),
@@ -457,7 +457,7 @@ def build_water_bottle_500ml():
 
 
 # ==============================================================================
-# Asset 2: sparkling-glass-750ml ("SONOMA FIZZ" — 0.285 m tall, 0.078 m dia)
+# Asset 2: sparkling-glass-750ml ("VERELL FIZZ" — 0.285 m tall, 0.078 m dia)
 # ==============================================================================
 
 def build_sparkling_glass_750ml():
@@ -695,7 +695,7 @@ def build_soda_can(sku: str):
 
 
 # ==============================================================================
-# Asset 6: milk-jug-halfgal ("POINT REYES DAIRY" — 0.245 m tall, hollow D-handle)
+# Asset 6: milk-jug-halfgal ("ELDERWICK DAIRY" — 0.245 m tall, hollow D-handle)
 # ==============================================================================
 
 def _rounded_rect_ring(
@@ -1029,7 +1029,7 @@ def build_carton(sku: str):
 
 
 # ==============================================================================
-# Asset 9: kombucha-480ml ("GOLDEN GATE BREW" — 0.212 m amber apothecary bottle)
+# Asset 9: kombucha-480ml ("SALTFERN BREW" — 0.212 m amber apothecary bottle)
 # ==============================================================================
 
 def build_kombucha_480ml():
@@ -1113,7 +1113,7 @@ def build_kombucha_480ml():
 
 
 # ==============================================================================
-# Asset 10: yogurt-cup ("SONOMA CREAMERY" — 0.092 m tapered tub + foil lid)
+# Asset 10: yogurt-cup ("ELDERWICK DAIRY" — 0.092 m tapered tub + foil lid)
 # ==============================================================================
 
 def build_yogurt_cup():

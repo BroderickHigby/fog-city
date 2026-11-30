@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """High-DPI (1024x1024 -> 512x512 LANCZOS) PBR texture generators for:
   1. Cereal Boxes (4 SKUs):
-       - cereal-granola        ("PRESIDIO MILL")
-       - cereal-oat-loops      ("TWIN PEAKS OATS")
-       - cereal-crunch-flakes  ("MARINA CRUNCH")
-       - cereal-berry-clusters ("SUNSET HARVEST")
+       - cereal-granola        ("HALLOREN MILL")
+       - cereal-oat-loops      ("HIGHWIND OATS")
+       - cereal-crunch-flakes  ("SUNDRIFT CRUNCH")
+       - cereal-berry-clusters ("LARKMOOR HARVEST")
   2. Artisan Pasta Boxes (2 SKUs):
-       - pasta-rigatoni        ("NORTH BEACH PASTA CO.")
-       - pasta-spaghetti       ("NORTH BEACH PASTA CO.")
+       - pasta-rigatoni        ("CAMPO LUNGO PASTA CO.")
+       - pasta-spaghetti       ("CAMPO LUNGO PASTA CO.")
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import tex_common as tc
 
 CEREAL_CONFIGS: dict[str, dict[str, Any]] = {
     "cereal-granola": {
-        "brand_top": "PRESIDIO",
+        "brand_top": "HALLOREN",
         "brand_bot": "MILL",
         "subtitle": "HONEY ALMOND",
         "product": "ARTISAN GRANOLA",
@@ -48,7 +48,7 @@ CEREAL_CONFIGS: dict[str, dict[str, Any]] = {
         "text_main": (28, 42, 32),
         "brand_fill": (248, 240, 214),
         "bowl_kind": "granola",
-        "story_title": "MILLED BY THE GOLDEN GATE",
+        "story_title": "MILLED BY THE BAY",
         "story_lines": [
             "Rolled whole-grain California oats,",
             "slow-baked in small batches with wild",
@@ -59,7 +59,7 @@ CEREAL_CONFIGS: dict[str, dict[str, Any]] = {
         "seed": 101,
     },
     "cereal-oat-loops": {
-        "brand_top": "TWIN PEAKS",
+        "brand_top": "HIGHWIND",
         "brand_bot": "OATS",
         "subtitle": "HONEY TOASTED",
         "product": "WHOLE-GRAIN LOOPS",
@@ -90,7 +90,7 @@ CEREAL_CONFIGS: dict[str, dict[str, Any]] = {
         "seed": 202,
     },
     "cereal-crunch-flakes": {
-        "brand_top": "MARINA",
+        "brand_top": "SUNDRIFT",
         "brand_bot": "CRUNCH",
         "subtitle": "GOLDEN SUNBURST",
         "product": "HONEY CORN FLAKES",
@@ -121,7 +121,7 @@ CEREAL_CONFIGS: dict[str, dict[str, Any]] = {
         "seed": 303,
     },
     "cereal-berry-clusters": {
-        "brand_top": "SUNSET",
+        "brand_top": "LARKMOOR",
         "brand_bot": "HARVEST",
         "subtitle": "WILD BERRY & VANILLA",
         "product": "CRISP OAT CLUSTERS",
@@ -673,7 +673,7 @@ def _draw_pasta_window(
 
 
 def generate_pasta_textures(sku: str) -> dict[str, dict[str, Any]]:
-    """Build 512x512 albedo, normal, and ORM maps for one North Beach Pasta Co. SKU."""
+    """Build 512x512 albedo, normal, and ORM maps for one Campo Lungo Pasta Co. SKU."""
     cfg = PASTA_CONFIGS[sku]
     base_rough = 212 if cfg["is_kraft"] else 198
     albedo, height, ao, rough, metal = tc.make_blank_pbr(base_rough=base_rough, base_metal=0, base_ao=248, base_height=128)
@@ -717,14 +717,14 @@ def generate_pasta_textures(sku: str) -> dict[str, dict[str, Any]]:
         dm.rectangle((fx0 + 13, fy0 + 13, fx1 - 13, fy1 - 13), outline=160, width=4)
         dr.rectangle((fx0 + 13, fy0 + 13, fx1 - 13, fy1 - 13), outline=68, width=4)
 
-    # Top emblem: North Beach Pasta Co.
+    # Top emblem: Campo Lungo Pasta Co.
     eyebrow_y = fy0 + 52
     tc.draw_text_tracked(da, fcx, eyebrow_y, "SAN FRANCISCO • SINCE 1928", tc.fit_font("copperplate_reg", "SAN FRANCISCO • SINCE 1928", fw - 56, 14), hdr_gold + (255,), tracking=1.8)
     da.line((fcx - 105, eyebrow_y + 18, fcx + 105, eyebrow_y + 18), fill=hdr_gold + (255,), width=2)
 
     # Brand crest banner
-    f_nb = tc.fit_font("didot_bold", "NORTH BEACH", fw - 52, 40)
-    bb_nb = tc.draw_text_centered(da, fcx, fy0 + 108, "NORTH BEACH", f_nb, hdr_text + (255,))
+    f_nb = tc.fit_font("didot_bold", "CAMPO LUNGO", fw - 52, 40)
+    bb_nb = tc.draw_text_centered(da, fcx, fy0 + 108, "CAMPO LUNGO", f_nb, hdr_text + (255,))
     f_pc = tc.fit_font("copperplate_bold", "PASTA CO.", fw - 72, 28)
     tc.draw_text_tracked(da, fcx, fy0 + 150, "PASTA CO.", f_pc, hdr_gold + (255,), tracking=3.5)
     dh.rectangle((bb_nb[0] - 6, bb_nb[1] - 4, bb_nb[2] + 6, bb_nb[3] + 4), fill=142)
@@ -770,7 +770,7 @@ def generate_pasta_textures(sku: str) -> dict[str, dict[str, Any]]:
     rx0, ry0, rx1, ry1 = PASTA_UV["right"]
     rw = rx1 - rx0
     tc.draw_vgrad(albedo, (rx0 - 4, ry0 - 4, rx1 + 4, ry1 + 4), cfg["bg_top"], cfg["bg_bot"])
-    tc.draw_text_centered(da, (rx0 + rx1) * 0.5, ry0 + 44, "NORTH BEACH", tc.fit_font("didot_bold", "NORTH BEACH", rw - 16, 19), cfg["cream"] + (255,))
+    tc.draw_text_centered(da, (rx0 + rx1) * 0.5, ry0 + 44, "CAMPO LUNGO", tc.fit_font("didot_bold", "CAMPO LUNGO", rw - 16, 19), cfg["cream"] + (255,))
     tc.draw_text_centered(da, (rx0 + rx1) * 0.5, ry0 + 70, cfg["title"], tc.fit_font("baskerville_bold", cfg["title"], rw - 16, 20), cfg["gold"] + (255,))
     tc.draw_nutrition_facts(
         da,
@@ -799,7 +799,7 @@ def generate_pasta_textures(sku: str) -> dict[str, dict[str, Any]]:
     bcx = (bx0 + bx1) // 2
     tc.draw_vgrad(albedo, (bx0 - 4, by0 - 4, bx1 + 4, by1 + 4), cfg["bg_top"], cfg["bg_bot"])
     da.rectangle((bx0 + 14, by0 + 14, bx1 - 14, by1 - 14), outline=cfg["gold"] + (255,), width=2)
-    tc.draw_text_centered(da, bcx, by0 + 64, "NORTH BEACH PASTA CO.", tc.fit_font("didot_bold", "NORTH BEACH PASTA CO.", bw - 44, 25), cfg["cream"] + (255,))
+    tc.draw_text_centered(da, bcx, by0 + 64, "CAMPO LUNGO PASTA CO.", tc.fit_font("didot_bold", "CAMPO LUNGO PASTA CO.", bw - 44, 25), cfg["cream"] + (255,))
     tc.draw_text_centered(da, bcx, by0 + 100, "TRADITIONAL BRONZE-DIE CRAFT", tc.fit_font("baskerville_italic", "TRADITIONAL BRONZE-DIE CRAFT", bw - 56, 17), cfg["gold"] + (255,))
 
     # Parchment story & cooking instructions card
@@ -812,7 +812,7 @@ def generate_pasta_textures(sku: str) -> dict[str, dict[str, Any]]:
         f"2. Add {cfg['title'].lower()} and stir gently.",
         f"3. Cook {cfg['cook_time'].lower()} for firm al dente.",
         "4. Reserve 1/2 cup pasta water;",
-        "   toss with Telegraph Hill sauce.",
+        "   toss with Corvetto Hill sauce.",
     ]
     f_step = tc.get_font("georgia_reg", 17)
     for i, st in enumerate(steps):
@@ -844,7 +844,7 @@ def generate_pasta_textures(sku: str) -> dict[str, dict[str, Any]]:
     tx0, ty0, tx1, ty1 = PASTA_UV["top"]
     da.rectangle((tx0 - 6, ty0 - 6, tx1 + 6, ty1 + 6), fill=cfg["bg_top"] + (255,))
     da.rectangle((tx0 + 10, ty0 + 10, tx1 - 10, ty1 - 10), outline=cfg["gold"] + (255,), width=2)
-    tc.draw_text_centered(da, (tx0 + tx1) // 2, ty0 + 48, f"NORTH BEACH PASTA CO.", tc.fit_font("didot_bold", "NORTH BEACH PASTA CO.", tx1 - tx0 - 30, 22), cfg["cream"] + (255,))
+    tc.draw_text_centered(da, (tx0 + tx1) // 2, ty0 + 48, f"CAMPO LUNGO PASTA CO.", tc.fit_font("didot_bold", "CAMPO LUNGO PASTA CO.", tx1 - tx0 - 30, 22), cfg["cream"] + (255,))
     tc.draw_text_centered(da, (tx0 + tx1) // 2, ty0 + 96, f"{cfg['title']}  •  {cfg['cook_time']}", tc.get_font("baskerville_bold", 22), cfg["gold"] + (255,))
     dh.line((tx0, (ty0 + ty1) // 2, tx1, (ty0 + ty1) // 2), fill=94, width=5)
     dao.line((tx0, (ty0 + ty1) // 2, tx1, (ty0 + ty1) // 2), fill=175, width=6)

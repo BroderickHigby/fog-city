@@ -6,16 +6,16 @@ Run with a `python3` that has Pillow (labels in Overpass, see `market_fonts`):
   python3 scripts/blender-buildings/supermarket/assets/drinks/generate_textures.py
 
 Outputs under `public/assets/buildings/supermarket/goods/drinks/`:
-  1. water-bottle-500ml_{albedo,normal,orm}.png     ("MARIN SPRING")
-  2. sparkling-glass-750ml_{albedo,normal,orm}.png  ("SONOMA FIZZ")
-  3. soda-can-citrus_{albedo,normal,orm}.png        ("PACIFIC CITRUS")
-  4. soda-can-cola_{albedo,normal,orm}.png          ("MISSION COLA")
+  1. water-bottle-500ml_{albedo,normal,orm}.png     ("OSTREL SPRING")
+  2. sparkling-glass-750ml_{albedo,normal,orm}.png  ("VERELL FIZZ")
+  3. soda-can-citrus_{albedo,normal,orm}.png        ("TIDELARK CITRUS")
+  4. soda-can-cola_{albedo,normal,orm}.png          ("ARLOWE COLA")
   5. soda-can-berry_{albedo,normal,orm}.png         ("BAY BERRY")
-  6. milk-jug-halfgal_{albedo,normal,orm}.png       ("POINT REYES DAIRY")
-  7. oat-carton-original_{albedo,normal,orm}.png    ("FOG CITY OAT")
+  6. milk-jug-halfgal_{albedo,normal,orm}.png       ("ELDERWICK DAIRY")
+  7. oat-carton-original_{albedo,normal,orm}.png    ("MISTLINE OAT")
   8. oj-carton-fresh_{albedo,normal,orm}.png        ("VALENCIA GROVE")
-  9. kombucha-480ml_{albedo,normal,orm}.png         ("GOLDEN GATE BREW")
- 10. yogurt-cup_{albedo,normal,orm}.png             ("SONOMA CREAMERY")
+  9. kombucha-480ml_{albedo,normal,orm}.png         ("SALTFERN BREW")
+ 10. yogurt-cup_{albedo,normal,orm}.png             ("ELDERWICK DAIRY")
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ def _draw_leaf(draw: ImageDraw.ImageDraw, cx: float, cy: float, length: float, w
 
 
 # ==============================================================================
-# 1. water-bottle-500ml ("MARIN SPRING")
+# 1. water-bottle-500ml ("OSTREL SPRING")
 # ==============================================================================
 
 def gen_water_bottle() -> dict[str, Path]:
@@ -191,8 +191,8 @@ def gen_water_bottle() -> dict[str, Path]:
     # Minimalist horizon water rule beneath mountains
     c.da.line([(cx - 118, m_base + 5), (cx + 118, m_base + 5)], fill=ice_line, width=3)
 
-    # BIG STACKED TWO-LINE BRAND TITLE ("MARIN" / "SPRING") — legible even from 1.5 m away!
-    tu.draw_centered(c.da, cx, y0 + 132, "MARIN", tu.font("optima_bold", 78), navy_ink, letter_spacing=6.5)
+    # BIG STACKED TWO-LINE BRAND TITLE ("OSTREL" / "SPRING") — legible even from 1.5 m away!
+    tu.draw_centered(c.da, cx, y0 + 132, "OSTREL", tu.font("optima_bold", 78), navy_ink, letter_spacing=6.5)
     tu.draw_centered(c.da, cx, y0 + 216, "SPRING", tu.font("optima_bold", 68), navy_ink, letter_spacing=7.5)
     # Crisp clean subtitle & volume
     tu.draw_centered(c.da, cx, y0 + 302, "NATURAL ARTESIAN WATER", tu.font("avenir_demi", 20), cobalt, letter_spacing=3.2)
@@ -284,7 +284,7 @@ def gen_water_bottle() -> dict[str, Path]:
 
 
 # ==============================================================================
-# 2. sparkling-glass-750ml ("SONOMA FIZZ")
+# 2. sparkling-glass-750ml ("VERELL FIZZ")
 # ==============================================================================
 
 def gen_sparkling_glass() -> dict[str, Path]:
@@ -311,7 +311,7 @@ def gen_sparkling_glass() -> dict[str, Path]:
         c.dr.rectangle([0, gy0, W, gy1], fill=44)
         c.dh.rectangle([0, gy0, W, gy1], fill=146)
 
-    # Center editorial front panel at u = 0.50 (cx = 512) matching target-03 Sonoma Fizz!
+    # Center editorial front panel at u = 0.50 (cx = 512) matching target-03 Verell Fizz!
     cx = 512
     fx0, fy0, fx1, fy1 = cx - 196, y0 + 36, cx + 196, y1 - 36
     c.da.rectangle([fx0, fy0, fx1, fy1], fill=(247, 241, 222, 255), outline=gold, width=3)
@@ -330,8 +330,8 @@ def gen_sparkling_glass() -> dict[str, Path]:
     tu.draw_centered(c.da, cx - 108, ey - 7, "EST. 1894", tu.font("bask_semi", 15), (96, 82, 48, 255), letter_spacing=1.8)
     tu.draw_centered(c.da, cx + 108, ey - 7, "SONOMA, CA", tu.font("bask_semi", 15), (96, 82, 48, 255), letter_spacing=1.8)
 
-    # BIG STACKED TWO-LINE VINTAGE SERIF TITLE ("SONOMA" / "FIZZ") matching target-03!
-    tu.draw_centered(c.da, cx, fy0 + 90, "SONOMA", tu.font("bodoni_bold", 64), deep_ink, letter_spacing=5.2)
+    # BIG STACKED TWO-LINE VINTAGE SERIF TITLE ("VERELL" / "FIZZ") matching target-03!
+    tu.draw_centered(c.da, cx, fy0 + 90, "VERELL", tu.font("bodoni_bold", 64), deep_ink, letter_spacing=5.2)
     tu.draw_centered(c.da, cx, fy0 + 162, "FIZZ", tu.font("bodoni_bold", 60), deep_ink, letter_spacing=10.5)
 
     # Gold hairline rule + delicate italic subtitle
@@ -474,7 +474,7 @@ def gen_soda_can(sku: str) -> dict[str, Path]:
     cx = 512
 
     if sku == "soda-can-citrus":
-        # PACIFIC CITRUS — Sunlit golden tangerine & Pacific teal craft soda
+        # TIDELARK CITRUS — Sunlit golden tangerine & Pacific teal craft soda
         c.fill_pbr((0, 0, W, y1 + 16), albedo=(14, 114, 128, 255), rough=72, metal=108)
         tu.draw_vertical_gradient(c.albedo, (0, y0, W, y1), (252, 168, 24), (244, 112, 18))
         # Seamless Pacific teal coastal wave band along lower half
@@ -501,7 +501,7 @@ def gen_soda_can(sku: str) -> dict[str, Path]:
         # Bold arched graphic badge
         c.da.rounded_rectangle([cx - 196, y0 + 164, cx + 196, y0 + 344], radius=24, fill=(12, 86, 102, 255), outline=(255, 226, 84, 255), width=5)
         tu.draw_centered(c.da, cx, y0 + 180, "SAN FRANCISCO CRAFT SODA", tu.font("avenir_bold", 16), (255, 226, 96, 255), letter_spacing=2.6)
-        tu.draw_centered(c.da, cx, y0 + 204, "PACIFIC", tu.font("futura_bold", 60), (255, 255, 252, 255), letter_spacing=3.5)
+        tu.draw_centered(c.da, cx, y0 + 204, "TIDELARK", tu.font("futura_bold", 60), (255, 255, 252, 255), letter_spacing=3.5)
         tu.draw_centered(c.da, cx, y0 + 270, "CITRUS", tu.font("futura_bold", 56), (255, 216, 58, 255), letter_spacing=6.0)
         tu.draw_centered(c.da, cx, y0 + 368, "SPARKLING YUZU & MEYER LEMON", tu.font("avenir_bold", 20), (255, 248, 224, 255), letter_spacing=2.0)
         tu.draw_centered(c.da, cx, y0 + 402, "REAL PRESSED JUICE  •  CANE SUGAR", tu.font("avenir_demi", 16), (186, 238, 242, 255), letter_spacing=1.6)
@@ -539,7 +539,7 @@ def gen_soda_can(sku: str) -> dict[str, Path]:
         seed = 31
 
     elif sku == "soda-can-cola":
-        # MISSION COLA — Vintage SF crimson & warm cream small-batch cane sugar cola
+        # ARLOWE COLA — Vintage SF crimson & warm cream small-batch cane sugar cola
         crimson = (164, 22, 30, 255)
         deep_red = (108, 12, 18, 255)
         cream = (248, 239, 218, 255)
@@ -568,7 +568,7 @@ def gen_soda_can(sku: str) -> dict[str, Path]:
         c.dm.rounded_rectangle([cx - 204, y0 + 78, cx + 204, y0 + 388], radius=34, outline=212, width=6)
         c.da.rounded_rectangle([cx - 190, y0 + 92, cx + 190, y0 + 374], radius=26, fill=crimson, outline=cream, width=3)
         tu.draw_centered(c.da, cx, y0 + 108, "SMALL BATCH  •  EST. 2014", tu.font("avenir_bold", 16), gold, letter_spacing=3.0)
-        tu.draw_centered(c.da, cx, y0 + 142, "MISSION", tu.font("bodoni_bold", 70), cream, letter_spacing=4.0)
+        tu.draw_centered(c.da, cx, y0 + 142, "ARLOWE", tu.font("bodoni_bold", 70), cream, letter_spacing=4.0)
         # Retro cream banner for COLA
         c.da.rounded_rectangle([cx - 142, y0 + 224, cx + 142, y0 + 294], radius=12, fill=cream)
         tu.draw_centered(c.da, cx, y0 + 229, "COLA", tu.font("futura_bold", 54), deep_red, letter_spacing=10.0)
@@ -690,7 +690,7 @@ def gen_soda_can(sku: str) -> dict[str, Path]:
 
 
 # ==============================================================================
-# 4. milk-jug-halfgal ("POINT REYES DAIRY — Organic Whole Milk")
+# 4. milk-jug-halfgal ("ELDERWICK DAIRY — Organic Whole Milk")
 # ==============================================================================
 
 def gen_milk_jug() -> dict[str, Path]:
@@ -752,7 +752,7 @@ def gen_milk_jug() -> dict[str, Path]:
     # Barn-red top heritage banner
     c.da.rounded_rectangle([fx0 + 8, fy0 + 8, fx1 - 8, fy0 + 96], radius=16, fill=barn_red)
     tu.draw_centered(c.da, fcx, fy0 + 18, "CERTIFIED ORGANIC  •  PASTURE RAISED", tu.font("avenir_bold", 15), (255, 232, 198, 255), letter_spacing=1.6)
-    tu.draw_centered(c.da, fcx, fy0 + 44, "POINT REYES", tu.font("bodoni_bold", 42), (255, 252, 244, 255), letter_spacing=2.6)
+    tu.draw_centered(c.da, fcx, fy0 + 44, "ELDERWICK", tu.font("bodoni_bold", 42), (255, 252, 244, 255), letter_spacing=2.6)
     # Navy sub-banner
     c.da.rectangle([fx0 + 18, fy0 + 102, fx1 - 18, fy0 + 140], fill=navy)
     tu.draw_centered(c.da, fcx, fy0 + 108, "DAIRY CREAMERY", tu.font("avenir_bold", 22), cream, letter_spacing=4.2)
@@ -766,7 +766,7 @@ def gen_milk_jug() -> dict[str, Path]:
     # Rolling green coastal hills clipped inside scene
     sd_art.pieslice([-40, 48, 270, ph_art + 110], 180, 360, fill=(92, 152, 76, 255))
     sd_art.pieslice([130, 38, pw_art + 60, ph_art + 120], 180, 360, fill=pasture)
-    # Classic little red Point Reyes barn + silo on hill
+    # Classic little red dairy barn + silo on hill
     bx, by = pw_art * 0.5 - 10, 82
     sd_art.polygon([(bx - 28, by), (bx - 28, by - 22), (bx - 16, by - 38), (bx, by - 44), (bx + 16, by - 38), (bx + 28, by - 22), (bx + 28, by)], fill=barn_red, outline=(255, 250, 242, 255))
     sd_art.rectangle([bx - 8, by - 16, bx + 8, by], fill=(255, 250, 242, 255))
@@ -794,7 +794,7 @@ def gen_milk_jug() -> dict[str, Path]:
     bcx = (bx0 + bx1) * 0.5
     c.fill_pbr((bx0 - 12, by0 - 12, bx1 + 12, by1 + 12), albedo=cream, ao=255, rough=116, metal=0)
     c.da.rounded_rectangle([bx0, by0, bx1, by1], radius=22, fill=cream, outline=navy, width=6)
-    tu.draw_centered(c.da, bcx, by0 + 18, "POINT REYES DAIRY  •  ORGANIC WHOLE MILK", tu.font("avenir_bold", 15), barn_red, letter_spacing=1.2)
+    tu.draw_centered(c.da, bcx, by0 + 18, "ELDERWICK DAIRY  •  ORGANIC WHOLE MILK", tu.font("avenir_bold", 15), barn_red, letter_spacing=1.2)
     tu.draw_nutrition_facts(
         c.da, x0=bx0 + 18, y0=by0 + 46, w=214, h=288,
         serving="1 Cup (240 mL)", calories="150",
@@ -814,7 +814,7 @@ def gen_milk_jug() -> dict[str, Path]:
     # Right side of back label: Ingredients & farm info
     ix = bx0 + 244
     c.da.text((ix, by0 + 54), "INGREDIENTS:", font=tu.font("avenir_bold", 13), fill=navy)
-    for k, ln in enumerate(["Organic Grade A", "Pasture-Raised", "Milk, Vitamin D3.", "", "CONTAINS: MILK", "", "Family farmed", "on the Point", "Reyes coast", "since 1962."]):
+    for k, ln in enumerate(["Organic Grade A", "Pasture-Raised", "Milk, Vitamin D3.", "", "CONTAINS: MILK", "", "Family farmed", "on the Marin", "coast hills", "since 1962."]):
         c.da.text((ix, by0 + 78 + k * 21), ln, font=tu.font("avenir_med", 13), fill=(46, 52, 62, 255))
     tu.draw_barcode(c.da, x0=bx0 + 112, y0=by0 + 350, w=226, h=110, code="0 76524 01890 8", bg=(255, 255, 255, 255))
 
@@ -838,7 +838,7 @@ def gen_milk_jug() -> dict[str, Path]:
 
 
 # ==============================================================================
-# 5. oat-carton-original ("FOG CITY OAT") & oj-carton-fresh ("VALENCIA GROVE")
+# 5. oat-carton-original ("MISTLINE OAT") & oj-carton-fresh ("VALENCIA GROVE")
 # ==============================================================================
 
 def gen_carton(sku: str) -> dict[str, Path]:
@@ -893,20 +893,20 @@ def gen_carton(sku: str) -> dict[str, Path]:
             c.dao.line([(px, gr[3]), (px + pw * 0.5, gr[1]), (px + pw, gr[3])], fill=195, width=5)
     # Front gable slope callout positioned cleanly below the twist spout cap!
     tu.draw_centered(c.da, 128, gr[3] - 28, "SHAKE WELL  •  KEEP COLD" if is_oat else "100% PURE SQUEEZED", tu.font("avenir_bold", 13), (248, 244, 232, 255), letter_spacing=1.2)
-    tu.draw_centered(c.da, 640, gr[1] + 54, "FOG CITY OAT" if is_oat else "VALENCIA GROVE", tu.font("avenir_bold", 22), (248, 244, 232, 255), letter_spacing=2.0)
+    tu.draw_centered(c.da, 640, gr[1] + 54, "MISTLINE OAT" if is_oat else "VALENCIA GROVE", tu.font("avenir_bold", 22), (248, 244, 232, 255), letter_spacing=2.0)
 
     # --- 4 Vertical Side Panels [0..1, 0.21..0.83] ---
     c.fill_pbr((0, sy0, W, sy1 + 14), albedo=bg_main, ao=255, rough=102, metal=0)
 
     if is_oat:
-        # Panel 0 (FRONT -Z, x in [0..256]): FOG CITY OAT
+        # Panel 0 (FRONT -Z, x in [0..256]): MISTLINE OAT
         fcx = 128
         tu.draw_vertical_gradient(c.albedo, (0, sy0, 256, sy1), (242, 235, 220), (226, 214, 192))
         c.da.rectangle([0, sy0, 256, sy0 + 78], fill=accent1)
         tu.draw_centered(c.da, fcx, sy0 + 18, "SAN FRANCISCO ROASTERS'", tu.font("avenir_bold", 13), (196, 222, 242, 255), letter_spacing=1.6)
         tu.draw_centered(c.da, fcx, sy0 + 40, "BARISTA BLEND", tu.font("futura_bold", 22), (252, 248, 238, 255), letter_spacing=2.6)
 
-        # Minimalist Golden Gate fog & oat stalk emblem
+        # Minimalist fog & oat stalk emblem
         c.da.ellipse([fcx - 74, sy0 + 98, fcx + 74, sy0 + 246], fill=accent1, outline=accent2, width=4)
         # Stylized fog layers & bridge towers
         c.da.rectangle([fcx - 34, sy0 + 128, fcx - 26, sy0 + 210], fill=(214, 92, 68, 255))
@@ -920,7 +920,7 @@ def gen_carton(sku: str) -> dict[str, Path]:
             c.da.ellipse([fcx - 10, sy0 + 128 + oy, fcx - 1, sy0 + 139 + oy], fill=(238, 198, 108, 255))
             c.da.ellipse([fcx + 1, sy0 + 128 + oy, fcx + 10, sy0 + 139 + oy], fill=(238, 198, 108, 255))
 
-        tu.draw_centered(c.da, fcx, sy0 + 266, "FOG CITY", tu.font("futura_bold", 42), dark_ink, letter_spacing=2.4)
+        tu.draw_centered(c.da, fcx, sy0 + 266, "MISTLINE", tu.font("futura_bold", 42), dark_ink, letter_spacing=2.4)
         tu.draw_centered(c.da, fcx, sy0 + 318, "OAT", tu.font("futura_bold", 64), accent1, letter_spacing=8.0)
         c.da.rounded_rectangle([32, sy0 + 402, 224, sy0 + 444], radius=14, fill=accent2)
         tu.draw_centered(c.da, fcx, sy0 + 412, "ORIGINAL  •  CREAMY", tu.font("avenir_bold", 17), (255, 252, 244, 255), letter_spacing=1.4)
@@ -985,7 +985,7 @@ def gen_carton(sku: str) -> dict[str, Path]:
             col = (242, 206, 134, 255) if idx == 3 else (246, 242, 232, 255)
             tu.draw_centered(c.da, lcx, sy0 + 76 + idx * 78, word, tu.font("din_cond", 56), col, letter_spacing=2.0)
         c.da.line([(816, sy0 + 412), (976, sy0 + 412)], fill=accent2, width=4)
-        tu.draw_centered(c.da, lcx, sy0 + 438, "FOG CITY OAT CO.", tu.font("avenir_bold", 18), (246, 242, 232, 255), letter_spacing=2.2)
+        tu.draw_centered(c.da, lcx, sy0 + 438, "MISTLINE OAT CO.", tu.font("avenir_bold", 18), (246, 242, 232, 255), letter_spacing=2.2)
         tu.draw_centered(c.da, lcx, sy0 + 468, "SAN FRANCISCO, CA", tu.font("avenir_med", 15), (196, 222, 240, 255), letter_spacing=1.8)
         tu.draw_recycle_badge(c.da, cx=lcx, cy=sy0 + 542, r=24, fg=(242, 206, 134, 255), code_num="", subtitle="CARTON")
 
@@ -1099,7 +1099,7 @@ def gen_carton(sku: str) -> dict[str, Path]:
 
 
 # ==============================================================================
-# 6. kombucha-480ml ("GOLDEN GATE BREW — Ginger Hibiscus")
+# 6. kombucha-480ml ("SALTFERN BREW — Ginger Hibiscus")
 # ==============================================================================
 
 def gen_kombucha() -> dict[str, Path]:
@@ -1142,7 +1142,7 @@ def gen_kombucha() -> dict[str, Path]:
     c.da.line([(cx, hcy), (cx + 16, hcy - 22)], fill=turmeric, width=3)
     c.da.ellipse([cx + 12, hcy - 28, cx + 22, hcy - 18], fill=(244, 198, 68, 255))
 
-    tu.draw_centered(c.da, cx, y0 + 162, "GOLDEN GATE BREW", tu.font("optima_bold", 31), espresso, letter_spacing=1.4)
+    tu.draw_centered(c.da, cx, y0 + 162, "SALTFERN BREW", tu.font("optima_bold", 31), espresso, letter_spacing=1.4)
     tu.draw_centered(c.da, cx, y0 + 208, "RAW ORGANIC KOMBUCHA", tu.font("avenir_bold", 17), sage, letter_spacing=3.0)
     # Hibiscus flavor banner
     c.da.rounded_rectangle([cx - 156, y0 + 238, cx + 156, y0 + 292], radius=10, fill=hibiscus)
@@ -1198,7 +1198,7 @@ def gen_kombucha() -> dict[str, Path]:
     tcx, tcy = (ct[0] + ct[2]) * 0.5, (ct[1] + ct[3]) * 0.5
     tr = (ct[2] - ct[0]) * 0.45
     c.da.ellipse([tcx - tr * 0.85, tcy - tr * 0.85, tcx + tr * 0.85, tcy + tr * 0.85], outline=turmeric, width=4)
-    tu.draw_centered(c.da, tcx, tcy - 18, "GG", tu.font("optima_bold", 38), turmeric)
+    tu.draw_centered(c.da, tcx, tcy - 18, "SB", tu.font("optima_bold", 38), turmeric)
     tu.draw_centered(c.da, tcx, tcy + 26, "RAW BREW", tu.font("avenir_bold", 14), (218, 198, 154, 255), letter_spacing=1.5)
 
     # --- Chilled Amber Glass Condensation Patch [0.35..0.98, 0.71..0.98] ---
@@ -1215,7 +1215,7 @@ def gen_kombucha() -> dict[str, Path]:
 
 
 # ==============================================================================
-# 7. yogurt-cup ("SONOMA CREAMERY — Strained Greek Yogurt — Honey Vanilla")
+# 7. yogurt-cup ("ELDERWICK DAIRY — Strained Greek Yogurt — Honey Vanilla")
 # ==============================================================================
 
 def gen_yogurt_cup() -> dict[str, Path]:
@@ -1247,7 +1247,7 @@ def gen_yogurt_cup() -> dict[str, Path]:
 
     # Front Hero Design at u = 0.50 (cx = 512)
     cx = 512
-    tu.draw_centered(c.da, cx, y0 + 18, "SONOMA CREAMERY", tu.font("optima_bold", 34), (255, 253, 248, 255), letter_spacing=3.4)
+    tu.draw_centered(c.da, cx, y0 + 18, "ELDERWICK DAIRY", tu.font("optima_bold", 34), (255, 253, 248, 255), letter_spacing=3.4)
     tu.draw_centered(c.da, cx, y0 + 62, "STRAINED GREEK YOGURT", tu.font("avenir_bold", 21), (255, 224, 128, 255), letter_spacing=3.0)
 
     # Golden honeycomb hexagon motif neatly clear on left/right of front flavor title
@@ -1312,7 +1312,7 @@ def gen_yogurt_cup() -> dict[str, Path]:
     r_mid = fr * 0.62
     c.da.ellipse([fcx - r_mid, fcy - r_mid, fcx + r_mid, fcy + r_mid], fill=cream, outline=honey, width=5)
     c.dm.ellipse([fcx - r_mid, fcy - r_mid, fcx + r_mid, fcy + r_mid], fill=28, outline=208, width=5)
-    tu.draw_centered(c.da, fcx, fcy - 102, "SONOMA CREAMERY", tu.font("optima_bold", 20), deep_blue, letter_spacing=1.6)
+    tu.draw_centered(c.da, fcx, fcy - 102, "ELDERWICK DAIRY", tu.font("optima_bold", 20), deep_blue, letter_spacing=1.6)
     c.da.line([(fcx - 98, fcy - 70), (fcx + 98, fcy - 70)], fill=honey, width=4)
     tu.draw_centered(c.da, fcx, fcy - 54, "GREEK", tu.font("futura_bold", 48), cobalt, letter_spacing=4.5)
     tu.draw_centered(c.da, fcx, fcy + 4, "YOGURT", tu.font("futura_bold", 34), deep_blue, letter_spacing=5.5)

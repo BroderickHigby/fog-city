@@ -317,9 +317,9 @@ def render_macro_34_sheet(out_png: Path) -> None:
 
 def render_target04_shelf_qa(out_png: Path) -> None:
     """Render a 3-tier under-shelf-LED dry-goods shelf layout matching target-04-dry-goods.jpg:
-      - Top shelf: snug rows of Noe Valley Roasters & Fog City Espresso coffee bags
+      - Top shelf: snug rows of Kilnwork Roasters & Lampwick Espresso coffee bags
       - Mid shelf: snug rows of Telegraph Hill Marinara & Sweet Basil Pesto glass jars
-      - Bot shelf: snug rows of North Beach Rigatoni & Spaghetti pasta cartons
+      - Bot shelf: snug rows of Campo Lungo Rigatoni & Spaghetti pasta cartons
     """
     _setup_studio_scene(2200, 1300)
     # Warm ivory pegboard-tone backdrop matching target-04

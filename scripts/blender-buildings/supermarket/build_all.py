@@ -827,7 +827,7 @@ def stock_bay_market_placements(
             False,
         ),
         # Bay 6 (x=12.75 — HERO CENTER-AISLE WATER & SPARKLING MACRO BAY!): 2-row depth!
-        # Left door: Marin Spring 500ml PET across Tiers 1-3; Right door: Sonoma Fizz emerald glass across Tiers 1-3!
+        # Left door: Ostrel Spring 500ml PET across Tiers 1-3; Right door: Verell Fizz emerald glass across Tiers 1-3!
         (
             [
                 [("sparkling-glass-750ml", 1)],
@@ -907,7 +907,7 @@ def stock_bay_market_placements(
                     or (is_center_sightline and ti == 2)
                     or (lead_sku in ("oat-carton-original", "oj-carton-fresh") and ti == 2)
                 )
-                # Snug shoulder-to-shoulder facing in hero bays (8 mm -> 8-9 water / 7 Sonoma Fizz per door!)
+                # Snug shoulder-to-shoulder facing in hero bays (8 mm -> 8-9 water / 7 Verell Fizz per door!)
                 if hero_bay:
                     gap = 0.008
                     miss = 0.0
@@ -1038,7 +1038,7 @@ def stock_bay_market_placements(
                 ]
 
         if aisle_i == 2:
-            # Aisle 3: Coffee, Kettle Chips & Artisan Dry Goods
+            # Aisle 3: Coffee, Kettle-Cooked Chips & Artisan Dry Goods
             if world_side < 0:
                 if bay_i == 0:
                     return [
@@ -1245,7 +1245,7 @@ def stock_bay_market_placements(
             [("olive-oil-bottle", 0.5), ("coffee-fog-city", 0.5)],
             [("coffee-pacific", 0.5), ("olive-oil-bottle", 0.5)],
         ],
-        # Front 3 (x=13.7, right on main entrance concourse!): Sparkling Water & Kettle Chips Feature!
+        # Front 3 (x=13.7, right on main entrance concourse!): Sparkling Water & Kettle-Cooked Chips Feature!
         [
             [("sparkling-glass-750ml", 0.5), ("water-bottle-500ml", 0.5)],
             [("chips-sea-salt", 0.5), ("chips-tortilla", 0.5)],

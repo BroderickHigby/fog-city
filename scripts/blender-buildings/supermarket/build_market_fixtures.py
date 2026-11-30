@@ -469,20 +469,20 @@ f_sub_it = load_font(REG, 28)
 
 price_rows = [
     [
-        ("Noe Valley Roasters", "Whole Bean 12 oz", "$18.99"),
-        ("Fog City Espresso",   "Dark Roast 12 oz", "$19.50"),
+        ("Kilnwork Roasters",   "Whole Bean 12 oz", "$18.99"),
+        ("Lampwick Espresso",   "Dark Roast 12 oz", "$19.50"),
     ],
     [
-        ("Telegraph Marinara",  "Heirloom Tomato 24 oz", "$12.50"),
-        ("Telegraph Pesto",     "Genovese Basil 8 oz",   "$12.50"),
+        ("Corvetto Marinara",   "Heirloom Tomato 24 oz", "$12.50"),
+        ("Corvetto Pesto",      "Genovese Basil 8 oz",   "$12.50"),
     ],
     [
-        ("North Beach Pasta",   "Bronze-Die Rigatoni", "$9.99"),
-        ("North Beach Pasta",   "Organic Spaghetti",   "$9.99"),
+        ("Campo Lungo Pasta",   "Bronze-Die Rigatoni", "$9.99"),
+        ("Campo Lungo Pasta",   "Organic Spaghetti",   "$9.99"),
     ],
     [
-        ("Napa Olive Oil",      "Cold-Pressed 500 ml", "$16.99"),
-        ("Presidio Granola",    "Honey Almond 16 oz",  "$6.49"),
+        ("Oakrest Olive Oil",   "Cold-Pressed 500 ml", "$16.99"),
+        ("Halloren Granola",    "Honey Almond 16 oz",  "$6.49"),
     ],
 ]
 
@@ -586,10 +586,10 @@ mtl_c = Image.new("L", (S, S), 215)
 dac, dhc, daoc, drc, dmc = [ImageDraw.Draw(im) for im in (alb_c, hgt_c, ao_c, rgh_c, mtl_c)]
 
 cooler_rows = [
-    [("MARIN SPRING 500ML", "$2.59"), ("SONOMA FIZZ 750ML", "$4.99")],
-    [("MARIN SPRING 500ML", "$2.59"), ("SONOMA FIZZ RESERVE", "$5.99")],
-    [("POINT REYES MILK", "$5.49"), ("FOG CITY OAT MILK", "$4.29")],
-    [("SF KOMBUCHA 480ML", "$3.99"), ("PACIFIC CITRUS SODA", "$2.29")],
+    [("OSTREL SPRING 500ML", "$2.59"), ("VERELL FIZZ 750ML", "$4.99")],
+    [("OSTREL SPRING 500ML", "$2.59"), ("VERELL FIZZ RESERVE", "$5.99")],
+    [("ELDERWICK MILK", "$5.49"), ("MISTLINE OAT MILK", "$4.29")],
+    [("SF KOMBUCHA 480ML", "$3.99"), ("TIDELARK SODA", "$2.29")],
 ]
 CC_PHY, CC_H = 540, 212
 CC_TEX = 160
@@ -664,14 +664,14 @@ da.text((494, 146), "PRICE", font=f_sub, fill=(92, 104, 98, 255))
 da.line([(46, 186), (602, 186)], fill=(208, 214, 210, 255), width=2)
 
 items = [
-    ("MARIN SPRING 500ML", "$1.99"),
+    ("OSTREL SPRING 500ML", "$1.99"),
     ("HONEYCRISP 1.5 LB",  "$4.48"),
-    ("PRESIDIO GRANOLA",   "$5.99"),
+    ("HALLOREN GRANOLA",   "$5.99"),
     ("SF SOURDOUGH BOULE", "$6.50"),
-    ("NAPA OLIVE OIL",    "$14.99"),
-    ("PT REYES WHOLE MILK","$5.49"),
-    ("MISSION COLA 355ML", "$2.29"),
-    ("KETTLE SEA SALT",    "$3.99"),
+    ("OAKREST OLIVE OIL", "$14.99"),
+    ("ELDERWICK MILK",     "$5.49"),
+    ("ARLOWE COLA 355ML",  "$2.29"),
+    ("DUNEMILL SEA SALT",  "$3.99"),
 ]
 iy = 208
 for idx_i, (nm, pr) in enumerate(items):
@@ -736,16 +736,16 @@ boards = [
         ("BERRY DANISH",       "$4.95"),
     ]),
     ("DELI & SANDWICHES", [
-        ("NORTH BEACH ITALIAN","$12.95"),
+        ("CLASSIC ITALIAN",    "$12.95"),
         ("TURKEY AVOCADO",     "$11.95"),
         ("CAPRESE PANINI",     "$10.95"),
         ("ROAST BEEF & BRIE",  "$13.50"),
     ]),
     ("FARMSTEAD CHEESE", [
-        ("POINT REYES BLUE",   "$18/LB"),
-        ("AGED SONOMA CHEDDAR","$16/LB"),
+        ("FARMSTEAD BLUE",     "$18/LB"),
+        ("AGED WHITE CHEDDAR", "$16/LB"),
         ("TRIPLE CREME BRIE",  "$19/LB"),
-        ("PROSCIUTTO DI PARMA","$24/LB"),
+        ("SLICED PROSCIUTTO",  "$24/LB"),
     ]),
 ]
 bh = S // 3  # ~341 px per board
@@ -1686,7 +1686,7 @@ def build_cooler_bay(tex: dict[str, Any], out_dir: Path, blend_dir: Path | None 
 
     # 2. Insulated cabinet shell: DEEP SATIN MATTE CHARCOAL `#1A1D21` (`cooler_charcoal`)
     #    bottom deck (`y_top = 0.240`), rear evaporator baffle, and interior side walls (`target-03`!)
-    #    so clear PET water bottles & emerald gold-foil Sonoma Fizz pop with dazzling contrast!
+    #    so clear PET water bottles & emerald gold-foil Verell Fizz pop with dazzling contrast!
     col.box("charcoal_steel", -hx, 0.200, z_back, hx, h_tot, z_back + 0.050)
     col.box("charcoal_steel", -hx, 0.200, z_back, -hx + 0.044, h_tot, z_front, bevel=0.004)
     col.box("charcoal_steel", hx - 0.044, 0.200, z_back, hx, h_tot, z_front, bevel=0.004)

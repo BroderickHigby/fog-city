@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """High-DPI (1024x1024 -> 512x512 LANCZOS) PBR texture generators for:
   5. Specialty Coffee Bags (3 SKUs):
-       - coffee-mission  ("NOE VALLEY ROASTERS" — Mission Espresso)
-       - coffee-fog-city ("FOG CITY ESPRESSO"   — Velvet House Roast)
+       - coffee-mission  ("KILNWORK ROASTERS" — Cinder Espresso)
+       - coffee-fog-city ("LAMPWICK ESPRESSO"   — Velvet House Roast)
        - coffee-pacific  ("PACIFIC COAST BLEND" — Coastal Single Origin)
   7. Pillow Foil Snack Chip Bags (2 SKUs):
-       - chips-sea-salt  ("HALF MOON BAY KETTLE CHIPS")
-       - chips-tortilla  ("MISSION STONE-GROUND TORTILLA CHIPS")
+       - chips-sea-salt  ("DUNEMILL KETTLE-COOKED CHIPS")
+       - chips-tortilla  ("DUNEMILL STONE-GROUND TORTILLA CHIPS")
 """
 
 from __future__ import annotations
@@ -27,9 +27,9 @@ import tex_common as tc
 
 COFFEE_CONFIGS: dict[str, dict[str, Any]] = {
     "coffee-mission": {
-        "brand_1": "NOE VALLEY",
+        "brand_1": "KILNWORK",
         "brand_2": "ROASTERS",
-        "blend": "MISSION ESPRESSO",
+        "blend": "CINDER ESPRESSO",
         "roast": "DARK ROAST • WHOLE BEAN",
         "roast_level": 5,
         "notes": "DARK CHOCOLATE • CARAMEL • ROASTED ALMOND",
@@ -57,9 +57,9 @@ COFFEE_CONFIGS: dict[str, dict[str, Any]] = {
         "seed": 1101,
     },
     "coffee-fog-city": {
-        "brand_1": "FOG CITY",
+        "brand_1": "LAMPWICK",
         "brand_2": "ESPRESSO",
-        "blend": "GOLDEN GATE VELVET",
+        "blend": "VELVET HOUSE ROAST",
         "roast": "MEDIUM-DARK • WHOLE BEAN",
         "roast_level": 4,
         "notes": "VELVET COCOA • TOASTED HAZELNUT • BROWN SUGAR",
@@ -287,7 +287,7 @@ def generate_coffee_textures(sku: str) -> dict[str, dict[str, Any]]:
         dao.line((gcx, gy0, gcx, gy1), fill=152, width=12)
         da.rectangle((gx0 + 10, gy0 + 120, gx1 - 10, gy0 + 168), fill=cfg["accent"] + (255,))
         tc.draw_text_centered(da, gcx, gy0 + 144, title, tc.fit_font("din_cond", title, gx1 - gx0 - 24, 18), cfg["accent_text"] + (255,))
-        lines = ["SMALL BATCH", "100% ARABICA", "FAIR TRADE", "CERTIFIED", "SF BAY AREA"] if key == "right_gusset" else ["POUR OVER", "ESPRESSO", "FRENCH PRESS", "DRIP BREW", "WHOLE BEAN"]
+        lines = ["SMALL BATCH", "100% ARABICA", "SHADE", "GROWN", "SF BAY AREA"] if key == "right_gusset" else ["POUR OVER", "ESPRESSO", "FRENCH PRESS", "DRIP BREW", "WHOLE BEAN"]
         for i, ln in enumerate(lines):
             tc.draw_text_centered(da, gcx, gy0 + 230 + i * 54, ln, tc.fit_font("avenir_bold", ln, gx1 - gx0 - 20, 14), cfg["text_body"] + (255,))
 
@@ -355,8 +355,8 @@ def generate_coffee_textures(sku: str) -> dict[str, dict[str, Any]]:
 SNACK_CONFIGS: dict[str, dict[str, Any]] = {
     "chips-sea-salt": {
         "kind": "kettle",
-        "brand_1": "HALF MOON BAY",
-        "brand_2": "KETTLE CHIPS",
+        "brand_1": "DUNEMILL",
+        "brand_2": "KETTLE-COOKED",
         "flavor": "PACIFIC SEA SALT",
         "sub": "SMALL-BATCH THICK CUT • GOLDEN POTATOES",
         "net_wt": "NET WT 8 OZ (227g)",
@@ -371,7 +371,7 @@ SNACK_CONFIGS: dict[str, dict[str, Any]] = {
     },
     "chips-tortilla": {
         "kind": "tortilla",
-        "brand_1": "MISSION",
+        "brand_1": "DUNEMILL",
         "brand_2": "TORTILLA CHIPS",
         "flavor": "STONE-GROUND CORN",
         "sub": "ORGANIC HEIRLOOM CORN • SEA SALT & LIME",

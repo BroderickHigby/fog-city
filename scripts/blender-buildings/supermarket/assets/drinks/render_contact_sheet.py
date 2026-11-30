@@ -459,7 +459,7 @@ def main() -> None:
     msh.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.26
     sh.data.materials.append(msh)
 
-    # Cooler center matte-black anodized mullion bar dividing Water (left = +X) from Sonoma Fizz (right = -X)
+    # Cooler center matte-black anodized mullion bar dividing Water (left = +X) from Verell Fizz (right = -X)
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.14, 0.22))
     mul = bpy.context.active_object
     mul.scale = (0.045, 0.04, 0.65)
@@ -489,13 +489,13 @@ def main() -> None:
         lo.location = Vector(loc)
         lo.rotation_euler = (Vector(tgt) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
 
-    # Left bay (+X): 2 rows of snugly shoulder-to-shoulder Marin Spring 500mL bottles
+    # Left bay (+X): 2 rows of snugly shoulder-to-shoulder Ostrel Spring 500mL bottles
     for r_idx, y_b in enumerate((0.04, -0.035)):
         for i in range(4):
             bx = 0.075 + i * 0.067
             import_sku("water-bottle-500ml", (bx, y_b, 0.0), yaw_deg=((i * 7 + r_idx * 5) % 5) - 2.0)
 
-    # Right bay (-X): 2 rows of snugly shoulder-to-shoulder Sonoma Fizz 750mL emerald bottles
+    # Right bay (-X): 2 rows of snugly shoulder-to-shoulder Verell Fizz 750mL emerald bottles
     for r_idx, y_b in enumerate((0.04, -0.048)):
         for i in range(3):
             bx = -0.085 - i * 0.084
