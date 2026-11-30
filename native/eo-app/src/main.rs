@@ -16,8 +16,6 @@ mod car_access;
 mod house;
 mod play;
 mod props; // props
-mod agents_bench;
-mod people_capture; // people
 mod bench;
 mod boats; // the moored boats' poses each frame (on the drawn sea, the physics near the player)
 mod yards; // the measured rear-yard fences' block of the props arena (`--yard-detail`)
@@ -198,6 +196,11 @@ pub struct Args {
     /// at full detail further out (eo-render `Tiers::with_car_detail`); 0 (the
     /// default) as before. Set by `quality::Switches::apply`.
     pub car_detail: u8,
+    /// The play look's process-wide switches (`--play`, or `--play-look` on
+    /// `--shots`, `--scene-cards`, `--clip`, `--bench`; play.rs
+    /// `play_look_defaults`), applied before the world loads; None without
+    /// them, the frame as before.
+    pub play_globals: Option<play::PlayGlobals>,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -224,12 +227,9 @@ pub struct PerfArgs {
     /// Blender models) only for what is in view (`--no-view-detail` for A/B;
     /// `--view-margin-deg`, `--view-predict-s`, `--view-hold-s`).
     pub view_detail: eo_render::view_detail::ViewDetailConfig,
-    /// the bench streams during every path's measured frames
-    /// (`--stream-all-paths`; by default only the streaming paths do).
-    pub stream_all_paths: bool,
-    /// today's arena sizes even with view detail on (`--full-arenas`;
-    /// with it on the arenas are sized from its measured peaks, models.rs `VD_*`).
-    pub full_arenas: bool,
+    /// a capture's or bench's settle pumps once a frame while it only waits on
+    /// worker threads (bench.rs `settle_p`; `--no-settle-pace`: every millisecond, as before).
+    pub settle_pace: bool,
 }
 
 /// the drive's camera moves at 60 km/h of wall time so the streamers
@@ -263,37 +263,38 @@ impl Default for PerfArgs {
             upload_ring: true,
             submit_pacing: true,
             view_detail: eo_render::view_detail::ViewDetailConfig::on(),
-            stream_all_paths: false,
-            full_arenas: false,
+            settle_pace: true,
         }
     }
 }
 
-fn apply_cove_look(args: &mut Args, raw: &[String]) {
-    let materials = raw.iter().any(|s| s == "--reef-materials") && !raw.iter().any(|s| s == "--no-reef-materials");
-    let reef = (materials || raw.iter().any(|s| s == "--rocky-reef")) && !raw.iter().any(|s| s == "--no-rocky-reef");
-    let coastal = (reef || raw.iter().any(|s| s == "--coastal-habitat"))
-        && !raw.iter().any(|s| matches!(s.as_str(), "--no-coastal-habitat" | "--no-ocean-reef" | "--no-ocean-life" | "--no-dive-detail"));
-    args.look.coastal_habitat = coastal;
-    args.look.reef_materials = reef && coastal && materials;
-    args.look.dive_daylight = coastal && raw.iter().any(|s| s == "--dive-daylight")
-        && !raw.iter().any(|s| matches!(s.as_str(), "--no-dive-daylight" | "--no-water-optics"));
-    args.look.reef_kelp = reef && coastal && !raw.iter().any(|s| s == "--no-reef-kelp");
-    args.look.reef_canopy_light = reef && coastal && !raw.iter().any(|s| matches!(s.as_str(), "--no-reef-canopy-light" | "--no-water-optics"));
-    args.look.reef_rocks = reef && coastal && !raw.iter().any(|s| s == "--no-reef-rocks");
-    args.look.dive_detail = (coastal || raw.iter().any(|s| s == "--dive-detail")) && !raw.iter().any(|s| s == "--no-dive-detail");
-    args.look.ocean_reef = (coastal || raw.iter().any(|s| s == "--ocean-reef")) && !raw.iter().any(|s| s == "--no-ocean-reef" || s == "--no-ocean-life");
-    args.look.ocean_life = (args.look.ocean_reef || raw.iter().any(|s| s == "--ocean-life"))
-        && !raw.iter().any(|s| s == "--no-ocean-life");
-    if args.look.ocean_life || args.look.dive_detail {
-        args.look.water_optics = !raw.iter().any(|s| s == "--no-water-optics");
-        args.look.dive_exposure = !raw.iter().any(|s| s == "--no-dive-exposure");
-    }
-    args.cove_pile_contact = args.cove_detail && !raw.iter().any(|s| s == "--no-cove-pile-contact");
-    if args.cove_detail {
+fn apply_cove_look(args: &mut Args, _raw: &[String]) {
+    if args.underwater_habitats {
+        args.look.ocean_life = true;
+        args.look.ocean_reef = true;
+        args.look.dive_detail = true;
+        args.look.coastal_habitat = true;
+        args.look.reef_materials = true;
+        args.look.dive_daylight = true;
+        args.look.reef_kelp = true;
+        args.look.reef_canopy_light = true;
+        args.look.reef_rocks = true;
+        args.cove_detail = true;
         args.look.cove_detail = true;
-        args.look.water_optics = !raw.iter().any(|s| s == "--no-water-optics");
-        args.look.dive_exposure = !raw.iter().any(|s| s == "--no-dive-exposure");
+        args.look.cove_canopy = true;
+        args.look.cove_sediment = true;
+        args.look.cove_daylight = true;
+        args.cove_pile_contact = true;
+        args.black_point_intertidal = true;
+        args.black_point_rockweed = true;
+        args.look.water_optics = true;
+        args.look.dive_exposure = true;
+        args.look.sky.cove_cumulus = args.look.sky.clouds;
+    } else if args.cove_detail {
+        args.cove_pile_contact = true;
+        args.look.cove_detail = true;
+        args.look.water_optics = true;
+        args.look.dive_exposure = true;
         args.look.sky.cove_cumulus = args.look.sky.clouds;
     }
 }
@@ -423,10 +424,17 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
+        play_globals: None, // `--play-look`, below
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
+    // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
+    let play_look = raw.iter().any(|s| s == "--play-look");
+    if play_look {
+        play::play_tier(&mut tier)?;
+    }
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
+    let (mut screen_gi, mut wet_surfaces, mut signals) = (None::<bool>, None::<bool>, None::<bool>);
     let mut it = raw.iter();
     while let Some(s) = it.next() {
         if let Some(n) = tier.take(s, it.as_slice().first().map(String::as_str))? {
@@ -459,6 +467,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 val()?;
             }
             "--msaa" => a.msaa = val()?.parse()?,
+            // (the vegetation programme) the leaf pipeline's debug path: 1-5 (props.rs `VegSwitches`)
+            "--leaf-diag" => a.props2.veg.leaf_diag = props::VegSwitches::parse_leaf_diag(&val()?)?,
             "--no-indirect-validation" => a.indirect_validation = false,
             "--no-indirect-count" => a.no_indirect_count = true,
             "--no-count-emulation" => a.no_count_emulation = true,
@@ -474,7 +484,39 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--multiply" => a.multiply = val()?.parse::<u32>()?.max(1),
             "--check-budget" => a.check_budget = true,
             "--budget-ms" => a.budget_ms = Some(val()?.parse()?),
-            "--beaver-house" => a.beaver_house = true,
+            "--beaver-house" => {
+                a.beaver_house = true;
+                if let Some(level) = it.as_slice().first().map(String::as_str) {
+                    match level {
+                        "basic" => {
+                            it.next();
+                        }
+                        "furnished" => {
+                            it.next();
+                            a.house_finishes = true;
+                            a.house_patina = true;
+                            a.house_furniture = true;
+                        }
+                        "photo" => {
+                            it.next();
+                            a.house_finishes = true;
+                            a.house_patina = true;
+                            a.house_furniture = true;
+                            a.house_photo = true;
+                        }
+                        "fitted" => {
+                            it.next();
+                            a.house_finishes = true;
+                            a.house_patina = true;
+                            a.house_furniture = true;
+                            a.house_photo = true;
+                            a.house_fitted_dining = true;
+                            a.house_fitted_finishes = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
             "--no-interior-lighting" => a.interior_lighting = false,
             "--house-finishes" => a.house_finishes = true,
             "--house-patina" => { a.house_finishes = true; a.house_patina = true; }
@@ -538,22 +580,21 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-house-photo-lod" => a.house_photo_lod = false,
             "--no-house-glazing" => a.house_glazing = false,
             "--no-house-finishes" => a.house_finishes = false,
-            "--no-beaver-house" => a.beaver_house = false,
+            "--no-beaver-house" => {
+                a.beaver_house = false;
+                a.house_finishes = false;
+                a.house_patina = false;
+                a.house_furniture = false;
+                a.house_photo = false;
+                a.house_fitted_dining = false;
+                a.house_fitted_finishes = false;
+            }
             "--no-models" => a.models = false,
             "--no-terrain-lod" => a.terrain_lod = false,
             "--no-kit" => a.kit = false,
-            "--slice1" => {
-                a.models = false;
-                a.terrain_lod = false;
-                a.kit = false;
-            }
-            "--slice2" => {
-                a.kit = false;
-                a.streets = false;
-            }
             "--no-pavement-repairs" => {}, // applied before the game or capture constructs its street world
             "--no-surveyed-junction" => {}, // read by StreetOptions::load
-            "--slice3" | "--no-streets" => a.streets = false,
+            "--no-streets" => a.streets = false,
             "--cache" => a.cache_dir = Some(val()?.into()),
             "--no-cache" => a.no_cache = true,
             "--stream-threads" => a.stream_threads = val()?.parse::<usize>()?.max(1),
@@ -580,41 +621,20 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-blender-camera" => a.look.blender_camera = false,
             "--no-shadows" => a.look.shadows = false,
             "--no-ao" => a.look.ao = false, // no occlusion + bounce pass
-            "--no-facade-age" => a.look.facade &= !eo_render::facade::RUN_AGE, // facade
-            "--no-facade-detail" => a.look.facade &= !eo_render::facade::RUN_DETAIL, // facade
             "--no-atlas2" => a.look.facade &= !eo_render::facade::RUN_ATLAS2, // facade
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
-            "--no-rooms" => a.look.facade &= !eo_render::facade::RUN_ROOMS, // no room behind kit glazing
-            "--no-room-frames" | "--no-room-dim" | "--no-room-blind-runs" | "--no-pane-transmittance" | "--no-room-lit-runs" | "--room-atlas" | "--no-room-atlas" => {} // read by eo_render::rooms (wgsl_constants, pane_tv_flags, RoomsGpu)
             "--no-lamp-spread" => {} // read by eo_render::sky::lamp_spread_enabled
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
-            "--no-area-paint" => {} // read by eo_render::weathering::area_paint
-            // the facades track: read by eo_render::facade::{glass_from_args, far_from_args, weather_from_args, canyon_from_args, far_relief_from_args, patina_from_args, window_depth_from_args} (models.rs: the shader features; kit.rs: the weather marks and the panes' depths; hlod_district.rs: the roof frames)
-            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--window-depth" | "--no-window-depth" => {}
-            // near kit buildings as their envelope box ("box"), or the box with the shader-only facade ("shader").
-            "--facade-test" => match val()?.as_str() {
-                "box" => eo_render::kit::FACADE_TEST.store(1, std::sync::atomic::Ordering::Relaxed),
-                "shader" => {
-                    eo_render::kit::FACADE_TEST.store(2, std::sync::atomic::Ordering::Relaxed);
-                    a.look.facade |= eo_render::facade::RUN_FACADE_TEST;
-                }
-                other => anyhow::bail!("--facade-test takes box or shader, not {other}"),
-            },
+            // test-locked & experimental facade switches (`--aaa-buildings` expands the rest via `eo_render::facade::set_play_defaults`)
+            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
+            "--drip-grime" | "--no-drip-grime" => {} // read by eo_render::facade::drip_grime_from_args
             "--no-agent-occlusion" => a.look.facade &= !eo_render::facade::RUN_AGENT_HZB, // agents not tested against the pyramid
             "--no-probe-defer" => a.look.facade &= !eo_render::facade::RUN_PROBE_DEFER, // a probe face on any frame
-            "--probe-yield" => a.look.facade |= eo_render::facade::RUN_PROBE_YIELD, // opt in
-            // (opt in) the sun's first bounce off the sunlit walls, gathered from the far sun map (needs --far-shadows)
-            "--sun-bounce" | "--no-sun-bounce" => a.look.sun_bounce = s == "--sun-bounce",
-            "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach", // (`--sun-bounce`) the gather out to a wide street's far front
-            // (opt in) the occlusion's multi-bounce at each surface's own albedo instead of 0.7
-            "--ao-albedo" | "--no-ao-albedo" => a.look.ao_albedo = s == "--ao-albedo",
-            // (opt in) the sun's penumbra: the cascades filtered over the sun's disc at the caster's distance
+            // canonical group 1: soft & distant shadows (`--soft-shadows` / `--no-soft-shadows`)
             "--soft-shadows" | "--no-soft-shadows" => a.look.soft_shadows = s == "--soft-shadows",
-            // (opt in) the screen-space indirect light: the occlusion pass's bitmask gather to 12 m, its history and filter
-            "--screen-gi" | "--no-screen-gi" => a.look.screen_gi = s == "--screen-gi",
-            "--occluder-light" | "--no-occluder-light" => a.look.occluder_light = s == "--occluder-light",
-            "--dome-env" | "--no-dome-env" => a.look.dome_env = s == "--dome-env",
-            "--dome-yield" | "--no-dome-yield" => a.look.dome_yield = s == "--dome-yield", // (`--dome-env`) the dome's colour yields to the physical daylight
+            // canonical group 2: indirect light & bounce (`--screen-gi` / `--no-screen-gi`, expanded after tier.apply)
+            "--screen-gi" | "--no-screen-gi" => screen_gi = Some(s == "--screen-gi"),
+            "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach",
             // weather (a preset or the shared schedule) and the stage switches.
             "--weather" => {
                 let v = val()?;
@@ -634,167 +654,135 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 }
             }
             "--no-sky" => a.look.sky = eo_render::sky::SkyOptions { weather: a.look.sky.weather, ..eo_render::sky::SkyOptions::off() },
-            "--no-clouds" => a.look.sky.clouds = false,
-            "--no-cloud-shadows" => a.look.sky.cloud_shadows = false,
-            "--cloud-depth-haze" => a.look.sky.cloud_depth_haze = true,
-            "--no-cloud-depth-haze" => a.look.sky.cloud_depth_haze = false,
-            "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
-            "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
-            "--weather-fx" => a.look.sky.weather_fx = true,
-            "--no-weather-fx" => a.look.sky.weather_fx = false,
-            "--wet-surfaces" => a.look.sky.wet_surfaces = true, // (the reflect track) every exposed surface takes the rain by its porosity, puddles, the water's whole environment
-            "--no-wet-surfaces" => a.look.sky.wet_surfaces = false,
-            "--screen-reflect" => a.look.sky.screen_reflect = true, // (the reflect track) the jittered, lobe-filtered trace, the frame's sky, glass
-            "--no-screen-reflect" => a.look.sky.screen_reflect = false,
-            "--probe-sky" => a.look.sky.probe_sky = true, // (the reflect track) the probe grid's sky as the frame draws it, its levels GGX-prefiltered
-            "--no-probe-sky" => a.look.sky.probe_sky = false,
-            "--wet-relief" => a.look.sky.wet_relief = true, // (the reflect track) water where the street's relief holds it, the film by the surface under it
-            "--no-wet-relief" => a.look.sky.wet_relief = false,
-            "--lamp-streaks" => a.look.sky.lamp_streaks = true, // (the reflect track) the cars' rear lamps streak on the wet street as lights of their own
-            "--no-lamp-streaks" => a.look.sky.lamp_streaks = false,
-            // the cars' materials and lamps (eo-render agents_draw.wgsl `ag_car_*`; off by default).
-            "--car-materials" => a.look.car_materials = 1,
-            "--no-car-materials" => a.look.car_materials = 0,
-            // the cars' occlusion of the street round them (eo-render agents_contact.wgsl; off by default).
-            "--car-contact" => a.look.car_contact = 1,
-            "--no-car-contact" => a.look.car_contact = 0,
-            // the cars' reflections of the street's brightest lights at any distance (agents_draw.wgsl `ag_car_far_lights`; off by default).
-            "--car-reflections" => a.look.car_reflections = 1,
-            "--no-car-reflections" => a.look.car_reflections = 0,
-            // the cars' lamps as a driver works them, their rear lamps lights of the street (agents_draw.wgsl `ag_lamp`, agents_lamps.wgsl; off by default).
-            "--car-lamps" => a.look.car_lamps = 1,
-            "--no-car-lamps" => a.look.car_lamps = 0,
-            // the cars in the wet: the wet street's mirror of the lights behind them cut by their bodies (agents_contact.wgsl `ag_ct_wet`; off by default).
-            "--car-wet" => a.look.car_wet = 1,
-            "--no-car-wet" => a.look.car_wet = 0,
-            // the cars' finish as the street wears it: flake and orange peel, road film, dust, faded lacquer, green-grey glass, rain beads (agents_draw.wgsl `ag_car_finish_*`; off by default).
-            "--car-finish" => a.look.car_finish = 1,
-            "--no-car-finish" => a.look.car_finish = 0,
-            // the capture cards' streets with their simulated traffic (agents.rs `warm_traffic`; off by default).
-            "--car-traffic" => crate::agents::set_warm_traffic(true),
-            "--no-car-traffic" => crate::agents::set_warm_traffic(false),
-            // the traffic by street class and hour: each lane round the focus at its class's density (eo-sim `TrafficDensity`; off by default).
-            "--car-density" => crate::agents::set_car_density(true),
-            "--no-car-density" => crate::agents::set_car_density(false),
-            // the cars' panels cooked taut (the paint's normals filtered) and their badges as pressed chrome emblems (eo-agents `filter_panel_normals`, agents_draw.wgsl `ag_car_badge`; off by default; needs --car-materials).
-            "--car-panels" => eo_render::agents::set_car_panels(true),
-            "--no-car-panels" => eo_render::agents::set_car_panels(false),
-            "--night-photometry" => a.look.sky.night_photometry = true,
-            "--no-night-photometry" => a.look.sky.night_photometry = false,
-            "--lamp-bounce" => a.look.sky.lamp_bounce = true,
-            "--no-lamp-bounce" => a.look.sky.lamp_bounce = false,
-            "--urban-sky" => a.look.sky.urban_sky = true,
-            "--no-urban-sky" => a.look.sky.urban_sky = false,
-            "--office-floors" => a.look.sky.office_floors = true,
-            "--no-office-floors" => a.look.sky.office_floors = false,
-            "--room-depth" => a.look.sky.room_depth = true,
-            "--no-room-depth" => a.look.sky.room_depth = false,
-            "--lamp-units" => a.look.sky.lamp_units = true,
-            "--no-lamp-units" => a.look.sky.lamp_units = false,
-            "--luminaires" => {
-                a.look.sky.luminaires = true;
-                a.props2.luminaires = true;
+            "--fair-cumulus" => a.look.sky.fair_cumulus = true,
+            "--no-fair-cumulus" => a.look.sky.fair_cumulus = false,
+            "--sky-ground-light" => a.look.sky.sky_ground_light = true,
+            "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
+            "--haze-medium" => a.look.sky.haze_medium = true,
+            "--no-haze-medium" => a.look.sky.haze_medium = false,
+            // canonical group 3: volumetric clouds (`--volumetric-clouds` / `--no-volumetric-clouds`)
+            "--volumetric-clouds" | "--no-volumetric-clouds" => {
+                let on = s == "--volumetric-clouds";
+                a.look.sky.volumetric_clouds = on;
+                a.look.sky.cloud_depth_haze = on;
+                if on {
+                    a.look.sky.clouds = true;
+                    a.look.sky.cloud_shadows = true;
+                }
             }
-            "--no-luminaires" => {
-                a.look.sky.luminaires = false;
-                a.props2.luminaires = false;
+            // capture-card simulated traffic warmup (agents.rs `warm_traffic`; off by default).
+            "--car-traffic" | "--no-car-traffic" => crate::agents::set_warm_traffic(s == "--car-traffic"),
+            // opt-in living-city traffic incidents and emergency services (both OFF by default so baseline holds 0 collisions).
+            "--traffic-incidents" | "--no-traffic-incidents" => crate::agents::set_traffic_incidents(s == "--traffic-incidents"),
+            "--traffic-emergencies" | "--no-traffic-emergencies" => crate::agents::set_traffic_emergencies(s == "--traffic-emergencies"),
+            // Phase 4A opt-in render switches (`--structure-weather`, `--car-signals`, `--injury-fx`/`--no-injury-fx`).
+            "--structure-weather" | "--no-structure-weather" => a.look.structure_weather = s == "--structure-weather",
+            "--car-signals" | "--no-car-signals" => a.look.car_signals = s == "--car-signals",
+            "--injury-fx" | "--no-injury-fx" => {
+                let on = s == "--injury-fx";
+                a.look.injury_fx = on;
+                crate::agents::set_injury_fx(on);
             }
-            "--rear-lamps" => a.look.sky.rear_lamps = true,
-            "--no-rear-lamps" => a.look.sky.rear_lamps = false,
-            "--signal-spill" => a.look.sky.signal_spill = true,
-            // (`--no-headlamp-stray`) the low beams' stray light high over the cut-off (FMVSS 108): before any pipeline
-            "--headlamp-stray" | "--no-headlamp-stray" => eo_render::sky::set_headlamp_stray(s == "--headlamp-stray"),
-            // (`--no-signal-chroma`) the lit lens's light on its visor held as the camera renders it: before any pipeline
-            "--signal-chroma" | "--no-signal-chroma" => eo_render::props::set_signal_chroma(s == "--signal-chroma"),
-            // (`--no-signal-unlit`) the unlit LED module's albedo refitted: before any pipeline
-            "--signal-unlit" | "--no-signal-unlit" => eo_render::props::set_signal_unlit(s == "--signal-unlit"),
-            // (`--no-signal-hold-all`, `--no-signal-unlit-look`) round 5's fits: before any pipeline
-            "--signal-hold-all" | "--no-signal-hold-all" => eo_render::props::set_signal_hold_all(s == "--signal-hold-all"),
-            "--signal-unlit-look" | "--no-signal-unlit-look" => eo_render::props::set_signal_unlit_look(s == "--signal-unlit-look"),
-            "--signal-bounce" | "--no-signal-bounce" => eo_render::props::set_signal_bounce(s == "--signal-bounce"),
-            "--no-signal-spill" => a.look.sky.signal_spill = false,
-            "--lit-rooms" => a.look.sky.lit_rooms = true,
-            "--no-lit-rooms" => a.look.sky.lit_rooms = false,
-            "--wire-light" => a.look.sky.wire_light = true,
-            "--no-wire-light" => a.look.sky.wire_light = false,
-            // the natural-detail shading (eo-render look::NATURE_*; off by default, compiled out while off).
-            "--foliage-light" => a.look.nature |= eo_render::look::NATURE_FOLIAGE,
-            "--no-foliage-light" => a.look.nature &= !eo_render::look::NATURE_FOLIAGE,
-            "--temporal-lod-fade" => a.look.nature |= eo_render::look::NATURE_LOD_FADE,
-            "--no-temporal-lod-fade" => a.look.nature &= !eo_render::look::NATURE_LOD_FADE,
-            "--turf" => a.look.nature |= eo_render::look::NATURE_TURF,
-            "--no-turf" => a.look.nature &= !eo_render::look::NATURE_TURF,
-            "--palm-detail" => a.look.nature |= eo_render::look::NATURE_PALM,
-            "--no-palm-detail" => {
-                a.look.nature &= !eo_render::look::NATURE_PALM;
+            // canonical group 4: weather FX & rain (`--weather-fx` / `--no-weather-fx`)
+            "--weather-fx" | "--no-weather-fx" => a.look.sky.weather_fx = s == "--weather-fx",
+            // canonical group 5: wet surfaces & reflections (`--wet-surfaces` / `--no-wet-surfaces`, expanded after tier.apply)
+            "--wet-surfaces" | "--no-wet-surfaces" => wet_surfaces = Some(s == "--wet-surfaces"),
+            // canonical group 23: vehicle detail & traffic finish (`--car-finish` / `--no-car-finish`)
+            "--car-finish" | "--no-car-finish" => {
+                let on = s == "--car-finish";
+                let v = u8::from(on);
+                a.look.car_materials = v;
+                a.look.car_contact = v;
+                a.look.car_reflections = v;
+                a.look.car_finish = v;
+                eo_render::agents::set_car_panels(on);
+                crate::agents::set_car_density(on);
+            }
+            // canonical group 26 (experimental, Apple Metal caution with --tunnels): dynamic car lamps & wet street reflection cut
+            "--car-lamps" | "--no-car-lamps" => {
+                a.look.car_lamps = u8::from(s == "--car-lamps");
+                if a.look.car_lamps > 0 {
+                    a.look.car_materials = 1;
+                }
+            }
+            "--car-wet" | "--no-car-wet" => {
+                a.look.car_wet = u8::from(s == "--car-wet");
+                if a.look.car_wet > 0 {
+                    a.look.car_materials = 1;
+                }
+            }
+            // canonical group 6: night photometry & windows (`--night-photometry` / `--no-night-photometry`)
+            "--night-photometry" | "--no-night-photometry" => {
+                let on = s == "--night-photometry";
+                a.look.sky.night_photometry = on;
+                a.look.sky.lamp_bounce = on;
+                a.look.sky.urban_sky = on;
+                a.look.sky.office_floors = on;
+                a.look.sky.room_depth = on;
+                a.look.sky.lamp_units = on;
+                a.look.sky.luminaires = on;
+                a.props2.luminaires = on;
+                a.look.sky.rear_lamps = on;
+                a.look.sky.lit_rooms = on;
+                a.look.sky.wire_light = on;
+                if signals.is_none() {
+                    a.look.sky.signal_spill = on;
+                }
+                eo_render::sky::set_headlamp_stray(on);
+            }
+            // canonical group 14: traffic signals & furniture (`--signals` / `--no-signals`)
+            "--signals" | "--no-signals" => {
+                let on = s == "--signals";
+                signals = Some(on);
+                a.props2.set_signals(on);
+                a.look.sky.signal_spill = on;
+                eo_render::props::set_signal_chroma(on);
+                eo_render::props::set_signal_unlit(on);
+                eo_render::props::set_signal_hold_all(on);
+                eo_render::props::set_signal_unlit_look(on);
+                eo_render::props::set_signal_bounce(on);
+            }
+            // canonical group 16: foliage, palms & hills (`--foliage-light` / `--no-foliage-light`)
+            "--foliage-light" => {
+                a.look.nature = eo_render::look::NATURE_ALL;
+                eo_landmarks::features::set_palm_detail(true);
+            }
+            "--no-foliage-light" => {
+                a.look.nature = 0;
                 eo_landmarks::features::set_palm_detail(false);
             }
-            "--hill-cover" => a.look.nature |= eo_render::look::NATURE_HILLS,
-            "--no-hill-cover" => a.look.nature &= !eo_render::look::NATURE_HILLS,
-            "--ground-cover" => a.look.nature |= eo_render::look::NATURE_COVER,
-            "--no-ground-cover" => a.look.nature &= !eo_render::look::NATURE_COVER,
-            "--bare-ground" => a.look.nature |= eo_render::look::NATURE_BARE,
-            "--no-bare-ground" => a.look.nature &= !eo_render::look::NATURE_BARE,
-            "--palm-variety" => a.look.nature |= eo_render::look::NATURE_PALM_VARIETY,
-            "--no-palm-variety" => a.look.nature &= !eo_render::look::NATURE_PALM_VARIETY,
-            "--crown-light" => a.look.nature |= eo_render::look::NATURE_CROWN,
-            "--no-crown-light" => a.look.nature &= !eo_render::look::NATURE_CROWN,
-            "--far-palms" => a.look.nature |= eo_render::look::NATURE_FAR_PALMS,
-            "--no-far-palms" => a.look.nature &= !eo_render::look::NATURE_FAR_PALMS,
-            "--prop-far-shadow" => a.look.nature |= eo_render::look::NATURE_PROP_FAR,
-            "--no-prop-far-shadow" => a.look.nature &= !eo_render::look::NATURE_PROP_FAR,
-            "--hill-relief" => a.look.nature |= eo_render::look::NATURE_HILL_RELIEF,
-            "--no-hill-relief" => a.look.nature &= !eo_render::look::NATURE_HILL_RELIEF,
-            "--leaf-shade" => a.look.nature |= eo_render::look::NATURE_LEAF_SHADE,
-            "--no-leaf-shade" => a.look.nature &= !eo_render::look::NATURE_LEAF_SHADE,
-            "--wet-foliage" => a.look.nature |= eo_render::look::NATURE_WET_FOLIAGE,
-            "--no-wet-foliage" => a.look.nature &= !eo_render::look::NATURE_WET_FOLIAGE,
-            "--lawn-albedo" => a.look.nature |= eo_render::look::NATURE_LAWN_ALBEDO,
-            "--no-lawn-albedo" => a.look.nature &= !eo_render::look::NATURE_LAWN_ALBEDO,
+            "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
+            "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
+            "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
+            "--lawn-tone" => a.look.nature |= eo_render::look::NATURE_LAWN_TONE,
+            "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
+            "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
+            "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
             "--no-fog" => a.look.sky.fog = false,
             "--no-shafts" => a.look.sky.shafts = false,
-            "--no-moon-stars" => a.look.sky.moon_stars = false,
-            "--no-lights" => a.look.sky.lights = false,
-            "--no-lamp-sprites" => a.look.sky.sprites = false,
-            "--no-wet" => a.look.sky.wet = false,
-            "--no-rain" => a.look.sky.rain = false,
             "--no-ssr" => a.look.sky.ssr = false,
-            "--no-taa" => a.look.sky.taa = false,
             "--no-bloom" => a.look.sky.bloom = false,
-            "--no-adaptation" => a.look.sky.adaptation = false,
-            // (camera track) the camera model under `--look cinematic` (eo-render cine_post.rs); off by default
-            "--cine-camera" => a.look.sky.cine_camera = true,
-            "--no-cine-camera" => a.look.sky.cine_camera = false,
-            // (camera track, round 2) the camera model's later features (each needs `--cine-camera`; off by default)
-            "--camera-tone" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_TONE,
-            "--no-camera-tone" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_TONE,
-            "--white-balance" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_WB,
-            "--no-white-balance" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_WB,
-            "--lens-halation" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HALATION,
-            "--no-lens-halation" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HALATION,
-            "--camera-sharpen" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_SHARPEN,
-            "--no-camera-sharpen" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_SHARPEN,
-            "--lens-flare" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_FLARE,
-            "--no-lens-flare" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_FLARE,
-            "--camera-resolve" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_RESOLVE,
-            "--no-camera-resolve" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_RESOLVE,
-            "--camera-print" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_PRINT,
-            "--no-camera-print" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_PRINT,
-            "--no-meter" => a.look.sky.meter = false, // the camera meter off (the hour's exposure curve alone)
-            "--no-atmosphere" => a.look.sky.atmosphere = false, // the JS analytic dome instead of the atmosphere tables
+            // canonical group 24: cinematic camera & photo mode (`--cine-camera` / `--no-cine-camera`)
+            "--cine-camera" | "--no-cine-camera" => {
+                let on = s == "--cine-camera";
+                a.look.sky.cine_camera = on;
+                a.look.sky.cam_bits = if on { eo_render::cine_post::CAM_BITS_ALL } else { 0 };
+            }
+            "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
+            "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
+            "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
+            "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
+            "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
             "--no-contact-shadows" => a.look.sky.contact = false,
-            // lighting: the physical daylight, the aerial-perspective volume, the filmic display, the EV100 meter
-            "--no-phys-sky" => a.look.sky.phys_sky = false,
-            "--no-ap-lut" => a.look.sky.ap_lut = false,
-            "--no-filmic" => a.look.sky.filmic = false,
-            "--no-ev100" => a.look.sky.ev100 = false,
-            "--no-sky-vis" => a.look.sky.sky_vis = false,
-            "--no-night-shaping" => a.look.sky.night_shaping = false,
-            "--sky-shots" => {} // bench/sky_shots.rs reads it
-            "--light-shots" => {} // bench/light_shots.rs reads it (the lighting reference cards)
-            "--structures-shots" => {} // bench/structures_shots.rs reads it (the grade-separated roads' capture card)
-            "--dusk-strip" => {} // bench/light_shots.rs reads it (the drawn hour across sunset and sunrise)
-            "--so-shots" => {} // so: bench/so_shots.rs reads it (the sky and ocean review cards)
+            // canonical group 7: physical atmosphere (`--phys-sky` / `--no-phys-sky`)
+            "--phys-sky" | "--no-phys-sky" => {
+                let on = s == "--phys-sky";
+                a.look.sky.phys_sky = on;
+                a.look.sky.ap_lut = on;
+                a.look.sky.atmosphere = on;
+                a.look.sky.sky_vis = on;
+            }
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
@@ -810,142 +798,72 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                     other => anyhow::bail!("unknown dive site {other}; choose bay, bay-surface, black-point or pacific"),
                 });
             }
-            "--ocean-life" | "--no-ocean-life" | "--ocean-reef" | "--no-ocean-reef"
-            | "--dive-detail" | "--no-dive-detail" | "--coastal-habitat" | "--no-coastal-habitat" | "--rocky-reef" | "--no-rocky-reef"
-            | "--reef-materials" | "--no-reef-materials" | "--dive-daylight" | "--no-dive-daylight" | "--no-reef-kelp" | "--no-reef-canopy-light" | "--no-reef-rocks" => {} // resolved after quality settings
-            "--water-optics" => a.look.water_optics = true,
-            "--cove-detail" => a.cove_detail = true,
-            "--cove-canopy" => { a.cove_detail = true; a.look.cove_canopy = true; }
-            "--no-cove-canopy" => a.look.cove_canopy = false,
-            "--cove-sediment" => { a.cove_detail = true; a.look.cove_sediment = true; }
-            "--no-cove-sediment" => a.look.cove_sediment = false,
-            "--cove-daylight" => { a.cove_detail = true; a.look.cove_daylight = true; }
-            "--no-cove-daylight" => a.look.cove_daylight = false,
-            "--cove-pile-contact" => a.cove_detail = true,
-            "--no-cove-pile-contact" => {} // applied after the dive-site defaults
-            "--black-point-intertidal" => { a.cove_detail = true; a.black_point_intertidal = true; }
-            "--no-black-point-intertidal" => a.black_point_intertidal = false,
-            "--black-point-rockweed" => { a.cove_detail = true; a.black_point_intertidal = true; a.black_point_rockweed = true; }
-            "--no-black-point-rockweed" => a.black_point_rockweed = false,
-            "--no-cove-detail" => a.cove_detail = false,
             "--floating-docks" => a.floating_docks = true,
             "--no-floating-docks" => a.floating_docks = false,
+            // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
-            "--no-water-optics" => a.look.water_optics = false,
-            "--dive-exposure" => a.look.dive_exposure = true,
-            "--no-dive-exposure" => a.look.dive_exposure = false,
             "--no-water" => a.look.water = false, // the flat sea quad, as before
-            "--no-water-instanced" => a.look.water_features &= !eo_render::water::FEAT_INSTANCED, // the water pass needs multi-draw-indirect-count again (without it, the flat sea)
-            "--no-water-brdf" => a.look.water_features &= !eo_render::water::FEAT_BRDF, // the earlier Fresnel, roughness and sun lobe
-            "--no-water-body" => a.look.water_features &= !eo_render::water::FEAT_BODY, // the earlier body colour
-            "--no-water-foam-cover" => a.look.water_features &= !eo_render::water::FEAT_FOAM, // the earlier whitecap cover and foam sampling
-            "--no-water-glint" => a.look.water_features &= !eo_render::water::FEAT_GLINT, // the earlier hashed sparkle and glare flashes
-            "--no-water-turbid" => a.look.water_features &= !eo_render::water::FEAT_TURBID, // the earlier three-wavelength body optics
-            "--no-water-shore" => a.look.water_features &= !eo_render::water::FEAT_SHORE, // the earlier waterline and wall collar
-            "--no-water-foam-lit" => a.look.water_features &= !eo_render::water::FEAT_FOAM_LIT, // the earlier whitecap shapes and foam light
-            "--no-water-ppr" => a.look.water_features &= !eo_render::water::FEAT_PPR, // the reflection march alone
-            "--no-water-grazing" => a.look.water_features &= !eo_render::water::FEAT_GRAZE, // one mean Fresnel times the sky in one raised direction
+            "--no-water-glint" => a.look.water_features &= !eo_render::water::FEAT_GLINT, // quality::tests
             // agents
             "--no-agents" => a.agents = false,
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
             "--no-landmarks" => a.landmarks = false, // landmarks
-            // the CC0 scanned sets (all, or one feature at a time for A/B); `--cc0-shots` is read by bench/cc0_shots.rs.
-            "--no-cc0" => a.look.cc0 = 0,
-            "--no-cc0-walls" => a.look.cc0 &= !eo_render::cc0::RUN_WALLS,
-            "--no-cc0-street" => a.look.cc0 &= !eo_render::cc0::RUN_STREET,
-            "--no-cc0-ground" => a.look.cc0 &= !eo_render::cc0::RUN_GROUND,
-            "--no-cc0-decals" => a.look.cc0 &= !eo_render::cc0::RUN_DECALS,
-            "--no-cc0-pom" => a.look.cc0 &= !eo_render::cc0::RUN_POM,
-            "--no-cc0-tiling" => a.look.cc0 &= !eo_render::cc0::RUN_TILING,
-            "--no-cc0-grime" => a.look.cc0 &= !eo_render::cc0::RUN_GRIME,
-            "--no-cc0-stains" => a.look.cc0 &= !eo_render::cc0::RUN_STAINS,
-            "--cc0-shots" => {}
-            "--clutter-shots" => {} // the facade clutter's capture card (bench/clutter_shots.rs)
+            "--no-cc0" => a.look.cc0 = 0, // disable CC0 scanned texture sets
             "--no-landmarks2" => a.landmarks2 = false,
-            "--bridge-detail" => {} // read where the landmark set is built (`bridge_detail`: the opt-in detail preview)
+            // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
+            "--bridge-detail" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
-            "--no-ferry-building" => eo_landmarks::features::set_ferry_building(false), // its record's box, as before
-            "--no-tram-tracks" => eo_landmarks::features::set_tram_tracks(false), // no streetcar rails, as before
-            "--no-quay-railing" => eo_landmarks::features::set_quay_railing(false), // no guard on the quay wall, as before
-            "--no-ferry-building-detail" => eo_landmarks::features::set_ferry_building_detail(false), // the Ferry Building's first pass, as before
-            "--no-rail-finish" => eo_landmarks::features::set_rail_finish(false), // one bare-steel rail head, as before
-            "--no-corridor-palms" => eo_landmarks::features::set_corridor_palms(false), // no Embarcadero palms, as before
-            "--no-guard-detail" => eo_landmarks::features::set_guard_detail(false), // the quay guard's first pass, as before
-            "--no-pier-sheds" => eo_landmarks::features::set_pier_sheds(false), // the Ferry Plaza's JS shed boxes, as before
-            "--no-facade-relief" => eo_landmarks::features::set_ferry_building_relief(false), // the Ferry Building's second pass, as before
-            "--no-rail-polish" => eo_landmarks::features::set_rail_polish(false), // the rails' worn band at 0.4 / 0.65, no sealant joints, as before
-            "--no-furniture-models" => eo_render::props_lib2::furniture_models::set_enabled(false), // missing-GLB furniture as boxes, as before
-            "--no-landmark-access" => a.landmark_access = false, // the landmark decks (eo-landmarks access.rs)
-            "--street-pbr" | "--no-street-pbr" => {} // read where the shader features are chosen (`street_pbr`)
-            "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare" | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {} // read where the shader features are chosen (`street_wear`, `street_glare`, ...)
-            "--quay-fill" | "--no-quay-fill" => {} // read where the landmarks are composed (`quay_fill`)
+            // canonical group 21: walkable landmark decks (`--landmark-access` / `--no-landmark-access`)
+            "--landmark-access" => a.landmark_access = true,
+            "--no-landmark-access" => a.landmark_access = false,
+            // canonical groups 12 & 13: street PBR (`--street-pbr`) and surveyed streets (`--street-survey`) + test-locked sub-switches & streetscape opt-ins
+            "--street-pbr" | "--no-street-pbr"
+            | "--street-survey" | "--no-street-survey"
+            | "--streetscape" | "--no-streetscape"
+            | "--streetscape-look" | "--no-streetscape-look"
+            | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
+            | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
+            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
-            s if a.props2.parse_flag(s) => {} // --no-props2, --no-furniture, --no-eztree, --no-overhead, --no-wires, --no-shared-poles, --no-joint-dedupe, --no-sign-models, --no-sign-post-merge, --no-sign-variants, --no-signal-models, --no-signal-poles, --no-signal-pole-variants, --no-arm-rise, --no-arm-name-signs, --no-push-buttons, --no-arm-rise-routes, --no-pole-cut, --no-signal-luminaires, --no-name-sign-matte, --no-arm-lower, --no-ramp-level, --no-rise-clearance, --no-arm-diameter, --no-arm-far, --no-one-cabinet, --no-cabinet-model, --no-pull-boxes, --no-sign-channels, --no-retro-viewer, --no-sign-back-aged, --no-signal-light, --no-props2-shading, --capture-props2, --tree-keep, --tree-sizes, --tree-species
-            "--agents-bench" | "--agents-capture" | "--people-capture" | "--people-lineup" => {} // + --people-capture, --people-lineup
+            s if a.props2.parse_flag(s) => {}
             "--no-rocketbox" => a.rocketbox = false, // people
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
-            "--crowd" => agents::CROWD.store(true, std::sync::atomic::Ordering::Relaxed), // the population by place and hour (agents.rs)
-            "--no-crowd" => agents::CROWD.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-shading" => eo_render::agents::set_people_shading(true), // skin, cloth and hair (agents_draw.wgsl `pp_person`)
-            "--no-people-shading" => eo_render::agents::set_people_shading(false),
-            "--people-bounce" => eo_render::agents::set_people_bounce(true), // the ground round the feet lights a person (agents_draw.wgsl `pb_person`)
-            "--no-people-bounce" => eo_render::agents::set_people_bounce(false),
-            "--people-contact" => eo_render::agents::set_people_contact(true), // the ground round a person occluded by them (people_contact.wgsl)
-            "--no-people-contact" => eo_render::agents::set_people_contact(false),
-            "--people-capsules" => eo_render::agents::set_people_capsules(true), // the ground round a person darkened by their body's capsules, for the sky and each lamp (people_capsules.wgsl)
-            "--no-people-capsules" => eo_render::agents::set_people_capsules(false),
-            "--people-lamps" => eo_render::agents::set_people_lamps(true), // the lamps' skin, cloth and hair terms on a person (agents_draw.wgsl `pl_person`)
-            "--no-people-lamps" => eo_render::agents::set_people_lamps(false),
-            "--people-space" => eo_agents::feed::set_personal_space(true), // with --crowd: strangers keep Fruin's no-touch zone (eo-agents feed `keep_personal_space`)
-            "--no-people-space" => eo_agents::feed::set_personal_space(false),
-            "--people-groups" => agents::PEOPLE_GROUPS.store(true, std::sync::atomic::Ordering::Relaxed), // with --crowd: social groups keep together (eo-sim `Crowd::keep_parties`)
-            "--no-people-groups" => agents::PEOPLE_GROUPS.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-crosswalks" => agents::PEOPLE_CROSSWALKS.store(true, std::sync::atomic::Ordering::Relaxed), // with --crowd: crossings on the drawn zebras (eo-sim `NativeSource::with_zebras`)
-            "--no-people-crosswalks" => agents::PEOPLE_CROSSWALKS.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-windows" => agents::PEOPLE_WINDOWS.store(true, std::sync::atomic::Ordering::Relaxed), // with --crowd: window-shopping only in front of a shop's window (eo-sim `RegionConfig::windows`)
-            "--no-people-windows" => agents::PEOPLE_WINDOWS.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-stagger" => agents::PEOPLE_STAGGER.store(true, std::sync::atomic::Ordering::Relaxed), // with --people-groups: a walking group's line turned by its own angle (eo-sim `RegionConfig::stagger`)
-            "--no-people-stagger" => agents::PEOPLE_STAGGER.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-evening" => agents::PEOPLE_EVENING.store(true, std::sync::atomic::Ordering::Relaxed), // with --crowd: the shops' walkers by a commercial street's day, held into the evening (eo-sim `shop_footfall`)
-            "--no-people-evening" => agents::PEOPLE_EVENING.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-near" => agents::PEOPLE_NEAR.store(true, std::sync::atomic::Ordering::Relaxed), // captures: people hidden only round the lens, not the warmed card's 8 m
-            "--no-people-near" => agents::PEOPLE_NEAR.store(false, std::sync::atomic::Ordering::Relaxed),
-            "--people-motion" => eo_agents::motion::set_steady_heads(true), // the people's heads held steady, phones at the ear (eo-agents rocketbox.rs `steady_head`)
-            "--no-people-motion" => eo_agents::motion::set_steady_heads(false),
-            "--people-idles" => eo_agents::motion::set_more_idles(true), // the wider standing repertoire baked (eo-agents motion.rs `MORE_IDLES`)
-            "--no-people-idles" => eo_agents::motion::set_more_idles(false),
-            // read by eo_render::hlod::HlodOptions::from_env and bench/hlod_shots.rs
-            "--hlod-shots" => {}
-            "--far-shots" | "--far-diag" => {} // bench/far_shots.rs reads them
-            "--gs-shots" => {} // bench/gs_shots.rs reads it
+            // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
+            "--crowd" | "--no-crowd" => {
+                let on = s == "--crowd";
+                agents::CROWD.store(on, std::sync::atomic::Ordering::Relaxed);
+                agents::PEOPLE_GROUPS.store(on, std::sync::atomic::Ordering::Relaxed);
+                agents::PEOPLE_CROSSWALKS.store(on, std::sync::atomic::Ordering::Relaxed);
+                agents::PEOPLE_WINDOWS.store(on, std::sync::atomic::Ordering::Relaxed);
+                agents::PEOPLE_STAGGER.store(on, std::sync::atomic::Ordering::Relaxed);
+                agents::PEOPLE_EVENING.store(on, std::sync::atomic::Ordering::Relaxed);
+                eo_agents::feed::set_personal_space(on);
+                eo_render::agents::set_people_shading(on);
+                eo_render::agents::set_people_bounce(on);
+                eo_render::agents::set_people_capsules(on);
+                eo_render::agents::set_people_lamps(on);
+                eo_agents::motion::set_steady_heads(on);
+                eo_agents::motion::set_more_idles(on);
+            }
+            // read by eo_render::hlod::HlodOptions::from_env (`--no-hlod`, etc.)
             s if eo_render::hlod::HlodOptions::FLAGS.iter().any(|(f, _)| *f == s) => {
                 if eo_render::hlod::HlodOptions::FLAGS.iter().any(|(f, v)| *f == s && *v) {
                     val()?;
                 }
             }
-            "--ab-rounds" | "--densities" | "--ab-frames" | "--people-frames" | "--people-strip" => { // + --people-frames; + --people-strip
-                val()?;
-            }
             "--agent-density" => a.agent_density = val()?.parse::<u32>()?.clamp(1, 64),
-            // read by `groundscale_flags` (main) into the environment switches.
+            // read by `groundscale_flags` (main).
             "--ground-scale" | "--height-scale" | "--people-scale" | "--vehicle-scale" => {
                 val()?;
             }
             "--low-camera" | "--default-camera" => {}
-            // read by `roofs_flags` (main) into the environment switches.
-            "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {}
-            "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--no-ground-beach-fit" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" => {} // `roofs_flags`
-            "--street-ground" | "--no-street-ground" | "--junction-ground" | "--no-junction-ground" | "--walk-yield-strict" | "--no-walk-yield-strict" | "--cut-slopes" | "--no-cut-slopes" | "--street-islands" | "--no-street-islands" | "--wall-coping" | "--no-wall-coping" | "--road-seams" | "--no-road-seams" => {} // `roofs_flags` (eo_street::ground, mesh, plan, seams)
+            // canonical groups 18 & 26: rear yards (`--yard-detail`), distant tree crowns (`--tree-crowns`) & per-species distant forms (`--species-lod`), applied in `roofs_flags`
+            "--yard-detail" | "--no-yard-detail" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {}
             "--no-external" => {} // read by `external_flag` (main): the optional sets only from their variables
-            "--no-far-facade" => {} // `roofs_flags`: the far boxes as before (eo-render far_box.rs)
-            "--no-period-paint" => {} // `roofs_flags`: the timber rows' period paint at its finish's luminance (eo-kit wall_paint.rs)
-            // `roofs_flags`: one window module per archetype (eo-kit typology.rs), uncapped wall chroma
-            // (wall_paint.rs), the measured roofs' cast kept (roof_measured.rs), the far box's flat cap (far_box.rs).
-            "--no-facade-typology" | "--no-wall-chroma" | "--no-roof-neutral" | "--no-far-roofs" => {}
             // the Golden Gate photo-realism pass's switches, each read by its crate from the command line
             // (the bridges' own are in eo_landmarks::suspension::SWITCHES, above).
             "--no-gg2-camera" | "--no-camera-look" | "--no-scene-meter" | "--no-lamp-photocell" | "--no-night-lift" => {} // read by its crate (the camera)
@@ -954,7 +872,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-gg2-ground" | "--no-beach-sand-limit" | "--no-sand-albedo" | "--no-rocks" | "--no-riprap" | "--no-pier-lines" | "--no-ground-steps" | "--no-season-seam" => {} // read by its crate (the shore ground)
             "--no-gg2-far" | "--no-far-fallback" | "--no-landmark-far-models" | "--no-far-tree-density" | "--no-presidio-rule" | "--no-far-paint" => {} // read by its crate (the far layer)
             "--no-corridor-traffic" | "--no-deck-walkers" => {} // read by its crate (the corridor traffic)
-            "--no-gg2-vegetation" | "--no-coastal-trees" => {} // read by its crate (the vegetation; --no-ground-cover handled above)
+            "--no-gg2-vegetation" | "--no-coastal-trees" | "--no-ground-cover" => {} // read by its crate (the vegetation)
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs: the open ground's colour from the aerial survey)
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok: the park trees only under the aerial image's canopy)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
@@ -985,12 +903,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::suspension::GG3_SWITCHES.contains(&s) => {} // read by its crate (the bridge finish)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
-            "--no-towers2" | "--no-skyline" | "--no-towers3" | "--no-grove" | "--no-towers4" => {} // `roofs_flags` (eo_landmarks::set::Options, eo_landmarks::towers3_on, towers4_on)
             "--segments" => a.segments = Some(val()?.split(',').map(|s| s.trim().to_string()).collect()),
             // occlusion / hitch
             "--no-occlusion" => a.perf.occlusion = false,
             "--occlusion-check" => a.perf.occlusion_check = true,
             "--no-thread-priority" => a.perf.thread_priority = false,
+            "--no-settle-pace" => a.perf.settle_pace = false,
             "--worst-frames" => a.perf.worst_frames = val()?.parse()?,
             "--check-max" => a.perf.check_max = true,
             "--no-upload-ring" => a.perf.upload_ring = false,
@@ -999,8 +917,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--view-margin-deg" => a.perf.view_detail.margin_deg = val()?.parse()?,
             "--view-predict-s" => a.perf.view_detail.predict_s = val()?.parse()?,
             "--view-hold-s" => a.perf.view_detail.hold_s = val()?.parse()?,
-            "--stream-all-paths" => a.perf.stream_all_paths = true,
-            "--full-arenas" => a.perf.full_arenas = true,
             "--pace" => {
                 a.perf.pace = match val()?.as_str() {
                     "realtime" => Pace::Realtime,
@@ -1012,51 +928,118 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "-h" | "--help" => {
                 println!(
-                    "eo-app [--ocean-life|--no-ocean-life] [--ocean-reef|--no-ocean-reef] [--dive-detail|--no-dive-detail] [--coastal-habitat|--no-coastal-habitat] [--rocky-reef|--no-rocky-reef] [--dive-daylight|--no-dive-daylight] [--reef-materials|--no-reef-materials] [--no-reef-kelp] [--no-reef-canopy-light] [--no-reef-rocks] [--dive-site bay|bay-surface|black-point|pacific] [--cove-detail|--no-cove-detail] [--cove-canopy|--no-cove-canopy] [--cove-sediment|--no-cove-sediment] [--cove-daylight|--no-cove-daylight] [--black-point-intertidal|--no-black-point-intertidal] [--black-point-rockweed|--no-black-point-rockweed] [--cove-pile-contact|--no-cove-pile-contact] [--water-optics] [--dive-exposure|--no-dive-exposure] [--underwater-habitats|--no-underwater-habitats] [--bench] [--frames N=720] [--warmup N=60] [--width 1920] [--height 1080] [--msaa 1|4]\n       [--no-indirect-validation] [--no-indirect-count] [--no-count-emulation] [--no-motion-bounds] [--bounded-draws|--no-bounded-draws] [--no-city-classes] [--no-agents-relaxed-math] [--no-vsync] [--out DIR] [--label NAME] [--capture] [--far M=4200]\n       [--multiply N=1] [--check-budget] [--budget-ms 10 (self-test only)]\n       [--no-models] [--no-terrain-lod] [--no-kit] [--slice1] [--slice2] [--cache DIR] [--no-cache] [--stream-threads N=6] [--stream-radius M=inf]\n       [--kit-threads N=6] [--kit-split-materials] [--upload-budget-mb 4] [--kit-arena-vertices N] [--kit-arena-indices N] [--kit-arena-objects N]\n       [--kit-near-load M=110] [--kit-mid-load M=520] [--drive-frames N=3600]\n       [--time-of-day H=12] [--shadow-map N=3072] [--no-shadows] [--no-agents] [--traffic-street-plan|--no-traffic-street-plan] [--no-traffic-passing] [--agent-density N=1] [--no-rocketbox] [--no-external]\n       [--no-occlusion] [--occlusion-check] [--no-thread-priority] [--pace realtime|60hz|all-60hz|none] [--worst-frames N=12] [--check-max]\n       [--no-view-detail] [--view-margin-deg 35] [--view-predict-s 0.3] [--view-hold-s 2.5] [--stream-all-paths] [--full-arenas]\n       [--segments street_walk,elevated_sweep,city_overview,authored_street,kit_street,drive,turn_around,turn_around_authored]\n       (with --structures and built decks also freeway_drive,under_viaduct) [--light-shots] (capture cards; EO_LIGHT_SHOTS=a,b; EO_LIGHT_SHOTS_HOUR=H every card at another hour; EO_LIGHT_SHOTS=hero the six key views, clock held)\n       [--cc0-shots] (the scanned sets' matched cards; EO_CC0_SHOTS=a,b; EO_CC0_SHOTS_HOUR=H every card at another hour)\n       [--clutter-shots] (the facade clutter's cards: the kit and authored streets, fronts with fire escapes and shop fronts the planner dresses, a roof; the same poses with or without --facade-clutter; EO_CLUTTER_SHOTS=a,b; EO_CLUTTER_SHOTS_HOUR=H, default 15)\n       [--structures-shots] (the grade-separated roads at four places, from the street and from above, 15:00 clear; the same poses with or without --structures; EO_STRUCTURES_SHOTS=a,b; EO_STRUCTURES_SHOTS_HOUR=H another hour; EO_STRUCTURES_SHOTS_HDR=1 the scene luminance too)\n       [--dusk-strip] (40 frames a clock minute apart across sunset and sunrise at one camera, a CSV of mean luminance; with --smooth-time through the soft path)\n       (--light-shots with EO_PROBE_STRIP=path[,frames[,m a frame[,turn]]]: the reflections along a street while probe captures finish, a CSV and the frames round each)\n\nQuality and lighting (opt-in; a switch wins over the tier wherever it stands; each has a --no- form):\n       [--quality low|medium|high|hyper] (default medium: the street look, grime 1, stand-ins, surveyed furniture and tree basins; bench budget 8 / 10 / 16.6 / 33.3 ms;\n       low: a 2048 sun map, low sky, no SSR, contact shadows, AO, shafts or bloom; high: the lighting additions but the probe grid,\n       with grime, street life, stand-ins, photo finish, facade clutter, shop light and car detail at 1 and the cinematic look; hyper: high at level 2, 48 lamps, the probe grid 2)\n       [--cascade-blend] [--far-shadows [1|2]] [--ambient-volume [1|2]] [--probe-grid [1|2]] [--light-shadows [N lamps, 16..48]]\n       [--light-shadow-moving] [--headlight-shadows [N vehicles]] [--lit-fog [1|2]]\n       (--ambient-volume: narrow streets and the ground under decks get less sky light, baked round the camera and over the city)\n       [--ground-bounce] (with --ambient-volume, on unless --no-ground-bounce: light bounced up from the sunlit ground onto deck undersides and walls facing it)\n       [--smooth-time] (the drawn hour follows the simulation's clock, the exposure converges instead of snapping)
-       [--rt-gi] (ray-traced one-bounce diffuse light: one ray a texel at half resolution through the static city (buildings, terrain, streets' strips, structures, landmarks; no agents, props or water), accumulated over frames and filtered, in place of the sky terms and the ground bounce; Metal with ray queries only, else off with one line; no tier turns it on; EO_RT_GI_* tunables in eo-render rt_gi.rs)\n       [--rt-reflect] (ray-traced reflections on the streets, wet or dry, the buildings and their glazing up to roughness 0.6: one ray a texel at half resolution along the surface's lobe through the same static city, the sky where it leaves; in place of the sky, probe and screen-space reflection; not on cars, props or water yet; Metal with ray queries only; no tier turns it on; EO_RT_REFLECT_* tunables in eo-render rt_reflect.rs)\n       (--far-shadows: sun shadows past the cascades from cached maps round the camera, 1 a 2 km ring, 2 another to the far plane; --cascade-blend: the cascades hand over in a band instead of a line)\n       (--probe-grid: reflection probes on the streets round the camera, cross-faded, read by every lit surface, 1 four of 128 px, 2 nine of 256 px)\n       (--lit-fog: the fog lit by the street lamps and headlamps, a froxel volume added by the resolve; 1 160 x 90 x 64, 2 240 x 135 x 96; nothing by day)\n       (--light-shadows: the nearest N street lamps keep a shadow map, drawn once, at most 2 new a frame, and draw in SF's 3000 K LED colour; --light-shadow-moving: the 4 nearest redrawn every frame with the traffic; --headlight-shadows: the nearest N vehicles' low beams cast shadows; nothing by day)\n       [--shadow-slope-bias] (the sun cascades' casters with a slope-scaled depth bias: no self-shadow stripes where the sun grazes a surface; high and hyper turn it on)\n       [--grime [1|2]] (surface weathering that reads: soiled walks with gum and stains, chipped kerbs and faded kerb paint, patched and sealed carriageways, washed-down facades, dusty cars; high 1, hyper 2)\n       [--street-life [1|2]] (litter, butts, leaves and grit on the walks and in the gutters; graffiti, buffed patches and posters on ground floors and freeway columns; 2 adds stickers, utility marks, pigeon droppings; high 1, hyper 2)\n       [--stand-ins] (procedural models for street-prop kinds whose GLB is absent from the checkout, instead of grey boxes; medium, high and hyper)\n       [--surveyed-furniture] (the furniture walk invents no bollards, planters, barricades, scaffolding or newsracks, and benches, bins, post boxes, bike racks and café sets only at shopfronts; surveyed items as before; every tier)\n       [--tree-basins] (a soil and mulch basin with a flush edge under each street tree on a footway, sized by the footway from SF Public Works Director's Order 187,246; every tier)\n       [--tree-keep] (DataSF street trees the furniture walk dropped for reasons of its own are kept: a tree at a joint between two pieces of a street, one the nearest ribbon refuses but the next seats, one in a kerb ramp's span slid along the kerb; trunks kept off driveways; the survey wins over an observed overlay's absent window; no tier)\n       [--tree-sizes] (a street tree's crown and height from its recorded trunk diameter, DataSF tkzw-k3nq joined within 1 m, by the USDA Urban Tree Database allometry; no tier)\n       [--tree-species] (a street tree draws as its species' or genus's street form, not its survey form's; no tier)\n       [--photo-finish [1|2]] (a camera instead of the JS display transform: highlights pale to white on their hue, ISO noise by the scene's light, lens fall-off and lateral colour, a lens's bloom; San Francisco's measured air in the sky and the haze; 2 smoother fringes and chroma noise; high 1, hyper 2)\n       [--facade-clutter [1|2]] (fire escapes, awnings, colour-field and neon signs, roll-down shutters, bars on older ground-floor windows, downspouts, meters and conduit, chimneys, vents, dishes and aerials on the kit buildings; signs lit by night where the shop is; 2 adds window air conditioners, front dishes, scaffolding, boarded shops; high 1, hyper 2)\n       [--shop-light [1|2]] (lit shop windows at night: a light behind every kit shop window in its trade's colour, at its window's luminance, by its opening hours, spilling onto the sidewalk and lighting the fog, the room behind the glass lit or dark with it; 1 within 160 m, 2 to 300 m with two lights a window; high 1, hyper 2)\n       [--car-detail [1|2]] (cars past 220 m (2: 260 m) drawn as their own body simplified to ~1 px instead of three boxes, and the nearest 6 (2: 12) at full detail within 30 m (40 m), 24 (40) at LOD 1 within 90 m (120 m); high 1, hyper 2)\n       [--look default|cinematic] (the look profile: default is today's frame on its physical references; cinematic a graded open-world look, its departures from those references listed in CINEMATIC_DEVIATIONS; high and hyper; --no-look is --look default)\n       (a level left out is the high tier's; --probe-grid, which high leaves off, takes 1)\n       [--street-pbr] [--street-wear] [--street-glare] [--street-aggregate] [--plaza-setts] [--walk-relief] [--matte-wheel-paths] [--aged-aggregate] [--quay-fill] (opt-in street PBR, distress, glare, aggregate, plaza setts, walk relief, matte wheel paths, aged aggregate and quay apron fill; off by default and in no tier)\n       [--survey-parking] (a kerbside bike lane's side the city's parking regulations or meters show cars park along gets its parking lane outside the buffer, the carriageway widened and the footways narrowed to hold the building line; a world switch) [--midblock-crossings] (the city's mid-block signals, beacons and flashers as crosswalks with kerb ramps and limit lines; a world switch) [--bikeways] (each kerbside bike lane as the city's bike network builds it: green only where painted, a concrete island or posts in its buffer, buffer hatching, a two-way centre line, bicycle symbols and arrows; a world switch: the server must agree) [--street-tapers] (a run meeting a narrower one end to end tapers to its width over the lane-reduction taper, kerb, gutter, crown and paint with it, instead of a kerb jog and a lip across the road; a world switch: the server must agree) [--road-wear] (each travel lane's traffic wear as overlapping soft tyre tracks with thin lines along the travel and drips where the traffic waits, in place of the wheel strips and drip line; patches nearer the road's tone) [--pavement-age] (each street's pavement by the city's survey, DataSF PCI: a new surface dark, without old repairs or cracks; an old one worn and cracked) (opt-in; off by default, in play mode too, and in no tier)\n\nWorld (opt-in; client and server must agree, the handshake refuses a mismatch; each has a --no- form):\n       [--structures] (grade-separated roads: freeways, ramps, road bridges, drawn and cast in three levels of detail) [--tunnels] (bores and portals, with --structures)\n\n\
-Golden Gate photo-realism (on by default; each is a kill switch that restores the earlier output):\n       \
-[--no-gg2-camera] [--no-camera-look] [--no-scene-meter] [--no-lamp-photocell] (the camera look, the scene meter, lamp photocells)\n       \
-[--no-gg2-daylight] [--no-bridges4] [--no-gg2-water] [--no-gg2-ground] [--no-gg2-far] [--no-corridor-traffic] [--no-gg2-vegetation]\n       \
-(the Golden Gate pass's roll-up switches; each part's own switch is in README.md, Kill switches)\n\n\
-eo-app --shots FILE.json --out DIR [--width W --height H] [--time-of-day H] [--weather KIND] [--shots-only a,b] [--settle-timeout S=600] [any world or kill switch]\n\
-       offscreen: one settled, converged PNG per shot of FILE.json, and DIR/<name>.json (resolved pose, build, command line, switches).\n\
-       A shot is {{\"name\", \"geo\": {{\"lat\", \"lon\", \"alt\" (m above mean sea level), \"range\" (m), \"heading\" (deg, 0 north, 90 east),\n\
-       \"tilt\" (deg from straight down), \"fov\" (vertical deg)}}}} (the target is looked at from range metres), or {{\"eye\": [x, y, z],\n\
-       \"yaw\" (deg, 0 north (-z), 90 east (+x)), \"pitch\" (deg, up +)}} or {{\"eye\", \"look_at\": [x, y, z]}} in game metres; optional \"fov\",\n\
-       \"far\", \"time_of_day\", \"weather\", \"what\".\n\
-eo-app --scene-cards --out DIR [--width 2560 --height 1440] [--shots-only a,b] [--card8-fps 10] [--card8-seconds 30] [--card8-speed 5.6] [any world or kill switch]\n\
-       offscreen: the eight scene cards of Docs/VISUAL_QUALITY_GATE.md at the Ferry Building and the Embarcadero, a manifest per card;\n\
-       card 8 is a numbered frame sequence across a 128 m tile boundary.\n\
-eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any world or kill switch]\n\
-       offscreen: moving clips at 60 Hz of wall time along camera paths, every 60 / fps-th frame written as DIR/<name>/NNNN.png;\n\
-       FILE.json holds {{\"name\", \"seconds\", \"fps\", \"time_of_day\", \"fov\", \"keys\": [{{\"t\", \"eye\": [x, y, z], \"look_at\": [x, y, z]}}]}} (bench/clip.rs)."
+                    "Earth Online native client (see native/README.md for full documentation)\n\
+\n\
+Modes:\n\
+  eo-app                                 Windowed free-fly camera\n\
+  eo-app --play [switches]               Interactive player (on foot + driving, High tier + full AAA stack)\n\
+  eo-app --ui [switches]                 Interface shell (title, settings, HUD, pause, map)\n\
+  eo-app --connect ADDR|local [switches] Online multiplayer client (--name, --spawn, --net-bench, --net-capture, --net-shots)\n\
+  eo-app --bench [switches]              Offscreen 1920x1080 timing run (--check-budget, --check-max, --budget-ms MS)\n\
+  eo-app --shots FILE.json --out DIR     Settled offscreen PNG captures + JSON manifests (--shots-only, --settle-timeout)\n\
+  eo-app --scene-cards --out DIR         Eight visual-gate scene cards at 2560x1440 (--card8-fps, --card8-seconds, --card8-speed)\n\
+  eo-app --clip FILE.json --out DIR      Moving 60 Hz camera-path frame sequences\n\
+  eo-app --capture-ui SCREEN --out DIR   Offscreen UI captures (title|loading|pause|settings|hud|map|all)\n\
+  eo-app --ui-bench                      UI frame-time benchmark (HUD <= 0.3 ms, menus <= 1.0 ms)\n\
+  eo-app --audio-render all --out DIR    Offline audio mix renderer (no GPU or audio device)\n\
+  eo-app --photo-bench                   Photo mode pass timing benchmark\n\
+  eo-app --list-test-clips               List demo avatars and animation clips\n\
+\n\
+Quality tiers (--quality low|medium|high|hyper; default medium, explicit switches override the tier):\n\
+  low     8.0 ms budget  (--shadow-map 2048, --no-ssr, --no-contact-shadows, --sky-quality low, --no-ao, --no-shafts, --no-bloom)\n\
+  medium 10.0 ms budget  (default street look: --grime 1, --stand-ins, --surveyed-furniture, --tree-basins)\n\
+  high   16.6 ms budget  (--cascade-blend, --far-shadows 1, --ambient-volume 1, --light-shadows 16, --headlight-shadows 2,\n\
+                          --lit-fog 1, --smooth-time, --shadow-slope-bias, --grime 1, --street-life 1, --photo-finish 1,\n\
+                          --facade-clutter 1, --shop-light 1, --car-detail 1, --look cinematic, --water-detail, --aaa-buildings)\n\
+  hyper  33.3 ms budget  (high at level 2, --shadow-map 4096, --sky-quality high, --probe-grid 2, --light-shadows 48, --light-shadow-moving)\n\
+\n\
+Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
+  Lighting & Sky:\n\
+    --soft-shadows       Soft sun penumbra & distant shadow refinements (--shadow-slope-bias, --cascade-blend, --far-shadows)\n\
+    --screen-gi          Screen-space GI, sun bounce, albedo AO, occluder light & sky dome env (--ambient-volume, --probe-grid)\n\
+    --volumetric-clouds  Deep volumetric cloudscape & cloud depth haze\n\
+    --weather-fx         Physical rain splashes, standing puddles, wind sway & wet driving physics\n\
+    --wet-surfaces       Porous wet darkening, rut ponding, screen reflections & wet tail-lamp streaks\n\
+    --night-photometry   Night photometry, lamp bounce, urban sky, office floors, luminaires & lit windows (--shop-light, --light-shadows, --lit-fog)\n\
+    --phys-sky           Physical atmosphere, aerial-perspective LUT & canyon sky visibility\n\
+  World & Streets:\n\
+    --structures         Grade-separated roads (freeways, ramps, road bridges; client/server handshake switch)\n\
+    --tunnels            Tunnel bores & portals (requires --structures; client/server handshake switch)\n\
+    --bridge-detail      Golden Gate & Bay Bridge architectural detail preview\n\
+    --aaa-buildings      AAA building & skyline shaders, facade detail & glazing (--kit-detail, --facade-clutter)\n\
+    --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
+    --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
+    --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
+    --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
+  Nature & Yards:\n\
+    --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
+    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
+    --arbor              Generated hero street-tree species, their own branching and leaf cards (--leaf-pbr two-faced leaves)\n\
+    --tree-impostors     Distant trees as octahedral impostors of the near forms (--no-tree-impostor-shadow)\n\
+    --yard-detail        Measured rear yards, fences, plantings & back stairs (requires EO_PARCELS_DIR)\n\
+    --water-detail       Ocean wind texture, anisotropic lean & waterfront quay detail (--water-wind-texture, --water-lean)\n\
+    --underwater-habitats Coastal & Bay seabed habitats, kelp reefs, Aquatic Park cove, intertidal rock & dive optics (--dive-site, --start-underwater)\n\
+    --landmark-access    Walkable landmark decks, towers & lifts\n\
+  Life & Camera:\n\
+    --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
+    --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
+    --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
+  Experimental (Metal caution — off in all presets):\n\
+    --rt-gi              Ray-traced one-bounce diffuse GI (requires hardware ray queries)\n\
+    --rt-reflect         Ray-traced reflections on streets & glazing (requires hardware ray queries)\n\
+    --far-facades        HLOD far building facades (Metal shader compiler caution with High/Hyper)\n\
+    --tree-crowns        Distant tree crown hulls past 70 m\n\
+    --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\
+    --car-wet            Wet street car reflection cuts (Metal shader compiler caution with --tunnels)\n\
+\n\
+Display, world, capture, streaming & hardware:\n\
+  --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
+  --frames N --warmup N --drive-frames N --segments LIST --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
+  --cache DIR --no-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
+  --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
+  --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --no-audio --audio-null\n\
+  --no-occlusion --occlusion-check --no-view-detail --no-upload-ring --no-submit-pacing --no-thread-priority --no-indirect-count --no-count-emulation --bounded-draws|--no-bounded-draws\n\
+  --play --test-character ID [--test-clip NAME] [--car-door-animation] [--no-test-character]"
                 );
-                println!("       [--play --test-character ID [--test-clip NAME] [--car-door-animation]] [--no-test-character] [--list-test-clips]");
-                println!("\nHighway and bridge review switches\n  {}", ROAD_REVIEW_SWITCHES.join(" "));
                 std::process::exit(0);
             }
+            "--play-look" => {}
+            // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
+            // play_look_defaults reads it from `raw` below.
+            flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("unknown argument {other} (try --help)"),
         }
     }
     tier.apply(&mut a); // the tier, then the lighting switches over it
+    if let Some(on) = screen_gi {
+        a.look.screen_gi = on;
+        a.look.dome_env = on;
+        a.look.dome_yield = on;
+        a.look.ao_albedo = on;
+        a.look.occluder_light = on && a.look.lighting.ambient_volume > 0;
+        a.look.sun_bounce = on && a.look.lighting.far_shadows > 0;
+    }
+    if let Some(on) = wet_surfaces {
+        a.look.sky.wet_surfaces = on;
+        a.look.sky.wet_relief = on;
+        a.look.sky.screen_reflect = on;
+        a.look.sky.lamp_streaks = on;
+        a.look.sky.probe_sky = on && a.look.lighting.probe_grid > 0;
+    }
     // `--no-bounded-draws` restores the count emulation's bounds wherever it stands.
     a.bounded_draws = a.bounded_draws && !raw.iter().any(|s| s == "--no-bounded-draws");
-    // (`--rt-gi`, `--rt-reflect`) the device asks for ray queries (EO_RT_GI_DEVICE_ONLY=1, a
-    // frame-cost diagnostic: the device asks for them with the options off).
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || std::env::var_os("EO_RT_GI_DEVICE_ONLY").is_some_and(|v| v == "1"));
-    if a.dive_site.is_some() {
-        a.look.water_optics = !raw.iter().any(|flag| flag == "--no-water-optics");
-        a.look.dive_exposure = !raw.iter().any(|flag| flag == "--no-dive-exposure");
-        a.underwater_habitats = !raw.iter().any(|flag| flag == "--no-underwater-habitats");
-    }
-    if matches!(a.dive_site, Some(eo_render::seabed::Habitat::Eelgrass | eo_render::seabed::Habitat::Rocky)) {
-        a.cove_detail = !raw.iter().any(|s| s == "--no-cove-detail");
-        a.look.cove_canopy = a.cove_detail && !raw.iter().any(|s| s == "--no-cove-canopy");
-        a.look.cove_sediment = a.cove_detail && !raw.iter().any(|s| s == "--no-cove-sediment");
-        a.black_point_intertidal = a.cove_detail && !raw.iter().any(|s| s == "--no-black-point-intertidal");
+    // (`--rt-gi`, `--rt-reflect`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect);
+    if a.dive_site.is_some() && !raw.iter().any(|flag| flag == "--no-underwater-habitats") {
+        a.underwater_habitats = true;
     }
     apply_cove_look(&mut a, raw);
+    if play_look {
+        let mut g = play::PlayGlobals::default();
+        play::play_look_defaults(raw, &mut a, &mut g);
+        a.play_globals = Some(g);
+    }
     if scene_cards && !sized {
         (a.width, a.height) = (2560, 1440);
     }
@@ -1065,6 +1048,9 @@ eo-app --clip FILE.json --out DIR [--width W --height H] [--shots-only a,b] [any
         anyhow::bail!("--frames + --warmup must be <= 1024 per segment");
     }
     a.test_character = test_character.selection(a.agents)?;
+    // (`--tree-impostors`) read by the far trees' list and the renderer from here on
+    eo_render::tree_impostors::set_enabled(a.props2.tree_impostors);
+    eo_render::tree_impostors::set_shadows(a.props2.tree_impostor_shadow);
     Ok(a)
 }
 
@@ -1080,111 +1066,77 @@ fn last_switch(name: &str) -> Option<bool> {
     std::env::args().rev().find(|a| *a == on || *a == off).map(|a| a == on)
 }
 
-/// `--street-wear`: the carriageway's distress by its causes, the oil drips as
-/// spots, utility patches of one pour (eo-render street_pbr.wgsl `sw_*`,
-/// `SF_STREET_WEAR`), off by default; the last of it and `--no-street-wear` wins.
+/// The last of `--<sub_name>`/`--no-<sub_name>` or `--<group>`/`--no-<group>` on the command line.
+fn group_switch(sub: &str, group: &str) -> Option<bool> {
+    let (s_on, s_off) = (format!("--{sub}"), format!("--no-{sub}"));
+    let (g_on, g_off) = (format!("--{group}"), format!("--no-{group}"));
+    std::env::args()
+        .rev()
+        .find(|a| *a == s_on || *a == s_off || *a == g_on || *a == g_off)
+        .map(|a| a == s_on || a == g_on)
+}
+
+/// Street PBR sub-features (all expanded by `--street-pbr`).
 pub fn street_wear() -> bool {
-    last_switch("street-wear").unwrap_or(false)
+    street_pbr()
 }
 
-/// `--road-wear`: each travel lane's traffic wear as the traffic lays it,
-/// soft overlapping tyre tracks with thin lines along the travel and the drips
-/// between them, most where the traffic waits, in place of the wheel strips
-/// and the drip line; the patches' tones nearer the road's (eo-render
-/// cc0_decals.rs `DK_LANE`, street_pbr.wgsl `rw_*`, `SF_ROAD_WEAR`). Off by
-/// default in bench/fly-through/online, on in interactive `--play`; the last of
-/// it and `--no-road-wear` wins.
 pub fn road_wear() -> bool {
-    last_switch("road-wear").unwrap_or(false)
+    group_switch("road-wear", "street-pbr").unwrap_or(false)
 }
 
-/// `--pavement-age`: each street's pavement by the city's survey (DataSF
-/// Pavement Condition Index, `public/data/sf/sf-pavement.json.gz`): a new
-/// surface dark and filmed, without older repairs or cracks; an old or poor
-/// one worn and cracked (eo-render cc0_decals.rs `DK_SURFACE`,
-/// street_pbr.wgsl `rw_*`, `SF_PAVEMENT_AGE`). Off by default in
-/// bench/fly-through/online, on in interactive `--play`; the last of it and
-/// `--no-pavement-age` wins.
 pub fn pavement_age() -> bool {
-    last_switch("pavement-age").unwrap_or(false)
+    group_switch("pavement-age", "street-pbr").unwrap_or(false)
 }
 
-/// `--street-tapers` (a world switch: the server must agree): where a run
-/// meets a narrower one end to end with no junction, the wider narrows to its
-/// width over the lane-reduction taper (CA MUTCD 3B.12, the standards table),
-/// kerb, gutter, crown and paint with it, no parked car in the taper, instead
-/// of a kerb jog and a lip across the road at the joint (eo-street
-/// `StreetWorld::half_at`). Off by default in bench/fly-through/online, on in
-/// interactive `--play`; the last of it and `--no-street-tapers` wins.
+/// `--streetscape`: opt-in worldwide `eo-streetscape` layout & semantic tile
+/// pass (propagated to `StreetOptions::streetscape` and `TileMesh::semantics`).
+/// Off by default; the last of it and `--no-streetscape` wins.
+pub fn streetscape() -> bool {
+    last_switch("streetscape").unwrap_or(false)
+}
+
+/// `--streetscape-look`: layout-driven street & sidewalk PBR/weathering
+/// (eo-render `StreetVertexSemantics`, `street_pbr.wgsl` `ssl_*`, `SF_STREETSCAPE_LOOK`),
+/// accepting explicit per-vertex layout semantics with clean legacy fallback.
+/// Off by default; the last of it and `--no-streetscape-look` wins.
+pub fn streetscape_look() -> bool {
+    last_switch("streetscape-look").unwrap_or(false)
+}
+
 pub fn street_tapers() -> bool {
-    last_switch("street-tapers").unwrap_or(false)
+    group_switch("street-tapers", "street-survey").unwrap_or(false)
 }
 
-/// `--bikeways` (a world switch: the server must agree): each kerbside bike
-/// lane drawn as the city's bike network (DataSF / SFMTA,
-/// `public/data/sf/sf-bikeways.json.gz`) builds it: green only where painted
-/// green (in the standards' green chromaticity), a raised concrete island or
-/// tubular markers in its buffer, diagonal buffer markings, a two-way
-/// bikeway's broken yellow centre line, the bicycle symbol and its arrow
-/// after each intersection (eo-street `bikeway`). Off by default in
-/// bench/fly-through/online, on in interactive `--play`; the last of it and
-/// `--no-bikeways` wins.
 pub fn bikeways() -> bool {
-    last_switch("bikeways").unwrap_or(false)
+    group_switch("bikeways", "street-survey").unwrap_or(false)
 }
 
-/// `--street-glare`: the polished binder's layer over the road toward grazing
-/// (eo-render street_pbr.wgsl `sg_*`, `SF_STREET_GLARE`), off by default; the
-/// last of it and `--no-street-glare` wins.
 pub fn street_glare() -> bool {
-    last_switch("street-glare").unwrap_or(false)
+    street_pbr()
 }
 
-/// `--street-aggregate`: the hot mix's coarse stones near the eye, polished
-/// tops and tilted faces, over the layout's mean (eo-render street_pbr.wgsl
-/// `sa_*`, `SF_STREET_AGGREGATE`), off by default; the last of it and
-/// `--no-street-aggregate` wins.
 pub fn street_aggregate() -> bool {
-    last_switch("street-aggregate").unwrap_or(false)
+    street_pbr()
 }
 
-/// `--plaza-setts`: the grey-stone plazas' setts with their joints filled to a
-/// level of their own, each sett's wear, polished crowns (eo-render
-/// street_pbr.wgsl `ss_*`, `SF_PLAZA_SETTS`), off by default; the last of it
-/// and `--no-plaza-setts` wins.
 pub fn plaza_setts() -> bool {
-    last_switch("plaza-setts").unwrap_or(false)
+    street_pbr()
 }
 
-/// `--walk-relief`: the kerbs cast in segments and spalled at random, a silt
-/// line at their foot, the walk's joints in relief between settled slabs
-/// (eo-render street_pbr.wgsl `wr_*`, `SF_WALK_RELIEF`), off by default; the
-/// last of it and `--no-walk-relief` wins.
 pub fn walk_relief() -> bool {
-    last_switch("walk-relief").unwrap_or(false)
+    street_pbr()
 }
 
-/// `--matte-wheel-paths`: with `--street-pbr`, the wheel paths' polish a faint
-/// sheen toward grazing, not sky-blue bands down every path in the shade
-/// (eo-render street_pbr.wgsl `sp_wheel_polish`, `SF_MATTE_WHEEL_PATHS`), off
-/// by default (on in `--play`); the last of it and `--no-matte-wheel-paths` wins.
-pub fn matte_wheel_paths() -> bool {
-    last_switch("matte-wheel-paths").unwrap_or(false)
-}
-
-/// `--aged-aggregate`: with `--street-aggregate`, an old street's grime film over
-/// the stones and their tones only where a stone spans a few pixels (eo-render
-/// street_pbr.wgsl `sa_aggregate`, `SF_AGED_AGGREGATE`), off by default (on in
-/// `--play`); the last of it and `--no-aged-aggregate` wins.
-pub fn aged_aggregate() -> bool {
-    last_switch("aged-aggregate").unwrap_or(false)
-}
-
-/// `--quay-fill`: the promenade paved on from the quay apron to the street's
-/// walk where the ground between them lies lower (eo-landmarks
-/// `LandmarkSet::add_quay_fill`), off by default; the last of it and `--no-quay-fill` wins.
 pub fn quay_fill() -> bool {
-    last_switch("quay-fill").unwrap_or(false)
+    last_switch("water-detail").unwrap_or(false)
+}
+
+static BRIDGE_DETAIL_DEFAULT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set stored settings default for `--bridge-detail` (startup only, before world build).
+pub fn set_bridge_detail(on: bool) {
+    BRIDGE_DETAIL_DEFAULT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// `--bridge-detail`: the Golden Gate's opt-in detail preview, off by default
@@ -1195,6 +1147,8 @@ pub fn quay_fill() -> bool {
 /// the preview's legs and portal struts stand in for the passes' detail.
 pub fn bridge_detail() -> bool {
     std::env::args().any(|a| a == "--bridge-detail")
+        || (!std::env::args().any(|a| a == "--no-bridge-detail")
+            && BRIDGE_DETAIL_DEFAULT.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 pub struct World {
@@ -1212,6 +1166,10 @@ pub struct World {
     /// city, being built on its own thread.
     pub kit: Option<Arc<KitSet>>,
     pub kit_city_rx: Option<Receiver<Result<(Arc<eo_kit::city::KitCity>, String), String>>>,
+    /// (`--shop-light`) the shop windows' lights, placed beside the load from
+    /// the moment the planner's city is built (models.rs `spawn_shop_lights`),
+    /// with the level they were placed at; taken by `ModelRuntime::start`.
+    pub shop_lights: Option<(u8, Receiver<models::ShopLights>)>,
     /// Slice 4: street tiles (groups after the kit's) and the street world.
     pub street: Option<Arc<eo_render::street::StreetSet>>,
     pub load_ms: LoadTimes,
@@ -1251,6 +1209,25 @@ pub struct World {
     /// The drawn east sidewalk, kept at its own elevation for crowd contacts.
     pub bridge_walk: Option<Arc<eo_agents::feed::Decks>>,
     pub promenades: Vec<eo_landmarks::promenade::Surfaces>,
+    /// The terrain's drawn heights and colours on the elevation grid, copied out of
+    /// `scene` once at the load for the vegetation and the ocean floor (None when
+    /// neither reads them): `scene`'s vertices are freed once uploaded.
+    pub terrain_grid: Option<Arc<props::vegetation::TerrainGrid>>,
+    /// `scene.vertices` and `scene.indices` were freed after the renderer took them
+    /// (`release_scene_geometry`); the objects and the stats stay.
+    pub scene_released: bool,
+}
+
+impl World {
+    /// Free the static scene's CPU vertices and indices (~0.9 GB for the city) once the
+    /// renderer has them. Nothing reads them after `make_renderer`: the front door keeps
+    /// its own leaf, the vegetation and the ocean floor read `terrain_grid`, and the
+    /// objects (which later code filters by kind) stay.
+    pub fn release_scene_geometry(&mut self) {
+        self.scene.vertices = Vec::new();
+        self.scene.indices = Vec::new();
+        self.scene_released = true;
+    }
 }
 
 /// the JS street ground materials' scanned sets, as
@@ -1302,6 +1279,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_props::signal_models::set_signal_models(args.props && args.props2.signal_models);
     // the signal lenses as lights (`--no-signal-light`): before the props draw module is built.
     eo_render::props::set_signal_light(args.props2.signal_light);
+    // the vegetation programme's switches (`--crown-v2` .. `--legacy-leaf-hue`, `--leaf-diag`,
+    // `--veg-baseline`): before the arbor cook, the furniture walk and the props modules.
+    args.props2.veg.apply();
     let street_plan = args.streets.then(streets::spawn_plan);
     let paths = DataPaths::discover()?;
     let street_maps_job = args.streets.then(|| spawn_street_maps(paths.repo_root.clone(), cache_dir(args)));
@@ -1401,17 +1381,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 // the Ferry Building on the footway datum (eo-landmarks ferry_building.rs) and the
                 // corridor's streetcar rails in the drawn paving, a paint step over the junction paint.
                 if bay_tones {
-                    let trace = std::env::var("EO_TRACE_LOAD").is_ok();
-                    if let Some(fb) = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z)) {
-                        if trace {
-                            eprintln!("landmarks: Ferry Building floor {:.2} m, {:.1} x {:.1} m, bays {:?}, {} triangles, {:.0} ms", fb.base_y, fb.length_m, fb.depth_m, fb.bays, fb.triangles, fb.ms);
-                        }
-                    }
+                    let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z));
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
-                    match s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
-                        Ok(Some((n, m, tris))) if trace => eprintln!("landmarks: streetcar rails {n} tracks, {m:.0} m, {tris} triangles"),
-                        Err(e) => eprintln!("warning: streetcar rails not built ({e:#})"),
-                        _ => {}
+                    if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
+                        eprintln!("warning: streetcar rails not built ({e:#})");
                     }
                     // the corridor's surveyed palms (eo-landmarks palms.rs) from the street tree list.
                     if eo_landmarks::features::corridor_palms() {
@@ -1428,11 +1401,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                                         (d[0] as f64 / 10.0, d[1] as f64 / 10.0, dm(3), dm(4), i as u32)
                                     })
                                     .collect();
-                                if let Some((n, tris)) = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z)) {
-                                    if trace {
-                                        eprintln!("landmarks: corridor palms {n}, {tris} triangles");
-                                    }
-                                }
+                                let _ = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z));
                             }
                             Err(e) => eprintln!("warning: corridor palms not built ({e:#})"),
                         }
@@ -1464,6 +1433,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let t = Instant::now();
     let mut kit_set = None;
     let mut kit_city_rx = None;
+    let mut shop_lights = None;
     if args.kit {
         let mut excluded: HashSet<String> = authored.group_of_record.keys().cloned().collect();
         for id in eo_kit::city::load_exclusions() {
@@ -1496,6 +1466,16 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         kit_city_rx = Some(eo_render::kit::spawn_kit_city(city.clone(), paths.repo_root.clone(), set.palette.clone(), args.streets, street_tag));
         set.streets = street_world.clone();
         kit_set = Some(Arc::new(set));
+        // (`--shop-light`) the shop windows' lights are placed beside the rest of
+        // the load as soon as the planner's city is built (15 s on 4 threads),
+        // not from the first pump after the renderer is made, when a capture's
+        // first settle waited on them.
+        let level = args.look.sky.shop_light;
+        if level > 0 && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
+            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level);
+            kit_city_rx = Some(city_rx);
+            shop_lights = Some((level, lights));
+        }
     }
     let house_has_scans = finishes.as_ref().is_some_and(|f| !f.scans.is_empty());
     let finish_maps = finishes.map(house::Finishes::into_maps).unwrap_or_default();
@@ -1583,21 +1563,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         _ => vec![],
     };
-    let box_floor_ms = t_floor.elapsed().as_secs_f64() * 1e3;
-    if std::env::var("EO_TRACE_LOAD").is_ok() {
-        eprintln!("surfaces: far box floors {box_floor_ms:.0} ms");
-    }
+    let _box_floor_ms = t_floor.elapsed().as_secs_f64() * 1e3;
     let box_floor_fn = |i: usize| box_floors.get(i).copied().flatten();
     let skip_claimed = |i: usize| landmark_claims.contains(city.buildings[i].id.trim_start_matches("sf-building-"));
     // the shore field (joined here: the ground under the rings' sea is
     // pressed to the seabed, the JS ground rule, while the water pass is on).
     let water = match water_job.map(|j| j.join()) {
-        Some(Ok(Ok(d))) => {
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!("water: shore field {} x {} ({}), spectrum, {:.0} ms", d.field.width, d.field.height, if d.field_from_cache { "cache" } else { "baked" }, d.ms);
-            }
-            Some(Arc::new(d))
-        }
+        Some(Ok(Ok(d))) => Some(Arc::new(d)),
         Some(Ok(Err(e))) => {
             eprintln!("warning: water not loaded ({e:#}); the flat sea draws");
             None
@@ -1711,8 +1683,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 let Ok(js) = eo_props::JsProps::load() else { return };
                 let lift = sw.o.footway_lift;
                 let mut trees = eo_render::hlod_trees::street_trees_with(&js, &|x, z| sw.ground(x, z) + lift, far_palms);
+                // (`--tree-impostors`) each street tree's index in the list, by which the near tier patches it
+                let mut ids: Vec<u32> = (0..trees.len() as u32).collect();
                 if let Some(w) = &cuts {
-                    trees.retain(|t| w.terrain_cut_at(t.pos[0] as f64, t.pos[2] as f64).is_none());
+                    let keep: Vec<bool> = trees.iter().map(|t| w.terrain_cut_at(t.pos[0] as f64, t.pos[2] as f64).is_none()).collect();
+                    let mut k = keep.iter();
+                    trees.retain(|_| *k.next().unwrap());
+                    let mut k = keep.iter();
+                    ids.retain(|_| *k.next().unwrap());
                 }
                 let street_n = trees.len();
                 if let Some(cover) = &cover {
@@ -1726,11 +1704,6 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     // measured them, each the near tier's model as a card (props/lidar_trees.rs).
                     let far_species = eo_landmarks::vegetation::gg3().far_species;
                     let lidar = crate::props::lidar_trees::placed_in(g.0, g.1, g.2, g.3, &ground, &blocked, false);
-                    if std::env::var("EO_TRACE_LOAD").is_ok()
-                        && let Some(lt) = crate::props::lidar_trees::installed()
-                    {
-                        eprintln!("hlod: {} of the {} lidar trees stand (the rest on a footprint, the drawn street or water, a mapped beach or a face too steep)", lidar.len(), lt.header().trees);
-                    }
                     trees.extend(lidar.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
                     if cove_detail {
                         eo_render::hlod_trees::fill_black_point(&mut trees, cover, &ground, &blocked);
@@ -1750,11 +1723,23 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     let tint = (52 + (seed >> 8) % 16) | (g << 8) | ((40 + (seed >> 16) % 14) << 16) | (255 << 24);
                     trees.push(eo_render::hlod_trees::FarTree { pos: [x as f32, sw.ground(x, z) as f32, z as f32], height: lt.height_m as f32, crown: lt.crown_r_m as f32, tint, seed, species: 0 });
                 }
-                if std::env::var("EO_TRACE_LOAD").is_ok() {
-                    eprintln!("hlod: {} distant trees ({} street, {} park) in {:.0} ms (load thread)", trees.len(), street_n, trees.len() - street_n, t.elapsed().as_secs_f64() * 1e3);
+                let _ = (street_n, t);
+                // (`--tree-impostors`) the round crowns the near tier draws as street species' models (park and
+                // measured trees) as those forms' impostors, to be patched to the near tier's own; the street
+                // trees' estimates come with the props (eo-app props.rs `TiLoad`)
+                let impostors = eo_render::tree_impostors::requested();
+                if impostors {
+                    let n_street = eo_props::eztree::street_tree_species().map(|s| s.len()).unwrap_or(0).min(eo_render::props_lib2::MAX_TREE_SPECIES as usize) as u32;
+                    let layout = eo_render::impostor_bake::Layout { street: n_street, arbor: 0 };
+                    for t in &mut trees[street_n..] {
+                        if let Some(i) = t.park_impostor(layout) {
+                            *t = i;
+                        }
+                    }
                 }
+                ids.resize(trees.len(), u32::MAX);
                 // Ordered by block here, off the render thread (the GPU culls the blocks).
-                let mut list = eo_render::hlod_trees::into_blocks(trees);
+                let mut list = if impostors { eo_render::hlod_trees::into_blocks_with(trees, ids, 4.0) } else { eo_render::hlod_trees::into_blocks(trees) };
                 if let Some(root) = canopy_root {
                     list.bake_black_point_canopy(&root, &js);
                 }
@@ -1887,31 +1872,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut bridge_walk = None;
     let mut promenades = Vec::new();
     let landmarks = if let Some(mut set) = landmark_set {
-        let t = Instant::now();
+        let _ = landmark_wait_ms;
         berths = std::mem::take(&mut set.berths);
-        if std::env::var("EO_TRACE_LOAD").is_ok() {
-            eprintln!("landmarks: waited {landmark_wait_ms:.0} ms for the bridge and wall thread (before the scene build)");
-            if let Some(c) = &set.census {
-                eprintln!(
-                    "landmarks2: shore edges {} visited: {} wall ({:.0} m), {} pier ({:.0} m), {} beach, {} county line; {} kept that the 4 m probe alone dropped; {} pier decks, {} piles",
-                    c.visited, c.wall, c.wall_m, c.pier, c.pier_m, c.beach, c.county_line, c.kept_by_far_probe, set.piers_built.0, set.piers_built.1
-                );
-            }
-            if set.docks_built.0 > 0 {
-                eprintln!("landmarks2: {} floating docks ({:.0} m), {} guide piles", set.docks_built.0, set.docks_built.2, set.docks_built.1);
-            }
-        }
         // The paved plazas and the promenade seawalls (built on their own thread
         // since the street world arrived; on the bare ground without one).
-        let pr = if let Some(job) = plaza_job {
-            let waited = std::time::Instant::now();
-            let (plazas, r, pr) = job.join().map_err(|_| anyhow::anyhow!("plaza thread panicked"))??;
+        let _pr = if let Some(job) = plaza_job {
+            let (plazas, _r, pr) = job.join().map_err(|_| anyhow::anyhow!("plaza thread panicked"))??;
             set.structures.extend(plazas.structures);
             set.promenade_surfaces.extend(plazas.promenade_surfaces);
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!("landmarks: waited {:.0} ms for the plaza and promenade thread", waited.elapsed().as_secs_f64() * 1e3);
-                eprintln!("landmarks: plazas {} ({} skipped: {:?}), {} children, {} pieces laid, {} under street paving, {} triangles, {:.0} ms (greens / plan / footprints / pieces / lay {:.0?})", r.plazas, r.skipped.len(), r.skipped, r.children, r.pieces, r.covered_by_street, r.triangles, r.ms, r.stage_ms);
-            }
             pr
         } else {
             let ground = |x: f64, z: f64| elevation.ground(x, z);
@@ -1920,9 +1888,6 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             }
             set.add_promenades(&ground, &ground)
         };
-        if std::env::var("EO_TRACE_LOAD").is_ok() {
-            eprintln!("landmarks: Ocean Beach seawall {} stations, {} stairs; Sunset Dunes seawall {} stations, {} flights", pr[0].0, pr[0].1, pr[1].0, pr[1].1);
-        }
         let base = authored.groups.len() as u32 + kit_set.as_ref().map(|k| k.groups.len() as u32).unwrap_or(0) + street_parts.as_ref().map(|p| p.0.groups.len() as u32).unwrap_or(0);
         if keep_footways || args.agents {
             promenades = std::mem::take(&mut set.promenade_surfaces);
@@ -1935,23 +1900,6 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             footway_decks.extend(eo_landmarks::floating_docks::walkable(&set.docks, eo_landmarks::LandmarksJs::get().sea_level_y));
         }
         let lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
-        if std::env::var("EO_TRACE_LOAD").is_ok() {
-            eprintln!(
-                "landmarks: {} landmarks, {} wall chunks, {} objects, {} groups, near {} / far {} / wire {} / always {} triangles, {:.0} ms (bridges {:.0} ms, shore {:.0} ms; cells / grow / push {:.0?} ms)",
-                set.landmarks.len(),
-                set.walls.len(),
-                lm.objects,
-                lm.groups.len(),
-                lm.near_triangles,
-                lm.far_triangles,
-                lm.wire_triangles,
-                lm.always_triangles,
-                t.elapsed().as_secs_f64() * 1e3,
-                set.build_ms,
-                set.walls_ms,
-                lm.append_ms
-            );
-        }
         Some(Arc::new(lm))
     } else {
         None
@@ -1959,23 +1907,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // the far layer's cells; a code-built authored building's box gets a group of its own (after every other group).
     let hlod = match (&kit_set, eo_render::hlod::HlodOptions::from_env().on && args.models && args.kit) {
         (Some(k), true) => {
-            let t = Instant::now();
             let before = authored.groups.len() + k.groups.len() + street_parts.as_ref().map(|p| p.0.groups.len()).unwrap_or(0) + landmarks.as_ref().map(|l| l.groups.len()).unwrap_or(0);
             let set = eo_render::hlod_bake::HlodSet::prepare(&city, k, &authored, &landmark_claims, &mut scene, before as u32);
-            if std::env::var("EO_TRACE_LOAD").is_ok() {
-                eprintln!(
-                    "hlod: {} cells of {} m, {} buildings ({} kit, {} Blender, {} code-built), {} claimed by landmarks, {} unmatched, {:.0} ms",
-                    set.cells.len(),
-                    eo_render::hlod_bake::CELL_M,
-                    set.covered,
-                    set.by_source[0],
-                    set.by_source[1],
-                    set.by_source[2],
-                    set.skipped_claimed,
-                    set.unmatched_plain,
-                    t.elapsed().as_secs_f64() * 1e3
-                );
-            }
             Some(Arc::new(set))
         }
         _ => None,
@@ -2035,8 +1968,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         None => (None, Arc::new(vec![])),
     };
-    let mut world = World { marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
-    if args.look.ocean_life && args.look.water {
+    let mut world = World { terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let marine = args.look.ocean_life && args.look.water;
+    // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
+    if marine || eo_landmarks::vegetation::switches().any() {
+        world.terrain_grid = props::vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta).map(Arc::new);
+    }
+    if marine {
         world.marine_floor = Some(ocean_habitat::sampler(&world, args.look.look.is_cinematic() && eo_render::farshore::world_edge_on())?);
     }
     Ok(world)
@@ -2055,22 +1993,32 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
 /// deviation or a bad value stops here) and named on one line.
 fn groundscale_flags() -> Result<()> {
     let a: Vec<String> = std::env::args().collect();
-    for (flag, var) in [("--ground-scale", "EO_GROUND_SCALE"), ("--height-scale", "EO_HEIGHT_SCALE"), ("--people-scale", "EO_PEOPLE_SCALE"), ("--vehicle-scale", "EO_VEHICLE_SCALE")] {
-        if let Some(i) = a.iter().position(|x| x == flag) {
-            let v = a.get(i + 1).ok_or_else(|| anyhow::anyhow!("{flag} needs a value"))?;
-            if flag == "--ground-scale" || flag == "--height-scale" {
-                eo_data::groundscale::parse_scale(v)?;
-            }
-            // SAFETY: first thing in main, before any other thread exists.
-            unsafe { std::env::set_var(var, v) };
+    let value_of = |flag: &str| -> Result<Option<&str>> {
+        match a.iter().position(|x| x == flag) {
+            Some(i) => Ok(Some(a.get(i + 1).map(String::as_str).ok_or_else(|| anyhow::anyhow!("{flag} needs a value"))?)),
+            None => Ok(None),
+        }
+    };
+    if let Some(v) = value_of("--ground-scale")? {
+        eo_data::groundscale::set_scale(eo_data::groundscale::parse_scale(v)?);
+    }
+    if let Some(v) = value_of("--height-scale")? {
+        eo_data::groundscale::set_height_scale(eo_data::groundscale::parse_scale(v)?);
+    }
+    if let Some(v) = value_of("--people-scale")? {
+        if let Ok(p) = v.trim().parse::<f64>() {
+            eo_data::groundscale::set_people_scale(p);
+        }
+    }
+    if let Some(v) = value_of("--vehicle-scale")? {
+        if let Ok(p) = v.trim().parse::<f64>() {
+            eo_data::groundscale::set_vehicle_scale(p);
         }
     }
     if a.iter().any(|x| x == "--default-camera") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_LOW_CAMERA", "0") };
+        eo_data::groundscale::set_low_camera(false);
     } else if a.iter().any(|x| x == "--low-camera") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_LOW_CAMERA", "1") };
+        eo_data::groundscale::set_low_camera(true);
     }
     let s = eo_data::groundscale::resolve()?;
     let h = eo_data::groundscale::resolve_height()?; // hills
@@ -2083,90 +2031,17 @@ fn groundscale_flags() -> Result<()> {
     Ok(())
 }
 
-/// `--no-roof-colours` (no measured roof colour table: the finishes as
-/// before), `--no-roof-contrast`, `--no-roof-parapet`, `--no-roof-patches`,
-/// `--no-roof-plant` set the switches `eo_data::roof_colours` reads, before
-/// any thread starts.
+/// Apply opt-in yard-detail, tree-crown and species-lod flags via typed setters
+/// before any worker thread starts.
 fn roofs_flags() {
     let a: Vec<String> = std::env::args().collect();
-    for (flag, var) in [
-        ("--no-roof-colours", "EO_ROOF_COLOURS"),
-        ("--no-roof-contrast", "EO_ROOF_CONTRAST"),
-        ("--no-roof-parapet", "EO_ROOF_PARAPET"),
-        ("--no-roof-patches", "EO_ROOF_PATCHES"),
-        ("--no-roof-plant", "EO_ROOF_PLANT"),
-        ("--no-wall-paint", "EO_WALL_PAINT"),
-        ("--no-far-facade", "EO_FAR_FACADE"),
-        ("--no-period-paint", "EO_PERIOD_PAINT"),
-        ("--no-facade-typology", "EO_FACADE_TYPOLOGY"),
-        ("--no-wall-chroma", "EO_WALL_CHROMA"),
-        ("--no-roof-neutral", "EO_ROOF_NEUTRAL"),
-        ("--no-far-roofs", "EO_FAR_ROOFS"),
-        ("--no-ground-green", "EO_GROUND_GREEN"),
-        ("--no-ground-hills", "EO_GROUND_HILLS"),
-        ("--no-ground-contact", "EO_GROUND_CONTACT"),
-        ("--no-ground-beach-fit", "EO_GROUND_BEACH_FIT"),
-        // the ground the streets stand in (eo_street::ground::street_ground_on).
-        ("--no-street-ground", "EO_STREET_GROUND"),
-        // junction pads and corners on the ground (eo_street::mesh::junction_ground).
-        ("--no-junction-ground", "EO_JUNCTION_GROUND"),
-        // the ground behind a walk graded as a cut slope (eo_street::ground::cut_slopes).
-        ("--no-cut-slopes", "EO_CUT_SLOPES"),
-        // a small piece of open ground a road encloses drawn as a kerbed island (eo_street::ground::street_islands).
-        ("--no-street-islands", "EO_STREET_ISLANDS"),
-        // a retaining wall behind a walk capped by a coping (eo_street::mesh::wall_coping).
-        ("--no-wall-coping", "EO_WALL_COPING"),
-        // walks and runs giving way on other junctions' pads (eo_street::plan::walk_yield_strict).
-        ("--no-walk-yield-strict", "EO_WALK_YIELD_STRICT"),
-        // two carriageways alongside each other meeting at one surface (eo_street::seams::road_seams).
-        ("--no-road-seams", "EO_ROAD_SEAMS"),
-        // the landmark buildings' second generators and the named skyline towers (eo_landmarks::set::Options).
-        ("--no-towers2", "EO_TOWERS2"),
-        ("--no-skyline", "EO_SKYLINE"),
-        // the landmark buildings' and skyline towers' third pass (eo_landmarks::towers3_on).
-        ("--no-towers3", "EO_TOWERS3"),
-        // the groves round Coit and Sutro towers (eo_landmarks::grove::grove_on).
-        ("--no-grove", "EO_GROVE"),
-        // the landmark buildings', skyline towers' and groves' fourth pass (eo_landmarks::towers4_on).
-        ("--no-towers4", "EO_TOWERS4"),
-        ("--no-yard-lidar-trees", "EO_YARD_LIDAR_TREES"),
-        ("--no-yard-detail", "EO_YARD_DETAIL"),
-        // the yards' plants and photo-toned ground under `--yard-detail` (eo-props yards.rs `plants_enabled`).
-        ("--no-yard-plants", "EO_YARD_PLANTS"),
-        // the yards' objects under the plants (eo-props yards.rs `items_enabled`).
-        ("--no-yard-objects", "EO_YARD_OBJECTS"),
-        // the houses' backs round the yards (eo-props yards.rs `backs_enabled`): back stairs, doors, downspouts.
-        ("--no-yard-stairs", "EO_YARD_STAIRS"),
-        // the yards' wood: grain and worn paint on the objects and stairs (eo-props yards.rs `wood_enabled`).
-        ("--no-yard-wood", "EO_YARD_WOOD"),
-        ("--no-tree-crowns", "EO_TREE_CROWNS"),
-    ] {
-        if a.iter().any(|x| x == flag) {
-            // SAFETY: first thing in main, before any other thread exists.
-            unsafe { std::env::set_var(var, "off") };
-        }
-    }
-    // `--yard-lidar-trees` (off by default): residential trees measured from the USGS lidar
-    // in `$EO_LIDAR_DIR` (eo-props lidar_trees.rs); `--no-yard-lidar-trees` wins.
-    // Distinct from the hill parks' default-on `--no-lidar-trees` (props/lidar_trees.rs).
-    if a.iter().any(|x| x == "--yard-lidar-trees") && !a.iter().any(|x| x == "--no-yard-lidar-trees") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_YARD_LIDAR_TREES", "on") };
-    }
-    // `--yard-detail` (off by default): the rear-yard fences and ground the yard
-    // survey measured into `$EO_PARCELS_DIR` (eo-props yards.rs); `--no-yard-detail` wins.
-    if a.iter().any(|x| x == "--yard-detail") && !a.iter().any(|x| x == "--no-yard-detail") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_YARD_DETAIL", "on") };
-    }
-    // `--tree-crowns` (off by default): the trees past 70 m read as full crowns,
-    // a crown core in the street trees' window and far forms (eo-props
-    // `eztree::crown_core`) and the distant tree cards facing the eye from the
-    // props' own 3D hand-over distance (eo-render hlod_trees.rs); `--no-tree-crowns` wins.
-    if a.iter().any(|x| x == "--tree-crowns") && !a.iter().any(|x| x == "--no-tree-crowns") {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_TREE_CROWNS", "on") };
-    }
+    let has = |flag: &str| a.iter().any(|x| x == flag);
+    // `--yard-detail` (off by default); `--no-yard-detail` wins.
+    eo_props::yards::set_enabled(has("--yard-detail") && !has("--no-yard-detail"));
+    // `--tree-crowns` (off by default); `--no-tree-crowns` wins.
+    eo_props::eztree::crown::set_tree_crowns_enabled(has("--tree-crowns") && !has("--no-tree-crowns"));
+    // `--species-lod` (off by default): each street species' own window and far forms; the last wins.
+    eo_props::eztree::set_species_lod_enabled(last_switch("species-lod").unwrap_or(false));
 }
 
 /// `--no-external`: the optional sets are read only from the folders their
@@ -2192,14 +2067,12 @@ fn main() -> Result<()> {
         }
         eo_street::options::set_pavement_repairs(false);
     }
-    // (`--street-tapers`) before any street world is built: the drawn street, the props'
-    // and the collision world read it (eo-street `options::set_tapers`).
+    // `--street-survey` expands to the 4 surveyed street switches (individual switches override).
     eo_street::options::set_tapers(street_tapers());
-    // (`--bikeways`) the same, for the kerbside bike lanes as the city's network builds them.
     eo_street::options::set_bikeways(bikeways());
-    // (`--survey-parking`, `--midblock-crossings`) the same, for the city's parking and mid-block crossings.
-    eo_street::options::set_survey_parking(last_switch("survey-parking").unwrap_or(false));
-    eo_street::options::set_midblock(last_switch("midblock-crossings").unwrap_or(false));
+    eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
+    eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
+    eo_street::options::set_streetscape(streetscape());
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {
@@ -2220,16 +2093,18 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
+    props::ground_plants::apply(&args);
+    // `--play-look`: the play look's statics, before the world loads or any worker starts.
+    if let Some(g) = &args.play_globals {
+        g.apply();
+    }
     eo_kit::typology::set_detail(args.kit_detail);
     // Enable play-mode facade defaults (glass depth, weather, canyon glass, patina, window depth)
     // whenever `--aaa-buildings` (`--quality high`/`hyper`) is active so `--shots` captures match `--play`
     // while keeping default `medium` untouched and honoring every `--no-<feature>` kill switch.
     if args.look.aaa_buildings != 0 {
         eo_render::facade::set_play_defaults(true);
-    }
-    // `--agents-bench` (A/B cost) and `--agents-capture` (PNGs), see agents_bench.rs.
-    if agents_bench::requested() {
-        return agents_bench::run(&args, process_start);
     }
     if args.bench { bench::run(&args, process_start) } else { window::run(&args, process_start) }
 }
@@ -2310,5 +2185,46 @@ mod tests {
         assert!(args(&["--bounded-draws"]).bounded_draws);
         assert!(!args(&["--no-bounded-draws", "--bounded-draws"]).bounded_draws);
         assert!(!args(&["--bounded-draws", "--no-bounded-draws"]).bounded_draws);
+    }
+
+    /// All 26 canonical feature groups parse in both `--<group>` and `--no-<group>` forms and expand cleanly.
+    #[test]
+    fn all_26_canonical_feature_groups_parse_and_expand() {
+        let parse = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        const CANONICAL_GROUPS: &[&str] = &[
+            "soft-shadows", "screen-gi", "volumetric-clouds", "weather-fx", "wet-surfaces",
+            "night-photometry", "phys-sky", "structures", "tunnels", "bridge-detail",
+            "aaa-buildings", "street-pbr", "street-survey", "signals", "beaver-house",
+            "foliage-light", "street-trees", "yard-detail", "water-detail", "underwater-habitats",
+            "landmark-access", "crowd", "car-finish", "cine-camera",
+            "rt-gi", "rt-reflect", "far-facades", "tree-crowns", "car-lamps", "car-wet",
+        ];
+        for g in CANONICAL_GROUPS {
+            let on = format!("--{g}");
+            let off = format!("--no-{g}");
+            super::parse_args_from(&[on.clone()]).unwrap_or_else(|e| panic!("{on} failed: {e}"));
+            super::parse_args_from(&[off.clone()]).unwrap_or_else(|e| panic!("{off} failed: {e}"));
+        }
+        // Check expansion of key consolidated groups
+        let a = parse(&["--quality", "high", "--screen-gi", "--wet-surfaces", "--night-photometry", "--foliage-light", "--underwater-habitats", "--car-finish", "--cine-camera", "--street-trees", "--water-detail", "--beaver-house", "photo"]);
+        assert!(a.look.screen_gi && a.look.dome_env && a.look.ao_albedo && a.look.sun_bounce && a.look.occluder_light);
+        assert!(a.look.sky.wet_surfaces && a.look.sky.wet_relief && a.look.sky.screen_reflect && a.look.sky.lamp_streaks);
+        assert!(a.look.sky.night_photometry && a.look.sky.lamp_bounce && a.look.sky.urban_sky && a.look.sky.luminaires && a.props2.luminaires);
+        assert_eq!(a.look.nature, eo_render::look::NATURE_ALL);
+        assert!(a.underwater_habitats && a.look.ocean_life && a.look.ocean_reef && a.look.coastal_habitat && a.cove_detail && a.look.water_optics && a.look.dive_exposure);
+        assert_eq!((a.look.car_materials, a.look.car_contact, a.look.car_reflections, a.look.car_finish), (1, 1, 1, 1));
+        assert!(a.look.sky.cine_camera && a.look.sky.cam_bits == eo_render::cine_post::CAM_BITS_ALL);
+        assert!(a.props2.tree_keep && a.props2.tree_sizes && a.props2.tree_species && a.props2.tree_basins);
+        assert_ne!(a.look.water_features & eo_render::water::FEAT_WIND, 0);
+        assert_eq!(a.look.water_parts_off, 0);
+        assert!(a.beaver_house && a.house_photo);
+        // Check kill switches turn expanded subsystems off
+        let b = parse(&["--quality", "high", "--no-water-detail", "--no-street-trees", "--no-phys-sky", "--no-signals", "--no-landmark-access"]);
+        assert_eq!(b.look.water_features & eo_render::water::FEAT_WIND, 0);
+        assert_ne!(b.look.water_parts_off & eo_water::switches::LEAN, 0);
+        assert!(!b.props2.tree_keep && !b.props2.tree_sizes && !b.props2.tree_species && !b.props2.tree_basins);
+        assert!(!b.look.sky.phys_sky && !b.look.sky.ap_lut && !b.look.sky.atmosphere && !b.look.sky.sky_vis);
+        assert!(!b.props2.signal_light && !b.props2.signal_models && !b.props2.signal_poles);
+        assert!(!b.landmark_access);
     }
 }

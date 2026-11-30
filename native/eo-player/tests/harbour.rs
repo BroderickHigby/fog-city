@@ -243,3 +243,26 @@ fn a_lift_ride_keeps_the_harbour_on_the_same_fixed_step() {
         );
     }
 }
+
+/// The renderer's read (`try_sample`, a capture's only reader of the sea) keeps the
+/// grids about now, as the physics' waiting read does: a clock running for
+/// minutes held one 7.9 MB grid per `SEA_STEP_S` (90-130 GB after a 4-7 min
+/// capture settle, its world clock at about 8x the wall).
+#[test]
+fn the_renderers_read_keeps_a_bounded_window_of_grids() {
+    let sea = sea();
+    let steps = 120;
+    for s in 0..steps {
+        let t = s as f64 * harbour::SEA_STEP_S;
+        // wait until this time's pair is built, as frames would over a run
+        let start = std::time::Instant::now();
+        while sea.try_sample(100.0, 0.0, t).is_none() {
+            assert!(start.elapsed().as_secs() < 60, "grid at {t} s never arrived");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(sea.grids_held() <= 9, "{} grids held at step {s}", sea.grids_held());
+    }
+    // a waiting read at a time the renderer's read forgot asks for it again
+    let early = sea.sample(100.0, 0.0, 0.0);
+    assert!(early.height.is_finite());
+}

@@ -430,3 +430,96 @@ fn car_finish_changes_the_car_alone_and_nothing_while_off() {
     let corner = |img: &[f32]| (0..20).flat_map(|y| (0..20).map(move |x| (H as usize - 1 - y) * W as usize + W as usize - 1 - x)).map(|k| img[k]).collect::<Vec<_>>();
     assert_eq!(differ(&corner(&base), &corner(&on)), 0, "nothing but the car changes");
 }
+
+/// Regression test for Apple Metal (`AGXMetalG17X`) `agent-opaque` pipeline compilation
+/// across `high`, `hyper + structures + tunnels`, and full `--play` stack with Phase 4A
+/// (`--streetscape-look`, `--structure-weather`, `--car-signals`).
+#[test]
+fn car_signals_pipelines_compile_across_high_hyper_and_play_stacks() {
+    use eo_render::look::{AAA_ALL, LightingOptions, STREETSCAPE_LOOK, ShaderFeatures, with_shader_features};
+    let ctx = ctx();
+    let lib = library();
+    let high_lx = LightingOptions {
+        cascade_blend: true,
+        far_shadows: 1,
+        ambient_volume: 1,
+        probe_grid: 0,
+        light_shadows: 1,
+        light_shadow_moving: false,
+        headlight_shadows: 2,
+        lit_fog: 1,
+        smooth_time: true,
+        ground_bounce: true,
+        rt_gi: false,
+        rt_reflect: false,
+    };
+    let hyper_lx = LightingOptions {
+        far_shadows: 2,
+        ambient_volume: 2,
+        probe_grid: 2,
+        light_shadows: 3,
+        light_shadow_moving: true,
+        headlight_shadows: 8,
+        lit_fog: 2,
+        ..high_lx
+    };
+    let base_high = ShaderFeatures {
+        lx_bits: high_lx.mask(),
+        grime: true,
+        street_life: true,
+        facade_clutter: true,
+        cinematic: true,
+        aaa_buildings: AAA_ALL,
+        street: STREETSCAPE_LOOK,
+        car_signals: true,
+        ..ShaderFeatures::NONE
+    };
+    let cases = [
+        (
+            "play+phase4a",
+            ShaderFeatures {
+                structures: true,
+                tunnels: true,
+                structure_weather: true,
+                car_materials: true,
+                car_reflections: true,
+                car_finish: true,
+                ..base_high
+            },
+        ),
+        ("high+signals", base_high),
+        (
+            "hyper+structures+tunnels+signals",
+            ShaderFeatures {
+                lx_bits: hyper_lx.mask(),
+                structures: true,
+                tunnels: true,
+                structure_weather: true,
+                ..base_high
+            },
+        ),
+        (
+            "play-no-signals",
+            ShaderFeatures {
+                structures: true,
+                tunnels: true,
+                car_materials: true,
+                car_reflections: true,
+                car_finish: true,
+                car_signals: false,
+                ..base_high
+            },
+        ),
+    ];
+    for (label, f) in cases {
+        eprintln!("testing Metal agent pipelines: {label}");
+        with_shader_features(f, || {
+            let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+            slab(&mut v, &mut i, &mut o);
+            let r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Rgba8UnormSrgb, 1)
+                .unwrap_or_else(|e| panic!("{label}: renderer: {e:#}"));
+            r.attach_agents(&ctx, &lib)
+                .unwrap_or_else(|e| panic!("{label}: attach_agents: {e:#}"));
+        });
+    }
+}

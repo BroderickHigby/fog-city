@@ -174,26 +174,7 @@ fn pr_afloat_turn(a: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(r.x, r.y * cp - r.z * sp, r.y * sp + r.z * cp);
 }
 
-// a local normal as the instance turns it (a boat afloat: its roll and pitch).
-fn pr_local_dir(i: PrInstance, n: vec3<f32>) -> vec3<f32> {
-    if (pr_afloat_on(i)) {
-        return pr_afloat_turn(pr_afloat(i), n);
-    }
-    return n;
-}
 
-fn pr_local(i: PrInstance, p: vec3<f32>) -> vec3<f32> {
-    var l = p * i.scale * pr_veg_scale(i);
-    if (pr_afloat_on(i)) {
-        return pr_afloat_turn(pr_afloat(i), l);
-    }
-    if (i.model == PR_TACTILE_PAD || i.model == PR_TREE_BASIN || i.model == PR_YARD_FENCE) {
-        // (a rear-yard fence piece: the ground's grade along its length, its boards plumb.)
-        // The pad takes the ramp's running slope along its depth; a tree basin the street's grade along the kerb.
-        l.y = l.y + l.z * i.slope;
-    }
-    return l;
-}
 
 // wind sway, height-weighted per vertex (`w`, baked by the library: 0 for
 // everything but trees), a function of the instance position and the
@@ -277,15 +258,6 @@ fn pr_tree_lean(i: PrInstance) -> vec2<f32> {
     return unpack2x16snorm(i.pad) * 4.0;
 }
 
-fn pr_world(i: PrInstance, p: vec3<f32>, w: f32) -> vec3<f32> {
-    let r = pr_rot(i.yaw, pr_local(i, p));
-    var o = i.pos + r + pr_wind(i, p, w);
-    o.y = o.y + dot(pr_veg_grad(i), r.xz);
-    let lean = pr_tree_lean(i);
-    o.x = o.x + lean.x * r.y;
-    o.z = o.z + lean.y * r.y;
-    return o;
-}
 
 // Individual leaf-card wiggle, corner twist and raindrop-impact twitch (`--weather-fx`):
 // anchored toward the leaf stem (`uv.y -> 1`) so leaf tips wiggle and flutter out of phase
@@ -323,13 +295,6 @@ fn pr_leaf_wiggle(i: PrInstance, p: vec3<f32>, uv: vec2<f32>, w: f32) -> vec3<f3
     return vec3<f32>(d_xz.x, w_twist_y + drop_dip, d_xz.y);
 }
 
-fn pr_world_leaf(i: PrInstance, p: vec3<f32>, uv: vec2<f32>, w: f32, is_leaf: bool) -> vec3<f32> {
-    var world = pr_world(i, p, w);
-    if (is_leaf) {
-        world = world + pr_leaf_wiggle(i, p, uv, w);
-    }
-    return world;
-}
 
 // A crown core's leaf field (`--tree-crowns`; props_draw.wgsl `pr_crown_leaves`,
 // `pr_crown_edge`, props_shadow.wgsl): value noise, 0..1, in the tree's own metres.

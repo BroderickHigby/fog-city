@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "about": "The vegetation programme's one triangle-cap table (spec 5.4 item 9) and its knob ladder (spec 8.6), as data. Read by eo-props arbor/budget.rs (compiled in; its digest is in the arbor cook's key). With --crown-v2 off (v1) the arbor levels keep the budgets of vegetation/integrate-next 34212c96 exactly: the wood thinned until it is inside its share of the level's cap, the leaves the rest. With --crown-v2 on (v2) the near cap goes by the variant's size class and the wood and leaf budgets are fixed shares of the cap, so wood never takes leaf room. The trunk allowance (trunk-base geometry: collars, roots) never enters the leaf room. Every package that quotes a cap quotes this table.",
+  "sources": [
+    "AAA vegetation programme spec v2, 2026-11-29: 5.4 item 9 (the cap table), 5.8 (the LOD chain), 8.6 (the knob ladder); the caps are proposals the owner approves",
+    "v1: eo-props arbor mesh.rs NEAR_TRIANGLES, MID_TRIANGLES, FAR_TRIANGLES and WOOD_SHARE at vegetation/integrate-next 34212c96 (arbor round 5, 1e5bcdf6)"
+  ],
+  "size_class_m": {
+    "small_below": 8.0,
+    "large_above": 15.0,
+    "note": "a pool variant's nominal size class by its grown height: small under 8 m, medium 8-15 m, large over 15 m"
+  },
+  "v1": {
+    "wood_share": 0.3,
+    "near": { "cap": 6000, "trunk_allowance": 300 },
+    "mid": { "cap": 900, "trunk_allowance": 0 },
+    "far": { "cap": 320, "trunk_allowance": 0 }
+  },
+  "v2": {
+    "wood_share": 0.3,
+    "near": { "cap": { "small": 5000, "medium": 7000, "large": 9000 }, "trunk_allowance": 300 },
+    "mid": { "cap": { "small": 900, "medium": 900, "large": 900 }, "trunk_allowance": 0 },
+    "far": { "cap": { "small": 320, "medium": 320, "large": 320 }, "trunk_allowance": 0 },
+    "note": "hulls included in the caps; under v2 the trunk allowance comes off the cap first, then the wood takes wood_share of the rest and the leaves the remainder"
+  },
+  "knobs": [
+    { "rank": 1, "knob": "tier C near caps", "param": "tier_c_near_cap_tris", "now": 5000, "pulled": 4000, "estimate_ms": { "street_walk": [-0.06, -0.03], "kit_street": [-0.04, -0.02], "sidewalk_walk": [-0.05, -0.02] }, "measured_ms": null },
+    { "rank": 2, "knob": "shrub near radius, hedges as shells only", "param": "shrub_near_radius_m", "now": 40, "pulled": 25, "estimate_ms": { "street_walk": [-0.12, -0.06], "sidewalk_walk": [-0.12, -0.06], "kit_street": [-0.08, -0.04] }, "measured_ms": null },
+    { "rank": 3, "knob": "impostor hand-over (after I1)", "param": "impostor_from_m", "now": 200, "pulled": 150, "estimate_ms": { "street_walk": [-0.05, -0.02], "city_overview": [-0.2, -0.05] }, "measured_ms": null },
+    { "rank": 4, "knob": "cascade-0 near leaf casters only within", "param": "near_caster_m", "now": null, "pulled": 20, "estimate_ms": { "street_walk": [-0.08, -0.03], "canopy_walk": [-0.15, -0.05] }, "measured_ms": null },
+    { "rank": 5, "knob": "the wind limb tier only within", "param": "wind_limb_m", "now": null, "pulled": 50, "estimate_ms": { "street_walk": [-0.04, -0.01], "park_trail": [-0.1, -0.05] }, "measured_ms": null },
+    { "rank": 6, "knob": "forest near stem cap", "param": "forest_near_stems", "now": 120, "pulled": 80, "estimate_ms": { "street_walk": [0.0, 0.0], "park_trail": [-0.5, -0.2] }, "measured_ms": null },
+    { "rank": 7, "knob": "vine sheets, beyond as the facade layer", "param": "vine_sheet_m", "now": 30, "pulled": 15, "estimate_ms": { "street_walk": [-0.1, -0.03], "sidewalk_walk": [-0.15, -0.05] }, "measured_ms": null },
+    { "rank": 8, "knob": "lawn sward", "param": "lawn_sward_m", "now": 15, "pulled": 10, "estimate_ms": { "street_walk": [-0.01, -0.01], "park_trail": [-0.3, -0.1] }, "measured_ms": null },
+    { "rank": 9, "knob": "moss and lichen as one fetch on facades only past", "param": "moss_one_fetch_m", "now": null, "pulled": 30, "estimate_ms": { "street_walk": [-0.08, -0.02], "kit_street": [-0.06, -0.02] }, "measured_ms": null },
+    { "rank": 10, "knob": "the near range (each 10 m removes about 10-15 % of near leaf work)", "param": "near_range_m", "now": 70, "pulled": 60, "estimate_ms": { "street_walk": [-0.1, -0.04], "kit_street": [-0.07, -0.03] }, "measured_ms": null }
+  ],
+  "knobs_all_ten_ms": { "street_walk": [-0.65, -0.25] }
+}

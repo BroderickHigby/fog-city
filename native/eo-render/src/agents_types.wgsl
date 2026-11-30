@@ -73,8 +73,20 @@ struct AgMesh {
 
 const AG_PERSON: u32 = 1u;
 const AG_FLAG_BRAKING: u32 = 1u;
+const AG_FLAG_STOPPED: u32 = 2u;
 const AG_FLAG_TURN_LEFT: u32 = 4u;
 const AG_FLAG_TURN_RIGHT: u32 = 8u;
+const AG_FLAG_REVERSE: u32 = 16u;
+const AG_FLAG_HEADLAMPS: u32 = 32u;
+const AG_FLAG_FAR: u32 = 64u;
+const AG_FLAG_CORNERING: u32 = 128u;
+const AG_FLAG_STROBE_PHASE: u32 = 256u;
+const AG_FLAG_STROBE_KIND_SHIFT: u32 = 9u;
+const AG_FLAG_INCIDENT_SMOKE: u32 = 2048u;
+const AG_FLAG_INCIDENT_DEBRIS: u32 = 4096u;
+const AG_FLAG_EMERGENCY_STROBE: u32 = 8192u;
+const AG_FLAG_PARKED: u32 = 16384u;
+const AG_FLAG_HORN: u32 = 32768u;
 const AG_PLAYER: u32 = 65536u;
 const AG_BLINK_ON: u32 = 131072u;
 // eo-agents AGENT_CORRIDOR: a corridor vehicle, drawn as its box rung past

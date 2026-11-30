@@ -23,12 +23,14 @@
 //! (`PropsWorld::plan_tile`), pure and deterministic: nothing depends on the
 //! camera or on which tiles were asked before.
 
+pub mod arbor; // the in-repo street-tree generator (eo-app `--arbor`) and the SF species table (`--species-table`)
 pub mod basins; // street tree basins (`--tree-basins`)
 pub mod boats; // moored boats at the floating docks' berths (eo-app `--no-boats`)
 pub mod clearance;
 pub mod data;
 pub mod eztree;
 pub mod furniture;
+pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
 pub mod lidar_trees; // residential trees measured from the USGS lidar (eo-app `--yard-lidar-trees`)
 pub mod overhead;
 pub mod pads;
@@ -46,6 +48,10 @@ pub mod sign_models; // the SFMTA sign plates as Blender models (eo-app `--no-si
 pub mod signs;
 pub mod tree_survey; // the list trees joined to the current DataSF records (`--tree-sizes`, `--tree-species`)
 pub mod trees;
+pub mod veg_instance; // the vegetation programme's instance words and region-grid record (layouts only)
+pub mod veg_region; // the place layer: regional look for every plant (R1; empty in the base)
+pub mod veg_traits; // the one trait database for every plant (T1; empty in the base)
+pub mod veg_wind; // one wind for every plant: pivots and sway (W2; empty in the base)
 pub mod yards; // rear-yard fences and ground measured from parcels, lidar and aerial (eo-app `--yard-detail`)
 
 use anyhow::Result;
@@ -208,6 +214,10 @@ pub struct TilePlacement {
     /// The signalised junctions' name signs and push buttons (`signals::Fitting`), drawn on the
     /// poles and arms in `props` they belong to.
     pub fittings: Vec<signals::Fitting>,
+    /// (eo-render `--tree-impostors`) the list trees this tile settles: those the walk placed
+    /// with their tree prop in `props` (its foot, x and z), and those it refused whose surveyed
+    /// point is in the tile (None: no ribbon near it placed them).
+    pub trees: Vec<(u32, Option<[f64; 2]>)>,
 }
 
 /// The California values the rules read (`caMetric`), named.
@@ -218,6 +228,13 @@ pub struct Standards {
     pub sign_lateral_typical: f64,
     pub sign_lateral_limited: f64,
     pub throughway_min: f64,
+    /// The clear path's default width (`sidewalk-throughway-zone-sf` `default`, 6 ft), m.
+    pub sidewalk_throughway: f64,
+    /// The frontage zone at the property line (`sidewalk-frontage-zone-sf` `allStreets`), m.
+    pub sidewalk_frontage: f64,
+    /// The furnishing zone's least width where it holds trees (`sidewalk-furnishing-zone-sf`
+    /// `withTreesMin`, 3 ft), m: a kerb planting strip narrower than it is only the basin.
+    pub furnishing_with_trees: f64,
     /// How near the kerb face a vertical element may stand (`sidewalk-edge-zone-sf`
     /// `verticalElementOffsetFromCurb`, 18 in): the controller cabinet's back, m.
     pub kerb_vertical_offset: f64,
@@ -268,6 +285,9 @@ impl Standards {
             sign_lateral_typical: ca.metric_key("sign-lateral-offset-urban", "typicalFromCurbFace")?,
             sign_lateral_limited: ca.metric_key("sign-lateral-offset-urban", "minWhereLimited")?,
             throughway_min: ca.metric_key("sidewalk-throughway-zone-sf", "alleyOrAdaMin")?,
+            sidewalk_throughway: ca.metric_key("sidewalk-throughway-zone-sf", "default")?,
+            sidewalk_frontage: ca.metric_key("sidewalk-frontage-zone-sf", "allStreets")?,
+            furnishing_with_trees: ca.metric_key("sidewalk-furnishing-zone-sf", "withTreesMin")?,
             kerb_vertical_offset: ca.metric_key("sidewalk-edge-zone-sf", "verticalElementOffsetFromCurb")?,
             hydrant_clear: ca.metric("no-parking-fire-hydrant")?,
             signal_approach_near_side: ca.metric_key("no-parking-signalized-approach", "nearSide")?,
@@ -336,6 +356,8 @@ pub struct PropsWorld {
     pub(crate) kerb_rules: std::sync::OnceLock<parking_rules::KerbRules>,
     /// The ribbon each list tree belongs to (nearest centreline), computed once.
     tree_owner: Mutex<HashMap<u32, u32>>,
+    /// (`ground_plants`) each ribbon's ground plants, planned on first use.
+    ground_cache: Mutex<HashMap<u32, Arc<Vec<ground_plants::GroundPlant>>>>,
     /// `--tree-basins` (`basins::tree_basins()` when the world was built): a basin under each street tree.
     pub tree_basins: bool,
     /// The street-furniture walk's world (built on first use). // props2
@@ -354,6 +376,8 @@ pub struct EntryProps {
     pub props: Vec<Prop>,
     pub parked: Vec<ParkedCar>,
     pub lights: Vec<furniture::LampLight>,
+    /// The list trees the walk offered this ribbon: where it placed each (x, z), or None.
+    pub trees: Vec<(u32, Option<[f64; 2]>)>,
 }
 
 /// `SURVEYED_CELL` of street-furniture.js (the tree list's index cell).
@@ -402,6 +426,7 @@ impl PropsWorld {
             mouths: std::sync::OnceLock::new(),
             kerb_rules: std::sync::OnceLock::new(),
             tree_owner: Mutex::new(HashMap::new()),
+            ground_cache: Mutex::new(HashMap::new()),
             tree_basins: basins::tree_basins(),
             furniture: std::sync::OnceLock::new(),
             clear_dims: std::sync::OnceLock::new(),
@@ -540,12 +565,33 @@ impl PropsWorld {
         }
         entries.sort_unstable();
         entries.dedup();
+        let mut fates: HashMap<u32, Option<[f64; 2]>> = HashMap::new();
         for ei in entries {
             let ep = self.entry_props(ei);
             out.props.extend(ep.props.iter().filter(|p| inside(p.pos[0], p.pos[2])).copied());
             out.parked.extend(ep.parked.iter().filter(|c| inside(c.pos[0], c.pos[2])).cloned());
             out.lights.extend(ep.lights.iter().filter(|l| inside(l.base[0], l.base[2])).copied());
+            for &(id, at) in &ep.trees {
+                let f = fates.entry(id).or_insert(None);
+                if at.is_some() {
+                    *f = at;
+                }
+            }
         }
+        // the list trees settled here: placed with their prop in the tile, refused at their surveyed point
+        for (id, at) in fates {
+            let keep = match at {
+                Some(p) => inside(p[0], p[1]),
+                None => {
+                    let r = trees::record(self, id);
+                    inside(r.x, r.z)
+                }
+            };
+            if keep {
+                out.trees.push((id, at));
+            }
+        }
+        out.trees.sort_unstable_by_key(|t| t.0);
         // Junction props: corner pads and signals owned by the node's tile.
         if let Some(t) = self.street.tiles.get(&key) {
             for &ni in &t.nodes {
@@ -598,6 +644,7 @@ impl PropsWorld {
         let fe = self.furniture().entry(self, ei as usize);
         let first_prop = ep.props.len();
         ep.props.extend(fe.props.iter().copied());
+        ep.trees = fe.tree_fates.iter().map(|t| (t.id, (t.why == "placed").then_some(t.at))).collect();
         // (`--tree-basins`) a basin under each street tree and palm on this ribbon's footways.
         if self.tree_basins {
             basins::entry_basins(self, e, &fe.props, &mut ep.props);
@@ -637,6 +684,63 @@ impl PropsWorld {
         ep
     }
 
+    /// (`ground_plants`) The ground plants of ribbon `ei` for the switches that are on
+    /// (none for a structure's leg), planned once from its props.
+    pub fn entry_ground_plants(&self, ei: u32) -> Arc<Vec<ground_plants::GroundPlant>> {
+        if let Some(p) = self.ground_cache.lock().unwrap().get(&ei) {
+            return p.clone();
+        }
+        let e = &self.street.plan.entries[ei as usize];
+        let mut out = vec![];
+        if ground_plants::any() && e.structure_leg.is_none() {
+            let ep = self.entry_props(ei);
+            ground_plants::placement::plan_entry(self, e, &ep.props, &mut out);
+        }
+        let out = Arc::new(out);
+        let mut c = self.ground_cache.lock().unwrap();
+        if c.len() > 4096 {
+            c.clear();
+        }
+        c.insert(ei, out.clone());
+        out
+    }
+
+    /// (`ground_plants`) Every ground plant whose foot is in [x0, x1) x [z0, z1) (a props
+    /// fine cell), from the ribbons of the street tiles round it, one per lattice cell of
+    /// its species (the first ribbon's, in ribbon order), in a fixed order.
+    pub fn ground_plants_in(&self, x0: f64, z0: f64, x1: f64, z1: f64) -> Vec<ground_plants::GroundPlant> {
+        if !ground_plants::any() {
+            return vec![];
+        }
+        let t = eo_street::STREET_TILE_M;
+        let pad = 16.0;
+        let mut entries: Vec<u32> = vec![];
+        for tz in ((z0 - pad) / t).floor() as i32..=((z1 + pad) / t).floor() as i32 {
+            for tx in ((x0 - pad) / t).floor() as i32..=((x1 + pad) / t).floor() as i32 {
+                if let Some(tile) = self.street.tiles.get(&(tx, tz)) {
+                    entries.extend(tile.spans.iter().map(|s| s.0));
+                }
+            }
+        }
+        entries.sort_unstable();
+        entries.dedup();
+        let table = ground_plants::table();
+        let mut taken = std::collections::HashSet::new();
+        let mut out = vec![];
+        for ei in entries {
+            for p in self.entry_ground_plants(ei).iter() {
+                if p.pos[0] < x0 || p.pos[0] >= x1 || p.pos[2] < z0 || p.pos[2] >= z1 {
+                    continue;
+                }
+                let c = ground_plants::cell_of(&table[p.species as usize], p.pos[0], p.pos[2]);
+                if taken.insert((p.species, c.0, c.1)) {
+                    out.push(*p);
+                }
+            }
+        }
+        out
+    }
+
     /// The street-furniture walk's world (its JS export and the frontage attributes of the
     /// city's buildings, read on first use). // props2
     pub fn furniture(&self) -> &Arc<furniture::Furniture> {
@@ -662,7 +766,15 @@ impl PropsWorld {
     }
 
     /// `sidewalkBand(seg, side, o, clear)`.
+    /// When `--streetscape` is enabled, consumes the layout's authoritative
+    /// `CorridorRoadsideBand` zones directly from `eo-streetscape` instead of
+    /// guessing a band; falls back cleanly to legacy computation when off.
     pub fn band(&self, e: &Entry, side: f64, clear_width: f64) -> Option<Band> {
+        if self.street.o.streetscape {
+            if let Some(band) = self.streetscape_band(e, side, clear_width) {
+                return Some(band);
+            }
+        }
         let o = &self.street.o;
         let walk = if side > 0.0 { e.walks[0] } else { e.walks[1] };
         if !(walk >= o.min_sidewalk_width) {
@@ -676,6 +788,92 @@ impl PropsWorld {
         }
         let clear = usable.min(clear_width.max(self.std.throughway_min));
         Some(Band { side, walk, inner, outer, usable, clear })
+    }
+
+    /// Authoritative `eo-streetscape` roadside zone band for run `e` on `side` (+1 / -1),
+    /// anchored in `Entry`'s drawn kerb/footway coordinate frame (`e.half` and `e.walks`)
+    /// so `eo-props` consumers (`furniture`, `trees`, `overhead`) never shift into the drawn
+    /// carriageway or building footprints and keep the full furnishing zone (`b.outer - b.clear`).
+    pub fn streetscape_band(&self, e: &Entry, side: f64, clear_width: f64) -> Option<Band> {
+        let o = &self.street.o;
+        let drawn_walk = if side > 0.0 { e.walks[0] } else { e.walks[1] };
+        if !(drawn_walk >= o.min_sidewalk_width) {
+            return None;
+        }
+        let seg = self.segment_of(e);
+        let way_id = seg.street_id.as_deref().unwrap_or(&seg.id);
+        let st = station_at(e, e.length * 0.5, false);
+        let mid = [st.x, st.z];
+        let tk = eo_street::tile_key(mid[0], mid[1]);
+        let sw = self.street.streetscape_tile(tk)?;
+        let norm = way_id.strip_prefix("sf-street-").unwrap_or(way_id);
+        let want_side: i8 = if side > 0.0 { 1 } else { -1 };
+
+        // Align `Entry` tangent polarity with the matching `eo-streetscape` corridor:
+        // both `eo-street::frame_at` and `eo-streetscape::right_normal` map `+1` to
+        // `(-dz, dx)`, so side polarity flips iff corridor direction opposes `e.points`.
+        let b = sw.access.bands.iter().find(|b| {
+            let matches_way = b.source_way_ids.iter().any(|id| {
+                id == way_id || id == norm || id.strip_prefix("sf-street-") == Some(norm)
+            });
+            if !matches_way {
+                return false;
+            }
+            let aligned_side = sw
+                .network
+                .corridors
+                .iter()
+                .find(|c| c.id == b.corridor_id && c.points.len() >= 2)
+                .map(|c| {
+                    let mut best_d2 = f64::INFINITY;
+                    let mut c_dir = [0.0, 0.0];
+                    for w in c.points.windows(2) {
+                        let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                        let l2 = dx * dx + dz * dz;
+                        if l2 < 1e-12 {
+                            continue;
+                        }
+                        let t = (((mid[0] - w[0][0]) * dx + (mid[1] - w[0][1]) * dz) / l2).clamp(0.0, 1.0);
+                        let (qx, qz) = (w[0][0] + dx * t, w[0][1] + dz * t);
+                        let d2 = (mid[0] - qx).powi(2) + (mid[1] - qz).powi(2);
+                        if d2 < best_d2 {
+                            best_d2 = d2;
+                            c_dir = [dx, dz];
+                        }
+                    }
+                    let dot = st.tx * c_dir[0] + st.tz * c_dir[1];
+                    if dot < 0.0 { -b.side } else { b.side }
+                })
+                .unwrap_or(b.side);
+            aligned_side == want_side
+        })?;
+
+        let band_walk = (b.frontage_outer_m - b.kerb_offset_m).max(0.0);
+        if !(band_walk >= o.min_sidewalk_width) {
+            return None;
+        }
+
+        // Anchor into `Entry`'s drawn kerb/footway coordinate frame (`e.half` + `drawn_walk`)
+        // and keep `Band.clear` as the minimum required pedestrian clear throughway
+        // (not the residual `SidewalkThroughway` strip width).
+        let walk = drawn_walk;
+        let inner = e.half + o.curb_top_width;
+        let outer = e.half + walk;
+        let usable = outer - inner;
+        if !(usable > 0.25) {
+            return None;
+        }
+        let clear = usable.min(clear_width.max(self.std.throughway_min));
+        Some(Band { side, walk, inner, outer, usable, clear })
+    }
+
+    /// Direct access to solved `eo-streetscape` roadside zones (trees, planting strips,
+    /// hedges, fences, walls, guardrails, bollards) for tile `key` when `--streetscape` is on.
+    pub fn streetscape_roadside_zones(&self, key: (i32, i32)) -> Vec<eo_streetscape::access::RoadsideZone> {
+        self.street
+            .streetscape_tile(key)
+            .map(|sw| sw.access.roadside_zones.clone())
+            .unwrap_or_default()
     }
 
     pub fn segment_of(&self, e: &Entry) -> &eo_street::city::Segment {
@@ -778,4 +976,179 @@ pub fn census(w: &PropsWorld, keys: &[(i32, i32)]) -> (HashMap<Model, usize>, us
         parked += t.parked.len();
     }
     (by, parked)
+}
+
+#[cfg(test)]
+mod streetscape_hook_tests {
+    use super::*;
+
+    #[test]
+    fn streetscape_zone_hook_stays_inert_when_off_and_supplies_bands_when_on() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let rings: Vec<Vec<[f64; 2]>> = city
+            .buildings
+            .iter()
+            .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            .collect();
+
+        // Off (default legacy): streetscape_roadside_zones is empty.
+        let o_off = eo_street::StreetOptions::load().unwrap();
+        assert!(!o_off.streetscape, "--streetscape must be opt-in (off by default)");
+        let lift = o_off.open_ground_lift;
+        let sw_off = Arc::new(StreetWorld::build(
+            o_off,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid: grid.clone(), carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings.clone()),
+        ));
+        let std = Standards::load(&CaStandards::load(&paths).unwrap()).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+        let pw_off = PropsWorld::new(sw_off, js.clone(), std.clone());
+        let sample_key = pw_off.street.tile_keys().into_iter().next().unwrap();
+        assert!(pw_off.streetscape_roadside_zones(sample_key).is_empty());
+
+        // On (`--streetscape`): streetscape_band returns authoritative bands anchored in Entry's
+        // drawn kerb/footway frame, and Hero Corridor props stay at full parity with legacy off!
+        let mut o_on = eo_street::StreetOptions::load().unwrap();
+        o_on.streetscape = true;
+        let sw_on = Arc::new(StreetWorld::build(
+            o_on,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings),
+        ));
+        let pw_on = PropsWorld::new(sw_on, js, std);
+        let mut hits = 0usize;
+        for e in pw_on.street.plan.entries.iter().take(60) {
+            if pw_on.streetscape_band(e, 1.0, 1.5).is_some() {
+                hits += 1;
+                let b = pw_on.band(e, 1.0, 1.5).unwrap();
+                assert!(b.usable > 0.25 && b.clear >= pw_on.std.throughway_min.min(b.usable));
+            }
+            if hits >= 5 {
+                break;
+            }
+        }
+        assert!(hits >= 5, "expected eo-props to consume authoritative eo-streetscape bands");
+
+        // Locate the Ferry Building / downtown east terminus of Market Street (Hero Corridor origin).
+        let anchor = pw_on
+            .street
+            .plan
+            .entries
+            .iter()
+            .filter(|e| pw_on.segment_of(e).street_name == "Market Street")
+            .flat_map(|e| e.points.iter().copied())
+            .max_by(|a, b| a[0].total_cmp(&b[0]))
+            .expect("Market Street must exist in street plan");
+
+        let hero_streets = ["Market Street", "California Street", "The Embarcadero"];
+        let mut hero_tiles: std::collections::BTreeSet<(i32, i32)> = std::collections::BTreeSet::new();
+        let mut per_street_band_hits = [0usize; 3];
+        let mut wide_commercial_checked = 0usize;
+
+        for e in &pw_on.street.plan.entries {
+            let name = pw_on.segment_of(e).street_name.as_str();
+            let Some(si) = hero_streets.iter().position(|&s| s == name) else { continue };
+            let mid = station_at(e, e.length * 0.5, false);
+            if (mid.x - anchor[0]).hypot(mid.z - anchor[1]) > 500.0 {
+                continue;
+            }
+            hero_tiles.insert(eo_street::tile_key(mid.x, mid.z));
+            for side in [1.0, -1.0] {
+                let walk = if side > 0.0 { e.walks[0] } else { e.walks[1] };
+                if let Some(b) = pw_on.streetscape_band(e, side, 1.05) {
+                    per_street_band_hits[si] += 1;
+                    assert!(
+                        b.inner >= e.half + pw_on.street.o.curb_top_width - 1e-6,
+                        "{name} side={side}: band.inner ({}) fell inside drawn kerb ({})",
+                        b.inner,
+                        e.half + pw_on.street.o.curb_top_width
+                    );
+                    assert!(
+                        b.outer <= e.half + walk + 1e-6,
+                        "{name} side={side}: band.outer ({}) exceeded drawn footway ({})",
+                        b.outer,
+                        e.half + walk
+                    );
+                    if walk >= 3.0 {
+                        wide_commercial_checked += 1;
+                        assert!(
+                            b.outer - b.clear > b.inner + 0.12,
+                            "{name} side={side}: furnishing strip collapsed (inner={}, outer={}, clear={})",
+                            b.inner,
+                            b.outer,
+                            b.clear
+                        );
+                    }
+                }
+            }
+        }
+        for (si, name) in hero_streets.iter().enumerate() {
+            assert!(
+                per_street_band_hits[si] > 0,
+                "expected streetscape_band hits on Hero Corridor street {name}"
+            );
+        }
+        assert!(wide_commercial_checked > 0, "expected wide commercial sidewalks on Hero Corridor");
+        assert!(!hero_tiles.is_empty(), "expected Hero Corridor tiles");
+
+        // Install furniture + overhead on both worlds and verify zero mass prop drop across Hero Corridor tiles.
+        pw_off.install_furniture(&city.buildings).unwrap();
+        pw_on.install_furniture(&city.buildings).unwrap();
+        overhead::install(&pw_off, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+        overhead::install(&pw_on, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+
+        #[derive(Default, Debug, PartialEq, Eq)]
+        struct HeroCounts {
+            trees: usize,
+            meters: usize,
+            bins: usize,
+            signs: usize,
+            lamps: usize,
+            lights: usize,
+            total_props: usize,
+            overhead_poles: usize,
+            overhead_signs: usize,
+        }
+        let tally = |pw: &PropsWorld| -> HeroCounts {
+            let mut c = HeroCounts::default();
+            for &tk in &hero_tiles {
+                let tp = pw.plan_tile(tk);
+                c.total_props += tp.props.len();
+                c.lights += tp.lights.len();
+                for p in &tp.props {
+                    match p.model {
+                        Model::Tree | Model::Palm => c.trees += 1,
+                        Model::ParkingMeter | Model::PayStation => c.meters += 1,
+                        Model::WasteBin => c.bins += 1,
+                        Model::SignPole | Model::BusStopFlag | Model::SignPost => c.signs += 1,
+                        Model::LampHistoric | Model::LampBanner | Model::LampCobra => c.lamps += 1,
+                        _ => {}
+                    }
+                }
+                let ov = overhead::plan_tile(pw, tk);
+                c.overhead_poles += ov.poles.len();
+                c.overhead_signs += ov.signs.len();
+            }
+            c
+        };
+
+        let off = tally(&pw_off);
+        let on = tally(&pw_on);
+        eprintln!("Hero Corridor ({} tiles) off={off:?} on={on:?}", hero_tiles.len());
+        assert!(off.trees > 0 && off.meters > 0 && off.bins > 0 && off.signs > 0 && off.lamps > 0 && off.lights > 0);
+        assert!(off.overhead_poles > 0);
+        assert_eq!(on.trees, off.trees, "--streetscape must not drop Hero Corridor trees");
+        assert_eq!(on.meters, off.meters, "--streetscape must not drop Hero Corridor parking meters");
+        assert_eq!(on.bins, off.bins, "--streetscape must not drop Hero Corridor waste bins");
+        assert_eq!(on.signs, off.signs, "--streetscape must not drop Hero Corridor sign posts");
+        assert_eq!(on.lamps, off.lamps, "--streetscape must not drop Hero Corridor street lamp poles");
+        assert_eq!(on.lights, off.lights, "--streetscape must not drop or orphan Hero Corridor street lights");
+        assert_eq!(on.overhead_poles, off.overhead_poles, "--streetscape must not drop Hero Corridor overhead poles");
+        assert_eq!(on.overhead_signs, off.overhead_signs, "--streetscape must not drop Hero Corridor overhead signs");
+        assert_eq!(on.total_props, off.total_props, "--streetscape must maintain full Hero Corridor prop parity");
+    }
 }

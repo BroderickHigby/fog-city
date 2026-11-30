@@ -900,41 +900,6 @@ fn main() {
         hq[4]
     );
 
-    if std::env::var_os("EO_YARD_DEBUG").is_some() {
-        let mut why = [0usize; 7];
-        let mut hist = [0usize; 12];
-        for (li, sts) in stations.iter().enumerate() {
-            let u = out_lines[li]["offset_m"].as_f64().unwrap();
-            for s in sts.iter().filter(|s| s.yard) {
-                match s.fence_test(u) {
-                    Ok(h) => {
-                        why[6] += 1;
-                        hist[((h / 0.5) as usize).min(11)] += 1;
-                    }
-                    Err((r, h)) => {
-                        why[r as usize] += 1;
-                        if r >= 2 {
-                            hist[((h.max(0.0) / 0.5) as usize).min(11)] += 1;
-                        }
-                    }
-                }
-            }
-        }
-        println!("debug: yard stations at their line's offset: no return {}, no ground {}, too low {}, too high {}, too wide {}, both sides raised {}, pass {}", why[0], why[1], why[2], why[3], why[4], why[5], why[6]);
-        println!("debug: top over ground, 0.5 m bins: {hist:?}");
-        let mut shown = 0;
-        for (li, sts) in stations.iter().enumerate() {
-            let u = out_lines[li]["offset_m"].as_f64().unwrap();
-            for s in sts.iter().filter(|s| s.yard) {
-                if shown < 12 && (li * 7 + shown) % 23 == 0 {
-                    let prof: Vec<String> = (0..BINS).step_by(2).map(|k| if s.top[k].is_finite() { format!("{:.1}", s.top[k] - s.ground[k]) } else { "-".into() }).collect();
-                    println!("debug: line {li} u {u:+.1} {:?}: {}", s.fence_test(u), prof.join(" "));
-                    shown += 1;
-                }
-            }
-        }
-    }
-
     // ---- ground classes
     let veg: Vec<bool> = (0..cells).map(|k| hits[k] > 0 && through[k] as f64 >= VEG_SHARE * hits[k] as f64 && ndsm[k] >= VEG_MIN_M).collect();
     let raised: Vec<bool> = (0..cells).map(|k| !veg[k] && ndsm[k] >= DECK_MIN_M).collect();
@@ -1414,20 +1379,6 @@ fn main() {
         plot(&mut img, *a, *b, [255, 30, 30]);
     }
     write_png(&pdir.join("evidence-fences.png"), n, n, &img);
-    if std::env::var_os("EO_YARD_DEBUG").is_some() {
-        let mut dbg = img.clone();
-        let cols = [[255u8, 0, 255], [255, 0, 255], [120, 120, 120], [60, 60, 255], [255, 150, 0], [255, 255, 0]];
-        for (li, sts) in stations.iter().enumerate() {
-            let u = out_lines[li]["offset_m"].as_f64().unwrap();
-            for st in sts.iter().filter(|st| st.yard) {
-                let c = match st.fence_test(u) { Ok(_) => [255, 0, 0], Err((r, _)) => cols[r as usize] };
-                if let Some(k) = grid.idx(st.c[0] + st.nrm[0] * u, st.c[1] + st.nrm[1] * u) {
-                    dbg[k * 3..k * 3 + 3].copy_from_slice(&c);
-                }
-            }
-        }
-        write_png(&pdir.join("debug-reasons.png"), n, n, &dbg);
-    }
     let mut hgt = vec![0u8; cells * 3];
     for k in 0..cells {
         let h = ndsm[k];

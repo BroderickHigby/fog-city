@@ -258,6 +258,11 @@ impl TiledRaster {
         Ok(c)
     }
 
+    /// Forget the chunks decoded so far; a later read decodes its chunk again.
+    pub fn forget_chunks(&self) {
+        self.chunks.lock().unwrap().clear();
+    }
+
     /// Pixel (c, r)'s value (None off the raster or at no data).
     pub fn pixel(&self, c: i64, r: i64) -> Option<f32> {
         if c < 0 || r < 0 || c >= self.width as i64 || r >= self.height as i64 {

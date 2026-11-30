@@ -1,17 +1,14 @@
-//! The photo mode panel: a column at the right (or left) edge in the pause
-//! menu's type and colours (`theme::pause`), its settings on three pages
-//! (Camera, Look, Frame) under tabs like the pause menu's, the
-//! rule-of-thirds guides over the picture, the focus reticle where the
-//! focus is taken, and a line when a photo is saved. The host owns every
-//! setting and formats the rows; the panel only draws them (it takes no
-//! input: the host's keys move the selection and change the values). It
-//! fades back while the camera moves (`alpha`).
+//! Photo mode overlay: mirrorless optical viewfinder framing, AF reticle pill,
+//! floating frosted-glass bottom optical-telemetry bar, and frosted-glass side
+//! studio drawer with segmented tabs, procedural chevrons, circular-thumb
+//! sliders, and crisp keycap footer.
 //!
-//! While a panel is set the HUD is not drawn (photo mode hides the HUD).
+//! While a panel is set the HUD is hidden (photo mode replaces the HUD).
 
-use crate::draw::{Dir, Painter, Rect};
+use crate::draw::{Painter, Rect};
+use crate::icons;
 use crate::text::{Stack, TextStyle};
-use crate::theme::{self, Len, Viewport, pause, px, rgba, vw};
+use crate::theme::{self, Len, Viewport, ds, pause, px, rgba, vw};
 
 /// One row: a label, its value as text, and where the value sits in its range.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +37,7 @@ pub struct Reticle {
     /// 0..1 across and down the screen.
     pub x: f32,
     pub y: f32,
-    /// The lens has reached the distance (the brackets turn the accent colour).
+    /// The lens has reached the distance (the brackets turn warm brass).
     pub locked: bool,
     /// The distance, under the brackets.
     pub label: String,
@@ -49,7 +46,7 @@ pub struct Reticle {
 /// What the panel shows this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhotoPanel {
-    /// One line under the title (lens, aperture, focus).
+    /// One line under the title (lens, aperture, focus, exposure).
     pub summary: String,
     /// The pages' names and the one shown.
     pub tabs: Vec<String>,
@@ -59,7 +56,7 @@ pub struct PhotoPanel {
     pub selected: usize,
     /// (key, what it does) along the foot.
     pub hints: Vec<(String, String)>,
-    /// A transient line (a saved photo), shown at the bottom of the picture.
+    /// A transient line (a saved photo), shown above the bottom optical bar.
     pub toast: Option<String>,
     /// Draw the rule-of-thirds guides.
     pub thirds: bool,
@@ -96,10 +93,8 @@ impl Default for PhotoPanel {
     }
 }
 
-/// The column's width (`--photo-panel-w`, a little wider than the pause rail).
-pub const PANEL_W: Len = Len::Clamp(px(330.0), vw(21.0), px(420.0));
-/// The column's backing: the pause pages' blue-black, nearly opaque (readable over sky and asphalt).
-const BACKING: [(f32, theme::Color); 2] = [(0.0, rgba(5, 15, 24, 0.9)), (1.0, rgba(5, 15, 24, 0.94))];
+/// Side studio drawer width.
+pub const PANEL_W: Len = Len::Clamp(px(316.0), vw(21.0), px(396.0));
 
 /// The picture's rectangle: the screen, or the letterbox's opening.
 pub fn picture(vp: Viewport, aspect: Option<f32>, offset: f32) -> Rect {
@@ -121,147 +116,237 @@ fn st(stack: Stack, weight: u16, size: f32) -> TextStyle {
     TextStyle::new(stack, weight, size)
 }
 
-/// The AF brackets: four corners of a square, a dark under-stroke, the distance beneath.
+/// Optical viewfinder corner brackets inset inside `pic`, skipping any corner occluded by the drawer.
+fn viewfinder_corners(p: &mut Painter, pic: Rect, drawer: Option<Rect>) {
+    let inset = 22.0;
+    let arm = 20.0;
+    let t = 1.5;
+    let line = rgba(255, 255, 255, 0.45);
+    let under = rgba(0, 0, 0, 0.30);
+    let corners = [
+        (pic.x + inset, pic.y + inset, 1.0f32, 1.0f32),
+        (pic.right() - inset, pic.y + inset, -1.0, 1.0),
+        (pic.x + inset, pic.bottom() - inset, 1.0, -1.0),
+        (pic.right() - inset, pic.bottom() - inset, -1.0, -1.0),
+    ];
+    for (cx, cy, sx, sy) in corners {
+        if let Some(dr) = drawer {
+            let pad_dr = Rect::new(dr.x - 14.0, dr.y - 14.0, dr.w + 28.0, dr.h + 28.0);
+            if pad_dr.contains([cx, cy]) || pad_dr.contains([cx + sx * arm, cy]) || pad_dr.contains([cx, cy + sy * arm]) {
+                continue;
+            }
+        }
+        let hx = if sx > 0.0 { cx } else { cx - arm };
+        let vy = if sy > 0.0 { cy } else { cy - arm };
+        for (c, o) in [(under, 1.0), (line, 0.0)] {
+            p.rect(Rect::new(hx + o, cy - t * 0.5 + o, arm, t), c);
+            p.rect(Rect::new(cx - t * 0.5 + o, vy + o, t, arm), c);
+        }
+    }
+}
+
+/// Refined AF brackets: four thin optical corners, center dot, and glass focus distance pill.
 fn reticle(p: &mut Painter, vp: Viewport, r: &Reticle) {
     let (cx, cy) = ((r.x * vp.w).round(), (r.y * vp.h).round());
-    let s = (vp.h * 0.03).clamp(18.0, 40.0);
-    let arm = (s * 0.42).round();
-    let col = if r.locked { pause::ACCENT } else { rgba(255, 255, 255, 0.85) };
-    let under = rgba(0, 0, 0, 0.35);
+    let s = (vp.h * 0.03).clamp(18.0, 38.0);
+    let arm = (s * 0.40).round();
+    let col = if r.locked { ds::ACCENT_BRIGHT } else { rgba(244, 242, 237, 0.88) };
+    let under = rgba(0, 0, 0, 0.34);
     for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         let x = cx + dx * s;
         let y = cy + dy * s;
         for (c, o) in [(under, 1.0), (col, 0.0)] {
-            // a horizontal and a vertical arm into the square from each corner.
             let hx = if dx < 0.0 { x } else { x - arm };
             let vy = if dy < 0.0 { y } else { y - arm };
-            p.rect(Rect::new(hx + o, y - 1.0 + o, arm, 2.0), c);
-            p.rect(Rect::new(x - 1.0 + o, vy + o, 2.0, arm), c);
+            p.rect(Rect::new(hx + o, y - 0.75 + o, arm, 1.5), c);
+            p.rect(Rect::new(x - 0.75 + o, vy + o, 1.5, arm), c);
         }
     }
+    p.ellipse(cx + 0.5, cy + 0.5, 1.8, 1.8, 0.0, under);
+    p.ellipse(cx, cy, 1.5, 1.5, 0.0, col);
     if !r.label.is_empty() {
-        let ls = st(Stack::Pause, 500, 14.0).tracking(0.04);
-        let w = p.text_width(&r.label, ls);
-        let b = p.text.baseline(ls, cy + s + 6.0, 1.15);
-        p.text(cx - w * 0.5 + 1.0, b + 1.0, &r.label, ls, under);
-        p.text(cx - w * 0.5, b, &r.label, ls, col);
+        let ls = st(Stack::HudMono, 500, 12.0).tracking(0.03);
+        let tw = p.text_width(&r.label, ls);
+        let pw = tw + 16.0;
+        let ph = 22.0;
+        let pr = Rect::new(cx - pw * 0.5, cy + s + 8.0, pw, ph);
+        p.rrect(pr, ds::R_CONTROL, rgba(8, 12, 18, 0.72));
+        p.rrect_stroke(pr, ds::R_CONTROL, 1.0, if r.locked { ds::ACCENT.alpha(0.45) } else { ds::RIM_SUBTLE });
+        let b = p.text.baseline(ls, pr.y + (ph - ls.size * 1.15) * 0.5, 1.15);
+        p.text(pr.x + 8.0, b, &r.label, ls, col);
     }
 }
 
 pub(crate) fn draw(p: &mut Painter, vp: Viewport, panel: &PhotoPanel) {
     let pic = picture(vp, panel.frame_aspect, panel.frame_offset);
-    let edge = (vp.h * 0.045).clamp(16.0, 40.0);
+    let edge = (vp.h * 0.042).clamp(16.0, 36.0);
     let w = PANEL_W.px(vp, theme::REM_PX);
     let alpha = panel.alpha.clamp(0.0, 1.0);
     let open = panel.visible && alpha > 0.0;
     let px0 = if panel.dock_left { edge } else { vp.w - edge - w };
-    if panel.thirds {
-        // hairlines with a dark under-stroke, readable on sky and on asphalt;
-        // they stop at the open panel.
-        let line = rgba(255, 255, 255, 0.42);
-        let under = rgba(0, 0, 0, 0.22);
-        let (l, r) = match (open, panel.dock_left) {
-            (true, false) => (pic.x, (px0 - 1.0).min(pic.right())),
-            (true, true) => ((px0 + w + 1.0).max(pic.x), pic.right()),
-            _ => (pic.x, pic.right()),
-        };
-        for k in [1.0f32, 2.0] {
-            let x = (pic.x + pic.w * k / 3.0).round();
-            let y = (pic.y + pic.h * k / 3.0).round();
-            if x - 2.0 > l && x + 2.0 < r {
-                p.rect(Rect::new(x + 1.0, pic.y, 1.0, pic.h), under);
-                p.rect(Rect::new(x, pic.y, 1.0, pic.h), line);
-            }
-            p.rect(Rect::new(l, y + 1.0, r - l, 1.0), under);
-            p.rect(Rect::new(l, y, r - l, 1.0), line);
-        }
-    }
-    if let Some(r) = &panel.reticle {
-        reticle(p, vp, r);
-    }
-    if let Some(t) = &panel.toast {
-        let s = st(Stack::Pause, 500, 15.0).tracking(0.04);
-        let tw = p.text_width(t, s);
-        let r = Rect::new(pic.x + (pic.w - tw) * 0.5 - 18.0, pic.bottom() - 72.0, tw + 36.0, 15.0 * 1.15 + 20.0);
-        p.rect(r, pause::NOTE_BG);
-        p.rect(Rect::new(r.x, r.y, 3.0, r.h), pause::ACCENT);
-        let b = p.text.baseline(s, r.y + 10.0, 1.15);
-        p.text(r.x + 18.0, b, t, s, pause::INK);
-    }
-    if !open {
-        return;
-    }
-    let keep = p.opacity;
-    p.opacity = keep * alpha;
-    // type at 1080p: labels 14, values 17, notes, keys and the summary 14-15 (readable from a sofa).
-    let label = st(Stack::PauseCondensed, 600, 14.0).tracking(0.12).upper();
-    let value = st(Stack::Pause, 500, 17.0);
-    let note = st(Stack::Pause, 400, 14.0).tracking(0.01);
-    let hint = st(Stack::Pause, 500, 14.0);
-    let tab = st(Stack::PauseCondensed, 600, 14.0).tracking(pause::TAB_TRACKING).upper();
-    let row_h = |row: &PhotoRow| 10.0 + value.size * 1.15 + 4.0 + if row.frac.is_some() { 9.0 } else { 0.0 } + if row.note.is_some() { 2.0 + note.size * 1.2 } else { 0.0 } + 9.0;
+
+    // Precompute drawer rect height so corner brackets and guides respect it accurately.
+    let label = st(Stack::PauseCondensed, 600, 12.5).tracking(0.11).upper();
+    let value = st(Stack::HudMono, 500, 14.5);
+    let note = st(Stack::Pause, 400, 11.5);
+    let hint_key = st(Stack::HudMono, 600, 10.5);
+    let hint_lbl = st(Stack::Pause, 400, 11.5);
+    let tab_st = st(Stack::PauseCondensed, 600, 12.0).tracking(0.16).upper();
+
+    let row_h = |row: &PhotoRow| {
+        9.0 + value.size * 1.15
+            + if row.frac.is_some() { 15.0 } else { 2.0 }
+            + if row.note.is_some() { 3.0 + note.size * 1.25 } else { 0.0 }
+            + 9.0
+    };
     let total: f32 = panel.rows.iter().map(row_h).sum();
-    let pad = 20.0;
+    let pad = 18.0;
     let iw = w - 2.0 * pad;
-    // the foot's keys, laid out first (their lines set its height).
-    let kh = hint.size * 1.15 + 8.0;
-    let mut lines = 1;
+
+    // Keycap hint footer line wrapping.
+    let kh = 20.0;
+    let mut hint_lines = 1usize;
     {
         let mut hx = 0.0;
         for (k, what) in &panel.hints {
-            let kw = (p.text_width(k, hint) + 12.0).max(22.0);
-            let ww = p.text_width(what, hint);
-            if hx + kw + 7.0 + ww > iw && hx > 0.0 {
+            let kw = if k == "Arrows" { 24.0 } else { (p.text_width(k, hint_key) + 12.0).max(22.0) };
+            let ww = p.text_width(what, hint_lbl);
+            if hx + kw + 6.0 + ww > iw && hx > 0.0 {
                 hx = 0.0;
-                lines += 1;
+                hint_lines += 1;
             }
-            hx += kw + 7.0 + ww + 14.0;
+            hx += kw + 6.0 + ww + 12.0;
         }
     }
-    let foot_h = 14.0 + lines as f32 * (kh + 7.0);
-    let head_h = 30.0;
-    let tabs_h = if panel.tabs.is_empty() { 0.0 } else { tab.size * 1.15 + 16.0 };
-    let summary_h = if panel.summary.is_empty() { 0.0 } else { 15.0 * 1.15 + 10.0 };
-    let head_total = head_h + 6.0 + summary_h + tabs_h + 1.0 + 6.0;
-    let h = (2.0 * pad + head_total + total + foot_h + 8.0).min(vp.h - 2.0 * edge);
-    let r = Rect::new(px0, edge, w, h);
-    p.linear(r, if panel.dock_left { Dir::ToLeft } else { Dir::ToRight }, &BACKING);
-    p.border(r, [1.0; 4], pause::PAGES_BORDER);
+    let foot_h = 12.0 + hint_lines as f32 * (kh + 6.0);
+    let head_h = 26.0;
+    let tabs_h = if panel.tabs.is_empty() { 0.0 } else { 30.0 + 10.0 };
+    let head_total = head_h + 12.0 + tabs_h + 1.0 + 8.0;
+    let h = (2.0 * pad + head_total + total + foot_h + 6.0).min(vp.h - 2.0 * edge);
+    let drawer_rect = Rect::new(px0, edge, w, h);
+
+    // Unobstructed viewfinder opening.
+    let (view_l, view_r) = match (open, panel.dock_left) {
+        (true, false) => (pic.x, (px0 - 12.0).min(pic.right())),
+        (true, true) => ((px0 + w + 12.0).max(pic.x), pic.right()),
+        _ => (pic.x, pic.right()),
+    };
+
+    // 1. Optical viewfinder corner brackets & rule-of-thirds guides.
+    viewfinder_corners(p, pic, open.then_some(drawer_rect));
+    if panel.thirds {
+        let line = rgba(255, 255, 255, 0.28);
+        let under = rgba(0, 0, 0, 0.18);
+        for k in [1.0f32, 2.0] {
+            let x = (pic.x + pic.w * k / 3.0).round();
+            let y = (pic.y + pic.h * k / 3.0).round();
+            if x - 2.0 > view_l && x + 2.0 < view_r {
+                p.rect(Rect::new(x + 1.0, pic.y, 1.0, pic.h), under);
+                p.rect(Rect::new(x, pic.y, 1.0, pic.h), line);
+            }
+            if view_r > view_l {
+                p.rect(Rect::new(view_l, y + 1.0, view_r - view_l, 1.0), under);
+                p.rect(Rect::new(view_l, y, view_r - view_l, 1.0), line);
+            }
+        }
+    }
+
+    // 2. AF focus reticle.
+    if let Some(r) = &panel.reticle {
+        reticle(p, vp, r);
+    }
+
+    // 3. Floating Bottom Optical-Telemetry Bar (when drawer is open & summary present).
+    let show_telemetry = open && !panel.summary.is_empty() && (view_r - view_l) > 180.0;
+    if show_telemetry {
+        let keep = p.opacity;
+        p.opacity = keep * alpha;
+        let ss = st(Stack::HudMono, 500, 13.0).tracking(0.02);
+        let sw = p.text_width(&panel.summary, ss);
+        let bar_h = 34.0;
+        let bar_y = (pic.bottom() - 52.0).round();
+        let clear_below_drawer = bar_y > drawer_rect.bottom() + 14.0;
+        let bar_w = if clear_below_drawer {
+            (sw + 44.0).min((pic.w - 48.0).max(120.0))
+        } else {
+            (sw + 44.0).min((view_r - view_l - 24.0).max(120.0))
+        };
+        let bar_x = if clear_below_drawer {
+            (pic.x + (pic.w - bar_w) * 0.5).round()
+        } else {
+            ((view_l + view_r - bar_w) * 0.5).round()
+        };
+        let bar_r = Rect::new(bar_x, bar_y, bar_w, bar_h);
+        p.shadow(bar_r, ds::R_CARD, 8.0, 18.0, ds::SHADOW);
+        p.glass(bar_r, ds::R_CARD, ds::GLASS_ELEVATED, 0.10, 0.12);
+        p.ellipse(bar_r.x + 18.0, bar_r.y + bar_h * 0.5, 3.0, 3.0, 0.0, ds::ACCENT);
+        let sb = p.text.baseline(ss, bar_r.y + (bar_h - ss.size * 1.15) * 0.5, 1.15);
+        p.text(bar_r.x + 30.0, sb, &panel.summary, ss, ds::INK);
+        p.opacity = keep;
+    }
+
+    // 4. Toast notification (positioned cleanly above the optical-telemetry bar).
+    if let Some(t) = &panel.toast {
+        let ts = st(Stack::Pause, 500, 13.5).tracking(0.02);
+        let tw = p.text_width(t, ts);
+        let th = 34.0;
+        let ty = if show_telemetry { pic.bottom() - 96.0 } else { pic.bottom() - 68.0 };
+        let tr = Rect::new(((view_l + view_r - (tw + 38.0)) * 0.5).round(), ty.round(), tw + 38.0, th);
+        p.shadow(tr, ds::R_CARD, 6.0, 16.0, ds::SHADOW);
+        p.glass(tr, ds::R_CARD, ds::GLASS_ELEVATED, 0.10, 0.12);
+        p.rrect(Rect::new(tr.x + 1.0, tr.y + 6.0, 3.0, tr.h - 12.0), 1.5, ds::ACCENT);
+        let b = p.text.baseline(ts, tr.y + (th - ts.size * 1.15) * 0.5, 1.15);
+        p.text(tr.x + 19.0, b, t, ts, ds::INK);
+    }
+
+    if !open {
+        return;
+    }
+
+    // 5. Frosted-Glass Side Studio Drawer.
+    let keep = p.opacity;
+    p.opacity = keep * alpha;
+    let r = drawer_rect;
+    p.shadow(r, ds::R_SHEET, 12.0, 24.0, ds::SHADOW);
+    p.glass(r, ds::R_SHEET, ds::GLASS_SHEET, 0.12, 0.11);
+
     let x = r.x + pad;
     let mut y = r.y + pad;
-    // head: the double bar and "Photo mode", as the pause menu's "Paused".
-    let ts = st(Stack::Pause, 500, 16.0).tracking(pause::TITLE_TRACKING).upper();
-    p.rect(Rect::new(x, y + head_h * 0.5 - 8.0, 3.0, 16.0), pause::ACCENT);
-    p.rect(Rect::new(x + 6.0, y + head_h * 0.5 - 8.0, 3.0, 16.0), pause::ACCENT);
-    let b = p.text.baseline(ts, y + (head_h - ts.size * 1.15) * 0.5, 1.15);
-    p.text(x + 21.0, b, "Photo mode", ts, pause::INK);
-    y += head_h + 6.0;
-    if !panel.summary.is_empty() {
-        let ss = st(Stack::Pause, 500, 15.0).tracking(0.02);
-        let b = p.text.baseline(ss, y, 1.15);
-        p.text(x, b, &panel.summary, ss, pause::MUTED);
-        y += summary_h;
-    }
-    // the pages: upper-case condensed names, the shown one in ink over an accent rule.
+
+    // Header: aperture icon + PHOTO MODE.
+    let ts = st(Stack::PauseCondensed, 600, 14.0).tracking(0.22).upper();
+    icons::camera_aperture(p, Rect::new(x, y + (head_h - 18.0) * 0.5, 18.0, 18.0), ds::ACCENT);
+    let hb = p.text.baseline(ts, y + (head_h - ts.size * 1.15) * 0.5, 1.15);
+    p.text(x + 26.0, hb, "Photo mode", ts, ds::INK);
+    y += head_h + 12.0;
+
+    // Segmented 3-Tab Strip (CAMERA | LOOK | FRAME).
     if !panel.tabs.is_empty() {
-        let mut tx = x;
-        let b = p.text.baseline(tab, y + 2.0, 1.15);
+        let strip_r = Rect::new(x, y, iw, 30.0);
+        p.rrect(strip_r, 8.0, ds::WELL);
+        let n = panel.tabs.len() as f32;
+        let inner_pad = 3.0;
+        let seg_w = (iw - 2.0 * inner_pad) / n;
         for (i, name) in panel.tabs.iter().enumerate() {
-            let tw = p.text_width(name, tab);
+            let sr = Rect::new(strip_r.x + inner_pad + i as f32 * seg_w, strip_r.y + inner_pad, seg_w, strip_r.h - 2.0 * inner_pad);
             let on = i == panel.tab;
-            p.text(tx, b, name, tab, if on { pause::INK } else { pause::MUTED });
             if on {
-                p.rect(Rect::new(tx, y + tab.size * 1.15 + 6.0, tw, 2.0), pause::ACCENT);
+                p.rrect(sr, ds::R_CONTROL, rgba(229, 154, 75, 0.22));
+                p.rrect(Rect::new(sr.x + 8.0, sr.y, sr.w - 16.0, 1.0), 0.5, rgba(255, 244, 224, 0.22));
             }
-            tx += tw + 22.0;
+            let tw = p.text_width(name, tab_st);
+            let tb = p.text.baseline(tab_st, sr.y + (sr.h - tab_st.size * 1.15) * 0.5, 1.15);
+            p.text(sr.x + (sr.w - tw) * 0.5, tb, name, tab_st, if on { ds::ACCENT_BRIGHT } else { ds::INK_SEC });
         }
         y += tabs_h;
     }
-    p.rect(Rect::new(x, y, iw, 1.0), pause::LINE);
-    y += 7.0;
-    // rows, scrolled so the selected one is in view.
+
+    p.rect(Rect::new(x, y, iw, 1.0), ds::DIVIDER);
+    y += 9.0;
+
+    // Borderless scrolled rows.
     let rows_bottom = r.bottom() - pad - foot_h;
-    let avail = rows_bottom - y;
+    let avail = (rows_bottom - y).max(40.0);
     let mut scroll = 0.0;
     if total > avail {
         let before: f32 = panel.rows.iter().take(panel.selected).map(row_h).sum();
@@ -269,67 +354,90 @@ pub(crate) fn draw(p: &mut Painter, vp: Viewport, panel: &PhotoPanel) {
         scroll = (before + sel_h * 0.5 - avail * 0.5).clamp(0.0, total - avail);
     }
     let screen = [vp.w, vp.h];
-    p.set_scissor(Some(Rect::new(r.x, y, r.w, avail)), screen);
+    p.set_scissor(Some(Rect::new(r.x + 2.0, y, r.w - 4.0, avail)), screen);
     let mut ry = y - scroll;
-    let arrow = st(Stack::Pause, 500, 17.0);
-    let (lw, rw) = (p.text_width("\u{2039}", arrow), p.text_width("\u{203a}", arrow));
+    let chev_sz = 9.0;
     for (i, row) in panel.rows.iter().enumerate() {
-        let h = row_h(row);
+        let rh = row_h(row);
         let sel = i == panel.selected;
-        let rr = Rect::new(r.x + 1.0, ry, r.w - 2.0, h);
+        let rr = Rect::new(x - 6.0, ry, iw + 12.0, rh - 2.0);
         if sel {
-            p.linear(rr, Dir::ToRight, &[(0.0, rgba(226, 173, 97, 0.2)), (1.0, rgba(226, 173, 97, 0.03))]);
-            p.rect(Rect::new(rr.x, rr.y, 3.0, rr.h), pause::ACCENT);
+            p.rrect(rr, 8.0, ds::ROW_ACTIVE);
+            p.rrect(Rect::new(rr.x + 1.0, rr.y + 6.0, 2.5, (rr.h - 12.0).max(8.0)), 1.25, ds::ACCENT);
         }
-        let yy = ry + 10.0;
-        // the label and the value on one line (the label's smaller caps on the value's baseline).
+        let yy = ry + 8.0;
         let vb = p.text.baseline(value, yy, 1.15);
-        p.text(x, vb, &row.label, label, if sel { pause::INK } else { pause::MUTED });
-        // the value right-aligned between the arrows every row carries (the accent on the selected one).
+        p.text(x + 2.0, vb, &row.label, label, if sel { ds::INK } else { ds::INK_SEC });
+
+        // Right-aligned tabular value flanked by procedural chevrons (no missing glyphs).
         let vw_ = p.text_width(&row.value, value);
-        let right = x + iw;
-        let vx = right - rw - 8.0 - vw_;
-        let ac = if sel { pause::ACCENT } else { rgba(172, 187, 200, 0.45) };
-        p.text(vx - 8.0 - lw, vb, "\u{2039}", arrow, ac);
-        p.text(right - rw, vb, "\u{203a}", arrow, ac);
-        p.text(vx, vb, &row.value, value, if sel { pause::ACCENT } else { pause::INK });
+        let right = x + iw - 2.0;
+        let chev_y = yy + (value.size * 1.15 - chev_sz) * 0.5;
+        let ac = if sel { ds::ACCENT } else { ds::INK_MUTED };
+        icons::chevron_right(p, Rect::new(right - chev_sz, chev_y, chev_sz, chev_sz), ac);
+        let vx = right - chev_sz - 6.0 - vw_;
+        p.text(vx, vb, &row.value, value, if sel { ds::ACCENT_BRIGHT } else { ds::INK });
+        icons::chevron_left(p, Rect::new(vx - 6.0 - chev_sz, chev_y, chev_sz, chev_sz), ac);
+
         let mut ly = yy + value.size * 1.15 + 4.0;
         if let Some(f) = row.frac {
             let f = f.clamp(0.0, 1.0);
-            p.rect(Rect::new(x, ly + 1.0, iw, 2.0), pause::SLIDER_RULE);
-            p.rect(Rect::new(x, ly + 1.0, (iw * f).max(1.0), 2.0), if sel { pause::ACCENT } else { rgba(237, 245, 251, 0.55) });
-            p.rect(Rect::new(x + iw * f - 1.0, ly - 2.0, 2.0, 8.0), if sel { pause::ACCENT } else { pause::INK });
-            ly += 9.0;
+            let sx = x + 2.0;
+            let sw = iw - 4.0;
+            let cy = ly + 5.0;
+            let fx = sx + 5.5 + (sw - 11.0).max(0.0) * f;
+            p.rrect(Rect::new(sx, cy - 1.5, sw, 3.0), 1.5, pause::SLIDER_RULE);
+            let fw = (fx - sx).max(2.0);
+            if sel {
+                p.rrect(Rect::new(sx, cy - 1.5, fw, 3.0), 1.5, ds::ACCENT);
+                p.ellipse(fx, cy, 10.5, 10.5, 0.0, ds::ACCENT.alpha(0.22));
+                p.ellipse(fx, cy, 5.8, 5.8, 0.0, ds::ACCENT_BRIGHT);
+                p.ellipse(fx, cy, 3.8, 3.8, 0.0, theme::hex(0xfaf8f4));
+            } else {
+                p.rrect(Rect::new(sx, cy - 1.5, fw, 3.0), 1.5, ds::ACCENT.alpha(0.48));
+                p.ellipse(fx, cy, 4.8, 4.8, 0.0, ds::INK);
+            }
+            ly += 13.0;
         }
         if let Some(n) = &row.note {
-            let b = p.text.baseline(note, ly + 2.0, 1.2);
-            p.text(x, b, n, note, theme::hex(0x9fb0bd));
+            let nb = p.text.baseline(note, ly + 1.0, 1.25);
+            p.text(x + 2.0, nb, n, note, rgba(154, 168, 186, 0.88));
         }
         if !sel && i + 1 < panel.rows.len() && i + 1 != panel.selected {
-            p.rect(Rect::new(x, ry + h - 1.0, iw, 1.0), rgba(196, 216, 235, 0.08));
+            p.rect(Rect::new(x + 2.0, ry + rh - 1.0, iw - 4.0, 1.0), ds::DIVIDER);
         }
-        ry += h;
+        ry += rh;
     }
     p.set_scissor(None, screen);
-    // foot: the keys.
-    let fy = rows_bottom + 8.0;
-    p.rect(Rect::new(x, fy, iw, 1.0), pause::LINE);
+
+    // Compact Keycap Footer.
+    let fy = rows_bottom + 6.0;
+    p.rect(Rect::new(x, fy, iw, 1.0), ds::DIVIDER);
     let mut hx = x;
-    let mut hy = fy + 12.0;
+    let mut hy = fy + 10.0;
     for (k, what) in &panel.hints {
-        let kw = (p.text_width(k, hint) + 12.0).max(22.0);
-        let ww = p.text_width(what, hint);
-        if hx + kw + 7.0 + ww > x + iw && hx > x {
+        let is_arrows = k == "Arrows";
+        let kw = if is_arrows { 24.0 } else { (p.text_width(k, hint_key) + 12.0).max(22.0) };
+        let ww = p.text_width(what, hint_lbl);
+        if hx + kw + 6.0 + ww > x + iw + 0.5 && hx > x {
             hx = x;
-            hy += kh + 7.0;
+            hy += kh + 6.0;
         }
-        p.border(Rect::new(hx, hy, kw, kh), [1.0; 4], pause::KBD_BORDER);
-        let b = p.text.baseline(hint, hy + 4.0, 1.15);
-        let tw = p.text_width(k, hint);
-        p.text(hx + (kw - tw) * 0.5, b, k, hint, pause::INK);
-        p.text(hx + kw + 7.0, b, what, hint, pause::MUTED);
-        hx += kw + 7.0 + ww + 14.0;
+        let kr = Rect::new(hx, hy, kw, kh);
+        p.rrect(kr, ds::R_KEYCAP, ds::WELL);
+        p.rrect_stroke(kr, ds::R_KEYCAP, 1.0, pause::KBD_BORDER);
+        if is_arrows {
+            icons::key_arrows(p, Rect::new(kr.x + (kr.w - 13.0) * 0.5, kr.y + (kr.h - 13.0) * 0.5, 13.0, 13.0), ds::INK);
+        } else {
+            let tw = p.text_width(k, hint_key);
+            let kb = p.text.baseline(hint_key, kr.y + (kh - hint_key.size * 1.1) * 0.5, 1.1);
+            p.text(kr.x + (kw - tw) * 0.5, kb, k, hint_key, ds::INK);
+        }
+        let lb = p.text.baseline(hint_lbl, kr.y + (kh - hint_lbl.size * 1.15) * 0.5, 1.15);
+        p.text(hx + kw + 6.0, lb, what, hint_lbl, ds::INK_SEC);
+        hx += kw + 6.0 + ww + 12.0;
     }
+
     p.opacity = keep;
 }
 
@@ -343,7 +451,6 @@ mod tests {
         assert_eq!(picture(vp, None, 0.0), Rect::new(0.0, 0.0, 1920.0, 1080.0));
         let scope = picture(vp, Some(2.39), 0.0);
         assert!((scope.h - 1920.0 / 2.39).abs() < 1e-3 && (scope.y - (1080.0 - scope.h) * 0.5).abs() < 1e-3);
-        // moved down to the bottom edge, and up to the top.
         let low = picture(vp, Some(2.39), 1.0);
         assert!((low.bottom() - 1080.0).abs() < 1e-3, "{low:?}");
         assert!(picture(vp, Some(2.39), -1.0).y.abs() < 1e-3);

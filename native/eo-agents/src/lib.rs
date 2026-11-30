@@ -133,6 +133,18 @@ pub struct GpuAgent {
 }
 const _: () = assert!(std::mem::size_of::<GpuAgent>() == 64);
 
+/// Emergency lightbar strobe alternation phase (~5 Hz, CPU clock). Lives in bit 8
+/// after `Feeder` strips `eo_sim::output::FLAG_LEVEL_MASK | FLAG_SURFACE_Y`.
+pub const AGENT_STROBE_PHASE: u32 = 1 << 8;
+/// Emergency lightbar palette kind in bits 9..10 (0=police red/blue, 1=ambulance red/white,
+/// 2=tow amber, 3=fire red/amber).
+pub const AGENT_STROBE_KIND_SHIFT: u32 = 9;
+pub const AGENT_STROBE_KIND_MASK: u32 = 0x3 << AGENT_STROBE_KIND_SHIFT;
+/// Incident smoke cue (gated by `--traffic-incidents` and `--no-injury-fx`).
+pub const AGENT_INCIDENT_SMOKE: u32 = 1 << 11;
+/// Incident debris cue (gated by `--traffic-incidents` and `--no-injury-fx`).
+pub const AGENT_INCIDENT_DEBRIS: u32 = 1 << 12;
+
 /// The player (or the player's car): drawn whatever its distance (no cap demotion).
 pub const AGENT_PLAYER: u32 = 1 << 16;
 /// Turn signal lamps lit this frame (the blink is decided on the CPU clock).
@@ -155,6 +167,15 @@ pub const BORE_DEPTH_SHIFT: u32 = 20;
 pub const BORE_DEPTH_QUANT: f64 = 4.0;
 pub const BORE_DEPTH_MAX_Q: u32 = (1 << (32 - BORE_DEPTH_SHIFT)) - 1;
 const _: () = assert!(AGENT_CORRIDOR & (AGENT_PLAYER | AGENT_BLINK_ON | AGENT_IN_BORE | (BORE_DEPTH_MAX_Q << BORE_DEPTH_SHIFT)) == 0);
+const _: () = assert!(
+    (AGENT_STROBE_PHASE | AGENT_STROBE_KIND_MASK | AGENT_INCIDENT_SMOKE | AGENT_INCIDENT_DEBRIS)
+        & (AGENT_PLAYER | AGENT_BLINK_ON | AGENT_IN_BORE | AGENT_CORRIDOR | (BORE_DEPTH_MAX_Q << BORE_DEPTH_SHIFT))
+        == 0
+);
+const _: () = assert!(
+    (AGENT_STROBE_PHASE | AGENT_STROBE_KIND_MASK | AGENT_INCIDENT_SMOKE | AGENT_INCIDENT_DEBRIS)
+        == (eo_sim::output::FLAG_LEVEL_MASK | eo_sim::output::FLAG_SURFACE_Y) as u32
+);
 
 /// The flag bits of an agent in a bore `depth` m in from its nearer portal
 /// (`f64::INFINITY` with no portal).

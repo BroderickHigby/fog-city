@@ -7,6 +7,37 @@ use eo_landmarks::data::num;
 use eo_landmarks::suspension::{BridgeFeatures, SWITCHES};
 
 #[test]
+fn golden_gate_south_abutment_keeps_the_surveyed_crossfall() {
+    use eo_landmarks::{bridge_roads, golden_gate, suspension::DeckStandards};
+
+    if !golden_gate::surveyed_surfaces() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "golden_gate_south_abutment_keeps_the_surveyed_crossfall", "--", "--golden-gate-surfaces"])
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    }
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let standards = DeckStandards::load(&ca).unwrap();
+    let js = LandmarksJs::get();
+    let gate = golden_gate::data(js);
+    let site = golden_gate::Site::new(&gate);
+    let plan = golden_gate::plan(js, &site, &|_, _| 0.);
+    let surfaces = bridge_roads::surfaces(js, &|_, _| None, &standards);
+    let pavement = surfaces.iter().find(|road| road.deck == bridge_roads::LandmarkDeck::GoldenGate).unwrap();
+    let end = pavement.road[..2].iter().flatten()
+        .filter(|p| (site.chainage(p[0], p[2]) - plan.c_south).abs() < 1e-6)
+        .fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], point| {
+            [low.min(point[1]), high.max(point[1])]
+        });
+    let [centre, slope] = eo_data::bridge_survey::gate_south_road(0.).unwrap();
+    let width = num(&gate.dimensions, "roadwayM");
+    assert!((end[1] - end[0] + slope * width).abs() < 1e-6, "wrong deck crossfall {end:?}");
+    assert!(((end[0] + end[1]) / 2. - centre).abs() < 1e-6, "wrong deck elevation {end:?}");
+}
+
+#[test]
 fn every_switch_turns_its_feature_off() {
     assert_eq!(BridgeFeatures::from_args(&["eo-app", "--shots", "x.json"]), BridgeFeatures::ALL);
     assert_eq!(BridgeFeatures::from_args(&["eo-app", "--no-bridges2"]), BridgeFeatures::OFF);

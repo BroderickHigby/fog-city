@@ -135,6 +135,24 @@ pub struct CityInput<'a> {
     pub volume: f32,
 }
 
+/// Spatial audio cue emitted by the opt-in living-city incident / emergency directors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum IncidentCueKind {
+    CrashImpact { severe: bool },
+    TireScreech,
+    HazardBeep,
+    DriverArgument { escalated: bool },
+    EmergencySiren,
+    SceneCleared,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IncidentCue {
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub kind: IncidentCueKind,
+}
+
 // ---------------------------------------------------------------- places
 
 #[derive(Deserialize)]
@@ -1052,6 +1070,44 @@ impl Director {
         }
     }
 
+    /// Play one spatial audio cue from an opt-in traffic incident or emergency dispatch.
+    /// Returns the mixer handle when a matching bank clip was triggered.
+    pub fn trigger_incident_cue(&mut self, e: &mut Engine, bank: &Bank, cue: IncidentCue, volume: f32) -> Option<Handle> {
+        let (clip_role, gain, priority, max_dist) = match cue.kind {
+            IncidentCueKind::CrashImpact { severe } => (role::CAR_DOOR, if severe { 1.0 } else { 0.7 }, 9, 240.0),
+            IncidentCueKind::TireScreech => (role::TYRE_SQUEAL, 0.85, 8, 220.0),
+            IncidentCueKind::HazardBeep | IncidentCueKind::DriverArgument { .. } => (role::HORN, 0.65, 6, 160.0),
+            IncidentCueKind::EmergencySiren => (role::SIREN, 0.95, 9, 900.0),
+            IncidentCueKind::SceneCleared => return None,
+        };
+        let clips = bank.role(clip_role);
+        if clips.is_empty() {
+            return None;
+        }
+        let clip = clips[self.rng.pick(clips.len())];
+        let handle = e.play(Play {
+            source: Source::Clip { clip, start: 0, len: 0, looping: false },
+            bus: Bus::Traffic,
+            priority,
+            gain: gain * volume.clamp(0.0, 1.0),
+            pitch: 1.0,
+            pan: 0.0,
+            spatial: Some(Spatial {
+                pos: cue.pos,
+                vel: cue.vel,
+                falloff: Falloff::new(12.0, max_dist, 1.0),
+                doppler: if matches!(cue.kind, IncidentCueKind::EmergencySiren) { 1.0 } else { 0.0 },
+            }),
+            fade_in_s: 0.02,
+            lowpass_hz: 20_000.0,
+        });
+        if matches!(cue.kind, IncidentCueKind::EmergencySiren) {
+            self.stats.sirens += 1;
+        }
+        self.stats.one_shots += 1;
+        Some(handle)
+    }
+
     /// Stop everything this director started.
     pub fn stop_all(&mut self, e: &mut Engine) {
         e.send(crate::Cmd::StopAll { fade_s: 0.3 });
@@ -1126,5 +1182,35 @@ mod tests {
         for (name, at) in &p.foghorns {
             assert!(at[1] < -3_000.0, "{name} {at:?}");
         }
+    }
+
+    #[test]
+    fn incident_audio_hook_triggers_spatial_siren_and_screech_cues() {
+        let samples = vec![1000i16; 128];
+        let bank = std::sync::Arc::new(Bank::from_clips(vec![
+            crate::bank::Clip {
+                id: "test-siren".into(), role: role::SIREN.into(), rate: crate::NULL_RATE,
+                frames: samples.len() as u32, gain: 1.0, data: Some(samples.clone().into()),
+                path: Default::default(), channels: 1, slices: vec![], loop_region: None, lufs: -18.0,
+            },
+            crate::bank::Clip {
+                id: "test-screech".into(), role: role::TYRE_SQUEAL.into(), rate: crate::NULL_RATE,
+                frames: samples.len() as u32, gain: 1.0, data: Some(samples.into()),
+                path: Default::default(), channels: 1, slices: vec![], loop_region: None, lufs: -18.0,
+            },
+        ]));
+        let (mut engine, _) = Engine::offline(bank.clone(), crate::NULL_RATE);
+        let mut director = Director::new(1);
+        assert!(director.trigger_incident_cue(&mut engine, &bank, IncidentCue {
+            pos: [10.0, 1.5, 20.0], vel: [8.0, 0.0, 0.0], kind: IncidentCueKind::EmergencySiren,
+        }, 1.0).is_some());
+        assert!(director.trigger_incident_cue(&mut engine, &bank, IncidentCue {
+            pos: [10.0, 0.5, 20.0], vel: [0.0; 3], kind: IncidentCueKind::TireScreech,
+        }, 1.0).is_some());
+        assert!(director.trigger_incident_cue(&mut engine, &bank, IncidentCue {
+            pos: [10.0, 0.5, 20.0], vel: [0.0; 3], kind: IncidentCueKind::SceneCleared,
+        }, 1.0).is_none());
+        assert_eq!(director.stats.sirens, 1);
+        assert_eq!(director.stats.one_shots, 2);
     }
 }

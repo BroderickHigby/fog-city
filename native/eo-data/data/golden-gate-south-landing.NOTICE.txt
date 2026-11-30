@@ -1,0 +1,70 @@
+USGS 3D Elevation Program, CA_SanFrancisco_1_B23. Public domain (US Government work).
+https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23
+EPSG:3857 horizontal, NAVD88 vertical metres. 1 m discs across the roadway.
+Prefer at least five class 17 returns then at least five class 2 returns within the observed paving band.
+The projection follows the mapped Golden Gate carriageways (OpenStreetMap contributors, ODbL),
+and the registered tower axes in native/eo-landmarks/data/landmarks-js.json.
+Generated table SHA-256 4c3cec6d4fe0777f3d590a96506584c1a8642bc6a50c2b48fd43d3113afe6b38
+
+-38 m: 11 observed discs, maximum section residual 0.009 m.
+-37 m: 11 observed discs, maximum section residual 0.014 m.
+-36 m: 11 observed discs, maximum section residual 0.015 m.
+-35 m: 11 observed discs, maximum section residual 0.020 m.
+-34 m: 11 observed discs, maximum section residual 0.021 m.
+-33 m: 11 observed discs, maximum section residual 0.020 m.
+-32 m: 11 observed discs, maximum section residual 0.014 m.
+-31 m: 11 observed discs, maximum section residual 0.015 m.
+-30 m: 11 observed discs, maximum section residual 0.014 m.
+-29 m: 11 observed discs, maximum section residual 0.013 m.
+-28 m: 11 observed discs, maximum section residual 0.015 m.
+-27 m: 11 observed discs, maximum section residual 0.021 m.
+-26 m: 11 observed discs, maximum section residual 0.013 m.
+-25 m: 11 observed discs, maximum section residual 0.010 m.
+-24 m: 11 observed discs, maximum section residual 0.016 m.
+-23 m: 11 observed discs, maximum section residual 0.020 m.
+-22 m: 11 observed discs, maximum section residual 0.022 m.
+-21 m: 11 observed discs, maximum section residual 0.023 m.
+-20 m: 11 observed discs, maximum section residual 0.028 m.
+-19 m: 11 observed discs, maximum section residual 0.016 m.
+-18 m: 11 observed discs, maximum section residual 0.025 m.
+-17 m: 11 observed discs, maximum section residual 0.025 m.
+-16 m: 11 observed discs, maximum section residual 0.022 m.
+-15 m: 11 observed discs, maximum section residual 0.025 m.
+-14 m: 11 observed discs, maximum section residual 0.021 m.
+-13 m: 11 observed discs, maximum section residual 0.026 m.
+-12 m: 11 observed discs, maximum section residual 0.024 m.
+-11 m: 11 observed discs, maximum section residual 0.027 m.
+-10 m: 11 observed discs, maximum section residual 0.031 m.
+-9 m: 11 observed discs, maximum section residual 0.022 m.
+-8 m: 11 observed discs, maximum section residual 0.021 m.
+-7 m: 11 observed discs, maximum section residual 0.039 m.
+-6 m: 11 observed discs, maximum section residual 0.030 m.
+-5 m: 11 observed discs, maximum section residual 0.031 m.
+-4 m: 11 observed discs, maximum section residual 0.026 m.
+-3 m: 11 observed discs, maximum section residual 0.028 m.
+-2 m: 11 observed discs, maximum section residual 0.033 m.
+-1 m: 11 observed discs, maximum section residual 0.032 m.
+0 m: 11 observed discs, maximum section residual 0.027 m.
+
+Local input SHA-256:
+f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d  public/data/sf/sf-city.json.gz
+486d05124b9dd560950e26c3dbbf3ff849d7635e35765dfd304989ff86888507  native/eo-landmarks/data/landmarks-js.json
+
+USGS input SHA-256:
+bce1c1f825402afa6a35f2f3d4d9276c4e1bd5979ff17a2991a03f9b2e2d2969  ept-data/0-0-0-0.laz
+70affca78fb6ce48649655542dff162f1a1136d443b52d086c17ce0a343b51f9  ept-data/1-0-1-0.laz
+e4605bd403d54a0ba82bf5843783792be9ba40482038f2785249833f892960bf  ept-data/2-0-3-1.laz
+25a1998729a6d47e96d7fda9651e7c3da5eba9dd3401d9c87458bf3636d91d46  ept-data/3-1-6-3.laz
+77eb4fcf4fb4a202f56141d7e28e937201cad19dbba88882a7ca429e2487cf3c  ept-data/4-3-12-7.laz
+bb367cf16ba6c0de6e51a770ec3a0f100ab8c3f64d5243fa7afed81338aee61a  ept-data/5-6-24-15.laz
+98ba81d8e7d3f992d2c796149f721c6c086779df0a9c9b29b012b6df212e3179  ept-data/6-13-49-31.laz
+d6da5527bf3b5069e8f03ebd96a3eb33b0c20ce047c4d39ff7c2d03c4d6d6dc8  ept-data/7-26-98-62.laz
+60108f7d7e135dec9adb52ca7b9dabd90fc4f1a6827ab42ba5b65503d36149d6  ept-data/7-26-98-63.laz
+c325a079a059d7653893794c156ac1ca9c88085e47a46277f46cee2dc3cb8afe  ept-data/8-53-197-126.laz
+afb02693630ffb7af620fc322b5a4305a1d4d626df9b88bd822c2956af7eefe8  ept-data/9-106-394-252.laz
+b8a4bbed75bb0b8206eb40171d1a3ce40e1dbde6e2148f00b7f084ca4f01324a  ept-data/9-106-395-252.laz
+cca437afbb5872598c3962f290dbe1deea690d48864c33446c049adcd9520927  ept-data/9-107-394-252.laz
+be538ec4f30dfd67f36e35100186b1ad3fdfb1def4e2de54c0b7c1f06ce0fd92  ept-data/9-107-395-252.laz
+205862c82516034a2d469e68d3e7cf6eb700a68926a55e743fc940f58294d9f9  ept-hierarchy/0-0-0-0.json
+f2e20450274290bbc5a0520a050e3ed482a9360394d17a9269a35b9fdd0e627d  ept-hierarchy/6-13-49-31.json
+85c7c5879cef7ef65155776c41c583acd1c6d3bb450041732dbf00877c6a5c29  ept.json

@@ -71,19 +71,6 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                 }
-                if std::env::var("EO_DEFECT_TRACE").is_ok() && paved.is_some_and(|p| vy > p + 1.0) {
-                    eprintln!(
-                        "verge tri {:?} {:?} {:?} over {:?} at {:.3}; at the sample: paving beside {:?}, walk beside {:?}, carriageway of another run {}",
-                        a,
-                        b,
-                        c,
-                        which,
-                        paved.unwrap(),
-                        w.paving_level_beside(x, z, None),
-                        w.walk_level_beside(x, z, None),
-                        w.on_other_carriageway(x, z, usize::MAX)
-                    );
-                }
                 let Some(p) = paved else { continue };
                 samples += 1;
                 if vy > p + 0.01 {

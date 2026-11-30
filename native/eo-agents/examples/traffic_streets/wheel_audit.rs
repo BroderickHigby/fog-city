@@ -1,12 +1,15 @@
 //! Compare recorded wheel positions with the roads drawn by the street and structure meshes.
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+#[cfg(test)]
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use eo_sim::vehicle_catalogue::ChassisGeometry;
 use eo_street::{Layer, StreetWorld};
-use eo_structures::{StructureSurface, StructureWorld};
+#[cfg(test)]
+use eo_structures::StructureSurface;
+use eo_structures::StructureWorld;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -168,6 +171,7 @@ fn layer_name(layer: Option<Layer>) -> &'static str {
         Some(Layer::Ramp) => "ramp",
         Some(Layer::Verge) => "verge",
         Some(Layer::Marking) => "marking",
+        Some(Layer::Ground) => "ground",
         None => "noPaving",
     }
 }
@@ -208,11 +212,9 @@ pub(super) fn run(
 ) -> Result<Report> {
     let road_at_height = structures.map(|world| {
         move |[x, z]: [f64; 2], reference: f64, reach: f64| {
-            let structure_height =
-                structure_height_near([x, z], reference, |key| world.surface_tile_shared(key));
             route_support(
                 streets.carriageway_near(x, z, reference),
-                structure_height.into_iter(),
+                world.road_height_near([x, z], reference).into_iter(),
                 reference,
                 reach,
             )
@@ -241,6 +243,7 @@ pub(super) fn run(
     })
 }
 
+#[cfg(test)]
 fn structure_height_near(
     position: [f64; 2],
     reference: f64,
@@ -261,6 +264,7 @@ fn structure_height_near(
 
 /// Collision triangles identify the driven deck or bore floor independently
 /// of the lane polyline. There may be several road heights over one point.
+#[cfg(test)]
 fn road_triangle_heights(
     triangles: &[[[f64; 3]; 3]],
     [x, z]: [f64; 2],
@@ -362,15 +366,11 @@ fn summarize(
                 result.skipped_separated_vehicle_samples += 1;
                 continue;
             }
-            let reference = if separated {
-                let Some(height) = car.surface_y.filter(|height| height.is_finite()) else {
-                    result.missing_route_height_samples += 1;
-                    continue;
-                };
-                Some(height)
-            } else {
-                None
-            };
+            let reference = car.surface_y.filter(|height| height.is_finite());
+            if separated && reference.is_none() {
+                result.missing_route_height_samples += 1;
+                continue;
+            }
             let Some((model, &chassis)) = car.model.as_ref().and_then(|model| {
                 trace
                     .measured_chassis
@@ -388,14 +388,18 @@ fn summarize(
                 .or_insert(f64::from(chassis.max_xyz_m[1]) / trace.avatar_height_m);
             let lane_report = result.lanes.entry(lane.key.clone()).or_default();
             let support_at = |xz| {
-                if let Some((support, reference)) = separated_surface.zip(reference) {
-                    support(xz, reference, chassis.half_wheelbase_m())
-                } else {
-                    WheelSupport {
-                        layer: layer_name(surface(xz)),
-                        road_y: None,
+                let ground = (!separated).then(|| surface(xz)).flatten();
+                if ground.is_none()
+                    && let Some((support, reference)) = separated_surface.zip(reference)
+                {
+                    let floor = support(xz, reference, chassis.half_wheelbase_m());
+                    // Wheels can stay on the adjoining structure after the
+                    // centre of the chassis has reached the street lane.
+                    if separated || floor.layer == "structureCarriageway" {
+                        return floor;
                     }
                 }
+                WheelSupport { layer: layer_name(ground), road_y: None }
             };
             let wheel_names = ["frontLeft", "frontRight", "rearLeft", "rearRight"];
             let wheels = car.world_points(chassis.wheels_xz_m.map(|offset| offset.map(f64::from)));
@@ -578,6 +582,41 @@ mod tests {
             9
         );
         assert!(joined.lanes["deck"].first_non_carriageway.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_at_grade_lane_can_still_have_wheels_on_the_adjoining_deck() -> Result<()> {
+        let trace = serde_json::from_value(json!({
+            "name": "handoff", "seed": 1, "sampleHz": 5,
+            "avatarHeightM": 2.0,
+            "measuredChassis": {"test-car": {
+                "min_xyz_m": [-1.0, 0.0, -1.0], "max_xyz_m": [1.0, 1.5, 2.0],
+                "wheels_xz_m": [[-0.8, 2.0], [0.8, 2.0], [-0.8, -1.0], [0.8, -1.0]],
+                "wheel_radius_m": 0.35,
+            }},
+            "lanes": [{"id": 1, "key": "street", "level": 0}],
+            "frames": [{"time": 2.0, "cars": [{
+                "id": 8, "model": "test-car", "lane": 1, "x": 0.0, "z": 0.0,
+                "yaw": 0.0, "surfaceY": 10.0,
+            }]}],
+        }))?;
+        let report = summarize(
+            trace,
+            |[x, z]| (z > 0.0).then_some(if x < 0.0 { Layer::Carriageway } else { Layer::Sidewalk }),
+            Some(&|[x, _], reference, reach| {
+                let deck_y = if x < 0.0 { 9.9 } else { 20.0 };
+                route_support(None, std::iter::once(deck_y), reference, reach)
+            }),
+            true,
+        )?;
+        assert_eq!(report.measured_separated_vehicle_samples, 0);
+        assert_eq!(report.wheel_layers, [
+            ("carriageway", 1), ("structureCarriageway", 1), ("sidewalk", 1), ("noPaving", 1),
+        ].into());
+        assert_eq!(report.body.unwrap().probe_layers, [
+            ("carriageway", 2), ("structureCarriageway", 1), ("sidewalk", 4), ("noPaving", 2),
+        ].into());
         Ok(())
     }
 

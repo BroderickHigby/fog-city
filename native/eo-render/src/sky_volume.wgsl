@@ -231,15 +231,21 @@ fn vol_cine_aerosol() -> f32 {
     return skyu.atmo3.y * (1.0 + VOL_CINE_GOLDEN_GAIN * vol_cine_low_sun());
 }
 
+/// (`--haze-medium`, `atmo_o.w` > 0) the haze's scale height: the atmosphere tables' aerosol's
+/// (`at_medium_of`) by the daylight's weight (sky.rs); else its own.
+fn vol_cine_haze_h() -> f32 {
+    return select(VOL_CINE_HAZE_H_M, skyu.atmo_o.w, skyu.atmo_o.w > 0.0);
+}
+
 /// The aerosol's density at a height over its floor's (0..1).
 fn vol_cine_density_at(y: f32) -> f32 {
-    return exp(-max(y - VOL_CINE_HAZE_DEAD_M, 0.0) / VOL_CINE_HAZE_H_M);
+    return exp(-max(y - VOL_CINE_HAZE_DEAD_M, 0.0) / vol_cine_haze_h());
 }
 
 /// The aerosol's mean density between two heights over its floor's.
 fn vol_cine_density(y0: f32, y1: f32) -> f32 {
-    let a = max(min(y0, y1) - VOL_CINE_HAZE_DEAD_M, 0.0) / VOL_CINE_HAZE_H_M;
-    let b = max(max(y0, y1) - VOL_CINE_HAZE_DEAD_M, 0.0) / VOL_CINE_HAZE_H_M;
+    let a = max(min(y0, y1) - VOL_CINE_HAZE_DEAD_M, 0.0) / vol_cine_haze_h();
+    let b = max(max(y0, y1) - VOL_CINE_HAZE_DEAD_M, 0.0) / vol_cine_haze_h();
     if (b - a < 1e-3) {
         return exp(-0.5 * (a + b));
     }

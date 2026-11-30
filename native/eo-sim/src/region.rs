@@ -40,7 +40,7 @@ use crate::geom::{self, js_clamp};
 use crate::grid::Grid;
 use crate::network::{FootwayId, LaneId, Network, TileKey};
 use crate::output::*;
-use crate::pedestrians::{Crowd, LegKind, WalkCtx, Walker};
+use crate::pedestrians::{Crowd, WalkCtx, Walker};
 use crate::rng::Mulberry32;
 use crate::vehicles::{Band, Fleet, StepCtx};
 
@@ -87,6 +87,9 @@ pub struct RegionConfig {
     /// The traffic by street class and hour (eo-app `--car-density`) in place of
     /// the JS pool's even spread and its fixed local target; None (the default) as before.
     pub traffic: Option<TrafficDensity>,
+    /// Opt-in living-city traffic incidents & emergency response (`--traffic-incidents`,
+    /// `--traffic-emergencies`, `--no-injury-fx`; all OFF by default).
+    pub incidents: crate::incidents::IncidentConfig,
 }
 
 /// (`--car-density`) The fleet put down and kept round the focus at each
@@ -153,6 +156,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
         }
     }
 
@@ -174,6 +178,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
         }
     }
 }
@@ -276,6 +281,8 @@ pub struct Region {
     pub focus: Focus,
     pub fleet: Fleet,
     pub crowd: Crowd,
+    pub incident_director: crate::incidents::IncidentDirector,
+    pub emergency_director: crate::emergency::EmergencyDirector,
     car_rng: Mulberry32,
     walker_rng: Mulberry32,
     local_timer: f64,
@@ -323,6 +330,8 @@ impl Region {
             focus,
             fleet: Fleet::default(),
             crowd: Crowd::default(),
+            incident_director: crate::incidents::IncidentDirector::new(cfg.incidents),
+            emergency_director: crate::emergency::EmergencyDirector::new(cfg.incidents.emergencies),
             car_rng: Mulberry32::new(car_seed),
             walker_rng: Mulberry32::new(car_seed ^ 0x5bd1_e995),
             local_timer: 0.0,
@@ -687,13 +696,13 @@ impl Region {
             }
         }
         self.last_focus = Some(focus);
-        // Retire every step beyond the keep radius.
+        // Retire beyond the keep radius after a walker clears the road.
         let keep2 = bubble.keep_radius_m * bubble.keep_radius_m;
         let mut i = self.crowd.walkers.len();
         while i > 0 {
             i -= 1;
             let (dx, dz) = (self.crowd.x[i] - focus[0], self.crowd.z[i] - focus[1]);
-            if dx * dx + dz * dz > keep2 {
+            if dx * dx + dz * dz > keep2 && !self.crowd.walkers[i].crossing() {
                 self.crowd.remove(i);
             }
         }
@@ -836,7 +845,7 @@ impl Region {
         while i > 0 {
             i -= 1;
             let (dx, dz) = (self.crowd.x[i] - focus[0], self.crowd.z[i] - focus[1]);
-            if dx * dx + dz * dz > keep2 {
+            if dx * dx + dz * dz > keep2 && !self.crowd.walkers[i].crossing() {
                 self.crowd.remove(i);
             }
         }
@@ -1092,7 +1101,9 @@ impl Region {
         while i > 0 {
             i -= 1;
             let (x, z) = (self.crowd.x[i], self.crowd.z[i]);
-            if vs.iter().all(|f| (x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > keep2) {
+            if vs.iter().all(|f| (x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > keep2)
+                && (vs.is_empty() || !self.crowd.walkers[i].crossing())
+            {
                 self.crowd.remove(i);
             }
         }
@@ -1283,6 +1294,10 @@ impl Region {
             self.fleet.act(&ctx, dt, &mut self.car_rng, parity);
         }
         self.fleet.settle_claims(net);
+        if self.incident_director.cfg.incidents || self.emergency_director.enabled {
+            self.incident_director.step(net, &mut self.fleet, time, dt);
+            self.emergency_director.step(net, &mut self.fleet, &mut self.incident_director, dt, self.cfg.seed_int);
+        }
         {
             let obstacle_reach = (!self.crowd.walkers.is_empty() && !self.fleet.cars.is_empty())
                 .then(|| self.fleet.index_walker_obstacles());
@@ -1312,6 +1327,10 @@ impl Region {
         out.time = time;
         out.step = self.step_index;
         out.vehicles.clear();
+        out.vehicle_incident_fx.clear();
+        let emit_incident_fx = self.incident_director.cfg.injury_fx && !self.incident_director.active.is_empty();
+        let hour = (self.cfg.hour + time / 3600.0).rem_euclid(24.0);
+        let ambient_headlamps = !(6.5..18.5).contains(&hour);
         for (i, c) in self.fleet.cars.iter().enumerate() {
             let mut flags = 0;
             if c.braking {
@@ -1320,10 +1339,23 @@ impl Region {
             if c.speed <= 0.02 {
                 flags |= FLAG_STOPPED;
             }
-            if c.turn_side > 0 {
+            if c.hazards {
+                flags |= crate::output::FLAG_HAZARDS;
+            } else if c.turn_side > 0 {
                 flags |= FLAG_TURN_LEFT;
             } else if c.turn_side < 0 {
                 flags |= FLAG_TURN_RIGHT;
+            }
+            if c.reversing {
+                flags |= crate::output::FLAG_REVERSE;
+            }
+            if c.parked {
+                flags |= crate::output::FLAG_PARKED;
+            } else if ambient_headlamps || self.fleet.level[i] < 0 || c.emergency_strobe {
+                flags |= crate::output::FLAG_HEADLAMPS;
+            }
+            if c.emergency_strobe {
+                flags |= crate::output::FLAG_EMERGENCY_STROBE;
             }
             if c.cornering() {
                 flags |= FLAG_CORNERING;
@@ -1352,6 +1384,9 @@ impl Region {
                 flags,
                 id: c.id,
             });
+            if emit_incident_fx {
+                out.vehicle_incident_fx.push(self.incident_director.vehicle_fx_bits(c.id));
+            }
         }
         out.walkers.clear();
         for (i, w) in self.crowd.walkers.iter().enumerate() {
@@ -1359,7 +1394,7 @@ impl Region {
             if w.kerb.is_some() {
                 flags |= FLAG_KERB_WAIT;
             }
-            if w.leg.is_some_and(|l| l.kind == LegKind::Cross) {
+            if w.crossing() {
                 flags |= FLAG_CROSSING;
             }
             if w.ground_speed <= 0.0 {

@@ -41,6 +41,8 @@ pub mod hlod_bake; // hlod
 pub mod hlod_district; // hlod
 pub mod hlod_lights; // hlod
 mod cove_canopy;
+pub mod impostor_bake; // (`--tree-impostors`) the distant trees' octahedral impostors' bake
+pub mod tree_impostors; // (`--tree-impostors`) their draw
 pub mod hlod_trees; // hlod
 pub mod kit;
 pub mod landmarks; // landmarks
@@ -332,6 +334,7 @@ impl GpuContext {
         if bc {
             wanted |= wgpu::Features::TEXTURE_COMPRESSION_BC;
         }
+        tree_impostors::set_supported(bc); // (`--tree-impostors`: BC7 layers)
         // (lighting) the lamp and headlight shadow maps' casters clip each triangle to its
         // atlas tile with it (light_shadow.rs; without it they discard the fragments outside).
         if adapter_features.contains(wgpu::Features::CLIP_DISTANCES) {
@@ -710,6 +713,8 @@ pub struct Renderer {
     pub rooms: rooms::RoomsGpu,
     /// The rear yards' ground classes (`--yard-detail`), group 0 binding 31.
     pub yards: yards::YardGroundGpu,
+    /// Per-vertex streetscape layout semantics (`--streetscape-look`), group 0 binding 32.
+    pub street_sem: street::StreetSemGpu,
     /// runtime switches (facade::RUN_*), read by draw.wgsl from the frame uniform.
     pub facade_flags: std::sync::atomic::AtomicU32,
     pub bytes: GpuBytes,
@@ -810,6 +815,7 @@ fn hitch_target(t: upload::Target) -> usize {
         Target::PropLights => 8,
         Target::Cc0Texture { .. } => 5, // counted with the textures
         Target::Cc0Grid | Target::Cc0Decals => 10, // the street decal grid and records
+        Target::StreetSemantics => 0, // streamed with the street vertices (`--streetscape-look`)
         Target::AmbientVolume { .. } | Target::AmbientPlane { .. } => 5, // the ambient volume and plane, with the textures (lighting)
     }
 }
@@ -858,6 +864,7 @@ fn make_draw_bg(
     aerial: &wgpu::TextureView, // the open ground's colour from the aerial survey (`--no-aerial-ground`)
     rooms: &wgpu::TextureView, // 24-room interior parallax texture array (rooms.rs)
     yards: &wgpu::Buffer, // the rear yards' ground classes (`--yard-detail`)
+    street_sem: &wgpu::Buffer, // per-vertex streetscape layout semantics (`--streetscape-look`)
 ) -> wgpu::BindGroup {
     let (av, nv, mv) = (array_view(kit[0]), array_view(kit[1]), array_view(kit[2]));
     let cb = cc0.bind(); // cc0
@@ -905,6 +912,8 @@ fn make_draw_bg(
             wgpu::BindGroupEntry { binding: 30, resource: wgpu::BindingResource::TextureView(rooms) },
             // the rear yards' ground classes (`--yard-detail`, yards.rs; the header alone without it).
             wgpu::BindGroupEntry { binding: 31, resource: yards.as_entire_binding() },
+            // per-vertex streetscape layout semantics (`--streetscape-look`, street.rs; 32B placeholder without it).
+            wgpu::BindGroupEntry { binding: 32, resource: street_sem.as_entire_binding() },
         ],
     })
 }
@@ -1257,6 +1266,8 @@ impl Renderer {
                 tex_entry(30),
                 // the rear yards' ground classes (`--yard-detail`, yards.rs; yards.wgsl `yd_map`).
                 buf_entry(31, fs, storage(true)),
+                // per-vertex streetscape layout semantics (`--streetscape-look`, street.rs; draw.wgsl `street_sem`).
+                buf_entry(32, wgpu::ShaderStages::VERTEX, storage(true)),
             ],
         });
         // the JS street scans' sampler (`configureSurfaceTexture`: repeat, trilinear, anisotropy 8).
@@ -1404,8 +1415,9 @@ impl Renderer {
         // 24-room interior parallax texture array (rooms.rs; stand-in when `--no-room-atlas`).
         let rooms_gpu = rooms::RoomsGpu::new(d, &ctx.queue);
         let yard_gpu = yards::YardGroundGpu::new(d); // the rear yards' ground (`--yard-detail`)
-        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf));
-        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf));
+        let street_sem_gpu = street::StreetSemGpu::new(d); // per-vertex streetscape semantics (`--streetscape-look`)
+        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf, street_sem_gpu.buffer()));
+        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf, street_sem_gpu.buffer()));
 
         let bytes = GpuBytes {
             vertex: vb_bytes,
@@ -1501,6 +1513,7 @@ impl Renderer {
             aerial: aerial_gpu,
             rooms: rooms_gpu,
             yards: yard_gpu,
+            street_sem: street_sem_gpu,
             facade_flags: std::sync::atomic::AtomicU32::new(facade::RUN_AGE | facade::RUN_DETAIL | facade::RUN_ATLAS2 | facade::RUN_PROBE | facade::RUN_ROOMS | facade::RUN_AGENT_HZB | facade::RUN_PROBE_DEFER), // + rooms, agent pyramid test, probe deferral
             bytes,
             multiplier: n,
@@ -1727,6 +1740,7 @@ impl Renderer {
             debug_ids: self.debug_ids,
             fallback: use_list,
             late_discard: !self.compact,
+            impostors: tree_impostors::enabled(),
         });
         if let Some(c) = self.counts.as_ref().filter(|_| !self.bounded && !t.uses_list()) {
             t.register_counts(c); // (the bounded draws: its guards instead)
@@ -1876,6 +1890,7 @@ impl Renderer {
             // the street decal grid and records (once the CC0 buffers are attached).
             Target::Cc0Grid => self.cc0.grid_buffer(),
             Target::Cc0Decals => self.cc0.decals_buffer(),
+            Target::StreetSemantics => self.street_sem.live_buffer(),
             Target::AmbientVolume { .. } | Target::AmbientPlane { .. } => None, // through the ambient's own staging (lighting)
         }
     }
@@ -1982,6 +1997,7 @@ impl Renderer {
             }
             // the CC0 arrays, the street decal grid and records.
             Target::Cc0Texture { .. } | Target::Cc0Grid | Target::Cc0Decals => self.cc0.write(queue, target, offset, data),
+            Target::StreetSemantics => self.street_sem.write(queue, offset, data),
             // the ambient volume's tiles and its plane (lighting).
             Target::AmbientVolume { .. } | Target::AmbientPlane { .. } => self.ambient.write(queue, target, offset, data),
             Target::Texture { map, layer, mip } => {
@@ -2218,10 +2234,20 @@ impl Renderer {
         hitch::mark(hitch::Mark::BindGroupCreated, 4);
         let st = self.street_textures.lock().unwrap();
         let kit = [&self.kit_textures[0], &self.kit_textures[1], &self.kit_textures[2]];
-        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf));
-        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf));
+        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf, self.street_sem.buffer()));
+        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf, self.street_sem.buffer()));
         *self.draw_bg.lock().unwrap() = bg;
         *self.probe_draw_bg.lock().unwrap() = pbg;
+    }
+
+    /// Allocate the per-vertex streetscape layout semantics buffer (`--streetscape-look`)
+    /// matching `arena` and rebind group 0. Returns bytes allocated (0 if already attached).
+    pub fn attach_street_semantics(&self, ctx: &GpuContext, arena: street::StreetArena) -> u64 {
+        let b = self.street_sem.attach(&ctx.device, &ctx.queue, arena);
+        if b > 0 {
+            self.rebuild_draw_bgs(&ctx.device);
+        }
+        b
     }
 
     /// allocate the CC0 arrays, tables and decal buffers (when the adapter

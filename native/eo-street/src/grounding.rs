@@ -178,6 +178,12 @@ impl StreetWorld {
         let p = self.o.walk_probe_m;
         let r = open_ring(ring);
         let sign = if shoelace(&r) > 0.0 { 1.0 } else { -1.0 };
+        // The street surface tile the last probe read: the probes walk the
+        // outline every 0.25 m, two reads at each of nine distances, so nearly
+        // every one is in the tile before it. Each read through the street
+        // world's tile cache took its lock, and the far layer's six bake threads
+        // spent half their time waiting on it (a tile is the same whoever builds it).
+        let mut tile = None;
         for i in 0..r.len() {
             let (a, b) = (r[i], r[(i + 1) % r.len()]);
             let Some(n) = outward(a, b, sign) else { continue };
@@ -191,10 +197,16 @@ impl StreetWorld {
                 // read at its foot whichever side of it a probe lands on.
                 for d in [-0.03, 0.0, 0.03, 0.07, 0.1, 0.13, p - 0.03, p, p + 0.03] {
                     let (x, z) = (q[0] + n[0] * d, q[1] + n[1] * d);
-                    lo = lo.min(self.surface_at(x, z, None));
+                    let key = crate::tile_key(x, z);
+                    if tile.as_ref().is_none_or(|(k, _)| *k != key) {
+                        tile = Some((key, self.surface_tile(key)));
+                    }
+                    let Some((_, st)) = &tile else { continue };
+                    // `surface_at(x, z, None)`: the paving here, else the ground carpet.
+                    lo = lo.min(st.height(x, z).unwrap_or_else(|| self.carpet_y(x, z)));
                     // where a bank's steep face stands over lower
-                    // paving, the skirt reaches the lower of the two.
-                    if let Some(h) = self.paved_heights(x, z).into_iter().reduce(f64::min) {
+                    // paving, the skirt reaches the lower of the two (`paved_heights`).
+                    if let Some(h) = st.heights(x, z).into_iter().reduce(f64::min) {
                         lo = lo.min(h);
                     }
                 }

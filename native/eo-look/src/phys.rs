@@ -149,7 +149,42 @@ pub fn ground_albedo_mean(x: f64, z: f64) -> Rgb {
 
 /// `ground_albedo_mean` over a given class lookup.
 pub fn albedo_mean_over(f: &dyn Fn(f64, f64) -> u8, x: f64, z: f64) -> Rgb {
-    let n = (GROUND_ALBEDO_RADIUS_M / GROUND_ALBEDO_STEP_M).round() as i64;
+    albedo_mean_within(f, x, z, GROUND_ALBEDO_RADIUS_M, GROUND_ALBEDO_STEP_M)
+}
+
+/// (`--sky-ground-light`) The radius of the region whose ground lights the air from
+/// below (m): the clear day's aerosol (1 km scale height) and Rayleigh scatter the
+/// low sky's light over paths of tens of kilometres (the medium's visibility is
+/// 39 km, `eo-sky` `frame::CLEAR_DAY_AOD_550`), so the ground under the air is the
+/// region's, not the eye's 2 km (INFERRED from those path lengths). Its sample pitch
+/// is 500 m.
+pub const REGIONAL_ALBEDO_RADIUS_M: f64 = 20_000.0;
+const REGIONAL_ALBEDO_STEP_M: f64 = 500.0;
+
+/// The land cover's mean albedo within `REGIONAL_ALBEDO_RADIUS_M` of the world's
+/// origin (downtown San Francisco: the city, the bay, the ocean and the hills
+/// round them), the ground the air's multiple scattering takes (`--sky-ground-light`);
+/// `URBAN_GROUND_ALBEDO` with no land cover installed. Made once the land cover is in.
+pub fn regional_albedo() -> Rgb {
+    static R: Mutex<Option<Rgb>> = Mutex::new(None);
+    if let Ok(r) = R.lock()
+        && let Some(a) = *r
+    {
+        return a;
+    }
+    let Ok(g) = GROUND_CLASSES.read() else { return URBAN_GROUND_ALBEDO };
+    let Some(f) = g.as_ref() else { return URBAN_GROUND_ALBEDO };
+    let a = albedo_mean_within(f.as_ref(), 0.0, 0.0, REGIONAL_ALBEDO_RADIUS_M, REGIONAL_ALBEDO_STEP_M);
+    if let Ok(mut r) = R.lock() {
+        *r = Some(a);
+    }
+    a
+}
+
+/// The area-weighted mean albedo of the land cover within `radius` (m) of a
+/// ground-plan point, sampled every `step` (m); `URBAN_GROUND_ALBEDO` off the raster.
+pub fn albedo_mean_within(f: &dyn Fn(f64, f64) -> u8, x: f64, z: f64, radius: f64, step: f64) -> Rgb {
+    let n = (radius / step).round() as i64;
     let mut sum = [0.0; 3];
     let mut count = 0.0;
     for j in -n..=n {
@@ -157,7 +192,7 @@ pub fn albedo_mean_over(f: &dyn Fn(f64, f64) -> u8, x: f64, z: f64) -> Rgb {
             if i * i + j * j > n * n {
                 continue;
             }
-            if let Some(a) = class_albedo(f(x + i as f64 * GROUND_ALBEDO_STEP_M, z + j as f64 * GROUND_ALBEDO_STEP_M)) {
+            if let Some(a) = class_albedo(f(x + i as f64 * step, z + j as f64 * step)) {
                 for c in 0..3 {
                     sum[c] += a[c];
                 }
@@ -247,7 +282,14 @@ impl Daylight {
     /// `new` over a ground of broadband albedo `ground` (the sky light's
     /// lower hemisphere; `new` takes `URBAN_GROUND_ALBEDO`).
     pub fn new_with_ground(sun: [f64; 3], density: f64, weight: f64, ground: Rgb) -> Self {
-        let tables = atmosphere::tables(&Atmosphere::coastal_clear(), density);
+        Self::new_with_ground_light(sun, density, weight, ground, None)
+    }
+
+    /// `new_with_ground`, with `air_ground` (`--sky-ground-light`: `regional_albedo`) the
+    /// albedo of the ground whose reflected sunlight the air's multiple scattering takes
+    /// too (`atmosphere::Tables::with_ground`); None leaves it out.
+    pub fn new_with_ground_light(sun: [f64; 3], density: f64, weight: f64, ground: Rgb, air_ground: Option<Rgb>) -> Self {
+        let tables = atmosphere::tables_with_ground(&Atmosphere::coastal_clear(), density, air_ground.unwrap_or([0.0; 3]));
         let l = atmosphere::sky_light(&tables, sun, ground);
         let e = e_toa_units();
         let c = atmosphere::sun_colour_toa();
@@ -282,6 +324,12 @@ impl Daylight {
         let all = atmosphere::sh_eval(&self.env_sh, n);
         let cos = (n[0] * self.sun[0] + n[1] * self.sun[1] + n[2] * self.sun[2]).max(0.0);
         FaceLight { sun: self.key.map(|k| k * cos), sky: [0, 1, 2].map(|c| (all[c] - ground[c]).max(0.0)), ground }
+    }
+
+    /// (`--sky-ground-light`) the ground albedo whose reflected sunlight the tables'
+    /// multiple scattering takes (`[0; 3]` without it); the GPU's tables take the same.
+    pub fn ground_light(&self) -> Rgb {
+        self.tables.ground
     }
 
     /// The sky's radiance (look units) along a direction from an eye `eye_m` up.

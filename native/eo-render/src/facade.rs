@@ -190,6 +190,8 @@ pub fn facade_constants_wgsl() -> String {
     // (`--facade-patina`) the finishes cast in units (precast and civic concrete, cast stone): bit (index + 1) of the detail finish
     let panels = fins.iter().enumerate().filter(|(_, (k, _))| PANEL_FINISHES.contains(&k.as_str())).fold(0u32, |m, (i, _)| m | (1 << (i + 1)));
     s.push_str(&format!("const FP_PANEL_FINISHES: u32 = {panels}u;\n"));
+    // (`--drip-grime`) the patina's grime field at its mean where the run-off draws its own drip paths
+    s.push_str(&format!("const FP_DRIP_GRIME: bool = {};\n", drip_grime_from_args()));
     s
 }
 
@@ -496,6 +498,13 @@ pub fn glass_from_args() -> bool {
     last_switch_default(&args, "--facade-glass", "--no-facade-glass", play_default())
 }
 
+static FAR_FACADES_DEFAULT: AtomicBool = AtomicBool::new(false);
+
+/// Set stored settings default for `--far-facades` (startup only, before pipelines build).
+pub fn set_far_facades(on: bool) {
+    FAR_FACADES_DEFAULT.store(on, Ordering::Relaxed);
+}
+
 /// `--far-facades` (`--no-far-facades`; off by default): the far layer's
 /// facades and roofs (hlod_draw.wgsl behind `SF_FAR_FACADES`). Off, the code
 /// is compiled out and the frame is as before. Remains opt-in even in play mode
@@ -503,7 +512,7 @@ pub fn glass_from_args() -> bool {
 /// on `hlod-draw` (`XPC_ERROR_CONNECTION_INTERRUPTED`).
 pub fn far_from_args() -> bool {
     let args: Vec<String> = std::env::args().collect();
-    last_switch(&args, "--far-facades", "--no-far-facades")
+    last_switch_default(&args, "--far-facades", "--no-far-facades", FAR_FACADES_DEFAULT.load(Ordering::Relaxed))
 }
 
 /// `--facade-weather` (`--no-facade-weather`; off by default): the kit walls'
@@ -570,6 +579,25 @@ pub fn patina_from_args() -> bool {
     *ON.get_or_init(|| {
         let args: Vec<String> = std::env::args().collect();
         last_switch_default(&args, "--facade-patina", "--no-facade-patina", play_default())
+    })
+}
+
+/// `--drip-grime` (`--no-drip-grime`; off by default, on in the play look with
+/// the facades' defaults; it acts with `--facade-patina` and `--facade-weather`):
+/// the kit walls' rain-carried grime only where the water runs. The patina's
+/// grime field (two value noises stretched upright, on the wall's slow warp,
+/// thresholded) drew meandering dark bands down every wall and pier, like wood
+/// grain or marble, with no source above them; with the window run-off and the
+/// parapet's streaks and plumes drawn on their own drip paths (`fw_apply`), the
+/// field gives way to its mean (`FP_GRIME_MEAN`), so the wall's mean tone is kept
+/// and its streaks are the ones that hang from a sill, a sill's ends or the
+/// coping. Compiled in as a constant (`FP_DRIP_GRIME`); off, the branch is dead
+/// and the frame is as before.
+pub fn drip_grime_from_args() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        last_switch_default(&args, "--drip-grime", "--no-drip-grime", play_default())
     })
 }
 

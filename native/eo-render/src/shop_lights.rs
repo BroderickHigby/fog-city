@@ -303,34 +303,60 @@ pub fn build(kc: &KitCity, set: &KitSet, level: u8, threads: usize) -> (Vec<GpuS
 /// `shops::vacant`), a front the facade clutter boards up (`--facade-clutter
 /// 2`, eo-kit `clutter::level`) counted vacant and its lights never lit.
 pub fn build_with_fronts(kc: &KitCity, set: &KitSet, level: u8, threads: usize) -> (Vec<GpuShopLight>, Vec<Front>, ShopStats) {
+    build_with_fronts_walk(kc, set, level, threads, true)
+}
+
+/// `build_with_fronts`, the buildings visited by place (`by_place`, what it
+/// does) or in index order (the walk before it; tests compare the two).
+#[doc(hidden)]
+pub fn build_with_fronts_walk(kc: &KitCity, set: &KitSet, level: u8, threads: usize, walk_by_place: bool) -> (Vec<GpuShopLight>, Vec<Front>, ShopStats) {
     let t = std::time::Instant::now();
     let clutter_level = eo_kit::clutter::level();
     let candidates: Vec<u32> = (0..kc.records.len() as u32).filter(|&b| set.building_group.get(b as usize).is_some_and(|g| *g != NO_GROUP)).collect();
-    let chunk = candidates.len().div_ceil(threads.max(1)).max(1);
-    let parts: Vec<(Vec<(Bay, bool)>, usize)> = std::thread::scope(|s| {
-        let hs: Vec<_> = candidates
-            .chunks(chunk)
-            .map(|c| {
-                s.spawn(move || {
+    // The buildings are visited by place, not by index: each one's street-front
+    // floor reads the street world's surface tiles (eo-street `surface_tile`,
+    // made of 3 x 3 tile meshes, both kept in caches that are cleared whole once
+    // full), and in index order neighbours are far apart, so the same tiles were
+    // built again and again (98 % of the placement: 25 ms a building on the street
+    // world, 1 ms off it; 220 s on 4 threads for the city, 16 s by place). Threads
+    // take runs of `PLACE_BATCH` along the order, and the results are put back in
+    // candidate order, so the output is the same.
+    let order = if walk_by_place { by_place(kc, &candidates) } else { (0..candidates.len()).collect() };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Vec<Vec<(usize, Vec<(Bay, bool)>)>> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..threads.max(1).min(order.len().max(1)))
+            .map(|_| {
+                s.spawn(|| {
                     crate::hitch::worker_started();
-                    let mut bays = vec![];
-                    let mut planned = 0;
-                    for &b in c {
-                        if !eo_kit::pipeline::classify_loaded(&kc.records[b as usize]).is_some_and(|c| c.has_retail_ground) {
-                            continue;
+                    let mut out = vec![];
+                    loop {
+                        let k0 = next.fetch_add(PLACE_BATCH, std::sync::atomic::Ordering::Relaxed);
+                        if k0 >= order.len() {
+                            break;
                         }
-                        planned += 1;
-                        let (list, boards) = bays_and_boards(kc, b, set.streets.as_deref(), set.base_y[b as usize] as f64, clutter_level);
-                        // a board covers its whole tenancy: every bay of a shop with one boarded bay is boarded.
-                        let shut: std::collections::BTreeSet<u32> = list.iter().filter(|bay| boarded(bay, &boards)).map(|bay| bay.tenancy).collect();
-                        bays.extend(list.into_iter().map(|bay| (bay, shut.contains(&bay.tenancy))));
+                        for &k in &order[k0..(k0 + PLACE_BATCH).min(order.len())] {
+                            let b = candidates[k];
+                            if !eo_kit::pipeline::classify_loaded(&kc.records[b as usize]).is_some_and(|c| c.has_retail_ground) {
+                                continue;
+                            }
+                            let (list, boards) = bays_and_boards(kc, b, set.streets.as_deref(), set.base_y[b as usize] as f64, clutter_level);
+                            // a board covers its whole tenancy: every bay of a shop with one boarded bay is boarded.
+                            let shut: std::collections::BTreeSet<u32> = list.iter().filter(|bay| boarded(bay, &boards)).map(|bay| bay.tenancy).collect();
+                            out.push((k, list.into_iter().map(|bay| (bay, shut.contains(&bay.tenancy))).collect()));
+                        }
                     }
-                    (bays, planned)
+                    out
                 })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
     });
+    let mut in_order: Vec<Option<Vec<(Bay, bool)>>> = vec![None; candidates.len()];
+    for (k, bays) in done.into_iter().flatten() {
+        in_order[k] = Some(bays);
+    }
+    // (the buildings planned: the ones with a retail ground floor)
+    let parts = [(in_order.iter().flatten().flatten().copied().collect::<Vec<(Bay, bool)>>(), in_order.iter().filter(|b| b.is_some()).count())];
     let mut st = ShopStats::default();
     let mut lights = vec![];
     let mut kinds: std::collections::BTreeMap<ShopKind, usize> = Default::default();
@@ -361,6 +387,33 @@ pub fn build_with_fronts(kc: &KitCity, set: &KitSet, level: u8, threads: usize) 
     st.ms = t.elapsed().as_secs_f64() * 1e3;
     *CENSUS.lock().unwrap() = Some(st.clone());
     (lights, fronts, st)
+}
+
+/// The buildings a placement thread takes at a time along the walk by place
+/// (`by_place`): a few street tiles' worth.
+const PLACE_BATCH: usize = 64;
+
+/// The positions in `candidates` in the order of a walk over the city by
+/// street tile (eo-street `tile_key` of each footprint's first point, along a
+/// Z-order curve), index order within a tile: neighbours one after another.
+fn by_place(kc: &KitCity, candidates: &[u32]) -> Vec<usize> {
+    fn spread(v: u32) -> u64 {
+        let mut x = v as u64 & 0xffff_ffff;
+        x = (x | (x << 16)) & 0x0000_ffff_0000_ffff;
+        x = (x | (x << 8)) & 0x00ff_00ff_00ff_00ff;
+        x = (x | (x << 4)) & 0x0f0f_0f0f_0f0f_0f0f;
+        x = (x | (x << 2)) & 0x3333_3333_3333_3333;
+        (x | (x << 1)) & 0x5555_5555_5555_5555
+    }
+    let key = |b: u32| {
+        kc.records[b as usize].polygon.first().map_or(0, |p| {
+            let (tx, tz) = eo_street::tile_key(p.x, p.z);
+            spread((tx as i64 + (1 << 31)) as u32) | (spread((tz as i64 + (1 << 31)) as u32) << 1)
+        })
+    };
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by_key(|&k| (key(candidates[k]), k));
+    order
 }
 
 /// (stage N2) A shop's room reaches this far past its end windows along the

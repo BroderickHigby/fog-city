@@ -76,10 +76,38 @@ pub fn cc0_survey(city: &City) {
     eo_render::cc0_decals::set_points(shops, drains);
 }
 
+/// Wire `eo_street::TileMesh::semantics` (populated when `--streetscape` is active)
+/// into `eo_render::street::set_semantics_provider` so `--streetscape-look` consumes
+/// explicit 32-byte per-vertex layout semantics and falls back cleanly on legacy tiles.
+pub fn install_semantics_provider() {
+    eo_render::street::set_semantics_provider(Arc::new(|_key, mesh| {
+        if mesh.semantics.is_empty() || mesh.semantics.len() != mesh.positions.len() {
+            return None;
+        }
+        Some(
+            mesh.semantics
+                .iter()
+                .map(|s| eo_render::street::StreetVertexSemantics {
+                    surface_kind: s.surface_kind,
+                    material_id: s.material_id,
+                    lane_id: s.lane_id,
+                    uv: s.uv,
+                    wheel_path_coord: s.wheel_path_coord,
+                    stop_line_dist_m: s.stop_line_dist_m,
+                    gutter_dist_m: s.gutter_dist_m,
+                    wear_seed: s.wear_seed,
+                    flags: s.flags,
+                })
+                .collect(),
+        )
+    }));
+}
+
 /// Street tiles (groups after `group_base`), their static far/coarse levels,
 /// and the skirts of the Blender-built buildings.
 pub fn prepare(world: Arc<StreetWorld>, group_base: u32, authored: &mut AuthoredSet, city: &City, palette: Option<StreetPalette>) -> (StreetSet, StreetStatic, Vec<Skirt>) {
     cc0_survey(city); // before any street tile places its decals
+    install_semantics_provider(); // before any street tile cooks semantics (`--streetscape` + `--streetscape-look`)
     eo_render::street::set_smooth_carriageway(crate::street_pbr()); // (`--street-pbr`) before any street tile is cooked
     let t = std::time::Instant::now();
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
@@ -126,4 +154,49 @@ pub fn prepare(world: Arc<StreetWorld>, group_base: u32, authored: &mut Authored
     eprintln!("startup: {raised} Blender-built buildings raised to the walk");
     eprintln!("startup: authored skirts {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     (set, st, skirts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semantics_provider_bridges_tile_mesh_semantics_and_preserves_legacy_fallback() {
+        install_semantics_provider();
+        let mut legacy = eo_street::TileMesh::default();
+        legacy.positions.push([0.0, 0.0, 0.0]);
+        assert!(
+            eo_render::street::tile_semantics((0, 0), &legacy).is_none(),
+            "legacy TileMesh with empty semantics must fall back to None"
+        );
+
+        let mut modern = eo_street::TileMesh::default();
+        modern.positions.push([1.0, 2.0, 3.0]);
+        let mut sem = eo_street::TileMesh::default().semantics;
+        let sample = bytemuck::Zeroable::zeroed();
+        sem.push(sample);
+        sem[0].surface_kind = 5;
+        sem[0].material_id = 3;
+        sem[0].lane_id = 2;
+        sem[0].uv = [12.5, -1.25];
+        sem[0].wheel_path_coord = 0.52;
+        sem[0].stop_line_dist_m = 4.0;
+        sem[0].gutter_dist_m = 0.35;
+        sem[0].wear_seed = 0xCAFE_BABE;
+        sem[0].flags = eo_render::street::sem_flags::CROSSWALK | eo_render::street::sem_flags::RED_CURB;
+        modern.semantics = sem;
+
+        let out = eo_render::street::tile_semantics((0, 0), &modern)
+            .expect("populated TileMesh::semantics must stream to eo-render");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].surface_kind, 5);
+        assert_eq!(out[0].material_id, 3);
+        assert_eq!(out[0].lane_id, 2);
+        assert_eq!(out[0].uv, [12.5, -1.25]);
+        assert_eq!(out[0].wheel_path_coord, 0.52);
+        assert_eq!(out[0].stop_line_dist_m, 4.0);
+        assert_eq!(out[0].gutter_dist_m, 0.35);
+        assert_eq!(out[0].wear_seed, 0xCAFE_BABE);
+        assert_eq!(out[0].flags, eo_render::street::sem_flags::CROSSWALK | eo_render::street::sem_flags::RED_CURB);
+    }
 }

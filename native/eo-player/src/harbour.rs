@@ -159,7 +159,13 @@ impl Sea {
         for ahead in 0..=3 {
             self.prefetch(k + ahead);
         }
-        let g = self.grids.lock().unwrap();
+        let mut g = self.grids.lock().unwrap();
+        // keep the grids about now, as `grid` does: the renderer alone reads a
+        // capture's sea, and without this every step's grid (7.9 MB) stayed.
+        // (Only once the window's 9 are exceeded: a frame reads it per boat point.)
+        if g.len() > 9 {
+            g.retain(|&q, _| q >= k - 2 && q <= k + 6);
+        }
         let (a, b) = (g.get(&k)?.clone()?, g.get(&(k + 1))?.clone()?);
         drop(g);
         let shore = self.shore(x, z);
@@ -193,14 +199,27 @@ impl Sea {
         }
         let mut g = self.grids.lock().unwrap();
         loop {
-            if let Some(Some(grid)) = g.get(&k) {
-                let grid = grid.clone();
-                // keep the grids about now (a clock jump forgets the rest)
-                g.retain(|&q, _| q >= k - 2 && q <= k + 6);
-                return grid;
+            match g.get(&k) {
+                Some(Some(grid)) => {
+                    let grid = grid.clone();
+                    // keep the grids about now (a clock jump forgets the rest)
+                    g.retain(|&q, _| q >= k - 2 && q <= k + 6);
+                    return grid;
+                }
+                Some(None) => g = self.ready.wait(g).unwrap(),
+                // forgotten by a reader at another time (`try_sample`): asked for again.
+                None => {
+                    drop(g);
+                    self.prefetch(k);
+                    g = self.grids.lock().unwrap();
+                }
             }
-            g = self.ready.wait(g).unwrap();
         }
+    }
+
+    /// The grids held (built or being built), for the memory tests.
+    pub fn grids_held(&self) -> usize {
+        self.grids.lock().unwrap().len()
     }
 
     /// The drawn sea at a point and world time (between its grids' times).

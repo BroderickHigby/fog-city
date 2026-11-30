@@ -258,10 +258,28 @@ pub struct Inputs<'a> {
     pub sea_y: f32,
 }
 
+static DEM: std::sync::OnceLock<Option<Dem1m>> = std::sync::OnceLock::new();
+static NAIP: std::sync::OnceLock<Option<Naip>> = std::sync::OnceLock::new();
+#[allow(clippy::type_complexity)]
+static RELIEF: std::sync::Mutex<Option<Option<std::sync::Arc<eo_hills::relief::Relief>>>> = std::sync::Mutex::new(None);
+
+/// The scene build is done with the survey's rasters (scene.rs, at its end):
+/// forget the NAIP tiles and the 1 m DEM's chunks decoded so far and drop the
+/// city relief, ~0.3 GB together that nothing reads after the load. Each is
+/// read again if a later build asks for it.
+pub fn release_sources() {
+    if let Some(n) = NAIP.get().and_then(Option::as_ref) {
+        n.forget_tiles();
+    }
+    if let Some(d) = DEM.get().and_then(Option::as_ref) {
+        d.forget_tiles();
+    }
+    *RELIEF.lock().unwrap() = None;
+}
+
 /// The survey's 1 m DEM, opened once (None: no survey root, or refused).
 pub fn dem() -> Option<&'static Dem1m> {
-    static D: std::sync::OnceLock<Option<Dem1m>> = std::sync::OnceLock::new();
-    D.get_or_init(|| {
+    DEM.get_or_init(|| {
         let root = Root::discover()?;
         Dem1m::open(&root).map_err(|e| eprintln!("terrain detail: the 1 m DEM is not used ({e:#}); the 8 m terrain as before")).ok()
     })
@@ -271,22 +289,24 @@ pub fn dem() -> Option<&'static Dem1m> {
 /// (`--no-city-relief`, Docs/HILLS-PLAN.md stage H3) The hill builder's cooked relief over
 /// the whole city (eo-hills `relief`, `<cache>/hills/relief-v1.bin`: the 1 m DEM's high-pass
 /// at the patches' 2 m vertices, by the same definition as `build`'s, kept where it passes
-/// 0.1 m), opened once (None: switched off, missing or refused: the patches round the photo
-/// eyes alone, from the survey, as before).
-pub fn cooked() -> Option<&'static eo_hills::relief::Relief> {
-    static R: std::sync::OnceLock<Option<eo_hills::relief::Relief>> = std::sync::OnceLock::new();
-    R.get_or_init(|| {
-        if std::env::args().any(|a| a == "--no-city-relief") {
-            return None;
-        }
-        let p = eo_hills::relief::file_path(&eo_hills::cache_dir());
-        if !p.is_file() {
-            eprintln!("terrain detail: no city relief at {} (eo-hills cook relief); the photo eyes' patches alone", p.display());
-            return None;
-        }
-        eo_hills::relief::Relief::open(&p).map_err(|e| eprintln!("terrain detail: the city relief is not used ({e:#})")).ok()
-    })
-    .as_ref()
+/// 0.1 m), opened once until `release_sources` (None: switched off, missing or refused: the
+/// patches round the photo eyes alone, from the survey, as before).
+pub fn cooked() -> Option<std::sync::Arc<eo_hills::relief::Relief>> {
+    RELIEF
+        .lock()
+        .unwrap()
+        .get_or_insert_with(|| {
+            if std::env::args().any(|a| a == "--no-city-relief") {
+                return None;
+            }
+            let p = eo_hills::relief::file_path(&eo_hills::cache_dir());
+            if !p.is_file() {
+                eprintln!("terrain detail: no city relief at {} (eo-hills cook relief); the photo eyes' patches alone", p.display());
+                return None;
+            }
+            eo_hills::relief::Relief::open(&p).map_err(|e| eprintln!("terrain detail: the city relief is not used ({e:#})")).ok().map(std::sync::Arc::new)
+        })
+        .clone()
 }
 
 /// A cooked block more than this share of whose points lie inside footprints is left to the
@@ -311,8 +331,7 @@ fn cooked_at(r: &eo_hills::relief::Relief, key: (i64, i64), i: i64, j: i64) -> O
 
 /// The survey's NAIP mosaic (None: no survey root).
 pub fn naip() -> Option<&'static Naip> {
-    static N: std::sync::OnceLock<Option<Naip>> = std::sync::OnceLock::new();
-    N.get_or_init(|| Root::discover().map(|r| Naip::open(&r))).as_ref()
+    NAIP.get_or_init(|| Root::discover().map(|r| Naip::open(&r))).as_ref()
 }
 
 fn smooth(a: f64, b: f64, x: f64) -> f64 {
@@ -390,6 +409,7 @@ pub fn build(inp: &Inputs, materials: Option<&Materials<'_>>) -> Option<Detail> 
     let t0 = std::time::Instant::now();
     let dem = dem();
     let city = cooked();
+    let city = city.as_deref();
     if dem.is_none() && city.is_none() {
         return None;
     }
@@ -723,29 +743,7 @@ pub fn build(inp: &Inputs, materials: Option<&Materials<'_>>) -> Option<Detail> 
     };
     let index = patches.iter().enumerate().map(|(i, p)| (p.key, i)).collect();
     let d = Detail { patches, keys: kept, lattice: l, stats, index };
-    // EO_TERRAIN_DETAIL_PROBE="x,z,dx,dz": the drawn base, the relief and the DEM along a line (diagnostic)
-    if let Some(v) = std::env::var("EO_TERRAIN_DETAIL_PROBE").ok() {
-        let f: Vec<f64> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
-        if f.len() == 4 {
-            for k in 0..40 {
-                let (x, z) = (f[0] + f[2] * k as f64 * 3.0, f[1] + f[3] * k as f64 * 3.0);
-                let fx = (x - l.vx(0)) / l.cell;
-                let fz = (z - l.vz(0)) / l.cell;
-                let (qx, qz) = (fx.floor() as i64, fz.floor() as i64);
-                let base = drawn_base_q(inp, qx, qz, (fx - qx as f64) as f32, (fz - qz as f64) as f32);
-                let (lat, lon) = inp.frame.lat_lon(x, z);
-                let dh = dem.and_then(|dm| dm.height(lon, lat));
-                let kn = dem.and_then(|dm| knoll_at(inp, dm, x, z));
-                eprintln!("probe {:6.1} m: base {:8.2} drawn {:?} dem {:?} raw {:.2} knoll {:?} gully {:?} relief {:?}", k as f64 * 3.0, base, d.height(x, z), dh, (inp.raw_ground)(x, z), kn, kn.map(|(_, f, dn)| eo_landmarks::flora2::gully_m(x, z, dn, f)), d.relief_height(x, z));
-            }
-        }
-    }
     Some(d)
-}
-
-fn drawn_base_q(inp: &Inputs, qx: i64, qz: i64, u: f32, v: f32) -> f32 {
-    let h = inp.vertex_height;
-    cell_tri(h(qx, qz), h(qx + 1, qz), h(qx, qz + 1), h(qx + 1, qz + 1), u, v)
 }
 
 // ---- sand ----------------------------------------------------------------------

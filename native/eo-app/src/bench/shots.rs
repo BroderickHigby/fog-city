@@ -49,6 +49,11 @@
 //!   south); yaw in degrees from north (-z) toward east (+x), pitch in
 //!   degrees, up positive.
 //! * `{"eye": [x, y, z], "look_at": [x, y, z]}`: game metres.
+//! * `{"geo_eye": {"lat", "lon", "height_m", "heading", "pitch", "fov"}}`: a
+//!   photographer's stand (a reference photo's EXIF position): the eye
+//!   `height_m` metres (times the people's scale) above the drawn street
+//!   surface, or the ground off the streets, at (lat, lon); compass `heading`,
+//!   `pitch` degrees (up positive, default 0).
 //!
 //! Photo mode (`photo`, `subject`; see `PhotoSpec`): a shot with `"photo"`
 //! renders through photo mode's pipeline (eo-render `photo_mode`): `focal_mm`
@@ -181,6 +186,10 @@ pub enum Pose {
     /// Game metres; degrees.
     YawPitch { eye: DVec3, yaw: f64, pitch: f64 },
     LookAt { eye: DVec3, at: DVec3 },
+    /// A photographer's stand (`geo_eye`): degrees; metres above the drawn
+    /// street surface (or the ground off the streets), as a person's eye (times
+    /// the people's scale); compass heading and pitch, degrees.
+    GeoEye { lat: f64, lon: f64, height_m: f64, heading: f64, pitch: f64 },
 }
 
 #[derive(Clone, Debug)]
@@ -217,7 +226,7 @@ pub struct Spec {
     pub input: Value,
 }
 
-const SHOT_KEYS: &[&str] = &["name", "geo", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person"];
+const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person"];
 
 // ---------------------------------------------------------------------------
 // Photo mode's shots.
@@ -361,6 +370,7 @@ fn subject_place(world: &World, s: &SubjectSpec, eye: DVec3) -> ([f64; 3], f64) 
     ([x, y, z], face.0.atan2(face.1))
 }
 const GEO_KEYS: &[&str] = &["lat", "lon", "alt", "range", "heading", "tilt", "fov"];
+const GEO_EYE_KEYS: &[&str] = &["lat", "lon", "height_m", "heading", "pitch", "fov"];
 
 fn unknown_keys(o: &Map<String, Value>, known: &[&str]) -> Vec<String> {
     o.keys().filter(|k| !known.contains(&k.as_str()) && !k.starts_with('_')).cloned().collect()
@@ -409,7 +419,28 @@ pub fn parse_specs(v: &Value) -> Result<Vec<Spec>> {
             None if o.contains_key("lat") || o.contains_key("lon") => Some(o),
             None => None,
         };
-        let (pose, geo_fov) = if let Some(g) = geo {
+        let geo_eye = match o.get("geo_eye") {
+            Some(Value::Object(g)) => Some(g),
+            Some(_) => bail!("shot \"{name}\": \"geo_eye\" is not an object"),
+            None => None,
+        };
+        if geo_eye.is_some() && (geo.is_some() || o.contains_key("eye")) {
+            bail!("shot \"{name}\": give one pose (\"geo_eye\", \"geo\" or \"eye\")");
+        }
+        let (pose, geo_fov) = if let Some(g) = geo_eye {
+            let bad = unknown_keys(g, GEO_EYE_KEYS);
+            if !bad.is_empty() {
+                bail!("shot \"{name}\": unknown \"geo_eye\" keys {bad:?} (known: {GEO_EYE_KEYS:?})");
+            }
+            let (lat, lon, height_m) = (need(g, "lat")?, need(g, "lon")?, need(g, "height_m")?);
+            if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+                bail!("shot \"{name}\": lat {lat}, lon {lon} out of range");
+            }
+            if !(0.0..=500.0).contains(&height_m) {
+                bail!("shot \"{name}\": height_m {height_m} is not 0 to 500 m above the drawn surface");
+            }
+            (Pose::GeoEye { lat, lon, height_m, heading: need(g, "heading")?, pitch: num(g, "pitch")?.unwrap_or(0.0) }, num(g, "fov")?)
+        } else if let Some(g) = geo {
             if !std::ptr::eq(g, o) {
                 let bad = unknown_keys(g, GEO_KEYS);
                 if !bad.is_empty() {
@@ -640,6 +671,18 @@ pub fn resolve(spec: &Spec, world: &World, gf: &GeoFrame, args: &Args, aspect: f
             let (yaw, pitch) = aim(eye, at, 0.0);
             (camera(eye, yaw, pitch, spec.fov, far, aspect), Some(at))
         }
+        Pose::GeoEye { lat, lon, height_m, heading, pitch } => {
+            let g = gf.to_game(lat, lon, 0.0, grid);
+            let (x, z) = (g.p[0], g.p[2]);
+            let surface = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+            let eye = DVec3::new(x, surface + height_m * eo_data::groundscale::people(), z);
+            let lim = MAX_PITCH_DEG;
+            info.insert(
+                "geo_eye".into(),
+                json!({ "lat": lat, "lon": lon, "height_m": height_m, "people_scale": eo_data::groundscale::people(), "drawn_surface_y": surface, "heading_deg": heading, "pitch_deg": pitch, "fov_deg": spec.fov, "frame": frame_json(gf) }),
+            );
+            (camera(eye, heading.to_radians(), pitch.clamp(-lim, lim).to_radians(), spec.fov, far, aspect), None)
+        }
     };
     let mut cam = cam;
     crate::ocean_habitat::dive_lens(world, &mut cam);
@@ -742,6 +785,18 @@ pub fn resolve(spec: &Spec, world: &World, gf: &GeoFrame, args: &Args, aspect: f
 /// `--far` on the command line, else the larger of the game's and `SHOTS_FAR_M`.
 fn file_far(args: &Args) -> f32 {
     if std::env::args().any(|a| a == "--far") { args.far } else { args.far.max(SHOTS_FAR_M) }
+}
+
+/// `EO_BENCH_POSES` given a shots file (the critic cards): each shot's camera,
+/// by name, so a card's still and its timing stand at one pose (the shot's
+/// hour and weather are not applied: the bench runs at `--time-of-day`). None
+/// when the file is not a shots file (the `EO_CAPTURE_POSES` format, whose
+/// `fov_y_deg`, `near` and `aspect` keys a shot refuses).
+pub fn bench_cameras(world: &World, args: &Args, aspect: f32, path: &Path) -> Result<Option<Vec<(String, Camera)>>> {
+    let v: Value = serde_json::from_slice(&std::fs::read(path).with_context(|| format!("read the pose file {}", path.display()))?)?;
+    let Ok(specs) = parse_specs(&v) else { return Ok(None) };
+    let gf = GeoFrame::of_city(&world.city.meta);
+    Ok(Some(specs.iter().map(|s| (s.name.clone(), resolve(s, world, &gf, args, aspect, file_far(args)).cam)).collect()))
 }
 
 /// The camera the bench streams in at before the first shot.
@@ -921,11 +976,6 @@ impl Io<'_> {
         };
         let (w, h) = (self.color.width(), self.color.height());
         write_png(png, w, h, &img)?;
-        // `EO_SHOTS_DIFF=1`: the last two compared frames' difference (x 16) beside the PNG, to see what still moves.
-        if let (Some(p), true) = (&prev, std::env::var("EO_SHOTS_DIFF").is_ok_and(|v| v != "0")) {
-            let d: Vec<u8> = p.chunks_exact(4).zip(img.chunks_exact(4)).flat_map(|(a, b)| [0, 1, 2].map(|k| (a[k].abs_diff(b[k]) as u32 * 16).min(255) as u8).into_iter().chain([255])).collect();
-            write_png(&png.with_extension("diff.png"), w, h, &d)?;
-        }
         Ok(json!({
             "frames": frames, "converged": converged.is_some(), "by": converged, "rms_8bit": last.0, "share_over_8_levels": last.1,
             "trace_frame_rms_share": trace.iter().map(|t| json!([t.0, (t.1 * 1e3).round() / 1e3, (t.2 * 1e6).round() / 1e6])).collect::<Vec<_>>(),
@@ -1006,6 +1056,8 @@ pub fn switches_json(args: &Args) -> Value {
         "models": args.models, "kit": args.kit, "streets": args.streets, "terrain_lod": args.terrain_lod,
         "props": args.props, "agents": args.agents, "agent_density": args.agent_density, "rocketbox": args.rocketbox,
         "landmarks": args.landmarks, "landmarks2": args.landmarks2, "msaa": args.msaa, "far_m": args.far,
+        "play_look": args.play_globals.is_some(),
+        "look_digest": look_digest(args),
         "look": format!("{:?}", args.look),
         "props2": format!("{:?}", args.props2),
         "perf": format!("{:?}", args.perf),
@@ -1013,6 +1065,36 @@ pub fn switches_json(args: &Args) -> Value {
         "args": format!("{args:?}"),
         "environment": env,
     })
+}
+
+/// SHA-256 of everything in `args` that decides what is drawn: the look, the
+/// world and kill switches, the tier and the play look's statics, with the
+/// run's own size, output, timing, hour, far plane and thread counts left out
+/// (each shot gives its own hour and far plane). Two captures with equal
+/// digests were drawn with the same switch set, so the critic tools can refuse
+/// a frame that was not (native/tools/critic).
+pub fn look_digest(args: &Args) -> String {
+    let mut a = args.clone();
+    a.bench = false;
+    a.capture = false;
+    a.check_budget = false;
+    a.vsync = false;
+    a.no_cache = false;
+    a.frames = 0;
+    a.warmup = 0;
+    a.drive_frames = 0;
+    a.width = 0;
+    a.height = 0;
+    a.far = 0.0;
+    a.time_of_day = 0.0;
+    a.budget_ms = None;
+    a.out_dir = None;
+    a.label = None;
+    a.cache_dir = None;
+    a.segments = None;
+    a.stream_threads = 0;
+    a.kit_threads = 0;
+    eo_assets::glb::sha256_hex(format!("{a:?}").as_bytes())
 }
 
 /// What every manifest of a run shares.
@@ -1114,6 +1196,8 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
         }
         v["ground_albedo"] = json!(r(d.ground));
         v["ground_albedo_at_eye"] = json!(r(eo_look::phys::ground_albedo_at([eye.x as f64, eye.y as f64, eye.z as f64])));
+        // (`--sky-ground-light`) the ground under the air its tables were made with ([0; 3] without it)
+        v["air_ground_albedo"] = json!(r(d.ground_light()));
         v["weight"] = json!(d.weight);
         v["face_light"] = Value::Object(split);
         v["face_light_note"] = json!("the last physical daylight the renderer made (look units, irradiance on the face before shadow, occlusion and material); the specular and the scene's bounce are drawn on the GPU and not split here");
@@ -1126,6 +1210,9 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     let t0 = Instant::now();
     let cam = shot.cam;
     eprintln!("shots: {}: eye ({:.1}, {:.1}, {:.1}), heading {:.1}, pitch {:.1}, {} h, {}", shot.name, cam.eye.x, cam.eye.y, cam.eye.z, compass(cam.yaw as f64), (cam.pitch as f64).to_degrees(), shot.hour, weather_name(shot.weather));
+    if let Some(w) = crate::bench::capture_street_world() {
+        eprintln!("shots: {}: street caches: {}", shot.name, w.tile_caches_line());
+    }
     // the shot's world clock first (its weather, game day and live date follow it)
     if let Some(t) = shot.info.get("world_time_s").and_then(Value::as_f64) {
         set_world_clock(io.renderer, t, 0.0);
@@ -1187,21 +1274,7 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         notes.push(format!("the temporal resolve did not converge in {} frames (RMS {})", taa["frames"], taa["rms_8bit"]));
     }
     io.agents.extras.clear();
-    // `EO_PROPS_STATS=1`: the props' drawn instances and triangles of the shot's last frame
-    // (view 0 the camera, then every view summed: the shadow cascades and the rest) and the
-    // resident trees by kind, in the shot's JSON and the log.
-    let props_stats = std::env::var_os("EO_PROPS_STATS").filter(|v| !v.is_empty() && v != "0").and_then(|_| {
-        let words = io.renderer.props.get()?.stats_readback(io.ctx).ok()?;
-        let pairs: Vec<(u64, u64)> = words.chunks_exact(2).map(|w| (w[0] as u64, w[1] as u64)).collect();
-        let all = pairs.iter().fold((0u64, 0u64), |a, p| (a.0 + p.0, a.1 + p.1));
-        let trees: std::collections::BTreeMap<String, usize> = io.props.resident_counts().into_iter().filter(|(k, _)| k.contains("ree")).collect();
-        println!("props stats {}: camera {} instances {} triangles; all views {} instances {} triangles; resident trees {:?}", shot.name, pairs.first().map_or(0, |p| p.0), pairs.first().map_or(0, |p| p.1), all.0, all.1, trees);
-        Some(json!({ "camera_instances": pairs.first().map(|p| p.0), "camera_triangles": pairs.first().map(|p| p.1), "views": pairs, "all_instances": all.0, "all_triangles": all.1, "resident_trees": trees }))
-    });
     let mut m = common.clone();
-    if let Some(ps) = props_stats {
-        m.insert("props_stats".into(), ps);
-    }
     m.insert("name".into(), json!(shot.name));
     m.insert("file".into(), json!(png.file_name().map(|f| f.to_string_lossy().to_string())));
     for (k, v) in &shot.info {
@@ -1220,6 +1293,9 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     m.insert("eye_inside_building".into(), json!(inside));
     m.insert("notes".into(), json!(notes));
     m.insert("shot_s".into(), json!(t0.elapsed().as_secs_f64()));
+    // the process's memory as this shot is written (bench `process_memory`: zeros where unread).
+    let (resident, peak_resident, footprint) = super::process_memory();
+    m.insert("process_memory_bytes".into(), json!({ "resident": resident, "peak_resident": peak_resident, "footprint": footprint }));
     let mp = dir.join(format!("{}.json", shot.name));
     std::fs::write(&mp, serde_json::to_string_pretty(&Value::Object(m.clone()))?)?;
     println!("wrote {} and {} ({:.1} s){}", png.display(), mp.display(), t0.elapsed().as_secs_f64(), if notes.is_empty() { String::new() } else { format!("; notes: {}", notes.join("; ")) });
@@ -1394,6 +1470,33 @@ mod tests {
         let (yaw, _) = aim(DVec3::ZERO, DVec3::new(0.0, 0.0, -5.0), 1.0);
         assert!(yaw.abs() < 1e-12);
         for bad in [r#"[{"name": "x", "eye": [1, 2, 3]}]"#, r#"[{"name": "x", "geo": {"lat": 1, "lon": 2}}]"#, r#"[{"name": "x/y", "eye": [1, 2, 3], "yaw": 0, "pitch": 0}]"#, r#"[{"name": "x", "eye": [1, 2, 3], "yaw": 0, "pitch": 0, "tlit": 3}]"#, r#"[{"name": "x", "eye": [0, 0, 0], "yaw": 0, "pitch": 0}, {"name": "x", "eye": [0, 0, 0], "yaw": 0, "pitch": 0}]"#] {
+            assert!(parse_specs(&serde_json::from_str(bad).unwrap()).is_err(), "{bad}");
+        }
+    }
+
+    /// A photographer's stand (`geo_eye`, a reference photo's EXIF position).
+    #[test]
+    fn shot_files_parse_a_geo_eye_pose() {
+        let v: Value = serde_json::from_str(
+            r#"[
+                {"name": "plane", "geo_eye": {"lat": 37.795, "lon": -122.397, "height_m": 1.6, "heading": 250, "pitch": 4, "fov": 46}, "time_of_day": 12.5, "day_of_year": 150},
+                {"name": "level", "geo_eye": {"lat": 37.787, "lon": -122.407, "height_m": 1.6, "heading": 10}}
+            ]"#,
+        )
+        .unwrap();
+        let s = parse_specs(&v).unwrap();
+        assert!(matches!(s[0].pose, Pose::GeoEye { height_m, heading, pitch, .. } if height_m == 1.6 && heading == 250.0 && pitch == 4.0));
+        assert!(s[0].fov == 46.0 && s[0].hour == Some(12.5) && s[0].day == Some(150.0));
+        assert!(matches!(s[1].pose, Pose::GeoEye { pitch, .. } if pitch == 0.0) && s[1].fov == GAME_FOV_Y_DEG as f64);
+        for bad in [
+            r#"[{"name": "x", "geo_eye": {"lat": 37.8, "lon": -122.4, "heading": 0}}]"#,
+            r#"[{"name": "x", "geo_eye": {"lat": 37.8, "lon": -122.4, "height_m": 1.6, "heading": 0, "tilt": 80}}]"#,
+            r#"[{"name": "x", "geo_eye": {"lat": 37.8, "lon": -122.4, "height_m": -1, "heading": 0}}]"#,
+            r#"[{"name": "x", "geo_eye": {"lat": 37.8, "lon": -122.4, "height_m": 1.6, "heading": 0}, "eye": [0, 0, 0], "yaw": 0, "pitch": 0}]"#,
+            r#"[{"name": "x", "geo_eye": [37.8, -122.4]}]"#,
+            // the `EO_CAPTURE_POSES` format is not a shots file (`bench_cameras` falls back to it)
+            r#"[{"name": "x", "eye": [1, 2, 3], "yaw": 0.5, "pitch": -0.1, "fov_y_deg": 52, "near": 0.1, "far": 4200, "aspect": 1.78}]"#,
+        ] {
             assert!(parse_specs(&serde_json::from_str(bad).unwrap()).is_err(), "{bad}");
         }
     }

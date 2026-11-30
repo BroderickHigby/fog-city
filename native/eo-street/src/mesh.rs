@@ -149,12 +149,17 @@ const COPING_UPSTAND_M: f64 = 0.10;
 /// cast-in-place wall's 12 in top; INFERRED, no SF standard recorded).
 const COPING_WIDTH_M: f64 = 0.30;
 
-/// (`--no-wall-coping`, `EO_WALL_COPING=0`) a retaining wall behind a walk is
-/// a bare face up to the ground, as before; on (the default) a wall over
-/// `COPING_MIN_RISE_M` stands `COPING_UPSTAND_M` proud, capped by a coping.
+static WALL_COPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static JUNCTION_GROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_wall_coping(on: bool) {
+    WALL_COPING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-wall-coping`) a retaining wall behind a walk over `COPING_MIN_RISE_M`
+/// stands `COPING_UPSTAND_M` proud, capped by a coping when on (default).
 pub fn wall_coping() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_WALL_COPING").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    WALL_COPING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A bank whose run another paving cuts shorter than this at both ends is
@@ -166,14 +171,14 @@ const BANK_SLIVER_M: f64 = 0.1;
 /// grid's half on the 1.25 plan's metres (an INFERRED sampling of a smooth surface).
 pub const JUNCTION_GROUND_STEP_M: f64 = 4.0;
 
-/// (`--no-junction-ground`, `EO_JUNCTION_GROUND=0`) a junction's pad is one
-/// flat fan from an apex at its approaches' mean datum, and its corners blend
-/// their datums in a straight line from mouth to mouth, as the JS drew them;
-/// on (the default), both follow the ground between the mouths (an acute
-/// fork's pad, cut back tens of metres, was one slab across its slope).
+pub fn set_junction_ground(on: bool) {
+    JUNCTION_GROUND.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-junction-ground`) junction pads and corners follow the ground between
+/// mouths when on (default).
 pub fn junction_ground() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_JUNCTION_GROUND").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    JUNCTION_GROUND.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Geometry of one tile, ready for the GPU (positions in world metres).
@@ -191,11 +196,22 @@ pub struct TileMesh {
     /// above the gutter flow line, on a marking its across-the-line coordinate
     /// (0..1), else -1.
     pub kerb: Vec<f32>,
+    /// (`--streetscape`) Optional 32-byte per-vertex layout semantics emitted by
+    /// `eo-streetscape` (`len == positions.len()` when active, empty on legacy
+    /// fallback for 0 cost when `--streetscape` is off).
+    pub semantics: Vec<eo_streetscape::VertexSemantics>,
     /// Temporary per-face flag marking `with_edges`-only hard paving (`wall_coping`,
     /// `--bikeways` island caps) so `paving::PavingTile` stays identical between
     /// `draw_tile(key, false)` and `draw_tile(key, true)` and never shifts ordinals.
     /// Cleared before the tile enters `mesh_cache`.
     pub(crate) edge_paving: Vec<bool>,
+}
+
+impl crate::tile_cache::HeapBytes for TileMesh {
+    fn heap_bytes(&self) -> usize {
+        use crate::tile_cache::vec_bytes;
+        std::mem::size_of::<Self>() + vec_bytes(&self.positions) + vec_bytes(&self.normals) + vec_bytes(&self.colors) + vec_bytes(&self.indices) + vec_bytes(&self.layers) + vec_bytes(&self.kerb) + vec_bytes(&self.semantics) + vec_bytes(&self.edge_paving)
+    }
 }
 
 impl TileMesh {
@@ -264,11 +280,15 @@ impl TileMesh {
                     if area2 <= edge * ulp { continue; }
                 }
                 let k = self.positions.len() as u32;
+                let has_sem = !self.semantics.is_empty();
                 for (v,p) in triangle.into_iter().zip(positions) {
                     self.positions.push(p);
                     self.normals.push(v.interpolate(ids.map(|i| self.normals[i])));
                     self.colors.push(v.color(ids.map(|i| self.colors[i])));
                     self.kerb.push(v.interpolate(ids.map(|i| [self.kerb[i]]))[0]);
+                    if has_sem {
+                        self.semantics.push(self.semantics[ids[0]]);
+                    }
                 }
                 let face_idx = self.layers.len();
                 self.indices.extend_from_slice(&[k, k+1, k+2]);
@@ -515,6 +535,32 @@ pub fn dep_at(wins: &[RampWin], v: f64) -> f64 {
 }
 
 impl StreetWorld {
+    pub(crate) fn traffic_ribbon(&self, entry: usize, start: f64, end: f64) -> Option<eo_data::sim_source::TrafficRibbon> {
+        use eo_data::sim_source::TrafficRibbon;
+
+        let geom = &self.geoms[entry];
+        let half = self.plan.entries[entry].half;
+        let offsets = geom.section_offsets(&self.o, half);
+        let row = |i| {
+            let frame = geom.paving_frame(i);
+            offsets.iter().map(move |&u| p3(frame.at(u), geom.pavement_y(&self.o, i, u, half)).map(|v| v as f32))
+        };
+        let mut runs: Vec<Vec<[f32; 3]>> = Vec::new();
+        let mut previous = None;
+        for (i, _) in geom.stations.windows(2).zip(&geom.keep).enumerate().filter(|&(_, (stations, &keep))| {
+            keep && stations[0].s < end && stations[1].s > start
+        }) {
+            if previous != i.checked_sub(1) || runs.is_empty() {
+                runs.push(row(i).collect());
+            }
+            // Retain an entire drawn span when it crosses a source-way
+            // split. Cutting its rows again would move the quad diagonal.
+            runs.last_mut().unwrap().extend(row(i + 1));
+            previous = Some(i);
+        }
+        (!runs.is_empty()).then_some(TrafficRibbon { columns: offsets.len(), runs })
+    }
+
     /// a run's carriageway tint (class hex x segment jitter x the
     /// street's age bleach, street-surface-age.js) and its footway tint (the
     /// per-street pour jitter), as `emitSegment` writes them.
@@ -1996,6 +2042,59 @@ impl StreetWorld {
         let start = app.trim + self.o.crosswalk_clearance;
         let end = start + node.band_depth;
         (node.earns_paint && app.crossing_painted && end + 0.4 <= available).then_some([start, end])
+    }
+
+    fn approach_limit_line(&self, node: &Node, app: &Approach) -> Option<([f64; 2], [f64; 2])> {
+        let o = &self.o;
+        let e = &self.plan.entries[app.entry];
+        let available = app.run_length - if app.at_start { e.trim_end } else { e.trim_start };
+        let band1 = app.trim + o.crosswalk_clearance + node.band_depth;
+        if !(app.flows_toward && band1 + o.stop_bar_clearance + o.stop_bar_depth + 0.2 <= available) {
+            return None;
+        }
+        let d0 = band1 + o.stop_bar_clearance;
+        let d1 = d0 + o.stop_bar_depth;
+        let sgn = if app.at_start { 1.0 } else { -1.0 };
+        let inset = o.stop_bar_edge_inset;
+        let boundary = if app.oneway {
+            app.half
+        } else {
+            self.lines[app.entry]
+                .iter()
+                .find(|l| matches!(l.role, "centre" | "unpainted-centre" | "centre-turn-boundary"))
+                .map_or(0.0, |l| l.u * sgn)
+        };
+        let across = [-app.half + inset, boundary.min(app.half - inset)];
+        (across[1] - across[0] > 0.5).then_some(([d0, d1], across))
+    }
+
+    pub(crate) fn traffic_limit_line_edges(&self, node: &Node, app: &Approach) -> Option<[[[f64; 2]; 2]; 2]> {
+        let (along, across) = self.approach_limit_line(node, app)?;
+        let e = &self.plan.entries[app.entry];
+        let stations = along.map(|d| if app.at_start { d } else { e.length - d });
+        let offsets = across.map(|u| if app.at_start { u } else { -u });
+        if !self.o.pavement_repairs {
+            return Some(stations.map(|s| offsets.map(|u| e.frame(s, false).at(u))));
+        }
+        // Repaired paint follows the interpolated road ribbon. A stripe cut
+        // by a break in that ribbon does not provide a full-width stop line.
+        let g = &self.geoms[app.entry];
+        let lo = stations[0].min(stations[1]);
+        let hi = stations[0].max(stations[1]);
+        if lo < g.stations.first()?.s || hi > g.stations.last()?.s {
+            return None;
+        }
+        let span = |s: f64| g.stations.partition_point(|f| f.s <= s).saturating_sub(1);
+        let end = g.stations.partition_point(|f| f.s < hi);
+        let covered = g.keep.get(span(lo)..end)?;
+        if covered.is_empty() || covered.iter().any(|&keep| !keep) {
+            return None;
+        }
+        Some(stations.map(|s| {
+            let i = span(s).min(end - 1);
+            let frame = g.stations[i].split(g.stations[i + 1], s);
+            offsets.map(|u| frame.at(u))
+        }))
     }
 
     fn emit_approach_paint(&self, m: &mut TileMesh, node: &Node, app: &Approach, _d_end: f64) {

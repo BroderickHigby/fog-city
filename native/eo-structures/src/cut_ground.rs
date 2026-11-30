@@ -92,10 +92,46 @@ pub fn terrain_cut_floor(cuts: &[&crate::TerrainCut], x: f64, z: f64, reach: f64
             };
             let mut mouths = cuts.iter().copied().filter(joins);
             !mouths.clone().any(|p| behind_portal(p, x, z, reach))
-                || mouths.any(|p| p.contains(x, z))
+                || mouths.any(|p| p.buried_roof.is_none() && p.contains(x, z))
         })
         .map(|open| open.floor)
         .min_by(f64::total_cmp)
+}
+
+/// Synchronized terrain-cut query shared by renderer and collision heightfield.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TerrainCutMaskSample {
+    /// Lowered excavation floor if this point lies inside or within reach of an open cut.
+    pub floor: Option<f64>,
+    /// True when this point lies under a portal canopy cut (so ground triangles are removed
+    /// unless preserved above `buried_roof`).
+    pub inside_canopy: bool,
+    /// If under a buried-roof canopy (e.g. stacked portal), the roof elevation above which
+    /// hillside cover survives.
+    pub buried_roof: Option<f64>,
+}
+
+/// Evaluate both the open-cut floor and portal canopy mask at `(x, z)` from a
+/// single source of truth so renderer terrain meshes and Rapier collision
+/// heightfields agree identically across portals and cut-and-cover roofs.
+pub fn terrain_cut_mask_sample(
+    cuts: &[&crate::TerrainCut],
+    x: f64,
+    z: f64,
+    reach: f64,
+) -> TerrainCutMaskSample {
+    let floor = terrain_cut_floor(cuts, x, z, reach);
+    let mut inside_canopy = false;
+    let mut buried_roof: Option<f64> = None;
+    for cut in cuts {
+        if cut.canopy && cut.contains(x, z) {
+            inside_canopy = true;
+            if let Some(r) = cut.buried_roof {
+                buried_roof = Some(buried_roof.map_or(r, |prev| prev.min(r)));
+            }
+        }
+    }
+    TerrainCutMaskSample { floor, inside_canopy, buried_roof }
 }
 
 type Point = [f64; 3];
@@ -108,10 +144,11 @@ pub struct GroundSection {
     pub max: [f64; 2],
     pub floor: f64,
     pub canopy: bool,
+    buried_roof: Option<f64>,
 }
 
 impl GroundSection {
-    fn new(ring: [[f64; 2]; 4], floor: f64, canopy: bool) -> Self {
+    fn new(ring: [[f64; 2]; 4], floor: f64, canopy: bool, buried_roof: Option<f64>) -> Self {
         let min = std::array::from_fn(|k| ring.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
         let max =
             std::array::from_fn(|k| ring.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
@@ -121,6 +158,7 @@ impl GroundSection {
             max,
             floor,
             canopy,
+            buried_roof,
         }
     }
 
@@ -131,11 +169,19 @@ impl GroundSection {
     /// Keep the terrain outside this footprint. Under an open approach keep
     /// the lower of the ground and the excavation floor. A canopy is a hole.
     pub fn shape(&self, triangle: [Point; 3]) -> Option<Vec<Vec<Point>>> {
+        if self.buried_roof.is_some_and(|roof| triangle.iter().all(|p| p[1] >= roof)) {
+            return None;
+        }
         if !self.canopy && triangle.iter().all(|p| p[1] <= self.floor) {
             return None;
         }
         let (mut outside, inside) = partition(triangle, &self.ring)?;
-        if !self.canopy {
+        if let Some(roof) = self.buried_roof {
+            let (cover, _) = split(&inside, |p| p[1] - roof);
+            if cover.len() >= 3 {
+                outside.push(cover);
+            }
+        } else if !self.canopy {
             let floor = self.floor;
             if inside.iter().all(|p| p[1] <= floor) {
                 return None;
@@ -178,6 +224,7 @@ impl crate::TerrainCut {
                 [ring[i], ring[end], ring[last - end], ring[last - i]],
                 self.floor,
                 self.canopy,
+                self.buried_roof,
             )
         })
     }
@@ -246,4 +293,20 @@ fn partition(tri: [Point; 3], ring: &[[f64; 2]]) -> Option<(Vec<Vec<Point>>, Vec
 /// A triangle with a convex footprint removed, preserving its plane.
 pub fn minus_convex(tri: [Point; 3], ring: &[[f64; 2]]) -> Vec<Vec<Point>> {
     partition(tri, ring).map_or_else(|| vec![tri.to_vec()], |(outside, _)| outside)
+}
+
+#[cfg(test)]
+mod stacked_portal_tests {
+    use super::*;
+
+    #[test]
+    fn lower_portal_preserves_hillside_above_its_slab() {
+        let ground = GroundSection::new([[0., 0.], [2., 0.], [2., 2.], [0., 2.]], 1., true, Some(5.));
+        assert!(ground.shape([[0.2, 8., 0.2], [1.8, 7., 0.2], [0.2, 6., 1.8]]).is_none());
+        assert!(ground.shape([[0.2, 1., 0.2], [1.8, 3., 0.2], [0.2, 4., 1.8]]).unwrap().is_empty());
+        let polygons = ground.shape([[0.2, 2., 0.2], [1.8, 8., 0.2], [0.2, 8., 1.8]]).unwrap();
+        assert_eq!(polygons.len(), 1);
+        assert_eq!(polygons[0].len(), 4);
+        assert!(polygons[0].iter().all(|p| p[1] >= 5.));
+    }
 }

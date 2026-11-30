@@ -70,31 +70,32 @@ pub fn set_detail(on: bool) {
     DETAIL_TIER.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// `EO_FACADE_TYPOLOGY=off` (or 0) turns the typology off (eo-app `--no-facade-typology`).
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Enable or disable facade typology (`--no-facade-typology`).
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether facade typology is enabled (`--no-facade-typology`).
 pub fn enabled() -> bool {
     match PINNED.load(std::sync::atomic::Ordering::Relaxed) {
         1 => false,
         2 => true,
-        _ => !matches!(std::env::var("EO_FACADE_TYPOLOGY").as_deref(), Ok("off") | Ok("0")),
+        _ => ENABLED.load(std::sync::atomic::Ordering::Relaxed),
     }
 }
 
 /// High-detail modular architectural geometry and LOD silhouette retention.
 /// Follows `enabled()` (so JS parity tests pinning typology off stay untouched).
 /// Defaults off for lean `low`/`medium` budgets unless enabled by `set_detail(true)`
-/// (`high`/`hyper`/`--play`), `EO_KIT_DETAIL=on|1`, or `--kit-detail`;
-/// `EO_KIT_DETAIL=off|0` or `--no-kit-detail` disables it independently.
+/// (`high`/`hyper`/`--play`) or `--kit-detail`; `--no-kit-detail` disables it independently.
 pub fn detail_enabled() -> bool {
     if !enabled() {
         return false;
     }
     if PINNED.load(std::sync::atomic::Ordering::Relaxed) == 2 {
         return true;
-    }
-    match std::env::var("EO_KIT_DETAIL").as_deref() {
-        Ok("off") | Ok("0") => return false,
-        Ok("on") | Ok("1") => return true,
-        _ => {}
     }
     if let Some(flag) = std::env::args().rev().find(|a| a == "--kit-detail" || a == "--no-kit-detail") {
         return flag == "--kit-detail";

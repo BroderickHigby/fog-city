@@ -150,6 +150,34 @@ fn the_kit_shop_bays_light_the_commercial_streets_from_behind_their_glass() {
     assert!(checked >= 600 && worst < 0.6 && outside * 50 <= checked, "{checked} bays, {worst:.2} m, {outside} outside");
 }
 
+/// The placement walks the city by place (so the street world's tiles are
+/// built once, not again for every building): the same lights and shop fronts,
+/// in the same order, as the walk in index order it replaced.
+#[test]
+fn the_walk_by_place_places_what_the_index_walk_did() {
+    let f = fixture();
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    for level in [1, 2] {
+        let (lights, fronts, st) = shop_lights::build_with_fronts_walk(&f.kc, &f.set, level, threads, true);
+        let (lights0, fronts0, st0) = shop_lights::build_with_fronts_walk(&f.kc, &f.set, level, threads, false);
+        println!("level {level}: {} lights, {} fronts by place in {:.0} ms, in index order in {:.0} ms", lights.len(), fronts.len(), st.ms, st0.ms);
+        assert!(lights.len() > 10_000 && fronts.len() > 1000, "{st:?}");
+        assert_eq!(lights, lights0, "level {level}: the same lights in the same order");
+        assert_eq!(fronts, fronts0, "level {level}: the same fronts");
+        assert_eq!(ShopStatsCounts::of(&st), ShopStatsCounts::of(&st0));
+    }
+}
+
+/// The census of a placement without its time.
+#[derive(Debug, PartialEq)]
+struct ShopStatsCounts(usize, usize, usize, usize, usize, Vec<(&'static str, usize)>, usize, usize, usize);
+
+impl ShopStatsCounts {
+    fn of(s: &shop_lights::ShopStats) -> Self {
+        Self(s.planned, s.with_bays, s.bays, s.shops, s.lights, s.by_kind.clone(), s.vacant, s.boarded, s.work_lit)
+    }
+}
+
 /// On the street world (slice 4), a shop's lights stand on the floor the kit
 /// cooks its building on (`kit::kit_floor`, the street front's walk), and the
 /// placement's cost a building (the plan, the floor).

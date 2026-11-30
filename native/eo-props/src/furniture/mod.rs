@@ -573,6 +573,52 @@ pub fn tree_species() -> bool {
     TREE_SPECIES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--species-table` (off by default: `--tree-species`'s `eztree::GENUS_MODELS` and
+/// `SPECIES_MODELS`, or the survey's form). A list tree joined to a current DataSF record draws
+/// as the street form of its species' row in the species table (`arbor::species`: every raw list
+/// name mapped, cultivars and synonyms merged), with or without `--tree-species`; a palm row, or a
+/// tree with no record, keeps the survey's form, a palm a palm, an alley's fitted tree its oak.
+static SPECIES_TABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--allometry-fix` (off by default; with `--tree-sizes`, else nothing): a DBH-sized tree takes
+/// eo-data's cited overrides (water gum and red flowering gum not as a paperbark, Monterey cypress
+/// and silver dollar gum held to their published size and form, Kwanzan's crown no wider than
+/// 1.2 x its height), and every other DBH-sized tree's crown over its height is held to its
+/// archetype's range (`tree_survey::JoinOptions`).
+static ALLOMETRY_FIX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--young-trees` (off by default; with `--tree-sizes`, else nothing): a tree whose DBH is the
+/// list's 3.0 in placeholder is sized from its planting date, its block's measured trees of its
+/// species, or a young prior drawn from its id (eo-data `tree_sizes::SizeSource`).
+static YOUNG_TREES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set before the furniture world is built (eo-app, from `--species-table`).
+pub fn set_species_table(on: bool) {
+    SPECIES_TABLE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn species_table() -> bool {
+    SPECIES_TABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set before the furniture world is built (eo-app, from `--allometry-fix`).
+pub fn set_allometry_fix(on: bool) {
+    ALLOMETRY_FIX.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn allometry_fix() -> bool {
+    ALLOMETRY_FIX.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set before the furniture world is built (eo-app, from `--young-trees`).
+pub fn set_young_trees(on: bool) {
+    YOUNG_TREES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn young_trees() -> bool {
+    YOUNG_TREES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// (`--tree-sizes`) The model scale a DBH-sized tree's crown may take: the list's own
 /// sizes keep the walk's 0.82..1.35; a young tree's crown is far narrower than a street
 /// form's, an old plane's wider.
@@ -604,8 +650,19 @@ pub struct Furniture {
     /// `--tree-sizes`, `--tree-species` (`tree_sizes()`, `tree_species()` when the world was built).
     pub tree_sizes: bool,
     pub tree_species: bool,
-    /// The list trees joined to the current DataSF records (with `--tree-sizes` or `--tree-species`).
+    /// `--species-table`, `--allometry-fix`, `--young-trees` (when the world was built).
+    pub species_table: bool,
+    pub allometry_fix: bool,
+    pub young_trees: bool,
+    /// The list trees joined to the current DataSF records (with `--tree-sizes`, `--tree-species`
+    /// or `--species-table`).
     pub tree_join: Option<crate::tree_survey::TreeJoin>,
+    /// `--arbor` (`arbor::enabled()` when the world was built): a hero species' tree is tagged
+    /// for its arbor model (`arbor::tag_variant`). Off, no variant changes.
+    pub arbor: bool,
+    /// (`--arbor`) every list tree's arbor variant (`arbor::assign_variants` over the list: no
+    /// two of a species within `arbor::NEIGHBOUR_M` alike); empty without the switch.
+    pub arbor_variants: Vec<u8>,
     lamp_colour: [f32; 3],
     node_cache: Mutex<HashMap<u32, Arc<Vec<Item>>>>,
     entry_cache: Mutex<HashMap<u32, Arc<EntryFurniture>>>,
@@ -750,12 +807,17 @@ impl Furniture {
             light_ways,
             dist_ways,
             lamp_through_m: w.std.throughway_min,
-            guard_pack: std::env::var("EO_FURNITURE_PACK_GUARD").map(|v| v != "0").unwrap_or(true),
+            guard_pack: true,
             surveyed_first: surveyed_first(),
             tree_keep: tree_keep(),
             tree_sizes: tree_sizes(),
             tree_species: tree_species(),
+            species_table: species_table(),
+            allometry_fix: allometry_fix(),
+            young_trees: young_trees(),
             tree_join: None,
+            arbor: crate::arbor::enabled(),
+            arbor_variants: vec![],
             lamp_colour,
             node_cache: Mutex::new(HashMap::new()),
             entry_cache: Mutex::new(HashMap::new()),
@@ -763,17 +825,55 @@ impl Furniture {
             build_ms: 0.0,
             js,
         };
-        // (`--tree-sizes`, `--tree-species`) the list trees joined to the current records.
-        if f.tree_sizes || f.tree_species {
+        // (`--tree-sizes`, `--tree-species`, `--species-table`) the list trees joined to the current
+        // records, with `--allometry-fix` and `--young-trees`' corrections to their sizes.
+        if f.tree_sizes || f.tree_species || f.species_table {
             match eo_data::DataPaths::discover().and_then(|p| eo_data::tree_sizes::TreeSizes::load(&p)) {
                 Ok(table) => {
-                    let j = crate::tree_survey::TreeJoin::new(w, table);
+                    let t1 = std::time::Instant::now();
+                    let opts = crate::tree_survey::JoinOptions { allometry_fix: f.allometry_fix, young_trees: f.young_trees };
+                    let j = crate::tree_survey::TreeJoin::new_with(w, table, opts);
                     let n = j.record.len();
                     eprintln!("street trees: {} of {n} list trees joined to a DataSF record within {} m, {} sized from their DBH", j.joined, crate::tree_survey::JOIN_M, j.sized);
+                    if opts != crate::tree_survey::JoinOptions::default() || f.species_table {
+                        let mut by = std::collections::BTreeMap::new();
+                        for s in j.source.iter().flatten() {
+                            *by.entry(format!("{s:?}")).or_insert(0usize) += 1;
+                        }
+                        eprintln!(
+                            "street trees: --allometry-fix {} --young-trees {} --species-table {}: {} sizes changed, sized from {by:?}; join {:.0} ms",
+                            f.allometry_fix,
+                            f.young_trees,
+                            f.species_table,
+                            j.changed,
+                            t1.elapsed().as_secs_f64() * 1e3
+                        );
+                    }
                     f.tree_join = Some(j);
                 }
-                Err(e) => eprintln!("street trees: sf-tree-sizes not loaded ({e:#}); --tree-sizes and --tree-species do nothing"),
+                Err(e) => eprintln!("street trees: sf-tree-sizes not loaded ({e:#}); --tree-sizes, --tree-species and --species-table do nothing"),
             }
+        }
+        // (`--arbor`) every list tree's variant, its neighbours of its species unlike it.
+        if f.arbor {
+            let t = &w.js.trees;
+            let n = (t.data.len() / t.stride.max(1)) as u32;
+            // (with the DataSF join) a tree's trunk slenderness: its recorded diameter (not the
+            // list's 3.0 in placeholder) over its height
+            let slender = |i: u32, h: Option<f64>| -> Option<f64> {
+                let j = f.tree_join.as_ref()?;
+                let k = (*j.record.get(i as usize)?)?;
+                let dbh_in = j.table.trees.get(k as usize)?.dbh_in.filter(|d| *d > 3.0)?;
+                h.filter(|h| *h > 1.0).map(|h| dbh_in * 0.0254 / h)
+            };
+            let pts: Vec<crate::arbor::TreePoint> = (0..n)
+                .map(|i| {
+                    let r = f.tree(w, i);
+                    let taxon = if r.form == "palm" { None } else { crate::arbor::taxon_for_genus(&r.genus) };
+                    ([r.x, r.z], taxon, taxon.and_then(|_| slender(i, r.height_m)))
+                })
+                .collect();
+            f.arbor_variants = crate::arbor::assign_variants(&pts, crate::arbor::NEIGHBOUR_M);
         }
         // The lamps' `through` is the CA throughway minimum (`STREET_LIGHT_THROUGH_M`).
         for k in f.kinds.iter_mut() {
@@ -826,6 +926,62 @@ impl Furniture {
             }
         }
         t
+    }
+
+    /// (eo-render `--tree-impostors`) List tree `id` as the walk most likely places it, for
+    /// the distant impostors before any ribbon near it has been walked: at its surveyed point on
+    /// the terrain and the footway's lift, its street form as `tree_spec` picks it (its survey form's at station 0
+    /// where the species is not drawn), its scale and height scale by `seat`'s rules at the middle
+    /// of their random spans, its arbor tag (`--arbor`), a yaw from its index. None for a palm.
+    /// The walk's own placement replaces it once a tile holding it is planned
+    /// (`TilePlacement::trees`).
+    pub fn tree_estimate(&self, w: &PropsWorld, id: u32) -> Option<crate::Prop> {
+        let t = self.tree(w, id);
+        if t.form == "palm" {
+            return None;
+        }
+        let variants = self.variant_count(self.k("tree"));
+        let species_variant = if self.tree_species {
+            let species = self.tree_join.as_ref().and_then(|j| j.species(t.id));
+            crate::eztree::species_tree_variant(&t.genus, species, variants, t.leaf.as_deref())
+        } else {
+            None
+        };
+        let variant = species_variant.or_else(|| crate::eztree::surveyed_tree_variant(&t.form, variants, 0.0, t.leaf.as_deref()).ok()).unwrap_or(0);
+        let species = crate::eztree::street_tree_species().ok().and_then(|s| s.get(variant)).and_then(|id| crate::eztree::ez_species(id).ok());
+        // `seat`'s scale, its random part at its middle
+        let mut scale = 0.82 + 0.25;
+        if let Some(c) = t.crown_m.filter(|c| *c > 0.0) {
+            let half = species.map(|s| s.max_half_crown_m).filter(|v| *v != 0.0 && v.is_finite()).unwrap_or(self.js.consts.street_tree_max_half_crown);
+            let factor = species.and_then(|s| s.crown_factor).filter(|v| *v != 0.0).unwrap_or(1.0);
+            let drawn = if t.sized { crate::eztree::street_crown_widths().get(variant).copied().filter(|w| w.is_finite() && *w > 0.5) } else { None };
+            let width = drawn.unwrap_or(2.0 * half);
+            let (lo, hi) = if t.sized { TREE_SIZED_SCALE } else { (0.82, 1.35) };
+            scale = clamp(c * factor / width, lo, hi);
+        }
+        let mut height_scale = scale * 1.02;
+        if let (Some(h), Some(sp)) = (t.height_m.filter(|h| *h > 0.0), species)
+            && sp.height_m > 0.0
+        {
+            let clear = sp.clearance_m.filter(|v| *v != 0.0).unwrap_or(2.8);
+            let clearance = self.js.consts.street_tree_min_leaf_clearance_m / clear;
+            let floor = if t.sized { clearance } else { (0.82f64).max(clearance) };
+            let max_h = sp.max_height_m.filter(|v| *v != 0.0).unwrap_or(f64::INFINITY);
+            let ceiling = floor.max((1.4f64).min(max_h / sp.height_m));
+            let hf = sp.height_factor.filter(|v| *v != 0.0).unwrap_or(1.0);
+            height_scale = clamp(h * hf / sp.height_m, floor, ceiling);
+        }
+        let mut tagged = variant as u16;
+        if self.arbor
+            && let Some(taxon) = crate::arbor::taxon_for_genus(&t.genus)
+        {
+            tagged = crate::arbor::tag_variant(tagged, taxon, self.arbor_variants.get(id as usize).copied().unwrap_or(0) as usize);
+        }
+        let yaw = (crate::arbor::instance_hash(t.x, t.z) & 0xffff) as f64 / 65536.0 * std::f64::consts::TAU;
+        // on the terrain plus the footway's lift, as the far list stands it (`PropsWorld::ground`, the
+        // drawn street surface, takes tens of milliseconds a point: the walk's own place replaces this)
+        let y = w.street.ground(t.x, t.z) + w.street.o.footway_lift;
+        Some(crate::Prop { model: crate::Model::Tree, pos: [t.x, y, t.z], yaw, scale: [scale as f32, height_scale as f32, scale as f32], variant: tagged, live: crate::Live::None })
     }
 
     /// The runtime's seed id of a ribbon: its first piece's stable key.
@@ -2167,8 +2323,12 @@ impl<'a> Walk<'a> {
         let f = self.f;
         let palm = t.form == "palm";
         let mut variant = fit.map(|x| x.1);
-        // (`--tree-species`) the street form of the tree's species or genus (the alley fit keeps its own).
-        if f.tree_species && !palm && variant.is_none() {
+        // (`--tree-species`) the street form of the tree's species or genus (the alley fit keeps its own);
+        // (`--species-table`) its species' row's in the species table, which supersedes those tables.
+        if f.species_table && !palm && variant.is_none() {
+            let species = f.tree_join.as_ref().and_then(|j| j.species(t.id));
+            variant = species.and_then(|s| crate::arbor::species::table_tree_variant(s, f.variant_count(f.k("tree")), t.leaf.as_deref()));
+        } else if f.tree_species && !palm && variant.is_none() {
             let species = f.tree_join.as_ref().and_then(|j| j.species(t.id));
             variant = crate::eztree::species_tree_variant(&t.genus, species, f.variant_count(f.k("tree")), t.leaf.as_deref());
         }
@@ -2217,6 +2377,15 @@ impl<'a> Walk<'a> {
             }
             let it = &self.items[placed.unwrap()];
             self.tree_fates.push(TreeFate { id, why: "placed", at: [it.x, it.z], variant: it.variant, scale: [it.scale as f32, it.height_scale as f32] });
+            // (`--arbor`) a hero species' tree carries its arbor model (its genus class's
+            // species, its assigned variant) above its street form (`arbor::tag_variant`).
+            if f.arbor && t.form != "palm" {
+                if let Some(taxon) = crate::arbor::taxon_for_genus(&t.genus) {
+                    let it = &mut self.items[placed.unwrap()];
+                    let v = f.arbor_variants.get(id as usize).copied().unwrap_or(0) as usize;
+                    it.variant = crate::arbor::tag_variant(it.variant as u16, taxon, v) as u32;
+                }
+            }
             self.claimed.insert((Layer::Tree, id));
             self.mark_surveyed(placed);
         }

@@ -168,9 +168,33 @@ pub fn value_noise(x: f64, z: f64, cell: f64, salt: u32) -> f64 {
     a + (b - a) * uz
 }
 
-/// A switch: `EO_GROUND_<NAME>=off` (or 0) turns it off.
+static GROUND_GREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static GROUND_HILLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static GROUND_CONTACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static GROUND_BEACH_FIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Enable or disable one ground2 feature (`green`, `hills`, `contact`, `beach_fit`).
+pub fn set_on(name: &str, on: bool) {
+    let slot = match name {
+        "green" => &GROUND_GREEN,
+        "hills" => &GROUND_HILLS,
+        "contact" => &GROUND_CONTACT,
+        "beach_fit" => &GROUND_BEACH_FIT,
+        _ => return,
+    };
+    slot.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether one ground2 feature (`green`, `hills`, `contact`, `beach_fit`) is enabled.
 pub fn on(name: &str) -> bool {
-    !matches!(std::env::var(format!("EO_GROUND_{}", name.to_ascii_uppercase())).as_deref(), Ok("off") | Ok("0"))
+    let slot = match name {
+        "green" => &GROUND_GREEN,
+        "hills" => &GROUND_HILLS,
+        "contact" => &GROUND_CONTACT,
+        "beach_fit" => &GROUND_BEACH_FIT,
+        _ => return true,
+    };
+    slot.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The table, read once (None: no file, or unreadable).

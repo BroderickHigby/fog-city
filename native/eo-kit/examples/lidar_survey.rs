@@ -581,7 +581,6 @@ fn main() {
     let mut form_of = vec![0u8; cells]; // 0 none, 1 flat, 2 gable, 3 complex, 4 shed, 5 stepped
     let mut counts = [0usize; 6];
     let mut height_err = Vec::new();
-    let mut dump: Vec<serde_json::Value> = Vec::new(); // `EO_LIDAR_DUMP=1`: every roof's cells (a diagnostic)
     for b in &near {
         let mut inside: Vec<usize> = Vec::new();
         let mut rim: Vec<f64> = Vec::new();
@@ -703,9 +702,6 @@ fn main() {
             ),
             _ => (3u8, serde_json::json!({ "form": "complex", "plane_slope_deg": (slope * 10.0).round() / 10.0, "rms_m": (prms * 100.0).round() / 100.0 })),
         };
-        if std::env::var_os("EO_LIDAR_DUMP").is_some() {
-            dump.push(serde_json::json!({ "id": b.id, "form": form, "base": base, "cells": pts.iter().map(|p| [((p.0 - ccx) * 10.0).round() / 10.0, ((p.1 - ccz) * 10.0).round() / 10.0, ((p.2 - base) * 100.0).round() / 100.0]).collect::<Vec<_>>() }));
-        }
         counts[form as usize] += 1;
         for &k in &inside {
             form_of[k] = form;
@@ -756,9 +752,6 @@ fn main() {
         for (ty, c) in &table {
             println!("  {ty:<22} {:>3} {:>3} {:>3} {:>3} {:>3}", c[0], c[1], c[2], c[3], c[4]);
         }
-    }
-    if !dump.is_empty() {
-        std::fs::write(dir.join("roof-cells.json"), serde_json::to_string(&dump).unwrap()).unwrap();
     }
     // ---- write
     let provenance = serde_json::json!({

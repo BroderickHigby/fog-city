@@ -266,8 +266,17 @@ pub struct OverlayGrid {
     pub island_faces: Vec<([[f64; 3]; 4], [f64; 2])>,
 }
 
-/// 0: not told (read `EO_STREET_GROUND`); 1 off; 2 on.
+impl crate::tile_cache::HeapBytes for OverlayGrid {
+    fn heap_bytes(&self) -> usize {
+        use crate::tile_cache::vec_bytes;
+        std::mem::size_of::<Self>() + vec_bytes(&self.pos) + vec_bytes(&self.nrm) + vec_bytes(&self.drawn) + vec_bytes(&self.kerb) + vec_bytes(&self.island_tris) + vec_bytes(&self.island_faces)
+    }
+}
+
+/// 0: not told (default on); 1 off; 2 on.
 static ON: AtomicU8 = AtomicU8::new(0);
+static ISLANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static CUT_SLOPES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// eo-app, before the street world is built: whether the street ground is drawn.
 pub fn set_street_ground(on: bool) {
@@ -276,34 +285,30 @@ pub fn set_street_ground(on: bool) {
 
 /// Whether the street ground is drawn (`--street-ground`; default on).
 pub fn street_ground_on() -> bool {
-    match ON.load(Ordering::Relaxed) {
-        0 => {
-            let on = std::env::var("EO_STREET_GROUND").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true);
-            ON.store(if on { 2 } else { 1 }, Ordering::Relaxed);
-            on
-        }
-        v => v == 2,
-    }
+    ON.load(Ordering::Relaxed) != 1
 }
 
+/// (`--no-street-islands`) enable or disable kerbed islands inside road rings.
+pub fn set_street_islands(on: bool) {
+    ISLANDS.store(on, Ordering::Relaxed);
+}
 
-/// (`--no-street-islands`, `EO_STREET_ISLANDS=0`) a small piece of open ground
-/// a road's paving encloses (a traffic circle's island, a pork chop between a
-/// slip lane and the road) is drawn at the ground, flush with the road or
-/// under it, as before; on (the default) it is a kerbed island: raised one
-/// kerb face over the paving round it and closed by a kerb face.
+/// (`--no-street-islands`) a small piece of open ground a road's paving encloses
+/// (a traffic circle's island, a pork chop between a slip lane and the road) is
+/// drawn as a kerbed island when on (default).
 pub fn street_islands() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_STREET_ISLANDS").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    ISLANDS.load(Ordering::Relaxed)
 }
 
-/// (`--no-cut-slopes`, `EO_CUT_SLOPES=0`) the ground behind a walk rises
-/// straight to the survey (a retaining wall the whole height, as before); on
-/// (the default) it rises from the walk's back edge at most `CUT_SLOPE`, a
-/// graded cut slope, the wall only the rest over `CUT_BAND_M`.
+/// (`--no-cut-slopes`) enable or disable graded cut slopes behind walks.
+pub fn set_cut_slopes(on: bool) {
+    CUT_SLOPES.store(on, Ordering::Relaxed);
+}
+
+/// (`--no-cut-slopes`) the ground behind a walk rises at most `CUT_SLOPE` as a
+/// graded cut slope when on (default).
 pub fn cut_slopes() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_CUT_SLOPES").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    CUT_SLOPES.load(Ordering::Relaxed)
 }
 
 /// The share of its own height the street ground keeps at a lattice vertex
@@ -366,8 +371,8 @@ impl StreetWorld {
     /// before it are dropped.
     pub fn set_ground_water(&self, water: crate::GroundWater) {
         if self.ground_water.set(water).is_ok() {
-            self.drawn_cache.lock().unwrap().clear();
-            self.overlay_cache.lock().unwrap().clear();
+            self.drawn_cache.clear();
+            self.overlay_cache.clear();
         }
     }
 
@@ -376,8 +381,8 @@ impl StreetWorld {
     /// before it are dropped.
     pub fn set_ground_cut(&self, cut: crate::GroundCut) {
         if self.ground_cut.set(cut).is_ok() {
-            self.drawn_cache.lock().unwrap().clear();
-            self.overlay_cache.lock().unwrap().clear();
+            self.drawn_cache.clear();
+            self.overlay_cache.clear();
         }
     }
 
@@ -622,16 +627,10 @@ impl StreetWorld {
         if !self.o.pavement_repairs || !street_ground_on() || !self.tiles.contains_key(&key) {
             return None;
         }
-        if let Some(g) = self.overlay_cache.lock().unwrap().get(&key) {
-            return g.clone();
+        if let Some(g) = self.overlay_cache.get(key) {
+            return g;
         }
-        let g = self.build_overlay_grid(key).map(Arc::new);
-        let mut c = self.overlay_cache.lock().unwrap();
-        if c.len() > 2048 {
-            c.clear();
-        }
-        c.insert(key, g.clone());
-        g
+        self.overlay_cache.insert(key, self.build_overlay_grid(key).map(Arc::new))
     }
 
     fn build_overlay_grid(&self, key: (i32, i32)) -> Option<OverlayGrid> {
@@ -1487,8 +1486,8 @@ impl StreetWorld {
         if !self.o.pavement_repairs || !street_ground_on() {
             return paving;
         }
-        if let Some(m) = self.drawn_cache.lock().unwrap().get(&key) {
-            return m.clone();
+        if let Some(m) = self.drawn_cache.get(key) {
+            return m;
         }
         let over = self.ground_overlay(key);
         let out = if over.indices.is_empty() {
@@ -1504,11 +1503,6 @@ impl StreetWorld {
             m.layers.extend_from_slice(&over.layers);
             std::sync::Arc::new(m)
         };
-        let mut c = self.drawn_cache.lock().unwrap();
-        if c.len() > 2048 {
-            c.clear();
-        }
-        c.insert(key, out.clone());
-        out
+        self.drawn_cache.insert(key, out)
     }
 }

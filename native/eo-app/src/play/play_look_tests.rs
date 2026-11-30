@@ -1,0 +1,275 @@
+//! `--play-look`: the frame `--play` draws, for `--shots`, `--scene-cards`,
+//! `--clip` and `--bench` (main.rs `parse_args_from`) and for `--play --bench`.
+
+use super::*;
+
+fn raw(flags: &[&str]) -> Vec<String> {
+    flags.iter().map(|s| (*s).to_string()).collect()
+}
+
+fn play(flags: &[&str]) -> (Args, PlayGlobals) {
+    let (a, _, g) = parse_full(&raw(&[&["--play"], flags].concat())).unwrap();
+    (a, g)
+}
+
+fn main_parse(flags: &[&str]) -> Args {
+    crate::parse_args_from(&raw(flags)).unwrap()
+}
+
+/// Every part of `Args` that decides the frame (the manifest's `look_digest`),
+/// with the look, the props and the globals spelled out for a readable failure.
+fn assert_same_frame(p: &Args, g: &PlayGlobals, m: &Args, case: &str) {
+    assert_eq!(format!("{:?}", p.look), format!("{:?}", m.look), "{case}: look");
+    assert_eq!(format!("{:?}", p.props2), format!("{:?}", m.props2), "{case}: props2");
+    assert_eq!(p.play_globals.as_ref(), Some(g), "{case}: --play keeps its globals in Args");
+    assert_eq!(m.play_globals.as_ref(), Some(g), "{case}: globals");
+    assert_eq!(
+        crate::bench::shots::look_digest(p),
+        crate::bench::shots::look_digest(m),
+        "{case}: every drawn switch (Args minus the run's size, output, timing and hour)"
+    );
+}
+
+#[test]
+fn play_look_in_shots_equals_interactive_play() {
+    for extra in [
+        &[][..],
+        &["--no-foliage-light"][..],
+        &["--no-crowd", "--no-cine-camera"][..],
+        &["--no-yard-detail", "--no-tree-species", "--no-camera-print"][..],
+        &["--no-lawn-pattern", "--no-mown-grass", "--no-drip-grime"][..],
+        &["--no-lawn-tone", "--no-lawn-keep"][..],
+        &["--quality", "hyper"][..],
+    ] {
+        let (p, g) = play(extra);
+        let m = main_parse(&[&["--play-look"], extra].concat());
+        assert_same_frame(&p, &g, &m, &format!("{extra:?}"));
+        // a shots run's own switches do not change the frame
+        let shots = main_parse(&[&["--shots", "cards.json", "--out", "caps", "--width", "1280", "--height", "720", "--play-look"], extra].concat());
+        assert_same_frame(&p, &g, &shots, &format!("--shots {extra:?}"));
+    }
+}
+
+#[test]
+fn play_look_keeps_each_kill_switch() {
+    let (on, _) = play(&[]);
+    assert!(on.look.screen_gi && on.look.sky.cine_camera && on.look.nature != 0, "the play look has the features to switch off");
+    let off = main_parse(&["--play-look", "--no-screen-gi", "--no-cine-camera", "--no-foliage-light"]);
+    assert!(!off.look.screen_gi && !off.look.sky.cine_camera);
+    assert_eq!(off.look.nature & eo_render::look::NATURE_FOLIAGE, 0);
+    assert_eq!(off.look.nature | eo_render::look::NATURE_FOLIAGE, on.look.nature, "only the switched-off bit changes");
+}
+
+/// The play look draws the hue-preserving curve and the stills camera's day key
+/// (the photo-library round's measured look, the owner's default since 2026-11-29),
+/// each with its kill switch; outside the play look they stay opt-in.
+#[test]
+fn play_look_draws_hue_and_photo_meter() {
+    let hue = eo_render::cine_post::CAM_BIT_HUE;
+    let meter = eo_render::cine_post::CAM_BIT_METER;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_eq!(bits(&play(&[]).0) & (hue | meter), hue | meter, "on in --play");
+    assert_eq!(bits(&main_parse(&["--play-look"])) & (hue | meter), hue | meter, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-hue"])) & (hue | meter), meter, "--no-camera-hue");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-photo-meter"])) & (hue | meter), hue, "--no-photo-meter");
+    assert_eq!(bits(&play(&["--no-camera-hue", "--no-photo-meter"]).0) & (hue | meter), 0, "both off");
+    // only their bits move
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-camera-hue", "--no-photo-meter"])), bits(&play(&[]).0) & !(hue | meter));
+    // outside the play look, opt-in as before
+    assert_eq!(bits(&main_parse(&[])) & (hue | meter), 0);
+    // (`--camera-chroma`) opt-in, kept by the play look, the last wins
+    for opt in [eo_render::cine_post::CAM_BIT_CHROMA] {
+        let (on, off) = ("--camera-chroma", "--no-camera-chroma");
+        assert_eq!(bits(&play(&[]).0) & opt, 0, "{on} off by default");
+        assert_ne!(bits(&main_parse(&["--play-look", on])) & opt, 0, "{on}");
+        assert_ne!(bits(&play(&[on]).0) & opt, 0, "--play {on}");
+        assert_eq!(bits(&main_parse(&["--play-look", on, off])) & opt, 0, "the last wins");
+        assert_eq!(bits(&main_parse(&["--play-look", on])) & !opt, bits(&play(&[]).0), "{on} moves only its bit");
+    }
+}
+
+#[test]
+fn play_look_applies_to_play_bench() {
+    let (p, g) = play(&[]);
+    let (b, _, bg) = parse_full(&raw(&["--play", "--bench", "--play-look"])).unwrap();
+    assert_same_frame(&p, &g, &b, "--play --bench --play-look");
+    assert_eq!(bg, g);
+    // without it the walk/drive bench is timed as before: no play look
+    let (plain, _, _) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert!(plain.play_globals.is_none());
+    assert!(!plain.look.screen_gi && plain.look.nature == 0, "--play --bench alone keeps its old defaults");
+}
+
+#[test]
+fn shots_without_play_look_unchanged() {
+    let shots = main_parse(&["--shots", "cards.json", "--out", "caps"]);
+    let none = main_parse(&[]);
+    assert!(shots.play_globals.is_none());
+    assert_eq!(format!("{:?}", shots.look), format!("{:?}", none.look), "no play look unless asked");
+    assert_eq!(crate::bench::shots::look_digest(&shots), crate::bench::shots::look_digest(&none));
+    // the play look's switches main.rs has no arm for stay unknown without it
+    assert!(
+        play_look_switches().iter().any(|n| crate::parse_args_from(&raw(&[n])).is_err()),
+        "some play-look switch is accepted only with --play-look"
+    );
+}
+
+#[test]
+fn every_play_look_switch_parses_with_play_look() {
+    let names = play_look_switches();
+    assert!(names.len() > 100, "the defaults read {} switches", names.len());
+    for name in names {
+        assert!(crate::parse_args_from(&raw(&["--play-look", name])).is_ok(), "main.rs refuses {name} with --play-look");
+        assert!(parse_full(&raw(&["--play", name])).is_ok(), "--play refuses {name}");
+    }
+}
+
+/// The vegetation switches (`--species-lod`, `--species-table`, `--allometry-fix`,
+/// `--young-trees`) as `(species_lod, species_table, allometry_fix, young_trees)`.
+fn vegetation(a: &Args, g: &PlayGlobals) -> (Option<bool>, bool, bool, bool) {
+    (g.species_lod, a.props2.species_table, a.props2.allometry_fix, a.props2.young_trees)
+}
+
+/// The street trees' species forms and size corrections are on in the play look, in
+/// `--play` and `--play-look` alike, and stay off without it.
+#[test]
+fn play_look_turns_the_vegetation_switches_on() {
+    let (p, g) = play(&[]);
+    assert_eq!(vegetation(&p, &g), (Some(true), true, true, true), "--play");
+    assert!(p.props2.tree_sizes, "the size corrections are read with --tree-sizes");
+    let m = main_parse(&["--play-look"]);
+    assert_eq!(vegetation(&m, m.play_globals.as_ref().unwrap()), (Some(true), true, true, true), "--play-look");
+    // without the play look: off, and no species-lod global to apply
+    let plain = main_parse(&[]);
+    assert!(plain.play_globals.is_none());
+    assert!(!plain.props2.species_table && !plain.props2.allometry_fix && !plain.props2.young_trees);
+    let (b, _, bg) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert_eq!(vegetation(&b, &bg), (None, false, false, false), "--play --bench alone keeps its old defaults");
+}
+
+/// Each vegetation `--no-` switch clears its own field and nothing else, in both entries.
+#[test]
+fn play_look_vegetation_kill_switches_clear_only_their_own() {
+    let cases: [(&str, (Option<bool>, bool, bool, bool)); 4] = [
+        ("--no-species-lod", (Some(false), true, true, true)),
+        ("--no-species-table", (Some(true), false, true, true)),
+        ("--no-allometry-fix", (Some(true), true, false, true)),
+        ("--no-young-trees", (Some(true), true, true, false)),
+    ];
+    let (on, on_g) = play(&[]);
+    for (flag, want) in cases {
+        let (p, g) = play(&[flag]);
+        assert_eq!(vegetation(&p, &g), want, "--play {flag}");
+        let m = main_parse(&["--play-look", flag]);
+        let mg = m.play_globals.clone().unwrap();
+        assert_eq!(vegetation(&m, &mg), want, "--play-look {flag}");
+        assert_same_frame(&p, &g, &m, flag);
+        // everything else in the frame is the play look's
+        let mut back = p.props2;
+        back.species_table = on.props2.species_table;
+        back.allometry_fix = on.props2.allometry_fix;
+        back.young_trees = on.props2.young_trees;
+        assert_eq!(format!("{back:?}"), format!("{:?}", on.props2), "--play {flag}: props2 otherwise unchanged");
+        assert_eq!(PlayGlobals { species_lod: on_g.species_lod, ..g }, on_g, "--play {flag}: globals otherwise unchanged");
+        assert_eq!(format!("{:?}", p.look), format!("{:?}", on.look), "--play {flag}: look unchanged");
+    }
+    // the last of a pair wins
+    let (p, g) = play(&["--no-species-table", "--species-table", "--species-lod", "--no-species-lod"]);
+    assert_eq!(vegetation(&p, &g), (Some(false), true, true, true));
+    // the --tree-* switches leave them alone
+    let (p, g) = play(&["--no-tree-sizes", "--no-tree-species"]);
+    assert_eq!(vegetation(&p, &g), (Some(true), true, true, true));
+}
+
+/// `--arbor` and `--leaf-pbr` are the play look's (on in `--play` and in a `--play-look` shot,
+/// off in every other run unless given); each `--no-` form turns its feature off there, the last
+/// form on the line wins, and the frame's digest follows them.
+#[test]
+fn play_look_turns_the_arbor_switches_on() {
+    let (p, g) = play(&[]);
+    assert!(p.props2.arbor && p.props2.leaf_pbr, "--play draws the arbor trees and the leaf pipeline");
+    let m = main_parse(&["--play-look"]);
+    assert!(m.props2.arbor && m.props2.leaf_pbr, "a --play-look shot too");
+    assert_same_frame(&p, &g, &m, "the play look");
+    let plain = main_parse(&[]);
+    assert!(!plain.props2.arbor && !plain.props2.leaf_pbr, "off outside the play look");
+    let off = main_parse(&["--play-look", "--no-arbor", "--no-leaf-pbr"]);
+    assert!(!off.props2.arbor && !off.props2.leaf_pbr, "the kill switches");
+    assert!(!main_parse(&["--play-look", "--no-leaf-pbr"]).props2.leaf_pbr && main_parse(&["--play-look", "--no-leaf-pbr"]).props2.arbor, "one without the other");
+    assert!(main_parse(&["--play-look", "--no-arbor", "--arbor"]).props2.arbor, "the last wins");
+    let (q, h) = play(&["--no-arbor", "--no-leaf-pbr"]);
+    assert_same_frame(&q, &h, &off, "--play --no-arbor --no-leaf-pbr");
+    let digest = crate::bench::shots::look_digest;
+    assert_ne!(digest(&m), digest(&off), "the digest follows them");
+    // everything else in the play look stays as it was
+    let mut back = off.clone();
+    back.props2.arbor = true;
+    back.props2.leaf_pbr = true;
+    assert_eq!(digest(&back), digest(&m));
+}
+
+/// The sky track's switches (`--fair-cumulus`, `--haze-medium`, `--sky-ground-light`): on in the play
+/// look, each `--no-` turns its own feature off and nothing else, and off
+/// outside the play look unless asked.
+#[test]
+fn play_look_draws_the_sky_tracks_features() {
+    let (on, _) = play(&[]);
+    assert!(on.look.sky.fair_cumulus && on.look.sky.haze_medium && on.look.sky.sky_ground_light, "the play look draws them");
+    let m = main_parse(&["--play-look"]);
+    assert!(m.look.sky.fair_cumulus && m.look.sky.haze_medium && m.look.sky.sky_ground_light);
+    for (flag, get) in [
+        ("--no-fair-cumulus", (|a: &Args| a.look.sky.fair_cumulus) as fn(&Args) -> bool),
+        ("--no-haze-medium", |a: &Args| a.look.sky.haze_medium),
+        ("--no-sky-ground-light", |a: &Args| a.look.sky.sky_ground_light),
+    ] {
+        let off = main_parse(&["--play-look", flag]);
+        assert!(!get(&off), "{flag}");
+        let (p_off, _) = play(&[flag]);
+        assert!(!get(&p_off), "--play {flag}");
+        // only its own field moves
+        let mut back = off.look.clone();
+        back.sky.fair_cumulus = true;
+        back.sky.haze_medium = true;
+        back.sky.sky_ground_light = true;
+        assert_eq!(format!("{back:?}"), format!("{:?}", m.look), "{flag} changes only its feature");
+    }
+    let plain = main_parse(&["--shots", "cards.json", "--out", "caps"]);
+    assert!(!plain.look.sky.fair_cumulus && !plain.look.sky.haze_medium && !plain.look.sky.sky_ground_light, "off without the play look");
+    let asked = main_parse(&["--shots", "cards.json", "--out", "caps", "--fair-cumulus", "--haze-medium", "--sky-ground-light"]);
+    assert!(asked.look.sky.fair_cumulus && asked.look.sky.haze_medium && asked.look.sky.sky_ground_light, "asked for without the play look");
+}
+
+/// The ground plants (eo-props `ground_plants`) are on in the play look, every part, as
+/// the owner asked (2026-11-29: default in the game); each `--no-<part>` turns its part off
+/// and `--no-ground-plants` all of them, in `--play`, `--shots --play-look` and
+/// `--play --bench --play-look` alike. Without the play look they stay off unless asked for, and
+/// `--connect` takes them as the line gives them.
+#[test]
+fn the_play_look_plants_the_ground_and_keeps_each_kill_switch() {
+    use eo_props::ground_plants::{ALL, BASIN, CRACK, IVY, KERB};
+    let all = ALL;
+    for (line, want) in [
+        (&[][..], all),
+        (&["--no-basin-plants"][..], all & !BASIN),
+        (&["--no-kerb-plantings", "--no-wall-ivy"][..], all & !(KERB | IVY)),
+        (&["--no-crack-weeds"][..], all & !CRACK),
+        (&["--no-ground-plants"][..], 0),
+        (&["--no-basin-plants", "--basin-plants"][..], all),
+    ] {
+        assert_eq!(play(line).0.props2.ground_plants, want, "--play {line:?}");
+        assert_eq!(play(&[&["--bench", "--play-look"], line].concat()).0.props2.ground_plants, want, "--play --bench --play-look {line:?}");
+        assert_eq!(main_parse(&[&["--play-look"], line].concat()).props2.ground_plants, want, "--play-look {line:?}");
+        let shots = main_parse(&[&["--shots", "cards.json", "--out", "caps", "--play-look"], line].concat());
+        assert_eq!(shots.props2.ground_plants, want, "--shots --play-look {line:?}");
+    }
+    // without the play look: off, unless the line asks.
+    assert_eq!(play(&["--bench"]).0.props2.ground_plants, 0, "--play --bench keeps its old defaults");
+    assert_eq!(main_parse(&["--shots", "cards.json", "--out", "caps"]).props2.ground_plants, 0);
+    assert_eq!(main_parse(&["--shots", "cards.json", "--out", "caps", "--kerb-plantings"]).props2.ground_plants, KERB);
+    assert_eq!(main_parse(&["--ground-plants", "--no-crack-weeds"]).props2.ground_plants, all & !CRACK);
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--wall-ivy"])).is_ok(), "--connect accepts them");
+    // the switches are the play look's (main accepts them with --play-look).
+    for f in ["--basin-plants", "--no-basin-plants", "--no-ground-plants", "--no-wall-ivy"] {
+        assert!(play_look_switches().iter().any(|s| s == f), "{f}");
+    }
+}

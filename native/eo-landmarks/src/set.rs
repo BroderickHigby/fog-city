@@ -125,13 +125,32 @@ pub struct Options {
     pub access: bool,
 }
 
+static TOWERS2_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SKYLINE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_towers2_on(on: bool) {
+    TOWERS2_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn set_skyline_on(on: bool) {
+    SKYLINE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Default for Options {
     /// Everything on but the previews (`cove_detail`, `bridge_detail`) and
-    /// the switches `eo-app` sets in the environment before any thread
-    /// starts (`--no-towers2`: `EO_TOWERS2=off`, `--no-skyline`: `EO_SKYLINE=off`).
+    /// any switches disabled via `set_towers2_on` / `set_skyline_on`.
     fn default() -> Self {
-        let on = |var: &str| std::env::var(var).map(|v| v != "off").unwrap_or(true);
-        Self { cove_detail: false, waterfront: true, floating_docks: true, buildings: true, lights: true, bridge_detail: false, towers2: on("EO_TOWERS2"), skyline: on("EO_SKYLINE"), access: true }
+        Self {
+            cove_detail: false,
+            waterfront: true,
+            floating_docks: true,
+            buildings: true,
+            lights: true,
+            bridge_detail: false,
+            towers2: TOWERS2_ON.load(std::sync::atomic::Ordering::Relaxed),
+            skyline: SKYLINE_ON.load(std::sync::atomic::Ordering::Relaxed),
+            access: true,
+        }
     }
 }
 
@@ -180,6 +199,9 @@ pub fn claimed_records() -> std::collections::HashSet<String> {
 /// (skyline.rs draws them; the kit and the far boxes do not).
 pub fn claimed_records_with(opts: Options) -> std::collections::HashSet<String> {
     let mut c = if opts.buildings { claimed_records() } else { Default::default() };
+    if eo_data::toll_plaza::enabled() {
+        c.insert("112072211".into()); // Bridge Patrol is part of the surveyed toll plaza.
+    }
     if opts.skyline {
         c.extend(crate::skyline::claims());
     }
@@ -436,15 +458,6 @@ fn shore_rocks(
             eo_water::obstacles::set(obstacles);
         }
         let n = pieces.len();
-        if let Some(path) = std::env::var_os("EO_ROCK_DUMP") {
-            // a diagnostic list of the pieces (lon, lat, scan, source, scale), for a map over the imagery
-            let rows: Vec<String> = pieces.iter().map(|p| {
-                let (lon, lat) = place::lon_lat(p.pos[0], p.pos[2], plan);
-                // and the drawn shore field's signed distance and ground over the sea there
-                format!("{lon:.7},{lat:.7},{},{:?},{:.3},{:.3},{:.2},{:.2}", scan::KINDS[p.kind as usize], p.source, p.scale[0], p.wet, signed(p.pos[0], p.pos[2]), ground(p.pos[0], p.pos[2]).map(|g| g - sea).unwrap_or(f64::NAN))
-            }).collect();
-            std::fs::write(path, rows.join("\n")).ok();
-        }
         let claims = scan::Claims::new(crate::hill_rock::ROCK_PITCH_M, place::claim_discs(lib, &pieces));
         // the intertidal rocks' moves onto the drawn shore (drawn m): how far the surveyed shore is from the drawn
         let mut moved: Vec<f64> = shifts.iter().filter(|d| !d[0].is_nan()).map(|d| d[0].hypot(d[1])).collect();
@@ -497,6 +510,7 @@ pub fn merge(name: &str, list: &[&Frozen]) -> Frozen {
         out.normals.extend_from_slice(&r.normals);
         out.colors.extend_from_slice(&r.colors);
         out.indices.extend(r.indices.iter().map(|i| i + base));
+        out.lens_quads.extend(r.lens_quads.iter().map(|i| i + base));
         out.pavement_quads.extend(r.pavement_quads.iter().map(|i| i + base));
         out.marking_quads.extend(r.marking_quads.iter().map(|i| i + base));
         if wire {

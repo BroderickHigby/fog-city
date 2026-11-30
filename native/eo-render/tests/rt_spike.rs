@@ -56,7 +56,7 @@ fn repo() -> PathBuf {
 }
 
 fn out_dir() -> PathBuf {
-    std::env::var_os("EO_RT_OUT").map(PathBuf::from).unwrap_or_else(|| repo().join("tmp/plan-run/R0"))
+    repo().join("tmp/plan-run/R0")
 }
 
 /// One BLAS's geometry in the shared buffers.
@@ -109,9 +109,6 @@ impl Scene {
 }
 
 fn kit_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("EO_RT_KIT_DIR") {
-        return Some(PathBuf::from(d));
-    }
     let root = repo().join("native/cache/kit-tiles");
     let mut dirs: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&root)
         .ok()?
@@ -160,7 +157,7 @@ fn load_scene() -> Option<Scene> {
         scene.push(format!("kit {name}"), &pack.vertices, &local);
     }
     scene.load_s = t0.elapsed().as_secs_f64();
-    if std::env::var_os("EO_RT_NO_STRUCTURES").is_none() {
+    {
         let t1 = Instant::now();
         match structures(scene.min, scene.max) {
             Ok(Some((v, i))) => {
@@ -459,7 +456,7 @@ fn ray_queries_on_real_city_geometry() {
         lim.max_blas_primitive_count, lim.max_blas_geometry_count, lim.max_tlas_instance_count, lim.max_acceleration_structures_per_shader_stage, lim.max_storage_buffer_binding_size, lim.max_buffer_size);
 
     let Some(scene) = load_scene() else {
-        println!("SKIP: no kit tile cache (native/cache/kit-tiles, or EO_RT_KIT_DIR)");
+        println!("SKIP: no kit tile cache (native/cache/kit-tiles)");
         return;
     };
     let tris = scene.triangles();

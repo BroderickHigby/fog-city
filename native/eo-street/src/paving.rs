@@ -105,6 +105,15 @@ pub(crate) struct PavingTile {
     cells: HashMap<Key, Vec<usize>>,
 }
 
+impl crate::tile_cache::HeapBytes for PavingTile {
+    fn heap_bytes(&self) -> usize {
+        use crate::tile_cache::vec_bytes;
+        // a hash map's slots: the key, the vector and a control byte each.
+        let slot = std::mem::size_of::<(Key, Vec<usize>)>() + 1;
+        std::mem::size_of::<Self>() + vec_bytes(&self.faces) + self.cells.capacity() * slot + self.cells.values().map(vec_bytes).sum::<usize>()
+    }
+}
+
 impl PavingTile {
     fn build(mesh: &TileMesh) -> Self {
         let mut tile = Self::default();
@@ -233,8 +242,8 @@ impl PavingTile {
 
 impl StreetWorld {
     fn paving_tile(&self, key: Key, existing: Option<&TileMesh>) -> Arc<PavingTile> {
-        if let Some(tile) = self.paving_cache.lock().unwrap().get(&key) {
-            return tile.clone();
+        if let Some(tile) = self.paving_cache.get(key) {
+            return tile;
         }
         // This path emits only hard paving and never calls back into the bank
         // pass. A tile can enter either cache first, including on another thread.
@@ -242,11 +251,7 @@ impl StreetWorld {
             Some(mesh) => PavingTile::build(mesh),
             None => PavingTile::build(&self.draw_tile(key, false)),
         });
-        let mut cache = self.paving_cache.lock().unwrap();
-        if cache.len() >= 512 {
-            cache.clear();
-        }
-        cache.entry(key).or_insert(tile).clone()
+        self.paving_cache.insert(key, tile)
     }
     pub(crate) fn finish_paving(&self, owner: Key, mesh: &mut TileMesh) {
         let mut ordinal = 0;

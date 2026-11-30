@@ -45,6 +45,10 @@ const FA_RUST: vec3<f32> = vec3<f32>(0.2, 0.072, 0.03);
 const FP_SUN_FACE: vec2<f32> = vec2<f32>(-0.37, 0.93);
 // the rain-carried grime's strength over the graph's
 const FP_GRIME: f32 = 1.6;
+// (`--drip-grime`, facade.rs `FP_DRIP_GRIME`) the rain-carried grime field's mean: smoothstep(0.25,
+// 0.8) of 0.55 a + 0.45 b over two independent value noises (0.451, sampled 800 000 times): the
+// tone the field gives way to where the run-off draws its own drip paths (`fw_apply`)
+const FP_GRIME_MEAN: f32 = 0.451;
 // rust: old, dark iron oxide in the grooves; fixings every FP_FIX_PITCH_M, a share of them bleeding (by wear)
 const FP_RUST_DARK: vec3<f32> = vec3<f32>(0.085, 0.04, 0.022);
 const FP_FIX_PITCH_M: f32 = 0.7;
@@ -160,7 +164,7 @@ struct FaW {
     band_count: u32,
     kit_bands: bool,
     rec: u32,
-    // structure: 1 wall axis, 2 patches, 4 mottle, 8 base soil, 16 damp
+    // structure: 1 wall axis, 2 patches, 4 mottle, 8 base soil, 16 damp, 32 (`--drip-grime`) the grime at its mean
     flags: u32,
 };
 
@@ -204,6 +208,12 @@ fn fa_weather(w: FaW, p: vec3<f32>, n: vec3<f32>) -> FaOut {
     var grime = grime_a * 0.55 + grime_b * 0.45;
     if (SF_FACADE_PATINA) {
         grime = smoothstep(0.25, 0.8, grime); // (`--facade-patina`) run-off lies in streaks, clean wall between
+        if (FP_DRIP_GRIME && (w.flags & 32u) != 0u) {
+            // (`--drip-grime`) no streak without a source: the field's meanders had none above them
+            // (wood grain down every pier); its mean keeps the wall's tone, and the streaks are the
+            // run-off's own, hung from the sills, their ends and the coping (`fw_apply`)
+            grime = FP_GRIME_MEAN;
+        }
     }
     m = m * (1.0 - w.grime_strength * grime);
     var r = w.rough_gain * fa_ss(w.soot_top, w.base_y, y);
@@ -391,6 +401,9 @@ fn fa_kit(d: FaD, cls: u32) -> FaW {
     }
     // structure { axis: 'wall', patches: { strength: ghosts, mottle: 1 } } + base soil.
     w.flags = 1u | 4u | select(0u, 2u, ghosts) | select(0u, 8u, AL_BASE_SOIL_STRENGTH > 0.0) | select(0u, 16u, AL_DAMP_ON && AL_BASE_SOIL_STRENGTH > 0.0);
+    if (FP_DRIP_GRIME && SF_FACADE_PATINA && fw_on()) {
+        w.flags = w.flags | 32u; // (`--drip-grime`) a kit wall whose run-off draws its own drip paths
+    }
     return w;
 }
 

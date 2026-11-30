@@ -19,10 +19,10 @@ const AG_IN_BORE: u32 = 262144u;
 const AG_BORE_DEPTH_SHIFT: u32 = 20u;
 const AG_BORE_DEPTH_QUANT: f32 = 4.0;
 
-// (`--car-finish`, agents.rs `AgentPipes::make_for`) Which agents a colour
+// (`--car-finish`, `--car-signals`, agents.rs `AgentPipes`) Which agents a colour
 // pipeline draws: 0 every one (one pipeline, as before), 1 the cars, 2 the
 // people; each compiled without the other's code.
-override AG_PIPE: u32 = 0u;
+const AG_PIPE: u32 = 0u;
 
 fn ag_pipe_cars() -> bool {
     return AG_PIPE != 2u;
@@ -142,6 +142,220 @@ fn ag_lamp(flags: u32, mflags: u32, local_x: f32) -> f32 {
     }
     return i;
 }
+// sf:CAR_SIGNALS+
+
+// ---- `--car-signals`: live vehicle signals, emergency strobes & incident FX (SF_CAR_SIGNALS) ----
+// Runtime bit 3 of `ag.misc.z` enables `--car-signals`; bit 4 enables incident smoke/debris
+// (`--no-injury-fx` clears bit 4). Compiles out completely when `SF_CAR_SIGNALS` is false.
+
+fn ag_car_signals_on() -> bool {
+    return SF_CAR_SIGNALS && (ag.misc.z & 8u) != 0u;
+}
+
+fn ag_injury_fx_on() -> bool {
+    return SF_CAR_SIGNALS && (ag.misc.z & 16u) != 0u;
+}
+
+// Locked Rule 1: parked vehicles shut off driving lamps while keeping hazards & emergency strobes.
+fn ag_sig_parked(flags: u32, speed: f32, anim: f32) -> bool {
+    return ((flags & AG_FLAG_PARKED) != 0u) || (flags == 2u && speed == 0.0 && anim == 0.0);
+}
+
+fn ag_sig_stagger(color: u32, model: u32) -> f32 {
+    return fract(f32(color & 0xffffu) * 0.000173 + f32(model) * 0.137 + f32((color >> 16u) & 255u) * 0.00391);
+}
+
+// Locked Rule 3: staggered ~1.4 Hz turn/hazard flasher when seconds > 0, honoring AG_BLINK_ON at t == 0.
+fn ag_sig_blink(flags: u32, color: u32, model: u32) -> f32 {
+    if (ag.lamp_misc.z <= 0.01) {
+        return select(0.0, 1.0, (flags & AG_BLINK_ON) != 0u);
+    }
+    let p = fract(ag.lamp_misc.z * 1.4 + ag_sig_stagger(color, model));
+    return smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.46, 0.54, p));
+}
+
+// Double-pulse ~5 Hz alternating emergency roof lightbar strobe (left, right).
+fn ag_sig_strobe(flags: u32, color: u32, model: u32) -> vec2<f32> {
+    if (ag.lamp_misc.z <= 0.01) {
+        let r = f32((flags & AG_FLAG_STROBE_PHASE) != 0u);
+        return vec2<f32>(1.0 - r, r);
+    }
+    let p = fract(ag.lamp_misc.z * 2.5 + ag_sig_stagger(color, model));
+    let hp = fract(p * 2.0);
+    let dbl = min(step(0.02, hp) * step(hp, 0.30) + step(0.38, hp) * step(hp, 0.66), 1.0);
+    return vec2<f32>(step(p, 0.5), step(0.5, p)) * dbl;
+}
+
+fn ag_sig_strobe_color(kind: u32, left: bool) -> vec3<f32> {
+    let red = vec3<f32>(1.0, 0.025, 0.01);
+    let blue = vec3<f32>(0.03, 0.22, 1.0);
+    let white = vec3<f32>(0.94, 0.98, 1.05);
+    let amber = vec3<f32>(1.0, 0.40, 0.01);
+    let rcol = select(select(select(amber, amber, kind == 2u), white, kind == 1u), blue, kind == 0u);
+    let lcol = select(red, amber, kind == 2u);
+    return select(rcol, lcol, left);
+}
+
+// Compact polynomial pattern for incident soot/smoke/scrape/crack decals (no sin/cos under relaxed-math).
+fn ag_sig_pat(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+
+// Live per-vehicle lamp emission obeying all 3 locked traffic rules.
+fn ag_sig_lamp_eval(agent_idx: u32, mflags: u32, local_x: f32, base_em: vec3<f32>) -> vec3<f32> {
+    let flags = ag_agents[agent_idx].flags;
+    let parked = ag_sig_parked(flags, ag_agents[agent_idx].speed, ag_agents[agent_idx].anim);
+    let hazards = (flags & (AG_FLAG_TURN_LEFT | AG_FLAG_TURN_RIGHT)) == (AG_FLAG_TURN_LEFT | AG_FLAG_TURN_RIGHT);
+    let in_bore = (flags & AG_IN_BORE) != 0u;
+    // Locked Rule 2: auto headlamps on explicit bit, dusk/night/rain/fog, or inside tunnel bore.
+    let rain_head = sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.15;
+    let auto_head = !parked && (((flags & AG_FLAG_HEADLAMPS) != 0u) || (skyu.night.w > 0.0) || in_bore || rain_head);
+    let night = select(ag.lamp_misc.x, 1.0, auto_head || skyu.night.w > 0.0);
+    let tail_i = mix(ag.lamp_tail.x, ag.lamp_tail.y, night);
+    let brake_i = mix(ag.lamp_tail.z, ag.lamp_tail.w, night);
+    let head_i = mix(ag.lamp_head.x, ag.lamp_head.y, night);
+    let ind_i = mix(ag.lamp_head.z, ag.lamp_head.w, night);
+    let braking = !parked && (flags & AG_FLAG_BRAKING) != 0u;
+    let reversing = !parked && (flags & AG_FLAG_REVERSE) != 0u;
+    let left = local_x > 0.0;
+    let ind_on = hazards || (!parked && ((left && (flags & AG_FLAG_TURN_LEFT) != 0u) || (!left && (flags & AG_FLAG_TURN_RIGHT) != 0u)));
+
+    var out = vec3<f32>(0.0);
+    let red_i = max(
+        select(0.0, max(select(0.0, tail_i, auto_head), select(0.0, brake_i, braking)), (mflags & AG_M_TAIL) != 0u && !parked),
+        select(0.0, brake_i * 1.15, (mflags & AG_M_BRAKE) != 0u && braking),
+    );
+    out = max(out, AG_CAR_LED_RED * red_i);
+    let white_i = max(
+        select(0.0, head_i, (mflags & AG_M_HEAD) != 0u && auto_head),
+        max(
+            select(0.0, select(max(ag.lamp_head.x, ag.lamp_misc.y), head_i, auto_head), (mflags & AG_M_DRL) != 0u && !parked),
+            select(0.0, mix(ag.lamp_head.x * 0.48, ag.lamp_head.y * 0.42, night), (mflags & AG_M_REVERSE) != 0u && reversing),
+        ),
+    );
+    out = max(out, vec3<f32>(0.93, 0.97, 1.10) * white_i);
+    if ((mflags & AG_M_INDICATOR) != 0u && ind_on) {
+        out = max(out, AG_CAR_LED_AMBER * (ind_i * 1.25 * ag_sig_blink(flags, ag_agents[agent_idx].color, ag_agents[agent_idx].model)));
+    }
+    let typed = (mflags & (AG_M_TAIL | AG_M_BRAKE | AG_M_INDICATOR | AG_M_HEAD | AG_M_DRL | AG_M_REVERSE)) != 0u;
+    return select(select(vec3<f32>(0.0), base_em, !parked), out, typed);
+}
+
+// Live lamp cover fill for `--car-materials` tinted/clear covers when `--car-signals` is active.
+fn ag_sig_lens(tinted: bool, red: bool, local: vec3<f32>, center: vec3<f32>, agent_idx: u32) -> vec3<f32> {
+    let flags = ag_agents[agent_idx].flags;
+    let parked = ag_sig_parked(flags, ag_agents[agent_idx].speed, ag_agents[agent_idx].anim);
+    let hazards = (flags & (AG_FLAG_TURN_LEFT | AG_FLAG_TURN_RIGHT)) == (AG_FLAG_TURN_LEFT | AG_FLAG_TURN_RIGHT);
+    let in_bore = (flags & AG_IN_BORE) != 0u;
+    let rain_head = sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.15;
+    let auto_head = !parked && (((flags & AG_FLAG_HEADLAMPS) != 0u) || (skyu.night.w > 0.0) || in_bore || rain_head);
+    let night = select(ag.lamp_misc.x, 1.0, auto_head || skyu.night.w > 0.0);
+    if (tinted) {
+        if (local.y < AG_CAR_LAMP_LOWEST * center.y) {
+            return vec3<f32>(0.0);
+        }
+        let hold = min(1.0, AG_CAR_LAMP_WHITE / max(ag.lamp_tail.w * look.key.w, 1e-4));
+        if (red) {
+            let braking = !parked && (flags & AG_FLAG_BRAKING) != 0u;
+            let i = max(select(0.0, mix(ag.lamp_tail.x, ag.lamp_tail.y, night), auto_head), select(0.0, mix(ag.lamp_tail.z, ag.lamp_tail.w, night), braking));
+            return AG_CAR_LED_RED * (i * hold * AG_CAR_LENS_FILL);
+        }
+        let left = local.x > 0.0;
+        let ind_on = hazards || (!parked && ((left && (flags & AG_FLAG_TURN_LEFT) != 0u) || (!left && (flags & AG_FLAG_TURN_RIGHT) != 0u)));
+        let ind_i = select(0.0, mix(ag.lamp_head.z, ag.lamp_head.w, night) * ag_sig_blink(flags, ag_agents[agent_idx].color, ag_agents[agent_idx].model), ind_on);
+        return AG_CAR_LED_AMBER * (ind_i * hold * AG_CAR_LENS_FILL);
+    }
+    let front = local.z > center.z;
+    let head_i = select(0.0, mix(ag.lamp_head.x, ag.lamp_head.y, night), front && auto_head);
+    let rev_i = select(0.0, mix(ag.lamp_head.x * 0.48, ag.lamp_head.y * 0.42, night), !front && !parked && (flags & AG_FLAG_REVERSE) != 0u);
+    return vec3<f32>(0.93, 0.97, 1.10) * (max(head_i, rev_i) * AG_CAR_LENS_FILL_CLEAR);
+}
+
+// CHMSL third brake strip and emergency roof lightbar strobes + roof spill (pure additive emissive).
+fn ag_sig_emissive(world_n: vec3<f32>, local: vec3<f32>, agent_idx: u32) -> vec3<f32> {
+    let flags = ag_agents[agent_idx].flags;
+    if ((flags & (AG_FLAG_BRAKING | AG_FLAG_EMERGENCY_STROBE)) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    let parked = ag_sig_parked(flags, ag_agents[agent_idx].speed, ag_agents[agent_idx].anim);
+    let rot = ag_agents[agent_idx].rot;
+    let nb = ag_rotate(vec4<f32>(-rot.xyz, rot.w), world_n);
+    let night_w = max(1.0 - smoothstep(-0.04, 0.08, look.sun.y), clamp(skyu.night.w, 0.0, 1.0));
+    let mid = ag_agents[agent_idx].model;
+    let center = ag_models[mid].center;
+    let rad = max(ag_models[mid].radius, 1.2);
+    var add = vec3<f32>(0.0);
+
+    // 1. CHMSL (Center High-Mounted Stop Lamp): horizontal LED crimson bar on upper rear center.
+    if (!parked && (flags & AG_FLAG_BRAKING) != 0u && local.z < center.z - rad * 0.28 && nb.z < -0.18) {
+        let strip = (1.0 - smoothstep(0.11, 0.15, abs(local.x)))
+            * (1.0 - smoothstep(0.016, 0.032, abs(local.y - (center.y + rad * 0.16))));
+        let brake_i = mix(ag.lamp_tail.z, ag.lamp_tail.w, night_w);
+        let hold = min(1.0, 6.5 / max(brake_i * look.key.w, 1e-4));
+        add = add + AG_CAR_LED_RED * (brake_i * hold * 1.15 * strip);
+    }
+
+    // 2. Emergency roof lightbar strobes + colored upper-body spill wash (active even when parked).
+    if ((flags & AG_FLAG_EMERGENCY_STROBE) != 0u) {
+        let pulse = ag_sig_strobe(flags, ag_agents[agent_idx].color, mid);
+        let skind = (flags >> AG_FLAG_STROBE_KIND_SHIFT) & 3u;
+        let col_l = ag_sig_strobe_color(skind, true);
+        let col_r = ag_sig_strobe_color(skind, false);
+        let roof_y = center.y + rad * 0.24;
+        let bar = smoothstep(roof_y - 0.12, roof_y + 0.06, local.y)
+            * (1.0 - smoothstep(0.10, 0.26, abs(local.z - center.z + 0.05)))
+            * (1.0 - smoothstep(0.46, 0.58, abs(local.x)));
+        let hdr_gain = mix(2.2, 5.8, max(night_w, skyu.wet.x * 0.6)) / max(look.key.w, 0.12);
+        let is_left = local.x > 0.0;
+        let emit_bar = select(col_r, col_l, is_left) * (select(pulse.y, pulse.x, is_left) * bar * smoothstep(0.04, 0.10, abs(local.x)) * hdr_gain);
+        let d_bar = length(vec3<f32>(local.x * 0.7, (local.y - roof_y - 0.15) * 1.1, (local.z - center.z) * 0.65));
+        let wash_w = (1.0 - smoothstep(0.15, 2.2, d_bar)) * smoothstep(-0.15, 0.45, nb.y) * (0.35 + 0.65 * night_w);
+        let side_l = smoothstep(-0.4, 0.5, local.x);
+        let spill_c = col_l * (pulse.x * side_l) + col_r * (pulse.y * (1.0 - side_l));
+        add = add + emit_bar + spill_c * (wash_w * 0.14 * hdr_gain);
+    }
+    return add;
+}
+
+// Optional incident smoke/steam & debris decals (strictly gated by `--no-injury-fx`).
+fn ag_sig_incident(albedo: vec3<f32>, rough: f32, world_n: vec3<f32>, local: vec3<f32>, agent_idx: u32, is_window: bool) -> vec4<f32> {
+    let flags = ag_agents[agent_idx].flags;
+    if (!ag_injury_fx_on() || (flags & (AG_FLAG_INCIDENT_SMOKE | AG_FLAG_INCIDENT_DEBRIS)) == 0u) {
+        return vec4<f32>(albedo, rough);
+    }
+    let rot = ag_agents[agent_idx].rot;
+    let nb = ag_rotate(vec4<f32>(-rot.xyz, rot.w), world_n);
+    let mid = ag_agents[agent_idx].model;
+    let center = ag_models[mid].center;
+    let rad = max(ag_models[mid].radius, 1.2);
+    var alb = albedo;
+    var rgh = rough;
+    if ((flags & AG_FLAG_INCIDENT_SMOKE) != 0u) {
+        let hood_m = smoothstep(center.z + rad * 0.12, center.z + rad * 0.50, local.z) * smoothstep(0.10, 0.65, nb.y);
+        let soot = smoothstep(0.35, 0.78, ag_sig_pat(local.xz * 7.6 + 4.1)) * hood_m;
+        let wisp = smoothstep(0.45, 0.85, ag_sig_pat(vec2<f32>(local.x * 10.4, local.z * 6.8 - ag.lamp_misc.z * 3.6))) * hood_m;
+        alb = mix(mix(alb, vec3<f32>(0.025, 0.025, 0.026), soot * 0.65), vec3<f32>(0.62, 0.64, 0.66), wisp * 0.40);
+        rgh = max(rgh, max(soot * 0.90, wisp * 0.92));
+    }
+    if ((flags & AG_FLAG_INCIDENT_DEBRIS) != 0u) {
+        let end_m = smoothstep(rad * 0.55, rad * 0.85, abs(local.z - center.z)) * (1.0 - smoothstep(center.y - 0.15, center.y + 0.25, local.y));
+        if (!is_window) {
+            let scrape = smoothstep(0.45, 0.76, ag_sig_pat(vec2<f32>(local.x * 13.0, local.y * 32.0 + 3.1))) * end_m;
+            alb = mix(alb, vec3<f32>(0.22, 0.22, 0.23), scrape * 0.75);
+            rgh = mix(rgh, 0.86, scrape * 0.80);
+        }
+        if (is_window && local.z > center.z - 0.1) {
+            let cp = vec2<f32>(local.x - 0.22, local.y - (center.y + 0.22));
+            let crack = smoothstep(0.58, 0.86, ag_sig_pat(cp * 44.0 + 3.7)) * (1.0 - smoothstep(0.18, 0.52, length(cp)));
+            alb = mix(alb, vec3<f32>(0.72, 0.75, 0.78), crack * 0.65);
+            rgh = mix(rgh, 0.65, crack * 0.75);
+        }
+    }
+    return vec4<f32>(alb, rgh);
+}
+// sf:end
 
 // Weathering (`--grime`, weathering.rs; reached only with the level on): a
 // car's paint dusty on the lower body up to about the wheels' tops, grimy
@@ -394,6 +608,11 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     }
     if (lamp != 0u) {
         var em = m.emissive.rgb * ag_lamp(a.flags, m.flags, in.local.x);
+// sf:CAR_SIGNALS+
+        if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars()) {
+            em = ag_sig_lamp_eval(in.agent, m.flags, in.local.x, m.emissive.rgb);
+        }
+// sf:end
         if (SF_AAA_BRDF) {
             let night_l = max(1.0 - smoothstep(-0.04, 0.08, look.sun.y), ag_lamp_night());
             if (night_l > 0.02) {
@@ -876,6 +1095,14 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
     if (person && pp_class(g.s.rough) == PP_SKIN) {
         lk_vis_wrap = PP_SKIN_WRAP_REACH; // the key's visibility past the terminator, for the band's tail
     }
+// sf:CAR_SIGNALS+
+    if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_is_car) {
+        g.m.emissive = vec4<f32>(g.m.emissive.rgb + ag_sig_emissive(g.n, in.local, in.agent), 0.0);
+        let inc = ag_sig_incident(g.s.albedo, g.s.rough, g.n, in.local, in.agent, ag_is_window);
+        g.s.albedo = inc.rgb;
+        g.s.rough = inc.a;
+    }
+// sf:end
     let coat_atten_aaa = select(1.0, 1.0 - sky_coat * (0.04 + 0.96 * pow(1.0 - max(dot(g.n, g.v), 1e-4), 5.0)), SKY_CINE_FULL && sky_coat > 0.0);
     var c = look_light(g.s, g.m, g.v, in.world, g.n, 0u);
     if (car_on) {
@@ -1355,6 +1582,11 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         } else if ((base.flags & AG_M_INDICATOR) != 0u) {
             col = AG_CAR_LED_AMBER;
         }
+// sf:CAR_SIGNALS+
+        if (SF_CAR_SIGNALS && ag_car_signals_on() && (base.flags & AG_M_REVERSE) != 0u) {
+            col = vec3<f32>(0.93, 0.97, 1.08);
+        }
+// sf:end
         var hold = 1.0;
         if ((base.flags & (AG_M_TAIL | AG_M_BRAKE | AG_M_INDICATOR)) != 0u) {
             // (`--car-lamps`: the emitter itself, a light guide or an LED row, at
@@ -1436,7 +1668,7 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
                 let tinted = hi - min(min(base.base.r, base.base.g), base.base.b) > 0.5 * hi;
                 absorb = select(AG_CAR_LENS_CLEAR, AG_CAR_LENS_TINTED, tinted);
                 let red = base.base.r > 2.5 * base.base.g;
-                let fill = ag_car_lens(tinted, red, local, md, a);
+                let fill = ag_car_lens(tinted, red, local, md, a, in.agent);
                 if (tinted) {
                     // A red or amber cover: a coloured translucent layer lit as
                     // a surface is (by day the light its bowl sends back through
@@ -1703,7 +1935,12 @@ fn ag_car_badge(g: ptr<function, AgSurf>, uv: vec2<f32>, d: AgCarD, nb: vec3<f32
 // lit edges round a dark cover). A red or amber cover is its tail, brake or
 // indicator lamp's, a clear one the headlamp's in front, the reversing
 // lamp's behind.
-fn ag_car_lens(tinted: bool, red: bool, local: vec3<f32>, md: AgModel, a: AgAgent) -> vec3<f32> {
+fn ag_car_lens(tinted: bool, red: bool, local: vec3<f32>, md: AgModel, a: AgAgent, agent_idx: u32) -> vec3<f32> {
+// sf:CAR_SIGNALS+
+    if (SF_CAR_SIGNALS && ag_car_signals_on()) {
+        return ag_sig_lens(tinted, red, local, md.center, agent_idx);
+    }
+// sf:end
     var lf = AG_M_REVERSE;
     var col = select(vec3<f32>(1.0, 0.97, 0.92), vec3<f32>(0.90, 0.97, 1.16), SF_AAA_BRDF);
     var hold = 1.0;
@@ -2260,13 +2497,24 @@ fn ag_cf_light(c: vec4<f32>, k: AgCar, world: vec3<f32>, local: vec3<f32>, g: Ag
 // interreflection, the threshold zone and the portal's daylight by its depth
 // in; no sun, sky, rim or environment), its lamps' own glow added.
 fn ag_shade_bore(in: AgOut) -> vec4<f32> {
-    let g = ag_surface(in, true);
+    var g = ag_surface(in, true);
     // No ground-contact patch in a bore: `ag_contact` weighs the city rig's
     // sun, rim and sky, none of which reach in here (the patch would draw
     // black). The body itself is lit by the bore as any agent in one.
     if (SF_PLAYER_CONTACT && (g.m.flags & AG_M_CONTACT) != 0u) {
         discard;
     }
+// sf:CAR_SIGNALS+
+    if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars()) {
+        let m_sig = ag_models[ag_agents[in.agent].model];
+        if (m_sig.model_class != AG_PERSON) {
+            g.m.emissive = vec4<f32>(g.m.emissive.rgb + ag_sig_emissive(g.n, in.local, in.agent), 0.0);
+            let inc = ag_sig_incident(g.s.albedo, g.s.rough, g.n, in.local, in.agent, (g.m.flags & F_GLASS) != 0u);
+            g.s.albedo = inc.rgb;
+            g.s.rough = inc.a;
+        }
+    }
+// sf:end
     let d = f32(ag_agents[in.agent].flags >> AG_BORE_DEPTH_SHIFT) / AG_BORE_DEPTH_QUANT;
     let c = sx_bore_light_at(g.s, g.m, g.v, in.world, 0u, d);
     return vec4<f32>(c.rgb + g.m.emissive.rgb, c.a);

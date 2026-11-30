@@ -25,10 +25,15 @@
 use crate::mesh::EntryGeom;
 use crate::{StreetWorld, plan};
 
-/// (`--no-road-seams`, `EO_ROAD_SEAMS=0`) every run drawn whole at its own datum, as before.
+static ROAD_SEAMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_road_seams(on: bool) {
+    ROAD_SEAMS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-road-seams`) every run drawn whole at its own datum when off; default on.
 pub fn road_seams() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_ROAD_SEAMS").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    ROAD_SEAMS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A busier run counts as alongside within 35 degrees of this run's heading.

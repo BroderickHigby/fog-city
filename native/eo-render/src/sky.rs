@@ -462,6 +462,25 @@ pub struct SkyOptions {
     /// perspective extinction (clean coastal median air so 1-4 km skyline layers keep
     /// crisp depth separation without grey slate washout; `--no-skyline-aerial` restores).
     pub aaa_aerial: bool,
+    /// (`--fair-cumulus`; eo-sky `clouds::volumetric_decks_with`) the clear day's
+    /// volumetric cumulus as San Francisco's fair-weather cumulus: the clear deck's
+    /// slab (base at the lifting condensation level, humilis-to-mediocris depth) and
+    /// `FAIR_CUMULUS_COVER`. Off (the default) draws the 1.6-3.5 km slab as before.
+    pub fair_cumulus: bool,
+    /// (`--haze-medium`) the cinematic look's haze (sky_volume.wgsl `vol_cine_*`, the
+    /// aerial perspective, its shade and the clouds' and wires' haze, `atmo3.y`) in the
+    /// medium the sky is drawn with: the atmosphere tables' aerosol extinction at the
+    /// ground and its scale height (eo-look `atmosphere`, the measured clear-day column),
+    /// not the photo finish's afternoon value x the skyline's 0.58 over a 600 m law; by the
+    /// physical daylight's weight, as the tables' medium (the night keeps its haze).
+    /// Off (the default) draws the haze as before.
+    pub haze_medium: bool,
+    /// (`--sky-ground-light`) the atmosphere's multiple scattering takes the sunlight the
+    /// ground reflects (eo-look `atmosphere::Tables::with_ground`, sky_atmo_luts.wgsl
+    /// `at_ms_main`; Hillaire 2020 section 5.5), at the region's land-cover albedo (eo-look
+    /// `phys::regional_albedo`): on the CPU's tables that light the city and the GPU's that
+    /// draw the sky and the aerial perspective. Off (the default) both leave it out as before.
+    pub sky_ground_light: bool,
 }
 
 impl Default for SkyOptions {
@@ -484,7 +503,7 @@ impl Default for SkyOptions {
             atmosphere: true,
             contact: true,
             cove_cumulus: false,
-            cumulus: std::env::var("EO_CUMULUS").is_ok_and(|v| v == "1"),
+            cumulus: false,
             cloud_depth_haze: false,
             phys_sky: true,
             ap_lut: true,
@@ -520,6 +539,9 @@ impl Default for SkyOptions {
             lit_rooms: false,
             wire_light: false,
             aaa_aerial: false,
+            fair_cumulus: false,
+            haze_medium: false,
+            sky_ground_light: false,
         }
     }
 }
@@ -685,12 +707,15 @@ pub struct SkyUniform {
     atmo_s: [f32; 4],
     // rgb Rayleigh scattering at sea level (1/km), w its scale height (km)
     atmo_r: [f32; 4],
-    // rgb ozone's peak absorption (1/km), w unused
+    // rgb ozone's peak absorption (1/km), w (`--haze-medium`) the cinematic haze's scale height (m), 0 its own 600 m law
     atmo_o: [f32; 4],
     // the second high deck (eo_sky::clouds::Decks::cirrus): x its height (m), y its opacity, z, w unused; read by nothing yet
     cirrus: [f32; 4],
     // spare (the sky tracks' next field); zero
     spare: [f32; 4],
+    // (`--sky-ground-light`) rgb the ground's albedo under the air (sky_atmo_luts.wgsl
+    // `at_ms_main`'s ground term), w on (1/0)
+    atmo_g: [f32; 4],
 }
 
 /// The aerial-perspective volume: texels (azimuth about the sun, elevation, distance) and reach.
@@ -829,14 +854,14 @@ struct State {
     meter_floor: u32,
     /// the aerosol density the transmittance and multiple-scattering
     /// tables were built for (they depend on the medium only; rebuilt on a change).
-    atmo_built: Option<[[f32; 4]; 4]>,
+    atmo_built: Option<[[f32; 4]; 5]>,
     /// the medium the tables are built for (`atmo_m`, `atmo_s`, `atmo_r`, `atmo_o`), the rebuild key.
-    atmo_medium: [[f32; 4]; 4],
+    atmo_medium: [[f32; 4]; 5],
     /// exact input key `(medium, sun_dir_bits, r0_bits)` for the sky-view and aerial-perspective LUTs
     /// (`at_view_main` and `at_ap_main` depend only on medium, `skyu.atmo.xyz`, and `AT_R + max(eye.y, 1.0) * 0.001`).
-    atmo_view_key: Option<([[f32; 4]; 4], [u32; 3], u32)>,
-    atmo_view_built: Option<([[f32; 4]; 4], [u32; 3], u32)>,
-    ap_built: Option<([[f32; 4]; 4], [u32; 3], u32)>,
+    atmo_view_key: Option<([[f32; 4]; 5], [u32; 3], u32)>,
+    atmo_view_built: Option<([[f32; 4]; 5], [u32; 3], u32)>,
+    ap_built: Option<([[f32; 4]; 5], [u32; 3], u32)>,
     /// the (hour, weather) the histories were made under; frames left to discard after a change; frames of history since the last cut.
     hist_look: Option<(f64, (i64, i64, i64))>,
     recut: u32,
@@ -1608,7 +1633,7 @@ impl SkyGpu {
                 bloom_terms: [0.0; 4],
                 meter_floor: 0,
                 atmo_built: None,
-                atmo_medium: [[0.0; 4]; 4],
+                atmo_medium: [[0.0; 4]; 5],
                 atmo_view_key: None,
                 atmo_view_built: None,
                 ap_built: None,
@@ -2129,9 +2154,6 @@ impl SkyGpu {
                     let k = eo_sky::night::scene_meter(f.model.sun.altitude_deg, &r.hist, *shoulder);
                     let range = eo_sky::night::SCENE_METER_RANGE_EV.exp2();
                     let m = (r.prior * k / terms.exposure_target.max(1e-12)).clamp(1.0 / range, range);
-                    if std::env::var_os("EO_SCENE_METER_LOG").is_some() {
-                        eprintln!("scene meter: frame {} reading {} factor {:+.2} EV (prior {:.4})", s.frame, r.frame, m.log2(), terms.exposure_target);
-                    }
                     m
                 }
                 _ => 1.0,
@@ -2222,7 +2244,7 @@ impl SkyGpu {
         let w = &w_now;
         let vol_decks;
         let decks = if o.volumetric_clouds {
-            vol_decks = eo_sky::clouds::volumetric_decks(w);
+            vol_decks = eo_sky::clouds::volumetric_decks_with(w, o.fair_cumulus);
             &vol_decks
         } else {
             &terms.decks
@@ -2376,9 +2398,19 @@ impl SkyGpu {
         let atmo_o = [atm.ozone[0] as f32, atm.ozone[1] as f32, atm.ozone[2] as f32, 0.0];
         // the transmittance and multiple-scattering tables are rebuilt when any of the medium moves;
         // the sky-view and aerial-perspective tables also depend on sun direction and r0 = AT_R + max(eye.y, 1.0) * 0.001.
-        s.atmo_medium = [[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o];
+        // (`--sky-ground-light`) the albedo of the ground whose reflected sunlight the
+        // multiple-scattering table takes: the daylight's own tables' (eo-look
+        // `Tables::with_ground`, the region's), so the sky drawn and the sky that lights the city agree.
+        let atmo_g = match daylight.filter(|_| o.phys_sky && o.sky_ground_light) {
+            Some(d) => { let g = d.ground_light(); [g[0] as f32, g[1] as f32, g[2] as f32, 1.0] }
+            None => [0.0; 4],
+        };
+        s.atmo_medium = [[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o, atmo_g];
         let atmo_r0 = 6360.0_f32 + cam.eye.y.max(1.0) * 0.001_f32;
         s.atmo_view_key = Some((s.atmo_medium, [(m.sun.x as f32).to_bits(), (m.sun.y as f32).to_bits(), (m.sun.z as f32).to_bits()], atmo_r0.to_bits()));
+        // (`--haze-medium`) how much the cinematic haze is the tables' medium: the physical
+        // daylight's weight (the medium's own blend from the night's tables), 0 without it.
+        let haze_day = if o.haze_medium { daylight.filter(|_| o.phys_sky).map_or(0.0, |d| d.weight.clamp(0.0, 1.0) as f32) } else { 0.0 };
         let atmo4 = match daylight.filter(|_| o.phys_sky) {
             Some(d) => [d.sun_toa[0] as f32, d.sun_toa[1] as f32, d.sun_toa[2] as f32, d.weight as f32],
             None => [0.0; 4],
@@ -2494,13 +2526,23 @@ impl SkyGpu {
                     // weather fog/rain veils (`veil_on`) and distant horizon fades seamless.
                     ap *= 0.58;
                 }
+                if haze_day > 0.0 {
+                    // (`--haze-medium`) the tables' own aerosol at the ground (scattering and
+                    // absorption, 1/km at 550 nm, the weather's haze folded in), by the physical
+                    // daylight's weight as the tables' medium itself: the haze the sky's horizon
+                    // is drawn with, so a far hill fades to that sky. The night keeps its haze.
+                    ap += (((atm.aerosol_scat + atm.aerosol_abs) * 1e-3) as f32 - ap) * haze_day;
+                }
                 [if veil_on { 1.0 } else { 0.0 }, ap, f.aerial.near as f32, far as f32]
             },
             atmo4,
             atmo_m,
             atmo_s,
             atmo_r,
-            atmo_o,
+            // w (`--haze-medium`): the tables' aerosol scale height (m) for the cinematic haze's
+            // height law (sky_volume.wgsl `vol_cine_haze_h`); 0 keeps its own 600 m law.
+            atmo_o: [atmo_o[0], atmo_o[1], atmo_o[2], if haze_day > 0.0 { (600.0 + (atm.aerosol_h_km * 1000.0 - 600.0) * haze_day as f64) as f32 } else { 0.0 }],
+            atmo_g,
             cirrus: {
                 let c = decks.cirrus();
                 [c.alt_m as f32, c.opacity as f32, if o.volumetric_clouds { 1.0 } else { 0.0 }, if o.weather_fx { 1.0 } else { 0.0 }]

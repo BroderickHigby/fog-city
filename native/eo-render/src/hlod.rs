@@ -187,13 +187,10 @@ impl HlodOptions {
         ("--no-tower-crowns", false),
     ];
 
-    /// From the command line (see `FLAGS`) and `EO_HLOD=0`.
+    /// From the command line (see `FLAGS`).
     pub fn from_env() -> Self {
         let mut o = Self::default();
         o.path = draw_path();
-        if std::env::var("EO_HLOD").is_ok_and(|v| v == "0") {
-            o.on = false;
-        }
         let args: Vec<String> = std::env::args().collect();
         let val = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).and_then(|s| s.parse::<f64>().ok());
         if args.iter().any(|a| a == "--no-hlod") {
@@ -1466,6 +1463,11 @@ impl HlodRuntime {
             && self.slots.values().all(|s| matches!(s, Slot::Resident(_)))
             && (self.districts.is_empty() || self.districts_requested)
             && self.dstate.iter().all(|s| matches!(s, DState::Resident | DState::Failed | DState::Idle))
+    }
+
+    /// Arrived cells or districts are still being written to the GPU (a slice an `update`).
+    pub fn uploading(&self) -> bool {
+        !self.uploads.is_empty()
     }
 
     /// Why `settled` is false (for a settle that timed out).

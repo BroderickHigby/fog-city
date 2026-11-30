@@ -212,7 +212,7 @@ fn setup2_with(ctx: &GpuContext, stand_ins: bool) -> (Renderer, eo_render::props
     let fonts = eo_props::sign_atlas::Fonts::system().unwrap();
     let (signs, _) = eo_props::sign_atlas::load_or_cook(&cache, &js, &fonts, &[], eo_props::sign_atlas::SIGN_FALLBACK_STREETS).unwrap();
     let oh = eo_props::overhead::OverheadJs::load().unwrap();
-    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false };
+    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, species_lod: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false, arbor: None, leaf_pbr: false, tree_impostors: false };
     let lib = eo_render::props_lib::PropLibrary::cook_full(&paths.repo_root, &js, lens, &x, lib2::dome_standards(&ca).unwrap()).unwrap();
     r.attach_props(ctx, &lib).unwrap();
     (r, lib)
@@ -323,6 +323,52 @@ fn props2_luminaire_sockets_stand_in_their_glass() {
     assert_eq!(glow(&lib_on), sockets.len(), "on: one glass material per district light GLB");
 }
 
+/// The species' own distant forms (`--species-lod`, `LibExtras::species_lod`):
+/// off, every street species' window and far forms are one tree (street-ash, the
+/// export's silhouette 0) as before; on, they are as varied as the near forms
+/// (each species' own, from the same cooked species as its near form), the near
+/// forms and level edges are untouched, and the cache keys differ.
+#[test]
+fn props2_species_lod_only_with_its_switch() {
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let off = LibExtras { ez: Some(&ez), ..Default::default() };
+    let on = LibExtras { species_lod: true, ..off };
+    assert!(!LibExtras::default().species_lod, "off by default");
+    assert_ne!(PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome), "on and off cook different libraries");
+    let lib_off = PropLibrary::cook_full(&paths.repo_root, &js, lens, &off, dome).unwrap();
+    let lib_on = PropLibrary::cook_full(&paths.repo_root, &js, lens, &on, dome).unwrap();
+    assert_eq!(lib_off.tree_species, lib_on.tree_species);
+    let n = lib_on.tree_species.len();
+    assert!(n > 1, "{n} street species");
+    let model = |l: &PropLibrary, i: usize| l.models[lib2::TREE_BASE as usize + i];
+    let distinct = |l: &PropLibrary, k: usize| (0..n).map(|i| model(l, i).meshes[k]).collect::<std::collections::BTreeSet<_>>().len();
+    assert_eq!(distinct(&lib_off, 1), 1, "off: one window form for every species (the bug kept as the off path)");
+    assert_eq!(distinct(&lib_off, 2), 1, "off: one far form for every species");
+    let near = distinct(&lib_on, 0);
+    assert_eq!(distinct(&lib_on, 1), near, "on: the window forms as varied as the near forms");
+    assert_eq!(distinct(&lib_on, 2), near, "on: the far forms as varied as the near forms");
+    for i in 0..n {
+        let (mo, mn) = (model(&lib_off, i), model(&lib_on, i));
+        assert_eq!(mo.lod, mn.lod, "{}: level edges untouched", lib_on.tree_species[i]);
+        let tris = |l: &PropLibrary, m: u32| l.meshes[m as usize].count + l.meshes[m as usize].cut_count;
+        assert_eq!(tris(&lib_off, mo.meshes[0]), tris(&lib_on, mn.meshes[0]), "{}: near form untouched", lib_on.tree_species[i]);
+    }
+    // two species with different near forms have different window and far forms.
+    for i in 0..n {
+        for j in 0..n {
+            let (a, b) = (model(&lib_on, i), model(&lib_on, j));
+            if a.meshes[0] != b.meshes[0] {
+                assert!(a.meshes[1] != b.meshes[1] && a.meshes[2] != b.meshes[2], "{} and {} share a distant form", lib_on.tree_species[i], lib_on.tree_species[j]);
+            }
+        }
+    }
+}
+
 /// The crown cores' switch (`--tree-crowns`, `LibExtras::tree_crowns`): off, the
 /// library is the one before it (no crown material, the trees' meshes and level
 /// edges as they were); on, every leafy species' window and far forms gain the
@@ -363,6 +409,105 @@ fn props2_tree_crowns_only_with_their_switch() {
             }
         }
     }
+}
+
+/// The arbor trees' switches (`--arbor`, `--leaf-pbr`; `LibExtras::arbor`, `leaf_pbr`): off, the
+/// library is the one before them, byte for byte (`--leaf-pbr` alone changes nothing); on, the
+/// arbor models past the render range, their meshes the library's last (the far forms shared by
+/// their group), every earlier vertex, index, mesh, model and material as before, one kit layer
+/// and leaf material a species; with `--leaf-pbr` the leaf materials carry their optics and the
+/// geometry is the same; the three cook different libraries.
+#[test]
+fn props2_arbor_only_with_its_switch() {
+    use eo_render::props_lib2::arbor_models::{ARBOR_BASE, ARBOR_MODELS};
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let arbor = eo_props::arbor::cook_all(None).unwrap();
+    let off = LibExtras { ez: Some(&ez), ..Default::default() };
+    let pbr_alone = LibExtras { leaf_pbr: true, ..off };
+    let on = LibExtras { arbor: Some(&arbor), ..off };
+    let pbr = LibExtras { leaf_pbr: true, ..on };
+    assert!(LibExtras::default().arbor.is_none() && !LibExtras::default().leaf_pbr, "off by default");
+    let cook = |x: &LibExtras| PropLibrary::cook_full(&paths.repo_root, &js, lens, x, dome).unwrap();
+    let (lib_off, lib_alone, lib_on, lib_pbr) = (cook(&off), cook(&pbr_alone), cook(&on), cook(&pbr));
+    let bytes = |l: &PropLibrary| {
+        [bytemuck::cast_slice::<_, u8>(&l.vertices).to_vec(), bytemuck::cast_slice(&l.indices).to_vec(), bytemuck::cast_slice(&l.meshes).to_vec(), bytemuck::cast_slice(&l.models).to_vec(), bytemuck::cast_slice(&l.materials).to_vec()]
+    };
+    // off
+    assert!(lib_off.arbor.is_none() && !lib_off.leaf_pbr);
+    assert_eq!(lib_off.models.len(), (lib2::RENDER_MODEL_COUNT).max(eo_props::MODEL_COUNT), "off: the models array as before");
+    assert!(bytes(&lib_off) == bytes(&lib_alone) && lib_off.layers == lib_alone.layers && !lib_alone.leaf_pbr, "--leaf-pbr without --arbor changes nothing");
+    assert_eq!(PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &pbr_alone, dome));
+    // on
+    let a = lib_on.arbor.clone().expect("on: the arbor trees cooked");
+    assert_eq!(a.first_mesh as usize, lib_off.meshes.len(), "the arbor meshes are the library's last");
+    let groups = eo_props::arbor::TAXA.len() * eo_props::arbor::VARIANTS / eo_props::arbor::FAR_SHARE;
+    assert_eq!(lib_on.meshes.len() - lib_off.meshes.len(), 2 * ARBOR_MODELS as usize + groups, "near and mid a variant, far a group");
+    let prefix = |on: &[u8], off: &[u8]| on.len() >= off.len() && on[..off.len()] == *off;
+    let (bo, bn) = (bytes(&lib_off), bytes(&lib_on));
+    for (k, what) in ["vertices", "indices", "meshes", "models", "materials"].iter().enumerate() {
+        assert!(prefix(&bn[k], &bo[k]), "on: every earlier {what} as before");
+    }
+    assert_eq!(lib_on.models.len(), (ARBOR_BASE + ARBOR_MODELS) as usize);
+    assert_eq!(&lib_on.layers[..lib_off.layers.len()], &lib_off.layers[..]);
+    assert_eq!(a.layers.len(), eo_props::arbor::TAXA.len(), "a kit layer a species");
+    for m in 0..ARBOR_MODELS {
+        let model = lib_on.models[(ARBOR_BASE + m) as usize];
+        assert!(model.meshes[..3].iter().all(|&k| k >= a.first_mesh && (k as usize) < lib_on.meshes.len()), "arbor model {m}: its own meshes");
+        assert_eq!(model.lod, lib_on.models[lib2::TREE_BASE as usize].lod, "arbor model {m}: the street trees' level edges");
+        let tris = |k: u32| (lib_on.meshes[k as usize].count + lib_on.meshes[k as usize].cut_count) / 3;
+        assert!(tris(model.meshes[0]) <= 6000 && tris(model.meshes[1]) <= 900, "arbor model {m}: {} / {} triangles", tris(model.meshes[0]), tris(model.meshes[1]));
+    }
+    let leaf = |l: &PropLibrary| l.materials.iter().filter(|m| m.flags & eo_render::props_lib::P_LEAF != 0 && m.flags & eo_render::props_lib::P_GLB_MAPS != 0 && m.flags & eo_render::props_lib::P_BIG == 0).copied().collect::<Vec<_>>();
+    assert_eq!(leaf(&lib_on).len(), eo_props::arbor::TAXA.len(), "a leaf material a species");
+    assert!(leaf(&lib_on).iter().all(|m| m.emissive == [0.0; 4]), "without --leaf-pbr no optics in the leaf materials");
+    // --leaf-pbr
+    assert!(lib_pbr.leaf_pbr && !lib_on.leaf_pbr);
+    assert!(leaf(&lib_pbr).iter().all(|m| m.emissive[3] > m.params[0] && m.rough_flatten > 0.0 && m.thin_absorption > 0.0), "the leaf optics: the lower face rougher, transmission, thickness");
+    assert_eq!(bn[0], bytes(&lib_pbr)[0], "the same geometry");
+    let keys = [PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome), PropLibrary::key_with(&js, &pbr, dome)];
+    assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2], "three libraries");
+}
+
+/// (`--tree-impostors`) Off by default, the library as before byte for byte; on, every street
+/// tree model (the ez species' and the arbor slots') takes its mid level's end as its camera end
+/// (`cast[2]`, props_cull.wgsl `ti:`) and nothing else changes; the keys differ.
+#[test]
+fn props2_tree_impostors_only_with_their_switch() {
+    use eo_render::props_lib2::arbor_models::{ARBOR_BASE, ARBOR_MODELS};
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let arbor = eo_props::arbor::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    assert!(!LibExtras::default().tree_impostors, "off by default");
+    let off = LibExtras { ez: Some(&ez), arbor: Some(&arbor), ..Default::default() };
+    let on = LibExtras { tree_impostors: true, ..off };
+    let cook = |x: &LibExtras| PropLibrary::cook_full(&paths.repo_root, &js, lens, x, dome).unwrap();
+    let (lib_off, lib_on) = (cook(&off), cook(&on));
+    let geometry = |l: &PropLibrary| [bytemuck::cast_slice::<_, u8>(&l.vertices).to_vec(), bytemuck::cast_slice(&l.indices).to_vec(), bytemuck::cast_slice(&l.meshes).to_vec(), bytemuck::cast_slice(&l.materials).to_vec()];
+    assert!(geometry(&lib_off) == geometry(&lib_on) && lib_off.layers == lib_on.layers, "the same geometry, materials and maps");
+    assert!(lib_off.models.iter().all(|m| m.cast[2] == 0), "off: no camera end anywhere");
+    let species = lib_off.tree_species.len() as u32;
+    assert!(species > 0);
+    let street = |k: usize| (lib2::TREE_BASE..lib2::TREE_BASE + species).contains(&(k as u32)) || (ARBOR_BASE..ARBOR_BASE + ARBOR_MODELS).contains(&(k as u32));
+    for (k, (a, b)) in lib_off.models.iter().zip(&lib_on.models).enumerate() {
+        if street(k) && a.meshes[0] != eo_render::props_lib::NONE {
+            assert_eq!(b.cast[2], 1, "model {k}: a camera end, at its mid level's end");
+            assert_eq!(b.lod[1], lib2::TREE_MID_END_M);
+            assert_eq!(b.lod, a.lod, "model {k}: its levels and draw distance (its sun casters') as before");
+            assert!(a.meshes == b.meshes && a.center == b.center && a.radius == b.radius && [a.cast[0], a.cast[1], a.cast[3]] == [b.cast[0], b.cast[1], b.cast[3]]);
+        } else {
+            assert_eq!(bytemuck::bytes_of(a), bytemuck::bytes_of(b), "model {k}: as before");
+        }
+    }
+    assert_ne!(PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome));
 }
 
 fn kinds_fade_wires_lights(ctx: &GpuContext, r: Renderer, lib: eo_render::props_lib::PropLibrary) {

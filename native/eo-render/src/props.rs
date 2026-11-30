@@ -174,19 +174,197 @@ fn prop_draw_source() -> String {
 fn prop_shader_validates_each_combination_using_tree_wind_weight() {
     use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_LEAF_SHADE};
     for nature in [0, NATURE_CROWN, NATURE_LEAF_SHADE, NATURE_CROWN | NATURE_LEAF_SHADE] {
-        for aaa_buildings in [0, AAA_DETAIL] {
+        // (`--leaf-palette`) with the detail, the leaves' palette in and out
+        for aaa_buildings in [0, AAA_DETAIL, AAA_DETAIL | crate::look::AAA_LEAF_PALETTE] {
             let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
             let source = crate::look::with_shader_features(features, prop_draw_source);
             wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| {
                 panic!("nature={nature} detail={aaa_buildings}: {}", e.emit_to_string(&source))
             });
+            assert!(source.contains(&format!("const SF_AAA_LEAF_PALETTE: bool = {};", aaa_buildings & crate::look::AAA_LEAF_PALETTE != 0)), "the palette follows its bit");
         }
     }
 }
 
+/// (`--leaf-pbr`) the leaf pipeline's module parses and validates with each nature and detail
+/// combination the colour module is tested with, and the routed cull too.
+#[test]
+fn leaf_pbr_shaders_validate() {
+    use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_FOLIAGE, NATURE_LEAF_SHADE, NATURE_PROP_FAR};
+    let validate = |label: &str, source: &str| {
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+    };
+    for nature in [0, NATURE_FOLIAGE | NATURE_PROP_FAR, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE] {
+        for aaa_buildings in [0, AAA_DETAIL] {
+            let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
+            let source = crate::look::with_shader_features(features, leaf_pbr_source);
+            validate(&format!("leaf pbr nature={nature} detail={aaa_buildings}"), &source);
+            for e in ["prop_fs_leaf_pbr", "prop_fs_leaf_pbr_fade", "prop_fs_leaf_pbr_ids", "prop_fs_leaf_pbr_fade_ids"] {
+                assert!(source.contains(&format!("fn {e}(")), "{e}");
+            }
+        }
+    }
+    let plain = |lp: Option<u32>, ti: bool| format!("{}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), cull_source(lp, ti));
+    validate("cull routed", &plain(Some(700), false));
+    validate("cull", &plain(None, false));
+    validate("cull (tree impostors)", &plain(None, true));
+    validate("cull routed (tree impostors)", &plain(Some(700), true));
+}
+
+/// (the vegetation programme's shader seams) `--leaf-diag`: off, the leaf module is the file's
+/// with the `ld:on+` blocks left out (no `LP_DIAG`); each mode 1-5 parses and validates with the
+/// colour module's feature sets. `--legacy-leaf-hue`: every props module gets one leaf chroma,
+/// the same value either way on the base; the instance transform (props_instance.wgsl) is in
+/// every module that composes the types, once.
+#[test]
+fn the_vegetation_seams_compose_and_validate() {
+    use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_FOLIAGE, NATURE_LEAF_SHADE, NATURE_PROP_FAR};
+    let validate = |label: &str, source: &str| {
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+    };
+    let off = leaf_pbr_source_for(0);
+    assert!(!off.contains("LP_DIAG") && !off.contains("// ld:"), "off: no debug path");
+    assert_eq!(marker_select(include_str!("props_leaf_pbr.wgsl"), "ld", false).lines().filter(|l| l.contains("LP_DIAG")).count(), 0);
+    for nature in [0, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE | NATURE_PROP_FAR] {
+        for aaa_buildings in [0, AAA_DETAIL] {
+            let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
+            for diag in 1..=LEAF_DIAG_MODES {
+                let src = crate::look::with_shader_features(features, || leaf_pbr_source_for(diag));
+                assert!(src.contains(&format!("const LP_DIAG: u32 = {diag}u;")) && !src.contains("// ld:"));
+                validate(&format!("leaf diag {diag} nature={nature} detail={aaa_buildings}"), &src);
+            }
+        }
+    }
+    let (off_llh, on_llh) = (leaf_legacy_wgsl(false), leaf_legacy_wgsl(true));
+    for t in [&off_llh, &on_llh] {
+        assert_eq!(t.matches("const PR_LEAF_CHROMA").count(), 1, "one chroma");
+        assert!(!t.contains("// llh:"));
+    }
+    let value = |t: &str| t.lines().find(|l| l.contains("const PR_LEAF_CHROMA")).unwrap().to_string();
+    assert_eq!(value(&off_llh), value(&on_llh), "the base's --legacy-leaf-hue block holds the same chroma");
+    let types = pr_types_src();
+    for f in ["fn pr_local(", "fn pr_local_dir(", "fn pr_world(", "fn pr_world_leaf(", "const PR_LEAF_CHROMA"] {
+        assert_eq!(types.matches(f).count(), 1, "{f} once in the composed types");
+    }
+    assert!(!include_str!("props_types.wgsl").contains("fn pr_world("), "the instance transform lives in props_instance.wgsl");
+    assert!(include_str!("props_draw.wgsl").contains("fn pr_vs_core(") && include_str!("props_draw.wgsl").contains("return pr_vs_core(pos, normal, uv, color, material, sway, ii);"));
+    assert!(include_str!("props_draw.wgsl").contains("if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {"), "the luminaire glass test leaves the leaves' card ids alone");
+}
+
+/// (`--leaf-pbr` off) the cull's text is the file's with the routing's blocks left out, the
+/// markers dropped and nothing added; the colour module has no leaf pipeline in it.
+#[test]
+fn leaf_pbr_off_leaves_the_shaders_as_they_were() {
+    let off = cull_source(None, false);
+    assert!(!off.contains("PR_LP") && !off.contains("lp:") && !off.contains("pr_lp_view"));
+    let file = marker_select(include_str!("props_cull.wgsl"), "ti", false);
+    let unmarked: String = file.lines().filter(|l| !l.contains("lp:")).map(|l| format!("{l}\n")).collect();
+    // every line of the off text is the file's own, in order (the routed blocks only taken out)
+    let mut it = unmarked.lines();
+    for line in off.lines() {
+        assert!(it.any(|u| u == line), "the off cull has a line the file has not: {line}");
+    }
+    assert!(marker_select("a\nb\n", "lp", false) == "a\nb\n" && marker_select("a\nb\n", "lp", true) == "a\nb\n");
+    assert!(!prop_draw_source().contains("pr_leaf_pbr"), "the props colour module stays as it was");
+    let on = cull_source(Some(9), false);
+    assert!(on.contains("const PR_LP_FIRST: u32 = 9u;"));
+}
+
+// ---- the vegetation programme's switches (eo-app; V0: carried, inert) ----
+//
+// The wave-1 switches that reach the renderer, as bits (`set_veg_bits`, before the props
+// modules are built): each package's code reads its own bit when it lands; in the base every
+// bit but `VEG_LEGACY_LEAF_HUE` changes nothing, and that one selects props_leaf_legacy.wgsl's
+// `llh:on+` block, which holds the base's constant. `--leaf-diag <mode>` (`set_leaf_diag`) is
+// the leaf pipeline's debug path (props_leaf_pbr.wgsl `ld:` blocks), compiled out at 0.
+
+/// (`--leaf-decorrelate`, W1-LEAF) the leaf coverage's threshold seeded per card.
+pub const VEG_LEAF_DECORRELATE: u32 = 1;
+/// (`--leaf-near-casters`, W1-LEAF) the arbor near forms cast in cascade 0.
+pub const VEG_LEAF_NEAR_CASTERS: u32 = 1 << 1;
+/// (`--leaf-shadow-hash`, W1-LEAF) hashed alpha in the leaves' shadow pass.
+pub const VEG_LEAF_SHADOW_HASH: u32 = 1 << 2;
+/// (`--leaf-crown-terms`, W1-LEAF) the crown-scale terms on the crown's normal.
+pub const VEG_LEAF_CROWN_TERMS: u32 = 1 << 3;
+/// (`--legacy-leaf-hue`, W1-HUE) the legacy leaves' chroma (props_leaf_legacy.wgsl `llh:on+`).
+pub const VEG_LEGACY_LEAF_HUE: u32 = 1 << 4;
+/// (`--basin-contact`, W1-TRUNK) the basin's contact ring at the trunk.
+pub const VEG_BASIN_CONTACT: u32 = 1 << 5;
+/// (`--leaf-cards2`, W1-CARDS) the cards v2's layers and leaf materials.
+pub const VEG_LEAF_CARDS2: u32 = 1 << 6;
+/// (`--tree-variety`, W1-VARIETY) the street trees' instance words decoded (the mirror).
+pub const VEG_TREE_VARIETY: u32 = 1 << 7;
+/// Every bit.
+pub const VEG_ALL: u32 = (1 << 8) - 1;
+
+static VEG_BITS: AtomicU32 = AtomicU32::new(0);
+static LEAF_DIAG: AtomicU32 = AtomicU32::new(0);
+/// `--leaf-diag`'s modes (props_leaf_pbr.wgsl): 0 off, 1 no cuticle reflection, 2 no light
+/// through the leaf, 3 diffuse only, 4 a neutral grey leaf, 5 the card's flat colour.
+pub const LEAF_DIAG_MODES: u32 = 5;
+
+/// Set before the props modules are built (eo-app, from the programme's switches).
+pub fn set_veg_bits(bits: u32) {
+    VEG_BITS.store(bits & VEG_ALL, Ordering::Relaxed);
+}
+
+pub fn veg_bits() -> u32 {
+    VEG_BITS.load(Ordering::Relaxed)
+}
+
+/// (`--leaf-diag <mode>`) Set before the props modules are built; a mode past
+/// `LEAF_DIAG_MODES` is off.
+pub fn set_leaf_diag(mode: u32) {
+    LEAF_DIAG.store(if mode <= LEAF_DIAG_MODES { mode } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn leaf_diag() -> u32 {
+    LEAF_DIAG.load(Ordering::Relaxed)
+}
+
+/// props_leaf_legacy.wgsl with its `llh:` block for `--legacy-leaf-hue` (`on`).
+pub(crate) fn leaf_legacy_wgsl(on: bool) -> String {
+    marker_select(include_str!("props_leaf_legacy.wgsl"), "llh", on)
+}
+
+/// (`--tree-impostors` off) the cull's text is the file's with the `ti:` blocks' on halves left
+/// out and their markers dropped: the cull as it was before the switch; on, the camera end is read.
+#[test]
+fn tree_impostors_off_leaves_the_cull_as_it_was() {
+    for lp in [None, Some(9)] {
+        let off = cull_source(lp, false);
+        assert!(!off.contains("ti:") && !off.contains("casts.z"), "no camera end without the switch");
+        let on = cull_source(lp, true);
+        assert!(!on.contains("ti:") && on.contains("m.casts.z == 0u || dl < m.lod.y") && on.contains("let end = select(m.lod.w, min(m.lod.y, m.lod.w), m.casts.z != 0u);"));
+        // the off text: the file's lines in order, each `ti:` block's off half kept
+        let file = include_str!("props_cull.wgsl");
+        let mut keep = true;
+        let mut lines = vec![];
+        for l in file.lines() {
+            match l.trim() {
+                "// ti:off+" => keep = true,
+                "// ti:on+" => keep = false,
+                "// ti:end" => keep = true,
+                _ if keep => lines.push(l),
+                _ => {}
+            }
+        }
+        let expect = marker_select(&(lines.join("\n") + "\n"), "lp", lp.is_some());
+        assert!(off.ends_with(&expect), "the off cull is the file's off text (after the leaf routing's header)");
+    }
+}
+
 /// props_types.wgsl with the vegetation's range and thinning ahead of it
-/// (`props_lib2::vegetation_models::thin_wgsl`): every shader that composes
-/// props_types.wgsl takes it from here (light_shadow.rs's props variant too).
+/// (`props_lib2::vegetation_models::thin_wgsl`), the instance transform after it
+/// (props_instance.wgsl) and the legacy leaves' chroma (props_leaf_legacy.wgsl,
+/// `--legacy-leaf-hue`'s block): every shader that composes props_types.wgsl
+/// takes it from here (light_shadow.rs's props variant too).
 pub(crate) fn pr_types_src() -> String {
     let boats = crate::props_lib2::BOAT_BASE..crate::props_lib2::SIGN_MODEL_BASE;
     format!(
@@ -198,8 +376,8 @@ pub(crate) fn pr_types_src() -> String {
         crate::props_lib2::YARD_FENCE,
         crate::props_lib2::YARD_ITEM_BASE,
         crate::props_lib2::YARD_BACK_BASE + crate::props_lib2::yard_backs::COUNT,
-        include_str!("props_types.wgsl")
-    )
+        crate::props_lib2::ground_plant_models::types_wgsl(&format!("{}\n{}", include_str!("props_types.wgsl"), include_str!("props_instance.wgsl")))
+    ) + &leaf_legacy_wgsl(veg_bits() & VEG_LEGACY_LEAF_HUE != 0)
 }
 
 // ---- (`--signal-light`, eo-app `--no-signal-light`) the signal lenses as lights ----
@@ -534,6 +712,58 @@ pub(crate) fn signal_light_select(src: &str) -> String {
     out
 }
 
+/// `// <tag>:on+` blocks kept when `on`, `// <tag>:off+` blocks when not, the markers dropped
+/// (`signal_light_select`'s rule for any tag).
+pub(crate) fn marker_select(src: &str, tag: &str, on: bool) -> String {
+    let (on_m, off_m, end_m) = (format!("// {tag}:on+"), format!("// {tag}:off+"), format!("// {tag}:end"));
+    let mut keep = true;
+    let mut out = String::with_capacity(src.len());
+    for line in src.lines() {
+        let l = line.trim();
+        if l == on_m {
+            keep = on;
+        } else if l == off_m {
+            keep = !on;
+        } else if l == end_m {
+            keep = true;
+        } else if keep {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// (`--leaf-pbr`) props_cull.wgsl with the leaf pipeline's routing (the `lp:` blocks) when
+/// meshes from `lp_first` route their camera views' alpha-tested parts to it; without, the cull as
+/// before (its text byte for byte).
+///
+/// (`--tree-impostors`, `ti`) a model's camera end (its `cast[2]`: at its mid level's end,
+/// props_lib2.rs `TREE_MID_END_M`) read only when on (the `ti:` blocks); off, the cull as before.
+pub(crate) fn cull_source(lp_first: Option<u32>, ti: bool) -> String {
+    let body = marker_select(&marker_select(include_str!("props_cull.wgsl"), "ti", ti), "lp", lp_first.is_some());
+    match lp_first {
+        Some(first) => format!(
+            "// generated by props.rs cull_source (`--leaf-pbr`): meshes from PR_LP_FIRST draw their alpha-tested part in the leaf pipeline\nconst PR_LP_FIRST: u32 = {first}u;\nfn pr_lp_view(v: u32) -> bool {{ return v == 0u || v >= 4u; }}\n{body}"
+        ),
+        None => body,
+    }
+}
+
+/// (`--leaf-pbr`) The leaf pipeline's module: props_draw.wgsl (as `prop_draw_source` composes it)
+/// with props_leaf_pbr.wgsl's entry points appended, its `ld:` blocks for `--leaf-diag`'s mode
+/// (off: the `ld:off+` blocks, as before).
+pub(crate) fn leaf_pbr_source() -> String {
+    leaf_pbr_source_for(leaf_diag())
+}
+
+pub(crate) fn leaf_pbr_source_for(diag: u32) -> String {
+    let leaf = marker_select(include_str!("props_leaf_pbr.wgsl"), "ld", diag != 0);
+    let leaf = if diag != 0 { format!("// generated by props.rs leaf_pbr_source (`--leaf-diag {diag}`)\nconst LP_DIAG: u32 = {diag}u;\n{leaf}") } else { leaf };
+    let draw = format!("{}\n{}", crate::props_yards::draw_wgsl(), leaf);
+    format!("{}\n{}\n{}", crate::look::props_city_base_source(), pr_types_src(), signal_light_select(&crate::look::sf_select(&draw)))
+}
+
 /// (`--signal-light`) The occlusion pass's constants (look.rs `ao_shader_source`): the marked
 /// pixels' alpha and whether to look for it (off, the pass is as before).
 pub fn signal_light_ao_wgsl() -> String {
@@ -627,6 +857,14 @@ impl Default for WireLook {
     }
 }
 
+/// (`--leaf-pbr`) the leaf pipeline (props_leaf_pbr.wgsl) and the mesh from which the camera
+/// views' alpha-tested parts are routed to it (props_cull.wgsl `lp:`, `cull_source`).
+struct LeafPbr {
+    first: u32,
+    cut: wgpu::RenderPipeline,
+    cut_fade: wgpu::RenderPipeline,
+}
+
 pub struct PropsGpu {
     enabled: AtomicBool,
     active: AtomicBool,
@@ -673,6 +911,8 @@ pub struct PropsGpu {
     cutout_fade: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     shadow_cut: wgpu::RenderPipeline,
+    /// (`--leaf-pbr`) the arbor leaves' pipelines and the first routed mesh; None without.
+    leaf_pbr: Option<LeafPbr>,
     // wires.
     wires: wgpu::Buffer,
     wire_args: wgpu::Buffer,
@@ -697,7 +937,7 @@ pub struct PropsGpu {
     pub bytes: u64,
 }
 
-fn texture_array(d: &wgpu::Device, q: &wgpu::Queue, label: &str, format: wgpu::TextureFormat, res: u32, layers: &[&[u8]], keep_alpha_coverage: Option<(usize, f32)>) -> (wgpu::Texture, u64) {
+fn texture_array(d: &wgpu::Device, q: &wgpu::Queue, label: &str, format: wgpu::TextureFormat, res: u32, layers: &[&[u8]], keep_alpha_coverage: Option<(&[usize], f32)>) -> (wgpu::Texture, u64) {
     let mips = res.ilog2() + 1;
     let n = layers.len().max(1) as u32;
     let t = d.create_texture(&wgpu::TextureDescriptor {
@@ -715,8 +955,8 @@ fn texture_array(d: &wgpu::Device, q: &wgpu::Queue, label: &str, format: wgpu::T
         let mut chain = crate::authored::mip_chain(data, res as usize, srgb);
         // alpha-tested foliage keeps its mip 0 coverage at every mip
         // (else the crowns thin out with distance as the alpha averages down).
-        if let Some((l, test)) = keep_alpha_coverage {
-            if l == layer {
+        if let Some((ls, test)) = keep_alpha_coverage {
+            if ls.contains(&layer) {
                 preserve_coverage(&mut chain, res as usize, test);
             }
         }
@@ -808,9 +1048,16 @@ impl DrawParts {
 }
 
 /// The most meshes a props library may hold: props_cull.wgsl `PR_MESH_MAX` (the offsets
-/// pass keeps each view's per-mesh counts in one workgroup array of PR_VIEWS x this: 24 KB,
-/// over WebGPU's 16 KB floor but under the 32 KB Apple's GPUs give; checked at build).
-pub const PROP_MESH_MAX: u32 = 1024;
+/// pass keeps each view's per-mesh counts in one workgroup array of PR_VIEWS x this:
+/// `PROP_CULL_WG_BYTES`, 30,792 bytes, over WebGPU's 16 KB floor but under the 32 KB Apple's
+/// GPUs give; checked at build). The play look's library holds 1173 (eo-render
+/// tests/props_mesh_budget.rs); past 1362 the offsets pass must be split per view.
+pub const PROP_MESH_MAX: u32 = 1280;
+/// The offsets pass's workgroup memory (bytes): props_cull.wgsl `pr_wg` (PR_VIEWS x
+/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS) and `pr_wg_tail` (PR_VIEWS x 2), u32 each.
+pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12) * 4;
+/// The workgroup memory Apple's GPUs give a compute pass (bytes): the cull's ceiling.
+pub const PROP_CULL_WG_CEILING: u32 = 32 * 1024;
 
 impl PropsGpu {
     /// Build on any thread (pipelines, buffers, texture mips): `init` from `Renderer::props_init`.
@@ -822,7 +1069,7 @@ impl PropsGpu {
         if mesh_count == 0 || mesh_count > PROP_MESH_MAX {
             return Err(anyhow!("props library has {mesh_count} meshes (1..={PROP_MESH_MAX} supported)"));
         }
-        let wg_bytes = (6 * PROP_MESH_MAX + 6 + 12) * 4; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
+        let wg_bytes = PROP_CULL_WG_BYTES; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
         if d.limits().max_compute_workgroup_storage_size < wg_bytes {
             return Err(anyhow!("the props cull needs {wg_bytes} bytes of compute workgroup storage (props_cull.wgsl `offsets`); the device gives {}", d.limits().max_compute_workgroup_storage_size));
         }
@@ -866,7 +1113,9 @@ impl PropsGpu {
         let alb: Vec<&[u8]> = lib.layers.iter().map(|l| l[0].as_slice()).collect();
         let nor: Vec<&[u8]> = lib.layers.iter().map(|l| l[1].as_slice()).collect();
         let orm: Vec<&[u8]> = lib.layers.iter().map(|l| l[2].as_slice()).collect();
-        let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, None);
+        // (`--arbor`) the arbor leaf cards' layers keep their coverage at every mip, as the vegetation atlas
+        let arbor_layers: Vec<usize> = lib.arbor.as_ref().map(|a| a.layers.iter().map(|&l| l as usize).collect()).unwrap_or_default();
+        let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, (!arbor_layers.is_empty()).then_some((arbor_layers.as_slice(), lib.alpha_test)));
         let (t_nor, b1) = texture_array(d, q, "prop-normal", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &nor, None);
         let (t_orm, b2) = texture_array(d, q, "prop-orm", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &orm, None);
         // the big array (vegetation atlas with coverage-preserving mips, sign faces, printed faces).
@@ -874,7 +1123,7 @@ impl PropsGpu {
         let fallback = crate::props_lib::flat_layer([255; 4], 4);
         let big_ok = !big.is_empty() && big.iter().all(|l| l.len() == (crate::props_lib::BIG_RES as usize).pow(2) * 4);
         let (t_big, b3) = if big_ok {
-            texture_array(d, q, "prop-big", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::BIG_RES, &big, Some((0, lib.alpha_test)))
+            texture_array(d, q, "prop-big", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::BIG_RES, &big, Some((&[0], lib.alpha_test)))
         } else {
             texture_array(d, q, "prop-big", wgpu::TextureFormat::Rgba8UnormSrgb, 4, &[&fallback, &fallback, &fallback], None)
         };
@@ -945,12 +1194,16 @@ impl PropsGpu {
         };
         let cull_bg_s = cull_bg(&params_s, "prop-cull-bg-pre");
         let cull_bg_c = cull_bg(&params_c, "prop-cull-bg-camera");
-        let plain_src = format!("{}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), include_str!("props_cull.wgsl"));
+        // (`--leaf-pbr`) the arbor meshes' alpha-tested parts routed to the leaf pipeline
+        let lp_first = lib.arbor.as_ref().filter(|_| lib.leaf_pbr).map(|a| a.first_mesh).filter(|&f| f < mesh_count);
+        // (`--tree-impostors`) the street trees' camera end, where their models carry one
+        let ti = lib.models.iter().any(|m| m.cast[2] != 0);
+        let plain_src = format!("{}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), cull_source(lp_first, ti));
         let hzb_tail = format!(
             "struct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, pr.view_proj, hzb_info.screen.xy); }}\n",
             crate::occlusion::OCCLUSION_WGSL
         );
-        let hzb_src = format!("{}\n{}\n{hzb_tail}", pr_types_src(), include_str!("props_cull.wgsl"));
+        let hzb_src = format!("{}\n{}\n{hzb_tail}", pr_types_src(), cull_source(lp_first, ti));
         let plain_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_cull.wgsl"), source: wgpu::ShaderSource::Wgsl(plain_src.into()) });
         let hzb_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_cull.wgsl (hzb)"), source: wgpu::ShaderSource::Wgsl(hzb_src.into()) });
         let lay_s = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("prop-cull-layout"), bind_group_layouts: &[Some(&cull_bgl)], immediate_size: 0 });
@@ -1071,7 +1324,7 @@ impl PropsGpu {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 28, shader_location: 5 }, // wind weight
         ];
         let stride = std::mem::size_of::<crate::props_lib::PropVertex>() as u64;
-        let make = |label: &str, fs_entry: &str| {
+        let make_in = |module: &wgpu::ShaderModule, label: &str, fs_entry: &str| {
             let color = wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
             let ids = wgpu::ColorTargetState { format: IDS_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
             let targets_ids = [Some(color.clone()), Some(ids)];
@@ -1081,7 +1334,7 @@ impl PropsGpu {
                 label: Some(label),
                 layout: Some(&draw_layout),
                 vertex: wgpu::VertexState {
-                    module: &draw_mod,
+                    module,
                     entry_point: Some("prop_vs"),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
@@ -1096,7 +1349,7 @@ impl PropsGpu {
                 }),
                 multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
-                    module: &draw_mod,
+                    module,
                     entry_point: Some(&entry_name),
                     compilation_options: Default::default(),
                     targets: if debug_ids { &targets_ids } else { &targets },
@@ -1105,10 +1358,16 @@ impl PropsGpu {
                 cache: None,
             })
         };
+        let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry);
         let opaque = make("prop-opaque", "prop_fs");
         let cutout = make("prop-cutout", "prop_fs_cut");
         let opaque_fade = make("prop-opaque-fade", "prop_fs_fade");
         let cutout_fade = make("prop-cutout-fade", "prop_fs_cut_fade");
+        // (`--leaf-pbr`) the leaf pipeline and its fade pair, in a module of their own
+        let leaf_pbr = lp_first.map(|first| {
+            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(leaf_pbr_source().into()) });
+            LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") }
+        });
 
         // Sun casters.
         let view_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1263,6 +1522,7 @@ impl PropsGpu {
             cutout_fade,
             shadow,
             shadow_cut,
+            leaf_pbr,
             wires,
             wire_args,
             wire_cull_s,
@@ -1562,13 +1822,31 @@ impl PropsGpu {
     /// else bounded by the count emulation (Metal).
     fn draw_list(&self, pass: &mut wgpu::RenderPass<'_>, list: u64) {
         let m = self.mesh_count as u64;
+        // (`--leaf-pbr`) a camera view's alpha-tested list ends where the routed meshes' slots begin
+        let max = match &self.leaf_pbr {
+            Some(lp) if Self::lp_list(list) => lp.first,
+            _ => self.mesh_count,
+        };
         if let Some(c) = self.counted.get() {
-            crate::counted::draw_indexed(pass, Some(c), list as usize, &self.cmds, list * m * DRAW_ARGS_BYTES, &self.list_counts, list * 4, self.mesh_count);
+            crate::counted::draw_indexed(pass, Some(c), list as usize, &self.cmds, list * m * DRAW_ARGS_BYTES, &self.list_counts, list * 4, max);
         } else if self.indirect_count {
-            pass.multi_draw_indexed_indirect_count(&self.cmds, list * m * DRAW_ARGS_BYTES, &self.list_counts, list * 4, self.mesh_count);
+            pass.multi_draw_indexed_indirect_count(&self.cmds, list * m * DRAW_ARGS_BYTES, &self.list_counts, list * 4, max);
         } else {
-            pass.multi_draw_indexed_indirect(&self.cmds, list * m * DRAW_ARGS_BYTES, self.mesh_count);
+            pass.multi_draw_indexed_indirect(&self.cmds, list * m * DRAW_ARGS_BYTES, max);
         }
+    }
+
+    /// (`--leaf-pbr`) The lists the cull routes (props_cull.wgsl `pr_lp_view`): the alpha-tested
+    /// parts of the camera (list 1) and of its cross-fade pair (9, 11).
+    fn lp_list(list: u64) -> bool {
+        list % 2 == 1 && matches!(list / 2, 0 | 4 | 5)
+    }
+
+    /// (`--leaf-pbr`) The routed meshes' commands of list `list` (one slot a mesh, past the
+    /// compacted list's), in the pipeline bound.
+    fn draw_routed(&self, pass: &mut wgpu::RenderPass<'_>, lp: &LeafPbr, list: u64) {
+        let m = self.mesh_count as u64;
+        pass.multi_draw_indexed_indirect(&self.cmds, (list * m + lp.first as u64) * DRAW_ARGS_BYTES, self.mesh_count - lp.first);
     }
 
     /// Inside the occlusion compute pass, after the pyramid: the camera view
@@ -1617,6 +1895,14 @@ impl PropsGpu {
         pass.set_pipeline(&self.cutout_fade);
         self.draw_list(pass, 9);
         self.draw_list(pass, 11);
+        // (`--leaf-pbr`) the arbor leaves in the leaf pipeline
+        if let Some(lp) = &self.leaf_pbr {
+            pass.set_pipeline(&lp.cut);
+            self.draw_routed(pass, lp, 1);
+            pass.set_pipeline(&lp.cut_fade);
+            self.draw_routed(pass, lp, 9);
+            self.draw_routed(pass, lp, 11);
+        }
     }
 
     /// whether the wire pass will draw this frame (the city pass keeps its depth for it).
@@ -1715,6 +2001,22 @@ mod wind_tests {
         assert!(cull.contains(&format!("const PR_MESH_MAX: u32 = {PROP_MESH_MAX}u;")));
         assert!(include_str!("props_types.wgsl").contains("const PR_VIEWS: u32 = 6u;"));
         assert!(cull.contains(&format!("var<workgroup> pr_wg: array<u32, {}>;", 6 * PROP_MESH_MAX)));
+    }
+
+    #[test]
+    fn the_cull_workgroup_memory_stays_under_32_kb() {
+        // every workgroup array of props_cull.wgsl (u32 elements), as the shader declares them
+        let cull = include_str!("props_cull.wgsl");
+        let words: u32 = cull
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("var<workgroup> "))
+            .map(|l| {
+                let n = l.split("array<u32, ").nth(1).and_then(|r| r.split('>').next()).unwrap_or_else(|| panic!("props_cull.wgsl: a workgroup variable that is not a u32 array: {l}"));
+                n.trim().parse::<u32>().unwrap_or_else(|e| panic!("props_cull.wgsl: {l}: {e}"))
+            })
+            .sum();
+        assert_eq!(words * 4, PROP_CULL_WG_BYTES, "PROP_CULL_WG_BYTES is the shader's workgroup memory");
+        assert!(PROP_CULL_WG_BYTES <= PROP_CULL_WG_CEILING, "the offsets pass needs {PROP_CULL_WG_BYTES} bytes of workgroup memory, over {PROP_CULL_WG_CEILING}: split it per view");
     }
 
     #[test]

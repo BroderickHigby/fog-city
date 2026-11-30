@@ -138,12 +138,49 @@ pub struct Kind {
     pub face: [f64; 3],
     /// The diffuse map's mean, linear RGB.
     pub mean_albedo: [f32; 3],
-    /// RGBA8 maps, `tex_res` square: diffuse (sRGB bytes), normal, ARM.
-    pub textures: [Vec<u8>; 3],
+    /// The maps from the load until the renderer takes them (`take_maps`):
+    /// ~50 MB a scan, not kept once the GPU has them.
+    maps: Mutex<Option<Maps>>,
+    /// The scan's map files (diffuse, normal, ARM), decoded again for a later taker.
+    map_files: [std::path::PathBuf; 3],
     pub tex_res: u32,
 }
 
+/// A scan's RGBA8 maps, `tex_res` square: diffuse (sRGB bytes), normal, ARM.
+pub type Maps = [Vec<u8>; 3];
+
+/// Decode a scan's three maps (RGBA8, opaque): their size and the maps.
+fn decode_maps(files: &[std::path::PathBuf; 3]) -> anyhow::Result<(u32, Maps)> {
+    use eo_farshore::survey::scan;
+    let decode = |path: &std::path::Path| -> anyhow::Result<(u32, Vec<u8>)> {
+        let (w, h, rgb) = scan::decode_jpeg(path)?;
+        anyhow::ensure!(w == h && w.is_power_of_two(), "{}: {w} x {h}", path.display());
+        let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
+        for px in rgb.chunks_exact(3) {
+            out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+        Ok((w, out))
+    };
+    let (res, diffuse) = decode(&files[0])?;
+    let (r1, normal) = decode(&files[1])?;
+    let (r2, arm) = decode(&files[2])?;
+    anyhow::ensure!(res == r1 && res == r2, "{}: maps of different sizes", files[0].display());
+    Ok((res, [diffuse, normal, arm]))
+}
+
 impl Kind {
+    /// The maps, handed over: the library forgets its copy, so they are freed
+    /// once the taker (the renderer's upload) is done with them; a later call
+    /// decodes the scan's files again (the same bytes).
+    pub fn take_maps(&self) -> anyhow::Result<Maps> {
+        if let Some(m) = self.maps.lock().unwrap().take() {
+            return Ok(m);
+        }
+        let (res, maps) = decode_maps(&self.map_files)?;
+        anyhow::ensure!(res == self.tex_res, "{}: maps now {res} square, loaded at {}", self.name, self.tex_res);
+        Ok(maps)
+    }
+
     /// The bounding sphere (centre, radius) in the scan's frame.
     pub fn sphere(&self) -> ([f32; 3], f32) {
         let c = [0, 1, 2].map(|k| 0.5 * (self.min[k] + self.max[k]));
@@ -291,19 +328,9 @@ fn load_kind(root: &eo_farshore::survey::Root, kind: u8, name: &'static str, cac
     let mut face = [-up * b[0], 1.0 - up * b[1], -up * b[2]];
     let fl = (face[0] * face[0] + face[1] * face[1] + face[2] * face[2]).sqrt();
     face = if role == Role::Face && fl > 0.2 { face.map(|v| v / fl) } else { [0.0, 0.0, 1.0] };
-    let decode = |path: &std::path::Path| -> anyhow::Result<(u32, Vec<u8>)> {
-        let (w, h, rgb) = scan::decode_jpeg(path)?;
-        anyhow::ensure!(w == h && w.is_power_of_two(), "{}: {w} x {h}", path.display());
-        let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
-        for px in rgb.chunks_exact(3) {
-            out.extend_from_slice(&[px[0], px[1], px[2], 255]);
-        }
-        Ok((w, out))
-    };
-    let (res, diffuse) = decode(&s.textures.diffuse)?;
-    let (r1, normal) = decode(&s.textures.normal)?;
-    let (r2, arm) = decode(&s.textures.arm)?;
-    anyhow::ensure!(res == r1 && res == r2, "{name}: maps of different sizes");
+    let map_files = [s.textures.diffuse.clone(), s.textures.normal.clone(), s.textures.arm.clone()];
+    let (res, maps) = decode_maps(&map_files).map_err(|e| e.context(name))?;
+    let diffuse = &maps[0];
     let lin = |c: u8| {
         let v = c as f64 / 255.0;
         if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
@@ -329,7 +356,8 @@ fn load_kind(root: &eo_farshore::survey::Root, kind: u8, name: &'static str, cac
         bed_point,
         face,
         mean_albedo: mean.map(|v| (v / n) as f32),
-        textures: [diffuse, normal, arm],
+        maps: Mutex::new(Some(maps)),
+        map_files,
         tex_res: res,
     })
 }
@@ -628,5 +656,23 @@ mod tests {
                 Role::Boulder => assert!(k.rim.is_none()),
             }
         }
+    }
+
+    /// With the survey root: the maps are handed over once (the library
+    /// forgets them) and a later taker decodes the same bytes again.
+    #[test]
+    fn maps_are_handed_over_and_read_again_the_same() {
+        if eo_farshore::survey::Root::discover().is_none() || !switches().scan {
+            eprintln!("scanned rock library: skipped, no survey root");
+            return;
+        }
+        let lib = library().expect("the library loads");
+        let k = &lib.kinds[BOULDER as usize];
+        let first = k.take_maps().expect("the loaded maps");
+        assert!(k.maps.lock().unwrap().is_none(), "the library forgot its copy");
+        let again = k.take_maps().expect("the maps decoded again");
+        let side = (k.tex_res * k.tex_res * 4) as usize;
+        assert!(first.iter().all(|m| m.len() == side));
+        assert!(first == again, "the maps read again differ");
     }
 }

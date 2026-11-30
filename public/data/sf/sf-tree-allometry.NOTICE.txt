@@ -8,11 +8,15 @@ Retrieved: 2026-11-26T21:19:55Z from https://www.fs.usda.gov/rds/archive/product
 Archive SHA-256: c0c888e2531ca58b673b7c18a30a01cbd33e90bd8b041fb3483e394bd8664faf (as the archive's catalogue page states)
   Data/TS1_Regional_information.csv SHA-256 4a57afd4703eb30d1f44bf974b2dc77cd8afd5dc09960524aa7661cf513aba47
   Data/TS2_Regional_species_and_counts.csv SHA-256 5e47dca7d3ebd9d8a84c7b314d814c24af9dba12ed79ab4bfd154a0d0fbffc04
+  Data/TS3_Raw_tree_data.csv SHA-256 ec5e01dc60fa826f18ca3b3f30aa79bf6e3481f038f30f1dc55cdab095efc663
   Data/TS6_Growth_coefficients.csv SHA-256 85829e053d29a1ecdc272f7153d9309983a32c1cac3bc51accd022df28806b76
 Produced by:   scripts/world-data/build-sf-tree-sizes.py
-Output sha256: 6d76e67f4f8db51e9aaf1bb65d63a8ddcbb73cf0cfcd966fe2f9a84168b58a85 (sf-tree-allometry.json)
+Output sha256: 0d349c457acda96ce75b3f79d9b6f23970003f36d62434e732b19d461795a0fa (sf-tree-allometry.json)
 
 Equations kept: 95 (the records the list's species match, and the NoCalC broadleaf species for the median).
+Young trees (--young-trees only): the placeholder DBH 3.0 in is on 36375 trees (18496 with a planting date); the rule and its sources are the file's `young`.
+Overrides (--allometry-fix only): 5: Corymbia ficifolia (1 list names) sized as SoCalC/Eucalyptus ficifolia; Tristaniopsis laurina (3 list names) sized as NoCalC/Pittosporum undulatum; Cupressus macrocarpa (1 list names) sized as NoCalC/Pinus radiata; Eucalyptus polyanthemos (1 list names) sized as NoCalC/Eucalyptus globulus; Prunus serrulata (7 list names) sized as PacfNW/Prunus serrulata.
+  Their sources (SelecTree, UF/IFAS, NC State Extension) are cited per field in the file; only their published sizes are used.
 Rule: A list species is sized with the database record of the same species in NoCalC (Berkeley, CA: San Francisco's region), else the same species in the nearest other region (order: regionOrder), else the genus (its most-measured species) in that order, else for a Myrtaceae genus Melaleuca quinquenervia (SoCalC), for a conifer genus Pinus radiata (NoCalC), else the median over the NoCalC broadleaf species (broadleaf); palms and palm-like monocots are not sized.
 List species by match: broadleaf-median 180, conifer 17, family-myrtaceae 19, genus 221, no-name 3, palm 32, species 186
 Trees by match: broadleaf-median 19501, conifer 2211, family-myrtaceae 11872, genus 22005, no-name 1270, palm 4712, species 75024

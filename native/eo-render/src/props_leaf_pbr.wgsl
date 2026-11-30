@@ -1,0 +1,274 @@
+
+// ---- (`--leaf-pbr`) the arbor trees' leaves in their own pipeline ----
+// Appended to props_draw.wgsl in a module of its own (props.rs builds it only
+// with the switch): the props colour shader stands at the edge of what Apple's
+// compiler takes, so this leaf model is a separate entry point, not a branch of
+// `pr_shade`. The cull sends only the arbor meshes' alpha-tested parts here
+// (props_cull.wgsl `lp:`), so every fragment is an arbor leaf card on its
+// species' kit layer (props_lib2/arbor_models.rs): albedo and alpha, the card-frame
+// normal map with the leaves' occlusion of one another in its alpha, the orm map
+// (R the lower face's share, G roughness, A thickness, 1 = 0.6 mm).
+//
+// A card has two sides. Its front (counter-clockwise: the side its spray was
+// baked from) shows each leaf's face as the bake saw it; from behind, each texel
+// shows the other face: a leaf's upper face is seen from below as its lower face
+// (paler; white-felted on the Christmas tree, rust-felted on the magnolia), its
+// albedo the baked one times the species' lower-over-upper ratio, its roughness
+// the lower face's (`emissive.rgb`, `emissive.w`); a leaf baked turned over the
+// other way round. The upper faces keep the bake's roughness: a waxy cuticle,
+// 0.3-0.45 on the glossy evergreens, widened where a pixel spans many leaves
+// (Toksvig, as the props' wet leaves) so a crown does not sparkle. No hashed
+// palette: the colour is the card's (the species' cited leaf reflectance) times
+// the tree's tint. The crown's light baked at the card (its vertex colour's
+// tone, 0.4 deep in the crown to 1 on its shell) is the share of the sky and the
+// ground a leaf inside the crown still sees: it occludes the ambient light, the
+// sky's reflection in the cuticle and the sky through the leaf, not the sun,
+// which the cascades shadow leaf by leaf (as an albedo it dimmed the sunlit
+// leaves and left the inner ones' cuticles mirroring the open sky, a grey-blue
+// sheen over the crown).
+//
+// Light through a leaf: of the light on its far face (the sun when it is behind
+// the leaf, shadowed there and thinned by the clouds, a share of it forward
+// scattered; the sky and ground on that side, occluded as the near side is), the
+// leaf passes its upper face's albedo (its mesophyll's colour, whichever face the
+// eye sees: transmittance is the same both ways; the pale, felted lower faces
+// made the light through a crown seen from below grey-blue) times LOPEX93's band
+// ratios of transmittance to
+// reflectance (the props' `--leaf-shade` values), times the species'
+// transmission (`rough_flatten`: a thin mesophytic leaf 1, the leathery
+// evergreens less, their blade's thickness in it) and falling with the texel's
+// thickness only past the species' blade (`thin_absorption`, mm: the midribs and
+// veins; counting the blade twice left a leathery crown's light through its
+// leaves at a third of a real one's). Carried on the emission, which
+// look_light adds before its fog (at the practicals' gain, divided out here as
+// the props' leaves do).
+
+const LP_T_OVER_R: vec3<f32> = vec3<f32>(0.8, 0.95, 0.35);
+const LP_FWD_G: f32 = 0.5;
+const LP_FWD_SHARE: f32 = 0.3;
+// transmission falls by e per this much thickness past the species' blade (mm)
+const LP_T_MM: f32 = 0.5;
+// a card seen edge-on: |face . eye| under x is gone, from x to y it fades in (dithered)
+const LP_EDGE_FACE: vec2<f32> = vec2<f32>(0.08, 0.42);
+// the leaves' alpha from a level this much finer than the pixel's footprint (one mip: a thin
+// leaf keeps its coverage at a distance, as the props' vegetation cards do)
+const LP_ALPHA_K: f32 = 0.5;
+// an instance's tint jitter at its word's full -1..1
+const LP_TINT: f32 = 0.06;
+// The sun inside the crown (with `--crown-light`, through look_light's `lk_leaf_sun`): Monsi and
+// Saeki's e^-(k LAI), k 0.5 for leaves facing every way over a street crown's leaf area index of
+// about 3, the share of it over the card from the crown tone (1 on the shell, 0.4 deep inside:
+// mesh.rs `emit_cards`). The cascades cast the crown's own shadow, but through the cards' holes
+// at their texel size, so a crown's inner leaves stood nearly as bright as its sunlit shell.
+const LP_CROWN_KL: f32 = 1.5;
+// the orm map's thickness at 1 (mm)
+const LP_THICK_FULL_MM: f32 = 0.6;
+// the least n.v a seen leaf's shading normal keeps (props_draw.wgsl PR_LEAF_NV_MIN)
+const LP_NV_MIN: f32 = 0.28;
+// the normals' spread a pixel covering many leaves adds to the lobe (alpha^2), and the footprint
+// (m) over which it comes in
+const LP_TOKSVIG: f32 = 0.06;
+// ld:on+
+// (`--leaf-diag <mode>`, a debug path; props.rs `leaf_pbr_source` keeps these blocks and declares
+// `LP_DIAG` only with it, so off the module is as before) each mode takes one term out of the
+// leaf, so the light, the camera and the leaf's own colour can be measured apart on the same code:
+// 1 no cuticle reflection (the same light on a black leaf, its reflection, taken out), 2 no light
+// through the leaf, 3 diffuse only (1 and 2), 4 a neutral grey leaf (albedo LP_DIAG_GREY, its
+// light through the same grey), 5 the card's flat colour (its layer's mean, the top mip, times
+// the tree's tint) in place of the leaves' texels.
+const LP_DIAG_GREY: f32 = 0.08;
+// ld:end
+
+// Light through a leaf toward the eye (radiance before the fog): `t` its transmittance, `n` the
+// face the eye sees, `sh` the key light's shadow on the far face, `ao` the occlusion there.
+fn pr_lp_through(t: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, sh: f32, ao: f32) -> vec3<f32> {
+    let b = -n;
+    let l = look.key_dir.xyz;
+    var e = vec3<f32>(0.0);
+    let bl = dot(b, l);
+    if (bl > 0.0) {
+        let g = LP_FWD_G;
+        let cs = dot(-v, l);
+        let hg = (1.0 - g * g) / (4.0 * LK_PI * pow(max(1.0 + g * g - 2.0 * g * cs, 1e-4), 1.5));
+        let phase = (1.0 - LP_FWD_SHARE) / LK_PI + LP_FWD_SHARE * hg;
+        e = look.key.xyz * bl * sh * sky_cloud_transmittance(world) * phase * LK_PI;
+    }
+    let env_i = look.ambient.w * look.env_class.x;
+    var irr = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, b.y * 0.5 + 0.5) + look.ambient.xyz + lk_sh(b) * env_i;
+    if (amb_on()) {
+        irr = amb_irradiance(amb_sample(world, b), b, lk_sh(b) * env_i);
+    }
+    return t * (e + irr * ao) / LK_PI;
+}
+
+fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
+// sf:PROP_FAR+
+    lk_far_vertex = in.far_sun; // (`--prop-far-shadow`)
+// sf:end
+    var m = materials[in.material];
+    let duvx = dpdx(in.uv);
+    let duvy = dpdy(in.uv);
+    let dpx = dpdx(in.world);
+    let dpy = dpdy(in.world);
+    let tex = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy);
+    // The leaves' outline, anti-aliased: the alpha one mip finer than the footprint, its contour
+    // (the props' alpha test) spread over one pixel as coverage, dithered with the moving
+    // interleaved-gradient noise (`pr_dither`, as `--temporal-lod-fade`) so the temporal resolve
+    // blends the edge (a hard test cut the leaves into stair-stepped texel squares). A card
+    // turning edge-on fades out the same way as its own face turns from LP_EDGE_FACE.y to .x of
+    // the eye (seen edge-on, a card's sprays smear into streaks; a raised test left only its
+    // densest texels, as blocks).
+    let a = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx * LP_ALPHA_K, duvy * LP_ALPHA_K).a;
+    let face = abs(dot(normalize(cross(dpx, dpy)), normalize(frame.cam_pos.xyz - in.world)));
+    let cov = clamp((a - pr.lens.y) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0) * smoothstep(LP_EDGE_FACE.x, LP_EDGE_FACE.y, face);
+    if (cov <= pr_dither(floor(in.clip.xy) + vec2<f32>(5.588238 * look.post2.w))) {
+        discard;
+    }
+    let orm = textureSampleGrad(kit_orm, kit_sampler, in.uv, m.layer, duvx, duvy);
+    let nt = textureSampleGrad(kit_normal, kit_sampler, in.uv, m.layer, duvx, duvy);
+    let v = normalize(frame.cam_pos.xyz - in.world);
+    var n = normalize(in.normal);
+    if (dot(n, v) < 0.0) {
+        n = -n;
+    }
+    // the face seen: as baked from the front; from behind, each texel's other face
+    let baked_under = orm.r;
+    let ratio = max(m.emissive.rgb, vec3<f32>(1e-3));
+    // the texel's upper face (the bake shows the lower one where `baked_under`): the light
+    // through a leaf is its mesophyll's colour whichever face the eye sees
+    var upper = tex.rgb * mix(vec3<f32>(1.0), 1.0 / ratio, baked_under);
+    var albedo = tex.rgb;
+    var rough = orm.g;
+    if (!front) {
+        albedo = albedo * mix(ratio, 1.0 / ratio, baked_under);
+        rough = mix(m.emissive.w, m.params.x, baked_under);
+    }
+    // the leaves' own relief (the card-frame normal map; its frame from the screen derivatives)
+    var sn = n;
+    let ntv = nt.xyz * 2.0 - 1.0;
+    let r1 = cross(dpy, n);
+    let r2 = cross(n, dpx);
+    let tt = r1 * duvx.x + r2 * duvy.x;
+    let bb = r1 * duvx.y + r2 * duvy.y;
+    let inv = inverseSqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-20));
+    let nm = normalize(tt * inv * ntv.x - bb * inv * ntv.y + n * max(ntv.z, 0.05));
+    if (all(nm == nm)) {
+        sn = nm;
+    }
+    let lnv = dot(sn, v);
+    if (lnv < LP_NV_MIN) {
+        sn = normalize(sn + v * (LP_NV_MIN - lnv));
+    }
+    // the cuticle's lobe, widened where a pixel spans many leaves
+    let fw = max(length(dpx), length(dpy));
+    let a2 = rough * rough;
+    rough = sqrt(min(sqrt(a2 * a2 + 2.0 * LP_TOKSVIG * smoothstep(0.01, 0.08, fw)), 1.0));
+    // the tree's own tint (eo-app `ArborFacts::place`: its instance's `slope`, -1..1): +-6 % in
+    // value, the red a little more than the blue (older and younger foliage)
+    let jt = pr_instances[in.inst].slope;
+    // the crown's light at the card (arbor mesh.rs `emit_cards`: the tone times the variant's
+    // tint, whose green is its value): an occlusion; the tint's hue stays on the leaf
+    let tone = clamp(in.color.g, 0.05, 1.0);
+    let tint = in.color / tone * (1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7));
+    albedo = albedo * tint;
+    upper = upper * tint;
+// ld:on+
+    if (LP_DIAG == 4u) {
+        albedo = vec3<f32>(LP_DIAG_GREY);
+        upper = vec3<f32>(LP_DIAG_GREY);
+    } else if (LP_DIAG == 5u) {
+        let flat_c = textureSampleLevel(kit_albedo, kit_sampler, in.uv, m.layer, 16.0).rgb * tint;
+        albedo = flat_c;
+        upper = flat_c;
+    }
+// ld:end
+    var s: Surface;
+    s.albedo = albedo;
+    s.rough = clamp(rough, 0.03, 1.0);
+    s.metal = 0.0;
+    s.ao = nt.a * tone;
+    s.n = sn;
+    s.alpha = 1.0;
+    s.env = 0;
+    // light through the leaf
+    let thick = orm.a * LP_THICK_FULL_MM;
+    let t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
+    let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
+    var sh = 0.0;
+    if (dot(-n, look.key_dir.xyz) > 0.0) {
+        sh = lk_shadow(in.world, -n);
+    }
+// sf:CROWN+
+    lk_leaf_sun = sun_in;
+    sh = sh * sun_in;
+// sf:end
+    var ao = s.ao;
+    if (frame.copy_step.z < 0.5) {
+        ao = ao * ao_multi_bounce(ao_fetch(in.world).a);
+    }
+    let gain = lk_practical_gain();
+    var through = pr_lp_through(t, n, v, in.world, sh, ao);
+    if (skyu.lights.x != 0u) {
+        // the street's lamps on the far face pass through as the sun does
+        through = through + sky_local_lights_ao(in.world, -n, -n, t, vec3<f32>(0.0), 1.0, 1.0);
+    }
+// ld:on+
+    if (LP_DIAG == 2u || LP_DIAG == 3u) {
+        through = vec3<f32>(0.0);
+    }
+// ld:end
+    m.emissive = vec4<f32>(through / gain, 0.0);
+    m.rough_flatten = 0.0;
+    m.thin_absorption = 0.0;
+    let c = look_light(s, m, v, in.world, n, 0u);
+// ld:on+
+    var cd = c;
+    if (LP_DIAG == 1u || LP_DIAG == 3u) {
+        // the same light on a black leaf is its reflection (and the fog over it): taken out, the
+        // fog put back
+        var sb = s;
+        sb.albedo = vec3<f32>(0.0);
+        var mb = m;
+        mb.emissive = vec4<f32>(0.0);
+        let spec = look_light(sb, mb, v, in.world, n, 0u);
+        cd = vec4<f32>(c.rgb - spec.rgb + look.fog_color.xyz * lk_fog_out, c.a);
+    }
+// ld:end
+// sf:CROWN+
+    lk_leaf_sun = 1.0;
+// sf:end
+// ld:off+
+    return c;
+// ld:end
+// ld:on+
+    return cd;
+// ld:end
+}
+
+@fragment
+fn prop_fs_leaf_pbr(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return pr_leaf_pbr(in, front);
+}
+
+@fragment
+fn prop_fs_leaf_pbr_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    pr_fade_test(in);
+    return pr_leaf_pbr(in, front);
+}
+
+@fragment
+fn prop_fs_leaf_pbr_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
+    var out: PrIdsOut;
+    out.color = pr_leaf_pbr(in, front);
+    out.ids = vec2<u32>(0xfffffffdu, in.material);
+    return out;
+}
+
+@fragment
+fn prop_fs_leaf_pbr_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
+    pr_fade_test(in);
+    var out: PrIdsOut;
+    out.color = pr_leaf_pbr(in, front);
+    out.ids = vec2<u32>(0xfffffffdu, in.material);
+    return out;
+}

@@ -345,11 +345,13 @@ pub struct Frame<'a> {
     pub across: [f64; 2],
     pub yaw: f64,
     pub offset: Option<&'a dyn Fn(f64) -> f64>,
+    /// Vertical offset from the section centre at each chainage and lateral offset.
+    pub crossfall: Option<&'a dyn Fn(f64, f64) -> f64>,
 }
 
 impl<'a> Frame<'a> {
     pub fn new(origin: [f64; 2], axis: [f64; 2]) -> Self {
-        Self { origin, axis, across: [-axis[1], axis[0]], yaw: axis[1].atan2(axis[0]), offset: None }
+        Self { origin, axis, across: [-axis[1], axis[0]], yaw: axis[1].atan2(axis[0]), offset: None, crossfall: None }
     }
     pub fn point(&self, c: f64, s: f64) -> [f64; 2] {
         let s = match self.offset {
@@ -361,7 +363,7 @@ impl<'a> Frame<'a> {
     #[allow(non_snake_case)]
     pub fn P(&self, c: f64, s: f64, y: f64) -> V3 {
         let [x, z] = self.point(c, s);
-        [x, y, z]
+        [x, y + self.crossfall.map_or(0., |f| f(c, s)), z]
     }
     pub fn chainage(&self, x: f64, z: f64) -> f64 {
         (x - self.origin[0]) * self.axis[0] + (z - self.origin[1]) * self.axis[1]
@@ -723,6 +725,7 @@ pub struct DeckColours {
 /// The California standards a deck reads (`caMetric` in suspension-bridge.js).
 #[derive(Clone, Copy, Debug)]
 pub struct DeckStandards {
+    pub roadside: Option<crate::golden_gate::roadside_rail::Section>,
     /// Installed Golden Gate moveable barrier height (the original field name is public).
     pub k_height: f64,
     /// Installed Golden Gate moveable barrier width.
@@ -749,6 +752,7 @@ impl DeckStandards {
 
     pub fn load(ca: &eo_data::CaStandards) -> anyhow::Result<Self> {
         Ok(Self {
+            roadside: crate::golden_gate::roadside_rail::Section::load(ca)?,
             k_height: ca.metric_key("golden-gate-moveable-median", "height")?,
             k_width: ca.metric_key("golden-gate-moveable-median", "width")?,
             foot_width: ca.metric_key("golden-gate-moveable-median", "footWidth")?,
@@ -796,7 +800,9 @@ pub fn road_deck(deck: &mut MeshArrays, rail: &mut MeshArrays, frame: &Frame, ca
         let (ta, tb) = (y(a) + o.curb_m, y(b) + o.curb_m);
         let cut = (o.gap)(a, b);
         for sgn in [-1.0, 1.0] {
-            crate::bridge_roads::traffic_rail(rail, frame, [a, b], [ta - o.curb_m, tb - o.curb_m], sgn * curb, o.inner_barrier_m, !cut, colours.rail);
+            if !o.median || ca.roadside.is_none() {
+                crate::bridge_roads::traffic_rail(rail, frame, [a, b], [ta - o.curb_m, tb - o.curb_m], sgn * curb, o.inner_barrier_m, !cut, colours.rail);
+            }
             if cut {
                 continue;
             }
@@ -894,7 +900,9 @@ pub(crate) fn bridge_road_deck(deck: &mut MeshArrays, rail: &mut MeshArrays, far
             let c = [pair[0], pair[1]];
             let top = c.map(o.y);
             for side in [-1.0, 1.0] {
-                crate::bridge_roads::traffic_rail(far, frame, c, top, side * o.roadway_m * 0.5, o.inner_barrier_m, false, o.colours.rail);
+                if !o.median || ca.roadside.is_none() {
+                    crate::bridge_roads::traffic_rail(far, frame, c, top, side * o.roadway_m * 0.5, o.inner_barrier_m, false, o.colours.rail);
+                }
             }
         }
     }

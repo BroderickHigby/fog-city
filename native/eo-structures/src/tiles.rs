@@ -43,6 +43,8 @@ pub(crate) struct Tiles {
     pub tiles: BTreeMap<(i32, i32), Refs>,
     pub dims: Option<Dims>,
     pub openings: Arc<eo_street::road_openings::RoadOpenings>,
+    pub exposed_openings: eo_street::road_openings::RoadOpenings,
+    deck_tunnel_openings: eo_street::road_openings::RoadOpenings,
     /// Drawn chains with a piece whose section came from the fallback rule.
     pub fallback_chains: usize,
     // Actual bridge plates replace the approximate chain sweeps on these decks.
@@ -74,7 +76,17 @@ fn draw_of(c: &Chain) -> Option<Draw> {
 
 impl Tiles {
     pub fn build(streets: &StreetWorld, chains: &[Chain], dims: Dims, class_lane: &dyn Fn(&str) -> f64, apron: &[u32]) -> Self {
-        let ctx = Ctx { streets, chains, dims: &dims, class_lane, scale: eo_data::groundscale::scale() };
+        let seams = crate::deck_seams::sections(chains);
+        let lower_roads = crate::freeway_openings::LowerRoadFootprint::new(streets);
+        let ctx = Ctx {
+            streets,
+            lower_roads: Some(&lower_roads),
+            chains,
+            seams: &seams,
+            dims: &dims,
+            class_lane,
+            scale: eo_data::groundscale::scale(),
+        };
         let sweeps: Vec<Option<Sweep>> = chains.iter().map(|c| {
             if apron.contains(&c.id) { None } else { draw_of(c).map(|d| sweep::sweep(&ctx, c, d)) }
         }).collect();
@@ -132,7 +144,25 @@ impl Tiles {
             tiles.entry(key).or_default().east_steel.push(member);
         }
         let openings = crate::tunnel_clearance::openings(&sweeps, streets, chains);
-        Self { openings: Arc::new(openings), sweeps, tiles, dims: Some(dims), fallback_chains, walls: vec![], landmark_decks: Vec::new(), landmark_surfaces: BTreeMap::new(), landmark_pavement: BTreeMap::new(), render: Mutex::new(HashMap::new()), surface: Mutex::new(HashMap::new()) }
+        let exposed_openings = dims.exposed_clearance.map_or_else(Default::default, |clear| {
+            crate::tunnel_clearance::exposed_openings(&sweeps, streets, chains, clear)
+        });
+        let deck_tunnel_openings = crate::tunnel_clearance::deck_over_tunnel_openings(&sweeps, chains, &dims);
+        Self {
+            openings: Arc::new(openings),
+            exposed_openings,
+            deck_tunnel_openings,
+            sweeps,
+            tiles,
+            dims: Some(dims),
+            fallback_chains,
+            walls: vec![],
+            landmark_decks: Vec::new(),
+            landmark_surfaces: BTreeMap::new(),
+            landmark_pavement: BTreeMap::new(),
+            render: Mutex::new(HashMap::new()),
+            surface: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn has_landmark_roads(&self) -> bool {
@@ -151,6 +181,14 @@ impl Tiles {
                     self.tiles.entry(key).or_default();
                     let tile = self.landmark_surfaces.entry(key).or_default();
                     if road_top && index < road.carriageway_faces {
+                        if let Some(clear) = self.dims.as_ref().and_then(|d| d.exposed_clearance) {
+                            self.exposed_openings.add_graded_roof(
+                                u32::MAX,
+                                tri.map(|p| p.map(|v| v as f32)),
+                                0.0,
+                                [clear[1]; 3],
+                            );
+                        }
                         let keys = tri.map(|p| tile_key(p[0], p[2]));
                         let xs = keys.map(|p| p.0);
                         let zs = keys.map(|p| p.1);
@@ -233,7 +271,14 @@ impl Tiles {
             let last = q1 as usize + 1 == sw.levels[lod as usize].len();
             b.era = sw.era;
             if sw.draw == Draw::Tunnel {
-                let lining = crate::tunnel::run(&mut b, sw, &chains[ci as usize], idx, lod, dims);
+                let mut lining = crate::tunnel::run(&mut b, sw, &chains[ci as usize], idx, lod, dims);
+                if !lining.is_empty() && !self.deck_tunnel_openings.is_empty() {
+                    let portal = b.m.indices.split_off(lining.end);
+                    crate::tunnel_clearance::clip_road_clearance(&mut b.m, lining.start, &self.deck_tunnel_openings);
+                    lining.end = b.m.indices.len();
+                    b.m.indices.extend(portal);
+                    crate::tunnel_clearance::clip_road_clearance(&mut b.m, lining.end, &self.deck_tunnel_openings);
+                }
                 if !lining.is_empty() { linings.push((lining, ci)); }
                 continue;
             }
@@ -261,12 +306,17 @@ impl Tiles {
                 mesh::end(&mut b, sw, e as usize, lod, dims);
             }
         }
+        let first_wall = b.m.indices.len();
         for &(wi, q0, q1) in &refs.walls {
             if let Some(w) = self.walls.get(wi as usize) {
                 crate::walls::draw(&mut b, w, q0 as usize, q1 as usize, lod, dims);
             }
         }
+        if !refs.walls.is_empty() {
+            crate::tunnel_clearance::clip_road_clearance(&mut b.m, first_wall, &self.openings);
+        }
         crate::tunnel_clearance::clip_concrete(&mut b.m, &self.openings, &linings, chains);
+        mesh::weld_carriageway_normals(&mut b.m);
         b.m
     }
 
@@ -327,6 +377,22 @@ impl Tiles {
             cache.clear();
         }
         Some(cache.entry(key).or_insert(s).clone())
+    }
+
+    pub(crate) fn road_height_near(&self, chains: &[Chain], [x, z]: [f64; 2], route_y: f64) -> Option<f64> {
+        let (i, j) = tile_key(x, z);
+        let distance = |height: f64| (height - route_y).abs();
+        let nearest = |a: &f64, b: &f64| distance(*a).total_cmp(&distance(*b));
+        let landmarks = self.landmark_decks.iter().filter_map(|&deck| self.landmark_road_height(deck, x, z));
+        // A sweep can extend beyond its centre tile. Landmark roadway has
+        // its own index to keep access housings out of lane-height queries.
+        let sweeps = (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (i + dx, j + dz)))
+            .filter_map(|key| {
+                let surface = self.surface(chains, key)?;
+                let landmark_faces = self.landmark_surfaces.get(&key).map_or(0, |m| m.street.len());
+                surface.street[landmark_faces..].iter().filter_map(|face| mesh::plan_height(face, x, z)).min_by(nearest)
+            });
+        landmarks.chain(sweeps).min_by(nearest)
     }
 }
 

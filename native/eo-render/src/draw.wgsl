@@ -150,6 +150,8 @@ struct VOut {
     // HOUSE_VARYINGS (look.rs `draw_wgsl`: the playable house's enclosure and
     // table light, interpolated only with SF_HOUSE; read through `vo_house_z`,
     // `vo_table_fixture`, `vo_table_reverse`, written through `vo_set_house`)
+    // STREETSCAPE_VARYINGS (look.rs `draw_wgsl_with`: explicit per-vertex layout
+    // semantics interpolated only with SF_STREETSCAPE_LOOK)
 };
 
 fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
@@ -162,6 +164,7 @@ fn vs(
     @location(1) normal: vec4<f32>,
     @location(2) color: vec4<f32>,
     @builtin(instance_index) inst: u32,
+    @builtin(vertex_index) vidx: u32,
 ) -> VOut {
     let o = objects[inst];
     var out: VOut;
@@ -262,6 +265,7 @@ fn vs(
     }
     out.object = inst;
     vo_set_house(&out, house_z, table_fixture, table_reverse);
+    vo_set_streetscape(&out, kind, vidx);
     return out;
 }
 
@@ -636,6 +640,16 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     if (SF_STREET_PBR) {
         sp_street(&s, in.world, in.rel, cls, in.aux.y * 6.35, n_geom, dpx, dpy, in.color); // the physically based street (`--street-pbr`, street_pbr.wgsl)
     }
+// sf:STREETSCAPE_LOOK+
+    if (SF_STREETSCAPE_LOOK && (objects[in.object].kind & 255u) != 11u) {
+        ssl_street(&s, in, cls, in.aux.y * 6.35, n_geom, dpx, dpy, in.color); // layout-driven PBR & weathering (`--streetscape-look`, street_pbr.wgsl)
+    }
+// sf:end
+// sf:STRUCTURE_WEATHER+
+    if (SF_STRUCTURE_WEATHER && (objects[in.object].kind & 255u) == 11u) {
+        sx_deck_weather(&s, in.world, in.aux.y * 6.35, n_geom, dpx, dpy, (objects[in.object].kind & SX_BORE_BIT) != 0u); // (`--structure-weather`, structures.wgsl)
+    }
+// sf:end
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
     return s;
 }
@@ -1869,6 +1883,11 @@ fn shade(in: VOut) -> vec4<f32> {
                     sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy); // (`--street-pbr`) worn to the road, cracked with it
                     sp_paint_wet(&s); // (`--street-pbr`, street_pbr.wgsl) the markings wet with the street
                 }
+// sf:STREETSCAPE_LOOK+
+                if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
+                    ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy); // (`--streetscape-look`) layout-driven thermoplastic wear & cracks
+                }
+// sf:end
             } else {
                 s.rough = ST_CONCRETE_ROUGHNESS;
                 s.env = ENV_SIDEWALK;
@@ -1900,6 +1919,9 @@ fn shade(in: VOut) -> vec4<f32> {
     if (HM_ON && cc0_plain && in.aux.x > 254.5 && in.world.y > LM_SEA_LEVEL_Y + 0.5) {
         let hm = hm_ground(in.world, dpx, dpy);
         hm_w = hm.a;
+// sf:TURF&LAWN_KEEP+
+        hm_w = hm_w * nt_lawn_keep(s.albedo, hm.rgb); // (`--lawn-keep`) a mapped lawn keeps its tone where the image is not green turf
+// sf:end
         s.albedo = mix(s.albedo, hm.rgb, hm_w);
     }
     hm_ground_w = hm_w; // (cc0.wgsl `hm_cured`: the scans and the turf read the survey's cured grass as grass)

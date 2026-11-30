@@ -1042,6 +1042,8 @@ pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::Str
             mx[k] = mx[k].max(o.max[k]);
         }
     }
+    // the survey's rasters are read only while the terrain is built
+    terrain_detail::release_sources();
     stats.build_ms = t0.elapsed().as_secs_f64() * 1e3;
     Ok(Scene { vertices: b.vertices, indices: b.indices, objects: b.objects, stats, world_min: mn, world_max: mx })
 }
@@ -1095,7 +1097,7 @@ mod tests {
             mn = [mn[0].min(q[0]), mn[1].min(q[1])];
             mx = [mx[0].max(q[0]), mx[1].max(q[1])];
         }
-        TerrainCut { chain: 0, s0: 0.0, s1: 0.0, ring, floor, min: mn, max: mx, canopy }
+        TerrainCut { chain: 0, s0: 0.0, s1: 0.0, ring, floor, min: mn, max: mx, canopy, buried_roof: None }
     }
 
     /// Stage A8: an open cut (x 0..40, z -6..6, its portal face at x 40)

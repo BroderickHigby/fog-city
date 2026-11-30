@@ -122,7 +122,9 @@ carries its sources under `meta.sources`.
   PCI Scores (`78va-8dhi`) in `sf-pavement.json.gz`, and the SFMTA's MTA Bike
   Network Linear Features (`ygmz-vaxd`) in `sf-bikeways.json.gz`, and its
   Parking regulations (`hi6h-neyh`), Parking Meters (`8vzz-qzz9`) and Traffic
-  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`.
+  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and the San Francisco
+  Plant Finder (`vmnk-skih`; its sidewalk plants' type, bloom time, flower colour
+  and size) in `native/eo-props/data/sf-ground-plants-v1.json`.
 - **USDA Forest Service, Urban Tree Database** (`sf-tree-allometry.json`):
   McPherson, E. Gregory; van Doorn, Natalie S.; Peper, Paula J. 2016. Urban
   tree database. Fort Collins, CO: Forest Service Research Data Archive.

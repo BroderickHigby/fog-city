@@ -1,8 +1,74 @@
-use eo_data::sim_source::TrafficJunction;
+use eo_data::sim_source::{TrafficJunction, TrafficRibbon, TrafficSection};
 use std::sync::Arc;
 
-use crate::consts::JUNCTION_SWEEP_STEP_M;
+use crate::consts::{JUNCTION_SWEEP_STEP_M, TURN_SETBACK_MAX};
 use crate::geom::{P2, Plan};
+
+const PATCH_GRID_SIDE: usize = 8;
+
+/// A small replacement surface. Index its actual triangles so checking a
+/// wheel path through the repair does not scan every face on every tick.
+#[derive(Debug)]
+pub struct PavementPatch {
+    bounds: [P2; 2],
+    faces: Vec<Triangle>,
+    cells: [Vec<usize>; PATCH_GRID_SIDE * PATCH_GRID_SIDE],
+}
+
+impl PavementPatch {
+    pub(crate) fn from_drawn(input: &[[[f32; 3]; 3]]) -> Option<Self> {
+        if input.is_empty() || input.iter().flatten().flatten().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let mut patch = Self {
+            bounds: [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]],
+            faces: Vec::with_capacity(input.len()),
+            cells: std::array::from_fn(|_| Vec::new()),
+        };
+        for face in input {
+            let [a, b, c] = face.map(|p| p.map(f64::from));
+            patch.faces.push(Triangle::new(a, b, c)?);
+            for axis in 0..2 {
+                let [p, q, r] = [a[axis * 2], b[axis * 2], c[axis * 2]];
+                patch.bounds[0][axis] = patch.bounds[0][axis].min(p.min(q).min(r));
+                patch.bounds[1][axis] = patch.bounds[1][axis].max(p.max(q).max(r));
+            }
+        }
+        for (index, face) in input.iter().enumerate() {
+            let [a, b, c] = face.map(|[x, _, z]| [f64::from(x), f64::from(z)]);
+            let [x0, z0] = patch.cell([a[0].min(b[0]).min(c[0]), a[1].min(b[1]).min(c[1])]);
+            let [x1, z1] = patch.cell([a[0].max(b[0]).max(c[0]), a[1].max(b[1]).max(c[1])]);
+            for z in z0..=z1 {
+                for x in x0..=x1 {
+                    patch.cells[z * PATCH_GRID_SIDE + x].push(index);
+                }
+            }
+        }
+        Some(patch)
+    }
+
+    fn cell(&self, at: P2) -> [usize; 2] {
+        let [lo, hi] = self.bounds;
+        std::array::from_fn(|axis| {
+            let t = (at[axis] - lo[axis]) / (hi[axis] - lo[axis]);
+            ((t * PATCH_GRID_SIDE as f64) as usize).min(PATCH_GRID_SIDE - 1)
+        })
+    }
+
+    pub(super) fn height_at(&self, at: P2) -> Option<f64> {
+        let [lo, hi] = self.bounds;
+        if (0..2).any(|axis| !(lo[axis] - 1e-8..=hi[axis] + 1e-8).contains(&at[axis])) {
+            return None;
+        }
+        let [x, z] = self.cell(at);
+        self.cells[z * PATCH_GRID_SIDE + x].iter().find_map(|&index| {
+            let face = &self.faces[index];
+            let [a, b, c] = face.weights(at);
+            (a >= -1e-6 && b >= -1e-6 && c >= -1e-6)
+                .then_some(face.a[1] + a * face.u[1] + b * face.v[1])
+        })
+    }
+}
 
 /// One drawn junction pad, shared by the lane ends that open onto it.
 #[derive(Debug)]
@@ -11,6 +77,19 @@ pub struct JunctionSurface {
     elevation: f64,
     bounds: [P2; 2],
     rim: Vec<RimVertex>,
+    triangles: Vec<Triangle>,
+    through: Option<Box<ThroughPavement>>,
+}
+
+#[derive(Debug)]
+struct ThroughPavement {
+    way: String,
+    bands: Vec<RibbonBand>,
+}
+
+#[derive(Debug)]
+struct RibbonBand {
+    bounds: [P2; 2],
     triangles: Vec<Triangle>,
 }
 
@@ -87,7 +166,51 @@ impl JunctionSurface {
         } else {
             !triangles.is_empty()
         };
-        valid.then_some(Self { position, elevation, bounds, rim, triangles })
+        valid.then_some(Self { position, elevation, bounds, rim, triangles, through: None })
+    }
+
+    /// Keep only the through road's drawn ribbons in reach of this curve.
+    pub(crate) fn register_through_pavement(&mut self, way: String, sections: &[TrafficSection]) {
+        let reach = 2.0 * TURN_SETBACK_MAX;
+        let mut bands = Vec::new();
+        for ribbon in sections.iter().filter_map(|section| section.ribbon.as_ref()) {
+            if ribbon.columns < 2 {
+                continue;
+            }
+            for run in &ribbon.runs {
+                if run.len() % ribbon.columns != 0 || !run.iter().flatten().all(|v| v.is_finite()) {
+                    continue;
+                }
+                let rows = run.chunks_exact(ribbon.columns);
+                for (a, b) in rows.clone().zip(rows.skip(1)) {
+                    let bounds = ribbon_bounds(a, b);
+                    if (0..2).any(|i| bounds[0][i] > self.position[i] + reach || bounds[1][i] < self.position[i] - reach) {
+                        continue;
+                    }
+                    let triangles = ribbon_triangles(a, b).collect();
+                    bands.push(RibbonBand { bounds, triangles });
+                }
+            }
+        }
+        self.through = Some(Box::new(ThroughPavement { way, bands }));
+    }
+
+    pub(crate) fn through_way(&self) -> Option<&str> {
+        self.through.as_ref().map(|pavement| pavement.way.as_str())
+    }
+
+    pub(super) fn has_through_ribbons(&self) -> bool {
+        self.through.as_ref().is_some_and(|pavement| !pavement.bands.is_empty())
+    }
+
+    pub(super) fn supports_through_body_at(&self, at: P2) -> bool {
+        self.height_near(at, self.elevation).is_some() || self.through.as_ref().is_some_and(|pavement| {
+            pavement.bands.iter().any(|band| {
+                let [lo, hi] = band.bounds;
+                (0..2).all(|i| (lo[i]..=hi[i]).contains(&at[i]))
+                    && band.triangles.iter().any(|face| face.weights(at).into_iter().all(|weight| weight >= -1e-6))
+            })
+        })
     }
 
     pub(crate) fn height_near(&self, [x, z]: P2, reference: f64) -> Option<f64> {
@@ -148,17 +271,8 @@ impl JunctionSurface {
         let Some(bounds) = clip(a, b, self.bounds) else { return };
         let shift = |[x, z]: P2| [x - self.position[0], z - self.position[1]];
         let [a, b] = [shift(a), shift(b)];
-        let mut add = |start: [f64; 3], end| {
-            let mut range = bounds;
-            for (a, b) in start.into_iter().zip(end) {
-                if a < 0.0 && b < 0.0 {
-                    range = [1.0, 0.0];
-                    break;
-                }
-                if a < 0.0 { range[0] = range[0].max(a / (a - b)); }
-                if b < 0.0 { range[1] = range[1].min(a / (a - b)); }
-            }
-            if range[0] <= range[1] {
+        let mut add = |start, end| {
+            if let Some(range) = clip_weights(start, end, bounds) {
                 take(range);
             }
         };
@@ -260,7 +374,7 @@ impl LaneJunction {
     }
 }
 
-pub(super) fn merge_intervals(mut intervals: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub(crate) fn merge_intervals(mut intervals: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     intervals.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
     let mut merged: Vec<[f64; 2]> = Vec::new();
     for interval in intervals {
@@ -273,7 +387,118 @@ pub(super) fn merge_intervals(mut intervals: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     merged
 }
 
-/// Clip a centreline segment against the pad bounds in segment parameters.
+pub(super) fn profile_height(profile: &[[f64; 2]], arc: f64) -> Option<f64> {
+    let first = *profile.first()?;
+    let i = profile.partition_point(|p| p[0] <= arc);
+    if i == 0 {
+        return Some(first[1]);
+    }
+    let a = profile[i - 1];
+    let Some(&b) = profile.get(i) else { return Some(a[1]) };
+    Some(a[1] + (b[1] - a[1]) * ((arc - a[0]) / (b[0] - a[0])))
+}
+
+/// Fill unsupported parts of the lane with the projected grade, tied to the
+/// drawn heights at each side of a gap.
+pub(crate) fn join_ribbon_profile(
+    projected: Vec<[f64; 2]>, mut drawn: Vec<[f64; 2]>, spans: &[[f64; 2]],
+) -> Vec<[f64; 2]> {
+    drawn.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    drawn.dedup_by(|a, b| a[0] == b[0]);
+    let corrections: Vec<_> = spans.iter().map(|span| span.map(|s| {
+        let y = profile_height(&drawn, s).unwrap();
+        [s, y - profile_height(&projected, s).unwrap_or(y)]
+    })).collect();
+    for [s, y] in projected {
+        let i = spans.partition_point(|span| span[1] + 1e-8 < s);
+        if spans.get(i).is_some_and(|span| s >= span[0] - 1e-8) {
+            continue;
+        }
+        let before = i.checked_sub(1).map(|j| corrections[j][1]);
+        let after = corrections.get(i).map(|span| span[0]);
+        let correction = match (before, after) {
+            (Some(a), Some(b)) => profile_height(&[a, b], s).unwrap(),
+            (Some(knot), None) | (None, Some(knot)) => knot[1],
+            (None, None) => 0.0,
+        };
+        drawn.push([s, y + correction]);
+    }
+    drawn.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    drawn
+}
+
+fn ribbon_bounds(left: &[[f32; 3]], right: &[[f32; 3]]) -> [P2; 2] {
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for &[x, _, z] in left.iter().chain(right) {
+        for (i, value) in [f64::from(x), f64::from(z)].into_iter().enumerate() {
+            lo[i] = lo[i].min(value);
+            hi[i] = hi[i].max(value);
+        }
+    }
+    [lo, hi]
+}
+
+fn ribbon_triangles<'a>(left: &'a [[f32; 3]], right: &'a [[f32; 3]]) -> impl Iterator<Item = Triangle> + 'a {
+    left.windows(2).zip(right.windows(2)).flat_map(|(start, end)| {
+        let (a, b, c, d) = (start[0], end[0], end[1], start[1]);
+        // The same diagonal as the street mesh's quad.
+        [[a, b, c], [a, c, d]].into_iter().filter_map(|vertices| {
+            let [a, b, c] = vertices.map(|p| p.map(f64::from));
+            Triangle::new(a, b, c)
+        })
+    })
+}
+
+/// Bake the drawn pavement under a lane at the points where its slope can change.
+pub(crate) fn sample_ribbon(
+    ribbon: &TrafficRibbon, points: &[P2], cum: &[f64],
+    samples: &mut Vec<[f64; 2]>, spans: &mut Vec<[f64; 2]>,
+) {
+    if ribbon.columns < 2 {
+        return;
+    }
+    for run in &ribbon.runs {
+        if run.len() % ribbon.columns != 0 || !run.iter().flatten().all(|v| v.is_finite()) {
+            continue;
+        }
+        let rows = run.chunks_exact(ribbon.columns);
+        for (left, right) in rows.clone().zip(rows.skip(1)) {
+            let border = ribbon_bounds(left, right);
+            for (edge, arc) in points.windows(2).zip(cum.windows(2)) {
+                let Some(bounds) = clip(edge[0], edge[1], border) else { continue };
+                for triangle in ribbon_triangles(left, right) {
+                    let start = triangle.weights(edge[0]);
+                    let end = triangle.weights(edge[1]);
+                    let Some(range) = clip_weights(start, end, bounds) else { continue };
+                    let span = range.map(|t| arc[0] + t * (arc[1] - arc[0]));
+                    if span[1] - span[0] <= 1e-8 {
+                        continue;
+                    }
+                    spans.push(span);
+                    for (s, t) in span.into_iter().zip(range) {
+                        let weights = |i: usize| start[i] + t * (end[i] - start[i]);
+                        let height = triangle.a[1] + weights(0) * triangle.u[1] + weights(1) * triangle.v[1];
+                        samples.push([s, height]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn clip_weights(start: [f64; 3], end: [f64; 3], mut range: [f64; 2]) -> Option<[f64; 2]> {
+    for (a, b) in start.into_iter().zip(end) {
+        if a < 0.0 && b < 0.0 {
+            return None;
+        }
+        if a < 0.0 { range[0] = range[0].max(a / (a - b)); }
+        if b < 0.0 { range[1] = range[1].min(a / (a - b)); }
+    }
+    (range[0] <= range[1]).then_some(range)
+}
+
+/// Clip a lane segment against the bounds in segment parameters.
 fn clip(a: P2, b: P2, bounds: [P2; 2]) -> Option<[f64; 2]> {
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     for i in 0..2 {
