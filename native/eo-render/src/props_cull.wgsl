@@ -126,19 +126,36 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
     if ((pr.mode.z & PR_F_FADE) == 0u) {
         return vec2<u32>(0u, PR_NONE);
     }
+// ti:off+
     var e = m.lod.w;
     if (lod == 0u) {
         e = min(m.lod.x, m.lod.w);
     } else if (lod == 1u) {
         e = min(m.lod.y, m.lod.w);
     }
+// ti:on+
+    // (`--tree-impostors`) a camera end (`casts.z`: at its mid level's end) in place of the draw
+    // distance: the instance fades out there alone (its impostor fades in over the same band,
+    // tree_impostors.wgsl)
+    let end = select(m.lod.w, min(m.lod.y, m.lod.w), m.casts.z != 0u);
+    var e = end;
+    if (lod == 0u) {
+        e = min(m.lod.x, end);
+    } else if (lod == 1u) {
+        e = min(m.lod.y, end);
+    }
+// ti:end
     let band = e * PR_FADE_BAND;
     if (d <= e - band) {
         return vec2<u32>(0u, PR_NONE);
     }
     let t = clamp((d - (e - band)) / band, 0.0, 1.0);
     var next = PR_NONE;
+// ti:off+
     if (e < m.lod.w) {
+// ti:on+
+    if (e < end) {
+// ti:end
         next = pr_mesh_at(m, lod + 1u);
         if (next == pr_mesh_at(m, lod)) {
             return vec2<u32>(0u, PR_NONE);
@@ -173,7 +190,13 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let dl = pr_lod_dist(inst, d);
     let lod = pr_lod_of(m, dl);
+// ti:off+
     if ((pr.mode.x & 1u) != 0u && pr_in_camera(s)) {
+// ti:on+
+    // (`--tree-impostors`) a model with a camera end (`casts.z`: a street tree, at its mid level's
+    // end) leaves the camera there for its impostor; its sun casters stay as they were
+    if ((pr.mode.x & 1u) != 0u && (m.casts.z == 0u || dl < m.lod.y) && pr_in_camera(s)) {
+// ti:end
         let r = vec3<f32>(s.r);
         if (!pr_occluded(s.c - r, s.c + r)) {
             let mesh = pr_mesh_at(m, lod);

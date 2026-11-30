@@ -52,6 +52,7 @@ fn the_play_look_library_fits_the_mesh_cap() {
         rising_arm_far: true,
         arbor: None,
         leaf_pbr: false,
+        tree_impostors: false,
     };
     let with_arbor = LibExtras { arbor: Some(&arbor), leaf_pbr: true, ..base };
     let meshes = |x: &LibExtras, plants: u32| {

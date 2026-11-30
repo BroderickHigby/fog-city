@@ -214,6 +214,10 @@ pub struct TilePlacement {
     /// The signalised junctions' name signs and push buttons (`signals::Fitting`), drawn on the
     /// poles and arms in `props` they belong to.
     pub fittings: Vec<signals::Fitting>,
+    /// (eo-render `--tree-impostors`) the list trees this tile settles: those the walk placed
+    /// with their tree prop in `props` (its foot, x and z), and those it refused whose surveyed
+    /// point is in the tile (None: no ribbon near it placed them).
+    pub trees: Vec<(u32, Option<[f64; 2]>)>,
 }
 
 /// The California values the rules read (`caMetric`), named.
@@ -372,6 +376,8 @@ pub struct EntryProps {
     pub props: Vec<Prop>,
     pub parked: Vec<ParkedCar>,
     pub lights: Vec<furniture::LampLight>,
+    /// The list trees the walk offered this ribbon: where it placed each (x, z), or None.
+    pub trees: Vec<(u32, Option<[f64; 2]>)>,
 }
 
 /// `SURVEYED_CELL` of street-furniture.js (the tree list's index cell).
@@ -559,12 +565,33 @@ impl PropsWorld {
         }
         entries.sort_unstable();
         entries.dedup();
+        let mut fates: HashMap<u32, Option<[f64; 2]>> = HashMap::new();
         for ei in entries {
             let ep = self.entry_props(ei);
             out.props.extend(ep.props.iter().filter(|p| inside(p.pos[0], p.pos[2])).copied());
             out.parked.extend(ep.parked.iter().filter(|c| inside(c.pos[0], c.pos[2])).cloned());
             out.lights.extend(ep.lights.iter().filter(|l| inside(l.base[0], l.base[2])).copied());
+            for &(id, at) in &ep.trees {
+                let f = fates.entry(id).or_insert(None);
+                if at.is_some() {
+                    *f = at;
+                }
+            }
         }
+        // the list trees settled here: placed with their prop in the tile, refused at their surveyed point
+        for (id, at) in fates {
+            let keep = match at {
+                Some(p) => inside(p[0], p[1]),
+                None => {
+                    let r = trees::record(self, id);
+                    inside(r.x, r.z)
+                }
+            };
+            if keep {
+                out.trees.push((id, at));
+            }
+        }
+        out.trees.sort_unstable_by_key(|t| t.0);
         // Junction props: corner pads and signals owned by the node's tile.
         if let Some(t) = self.street.tiles.get(&key) {
             for &ni in &t.nodes {
@@ -617,6 +644,7 @@ impl PropsWorld {
         let fe = self.furniture().entry(self, ei as usize);
         let first_prop = ep.props.len();
         ep.props.extend(fe.props.iter().copied());
+        ep.trees = fe.tree_fates.iter().map(|t| (t.id, (t.why == "placed").then_some(t.at))).collect();
         // (`--tree-basins`) a basin under each street tree and palm on this ribbon's footways.
         if self.tree_basins {
             basins::entry_basins(self, e, &fe.props, &mut ep.props);

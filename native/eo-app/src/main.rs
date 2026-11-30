@@ -975,6 +975,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
     --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
     --arbor              Generated hero street-tree species, their own branching and leaf cards (--leaf-pbr two-faced leaves)\n\
+    --tree-impostors     Distant trees as octahedral impostors of the near forms (--no-tree-impostor-shadow)\n\
     --yard-detail        Measured rear yards, fences, plantings & back stairs (requires EO_PARCELS_DIR)\n\
     --water-detail       Ocean wind texture, anisotropic lean & waterfront quay detail (--water-wind-texture, --water-lean)\n\
     --underwater-habitats Coastal & Bay seabed habitats, kelp reefs, Aquatic Park cove, intertidal rock & dive optics (--dive-site, --start-underwater)\n\
@@ -1047,6 +1048,9 @@ Display, world, capture, streaming & hardware:\n\
         anyhow::bail!("--frames + --warmup must be <= 1024 per segment");
     }
     a.test_character = test_character.selection(a.agents)?;
+    // (`--tree-impostors`) read by the far trees' list and the renderer from here on
+    eo_render::tree_impostors::set_enabled(a.props2.tree_impostors);
+    eo_render::tree_impostors::set_shadows(a.props2.tree_impostor_shadow);
     Ok(a)
 }
 
@@ -1679,8 +1683,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 let Ok(js) = eo_props::JsProps::load() else { return };
                 let lift = sw.o.footway_lift;
                 let mut trees = eo_render::hlod_trees::street_trees_with(&js, &|x, z| sw.ground(x, z) + lift, far_palms);
+                // (`--tree-impostors`) each street tree's index in the list, by which the near tier patches it
+                let mut ids: Vec<u32> = (0..trees.len() as u32).collect();
                 if let Some(w) = &cuts {
-                    trees.retain(|t| w.terrain_cut_at(t.pos[0] as f64, t.pos[2] as f64).is_none());
+                    let keep: Vec<bool> = trees.iter().map(|t| w.terrain_cut_at(t.pos[0] as f64, t.pos[2] as f64).is_none()).collect();
+                    let mut k = keep.iter();
+                    trees.retain(|_| *k.next().unwrap());
+                    let mut k = keep.iter();
+                    ids.retain(|_| *k.next().unwrap());
                 }
                 let street_n = trees.len();
                 if let Some(cover) = &cover {
@@ -1714,8 +1724,22 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     trees.push(eo_render::hlod_trees::FarTree { pos: [x as f32, sw.ground(x, z) as f32, z as f32], height: lt.height_m as f32, crown: lt.crown_r_m as f32, tint, seed, species: 0 });
                 }
                 let _ = (street_n, t);
+                // (`--tree-impostors`) the round crowns the near tier draws as street species' models (park and
+                // measured trees) as those forms' impostors, to be patched to the near tier's own; the street
+                // trees' estimates come with the props (eo-app props.rs `TiLoad`)
+                let impostors = eo_render::tree_impostors::requested();
+                if impostors {
+                    let n_street = eo_props::eztree::street_tree_species().map(|s| s.len()).unwrap_or(0).min(eo_render::props_lib2::MAX_TREE_SPECIES as usize) as u32;
+                    let layout = eo_render::impostor_bake::Layout { street: n_street, arbor: 0 };
+                    for t in &mut trees[street_n..] {
+                        if let Some(i) = t.park_impostor(layout) {
+                            *t = i;
+                        }
+                    }
+                }
+                ids.resize(trees.len(), u32::MAX);
                 // Ordered by block here, off the render thread (the GPU culls the blocks).
-                let mut list = eo_render::hlod_trees::into_blocks(trees);
+                let mut list = if impostors { eo_render::hlod_trees::into_blocks_with(trees, ids, 4.0) } else { eo_render::hlod_trees::into_blocks(trees) };
                 if let Some(root) = canopy_root {
                     list.bake_black_point_canopy(&root, &js);
                 }

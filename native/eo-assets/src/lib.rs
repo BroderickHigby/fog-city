@@ -2,6 +2,7 @@
 //! the Blender building manifest, hash-verified GLB loading and cooking, the
 //! binary model cache, the authored kit's materials, and placement.
 
+pub mod bc; // BC7 for the renderer's cooked textures (tree impostors)
 pub mod cache;
 pub mod cc0; // the CC0 texture sets read from outside the repository
 pub mod facade_detail; // facade

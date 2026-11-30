@@ -942,6 +942,8 @@ fn play_look_defaults_with(
     }
     // 7. People & Crowds track (`--crowd`)
     let crowd = query("--crowd", "--no-crowd", None);
+    // (V3) the distant trees as octahedral impostors of the near tier's own forms
+    a.props2.tree_impostors = query("--tree-impostors", "--no-tree-impostors", None);
     g.crowd = Some(crowd);
     g.people_groups = Some(crowd && query("--people-groups", "--no-people-groups", None));
     g.people_crosswalks = Some(crowd && query("--people-crosswalks", "--no-people-crosswalks", None));
@@ -3715,6 +3717,7 @@ mod play_defaults_tests {
         assert_eq!(g.yard_detail, Some(true));
         assert!(a.props2.tree_keep && a.props2.tree_sizes && a.props2.tree_species);
         assert!(a.props2.arbor && a.props2.leaf_pbr);
+        assert!(a.props2.tree_impostors, "the far trees as impostors in the play look");
         assert_eq!(g.road_wear, Some(true));
         assert_eq!(g.pavement_age, Some(true));
         assert_eq!(g.street_tapers, Some(true));
@@ -3759,6 +3762,7 @@ mod play_defaults_tests {
             "--no-tree-species",
             "--no-arbor",
             "--no-leaf-pbr",
+            "--no-tree-impostors",
             "--no-road-wear",
             "--no-pavement-age",
             "--no-street-tapers",
@@ -3777,6 +3781,7 @@ mod play_defaults_tests {
         assert_eq!(g.yard_detail, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
         assert!(!a.props2.arbor && !a.props2.leaf_pbr);
+        assert!(!a.props2.tree_impostors);
         assert_eq!(g.road_wear, Some(false));
         assert_eq!(g.pavement_age, Some(false));
         assert_eq!(g.street_tapers, Some(false));
@@ -3864,7 +3869,7 @@ mod play_defaults_tests {
         assert!(!g.play_street_defaults && !g.play_facade_defaults);
         assert_eq!(g.yard_detail, None);
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
-        assert!(!a.props2.arbor && !a.props2.leaf_pbr);
+        assert!(!a.props2.arbor && !a.props2.leaf_pbr && !a.props2.tree_impostors);
         assert_eq!(g.road_wear, None);
         assert_eq!(g.pavement_age, None);
         assert_eq!(g.street_tapers, None);

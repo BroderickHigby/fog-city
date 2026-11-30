@@ -193,7 +193,17 @@ pub struct LibExtras<'a> {
     /// their alpha-tested parts draw in the leaf pipeline (props.rs, props_leaf_pbr.wgsl). Off
     /// (the default): the regular cut-out pipeline; the key hashes it only when on.
     pub leaf_pbr: bool,
+    /// (eo-app `--tree-impostors`) the street trees (the ez species' and the arbor models) leave
+    /// the camera where their mid level ends (`TREE_MID_END_M`; their models' `cast[2]`:
+    /// props_cull.wgsl `ti:`), fading out over the band before it, where their impostors fade in
+    /// (tree_impostors.rs); their sun casters keep their draw distance. Off (the default): no model
+    /// carries one, the library as before; the key hashes it only when on.
+    pub tree_impostors: bool,
 }
+
+/// The street trees' mid level's end (m, the props' 3D distance to the bounding sphere): their
+/// far form from here, or (`--tree-impostors`) their impostor.
+pub const TREE_MID_END_M: f32 = 200.0;
 
 /// What `cook_extras` reports back to the library.
 #[derive(Default)]
@@ -260,6 +270,12 @@ impl Out<'_> {
             }
         }
         (c, r.max(0.05))
+    }
+
+    /// (`--tree-impostors`) Model `id` leaves the camera at its mid level's end (`lod[1]`),
+    /// its impostor's place (props_cull.wgsl `ti:`, `casts.z`); its sun casters keep its draw distance.
+    pub(crate) fn camera_end(&mut self, id: u32) {
+        self.models[id as usize].cast[2] = 1;
     }
 
     fn set(&mut self, id: u32, meshes: [u32; 3], lod: [f32; 4], cast: u32, pad: f32) {
@@ -1035,7 +1051,10 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
             // JS streamed rings: near 120 m, window 260 m, far silhouettes beyond (tiles drop at 360 m).
             // `--tree-crowns`: to `CROWN_FAR_M`, where the distant cards take over (hlod_trees.rs).
             let far = if x.tree_crowns { crate::hlod_trees::CROWN_FAR_M } else { 360.0 };
-            out.set(TREE_BASE + si as u32, ids, [TREE_NEAR_M, 200.0, 0.0, far], 3, 0.15);
+            out.set(TREE_BASE + si as u32, ids, [TREE_NEAR_M, TREE_MID_END_M, 0.0, far], 3, 0.15);
+            if x.tree_impostors {
+                out.camera_end(TREE_BASE + si as u32);
+            }
             let s = eo_props::eztree::ez_species(sp).ok();
             info.tree_dims.push([s.map(|s| s.height_m as f32).unwrap_or(9.0), s.map(|s| s.max_half_crown_m as f32).unwrap_or(3.0)]);
         }
@@ -1489,7 +1508,7 @@ pub(crate) fn arbor_mesh(b: &mut Builder, f: &eo_props::arbor::ArborForm, m_bark
 pub const P_CROWN: u32 = 1 << 26;
 
 /// The street trees' near ring: their near form to here, the window form past it.
-const TREE_NEAR_M: f32 = 70.0;
+pub(crate) const TREE_NEAR_M: f32 = 70.0;
 
 /// `--tree-crowns` (`LibExtras::tree_crowns`): the crown core of a window or
 /// far form (`eo_props::eztree::crown_core`) on the atlas's white cell in its

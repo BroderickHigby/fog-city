@@ -18,7 +18,7 @@ pub const PROPS_LIB_VERSION: &str = "eo-props-lib-v2";
 /// The vegetation atlas's provenance (its digest, written by its script): in
 /// the library's key, so a new atlas re-keys the cache, and the atlas read at
 /// load is checked against it (`atlas_digest_note`).
-const VEGETATION_PROVENANCE: &str = include_str!("../../../public/assets/vegetation/ez-vegetation-v1.provenance.json");
+pub(crate) const VEGETATION_PROVENANCE: &str = include_str!("../../../public/assets/vegetation/ez-vegetation-v1.provenance.json");
 
 /// The SHA-256 the provenance records for the atlas file `name`, if it is that file.
 fn provenance_atlas_digest(name: &str) -> Option<String> {
@@ -717,6 +717,10 @@ impl PropLibrary {
             if x.leaf_pbr {
                 h.update(b"leaf-pbr");
             }
+        }
+        // (`--tree-impostors`) the street trees' camera end only when on (off: the key as before).
+        if x.tree_impostors {
+            h.update(b"tree-impostors");
         }
         // The boats only when drawn (`--no-boats`: the key over the inputs before them).
         if let Some(bodies) = x.boats {
