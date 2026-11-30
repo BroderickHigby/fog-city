@@ -7,8 +7,9 @@
 //! - Tag ground / bridge / ramp / tunnel / cut-and-cover levels and deterministic 64-bit stable IDs.
 
 use crate::geom2d::{
-    P2, arc_lengths, bboxes_overlap, bbox, dedupe_polyline, dist, dot, intersect_segments,
-    normalize, polyline_length, project_point_to_polyline, sample_polyline, slice_polyline, sub,
+    P2, add, arc_lengths, bboxes_overlap, bbox, dedupe_polyline, dist, dot, intersect_segments,
+    normalize, polyline_length, project_point_to_polyline, sample_polyline, scale, slice_polyline,
+    sub,
 };
 use crate::ingest::{SourceNetwork, SourceOneway, SourceWay};
 use crate::stable_id;
@@ -313,10 +314,17 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                     if d > lane_w * 0.5 && d <= divided_merge_max_dist {
                         let cj = arc_lengths(&wj.points);
                         let (_, dj) = sample_polyline(&wj.points, &cj, sj);
-                        // Check opposite travel direction.
+                        // Check opposite travel direction AND endpoint alignment so asymmetric
+                        // urban one-way pairs (different cross-street splits) stay anchored to
+                        // their real cross-street nodes instead of disconnecting!
                         let travel_i = if wi.oneway == SourceOneway::Reverse { [-di[0], -di[1]] } else { di };
                         let travel_j = if wj.oneway == SourceOneway::Reverse { [-dj[0], -dj[1]] } else { dj };
-                        if dot(travel_i, travel_j) <= -0.85 {
+                        let i0 = wi.points[0];
+                        let i1 = *wi.points.last().unwrap();
+                        let j0 = wj.points[0];
+                        let j1 = *wj.points.last().unwrap();
+                        let end_align = dist(i0, j1).max(dist(i1, j0)).min(dist(i0, j0).max(dist(i1, j1)));
+                        if dot(travel_i, travel_j) <= -0.85 && end_align <= divided_merge_max_dist * 1.35 {
                             if paired.is_none_or(|p| d < p.1) {
                                 paired = Some((j, d));
                             }
@@ -595,7 +603,13 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             } else {
                 0.0
             };
-            0.5 * lanes * lane_w + p_ext + gutter_w + c.divided_median_m * 0.5
+            let lane_est = 0.5 * lanes * lane_w + p_ext + gutter_w + c.divided_median_m * 0.5;
+            match c.width_override_m {
+                Some(w) if w.is_finite() && w > 1.5 && c.divided_median_m <= 0.05 => {
+                    (w * 0.5).clamp(lane_est * 0.65, lane_est * 1.85)
+                }
+                _ => lane_est,
+            }
         })
         .collect();
 
@@ -638,7 +652,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             if d0 >= 2 && d1 >= 2 {
                 let h0 = root_max_half.get(&r0).copied().unwrap_or(lane_w);
                 let h1 = root_max_half.get(&r1).copied().unwrap_or(lane_w);
-                let min_clear_len = h0 + h1 + corner_r;
+                let min_clear_len = h0 + h1 + corner_r * 1.15;
                 if corridors[ci].length() <= min_clear_len {
                     unite(&mut parent, 2 * ci, 2 * ci + 1);
                     absorbed[ci] = true;
@@ -670,7 +684,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                     continue;
                 }
                 let d_ab = dist(multi_roots[a].2, multi_roots[b].2);
-                if d_ab < multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.5 {
+                if d_ab < multi_roots[a].3 + multi_roots[b].3 + corner_r * 1.1 {
                     let ra = find(&mut parent, multi_roots[a].0);
                     let rb = find(&mut parent, multi_roots[b].0);
                     if ra != rb {
@@ -738,7 +752,9 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             pts.iter().map(|p| p[0]).sum::<f64>() / n,
             pts.iter().map(|p| p[1]).sum::<f64>() / n,
         ];
-        // Snap corridor endpoint to exact cluster center so geometry is continuous.
+        // Snap corridor endpoint to cluster center ONLY for tiny vertex-snap gaps (<= 0.5 m).
+        // For wide merged clusters (e.g. divided-road pairs or offset cross-streets), keep real
+        // geographic endpoints intact so parallel carriageways NEVER collapse onto each other!
         let mut legs = Vec::with_capacity(raw_legs.len());
         let mut id_parts: Vec<String> = Vec::new();
         let mut has_roundabout = false;
@@ -746,10 +762,13 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         let mut has_cul_de_sac = false;
         for (ci, at_start) in raw_legs {
             let c = &mut kept_corridors[ci];
-            if at_start {
-                c.points[0] = center;
-            } else {
-                *c.points.last_mut().unwrap() = center;
+            let end_pt = if at_start { c.points[0] } else { *c.points.last().unwrap() };
+            if dist(end_pt, center) <= 0.5 {
+                if at_start {
+                    c.points[0] = center;
+                } else {
+                    *c.points.last_mut().unwrap() = center;
+                }
             }
             let out_dir = if at_start {
                 normalize(sub(c.points[1.min(c.points.len() - 1)], c.points[0]))
@@ -757,7 +776,14 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 let len_p = c.points.len();
                 normalize(sub(c.points[len_p.saturating_sub(2)], c.points[len_p - 1]))
             };
-            let angle_rad = out_dir[1].atan2(out_dir[0]);
+            let end_now = if at_start { c.points[0] } else { *c.points.last().unwrap() };
+            let angle_rad = if dist(end_now, center) <= 0.5 {
+                out_dir[1].atan2(out_dir[0])
+            } else {
+                let probe_d = (dist(end_now, center) + 4.0).min(c.length() * 0.45).max(1.0);
+                let probe = add(end_now, scale(out_dir, probe_d));
+                (probe[1] - center[1]).atan2(probe[0] - center[0])
+            };
             legs.push(ClusterLeg { corridor_idx: ci, at_start, out_dir, angle_rad });
             id_parts.push(format!("{}:{}", c.id, if at_start { "s" } else { "e" }));
             has_roundabout |= c.roundabout;
@@ -812,6 +838,192 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         folded_footways,
         merged_divided_pairs,
         split_crossings,
+    })
+}
+
+/// Merge overlapping same-level junction clusters `(ca, cb)` into unified multi-leg clusters,
+/// absorbing any short interior corridor whose endpoints collapse into the same merged cluster.
+/// Prevents `build_junctions` from deleting overlapping junctions into grass holes!
+pub fn merge_cluster_pairs(
+    net: &CleanedNetwork,
+    pairs: &[(usize, usize)],
+    source_signals: &[P2],
+    rulebook: &Rulebook,
+) -> Result<CleanedNetwork> {
+    if pairs.is_empty() {
+        return Ok(net.clone());
+    }
+    let lane_w = rulebook.lane_width_urban()?;
+    let walk_w = rulebook.sidewalk_width_commercial()?;
+    let signal_snap = lane_w * 4.0 + walk_w * 2.0;
+
+    let nc = net.clusters.len();
+    let mut parent: Vec<usize> = (0..nc).collect();
+    let mut comp_min: Vec<P2> = net.clusters.iter().map(|cl| cl.center).collect();
+    let mut comp_max: Vec<P2> = net.clusters.iter().map(|cl| cl.center).collect();
+    // Cap merged cluster component diameter to one divided-avenue intersection width so
+    // divided-road pairs (e.g. Geary EB/WB, Van Ness NB/SB) unify cleanly without chain-merging
+    // separate adjacent intersections 35-60 m apart into an oversized asphalt plaza!
+    let max_merge_span = lane_w * 7.0;
+    fn find(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    let mut sorted_pairs: Vec<(usize, usize, f64)> = pairs
+        .iter()
+        .copied()
+        .filter(|&(a, b)| a < nc && b < nc && net.clusters[a].level_id == net.clusters[b].level_id)
+        .map(|(a, b)| (a, b, dist(net.clusters[a].center, net.clusters[b].center)))
+        .collect();
+    sorted_pairs.sort_by(|x, y| x.2.total_cmp(&y.2));
+    for (a, b, _) in sorted_pairs {
+        let ra = find(&mut parent, a);
+        let rb = find(&mut parent, b);
+        if ra != rb {
+            let nmin = [comp_min[ra][0].min(comp_min[rb][0]), comp_min[ra][1].min(comp_min[rb][1])];
+            let nmax = [comp_max[ra][0].max(comp_max[rb][0]), comp_max[ra][1].max(comp_max[rb][1])];
+            let diag = (nmax[0] - nmin[0]).hypot(nmax[1] - nmin[1]);
+            if diag > max_merge_span {
+                continue;
+            }
+            let (keep, drop) = if ra < rb { (ra, rb) } else { (rb, ra) };
+            parent[drop] = keep;
+            comp_min[keep] = nmin;
+            comp_max[keep] = nmax;
+        }
+    }
+
+    // Drop any corridor whose start & end clusters merged into the same unified cluster!
+    let mut kept_corridors: Vec<Corridor> = Vec::with_capacity(net.corridors.len());
+    let mut absorbed_by_root: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for (ci, cl) in net.clusters.iter().enumerate() {
+        let r = find(&mut parent, ci);
+        absorbed_by_root.entry(r).or_default().extend(cl.absorbed_way_ids.clone());
+    }
+    for c in &net.corridors {
+        let rs = find(&mut parent, c.start_cluster);
+        let re = find(&mut parent, c.end_cluster);
+        if rs == re && !c.roundabout {
+            absorbed_by_root.entry(rs).or_default().extend(c.source_way_ids.clone());
+            continue;
+        }
+        kept_corridors.push(c.clone());
+    }
+
+    // Group remaining endpoints by merged cluster root and compute new centers.
+    let mut root_to_new: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut cluster_data: Vec<(i8, Vec<P2>, Vec<(usize, bool)>, Vec<String>)> = Vec::new();
+    for (ni, c) in kept_corridors.iter_mut().enumerate() {
+        let lvl = c.level_id;
+        for is_start in [true, false] {
+            let old_cl = if is_start { c.start_cluster } else { c.end_cluster };
+            let root = find(&mut parent, old_cl);
+            let new_cl = *root_to_new.entry(root).or_insert_with(|| {
+                let id = cluster_data.len();
+                let abs = absorbed_by_root.remove(&root).unwrap_or_default();
+                cluster_data.push((lvl, Vec::new(), Vec::new(), abs));
+                id
+            });
+            let pt = if is_start { c.points[0] } else { *c.points.last().unwrap() };
+            cluster_data[new_cl].1.push(pt);
+            cluster_data[new_cl].2.push((ni, is_start));
+            if is_start {
+                c.start_cluster = new_cl;
+            } else {
+                c.end_cluster = new_cl;
+            }
+        }
+    }
+
+    let mut clusters = Vec::with_capacity(cluster_data.len());
+    for (lvl, pts, raw_legs, absorbed_way_ids) in cluster_data {
+        let n = pts.len().max(1) as f64;
+        let center = [
+            pts.iter().map(|p| p[0]).sum::<f64>() / n,
+            pts.iter().map(|p| p[1]).sum::<f64>() / n,
+        ];
+        let mut legs = Vec::with_capacity(raw_legs.len());
+        let mut id_parts: Vec<String> = Vec::new();
+        let mut has_roundabout = false;
+        let mut has_ramp = false;
+        let mut has_cul_de_sac = false;
+        for (ci, at_start) in raw_legs {
+            let c = &mut kept_corridors[ci];
+            let end_pt = if at_start { c.points[0] } else { *c.points.last().unwrap() };
+            if dist(end_pt, center) <= 0.5 {
+                if at_start {
+                    c.points[0] = center;
+                } else {
+                    *c.points.last_mut().unwrap() = center;
+                }
+            }
+            let out_dir = if at_start {
+                normalize(sub(c.points[1.min(c.points.len() - 1)], c.points[0]))
+            } else {
+                let len_p = c.points.len();
+                normalize(sub(c.points[len_p.saturating_sub(2)], c.points[len_p - 1]))
+            };
+            let end_now = if at_start { c.points[0] } else { *c.points.last().unwrap() };
+            let angle_rad = if dist(end_now, center) <= 0.5 {
+                out_dir[1].atan2(out_dir[0])
+            } else {
+                let probe_d = (dist(end_now, center) + 4.0).min(c.length() * 0.45).max(1.0);
+                let probe = add(end_now, scale(out_dir, probe_d));
+                (probe[1] - center[1]).atan2(probe[0] - center[0])
+            };
+            legs.push(ClusterLeg { corridor_idx: ci, at_start, out_dir, angle_rad });
+            id_parts.push(format!("{}:{}", c.id, if at_start { "s" } else { "e" }));
+            has_roundabout |= c.roundabout;
+            has_ramp |= c.highway.ends_with("_link");
+            has_cul_de_sac |= c.cul_de_sac;
+        }
+        legs.sort_by(|a, b| a.angle_rad.total_cmp(&b.angle_rad));
+        id_parts.sort();
+        let kind = if has_roundabout {
+            JunctionKind::Roundabout
+        } else if legs.len() == 1 {
+            if has_cul_de_sac { JunctionKind::CulDeSac } else { JunctionKind::DeadEnd }
+        } else if legs.len() == 2 {
+            JunctionKind::ThroughJoint
+        } else if has_ramp && legs.len() == 3 {
+            let mut min_ang = std::f64::consts::PI;
+            for i in 0..legs.len() {
+                for j in (i + 1)..legs.len() {
+                    let a = dot(legs[i].out_dir, legs[j].out_dir).clamp(-1.0, 1.0).acos();
+                    min_ang = min_ang.min(a);
+                }
+            }
+            if min_ang < 0.85 { JunctionKind::DivergeGore } else { JunctionKind::Standard }
+        } else {
+            JunctionKind::Standard
+        };
+        let signalized = legs.len() >= 3
+            && source_signals.iter().any(|&sp| dist(sp, center) <= signal_snap);
+        let cluster_id = stable_id("cluster", &format!("L{lvl}:{}", id_parts.join(",")));
+        clusters.push(JunctionCluster {
+            id: cluster_id,
+            level_id: lvl,
+            center,
+            kind,
+            signalized,
+            legs,
+            absorbed_way_ids,
+        });
+    }
+    for cl in &mut clusters {
+        let mut seen = HashSet::new();
+        cl.legs.retain(|l| seen.insert((l.corridor_idx, l.at_start)));
+    }
+
+    Ok(CleanedNetwork {
+        corridors: kept_corridors,
+        clusters,
+        folded_footways: net.folded_footways,
+        merged_divided_pairs: net.merged_divided_pairs,
+        split_crossings: net.split_crossings,
     })
 }
 

@@ -178,6 +178,48 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
         }
     }
 
+    // 4b. Sidewalk-vs-sidewalk overlap check across ALL blocks and exterior strips!
+    let mut walk_polys: Vec<(u64, &[P2])> = Vec::new();
+    let mut w_items: Vec<BBoxItem> = Vec::new();
+    for b in &world.blocks.blocks {
+        if b.kerb_loop.len() >= 3 {
+            let id = walk_polys.len();
+            let (mn, mx) = bbox(&b.kerb_loop);
+            w_items.push(BBoxItem { id, min: mn, max: mx });
+            walk_polys.push((b.id, &b.kerb_loop));
+        }
+    }
+    for ext in &world.blocks.exterior_strips {
+        if ext.polygon.len() >= 3 {
+            let id = walk_polys.len();
+            let (mn, mx) = bbox(&ext.polygon);
+            w_items.push(BBoxItem { id, min: mn, max: mx });
+            walk_polys.push((ext.id, &ext.polygon));
+        }
+    }
+    let w_rtree = SpatialIndex2D::bulk_load(w_items);
+    for i in 0..walk_polys.len() {
+        let (idi, pi) = walk_polys[i];
+        let (mn, mx) = bbox(pi);
+        for j_idx in w_rtree.query_aabb(mn, mx) {
+            if j_idx <= i {
+                continue;
+            }
+            let (idj, pj) = walk_polys[j_idx];
+            if polygons_strictly_overlap(pi, pj, 0.15) {
+                rep.surface_overlaps += 1;
+                if rep.defects.len() < 64 {
+                    rep.defects.push(ReportDefect {
+                        code: "SIDEWALK_OVERLAP".into(),
+                        severity: "error".into(),
+                        pos: polygon_centroid(pi),
+                        message: format!("Sidewalk overlap between {idi} and {idj}"),
+                    });
+                }
+            }
+        }
+    }
+
     // 5. Unwelded seams: verify every junction leg mouth matches its TrimmedCorridor mouth
     //    within 1 mm AND verify no corridor<->junction vertical seam step > 5 mm!
     for j in &world.junctions.junctions {

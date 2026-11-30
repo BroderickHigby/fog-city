@@ -11,11 +11,12 @@
 //! intrusions, 0 holes!
 
 use crate::geom2d::{
-    P2, PlanarDcel, clean_ring, dist, ensure_positive_winding, inset_polygon,
-    offset_polyline_varying, point_in_polygon, polygon_area, polygon_centroid,
-    polygons_strictly_overlap, right_normal, scale, add, sub, normalize,
+    BBoxItem, P2, PlanarDcel, SpatialIndex2D, add, bbox, clean_ring, dist,
+    ensure_positive_winding, inset_polygon, normalize, offset_polyline_varying,
+    point_in_polygon, polygon_area, polygon_centroid, polygons_strictly_overlap,
+    right_normal, scale, sub,
 };
-use crate::junction::{JunctionLayout, TrimmedCorridor};
+use crate::junction::JunctionLayout;
 use crate::network::{CleanedNetwork, LevelKind};
 use crate::section::{CorridorSection, StripKind};
 use crate::stable_id;
@@ -68,13 +69,65 @@ pub struct BlockLayout {
     pub kerb_loops: Vec<Vec<P2>>,
 }
 
-/// Compute maximum non-collapsing inward inset of `ring` up to `target_m` via binary search.
+/// Collapse tiny curved corner-fillet steps along `ring` so an inward building-line inset
+/// larger than the corner fillet radius (e.g. a 5.8 m SF sidewalk behind a 3 m curb fillet)
+/// produces a clean square-cornered parcel hole instead of failing on tiny fillet edges.
+fn simplify_fillet_ring(ring: &[P2], tol_m: f64) -> Vec<P2> {
+    let mut cur = clean_ring(ring, 1e-4);
+    if cur.len() <= 4 {
+        return cur;
+    }
+    for _pass in 0..4 {
+        let n = cur.len();
+        if n <= 4 {
+            break;
+        }
+        let mut next_ring = Vec::with_capacity(n);
+        let mut removed = false;
+        for i in 0..n {
+            let prev = cur[(i + n - 1) % n];
+            let p = cur[i];
+            let next = cur[(i + 1) % n];
+            let d_prev = dist(prev, p);
+            let d_next = dist(p, next);
+            let (_, _, perp_d) = crate::geom2d::project_point_to_segment(p, prev, next);
+            // Drop short intermediate arc vertices that deviate less than `tol_m` from the chord.
+            if d_prev.min(d_next) < tol_m * 4.0 && perp_d < tol_m {
+                removed = true;
+                continue;
+            }
+            next_ring.push(p);
+        }
+        if !removed || next_ring.len() < 3 {
+            break;
+        }
+        cur = next_ring;
+    }
+    cur
+}
+
+/// Compute maximum non-collapsing inward inset of `ring` up to `target_m` via exact inset,
+/// fillet-simplified inset (for sidewalks deeper than corner fillet radii), or binary search.
 fn safe_inset(ring: &[P2], target_m: f64) -> Option<Vec<P2>> {
     if target_m <= 1e-4 {
         return Some(ring.to_vec());
     }
     if let Some(p) = inset_polygon(ring, target_m) {
         return Some(p);
+    }
+    // Try simplifying curved corner fillets before giving up on full `target_m` depth!
+    for tol in [0.35_f64, 0.85, 1.8] {
+        let simp = simplify_fillet_ring(ring, tol);
+        if simp.len() >= 3 {
+            if let Some(cand) = inset_polygon(&simp, target_m) {
+                if cand.len() >= 3
+                    && cand.iter().all(|&v| point_in_polygon(v, ring))
+                    && !cand.iter().any(|&v| crate::geom2d::distance_to_ring_boundary(v, ring) < (target_m * 0.35).min(0.4))
+                {
+                    return Some(cand);
+                }
+            }
+        }
     }
     let mut lo = 0.0;
     let mut hi = target_m;
@@ -176,6 +229,36 @@ pub fn build_blocks_and_sidewalks(
     let dcel = PlanarDcel::from_segments(&kerb_segments, 0.08);
     let raw_faces = dcel.extract_bounded_faces(2.0, 2_500_000.0);
 
+    // Pre-index all ground-level road polygons in an R-tree for O(log N) overlap queries!
+    let mut road_polys: Vec<&[P2]> = Vec::new();
+    let mut road_items: Vec<BBoxItem> = Vec::new();
+    for tc in &jlayout.trimmed_corridors {
+        if tc.level_id == 0 && tc.carriageway_polygon.len() >= 3 {
+            let id = road_polys.len();
+            let (mn, mx) = bbox(&tc.carriageway_polygon);
+            road_items.push(BBoxItem { id, min: mn, max: mx });
+            road_polys.push(&tc.carriageway_polygon);
+        }
+    }
+    for j in &jlayout.junctions {
+        if j.level_id == 0 && j.polygon.len() >= 3 {
+            let id = road_polys.len();
+            let (mn, mx) = bbox(&j.polygon);
+            road_items.push(BBoxItem { id, min: mn, max: mx });
+            road_polys.push(&j.polygon);
+        }
+    }
+    let road_rtree = SpatialIndex2D::bulk_load(road_items);
+    let overlaps_road_fast = |poly: &[P2], tol: f64| -> bool {
+        let (mn, mx) = bbox(poly);
+        for ri in road_rtree.query_aabb(mn, mx) {
+            if polygons_strictly_overlap(poly, road_polys[ri], tol) {
+                return true;
+            }
+        }
+        false
+    };
+
     let mut blocks: Vec<CityBlock> = Vec::new();
     let mut kerb_loops: Vec<Vec<P2>> = Vec::new();
     for (idx, mut face) in raw_faces.into_iter().enumerate() {
@@ -197,13 +280,44 @@ pub fn build_blocks_and_sidewalks(
         }
         // Reject any DCEL face that overlaps a ground carriageway or junction (e.g. a dead-end
         // stub or unjoined alley sticking into a block loop — prevents sidewalk-in-lane intrusion!).
-        if overlaps_any_ground_road_poly(&face, jlayout) {
+        if overlaps_road_fast(&face, 0.12) {
             continue;
         }
 
         let area_m2 = polygon_area(&face);
         let kerb_inner = inset_polygon(&face, curb_h);
-        let total_sw = (curb_h + furn_w + through_w).max(default_walk);
+        // Derive block sidewalk depth from the actual surveyed sidewalk widths of ground
+        // corridors bordering this block (so wide SF avenues reach the building frontage cleanly!).
+        let mut border_walk = default_walk;
+        let (fmn, fmx) = crate::geom2d::bbox(&face);
+        for (tc, sec) in jlayout.trimmed_corridors.iter().zip(sections.iter()) {
+            if tc.level_id != 0 || tc.centerline.len() < 2 {
+                continue;
+            }
+            let (cmn, cmx) = crate::geom2d::bbox(&tc.carriageway_polygon);
+            if cmx[0] < fmn[0] - 2.0 || cmn[0] > fmx[0] + 2.0 || cmx[1] < fmn[1] - 2.0 || cmn[1] > fmx[1] + 2.0 {
+                continue;
+            }
+            let w_cand = (sec.kerb_width_left_m + sec.walk_left_m).max(sec.kerb_width_right_m + sec.walk_right_m);
+            if w_cand > border_walk {
+                // Verify kerb edge touches this block's kerb loop (either kerb point on block
+                // boundary OR block vertex on kerb edge, so split DCEL edges still match!).
+                let touches = tc.left_kerb_edge.iter().chain(tc.right_kerb_edge.iter()).any(|&kp| {
+                    crate::geom2d::distance_to_ring_boundary(kp, &face) < 0.45
+                }) || face.iter().any(|&fp| {
+                    crate::geom2d::project_point_to_polyline(fp, &tc.left_kerb_edge)
+                        .is_some_and(|(_, _, d, _)| d < 0.45)
+                        || crate::geom2d::project_point_to_polyline(fp, &tc.right_kerb_edge)
+                            .is_some_and(|(_, _, d, _)| d < 0.45)
+                });
+                if touches {
+                    border_walk = w_cand;
+                }
+            }
+        }
+        // Extend enclosed block sidewalk cleanly under angled building foundations (+8x curb height)
+        // so diagonal corners like Columbus & Broadway never expose a recessed ground sliver.
+        let total_sw = (curb_h + furn_w + through_w).max(border_walk) + curb_h * 8.0;
         let furn_inner = inset_polygon(&face, curb_h + furn_w);
         let sw_inner = safe_inset(&face, total_sw);
         let solid_island = sw_inner.is_none();
@@ -233,7 +347,12 @@ pub fn build_blocks_and_sidewalks(
         .iter()
         .zip(net.corridors.iter().zip(sections.iter()))
     {
-        if tc.level_id != 0 || c.level_kind != LevelKind::Ground || c.shared_plaza || c.is_pedestrian_only() {
+        if tc.level_id != 0
+            || tc.carriageway_polygon.len() < 3
+            || c.level_kind != LevelKind::Ground
+            || c.shared_plaza
+            || c.is_pedestrian_only()
+        {
             continue;
         }
         if tc.centerline.len() < 2 {
@@ -265,65 +384,200 @@ pub fn build_blocks_and_sidewalks(
                 continue;
             }
 
-            // Build exact exterior ribbon (clipped cleanly clear of any neighboring road/junction!).
+            // Build exact exterior ribbon (clipped/recessed/scaled cleanly clear of any neighboring
+            // road, enclosed block, or previously emitted exterior sidewalk!). Recessing overlapping
+            // corner ends preserves full-width mid-block sidewalks instead of dropping an entire block!
             let s0 = tc.trim_start_m;
             let sign_f = side_sgn as f64;
-            let inner_edge = offset_polyline_varying(&tc.centerline, |ds| {
-                let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds) * tc.right_scale
+            let cl_len = crate::geom2d::polyline_length(&tc.centerline);
+            let r1 = outer_span * 0.85;
+            let r2 = outer_span * 1.6;
+            let r3 = outer_span * 2.6;
+            let candidates: [(f64, f64, f64); 13] = [
+                (0.0, 0.0, 1.0),
+                (r1, 0.0, 1.0),
+                (0.0, r1, 1.0),
+                (r1, r1, 1.0),
+                (r2, 0.0, 1.0),
+                (0.0, r2, 1.0),
+                (r2, r2, 1.0),
+                (r3, r3, 1.0),
+                (0.0, 0.0, 0.72),
+                (r1, r1, 0.72),
+                (r3, r3, 0.72),
+                (0.0, 0.0, 0.48),
+                (r2, r2, 0.48),
+            ];
+            for (r_start, r_end, scale_try) in candidates {
+                let span_try = outer_span * scale_try;
+                if span_try < 0.35 {
+                    continue;
+                }
+                if (r_start > 0.0 || r_end > 0.0) && cl_len <= r_start + r_end + 1.5 {
+                    continue;
+                }
+                let sub_cl = if r_start > 0.0 || r_end > 0.0 {
+                    crate::geom2d::slice_polyline(&tc.centerline, r_start, cl_len - r_end)
                 } else {
-                    sec.carriageway_half_left_at(s0 + ds) * tc.left_scale
+                    tc.centerline.clone()
                 };
-                sign_f * h
-            });
-            let outer_edge = offset_polyline_varying(&tc.centerline, |ds| {
-                let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds) * tc.right_scale
-                } else {
-                    sec.carriageway_half_left_at(s0 + ds) * tc.left_scale
-                };
-                sign_f * (h + outer_span)
-            });
+                if sub_cl.len() < 2 {
+                    continue;
+                }
+                let inner_edge = offset_polyline_varying(&sub_cl, |ds| {
+                    let h = if side_sgn > 0 {
+                        sec.carriageway_half_right_at(s0 + r_start + ds) * tc.right_scale
+                    } else {
+                        sec.carriageway_half_left_at(s0 + r_start + ds) * tc.left_scale
+                    };
+                    sign_f * h
+                });
+                let outer_edge = offset_polyline_varying(&sub_cl, |ds| {
+                    let h = if side_sgn > 0 {
+                        sec.carriageway_half_right_at(s0 + r_start + ds) * tc.right_scale
+                    } else {
+                        sec.carriageway_half_left_at(s0 + r_start + ds) * tc.left_scale
+                    };
+                    sign_f * (h + span_try)
+                });
 
-            let mut poly = inner_edge;
-            let mut rev_outer = outer_edge;
-            rev_outer.reverse();
-            poly.extend(rev_outer);
-            let mut clean = clean_ring(&poly, 1e-4);
-            ensure_positive_winding(&mut clean);
-            if clean.len() < 3 || polygon_area(&clean) < 0.25 {
+                let mut poly = inner_edge;
+                let mut rev_outer = outer_edge;
+                rev_outer.reverse();
+                poly.extend(rev_outer);
+                let mut clean = clean_ring(&poly, 1e-4);
+                ensure_positive_winding(&mut clean);
+                if clean.len() < 3 || polygon_area(&clean) < 0.25 {
+                    continue;
+                }
+                if overlaps_road_fast(&clean, 0.02)
+                    || overlaps_any_sidewalk(&clean, &blocks, &exterior_strips)
+                {
+                    continue;
+                }
+                let kind = if c.rural_verge_ditch { StripKind::Verge } else { StripKind::SidewalkThroughway };
+                exterior_strips.push(ExteriorWalkStrip {
+                    id: stable_id("extwalk", &format!("{}:{side_sgn}", c.id)),
+                    corridor_idx: tc.corridor_idx,
+                    side: side_sgn,
+                    kind,
+                    polygon: clean,
+                });
+                break;
+            }
+        }
+    }
+
+    // 4. Exterior rounded corner sidewalks along open-boundary junction fillets (where no
+    //    enclosed CityBlock owns the outside of the corner — eliminates missing corner wedges
+    //    at waterfronts, parks, and standalone intersections without ever overlapping!).
+    for j in &jlayout.junctions {
+        if j.level_id != 0 || j.leg_mouths.len() < 2 {
+            continue;
+        }
+        for (fi, cf) in j.corner_fillets.iter().enumerate() {
+            if cf.kerb_points.len() < 2 {
                 continue;
             }
-            // Strict no-intrusion guard: never emit an exterior sidewalk strip that overlaps a road/junction!
-            if overlaps_any_ground_road(&clean, tc, jlayout) {
+            let mid_k = cf.kerb_points.len() / 2;
+            let pa = cf.kerb_points[mid_k.saturating_sub(1)];
+            let pb = cf.kerb_points[mid_k.min(cf.kerb_points.len() - 1)];
+            let d = sub(pb, pa);
+            if d[0] * d[0] + d[1] * d[1] < 1e-10 {
                 continue;
             }
-            let kind = if c.rural_verge_ditch { StripKind::Verge } else { StripKind::SidewalkThroughway };
-            exterior_strips.push(ExteriorWalkStrip {
-                id: stable_id("extwalk", &format!("{}:{side_sgn}", c.id)),
-                corridor_idx: tc.corridor_idx,
-                side: side_sgn,
-                kind,
-                polygon: clean,
-            });
+            let rn = right_normal(normalize(d));
+            let mid = [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5];
+            let p_plus = add(mid, scale(rn, 0.25));
+            let p_minus = add(mid, scale(rn, -0.25));
+            let in_plus = point_in_polygon(p_plus, &j.polygon);
+            let in_minus = point_in_polygon(p_minus, &j.polygon);
+            let out_sgn = if in_plus && !in_minus {
+                -1.0
+            } else if in_minus && !in_plus {
+                1.0
+            } else {
+                // Fallback: outward away from junction center.
+                let to_c = sub(j.center, mid);
+                if to_c[0] * rn[0] + to_c[1] * rn[1] > 0.0 { -1.0 } else { 1.0 }
+            };
+            let probe = add(mid, scale(rn, out_sgn * 0.6));
+            if blocks.iter().any(|b| point_in_polygon(probe, &b.kerb_loop))
+                || inside_any_ground_road(probe, jlayout)
+            {
+                continue;
+            }
+            let ref_corridor = j.leg_mouths.get(cf.leg_a).map(|m| m.corridor_idx).unwrap_or(0);
+            let walk_w = sections
+                .get(ref_corridor)
+                .map(|s| (s.kerb_width_right_m + s.walk_right_m).max(s.kerb_width_left_m + s.walk_left_m))
+                .unwrap_or(default_walk)
+                .max(default_walk);
+            let arc_len = crate::geom2d::polyline_length(&cf.kerb_points);
+            for (r_frac, scale_try) in [
+                (0.0f64, 1.0f64),
+                (0.12, 1.0),
+                (0.22, 1.0),
+                (0.0, 0.72),
+                (0.15, 0.72),
+                (0.0, 0.48),
+                (0.18, 0.48),
+            ] {
+                let w_try = walk_w * scale_try;
+                if w_try < 0.35 {
+                    continue;
+                }
+                let trim = arc_len * r_frac;
+                let sub_arc = if trim > 0.05 && arc_len > 2.0 * trim + 0.4 {
+                    crate::geom2d::slice_polyline(&cf.kerb_points, trim, arc_len - trim)
+                } else {
+                    cf.kerb_points.clone()
+                };
+                if sub_arc.len() < 2 {
+                    continue;
+                }
+                let outer_arc = offset_polyline_varying(&sub_arc, |_| out_sgn * w_try);
+                let mut poly = sub_arc;
+                let mut rev = outer_arc;
+                rev.reverse();
+                poly.extend(rev);
+                let mut clean = clean_ring(&poly, 1e-4);
+                ensure_positive_winding(&mut clean);
+                if clean.len() < 3 || polygon_area(&clean) < 0.25 {
+                    continue;
+                }
+                if overlaps_road_fast(&clean, 0.02)
+                    || overlaps_any_sidewalk(&clean, &blocks, &exterior_strips)
+                {
+                    continue;
+                }
+                exterior_strips.push(ExteriorWalkStrip {
+                    id: stable_id("extcorner", &format!("{}:{fi}", j.cluster_id)),
+                    corridor_idx: ref_corridor,
+                    side: 0,
+                    kind: StripKind::SidewalkThroughway,
+                    polygon: clean,
+                });
+                break;
+            }
         }
     }
 
     Ok(BlockLayout { blocks, exterior_strips, plazas, kerb_loops })
 }
 
-fn overlaps_any_ground_road(poly: &[P2], _own_tc: &TrimmedCorridor, jlayout: &JunctionLayout) -> bool {
-    overlaps_any_ground_road_poly(poly, jlayout)
-}
-
-fn overlaps_any_ground_road_poly(poly: &[P2], jlayout: &JunctionLayout) -> bool {
-    for tc in &jlayout.trimmed_corridors {
-        if tc.level_id == 0 && polygons_strictly_overlap(poly, &tc.carriageway_polygon, 0.12) {
+fn overlaps_any_sidewalk(
+    poly: &[P2],
+    blocks: &[CityBlock],
+    exterior_strips: &[ExteriorWalkStrip],
+) -> bool {
+    for b in blocks {
+        if polygons_strictly_overlap(poly, &b.kerb_loop, 0.01) {
             return true;
         }
     }
-    for j in &jlayout.junctions {
-        if j.level_id == 0 && polygons_strictly_overlap(poly, &j.polygon, 0.12) {
+    for ext in exterior_strips {
+        if polygons_strictly_overlap(poly, &ext.polygon, 0.01) {
             return true;
         }
     }

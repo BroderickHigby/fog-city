@@ -188,6 +188,115 @@ impl HeightSolution {
         }
         y_sum / w_sum.max(1e-9)
     }
+
+    /// Terrain-conforming junction elevation on ground level (`level_id == 0`) that welds
+    /// 0.000 m continuously to every incident corridor mouth (including camber & gutter edges)
+    /// while following real hillside topography cleanly across large multi-leg junctions.
+    pub fn junction_surface_y_on_terrain(
+        &self,
+        j: &JunctionArea,
+        sections: &[CorridorSection],
+        xz: P2,
+        terrain: &dyn ElevationSampler,
+    ) -> f64 {
+        if j.level_id != 0 {
+            return self.junction_surface_y(j, xz);
+        }
+        let base_y = terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m;
+        if j.leg_mouths.is_empty() {
+            return base_y;
+        }
+        let mut w_sum = 0.0;
+        let mut res_sum = 0.0;
+        // Gentle zero-residual anchor at junction center so interior stays smoothly terrain-hugging.
+        let dc = dist(xz, j.center);
+        let wc = 1.0 / (dc * dc + 6.0);
+        w_sum += wc;
+        // Match exact corridor cross-section height at each leg mouth's left edge, midpoint, and right edge!
+        for m in &j.leg_mouths {
+            let prof = &self.profiles[m.corridor_idx];
+            let sec = &sections[m.corridor_idx];
+            let s_mouth = if m.at_start {
+                prof.stations_s.first().copied().unwrap_or(0.0)
+            } else {
+                prof.stations_s.last().copied().unwrap_or(0.0)
+            };
+            let dm = prof.datum_at_s(s_mouth);
+            let half = (dist(m.left_pt, m.right_pt) * 0.5).max(0.5);
+            let y_edge = self.cross_section_y(dm, half, half, sec.has_kerb);
+            let y_mid = self.cross_section_y(dm, 0.0, half, sec.has_kerb);
+            let mid = [(m.left_pt[0] + m.right_pt[0]) * 0.5, (m.left_pt[1] + m.right_pt[1]) * 0.5];
+            for (pt, target_y) in [(m.left_pt, y_edge), (mid, y_mid), (m.right_pt, y_edge)] {
+                let d2 = (xz[0] - pt[0]).powi(2) + (xz[1] - pt[1]).powi(2);
+                let g_pt = terrain.sample_ground(pt[0], pt[1]) + self.road_lift_m;
+                let res = target_y - g_pt;
+                if d2 < 1e-4 {
+                    return target_y;
+                }
+                let w = 1.0 / (d2 + 0.04);
+                w_sum += w;
+                res_sum += w * res;
+            }
+        }
+        base_y + res_sum / w_sum.max(1e-9)
+    }
+
+    /// Evaluate the exact drawn carriageway or junction surface elevation at `(xz[0], xz[1])`
+    /// on `level_id` (used to seat pavement markings flush on camber, gutters, and hill junctions).
+    pub fn road_surface_y_at(
+        &self,
+        xz: P2,
+        level_id: i8,
+        jlayout: &JunctionLayout,
+        sections: &[CorridorSection],
+        terrain: &dyn ElevationSampler,
+    ) -> f64 {
+        let mut best_corr: Option<(f64, f64)> = None;
+        for tc in &jlayout.trimmed_corridors {
+            if tc.level_id != level_id || tc.centerline.len() < 2 {
+                continue;
+            }
+            // Fast AABB pre-filter before full polyline projection.
+            let (mut mnx, mut mxx, mut mnz, mut mxz) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+            for p in &tc.carriageway_polygon {
+                mnx = mnx.min(p[0]);
+                mxx = mxx.max(p[0]);
+                mnz = mnz.min(p[1]);
+                mxz = mxz.max(p[1]);
+            }
+            if xz[0] < mnx - 1.5 || xz[0] > mxx + 1.5 || xz[1] < mnz - 1.5 || xz[1] > mxz + 1.5 {
+                continue;
+            }
+            if let Some((s, u, d_pt, _)) = project_point_to_polyline(xz, &tc.centerline) {
+                let sec = &sections[tc.corridor_idx];
+                let half = if u >= 0.0 {
+                    sec.carriageway_half_right_at(tc.trim_start_m + s) * tc.right_scale
+                } else {
+                    sec.carriageway_half_left_at(tc.trim_start_m + s) * tc.left_scale
+                };
+                if d_pt <= half + 0.6 {
+                    let y = self.cross_section_y(
+                        self.profiles[tc.corridor_idx].datum_at_s(s),
+                        u,
+                        half,
+                        sec.has_kerb,
+                    );
+                    if best_corr.is_none_or(|(bd, _)| d_pt < bd) {
+                        best_corr = Some((d_pt, y));
+                    }
+                }
+            }
+        }
+        if let Some((_, y)) = best_corr {
+            return y;
+        }
+        for j in &jlayout.junctions {
+            if j.level_id == level_id && crate::geom2d::point_in_polygon(xz, &j.polygon) {
+                return self.junction_surface_y_on_terrain(j, sections, xz, terrain);
+            }
+        }
+        terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m
+    }
 }
 
 /// Solve S8 unified 3D elevations after 2D layout is complete.
@@ -251,7 +360,7 @@ pub fn solve_heights(
         };
         let cum = arc_lengths(&tc.centerline);
         let total = *cum.last().unwrap_or(&0.0);
-        let n_steps = ((total / 4.0).ceil() as usize).clamp(2, 64);
+        let n_steps = ((total / 4.0).ceil() as usize).clamp(2, 512);
         let mut stations_s = Vec::with_capacity(n_steps + 1);
         let mut raw_y = Vec::with_capacity(n_steps + 1);
 
@@ -280,8 +389,10 @@ pub fn solve_heights(
             raw_y.push(y_target);
         }
 
-        // Pin endpoints strictly to cluster datums for zero abutment/junction step discontinuity!
-        if !raw_y.is_empty() {
+        // Pin grade-separated endpoints strictly to cluster datums for zero abutment/portal step!
+        // Ground corridors keep their exact terrain elevation at each trimmed mouth (`raw_y[0]`/`last`)
+        // so sloped hills never dip artificially toward a cluster center 15 m away.
+        if c.level_kind != LevelKind::Ground && !raw_y.is_empty() {
             raw_y[0] = y_start;
             *raw_y.last_mut().unwrap() = y_end;
         }
@@ -335,16 +446,31 @@ pub fn solve_heights(
     };
 
     for (ci, (tc, sec)) in jlayout.trimmed_corridors.iter().zip(sections).enumerate() {
-        if tc.level_id != 0 || tc.centerline.len() < 2 {
+        if tc.level_id != 0 || tc.centerline.len() < 2 || tc.carriageway_polygon.len() < 3 {
             continue;
         }
         let prof = &profiles[ci];
         let cum = arc_lengths(&tc.centerline);
+        let inside_any_road = |p: P2| -> bool {
+            for other in &jlayout.trimmed_corridors {
+                if other.level_id == 0 && other.carriageway_polygon.len() >= 3
+                    && crate::geom2d::point_in_polygon(p, &other.carriageway_polygon)
+                {
+                    return true;
+                }
+            }
+            for j in &jlayout.junctions {
+                if j.level_id == 0 && j.polygon.len() >= 3 && crate::geom2d::point_in_polygon(p, &j.polygon) {
+                    return true;
+                }
+            }
+            false
+        };
         for side_sgn in [-1i8, 1i8] {
             let outer_off = if side_sgn > 0 {
-                sec.carriage_right_m + sec.kerb_width_right_m + sec.walk_right_m
+                sec.carriage_right_m * tc.right_scale + sec.kerb_width_right_m + sec.walk_right_m
             } else {
-                sec.carriage_left_m + sec.kerb_width_left_m + sec.walk_left_m
+                sec.carriage_left_m * tc.left_scale + sec.kerb_width_left_m + sec.walk_left_m
             };
             if outer_off <= 0.5 {
                 continue;
@@ -356,6 +482,11 @@ pub fn solve_heights(
                 let rn = right_normal(dir);
                 let a2 = add(p0, scale(rn, (side_sgn as f64) * outer_off));
                 let b2 = add(p1, scale(rn, (side_sgn as f64) * outer_off));
+                let mid2 = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
+                // Never build a retaining wall inside or across another roadway or junction!
+                if inside_any_road(a2) || inside_any_road(b2) || inside_any_road(mid2) {
+                    continue;
+                }
                 let d0 = prof.datum_at_s(cum[wi]);
                 let d1 = prof.datum_at_s(cum[wi + 1]);
                 let walk_d = if side_sgn > 0 { sec.walk_right_m } else { sec.walk_left_m };

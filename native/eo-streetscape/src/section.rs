@@ -342,7 +342,11 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             }
         };
 
-        let median_w = c.divided_median_m.max(0.0);
+        let median_w = if c.oneway == SourceOneway::Both {
+            c.divided_median_m.max(0.0)
+        } else {
+            0.0
+        };
         let mut cursor_r = median_w * 0.5;
         let mut cursor_l = -median_w * 0.5;
 
@@ -608,6 +612,38 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         let mut carriage_right_m = cursor_r;
         let mut carriage_left_m = -cursor_l;
 
+        // Honor surveyed curb-to-curb carriageway width (`width_override_m`) when provided on
+        // unmerged corridors: center the carriageway symmetrically on the surveyed centerline
+        // (matching real-world OSM/SF centerlines even with one-sided parking/bike lanes) and
+        // scale cleanly to the surveyed + ground-plan width.
+        if let Some(target_w) = c.width_override_m {
+            let cur_w = carriage_left_m + carriage_right_m;
+            if c.divided_median_m <= 0.05 && target_w.is_finite() && target_w > 1.5 && cur_w > 0.5 {
+                let shift = -0.5 * (cursor_l + cursor_r);
+                if shift.abs() > 1e-4 {
+                    for s in &mut strips {
+                        s.u_lo += shift;
+                        s.u_hi += shift;
+                    }
+                    cursor_l += shift;
+                    cursor_r += shift;
+                    carriage_left_m = -cursor_l;
+                    carriage_right_m = cursor_r;
+                }
+                let k = (target_w / cur_w).clamp(0.65, 2.5);
+                if (k - 1.0).abs() > 0.01 {
+                    for s in &mut strips {
+                        s.u_lo *= k;
+                        s.u_hi *= k;
+                    }
+                    cursor_l *= k;
+                    cursor_r *= k;
+                    carriage_left_m *= k;
+                    carriage_right_m *= k;
+                }
+            }
+        }
+
         // Kerb / barrier / sidewalk zones / rural verge+ditch.
         let mut kerb_l = 0.0;
         let mut kerb_r = 0.0;
@@ -690,13 +726,13 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
                     parking_hint: ParkingSideHint::None,
                 });
                 ord += 1;
-                if sw >= through_min {
+                if sw >= 0.5 {
                     let mut u = k1;
                     let avail = sw;
                     let f_w = if avail >= through_min + furn_z + front_z { furn_z } else { 0.0 };
                     let e_w = if avail >= through_min + f_w + edge_z { edge_z } else { 0.0 };
                     let fr_w = if avail >= through_min + f_w + e_w + front_z { front_z } else { 0.0 };
-                    let th_w = (avail - f_w - e_w - fr_w).max(through_min.min(avail));
+                    let th_w = (avail - f_w - e_w - fr_w).max(0.5_f64.min(avail));
                     for (kind, w) in [
                         (StripKind::EdgeZone, e_w),
                         (StripKind::FurnishingPlanting, f_w),
