@@ -203,7 +203,8 @@ pub const SCENE_WGSL: &str = include_str!("rt_scene.wgsl");
 /// A tracing pass's shader source: the ray-query extension, the look's
 /// common code, the street constants, the scene (rt_scene.wgsl), then `pass`.
 pub fn module_source(pass: &str) -> String {
-    format!("enable wgpu_ray_query;\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::look::street_constants_wgsl(), SCENE_WGSL, pass)
+    // (`--rt-refine`) its blocks (`// sf:`) with its code compiled in.
+    format!("enable wgpu_ray_query;\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::look::street_constants_wgsl(), crate::look::sf_select(SCENE_WGSL), crate::look::sf_select(pass))
 }
 
 /// Whether a static object of the initial table is traced (`RtKey::Cell`):

@@ -166,8 +166,18 @@ fn rt_vpos(i: u32) -> vec3<f32> {
 
 // The key's visibility from a point: any hit toward the sun within `reach`.
 fn rt_sun_visible(o: vec3<f32>, l: vec3<f32>, reach: f32) -> f32 {
+// sf:RT_REFINE+
+    if (reach <= 0.006) {
+        return 1.0;
+    }
+// sf:end
     var rq: ray_query;
+// sf:RT_REFINE-
     rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0xFFu, 0.02, reach, o, l));
+// sf:RT_REFINE+
+    // (`--rt-refine`) from 6 mm: a thin shelf, sill or kerb lip shades what is under it
+    rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0xFFu, 0.006, reach, o, l));
+// sf:end
     while (rayQueryProceed(&rq)) {}
     let h = rayQueryGetCommittedIntersection(&rq);
     return select(1.0, 0.0, h.kind == RAY_QUERY_INTERSECTION_TRIANGLE);
@@ -180,6 +190,10 @@ struct RtHit {
     // the hit triangle's normal, facing the ray's origin
     n: vec3<f32>,
     albedo: vec3<f32>,
+// sf:RT_REFINE+
+    // (`--rt-refine`) the hit material's emission (linear rgb)
+    emissive: vec3<f32>,
+// sf:end
     // the hit's material flags (RT_F_GLASS: a pane)
     flags: u32,
 };
@@ -190,7 +204,11 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
     rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, tmin, tmax, o, d));
     while (rayQueryProceed(&rq)) {}
     let h = rayQueryGetCommittedIntersection(&rq);
+// sf:RT_REFINE-
     var r = RtHit(false, tmax, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), 0u);
+// sf:RT_REFINE+
+    var r = RtHit(false, tmax, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0u);
+// sf:end
     if (h.kind != RAY_QUERY_INTERSECTION_TRIANGLE) {
         return r;
     }
@@ -215,6 +233,9 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
         mi = mi + u32(round(unpack4x8unorm(colour).a * 255.0));
     }
     r.flags = rt_mats[mi].flags;
+// sf:RT_REFINE+
+    r.emissive = max(rt_mats[mi].emissive.rgb, vec3<f32>(0.0));
+// sf:end
     return r;
 }
 
@@ -223,8 +244,15 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
 // irradiance at its normal) with geometric multi-bounce energy preservation on sunlit
 // walls), plus a Fresnel sky reflection bounce when hitting architectural glass so
 // reflected towers read as gleaming glass rather than pitch-black blocks.
+// sf:RT_REFINE-
 fn rt_hit_light(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32) -> vec3<f32> {
     let p = o + d * h.t + h.n * 0.03;
+// sf:RT_REFINE+
+// (`--rt-refine`) `emissive_scale`: the share of the hit's own emission (1 for a reflection,
+// 0.55 for the one-sample diffuse light); the offset off the hit shrinks with its distance.
+fn rt_hit_light(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, emissive_scale: f32) -> vec3<f32> {
+    let p = o + d * h.t + h.n * clamp(h.t * 0.008, 0.004, 0.03);
+// sf:end
     var e = rt_rig_irradiance(h.n) * sky;
     let l = look.key_dir.xyz;
     let nl = dot(h.n, l);
@@ -241,6 +269,21 @@ fn rt_hit_light(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32) -> v
     let mb = vec3<f32>(1.0) / max(vec3<f32>(1.0) - min(h.albedo * 0.42, vec3<f32>(0.36)), vec3<f32>(0.64));
     let sun_warm = mix(vec3<f32>(1.0), vec3<f32>(1.14, 1.07, 0.96), sun_vis * max(nl, 0.0) * day_sun);
     var out = (h.albedo / LK_PI) * e * mb * sun_warm;
+// sf:RT_REFINE+
+    // (`--rt-refine`) emissive surfaces light and reflect; for the diffuse light a soft knee
+    // (toward ~5.2) so a glowing strip lights its surroundings without fireflies.
+    if (emissive_scale > 0.0) {
+        var em = h.emissive * emissive_scale;
+        if (emissive_scale < 0.99) {
+            let el = lk_luma(em);
+            if (el > 2.4) {
+                let capped = 2.4 + 2.8 * (el - 2.4) / (el + 0.8);
+                em = em * (capped / max(el, 1e-5));
+            }
+        }
+        out = out + em;
+    }
+// sf:end
     if ((h.flags & RT_F_GLASS) != 0u) {
         let nv = max(dot(h.n, -d), 0.0);
         let fv = 0.08 + 0.82 * pow(1.0 - nv, 4.0);

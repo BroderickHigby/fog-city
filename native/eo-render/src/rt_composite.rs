@@ -169,7 +169,8 @@ pub struct RtComposite {
 
 /// The composite's shader source.
 pub fn shader_source() -> String {
-    format!("{}\n{}", crate::look::look_common_source(), include_str!("rt_composite.wgsl"))
+    // (`--rt-refine`) its blocks (`// sf:`) with its code compiled in.
+    format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(include_str!("rt_composite.wgsl")))
 }
 
 impl RtComposite {

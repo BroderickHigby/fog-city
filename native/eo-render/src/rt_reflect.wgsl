@@ -194,19 +194,39 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let world = c.xyz + rr.cam.xyz;
+// sf:RT_REFINE-
     let o = world + n * (rr.params.x + rr.params.y * vd);
+// sf:RT_REFINE+
+    // (`--rt-refine`) up close the ray starts nearer the surface
+    let o = world + n * (min(rr.params.x, max(0.003, vd * 0.004)) + rr.params.y * vd);
+// sf:end
     let hit = rt_hit(o, l, 0.0, rr.fwd.w);
     var rad: vec3<f32>;
     var t = rr.fwd.w;
     if (hit.hit) {
+// sf:RT_REFINE-
         rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w);
+// sf:RT_REFINE+
+        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
+// sf:end
         t = hit.t;
     } else {
         rad = rr_miss_sky(l, rough, gd.a);
     }
     // Exposure-aware firefly suppression (tighter on rough stochastic lobes, generous safety ceiling on mirrors).
     let exp_cap = min(rr.limits.w, 8.0 / max(look.key.w, 0.15));
+// sf:!RT_REFINE+
     let cap = select(exp_cap * 3.0, exp_cap, rough >= RR_MIRROR);
+// sf:RT_REFINE+
+    // (`--rt-refine`) a rough lobe's cap by its roughness; a smooth surface keeps an emissive hit's
+    // contrast (a lit sign, an LED diffuser: 25-40 x the diffuse around it).
+    let em_hit = hit.hit && lk_luma(hit.emissive) > 0.5;
+    let rough_cap = mix(exp_cap * 1.6, exp_cap * 0.80, smoothstep(0.14, 0.50, rough));
+    let smooth_em = select(0.0, 1.0 - smoothstep(0.16, 0.32, rough), em_hit);
+    let inv_exp = 1.0 / max(look.key.w, 0.15);
+// sf:RT_REFINE+
+    let cap = max(select(exp_cap * 3.0, rough_cap, rough >= RR_MIRROR), smooth_em * (24.0 * inv_exp));
+// sf:end
     let y = lk_luma(rad);
     if (y > cap) {
         rad = rad * (cap / max(y, 1e-6));
@@ -236,7 +256,11 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let px = min(hp * 2, vec2<i32>(rr.size.zw) - 1);
     let rough = textureLoad(rr_gb_c, px, 0).a;
+// sf:!RT_REFINE+
     let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, rough));
+// sf:RT_REFINE+
+    let most = mix(1.0, rr.params.w, pow(clamp((rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
+// sf:end
     var hist = vec4<f32>(0.0);
     var mom = vec4<f32>(0.0);
     if (rr.prev_cam.w > 0.5 && most > 1.5) {
@@ -250,6 +274,9 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let base = vec2<i32>(floor(f));
             let fr = f - floor(f);
             let expect = dot(world - rr.prev_cam.xyz, rr.prev_fwd.xyz);
+// sf:RT_REFINE+
+            let z_tol = 0.03 * expect + min(0.10, 0.02 * expect + 0.008); // (`--rt-refine`) tighter up close
+// sf:end
             var wsum = 0.0;
             for (var k = 0; k < 4; k++) {
                 let o = vec2<i32>(k & 1, k >> 1);
@@ -258,7 +285,11 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                     continue;
                 }
                 let pg = textureLoad(rr_in_c, q, 0);
+// sf:RT_REFINE-
                 if (pg.w < 0.0 || abs(pg.w - expect) > 0.03 * expect + 0.1 || dot(pg.xyz, g.xyz) < 0.9) {
+// sf:RT_REFINE+
+                if (pg.w < 0.0 || abs(pg.w - expect) > z_tol || dot(pg.xyz, g.xyz) < 0.9) {
+// sf:end
                     continue;
                 }
                 let bw = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
@@ -273,11 +304,18 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 var m1 = vec3<f32>(0.0);
                 var m2 = vec3<f32>(0.0);
                 var cnt = 0.0;
+// sf:RT_REFINE+
+                let n_ztol = 0.06 * g.w + min(0.25, 0.04 * g.w + 0.015);
+// sf:end
                 for (var dy = -1; dy <= 1; dy++) {
                     for (var dx = -1; dx <= 1; dx++) {
                         let nq = clamp(hp + vec2<i32>(dx, dy), vec2<i32>(0), dims - 1);
                         let ng = textureLoad(rr_in_b, nq, 0);
+// sf:RT_REFINE-
                         if (ng.w >= 0.0 && abs(ng.w - g.w) < 0.06 * g.w + 0.25 && dot(ng.xyz, g.xyz) > 0.85) {
+// sf:RT_REFINE+
+                        if (ng.w >= 0.0 && abs(ng.w - g.w) < n_ztol && dot(ng.xyz, g.xyz) > 0.85) {
+// sf:end
                             let s = textureLoad(rr_in_a, nq, 0).rgb;
                             m1 = m1 + s;
                             m2 = m2 + s * s;
@@ -288,7 +326,13 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if (cnt >= 3.0) {
                     let mean = m1 / cnt;
                     let sigma = sqrt(max(m2 / cnt - mean * mean, vec3<f32>(0.0)));
+// sf:RT_REFINE-
                     hist = vec4<f32>(clamp(hist.rgb, max(mean - sigma * 2.25, vec3<f32>(0.0)), mean + sigma * 2.25), hist.a);
+// sf:RT_REFINE+
+                    // (`--rt-refine`) a looser clamp on polished surfaces (roughness < 0.18): narrow bright streaks stay
+                    let clamp_k = mix(3.6, 2.25, smoothstep(0.08, 0.28, rough));
+                    hist = vec4<f32>(clamp(hist.rgb, max(mean - sigma * clamp_k, vec3<f32>(0.0)), mean + sigma * clamp_k), hist.a);
+// sf:end
                 }
             } else {
                 hist = vec4<f32>(0.0);
@@ -336,8 +380,14 @@ fn rr_atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let px = min(hp * 2, vec2<i32>(rr.size.zw) - 1);
     let r0 = textureLoad(rr_gb_c, px, 0).a;
+// sf:RT_REFINE-
     // the filter's reach: none on a mirror, the whole kernel from roughness 0.4.
     let reach = smoothstep(RR_MIRROR, 0.4, r0);
+// sf:RT_REFINE+
+    // (`--rt-refine`) the filter's reach: none to roughness 0.11 (a polished floor's long streaks stay
+    // sharp), the whole kernel from 0.36.
+    let reach = smoothstep(0.11, 0.36, r0);
+// sf:end
     let step = i32(rr_step.x);
     if (step == 0 || reach <= 0.0) {
         textureStore(rr_out_a, hp, c0);
@@ -346,7 +396,11 @@ fn rr_atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dims = vec2<i32>(rr.size.xy);
     let p0 = rr_ray_rel(hp, g0.w);
     let kern = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
+// sf:RT_REFINE-
     let tol = 0.25 * (1.0 + 0.02 * g0.w) * f32(step);
+// sf:RT_REFINE+
+    let tol = min(0.25, max(0.010, g0.w * 0.035)) * (1.0 + 0.02 * g0.w) * f32(step); // (`--rt-refine`) tighter up close
+// sf:end
     let m0 = textureLoad(rr_in_c, hp, 0);
     let sd = sqrt(max(m0.z - m0.y * m0.y, 0.0)) / (1.0 + f32(rr_step.z));
     let y0 = lk_luma(c0.rgb);

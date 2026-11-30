@@ -405,6 +405,13 @@ pub struct LookOptions {
     /// Optional severe-incident smoke/steam/debris FX when `--car-signals` is on
     /// (`--no-injury-fx` disables them while keeping turn/brake/reverse/strobe signals active).
     pub injury_fx: bool,
+    /// (`--rt-refine` / `--no-rt-refine`; off by default, in no tier) the ray-traced light's
+    /// refinements with `--rt-gi` or `--rt-reflect`: near-camera ray offsets and history
+    /// tolerances that keep small things (shelves, kerbs, sills), emissive surfaces lighting
+    /// and reflecting, a normal-aware upsample, a softer firefly cap, mirror-sharp reflections
+    /// to roughness 0.11 and a sky floor in the traced shade. Compiled in only with it
+    /// (`ShaderFeatures::rt_refine`, `// sf:RT_REFINE`); off, the traced frame as before.
+    pub rt_refine: bool,
 }
 
 /// `--aaa-buildings` sub-feature bits (`LookOptions::aaa_buildings`, `ShaderFeatures::aaa_buildings`):
@@ -636,6 +643,7 @@ impl Default for LookOptions {
             structure_weather: false,
             car_signals: false,
             injury_fx: true,
+            rt_refine: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1374,6 +1382,9 @@ pub struct ShaderFeatures {
     /// Live traffic & emergency vehicle lighting (`--car-signals`; `SF_CAR_SIGNALS`,
     /// `// sf:CAR_SIGNALS`). Opt-in (`ALL` and `NONE` leave it false).
     pub car_signals: bool,
+    /// The ray-traced light's refinements (`--rt-refine` with `--rt-gi` or `--rt-reflect`;
+    /// `// sf:RT_REFINE`, rt_*.wgsl). Opt-in (`ALL` and `NONE` leave it false).
+    pub rt_refine: bool,
 }
 
 impl ShaderFeatures {
@@ -1396,6 +1407,7 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        rt_refine: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1414,6 +1426,7 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        rt_refine: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1484,6 +1497,7 @@ impl ShaderFeatures {
             aaa_buildings: o.aaa_buildings & AAA_ALL,
             structure_weather: structures && o.structure_weather,
             car_signals: o.car_signals,
+            rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect),
         }
     }
 
@@ -1589,6 +1603,7 @@ impl ShaderFeatures {
         l.sky.aaa_aerial &= (self.aaa_buildings & AAA_AERIAL) != 0;
         l.structure_weather &= self.structure_weather;
         l.car_signals &= self.car_signals;
+        l.rt_refine &= self.rt_refine;
         l
     }
 
@@ -1795,6 +1810,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "STREETSCAPE_LOOK" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
         "STRUCTURE_WEATHER" => f.structure_weather && weather_fx_floor,
         "CAR_SIGNALS" => f.car_signals,
+        // (`--rt-refine`) the traced light's refinements (rt_*.wgsl)
+        "RT_REFINE" => f.rt_refine,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -4759,5 +4776,41 @@ mod dome_env_phys_tests {
         let down_dome = eo_look::sh_eval(&dome, [0.0, -1.0, 0.0]);
         assert!(down_phys[0] > down_phys[2], "physical ground bounce is warm: {down_phys:?}");
         assert!(down_phys[0] > down_dome[0], "physical ground bounce outshines legacy dome ground: {down_phys:?} vs {down_dome:?}");
+    }
+}
+
+#[cfg(test)]
+mod rt_refine_tests {
+    //! (`--rt-refine`) The traced light's refinements: out of the traced passes' sources without
+    //! the switch, in them (parsing and validating) with it, in no other source.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    #[test]
+    fn the_refinements_compile_in_only_with_the_switch() {
+        for rt_refine in [false, true] {
+            let f = ShaderFeatures { rt_refine, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                for (label, src) in [("rt-gi", crate::rt_gi::shader_source()), ("rt-reflect", crate::rt_reflect::shader_source()), ("rt-composite", crate::rt_composite::shader_source())] {
+                    validate(label, &src);
+                    assert_eq!(src.contains("// (`--rt-refine`)"), rt_refine, "{label}");
+                    assert!(!src.contains("// sf:RT_REFINE"), "{label}: a marker left");
+                }
+                assert!(!city_shader_source().contains("--rt-refine"), "the city's shaders hold none of it");
+            });
+        }
+        let o = LookOptions::default();
+        assert!(!o.rt_refine);
+        assert!(!ShaderFeatures::of(&LookOptions { rt_refine: true, ..o }, false, false, false).rt_refine, "no refinements without a traced pass");
+        let rt = LookOptions { rt_refine: true, lighting: LightingOptions { rt_gi: true, ..LightingOptions::OFF }, ..o };
+        assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
+        assert!(!ShaderFeatures::NONE.limit(&rt).rt_refine && !ShaderFeatures::ALL.rt_refine);
     }
 }

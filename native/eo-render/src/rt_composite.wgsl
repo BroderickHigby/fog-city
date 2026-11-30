@@ -78,7 +78,15 @@ struct RcSample {
     w: f32,
 };
 
+// sf:RT_REFINE-
 fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32) -> RcSample {
+// sf:RT_REFINE+
+// (`--rt-refine`) joint-bilateral by depth (tighter up close) and by the normal `n_full`: no bleed
+// round a wall's foot or a shelf's edge.
+fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, n_full: vec3<f32>) -> RcSample {
+    let fd = vec2<i32>(rc_view.size.zw);
+    let z_tol = 0.04 * vd + min(0.15, 0.025 * vd + 0.010);
+// sf:end
     let hd = vec2<i32>(rc_view.size.xy);
     let f = (vec2<f32>(p) + 0.5) * 0.5 - 0.5;
     let base = vec2<i32>(floor(f));
@@ -89,14 +97,28 @@ fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32) -
         let o = vec2<i32>(k & 1, k >> 1);
         let q = clamp(base + o, vec2<i32>(0), hd - 1);
         let z = textureLoad(tz, q, 0).r;
+// sf:RT_REFINE-
         if (z < 0.0 || abs(z - vd) > 0.04 * vd + 0.15) {
             continue;
         }
         let bw = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4;
+// sf:RT_REFINE+
+        if (z < 0.0 || abs(z - vd) > z_tol) {
+            continue;
+        }
+        let gnq = textureLoad(rc_gb_n, min(q * 2, fd - 1), 0);
+        let nq = normalize(gnq.xyz * 2.0 - 1.0);
+        let nw = select(1e-4, max(pow(max(dot(n_full, nq), 0.0), 6.0), 1e-4), gnq.a >= 0.5);
+        let bw = (select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4) * nw;
+// sf:end
         s = s + textureLoad(t, q, 0) * bw;
         wsum = wsum + bw;
     }
+// sf:RT_REFINE-
     if (wsum <= 1e-3) {
+// sf:RT_REFINE+
+    if (wsum <= 1e-6) {
+// sf:end
         return RcSample(vec4<f32>(0.0), 0.0);
     }
     return RcSample(s / wsum, 1.0);
@@ -118,6 +140,9 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     let uv = (vec2<f32>(p) + 0.5) / dims;
     let w4 = look.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
     let vd = dot(w4.xyz / w4.w, look.cam_fwd.xyz);
+// sf:RT_REFINE+
+    let n_up = normalize(gn.xyz * 2.0 - 1.0); // (`--rt-refine`) the upsample's normal
+// sf:end
     var add = vec3<f32>(0.0);
     var dbg = vec3<f32>(0.0);
     var any_term = false;
@@ -126,7 +151,11 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
         // so ease RTGI blend down toward the rig's night ambient fill while keeping full daytime bounce.
         let day_gi = mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y));
         let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y * day_gi;
+// sf:RT_REFINE-
         let s = rc_upsample(rc_gi, rc_gi_z, p, vd);
+// sf:RT_REFINE+
+        let s = rc_upsample(rc_gi, rc_gi_z, p, vd, n_up);
+// sf:end
         if (fade > 0.0 && s.w > 0.0) {
             let ga = textureLoad(rc_gb_a, p, 0);
             let gb = textureLoad(rc_gb_b, p, 0);
@@ -134,7 +163,17 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             // Keep a realistic residual indirect canyon floor so deeply occluded alleys never
             // collapse to pure black, while preserving crisp traced bounce color & occlusion.
             let sky_vis = clamp(s.v.a, 0.0, 1.0);
+// sf:RT_REFINE-
             let e = s.v.rgb + look.ambient.xyz + rc_sh(n) * ga.a * mix(0.08, 1.0, sky_vis);
+// sf:RT_REFINE+
+            // (`--rt-refine`) a floor of the cool Pacific sky in the traced shade (none in the open
+            // sky, so it is never counted twice): shaded brick, walks and the facades across the street airy.
+            let day_out = smoothstep(0.02, 0.16, look.sun.y);
+            let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
+            let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis));
+            let e = s.v.rgb + hemi_floor + look.ambient.xyz + rc_sh(n) * cool_sh * ga.a * mix(0.26, 1.0, sky_vis);
+// sf:end
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - rc_view.gi.x));
             let traced = gb.rgb * e * ao;
             add = add + fade * (traced - ga.rgb);
@@ -144,7 +183,11 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     }
     if (rc_view.misc.y > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.refl.z, rc_view.refl.w, vd)) * rc_view.refl.y;
+// sf:RT_REFINE-
         let s = rc_upsample(rc_refl, rc_refl_z, p, vd);
+// sf:RT_REFINE+
+        let s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+// sf:end
         if (fade > 0.0 && s.w > 0.0) {
             let gc = textureLoad(rc_gb_c, p, 0);
             let gd = textureLoad(rc_gb_d, p, 0);
