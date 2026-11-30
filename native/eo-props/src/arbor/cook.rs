@@ -4,34 +4,110 @@
 //!
 //!   `<cache_dir>/props/arbor-<key>.bin`
 //!
-//! `key` = SHA-256 over a format version, this module's sources, the leaf
-//! cards' provenance (their sizes and opaque fractions steer the crown
-//! search) and the ez export (the crown-cover rule, the bark cell, the leaf
-//! clearance), first 16 bytes in hex. File: `EOARBOR1` (8 bytes), SHA-256 of
-//! the payload (32), payload (little endian): u32 form count, then per form:
-//! u8 taxon, u8 variant, u8 level, f64 crown width, height, cover, leaf scale,
-//! u32 cards, then the mesh (u32 vertex count, u32 index count, positions,
-//! normals (f32 x 3), uvs (f32 x 2), colours (f32 x 3), part (u8), indices
-//! (u32)) and its user numbers (u32 seed, f64 height, half crown, trunk
+//! `key` = SHA-256 over a format version, every arbor source the cook is
+//! built from (`SOURCES`: one list), the cook's effective flags (`CookFlags`:
+//! a switch that changes the cook changes the key, so off reads the old cache),
+//! the budget table (`data/veg-budget.json`: its levels' caps steer the wood
+//! and the leaves), the leaf cards' provenance (their sizes and opaque
+//! fractions steer the crown search) and the ez export (the crown-cover rule,
+//! the bark cell, the leaf clearance), first 16 bytes in hex. File (format 2):
+//! `EOARBOR2` (8 bytes), SHA-256 of the payload (32), payload (little
+//! endian): u32 form count, then per form: u8 taxon, u8 variant, u8 level, f64
+//! crown width, height, cover, leaf scale, u32 cards, then the mesh (u32
+//! vertex count, u32 index count, positions, normals (f32 x 3), colours (f32 x
+//! 3), uvs (f32 x 2), part (u8), indices (u32)), its side channels (`form.rs`:
+//! card id, sky and ground visibility, layer (u8 each), the bent crown normal
+//! (f32 x 3)) and its user numbers (u32 seed, f64 height, half crown, trunk
 //! radius, clearance, cover, leaf scale, u32 wood vertices, wood and leaf
 //! triangles); a far form shared by a group (`FAR_SHARE`) is written with each
 //! variant and read back shared. The payload digest is checked on read;
 //! written via a temporary file and a rename.
 
-use super::mesh::{ArborForm, Level, build_forms};
+use super::form::{ArborForm, Level, SideChannels};
 use super::hero::{TAXA, Taxon};
+use super::mesh::build_forms_with;
 use super::{VARIANTS, slot};
 use crate::eztree::{EzMesh, EzUserData};
 use anyhow::{Result, anyhow, bail};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::Instant;
 
-const FORMAT: &str = "eo-props arbor cook v1";
-const MAGIC: &[u8; 8] = b"EOARBOR1";
-const SOURCES: &[&[u8]] = &[include_bytes!("mod.rs"), include_bytes!("hero.rs"), include_bytes!("grow.rs"), include_bytes!("mesh.rs"), include_bytes!("cards.rs"), include_bytes!("cook.rs")];
+const FORMAT: &str = "eo-props arbor cook v2";
+const MAGIC: &[u8; 8] = b"EOARBOR2";
+/// Every arbor source the cook is built from, one list (the tests and `species.rs`, the V2
+/// species table the generator does not read, are not in it).
+const SOURCES: &[&[u8]] = &[
+    include_bytes!("mod.rs"),
+    include_bytes!("hero.rs"),
+    include_bytes!("trunk_params.rs"),
+    include_bytes!("routing.rs"),
+    include_bytes!("skeleton.rs"),
+    include_bytes!("foliage.rs"),
+    include_bytes!("clumps.rs"),
+    include_bytes!("mesh.rs"),
+    include_bytes!("card_geo.rs"),
+    include_bytes!("crown_bake.rs"),
+    include_bytes!("form.rs"),
+    include_bytes!("budget.rs"),
+    include_bytes!("variety.rs"),
+    include_bytes!("cards.rs"),
+    include_bytes!("cook.rs"),
+];
+
+/// The switches that change the cook (eo-app `--crown-v2`, `--crown-bake`, `--trunk-base`,
+/// `--leaf-cards2`; on in the play look, each with its `--no-` form). Set before the cook
+/// (`set_cook_flags`); the cook reads them as `effective`: a switch whose package has not
+/// landed is carried but inert, so it changes neither the forms nor the cook's key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CookFlags {
+    pub crown_v2: bool,
+    pub crown_bake: bool,
+    pub trunk_base: bool,
+    pub cards_v2: bool,
+}
+
+impl CookFlags {
+    /// Every switch off: the base's cook.
+    pub const OFF: CookFlags = CookFlags { crown_v2: false, crown_bake: false, trunk_base: false, cards_v2: false };
+    /// The switches whose code is in the cook (each package sets its own `*_LIVE` when it lands).
+    pub const LIVE: CookFlags = CookFlags { crown_v2: super::card_geo::CROWN_V2_LIVE, crown_bake: super::crown_bake::LIVE, trunk_base: super::mesh::TRUNK_BASE_LIVE, cards_v2: super::cards::CARDS_V2_LIVE };
+
+    /// The flags the cook acts on: those asked for whose code is in.
+    pub fn effective(self) -> CookFlags {
+        let l = Self::LIVE;
+        CookFlags { crown_v2: self.crown_v2 && l.crown_v2, crown_bake: self.crown_bake && l.crown_bake, trunk_base: self.trunk_base && l.trunk_base, cards_v2: self.cards_v2 && l.cards_v2 }
+    }
+    fn bits(self) -> u8 {
+        u8::from(self.crown_v2) | u8::from(self.crown_bake) << 1 | u8::from(self.trunk_base) << 2 | u8::from(self.cards_v2) << 3
+    }
+    fn from_bits(b: u8) -> CookFlags {
+        CookFlags { crown_v2: b & 1 != 0, crown_bake: b & 2 != 0, trunk_base: b & 4 != 0, cards_v2: b & 8 != 0 }
+    }
+    /// The key's bytes: the flags by name, so a reordered struct keys the same.
+    fn key_text(self) -> String {
+        format!("crown_v2={} crown_bake={} trunk_base={} cards_v2={}", self.crown_v2, self.crown_bake, self.trunk_base, self.cards_v2)
+    }
+}
+
+static FLAGS: AtomicU8 = AtomicU8::new(0);
+
+/// Set before the first cook (eo-app, from the switches).
+pub fn set_cook_flags(f: CookFlags) {
+    FLAGS.store(f.bits(), Ordering::Relaxed);
+}
+
+/// The cook's flags as set (asked for).
+pub fn cook_flags() -> CookFlags {
+    CookFlags::from_bits(FLAGS.load(Ordering::Relaxed))
+}
+
+/// The cook's effective flags (`CookFlags::effective` of those set): what the cook acts on.
+pub fn flags() -> CookFlags {
+    cook_flags().effective()
+}
 
 /// Every arbor form, by slot (`super::slot`) and level.
 pub struct ArborLibrary {
@@ -69,14 +145,16 @@ impl ArborLibrary {
     }
 }
 
-fn cache_key() -> String {
+pub(super) fn cache_key(flags: CookFlags) -> String {
     let mut h = Sha256::new();
     h.update(FORMAT.as_bytes());
     for s in SOURCES {
         h.update((s.len() as u64).to_le_bytes());
         h.update(s);
     }
-    h.update(super::CARDS_PROVENANCE.as_bytes());
+    h.update(flags.key_text().as_bytes());
+    h.update(Sha256::digest(super::budget::BUDGET_JSON.as_bytes()));
+    h.update(Sha256::digest(super::CARDS_PROVENANCE.as_bytes()));
     h.update(crate::eztree::EZTREE_JS_GZ);
     h.finalize()[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -90,7 +168,8 @@ pub fn cook_all(cache_dir: Option<&Path>) -> Result<Arc<ArborLibrary>> {
 
 pub fn cook_all_with(cache_dir: Option<&Path>, threads: usize) -> Result<Arc<ArborLibrary>> {
     let t0 = Instant::now();
-    let path = cache_dir.map(|c| c.join("props").join(format!("arbor-{}.bin", cache_key())));
+    let flags = flags();
+    let path = cache_dir.map(|c| c.join("props").join(format!("arbor-{}.bin", cache_key(flags))));
     if let Some(p) = &path {
         if let Ok(bytes) = std::fs::read(p) {
             match decode(&bytes) {
@@ -110,7 +189,7 @@ pub fn cook_all_with(cache_dir: Option<&Path>, threads: usize) -> Result<Arc<Arb
                     if i >= jobs.len() {
                         break;
                     }
-                    let r = build_forms(jobs[i].0, jobs[i].1);
+                    let r = build_forms_with(jobs[i].0, jobs[i].1, &flags);
                     out.lock().unwrap()[i] = Some(r);
                 }
             });
@@ -170,6 +249,13 @@ fn encode(forms: &[[Arc<ArborForm>; 3]]) -> Vec<u8> {
         }
         w.extend_from_slice(&m.part);
         u32s(&mut w, &m.indices);
+        let s = &f.side;
+        for c in [&s.card_id, &s.vis_sky, &s.vis_ground, &s.layer] {
+            w.extend_from_slice(c);
+        }
+        for p in &s.crown_n {
+            p.iter().for_each(|x| w.extend_from_slice(&x.to_le_bytes()));
+        }
         let u = &m.user;
         u32s(&mut w, &[u.seed]);
         f64s(&mut w, &[u.height_m, u.half_crown_m, u.trunk_radius_m, u.clearance_m, u.crown_cover, u.crown_leaf_scale]);
@@ -236,6 +322,9 @@ fn decode(bytes: &[u8]) -> Result<Vec<[Arc<ArborForm>; 3]>> {
         if indices.iter().any(|&i| i as usize >= n) {
             bail!("index out of range");
         }
+        let (card_id, vis_sky, vis_ground, layer) = (r.take(n)?.to_vec(), r.take(n)?.to_vec(), r.take(n)?.to_vec(), r.take(n)?.to_vec());
+        let crown_n = three(r.f32s(n * 3)?);
+        let side = SideChannels { card_id, vis_sky, vis_ground, crown_n, layer };
         let seed = r.u32()?;
         let g: Vec<f64> = (0..6).map(|_| r.f64()).collect::<Result<_>>()?;
         let c: Vec<u32> = (0..3).map(|_| r.u32()).collect::<Result<_>>()?;
@@ -255,7 +344,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<[Arc<ArborForm>; 3]>> {
             crown_cover_before_rule: f64::NAN,
         };
         let mesh = EzMesh { positions, normals, uvs, colors, part, indices, user };
-        flat.push(ArborForm { taxon, variant, level, mesh, crown_width_m, height_m, cover, leaf_scale, cards });
+        flat.push(ArborForm { taxon, variant, level, mesh, side, crown_width_m, height_m, cover, leaf_scale, cards });
     }
     if r.at != payload.len() {
         bail!("trailing bytes");

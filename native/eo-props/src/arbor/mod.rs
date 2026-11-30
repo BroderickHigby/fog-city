@@ -12,10 +12,11 @@
 //!
 //! Every tree its own shape: each species grows a pool of `VARIANTS` trees,
 //! each from its own seed (height, spread, outline, lobes, lean and sweep,
-//! stems, limbs, gaps and tints within the species' habit: `grow.rs`), each in
-//! three levels: near (at most `NEAR_TRIANGLES`), mid (`MID_TRIANGLES`) and far
-//! (shared by `FAR_SHARE` variants: at 200 m and more a crown is a few dozen
-//! pixels). A tree takes its variant from its position (`instance_hash`), never
+//! stems, limbs, gaps and tints within the species' habit: `skeleton.rs`,
+//! `foliage.rs`), each in three levels: near, mid and far, inside the
+//! programme's triangle budgets (`budget.rs` over `data/veg-budget.json`; the
+//! far form shared by `FAR_SHARE` variants: at 200 m and more a crown is a few
+//! dozen pixels). A tree takes its variant from its position (`instance_hash`), never
 //! one a tree of its species within `NEIGHBOUR_M` already has
 //! (`assign_variants`, over the whole street-tree list once), and the renderer
 //! adds its own scale and tint jitter from the same hash (eo-app
@@ -26,7 +27,7 @@
 //! so the renderer's tree path uploads it unchanged), the crown-cover rule and
 //! its search (`EzData::crown_cover`: a level's leaf cards are scaled, within a
 //! cap, until their opaque area over the crown's side silhouette reaches the
-//! rule's minimum; `mesh.rs` `crown_search`), the crown-normal weights
+//! rule's minimum; `card_geo.rs` `crown_search`), the crown-normal weights
 //! (`EzData::crown_normal`), the bark cell of the vegetation atlas, the walk's
 //! leaf clearance (`street_tree_min_leaf_clearance_m`) and the cook's cached
 //! file (`cook.rs`, the same scheme: a key over the sources, a digest-checked
@@ -34,25 +35,50 @@
 //!
 //! A placed street tree is tagged for its arbor model in the furniture walk
 //! (`furniture`, only with the switch on): its genus class from the survey
-//! picks the species (`taxon_for_genus`), `assign_variants` the variant, and
+//! picks the species (`routing.rs` `taxon_for_genus`), `assign_variants` the variant, and
 //! the prop's `variant` carries both above the street form's index
 //! (`tag_variant`; eo-app reads them back with `untag_variant`). Off, no prop
 //! is tagged and nothing here runs.
 //!
 //! `species`: the San Francisco street-tree species table (`--species-table`,
 //! `--allometry-fix`), the vegetation plan's tree data; the generator does not read it.
+//!
+//! The modules, one owner each (the AAA vegetation programme's file seams):
+//! `skeleton` (the crown envelope, trunks and branch hierarchy, each branch's
+//! parent and junction), `foliage` (where the cards stand), `clumps` (the
+//! foliage hierarchy's clumps; empty), `mesh` (the wood's tubes and flare, its
+//! bark colour, the level loop), `card_geo` (the leaf half of a level: the card
+//! pool, the crown search, the clearance filter, the cards' geometry),
+//! `crown_bake` (the crown's light at each card), `form` (`ArborForm` and its
+//! per-vertex side channels), `budget` (the levels' triangle budgets),
+//! `hero` (the species' crowns), `trunk_params` (their trunks), `routing`
+//! (which species a surveyed tree draws as), `variety` (placement variety;
+//! its switches), `cards` (the leaf cards' provenance),
+//! `cook` (the cache, its key and the cook's flags).
 
+pub mod budget;
+mod card_geo;
 mod cards;
+mod clumps;
 mod cook;
-mod grow;
+mod crown_bake;
+mod foliage;
+mod form;
 mod hero;
 mod mesh;
+mod routing;
+mod skeleton;
 pub mod species;
+mod trunk_params;
+pub mod variety;
 
 pub use cards::{CARDS_PROVENANCE, CardFile, CardOptics, Cards};
-pub use cook::{ArborLibrary, cook_all, cook_all_with};
-pub use mesh::{ArborForm, Level, MID_TRIANGLES, NEAR_TRIANGLES, build_forms};
-pub use hero::{ArborSpecies, Habit, SLENDER_RANGE, TAXA, Taxon, slenderness, species, taxon_for_genus};
+pub use cook::{ArborLibrary, CookFlags, cook_all, cook_all_with, cook_flags, flags, set_cook_flags};
+pub use form::{ArborForm, LEVELS, Level, NO_CARD, SideChannels};
+pub use hero::{ArborSpecies, Habit, TAXA, Taxon, species};
+pub use mesh::{build_forms, build_forms_with};
+pub use routing::{taxon_for, taxon_for_genus};
+pub use trunk_params::{SLENDER_RANGE, TrunkParams, slenderness, trunk};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -172,3 +198,11 @@ pub fn assign_variants(points: &[TreePoint], radius: f64) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cards;
+#[cfg(test)]
+mod tests_crown;
+#[cfg(test)]
+mod tests_trunk;
+#[cfg(test)]
+mod tests_variety;

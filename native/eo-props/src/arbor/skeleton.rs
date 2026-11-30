@@ -8,10 +8,13 @@
 //! two variants have the same outline. Limbs grow from the trunk (by the
 //! species' habit) until they reach the crown's inner zone, branches off them
 //! to its edge, twigs a little past it; each step turns up by the limb's
-//! phototropism and a little at random. Cards stand along the branches and
-//! twigs in the crown's leafy shell (`shell`), their stems on the wood, each
-//! card's axis outward and up from its twig, its face outward and up.
+//! phototropism and a little at random. Every branch records its parent and
+//! the share of the parent's length it leaves at (`Branch::parent`,
+//! `Branch::junction`: the joints a branch collar or a wind pivot needs). The
+//! cards are placed on the wood by `foliage::place_cards` (the same seed
+//! stream, after the wood).
 
+use super::foliage::{Card, place_cards};
 use super::hero::{ArborSpecies, Habit};
 
 pub(crate) type V3 = [f64; 3];
@@ -49,7 +52,7 @@ pub(crate) fn perpendicular(d: V3) -> V3 {
     norm(cross(d, a))
 }
 
-const UP: V3 = [0.0, 1.0, 0.0];
+pub(crate) const UP: V3 = [0.0, 1.0, 0.0];
 /// How far down the crown's lower curve its flat base is cut (1: to a point).
 const BASE_CUT: f64 = 0.92;
 
@@ -167,6 +170,12 @@ pub(crate) struct Branch {
     pub level: u8,
     /// A trunk from the ground: its first points take the root flare.
     pub root: bool,
+    /// The branch it grows from (None: a trunk), and the share of that branch's length its
+    /// base stands at (0..1; 0 for a trunk): the joints a branch collar or a wind pivot reads.
+    #[allow(dead_code)] // (read by the trunk's collars, W1-TRUNK, and the wind's pivots, W2)
+    pub parent: Option<usize>,
+    #[allow(dead_code)]
+    pub junction: f64,
 }
 
 impl Branch {
@@ -192,22 +201,6 @@ impl Branch {
     }
 }
 
-/// Where a leaf-cluster card stands: its stem `at`, its axis `up` (unit, stem to tip), its
-/// face `normal` (unit, perpendicular to `up`), its size (times the species' card), which of
-/// the species' two cards, the crown's normalised radius at its middle, and its rank (outer
-/// and higher first).
-#[derive(Clone, Debug)]
-pub(crate) struct Card {
-    pub at: V3,
-    pub up: V3,
-    pub normal: V3,
-    pub size: f64,
-    pub card: u8,
-    pub rho: f64,
-    pub rank: f64,
-    pub jitter: f64,
-}
-
 pub(crate) struct Skeleton {
     pub branches: Vec<Branch>,
     pub cards: Vec<Card>,
@@ -221,24 +214,24 @@ pub(crate) struct Skeleton {
 const STEP: [f64; 4] = [0.5, 0.35, 0.25, 0.15];
 /// How far into the crown each level grows (normalised radius at which it stops).
 const STOP_RHO: [f64; 4] = [9.0, 0.82, 0.97, 1.04];
-/// Card stems along branches and twigs (m between them).
-const CARD_SPACING: f64 = 0.09;
 /// Breast height (m), where a trunk's diameter is given.
 const BREAST_M: f64 = 1.37;
 /// How deep a trunk runs under its foot (m): it stands in the sidewalk on any grade.
 pub(crate) const ROOT_DEPTH_M: f64 = 0.35;
 
-struct Grower<'a> {
-    sp: &'a ArborSpecies,
-    rng: Rng,
-    env: Envelope,
-    branches: Vec<Branch>,
+pub(super) struct Grower<'a> {
+    pub(super) sp: &'a ArborSpecies,
+    pub(super) rng: Rng,
+    pub(super) env: Envelope,
+    pub(super) branches: Vec<Branch>,
 }
 
 impl Grower<'_> {
     /// Grow a branch from `start` along `dir`: each step turns up by `up_rate` per metre and a
     /// little at random, until the crown's `STOP_RHO` for its level, the top, or `max_len`.
-    fn grow(&mut self, start: V3, dir: V3, r0: f64, r_tip: f64, level: u8, max_len: f64, up_rate: f64) -> usize {
+    /// `from`: the branch it leaves and the share of its length there.
+    #[allow(clippy::too_many_arguments)]
+    fn grow(&mut self, from: (usize, f64), start: V3, dir: V3, r0: f64, r_tip: f64, level: u8, max_len: f64, up_rate: f64) -> usize {
         let step = STEP[level as usize];
         let stop = STOP_RHO[level as usize];
         let mut pts = vec![start];
@@ -263,7 +256,7 @@ impl Grower<'_> {
         }
         let n = pts.len();
         let radii = (0..n).map(|i| r0 + (r_tip - r0) * (i as f64 / (n - 1) as f64)).collect();
-        self.branches.push(Branch { pts, radii, level, root: false });
+        self.branches.push(Branch { pts, radii, level, root: false, parent: Some(from.0), junction: from.1 });
         self.branches.len() - 1
     }
 
@@ -293,7 +286,7 @@ impl Grower<'_> {
             }
             let len_max = max_len.min((1.0 - f) * total * 0.9 + 0.4);
             let rc = (r * r_ratio).max(0.006);
-            self.grow(p, cd, rc, (rc * 0.35).max(0.004), level, len_max, up_rate);
+            self.grow((b, f), p, cd, rc, (rc * 0.35).max(0.004), level, len_max, up_rate);
         }
     }
 
@@ -330,7 +323,7 @@ impl Grower<'_> {
                 }
             })
             .collect();
-        self.branches.push(Branch { pts, radii, level: 0, root: true });
+        self.branches.push(Branch { pts, radii, level: 0, root: true, parent: None, junction: 0.0 });
         self.branches.len() - 1
     }
 }
@@ -371,7 +364,7 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
     let mut g = Grower { sp, rng, env, branches: vec![] };
     // the trunk at its own slenderness (a street's trees of one species stand on trunks of 7 to
     // 15 in under crowns of one size)
-    let r_bh = 0.5 * h * super::hero::slenderness(sp.taxon, variant);
+    let r_bh = 0.5 * h * super::trunk_params::slenderness(sp.taxon, variant);
     let stems = sp.stems[g.rng.int(0, 2) as usize].max(1);
     let fork_y = sp.fork * h * g.rng.range(0.9, 1.1);
     let mut trunks = vec![];
@@ -407,10 +400,11 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
                 let knuckle_y = h * g.rng.range(0.46, 0.56);
                 let length = ((knuckle_y - top[1]) / rise.cos().max(0.3)).max(0.6);
                 let r_limb = r_top * g.rng.range(0.5, 0.62);
-                let li = g.grow(top, dir, r_limb, r_limb * 0.8, 1, length, sp.limb_up);
+                let li = g.grow((t, 1.0), top, dir, r_limb, r_limb * 0.8, 1, length, sp.limb_up);
                 // the knuckle: a swelling where the shoots are cut back to every few years
                 let (kp, kd, kr) = g.branches[li].at(1.0);
-                g.branches.push(Branch { pts: vec![kp, add(kp, mul(kd, 0.1)), add(kp, mul(kd, 0.22))], radii: vec![kr * 1.25, kr * 1.55, kr * 0.7], level: 1, root: false });
+                g.branches.push(Branch { pts: vec![kp, add(kp, mul(kd, 0.1)), add(kp, mul(kd, 0.22))], radii: vec![kr * 1.25, kr * 1.55, kr * 0.7], level: 1, root: false, parent: Some(li), junction: 1.0 });
+                let knuckle = g.branches.len() - 1;
                 let shoots = g.rng.int(12, 18);
                 let out = norm([dir[0], 0.0, dir[2]]);
                 for _ in 0..shoots {
@@ -422,7 +416,8 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
                     let sd = norm(add(mul(UP, a.cos()), mul(o, a.sin())));
                     let start = add(kp, mul(kd, 0.16));
                     let droop = if a > 50f64.to_radians() { -0.12 } else { 0.04 };
-                    g.grow(start, sd, 0.024, 0.008, 2, g.sp.height_m * 0.3, droop);
+                    // (the shoots leave the knuckle 0.16 m up its 0.22 m)
+                    g.grow((knuckle, 0.16 / 0.22), start, sd, 0.024, 0.008, 2, g.sp.height_m * 0.3, droop);
                 }
             }
         }
@@ -442,7 +437,7 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
                     let rise = g.rng.range(sp.limb_rise_deg.0, sp.limb_rise_deg.1).to_radians();
                     let dir = [rise.sin() * az.cos(), rise.cos(), rise.sin() * az.sin()];
                     let r_limb = r_top / (per_stem as f64).sqrt() * 1.15;
-                    let li = g.grow(top, dir, r_limb, r_limb * 0.3, 1, h, sp.limb_up);
+                    let li = g.grow((t, 1.0), top, dir, r_limb, r_limb * 0.3, 1, h, sp.limb_up);
                     g.children(li, 0.2, sp.branch_per_m, sp.branch_angle_deg, 2, h * 0.45, 0.5, sp.limb_up * 0.6);
                 }
             }
@@ -466,7 +461,7 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
                     let rise = (g.rng.range(sp.limb_rise_deg.0, sp.limb_rise_deg.1) * (1.0 - 0.35 * f)).to_radians();
                     let dir = [rise.sin() * a.cos(), rise.cos(), rise.sin() * a.sin()];
                     let r_limb = (r * 0.55).max(0.02);
-                    let li = g.grow(p, dir, r_limb, r_limb * 0.3, 1, h, sp.limb_up);
+                    let li = g.grow((t, share), p, dir, r_limb, r_limb * 0.3, 1, h, sp.limb_up);
                     g.children(li, 0.25, sp.branch_per_m, sp.branch_angle_deg, 2, h * 0.35, 0.55, sp.limb_up * 0.6);
                 }
                 if whorl > 1 {
@@ -490,66 +485,4 @@ pub(crate) fn grow(sp: &ArborSpecies, variant: usize, card_m: [f64; 2]) -> Skele
     }
     let cards = place_cards(&mut g, card_m);
     Skeleton { branches: g.branches, cards, env: g.env, leaf_tint, bark_tint }
-}
-
-/// Card stems along the branches and twigs inside the leafy shell.
-fn place_cards(g: &mut Grower, card_m: [f64; 2]) -> Vec<Card> {
-    let mut cards = vec![];
-    // the crown's gaps: one to three holes in its foliage (a limb lost or cut back, light
-    // through), each about a card spray's reach to twice it, on its outer shell
-    let gaps: Vec<(V3, f64)> = (0..g.rng.int(1, 3))
-        .map(|_| {
-            let az = g.rng.range(0.0, std::f64::consts::TAU);
-            let y = g.env.y0 + (g.env.y1 - g.env.y0) * g.rng.range(0.2, 0.85);
-            let r = 0.8 * g.env.radius_at(y, az);
-            ([g.env.offset[0] + az.cos() * r, y, g.env.offset[1] + az.sin() * r], g.rng.range(0.6, 1.2) * card_m[1].max(0.5) * g.sp.gaps)
-        })
-        .collect();
-    let n = g.branches.len();
-    for bi in 0..n {
-        let level = g.branches[bi].level;
-        if level < 1 {
-            continue;
-        }
-        let total = g.branches[bi].length();
-        // a limb's own sprays on its outer half, a branch's past its first third (a pollard's
-        // shoot from near its knuckle), a twig's all along
-        let from = match level {
-            1 => 0.55,
-            2 if g.sp.habit == Habit::Pollard => 0.12,
-            2 => 0.3,
-            _ => 0.1,
-        };
-        let count = ((total * (1.0 - from)) / CARD_SPACING).round().max(1.0) as usize;
-        for k in 0..count {
-            let f = from + (1.0 - from) * (k as f64 + g.rng.range(0.2, 0.8)) / count as f64;
-            let (p, d, _) = g.branches[bi].at(f);
-            let rho = g.env.rho(p);
-            if rho < g.sp.shell || rho > 1.1 {
-                continue;
-            }
-            let out = g.env.outward(p);
-            // a spray lies along the crown's surface, its leaves turned out to the light: its
-            // axis the twig's direction and the up direction laid into the surface, its face
-            // outward and a little up (a card standing out of the crown edge-on reads as a
-            // sliver from the street)
-            let tangent = |v: V3| sub(v, mul(out, dot(v, out)));
-            let mut up = norm(add(add(mul(tangent(d), 0.6), mul(tangent(UP), 0.45)), mul(perpendicular(out), g.rng.range(-0.45, 0.45))));
-            if len(tangent(d)) < 1e-3 && len(tangent(UP)) < 1e-3 {
-                up = perpendicular(out);
-            }
-            let face0 = add(out, [0.0, 0.25, 0.0]);
-            let mut normal = norm(sub(face0, mul(up, dot(face0, up))));
-            normal = rotate(normal, up, g.rng.range(-0.5, 0.5));
-            let size = g.rng.range(0.85, 1.15);
-            let mid = add(p, mul(up, 0.5 * card_m[1] * size));
-            if gaps.iter().any(|(c, r)| len(sub(mid, *c)) < *r) && g.rng.f() < 0.9 {
-                continue;
-            }
-            let t = g.env.t_of(mid[1]).clamp(0.0, 1.0);
-            let rank = g.env.rho(mid).min(1.1) + 0.3 * t + 0.25 * g.rng.f();
-            cards.push(Card { at: p, up, normal, size, card: (g.rng.f() < 0.5) as u8, rho: g.env.rho(mid), rank, jitter: g.rng.range(-1.0, 1.0) });
-        }
-    }
-    cards
 }

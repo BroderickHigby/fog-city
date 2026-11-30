@@ -10,13 +10,9 @@
 //! (q75 6.0), Magnolia 7.6 / 3.0 (q75 4.4). A crown here sits between the median and
 //! the upper quartile: a placed tree is scaled to its own recorded size (the
 //! same size its ez form would draw), and a crown grown near the typical size
-//! keeps its leaves near their true size. Trunk diameters are the medians of
-//! the genus's (or species') trees in DataSF's current list
-//! (`public/data/sf/sf-tree-sizes.json.gz`, tkzw-k3nq, PDDL; records over the
-//! list's 3.0 in placeholder): Platanus 11 in (0.28 m), Tristaniopsis 6 in
-//! (0.15 m), Metrosideros 12 in (0.30 m), Ficus microcarpa 13 in (0.33 m),
-//! Lophostemon 9 in (0.23 m), Magnolia grandiflora 8 in (0.20 m); a placed
-//! tree's trunk scales with its height.
+//! keeps its leaves near their true size. The trunk's parameters (its
+//! diameter, flare, buttress lobes and bark) are in `trunk_params.rs`; which
+//! species a surveyed tree draws as is `routing.rs`.
 //!
 //! Habits are from the sources the species table cites (eo-props
 //! `sf-tree-species-v1.json`, the V2 table): NCSU Extension Gardener Plant
@@ -70,13 +66,6 @@ pub struct ArborSpecies {
     pub bottom_p: f64,
     pub top_p: f64,
     pub habit: Habit,
-    /// Trunk diameter at breast height (1.37 m): the DataSF list's median for the genus (module
-    /// note), at `height_m`; each variant's trunk is its height times its own `slenderness`.
-    pub dbh_m: f64,
-    /// The root flare: the trunk's radius at the ground over its radius at breast height,
-    /// and how many buttress lobes it splits into.
-    pub flare: f64,
-    pub buttress: u32,
     /// Stems from the ground, per variant (a multi-stemmed variant forks at the root).
     pub stems: [u32; 3],
     /// Where the trunk forks (Fork), the pollard's limbs leave (Pollard) or the leader's
@@ -100,20 +89,10 @@ pub struct ArborSpecies {
     /// The crown's gaps (one to three holes where a limb was lost or cut back) at this share of
     /// their size: a card spray's reach to twice it, less in a dense evergreen's crown.
     pub gaps: f64,
-    /// Linear bark tint (times the atlas's bark), a second tint low on the trunk to a share of
-    /// the height (the Brisbane box's fibrous base), and a mottle (the plane's and gum's
-    /// shedding bark: patches between the tint and `mottle_tint`).
-    pub bark: [f64; 3],
-    pub bark_low: Option<([f64; 3], f64)>,
-    pub mottle: f64,
-    pub mottle_tint: [f64; 3],
     pub sources: &'static [&'static str],
 }
 
-/// The species' habits. Bark tints are read against the ez street species' (0.66-0.92 x the
-/// atlas bark): the cited colours (cream and olive under-bark of the plane; the gum's cream,
-/// brown and red-brown; grey for the Christmas tree, the fig and the magnolia; the Brisbane
-/// box's fibrous brown base and smooth salmon-pink limbs).
+/// The species' habits.
 pub fn species(t: Taxon) -> &'static ArborSpecies {
     &SPECIES[t as usize]
 }
@@ -131,9 +110,6 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.4,
         top_p: 2.8,
         habit: Habit::Pollard,
-        dbh_m: 0.28,
-        flare: 1.5,
-        buttress: 5,
         stems: [1, 1, 1],
         fork: 0.36,
         limbs: (4, 6),
@@ -145,10 +121,6 @@ static SPECIES: [ArborSpecies; 6] = [
         shell: 0.35,
         cover: 3.6,
         gaps: 1.0,
-        bark: [0.72, 0.68, 0.56],
-        bark_low: None,
-        mottle: 0.55,
-        mottle_tint: [0.86, 0.84, 0.66],
         sources: &["https://plants.ces.ncsu.edu/plants/platanus-x-acerifolia/", "DataSF tkzw-k3nq (form 'pollard')"],
     },
     ArborSpecies {
@@ -163,9 +135,6 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.0,
         top_p: 1.9,
         habit: Habit::Fork,
-        dbh_m: 0.15,
-        flare: 1.3,
-        buttress: 3,
         stems: [1, 2, 2],
         fork: 0.3,
         limbs: (3, 4),
@@ -177,10 +146,6 @@ static SPECIES: [ArborSpecies; 6] = [
         shell: 0.4,
         cover: 3.6,
         gaps: 1.0,
-        bark: [0.70, 0.60, 0.50],
-        bark_low: None,
-        mottle: 0.4,
-        mottle_tint: [0.82, 0.70, 0.56],
         sources: &["https://selectree.calpoly.edu/tree-detail/tristaniopsis-laurina", "https://anbg.gov.au/gnp/gnp10/tristaniopsis-laurina.html"],
     },
     ArborSpecies {
@@ -195,9 +160,6 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 1.8,
         top_p: 2.2,
         habit: Habit::Fork,
-        dbh_m: 0.30,
-        flare: 1.55,
-        buttress: 4,
         stems: [1, 2, 3],
         fork: 0.22,
         limbs: (4, 6),
@@ -209,10 +171,6 @@ static SPECIES: [ArborSpecies; 6] = [
         shell: 0.45,
         cover: 4.4,
         gaps: 1.0,
-        bark: [0.62, 0.58, 0.52],
-        bark_low: None,
-        mottle: 0.0,
-        mottle_tint: [0.0; 3],
         sources: &["https://keys.landcareresearch.co.nz/nzmyrtaceae/key/nzmyrtaceae/Media/Html/entities/Metrosideros_excelsa.htm", "https://www.rhs.org.uk/Plants/11097/wd/Details"],
     },
     ArborSpecies {
@@ -227,9 +185,6 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.4,
         top_p: 2.6,
         habit: Habit::Fork,
-        dbh_m: 0.33,
-        flare: 1.55,
-        buttress: 6,
         stems: [1, 1, 1],
         fork: 0.3,
         limbs: (4, 6),
@@ -241,10 +196,6 @@ static SPECIES: [ArborSpecies; 6] = [
         shell: 0.5,
         cover: 4.8,
         gaps: 1.0,
-        bark: [0.78, 0.77, 0.72],
-        bark_low: None,
-        mottle: 0.0,
-        mottle_tint: [0.0; 3],
         sources: &["https://plants.ces.ncsu.edu/plants/ficus-microcarpa/"],
     },
     ArborSpecies {
@@ -262,9 +213,6 @@ static SPECIES: [ArborSpecies; 6] = [
         // pseudo-whorls of two up the leader (in threes the crown stood in tiers with bare
         // trunk between), many short shoots, foliage well into the crown
         habit: Habit::Leader { whorl: 2 },
-        dbh_m: 0.23,
-        flare: 1.35,
-        buttress: 4,
         stems: [1, 1, 1],
         fork: 0.30,
         limbs: (12, 16),
@@ -276,10 +224,6 @@ static SPECIES: [ArborSpecies; 6] = [
         shell: 0.22,
         cover: 4.6,
         gaps: 0.4,
-        bark: [0.84, 0.62, 0.54],
-        bark_low: Some(([0.56, 0.46, 0.38], 0.36)),
-        mottle: 0.0,
-        mottle_tint: [0.0; 3],
         sources: &["https://keys.landcareresearch.co.nz/nzmyrtaceae/key/nzmyrtaceae/Media/Html/entities/Lophostemon_confertus.htm", "https://trees.stanford.edu/ENCYC/TRIcon.htm"],
     },
     ArborSpecies {
@@ -294,9 +238,6 @@ static SPECIES: [ArborSpecies; 6] = [
         bottom_p: 2.0,
         top_p: 1.35,
         habit: Habit::Leader { whorl: 1 },
-        dbh_m: 0.20,
-        flare: 1.3,
-        buttress: 3,
         stems: [1, 1, 1],
         fork: 0.28,
         limbs: (10, 14),
@@ -308,30 +249,6 @@ static SPECIES: [ArborSpecies; 6] = [
         shell: 0.45,
         cover: 4.2,
         gaps: 1.0,
-        bark: [0.66, 0.63, 0.58],
-        bark_low: None,
-        mottle: 0.0,
-        mottle_tint: [0.0; 3],
         sources: &["https://plants.ces.ncsu.edu/plants/magnolia-grandiflora/"],
     },
 ];
-
-/// The slenderest and stoutest variants' trunks, against the species' median slenderness (its
-/// `dbh_m` over its `height_m`): the pool spans the street's range, a 9 in plane under a 10 m
-/// crown to a 20 in one under the same (DataSF's Platanus on one block run 7-15 in).
-pub const SLENDER_RANGE: (f64, f64) = (0.55, 1.7);
-
-/// A variant's trunk slenderness (breast-height diameter over the tree's height): the species'
-/// median times a step of `SLENDER_RANGE`, the steps dealt to the variants in a scattered order
-/// (7 x variant mod 16) so the hash's order of the pool does not follow it.
-pub fn slenderness(t: Taxon, variant: usize) -> f64 {
-    let sp = species(t);
-    let n = super::VARIANTS;
-    let step = ((variant % n) * 7 % n) as f64 / (n - 1) as f64;
-    sp.dbh_m / sp.height_m * SLENDER_RANGE.0 * (SLENDER_RANGE.1 / SLENDER_RANGE.0).powf(step)
-}
-
-/// The hero species a surveyed tree of this genus class draws as (`--arbor`), or None.
-pub fn taxon_for_genus(genus: &str) -> Option<Taxon> {
-    TAXA.iter().copied().find(|&t| species(t).genus == genus)
-}

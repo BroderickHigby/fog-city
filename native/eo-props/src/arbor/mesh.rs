@@ -1,5 +1,6 @@
-//! A skeleton as meshes, three levels (`EzMesh`, so the renderer's tree path
-//! takes them as it takes the ez forms: part 0 wood, 1 leaf, UVs y-up).
+//! A skeleton as meshes, three levels (`form::ArborForm`: an `EzMesh`, so the
+//! renderer's tree path takes them as it takes the ez forms: part 0 wood, 1
+//! leaf, UVs y-up, and its side channels).
 //!
 //! Wood: each branch a tube on parallel-transported frames, its sides by
 //! level and radius; the bark from the vegetation atlas's bark cell, one turn
@@ -10,91 +11,24 @@
 //! lobes, and runs on `ROOT_DEPTH_M` under its foot, so it meets a sloping
 //! sidewalk without a gap.
 //!
-//! Leaves: one card per stem from the skeleton, the species' card (its size
-//! times the card's own and the level's leaf scale), folded along its stem
-//! at the near level (two halves, `FOLD_DEG` apart, four triangles: a spray
-//! has depth seen edge on), flat past it. A card's vertex colour is the
-//! crown's light at its place (darker inside the crown and low in it, as the
-//! ez forms bake theirs), its normal bent toward the crown's outward one.
-//!
-//! The leaf scale is the ez cook's crown search: the near level's cards are
-//! kept (outer and higher first) or scaled up (to `NEAR_SCALE_CAP` of their
-//! true size) until the crown's cover (`EzData::crown_cover` measure: opaque
-//! card area over the crown's side silhouette) is the species' `cover`, at
-//! least the rule's `minCover`; the mid and far levels keep fewer, larger
-//! cards to the same cover. Cards wholly or partly under the walk's leaf
-//! clearance (`street_tree_min_leaf_clearance_m`) are dropped, as the ez
-//! forms prune theirs.
+//! Leaves: `card_geo::leaves`, in the triangles the level's budget
+//! (`budget.rs`) leaves them after the wood.
 
-use super::cards::{CardOptics, Cards};
-use super::grow::{Branch, Card, Skeleton, V3, add, cross, dot, grow, len, mul, norm, perpendicular, rotate, sub};
-use super::hero::{ArborSpecies, Habit, Taxon, species};
-use crate::eztree::{EzData, EzMesh, EzUserData};
+use super::budget::{self, SizeClass};
+use super::card_geo::{self, Crown};
+use super::cards::Cards;
+use super::cook::CookFlags;
+use super::form::{ArborForm, FormOut, LEVELS, Level};
+use super::hero::{Habit, Taxon, species};
+use super::skeleton::{Branch, V3, add, cross, dot, grow, len, mul, norm, perpendicular, sub};
+use super::trunk_params::{TrunkParams, trunk};
+use crate::eztree::{EzData, EzUserData};
 use anyhow::Result;
-
-/// Triangle budgets: a near tree, a mid one (the far one is what is left of the mid).
-pub const NEAR_TRIANGLES: usize = 6000;
-pub const MID_TRIANGLES: usize = 900;
-pub const FAR_TRIANGLES: usize = 320;
 
 /// The bark's period up a branch (m).
 const BARK_PERIOD_M: f64 = 1.2;
-/// A near card's fold along its stem (degrees between the halves' normals).
-const FOLD_DEG: f64 = 34.0;
-/// How far the crown search may scale a level's cards (times their true size).
-const NEAR_SCALE_CAP: f64 = 1.5;
-const MID_SCALE_CAP: f64 = 2.8;
-const FAR_SCALE_CAP: f64 = 4.2;
-/// The leaf normal's weights (outward, card, up) when the export has none (`EZ_CROWN_NORMAL`).
-const CROWN_NORMAL: [f64; 3] = [0.5, 0.5, 0.2];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Level {
-    Near = 0,
-    Mid = 1,
-    Far = 2,
-}
-
-pub const LEVELS: [Level; 3] = [Level::Near, Level::Mid, Level::Far];
-
-impl Level {
-    pub fn name(self) -> &'static str {
-        match self {
-            Level::Near => "near",
-            Level::Mid => "mid",
-            Level::Far => "far",
-        }
-    }
-    pub fn from_index(i: u8) -> Option<Level> {
-        LEVELS.get(i as usize).copied()
-    }
-}
-
-/// One level of a species' variant.
-#[derive(Clone, Debug)]
-pub struct ArborForm {
-    pub taxon: Taxon,
-    pub variant: usize,
-    pub level: Level,
-    pub mesh: EzMesh,
-    /// The leaves' drawn width (the mean of their extent across x and z) and the tree's
-    /// height, metres: what a placed tree's size divides by.
-    pub crown_width_m: f64,
-    pub height_m: f64,
-    /// The crown's cover and the cards' scale after the search; the cards drawn.
-    pub cover: f64,
-    pub leaf_scale: f64,
-    pub cards: usize,
-}
-
-impl ArborForm {
-    pub fn triangles(&self) -> usize {
-        self.mesh.indices.len() / 3
-    }
-}
-
 /// Sides of a branch's tube at a level (0: not drawn). `squeeze` 0.. thins the wood when a
-/// level's wood is over its share of the budget (`WOOD_SHARE`): twigs go first, then the
+/// level's wood is over its share of the budget (`budget::LevelBudget::wood_fits`): twigs go first, then the
 /// branches' sides, then the thin branches.
 fn sides(b: &Branch, level: Level, squeeze: u32, leader: bool) -> u32 {
     let r = b.radii[0];
@@ -147,9 +81,6 @@ fn sides(b: &Branch, level: Level, squeeze: u32, leader: bool) -> u32 {
     }
 }
 
-/// The share of a level's triangles its wood may take before it is thinned.
-const WOOD_SHARE: f64 = 0.3;
-
 /// Value noise in 3D, 0..1 (the bark's mottle).
 fn noise3(p: V3) -> f64 {
     let h = |x: i64, y: i64, z: i64| -> f64 {
@@ -180,23 +111,8 @@ fn smooth(e0: f64, e1: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-struct MeshOut {
-    m: EzMesh,
-}
-
-impl MeshOut {
-    fn vert(&mut self, p: V3, n: V3, uv: [f64; 2], c: [f64; 3], part: u8) -> u32 {
-        self.m.positions.push([p[0] as f32, p[1] as f32, p[2] as f32]);
-        self.m.normals.push([n[0] as f32, n[1] as f32, n[2] as f32]);
-        self.m.uvs.push([uv[0] as f32, uv[1] as f32]);
-        self.m.colors.push([c[0] as f32, c[1] as f32, c[2] as f32]);
-        self.m.part.push(part);
-        self.m.positions.len() as u32 - 1
-    }
-}
-
 /// The bark tint at a point of the wood.
-fn bark_colour(sp: &ArborSpecies, p: V3, height: f64) -> [f64; 3] {
+fn bark_colour(sp: &TrunkParams, p: V3, height: f64) -> [f64; 3] {
     let mut c = sp.bark;
     if let Some((low, share)) = sp.bark_low {
         let k = 1.0 - smooth(share * height - 0.4, share * height + 0.4, p[1]);
@@ -218,7 +134,7 @@ fn bark_colour(sp: &ArborSpecies, p: V3, height: f64) -> [f64; 3] {
 
 /// One branch as a tube into `out` (the bark atlas cell `bark`: u0, v0, u1, v1, y-up).
 #[allow(clippy::too_many_arguments)]
-fn tube(out: &mut MeshOut, sp: &ArborSpecies, b: &Branch, sides: u32, bark: [f64; 4], height: f64, flare_phase: f64, level: Level, cut_y: f64, squeeze: u32, bark_tint: f64) -> usize {
+fn tube(out: &mut FormOut, sp: &TrunkParams, b: &Branch, sides: u32, bark: [f64; 4], height: f64, flare_phase: f64, level: Level, cut_y: f64, squeeze: u32, bark_tint: f64) -> usize {
     if sides < 3 || b.pts.len() < 2 {
         return 0;
     }
@@ -317,194 +233,52 @@ fn tube(out: &mut MeshOut, sp: &ArborSpecies, b: &Branch, sides: u32, bark: [f64
     tris
 }
 
-/// A card's four corners and middle line, at a scale.
-struct CardGeo {
-    lb: V3,
-    rb: V3,
-    lt: V3,
-    rt: V3,
-    b: V3,
-    t: V3,
-    n_l: V3,
-    n_r: V3,
-}
+/// (`--trunk-base`) Trunk-base geometry is built here, from the level's trunk allowance
+/// (`budget::LevelBudget::trunk_allowance`, never the leaf room; W1-TRUNK sets this when it
+/// lands): until then the switch is carried but inert (`cook::CookFlags::effective`).
+pub(super) const TRUNK_BASE_LIVE: bool = false;
 
-fn card_geo(c: &Card, optics: &CardOptics, scale: f64, fold: bool) -> CardGeo {
-    let w = optics.card_m[0] * c.size * scale;
-    let h = optics.card_m[1] * c.size * scale;
-    // a scaled card keeps its middle where the true-size card's is (a far level's large cards
-    // fill the crown, they do not stand out of it)
-    let h0 = optics.card_m[1] * c.size;
-    let side = norm(cross(c.up, c.normal));
-    let half = if fold { (FOLD_DEG * 0.5).to_radians() } else { 0.0 };
-    // each half turned toward the face about the stem: a shallow V open to the light
-    let sl = rotate(mul(side, -1.0), c.up, half);
-    let sr = rotate(side, c.up, -half);
-    let b = add(c.at, mul(c.up, 0.5 * (h0 - h)));
-    let t = add(b, mul(c.up, h));
-    let lb = add(b, mul(sl, w * 0.5));
-    let rb = add(b, mul(sr, w * 0.5));
-    CardGeo { lb, rb, lt: add(lb, mul(c.up, h)), rt: add(rb, mul(c.up, h)), b, t, n_l: norm(cross(c.up, sl)), n_r: norm(cross(sr, c.up)) }
-}
-
-/// Opaque card area over the crown's side silhouette (geometry.js `crownCoverOf`), for the
-/// cards `keep` at `scale`.
-fn cover_of(cards: &[&Card], optics: &CardOptics, scale: f64) -> f64 {
-    if cards.is_empty() {
-        return 0.0;
-    }
-    let mut area = 0.0;
-    let (mut y0, mut y1, mut reach) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
-    for c in cards {
-        let w = optics.card_m[0] * c.size * scale;
-        let h = optics.card_m[1] * c.size * scale;
-        area += w * h;
-        let g = card_geo(c, optics, scale, false);
-        for p in [g.lb, g.rb, g.lt, g.rt] {
-            y0 = y0.min(p[1]);
-            y1 = y1.max(p[1]);
-            reach = reach.max(p[0].hypot(p[2]));
-        }
-    }
-    let silhouette = std::f64::consts::PI * reach * (y1 - y0).max(1e-3) / 2.0;
-    area * optics.opaque_fraction / silhouette.max(1e-6)
-}
-
-/// The crown search for one level: of the cards ranked best first, how many to keep and at what
-/// scale to reach `target` (keep at most `max_cards`; scale at most `cap`).
-fn crown_search(ranked: &[&Card], optics: &CardOptics, target: f64, max_cards: usize, cap: f64, thin: bool) -> (usize, f64, f64) {
-    let mut n = ranked.len().min(max_cards).max(1.min(ranked.len()));
-    let mut scale = 1.0;
-    let mut cover = cover_of(&ranked[..n], optics, scale);
-    if thin && cover > target * 1.05 {
-        // too dense: keep fewer (the best ranked), never under 40 %
-        let floor = (n as f64 * 0.4) as usize;
-        let want = ((n as f64 * target / cover).ceil() as usize).max(floor).max(1);
-        n = want.min(n);
-        cover = cover_of(&ranked[..n], optics, scale);
-    }
-    let mut pass = 0;
-    while pass < 6 && cover < target && scale < cap {
-        let step = (target / cover.max(1e-3)).sqrt() * 1.02;
-        scale = ((scale * step).min(cap) * 1000.0).round() / 1000.0;
-        cover = cover_of(&ranked[..n], optics, scale);
-        pass += 1;
-    }
-    (n, scale, cover)
-}
-
-/// The cards drawn at a level, evenly spread through the ranked list (so a level with fewer
-/// cards still fills the crown, not only its best-ranked side).
-fn spread<'a>(ranked: &[&'a Card], n: usize) -> Vec<&'a Card> {
-    if n >= ranked.len() {
-        return ranked.to_vec();
-    }
-    (0..n).map(|i| ranked[(i as f64 * ranked.len() as f64 / n as f64) as usize]).collect()
-}
-
-fn emit_cards(out: &mut MeshOut, cards: &[&Card], optics: &CardOptics, scale: f64, fold: bool, sk: &Skeleton, crown_normal: [f64; 3]) {
-    let env = &sk.env;
-    let hy = 0.5 * (env.y1 - env.y0);
-    let yc = env.y0 + hy;
-    for c in cards {
-        let g = card_geo(c, optics, scale, fold);
-        let (u0, u1) = if c.card == 0 { (0.0, 0.5) } else { (0.5, 1.0) };
-        // the crown's light at the card: darker inside the crown and low in it
-        let mid = add(g.b, mul(sub(g.t, g.b), 0.5));
-        let dy = ((mid[1] - yc) / hy.max(1e-3)).clamp(-1.0, 1.0);
-        let tone = (0.5 + 0.48 * c.rho.min(1.0) + 0.1 * dy + 0.05 * c.jitter).clamp(0.4, 1.0);
-        let col = sk.leaf_tint.map(|t| (tone * t).min(1.0));
-        let out_n = env.outward(mid);
-        let bend = |face: V3| -> V3 {
-            let s = if dot(face, out_n) < 0.0 { -1.0 } else { 1.0 };
-            norm(add(add(mul(out_n, crown_normal[0]), mul(face, s * crown_normal[1])), [0.0, crown_normal[2], 0.0]))
-        };
-        let base = out.m.positions.len() as u32;
-        if fold {
-            let (nl, nr) = (bend(g.n_l), bend(g.n_r));
-            let nm = norm(add(nl, nr));
-            out.vert(g.lb, nl, [u0, 0.0], col, 1); // 0
-            out.vert(g.b, nm, [(u0 + u1) * 0.5, 0.0], col, 1); // 1
-            out.vert(g.t, nm, [(u0 + u1) * 0.5, 1.0], col, 1); // 2
-            out.vert(g.lt, nl, [u0, 1.0], col, 1); // 3
-            out.vert(g.rb, nr, [u1, 0.0], col, 1); // 4
-            out.vert(g.rt, nr, [u1, 1.0], col, 1); // 5
-            // counter-clockwise seen from the face (the leaves' upper side)
-            out.m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3, base + 1, base + 4, base + 5, base + 1, base + 5, base + 2]);
-        } else {
-            let n = bend(c.normal);
-            out.vert(g.lb, n, [u0, 0.0], col, 1);
-            out.vert(g.rb, n, [u1, 0.0], col, 1);
-            out.vert(g.rt, n, [u1, 1.0], col, 1);
-            out.vert(g.lt, n, [u0, 1.0], col, 1);
-            out.m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-        }
-    }
-}
-
-/// Grow a species' variant and mesh its three levels.
+/// Grow a species' variant and mesh its three levels, under the cook's flags (`cook::flags`).
 pub fn build_forms(taxon: Taxon, variant: usize) -> Result<Vec<ArborForm>> {
+    build_forms_with(taxon, variant, &super::cook::flags())
+}
+
+/// Grow a species' variant and mesh its three levels under `flags` (effective ones:
+/// `CookFlags::effective`).
+pub fn build_forms_with(taxon: Taxon, variant: usize, flags: &CookFlags) -> Result<Vec<ArborForm>> {
     let sp = species(taxon);
+    let tr = trunk(taxon);
     let cards = Cards::get()?;
     let optics = cards.of(taxon);
     let ez = EzData::get()?;
     let sk = grow(sp, variant, optics.card_m);
     let bark = [ez.bark.u0, ez.bark.v0, ez.bark.u1, ez.bark.v1];
-    let crown_normal = match ez.crown_normal {
-        Some(c) if ez.crown_normals_enabled => [c.outward, c.card, c.up],
-        _ => CROWN_NORMAL,
-    };
     let clearance = ez.street.min_leaf_clearance_m;
-    let target = sp.cover.max(ez.crown_cover.min_cover);
     let height = sk.env.y1;
     let flare_phase = (variant as f64) * 1.3 + taxon as usize as f64 * 0.7;
-    // the cards under the walk's leaf clearance go (at the near level's largest scale)
-    let mut ranked: Vec<&Card> = sk
-        .cards
-        .iter()
-        .filter(|c| {
-            let g = card_geo(c, optics, NEAR_SCALE_CAP, true);
-            [g.lb, g.rb, g.lt, g.rt, g.b, g.t].iter().all(|p| p[1] >= clearance)
-        })
-        .collect();
-    ranked.sort_by(|a, b| b.rank.total_cmp(&a.rank));
+    // the leaves' crown: its cards ranked, those under the walk's leaf clearance gone
+    let crown = Crown::new(&sk, optics, sp, ez);
+    let size = SizeClass::of_height(height);
     let mut forms = vec![];
-    for level in super::mesh::LEVELS {
-        let (budget, per_card, cap, fold) = match level {
-            Level::Near => (NEAR_TRIANGLES, 4, NEAR_SCALE_CAP, true),
-            Level::Mid => (MID_TRIANGLES, 2, MID_SCALE_CAP, false),
-            Level::Far => (FAR_TRIANGLES, 2, FAR_SCALE_CAP, false),
-        };
+    for level in LEVELS {
+        let b = budget::level(level, size, flags);
         // the wood, thinned until it is inside its share of the budget
         let mut squeeze = 0;
         let (mut out, wood) = loop {
-            let mut out = MeshOut { m: EzMesh::default() };
+            let mut out = FormOut::default();
             let mut wood = 0;
-            for b in &sk.branches {
+            for br in &sk.branches {
                 let cut = if level == Level::Far { sk.env.y0 + 0.5 } else { f64::INFINITY };
-                wood += tube(&mut out, sp, b, sides(b, level, squeeze, matches!(sp.habit, Habit::Leader { .. })), bark, height, flare_phase, level, cut, squeeze, sk.bark_tint);
+                wood += tube(&mut out, tr, br, sides(br, level, squeeze, matches!(sp.habit, Habit::Leader { .. })), bark, height, flare_phase, level, cut, squeeze, sk.bark_tint);
             }
-            if wood as f64 <= budget as f64 * WOOD_SHARE || squeeze >= 4 {
+            if b.wood_fits(wood) || squeeze >= 4 {
                 break (out, wood);
             }
             squeeze += 1;
         };
         let wood_vertices = out.m.positions.len() as u32;
-        let room = budget.saturating_sub(wood) / per_card;
-        let pool = spread(&ranked, room.min(ranked.len()));
-        let (n, scale, _) = crown_search(&pool, optics, target, room, cap, level == Level::Near);
-        // the cards under the walk's leaf clearance at this level's scale go
-        let drawn: Vec<&Card> = pool[..n]
-            .iter()
-            .copied()
-            .filter(|c| {
-                let g = card_geo(c, optics, scale, fold);
-                [g.lb, g.rb, g.lt, g.rt, g.b, g.t].iter().all(|p| p[1] >= clearance)
-            })
-            .collect();
-        let n = drawn.len();
-        let cover = cover_of(&drawn, optics, scale);
-        emit_cards(&mut out, &drawn, optics, scale, fold, &sk, crown_normal);
+        let leaves = card_geo::leaves(&mut out, level, b.leaf_room(wood), &crown, &sk, optics);
+        let (n, scale, cover) = (leaves.cards, leaves.scale, leaves.cover);
         let mut m = out.m;
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         let mut top = 0.0f64;
@@ -523,7 +297,7 @@ pub fn build_forms(taxon: Taxon, variant: usize) -> Result<Vec<ArborForm>> {
         }
         let leaf_tris = (m.indices.len() / 3 - wood) as u32;
         m.user = EzUserData {
-            seed: super::grow::hash(&format!("arbor-v1:{}:{variant}", sp.key)) as u32,
+            seed: super::skeleton::hash(&format!("arbor-v1:{}:{variant}", sp.key)) as u32,
             height_m: top,
             half_crown_m: half,
             trunk_radius_m: root_r,
@@ -541,6 +315,7 @@ pub fn build_forms(taxon: Taxon, variant: usize) -> Result<Vec<ArborForm>> {
             taxon,
             variant,
             level,
+            side: out.side,
             crown_width_m: if n > 0 { 0.5 * ((hi[0] - lo[0]) + (hi[1] - lo[1])) } else { 0.0 },
             height_m: top,
             cover,

@@ -11,6 +11,10 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+/// (`--leaf-cards2`) The cards v2 are read here (W1-CARDS sets this when it lands): until then
+/// the switch is carried but inert (`cook::CookFlags::effective`).
+pub(super) const CARDS_V2_LIVE: bool = false;
+
 /// The provenance, compiled in (it is in the cook's key: new cards re-key the arbor cook).
 pub const CARDS_PROVENANCE: &str = include_str!("../../../../public/assets/vegetation/arbor/arbor-cards-v1.provenance.json");
 

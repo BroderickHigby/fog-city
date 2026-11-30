@@ -1,0 +1,258 @@
+//! The leaf half of a level (moved from `mesh.rs`'s `build_forms`): the
+//! cards a level draws, their scale and their geometry. `mesh.rs` grows the
+//! wood and calls `leaves` with the triangles its budget leaves the leaves
+//! (`budget.rs`).
+//!
+//! One card per stem from the skeleton, the species' card (its size times the
+//! card's own and the level's leaf scale), folded along its stem at the near
+//! level (two halves, `FOLD_DEG` apart, four triangles: a spray has depth seen
+//! edge on), flat past it. A card's vertex colour is the crown's light at its
+//! place (`crown_bake.rs`: darker inside the crown and low in it, as the ez
+//! forms bake theirs), its normal bent toward the crown's outward one; its
+//! side channels (`form.rs`) carry its id (`card_id`: hashed from its index in
+//! the skeleton, so the same card has the same id at every level), the crown
+//! bake's visibilities and its card's layer (0: one layer a species).
+//!
+//! The leaf scale is the ez cook's crown search: the near level's cards are
+//! kept (outer and higher first) or scaled up (to `NEAR_SCALE_CAP` of their
+//! true size) until the crown's cover (`EzData::crown_cover` measure: opaque
+//! card area over the crown's side silhouette) is the species' `cover`, at
+//! least the rule's `minCover`; the mid and far levels keep fewer, larger
+//! cards to the same cover. Cards wholly or partly under the walk's leaf
+//! clearance (`street_tree_min_leaf_clearance_m`) are dropped, as the ez
+//! forms prune theirs.
+
+use super::cards::CardOptics;
+use super::crown_bake;
+use super::foliage::Card;
+use super::form::{FormOut, LeafSide, Level};
+use super::hero::ArborSpecies;
+use super::skeleton::{Skeleton, V3, add, cross, dot, mul, norm, rotate, sub};
+use crate::eztree::EzData;
+
+/// A near card's fold along its stem (degrees between the halves' normals).
+const FOLD_DEG: f64 = 34.0;
+/// How far the crown search may scale a level's cards (times their true size).
+const NEAR_SCALE_CAP: f64 = 1.5;
+const MID_SCALE_CAP: f64 = 2.8;
+const FAR_SCALE_CAP: f64 = 4.2;
+/// The leaf normal's weights (outward, card, up) when the export has none (`EZ_CROWN_NORMAL`).
+const CROWN_NORMAL: [f64; 3] = [0.5, 0.5, 0.2];
+
+/// (`--crown-v2`) The crown v2 is built here (W1-CROWN sets this when it lands): until then
+/// the switch is carried but inert, and the cook's effective flags (`cook::CookFlags::effective`)
+/// leave it off, so the cook, its key and the budgets are the base's.
+pub(super) const CROWN_V2_LIVE: bool = false;
+
+/// A card's id seed: splitmix64 of its index in the skeleton's list.
+pub(super) fn card_hash(index: u32) -> u64 {
+    let mut z = (index as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// The card id a leaf vertex carries (`form::SideChannels::card_id`, eo-render `colour.a`):
+/// 0-254 (255 is wood or none, `form::NO_CARD`).
+pub(super) fn card_id(hash: u64) -> u8 {
+    (hash % 255) as u8
+}
+
+/// A level's cards: the triangles a card takes, how far the crown search may scale them, and
+/// whether they fold along their stems.
+fn level_cards(level: Level) -> (usize, f64, bool) {
+    match level {
+        Level::Near => (4, NEAR_SCALE_CAP, true),
+        Level::Mid => (2, MID_SCALE_CAP, false),
+        Level::Far => (2, FAR_SCALE_CAP, false),
+    }
+}
+
+/// A variant's crown, prepared once for its three levels: its cards ranked best first (outer and
+/// higher), those under the walk's leaf clearance at the near level's largest scale gone; the
+/// cover the levels aim for; the walk's leaf clearance; the leaf normal's weights.
+pub(super) struct Crown<'a> {
+    ranked: Vec<&'a Card>,
+    target: f64,
+    clearance: f64,
+    crown_normal: [f64; 3],
+}
+
+impl<'a> Crown<'a> {
+    pub(super) fn new(sk: &'a Skeleton, optics: &CardOptics, sp: &ArborSpecies, ez: &EzData) -> Self {
+        let crown_normal = match ez.crown_normal {
+            Some(c) if ez.crown_normals_enabled => [c.outward, c.card, c.up],
+            _ => CROWN_NORMAL,
+        };
+        let clearance = ez.street.min_leaf_clearance_m;
+        let target = sp.cover.max(ez.crown_cover.min_cover);
+        // the cards under the walk's leaf clearance go (at the near level's largest scale)
+        let mut ranked: Vec<&Card> = sk
+            .cards
+            .iter()
+            .filter(|c| {
+                let g = card_geo(c, optics, NEAR_SCALE_CAP, true);
+                [g.lb, g.rb, g.lt, g.rt, g.b, g.t].iter().all(|p| p[1] >= clearance)
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.rank.total_cmp(&a.rank));
+        Crown { ranked, target, clearance, crown_normal }
+    }
+}
+
+/// What a level's leaves came to: the cards drawn, their scale after the crown search, the
+/// crown's cover.
+pub(super) struct Leaves {
+    pub cards: usize,
+    pub scale: f64,
+    pub cover: f64,
+}
+
+/// A level's leaves into `out`, inside `room` triangles (what the level's budget leaves them:
+/// `budget::LevelBudget::leaf_room`).
+pub(super) fn leaves(out: &mut FormOut, level: Level, room: usize, crown: &Crown, sk: &Skeleton, optics: &CardOptics) -> Leaves {
+    let (per_card, cap, fold) = level_cards(level);
+    let room = room / per_card;
+    let pool = spread(&crown.ranked, room.min(crown.ranked.len()));
+    let (n, scale, _) = crown_search(&pool, optics, crown.target, room, cap, level == Level::Near);
+    // the cards under the walk's leaf clearance at this level's scale go
+    let clearance = crown.clearance;
+    let drawn: Vec<&Card> = pool[..n]
+        .iter()
+        .copied()
+        .filter(|c| {
+            let g = card_geo(c, optics, scale, fold);
+            [g.lb, g.rb, g.lt, g.rt, g.b, g.t].iter().all(|p| p[1] >= clearance)
+        })
+        .collect();
+    let n = drawn.len();
+    let cover = cover_of(&drawn, optics, scale);
+    emit_cards(out, &drawn, optics, scale, fold, sk, crown.crown_normal);
+    Leaves { cards: n, scale, cover }
+}
+
+/// A card's four corners and middle line, at a scale.
+struct CardGeo {
+    lb: V3,
+    rb: V3,
+    lt: V3,
+    rt: V3,
+    b: V3,
+    t: V3,
+    n_l: V3,
+    n_r: V3,
+}
+
+fn card_geo(c: &Card, optics: &CardOptics, scale: f64, fold: bool) -> CardGeo {
+    let w = optics.card_m[0] * c.size * scale;
+    let h = optics.card_m[1] * c.size * scale;
+    // a scaled card keeps its middle where the true-size card's is (a far level's large cards
+    // fill the crown, they do not stand out of it)
+    let h0 = optics.card_m[1] * c.size;
+    let side = norm(cross(c.up, c.normal));
+    let half = if fold { (FOLD_DEG * 0.5).to_radians() } else { 0.0 };
+    // each half turned toward the face about the stem: a shallow V open to the light
+    let sl = rotate(mul(side, -1.0), c.up, half);
+    let sr = rotate(side, c.up, -half);
+    let b = add(c.at, mul(c.up, 0.5 * (h0 - h)));
+    let t = add(b, mul(c.up, h));
+    let lb = add(b, mul(sl, w * 0.5));
+    let rb = add(b, mul(sr, w * 0.5));
+    CardGeo { lb, rb, lt: add(lb, mul(c.up, h)), rt: add(rb, mul(c.up, h)), b, t, n_l: norm(cross(c.up, sl)), n_r: norm(cross(sr, c.up)) }
+}
+
+/// Opaque card area over the crown's side silhouette (geometry.js `crownCoverOf`), for the
+/// cards `keep` at `scale`.
+fn cover_of(cards: &[&Card], optics: &CardOptics, scale: f64) -> f64 {
+    if cards.is_empty() {
+        return 0.0;
+    }
+    let mut area = 0.0;
+    let (mut y0, mut y1, mut reach) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+    for c in cards {
+        let w = optics.card_m[0] * c.size * scale;
+        let h = optics.card_m[1] * c.size * scale;
+        area += w * h;
+        let g = card_geo(c, optics, scale, false);
+        for p in [g.lb, g.rb, g.lt, g.rt] {
+            y0 = y0.min(p[1]);
+            y1 = y1.max(p[1]);
+            reach = reach.max(p[0].hypot(p[2]));
+        }
+    }
+    let silhouette = std::f64::consts::PI * reach * (y1 - y0).max(1e-3) / 2.0;
+    area * optics.opaque_fraction / silhouette.max(1e-6)
+}
+
+/// The crown search for one level: of the cards ranked best first, how many to keep and at what
+/// scale to reach `target` (keep at most `max_cards`; scale at most `cap`).
+fn crown_search(ranked: &[&Card], optics: &CardOptics, target: f64, max_cards: usize, cap: f64, thin: bool) -> (usize, f64, f64) {
+    let mut n = ranked.len().min(max_cards).max(1.min(ranked.len()));
+    let mut scale = 1.0;
+    let mut cover = cover_of(&ranked[..n], optics, scale);
+    if thin && cover > target * 1.05 {
+        // too dense: keep fewer (the best ranked), never under 40 %
+        let floor = (n as f64 * 0.4) as usize;
+        let want = ((n as f64 * target / cover).ceil() as usize).max(floor).max(1);
+        n = want.min(n);
+        cover = cover_of(&ranked[..n], optics, scale);
+    }
+    let mut pass = 0;
+    while pass < 6 && cover < target && scale < cap {
+        let step = (target / cover.max(1e-3)).sqrt() * 1.02;
+        scale = ((scale * step).min(cap) * 1000.0).round() / 1000.0;
+        cover = cover_of(&ranked[..n], optics, scale);
+        pass += 1;
+    }
+    (n, scale, cover)
+}
+
+/// The cards drawn at a level, evenly spread through the ranked list (so a level with fewer
+/// cards still fills the crown, not only its best-ranked side).
+fn spread<'a>(ranked: &[&'a Card], n: usize) -> Vec<&'a Card> {
+    if n >= ranked.len() {
+        return ranked.to_vec();
+    }
+    (0..n).map(|i| ranked[(i as f64 * ranked.len() as f64 / n as f64) as usize]).collect()
+}
+
+fn emit_cards(out: &mut FormOut, cards: &[&Card], optics: &CardOptics, scale: f64, fold: bool, sk: &Skeleton, crown_normal: [f64; 3]) {
+    let env = &sk.env;
+    let geos: Vec<CardGeo> = cards.iter().map(|c| card_geo(c, optics, scale, fold)).collect();
+    // the crown's light at each card (crown_bake.rs), at its middle
+    let mids: Vec<V3> = geos.iter().map(|g| add(g.b, mul(sub(g.t, g.b), 0.5))).collect();
+    let light = crown_bake::light(env, cards, &mids);
+    for (k, c) in cards.iter().enumerate() {
+        let (g, mid, l) = (&geos[k], mids[k], &light[k]);
+        let hash = card_hash(c.index);
+        let (u0, u1) = if c.card == 0 { (0.0, 0.5) } else { (0.5, 1.0) };
+        let (v0, v1) = (0.0, 1.0);
+        let col = sk.leaf_tint.map(|t| (l.tone * t).min(1.0));
+        let side = LeafSide { card_id: card_id(hash), vis_sky: l.vis_sky, vis_ground: l.vis_ground, crown_n: l.crown_n, layer: 0 };
+        let out_n = env.outward(mid);
+        let bend = |face: V3| -> V3 {
+            let s = if dot(face, out_n) < 0.0 { -1.0 } else { 1.0 };
+            norm(add(add(mul(out_n, crown_normal[0]), mul(face, s * crown_normal[1])), [0.0, crown_normal[2], 0.0]))
+        };
+        let base = out.m.positions.len() as u32;
+        if fold {
+            let (nl, nr) = (bend(g.n_l), bend(g.n_r));
+            let nm = norm(add(nl, nr));
+            out.leaf(g.lb, nl, [u0, v0], col, &side); // 0
+            out.leaf(g.b, nm, [(u0 + u1) * 0.5, v0], col, &side); // 1
+            out.leaf(g.t, nm, [(u0 + u1) * 0.5, v1], col, &side); // 2
+            out.leaf(g.lt, nl, [u0, v1], col, &side); // 3
+            out.leaf(g.rb, nr, [u1, v0], col, &side); // 4
+            out.leaf(g.rt, nr, [u1, v1], col, &side); // 5
+            // counter-clockwise seen from the face (the leaves' upper side)
+            out.m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3, base + 1, base + 4, base + 5, base + 1, base + 5, base + 2]);
+        } else {
+            let n = bend(c.normal);
+            out.leaf(g.lb, n, [u0, v0], col, &side);
+            out.leaf(g.rb, n, [u1, v0], col, &side);
+            out.leaf(g.rt, n, [u1, v1], col, &side);
+            out.leaf(g.lt, n, [u0, v1], col, &side);
+            out.m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+}
