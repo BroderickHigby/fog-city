@@ -268,6 +268,20 @@ read from the folder `EO_SURVEY_ROOT` names.
   and the in-place motion clips, read from CodePawl's GLB repackaging on
   Hugging Face. Manifests: `native/assets/people-manifest.json` and
   `native/assets/rocketbox-motions-manifest.json`.
+- **Unified digital-human inputs** (`--player-dna`; `external/human-dna/`,
+  downloaded by `scripts/setup-assets.py --only human-dna`, never committed;
+  `scripts/blender-humans/build_all.py` builds the pack the game reads from them):
+  - **MakeHuman Community asset packs** (`makehuman_system_assets_cc0.zip`,
+    `skins01_cc0.zip`, `skins02_cc0.zip`, `cheek01_cc0.zip`, `ears01_cc0.zip`,
+    `hands01_cc0.zip`, `nose01_cc0.zip`, `faceunits01.zip`, `visemes01.zip`),
+    https://static.makehumancommunity.org/assets/assetpacks.html: CC0 1.0
+    Universal Public Domain Dedication (each pack's own records say `CC0`).
+  - **Infinite, 3D Head Scan by Lee Perry-Smith** (`scans/lpshead/`): Creative
+    Commons Attribution 3.0 Unported (CC BY 3.0), based on a work at
+    www.triplegangers.com (Infinite-Realities, http://www.ir-ltd.net/), from
+    Morgan McGuire's Computer Graphics Archive and the three.js examples. The
+    licence notice is kept beside the scan as `Infinite-Scan_License.txt`.
+  Manifest: `native/assets/human-dna-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
   International (CC BY 4.0). Walking styles for the street people, read
   from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.

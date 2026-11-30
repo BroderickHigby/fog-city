@@ -14,6 +14,7 @@ exactly those files into one git-ignored folder per set:
     external/audio           native/assets/audio-manifest.json
     external/sign-art        native/eo-props/data/sign-art-manifest.json
     external/dem             native/assets/dem-manifest.json
+    external/human-dna       native/assets/human-dna-manifest.json
 
 The game reads each set from its folder there unless the set's environment
 variable (EO_PEOPLE_ROOT and the others, see native/README.md) names another
@@ -95,6 +96,7 @@ SETS = [
     ('audio', 'EO_AUDIO_ROOT', 'native/assets/audio-manifest.json'),
     ('sign-art', 'EO_SIGN_ART_ROOT', 'native/eo-props/data/sign-art-manifest.json'),
     ('dem', 'EO_DEM_ROOT', 'native/assets/dem-manifest.json'),
+    ('human-dna', 'EO_HUMAN_DNA_ROOT', 'native/assets/human-dna-manifest.json'),
 ]
 
 # The download hosts a host named in a manifest sends its files from (its own
@@ -214,6 +216,7 @@ PLANS = {
     'audio': plan_audio,
     'sign-art': plan_sign_art,
     'dem': plan_dem,
+    'human-dna': plan_files,
 }
 
 

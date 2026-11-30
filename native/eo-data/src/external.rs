@@ -44,9 +44,12 @@ pub const AUDIO: Set = Set { env: "EO_AUDIO_ROOT", dir: "audio" };
 pub const SIGN_ART: Set = Set { env: "EO_SIGN_ART_ROOT", dir: "sign-art" };
 /// Far-shore elevation tiles (`native/assets/dem-manifest.json`).
 pub const DEM: Set = Set { env: "EO_DEM_ROOT", dir: "dem" };
+/// (`--player-dna`) The unified digital-human pack's inputs and its generated
+/// identities, skins, wardrobe and strand grooms (`native/assets/human-dna-manifest.json`).
+pub const HUMAN_DNA: Set = Set { env: "EO_HUMAN_DNA_ROOT", dir: "human-dna" };
 
 /// Every set, in the order `scripts/setup-assets.py` fills them.
-pub const ALL: [Set; 7] = [PEOPLE, PEOPLE_MOTIONS, PEOPLE_STYLES, CC0, AUDIO, SIGN_ART, DEM];
+pub const ALL: [Set; 8] = [PEOPLE, PEOPLE_MOTIONS, PEOPLE_STYLES, CC0, AUDIO, SIGN_ART, DEM, HUMAN_DNA];
 
 static DEFAULT_ON: AtomicBool = AtomicBool::new(true);
 
