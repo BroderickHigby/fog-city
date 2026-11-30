@@ -233,11 +233,136 @@ pub struct Props2Args {
     /// in their own pipeline (eo-render props_leaf_pbr.wgsl): two-faced leaves, their cuticle's
     /// gloss, light through them by their thickness. Off: the props' regular leaf shading.
     pub leaf_pbr: bool,
+    /// The AAA vegetation programme's wave-1 switches (`VegSwitches`).
+    pub veg: VegSwitches,
+}
+
+/// The AAA vegetation programme's wave-1 switches (on in the play look, each with its `--no-`
+/// form; off elsewhere), carried to eo-props (the arbor cook's flags, `arbor::CookFlags`; the
+/// placement's, `arbor::variety`) and eo-render (`props::set_veg_bits`) by `apply`. In the base
+/// (V0) each is inert: its package's code reads it when it lands, so on and off draw the same
+/// frame. `--veg-baseline` turns every one of them off (the programme's cost is the difference
+/// against it); `--leaf-diag <mode>` is the leaf pipeline's debug path (1-5; in no look).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VegSwitches {
+    /// `--crown-v2` (W1-CROWN): crown structure v2 (clumps, interior fill, leaf angles, fixed budgets).
+    pub crown_v2: bool,
+    /// `--crown-bake` (W1-CROWN): the crown light baked per card (V_sky, V_ground, the bent normal).
+    pub crown_bake: bool,
+    /// `--leaf-cards2` (W1-CARDS): the leaf cards v2 on their own layers.
+    pub leaf_cards2: bool,
+    /// `--leaf-decorrelate` (W1-LEAF): each card's coverage threshold its own.
+    pub leaf_decorrelate: bool,
+    /// `--leaf-near-casters` (W1-LEAF): the arbor near forms cast in cascade 0.
+    pub leaf_near_casters: bool,
+    /// `--leaf-shadow-hash` (W1-LEAF): hashed alpha in the leaves' shadow pass.
+    pub leaf_shadow_hash: bool,
+    /// `--leaf-crown-terms` (W1-LEAF): crown-scale terms on the crown's normal.
+    pub leaf_crown_terms: bool,
+    /// `--trunk-base` (W1-TRUNK): collars, roots and crotch occlusion at the trunk.
+    pub trunk_base: bool,
+    /// `--basin-contact` (W1-TRUNK): the basin's surface by site and its contact ring.
+    pub basin_contact: bool,
+    /// `--tree-variety` (W1-VARIETY): free yaw, the legacy forms' mirror, the neighbour rule.
+    pub tree_variety: bool,
+    /// `--tree-taxa` (W1-VARIETY): routing by full taxon.
+    pub tree_taxa: bool,
+    /// `--legacy-leaf-hue` (W1-HUE): the legacy leaves' chroma toward the measured albedo.
+    pub legacy_leaf_hue: bool,
+    /// `--leaf-diag <mode>` (0 off; eo-render `props::LEAF_DIAG_MODES`).
+    pub leaf_diag: u8,
+    /// `--veg-baseline`: every programme switch off.
+    pub baseline: bool,
+}
+
+impl VegSwitches {
+    /// Every programme switch: its `--` form, its `--no-` form and its field.
+    pub const SWITCHES: [(&'static str, &'static str, fn(&mut VegSwitches) -> &mut bool); 12] = [
+        ("--crown-v2", "--no-crown-v2", |v| &mut v.crown_v2),
+        ("--crown-bake", "--no-crown-bake", |v| &mut v.crown_bake),
+        ("--leaf-cards2", "--no-leaf-cards2", |v| &mut v.leaf_cards2),
+        ("--leaf-decorrelate", "--no-leaf-decorrelate", |v| &mut v.leaf_decorrelate),
+        ("--leaf-near-casters", "--no-leaf-near-casters", |v| &mut v.leaf_near_casters),
+        ("--leaf-shadow-hash", "--no-leaf-shadow-hash", |v| &mut v.leaf_shadow_hash),
+        ("--leaf-crown-terms", "--no-leaf-crown-terms", |v| &mut v.leaf_crown_terms),
+        ("--trunk-base", "--no-trunk-base", |v| &mut v.trunk_base),
+        ("--basin-contact", "--no-basin-contact", |v| &mut v.basin_contact),
+        ("--tree-variety", "--no-tree-variety", |v| &mut v.tree_variety),
+        ("--tree-taxa", "--no-tree-taxa", |v| &mut v.tree_taxa),
+        ("--legacy-leaf-hue", "--no-legacy-leaf-hue", |v| &mut v.legacy_leaf_hue),
+    ];
+
+    /// One programme switch (either form) or `--veg-baseline`; false when it is none.
+    pub fn parse_flag(&mut self, s: &str) -> bool {
+        if s == "--veg-baseline" || s == "--no-veg-baseline" {
+            self.baseline = s == "--veg-baseline";
+            return true;
+        }
+        for (on, off, f) in Self::SWITCHES {
+            if s == on || s == off {
+                *f(self) = s == on;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `--leaf-diag`'s value: a mode 0-5.
+    pub fn parse_leaf_diag(v: &str) -> anyhow::Result<u8> {
+        let m: u8 = v.parse().map_err(|_| anyhow::anyhow!("--leaf-diag takes a mode 0-{}, not {v}", eo_render::props::LEAF_DIAG_MODES))?;
+        anyhow::ensure!(u32::from(m) <= eo_render::props::LEAF_DIAG_MODES, "--leaf-diag takes a mode 0-{}, not {m}", eo_render::props::LEAF_DIAG_MODES);
+        Ok(m)
+    }
+
+    /// The switches in force: with `--veg-baseline` every programme switch off (the debug path kept).
+    pub fn resolved(self) -> VegSwitches {
+        if self.baseline { VegSwitches { leaf_diag: self.leaf_diag, baseline: true, ..VegSwitches::default() } } else { self }
+    }
+
+    /// The arbor cook's flags (as asked; the cook keeps only those whose code is in).
+    pub fn cook_flags(self) -> eo_props::arbor::CookFlags {
+        let v = self.resolved();
+        eo_props::arbor::CookFlags { crown_v2: v.crown_v2, crown_bake: v.crown_bake, trunk_base: v.trunk_base, cards_v2: v.leaf_cards2 }
+    }
+
+    /// The placement's flags.
+    pub fn variety_flags(self) -> eo_props::arbor::variety::VarietyFlags {
+        let v = self.resolved();
+        eo_props::arbor::variety::VarietyFlags { tree_variety: v.tree_variety, tree_taxa: v.tree_taxa }
+    }
+
+    /// The renderer's bits (eo-render `props::VEG_*`).
+    pub fn render_bits(self) -> u32 {
+        use eo_render::props as p;
+        let v = self.resolved();
+        [
+            (v.leaf_decorrelate, p::VEG_LEAF_DECORRELATE),
+            (v.leaf_near_casters, p::VEG_LEAF_NEAR_CASTERS),
+            (v.leaf_shadow_hash, p::VEG_LEAF_SHADOW_HASH),
+            (v.leaf_crown_terms, p::VEG_LEAF_CROWN_TERMS),
+            (v.legacy_leaf_hue, p::VEG_LEGACY_LEAF_HUE),
+            (v.basin_contact, p::VEG_BASIN_CONTACT),
+            (v.leaf_cards2, p::VEG_LEAF_CARDS2),
+            (v.tree_variety, p::VEG_TREE_VARIETY),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |b, (_, bit)| b | bit)
+    }
+
+    /// Carry the switches to eo-props and eo-render (before the world, the arbor cook and the
+    /// props modules are built).
+    pub fn apply(self) {
+        eo_props::arbor::set_cook_flags(self.cook_flags());
+        eo_props::arbor::variety::set_flags(self.variety_flags());
+        eo_render::props::set_veg_bits(self.render_bits());
+        eo_render::props::set_leaf_diag(u32::from(self.leaf_diag));
+    }
 }
 
 impl Default for Props2Args {
     fn default() -> Self {
-        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, leaf_pbr: false }
+        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, leaf_pbr: false, veg: VegSwitches::default() }
     }
 }
 
@@ -246,7 +371,7 @@ impl Props2Args {
     pub fn parse_flag(&mut self, s: &str) -> bool {
         match s {
             "--no-props2" => {
-                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, ground_plants: self.ground_plants, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees, arbor: self.arbor, leaf_pbr: self.leaf_pbr };
+                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, ground_plants: self.ground_plants, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees, arbor: self.arbor, leaf_pbr: self.leaf_pbr, veg: self.veg };
             }
             "--no-furniture" => self.furniture = false,
             "--no-eztree" => self.eztree = false,
@@ -309,6 +434,7 @@ impl Props2Args {
             "--leaf-pbr" => self.leaf_pbr = true,
             "--no-leaf-pbr" => self.leaf_pbr = false,
             s if eo_props::ground_plants::FLAGS.contains(&s) => self.ground_plants = eo_props::ground_plants::apply_flag(self.ground_plants, s),
+            s if self.veg.parse_flag(s) => {}
             _ => return false,
         }
         true
@@ -2826,6 +2952,55 @@ mod tests {
         assert_ne!(facts.place(v, [0.9, 1.1, 0.9], [16.0, 0.0, 20.0]).unwrap().1, scale);
         for street in 0..12u16 {
             assert!(facts.place(street, [1.0; 3], [0.0; 3]).is_none(), "untagged variant {street}");
+        }
+    }
+
+    /// The vegetation programme's switches: off by default, both forms of each parse and set
+    /// only it, `--no-props2` keeps them, `--veg-baseline` turns every one off, and each reaches
+    /// its crate's flag (the cook's, the placement's, the renderer's bit).
+    #[test]
+    fn the_vegetation_programme_switches_parse_and_carry() {
+        let d = Props2Args::default();
+        assert_eq!(d.veg, VegSwitches::default());
+        let mut all = VegSwitches::default();
+        for (on, off, f) in VegSwitches::SWITCHES {
+            let mut a = Props2Args::default();
+            assert!(a.parse_flag(on), "{on}");
+            let mut want = VegSwitches::default();
+            *f(&mut want) = true;
+            assert_eq!(a.veg, want, "{on} sets only its own");
+            assert!(a.parse_flag("--no-props2") && a.veg == want, "--no-props2 keeps {on}");
+            assert!(a.parse_flag(off) && a.veg == VegSwitches::default(), "{off}");
+            *f(&mut all) = true;
+        }
+        assert_eq!(all.cook_flags(), eo_props::arbor::CookFlags { crown_v2: true, crown_bake: true, trunk_base: true, cards_v2: true });
+        assert_eq!(all.variety_flags(), eo_props::arbor::variety::VarietyFlags { tree_variety: true, tree_taxa: true });
+        assert_eq!(all.render_bits(), eo_render::props::VEG_ALL, "every renderer bit has its switch");
+        let base = VegSwitches { baseline: true, leaf_diag: 3, ..all };
+        assert_eq!(base.resolved(), VegSwitches { baseline: true, leaf_diag: 3, ..VegSwitches::default() });
+        assert_eq!((base.cook_flags(), base.render_bits()), (eo_props::arbor::CookFlags::OFF, 0), "--veg-baseline turns every programme switch off");
+        let mut a = Props2Args::default();
+        assert!(a.parse_flag("--veg-baseline") && a.veg.baseline && a.parse_flag("--no-veg-baseline") && !a.veg.baseline);
+        for (v, ok) in [("0", Some(0)), ("5", Some(5)), ("6", None), ("x", None)] {
+            assert_eq!(VegSwitches::parse_leaf_diag(v).ok(), ok, "--leaf-diag {v}");
+        }
+    }
+
+    /// The street trees' instance words that eo-props `veg_instance` lays out for the
+    /// programme (`lamp`, `pad`) are free on the base: the one writer of a street tree's
+    /// instance (the props tile's loop) writes `lamp` 0 for every prop and `pad` only for a
+    /// district light; the words' other writers (the ground plants, the vegetation layer) write
+    /// their own models' instances.
+    #[test]
+    fn no_street_tree_writes_its_lamp_or_pad_word() {
+        let src = include_str!("props.rs");
+        let at = src.find("variant: if p.model == Model::Tree { eo_props::arbor::untag_variant(p.variant).0 as u32 } else { p.variant as u32 },").expect("the props tile's instance");
+        let block = &src[at..at + 400];
+        assert!(block.contains("lamp: 0,"), "a street tree's lamp word is 0");
+        assert!(block.contains("pad: if district { lamp_seed(p.pos) } else { 0 },"), "only a district light's pad word is set");
+        assert!(src.contains("let district = matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric);"));
+        for (file, text) in [("props/ground_plants.rs", include_str!("props/ground_plants.rs")), ("props/vegetation.rs", include_str!("props/vegetation.rs"))] {
+            assert!(!text.contains("Model::Tree as u32") && !text.contains("ARBOR_BASE"), "{file} writes no street tree's instance");
         }
     }
 

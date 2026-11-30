@@ -447,6 +447,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--width" => a.width = val()?.parse()?,
             "--height" => a.height = val()?.parse()?,
             "--msaa" => a.msaa = val()?.parse()?,
+            "--leaf-diag" => a.props2.veg.leaf_diag = crate::props::VegSwitches::parse_leaf_diag(&val()?)?, // (the vegetation programme's debug path)
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
@@ -776,6 +777,12 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
     // (V4) the hero species grown by the arbor generator, their leaves in the leaf pipeline
     a.props2.arbor = want("--arbor", "--no-arbor");
     a.props2.leaf_pbr = want("--leaf-pbr", "--no-leaf-pbr");
+    // (the AAA vegetation programme, wave 1) its switches, each with its `--no-` form; carried
+    // inert by the base (V0) until its package lands; `--veg-baseline` turns them all off
+    // (props.rs `VegSwitches::resolved`)
+    for (on, off, f) in crate::props::VegSwitches::SWITCHES {
+        *f(&mut a.props2.veg) = want(on, off);
+    }
     g.road_wear = Some(want("--road-wear", "--no-road-wear"));
     g.pavement_age = Some(want("--pavement-age", "--no-pavement-age"));
     g.street_tapers = Some(want("--street-tapers", "--no-street-tapers"));
@@ -3449,6 +3456,28 @@ mod play_defaults_tests {
             let names = play_look_switches();
             assert!(names.iter().any(|n| n == flag) && names.iter().any(|n| *n == flag.replacen("--no-", "--", 1)));
         }
+    }
+
+    /// The vegetation programme's wave-1 switches: on in `--play` and `--play-look`, each `--no-`
+    /// form turns its own off and nothing else, `--veg-baseline` turns every one off, and the play
+    /// look's switch list names both forms.
+    #[test]
+    fn the_vegetation_programme_switches_are_play_defaults_with_their_kill_switches() {
+        let on = parse_full(&raw(&["--play"])).unwrap().0.props2.veg;
+        let names = play_look_switches();
+        for (yes, no, f) in crate::props::VegSwitches::SWITCHES {
+            let mut v = on;
+            assert!(*f(&mut v), "{yes}: on in the play look");
+            let off = parse_full(&raw(&["--play", no])).unwrap().0.props2.veg;
+            let mut want = on;
+            *f(&mut want) = false;
+            assert_eq!(off, want, "{no} turns its own off and nothing else");
+            assert!(names.iter().any(|n| n == yes) && names.iter().any(|n| n == no), "{yes} / {no} in the play look's list");
+        }
+        let base = parse_full(&raw(&["--play", "--veg-baseline"])).unwrap().0.props2.veg;
+        assert!(base.baseline && base.resolved().cook_flags() == eo_props::arbor::CookFlags::OFF && base.resolved().render_bits() == 0);
+        assert_eq!(parse_full(&raw(&["--play", "--leaf-diag", "4"])).unwrap().0.props2.veg.leaf_diag, 4);
+        assert!(parse_full(&raw(&["--play", "--leaf-diag", "9"])).is_err());
     }
 
     #[test]

@@ -470,6 +470,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 val()?;
             }
             "--msaa" => a.msaa = val()?.parse()?,
+            // (the vegetation programme) the leaf pipeline's debug path: 1-5 (props.rs `VegSwitches`)
+            "--leaf-diag" => a.props2.veg.leaf_diag = props::VegSwitches::parse_leaf_diag(&val()?)?,
             "--no-indirect-validation" => a.indirect_validation = false,
             "--no-indirect-count" => a.no_indirect_count = true,
             "--no-count-emulation" => a.no_count_emulation = true,
@@ -1341,6 +1343,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_props::signal_models::set_signal_models(args.props && args.props2.signal_models);
     // the signal lenses as lights (`--no-signal-light`): before the props draw module is built.
     eo_render::props::set_signal_light(args.props2.signal_light);
+    // the vegetation programme's switches (`--crown-v2` .. `--legacy-leaf-hue`, `--leaf-diag`,
+    // `--veg-baseline`): before the arbor cook, the furniture walk and the props modules.
+    args.props2.veg.apply();
     let street_plan = args.streets.then(streets::spawn_plan);
     let paths = DataPaths::discover()?;
     let street_maps_job = args.streets.then(|| spawn_street_maps(paths.repo_root.clone(), cache_dir(args)));
