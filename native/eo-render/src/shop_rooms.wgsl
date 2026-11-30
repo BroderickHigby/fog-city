@@ -53,6 +53,19 @@ struct SrRoom {
 // restores it) the share of the window-adapted level the lit surfaces show at
 // by night; 1 draws them as before.
 var<private> sr_surface: f32 = 1.0;
+// sf:SHOP_PATRONS+
+// (`--shop-patrons`, rooms.wgsl `rm_shop_pane` sets them for one room, then restores
+// them) the people by the hour: the world clock (s) for their sway and stroll, the
+// shops' evening occupancy (`rooms_env.z`) and the local hour. The negative defaults
+// (and a clock of 0) draw the people as without the switch. The windows' dusk
+// (`rooms_env.x`: 0 by day, 1 once the sun is 4 deg under) is how much of the evening's
+// occupancy acts: by day an open trade's people follow its hours alone, never the
+// occupancy (0 in daylight); 1, the default, applies the occupancy whole.
+var<private> sr_anim_time: f32 = 0.0;
+var<private> sr_shop_occ: f32 = -1.0;
+var<private> sr_shop_hour: f32 = -1.0;
+var<private> sr_shop_dusk: f32 = 1.0;
+// sf:end
 
 struct SrOut {
     // per unit of the window's radiance (night), and the albedo the pane takes (day)
@@ -569,6 +582,60 @@ fn sr_obj(r: SrRoom, i: u32) -> SrBox {
 
 // ---- people ----
 
+// sf:SHOP_PATRONS+
+// (`--shop-patrons`) a trade's opening hours [0..1] at the local hour (negative: none, open):
+// cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00 (lunch and dinner),
+// markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30.
+fn sr_open_factor(kind: u32, fit: u32, hour: f32) -> f32 {
+    if (hour < 0.0) {
+        return 1.0;
+    }
+    let h = hour - floor(hour / 24.0) * 24.0;
+    // Cafe (kind 1): bustling morning & afternoon (06:30..19:30)
+    if (kind == 1u) {
+        if (h < 6.5 || h > 19.5) {
+            return 0.0;
+        }
+        return clamp(0.45 + 0.55 * exp(-pow((h - 10.0) / 4.2, 2.0)), 0.0, 1.0);
+    }
+    // Bar / Lounge (fit 3 or kind 2): afternoon through late night (15:00..02:00)
+    if (fit == 3u || kind == 2u) {
+        if (h >= 2.0 && h < 15.0) {
+            return 0.0;
+        }
+        let peak = select(exp(-pow((h - 21.5) / 3.5, 2.0)), 0.65, h < 2.0);
+        return clamp(0.40 + 0.60 * peak, 0.0, 1.0);
+    }
+    // Restaurant / Dining (fit 2 or kind 0): lunch & dinner (11:00..23:00)
+    if (fit == 2u || kind == 0u) {
+        if (h < 11.0 || h > 23.0) {
+            return 0.0;
+        }
+        let lunch = exp(-pow((h - 13.0) / 2.2, 2.0));
+        let dinner = exp(-pow((h - 19.5) / 2.5, 2.0));
+        return clamp(0.35 + 0.65 * max(lunch, dinner), 0.0, 1.0);
+    }
+    // Grocery / Market (kind 4 or fit 0 with goods 0): 06:00..22:30
+    if (kind == 4u || (fit == 0u && kind != 3u)) {
+        if (h < 6.0 || h > 22.5) {
+            return 0.0;
+        }
+        let rush = max(exp(-pow((h - 12.5) / 3.0, 2.0)), exp(-pow((h - 17.8) / 2.8, 2.0)));
+        return clamp(0.45 + 0.55 * rush, 0.0, 1.0);
+    }
+    // Gym / Laundromat (fit 5, 9): early morning through late evening (06:00..23:00)
+    if (fit == 5u || fit == 9u) {
+        return select(0.75, 0.0, h < 6.0 || h > 23.0);
+    }
+    // General retail / services: 09:00..20:30
+    if (h < 9.0 || h > 20.5) {
+        return 0.0;
+    }
+    return 0.80;
+}
+
+// sf:end
+// sf:SHOP_PATRONS-
 // A person standing (or sitting) on a card at depth z facing the window:
 // (x, y top of the head, z, 1 seated); w < 0: nobody. Slot 0 is the staff
 // (behind the counter), slot 1 a customer.
@@ -647,6 +714,155 @@ fn sr_person_at(r: SrRoom, slot: u32) -> vec4<f32> {
     }
     return vec4<f32>(0.0, 0.0, 0.0, -1.0);
 }
+// sf:end
+// sf:SHOP_PATRONS+
+// A person standing (or sitting) on a card at depth z facing the window:
+// (x, y top of the head, z, 1 seated); w < 0: nobody. Slot 0 is the staff
+// (behind the counter), slot 1 a customer, slot 2 an extra busy-hour patron
+// (`--shop-patrons`: who is in by the trade's hours and the evening's occupancy,
+// and their slow motion by the world clock).
+fn sr_person_at(r: SrRoom, slot: u32) -> vec4<f32> {
+    let W = r.size.x;
+    let D = r.size.z;
+    let k = r.key;
+    let right = sr_r(k, 30u, 0) < 0.5;
+    let mx = select(0.0, W, right);
+    let sx = select(1.0, -1.0, right);
+    if (r.vacant) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    // Standalone tests leave `sr_shop_occ < 0` and `sr_shop_hour < 0`: preserve exact 2-slot output.
+    let dynamic_on = sr_shop_occ >= 0.0 || sr_shop_hour >= 0.0;
+    if (!dynamic_on && slot >= 2u) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    var base_p = select(0.62, 0.42, slot == 1u);
+    if (slot == 2u) {
+        let busy_trade = r.fit == 0u || r.fit == 2u || r.fit == 3u || r.kind == 1u || r.kind == 4u;
+        base_p = select(0.0, 0.44, busy_trade && W >= 3.4);
+    }
+    if (dynamic_on) {
+        let open_f = sr_open_factor(r.kind, r.fit, sr_shop_hour);
+        // the evening's occupancy raises or lowers who is in only after dusk (`sr_shop_dusk`):
+        // by day an open trade has the people it has without the switch, scaled by its hours
+        let occ_night = select(1.0, clamp(sr_shop_occ * 1.15, 0.0, 1.0), sr_shop_occ >= 0.0);
+        let occ_f = mix(1.0, occ_night, clamp(sr_shop_dusk, 0.0, 1.0));
+        // Staff linger slightly when open_f > 0; patrons strictly follow open_f * occ_f.
+        let gate = select(open_f * occ_f, open_f * max(occ_f, 0.35), slot == 0u);
+        if (gate <= 0.02) {
+            return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+        }
+        base_p = base_p * gate;
+    }
+    let here = sr_r(k, 70u, i32(slot)) < base_p;
+    if (!here) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    let tall = 1.6 + 0.25 * sr_r(k, 71u, i32(slot));
+    let u = sr_r(k, 72u, i32(slot));
+    var p = vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    switch r.fit {
+        case 0u: {
+            if (slot == 0u) {
+                p = vec4<f32>(mx + sx * 0.45, tall, 1.3 + 0.6 * u, 0.0);
+            } else if (slot == 1u) {
+                // a customer at the head of the aisles, on the side away from the counter
+                p = vec4<f32>(select(W * 0.35, W * 0.65, !right) + (u - 0.5) * 0.6, tall, 1.45 + 0.4 * sr_r(k, 73u, 1), 0.0);
+            } else {
+                // second grocery/market shopper browsing a mid-aisle shelf
+                p = vec4<f32>(clamp(W * (0.25 + 0.5 * u), 0.6, max(W - 0.6, 0.6)), tall, clamp(2.6 + 1.6 * sr_r(k, 73u, 2), 1.6, max(D - 1.2, 1.6)), 0.0);
+            }
+        }
+        case 1u: {
+            if (slot == 0u) {
+                p = vec4<f32>(mx + sx * 1.2, tall, D - 1.3, 0.0);
+            } else {
+                // browsing behind the display table
+                p = vec4<f32>(W * (0.3 + 0.4 * u), tall, 1.95 + 0.25 * sr_r(k, 73u, 1), 0.0);
+            }
+        }
+        case 2u: {
+            if (slot == 0u) {
+                p = vec4<f32>(W * (0.2 + 0.6 * u), tall, D - 1.0, 0.0);
+            } else if (slot == 1u) {
+                // a diner on a chair at the first table
+                let cols = clamp(floor((W - 0.4) / 1.75), 1.0, 2.0);
+                p = vec4<f32>(W * 0.5 / cols - 0.62, 1.32, 1.6, 1.0);
+            } else {
+                // second seated cafe/restaurant patron at the opposite side or second table
+                let cols = clamp(floor((W - 0.4) / 1.75), 1.0, 2.0);
+                p = vec4<f32>(clamp(W * (cols - 0.5) / cols + 0.52, 0.5, max(W - 0.5, 0.5)), 1.34, 1.75 + 0.9 * sr_r(k, 73u, 2), 1.0);
+            }
+        }
+        case 3u: {
+            if (slot == 0u) {
+                p = vec4<f32>(select(W * 0.5, mx + sx * (W - 0.45), W >= 3.6), tall, select(D - 1.25, 2.4 + 2.0 * u, W >= 3.6), 0.0);
+            } else if (slot == 1u) {
+                p = vec4<f32>(select(W * 0.4, mx + sx * (W - 1.95), W >= 3.6), 1.45 + 0.1 * u, select(D - 2.6, 2.75, W >= 3.6), 1.0);
+            } else {
+                p = vec4<f32>(select(W * 0.62, mx + sx * (W - 1.95), W >= 3.6), 1.44 + 0.1 * u, select(D - 2.6, 3.95, W >= 3.6), 1.0);
+            }
+        }
+        case 4u: {
+            if (slot == 0u) {
+                p = vec4<f32>(mx + sx * 1.55, tall, 1.95 + 0.2 * u, 0.0);
+            } else {
+                p = vec4<f32>(mx + sx * 1.05, 1.32, 1.95, 1.0);
+            }
+        }
+        case 5u: {
+            // at the folding table
+            p = vec4<f32>(W - mx - sx * (1.3 + 0.2 * f32(slot)), tall, 2.0 + 1.2 * f32(slot), 0.0);
+        }
+        case 7u: {
+            if (slot == 0u) {
+                p = vec4<f32>(W * (0.3 + 0.4 * u), tall, D - 1.8, 0.0);
+            } else {
+                p = vec4<f32>(mx + sx * 0.3, 1.3, 2.0, 1.0);
+            }
+        }
+        case 8u: {
+            if (slot == 0u) {
+                p = vec4<f32>(W * (0.3 + 0.4 * u), tall, 2.3, 0.0);
+            } else {
+                p = vec4<f32>(W * (0.3 + 0.4 * u), tall, 0.95, 0.0);
+            }
+        }
+        case 9u: {
+            // on the first treadmill
+            let n = clamp(floor((W - 0.6) / 1.1), 1.0, 4.0);
+            p = vec4<f32>(W * 0.5 - (n - 1.0) * 0.55, tall + 0.24, 3.0, 0.0);
+        }
+        default: {
+            p = vec4<f32>(W * (0.25 + 0.5 * u), tall, 1.8 + (D - 3.8) * sr_r(k, 73u, i32(slot)), 0.0);
+        }
+    }
+    // Subtle smooth animation when live clock (`sr_anim_time > 0`) is running:
+    // clerks shift behind the counter, standing shoppers browse aisles, seated diners nod/lean.
+    if (p.w >= 0.0 && sr_anim_time > 0.0) {
+        let phase = sr_r(k, 171u, i32(slot)) * 6.283185;
+        let seated = p.w > 0.5;
+        if (seated) {
+            let sway = sin(sr_anim_time * 0.45 + phase);
+            p.x = clamp(p.x + sway * 0.035, 0.35, max(W - 0.35, 0.35));
+            p.y = p.y + sin(sr_anim_time * 0.9 + phase * 1.7) * 0.012;
+        } else if (slot == 0u) {
+            // Clerk / barista tending counter: gentle lateral pace + subtle stride bob
+            let pace = sin(sr_anim_time * 0.32 + phase);
+            p.x = clamp(p.x + pace * 0.24, 0.35, max(W - 0.35, 0.35));
+            p.y = p.y + abs(sin(sr_anim_time * 1.6 + phase)) * 0.015;
+        } else {
+            // Standing patron browsing market aisle / cafe queue: slow stroll + pause
+            let walk_x = sin(sr_anim_time * 0.22 + phase);
+            let walk_z = cos(sr_anim_time * 0.17 + phase * 1.3);
+            p.x = clamp(p.x + walk_x * 0.42, 0.4, max(W - 0.4, 0.4));
+            p.z = clamp(p.z + walk_z * 0.32, 0.85, max(D - 0.85, 0.85));
+            p.y = p.y + abs(sin(sr_anim_time * 1.9 + phase)) * 0.018;
+        }
+    }
+    return p;
+}
+// sf:end
 
 // The person's (albedo, cover) at (x, y) on its card (x from its middle).
 fn sr_person(q: vec2<f32>, top: f32, seated: bool, k: u32, slot: u32, fp: f32) -> vec4<f32> {
@@ -1226,7 +1442,13 @@ fn sr_room(o: vec3<f32>, d_in: vec3<f32>, r: SrRoom, pix: f32, dist: f32) -> SrO
     var e = sr_light(p, nrm, r);
     // people: a card each, nearer than what the ray hit
     if (detail > 0.0) {
+// sf:SHOP_PATRONS-
         for (var s = 0u; s < 2u; s = s + 1u) {
+// sf:end
+// sf:SHOP_PATRONS+
+        // (`--shop-patrons`) slot 0 the staff, 1 and 2 patrons
+        for (var s = 0u; s < 3u; s = s + 1u) {
+// sf:end
             let pp = sr_person_at(r, s);
             if (pp.w < 0.0) {
                 continue;

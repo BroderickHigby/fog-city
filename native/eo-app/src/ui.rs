@@ -710,6 +710,8 @@ impl Flags {
                 "--traffic-emergencies" | "--no-traffic-emergencies" => crate::agents::set_traffic_emergencies(s == "--traffic-emergencies"),
                 "--structure-weather" | "--no-structure-weather" => args.look.structure_weather = s == "--structure-weather",
                 "--car-signals" | "--no-car-signals" => args.look.car_signals = s == "--car-signals",
+                "--shop-patrons" | "--no-shop-patrons" => args.look.shop_patrons = s == "--shop-patrons",
+                "--grade-retune" | "--no-grade-retune" => args.look.grade_retune = s == "--grade-retune",
                 "--injury-fx" | "--no-injury-fx" => {
                     let on = s == "--injury-fx";
                     args.look.injury_fx = on;
@@ -2250,5 +2252,21 @@ mod tests {
         let before = format!("{play_args:?}");
         apply_play_settings(&Settings::default(), &line(&["--play"]), &mut play_args);
         assert_eq!(format!("{play_args:?}"), before);
+    }
+
+    /// (`--shop-patrons`) the `--ui` line takes it and its `--no-` form; off by default.
+    #[test]
+    fn the_ui_line_takes_the_shop_patrons() {
+        assert!(!args(&["--ui"], None).look.shop_patrons);
+        assert!(args(&["--ui", "--shop-patrons"], None).look.shop_patrons);
+        assert!(!args(&["--ui", "--shop-patrons", "--no-shop-patrons"], None).look.shop_patrons);
+    }
+
+    /// (`--grade-retune`) the `--ui` line takes it and its `--no-` form; off by default.
+    #[test]
+    fn the_ui_line_takes_the_grade_retune() {
+        assert!(!args(&["--ui"], None).look.grade_retune);
+        assert!(args(&["--ui", "--grade-retune"], None).look.grade_retune);
+        assert!(!args(&["--ui", "--grade-retune", "--no-grade-retune"], None).look.grade_retune);
     }
 }
