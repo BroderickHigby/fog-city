@@ -57,10 +57,14 @@ var<private> sr_surface: f32 = 1.0;
 // (`--shop-patrons`, rooms.wgsl `rm_shop_pane` sets them for one room, then restores
 // them) the people by the hour: the world clock (s) for their sway and stroll, the
 // shops' evening occupancy (`rooms_env.z`) and the local hour. The negative defaults
-// (and a clock of 0) draw the people as without the switch.
+// (and a clock of 0) draw the people as without the switch. The windows' dusk
+// (`rooms_env.x`: 0 by day, 1 once the sun is 4 deg under) is how much of the evening's
+// occupancy acts: by day an open trade's people follow its hours alone, never the
+// occupancy (0 in daylight); 1, the default, applies the occupancy whole.
 var<private> sr_anim_time: f32 = 0.0;
 var<private> sr_shop_occ: f32 = -1.0;
 var<private> sr_shop_hour: f32 = -1.0;
+var<private> sr_shop_dusk: f32 = 1.0;
 // sf:end
 
 struct SrOut {
@@ -739,7 +743,10 @@ fn sr_person_at(r: SrRoom, slot: u32) -> vec4<f32> {
     }
     if (dynamic_on) {
         let open_f = sr_open_factor(r.kind, r.fit, sr_shop_hour);
-        let occ_f = select(1.0, clamp(sr_shop_occ * 1.15, 0.0, 1.0), sr_shop_occ >= 0.0);
+        // the evening's occupancy raises or lowers who is in only after dusk (`sr_shop_dusk`):
+        // by day an open trade has the people it has without the switch, scaled by its hours
+        let occ_night = select(1.0, clamp(sr_shop_occ * 1.15, 0.0, 1.0), sr_shop_occ >= 0.0);
+        let occ_f = mix(1.0, occ_night, clamp(sr_shop_dusk, 0.0, 1.0));
         // Staff linger slightly when open_f > 0; patrons strictly follow open_f * occ_f.
         let gate = select(open_f * occ_f, open_f * max(occ_f, 0.35), slot == 0u);
         if (gate <= 0.02) {
