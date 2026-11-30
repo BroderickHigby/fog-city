@@ -1211,18 +1211,32 @@ impl AgentsGpu {
             return (self.upload(queue, agents), 0);
         };
         let nh = h.upload_frame(queue, hero_frame);
-        let claimed = h.claimed_agent_indices();
+        (self.upload_claimed(queue, agents, &h.claimed_agent_indices()), nh)
+    }
+
+    /// (`--npc-hero`) `upload_with_heroes` with no new hero frame: the agents marked with the
+    /// heroes' claims as the last frame wrote them, the heroes' own buffers left as they are
+    /// (nothing of theirs changed). Without the hero renderer: `upload`.
+    pub fn upload_keeping_heroes(&self, queue: &wgpu::Queue, agents: &[GpuAgent]) -> usize {
+        match &self.hero {
+            Some(h) => self.upload_claimed(queue, agents, &h.claimed_agent_indices()),
+            None => self.upload(queue, agents),
+        }
+    }
+
+    /// `upload`, each of the `claimed` people marked `AGENT_HERO_CLAIMED`.
+    fn upload_claimed(&self, queue: &wgpu::Queue, agents: &[GpuAgent], claimed: &[u32]) -> usize {
         if claimed.is_empty() || agents.is_empty() {
-            return (self.upload(queue, agents), nh);
+            return self.upload(queue, agents);
         }
         let n = agents.len().min(AGENT_CAPACITY as usize);
         let mut marked: Vec<GpuAgent> = agents[..n].to_vec();
-        for idx in claimed {
+        for &idx in claimed {
             if let Some(a) = marked.get_mut(idx as usize) {
                 a.flags |= eo_agents::AGENT_HERO_CLAIMED;
             }
         }
-        (self.upload(queue, &marked), nh)
+        self.upload(queue, &marked)
     }
 
     /// (`--npc-hero`) `upload_with_heroes` from the feed's own output.
