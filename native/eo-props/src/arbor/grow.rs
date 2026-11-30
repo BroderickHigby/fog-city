@@ -502,7 +502,7 @@ fn place_cards(g: &mut Grower, card_m: [f64; 2]) -> Vec<Card> {
             let az = g.rng.range(0.0, std::f64::consts::TAU);
             let y = g.env.y0 + (g.env.y1 - g.env.y0) * g.rng.range(0.2, 0.85);
             let r = 0.8 * g.env.radius_at(y, az);
-            ([g.env.offset[0] + az.cos() * r, y, g.env.offset[1] + az.sin() * r], g.rng.range(0.6, 1.2) * card_m[1].max(0.5))
+            ([g.env.offset[0] + az.cos() * r, y, g.env.offset[1] + az.sin() * r], g.rng.range(0.6, 1.2) * card_m[1].max(0.5) * g.sp.gaps)
         })
         .collect();
     let n = g.branches.len();
