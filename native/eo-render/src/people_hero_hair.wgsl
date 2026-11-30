@@ -368,7 +368,10 @@ fn hhair_resolve(in: HeroVertOut, duvx: vec2<f32>, duvy: vec2<f32>, is_front: bo
             let across_c = 1.0 - smoothstep(lash_w * 0.44, lash_w, edge_d);
             let root_in = smoothstep(0.0, 0.05, v_along);
             let tip_out = 1.0 - smoothstep(0.66, 1.0, v_along);
-            out.alpha = across_c * root_in * tip_out * 0.94;
+            // Gone by 5 m, as the stubble and flyaways go: at a 2-3 px eye the near-black cards
+            // smeared into dark sockets (the painted head carries its lash line).
+            let dist_fade = 1.0 - smoothstep(2.5, 5.0, dist);
+            out.alpha = across_c * root_in * tip_out * 0.94 * dist_fade;
             out.albedo = mix(vec3<f32>(0.020, 0.017, 0.015), base_hair * 0.20, 0.28) * mix(0.86, 1.14, out.strand_id);
             out.beta_r = mix(0.088, 0.058, wet);
             out.depth_ao = mix(0.72, 1.0, v_along) * mix(0.80, 1.0, cyl_z);
@@ -378,7 +381,9 @@ fn hhair_resolve(in: HeroVertOut, duvx: vec2<f32>, duvy: vec2<f32>, is_front: bo
             let across_c = 1.0 - smoothstep(brow_w * 0.40, brow_w, edge_d);
             let root_in = smoothstep(0.0, 0.18, v_along);
             let tip_out = 1.0 - smoothstep(0.50, 1.0, v_along);
-            out.alpha = across_c * root_in * tip_out * 0.54;
+            // Gone by 7 m over the painted brow (doubled, it read as a dark bar at a distance).
+            let dist_fade = 1.0 - smoothstep(3.5, 7.0, dist);
+            out.alpha = across_c * root_in * tip_out * 0.54 * dist_fade;
             let brow_mul = mix(0.68, 0.82, smoothstep(0.10, 0.26, lk_luma(base_hair)));
             out.albedo = clamp(base_hair * brow_mul * strand_v, vec3<f32>(0.026, 0.022, 0.020), vec3<f32>(0.82));
             out.beta_r = mix(0.130, 0.078, wet);
