@@ -29,7 +29,7 @@ pub const MORE_IDLES_VERSION: u32 = 1;
 pub const RICH_MOTIONS_COOK_VERSION: u32 = 1;
 /// (`--npc-hero`, `--player-dna`) Bump when the hero cook (HD heads, morphs, hero cast, the
 /// cars' cabins) changes (part of the key only with those options on).
-pub const HERO_COOK_VERSION: u32 = 14;
+pub const HERO_COOK_VERSION: u32 = 15; // -> 15 (the HD maps sampled by their own source region only)
 /// Bump when the cooked layout or the cook changes.
 pub const COOK_VERSION: u32 = 8; // -> 8 (GpuModel carries both driver_door and pad)
 const MAGIC: &[u8; 4] = b"EOAL";

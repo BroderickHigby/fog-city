@@ -146,8 +146,9 @@ fn rocketbox_hd_head_morphs_tangents_thickness_roles() {
         "regression #163: 3D eyebrow hairs must lock onto true painted brow arch (0.012..0.038 m above eye), got [{brow_y_min:.4}..{brow_y_max:.4}]"
     );
     assert!(groom_morphed[HERO_GROOM_EYEBROW as usize] * 2 >= groom_counts[HERO_GROOM_EYEBROW as usize], "3D eyebrows inherit brow furrow/raise morphs");
-    assert!(groom_counts[HERO_GROOM_SCALP_CARD as usize] >= 1_200 && groom_counts[HERO_GROOM_SCALP_CARD as usize] <= 3_200, "v4-r2 sleek slender scalp hair locks: {groom_counts:?}");
-    assert!(groom_counts[HERO_GROOM_FLYAWAY as usize] >= 400, "v4 backlit hair flyaway verts: {groom_counts:?}");
+    // The avatar keeps its own hair: no synthesized scalp locks or flyaways over it.
+    assert_eq!(groom_counts[HERO_GROOM_SCALP_CARD as usize], 0, "no synthesized scalp hair locks: {groom_counts:?}");
+    assert_eq!(groom_counts[HERO_GROOM_FLYAWAY as usize], 0, "no synthesized flyaways: {groom_counts:?}");
     assert_eq!(groom_counts[HERO_GROOM_STUBBLE as usize], 0, "female avatar must emit zero stubble blades");
     assert!(av.hair_rgb[0] > 0.34 && av.hair_rgb[0] > av.hair_rgb[2], "regression #163: female-adult-01 bright golden blonde hair_rgb: {:?}", av.hair_rgb);
     // Regression for #101: every Rocketbox eyeball vertex (excluding v4 tear meniscus ribbon) must preserve exact original position & normal.

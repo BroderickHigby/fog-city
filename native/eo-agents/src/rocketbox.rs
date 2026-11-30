@@ -879,6 +879,17 @@ struct Region {
     cutout: bool,
     base_tex: Option<usize>,
     normal_tex: Option<usize>,
+    /// Its place in `regions_of`'s order (the body first, then the head, the hair, the rest;
+    /// file order within a class): the first textured region of a class is its HD source.
+    rank: usize,
+}
+
+/// (`--npc-hero`) The region of `class` whose texture the HD layer is built from: the
+/// first textured one in `regions_of`'s order. An avatar may have several regions of a
+/// class (a material named without an underscore is a body, as its shoes may be); only
+/// this one's vertices sample the HD maps, the others their atlas slot.
+fn hd_region(regions: &HashMap<String, Region>, class: Class) -> Option<&Region> {
+    regions.values().filter(|r| r.class == class && r.base_tex.is_some()).min_by_key(|r| r.rank)
 }
 
 /// Optional hero-character cook switches (all off by default so `medium` is unchanged).
@@ -1075,7 +1086,7 @@ fn regions_of(g: &Glb) -> Result<HashMap<String, Region>> {
         }
     });
     let mut body_taken = false;
-    for i in order {
+    for (rank, i) in order.into_iter().enumerate() {
         let m = &mats[i];
         let name = m.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
         let cutout = m.get("alphaMode").and_then(|x| x.as_str()) == Some("MASK");
@@ -1093,7 +1104,7 @@ fn regions_of(g: &Glb) -> Result<HashMap<String, Region>> {
             small += 1;
             s
         };
-        out.insert(name, Region { slot, class, cutout, base_tex: tex(pbr.and_then(|p| p.get("baseColorTexture"))), normal_tex: tex(m.get("normalTexture")) });
+        out.insert(name, Region { slot, class, cutout, base_tex: tex(pbr.and_then(|p| p.get("baseColorTexture"))), normal_tex: tex(m.get("normalTexture")), rank });
     }
     Ok(out)
 }
@@ -1944,8 +1955,10 @@ fn read_tier_opts(
                 // head, eye, hair, and body/cloth vertices so `people_hero_{skin,eye,hair}.wgsl`
                 // sample the avatar's real high-resolution artist-painted maps verbatim.
                 let hero_uv = [raw_u, raw_v];
-                let is_hd_body = region.class == Class::Body && region.base_tex.is_some();
-                let has_hd = matches!(region.class, Class::Head | Class::Hair) || is_hd_body;
+                // only the region each HD map is built from samples it (`hd_region`).
+                let is_hd_source = hd_region(regions, region.class).is_some_and(|r| r.rank == region.rank);
+                let is_hd_body = region.class == Class::Body && is_hd_source;
+                let has_hd = (matches!(region.class, Class::Head | Class::Hair) && is_hd_source) || is_hd_body;
                 let mut a3 = (role as u8) & 0x0f;
                 if has_hd {
                     a3 |= HERO_ATTR_HAS_HD_UV;
@@ -3467,6 +3480,8 @@ fn push_tear_meniscus_ribbon(
 ///    spherical-skull-hugging cards sampling all 8 columns of 2K `hair-strands-atlas.png`, strictly
 ///    respecting balding crowns & excluding ears).
 /// 6. **3D Backlit Hair Flyaways** (`HERO_GROOM_FLYAWAY = 1`, ~110 fine silhouetted rim strands).
+///
+/// Stages 5 and 6 are off (`SYNTH_SCALP_HAIR`): the hero keeps the avatar's own hair.
 #[allow(clippy::too_many_arguments)]
 fn synthesize_micro_groom(
     tier: &mut RbTier,
@@ -4183,6 +4198,13 @@ fn synthesize_micro_groom(
         }
     }
 
+    // The avatar keeps its own hair: no synthesized scalp locks or flyaways over it. Drawn
+    // over the painted hair they gave every hero a hair volume and colour of their own (a
+    // curly mop over a black bob, ginger rims when backlit), another person than the crowd's.
+    const SYNTH_SCALP_HAIR: bool = false;
+    if !SYNTH_SCALP_HAIR {
+        return;
+    }
     // ---- 5 & 6. Sleek Slender 3D Cranial Hair Strand Locks + Backlit Rim Flyaways ----
     let mut painted_hair: Vec<(usize, Vec3, Vec3)> = Vec::new();
     let mut frontal_skin: Vec<Vec3> = Vec::new();
@@ -4532,8 +4554,8 @@ fn build_hd_head_layer(
     let n = (res * res) as usize;
     let lut = srgb_lut();
 
-    let head_reg = regions.values().find(|r| r.class == Class::Head);
-    let hair_reg = regions.values().find(|r| r.class == Class::Hair);
+    let head_reg = hd_region(regions, Class::Head);
+    let hair_reg = hd_region(regions, Class::Hair);
 
     let mut head_alb = match head_reg.and_then(|r| r.base_tex) {
         Some(t) => fetch_hd_rgba(g, t, res, true, &lut)?,
@@ -4716,7 +4738,7 @@ fn build_hd_head_layer(
     let m_smooth = mt * mt * (3.0 - 2.0 * mt);
     let skin_melanin = (((1.0 - m_smooth) * 254.0).round() as u8).saturating_add(1);
 
-    let body_reg = regions.values().find(|r| r.class == Class::Body);
+    let body_reg = hd_region(regions, Class::Body);
     let mut cloth_kind = HERO_CLOTH_COTTON as u8;
     let (body_albedo_bc3, body_normal_bc5) = if let Some(bt) = body_reg.and_then(|r| r.base_tex) {
         let mut body_alb = fetch_hd_rgba(g, bt, res, true, &lut)?;
