@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fareTarget, updateFare } from './journey.mjs';
-import { createTaximeter, priceFare, quoteRide, scoreRide } from './taximeter.mjs';
+import { createTaximeter, priceFare, quoteRide, scoreRide, signedDollars } from './taximeter.mjs';
 
 const pickup = { s: 50, x: 0, z: 0, heading: 0 };
 const drop = { s: 1050, x: 0, z: -1000, heading: 0 };
@@ -66,4 +66,34 @@ test('a collision that spends the last cent ends the trip away from the destinat
   await meter.settle(ended);
   assert.equal(meter.read().cents,0);
   assert.equal(meter.read().rides,1);
+});
+
+test('race money and fares share one balance that can go below zero and reads "$1,000 down"', async () => {
+  const saved = new Map([['fog-city-waterfront.shift.v1', JSON.stringify({ cents: 4250, rides: 2, recent: {} })]]);
+  const storage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) };
+  const meter = createTaximeter(storage);
+  // The v1 fares move over to the v2 wallet; the v1 key stays as it was.
+  assert.equal(meter.read().cents, 4250);
+  await meter.adjust('race:a:1:leg1', -100000);
+  await meter.adjust('race:a:1:leg1', -100000);
+  assert.equal(meter.read().cents, 4250 - 100000);
+  assert.equal(meter.read().rides, 2);
+  assert.equal(JSON.parse(saved.get('fog-city-waterfront.shift.v1')).cents, 4250);
+  // A reload reads the negative balance back from the v2 key.
+  assert.equal(createTaximeter(storage).read().cents, -95750);
+  const trip = { ...fare, phase: 'complete', tripId: 'after-race' };
+  await meter.settle(trip);
+  assert.equal(meter.read().cents, -95750 + 2500);
+  assert.equal(meter.read().rides, 3);
+  await meter.adjust('race:a:2:leg1', 100000);
+  assert.equal(meter.read().cents, 6750);
+});
+
+test('the signed balance groups thousands and says "down" below zero', () => {
+  assert.equal(signedDollars(0), '$0.00');
+  assert.equal(signedDollars(123450), '$1,234.50');
+  assert.equal(signedDollars(100000), '$1,000.00');
+  assert.equal(signedDollars(-100000), '$1,000 down');
+  assert.equal(signedDollars(-95750), '$957.50 down');
+  assert.equal(signedDollars(-123456789), '$1,234,567.89 down');
 });

@@ -2,59 +2,74 @@
 
 USDA NAIP gives the plan, the city LiDAR record gives the height, and the exterior
 photo study (21005410, 21005447, 148673353) gives the stepped timber/glass sections.
-Run with Python, numpy and Pillow. No photographed facade pixels are embedded.
+Run with Python and numpy (headless Blender's Python works:
+`blender -b --factory-startup -noaudio --python-exit-code 1 --python assets/blender/models/conservatory.py`).
+No photographed facade pixels are embedded; the textures are drawn here and in ggp_kit.
+
+Depth pass (asset pass, 2026-11-28): every glazed face carries raised white sash bars at its
+bay spacing, the wall sashes are translucent so the palms, tree ferns and banana leaves of the
+lowland tropics show through, and the vertex colour darkens the low walls and the eaves so the
+dome, the drum and the two wings read as volumes.
 """
 from collections import defaultdict
-from io import BytesIO
 from pathlib import Path
 import math
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'assets/blender/lib'))
-from glbwrite import GlbWriter, FLOAT, ARRAY_BUFFER
+from glbwrite import GlbWriter, FLOAT, UBYTE, ARRAY_BUFFER
+import ggp_kit as K
 
 writer = GlbWriter()
 def paint(name, color, roughness=.78):
     return writer.material(name, tuple(((v/255+.055)/1.055)**2.4 for v in color)+(1,), roughness, double_sided=True)
 
-def glazing(name, glass, trim, bars, roughness):
+def glazing(name, glass, trim, bars, roughness, see_through=None):
     # One square maps to one bay. The baked wooden sash and overlapping glass
     # keep their true spacing as the renderer mipmaps them into the whitewash.
-    image = Image.new('RGB', (128,128), glass)
-    d = ImageDraw.Draw(image)
+    # see_through: alpha of the panes (the bars stay opaque); the material blends.
+    image = np.zeros((128, 128, 4), np.float64)
+    image[..., :3] = glass
+    image[..., 3] = 255 if see_through is None else see_through
     for x in range(0, 128, 128//bars):
-        d.rectangle((x, 0, x+3, 127), fill=tuple(int(v*.68) for v in glass))
-        d.rectangle((x+4,0,x+7,127),fill=trim)
+        image[:, x:x+4, :3] = [int(v*.68) for v in glass]
+        image[:, x+4:x+8, :3] = trim
+        image[:, x:x+8, 3] = 255
     for y in [0,64]:
-        d.line((0,y,127,y),fill=tuple(int(v*.82) for v in glass),width=2)
-        d.line((0,y+2,127,y+2),fill=trim,width=2)
-    stream=BytesIO()
-    image.save(stream, format='PNG')
+        image[y:y+2, :, :3] = [int(v*.82) for v in glass]
+        image[y+2:y+4, :, :3] = trim
+        image[y:y+4, :, 3] = 255
+    data = K.png(image if see_through is not None else image[..., :3])
     index=len(writer.gltf.setdefault('images',[]))
-    writer.gltf['images'].append({'name':name,'bufferView':writer._view(stream.getvalue(),None),'mimeType':'image/png'})
+    writer.gltf['images'].append({'name':name,'bufferView':writer._view(data,None),'mimeType':'image/png'})
     writer.gltf.setdefault('textures',[]).append({'source':index})
     mat=paint(name,(255,255,255),roughness)
     writer.gltf['materials'][mat]['pbrMetallicRoughness']['baseColorTexture']={'index':index}
+    if see_through is not None:
+        writer.gltf['materials'][mat]['alphaMode']='BLEND'
     return mat
 
 wash=glazing('Whitewashed glass roof',(186,200,198),(250,248,235),3,.5)
-window=glazing('Translucent wall sashes',(133,155,147),(245,243,230),4,.48)
+window=glazing('light_office_glass',(150,168,160),(245,243,230),4,.2,see_through=120)
+# the sashes glow at night (the house is lit for evening openings); by day the renderer sets 0
+writer.gltf['materials'][window]['emissiveFactor']=[.62,.56,.40]
+writer.gltf['materials'][window]['emissiveTexture']={'index':len(writer.gltf['textures'])-1}
 white=paint('Painted redwood',(246,244,230))
 reveal=paint('Sash recess shadow',(150,161,149))
 metal=paint('Eaves flashing',(166,177,170))
 lattice=glazing('Gingerbread clerestory',(144,148,133),(249,246,231),4,.75)
 # The narrow diagonal fretwork lies between the prominent white cornices.
-trellis=Image.new('RGB',(96,64),(149,154,144))
-ink=ImageDraw.Draw(trellis)
-for u in range(-64,161,32):
-    ink.line([(u,0),(u+64,64)],fill=(242,240,222),width=4)
-    ink.line([(u,0),(u-64,64)],fill=(239,238,223),width=4)
-buf=BytesIO();trellis.save(buf,format='PNG')
-writer.gltf['images'][-1]['bufferView']=writer._view(buf.getvalue(),None)
+tv, tu = np.mgrid[0:64, 0:96]
+trellis = np.zeros((64, 96, 3)); trellis[:] = (149, 154, 144)
+for u0 in range(-64, 161, 32):
+    for sgn, col in ((1, (242, 240, 222)), (-1, (239, 238, 223))):
+        # a 4 px line from (u0, 0) to (u0 + sgn*64, 64)
+        dist = np.abs((tu - u0) - sgn * tv) / math.sqrt(2)
+        trellis[dist < 2.0] = col
+writer.gltf['images'][-1]['bufferView']=writer._view(K.png(trellis),None)
 stone=paint('Brick and masonry sill',(133,111,93))
 door=paint('Recessed entrance glass',(66,87,77),.4)
 
@@ -76,12 +91,26 @@ def chamfer(cx,cz,hx,hz,c):
 def levels(rings):
     # (footprint, elevation, material above). UV axes follow each facade and
     # its roof pitch; even on an octagon the individual panes remain rectangular.
+    # Glazed faces get raised sash bars on the bay lines (the texture keeps the fine bars).
     for (a,y0,mat),(b,y1,_) in zip(rings,rings[1:]):
+        cx=sum(p[0] for p in a)/len(a); cz=sum(p[1] for p in a)/len(a)
         for i in range(len(a)):
             j=(i+1)%len(a)
             p0=(a[i][0],y0,a[i][1]);p1=(a[j][0],y0,a[j][1]);q0=(b[i][0],y1,b[i][1]);q1=(b[j][0],y1,b[j][1])
-            u=math.dist(a[i],a[j])/1.35; v=math.dist(p0,q0)/1.25
+            L=math.dist(a[i],a[j]); u=L/1.35; v=math.dist(p0,q0)/1.25
             face([p0,q0,q1,p1],mat,[(0,0),(0,v),(u,v),(u,0)])
+            if mat in (wash,window,lattice) and L>0.3 and abs(y1-y0)>0.2:
+                mx,mz=(a[i][0]+a[j][0])/2-cx,(a[i][1]+a[j][1])/2-cz
+                ml=math.hypot(mx,mz) or 1.0
+                out=np.array([mx/ml,0,mz/ml])*.045
+                P0,P1,Q0,Q1=map(np.array,(p0,p1,q0,q1))
+                k=1
+                while k*1.35<L-.15:
+                    t=k*1.35/L
+                    beam(P0+(P1-P0)*t+out,Q0+(Q1-Q0)*t+out,.075 if mat is window else .06,white)
+                    k+=1
+                if mat is window:
+                    beam(P0+out*1.2,P1+out*1.2,.09,white)
     ring,y,mat=rings[-1];face([(x,y,z) for x,z in ring],mat)
 
 def room(cx,cz,hx,hz,clip,profile):
@@ -209,10 +238,72 @@ for x,z,w,d,h in [(-5808.6,2522.4,19.4,10.4,5.5),(-5833.6,2526.9,15,4.2,3.8),
     room(u,v,w/2,d/2,.24,[(-.4,1,stone),(.7,1,window),(h*.75,1,white),(h*.78,1.01,wash),(h,.76,white)])
 for px,pz,wx,wz in [(-5894,2519,8.5,8.3),(-5898,2525,6.9,7.5),(-5903,2531.7,9.4,7.1)]:
     x,z=as_local(px,pz);room(x,z,wx/2,wz/2,.4,[(.5,1,stone),(1.4,1,window),(5.2,1,white),(5.4,1.02,wash),(5.9,.76,white)])
+# Lowland tropics behind the translucent sashes: a palm under the dome, tree ferns, banana
+# leaves and dark planting masses along both wings (seen through the glass, not from inside).
+atlas=K.foliage_atlas(seed=41)
+index=len(writer.gltf['images'])
+writer.gltf['images'].append({'name':'Tropical foliage','bufferView':writer._view(K.png(atlas),None),'mimeType':'image/png'})
+writer.gltf['textures'].append({'source':index})
+fronds=paint('Tropical foliage',(255,255,255),.8)
+writer.gltf['materials'][fronds]['pbrMetallicRoughness']['baseColorTexture']={'index':len(writer.gltf['textures'])-1}
+writer.gltf['materials'][fronds]['alphaMode']='MASK'
+writer.gltf['materials'][fronds]['alphaCutoff']=.5
+mass=paint('Tropical planting mass',(52,78,44),.9)
+trunk=paint('Palm trunk',(112,98,78),.95)
+rng=np.random.default_rng(1879)
+def frond_card(base,az,length,width,droop,cell=0):
+    bx,by,bz=base; dx,dz=math.cos(az),math.sin(az); sx,sz=-dz,dx
+    u0,u1=(0,.5) if cell==0 else (.5,1)
+    pts=[]
+    for t in (0,.5,1):
+        r=length*t; y=by+length*.5*math.sin(t*1.4)-droop*t*t
+        pts.append(((bx+dx*r-sx*width/2,y,bz+dz*r-sz*width/2),(bx+dx*r+sx*width/2,y,bz+dz*r+sz*width/2),1-t))
+    for (a0,a1,v0),(b0,b1,v1) in zip(pts,pts[1:]):
+        face([a0,a1,b1,b0],fronds,[(u0,v0),(u1,v0),(u1,v1),(u0,v1)])
+def blob(cx,cy,cz,rx,ry,rz):
+    seg,rings=8,4
+    for i in range(seg):
+        for j in range(rings):
+            def P(ii,jj):
+                th=2*math.pi*ii/seg; ph=-math.pi/2+math.pi*jj/rings
+                return (cx+rx*math.cos(ph)*math.cos(th),cy+ry*math.sin(ph),cz+rz*math.cos(ph)*math.sin(th))
+            face([P(i,j),P(i+1,j),P(i+1,j+1),P(i,j+1)],mass)
+def palm(x,z,h):
+    beam((x,-.2,z),(x+.25,h,z+.1),.42,trunk)
+    for k in range(14):
+        frond_card((x+.25,h,z+.1),k*2.39996,3.6,1.3,1.8)
+def tree_fern(x,z,h):
+    beam((x,-.2,z),(x,h,z),.26,trunk)
+    for k in range(10):
+        frond_card((x,h,z),k*2.39996+rng.random(),2.2,1.0,1.3)
+palm(-2.6,-1.4,11.5); palm(0.8,-3.6,8.5)
+for a_ in range(6):
+    t=a_*math.pi/3+.3; tree_fern(-2+5.2*math.cos(t),-2+5.0*math.sin(t),2.2+rng.random()*1.6)
+for x0,x1 in [(-31,-9),(7,27)]:
+    for x in np.arange(x0,x1,2.6):
+        blob(x+rng.random(),1.1,-2.4+(rng.random()-.5)*4,1.3,1.4+rng.random()*.8,1.2)
+        frond_card((x,1.6,-2.4+(rng.random()-.5)*3),rng.random()*6.28,1.9,1.0,.8)
+        if rng.random()<.45: tree_fern(x+1.3,-2.4+(rng.random()-.5)*3,1.6+rng.random())
+for x in (-33.5,29.3):
+    for k in range(5):
+        tree_fern(x+(rng.random()-.5)*6,-6.6+(rng.random()-.5)*12,1.4+rng.random()*1.4)
+        blob(x+(rng.random()-.5)*7,1.0,-6.6+(rng.random()-.5)*14,1.4,1.5,1.4)
+
+def shade(pos, mat):
+    y=pos[:,1]
+    k=.74+.26*np.clip((y+.9)/3.2,0,1)
+    if mat in (wash,lattice):
+        k=k*(.9+.1*np.clip((y-3)/12,0,1))
+    if mat in (fronds,mass,trunk):
+        k=np.full_like(y,.8)
+    rgba=np.stack([k,k,k*.99,np.ones_like(k)],1)
+    return (rgba*255+.5).astype(np.uint8)
 for mat,(pos,norm,uv,ids) in batches.items():
-    mesh=writer.mesh(writer.gltf['materials'][mat]['name'],np.asarray(pos),np.asarray(norm),np.asarray(ids),mat)
+    P=np.asarray(pos)
+    mesh=writer.mesh(writer.gltf['materials'][mat]['name'],P,np.asarray(norm),np.asarray(ids),mat,
+                     extra_attributes={'COLOR_0':(shade(P,mat),UBYTE,True)})
     prim=writer.gltf['meshes'][mesh]['primitives'][0]
-    if mat in (wash,window,lattice):
+    if mat in (wash,window,lattice,fronds):
         prim['attributes']['TEXCOORD_0']=writer.accessor(np.asarray(uv),FLOAT,ARRAY_BUFFER)
     writer.node(writer.gltf['materials'][mat]['name'],mesh=mesh,root=True)
 writer.write(str(ROOT/'public/models/conservatory-valley.glb'))

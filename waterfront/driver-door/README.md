@@ -120,7 +120,8 @@ cab.driverDoor.finish(null, car.steer);                          // the occupant
 |---|---|
 | `plan(kind, car, space, {from, prefer})` | `kind` is `'exit'` or `'enter'`. `space` is `{clearAt(car, x, z, r), standAt(car, x, z, heading)}` in world coordinates. Returns `{side, swing, tight, layout, end, path, seatX, seatZ}` or `null`. `end` is a walker's state. `prefer` is `'L'`, `'R'` or `'far'` |
 | `start(kind, plan, {car, groundY, foot, handoff})` | Claims the driver's body and begins. Returns `false` when the body has not loaded |
-| `tick(dt, fast)` | Advances the sequence. Events: `'latch'`, `'weight-off'`, `'weight-on'`, `'shut'` |
+| `tick(dt, fast, hold)` | Advances the sequence. Events: `'latch'`, `'weight-off'`, `'weight-on'`, `'shut'`. `hold` (optional): the body waits and the door's own time runs on to `HOLD_DOOR_CAP` (`waterfront/driver-takeover`) |
+| `setReach(r)` | Takes one hand off the keyed motion to a point of the car frame (`{side, p, x, y, w, lean, twist}`), or gives it back (`null`). Cleared when the sequence ends |
 | `kick(suspension, events)` | Adds the weight and door kicks to the `suspension.mjs` state. The springs settle it |
 | `setAlpha(a)`, `update()` | Pose the driver at the time of the frame being drawn |
 | `poseDoors(fareDoor, fareFraction)` | Sets `rotation.y` of `door_FL` and `door_FR`. A door the fare also uses takes the wider angle |

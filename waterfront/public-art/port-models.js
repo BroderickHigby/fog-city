@@ -41,35 +41,70 @@ function plate(s, outline, depth, color, offset = [0, 0, 0], smooth = false) {
   s.add(geometry, color, [offset[0], offset[1], offset[2] - depth / 2]);
 }
 
-// The 25 ft Marina edition is pitched over onto its right wing. Sheet edges and
-// fabrication seams are visible against the pale galvanized steel. Local nose points north.
+// The 25 ft (7.62 m) Marina edition: a dart folded from brushed stainless plate, landed nose
+// first on the lawn. One wing lies flat on the grass (local +x), the doubled keel stands up from
+// its root as a vertical wall, and the other wing rises off the top of the keel to about 2.5 m
+// at the tail. Plates are welded from strips across the length with visible seams and rolled
+// edges. Local nose points north (-z); loop-gallery.js turns it to face south-east along
+// Marina Boulevard, as in the installation photographs.
 function airplane(s) {
-  const nose = [0, 0.065, -3.81],
-    ridge = [-0.44, 1.73, 3.69],
-    keel = [0.02, 0.92, 3.81];
-  const high = [-2.26, 2.55, 2.62],
-    low = [2.43, 0.085, 2.62];
-  const panels = [
-    [nose, ridge, high, '#e1e0cf'],
-    [nose, keel, ridge, '#494d45'],
-    [nose, low, keel, '#d7d8c9'],
-  ];
-  for (const [a, b, c, color] of panels) {
-    s.panel([a, b, c], color);
-    for (const [p, h] of [
+  const L = 3.81,
+    tipZ = 3.42;
+  const nose = [0, 0.045, -L],
+    rootLow = [0, 0.045, L],
+    rootHigh = [0, 1.32, L],
+    groundTip = [2.5, 0.045, tipZ],
+    airTip = [-1.58, 2.52, tipZ];
+  // Brushed stainless: each welded strip has its own grain direction and so its own tone.
+  const tones = ['#c3c7c5', '#b7bbb9', '#cdd0cd', '#bcc0bd', '#c8cbc8', '#b3b7b5'];
+  const seam = '#7d827f',
+    edge = '#a6aaa7';
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a) => {
+    const l = Math.hypot(...a) || 1;
+    return a.map((v) => v / l);
+  };
+  const off = (p, n, d) => p.map((v, i) => v + n[i] * d);
+  // One triangular plate from the nose `a` back to the tail edge b-c, cut into strips across
+  // its length. Both faces, rolled edges, and weld seams on both faces between the strips.
+  function plate(a, b, c, th, shade, strips) {
+    const n = norm(cross(sub(b, a), sub(c, a)));
+    const cut = (t) => [lerp(a, b, t), lerp(a, c, t)];
+    for (let k = 0; k < strips; k++) {
+      const [b0, c0] = cut(k / strips),
+        [b1, c1] = cut((k + 1) / strips);
+      const tone = tones[(k + shade) % tones.length];
+      for (const side of [1, -1]) {
+        const q = [b0, b1, c1, c0].map((p) => off(p, n, (side * th) / 2));
+        if (k === 0) s.panel([q[0], q[1], q[2]], tone);
+        else s.panel(q, tone);
+      }
+      if (k > 0 && s.detail)
+        for (const side of [1, -1]) s.rod(off(b0, n, side * (th / 2 + 0.003)), off(c0, n, side * (th / 2 + 0.003)), 0.009, seam);
+    }
+    // Rolled plate edges: the two long edges and the tail edge.
+    for (const [p, q] of [
       [a, b],
+      [a, c],
       [b, c],
-      [c, a],
     ])
-      s.rod(p, h, 0.019, '#adb0a4');
-    if (!s.detail) continue;
-    for (const t of [0.31, 0.6, 0.81]) {
-      const p = lerp(a, b, t),
-        h = lerp(a, c, t);
-      s.rod(p, h, 0.007, '#989e91');
-      for (let i = 1; i < 6; i++) s.ellipsoid(lerp(p, h, i / 6), [0.013, 0.013, 0.013], '#888e82');
+      s.rod(p, q, th / 2 + 0.004, edge);
+    // The first folds of a dart leave a doubled nose layer: a crease from the nose across each wing.
+    if (s.detail) {
+      const crease = lerp(b, c, 0.42);
+      for (const side of [1, -1]) s.rod(off(a, n, side * (th / 2 + 0.002)), off(lerp(a, crease, 0.62), n, side * (th / 2 + 0.002)), 0.006, seam);
     }
   }
+  plate(nose, groundTip, rootLow, 0.04, 0, 6); // wing flat on the grass
+  plate(nose, rootLow, rootHigh, 0.07, 2, 6); // doubled keel, standing as a wall
+  plate(nose, rootHigh, airTip, 0.04, 4, 6); // wing raised off the top of the keel
+  // Low steel shoes under the grounded wing keep the plate just off the turf.
+  if (s.detail)
+    for (const t of [0.35, 0.7, 0.95]) {
+      const p = lerp(lerp(nose, rootLow, t), lerp(nose, groundTip, t), 0.45);
+      s.box([p[0], 0.012, p[2]], [0.34, 0.024, 0.34], '#5f625f');
+    }
 }
 
 function shark(s) {

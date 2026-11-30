@@ -125,8 +125,20 @@ function streetcarBoxes(alignment,cars,self){
  *   bodies    {key: ImpactBody} exactly as handed to the cab this tick (index.js nearby)
  *   vehicles  boxes from vehicleBox(): the cab (key CAB_KEY) and active traffic
  */
+/** A race's hold on the track: looked for this far past the braking distance, this far ahead of a platform; stopped this far short (m). */
+export const RAIL_HOLD=Object.freeze({look:30,dwell:40,short:4});
+/** Metres from the car's nose along `path` to the first point `held` there, within `reach`; Infinity if none. */
+export function heldAhead(path,s,reach,held){
+  for(let d=0;d<=reach;d+=4){const p=pathAt(path,Math.min(path.length,s+HALF+d));if(held(p.x,p.z))return d;}
+  return Infinity;
+}
 export function stepStreetcars(alignment,state,input={}){
-  const {contacts=[],bodies={},vehicles=[]}=input;
+  // driven: {id, setting} when the player has the controls of one car (waterfront/any-car):
+  // its speed follows the setting (m/s) up to line speed; the terminal, interlocking and
+  // standoff limits still hold, so the other car keeps its spacing.
+  // held(x,z): true where a race holds the track (race/rail-hold.mjs); a car stops short of it, at
+  // the platform when it is there, and goes on once it is clear. Without it nothing changes.
+  const {contacts=[],bodies={},vehicles=[],driven=null,held=null}=input;
   const tick=state.tick+1,cars=[];
   for(const old of state.cars){
     const car={...old};
@@ -141,6 +153,12 @@ export function stepStreetcars(alignment,state,input={}){
     const others=[...vehicles,...streetcarBoxes(alignment,state.cars,car)];
     const curve=(d,vEnd=0)=>Math.sqrt(Math.max(0,vEnd*vEnd+2*SERVICE.brake*Math.max(0,d)));
     let allow=SERVICE.lineSpeed,hold=null;
+    const player=driven&&driven.id===car.id?clamp(driven.setting,0,SERVICE.lineSpeed):null;
+    // The player's car leaves the platform as soon as it is given a speed: its doors shut.
+    if(player!==null&&car.mode==='dwell'&&player>.05){
+      const ahead=obstruction(alignment,{...car,v:SERVICE.lineSpeed*.5},others);
+      if(ahead.gap>SERVICE.standoff+1){car.mode='run';car.phase=null;car.door=0;}
+    }
     if(car.mode==='dwell'){
       allow=0;
       if(car.phase==='open'){car.door=Math.min(1,car.door+DT/SERVICE.doorTime);if(car.door>=1){car.phase='board';car.timer=ticks(SERVICE.dwell);}}
@@ -148,12 +166,14 @@ export function stepStreetcars(alignment,state,input={}){
       else if(car.phase==='close'){car.door=Math.max(0,car.door-DT/SERVICE.doorTime);if(car.door<=0)car.phase='ready';}
       if(car.phase==='ready'){
         const ahead=obstruction(alignment,{...car,v:SERVICE.lineSpeed*.5},others);
-        if(ahead.gap>SERVICE.standoff+1){car.mode='run';car.phase=null;}
+        if(held&&heldAhead(path,car.s,RAIL_HOLD.dwell,held)<Infinity)hold='race';
+        else if(ahead.gap>SERVICE.standoff+1){car.mode='run';car.phase=null;}
         else hold='vehicle';
       }
     }
     let nowGap=Infinity,nowKey=null;
     if(car.mode==='run'){
+      if(player!==null){allow=Math.min(allow,player);if(player<.05)hold='driver';}
       const front=car.s+HALF,rear=car.s-HALF,[c0,c1]=leg.crossover;
       allow=Math.min(allow,curve(leg.s1-car.s));
       if(rear<c1){
@@ -165,6 +185,10 @@ export function stepStreetcars(alignment,state,input={}){
         const limit=curve(entry-front);
         if(limit<allow){allow=limit;hold='interlocking';}
       }
+      if(held){
+        const d=heldAhead(path,car.s,car.v*car.v/(2*SERVICE.brake)+RAIL_HOLD.look,held);
+        if(d<Infinity){const limit=curve(d-RAIL_HOLD.short);if(limit<allow){allow=limit;hold='race';}}
+      }
       const ahead=obstruction(alignment,car,others);
       nowGap=ahead.now;nowKey=ahead.nowKey;
       if(Number.isFinite(ahead.gap)){
@@ -173,7 +197,9 @@ export function stepStreetcars(alignment,state,input={}){
       }
     }
     // 2. Drive or brake toward the allowed speed (dead-beat on the braking curve).
-    let accel=clamp((allow-car.v)/DT,-SERVICE.emergency,SERVICE.accel);
+    // (the player's own braking is the service brake; the limits ahead keep the emergency rate)
+    const floor=player!==null&&(hold===null||hold==='driver')?-SERVICE.brake:-SERVICE.emergency;
+    let accel=clamp((allow-car.v)/DT,floor,SERVICE.accel);
     if(car.v<0)accel=Math.min(SERVICE.emergency,-car.v/DT);
     const v0=car.v;
     car.v=car.v+accel*DT;

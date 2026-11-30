@@ -6,7 +6,8 @@ export function buildScottPier(kit,near){
   const timber=rgb(0x685445), wet=rgb(0x4a4940), edge=rgb(0xb9afa0), deck=rgb(0x99948a);
   const height=x=>1.94+Math.max(0,Math.min(1,(x+4315)/20))*.91;
   const top=(p,dy=0)=>[p[0],height(p[0])+dy,p[1]];
-  for(const triangle of triangulate(pierOutline))kit.matte.tri(...triangle.map(p=>top(p)),deck);
+  // The walking surface goes to the deck material (weathered timber boards across the pier).
+  for(const triangle of triangulate(pierOutline))(kit.b.deck??kit.matte).tri(...triangle.map(p=>top(p)),deck);
   for(let i=0;i<pierOutline.length;i++){
     const a=pierOutline[i],b=pierOutline[(i+1)%pierOutline.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
     kit.matte.quadFacing(top(a),top(b),top(b,-.36),top(a,-.36),edge,[-dz,0,dx]);

@@ -1,0 +1,266 @@
+// LC_ALL=C node --test waterfront/race/rival-driver.spec-node.mjs
+// Race Dax M4 (drive notes 2026-11-29, item 8): Dax is a car on the real course. He finishes leg 1
+// at a fair pace with his drifts, bursts and seeded mistakes; a hit from the player's car pushes
+// him, turns him and can spin him, and he gathers it up and drives on; he stops for a person on
+// foot and behind a car that blocks his lane, and then stands still (his car can be taken).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import { prepareWorld } from '../world.mjs';
+import { COURSE, finishMetre, gridPoses } from './course.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf } from './rival-driver.mjs';
+import { carLimits, stepCarBody } from './car-step.mjs';
+import { RACE_TUNES } from './tune.mjs';
+import { roadGround } from '../crossings/streets.mjs';
+import { makeCar, carCircles, RACE_CONTACT } from '../../src/sim/car.ts';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
+
+const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
+const { world, route } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+const finish = finishMetre(route), grid = gridPoses(route);
+const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? COURSE.slot : 2.4);
+const ground = (x, z) => roadGround(world, x, z);
+const dt = 1 / 60;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const base = { route, world, dt, racing: true, pace: 1, finish, leadS: 0, player: null, people: [], targetOffset, aim: null, obstacles: [], ground };
+
+/** Dax on his own from the grid; returns { dax, t, events }. */
+function alone(seed, until = finish, limit = 300) {
+  let d = createDax(route, { s: COURSE.start, offset: grid.lane - COURSE.slot, seed, ground });
+  const events = {};
+  let t = 0;
+  for (; t < limit && d.progress.best < until; t += dt) {
+    const r = stepDax(d, base);
+    d = r.dax;
+    for (const e of r.events) events[e.type] = (events[e.type] ?? 0) + 1;
+  }
+  return { dax: d, t, events };
+}
+
+/** Dax already driving at metre s and speed v in his lane. */
+function rolling(s, v, seed = 3) {
+  const d = createDax(route, { s, offset: targetOffset(s), seed, ground });
+  return { ...d, car: { ...d.car, speed: v }, prev: { ...d.car, speed: v }, nextMistake: Infinity };
+}
+
+test('alone he runs leg 1 at a fair pace: about the rail pace, drifting the tight corners, with no reset', () => {
+  const r = alone(seedOf('race-1'));
+  assert.ok(r.dax.progress.best >= finish, 'finished: ' + r.dax.progress.best.toFixed(0));
+  // (alone, with one burst: about 2:54; the race test driver on the race taxi runs about 2:45 to
+  // 2:55 since the Embarcadero's median jogs were joined, and the band gives him up to 5% when behind)
+  assert.ok(r.t > 165 && r.t < 190, 'leg 1 in ' + r.t.toFixed(1) + ' s');
+  assert.ok(r.dax.rc.drift.count >= 3, 'drifts: ' + r.dax.rc.drift.count);
+  assert.equal(r.dax.resets, 0);
+  assert.ok(r.dax.mistakes.length >= 3, 'seeded mistakes: ' + r.dax.mistakes.length);
+  // none in the last 600 m
+  assert.ok(r.dax.mistakes.every((m) => m.s < finish - DAX_DRIVE.mistakes.quiet + 40), JSON.stringify(r.dax.mistakes));
+});
+
+test('his mistakes come from the race seed: the same seed, the same race; another seed, another', () => {
+  const a = alone(seedOf('s:1'), 1500), b = alone(seedOf('s:1'), 1500), c = alone(seedOf('s:2'), 1500);
+  assert.deepEqual(a.dax.mistakes, b.dax.mistakes);
+  assert.equal(a.dax.car.x, b.dax.car.x);
+  assert.notDeepEqual(a.dax.mistakes.map((m) => m.kind + m.t), c.dax.mistakes.map((m) => m.kind + m.t));
+});
+
+/**
+ * The player's race taxi drives at Dax for `ticks`: from `back` m behind him and `side` m to his
+ * right, at `v` m/s, steering at a point `aim` m beside his rear axle. Both cars step as the game
+ * steps them (Dax first, then the player's car, which meets his body; its contacts on him are his).
+ */
+function ram({ s = 600, daxV = 24, v = 33, back = 9, side = 2.2, aim = 0, ticks = 60 * 8 }) {
+  let d = rolling(s, daxV);
+  const p0 = route.at(s - back, targetOffset(s) + side);
+  let car = { ...makeCar(p0.x, p0.z, p0.heading, ground(p0.x, p0.z)), speed: v };
+  let susp = restingSuspension(wheelSupports(car, () => 0));
+  const wheels = ['pavement', 'pavement', 'pavement', 'pavement'], road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
+  const trace = [];
+  let hit = null, spun = false, contactTicks = 0;
+  for (let i = 0; i < ticks; i++) {
+    const r = stepDax(d, base);
+    d = r.dax;
+    // the player's car: full gas at a point beside Dax's rear axle until the first contact, then straight on and brake
+    const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading), rx = -fz, rz = fx;
+    const tx = d.car.x - fx * 1.4 + rx * aim, tz = d.car.z - fz * 1.4 + rz * aim;
+    const want = Math.atan2(tx - car.x, -(tz - car.z)), err = wrap(want - car.heading);
+    const input = hit ? { throttle: 0, steer: 0, brake: 1, actions: 0 } : { throttle: 1, steer: Math.max(-1, Math.min(1, err * 3)), brake: 0, actions: 0 };
+    const contacts = [];
+    ({ car, suspension: susp } = stepCarBody({ world, car, input, obstacles: daxCircles(d, 'race:dax'), contacts, suspension: susp,
+      limits: carLimits(car, susp, wheels, 0, { manual: true, tune: RACE_TUNES.taxi }), roadFeel: road, tireHeight: () => 0, dt }));
+    for (const k of contacts) if (k.key === 'race:dax') {
+      const before = { speed: d.car.speed, lateral: d.car.lateral, heading: d.car.heading, x: d.car.x, z: d.car.z };
+      const got = receiveHit(d, k);
+      d = got.dax;
+      contactTicks++;
+      if (!hit) hit = { tick: i, k, before, after: { speed: d.car.speed, lateral: d.car.lateral, yaw: d.car.yawRate } };
+      spun ||= got.spun;
+    }
+    const near = route.nearest(d.car.x, d.car.z);
+    trace.push({ i, s: d.progress.best, v: Math.hypot(d.car.speed, d.car.lateral), off: wrap(route.at(near.s).heading - d.car.heading), dist: near.dist, loose: Boolean(d.loose) });
+  }
+  return { dax: d, hit, spun, trace, contactTicks, car };
+}
+
+test('a hit on his rear quarter pushes him, turns him and spins him out; he gathers it up and drives on', () => {
+  const r = ram({ s: 600, daxV: 24, v: 36, back: 8, side: 2.4, aim: .6 });
+  assert.ok(r.hit, 'the cars met');
+  assert.ok(r.hit.k.speed >= DAX_DRIVE.spin.closing, 'closing at ' + r.hit.k.speed.toFixed(1) + ' m/s');
+  // pushed: his velocity changed by the hit, and turned (a yaw kick inside the race rule)
+  const dv = Math.hypot(r.hit.after.speed - r.hit.before.speed, r.hit.after.lateral - r.hit.before.lateral);
+  assert.ok(dv > 1, 'pushed by ' + dv.toFixed(2) + ' m/s');
+  assert.ok(Math.abs(r.dax.lastHit.kick) <= RACE_CONTACT.bodyKick + 1e-9);
+  assert.ok(r.spun && r.dax.spins >= 1, 'spun out');
+  // the nose went round: at least 100 degrees off the course at some tick
+  const worst = Math.max(...r.trace.map((p) => Math.abs(p.off)));
+  assert.ok(worst > 1.75, 'nose off the course by ' + (worst * 180 / Math.PI).toFixed(0) + ' degrees');
+  // and he recovers: back facing the course, on it, driving at speed, within 8 s, with no reset
+  const end = r.trace.at(-1);
+  assert.ok(Math.abs(end.off) < .5 && end.dist < 9 && end.v > 10, 'recovered: ' + JSON.stringify(end));
+  assert.equal(r.dax.resets, 0);
+});
+
+test('a tap from behind pushes him on and does not spin him; a side swipe turns him and he drives on', () => {
+  const tap = ram({ s: 700, daxV: 22, v: 30, back: 9, side: 0, aim: 0, ticks: 60 * 4 });
+  assert.ok(tap.hit && !tap.spun, 'no spin from a rear tap');
+  assert.ok(tap.hit.after.speed > tap.hit.before.speed, 'pushed on: ' + tap.hit.before.speed.toFixed(2) + ' to ' + tap.hit.after.speed.toFixed(2));
+  const swipe = ram({ s: 800, daxV: 24, v: 30, back: 4, side: 2.4, aim: 3, ticks: 60 * 5 });
+  assert.ok(swipe.hit, 'the swipe met him');
+  assert.ok(Math.abs(swipe.hit.after.lateral - swipe.hit.before.lateral) > .3, 'turned aside');
+  const end = swipe.trace.at(-1);
+  assert.ok(end.v > 15 && end.dist < 9, 'drives on: ' + JSON.stringify(end));
+});
+
+test('he never drives at a person: he stops short of one standing in his lane and holds still beside one', () => {
+  let d = rolling(500, 30);
+  const p = route.at(560, targetOffset(560));
+  let least = Infinity;
+  for (let i = 0; i < 60 * 8; i++) {
+    d = stepDax(d, { ...base, people: [{ x: p.x, z: p.z }] }).dax;
+    least = Math.min(least, Math.hypot(d.car.x - p.x, d.car.z - p.z));
+  }
+  // (his centre to the person: half his length and at least 2.5 m of road)
+  assert.ok(least > 2.2 + 2.5, 'nearest ' + least.toFixed(2) + ' m');
+  assert.ok(Math.hypot(d.car.speed, d.car.lateral) < .5, 'stopped');
+  // beside a person he holds still (a person at his door: the player walking up to take the car)
+  const side = route.at(d.progress.s, targetOffset(d.progress.s) + 2.2);
+  for (let i = 0; i < 60 * 2; i++) d = stepDax(d, { ...base, people: [{ x: side.x, z: side.z }] }).dax;
+  assert.equal(d.held, 'person');
+  assert.ok(Math.hypot(d.car.speed, d.car.lateral) < .5, 'holds still');
+  assert.equal(d.resets, 0, 'the watchdog waits while he is held');
+});
+
+/** The player's car standing at route metre s, offset d (heading along the route, or turned by `turn`): its state for Dax's ctx and its circles. */
+function standing(s, d, turn = 0) {
+  const p = route.at(s, d), heading = p.heading + turn;
+  const car = { ...makeCar(p.x, p.z, heading, ground(p.x, p.z)) };
+  const player = { s, d, speed: 0, lateral: 0, heading, x: p.x, z: p.z };
+  return { player, circles: carCircles(car).map((c) => ({ ...c, person: false })) };
+}
+const speedOf = (d) => Math.hypot(d.car.speed, d.car.lateral ?? 0);
+
+test('the player\'s car stopped in his lane: he goes round it at speed and never waits behind it', () => {
+  const s0 = 1200, { player, circles } = standing(s0, targetOffset(s0));
+  let d = rolling(s0 - 120, 30), slowest = Infinity, contact = 0, passedAt = null;
+  for (let i = 0; i < 60 * 8 && passedAt === null; i++) {
+    d = stepDax(d, { ...base, player, obstacles: circles }).dax;
+    if (d.progress.s > s0 - 40) slowest = Math.min(slowest, speedOf(d));
+    if (d.car.sinceContact === 0) contact++;
+    if (d.progress.best > s0 + 6) passedAt = i / 60;
+  }
+  assert.ok(passedAt !== null && passedAt < 6, 'past it in ' + passedAt + ' s');
+  assert.equal(contact, 0, 'no contact');
+  assert.ok(slowest > 15, 'never waits: slowest ' + slowest.toFixed(1) + ' m/s');
+  assert.ok(d.tactics.round >= 1);
+});
+
+test('a car stopped across the one-lane pinch: he goes round it (onto the kerb where he must), never waits', () => {
+  const s0 = 2050, { player, circles } = standing(s0, route.lane(s0), Math.PI / 2);
+  let d = rolling(s0 - 60, 20), stopped = 0, contact = 0, walls = 0, passedAt = null;
+  for (let i = 0; i < 60 * 12 && passedAt === null; i++) {
+    const r = stepDax(d, { ...base, player, obstacles: circles });
+    d = r.dax;
+    if (speedOf(d) < 1) stopped += dt;
+    if (d.car.sinceContact === 0) contact++;
+    walls += r.events.filter((e) => e.type === 'wall').length;
+    if (d.progress.best > s0 + 6) passedAt = i / 60;
+  }
+  assert.ok(passedAt !== null && passedAt < 9, 'past it in ' + passedAt + ' s');
+  assert.ok(stopped < 1, 'stood still ' + stopped.toFixed(2) + ' s');
+  assert.ok(contact < 10, 'barely touched it: ' + contact + ' ticks');
+  assert.equal(walls, 0);
+  assert.equal(d.resets, 0, 'no reset');
+});
+
+test('boxed in (nose to the back of a stopped car, a parked car beside him): he backs up a few metres and goes round', () => {
+  const s0 = 1200, lane = targetOffset(s0), { player, circles } = standing(s0, lane);
+  // (a parked car beside him on his right: the way round is to his left, and too tight from where he stands)
+  const parked = standing(s0 - 5.2, lane + 2.35).circles;
+  const start = route.at(s0 - 5.4, lane);
+  let d = createDax(route, { s: s0 - 5.4, offset: lane, seed: 3, ground });
+  d = { ...d, nextMistake: Infinity };
+  let backed = 0, reversed = null, contact = 0, passedAt = null, low = d.progress.s;
+  for (let i = 0; i < 60 * 12 && passedAt === null; i++) {
+    const r = stepDax(d, { ...base, player, obstacles: [...circles, ...parked] });
+    d = r.dax;
+    reversed ??= r.events.find((e) => e.type === 'reverse' && e.why === 'boxed') ?? null;
+    low = Math.min(low, route.nearest(d.car.x, d.car.z).s);
+    if (d.car.sinceContact === 0) contact++;
+    if (d.progress.best > s0 + 6) passedAt = i / 60;
+  }
+  backed = s0 - 5.4 - low;
+  assert.ok(reversed, 'he backed up');
+  assert.ok(backed > .8 && backed < 6, 'backed up ' + backed.toFixed(2) + ' m');
+  assert.ok(passedAt !== null && passedAt < 10, 'round it in ' + passedAt + ' s');
+  assert.ok(contact < 6, 'contact ' + contact + ' ticks');
+  void start;
+});
+
+test('the player close behind and to one side on a straight: he covers that side once, a small move inside his room', () => {
+  const s0 = 700, lane = targetOffset(s0), room = route.street(s0).width / 2 - DAX_DRIVE.edge;
+  let d = rolling(s0, 34);
+  const v = 36, side = lane > 0 ? -2.6 : 2.6;
+  let ps = s0 - 9;
+  const trace = [];
+  for (let i = 0; i < 60 * 4; i++) {
+    const near = route.nearest(d.car.x, d.car.z);
+    // (the player: a car 9 m behind, 2.6 m to one side, 2 m/s faster at first, then level)
+    ps += (i < 60 ? v : speedOf(d)) * dt;
+    const p = route.at(ps, lane + side);
+    const player = { s: ps, d: lane + side, speed: v, lateral: 0, heading: p.heading, x: p.x, z: p.z };
+    d = stepDax(d, { ...base, player }).dax;
+    trace.push({ d: near.d, rel: ps - near.s });
+  }
+  const toward = Math.sign(side), moved = Math.max(...trace.map((t) => (t.d - lane) * toward));
+  assert.equal(d.tactics.defend, 1, 'covered once');
+  assert.ok(moved > .5 && moved < DAX_DRIVE.race.defend.move + .4, 'moved ' + moved.toFixed(2) + ' m toward the player');
+  assert.ok(trace.every((t) => Math.abs(t.d) <= room + .5), 'inside his room');
+  // (and never toward a car already alongside: the cover is dropped once the nose is level)
+  assert.ok(trace.filter((t) => t.rel > -(2 * 2.2 - .3)).every((t, i, a) => i === 0 || (t.d - a[i - 1].d) * toward < .2), 'no move into a car beside him');
+});
+
+test('the watchdog: driving but getting nowhere (a circle after a spin), he is put back on the course: after 10 s on the carriageway', () => {
+  // (he drives, but his counted metre is 600 m ahead of him, as after a circle in a side street: no progress
+  // counts; 300 m he would make up by himself inside the 10 s the carriageway gives him)
+  let d = rolling(1100, 12);
+  d = { ...d, progress: { ...d.progress, best: 1700 } };
+  let reset = null, t = 0;
+  for (; t < 14 && !reset; t += dt) {
+    const r = stepDax(d, base);
+    d = r.dax;
+    reset = r.events.find((e) => e.type === 'reset') ?? null;
+  }
+  assert.ok(reset && reset.why === 'no progress', 'reset by the watchdog');
+  // (on the carriageway a car tangled with others gets longer than one lost off the road: watch.onRoad s)
+  assert.ok(t > DAX_DRIVE.watch.onRoad - .1 && t < DAX_DRIVE.watch.onRoad + 1, 'after ' + t.toFixed(1) + ' s');
+  const near = route.nearest(d.car.x, d.car.z);
+  assert.ok(Math.abs(near.s - (1700 - 8)) < 2 && near.dist < 9, 'back on the course at his counted metre');
+  assert.ok(Math.abs(wrap(route.at(near.s).heading - d.car.heading)) < .2, 'facing the course');
+  // held for a person, or stopped behind a car across his lane, the watchdog waits (those tests: no reset)
+});
+
+test('the spin tune lets the tyres go and leaves the yaw to the driver model; no race tune is changed', () => {
+  assert.equal(SPIN_TUNE.yaw, 0);
+  assert.equal(SPIN_TUNE.yawAccel, 0);
+  assert.ok(SPIN_TUNE.lateral < RACE_TUNES.riptide.lateral);
+  assert.equal(RACE_TUNES.riptide.lateral, 19);
+});

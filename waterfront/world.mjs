@@ -1,3 +1,7 @@
+import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
+import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
+import { addBatteryRestaurant } from './embarcadero/battery-restaurant-site.mjs';
+import { fitHarborOfficeCollider } from './embarcadero/harbor-office-site.mjs';
 import {correctHillstoneTile} from './businesses/hillstone/site.mjs';
 import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
 import { replaceMiraSite } from './city-facades/mira/site.mjs';
@@ -16,6 +20,7 @@ import {replaceHydeClubsTile} from './hyde-pier/clubs-site.mjs';
 import {replaceHaslettTile,visitorTree} from './hyde-pier/visitor-site.mjs';
 import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
+import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
@@ -24,6 +29,8 @@ import { replaceFortPointTiles } from './fort-point/index.mjs';
 import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXES, PIER_SEVEN, PIER_ONE } from './south-waterfront/sites.mjs';
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
+import { gradeCourse } from './city-surfaces/course-grade.mjs';
+import { buildCourses } from './race/courses.mjs';
 import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
 import pioneerPark from './coit-park/crowns.json' with { type: 'json' };
 import { replaceCoitStair } from './coit-park/stair.mjs';
@@ -100,7 +107,7 @@ export function prepareStreetDetail(source) {
 }
 
 export function prepareWorld(bytes, sourceRoads, boundary) {
-  const roads = correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads));
+  const roads = correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)));
   const landmarks = replaceLandmarkWorld(decodeColliderPack(bytes).tiles, 'sf').tiles;
   const ballpark = replaceBallparkTiles(landmarks);
   const replacedPortBuildings = [...ballpark.sources];
@@ -123,13 +130,24 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
-  const world=buildWorld(addGateColliders(streetTiles,gates));
+  const world=canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates))));
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
   }
   gradeHarborWorld(world, roads);
-  return { world, gates, boundary: shore, replacedPortBuildings, route: makeRoute(extendItinerary(buildItinerary(roads), roads)), roads };
+  const route = makeRoute(extendItinerary(buildItinerary(roads), roads));
+  // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
+  Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
+  // The other race courses (race/courses.mjs) graded the same way, after it: a street they share keeps its grade.
+  const courseGrades = buildCourses(roads, route).filter((c) => !c.north).map((c) => {
+    const lap = c.closed ? c.route.lap : c.route;
+    // (the lattice holds a grade change only at its samples, 10 m apart: a wider smoothing spreads a dip's
+    // change of grade over several of them, so no single one is a crease that throws a car)
+    return gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20 });
+  });
+  Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
+  return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
 }
 export async function loadWorld() {
   async function read(file, format) {

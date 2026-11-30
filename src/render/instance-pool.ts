@@ -19,6 +19,12 @@
 // set did not change uploads nothing. The mesh's bounding sphere is the union of its drawn
 // blocks, so three's own test (main and shadow cameras) works on it too.
 //
+// Per-pass culling (flush(views) with pass-cull.ts views): each instance is tested on its own, the
+// ones in the sun's light box are written first and the rest of those in view after them, and
+// the mesh draws the first part in the shadow pass and all of it in the colour pass. A far signal
+// head then costs nothing in the shadow pass, and an out-of-view one in a cell that is partly in
+// view costs nothing in either.
+//
 // Capacity is at least POOL_MIN_CAPACITY: three's node renderer reads an instance array of at
 // most maxUniformBufferBindingSize bytes (64 KiB by default: 1024 matrices) as a uniform buffer
 // and uploads ALL of it for every draw of every pass, every frame. A bigger array is a vertex
@@ -26,6 +32,7 @@
 
 import * as THREE from "three";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
+import { INSTANCE_GLOW_PX, INSTANCE_PX, blends, colorInside, glowsOrBlends, screenPx, shadowInside, shadowPx, splitCounts, type PassViews } from "./pass-cull.ts";
 
 export interface InstanceOptions {
   name: string;
@@ -104,6 +111,19 @@ interface Batch {
   /** Instance ranges [from, to) of the mesh's arrays to upload at the next flush; to <= from when clean. */
   matrixFrom: number; matrixTo: number;
   colorFrom: number; colorTo: number;
+  /** Each instance's bounds (x, y, z, radius), packed like `matrices`. */
+  spheres: Float32Array;
+  /** Per-pass mode: the instances the mesh holds (block and index in it), and the two counts. */
+  split: boolean;
+  heldBlocks: PooledBlock[];
+  heldLocal: Int32Array;
+  heldCount: number;
+  colorCount: number;
+  shadowCount: number;
+  /** Scratch: per-instance pass flags (1 colour, 2 shadow) and the next held list. */
+  flags: Uint8Array;
+  nextBlocks: PooledBlock[];
+  nextLocal: Int32Array;
 }
 
 class PooledBlock implements InstanceBlock {
@@ -153,8 +173,8 @@ function widen(a: THREE.BufferAttribute, from: number, to: number): void {
 
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _min = new THREE.Vector3(), _max = new THREE.Vector3(), _s = new THREE.Sphere();
 
-/** The block's bounds: every instance's transformed geometry bounding sphere, boxed. */
-function blockBounds(block: PooledBlock, geometry: THREE.BufferGeometry, matrices: Float32Array): void {
+/** The block's bounds: every instance's transformed geometry bounding sphere (kept in `spheres`), boxed. */
+function blockBounds(block: PooledBlock, geometry: THREE.BufferGeometry, matrices: Float32Array, spheres: Float32Array): void {
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
   const g = geometry.boundingSphere!;
   _min.set(Infinity, Infinity, Infinity); _max.set(-Infinity, -Infinity, -Infinity);
@@ -162,6 +182,7 @@ function blockBounds(block: PooledBlock, geometry: THREE.BufferGeometry, matrice
     _m.fromArray(matrices, (block.offset + k) * 16);
     _p.copy(g.center).applyMatrix4(_m);
     const r = g.radius * _m.getMaxScaleOnAxis();
+    _p.toArray(spheres, (block.offset + k) * 4); spheres[(block.offset + k) * 4 + 3] = r;
     _min.set(Math.min(_min.x, _p.x - r), Math.min(_min.y, _p.y - r), Math.min(_min.z, _p.z - r));
     _max.set(Math.max(_max.x, _p.x + r), Math.max(_max.y, _p.y + r), Math.max(_max.z, _p.z + r));
   }
@@ -238,15 +259,17 @@ export class InstancePool implements InstanceSink {
       const mesh = makeMesh(geometry, material, capacity, opts);
       b = { key, geometry, material, opts, mesh, capacity, used: 0, blocks: [],
         matrices: new Float32Array(capacity * 16), colors: opts.colors ? new Float32Array(capacity * 3) : null,
-        drawn: [], drawnCount: 0, matrixFrom: 0, matrixTo: 0, colorFrom: 0, colorTo: 0 };
-      initMesh(mesh);
+        drawn: [], drawnCount: 0, matrixFrom: 0, matrixTo: 0, colorFrom: 0, colorTo: 0,
+        spheres: new Float32Array(capacity * 4), split: false, heldBlocks: [], heldLocal: new Int32Array(capacity), heldCount: 0,
+        colorCount: 0, shadowCount: 0, flags: new Uint8Array(capacity), nextBlocks: [], nextLocal: new Int32Array(capacity) };
+      initMesh(mesh, b);
       this.batches.set(key, b);
       this.group.add(mesh);
     } else if (b.used + n > b.capacity) this.grow(b, b.used + n);
     const block = new PooledBlock(b, b.used, n);
     for (let k = 0; k < n; k++) matrices[k]!.toArray(b.matrices, (b.used + k) * 16);
     b.colors?.fill(0, b.used * 3, (b.used + n) * 3);
-    blockBounds(block, geometry, b.matrices);
+    blockBounds(block, geometry, b.matrices, b.spheres);
     b.blocks.push(block);
     b.used += n;
     return block;
@@ -260,6 +283,7 @@ export class InstancePool implements InstanceSink {
     b.blocks.splice(at, 1);
     const from = block.offset, n = block.count, end = b.used;
     b.matrices.copyWithin(from * 16, (from + n) * 16, end * 16);
+    b.spheres.copyWithin(from * 4, (from + n) * 4, end * 4);
     b.colors?.copyWithin(from * 3, (from + n) * 3, end * 3);
     for (let k = at; k < b.blocks.length; k++) b.blocks[k]!.offset -= n;
     b.used -= n;
@@ -275,7 +299,12 @@ export class InstancePool implements InstanceSink {
     matrices.set(b.matrices.subarray(0, b.used * 16));
     b.matrices = matrices;
     if (b.colors) { const colors = new Float32Array(capacity * 3); colors.set(b.colors.subarray(0, b.used * 3)); b.colors = colors; }
-    initMesh(mesh);
+    const spheres = new Float32Array(capacity * 4);
+    spheres.set(b.spheres.subarray(0, b.used * 4));
+    b.spheres = spheres;
+    b.heldLocal = new Int32Array(capacity); b.nextLocal = new Int32Array(capacity); b.flags = new Uint8Array(capacity);
+    b.heldBlocks = []; b.heldCount = 0;
+    initMesh(mesh, b);
     b.mesh = mesh;
     b.capacity = capacity;
     // The new mesh's arrays are rewritten whole at the next flush (and upload whole on first use).
@@ -290,12 +319,21 @@ export class InstancePool implements InstanceSink {
 
   /**
    * Cull and upload; call once per frame, before rendering. Without a view every block is drawn.
+   * With pass views (pass-cull.ts) each instance is culled per pass instead (flushPasses).
    * Only the changed instance range is uploaded. A range not yet uploaded is widened, not
    * replaced: a frame flushed but not rendered (a lost context) must not lose its range, and a
    * backend that never clears ranges must not pile them up.
    */
-  flush(view?: PoolView | null): void {
+  flush(view?: PoolView | PassViews | null): void {
+    if (view && "color" in view) {
+      for (const b of this.batches.values()) { flushPasses(b, view); upload(b); }
+      return;
+    }
     for (const b of this.batches.values()) {
+      if (b.split) {
+        // Back from per-pass culling: forget what the mesh holds, so it is all rewritten.
+        b.split = false; b.heldBlocks.length = 0; b.heldCount = 0;
+      }
       const shadows = b.mesh.castShadow;
       // The first block whose drawn place changes: everything from it on is rewritten.
       let k = 0, at = 0;
@@ -333,18 +371,7 @@ export class InstancePool implements InstanceSink {
         b.mesh.visible = at > 0;
         drawnBounds(b);
       }
-      if (b.matrixTo > b.matrixFrom) {
-        const a = b.mesh.instanceMatrix;
-        widen(a, b.matrixFrom * 16, b.matrixTo * 16);
-        a.needsUpdate = true;
-        b.matrixFrom = b.matrixTo = 0;
-      }
-      const c = b.mesh.instanceColor;
-      if (c && b.colorTo > b.colorFrom) {
-        widen(c, b.colorFrom * 3, b.colorTo * 3);
-        c.needsUpdate = true;
-        b.colorFrom = b.colorTo = 0;
-      }
+      upload(b);
     }
   }
 
@@ -364,10 +391,105 @@ export class InstancePool implements InstanceSink {
   }
 }
 
-function initMesh(mesh: THREE.InstancedMesh): void {
+function initMesh(mesh: THREE.InstancedMesh, b: Batch): void {
   mesh.count = 0;
   mesh.visible = false;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
+  // Per-pass culling: the shadow pass draws the instances in the light box (written first), every other pass all of them.
+  splitCounts(mesh, () => (b.split ? b.colorCount : mesh.count), () => (b.split ? b.shadowCount : mesh.count));
+}
+
+/** Hand the batch's pending instance ranges to the renderer. */
+function upload(b: Batch): void {
+  if (b.matrixTo > b.matrixFrom) {
+    const a = b.mesh.instanceMatrix;
+    widen(a, b.matrixFrom * 16, b.matrixTo * 16);
+    a.needsUpdate = true;
+    b.matrixFrom = b.matrixTo = 0;
+  }
+  const c = b.mesh.instanceColor;
+  if (c && b.colorTo > b.colorFrom) {
+    widen(c, b.colorFrom * 3, b.colorTo * 3);
+    c.needsUpdate = true;
+    b.colorFrom = b.colorTo = 0;
+  }
+}
+
+/**
+ * Per-pass culling of one batch. Each instance is tested against the colour view (with its ground
+ * reflection) and the shadow volume, a block at a time where a whole block is in or out. The mesh
+ * holds the instances in the shadow volume first, then the rest of those in view; from the first
+ * place that differs from what it held, the arrays are rewritten.
+ */
+function flushPasses(b: Batch, views: PassViews): void {
+  if (!b.split) {
+    // From block culling: the mesh's arrays are rewritten whole.
+    for (const block of b.drawn) block.drawOffset = -1;
+    b.drawn.length = 0;
+    b.split = true; b.heldBlocks.length = 0; b.heldCount = 0;
+  }
+  const shadows = b.mesh.castShadow, flags = b.flags, sp = b.spheres;
+  // An instance smaller than this on screen (or whose shadow is) is left out of that pass.
+  const px = glowsOrBlends(b.material) ? INSTANCE_GLOW_PX : INSTANCE_PX;
+  let any = false;
+  for (const block of b.blocks) {
+    const s = block.sphere, o = block.offset;
+    const c = colorInside(views, s.center.x, s.center.y, s.center.z, s.radius);
+    const h = shadows ? shadowInside(views, s.center.x, s.center.y, s.center.z, s.radius) : 0;
+    if (c === 0 && h === 0) { flags.fill(0, o, o + block.count); continue; }
+    any = true;
+    for (let k = 0; k < block.count; k++) {
+      const q = (o + k) * 4, x = sp[q]!, y = sp[q + 1]!, z = sp[q + 2]!, r = sp[q + 3]!;
+      const ci = (c === 1 ? colorInside(views, x, y, z, r) : c) > 0 && screenPx(views, x, y, z, r) >= px;
+      const hi = (h === 1 ? shadowInside(views, x, y, z, r) : h) > 0 && shadowPx(views, x, y, z, r) >= px;
+      flags[o + k] = (ci ? 1 : 0) | (hi ? 2 : 0);
+    }
+  }
+  const nb = b.nextBlocks, nl = b.nextLocal;
+  let n = 0, shadowCount = 0;
+  if (any && blends(b.material)) {
+    // Blended: keep the instances' own order (it decides how they blend), the same list in both passes.
+    for (const block of b.blocks) for (let k = 0, o = block.offset; k < block.count; k++) if (flags[o + k]) { nb[n] = block; nl[n++] = k; }
+    shadowCount = n;
+  } else if (any) {
+    for (const block of b.blocks) for (let k = 0, o = block.offset; k < block.count; k++) if (flags[o + k]! & 2) { nb[n] = block; nl[n++] = k; }
+    shadowCount = n;
+    for (const block of b.blocks) for (let k = 0, o = block.offset; k < block.count; k++) if (flags[o + k] === 1) { nb[n] = block; nl[n++] = k; }
+  }
+  nb.length = n;
+  const hb = b.heldBlocks, hl = b.heldLocal, held = b.heldCount;
+  let first = 0;
+  const same = Math.min(n, held);
+  while (first < same && nb[first] === hb[first] && nl[first] === hl[first] && !nb[first]!.colorDirty) first++;
+  if (first < n) {
+    const mats = b.mesh.instanceMatrix.array as Float32Array, cols = b.mesh.instanceColor?.array as Float32Array | undefined;
+    for (let p = first; p < n;) {
+      const block = nb[p]!, start = nl[p]!;
+      let len = 1;
+      while (p + len < n && nb[p + len] === block && nl[p + len] === start + len) len++;
+      const src = block.offset + start;
+      mats.set(b.matrices.subarray(src * 16, (src + len) * 16), p * 16);
+      if (cols && b.colors) cols.set(b.colors.subarray(src * 3, (src + len) * 3), p * 3);
+      p += len;
+    }
+    dirty(b, "matrix", first, n);
+    if (cols) dirty(b, "color", first, n);
+  }
+  for (const block of b.blocks) block.colorDirty = false;
+  if (first < n || n !== held) {
+    // What the mesh holds now; the old list's arrays become the next scratch.
+    b.heldBlocks = nb; b.heldLocal = nl; b.nextBlocks = hb; b.nextLocal = hl;
+    b.heldCount = n;
+    // Bounds of every block, drawn or not: three sorts its draw list by this sphere, and culling must not
+    // move it (meshes sharing a material would change places in the draw order).
+    const s = b.mesh.boundingSphere ?? (b.mesh.boundingSphere = new THREE.Sphere());
+    s.makeEmpty();
+    for (const block of b.blocks) s.union(block.sphere);
+    if (s.isEmpty()) s.set(s.center.set(0, 0, 0), 0);
+  }
+  b.colorCount = n; b.shadowCount = shadowCount; b.drawnCount = n;
+  b.mesh.count = n;
+  b.mesh.visible = n > 0;
 }
 
 /** The mesh's bounds: the union of the blocks it draws (three's own frustum test uses it). */

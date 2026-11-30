@@ -78,3 +78,49 @@ test('lamp models: LOD1 everywhere, LOD0 for the nearest lamps, falls and weathe
   assert.equal(nearLens.material.emissiveIntensity, 0);
   assert.equal(glare.visible, false, 'no glare in clear daylight');
 });
+
+test('lamp models: at a screen render the far batch draws only lamps in view, and indices still address lamps', async () => {
+  const { passCullFor } = await import('../src/render/pass-cull.ts');
+  const scene = new T.Scene();
+  // 30 lamps along +x, 29 m apart; the camera stands at lamp 10 looking along +x.
+  const points = Array.from({ length: 30 }, (_, i) => ({ x: i * 29, y: 0.38, z: 0, heading: 0 }));
+  const batch = (material, name) => {
+    const mesh = new T.InstancedMesh(new T.BoxGeometry(.2, 7, .2), material, points.length);
+    const o = new T.Object3D();
+    points.forEach((p, i) => { o.position.set(p.x, p.y, p.z); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); });
+    mesh.name = name; scene.add(mesh); return mesh;
+  };
+  const pole = batch(new T.MeshStandardMaterial(), 'waterfront-mast-frames');
+  const head = batch(new T.MeshStandardMaterial(), 'waterfront-mast-lenses');
+  const emitter = batch(new T.MeshBasicMaterial({ transparent: true, opacity: 0 }), 'waterfront-mast-emitters');
+  const pool = batch(new T.MeshBasicMaterial(), 'pool');
+  const falls = createFallingLamps(points, [pole, head], [pool, emitter]);
+  const models = createLampModels(scene, '/root/', { mast: { pole, head, emitter, points } }, { load: async (url) => fakeModel(url.includes('_lod1') ? 6 : 32) });
+  assert.deepEqual(await models.ready, [true]);
+  const camera = new T.PerspectiveCamera(50, 1, 0.15, 3000);
+  camera.position.set(10 * 29 - 5, 1.6, 0); camera.lookAt(20 * 29, 1.6, 0); scene.add(camera);
+  scene.updateMatrixWorld(true);
+  const registry = passCullFor(scene);
+  registry.run({ shadowMap: { enabled: false }, domElement: { height: 660 } }, scene, camera);
+  const near = scene.getObjectByName('waterfront-mast-frames-near');
+  // Lamps 10..29 are ahead; the ten nearest (within 140 m) draw in LOD0 when in view, the rest of those ahead in LOD1.
+  assert.equal(near.count, 5, 'near lamps in view: 10..14');
+  assert.equal(pole.count, 15, 'far lamps in view: 15..29');
+  const x = (mesh, slot) => mesh.instanceMatrix.array[slot * 16 + 12];
+  assert.equal(x(pole, 0), 15 * 29);
+  // Reads and writes still address lamps by index.
+  const m = new T.Matrix4();
+  pole.getMatrixAt(3, m);
+  assert.equal(m.elements[12], 3 * 29);
+  // A toppled lamp in the far list moves on the next screen render.
+  assert.ok(falls.topple({ index: 20 }, 1, 0));
+  falls.update(.7);
+  registry.run({ shadowMap: { enabled: false }, domElement: { height: 660 } }, scene, camera);
+  const fallen = new T.Matrix4(); pole.getMatrixAt(20, fallen);
+  const drawn = new T.Matrix4().fromArray(pole.instanceMatrix.array, 5 * 16);
+  assert.ok(drawn.equals(fallen), 'the drawn copy of lamp 20 is its fallen pose');
+  // Off (A/B pictures): every lamp outside the near batch is drawn.
+  registry.disabled = true;
+  registry.run({ shadowMap: { enabled: false }, domElement: { height: 660 } }, scene, camera);
+  assert.equal(pole.count + near.count, 30);
+});

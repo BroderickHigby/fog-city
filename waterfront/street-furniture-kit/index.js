@@ -14,6 +14,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { decodeJunction } from '../../src/render/street-markings.ts';
 import { SITES, ROUTE_ZONES, placementsFromCurbs, crossingLandings, modelFor, seedOf, TURN, HALF_LEN } from './placements.mjs';
+import { KNOCKABLE_KINDS, knockMass } from '../knockables/knocks.mjs';
+import { knockedMatrix } from '../knockables/pose.js';
 
 const LOD0_M = 32, LOD1_M = 230, LOAD_M = 320;
 const NEAR_FOR = { 'bus-shelter': 48, 'tree-grate': 22 };
@@ -39,7 +41,7 @@ const BLOCK = {
   'bus-shelter': [[-2, 0.7, 0.12], [0, 0.7, 0.12], [2, 0.7, 0.12], [2, -0.45, 0.12], [-2, -0.45, 0.12], [-0.95, 0.42, 0.2], [0.95, 0.42, 0.2]],
 };
 
-export function createStreetFurniture(scene, { ground, surface = null, segments = null, zones = ROUTE_ZONES, sites = [], shadows = true, leave = [], junctions = [] } = {}) {
+export function createStreetFurniture(scene, { ground, surface = null, segments = null, zones = ROUTE_ZONES, sites = [], shadows = true, leave = [], junctions = [], knocks = null } = {}) {
   const group = new T.Group();
   group.name = 'street-furniture-kit';
   scene.add(group);
@@ -63,6 +65,21 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
     // symmetric props turn (a half turn, or any angle for round ones) so a row never repeats exactly
     const turn = p.id && !String(p.id).startsWith('route:') ? 0 : TURN[p.kind] === 'any' ? seed * Math.PI * 2 : TURN[p.kind] === 'half' && seed > 0.5 ? Math.PI : 0;
     return { ...p, heading: p.heading + turn, seed, model: modelFor(p.kind, seed) };
+  });
+  // Litter bins, benches, bike racks and news racks are knockables (knockables/knocks.mjs): the car
+  // knocks them over; walkers still walk round them while they stand.
+  const knockKey = (p) => 'kit:' + (p.id ?? Math.round(p.x * 10) + ',' + Math.round(p.z * 10)) + ':' + p.kind;
+  for (const p of placed) if (KNOCKABLE_KINDS.includes(p.kind)) p.knock = knockKey(p);
+  knocks?.add({
+    near(point, reach) {
+      const out = [];
+      for (const it of placed) {
+        if (!it.knock || Math.abs(it.x - point.x) > reach + 1.5 || Math.abs(it.z - point.z) > reach + 1.5) continue;
+        out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading,
+          r: Math.max(...(BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });
+      }
+      return out;
+    },
   });
   const byModel = new Map();
   for (const p of placed) {
@@ -165,7 +182,7 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
     return new T.Matrix4().multiplyMatrices(it.matrix, shear);
   }
 
-  const world = new T.Matrix4();
+  const world = new T.Matrix4(), knockPose = new T.Matrix4();
   let clock = 0, last = -1;
   function place(camera) {
     for (const [model, entry] of kinds) {
@@ -187,8 +204,10 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
           it.matrix = matrix.compose(pos.set(it.x, y, it.z), q.setFromAxisAngle(up, -it.heading), one).clone();
         }
         if (lod === 0 && it.card === undefined && entry.card) it.card = fitCard(it, entry.card);
+        const knocked = it.knock ? knocks?.pose(it.knock) : null;
+        const pose = knocked ? knockedMatrix(knocked, -it.heading, 0.32, knockPose) : it.matrix;
         for (const mesh of entry.lods[lod]) {
-          const base = mesh.userData.contact ? it.card ?? null : it.matrix;
+          const base = mesh.userData.contact ? (knocked ? null : it.card ?? null) : pose;
           mesh.setMatrixAt(n[lod], base ? world.multiplyMatrices(base, mesh.userData.local) : hidden);
           if (mesh.userData.tint) mesh.setColorAt(n[lod], mesh.userData.paint ? it.paint : it.tint);
         }
@@ -212,7 +231,8 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
     footprints: () => footprints,
     update(dt, camera) {
       clock += dt;
-      const anyDirty = [...kinds.values()].some((e) => e.dirty);
+      // (a knocked object in flight is drawn every frame)
+      const anyDirty = [...kinds.values()].some((e) => e.dirty) || Boolean(knocks?.moving());
       if (!anyDirty && clock - last < 0.25) return;
       last = clock;
       for (const e of kinds.values()) e.dirty = false;
@@ -222,9 +242,10 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
       const out = [];
       for (const it of placed) {
         if (Math.hypot(it.x - point.x, it.z - point.z) > 28) continue;
+        if (it.knock && knocks?.knocked(it.knock)) continue;
         const c = Math.cos(-it.heading), s = Math.sin(-it.heading);
         for (const [lx, lz, r] of BLOCK[it.kind] ?? [[0, 0, 0.4]]) {
-          out.push({ x: it.x + lx * c + lz * s, z: it.z - lx * s + lz * c, r, prop: it.kind });
+          out.push({ x: it.x + lx * c + lz * s, z: it.z - lx * s + lz * c, r, prop: it.kind, ...(it.knock && knocks ? { knock: it.knock } : {}) });
         }
       }
       return out;

@@ -29,15 +29,17 @@ const STEP=.5,SMOOTH=4;
 export const AREAS=Object.freeze([
   {id:'ferry',label:'Ferry Building, The Embarcadero',s:[18,688.2734],sides:[1],walkers:64,joggers:.07,dogs:1,
     plaza:{s:[27,344],walkers:22},market:[[128,166],[258,296]],pigeons:[[140,7],[232,6],[300,5]]},
-  {id:'wharf',label:"Fisherman's Wharf, Beach St",s:[2227.6514,2657.6514],sides:[1,-1],walkers:44,joggers:.03,dogs:1},
-  {id:'marina',label:'Marina Green, Marina Blvd',s:[4707.6514,5822.6514],sides:[1,-1],walkers:34,joggers:.4,dogs:3,extra:{walkers:60,dogs:7}},
-  {id:'piers',label:'Embarcadero piers',s:[692,1426],sides:[1],walkers:37,joggers:.12,dogs:1},
-  {id:'north-piers',label:'Northern Embarcadero promenade',s:[1436,2215],sides:[1],walkers:50,joggers:.08,dogs:1},
-  {id:'mason',label:'Mason Street at the Wharf',s:[2667,2865],sides:[1,-1],walkers:21,joggers:.03},
-  {id:'bay',label:'Bay Street',s:[2876,3890],sides:[1,-1],walkers:56,joggers:.06,dogs:2},
-  {id:'fort',label:'Bay Street and Laguna at Fort Mason',s:[3901,4697],sides:[1,-1],walkers:40,joggers:.15,dogs:2},
-  {id:'gate',label:'Marina Green to Marina Gate',s:[5829,6214],sides:[1],walkers:19,joggers:.36,dogs:1,extra:{walkers:15,dogs:3}},
-  {id:'crissy',label:'Crissy Field on Mason Street',s:[6230,7048],sides:[1,-1],walkers:32,joggers:.43,dogs:3,extra:{walkers:38,dogs:5}},
+  // (route metres after the Embarcadero's median joins of 2026-11-29, embarcadero/junctions.mjs
+  // MEDIAN_JOGS: the north route is 22.5 m shorter past North Point St; each place is where it was)
+  {id:'wharf',label:"Fisherman's Wharf, Beach St",s:[2205.16,2635.16],sides:[1,-1],walkers:44,joggers:.03,dogs:1},
+  {id:'marina',label:'Marina Green, Marina Blvd',s:[4685.16,5800.16],sides:[1,-1],walkers:34,joggers:.4,dogs:3,extra:{walkers:60,dogs:7}},
+  {id:'piers',label:'Embarcadero piers',s:[692,1413.36],sides:[1],walkers:37,joggers:.12,dogs:1},
+  {id:'north-piers',label:'Northern Embarcadero promenade',s:[1422.71,2192.5],sides:[1],walkers:50,joggers:.08,dogs:1},
+  {id:'mason',label:'Mason Street at the Wharf',s:[2644.5,2842.5],sides:[1,-1],walkers:21,joggers:.03},
+  {id:'bay',label:'Bay Street',s:[2853.5,3867.5],sides:[1,-1],walkers:56,joggers:.06,dogs:2},
+  {id:'fort',label:'Bay Street and Laguna at Fort Mason',s:[3878.5,4674.5],sides:[1,-1],walkers:40,joggers:.15,dogs:2},
+  {id:'gate',label:'Marina Green to Marina Gate',s:[5806.5,6191.5],sides:[1],walkers:19,joggers:.36,dogs:1,extra:{walkers:15,dogs:3}},
+  {id:'crissy',label:'Crissy Field on Mason Street',s:[6207.5,7025.5],sides:[1,-1],walkers:32,joggers:.43,dogs:3,extra:{walkers:38,dogs:5}},
 ]);
 
 // Southbound districts use their surveyed junctions so a longer road segment also

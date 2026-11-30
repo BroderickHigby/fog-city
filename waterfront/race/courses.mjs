@@ -1,0 +1,172 @@
+// Race courses around the city (drive notes 2026-11-29, "can we vary the race around the city"). A
+// course is data: a list of road-graph nodes the race follows (the game's own route builder,
+// route.mjs buildItinerary, joins them along the streets, one-way streets the legal way), a start
+// metre, laps for a closed course, and checkpoint gates. Pure: no three.js, no DOM.
+//  - The Ferry Building to the Marina is the game's north route itself (course.mjs: start, finish, gates).
+//  - A closed course is unrolled: its lap repeated `laps` times and a run-out, one route; a car's
+//    nearest point takes the lap from the car's own counted metre (`nearest(x, z, hint)`).
+import { buildItinerary, makeRoute } from '../route.mjs';
+import { COURSE, finishMetre } from './course.mjs';
+import { PICKUPS } from './pickups.mjs';
+
+export const COURSES = Object.freeze([
+  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, north: true }),
+  Object.freeze({
+    id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, start: 50, runOut: 150,
+    // (the field's pace on it, against the player's car: the balance table, 10 seeded races, sets it)
+    pace: .99,
+    // (the Embarcadero by Pier 39 and its garage, Jefferson St west past the wharf to Hyde St at
+    // Aquatic Park, Beach St, Polk St, Bay St to Larkin St, then North Point St east to Powell St: the
+    // Bay St crest the north course keeps as a jump is left out, it throws a car taken eastbound)
+    // (every Jefferson St node: the route builder would take the Embarcadero promenade instead)
+    stops: Object.freeze([['n25475000', 'Pier 39'], ['n25484000', 'Jefferson St'], ['n25486000', 'Jefferson St'], ['n25594000', 'Jefferson St'], ['n25596000', 'Jefferson St'],
+      ['n35066000', 'Jefferson St'], ['n25599000', 'Jefferson St'], ['n25600000', 'Aquatic Park'],
+      ['n30766000', 'Beach St'], ['n26703000', 'Polk St'], ['n26701000', 'Bay St'], ['n25583000', 'Bay St at Larkin St'], ['n25589000', 'North Point St'], ['n25574000', 'North Point St at Hyde St'], ['n25592000', 'North Point St'], ['n25480000', 'North Point St at Powell St'], ['n25478000', 'North Point St at Stockton St']]),
+  }),
+  Object.freeze({
+    id: 'ggp', name: 'Golden Gate Park loop', short: 'JFK Drive · de Young · Music Concourse · MLK Drive', laps: 2, closed: true, start: 40, runOut: 180,
+    pace: .99,
+    // (west on John F. Kennedy Dr past the de Young, round the Music Concourse by Hagiwara Tea Garden Dr
+    // past the bandshell, east on Martin Luther King Jr Dr by the Academy of Sciences, back up Nancy Pelosi Dr)
+    stops: Object.freeze([['n27188000', 'John F. Kennedy Dr'], ['n27257000', 'John F. Kennedy Dr'], ['n27260000', 'de Young'], ['n27256000', 'Hagiwara Tea Garden Dr'],
+      ['n27265000', 'Music Concourse'], ['n27254000', 'Martin Luther King Jr Dr'], ['n27189000', 'Nancy Pelosi Dr'], ['n27188000', 'John F. Kennedy Dr']]),
+  }),
+  Object.freeze({
+    id: 'alamo', name: 'Alamo Square and the Panhandle', short: 'Painted Ladies · Steiner · Fell · Panhandle · Oak', laps: 1, closed: true, start: 40, runOut: 180,
+    // (the line on Oak St at Central Ave, 740 m of flat wide one-way street before the first turn, so the
+    // field strings out before it; up Scott St by the square, east on Fulton St, south on Steiner St past
+    // the Painted Ladies, down Fell St along the Panhandle to Masonic Ave and back east on Oak St.
+    // The lap crosses itself at Fell and Scott, 1.2 km apart on the lap: a field never meets itself there)
+    stops: Object.freeze([['n26326000', 'Oak St'], ['n26327000', 'Oak St'], ['n26319000', 'Oak St'], ['n26036000', 'Oak St'], ['n26031000', 'Oak St'], ['n26027000', 'Oak St at Scott St'], ['n26030000', 'Scott St'], ['n26052000', 'Scott St'], ['n26051000', 'Scott St'],
+      ['n26055000', 'Fulton St'], ['n26042000', 'Steiner St'], ['n26040000', 'Steiner St'], ['n26041000', 'Painted Ladies'], ['n26038000', 'Fell St'], ['n26039000', 'Fell St'],
+      ['n26030000', 'Fell St'], ['n26050000', 'Fell St'], ['n26058000', 'The Panhandle'], ['n26350000', 'The Panhandle'], ['n26354000', 'The Panhandle'], ['n26349000', 'The Panhandle'],
+      ['n26347000', 'Masonic Ave'], ['n26345000', 'Oak St'], ['n26326000', 'Oak St']]),
+  }),
+]);
+
+/** The north course's line, metres past course.mjs COURSE.start: room on the route for the grid's back row. */
+export const NORTH_GRID = 12;
+/**
+ * The nearest point of `path` (route.path: xs, zs, cum) to (x, z) among its segments from metre s0 to
+ * s1: { s, d (+ right of travel), dist }. A car's own place on the course: a hairpin's other leg, or
+ * the same street on the next lap, lies outside its window.
+ */
+export function projectWindow(path, x, z, s0, s1) {
+  const { xs, zs, cum } = path, n = xs.length;
+  let lo = 0, hi = n - 2;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (cum[m] <= s0) lo = m; else hi = m - 1; }
+  let best = { s: Math.max(0, s0), d: 0, dist: Infinity };
+  for (let i = Math.max(0, lo); i + 1 < n && cum[i] <= s1; i++) {
+    const ax = xs[i], az = zs[i], ex = xs[i + 1] - ax, ez = zs[i + 1] - az, l2 = ex * ex + ez * ez;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / l2)) : 0;
+    const px = ax + ex * t, pz = az + ez * t, dist = Math.hypot(x - px, z - pz);
+    if (dist < best.dist) { const l = Math.sqrt(l2); best = { s: cum[i] + t * l, d: l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0, dist }; }
+  }
+  return best;
+}
+/** A car's window on the course: from this far behind its counted metre to this far ahead (m). */
+export const WINDOW = Object.freeze({ back: 40, ahead: 160 });
+/** `route` with nearest(x, z, hint): in the car's window about `hint` when given, else as the route's own. */
+export function windowedRoute(route, base = route.nearest) {
+  return { ...route, nearest: (x, z, hint) => (Number.isFinite(hint) ? projectWindow(route.path, x, z, hint - WINDOW.back, hint + WINDOW.ahead) : base(x, z)) };
+}
+/** Checkpoint gates: one each `gateEvery` m from 400 m after the start (a car counts the finish only past them all). */
+export const COURSE_RULES = Object.freeze({ gateEvery: 700, gateFirst: 400, bounds: Object.freeze([-9000, 2000, -2500, 4000]), cellEvery: 380, cellFirst: 300, cellLast: 220 });
+
+/**
+ * A closed course's route: the lap repeated `laps` times and a run-out, one makeRoute; nearest(x, z,
+ * hint) picks the lap nearest the car's own counted metre `hint` (lap 1 without one).
+ */
+function unrolled(lapItinerary, laps, runOut) {
+  const lap = makeRoute(lapItinerary), L = lap.length;
+  const extra = [];
+  // (the run-out: the first edges of the lap again, to `runOut` metres past the line)
+  let got = 0;
+  for (const e of lapItinerary.edges) {
+    if (got >= runOut) break;
+    extra.push(e);
+    for (let i = 1; i < e.points.length; i++) got += Math.hypot(e.points[i][0] - e.points[i - 1][0], e.points[i][1] - e.points[i - 1][1]);
+  }
+  const edges = [];
+  for (let k = 0; k < laps; k++) edges.push(...lapItinerary.edges);
+  edges.push(...extra);
+  const all = makeRoute({ edges, districts: lapItinerary.districts.flatMap((d) => Array.from({ length: laps }, (_, k) => ({ ...d, s: d.s + k * L }))) });
+  const most = all.length;
+  void most;
+  // (a car's nearest point: in its own window of the unrolled laps; with no car, on lap 1)
+  return { ...windowedRoute(all, (x, z) => lap.nearest(x, z)), lap, lapLength: L, closed: true };
+}
+
+/**
+ * The course `def` built on `roads` (world.mjs's corrected road graph): { id, name, short, laps, pace (the
+ * field's pace on it, 1 when not given), closed, route (nearest takes a hint on a closed course), start, finish, gates, length (racing
+ * metres), lapLength, startPose }. The north course is `north` (the game's north route).
+ */
+export function buildCourse(roads, def, { north = null } = {}) {
+  if (def.north) {
+    // (the line 12 m on from the one-car start, so the 2 by 4 grid stands on the route behind it)
+    // (the game's north route, its nearest point windowed for a car in the race)
+    const route = windowedRoute(north), start = COURSE.start + NORTH_GRID;
+    const finish = finishMetre(route);
+    return { ...def, route, start, finish, gates: COURSE.gates, length: finish - start, lapLength: finish - start, closed: false, startPose: route.at(start) };
+  }
+  const it = buildItinerary(roads, def.stops, COURSE_RULES.bounds);
+  let route;
+  if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
+  else route = windowedRoute(makeRoute(it));
+  const lapLength = def.closed ? route.lapLength : route.length;
+  const start = def.start ?? 40;
+  const finish = def.closed ? start + def.laps * lapLength : route.length - (def.runOut ?? 60);
+  const gates = [];
+  for (let s = start + COURSE_RULES.gateFirst; s < finish - 100; s += COURSE_RULES.gateEvery) gates.push(Math.round(s));
+  return { ...def, route, start, finish, gates: Object.freeze(gates), length: finish - start, lapLength, closed: Boolean(def.closed), startPose: route.at(start),
+    boostSpots: courseBoostSpots(route, start, finish) };
+}
+
+/**
+ * The rivals' burst metres on a course (rival-driver.mjs boostCall, as DAX_BOOST.at on the north course):
+ * the start of each straight at least BOOST_SPOTS.straight m long, BOOST_SPOTS.apart m or more apart, from
+ * the line to BOOST_SPOTS.last m before the finish (a closed course's laps are one unrolled route).
+ */
+export const BOOST_SPOTS = Object.freeze({ straight: 200, turn: .15, apart: 300, first: 150, last: 150, step: 10 });
+export function courseBoostSpots(route, start, finish) {
+  const B = BOOST_SPOTS, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const straight = (s) => { const h0 = route.at(s).heading; for (let t = s + 20; t <= s + B.straight; t += 20) if (Math.abs(wrap(route.at(t).heading - h0)) > B.turn) return false; return true; };
+  const spots = [];
+  for (let s = start + B.first; s < finish - B.last; s += B.step) if ((!spots.length || s - spots.at(-1) >= B.apart) && straight(s)) spots.push(s);
+  return Object.freeze(spots);
+}
+
+/** Every course in COURSES built on `roads`; the north course uses the game's own north route. */
+export function buildCourses(roads, north) {
+  // (with no road graph only the north course can be built)
+  return COURSES.filter((def) => roads || def.north).map((def) => buildCourse(roads, def, { north }));
+}
+
+/** The courses nearest first from a point: [{ course, dist (m to its start) }]. */
+export function coursesByDistance(courses, x, z) {
+  return courses.map((course) => ({ course, dist: Math.hypot(course.startPose.x - x, course.startPose.z - z) })).sort((a, b) => a.dist - b.dist);
+}
+
+/**
+ * The boost rows and gold cells of a course by the pickups' rules (pickups.mjs: rows of three about
+ * 380 m apart; gold cells inside the sharpest bends). The north course keeps its own (PICKUPS).
+ * Closed courses lay one lap's: a car meets them again on the next lap. Returns { rows, gold }.
+ */
+export function courseCells(course) {
+  if (course.north) return { rows: PICKUPS.rows, gold: PICKUPS.gold };
+  const R = COURSE_RULES, route = course.route, to = course.closed ? course.start + course.lapLength - 60 : course.finish - R.cellLast;
+  const rows = [];
+  for (let s = course.start + R.cellFirst; s < to; s += R.cellEvery) rows.push(Math.round(s));
+  // gold: the apexes of the two sharpest bends of the lap (a risky line), not within 60 m of a row
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const bends = [];
+  for (let s = course.start + 100; s < to; s += 10) bends.push({ s, t: Math.abs(wrap(route.at(s + 20).heading - route.at(s - 20).heading)) });
+  bends.sort((a, b) => b.t - a.t);
+  const gold = [];
+  for (const b of bends) {
+    if (gold.length >= 2 || b.t < .6) break;
+    if (gold.every((g) => Math.abs(g - b.s) > 200) && rows.every((r) => Math.abs(r - b.s) > 60)) gold.push(b.s);
+  }
+  return { rows, gold: gold.sort((a, b) => a - b) };
+}

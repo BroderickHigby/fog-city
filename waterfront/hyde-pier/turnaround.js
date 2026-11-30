@@ -3,6 +3,7 @@ import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {planting} from './vegetation.js';
 import {cableCar} from './cable-car.js';
+import {addParkSign} from './park-sign.js';
 import {station, gardens, beds, parkPaths, parkTrees, stationApron, platform, tracks, queue,
   gardenFence, turntable, tableRadius, carPlaces, kiosk, hutPlaces} from './turnaround-site.mjs';
 
@@ -83,7 +84,7 @@ function table(kit,ground){
   }
   for(const off of [-.535,0,.535])kit.stripe(place(off,-r),place(off,r),off===0?.051:.079,ground,.448,off===0?iron:silver,.70);
 }
-function contactPatches(ground){
+function contactPatches(ground,line){
   const kit=new Builder(),coords=[];
   function stamp(x,z,yaw,width,length,lift){
     const c=Math.cos(yaw),s=Math.sin(yaw),start=kit.p.length;
@@ -93,7 +94,7 @@ function contactPatches(ground){
       const dx=kit.p[i]-x,dz=kit.p[i+2]-z;coords.push(.5+(c*dx-s*dz)/width,.5+(s*dx+c*dz)/length);
     }
   }
-  for(const {center:[x,z],yaw} of carPlaces)stamp(x,z,yaw,2.78,8.72,.451);
+  if(!line)for(const {center:[x,z],yaw} of carPlaces)stamp(x,z,yaw,2.78,8.72,.451);
   for(const [,x,z,,h] of parkTrees)stamp(x,z,.4,h*.98,h*.99,.446);
   const g=kit.geometry();g.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
   const map=typeof document==='undefined'?null:new T.TextureLoader().load(new URL('./contact.webp',import.meta.url).href);
@@ -101,14 +102,16 @@ function contactPatches(ground){
   shadow.name='Contact shade beneath the two parked cars and tree crowns';return shadow;
 }
 
-function shelterColliders(fixed){
+function shelterColliders(fixed,line){
   for(const [c,r] of [[kiosk,3.0],...hutPlaces.map(c=>[c,1.12])])fixed.push({x:c[0],z:c[1],r,person:false});
-  for(const {center:[x,z],yaw} of carPlaces){
+  if(!line)for(const {center:[x,z],yaw} of carPlaces){
     const sx=Math.sin(yaw),sz=Math.cos(yaw);
     for(let t=-3.32;t<=3.35;t+=1.11)fixed.push({x:x+t*sx,z:z+t*sz,r:1.09,person:false});
   }
 }
-export function addTurnaround(scene,world){
+// options.line: the moving Powell–Hyde line (waterfront/cable-car) draws the rails, the
+// turning table and the cars, so the site leaves out its own rails, table deck and parked cars.
+export function addTurnaround(scene,world,{line=false}={}){
   const ground=(x,z)=>meshGroundHeight(world,x,z);
   const group=new T.Group();group.name='Hyde and Beach turnaround and Victorian Park';scene.add(group);
   const surface=new Builder(),turf=new Builder(),cobbles=new Builder(),details=new Builder(),fence=[],fixed=[];
@@ -121,21 +124,23 @@ export function addTurnaround(scene,world){
   for(let i=1;i<railBed.length;i++){
     if(i>6)surface.stripe(railBed[i-1],railBed[i],3.1,ground,.369,sand,.70);
   }
-  for(const line of tracks)rails(details,ground,line,[[-.535,.079,silver],[0,.054,iron],[.535,.079,silver]]);
+  if(!line)for(const track of tracks)rails(details,ground,track,[[-.535,.079,silver],[0,.054,iron],[.535,.079,silver]]);
   // Yellow stop markings cross the boarded track on the SE platform.
   const warn=rgb('#c99a50');
   for(const [u,v] of [[550,400],[541,394],[410,308]]){
     const a=station(u-4,v+5),b=station(u+2,v-4);details.stripe(a,b,.62,ground,.418,warn,.5);
   }
-  table(details,ground);ironFence(details,queue,ground,false,fence);ironFence(details,gardenFence,ground,true,fence);
+  if(!line)table(details,ground);ironFence(details,queue,ground,false,fence);ironFence(details,gardenFence,ground,true,fence);
   pavilion(details,kiosk,ground,true);for(const c of hutPlaces)pavilion(details,c,ground,false);
   for(const bed of beds)surface.drape(bed,ground,.31,mulch,1.15);
-  shelterColliders(fixed);
+  shelterColliders(fixed,line);
+  // The Maritime National Historical Park entrance sign in its bed at the park's Hyde and Jefferson tip.
+  const entrance=addParkSign(details,group,ground);
   for(const [,x,z,,h] of parkTrees)fixed.push({x,z,r:h*.034,person:false});
   group.add(mesh(surface),textured(turf,new URL('./aquatic-lawns.webp',import.meta.url).href,(x,z)=>[((x+2740)*3-380)/740,1-((z+1750)*3-1220)/430],false));
   group.add(textured(cobbles,new URL('./cobblestones.webp',import.meta.url).href,(x,z)=>[(x*.59-z*.81)/1.9,(x*.81+z*.59)/3.8],true,new URL('./cobblestones-normal.webp',import.meta.url).href));
-  const near=mesh(details);near.castShadow=true;group.add(near,planting(ground),contactPatches(ground));
-  for(const {center:[x,z],yaw,number} of carPlaces){
+  const near=mesh(details);near.castShadow=true;group.add(near,planting(ground),contactPatches(ground,line));
+  if(!line)for(const {center:[x,z],yaw,number} of carPlaces){
     const carriage=new T.LOD();carriage.position.set(x,ground(x,z)+.435,z);
     carriage.rotation.order='YXZ';carriage.rotation.y=yaw;
     const sx=Math.sin(yaw),sz=Math.cos(yaw);
@@ -144,12 +149,13 @@ export function addTurnaround(scene,world){
     group.add(carriage);
   }
   function nearby(p){
-    if(p.x< -2449||p.x> -2381||p.z< -1313||p.z> -1244)return [];
+    if(p.x< -2449||p.x> -2381||p.z< -1313||p.z> -1244)return entrance.nearby(p);
     const out=fixed.filter(o=>Math.abs(p.x-o.x)<7&&Math.abs(p.z-o.z)<7);
     for(const [a,b,r] of fence){
       const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.z-a[1])*dz)/(dx*dx+dz*dz)));
       const x=a[0]+t*dx,z=a[1]+t*dz;if(Math.hypot(p.x-x,p.z-z)<4)out.push({x,z,r,person:false});
     }
+    out.push(...entrance.nearby(p));
     return out;
   }
   return {group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.turnaroundSources??[])};

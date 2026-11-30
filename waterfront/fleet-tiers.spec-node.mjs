@@ -58,7 +58,8 @@ test('the views load tiers through family-models.js and keep instancing and tint
   assert.match(family, /near: near \?\? mid, mid, far: far \?\? mid/);
   assert.match(parked, /vehicleFamilyTiers\(model\.id\)/);
   assert.match(parked, /new T\.InstancedMesh\(o\.geometry, mat, size\)/);
-  assert.match(parked, /mesh\.setColorAt\(set\.count, color\)/);
+  // The tint is written per car into the view-culled instance list (src/render/pass-cull.ts CulledSet).
+  assert.match(parked, /own\.setColor\(k, set\.count, color\)/);
   assert.match(parked, /fleetTier\(Math\.sqrt\(d2\), tierOf\.get\(v\)\)/);
   assert.match(traffic, /vehicleFamilyTiers\(v\.model\.id\)/);
   assert.match(traffic, /fleetTier\(distance, car\.tier\)/);

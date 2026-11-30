@@ -253,7 +253,7 @@ function pentRoof(b, P, x0, x1, y, z0, out) {
 }
 
 /** Mission Revival (Piers 26, 28) or Mediterranean (Pier 38) bulkhead front. Returns the label rectangle. */
-export function addFacade(b, f) {
+export function addFacade(b, f, rooms = null) {
   const P = facadeFrame(f), L = f.length, z0 = f.offset, H = f.roof - f.base;
   const Hw = Math.min(12.5, Math.max(7, H));
   if (f.style === 'mission') {
@@ -300,7 +300,9 @@ export function addFacade(b, f) {
       b.quad(P(p[0], p[1], zf), P(q[0], q[1], zf), P(q[0], q[1], zf - 0.9), P(p[0], p[1], zf - 0.9), COLORS.trim);
     }
     for (const s of [-1, 1]) b.quad(P(xc + s * aw / 2, 0, zf - 0.9), P(xc + s * aw / 2, 0, zf), P(xc + s * aw / 2, spring, zf), P(xc + s * aw / 2, spring, zf - 0.9), COLORS.trim);
-    fq(b, P, xc - aw / 2, 0, xc + aw / 2, spring + aw / 2, zf - 0.9, COLORS.opening);
+    // The portal stands open: the shed's interior is traced behind it (shed-interior.js).
+    if (rooms) openRoom(rooms, P, xc - aw / 2, xc + aw / 2, spring + aw / 2, zf - 0.9, { x0: -17, x1: aw + 17, roomHeight: 12.5, depth: 150 });
+    else fq(b, P, xc - aw / 2, 0, xc + aw / 2, spring + aw / 2, zf - 0.9, COLORS.opening);
     // Parapet back, crest edge, pavilion sides and roof.
     for (let k = 0; k < xs.length - 1; k++) {
       const xa = xs[k], xb = xs[k + 1];
@@ -370,8 +372,15 @@ export function rockGeometry() {
   return g;
 }
 
+/** An open doorway from x0 to x1 (facade space), floor to y1, at depth z: an interior-mapped room. */
+function openRoom(rooms, P, x0, x1, y1, z, room) {
+  const o = P(0, 0, 0), ex = P(1, 0, 0), ez = P(0, 0, 1);
+  const right = [ex[0] - o[0], 0, ex[2] - o[2]], inward = [o[0] - ez[0], 0, o[2] - ez[2]];
+  rooms.opening(P(x0, 0, z), P(x1, 0, z), P(x1, y1, z), P(x0, y1, z), { right, inward, width: x1 - x0, height: y1, ...room });
+}
+
 /** Slip-side shed wall: concrete skin, roll-up cargo doors, paired windows, a cornice band. */
-export function addSkin(b, s) {
+export function addSkin(b, s, rooms = null) {
   const P = facadeFrame({ ...s, base: s.base }), L = s.length, H = s.top - s.base, z0 = s.offset;
   if (H < 2.5) return;
   const bays = Math.max(1, Math.round(L / s.doorPitch)), w = L / bays;
@@ -382,7 +391,9 @@ export function addSkin(b, s) {
     fq(b, P, xa, 0, xa + 0.5, H, z0 + 0.14, COLORS.shedBand);
     b.quad(P(xa + 0.5, 0, z0 + 0.14), P(xa + 0.5, 0, z0), P(xa + 0.5, H, z0), P(xa + 0.5, H, z0 + 0.14), COLORS.shedBand);
     b.quad(P(xa, 0, z0), P(xa, 0, z0 + 0.14), P(xa, H, z0 + 0.14), P(xa, H, z0), COLORS.shedBand);
-    fq(b, P, mx - doorW / 2, 0, mx + doorW / 2, doorH, z0 + 0.07, (k * 7) % 5 === 2 ? COLORS.doorAlt : COLORS.door);
+    // On Pier 26 every other cargo door is rolled up and shows the shed inside.
+    if (rooms && s.id.startsWith('pier-26') && k % 2 === 1) openRoom(rooms, P, mx - doorW / 2, mx + doorW / 2, doorH, z0 + 0.07, { x0: -30, x1: doorW + 30, roomHeight: Math.max(doorH + 2, H - 0.6), depth: 44 });
+    else fq(b, P, mx - doorW / 2, 0, mx + doorW / 2, doorH, z0 + 0.07, (k * 7) % 5 === 2 ? COLORS.doorAlt : COLORS.door);
     if (H > doorH + 2.2) for (const s2 of [-1, 1]) fq(b, P, mx + s2 * (doorW / 2 + 1.0) - 0.45, doorH + 0.9, mx + s2 * (doorW / 2 + 1.0) + 0.45, doorH + 2.2, z0 + 0.06, COLORS.glass);
   }
   fq(b, P, 0, H - 0.55, L, H - 0.05, z0 + 0.22, COLORS.shedBand);

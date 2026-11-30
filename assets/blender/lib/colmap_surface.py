@@ -48,3 +48,5 @@ def add_panel(root, name, center, right, up, width, height, opening=0.0):
     panel.parent = root
     for key in ('author','photo','license','licenseUrl','tracksOnPlane'):
         panel[key] = source[key]
+    if 'commonsPageId' in source:
+        panel['photo'] = f"https://commons.wikimedia.org/?curid={source['commonsPageId']}"

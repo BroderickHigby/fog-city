@@ -14,9 +14,16 @@ import { EAST_LAWN, WEST_LAWN, shoreSurface } from '../aquatic-park/site.mjs';
 import { LOWER_MEADOW, onLowerMeadowPath } from './fort-mason/lower-grade.mjs';
 const coastal = [...eastBeach, ...coastSites, ...upperFort, ...fortMason, campus];
 
+// Grass (drive notes 2026-11-29, item 2, "my car goes underneath the grass"): the tyres read the
+// ground plus `height`. Every drawn lawn stands above the ground (the coastal turf +0.045 m, the
+// street lawns +0.02, the Panhandle, Golden Gate Park and Alamo Square lawns +0.07 to +0.075), and
+// meadow was -0.174, so a wheel on grass sat 0.22 to 0.25 m under the drawn turf. It now sits at the
+// turf (+0.03 m, within 4.5 cm of every lawn) and rides a low ripple (GRASS_RIPPLE): the body
+// trembles a little on grass, the soft-ground grip and drag below are unchanged.
+export const GRASS_RIPPLE = Object.freeze({ height: 0.03, amplitude: 0.012, wavelength: 2.4 });
 const materials = {
   pavement: { grip: 1, drag: 0, height: 0 },
-  meadow: { grip: 0.67, drag: 0.48, height: -0.174 },
+  meadow: { grip: 0.67, drag: 0.48, height: GRASS_RIPPLE.height },
   sand: { grip: 0.53, drag: 1.45, height: -0.17 },
   wetland: { grip: 0.43, drag: 1.85, height: -0.17 },
 };
@@ -96,7 +103,15 @@ export function createDrivingSurface(roads, lawns) {
         }
       : { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
   }
-  return { kind, sample, height: (x, z) => materials[kind(x, z)].height };
+  return { kind, sample, height: (x, z) => surfaceHeight(kind(x, z), x, z) };
+}
+
+/** The tyre's height over the ground on a surface kind at (x, z): grass adds its ripple. */
+export function surfaceHeight(kind, x, z) {
+  const m = materials[kind];
+  if (kind !== 'meadow') return m.height;
+  const k = (2 * Math.PI) / GRASS_RIPPLE.wavelength;
+  return m.height + GRASS_RIPPLE.amplitude * Math.sin(k * x + 1.3 * Math.sin(0.37 * k * z)) * Math.sin(k * 0.83 * z + 0.6);
 }
 
 export function rollingResistance(car, surface, dt) {

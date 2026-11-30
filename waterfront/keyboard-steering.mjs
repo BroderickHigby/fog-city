@@ -1,10 +1,13 @@
 // A held key turns the wheel progressively. A short press at road speed should
 // make a lane correction; crossing the wheel back through centre is quicker.
-export function keyboardSteering(previous, direction, speed, dt) {
+// `rates` (Race Dax, waterfront/race/tune.mjs RACE_KEYS): the race key map winds and unwinds
+// faster; without it the rates are today's.
+const TODAY = { wind: 6.3, windDrop: 1.45, unwind: 8.0 };
+export function keyboardSteering(previous, direction, speed, dt, rates = TODAY) {
   const sign = Math.sign(direction);
   const speedRatio = Math.min(1, Math.abs(speed) / 25);
-  const windRate = 6.3 - speedRatio * 1.45;
-  const unwindRate = 8.0;
+  const windRate = rates.wind - speedRatio * rates.windDrop;
+  const unwindRate = rates.unwind;
   let travelTime = dt;
   let value = previous;
   if (value !== 0 && Math.sign(value) !== sign) {

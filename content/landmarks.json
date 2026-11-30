@@ -342,6 +342,57 @@
         "source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
         "nodeId": "n27192000.1"
       }
+    },
+    {
+      "id": "de-young",
+      "model": "models/de-young.glb",
+      "lat": 37.77148495,
+      "lon": -122.468703798,
+      "headingDeg": 138.44,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000063",
+        "201006.0000063-tower"
+      ],
+      "source": "de Young Museum (Herzog & de Meuron, 2005): perforated and dimpled copper body on the city record, slot and inner courts with tree ferns and eucalyptus, the cafe canopy, the twisting Hamon Tower with its glazed observation floor, the entrance court and the Pool of Enchantment. Generator: assets/blender/models/de_young.py."
+    },
+    {
+      "id": "california-academy-of-sciences",
+      "model": "models/academy-of-sciences.glb",
+      "lat": 37.769826911,
+      "lon": -122.466101834,
+      "headingDeg": 318.086,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000017",
+        "201006.0000017-tower"
+      ],
+      "source": "California Academy of Sciences (Renzo Piano, 2008): glass walls under the photovoltaic canopy, the living roof with seven mounds and porthole skylights, the glass-roofed piazza, the limestone African Hall wing, the stair to the Music Concourse. Generator: assets/blender/models/academy_of_sciences.py."
+    },
+    {
+      "id": "spreckels-temple-of-music",
+      "model": "models/spreckels-temple-of-music.glb",
+      "lat": 37.76984662,
+      "lon": -122.468610611,
+      "headingDeg": 48.16,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0006337",
+        "201006.0006337-tower"
+      ],
+      "source": "Spreckels Temple of Music (1900): sandstone proscenium arch with a coffered half dome, Corinthian colonnades with balustrades, the stage. Generator: assets/blender/models/temple_of_music.py."
+    },
+    {
+      "id": "pier39-garage",
+      "model": "models/pier39-garage.glb",
+      "lat": 37.808113455,
+      "lon": -122.411650453,
+      "headingDeg": 351.035,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000037:span:garage"
+      ],
+      "source": "Pier 39 parking garage (2550 Powell Street): open cast concrete decks behind square columns and cap blocks, timber guard bands with steel cables, chain-link and hedges at the street, the planted wall on Beach Street, ribbed stair towers, the whale mural tower on the Stockton plaza, the pedestrian bridge landing, the Beach Street entrance and the plaza exit, the roof deck with light poles and the ramp. Generator: assets/blender/models/pier39_garage.py; parked cars and the far tier: waterfront/pier39-garage/."
     }
   ]
 }

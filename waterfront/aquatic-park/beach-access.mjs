@@ -1,5 +1,6 @@
 import { groundWater, circleBlockedBand } from '../../src/sim/world.ts';
 import { SHORE, STEPS, WEST_SAND_START, shoreAt, beachY, shoreSurface } from './site.mjs';
+import { seatingBanks, standPoint } from './stands-site.mjs';
 
 const stairRun = STEPS.count * STEPS.run;
 const lastSandX = -2480;
@@ -39,10 +40,40 @@ export function beachBoundary(boundary) {
   })};
 }
 
+// The bathhouse seating banks are solid for a car (drive notes 2026-11-29, item 1). Their rows rise
+// 0.44 m each, more than a tyre mounts: before, the tyre contact (main.js tireHeight, standSurface)
+// lifted a wheel row by row up to 3 m and the springs threw the car onto its side. A car meets the
+// front and the ends of each bank as a low wall and is slowed; walkers still climb the rows (these
+// circles are a car's obstacles only, as the stair-top stops below).
+const STAND_POST = { r: .25, step: .5, reach: 9 };
+export const standOutlines = seatingBanks.map((bank) => {
+  const ring = [];
+  for (let i = 0; i <= 24; i++) ring.push(standPoint(bank, i / 24, 0));
+  for (let i = 1; i <= 8; i++) ring.push(standPoint(bank, 1, i / 8));
+  for (let i = 23; i >= 0; i--) ring.push(standPoint(bank, i / 24, 1));
+  for (let i = 7; i >= 1; i--) ring.push(standPoint(bank, 0, i / 8));
+  const posts = [];
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], len = Math.hypot(bx - ax, bz - az);
+    for (let d = 0; d < len; d += STAND_POST.step) posts.push({ x: ax + (bx - ax) * d / len, z: az + (bz - az) * d / len, r: STAND_POST.r });
+  }
+  const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+  return { bank: bank.name, ring, posts, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
+});
+export function standCarBarrier(car) {
+  const out = [], R = STAND_POST.reach;
+  for (const { posts, box: [x0, z0, x1, z1] } of standOutlines) {
+    if (car.x < x0 - R || car.x > x1 + R || car.z < z0 - R || car.z > z1 + R) continue;
+    for (const p of posts) if (Math.abs(p.x - car.x) < R && Math.abs(p.z - car.z) < R) out.push(p);
+  }
+  return out;
+}
+
 export function beachCarBarrier(car) {
-  if(car.x<WEST_SAND_START-6 || car.x>lastSandX+6 || car.z> -1225||car.z< -1370)return [];
-  const stops=[];
+  const stands = standCarBarrier(car);
+  if(car.x<WEST_SAND_START-6 || car.x>lastSandX+6 || car.z> -1225||car.z< -1370)return stands;
   // Start with an existing car already below the steps free to recover.
+  const stops=stands;
   const section=shoreAt(car.x);
   if(section && (car.z>section.z+6 || car.z<section.z-2))return stops;
   const first=Math.max(WEST_SAND_START,Math.floor((car.x-5)*2)*.5),last=Math.min(lastSandX,car.x+5);

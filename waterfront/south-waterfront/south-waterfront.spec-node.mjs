@@ -247,14 +247,14 @@ test('stretch lengths match the traced runs', () => {
   for (const run of SEAWALL) assert.ok(Math.abs(plan.stats.strips[run.id].length - lineLength(run.line)) < 0.2);
 });
 
-test('all surveyed north pier fronts and the cafe generate a placed facade and label', () => {
+test('the stock north pier fronts and cafe generate their labels while the restored Pier 19 entrance owns its cast inscription', () => {
   const wanted = new Set(NORTH_PIER_BUILDINGS);
   const records = new Map(world.tiles.flatMap(tile => tile.buildings).filter(b => wanted.has(b.id)).map(b => [b.id, b]));
   assert.equal(records.size, wanted.size);
   const builder = new Builder();
   const labels = addNorthPierFronts(builder, records, ground);
   assert.deepEqual(labels.map(({ text }) => text), [
-    'PIER 15', 'PIER 19', 'PIER 23', 'PIER 23 CAFE', 'PIER 27', 'PIER 29', 'PIER 31', 'PIER 33', 'PIER 35',
+    'PIER 23', 'PIER 23 CAFE', 'PIER 27', 'PIER 29', 'PIER 31', 'PIER 33', 'PIER 35',
   ]);
   assert.ok(builder.triangles > 600 && builder.triangles < 3500);
   assert.ok(builder.p.every(Number.isFinite));
@@ -284,6 +284,49 @@ test('historic central entrances replace their baked survey walls and roof boxes
   assert.ok(builder.p.every(Number.isFinite) && builder.triangles > 600);
   assert.equal(lighting.p.length,lighting.c.length);
   assert.ok(lighting.p.length > 0 && lighting.p.every(Number.isFinite));
+});
+
+test('Pier 1 south street wing has four lower openings and eight upper windows on the surveyed wall', () => {
+  const scene = new T.Scene();
+  const sw = createSouthWaterfront(scene, {world, roads, labels: false});
+  try {
+    const glass = scene.getObjectByName('Pier 1 sash glass');
+    const plaster = scene.getObjectByName('Pier 1 scored stucco');
+    assert.ok(glass && plaster);
+    const ring = shipped.get(CENTRAL_BULKHEADS[0]).footprint;
+    const [ax, az] = ring[0], [endX, endZ] = ring[8];
+    const along = new T.Vector3(endX-ax, 0, endZ-az).normalize();
+    const outward = new T.Vector3(-along.z, 0, along.x);
+    const floor = ground((ax + endX)/2, (az + endZ)/2) - .06;
+    const end = new T.Vector3(endX, floor, endZ);
+    const ray = new T.Raycaster();
+    ray.ray.direction.copy(outward).negate();
+    function groupsAt(height) {
+      let count = 0, previous = -Infinity;
+      for (let u = .05; u < 20.6; u += .10) {
+        ray.ray.origin.copy(end).addScaledVector(along, u-20.6).addScaledVector(outward, 2);
+        ray.ray.origin.y += height;
+        const hit = ray.intersectObject(glass)[0];
+        if (!hit) continue;
+        const face = ray.intersectObject(plaster)[0];
+        assert.ok(hit.distance > 2.08 && (!face || face.distance > hit.distance), 'clear opening behind the street wall');
+        if (u - previous > .28) count++;
+        previous = u;
+      }
+      return count;
+    }
+    assert.equal(groupsAt(1.62), 4);
+    assert.equal(groupsAt(7.22), 8);
+    assert.equal(plaster.geometry.attributes.uv.count, plaster.geometry.attributes.position.count);
+    sw.update({x: endX, z: endZ}, 0);
+    assert.ok(glass.visible && plaster.visible);
+    sw.update({x: endX+1500, z: endZ}, 1);
+    assert.ok(!glass.visible && !plaster.visible);
+    sw.update({x: endX, z: endZ}, 2);
+    assert.ok(glass.visible && plaster.visible);
+  } finally {
+    sw.dispose();
+  }
 });
 
 

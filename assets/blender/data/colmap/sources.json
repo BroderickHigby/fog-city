@@ -33,7 +33,9 @@
     "texturePixels": [
       1024,
       319
-    ]
+    ],
+    "studyTexture": "ferry/surfaces/tower-arcade-band.png",
+    "commonsPageId": 36216186
   },
   {
     "surface": "clock-surround",
@@ -69,7 +71,9 @@
     "texturePixels": [
       829,
       747
-    ]
+    ],
+    "studyTexture": "ferry/surfaces/clock-surround.png",
+    "commonsPageId": 36216186
   },
   {
     "surface": "rotunda-central-relief",
@@ -105,7 +109,9 @@
     "texturePixels": [
       678,
       368
-    ]
+    ],
+    "studyTexture": "palace/surfaces/rotunda-central-relief.png",
+    "commonsPageId": 73210531
   },
   {
     "surface": "rotunda-left-relief",
@@ -141,7 +147,9 @@
     "texturePixels": [
       485,
       331
-    ]
+    ],
+    "studyTexture": "palace/surfaces/rotunda-left-relief.png",
+    "commonsPageId": 73210531
   },
   {
     "surface": "second-street-marquee",
@@ -177,6 +185,8 @@
     "texturePixels": [
       1024,
       1024
-    ]
+    ],
+    "studyTexture": "oracle-entrance/surfaces/second-street-marquee.png",
+    "commonsPageId": 174952477
   }
 ]

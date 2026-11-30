@@ -1,3 +1,12 @@
+import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
+import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
+import {archCut,archRelief} from './embarcadero/pier-nineteen-gate-site.mjs';
+import {createPierNineteenSouth} from './embarcadero/pier-nineteen-south.js';
+import {pier19Cut,pier19Relief} from './embarcadero/pier-nineteen-south-site.mjs';
+import {createPierSeventeenGable} from './embarcadero/pier-seventeen-gable.js';
+import {gableCut,gableRelief} from './embarcadero/pier-seventeen-gable-site.mjs';
+import {createPierSeventeen} from './embarcadero/pier-seventeen.js';
+import {pier17Cut,pier17Relief} from './embarcadero/pier-seventeen-site.mjs';
 import { lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
 import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
 import { potreroRoadGrade } from './city-surfaces/potrero.mjs';
@@ -20,7 +29,8 @@ import {haslettShopIds} from './hyde-pier/visitor-site.mjs';
 //    near-street building detail layer. Ground on the water plane is dropped, so the
 //    atmosphere owner's sea shows through.
 //  - The far skyline (far-layer.ts): one simplified 2.5 km cell per draw, masked out under
-//    the streamed tiles, loaded nearest first within a capped budget.
+//    the streamed tiles, loaded nearest first. A GPU keeps the whole skyline, as the game
+//    does; a software renderer keeps a capped budget.
 //  - The placed landmark models (landmarks.json: Ferry Building, both bridges, Palace of Fine
 //    Arts, Coit Tower and the rest near the route), with the baked buildings they replace
 //    hidden near and far, and the placed-massing stand-in while a model loads.
@@ -34,6 +44,35 @@ import {haslettShopIds} from './hyde-pier/visitor-site.mjs';
 // network use. Coordinates: metres, origin the Ferry Building clock tower, +x east, -z north.
 import { BUSINESS_SHOPS } from './businesses/views.mjs';
 import { buildUnionIronWorks, unionIronWorksParcel } from './businesses/pier-70/union-iron-works.js';
+import { cutPierHalfConnector } from './south-waterfront/pier-half-passage-tile.mjs';
+import { createAgricultureTile } from './embarcadero/agriculture-tile.mjs';
+import { createAgricultureFront } from './embarcadero/agriculture-front.js';
+import { createHotelCornerTile } from './embarcadero/hotel-corner-tile.mjs';
+import { createHotelCornerFront } from './embarcadero/hotel-corner-front.js';
+import { createPierEntryFront } from './embarcadero/pier-entry-front.js';
+import { pierEntryTileOptions } from './embarcadero/pier-entry-relief.mjs';
+import { createCanneryNorth } from './embarcadero/cannery-north.js';
+import { canneryCut, canneryRelief } from './embarcadero/cannery-north-site.mjs';
+import { createJeffersonDisplay } from './embarcadero/jefferson-display.js';
+import { displayCut, displayRelief } from './embarcadero/jefferson-display-site.mjs';
+import { createPierWingTile } from './embarcadero/pier-wing-tile.mjs';
+import {createPierFifteenNorthWing} from './embarcadero/pier-fifteen-north.js';
+import {cutNorthWing,northWingRelief} from './embarcadero/pier-fifteen-north-site.mjs';
+import {createPierFifteenGate} from './embarcadero/pier-fifteen-gate.js';
+import {gateCut,gateRelief} from './embarcadero/pier-fifteen-gate-site.mjs';
+import {createPierFifteenWing} from './embarcadero/pier-fifteen.js';
+import {planPierFifteenCut,mountPierFifteenRelief} from './embarcadero/pier-fifteen-site.mjs';
+import {createPierNineNorth} from './embarcadero/pier-nine-north.js';
+import {planPierNineNorthCut,mountPierNineNorthRelief} from './embarcadero/pier-nine-north-site.mjs';
+import {createPierNineSouth} from './embarcadero/pier-nine-south.js';
+import {planPierNineSouthCut,mountPierNineRelief} from './embarcadero/pier-nine-south-site.mjs';
+import { createPierWingFront } from './embarcadero/pier-wing-front.js';
+import { createDavisEastTile } from './embarcadero/davis-east-tile.mjs';
+import { createDavisEastFront } from './embarcadero/davis-east-front.js';
+import { createHarborOfficeTile } from './embarcadero/harbor-office-tile.mjs';
+import { createHarborOfficeFront } from './embarcadero/harbor-office-front.js';
+import { anglerRegistration, createAnglerTile } from './embarcadero/harbor-dining-tile.mjs';
+import { createHarborDiningFront } from './embarcadero/harbor-dining-front.js';
 import { addHillstone, hillstoneParcel, hillstoneShop } from './businesses/hillstone/exterior.js';
 import hillstoneCanopies from './businesses/hillstone/fitted-canopies.json' with {type:'json'};
 import { buildPowerhouse } from './businesses/pier-70/powerhouse.js';
@@ -49,15 +88,18 @@ import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
+import { loadSignalKit } from '../src/render/street-furniture.ts';
 import { magnoliaPrototype, magnoliaSprayTexture } from './soma-streets/magnolia.js';
 import { installStreetCrowns } from './street-canopy/tree-crowns.js';
 import { FoliageLayer } from '../src/render/foliage.ts';
+import { passCullFor } from '../src/render/pass-cull.ts';
 import landmarksDoc from '../content/landmarks.json';
 import { looseAssets } from '../src/io/assets.ts';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { TileStreamer } from '../src/render/tile-streamer.ts';
 import { omitMarinProxy } from './city/marin-proxy.js';
 import { FarLayer } from '../src/render/far-layer.ts';
+import { farBudgetFor } from './city/far-budget.js';
 import { LandmarkLayer } from '../src/render/landmark-layer.ts';
 import { LandmarkFallbacks } from '../src/render/landmark-fallback.ts';
 import { landmarkRenderReplacements } from '../src/render/landmark-replacements.ts';
@@ -73,6 +115,7 @@ import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
 import { markParkTerrain, projectParkOverview } from './golden-gate-park/terrain-material.js';
 import { parkShapes, tintParks } from '../src/render/parks.ts';
+import { createGroundCover, installNearCover, installFarCover } from './city/ground-cover.js';
 import { fcUniforms } from '../src/render/materials.ts';
 import { setGpuMaterialsEnabled } from '../src/render/node-materials.ts';
 import { disposeObject } from '../src/render/tile-streamer.ts';
@@ -86,6 +129,7 @@ import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.
 import { attachFortPoint } from './fort-point/render.js';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
+import { courseGradeAt } from './city-surfaces/course-grade.mjs';
 import { TerrainCache, conformGeometry } from './city/terrain.js';
 import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
@@ -105,13 +149,13 @@ export const TILE_RADIUS_M = 700;
 /** Tiles this close to the spawn load before createCity resolves. */
 const STARTUP_RADIUS_M = 320;
 const TILE_HYSTERESIS_M = 180;
-/** Far cells: nearest first, at most this many, dropped past the retain radius. */
-const FAR_BUDGET = Object.freeze({ radius: 9000, retainRadius: 11000, maxCells: 16 });
+/** Far cells: the whole skyline on a GPU, a small budget on a software renderer (city/far-budget.js). */
+export { farBudgetFor };
 /** createCity waits at most this long for the spawn tiles and spawn landmarks. */
 const STARTUP_TIMEOUT_MS = 20000;
 /** Per-frame tile build budget once driving. */
 const BUILD_BUDGET_MS = 3;
-/** Streaming looks ahead of the car by up to this far. */
+/** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
 const COLLIDER_KEEP_M = TILE_RADIUS_M + 900;
 
@@ -168,26 +212,38 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     manifest,
     load: (file) => assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
-    authoredHeight: (x, z, h) => palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h))))),
+    // (the race course grade last: its samples are drawn where the car drives, however far they moved)
+    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
     transform: replaceRecords,
   });
   const materials = createCityMaterials({ heightFog: options.heightFog === true });
   const shared = materials.shared;
+  // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
+  const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
+  installNearCover(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
   if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT);
+  // View culling at each screen render (src/render/pass-cull.ts): street detail and trees per instance and
+  // per pass, and the whole scene's sub-pixel meshes and shadows that cannot reach the view.
+  const passCull = scene.isScene ? passCullFor(scene, { detail: true }) : null;
+  if(foliage && passCull) foliage.usePassCull(passCull);
   const grassDetail=foliage && new THREE.TextureLoader().load(new URL('./landscape/turf-detail.webp',import.meta.url).href);
   if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=8; }
   const crosswalkFinish = createThirdCrosswalkFinish();
+  // Signal poles, mast arms, heads and backplates from public/models/street/signal-kit.glb. The cells
+  // built after this resolve use it; on a slow or failed load the procedural signals stay.
+  if (foliage) await Promise.race([loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb'), sleep(4000)]);
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
-    customShopIds:new Set(["sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
+    customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
     colliders:terrain.map,
+    passCull:passCull ?? undefined,
   });
   if(detail){
     root.add(detail.group,foliage.group);
@@ -252,10 +308,47 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     if (moved) { conformed.tiles++; conformed.vertices += moved; }
     options.onTilePrepared?.(group);
     setShadows(group);
+    agriculture.mount(group);
+    hotelCorner.mount(group);
+    davisEast.mount(group);
+    for (const front of bulkhead) front.mount(group);
+    angler.mount(group);
+    office.mount(group);
   };
 
   let far = null;
+  const farBudget = farBudgetFor(options.rendererName);
   const facades = createPhotoFacades(root);
+  const agriculture = createAgricultureTile(createAgricultureFront);
+  agriculture.setNight(look.night);
+  const hotelCorner = createHotelCornerTile(createHotelCornerFront);
+  hotelCorner.setNight(look.night);
+  const pierSky=scene.getObjectByName('atmosphere-sky')?.material.uniforms;
+  const bulkhead=[
+    createPierWingTile(()=>createPierWingFront(pierSky)),
+    createPierWingTile(()=>createCanneryNorth(groundHeight),{planCut:canneryCut,deferCut:true,mountRelief:canneryRelief}),
+    createPierWingTile(()=>createJeffersonDisplay(groundHeight),{planCut:displayCut,deferCut:true,mountRelief:displayRelief}),
+    createPierWingTile(()=>createPierFifteenNorthWing(pierSky,terrain.height),{planCut:cutNorthWing,deferCut:true,mountRelief:northWingRelief}),
+    createPierWingTile(()=>createPierFifteenGate(terrain.height),{planCut:gateCut,deferCut:true,mountRelief:gateRelief}),
+    createPierWingTile(()=>createPierFifteenWing(pierSky),{planCut:planPierFifteenCut,deferCut:true,mountRelief:mountPierFifteenRelief}),
+    createPierWingTile(()=>createPierNineNorth(pierSky),{planCut:planPierNineNorthCut,deferCut:true,mountRelief:mountPierNineNorthRelief}),
+    createPierWingTile(createPierNineSouth,{planCut:planPierNineSouthCut,deferCut:true,mountRelief:mountPierNineRelief}),
+    createPierWingTile(()=>createPierEntryFront(pierSky),pierEntryTileOptions),
+    createPierWingTile(()=>createPierSeventeen(pierSky,terrain.height),{planCut:pier17Cut,deferCut:true,mountRelief:pier17Relief}),
+    createPierWingTile(()=>createPierNineteenSouth(terrain.height),{planCut:pier19Cut,deferCut:true,mountRelief:pier19Relief}),
+    createPierWingTile(()=>createPierNineteenGate(terrain.height),{planCut:archCut,deferCut:true,mountRelief:archRelief}),
+    createPierWingTile(()=>createPierSeventeenGable(pierSky,terrain.height),{planCut:gableCut,deferCut:true,mountRelief:gableRelief}),
+  ];
+  for (const front of bulkhead) front.setNight(look.night);
+  const davisEast = createDavisEastTile(createDavisEastFront);
+  davisEast.setNight(look.night);
+  const angler = createAnglerTile(createHarborDiningFront);
+  angler.setNight(look.night);
+  const office = createHarborOfficeTile(createHarborOfficeFront);
+  office.setNight(look.night);
+  const batteryRestaurant = createBatteryRestaurant(groundHeight);
+  root.add(batteryRestaurant);
+  batteryRestaurant.userData.setNight(look.night);
   const visibleTiles = new Set();
   const streamer = new TileStreamer({
     parent: root,
@@ -273,12 +366,29 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     maxConcurrent: 3,
     loadGltf: loadTile,
     onReady: prepareTile,
+    prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+      cutPierHalfConnector(id, geometry, matrix);
+      agriculture.prepare(id, geometry, matrix, group, detailSources);
+      hotelCorner.prepare(id, geometry, matrix, group);
+      davisEast.prepare(id, geometry, matrix, group);
+      for (const front of bulkhead) front.prepare(id, geometry, matrix, group);
+      angler.prepare(id, geometry, matrix, group);
+      office.prepare(id, geometry, matrix, group, detailSources);
+    },
+    onUnload(group) {
+      agriculture.unload(group);
+      hotelCorner.unload(group);
+      davisEast.unload(group);
+      for (const front of bulkhead) front.unload(group);
+      angler.unload(group);
+      office.unload(group);
+    },
     onTileVisible: (id, visible) => {
       if (visible) visibleTiles.add(id); else visibleTiles.delete(id);
       far?.setTileVisible(id, visible);
       facades.setTileVisible(id, visible);
     },
-    tintGround: parks.length ? (geo, m) => tintParks(geo, m, parks) : undefined,
+    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); cover.tintNear(geo, m); },
     // Read at each tile load; filled as colliders arrive (no effect on a streamer without spans).
     streetSpans,
   });
@@ -375,8 +485,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       base: TILE_BASE,
       load: (url) => loader.loadAsync(url),
       ground: terrain.height,
-      budget: FAR_BUDGET,
-      tint: (geo, m, onLattice) => { tintParks(geo, m, parks, onLattice); markParkTerrain(geo, m, onLattice); },
+      budget: farBudget,
+      tint: (geo, m, onLattice) => { tintParks(geo, m, parks, onLattice); markParkTerrain(geo, m, onLattice); cover.tintFar(geo, m, onLattice); },
       filterGeometry: (geo, m) => {
         const west = shortenPowerhouseHull(geo,m);
         const hulls = filterLandmarkHulls(west??geo, m, landmarkSources)??west;
@@ -388,6 +498,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       },
     });
     projectParkOverview(far.material);
+    installFarCover(far.material);
     openWharfWater(far.material);
     for (const id of visibleTiles) far.setTileVisible(id, true);
     root.add(far.group);
@@ -425,7 +536,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   let clockAt = 0, trimAt = 0, time = 0;
   return {
-    /** Once per frame with the car's position ({x, z}, optional y, speed, heading) and dt in seconds. */
+    frontageFootObstacles: angler.footObstacles,
+    /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0) {
       if (disposed || !position) return;
       const x = finite(position.x, focus.x), z = finite(position.z, focus.z);
@@ -437,7 +549,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       const speed = Number.isFinite(position.speed) ? position.speed : moved / step;
       const back = speed < 0 && Number.isFinite(position.heading) ? -1 : 1;
       focus.lastX = x; focus.lastZ = z;
-      const lead = Math.min(LEAD_MAX_M, Math.abs(speed) * 2.2) * back;
+      const leadMax = Number.isFinite(position.leadMax) && position.leadMax > 0 ? position.leadMax : LEAD_MAX_M;
+      const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
       focus.x = x + focus.dirX * lead; focus.z = z + focus.dirZ * lead;
       streamer.update(focus.x, focus.z, BUILD_BUDGET_MS);
       mira.update(x,z);
@@ -454,6 +567,13 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         fcUniforms.fcWet.value = wet;
         fcUniforms.fcNight.value = night;
         lights.setNight(night);
+        agriculture.setNight(night);
+        hotelCorner.setNight(night);
+        davisEast.setNight(night);
+        for (const front of bulkhead) front.setNight(night);
+        angler.setNight(night);
+        office.setNight(night);
+        batteryRestaurant.userData.setNight(night);
       }
       if (time >= clockAt) { clockAt = time + 1; const m = minuteOfDay(); for (const s of landmarkSets) s.layer.update(m); }
       if (time >= trimAt) { trimAt = time + 2; terrain.trim(COLLIDER_KEEP_M, x, z); }
@@ -469,6 +589,13 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         fcUniforms.fcWet.value = next.wet;
         fcUniforms.fcNight.value = next.night;
         lights.setNight(next.night);
+        agriculture.setNight(next.night);
+        hotelCorner.setNight(next.night);
+        davisEast.setNight(next.night);
+        for (const front of bulkhead) front.setNight(next.night);
+        angler.setNight(next.night);
+        office.setNight(next.night);
+        batteryRestaurant.userData.setNight(next.night);
       }
     },
     /** The drawn city surface's height at (x, z), route conform included; 0 where no tile is cached. */
@@ -508,6 +635,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       mira.dispose();
       fortPoint.dispose();
       restaurants.dispose(); audiffred.dispose(); hillstone.dispose();
+      batteryRestaurant.userData.dispose();
       disposeObject(neighborhoodLandmarks);
       streamer.dispose();
       facades.dispose();

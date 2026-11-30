@@ -61,6 +61,10 @@ export function vehicleBody(vehicle) {
     vx: s * c.speed + co * c.lateral,
     vz: -co * c.speed + s * c.lateral,
     box: { heading: c.heading, hl: d.halfLength, hw: d.halfWidth },
+    // (for a walker standing on it or holding on: waterfront/foot-moves)
+    y: c.y ?? 0,
+    kind: vehicle.model.sports ? 'sports' : vehicle.model.id,
+    height: d.bodyHeight,
   };
 }
 

@@ -604,6 +604,8 @@ export class FarLayer {
       mesh.onBeforeRender = () => {
         this.drawnThisFrame++;
       };
+      // The hook only counts draws: view culling (pass-cull.ts) may leave the cell out of a render.
+      mesh.userData.passCullSafe = true;
     });
     this.addSeams(root);
     this.roots.set(cell.id, { root, triangles: this.triangles - beforeTriangles, seams: this.seamEdges - beforeSeams });

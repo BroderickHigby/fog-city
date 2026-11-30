@@ -7,11 +7,19 @@
 // the breakable-lamp ids and the mesh names never change. Near instances copy their matrices from the
 // far batch every frame, so a toppling pole falls in either LOD.
 //
+// View culling (src/render/pass-cull.ts, when the scene has a screen render): the far batch keeps its
+// instance indices for every reader and writer (getMatrixAt and setMatrixAt address a source copy by
+// lamp index), but at each screen render it draws only the lamps in view that are not in the near
+// batch, and the near batch only its lamps in view. The lamps cast no shadow, so the colour view is
+// the only test (without its top plane on a wet road), with a size rule: a lamp under half a pixel on
+// screen is left out (the night glare sprites still mark far lamps).
+//
 // Night glare: a flat LED lens seen edge-on from the road is one pixel tall, so each lamp also gets a
 // camera-facing additive point sprite at its lens (one THREE.Points per style, named
 // waterfront-<style>-glare). It follows the emitter instance, so a fallen lamp loses it.
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { INSTANCE_GLOW_PX, colorInside, markRange, passCullFor, screenPx } from '../src/render/pass-cull.ts';
 
 export const LAMP_MODELS = { mast: 'models/street/lamp-cobra', lantern: 'models/street/lamp-marina-lantern' };
 const NEAR = 10, NEAR_RANGE = 140;
@@ -107,6 +115,7 @@ function swap(mesh, geometry, material) {
 }
 
 function install(scene, style, batch, hi, lo, state) {
+  lo.foot.geometry.computeBoundingSphere(); lo.lens.geometry.computeBoundingSphere();
   const { pole, head, emitter, points } = batch;
   const hide = new T.InstancedBufferAttribute(new Float32Array(pole.count), 1);
   hide.setUsage(T.DynamicDrawUsage);
@@ -149,7 +158,10 @@ function install(scene, style, batch, hi, lo, state) {
   for (let i = 0; i < pole.count; i++) pole.setColorAt(i, tintOf(i));
   if (pole.instanceColor) pole.instanceColor.needsUpdate = true;
   let chosen = [];
-  pole.onBeforeRender = (renderer, _scene, camera) => {
+  // The nearest lamps to the camera move to LOD0. Without view culling their LOD1 copies hide
+  // (lampHide, by lamp index); with it they are left out of the far list instead.
+  let culling = false;
+  const selectNear = (camera) => {
     camera.getWorldPosition(eye);
     const ranked = [];
     for (let i = 0; i < points.length; i++) {
@@ -158,20 +170,93 @@ function install(scene, style, batch, hi, lo, state) {
     }
     ranked.sort((a, b) => a[0] - b[0]);
     const next = ranked.slice(0, NEAR).map((r) => r[1]);
-    if (next.length !== chosen.length || next.some((i, k) => i !== chosen[k])) {
+    const changed = next.length !== chosen.length || next.some((i, k) => i !== chosen[k]);
+    if (changed && !culling) {
       for (const i of chosen) hide.array[i] = 0;
       for (const i of next) hide.array[i] = 1;
-      hide.needsUpdate = true;
-      chosen = next;
     }
-    chosen.forEach((index, slot) => {
+    if (changed) chosen = next;
+    return changed;
+  };
+  // The near batch draws `list` (lamp indices), copying the far batch's poses so a toppling pole falls in either LOD.
+  const writeNear = (list) => {
+    list.forEach((index, slot) => {
       far.forEach((mesh, k) => { mesh.getMatrixAt(index, matrix); near[k].setMatrixAt(slot, matrix); });
       near[0].setColorAt(slot, tintOf(index));
     });
-    for (const mesh of near) { mesh.count = chosen.length; mesh.instanceMatrix.needsUpdate = true; }
+    for (const mesh of near) { mesh.count = list.length; mesh.instanceMatrix.needsUpdate = true; }
     if (near[0].instanceColor) near[0].instanceColor.needsUpdate = true;
+  };
+  pole.onBeforeRender = (renderer, _scene, camera) => {
+    // With view culling the screen render's flush has done this already, for the screen camera.
+    if (culling) return;
+    if (selectNear(camera)) hide.needsUpdate = true;
+    writeNear(chosen);
     if (glare.visible) glare.follow(emitter);
   };
+  const passCull = scene.isScene ? passCullFor(scene) : null;
+  if (passCull) {
+    // At the first screen render: index-addressed source copies of the far batch (matrices, and the frames'
+    // tints) take over getMatrixAt / setMatrixAt, and the meshes' own arrays hold the culled list from then on.
+    const count = pole.count;
+    let source = null, tints = null;
+    const startCulling = () => {
+      culling = true;
+      source = far.map((mesh) => Float32Array.from(mesh.instanceMatrix.array.subarray(0, count * 16)));
+      tints = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) tintOf(i).toArray(tints, i * 3);
+      far.forEach((mesh, k) => {
+        mesh.getMatrixAt = (index, out) => out.fromArray(source[k], index * 16);
+        mesh.setMatrixAt = (index, m) => { m.toArray(source[k], index * 16); };
+      });
+      pole.getColorAt = (index, out) => out.fromArray(tints, index * 3);
+      pole.setColorAt = (index, c) => { c.toArray(tints, index * 3); };
+      // No drawn far copy is a near lamp, so none needs hiding.
+      hide.array.fill(0);
+      markRange(hide, 0, hide.array.length);
+    };
+    const foot = lo.foot.geometry.boundingSphere, lensBounds = lo.lens.geometry.boundingSphere;
+    const reach = Math.max(foot.radius, foot.center.distanceTo(lensBounds.center) + lensBounds.radius);
+    const centre = new T.Vector3(), held = new Int32Array(count);
+    let heldCount = -1;
+    const inView = (views, index) => {
+      matrix.fromArray(source[0], index * 16);
+      centre.copy(foot.center).applyMatrix4(matrix);
+      const r = reach * matrix.getMaxScaleOnAxis();
+      // In view, and not smaller on screen than a glowing instance's threshold (the lens and its glow share the list).
+      return colorInside(views, centre.x, centre.y, centre.z, r) > 0 && screenPx(views, centre.x, centre.y, centre.z, r) >= INSTANCE_GLOW_PX;
+    };
+    // Scratch reused every frame (no garbage per frame): the near flags, the near and far lists.
+    const isNear = new Uint8Array(count), list = new Int32Array(count), nearList = [];
+    passCull.add({ flush(views) {
+      if (!culling) startCulling();
+      selectNear(views.camera);
+      nearList.length = 0;
+      for (const index of chosen) if (inView(views, index)) nearList.push(index);
+      writeNear(nearList);
+      // The far list: lamps in view outside the near batch. Rewritten in full (a few hundred matrices at most) when it changes or a lamp moved.
+      for (const index of chosen) isNear[index] = 1;
+      let n = 0, same = true;
+      for (let i = 0; i < count; i++) if (!isNear[i] && inView(views, i)) { if (held[n] !== i) same = false; list[n++] = i; }
+      for (const index of chosen) isNear[index] = 0;
+      let moved = false;
+      for (const mesh of far) if (mesh.userData.sourceVersion !== mesh.instanceMatrix.version) moved = true;
+      if (moved || !same || n !== heldCount) {
+        far.forEach((mesh, k) => {
+          const dst = mesh.instanceMatrix.array, src = source[k];
+          for (let p = 0; p < n; p++) dst.set(src.subarray(list[p] * 16, list[p] * 16 + 16), p * 16);
+          markRange(mesh.instanceMatrix, 0, n * 16);
+          mesh.userData.sourceVersion = mesh.instanceMatrix.version;
+        });
+        const colors = pole.instanceColor?.array;
+        if (colors) { for (let p = 0; p < n; p++) colors.set(tints.subarray(list[p] * 3, list[p] * 3 + 3), p * 3); markRange(pole.instanceColor, 0, n * 3); }
+        held.set(list.subarray(0, n));
+        heldCount = n;
+      }
+      for (const mesh of far) mesh.count = n;
+      if (glare.visible) glare.follow(emitter);
+    } });
+  }
   const lenses = [lens, farLens];
   const apply = (id) => {
     for (const m of lenses) m.emissiveIntensity = LENS_GLOW[id] ?? 1;

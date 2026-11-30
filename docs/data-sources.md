@@ -36,8 +36,14 @@ The DataSF licence of each dataset was read from its metadata
 (`https://data.sfgov.org/api/views/<id>.json`, field `license`) on 2026-10-20. Every DataSF
 dataset used is the **Open Data Commons Public Domain Dedication and License (PDDL) 1.0**
 (<http://opendatacommons.org/licenses/pddl/1.0/>). The PDDL requires no attribution; we
-credit the sources anyway. The strings are in `manifest.json` `attribution`. No
-OpenStreetMap (ODbL) data is used or committed.
+credit the sources anyway. The strings are in `manifest.json` `attribution`.
+
+OpenStreetMap (ODbL) data is allowed with credit (owner's ruling, 2026-11-29). It is used for park
+layouts only: the Panhandle (`waterfront/panhandle/data.json`) and the Golden Gate Park ground
+(`waterfront/ggp-ground/`: paths, sidewalks, water, woodland, beds). The credit
+"© OpenStreetMap contributors", linked to https://www.openstreetmap.org/copyright, is in the game's
+credits (`src/ui/credits.ts`, checked by `tests/audio/credits.test.ts`). The city tiles in
+`public/tiles/sf/` and the pipeline still use no OpenStreetMap data.
 
 | Data | Source | Fields used | Licence and credit |
 |---|---|---|---|
@@ -957,6 +963,16 @@ memory, and compares SHA-256 of every file.
   (flagged `gradeSeparated` / `bridge`); the GLB drapes them on land and omits freeways over
   water. Treasure Island and Yerba Buena Island are built, but no road joins them to the
   city (wave 8: the Bay Bridge deck).
+* **Bridges between buildings** are solid in the tiles: the footprint survey outlines what it
+  saw from above, so a podium bridge over a street is part of a record and is extruded from
+  the ground. The collider pack has no underside, so `src/io/street-spans.ts` cuts the known
+  ones at load (every client, through `replaceLandmarkWorld`): the four Embarcadero Center
+  crossings of Front St, Davis St (two records) and Drumm St. Each strip is split from its
+  record along a chord between two of the record's own vertices and becomes a deck with the
+  same roof and an underside 3 m below it (a model: the source has no soffit height). The
+  renderer cuts the baked mesh to the same pieces (`src/render/street-spans.ts`). Others are
+  found by `scripts/qa/road-audit.mjs`; confirm each against the sweeping schedule and street
+  centerlines before adding it.
 * **Pier buildings** stand on water: the bare-earth DEM has no pier decks. Their roofs are
   at the LiDAR's absolute height.
 * **Sidewalks are procedural.** No sidewalk lies on a road, so a median too narrow for one

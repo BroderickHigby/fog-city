@@ -1,0 +1,43 @@
+{
+  "source": "Port of San Francisco, Ferry Building Enhancement, existing plan pp. 47\u201348, March 2024. Distances in metres along the west street face from tower origin. The two wide entries have upper-window midpoints and no middle pier.",
+  "sourceUrl": "https://www.sfport.com/media/9504/download#page=47",
+  "oldAxes": [
+    22.52,
+    28.441667,
+    34.363333,
+    40.285,
+    46.206667,
+    52.128333,
+    58.05,
+    63.971667,
+    69.893333,
+    75.815,
+    81.736667,
+    87.658333,
+    93.58
+  ],
+  "axes": [
+    22.558,
+    26.723,
+    30.889,
+    35.554,
+    39.996,
+    44.328,
+    48.604,
+    52.992,
+    57.323,
+    61.655,
+    65.987,
+    70.319,
+    74.651
+  ],
+  "northEndAxes": [
+    74.651,
+    78.982,
+    83.314,
+    87.646,
+    91.978,
+    96.309,
+    100.919
+  ]
+}

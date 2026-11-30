@@ -15,6 +15,7 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
+import { dressParkWalks } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings) {
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
@@ -51,6 +52,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings)
     const mesh = new T.Mesh(g, stone);
     mesh.receiveShadow = true;
     scene.add(mesh);
+    dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)
     return mesh;
   }
   add(curbGeometry(routeCurbs.segments),routeCurbs.segments);

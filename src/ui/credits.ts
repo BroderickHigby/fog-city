@@ -42,6 +42,15 @@ export const CREDITS: readonly CreditGroup[] = [
     entries: [{ what: "Blaster, splash, rust, melt, horns and jingle", who: "Fog City (synthesised, assets/audio/generate.py)", licence: "Original work" }],
   },
   {
+    // Recorded engine loops (public/audio/engine/, assets/imports/engine-samples/): CC0 needs no
+    // credit; it is given anyway. No make or model is named in the game.
+    title: "Engine recordings",
+    entries: [
+      { what: "Inline-four engine on a dynamometer (the taxi's engine)", who: "Chippy569 (Freesound)", licence: "CC0 1.0", url: "https://freesound.org/people/Chippy569/packs/9658/" },
+      { what: "Flat-plane V8 engine, standing (the sports cars' engine)", who: "PritzProductions (Freesound)", licence: "CC0 1.0", url: "https://freesound.org/people/PritzProductions/sounds/241083/" },
+    ],
+  },
+  {
     title: "Models, icons and textures",
     entries: [
       { what: "Player character (Male_Adult_01)", who: "Microsoft Rocketbox avatar library, © 2020 Microsoft", licence: "MIT", url: "https://github.com/microsoft/Microsoft-Rocketbox" },

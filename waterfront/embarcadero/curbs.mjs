@@ -12,13 +12,13 @@ import { pointInPolygon } from '../../src/sim/world.ts';
 import { makePath } from '../../src/sim/roads.ts';
 import { CURB_STEP, binHeight, curbCellKey, curbGround, curbSample, curbSegment, insertCurbCell } from '../curbs.mjs';
 import { embarcaderoCorrection } from './junctions.mjs';
-import { REPLACED_JUNCTIONS } from './street-detail.mjs';
+import { REPLACED_JUNCTIONS, MEDIAN_JOG_DETAIL } from './street-detail.mjs';
 
 /** makeCurbs: strips stop this far short of each edge end. */
 const END_M = 8;
 
 /** The corrected junction patches as world polygons [[x, z], ...], with their bounds. */
-export function junctionPatches(records = Object.values(REPLACED_JUNCTIONS)) {
+export function junctionPatches(records = [...Object.values(REPLACED_JUNCTIONS), ...Object.values(MEDIAN_JOG_DETAIL.junctions)]) {
   return records.map((j) => {
     const ring = [];
     for (let i = 0; i < j.ring.length; i += 2) ring.push([j.x + j.ring[i], j.z + j.ring[i + 1]]);

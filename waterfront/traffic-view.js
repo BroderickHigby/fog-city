@@ -43,6 +43,7 @@ export async function createTrafficView(scene, traffic) {
       if (!paint.has(o.material)) {
         const m = o.material.clone();
         m.color.set(palette[i % palette.length]);
+        v.paint = palette[i % palette.length];
         m.roughness = 0.31;
         paint.set(o.material, m);
       }
@@ -67,7 +68,7 @@ export async function createTrafficView(scene, traffic) {
         { root, lamps, wheels } = car,
         c = v.state;
       const distance = Math.hypot(player.x - c.x, player.z - c.z);
-      root.visible = distance < 310;
+      root.visible = distance < 310 && !v.taken;
       if (!root.visible) return;
       if (car.shown) {
         const tier = fleetTier(distance, car.tier);

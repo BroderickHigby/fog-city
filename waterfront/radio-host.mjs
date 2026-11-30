@@ -1,78 +1,150 @@
-// Bay FM plays the songs on one continuous media clock. Short host breaks have
-// their own gain so that talking, skipping or muting never seeks the song.
+// Bay FM plays the songs on one continuous media clock. The host is the city guide: one
+// true fact about the place the cab is driving through (bay-fm/city-guide.mjs decides
+// which). A line has its own gain so that talking, skipping or muting never seeks the song.
+// A line with no recording for the chosen host is read by the browser's own voice (speak); with
+// no such voice it is shown as a caption for its spoken length.
+import { estimateSeconds } from './bay-fm/city-guide.mjs';
+import { OPEN_BUDGET } from './voice-budget.mjs';
+
 const musicVolume = .55;
 const duckedVolume = .16;
 const musicLeadInSeconds = .65;
 const lastBarsSeconds = 3;
+const voiceVolume = .63;
+const fadeSeconds = .6;
+// Voice budget groups (voice-budget.mjs): a place fact, or general station chatter.
+export const budgetGroup = kind => (kind === 'place' ? 'place' : 'station');
 
-export function createRadioHost(context, bus, musicGain, player, clips, landmarks, canSpeak) {
+// clipUrl(hostId, lineId) returns the recording's URL or null; onLine(line or null) shows or
+// clears the caption. speak(hostId, text, {onEnd(ok)}) reads a line with a built-in voice and
+// returns {cancel(), voiceName}, or null when there is none. budget (voice-budget.mjs) is asked
+// before every line. musicOn() is false while Bay FM's music is off: the host still talks then.
+export function createRadioHost(context, bus, musicGain, player, guide, canSpeak,
+  { clipUrl = () => null, onLine = () => {}, host: firstHost = 'a', speak = () => null,
+    budget = OPEN_BUDGET, musicOn = () => true } = {}) {
   const voiceGain = context.createGain();
-  voiceGain.gain.value = .63;
+  voiceGain.gain.value = voiceVolume;
   voiceGain.connect(bus);
   const buffers = new Map();
-  const heard = new Set();
-  const station = Object.keys(clips).filter(id => clips[id].kind === 'station');
-  let stationIndex = 0;
-  // Continue the station's rotation across page reloads and short rides.
-  try {
-    const saved = Number(globalThis.localStorage.getItem('bayFmHostCursor')) || 0;
-    stationIndex = Math.max(0,saved) % Math.max(1,station.length);
-  } catch { /* Private browsing can disable storage. */ }
-  let nextStation = context.currentTime + 6;
-  let nextLandmark = 0;
+  let host = firstHost;
   let nextCheck = 0;
   let generation = 0;
   let loading = null;
-  let voice = null;
-  let position;
+  let voice = null;        // the buffer source on air
+  let captionUntil = 0;    // a line with no recording is on air until this time at the latest
+  let live = null;         // the built-in voice on air
+  let lastSource = null;   // 'recording', 'built-in' or 'caption'
+  let lastVoiceName = null;
   let lastBreak = null;
+  let lastKind = null;
+  let lastVoiced = false;
   let spokenCount = 0;
 
   function volume(value, seconds) {
     musicGain.gain.setTargetAtTime(value, context.currentTime, seconds);
   }
-  function cancel() {
+  const onAir = () => Boolean(voice) || context.currentTime < captionUntil;
+  /** Stop the line. `fade` lowers a recording over about half a second instead of cutting it. */
+  function cancel(fade = false) {
     generation++;
     loading = null;
+    const wasOnAir = onAir();
     if (voice) {
-      voice.onended = null;
-      voice.stop();
-      voice.disconnect();
+      const source = voice;
       voice = null;
+      source.onended = null;
+      if (fade && voiceGain.gain.setTargetAtTime) {
+        const t = context.currentTime;
+        voiceGain.gain.cancelScheduledValues?.(t);
+        voiceGain.gain.setTargetAtTime(0, t, fadeSeconds / 4);
+        source.stop(t + fadeSeconds);
+        voiceGain.gain.setValueAtTime?.(voiceVolume, t + fadeSeconds + .05);
+        source.onended = () => source.disconnect();
+      } else {
+        source.stop();
+        source.disconnect();
+      }
     }
-    volume(musicVolume, .12);
+    // The built-in voice cannot fade: it stops.
+    if (live) { live.handle.cancel(); live = null; }
+    captionUntil = 0;
+    if (wasOnAir) { guide.stopped(context.currentTime); onLine(null); }
+    volume(musicVolume, fade ? fadeSeconds / 3 : .12);
   }
   function eligible(length = 0) {
-    return canSpeak() && !player.paused && !player.ended && context.state === 'running'
-      && player.currentTime >= musicLeadInSeconds
-      && Number.isFinite(player.duration) && player.duration - player.currentTime > length + lastBarsSeconds;
+    if (!canSpeak() || context.state !== 'running') return false;
+    // Bay FM's music is off: the host talks with no song to fit around.
+    if (!musicOn()) return true;
+    if (player.paused || player.ended) return false;
+    // A song that is still loading has no length yet: the line may start.
+    if (!Number.isFinite(player.duration)) return true;
+    return player.currentTime >= musicLeadInSeconds && player.duration - player.currentTime > length + lastBarsSeconds;
   }
-  function closestLandmark() {
-    let best = null, nearest = Infinity;
-    for (const {id, x, z, radius = 115} of landmarks) {
-      if (!clips[id] || heard.has(id)) continue;
-      const distance = Math.hypot(position.x-x, position.z-z);
-      if (distance > radius || distance >= nearest) continue;
-      best = id;
-      nearest = distance;
-    }
-    return best;
-  }
-  async function load(id) {
-    if (buffers.has(id)) return buffers.get(id);
-    const response = await fetch(clips[id].url);
-    if (!response.ok) throw Error('Unavailable Bay FM break');
+  async function load(url) {
+    if (buffers.has(url)) return buffers.get(url);
+    const response = await fetch(url);
+    if (!response.ok) throw Error('Unavailable Bay FM line');
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
-    buffers.set(id, buffer);
+    buffers.set(url, buffer);
     return buffer;
   }
-  async function talk(id, stationBreak) {
+  function announce(kind, line, seconds, source, voiceName = null) {
+    budget.spoke(budgetGroup(kind));
+    guide.began(kind, line, context.currentTime, seconds);
+    lastBreak = line.id;
+    lastKind = kind;
+    lastSource = source;
+    lastVoiced = source !== 'caption';
+    lastVoiceName = voiceName;
+    spokenCount++;
+    onLine({ id: line.id, kind, place: line.place ?? null, text: line.text, seconds, voiced: lastVoiced, source, host });
+  }
+  // The built-in voice reports its own end. `ok` is false when it never spoke: the rest of the
+  // line then runs as a caption.
+  function builtIn(kind, line, seconds) {
+    const session = {};
+    session.handle = speak(host, line.text, { onEnd: ok => {
+      if (live !== session) return;
+      live = null;
+      volume(musicVolume, .22);
+      if (ok) {
+        captionUntil = 0;
+        guide.stopped(context.currentTime);
+        onLine(null);
+      } else {
+        lastVoiced = false;
+        lastSource = 'caption';
+        captionUntil = Math.min(captionUntil, context.currentTime + seconds);
+      }
+    } });
+    if (!session.handle) return false;
+    live = session;
+    // The longest a slow voice may take; the real end comes from the voice.
+    const limit = seconds * 2 + 3;
+    captionUntil = context.currentTime + limit;
+    volume(duckedVolume, .035);
+    announce(kind, line, limit, 'built-in', session.handle.voiceName ?? null);
+    return true;
+  }
+  async function talk(kind, line, state) {
     const ticket = ++generation;
-    loading = id;
+    const url = clipUrl(host, line.id);
+    if (!url) {
+      // No recording for this host yet: the browser's own voice reads the line, or the line
+      // runs as a caption.
+      const seconds = estimateSeconds(line.text);
+      if (!eligible(seconds) || !budget.may(budgetGroup(kind)) || builtIn(kind, line, seconds)) return;
+      captionUntil = context.currentTime + seconds;
+      announce(kind, line, seconds, 'caption');
+      return;
+    }
+    loading = line.id;
     try {
-      const buffer = await load(id);
-      if (ticket !== generation || !eligible(buffer.duration)) return;
-      if (!stationBreak && closestLandmark() !== id) return;
+      const buffer = await load(url);
+      if (ticket !== generation || !eligible(buffer.duration) || !budget.may(budgetGroup(kind))) return;
+      // The cab may have left the place, or the player got out, while the clip decoded.
+      const again = guide.next({ ...state, ...position, now: context.currentTime });
+      if (!again || again.line.id !== line.id) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(voiceGain);
@@ -81,41 +153,45 @@ export function createRadioHost(context, bus, musicGain, player, clips, landmark
         source.disconnect();
         if (source !== voice) return;
         voice = null;
+        onLine(null);
         volume(musicVolume, .22);
       };
       volume(duckedVolume, .035);
       source.start(context.currentTime + .09);
-      lastBreak = id;
-      spokenCount++;
-      if (stationBreak) {
-        stationIndex = (stationIndex + 1) % station.length;
-        try { globalThis.localStorage.setItem('bayFmHostCursor',String(stationIndex)); } catch { /* optional */ }
-      }
-      else heard.add(id);
-      // Make room for the next sight whilst leaving stretches of uninterrupted music.
-      nextLandmark = context.currentTime + buffer.duration + (stationBreak ? 3 : 6);
-      nextStation = context.currentTime + buffer.duration + 44;
+      announce(kind, line, buffer.duration, 'recording');
     } catch {
       if (ticket === generation) {
         cancel();
-        nextCheck = context.currentTime + 10;
+        guide.retryAfter(context.currentTime, 10);
       }
     } finally {
       if (ticket === generation) loading = null;
     }
   }
-  function update(car) {
-    position = car;
+  let position = { x: 0, z: 0, driving: false, weather: undefined };
+  // state: {x, z, driving, weather}. `driving` is false while the player walks.
+  function update(state) {
+    position = { x: state.x, z: state.z, driving: state.driving !== false, weather: state.weather };
     const now = context.currentTime;
-    if (voice || loading || now < nextCheck) return;
+    if (captionUntil && now >= captionUntil) {
+      captionUntil = 0;
+      if (live) { live.handle.cancel(); live = null; volume(musicVolume, .22); }
+      guide.stopped(now);
+      onLine(null);
+    }
+    if (voice || loading || now < captionUntil || now < nextCheck) return;
     nextCheck = now + .3;
     if (!eligible()) return;
-    const artwork = now >= nextLandmark ? closestLandmark() : null;
-    if (artwork) void talk(artwork, false);
-    else if (station.length && now >= nextStation) void talk(station[stationIndex], true);
+    const due = guide.next({ ...position, now });
+    if (due && budget.may(budgetGroup(due.kind))) void talk(due.kind, due.line, position);
+  }
+  function setHost(id) {
+    if (id === host) return;
+    cancel();
+    host = id;
   }
   function status() {
-    return {speaking: voice ? lastBreak : null, spokenCount, lastBreak};
+    return { speaking: onAir() ? lastBreak : null, spokenCount, lastBreak, lastKind, lastVoiced, lastSource, lastVoiceName, host, ...guide.status() };
   }
-  return {update, cancel, status};
+  return { update, cancel, status, setHost };
 }

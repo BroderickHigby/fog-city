@@ -10,6 +10,8 @@ export { site as hillstoneParcel };
 export { hillstoneShop } from './site.mjs';
 import { walls, roundShades, squareShades } from './site.mjs';
 import { addCourts } from './terrace.js';
+import { addEmbarcaderoRoom, diningFinish } from './embarcadero.js';
+import { applyDiningLight, diningLightField } from './dining-light.js';
 const floor = site.baseY - 0.09;
 const ring = walls;
 const [left, right] = ring.slice(6, 8);
@@ -27,7 +29,7 @@ const map = (u, y, v) => [
   left[1] + u * uz + v * ux,
 ];
 
-function letterSign() {
+function diningSign() {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 128;
@@ -35,11 +37,17 @@ function letterSign() {
   ctx.fillStyle = '#ffd4ae';
   ctx.shadowColor = '#ff3019';
   ctx.shadowBlur = 13;
-  ctx.font = '400 99px Helvetica Neue, Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const letters = [...'HILLSTONE'];
-  letters.forEach((s, i) => ctx.fillText(s, 116 + i * 99, 66));
+  // A small plate-and-steam pictogram occupies the existing louver sign slot.
+  ctx.strokeStyle = '#ffd7b6';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(410,81); ctx.bezierCurveTo(437,120,590,120,616,81);
+  ctx.moveTo(406,81); ctx.lineTo(620,81);
+  for (const x of [472,511,550]) {
+    ctx.moveTo(x,66); ctx.bezierCurveTo(x-13,50,x+14,40,x+3,23);
+  }
+  ctx.stroke();
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 8;
@@ -78,7 +86,9 @@ export function addHillstone(parent) {
   const masonry = new Builder(),
     solid = new Builder(),
     glazing = new Builder(),
-    warm = new Builder();
+    warm = new Builder(),
+    metal = new Builder(), wood = new Builder(), shades = new Builder();
+  const lamps = [];
   const group = new T.Group();
   group.name = 'Hillstone · 1800 Montgomery';
   function box(batch, u, y, v, w, h, d, color) {
@@ -108,6 +118,10 @@ export function addHillstone(parent) {
         P(t0, y1, off),
         color,
       );
+    }
+    if (i === ring.length - 1) {
+      addEmbarcaderoRoom({ a, b, floor, masonry, metal, wood, solid, glazing, shades, lamps });
+      continue;
     }
     if (i < 4) {
       panel(masonry, 0, 1, -0.72, roofHeight, 0, darkBrick);
@@ -219,7 +233,12 @@ export function addHillstone(parent) {
     depthWrite: false,
   });
   const [brickColor, brickNormal] = masonryTextures();
+  const shadeMaterial = new T.MeshStandardMaterial({
+    name: 'restaurant:shaded dining lamps', vertexColors:true, roughness:.79,
+    emissive:0xffba72, emissiveIntensity:0,
+  });
   const materials = [
+    [metal, diningFinish('metal')], [wood, diningFinish('wood')], [shades, shadeMaterial],
     [
       masonry,
       new T.MeshStandardMaterial({
@@ -242,27 +261,35 @@ export function addHillstone(parent) {
     [glazing, glassMaterial],
     [warm, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })],
   ];
+  const streetA = ring.at(-1), streetB = ring[0];
+  const streetLength = Math.hypot(streetA[0]-streetB[0],streetA[1]-streetB[1]);
+  const lightField = diningLightField(streetLength, lamps);
   for (const [batch, mat] of materials) {
     if (!batch.triangles) {
       mat.dispose();
       continue;
     }
     const geo = batch.geometry();
-    if (batch === masonry) masonryUVs(geo);
+    if (batch === masonry || batch === metal || batch === wood) masonryUVs(geo);
+    if (batch === masonry || batch === wood || batch === metal || batch === solid)
+      applyDiningLight(geo,mat,lightField,streetA,streetB,floor,batch===masonry);
     const mesh = new T.Mesh(geo, mat);
     mesh.castShadow = batch === masonry || batch === solid;
+    if (batch === shades)
+      mesh.onBeforeRender = () => { shadeMaterial.emissiveIntensity = .20 + 1.12*fcUniforms.fcNight.value; };
     mesh.receiveShadow = true;
     group.add(mesh);
   }
-  group.add(letterSign());
+  group.add(diningSign());
   parent.add(group);
   return {
     dispose() {
       group.removeFromParent();
+      lightField.dispose();
       for (const part of group.children) {
         part.geometry.dispose();
-        part.material.map?.dispose();
-        part.material.normalMap?.dispose();
+        for (const map of new Set([part.material.map, part.material.normalMap, part.material.roughnessMap,
+          part.material.metalnessMap, part.material.aoMap])) map?.dispose();
         part.material.dispose();
       }
     },

@@ -30,7 +30,7 @@ test('the imported block over Pier 26 is removed, the mid-bay anchorage stays, a
  for(const i of anch.geometry.index.array) assert.ok(-p.getZ(i)>-850&&-p.getZ(i)<-650);
  assert.ok(Math.hypot(info.w1[0]-543,info.w1[2]-708)>105);
  const newMesh=m.getObjectByName('Bay Bridge approaches, tunnel and east crossing');
- assert.ok(info.triangles>1000&&info.triangles<25000);
+ assert.ok(info.triangles>1000&&info.triangles<75000); // the stiffening truss and floor system add about 45k
  assert.ok(Array.from(newMesh.geometry.attributes.position.array).every(Number.isFinite));
  const hit=(pos,k,y)=>new T.Raycaster(new T.Vector3(pos[0],y+2,pos[2]),new T.Vector3(0,-1,0),0,4).intersectObjects(k,true).length>0;
  for(const [station,y] of [[-2204,46],[-2202,46],[716,60],[718,60],[831,60],[833,60],[1016,60],[1018,60]]){

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 
 async function rejectLinks(file) {
   if (await fs.realpath(file) !== file) throw Error('Linked release input: ' + file);
@@ -9,7 +10,58 @@ async function rejectLinks(file) {
   }
 }
 
-export async function copyReleaseAssets(root, source, target) {
+// Keep the original vertex and texture bytes. A GLB may have one embedded buffer
+// and fetch a second buffer relative to the model URL, including on a nested site.
+async function writeFerryModel(input, dest, limit) {
+  const glb = await fs.readFile(input);
+  const jsonEnd = 20 + glb.readUInt32LE(12);
+  const json = JSON.parse(glb.toString('utf8', 20, jsonEnd));
+  const bin = glb.subarray(jsonEnd + 8);
+  if (glb.toString('ascii', 0, 4) !== 'glTF' || glb.readUInt32LE(4) !== 2 ||
+      glb.toString('ascii', jsonEnd + 4, jsonEnd + 7) !== 'BIN' ||
+      json.buffers.length !== 1 || json.buffers[0].uri ||
+      json.extensionsUsed?.some(ext => ext !== 'EXT_texture_webp')) {
+    throw Error('Unexpected Ferry Building buffer layout');
+  }
+
+  // Pick an aligned boundary between whole buffer views. Overlapping views
+  // (for example interleaved accessors) must stay in the same buffer.
+  const views = [...json.bufferViews].sort((a,b) => (a.byteOffset ?? 0) - (b.byteOffset ?? 0));
+  let end = 0, split = 0;
+  for (const view of views) {
+    const offset = view.byteOffset ?? 0;
+    if (offset >= end && offset % 4 === 0 && bin.length - offset <= limit &&
+        Math.abs(offset - bin.length / 2) < Math.abs(split - bin.length / 2)) split = offset;
+    end = Math.max(end, offset + view.byteLength);
+  }
+  if (!split || end > bin.length) throw Error('No usable Ferry Building buffer boundary');
+  const tail = bin.subarray(split, json.buffers[0].byteLength);
+  const hash = createHash('sha256').update(tail).digest('hex').slice(0, 16);
+  const name = 'ferry-building-' + hash + '.bin';
+  json.buffers[0].byteLength = split;
+  json.buffers.push({byteLength: tail.length, uri: name});
+  for (const view of views) {
+    if (view.byteOffset >= split) {
+      view.byteOffset -= split;
+      view.buffer = 1;
+    }
+  }
+  const text = Buffer.from(JSON.stringify(json));
+  const padded = Math.ceil(text.length / 4) * 4;
+  const first = Buffer.alloc(28 + padded + split, 0x20);
+  if (first.length > limit || tail.length > limit) throw Error('Ferry Building parts exceed the host limit');
+  glb.copy(first, 0, 0, 20);
+  first.writeUInt32LE(first.length, 8);
+  first.writeUInt32LE(padded, 12);
+  text.copy(first, 20);
+  first.writeUInt32LE(split, 20 + padded);
+  glb.copy(first, 24 + padded, jsonEnd + 4, jsonEnd + 8);
+  bin.copy(first, 28 + padded, 0, split);
+  await fs.writeFile(path.join(path.dirname(dest), name), tail, {flag:'wx'});
+  await fs.writeFile(dest, first, {flag:'wx'});
+}
+
+export async function copyReleaseAssets(root, source, target, maxFileBytes = Infinity) {
   // Check build inputs as well as copied files before a loader can resolve an external link.
   const repo = path.resolve(root, '..');
   for (const dir of ['waterfront', 'src', 'assets', 'content', 'pipeline']) await rejectLinks(path.join(repo, dir));
@@ -27,6 +79,10 @@ export async function copyReleaseAssets(root, source, target) {
       throw Error('Linked or invalid release input: ' + file);
     const dest = path.join(target, file);
     await fs.mkdir(path.dirname(dest), {recursive: true});
-    await fs.copyFile(input, dest, fs.constants.COPYFILE_EXCL);
+    if (file === 'models/ferry-building.glb' && (await fs.stat(input)).size > maxFileBytes) {
+      await writeFerryModel(input, dest, maxFileBytes);
+    } else {
+      await fs.copyFile(input, dest, fs.constants.COPYFILE_EXCL);
+    }
   }
 }

@@ -16,7 +16,7 @@ export function parkedTint(v, colors) {
 /**
  * Near each anchor (a start pose { x, z, heading, reach? = 160 m }) turn the nearest legal parked
  * cars into one of each sports family, preferring slots ahead of the start. Anchor i paints them
- * with tint i.
+ * with tint i. The second car of each pair is `occupied`: a driver sits in it.
  */
 export function placeShowCars(cars, anchors, sports) {
   const placed = [];
@@ -33,7 +33,8 @@ export function placeShowCars(cars, anchors, sports) {
     sports.forEach((model, i) => {
       const v = free[i]?.v;
       if (!v) return;
-      Object.assign(v, { model, mass: model.mass, tint: a, show: true });
+      // The nearer show car is empty; the next one has its driver in it (waterfront/driver-takeover).
+      Object.assign(v, { model, mass: model.mass, tint: a, show: true, occupied: i % 2 === 1 });
       placed.push(v);
     });
   });
@@ -63,5 +64,5 @@ export function sportsNear(cars, at, reach = 2.5, usable = () => true) {
 
 /** A parked record for a sports car that starts with the player in it (?cab=<id>). */
 export function rideRecord(model, state) {
-  return { id: 'parked:ride:' + model.id, model, mass: model.mass, home: state, state, seed: 0, tint: 0, awake: false, taken: true };
+  return { id: 'parked:ride:' + model.id, model, mass: model.mass, home: state, state, seed: 0, tint: 0, awake: false, taken: true, occupied: false };
 }

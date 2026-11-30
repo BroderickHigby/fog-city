@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { approachFrames, approachTraces } from './approach.mjs';
 
-const concrete=[.46,.45,.42], fascia=[.39,.395,.385], bottom=[.21,.23,.235];
+const concrete=[.46,.45,.42], fascia=[.39,.395,.385], bottom=[.40,.395,.37], rib=[.43,.425,.40];
 const steel=[.31,.34,.36], asphalt=[.095,.10,.105], white=[.70,.72,.70], yellow=[.75,.54,.18];
 const at=(f,offset,dy=0)=>[f.p[0]+f.rx*offset,f.p[1]+dy,f.p[2]+f.rz*offset];
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
@@ -17,6 +17,9 @@ function roadway(b,f,g,depth,direction) {
   const top=(frame,side,dy=0)=>at(frame,side*frame.half,dy);
   b.quad(top(f,-1),top(f,1),top(g,1),top(g,-1),asphalt);
   b.quad(top(f,-1,-depth),top(g,-1,-depth),top(g,1,-depth),top(f,1,-depth),bottom);
+  // Box-girder soffit: three webs under the deck slab, so the underside reads as concrete
+  // structure in light and shade instead of one flat dark plane.
+  for(const k of [-.64,0,.64])b.beam(at(f,k*f.half,-depth-.9),at(g,k*g.half,-depth-.9),.5,.9,rib);
   for(const s of [-1,1]){
     const curb=(frame,w,h)=>at(frame,s*(frame.half-w),h);
     const a=curb(f,0,-depth),c=curb(g,0,-depth),d=curb(g,0,.88),e=curb(f,0,.88);
@@ -66,12 +69,14 @@ export function buildBayApproach(b,seam,tangent,anchorage) {
     const frames=approachFrames(dir,seam,tangent),depth=dir==='east'?1.25:1.75;
     const slabs=slabFrames(frames);
     for(let i=1;i<slabs.length;i++)roadway(b,slabs[i-1],slabs[i],depth,dir);
+    // Cross diaphragms between the webs at every frame (about 16 m).
+    for(const f of frames)b.beam(at(f,-.66*f.half,-depth-.9),at(f,.66*f.half,-depth-.9),.38,.9,rib);
     for(const [z,...offsets] of bents[dir]){
       const f=frames.reduce((near,v)=>Math.abs(z-v.p[2])<Math.abs(z-near.p[2])?v:near);
       const y=f.p[1]-depth-1.15;
       for(const offset of offsets){
         const p=at(f,offset);
-        b.column(p[0],p[2],0,y+.15,1.36,1.6,8,concrete);
+        b.column(p[0],p[2],0,y+.15,1.36,1.6,12,concrete);
       }
       b.beam(at(f,Math.min(-6.8,...offsets),-depth-1.2),at(f,Math.max(6.8,...offsets),-depth-1.2),2.6,1.20,concrete);
     }
@@ -83,7 +88,12 @@ export function buildBayApproach(b,seam,tangent,anchorage) {
         for(const side of [-9.6,9.6]){
           b.beam(at(f,side,i%2?-8.3:-.9),at(g,side,i%2?-.9:-8.3),.68,.62,steel);
           b.beam(at(f,side,-8.6),at(g,side,-8.6),.72,.73,steel);
+          b.column(...[at(f,side,0)].map(p=>[p[0],p[2]])[0],f.p[1]-8.6,f.p[1]-.9,.3,.3,4,steel,false);
         }
+        // Floor beam at each panel point and X lateral bracing in the bottom chord plane.
+        b.beam(at(f,-9.6,-8.4),at(f,9.6,-8.4),.55,.8,steel);
+        b.beam(at(f,-9.4,-8.5),at(g,9.4,-8.5),.3,.3,steel);
+        b.beam(at(f,9.4,-8.5),at(g,-9.4,-8.5),.3,.3,steel);
       }
     }
   }

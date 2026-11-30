@@ -16,9 +16,11 @@
 // a pooled draw holds only what is in view, as the per-cell meshes' frustum culling did.
 
 import * as THREE from "three";
+import ferryStations from "../../assets/blender/data/north-passage-stations.json" with { type: "json" };
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
 import type { SharedMaterials } from "./materials.ts";
 import { InstancePool, poolView, type InstanceBlock, type PoolView } from "./instance-pool.ts";
+import type { PassCulled, PassViews } from "./pass-cull.ts";
 import { geometryFromMeshData } from "./props.ts";
 import { FurnitureCell, type SignalRecord, type StopSignRecord } from "./street-furniture.ts";
 import { addPalms, buildPalms, countPalms, foliagePlacements, foliageSpecies, palmModelVersion, palmTierKey, type TreePlacement, type RenderTreeRecord as TreeRecord } from "./street-trees.ts";
@@ -31,6 +33,31 @@ import type { TileCollider } from "../sim/world.ts";
 import { GrassLayer } from "./grass.ts";
 import type { TrafficSignalControls } from "../sim/traffic-signals.ts";
 import { supplementalSignals } from "./signal-placement.ts";
+
+// Measure along the surveyed street face from the south corner of the central pavilion.
+// Tenants reached through a modeled arcade do not need another shop at the curb.
+function onFerryMarketArcade(shop: StorefrontRecord & { buildingId?: string }): boolean {
+  if (shop.buildingId !== "201006.0000058") return false;
+  const dx = shop.x - 18.49, dz = shop.z - 26.95;
+  // Unit direction along the surveyed Embarcadero face (143.8 degrees).
+  const along = dx * 0.5906 + dz * 0.8070;
+  const across = dz * 0.5906 - dx * 0.8070;
+  const southMarket = along >= 0 && along <= 29.61;
+  if (southMarket && Math.abs(across) <= 0.75) return true;
+  // The reference corner lies at Ferry-local x = -22.52. Its north street wall
+  // comprises the arcade, the public passage and six bays of the same dining room.
+  const northStation = -22.52 - along;
+  if (Math.abs(across) <= 0.75 && Math.cos(shop.heading - 4.08) > 0.98 &&
+    northStation >= ferryStations.axes[0]! - 0.05 && northStation <= ferryStations.northEndAxes.at(-1)!) return true;
+  // The five west entrances project 9.1 m in front of the two street wings.
+  if (along >= -45.04 && along <= 0 && Math.abs(across - 9.1) <= .75 &&
+    Math.cos(shop.heading - 4.08) > .98) return true;
+
+  // The public passage is on the perpendicular 9.1 m side wall of the pavilion.
+  // A registration on the adjoining west face can be within a metre of the corner.
+  return Math.abs(along) <= 0.75 && across >= 0 && across <= 9.1 &&
+    Math.cos(shop.heading - 2.51) > 0.98;
+}
 
 const CELL_M = 200;
 const NEAR_M = 450;
@@ -114,6 +141,8 @@ export interface StreetDetailOptions {
     setPlacements(key: string, list: readonly TreePlacement[]): void;
     removePlacements(key: string): void;
   };
+  /** Per-pass culling (pass-cull.ts passCullFor(scene)): the pool is flushed at each screen render, per instance and per pass, instead of in update(). */
+  passCull?: { add(entry: PassCulled): void; remove(entry: PassCulled): void };
   /** Told about each cell's junction asphalt and paint, which people stand on (avatar-ground.ts). */
   surfaces?: {
     add(id: string, roots: readonly THREE.Object3D[]): void;
@@ -163,7 +192,10 @@ export class StreetDetailLayer {
     this.paint.polygonOffset = true;
     this.paint.polygonOffsetFactor = -2;
     this.paint.polygonOffsetUnits = -4;
+    opts.passCull?.add(this.passEntry);
   }
+
+  private readonly passEntry: PassCulled = { flush: (views: PassViews) => this.pool.flush(views) };
 
   private cellAt(x: number, z: number): Cell {
     const cx = Math.floor(x / CELL_M), cz = Math.floor(z / CELL_M);
@@ -300,7 +332,9 @@ export class StreetDetailLayer {
     await layer("storefronts", (doc) => {
       for (const r of (doc.storefronts as unknown[] | undefined) ?? []) {
         if (!isPlaced(r) || typeof (r as StorefrontRecord).heading !== "number" || this.opts.customShopIds?.has(r.id)) continue;
-        this.cellAt(r.x, r.z).shops.push({ ...r as StorefrontRecord, name: names[r.id]?.name });
+        const shop = r as StorefrontRecord;
+        if (onFerryMarketArcade(shop)) continue;
+        this.cellAt(shop.x, shop.z).shops.push({ ...shop, name: names[shop.id]?.name });
       }
     });
     await layer("grass", doc => this.grass.setData(doc));
@@ -363,7 +397,7 @@ export class StreetDetailLayer {
     }
     this.grass.update(x, z, Math.max(0, budgetMs - (performance.now() - start)));
     for (const cell of this.builtCells) cell.built?.furniture?.update(tick);
-    this.pool.flush(this.view);
+    if (!this.opts.passCull) this.pool.flush(this.view);
   }
 
   /** The loaded cells within `radius` of (x, z) that pass `keep`, nearest first. */
@@ -418,6 +452,7 @@ export class StreetDetailLayer {
   }
 
   dispose(): void {
+    this.opts.passCull?.remove(this.passEntry);
     this.resetFallen();
     for (const c of this.cells.values()) { this.drop(c); this.dropTrees(c); }
     this.pool.dispose();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
+import {copyFile, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -37,4 +37,50 @@ test('portable inventory contains SF data and the public generic avatar', async 
   assert(!files.includes('models/player.glb'));
   assert(files.every(file => !file.startsWith('tiles/') || file.startsWith('tiles/sf/')));
   assert(files.every(file => !file.includes('photo-library/')));
+});
+
+test('the standalone Ferry Building retains every mesh and image byte within host limits', async t => {
+  const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'waterfront-ferry-')));
+  t.after(() => rm(repo, {recursive:true, force:true}));
+  const root = path.join(repo, 'waterfront');
+  const pub = path.join(repo, 'public');
+  for (const folder of ['waterfront','src','assets','content','pipeline','public/models','public/textures',
+    'public/audio','public/tiles/sf','public/landmark-studies/building-fronts']) {
+    await mkdir(path.join(repo, folder), {recursive:true});
+  }
+  const model = 'models/ferry-building.glb';
+  const original = new URL('../public/' + model, import.meta.url);
+  await copyFile(original, path.join(pub, model));
+  await writeFile(path.join(root, 'public-assets.txt'), model + '\n');
+  const output = path.join(repo, 'portable');
+  const {BINARY_LIMITS} = await import('../scripts/build-web.ts');
+  await copyReleaseAssets(root, pub, output, BINARY_LIMITS.maxFileBytes);
+
+  function unpack(bytes) {
+    const jsonEnd = 20 + bytes.readUInt32LE(12);
+    return {doc: JSON.parse(bytes.toString('utf8', 20, jsonEnd)), bin: bytes.subarray(jsonEnd + 8)};
+  }
+  const source = unpack(await readFile(original));
+  const first = await readFile(path.join(output, model));
+  const packed = unpack(first);
+  assert(first.length <= BINARY_LIMITS.maxFileBytes);
+  const buffers = [packed.bin];
+  for (const part of packed.doc.buffers.slice(1)) {
+    assert.equal(path.basename(part.uri), part.uri);
+    const data = await readFile(path.join(output, 'models', part.uri));
+    assert.equal(data.length, part.byteLength);
+    assert(data.length <= BINARY_LIMITS.maxFileBytes);
+    buffers.push(data);
+  }
+  assert.deepEqual(source.doc.meshes, packed.doc.meshes);
+  assert.deepEqual(source.doc.images, packed.doc.images);
+  assert.equal(source.doc.bufferViews.length, packed.doc.bufferViews.length);
+  for (const [i, expected] of source.doc.bufferViews.entries()) {
+    const actual = packed.doc.bufferViews[i];
+    const from = expected.byteOffset ?? 0;
+    const to = actual.byteOffset ?? 0;
+    assert.equal(expected.byteLength, actual.byteLength);
+    assert.deepEqual(source.bin.subarray(from, from + expected.byteLength),
+      buffers[actual.buffer].subarray(to, to + actual.byteLength));
+  }
 });

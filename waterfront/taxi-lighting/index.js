@@ -175,7 +175,8 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
   body.add(glow.points);
 
   const setSign = sign ? styleRoofSign(sign) : () => {};
-  const decals = addFleetNumbers(model);
+  // The fleet number 417 belongs to the taxi only. A sports car model carries cab.extras.drive.
+  const decals = model.getObjectByName('cab')?.userData?.drive ? [] : addFleetNumbers(model);
   const level = { tail: lampWeather.tail, brake: 0, reverse: 0, sign: lampWeather.sign };
   let hired = 'auto',
     seated = false,

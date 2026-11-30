@@ -25,8 +25,12 @@ import { buildGrocery, signSlot, lotTreeRecords } from './grocery.js';
 import { buildMoscone } from './moscone.js';
 import { buildFitness } from './fitness.js';
 import { buildScottPier } from './scott-pier.js';
+import { pierOutline } from '../harbor-grade/scott-pier.mjs';
+import { deckAxis, useDeckMaps } from '../deck-surfaces/index.js';
 import { buildHarborOffice, HARBOR_OFFICE_ID } from './harbor-office.js';
 import { buildHarborAdditions } from './harbor-additions.js';
+import { SHORE_SITES, SHORE_REPLACES, SHORE_NIGHT, SHORE_NIGHT_BY_LAMPS } from './shore-sites.mjs';
+import { SHORE_BUILDERS, createShoreMaterials, setShoreNight } from './shore.js';
 import { PIER_SHEDS, STOREHOUSE_REPLACES, BUILDING_A, GROCERY, GROCERY_LOT, CLUBHOUSE, FIELDHOUSE } from './sites.mjs';
 import { parkCars } from './cars.js';
 import { streetGapFn } from './streets.mjs';
@@ -40,6 +44,8 @@ export const SITES = Object.freeze({
   moscone: { centre: [-3480, -735], radius: 170 },
   fitness: { centre: [-3700, -1220], radius: 320 },
   harbor: { centre: [-3900, -1300], radius: 650 },
+  // The yacht clubs, the East Beach buildings and the Marina Green restrooms (shore.js).
+  ...Object.fromEntries(Object.entries(SHORE_SITES).map(([id, s]) => [id, { centre: s.centre, radius: s.radius, far: s.far }])),
 });
 
 export const BUDGET = Object.freeze({
@@ -65,6 +71,7 @@ export const REPLACED_BUILDINGS = Object.freeze([
   ...GROCERY.replaces,
   ...CLUBHOUSE.replaces,
   ...FIELDHOUSE.replaces,
+  ...Object.keys(SHORE_REPLACES),
 ]);
 
 const WINDOW_GLOW = { dusk: 0.42, fog: 0.16, clear: 0 };
@@ -146,7 +153,9 @@ export function createMarinaLandmarks(scene, options = {}) {
   const group = new T.Group();
   group.name = 'waterfront-marina-landmarks';
   scene.add(group);
-  const materials = createMaterials();
+  const materials = { ...createMaterials(), ...createShoreMaterials() };
+  // The Scott Street pier deck: weathered timber boards laid across its run, mapped from world x/z.
+  useDeckMaps(materials.deck, 'timber', { worldAxis: deckAxis(pierOutline) });
   const sites = {};
   const report = {};
   const add = (id, build) => {
@@ -220,7 +229,10 @@ export function createMarinaLandmarks(scene, options = {}) {
   }));
   if (plan) addHarbor();
 
+  for (const site of Object.keys(SHORE_SITES)) add(site, (k, n) => ({ buildings: SHORE_BUILDERS[site](k, n, ground) }));
+
   const replacedBuildings = REPLACED_BUILDINGS.filter((id) => {
+    if (SHORE_REPLACES[id]) return wanted.has(SHORE_REPLACES[id]);
     if (id === HARBOR_OFFICE_ID) return wanted.has('harbor');
     if (AQUATIC_IDS.has(id)) return wanted.has('aquatic-park');
     if (id.startsWith('201006.0000431')) return wanted.has('grocery');
@@ -232,7 +244,7 @@ export function createMarinaLandmarks(scene, options = {}) {
   const replacedRecords = world ? world.tiles.flatMap((t) => (t.buildings ?? []).filter((b) => keep.has(b.id))) : [];
   if (typeof hideBuildings === 'function' && replacedBuildings.length) hideBuildings(replacedBuildings, replacedRecords);
 
-  let disposed = false, seenX = Infinity, seenZ = Infinity, glow = 0;
+  let disposed = false, seenX = Infinity, seenZ = Infinity, glow = 0, shoreNight = 0;
   // Parked cars: each vehicle model merged into a paint mesh and a parts mesh, instanced.
   const cars = { group: new T.Group(), count: 0, meshes: [], materials: [], error: null };
   cars.group.name = 'marina:grocery:cars';
@@ -286,9 +298,12 @@ export function createMarinaLandmarks(scene, options = {}) {
       seenX = car.x; seenZ = car.z;
       visible(car);
     },
-    setWeather(id) {
+    /** `id` is the lamps id (clear, dusk, fog); `weather`, when given, the full weather id (night, blue-hour ...). */
+    setWeather(id, weather) {
       glow = WINDOW_GLOW[id] ?? 0;
       materials.glass.emissiveIntensity = glow;
+      shoreNight = SHORE_NIGHT[weather] ?? SHORE_NIGHT_BY_LAMPS[id] ?? 0;
+      setShoreNight(materials, shoreNight);
     },
     info() {
       let draws = 0, triangles = 0;
@@ -303,6 +318,8 @@ export function createMarinaLandmarks(scene, options = {}) {
         draws,
         triangles: Math.round(triangles),
         glow,
+        shoreNight,
+        shoreLight: materials.lit.emissiveIntensity,
       };
     },
     dispose() {

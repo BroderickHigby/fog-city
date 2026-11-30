@@ -23,6 +23,12 @@ Five places beside the Marina drive, placed from public maps at their real heigh
 - **Marina Green fitness.** The square outdoor fitness court in the east triangle, with its bar
   rig, rings, dip bars, boxes, sit-up bench and blank feature wall, the parallel bars beside it,
   and the numbered par-course stations.
+- **Marina and Crissy Field shore** (`shore.js`). The St. Francis and Golden Gate yacht clubs,
+  the East Beach restrooms, the Crissy Field Center building, the Little Marina Green and Marina
+  Green restrooms and the East Beach picnic building, each on its DataSF footprint, with the
+  tiles' two false LiDAR "towers" removed. Sites `yacht-clubs`, `east-beach`, `green-restrooms`;
+  windows and lamps light at night through the `light_marina_shore_window` material
+  (`setWeather(lamps, weather)`).
 - **Harbor additions.** The Gashouse Cove sea wall and wave fence along the East Harbor's open
   side, the gangways the city's survey maps but `../harbor` does not draw, and a dock gate at the
   head of every gangway. Floats, finger piers, guide piles and boats stay with `../harbor`.

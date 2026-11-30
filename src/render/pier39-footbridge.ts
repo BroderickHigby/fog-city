@@ -1,6 +1,8 @@
 // Lightweight surveyed-span detail shared by the GLB replacement and JSON tile renderer.
 // The survey supplies the deck edges. Mapillary shows an open picket railing, rust-red
 // girders, paired concrete columns and transverse seats. See south-waterfront/README.md.
+// The railing's posts, top rail and mesh are painted steel blue (Wikimedia Commons, "Muni 1008
+// at The Embarcadero and Stockton (2), March 2026"; asset-pass pier39-garage SOURCES.md).
 import { ShapeUtils, Vector2 } from "three";
 import type { BuildingCollider } from "../sim/world.ts";
 import { PIER39_ACROSS, PIER39_BENTS, PIER39_BRIDGE_ID } from "../io/pier39-footbridge.ts";
@@ -11,7 +13,7 @@ type Face = (vertices: V3[], normal: V3, color: V3) => void;
 
 // Linear vertex colours, 0..255 like the other city tile geometry.
 const PAVING: V3 = [102, 88, 69], STEEL: V3 = [46, 21, 13], FLANGE: V3 = [59, 31, 22];
-const RAIL: V3 = [40, 33, 25], POSTS: V3 = [61, 51, 38], CONCRETE: V3 = [75, 70, 61];
+const RAIL: V3 = [16, 26, 44], POSTS: V3 = [10, 29, 67], CONCRETE: V3 = [75, 70, 61];
 const interpolate = (a: Point, b: Point, t: number): Point => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
 
 export function drawPier39Bridge(piece: BuildingCollider, face: Face): void {

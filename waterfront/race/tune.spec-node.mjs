@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { RACE_TUNES, HOT_TUNE, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE } from './tune.mjs';
+import { raceKeys, createRaceKeysState, raceStick } from './input.mjs';
+import { carLimits } from './car-step.mjs';
+import { keyboardSteering } from '../keyboard-steering.mjs';
+import { tireContactLimits } from '../landscape/driving-surface.mjs';
+import { restingSuspension } from '../suspension.mjs';
+import { makeCar } from '../../src/sim/car.ts';
+import { RACE_TURN_CAP, RACE_LATERAL_MARGIN } from '../../src/sim/race-driving.ts';
+
+const dt = 1 / 60;
+
+test('the race tunes: per-car order, inside the people-safety caps, no car over 54 m/s', () => {
+  const { taxi, longshore, riptide } = RACE_TUNES;
+  for (const t of [taxi, longshore, riptide, HOT_TUNE]) {
+    assert.ok(t.lateral * RACE_LATERAL_MARGIN <= RACE_TURN_CAP, 'path turn inside 22 m/s^2');
+    assert.ok(t.maxYaw <= 1.2 && t.maxSpeed <= 54);
+    assert.ok(t.brake >= 10 && t.trail >= .5 && t.trail < 1);
+  }
+  assert.equal(taxi.lateral, 17, 'the taxi keeps today\'s lateral limit');
+  assert.ok(taxi.power < longshore.power && longshore.power < riptide.power);
+  assert.ok(taxi.brake < longshore.brake && longshore.brake < riptide.brake);
+  assert.ok(taxi.lateral < longshore.lateral && longshore.lateral < riptide.lateral);
+  assert.ok(taxi.steer < riptide.steer && taxi.yaw < riptide.yaw);
+  assert.ok(HOT_TUNE.lateral > taxi.lateral && HOT_TUNE.steer > taxi.steer && HOT_TUNE.brake > taxi.brake);
+});
+
+test('the owner\'s switch: ?tune=today|race|hot, and the race tune in race states only by default', () => {
+  const p = (q) => new URLSearchParams(q);
+  assert.equal(tuneParam(p('tune=race')), 'race');
+  assert.equal(tuneParam(p('tune=hot')), 'hot');
+  assert.equal(tuneParam(p('tune=today')), 'today');
+  assert.equal(tuneParam(p('tune=fast')), null);
+  assert.equal(tuneParam(p('')), null);
+  assert.equal(activeTune(null, false, 'taxi'), null, 'outside a race the taxi drives as today');
+  assert.equal(activeTune(null, true, 'taxi'), RACE_TUNES.taxi);
+  assert.equal(activeTune(null, true, 'riptide-spider'), RACE_TUNES.riptide);
+  assert.equal(activeTune(null, true, 'longshore-roadster'), RACE_TUNES.longshore);
+  assert.equal(activeTune('today', true, 'taxi'), null, '?tune=today drives today\'s handling also in a race');
+  assert.equal(activeTune('race', false, 'taxi'), RACE_TUNES.taxi);
+  assert.equal(activeTune('hot', false, 'riptide-spider'), HOT_TUNE);
+  assert.equal(carClass('sedan'), 'taxi');
+  assert.ok(TUNE_START_METRE > 2200 && TUNE_START_METRE < 2577, 'on Beach St before the corner pair at 2,637 and 2,847');
+});
+
+test('the race key map: a 20/s brake ramp, reverse after 0.3 s at a standstill, Shift is gas and boost with no kickdown, Space drifts', () => {
+  let s = createRaceKeysState(), out;
+  const ticks = [];
+  for (let i = 1; i <= 10; i++) { ({ input: out, state: s } = raceKeys(s, { brake: true }, null, 20, dt)); ticks.push(out.brake); }
+  // (drive notes 2026-11-29, item 4: was 12/s, full on the fifth tick, 0.083 s)
+  assert.ok(ticks[1] < 1 && ticks[2] === 1, 'full brake on the third tick (0.05 s)');
+  assert.equal(out.throttle, 0);
+  s = createRaceKeysState();
+  for (let i = 0; i < 17; i++) ({ input: out, state: s } = raceKeys(s, { brake: true }, null, 0, dt));
+  assert.ok(out.brake > 0 && out.throttle === 0, 'still braking before 0.3 s');
+  for (let i = 0; i < 3; i++) ({ input: out, state: s } = raceKeys(s, { brake: true }, null, 0, dt));
+  assert.ok(out.throttle === -1 && out.brake === 0, 'then reverse');
+  s = createRaceKeysState();
+  for (let i = 0; i < 30; i++) ({ input: out, state: s } = raceKeys(s, { gas: true }, null, 10, dt));
+  assert.ok(out.throttle === 1 && out.kickdown === false);
+  // M3: Space is the drift button: it never brakes and never fires the old hand brake.
+  ({ input: out } = raceKeys(createRaceKeysState(), { handbrake: true, right: true }, null, 20, dt));
+  assert.ok(out.brake === 0 && out.handbrake === false && out.drift === true);
+  // Shift is gas and the boost button; gamepad RB drifts, LB and R3 boost.
+  ({ input: out } = raceKeys(createRaceKeysState(), { gas: true, boost: true }, null, 20, dt));
+  assert.ok(out.boost === true && out.drift === false && out.kickdown === false);
+  const padRb = { axes: [0], buttons: Object.assign([], { 5: { value: 1 } }) }, padLb = { axes: [0], buttons: Object.assign([], { 4: { pressed: true, value: 1 } }) };
+  assert.equal(raceKeys(createRaceKeysState(), {}, padRb, 20, dt).input.drift, true);
+  assert.equal(raceKeys(createRaceKeysState(), {}, padRb, 20, dt).input.brake, 0);
+  assert.equal(raceKeys(createRaceKeysState(), {}, padLb, 20, dt).input.boost, true);
+  // Gamepad: LT wins over RT; the stick has an inner deadzone and a 1.5 response.
+  const pad = { axes: [.5], buttons: Object.assign([], { 6: { value: .8 }, 7: { value: 1 } }) };
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, pad, 20, dt));
+  assert.ok(out.throttle === 0 && out.brake > .7);
+  assert.equal(raceStick(.08), 0);
+  assert.ok(Math.abs(raceStick(.5) - Math.pow(.4 / .85, 1.5)) < 1e-12 && raceStick(1) === 1 && raceStick(-1) === -1);
+  // Keyboard wind and unwind are quicker in a race.
+  const wind = (rates) => { let v = 0, n = 0; while (v < .999 && n < 100) { v = keyboardSteering(v, 1, 30, dt, rates); n++; } return n; };
+  assert.ok(wind(RACE_KEYS) < wind(undefined));
+});
+
+test('car-step: with no tune the limits are main.js\'s inline ones; with a tune the race field is set and kickdown is off', () => {
+  const car = { ...makeCar(0, 0, 0), speed: 20 }, susp = restingSuspension([0, 0, 0, 0]), wheels = ['pavement', 'pavement', 'pavement', 'pavement'];
+  // The block main.js ran inline before M2.
+  const inline = (manual, handbrake, kickdown, ride) => {
+    const l = tireContactLimits(car, susp, wheels, .3);
+    l.serviceBrake = !(manual && handbrake);
+    l.quickReverse = manual;
+    l.arcadeCab = l.quickReverse;
+    if (kickdown) l.kickdown = true;
+    if (ride) { if (!ride.family) l.kickdown = true; l.capacity = l.capacity.map(n => n * (ride.drive?.grip ?? 1)); }
+    return l;
+  };
+  for (const manual of [true, false]) for (const handbrake of [true, false]) for (const kickdown of [true, false]) for (const ride of [null, { family: false, drive: { grip: 1.18 } }, { family: true, drive: { grip: .9 } }])
+    assert.deepEqual(carLimits(car, susp, wheels, .3, { manual, handbrake, kickdown, ride }), inline(manual, handbrake, kickdown, ride));
+  const raced = carLimits(car, susp, wheels, .3, { manual: true, handbrake: true, kickdown: true, ride: { family: false, drive: { grip: 1.18 } }, tune: RACE_TUNES.riptide });
+  assert.equal(raced.race, RACE_TUNES.riptide);
+  assert.equal(raced.kickdown, false);
+  assert.equal(raced.serviceBrake, true, 'M3: the drift button is never the hand brake in a race');
+  // (drive notes 2026-11-29, item 4: a race car grips as in the dry in every weather; the wet film's 12% is not taken)
+  assert.deepEqual(raced.capacity, tireContactLimits(car, susp, wheels, 0).capacity, 'the tune sets the grip, not the sports car scale or the wet film');
+  assert.ok(raced.capacity[0] > tireContactLimits(car, susp, wheels, .3).capacity[0]);
+});

@@ -113,10 +113,27 @@ export function junctionLegs(id, roads) {
     legs.push({ edge: c.into, inbound: true, outbound: false, line: into, straight: tOf(j.node, into, c.from) });
     legs.push({ edge: c.out, inbound: false, outbound: true, line: out, straight: tOf(j.node, out, c.to) });
   }
-  const cross = edge(j.cross), first = cross.a === id ? cross.points[1] : cross.points.at(-2);
-  const u = unit(first[0] - j.node[0], first[1] - j.node[1]);
-  legs.push({ edge: j.cross, inbound: true, outbound: !cross.oneway || cross.a === id, line: { ox: 0, oz: 0, ux: r4(u[0]), uz: r4(u[1]), half: cross.widthM / 2, angle: bearing(u[0], u[1]) } });
+  // (one cross street at Washington St and Broadway; one or two at the median jogs, some one-way)
+  for (const crossId of [].concat(j.cross)) {
+    const cross = edge(crossId), first = cross.a === id ? cross.points[1] : cross.points.at(-2);
+    const u = unit(first[0] - j.node[0], first[1] - j.node[1]);
+    legs.push({ edge: crossId, inbound: !cross.oneway || cross.b === id, outbound: !cross.oneway || cross.a === id, line: { ox: 0, oz: 0, ux: r4(u[0]), uz: r4(u[1]), half: cross.widthM / 2, angle: bearing(u[0], u[1]) } });
+  }
   return { node: j.node, kind: 'arterial', legs };
+}
+
+/** pipeline crosswalk width (m) for the median jogs, where no photo was measured. */
+export const RULE_CROSSWALK_M = 3;
+/**
+ * Crosswalk and stop bar of a leg where no photo was measured (the five median jogs): the
+ * pipeline's rule, the crosswalk from where the kerb return (or the DataSF straight) ends, 3 m
+ * wide; at a signal a stop bar STOP_BAR_GAP_M before it on an approach.
+ */
+function rulePaint(leg, reach, signalled) {
+  const from = r2(reach), crosswalk = { style: 'continental', from, to: r2(from + RULE_CROSSWALK_M) };
+  const stop = leg.inbound && signalled
+    ? { at: r2(crosswalk.to + STOP_BAR_GAP_M), v0: r2(-leg.line.half + GUTTER_M), v1: r2(leg.outbound ? -0.15 : leg.line.half - GUTTER_M) } : null;
+  return { crosswalk, stop, end: stop ? stop.at + STOP_BAR_M : crosswalk.to };
 }
 
 /** Crosswalk band and stop bar of a leg, in its own t, from the photo measurement. */
@@ -138,19 +155,33 @@ function legPaint(id, node, leg) {
  * (junctions.mjs correctEmbarcaderoRoads); only the cross street's own first segment and the
  * widths are read from them.
  */
-export function junctionRecord(id, roads) {
+export function junctionRecord(id, roads, { signalled = false } = {}) {
   const { node, kind, legs: raw } = junctionLegs(id, roads);
-  // Clockwise on the map, by where each leg's paint lies around the node.
-  const legs = raw.map((l) => ({ ...l, paint: legPaint(id, node, l) }))
-    .map((l) => { const mid = pointOn(node, l.line, (l.paint.crosswalk.from + l.paint.crosswalk.to) / 2, 0); return { ...l, around: bearing(mid[0] - node[0], mid[1] - node[1]) }; })
-    .sort((p, q) => p.around - q.around);
-  const m = legs.length;
-  const joins = legs.map((l, k) => {
-    const next = legs[(k + 1) % m].line, gap = angleGap(l.line.angle, next.angle);
+  const aroundAt = (l, t) => { const mid = pointOn(node, l.line, t, 0); return { ...l, around: bearing(mid[0] - node[0], mid[1] - node[1]) }; };
+  const joinsOf = (list) => list.map((l, k) => {
+    const next = list[(k + 1) % list.length].line, gap = angleGap(l.line.angle, next.angle);
     if (gap < PARALLEL_DEG || gap > 360 - PARALLEL_DEG) return { kind: 'median' };
     if (Math.abs(gap - 180) < OPPOSITE_DEG) return { kind: 'kerb' };
     return corner(l.line, next, gap);
   });
+  let legs;
+  if (PHOTO[id]) {
+    // Clockwise on the map, by where each leg's paint lies around the node.
+    legs = raw.map((l) => ({ ...l, paint: legPaint(id, node, l) }))
+      .map((l) => aroundAt(l, (l.paint.crosswalk.from + l.paint.crosswalk.to) / 2))
+      .sort((p, q) => p.around - q.around);
+  } else {
+    // (no photo: clockwise by the leg 12 m out, then the rule's paint past each kerb return)
+    legs = raw.map((l) => aroundAt(l, Math.max(12, l.straight ?? 0))).sort((p, q) => p.around - q.around);
+    const first = joinsOf(legs), n = legs.length;
+    legs = legs.map((l, k) => {
+      const cw = first[k], acw = first[(k + n - 1) % n];
+      const reach = Math.max(cw.kind === 'corner' ? cw.ti + cw.tangent : 0, acw.kind === 'corner' ? acw.sj + acw.tangent : 0, l.straight ?? 0);
+      return { ...l, paint: rulePaint(l, reach, signalled) };
+    });
+  }
+  const m = legs.length;
+  const joins = joinsOf(legs);
   const mouths = legs.map((l, k) => {
     const cw = joins[k], acw = joins[(k + m - 1) % m];
     return Math.max(l.paint.end, cw.kind === 'corner' ? cw.ti + cw.tangent : 0, acw.kind === 'corner' ? acw.sj + acw.tangent : 0);

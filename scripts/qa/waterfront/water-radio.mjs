@@ -9,6 +9,8 @@ await mkdir(output);
 const browser=await chromium.launch({channel:'chrome'});
 try {
   const page=await browser.newPage({viewport:{width:960,height:600}});
+  // Bay FM is off by default and remembers the player's choice: this check needs it on.
+  await page.addInitScript(()=>{try{localStorage.setItem('bayFmOn','1');}catch{}});
   const errors=[], results=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('response',r=>{if(r.status()>=400 && r.url().startsWith(origin))errors.push(r.status()+' '+r.url());});

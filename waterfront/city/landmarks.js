@@ -1,6 +1,7 @@
 // Which landmarks the waterfront drive places, in load order. content/landmarks.json is the
-// game's placement list (real positions and headings); this picks the ones seen from the
-// Ferry Building to Crissy Field route, plus the skyline pieces seen from far away.
+// game's placement list (real positions and headings). Every entry is placed, nearest the
+// spawn first: fly mode and the city-wide drive reach the whole city, so a corridor filter
+// would drop the park and western landmarks (the de Young, the Academy) from the scene.
 import { parseLandmarks } from '../../src/render/landmarks.ts';
 import { toLocal } from '../../src/geo/project.ts';
 
@@ -12,9 +13,9 @@ export const ROUTE_HINT = Object.freeze([
   [100, 169], [-70, -49], [-268, -323], [-573, -755], [-1293, -1380], [-1858, -1109],
   [-3350, -905], [-3882, -1215], [-4576, -1097], [-5600, -1100],
 ]);
-/** Tall enough to read on the skyline from the whole route. */
+/** Tall enough to read on the skyline from the whole route (kept for callers; no longer a filter). */
 export const SKYLINE_LANDMARKS = new Set(['golden-gate-bridge', 'bay-bridge-west', 'sutro-tower', '415-mission', '600-montgomery']);
-/** Landmarks this close to the route are placed. */
+/** The old route corridor width (kept for callers; splitLandmarks no longer filters by it). */
 export const ROUTE_LANDMARK_M = 2600;
 /** Landmarks this close to the spawn load before the city reports ready. */
 export const SPAWN_LANDMARK_M = 700;
@@ -31,7 +32,7 @@ export function routeDistance(x, z, route = ROUTE_HINT) {
   return best;
 }
 
-/** { spawn, rest }: landmarks.json entries near the spawn, then the others, nearest first. */
+/** { spawn, rest }: every landmarks.json entry, those near the spawn first, then the others, nearest first. */
 export function splitLandmarks(doc, spawn) {
   const picked = parseLandmarks(doc).entries.map((entry) => {
     const { x, z } = toLocal(entry.lat, entry.lon);
@@ -43,8 +44,7 @@ export function splitLandmarks(doc, spawn) {
       replacesBuildingIds:[...entry.replacesBuildingIds, '201006.0169595', '201006.0008407', '201006.0019437',
         '201006.0157915', '201006.0165372', '201006.0166878', '201006.0168654'] };
     return { entry, x, z, d: Math.hypot(x - spawn.x, z - spawn.z) };
-  }).filter((l) => l.entry.id === 'conservatory-of-flowers' || SKYLINE_LANDMARKS.has(l.entry.id) || routeDistance(l.x, l.z) <= ROUTE_LANDMARK_M)
-    .sort((a, b) => a.d - b.d || a.entry.id.localeCompare(b.entry.id));
+  }).sort((a, b) => a.d - b.d || a.entry.id.localeCompare(b.entry.id));
   return {
     spawn: picked.filter((l) => l.d <= SPAWN_LANDMARK_M),
     rest: picked.filter((l) => l.d > SPAWN_LANDMARK_M),

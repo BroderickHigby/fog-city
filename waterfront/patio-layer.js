@@ -12,6 +12,8 @@ import {terraceTables,hillstoneShop} from './businesses/hillstone/site.mjs';
 // main.js: const patio = createPatioLayer(scene, {roads, streetJson, sidewalk, assetRoot, shadows});
 //          patio.update(camera.position) once a frame. ?patio=0 turns it off.
 import * as T from 'three';
+import { knockMass } from './knockables/knocks.mjs';
+import { knockedMatrix } from './knockables/pose.js';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { CURB_HEIGHT } from './curbs.mjs';
 import { planPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
@@ -32,7 +34,7 @@ async function modelParts(loader, url) {
   return parts;
 }
 
-export function createPatioLayer(scene, { roads, streetJson, sidewalk, assetRoot = '', shadows = true } = {}) {
+export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked = null, assetRoot = '', shadows = true, knocks = null } = {}) {
   const group = new T.Group();
   group.name = 'patio';
   scene.add(group);
@@ -86,6 +88,21 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, assetRoot
     for (const m of lamps) m.emissiveIntensity = lampOn ? LAMP_NIGHT : Math.min(m.userData.patioLamp, LAMP_DAY);
   }
 
+  // A neighbour's facade can stand proud of the shop's own wall: a set there would sit inside it.
+  // Small circles along the patio's centre line (about depth / 2 out from the shop's own facade, so
+  // the shop's own collider does not count) must hit no building.
+  let walled = 0;
+  function inWall(p) {
+    if (!blocked) return false;
+    const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), r = 0.15;
+    const n = Math.max(1, Math.ceil((p.width - 2 * r) / 0.4));
+    for (let i = 0; i <= n; i++) {
+      const a = -p.width / 2 + r + ((p.width - 2 * r) * i) / n;
+      if (blocked(p.x + tx * a, p.z + tz * a, r)) return true;
+    }
+    return false;
+  }
+
   // Sidewalk probe: every probe on stone, within 0.35 m of the centre's stone top.
   function level(p) {
     if (p.floorY !== undefined) return p.floorY;
@@ -97,10 +114,24 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, assetRoot
     // short of the wall, so the patio row may be off the strip; the kerb-side row must be on stone.
     const ys = p.probes.map((q) => sidewalk(q.x, q.z)), kerb = ys.slice(3);
     if (kerb.some((y) => y == null)) return false;
+    if (inWall(p)) { walled++; return false; }
     const y = kerb[1];
     return ys.every((v) => v == null || Math.abs(v - y) < 0.35) ? y : false;
   }
 
+  // A patio set (a table and its chairs) is one knockable (knockables/knocks.mjs): the car knocks it over.
+  knocks?.add({
+    near(point, reach) {
+      const out = [];
+      for (const p of plan) {
+        const y = placed.get(p.key);
+        if (y === undefined || y === false || Math.abs(p.x - point.x) > reach + 2 || Math.abs(p.z - point.z) > reach + 2) continue;
+        out.push({ key: p.key, kind: 'patio', x: p.x, z: p.z, y, yaw: p.yaw, r: Math.max(0.6, Math.min(p.width, p.depth) / 2), mass: knockMass('patio') });
+      }
+      return out;
+    },
+  });
+  const knockPose = new T.Matrix4();
   function write(position) {
     const lists = new Map();
     for (const p of plan) {
@@ -126,8 +157,9 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, assetRoot
           group.remove(mesh); mesh.dispose(); group.add(target); model[lod][i] = target;
         }
         list.forEach((item, n) => {
+          const knocked = knocks?.pose(item.key);
           rotation.setFromAxisAngle(up, item.yaw);
-          target.setMatrixAt(n, matrix.compose(at.set(item.x, item.y, item.z), rotation, one));
+          target.setMatrixAt(n, knocked ? knockedMatrix(knocked, item.yaw, 0.4, knockPose) : matrix.compose(at.set(item.x, item.y, item.z), rotation, one));
         });
         target.count = list.length;
         target.instanceMatrix.needsUpdate = true;
@@ -144,7 +176,7 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, assetRoot
       if (disposed || !plan.length) return;
       // Failed probes are checked again on each write: curb chunks stream in as the camera moves.
       if (frame++ % 60 === 0) dirty = true;
-      if (dirty || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);
+      if (dirty || knocks?.moving() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);
     },
     setWeather(lampsMode, weather) {
       lampOn = lampsMode === 'dusk' || weather === 'dusk' || weather === 'night';
@@ -155,9 +187,22 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, assetRoot
       const drawn = {};
       for (const [kind, model] of models) drawn[kind] = typeof model === 'string' ? model : model.near[0].count + model.far[0].count;
       const probes = plan.filter((p) => placed.has(p.key)).map((p) => ({ kind: p.kind, x: Math.round(p.x), z: Math.round(p.z), y: placed.get(p.key), stone: (p.lane ? [p.level] : p.probes).map((q) => sidewalk(q.x, q.z)) }));
-      return { planned: plan.length, onSidewalk: shown, checked: placed.size, drawn, lampOn, probes };
+      return { planned: plan.length, onSidewalk: shown, checked: placed.size, walled, drawn, lampOn, probes };
     },
     items: () => plan,
+    /** Circles ({x, z, reach}) over every patio that is shown or not checked yet, for the furniture plan. */
+    footprints() {
+      const out = [];
+      for (const p of plan) {
+        if (placed.get(p.key) === false) continue;
+        const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), n = Math.max(1, Math.ceil(p.width / 1.2));
+        for (let i = 0; i <= n; i++) {
+          const a = -p.width / 2 + (p.width * i) / n;
+          out.push({ x: p.x + tx * a, z: p.z + tz * a, reach: Math.max(0.6, p.depth / 2) + 0.2, kind: 'patio' });
+        }
+      }
+      return out;
+    },
     dispose() {
       disposed = true;
       for (const model of models.values()) if (typeof model !== 'string') for (const mesh of [...model.near, ...model.far]) mesh.dispose();

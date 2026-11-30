@@ -2,8 +2,10 @@ import * as T from 'three';
 import { fleetDrawLift, vehicleFamilyTiers } from './family-models.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { parkedTint } from './sports-cars.mjs';
+import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
 
-const colors = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852'];
+export const PARKED_COLORS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852'];
+const colors = PARKED_COLORS;
 export async function createParkedView(scene, parked) {
   const models = new Map(),
     pose = new T.Object3D(),
@@ -13,11 +15,17 @@ export async function createParkedView(scene, parked) {
     if (!models.has(v.model.id)) models.set(v.model.id, []);
     models.get(v.model.id).push(v);
   }
+  // Each tier set's parts share one car list, culled per car and per pass at each screen render
+  // (src/render/pass-cull.ts): a car out of view costs no colour draw, one outside the sun's light box no shadow draw.
+  const passCull = scene.isScene ? passCullFor(scene) : null;
+  const culled = [];
+  const bounds = new T.Box3(), partBox = new T.Box3(), centre = new T.Vector3();
   // Share one instanced draw for each source primitive. Preserve its local
   // transform, including quantization, pivots, and material properties.
   function instance(root, size) {
     root.updateMatrixWorld(true);
     const parts = [];
+    bounds.makeEmpty();
     root.traverse((o) => {
       if (!o.isMesh) return;
       const paint = o.material.name === 'paint';
@@ -34,8 +42,19 @@ export async function createParkedView(scene, parked) {
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(mesh);
       parts.push({ local: o.matrixWorld.clone(), mesh, paint });
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      bounds.union(partBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
     });
-    return { parts, count: 0 };
+    const sphere = bounds.isEmpty() ? new T.Sphere(new T.Vector3(), 3) : bounds.getBoundingSphere(new T.Sphere());
+    // Opaque parts are culled per pass; see-through ones (glass) keep their instance order, in a set of their own.
+    for (const clear of [false, true]) {
+      const own = parts.filter((p) => p.mesh.material.transparent === clear);
+      if (!own.length) continue;
+      const set = new CulledSet(own.map((p) => p.mesh), size, own.map((p) => p.paint));
+      own.forEach((p, k) => { p.set = set; p.k = k; });
+      culled.push(set);
+    }
+    return { parts, count: 0, sets: [...new Set(parts.map((p) => p.set))], sphere };
   }
   const batches = await Promise.all(
     [...models.values()].map(async (cars) => {
@@ -48,6 +67,7 @@ export async function createParkedView(scene, parked) {
       return { cars, sets, tiers: slot.map((k) => sets[k]), tierOf: new Map() };
     }),
   );
+  if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
   let seenX = Infinity,
     seenZ = Infinity;
   return function render(car, force = false) {
@@ -72,20 +92,21 @@ export async function createParkedView(scene, parked) {
         pose.rotation.set(c.pitch, -c.heading, -c.roll, 'YXZ');
         pose.updateMatrix();
         color.set(parkedTint(v, colors));
-        for (const { local, mesh, paint } of set.parts) {
+        for (const { local, paint, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
-          mesh.setMatrixAt(set.count, transform);
-          if (paint) mesh.setColorAt(set.count, color);
+          own.setMatrix(k, set.count, transform);
+          if (paint) own.setColor(k, set.count, color);
         }
+        centre.copy(set.sphere.center).applyMatrix4(pose.matrix);
+        for (const own of set.sets) own.setSphere(set.count, centre.x, centre.y, centre.z, set.sphere.radius);
         set.count++;
       }
-      for (const { parts, count } of sets)
-        for (const { mesh, paint } of parts) {
-          mesh.count = count;
-          mesh.visible = count > 0;
-          mesh.instanceMatrix.needsUpdate = true;
-          if (paint && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        }
+      for (const set of sets) for (const own of set.sets) {
+        own.count = set.count;
+        own.changed();
+        // Without a pass-cull registry every car in range is drawn now; with one, at the next screen render.
+        if (!passCull) own.flush(null);
+      }
     }
   };
 }

@@ -82,3 +82,29 @@ Parked cars use the game's own vehicle models (`public/models/vehicles/*.glb`), 
 ### Marina Harbormaster’s Office
 
 DataSF footprint 201006.0153126 sits on the shore at the Fillmore Street alignment. San Francisco Recreation and Park identifies the former naval degaussing station as the 720-square-foot office at 1 Marina Green Drive. SF Planning’s photograph shows the single row of windows, pale clapboards, shallow reddish hip roof and raised cupola. The model uses the city footprint and the documented 18-foot silhouette. Window spacing and trim are approximated from the street photograph taken before the office renovation. [SF Recreation and Park project history](https://recpark.sf.gov/1160/Marina-Improvement-and-Remediation-Proje) · [SF Planning exterior photo 10.15](https://sfplanning.s3.amazonaws.com/default/files/plans-and-programs/planning-for-the-city/sea-level-rise/SLRVCA_Report_10.pdf#page=14) · [SF Planning location map and height](https://sfplanning.s3.amazonaws.com/sfmea/2002.1129E_FEIR_Adm2.pdf#page=3)
+
+## Marina and Crissy Field shore (`shore.js`, `shore-sites.mjs`)
+
+Seven buildings replace their DataSF records (footprints copied and checked by `shore.spec-node.mjs`):
+the St. Francis Yacht Club (201006.0000571 and its LiDAR "-tower" part, the roof's high point, not
+a tower), the Golden Gate Yacht Club (201006.0006494), the Crissy Field East Beach restrooms
+(201006.0013330 and its 18.7 m "-tower" part, the cypress row beside it), the Crissy Field Center
+building at East Beach (201006.0003626), the Little Marina Green restrooms (201006.0018728), the
+East Beach picnic building (201006.0116536) and the Marina Green restrooms (201006.0142539).
+
+- Roof forms, roof colours, the solar arrays and the parts of each footprint: USDA NAIP orthophoto
+  (USGS National Map `USGSNAIPImagery`, public domain), crops at 0.2 m per pixel requested 2026-11-29.
+- Walls, roofs, decks and details: Wikimedia Commons photographs, CC0 or CC BY, looked at only:
+  [Aerial view of The Palace of Fine Arts](https://commons.wikimedia.org/wiki/File:Aerial_view_of_The_Palace_of_Fine_Arts.jpg)
+  (Sasha • Stories, CC0), [St. Francis Yacht Club](https://commons.wikimedia.org/wiki/File:St._Francis_Yacht_Club.jpg)
+  (Simon Cobb, CC0), [St. Francis Yacht Club DSC02514](https://commons.wikimedia.org/wiki/File:St._Francis_Yacht_Club_-_San_Francisco,_CA_-_DSC02514.jpg)
+  (Daderot, CC0), [Golden Gate Yacht Club](https://commons.wikimedia.org/wiki/File:Golden_Gate_Yacht_Club.jpg)
+  (Syced, CC0), [San Francisco, CA. (28926647101)](https://commons.wikimedia.org/wiki/File:San_Francisco,_CA._(28926647101).jpg)
+  (Rodrigo Paredes, CC BY 2.0).
+- Identity and use: [Golden Gate National Parks Conservancy, Crissy Field](https://www.parksconservancy.org/projects/crissy-field)
+  (the 2010 Crissy Field Center building at East Beach, the East Beach restrooms),
+  [Presidio Trust, East Beach](https://presidio.gov/explore/attractions/crissy-field-east-beach),
+  [SF Recreation and Park, Marina Green West](https://sfrecpark.org/890/Marina-Green---West-Little-Marina).
+- No word marks: the club burgees are plain two-colour pennants; restrooms carry the public
+  pictograms only. Walls use the game's existing CC0 stucco scan (`../marina-houses`); the clay tile
+  is a shader. No new image or model file.

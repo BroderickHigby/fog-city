@@ -130,6 +130,19 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       return { stations: stations.length, placed: placed.size, drawn: { lod0, lod1 }, skipped: { ...skipped }, at: at.slice(0, 8) };
     },
     placed: () => [...placed.values()].map((e) => e.plan),
+    /** Circles ({x, z, reach}) along each placed station's dock row, for other layers to keep clear of. */
+    footprints() {
+      const out = [];
+      for (const { plan: st } of placed.values()) {
+        // Local +X (the dock row) in the world is (cos yaw, -sin yaw); see bike-share-placements.mjs.
+        const ux = Math.cos(st.yaw), uz = -Math.sin(st.yaw), n = Math.max(2, Math.ceil(st.len / 1.4));
+        for (let i = 0; i <= n; i++) {
+          const a = -st.len / 2 + (st.len * i) / n;
+          out.push({ x: st.x + ux * a, z: st.z + uz * a, reach: 1.1, kind: 'bike-share' });
+        }
+      }
+      return out;
+    },
     dispose() {
       disposed = true;
       scene.remove(group);

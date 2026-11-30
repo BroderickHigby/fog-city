@@ -20,6 +20,8 @@ import { DRIVER_ID, TIMING, choosePlan, durationOf, doorAt, eventsIn, suspension
 export * from './script.mjs';
 export { keysOf, exitKeys, enterKeys, sample, gripAt } from './choreography.mjs';
 
+/** While the body waits (tick's `hold`), the door's own time runs on to here: on its stop, before it starts to close. */
+export const HOLD_DOOR_CAP = 1.15;
 /** The driver's own pose blends into the sequence over this long (s). */
 export const BLEND_IN_S = 0.25;
 
@@ -94,6 +96,8 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
   const doors = readDoors(model);
   const driverSide = (cabin?.driver?.seatX ?? -1) < 0 ? 'L' : 'R';
   let seq = null, rig = null, rigRoot = null, metrics = null, alpha = 1, disposed = false, lastInfo = null;
+  // A hand taken off the keyed motion for a moment (waterfront/driver-takeover): {side, p, x, y, w, lean, twist}.
+  let reaching = null;
   const G = { heading: 0, origin: new T.Vector3(), inv: new T.Matrix4(), groupQ: new T.Quaternion(), upright: new T.Quaternion() };
   const frame = {
     hips: new T.Vector3(), yaw: 0, upright: G.upright, lean: 0, side: 0, twist: 0, nod: 0, look: 0, seat: 0, exact: 0, splay: 1,
@@ -166,6 +170,15 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
       else if (grip(h, k.at, fraction)) { if (k.to && k.to !== 'knee') grip(h, k.to, fraction, k.blend); }
       else h.w = 0;
     }
+    if (reaching && reaching.w > 0) {
+      // the hand goes to a point of the car frame instead (blended from the key's own grip, if it has one)
+      const h = frame.hands[reaching.side], w = Math.min(1, reaching.w);
+      [h.p, h.x, h.y] = h.own;
+      if (h.w > 0 && !h.knee) { h.p.lerp(_q.fromArray(reaching.p).sub(off), w); h.x.lerp(_q.fromArray(reaching.x), w); h.y.lerp(_q.fromArray(reaching.y), w); h.w += (1 - h.w) * w; }
+      else { h.p.fromArray(reaching.p).sub(off); h.x.fromArray(reaching.x); h.y.fromArray(reaching.y); h.w = w; }
+      h.knee = false; h.at = 'reach'; h.curl = Math.max(h.curl, 0.75 * w);
+      frame.lean += (reaching.lean ?? 0) * w; frame.twist += (reaching.twist ?? 0) * w;
+    }
     seq.phase = s.phase;
     return frame;
   }
@@ -178,7 +191,7 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
   }
   function release(steer) {
     if (seq?.claimed) occupants.releaseDriver(steer ?? 0);
-    seq = null;
+    seq = null; reaching = null;
   }
 
   return {
@@ -264,8 +277,15 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
      * {events, done, overdue}: events crossed this tick ('latch', 'shut', 'weight-off',
      * 'weight-on'); done once the motion has played; overdue once TIMING.maxLock has passed.
      */
-    tick(dt, fast = false) {
+    tick(dt, fast = false, hold = false) {
       if (!seq) return { events: [], done: false, overdue: false };
+      if (hold) {
+        // The body waits (waterfront/driver-takeover: the seat is not free yet). The door's own
+        // time runs on, so it settles on its stop instead of freezing in its swing.
+        seq.before = seq.t; seq.elapsed += dt;
+        seq.doorT = Math.min(HOLD_DOOR_CAP, Math.max(seq.doorT ?? seq.t, seq.t) + dt * (fast ? TIMING.fastRate : 1));
+        return { events: [], done: false, overdue: false };
+      }
       seq.before = seq.t; seq.elapsed += dt;
       seq.t = Math.min(seq.duration, seq.t + dt * (fast ? TIMING.fastRate : 1));
       return { events: eventsIn(seq.kind, seq.plan, seq.before, seq.t), done: seq.t >= seq.duration, overdue: seq.elapsed >= TIMING.maxLock };
@@ -275,7 +295,13 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
     /** The sequence time of the frame being drawn. */
     get drawTime() { return seq ? seq.before + (seq.t - seq.before) * alpha : 0; },
     /** The door fraction of `side` ('L' | 'R') now, as a share of the node's open angle. */
-    fraction(side) { return seq && seq.plan.side === side ? doorAt(seq.kind, seq.plan, this.drawTime) : 0; },
+    fraction(side) { return seq && seq.plan.side === side ? doorAt(seq.kind, seq.plan, Math.max(this.drawTime, seq.doorT ?? 0)) : 0; },
+    /**
+     * Take one hand off the keyed motion to a point of the car frame, or give it back (null):
+     * {side: 'L' | 'R', p, x, y (as a grip: palm centre, wrist-to-knuckles, palm normal), w: 0 to 1,
+     * lean, twist (added to the torso, times w)}. Cleared when the sequence ends.
+     */
+    setReach(r) { reaching = seq && r ? r : null; },
     /**
      * vehicle.js, each frame after it has posed the fare's door: set the front doors' angles.
      * A door the fare also uses (a roadster's door_FR) takes the wider of the two.

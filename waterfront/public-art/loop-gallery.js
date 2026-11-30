@@ -10,7 +10,8 @@ const MODELS = { ...PORT_MODELS, ...PARK_MODELS };
 export const LOOP_MODEL_IDS = Object.freeze(Object.keys(MODELS));
 const YAW = {
   naga: NAGA_SITE.yaw,
-  'launch-intention': -0.24,
+  // Nose south-east, parallel to Marina Blvd (bearing 128.5 deg), grounded wing toward the street.
+  'launch-intention': -2.243,
   echoes: -0.93,
   corpus: -0.75,
   'hope-peace': -1.03,

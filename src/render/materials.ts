@@ -557,10 +557,11 @@ function patchGrainShader(amount: number, scale: number, road = false) {
   vec2 se = min( sf, 1.0 - sf );
   float joint = 1.0 - smoothstep( 0.002, 0.004 + sa.x, se.x ) * smoothstep( 0.002, 0.004 + sa.y, se.y );
   float slabVisible = 1.0 - smoothstep( 0.15, 0.6, max( sa.x, sa.y ) );
-  float slabTone = ( fcRand( floor( slab ) ) - 0.5 ) * 0.055;
-  // The concrete scan is joint-free; joints that follow each street are drawn by the sidewalk and
-  // harbor-grade materials. A world-axis grid here cut off-axis streets and piers diagonally.
-  float fcSlabJoints = 0.0;
+  float slabTone = ( fcRand( floor( slab ) ) - 0.5 ) * 0.07;
+  // The concrete scan is joint-free, so plazas, pier aprons and inner walks get their paving
+  // joints here: 1.5 x 2.0 m running-bond slabs, each with its own tone and (surface-textures.ts)
+  // its own patch of the scan, so no two neighbours repeat.
+  float fcSlabJoints = 1.0;
   diffuseColor.rgb *= 1.0 + fcPaved * slabVisible * fcSlabJoints * ( slabTone - joint * 0.12 ) + fcFine * 0.065 * fcFineVisible;
   fcRelief += fcPaved * slabVisible * ( fcFine * 0.0007 - fcSlabJoints * joint * 0.003 );
   fcSurfaceRoughness = mix( 0.87, 0.98, fcN( fcP * 0.75 ) );

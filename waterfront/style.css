@@ -146,7 +146,7 @@ h1 span {
   inset: 0;
   pointer-events: none;
 }
-#hud button, #hud select, #options {
+#hud button, #hud select, #hud a, #options {
   pointer-events: auto;
 }
 header {
@@ -174,48 +174,118 @@ header strong {
     serif;
   letter-spacing: -0.025em;
 }
-nav,
-#options {
+nav {
   position: absolute;
   right: 22px;
   top: 24px;
   display: flex;
   gap: 5px;
 }
-nav button, nav select,
-#options button, #options select {
+nav button {
   color: #f7efde;
   background: var(--panel);
-  border: 1px solid #d9d9c437;
-  border-radius: 4px;
-  padding: 6px 10px;
-  font-size: 12px;
-}
-#options {
-  top: 62px;
-  min-width: 180px;
-  max-height: calc(100dvh - 72px);
-  overflow-y: auto;
-  flex-direction: column;
-  background: var(--panel);
-  border: 1px solid #d9d9c445;
+  border: 1px solid #d9d9c45c;
   border-radius: 6px;
-  padding: 8px;
+  min-height: 38px;
+  padding: 7px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+nav button[aria-expanded="true"] { border-color: var(--gold); color: var(--gold); }
+#sight-street-view { display: inline-flex; align-items: center; border-radius: 4px; padding: 0 14px; min-height: 44px; }
+/* In-game menu: headed groups, one button style, one link style. */
+#options {
+  position: absolute;
+  top: 70px;
+  right: 22px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  background: #0e181b;
+  border: 1px solid #d9d9c445;
+  border-radius: 10px;
+  box-shadow: 0 10px 40px #02080a8c;
   z-index: 3;
 }
-#options button, #options select {
+.opt-group { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+#options h2 {
+  margin: 0 0 2px;
+  font: 600 11px/1.3 'SF Mono', Menlo, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#options h3 {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f7efde;
+}
+#options button, #options select, #options .opt-button, .opt-sources summary {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
   text-align: left;
-  padding: 9px 11px;
-  background: #75838621;
+  text-decoration: none;
+  color: #f7efde;
+  background: #ffffff10;
+  border: 1px solid #d9d9c433;
+  border-radius: 6px;
+  cursor: pointer;
 }
-#sight-street-view { display: inline-flex; align-items: center; border-radius: 4px; padding: 0 14px; min-height: 44px; }
-#radio-credits, #street-view { color: #f5cb80; font-size: .83rem; padding: .5rem; }
-#options small {
-  font-size: 9px;
-  line-height: 1.65;
-  color: #d2d5cb;
-  padding: 6px;
+#options select { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, #f7c774 50%), linear-gradient(135deg, #f7c774 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; }
+#options button:hover:not(:disabled), #options select:hover:not(:disabled), #options .opt-button:hover, .opt-sources summary:hover { background-color: #ffffff1f; border-color: #f7c77488; }
+#options button:focus-visible, #options select:focus-visible, #options a:focus-visible, .opt-sources summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+#options button:disabled, #options select:disabled { opacity: 0.42; cursor: default; }
+#options button[aria-pressed="true"]:not(:disabled) { border-color: #f7c774aa; box-shadow: inset 3px 0 0 var(--gold); }
+.opt-note { margin: 0 2px; font-size: 12px; color: #c9cfc6; overflow-wrap: anywhere; }
+.opt-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #c9cfc6; }
+.keys {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 5px 12px;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
 }
+.keys dt { color: #f7efde; }
+.keys dd { margin: 0; color: #c9cfc6; }
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 1px 5px;
+  font: 600 11px/1.45 'SF Mono', Menlo, monospace;
+  text-align: center;
+  color: #fff3d9;
+  background: #ffffff14;
+  border: 1px solid #e7dac05c;
+  border-radius: 4px;
+}
+.opt-sources summary { list-style: none; justify-content: space-between; }
+.opt-sources summary::-webkit-details-marker { display: none; }
+.opt-sources summary::after { content: '+'; color: var(--gold); font-size: 18px; }
+.opt-sources[open] summary::after { content: '−'; }
+.opt-sources a {
+  display: block;
+  padding: 9px 4px;
+  font-size: 13px;
+  color: #f5cb80;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.opt-sources a:hover { color: #ffe0a6; }
 #navcard {
   position: absolute;
   bottom: 22px;
@@ -256,25 +326,32 @@ nav button, nav select,
 }
 #meter {
   position: absolute;
-  bottom: 28px;
+  bottom: 24px;
   right: 24px;
-  text-shadow:
-    0 1px 6px #071725,
-    0 1px 15px #0e1d26;
+  min-width: 128px;
+  padding: 8px 14px 9px;
+  background: var(--panel);
+  border: 1px solid #f3e8c441;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px #05101245;
   text-align: right;
 }
+.speed-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; }
+.gear-line { display: flex; align-items: center; justify-content: flex-end; }
 #speed {
   font:
-    600 45px/0.95 'Avenir Next',
+    650 50px/0.95 'Avenir Next',
     'Helvetica Neue',
     sans-serif;
-  letter-spacing: -0.075em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
+  color: #fffaf0;
 }
 #meter small {
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  margin-left: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--gold);
 }
 #trans {
   font:
@@ -307,6 +384,40 @@ nav button, nav select,
   font-size: 12px;
   max-width: 42vw;
 }
+/* The Bay FM line on air: the place, then what the host says. */
+#bayfm-line {
+  position: absolute;
+  bottom: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  color: #fff4d7;
+  border-left: 2px solid var(--gold);
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  width: max-content;
+  max-width: min(560px, 62vw);
+  pointer-events: none;
+}
+#bayfm-line small {
+  display: block;
+  color: var(--gold);
+  font-size: 10px;
+  letter-spacing: .12em;
+  margin-bottom: 2px;
+}
+/* While a Bay FM caption is up, the F prompt and the start hint (any-car) sit above it. */
+body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 176px; }
+body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 224px; }
+/* The open menu covers the right side: the one-time hint (any-car) waits under it. */
+body:has(#options:not([hidden])) #act-hint { display: none; }
+/* The Start race button (race/start.mjs), beside Menu: Dax's pink. */
+nav #race-start { border-color: #d4127a; background: #2a0f1ff0; color: #ffe0f0; }
+nav #race-start:hover:not(:disabled) { background: #4a1535f0; }
+nav #race-start:disabled { opacity: .62; }
+/* While the one-time hint shows, the Space prompt on foot (main.js #move-prompt) sits above it. */
+body:has(#act-hint:not(.gone)) #move-prompt { bottom: 250px !important; }
 #perf {
   position: absolute;
   top: 76px;
@@ -385,7 +496,16 @@ button:active {
     height: 72px;
   }
   #meter {
-    right: 13px;
+    right: 12px;
+    min-width: 0;
+    padding: 6px 10px 7px;
+  }
+  #speed { font-size: 38px; }
+  #options {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
   }
   #notice {
     max-width: 36vw;
@@ -396,7 +516,8 @@ button:active {
     bottom: 8vh;
   }
   #options {
-    top: 46px;
+    top: 56px;
+    max-height: calc(100dvh - 68px);
   }
 }
 @media (max-height: 480px) {
@@ -569,3 +690,120 @@ body.playing #perf { top: 109px; }
 
 #trip-loss { color:#ffb293; }
 #trip-loss[hidden] { display:none; }
+
+/* Race Dax (waterfront/race): the fade to the grid, the countdown and result banner, the
+   position line, the stake and result card, Dax's caption and the meter below zero. */
+#race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30; }
+#race-status {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: baseline; gap: 12px; padding: 6px 14px;
+  background: var(--panel); border-bottom: 2px solid #d4127a; border-radius: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+}
+#race-place { font: 700 26px/1 'Avenir Next', sans-serif; color: var(--gold); }
+#race-gap { font-size: 14px; color: #fff4d7; }
+#race-clock { font: 600 13px/1 Menlo, monospace; color: #c3d1c2; }
+#race-count {
+  position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%);
+  pointer-events: none; text-align: center; color: #fff4d7;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, .75);
+}
+#race-count.digit { font: 800 120px/1 'Avenir Next', sans-serif; color: var(--gold); }
+#race-count.go { font: 800 110px/1 'Avenir Next', sans-serif; color: #9cf27a; letter-spacing: .04em; }
+#race-count.banner { font: 750 34px/1.15 'Avenir Next', sans-serif; padding: 14px 26px; background: var(--panel); border-radius: 6px; max-width: 80vw; }
+#race-count.banner.won { border-bottom: 3px solid #9cf27a; }
+#race-count.banner.lost { border-bottom: 3px solid #ff5b5b; }
+#race-card {
+  position: absolute; top: 74px; right: 18px; width: min(320px, 78vw);
+  background: var(--panel); border-left: 3px solid #d4127a; padding: 12px 14px 14px;
+  overflow: hidden; z-index: 5;
+}
+#race-card small { display: block; color: #ff7cbf; font-size: 11px; letter-spacing: .14em; font-weight: 700; }
+#race-card p { margin: 6px 0 4px; font-size: 14px; line-height: 1.4; color: #fff4d7; }
+#race-card-lines div { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-top: 1px solid #ffffff1c; }
+#race-card-lines span { color: #c3d1c2; }
+#race-card-lines b { font: 650 14px/1.2 Menlo, monospace; color: #c9efaf; }
+#race-card-lines b.debt { color: #ff6b6b; }
+#race-actions { display: flex; gap: 8px; margin-top: 10px; }
+#race-actions[hidden] { display: none; }
+#race-actions button { flex: 1; padding: 7px 8px; border: 1px solid #d4127a; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
+#race-actions button:hover, #race-actions button:focus-visible { background: #4a1838; }
+#race-card-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #d4127a; }
+#race-caption {
+  position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
+  background: var(--panel); color: #fff4d7; border-left: 2px solid #d4127a;
+  padding: 8px 14px; font-size: 14px; line-height: 1.4; width: max-content; max-width: min(520px, 56vw);
+  pointer-events: none;
+}
+#race-caption.narrator { border-left-color: var(--gold); }
+#race-caption small { display: block; color: #ff7cbf; font-size: 10px; letter-spacing: .12em; margin-bottom: 2px; }
+#race-caption.narrator small { color: var(--gold); }
+.shift-meter.debt { border-color: #ff5b5b88; background: #2a1414ed; }
+.shift-meter.debt #earnings { color: #ff6b6b; }
+.shift-meter.debt .shift-label { color: #ffb0a8; }
+@media (max-width: 640px) {
+  /* (on a phone the position line sits under the menu button, clear of the place name and meter) */
+  #race-status { top: 62px; left: auto; right: 10px; transform: none; flex-wrap: wrap; max-width: 52vw; white-space: normal; gap: 1px 8px; padding: 5px 9px; }
+  #race-place { font-size: 20px; }
+  #race-gap { font-size: 12px; }
+  #race-clock { font-size: 11px; flex-basis: 100%; }
+  #race-card { top: auto; bottom: 150px; right: 8px; }
+  #race-caption { top: 118px; max-width: 86vw; }
+  #race-count.digit, #race-count.go { font-size: 84px; }
+  #race-count.banner { font-size: 22px; }
+}
+/* The opening menu stays anchored over the city and scrolls within short viewports. */
+#loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% center; }
+body:not(.city-ready) #world canvas { visibility: hidden; }
+#intro {
+  left: max(env(safe-area-inset-left), clamp(14px, 4vw, 72px));
+  bottom: max(env(safe-area-inset-bottom), clamp(12px, 4vh, 42px));
+  width: min(520px, calc(100% - 28px)); max-width: none;
+  max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #ad9975 #172629;
+  color: #fbf2d9; border: 1px solid #d7c49755; border-top: 3px solid var(--gold);
+  border-radius: 8px; background: linear-gradient(110deg, #122329f7, #142428ed);
+  box-shadow: 0 12px 55px #07151d52; padding: clamp(16px, 1.8vw, 28px);
+}
+#intro .mast { font-size: 10px; letter-spacing: .22em; }
+#intro .line { width: 25px; }
+#intro h1 { font-size: clamp(52px, 5.8vw, 86px); margin: 12px 0 4px; line-height: .97; }
+#intro.scenic h1 { font-size: clamp(30px, 4vw, 50px); }
+#intro .itinerary { color: #d9dece; font-size: 14px; margin: 0 0 17px; }
+.start-fields { display: grid; grid-template-columns: 1.45fr .92fr 1fr; gap: 8px; }
+.start-fields label { display: grid; gap: 5px; min-width: 0; color: #d5dddb; font-size: 11px; font-weight: 600; }
+.start-fields select { width: 100%; min-width: 0; height: 41px; padding: 0 18px 0 8px; color: var(--ink); background: #233337; border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 13px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
+#intro :is(select,button,summary,a):focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#intro .entry { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+#intro .entry button { min-height: 45px; padding: 5px 4px; font-size: 14px; }
+#intro .entry .quiet { background: #27383c; border-color: #78898588; }
+#load-status { margin: 11px 0 0; color: var(--gold); font: 12px/1.4 Menlo, monospace; }
+.quick-keys { display: flex; flex-wrap: wrap; gap: 7px 15px; border-top: 1px solid #9eae9b50; padding-top: 13px; margin-top: 16px; }
+.quick-keys > span { display: inline-flex; align-items: center; gap: 3px; color: #e5e7dc; font-size: 12px; }
+.quick-keys kbd:last-of-type { margin-right: 2px; }
+#help { color: #d0d9d1; margin: 5px 0 0; font: inherit; letter-spacing: normal; }
+#intro #help { display: block; }
+#help summary { list-style: none; width: fit-content; padding: 9px 3px 4px 0; cursor: pointer; font-size: 13px; font-weight: 600; }
+#help summary::-webkit-details-marker { display: none; }
+#help summary::after { content: '+'; color: var(--gold); margin-left: 10px; }
+#help[open] summary::after { content: '−'; }
+.control-groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 14px 18px; margin-top: 12px; }
+.control-groups h3 { color: #f3cf91; font-size: 13px; margin: 0 0 5px; }
+.binding-list { margin: 0; }
+.binding-list > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 0; border-top: 1px solid #d7d8c61f; }
+.binding-list dt { font-size: 12px; line-height: 1.3; }
+.binding-list dd { margin: 0; color: #ccd5cd; font-size: 11px; text-align: right; }
+.quick-keys kbd, .binding-list kbd { border: 1px solid #a3b0a45c; border-bottom-width: 2px; background: #394745; color: #faf3db; min-width: 20px; padding: 0 4px; line-height: 17px; }
+.sight-links { display: flex; gap: 12px; }
+.sight-links :is(a,button) { background: transparent; border: none; padding: 7px 0 0; font: inherit; font-size: 13px; color: var(--gold); text-decoration: underline; }
+.touch-guide { display: none; }
+@media (pointer:coarse) { .quick-keys { display: none; } .touch-guide { display: block; margin: 12px 0 0; font-size: 12px; color: #d5dddb; } }
+@media (max-width: 545px) {
+  #intro { left: max(10px,env(safe-area-inset-left)); bottom: max(10px,env(safe-area-inset-bottom)); width: calc(100% - 20px); padding: 16px; max-height: calc(100dvh - 22px); }
+  .start-fields { grid-template-columns: 1fr 1fr; } .start-location { grid-column: 1/-1; }
+  #intro h1 { margin-top: 6px; } #intro .itinerary { margin-bottom: 10px; }
+}
+@media (max-height: 490px) and (min-width:546px) {
+  #intro { padding: 12px 18px; bottom: 8px; max-height: calc(100dvh - 16px); }
+  #intro h1 { font-size: 43px; margin: 4px 0; } #intro .itinerary { margin-bottom: 7px; }
+}

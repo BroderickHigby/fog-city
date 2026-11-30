@@ -1,5 +1,6 @@
 // The one GLTFLoader set-up for every glb the game and the waterfront app load.
-//   EXT_meshopt_compression     the WebAssembly decoder three.js ships (the pipeline's tiles use it)
+//   EXT_meshopt_compression     the WebAssembly decoder three.js ships (the pipeline's tiles use it),
+//                               decoding on MESHOPT_WORKERS web workers in a browser (off the main thread)
 //   KHR_mesh_quantization       read natively by GLTFLoader
 //   KHR_texture_basisu (KTX2)   one shared KTX2Loader; it transcodes once setGltfRenderer() has run
 //   KHR_draco_mesh_compression  one shared DRACOLoader
@@ -32,12 +33,29 @@ const BASIS_FILES: Record<string, string> = {
 
 export type GltfRenderer = Parameters<KTX2Loader["detectSupport"]>[0];
 
+/** Meshopt decode workers. GLTFLoader decodes through them when they exist (decodeGltfBufferAsync). */
+const MESHOPT_WORKERS = 2;
+let meshoptWorkers = false;
+
+/** Start the meshopt decode workers once, in a browser only (Node has no Worker; decode stays inline there). */
+function startMeshoptWorkers(): void {
+  if (meshoptWorkers) return;
+  meshoptWorkers = true;
+  if (typeof Worker !== "function" || typeof window === "undefined") return;
+  try {
+    MeshoptDecoder.useWorkers(MESHOPT_WORKERS);
+  } catch (err) {
+    console.warn(`[fog-city] meshopt workers unavailable, decoding inline: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 let ktx2: KTX2Loader | null = null;
 let draco: DRACOLoader | null = null;
 let renderer: GltfRenderer | null = null;
 
 function sharedDecoders(): { ktx2: KTX2Loader; draco: DRACOLoader } {
   if (!ktx2 || !draco) {
+    startMeshoptWorkers();
     const manager = new LoadingManager();
     manager.setURLModifier((url) => BASIS_FILES[url] ?? url);
     ktx2 = new KTX2Loader(manager).setTranscoderPath(BASIS_PATH);

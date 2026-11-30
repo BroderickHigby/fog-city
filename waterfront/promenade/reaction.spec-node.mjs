@@ -190,7 +190,8 @@ function northPiers(s0,ticks,input,speed0,until=()=>false){
 
 test('North Piers: a straight pass in either lane sends almost nobody aside, and nobody is touched',()=>{
   for(const [lane,speed,most] of [[null,12,0],[null,15,1],[s=>route.street(s).width/2-1.55,12,6]]){
-    const r=northPiers(1406,Math.ceil(810/speed/DT),(car,pos)=>tourInput(route,car,pos,null,speed,lane?.(pos.s)),speed);
+    // (route metre 1,396: the place of 1,406 before the Embarcadero's median joins of 2026-11-29)
+    const r=northPiers(1396,Math.ceil(810/speed/DT),(car,pos)=>tourInput(route,car,pos,null,speed,lane?.(pos.s)),speed);
     assert.ok(r.needless.length<=most,`${lane?'curb':'centre'} lane at ${speed} m/s: ${r.needless.length} needless reactions`);
     assert.equal(r.state.stats.overrides,0);
     assert.ok(r.minClear>.75,'nobody brushed: '+r.minClear.toFixed(2));
@@ -198,7 +199,7 @@ test('North Piers: a straight pass in either lane sends almost nobody aside, and
 });
 
 test('North Piers: pulling in to the curb, braking, sends nobody aside',()=>{
-  for(const at of [1610,1800,1990]){
+  for(const at of [1594,1780,1969]){
     const stop={...route.at(at,route.street(at).width/2-1.1),s:at};
     const r=northPiers(at-150,60*20,(car,pos)=>tourInput(route,car,pos,stop,14),14);
     assert.equal(r.reactions.length,0,'pull-in at '+at);
@@ -209,7 +210,8 @@ test('North Piers: pulling in to the curb, braking, sends nobody aside',()=>{
 test('North Piers: a cab driven along the sidewalk at people still gets everyone out of its way on foot',()=>{
   const state=createCrowd(route,world,curbs);
   const track=state.tracks.find(t=>t.area==='north-piers'&&t.kind==='strip');
-  let s=2000;
+  // (route metre 1,978: the place of 2,000 before the Embarcadero's median joins of 2026-11-29)
+  let s=1978;
   while(state.people.some(w=>{const q=framePoint(track.frame,s,1.2,{});return Math.hypot(w.x-q.x,w.z-q.z)<18;}))s-=2;
   const p=framePoint(track.frame,s,1.2,{}),lane=route.street(s).width/2+1.2;
   let car={...makeCar(p.x,p.z,Math.atan2(p.tx,-p.tz),meshGroundHeight(world,p.x,p.z)),speed:9},minClear=Infinity;

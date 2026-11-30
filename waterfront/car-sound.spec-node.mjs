@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { stepPowertrain, powertrain, powertrainFor } from './car-sound.mjs';
+import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
+import { CROSS_PLANE_V8, FLAT_PLANE_V8, INLINE_FOUR, LOOP_PEAK, bankWeights, renderEngineLoop } from '../src/audio/vehicle-synth.ts';
+import { AVAS_TOP_MPS, evMix } from '../src/audio/ev-synth.ts';
+import { pinkNoise } from '../src/audio/road-layers.ts';
+
+const DT = 1 / 60;
+function run(model, seconds, pedal = 1, kickdown = true) {
+  let v = 0, s;
+  const trace = [];
+  for (let i = 0; i < seconds * 60; i++) {
+    v = referenceDriveSpeed(v, pedal, 0, DT, kickdown, true, true);
+    s = stepPowertrain(s, model, v, pedal, DT, { wetness: 0, soft: 0, load: 1 }, kickdown);
+    trace.push(s);
+  }
+  return trace;
+}
+
+test('the Riptide Spider revs to its 9,000 rpm wail through a quick six-speed', () => {
+  const t = run('riptide-spider', 12);
+  const top = Math.max(...t.map((s) => s.rpm));
+  assert(top > 8200 && top <= FLAT_PLANE_V8.redlineRpm, `top ${top}`);
+  assert(t.at(-1).gear >= 4);
+  assert(t.every((s) => s.dash.rpm <= 4900 && s.cut <= s.cutS));
+});
+
+test('the Longshore GT Roadster stays a low-revving V8 and idles at 750', () => {
+  const t = run('longshore-roadster', 12);
+  assert(Math.max(...t.map((s) => s.rpm)) <= CROSS_PLANE_V8.redlineRpm);
+  assert(t.at(-1).gear >= 3);
+  let s;
+  for (let i = 0; i < 120; i++) s = stepPowertrain(s, 'longshore-roadster', 0, 0, DT, null);
+  assert(Math.abs(s.rpm - 750) < 1 && s.gear === 0);
+});
+
+test('the taxi is electric: no shifts, a whine that rises with speed, regeneration on a lift', () => {
+  const t = run('taxi', 10, 1, false);
+  assert(t.every((s) => s.kind === 'electric' && s.gear === 0 && s.cut === 0));
+  for (let i = 30; i < t.length; i += 30) assert(t[i].fireHz >= t[i - 30].fireHz);
+  let s = t.at(-1);
+  for (let i = 0; i < 60; i++) s = stepPowertrain(s, 'taxi', s.speed - 0.05, 0, DT, null);
+  assert(s.torque < -0.2);
+  assert.equal(powertrain('some-unknown-car'), powertrain('taxi'));
+});
+
+test('each ride its own powertrain: sports cars their own, street cars an inline-four, a streetcar the taxi numbers', () => {
+  // The taxi: electric with the synthesised sound, petrol with a recorded engine (the default).
+  assert.equal(powertrainFor(null, 'synth'), 'taxi');
+  assert.equal(powertrainFor(null, null), 'taxi');
+  assert.equal(powertrainFor(null, 'four'), 'taxi-four');
+  assert.equal(powertrainFor({ record: { model: { id: 'riptide-spider' } } }), 'riptide-spider');
+  assert.equal(powertrainFor({ record: { model: { id: 'longshore-roadster' } } }), 'longshore-roadster');
+  assert.equal(powertrainFor({ record: { model: { id: 'cargo-van' } } }), 'family');
+  assert.equal(powertrainFor({ record: { model: { id: 'streetcar' } }, tram: { id: 1 } }), 'streetcar');
+  assert.equal(powertrain('family').profile, INLINE_FOUR);
+  const t = run('family', 12, 1, false);
+  assert(t.every((s) => s.kind === 'engine' && s.rpm <= INLINE_FOUR.redlineRpm && s.cut <= s.cutS));
+  assert(t.at(-1).gear >= 2, `gear ${t.at(-1).gear}`);
+});
+
+test('the pedestrian-warning hum plays at low speed and is gone by 9 m/s', () => {
+  assert.equal(evMix({ speed: 3, torque: 0.2 }).avas, 1);
+  assert.equal(evMix({ speed: AVAS_TOP_MPS, torque: 0.2 }).avas, 0);
+  assert(evMix({ speed: 20, torque: 1 }).motor > evMix({ speed: 20, torque: 0 }).motor * 2);
+});
+
+test('the V8 firing patterns: flat-plane banks alternate, cross-plane banks fire L R R L R L L R', () => {
+  assert.deepEqual(FLAT_PLANE_V8.firing.map((f) => f.bank), [0, 1, 0, 1, 0, 1, 0, 1]);
+  assert.deepEqual(CROSS_PLANE_V8.firing.map((f) => f.bank), [0, 1, 1, 0, 1, 0, 0, 1]);
+  assert.deepEqual(new Set(CROSS_PLANE_V8.firing.map((f) => f.cyl)).size, 8);
+});
+
+test('the V8 loops are seamless and never clip; the bank crossfade keeps its power', () => {
+  for (const e of [FLAT_PLANE_V8, CROSS_PLANE_V8]) {
+    const loop = renderEngineLoop(48000, e.bankRpms[1], true, e);
+    let rms = 0, peak = 0;
+    for (const v of loop) { rms += v * v; peak = Math.max(peak, Math.abs(v)); }
+    rms = Math.sqrt(rms / loop.length);
+    assert(peak <= LOOP_PEAK + 1e-6);
+    assert(Math.abs(loop[0] - loop[loop.length - 1]) < 0.5 * rms, e.id);
+    for (const rpm of [e.idleRpm, 2000, 4321, e.redlineRpm]) {
+      const w = bankWeights(rpm, e.bankRpms, e.idleRpm);
+      assert(Math.abs(w.reduce((a, b) => a + b * b, 0) - 1) < 1e-9);
+    }
+  }
+});
+
+test('the road noise table loops without a step', () => {
+  const n = pinkNoise(48000 * 3);
+  assert(Math.abs(n[0] - n[n.length - 1]) < 0.2);
+  assert(n.every((v) => Math.abs(v) <= 1));
+});

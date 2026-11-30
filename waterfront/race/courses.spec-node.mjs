@@ -1,0 +1,164 @@
+// LC_ALL=C node --test waterfront/race/courses.spec-node.mjs
+// Race courses around the city (drive notes 2026-11-29, "vary the race around the city"): the loader
+// and each course: closed or point to point, its length, no kerb in a lane, no terrain crease that
+// throws a car at race pace, a board row at every turn, cells off the crosswalks, and the park groups
+// that stand within 6 m of a course held off it for the race.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadRaceCity } from './field-table.mjs';
+import { COURSES, courseCells, coursesByDistance } from './courses.mjs';
+import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
+import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
+import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
+import { makeCurbs } from '../curbs.mjs';
+import { prepareStreetDetail } from '../world.mjs';
+import { holdParkGroups, PARK_HOLD } from './field-game.js';
+import { placeGroups } from '../park-life/places.mjs';
+import { makeCar } from '../../src/sim/car.ts';
+import { carLimits, stepCarBody } from './car-step.mjs';
+import { RACE_TUNES } from './tune.mjs';
+import { raceAutopilot } from './autopilot.mjs';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
+import fs from 'node:fs';
+
+const city = await loadRaceCity();
+const { world, route, roads, courses, cellsOf, ground } = city;
+const file = (n) => JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/' + n + '.json', import.meta.url)));
+const junctions = file('street-markings').junctions;
+const byId = (id) => courses.find((c) => c.id === id);
+
+test('the loader builds every course: the north course is the game\'s route, the others are 2 to 5 km on real streets', () => {
+  assert.deepEqual(courses.map((c) => c.id), COURSES.map((c) => c.id));
+  // (the north course's route is the game's own, its nearest point windowed for a car in the race)
+  assert.equal(byId('north').route.path, route.path);
+  for (const c of courses) {
+    assert.ok(c.finish > c.start && c.gates.length >= 3, c.id);
+    assert.ok(c.gates.every((g, i) => g > c.start && g < c.finish && (i === 0 || g > c.gates[i - 1])), c.id + ' gates in order');
+    if (c.north) continue;
+    assert.ok(c.length >= 2000 && c.length <= 5000, c.id + ' ' + c.length.toFixed(0) + ' m');
+    // (every street of the course is a named street of the road graph, never a path or stairs)
+    assert.ok(c.route.streets.every((st) => st.name && roads.edges.some((e) => e.id === st.id && !['path', 'stairs', 'footway'].includes(e.kind))), c.id);
+  }
+  // the wharf sprint is point to point; the park loop is closed and runs twice round
+  const wharf = byId('wharf'), ggp = byId('ggp');
+  assert.equal(wharf.closed, false);
+  // (its finish on North Point St at Stockton St stands a block from the start at Pier 39)
+  assert.ok(Math.hypot(wharf.route.at(wharf.start).x - wharf.route.at(wharf.finish).x, wharf.route.at(wharf.start).z - wharf.route.at(wharf.finish).z) > 200);
+  assert.equal(ggp.closed, true); assert.equal(ggp.laps, 2);
+  const a = ggp.route.lap.at(0), b = ggp.route.lap.at(ggp.lapLength);
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 1, 'the lap closes');
+  assert.ok(Math.abs(ggp.finish - ggp.start - 2 * ggp.lapLength) < 1e-6);
+  // a closed course's nearest point takes the lap from the car's own counted metre
+  const p = ggp.route.at(ggp.start + 300);
+  assert.ok(Math.abs(ggp.route.nearest(p.x, p.z).s - (ggp.start + 300)) < .5);
+  assert.ok(Math.abs(ggp.route.nearest(p.x, p.z, ggp.start + 300 + ggp.lapLength - 10).s - (ggp.start + 300 + ggp.lapLength)) < .5);
+  // Alamo Square and the Panhandle: one closed lap; where the lap crosses itself (Fell St at Scott St)
+  // its two passes stand more than 1 km apart on the lap, so a field never meets itself there
+  const alamo = byId('alamo');
+  assert.equal(alamo.closed, true); assert.equal(alamo.laps, 1);
+  const la = alamo.route.lap.at(0), lb = alamo.route.lap.at(alamo.lapLength);
+  assert.ok(Math.hypot(la.x - lb.x, la.z - lb.z) < 1, 'the Alamo lap closes');
+  const names = new Set(alamo.route.streets.map((st) => st.name));
+  for (const n of ['Steiner St', 'Fell St', 'Oak St', 'Scott St', 'Fulton St']) assert.ok(names.has(n), n);
+  let crossing = Infinity;
+  for (let s = 0; s < alamo.lapLength; s += 4) {
+    const p = alamo.route.lap.at(s);
+    for (let t = s + 80; t < alamo.lapLength - 80 + s && t < alamo.lapLength; t += 4) {
+      const q = alamo.route.lap.at(t);
+      if (Math.hypot(p.x - q.x, p.z - q.z) < 12) crossing = Math.min(crossing, Math.min(t - s, alamo.lapLength - (t - s)));
+    }
+  }
+  assert.ok(crossing > 1000, 'the lap meets itself ' + crossing + ' m apart');
+  // the course list: nearest first
+  const near = coursesByDistance(courses, wharf.startPose.x + 20, wharf.startPose.z);
+  assert.equal(near[0].course.id, 'wharf');
+});
+
+test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s and the streets\' streamed ones)', () => {
+  const { markings } = prepareStreetDetail({ markings: file('street-markings'), furniture: file('street-furniture'), signs: file('street-signs') });
+  const routeCurbs = makeCurbs(route, roads, world);
+  const hood = createNeighborhoodCurbs(roads, world, { route, markings, maxLiveChunks: 1e6, maxLiveSegments: 1e9, unloadM: 1e9, behindUnloadM: 1e9 });
+  for (const c of courses.filter((x) => !x.north)) {
+    const r = c.route, end = c.closed ? c.start + c.lapLength : c.finish;
+    for (let s = c.start - 40; s < end + 20; s += 40) hood.prime(r.at(s));
+    let hits = 0;
+    for (let s = Math.max(0, c.start - 40); s <= end; s += .5) {
+      // (the lanes: the carriageway less half a metre each side)
+      const half = r.street(s).width / 2 - .5;
+      for (let o = -half; o <= half; o += .5) { const p = r.at(s, o); if (Math.max(hood.contact(p.x, p.z), routeCurbs.contact(p.x, p.z)) > .01) hits++; }
+    }
+    assert.equal(hits, 0, c.id + ': ' + hits + ' kerb samples in the lanes');
+  }
+});
+
+test('no crease throws a car: the race taxi at race pace round each course is never 0.3 s in the air, the body\'s jolt under 40 m/s^2', () => {
+  const DT = 1 / 60, tune = RACE_TUNES.taxi, wheels = ['pavement', 'pavement', 'pavement', 'pavement'], tire = () => 0;
+  const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
+  for (const c of courses) {
+    const r = c.route, p0 = r.at(c.start, r.lane(c.start));
+    let car = { ...makeCar(p0.x, p0.z, p0.heading, ground(p0.x, p0.z)), speed: 20 }, susp = restingSuspension(wheelSupports(car, tire));
+    let air = 0, longest = 0, jolt = 0, last = [car.y, car.y], s = c.start, walls = 0;
+    for (let t = 0; t < 400 * 60 && s < c.finish; t++) {
+      const near = r.nearest(car.x, car.z, s); s = near.s;
+      const input = raceAutopilot(r, car, near, { lateral: 17, cruise: 60, drift: false, boost: false });
+      ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: input.throttle, steer: input.steer, brake: input.brake, actions: 0 }, suspension: susp,
+        limits: carLimits(car, susp, wheels, 0, { manual: true, tune }), roadFeel: road, tireHeight: tire, dt: DT }));
+      air = car.grounded ? 0 : air + 1; longest = Math.max(longest, air);
+      if (car.sinceContact === 0) walls++;
+      const body = car.y + susp.offset;
+      if (t > 2) jolt = Math.max(jolt, Math.abs(body - 2 * last[1] + last[0]) / (DT * DT));
+      last = [last[1], body];
+    }
+    assert.ok(s >= c.finish, c.id + ' reached the line: ' + s.toFixed(0));
+    assert.ok(longest < 18, c.id + ': ' + longest + ' ticks in the air at once');
+    assert.ok(jolt < 40, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    assert.ok(walls < 30, c.id + ': ' + walls + ' ticks against a wall');
+  }
+});
+
+test('every turn of every course has its row of turn boards, and every cell stands off the crosswalks', () => {
+  const inside = (x, z, rad) => circleBlocked(world, x, z, rad);
+  const seen = (ax, az, ay, bx, bz, by) => { const y = (ay + by) / 2; return !segmentBlocked(world, ax, az, bx, bz, { bottom: Math.min(ay, by), top: Math.max(ay, by) + .2 }) || !segmentBlocked(world, ax, az, bx, bz, { bottom: y - .1, top: y + .1 }); };
+  for (const c of courses) {
+    const to = c.closed ? c.start + c.lapLength : c.finish;
+    const corners = courseCorners(c.route, c.start, to);
+    assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
+    corners.forEach((k, i) => {
+      const boards = cornerBoards(c.route, k, { inside, seen, ground, prev: i ? corners[i - 1].s : c.start });
+      // (a row of at least two: a board that would stand in a building is left out)
+      assert.ok(boards.length >= 2, `${c.id}: turn at ${k.s.toFixed(0)} has ${boards.length} boards`);
+    });
+    const cells = cellsOf.get(c.id), cw = crosswalksNear(c.route, junctions, c.start, to);
+    const { rows } = courseCells(c);
+    assert.ok(cells.filter((x) => x.type === 'boost').length >= rows.length * 2, c.id + ' boost cells');
+    for (const cell of cells) for (const w of cw) assert.ok(crosswalkDistance(w, cell.x, cell.z) >= PICKUPS.crosswalk - 1e-6, `${c.id}: a cell on a crosswalk at ${cell.s}`);
+  }
+  void WAYPOINTS;
+});
+
+test('park groups within 6 m of a park course (the Golden Gate Park loop, the Panhandle) are held off it for the race, and come back after', () => {
+  const ggp = byId('ggp');
+  const groups = placeGroups().map((g) => ({ ...g }));
+  const api = { groups };
+  const before = groups.map((g) => g.id);
+  const hold = holdParkGroups(api, ggp);
+  // (the skate ring, the swing class and the run club on JFK Drive)
+  const ids = (names) => placeGroups().filter((g) => names.includes(g.activity)).map((g) => g.id).sort();
+  assert.deepEqual([...hold.held].sort(), ids(['skate-ring', 'swing-class', 'run-club']), 'held: ' + hold.held.join(', '));
+  for (const id of hold.held) assert.ok(!groups.some((g) => g.id === id));
+  for (const g of groups) {
+    const n = ggp.route.nearest(g.x, g.z);
+    if (n.s < ggp.start - 60 || n.s > ggp.start + ggp.lapLength + 60) continue;
+    assert.ok(n.dist - ggp.route.street(n.s).width / 2 >= PARK_HOLD.reach + (g.radius ?? PARK_HOLD.group), g.id + ' stands ' + (n.dist - ggp.route.street(n.s).width / 2).toFixed(1) + ' m from the course');
+  }
+  hold.restore();
+  assert.deepEqual(groups.map((g) => g.id), before);
+  // (the Alamo lap: the picnics and the photo group in the square and on the Panhandle all stand clear)
+  const alamo = byId('alamo'), again = holdParkGroups({ groups: placeGroups().map((g) => ({ ...g })) }, alamo);
+  assert.deepEqual(again.held, []);
+  for (const g of placeGroups()) {
+    const n = alamo.route.nearest(g.x, g.z);
+    assert.ok(n.dist - alamo.route.street(n.s).width / 2 >= PARK_HOLD.reach + (g.radius ?? PARK_HOLD.group), g.id + ' by the Alamo lap');
+  }
+});

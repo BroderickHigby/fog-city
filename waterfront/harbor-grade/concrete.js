@@ -235,7 +235,18 @@ vec3 hgBase = (vHgPart > 1.5 && vHgPart < 2.5) ? uHgWall : diffuseColor.rgb;
 float hgWet = uHgWet * (vHgLocal.y > 0.9 ? 1.0 : 0.6);
 diffuseColor.rgb = hgBase * hgC.rgb * mix(1.0, 0.62, hgWet);
 ${concrete ? `if(vHgPart > -3.5 && vHgPart < -2.5) {
-  vec3 scan = texture2D(uMarinaConcrete, vHgSlab/3.4).rgb;
+  // The concrete scan is joint-free: score the walk across its width every 1.52 m (SF sidewalk
+  // flags), give each flag its own patch of the scan and its own cure tone, so it neither repeats
+  // nor reads as one flat pour. Gradients come from the continuous coordinate (no mip seam).
+  vec2 mUv = vHgSlab/3.4;
+  float mFlag = floor(vHgSlab.x/1.52 + .5);
+  vec2 mOff = fract(sin(vec2(mFlag*127.1 + 3.1, mFlag*269.5 + 7.7))*43758.5453);
+  float mDist = abs(vHgSlab.x - mFlag*1.52), mFw = max(fwidth(vHgSlab.x), 1e-4);
+  float mJoint = 1. - smoothstep(.004, .004 + 1.5*mFw, mDist);
+  mJoint *= 1. - smoothstep(.04, .12, mFw);
+  vec3 scan = textureGrad(uMarinaConcrete, mUv + mOff*5., dFdx(mUv), dFdy(mUv)).rgb;
+  diffuseColor.rgb *= (1. + (mOff.y - .5)*.08) * (1. - mJoint*.42);
+  hgHeight -= mJoint*.003;
   float tone = dot(scan,vec3(.21,.72,.07));
   float other = texture2D(uMarinaConcrete, vHgLocal.zx/6.8).g;
   float wear = clamp(.70 + tone*.84 + other*.20,.69,1.28);

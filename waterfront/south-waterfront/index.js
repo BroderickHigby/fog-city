@@ -1,3 +1,4 @@
+import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import {createFallingLamps} from '../falling-lamps.js';
 import {createBreakableProps} from '../breakable-props.mjs';
 import {PROP_SPECS} from '../../src/sim/props.ts';
@@ -17,6 +18,8 @@ import {PROP_SPECS} from '../../src/sim/props.ts';
 // API.md (outside the repo, in the task's QA folder) gives the full contract and integration.
 // No files, no network, no lights, no render targets. Budget: see BUDGET.
 import * as T from 'three';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { frame, planSouthWaterfront, CLEAR_ROAD_M } from './plan.mjs';
 import {
   Builder, addDeck, addStrip, addRail, lampGeometries, addBench, pileGeometry, bollardGeometry, rockGeometry, addFacade, addSkin,
@@ -26,8 +29,10 @@ import {installRinconPaving} from '../city/rincon-paving.js';
 import {deckAxis, deckUVs, useDeckMaps} from '../deck-surfaces/index.js';
 import {applyLawnUVs, lawnHeight, lawnMaterial} from './lawns.js';
 import { addPierOneShed } from './pier-one.js';
+import { RoomBuilder, roomMaterial } from './shed-interior.js';
 import { addHornblowerLanding } from './hornblower.js';
 import { addCentralBulkheads, applyPierGlazing } from './central-bulkheads.js';
+import { installPierOneWingFinishes } from './pier-one-wing-materials.js';
 import { addPierSeven } from './pier-seven.js';
 import { NORTH_PIER_BUILDINGS, addNorthPierFronts, addNorthPierSides } from './north-piers.js';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, SUPPRESS, SOUTH_STOPS, VERIFIED, EXCLUDE, PIERS } from './sites.mjs';
@@ -157,15 +162,17 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
   const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt);
   const bulkheadLights={p:[],c:[]};
+  const wingFinishes = {stucco: new Builder(), glass: new Builder(), floor: zones[0].deck};
   const glassStart = zones[0].metal.p.length / 3;
-  labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal));
+  labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes));
   const glassEnd = zones[0].metal.p.length / 3;
   addNorthPierSides(zones[0].solid,records,groundAt);
+  const rooms = new RoomBuilder();
   for (const f of plan.facades) {
-    const rect = addFacade(zones[zoneIndex(f.a[1])].solid, f);
+    const rect = addFacade(zones[zoneIndex(f.a[1])].solid, f, rooms);
     if (rect && f.label) labelRects.push({ ...rect, text: f.label, zone: zoneIndex(f.a[1]) });
   }
-  for (const s of plan.skins) addSkin(zones[zoneIndex(s.a[1])].solid, s);
+  for (const s of plan.skins) addSkin(zones[zoneIndex(s.a[1])].solid, s, rooms);
   for (const gw of plan.gangways) addGangway(zones[zoneIndex(gw.a[1])].solid, zones[zoneIndex(gw.a[1])].metal, gw);
   for (const fl of plan.floats) addFloat(zones[zoneIndex(fl.z)].solid, zones[zoneIndex(fl.z)].metal, fl, waterY);
   for (const tier of plan.terraces) addTerrace(zones[zoneIndex(centroidZ(tier.polygon))].solid, tier);
@@ -177,6 +184,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   }
   for (const d of plan.docks) addDock(zones[zoneIndex(d.z)].solid, d, waterY);
   const disposables = [];
+  installPierOneWingFinishes(zones[0], wingFinishes, disposables, castShadows);
   let publishAerial;
   const lawnPhoto = new Promise(resolve => { publishAerial = resolve; });
   const planted = plan.greens.length ? lawnMaterial(mats.solid, disposables, publishAerial) : null;
@@ -212,6 +220,16 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
     z.box = box;
     z.triangles = z.meshes.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
     group.add(z.group);
+  }
+  const fineFacadeMeshes = zones[0].meshes.filter(mesh => mesh.userData.detailDistance);
+
+  // ---- Open pier doors: the shed interiors behind them, one interior-mapped draw.
+  if (rooms.count) {
+    const geo = rooms.geometry(), material = roomMaterial();
+    material.side = T.DoubleSide;
+    const interiors = new T.Mesh(geo, material);
+    interiors.name = 'south-waterfront-shed-interiors';
+    group.add(interiors); disposables.push(geo, material);
   }
 
   let historicLighting=null;
@@ -278,7 +296,43 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   });
   rocks.count = plan.rocks.length; rocks.name = 'south-waterfront-rock-toe';
   for (const m of [lampPole, lampGlass, piles, bollards, rocks]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.receiveShadow = true; group.add(m); }
+  // These are placed once: cull them per instance and per pass at each screen render (src/render/pass-cull.ts).
+  const passCull = scene.isScene ? passCullFor(scene) : null;
+  if (passCull) for (const m of [lampPole, lampGlass, piles, bollards, rocks]) cullStaticInstances(m, passCull);
   disposables.push(lampGeo.pole, lampGeo.glass, pileGeo, bollardGeo, rockGeo);
+  // Scanned bollards (public/models/street/): the ground-level yellow ones become painted steel pipe,
+  // the raised iron ones cast bollards. One InstancedMesh per material of each model; the procedural
+  // bollards stay until both files load, and stay for good if either fails.
+  if (plan.bollards.length) {
+    const pipe = [], cast = [];
+    for (const p of plan.bollards) (Math.abs(p.y - groundAt(p.x, p.z)) < 0.05 ? pipe : cast).push(p);
+    const loader = createGltfLoader(), root = CITY_ASSET_ROOT + 'models/street/';
+    const castFile = cast.length > 60 ? 'bollard-cast_lod1.glb' : 'bollard-cast.glb';
+    Promise.all([loader.loadAsync(root + 'bollard-pipe.glb'), loader.loadAsync(root + castFile)]).then(([pipeGltf, castGltf]) => {
+      if (disposed) return;
+      const meshes = [];
+      for (const [gltf, list, label] of [[pipeGltf, pipe, 'pipe'], [castGltf, cast, 'cast']]) {
+        if (!list.length) continue;
+        gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse((node) => {
+          if (!node.isMesh) return;
+          const geometry = node.geometry.clone().applyMatrix4(node.matrixWorld);
+          const mesh = new T.InstancedMesh(geometry, node.material, list.length);
+          list.forEach((p, i) => mesh.setMatrixAt(i, tmpM.compose(tmpP.set(p.x, p.y, p.z), tmpQ.setFromAxisAngle(up, (p.x * 12.9898 + p.z * 78.233) % (Math.PI * 2)), tmpS.set(1, 1, 1))));
+          mesh.name = 'south-waterfront-bollards-' + label;
+          mesh.castShadow = castShadows;
+          mesh.receiveShadow = true;
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.computeBoundingSphere();
+          meshes.push(mesh);
+          disposables.push(geometry);
+        });
+      }
+      if (!meshes.length) return;
+      for (const m of meshes) { group.add(m); if (passCull) cullStaticInstances(m, passCull); }
+      bollards.visible = false;
+    }).catch((error) => console.warn('south waterfront: bollard models did not load (' + error.message + ')'));
+  }
 
   // ---- South Beach Harbor boats: the Marina harbor's original sloop and cruiser, instanced.
   const uniforms = { uHarborTime: { value: 0 }, uHarborWave: { value: waveFactor(PRESETS.dusk?.water?.waves) } };
@@ -364,6 +418,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   for (const s of surfaces) {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const [x, z] of s.poly) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+    Object.assign(s, {minX: x0, maxX: x1, minZ: z0, maxZ: z1});
     for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {
       const k = key(cx, cz); if (!sbins.has(k)) sbins.set(k, []); sbins.get(k).push(s);
     }
@@ -431,7 +486,12 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
       for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {
         let top;
         if (s.heightAt) top=s.heightAt(x,z);
-        else if (inPoly(x,z,s.poly)) top=s.bed ? lawnHeight(s.bed,x,z) : s.top;
+        // A long pier can touch just a corner of this 32 m cell. Reject the
+        // rest before testing its edges for each posed shoe vertex. Analytic
+        // ramps and floats retain their own endpoint and rail tolerance.
+        else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x,z,s.poly)) {
+          top=s.bed ? lawnHeight(s.bed,x,z) : s.top;
+        }
         if (top != null) best=best===null ? top : Math.max(best,top);
       }
       return best;
@@ -445,6 +505,10 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
         if (Number.isFinite(seconds)) uniforms.uHarborTime.value = ((seconds % PERIOD) + PERIOD) % PERIOD;
         const cx = camera?.position?.x ?? car?.x, cz = camera?.position?.z ?? car?.z;
         if (Number.isFinite(cx) && Number.isFinite(cz)) {
+          for (const mesh of fineFacadeMeshes) {
+            const {center, radius} = mesh.geometry.boundingSphere;
+            mesh.visible = Math.hypot(cx - center.x, cz - center.z) <= mesh.userData.detailDistance + radius;
+          }
           for (const z of zones) {
             const b = z.box, dx = Math.max(b.min.x - cx, 0, cx - b.max.x), dz = Math.max(b.min.z - cz, 0, cz - b.max.z);
             const on = !b.isEmpty() && Math.hypot(dx, dz) < BUDGET.zoneFar;
@@ -469,7 +533,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
       if (historicLighting?.visible && zones[0].group.visible) zoneTris.ferry += bulkheadLights.p.length / 9;
       const instTris = plan.lamps.length * (triangles(lampGeo.pole) + triangles(lampGeo.glass)) + plan.piles.length * triangles(pileGeo) + plan.bollards.length * triangles(bollardGeo) + plan.rocks.length * triangles(rockGeo);
       const boatTris = boats.sail.near.count * triangles(boatGeos.sail.near) + boats.motor.near.count * triangles(boatGeos.motor.near) + boats.sail.far.count * triangles(boatGeos.sail.far) + boats.motor.far.count * triangles(boatGeos.motor.far);
-      const draws = Number(!!historicLighting?.visible && zones[0].group.visible) + zones.filter((z) => z.group.visible).reduce((n, z) => n + z.meshes.length, 0) + [lampPole, lampGlass, piles, bollards, rocks, labelMesh].filter((m) => m && m.count !== 0).length + ['sail', 'motor'].reduce((n, k) => n + (boats[k].near.count > 0) + (boats[k].far.count > 0), 0);
+      const draws = Number(!!historicLighting?.visible && zones[0].group.visible) + zones.filter((z) => z.group.visible).reduce((n, z) => n + z.meshes.filter(m => m.visible).length, 0) + [lampPole, lampGlass, piles, bollards, rocks, labelMesh].filter((m) => m && m.count !== 0).length + ['sail', 'motor'].reduce((n, k) => n + (boats[k].near.count > 0) + (boats[k].far.count > 0), 0);
       return {
         verified: VERIFIED, weather, lampsOn: mats.glow.emissiveIntensity > 1,
         counts: { ...plan.stats.counts, boatsNear: boatCounts.near, boatsFar: boatCounts.far, boatsCulled: boatCounts.culled },

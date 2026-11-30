@@ -324,7 +324,8 @@ export function createTraffic(world, route, roads, intersections) {
     const circles = [];
     for (const v of vehicles) {
       const c = v.state;
-      v.active = Math.hypot(player.x - c.x, player.z - c.z) < 285;
+      // A taken car (waterfront/any-car) is the player's: it leaves the traffic for good.
+      v.active = !v.taken && Math.hypot(player.x - c.x, player.z - c.z) < 285;
       if (!v.active || Math.hypot(player.x - c.x, player.z - c.z) > 12) continue;
       if (!overlapsVehicleHeight(v, player)) continue;
       v.body = vehicleBody(v);
@@ -334,7 +335,7 @@ export function createTraffic(world, route, roads, intersections) {
   }
   function update(contacts, player, tick = 0, pedestrians = []) {
     for (const v of vehicles) {
-      if (!v.active) continue;
+      if (!v.active || v.taken) continue;
       let c = v.state;
       const hit = contacts.find((h) => h.key === v.id);
       if (hit && v.body) {

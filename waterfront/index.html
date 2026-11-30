@@ -4,23 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#172326" />
+    <link rel="stylesheet" href="./style.css" />
     <link rel="icon" href="data:," />
     <title>Fog City · The Waterfront</title>
   </head>
   <body>
+    <img id="loading-view" src="./art/marina-menu.webp" alt="" fetchpriority="high" />
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
     <div id="vignette"></div>
     <section id="intro" aria-labelledby="title">
       <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
       <h1 id="title">Fog City<span>.</span></h1>
       <p class="itinerary">City fares</p>
-      <div class="entry">
-        <button id="drive" disabled>Loading waterfront…</button
-        ><button id="tour" class="quiet" disabled>Ride along</button><button id="fly-start" class="quiet" disabled>Fly around</button><button id="cab-style" class="quiet">Choose sedan</button><button id="next-sight" class="quiet" hidden>Next view</button>
-        <a class="quiet" id="sight-street-view" target="_blank" rel="noopener noreferrer" hidden>Street View</a>
-        <select id="intro-weather" class="quiet" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select>
+      <div class="start-panel">
+        <div class="start-fields">
+          <label class="start-location">Starting area<select id="intro-location"><option value="">Surprise me</option></select></label>
+          <label>Cab<select id="cab-style"><option value="convertible">Convertible</option><option value="sedan">Sedan</option></select></label>
+          <label>Weather<select id="intro-weather" disabled><option>Wet dusk</option></select></label>
+        </div>
+        <div class="entry" role="group" aria-label="Play mode">
+          <button id="drive" disabled>Take the wheel</button>
+          <button id="tour" class="quiet" disabled>Ride along</button>
+          <button id="fly-start" class="quiet" disabled>Fly around</button>
+        </div>
+        <div class="sight-links"><button id="next-sight" hidden>Next view</button>
+          <a id="sight-street-view" target="_blank" rel="noopener noreferrer" hidden>Street View ↗</a></div>
+        <p id="load-status" role="status">Loading San Francisco…</p>
+        <div class="quick-keys" aria-label="Driving essentials">
+          <span><kbd>W</kbd><kbd>↑</kbd> Gas</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span>
+          <span><kbd>S</kbd> Brake / reverse</span><span><kbd>E</kbd> Fare</span>
+        </div>
+        <p class="touch-guide">Drag to steer. Use the pedals to drive and the Menu to get out.</p>
+        <details id="help"><summary>Controls guide</summary><div id="intro-keys" class="control-groups"></div></details>
       </div>
-      <p id="help">WASD or arrows to drive <i>·</i> Space + steer to drift <i>·</i> E for a fare <i>·</i> ↓ or Shift to boost · Hold S to reverse · Tap S when parked to walk</p>
     </section>
     <section id="hud" hidden aria-label="Driving instruments">
       <header>
@@ -31,23 +47,52 @@
         </div>
       </header>
       <nav aria-label="Drive options">
-        <select id="weather" aria-keyshortcuts="V" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select><button id="mute" aria-pressed="true">Sound on</button
-        ><button id="menu" aria-expanded="false" aria-controls="options">Menu</button>
+        <button id="race-start" hidden aria-keyshortcuts="T" title="Race Dax to the Marina for $1,000 (T)">Start race · T · $1,000</button>
+        <button id="menu" aria-expanded="false" aria-controls="options" aria-keyshortcuts="Escape">Menu</button>
       </nav>
-      <div id="options" hidden>
-        <button id="fly-drive">Fly around San Francisco</button>
-        <button id="radio" aria-pressed="true">Bay FM</button><button id="next-track">Next track</button>
-        <a id="street-view" target="_blank" rel="noopener noreferrer">Open in Street View</a>
-        <a id="location-photo-source" hidden target="_blank" rel="noopener noreferrer">Original location photograph</a>
-        <!-- local-photo-galleries -->
-        <a href="./north-beach/credits.html" target="_blank" rel="noopener">Storefront sources and photo credits</a>
-        <a id="radio-credits" target="_blank" rel="noopener">Music credits</a>
-        <button id="walk" aria-keyshortcuts="F">Get out · F</button><button id="ride">Ride along</button><button id="fare">Start taxi fare</button
-        ><select id="waterfront-route" aria-label="Start in another neighborhood"><option value="">Start in another neighborhood…</option></select><button id="recover">Return to route</button><button id="restart">Restart drive</button
-        ><small
-          >W/↑ gas · Hold S to brake/reverse · ↓ boost · Space + steer drift · H horn · E fare · Shift boost<br />Tap S when parked to walk · F or gamepad B to get out or back in · WASD to walk · Shift to run · Space or gamepad Y to jump<br />Drag to look · Q look back · C camera · V weather
-          · M sound</small
-        >
+      <div id="options" role="dialog" aria-label="Menu" hidden>
+        <section class="opt-group" aria-labelledby="opt-drive">
+          <h2 id="opt-drive">Drive</h2>
+          <button id="fare" aria-keyshortcuts="E">Start taxi fare</button>
+          <button id="race-dax" aria-keyshortcuts="H">Race Dax · $1,000</button>
+          <button id="ride">Ride along</button>
+          <button id="walk" aria-keyshortcuts="F">Get out · F</button>
+          <button id="recover" aria-keyshortcuts="R">Return to route</button>
+          <button id="restart">Restart drive</button>
+          <select id="waterfront-route" aria-label="Start in another neighborhood"><option value="">Start in another neighborhood…</option></select>
+        </section>
+        <section class="opt-group" aria-labelledby="opt-explore">
+          <h2 id="opt-explore">Explore</h2>
+          <button id="fly-drive">Fly around San Francisco</button>
+          <a id="street-view" class="opt-button" target="_blank" rel="noopener noreferrer">Open in Street View ↗</a>
+        </section>
+        <section class="opt-group" aria-labelledby="opt-radio">
+          <h2 id="opt-radio">Radio</h2>
+          <button id="radio" aria-pressed="false" aria-keyshortcuts="B">Bay FM off · B</button>
+          <p id="radio-track" class="opt-note" aria-live="polite">Radio is off</p>
+          <button id="next-track" disabled>Next track</button>
+          <button id="host-voice" aria-pressed="true">Host voice on</button>
+          <label class="opt-field"><span>Host</span><select id="radio-host" aria-label="Bay FM host" title="Bay FM host"><option value="a">Host A</option></select></label>
+        </section>
+        <section class="opt-group" aria-labelledby="opt-settings">
+          <h2 id="opt-settings">Settings</h2>
+          <label class="opt-field"><span>Weather · V</span><select id="weather" aria-keyshortcuts="V" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select></label>
+          <button id="mute" aria-pressed="true" aria-keyshortcuts="M">Sound on · M</button>
+        </section>
+        <section class="opt-group opt-controls" aria-labelledby="opt-controls">
+          <h2 id="opt-controls">Controls</h2>
+          <div id="pause-keys" class="control-groups"></div>
+        </section>
+        <details class="opt-group opt-sources">
+          <summary>Sources and credits</summary>
+          <a id="location-photo-source" hidden target="_blank" rel="noopener noreferrer">Original location photograph</a>
+
+          <!-- local-photo-galleries -->
+          <a href="./north-beach/credits.html" target="_blank" rel="noopener">Storefront sources and photo credits</a>
+          <a id="radio-credits" target="_blank" rel="noopener">Music credits</a>
+          <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener noreferrer">Riptide Spider body: adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0</a>
+          <a href="https://casual-effects.com/data/" target="_blank" rel="noopener noreferrer">Longshore GT Roadster body: adapted from the public domain (CC0) benchmark car mesh by Mike Pan, OBJ edition by Morgan McGuire, McGuire Computer Graphics Archive</a>
+        </details>
       </div>
       <div id="navcard">
         <canvas id="map" width="384" height="248" aria-label="Street map and route"></canvas>
@@ -60,11 +105,21 @@
         </div>
       </div>
       <div id="trip-meter" hidden><div><small id="trip-label">Fare offered</small><strong id="trip-price"></strong><small id="trip-loss" hidden></small></div><div><small>Time to drop-off</small><strong id="trip-time"></strong></div></div>
-      <div id="meter">
-        <div><span id="speed">0</span><small>MPH</small></div>
-        <span id="trans">D1</span><span class="rpm"><i id="rev"></i></span>
+      <div id="meter" role="group" aria-label="Speedometer">
+        <div class="speed-line"><span id="speed" aria-live="off">0</span><small>MPH</small></div>
+        <div class="gear-line"><span id="trans">D1</span><span class="rpm"><i id="rev"></i></span></div>
       </div>
       <div id="notice" role="status" hidden></div>
+      <div id="bayfm-line" role="status" aria-live="polite" hidden></div>
+      <div id="race-fade" aria-hidden="true"></div>
+      <div id="race-status" hidden><b id="race-place">1st</b><span id="race-gap"></span><span id="race-clock"></span></div>
+      <div id="race-count" aria-live="assertive" hidden></div>
+      <div id="race-card" role="dialog" aria-label="Race Dax" hidden>
+        <small id="race-card-title">RACE DAX</small><p id="race-card-text"></p><div id="race-card-lines"></div>
+        <div id="race-actions" hidden><button id="race-rematch">Rematch · H</button><button id="race-back">Back to the shift</button></div>
+        <i id="race-card-timer"></i>
+      </div>
+      <div id="race-caption" role="status" aria-live="polite" hidden></div>
       <div id="touch">
         <label class="steer-control" title="Drag left or right to steer">
           <b aria-hidden="true">‹</b
@@ -80,7 +135,7 @@
           /><b aria-hidden="true">›</b> </label
         ><span></span><button data-key="brake" aria-label="Brake">Brake</button
         ><button data-key="w" aria-label="Throttle">Gas</button
-        ><button data-key="s" aria-label="Reverse">R</button><button data-key="shift" aria-label="Boost">Boost</button><button id="jump" hidden aria-label="Jump" title="Jump on foot (Space or gamepad Y)">Jump</button>
+        ><button data-key="s" aria-label="Reverse">R</button><button data-key="shift" aria-label="Boost">Boost</button><button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button><button data-key="horn" aria-label="Horn" title="Horn: honk twice to race Dax (H)">Horn</button><button id="jump" hidden aria-label="Jump" title="Jump on a car or jump (Space or gamepad Y)">Jump</button><button id="grab" hidden aria-label="Grab" title="Grab a car's edge or let go (G or gamepad LB)">Grab</button>
       </div>
     </section>
     <section id="flight" aria-label="Free flight" hidden>
@@ -89,7 +144,7 @@
         <select id="flight-district" aria-label="Fly to a neighborhood"><option value="">Fly to a neighborhood…</option></select>
         <button id="flight-return" aria-keyshortcuts="Escape">Return</button>
       </div>
-      <p class="flight-help">Drag to look · WASD or arrows to move · E to rise · Q to descend · Shift for speed</p>
+      <p class="flight-help">Drag to look &nbsp; <kbd>WASD</kbd> or arrows to move &nbsp; <kbd>E</kbd> Rise &nbsp; <kbd>Q</kbd> Descend &nbsp; <kbd>Shift</kbd> Fast</p>
       <div class="flight-pad" aria-label="Flight controls">
         <button data-fly-key="a" aria-label="Fly left">←</button><button data-fly-key="w" aria-label="Fly forward">↑</button><button data-fly-key="d" aria-label="Fly right">→</button>
         <button data-fly-key="q">Down</button><button data-fly-key="s" aria-label="Fly backward">↓</button><button data-fly-key="e">Up</button>

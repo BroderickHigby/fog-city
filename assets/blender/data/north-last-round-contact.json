@@ -1,0 +1,40 @@
+{
+  "startX": 75.815,
+  "endX": 81.73667,
+  "archHalfWidth": 2.05,
+  "pierDepth": 0.83,
+  "soffitHeight": 5.84,
+  "backDepth": 11.05,
+  "pendant": {
+    "x": 78.775835,
+    "depth": 1.48,
+    "bottom": 4.27
+  },
+  "streetTable": {
+    "startX": 78.57,
+    "endX": 80.27,
+    "frontDepth": -1.06,
+    "backDepth": -0.49,
+    "underside": 0.724,
+    "height": 0.758,
+    "legInset": 0.15
+  },
+  "rearSill": {
+    "startX": 76.44,
+    "endX": 81.08,
+    "frontDepth": 10.9,
+    "backDepth": 11.05,
+    "bottom": 1.3,
+    "top": 1.38
+  },
+  "northReturn": {
+    "edgeX": 81.73667,
+    "solidFromDepth": 3.45,
+    "doorUnder": 3.04,
+    "headerThickness": 0.03667,
+    "nibStartX": 80.825835,
+    "nibEndX": 80.925835,
+    "nibFrontDepth": 0.83,
+    "nibEndDepth": 2.28
+  }
+}

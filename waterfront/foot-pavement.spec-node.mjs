@@ -37,9 +37,12 @@ test('egress, planted avatar and jump use the drawn surface without adding unive
   const car=makeCar(0,0,0,0),idle={throttle:0,steer:0,brake:0,actions:0};
   assert.ok(walking.leave(car));await new Promise(resolve=>setImmediate(resolve));
   walking.draw(.02);assert.equal(walking.player.y,.17);assert.equal(seen.at(-1),.17);
+  // (the jump with the car parked away: beside a car Space now jumps on it, foot-moves/vault.spec-node.mjs)
+  const away=makeCar(40,40,0,0);
   walking.jump();let max=0;
-  for(let i=0;i<70;i++){walking.step(idle,car);max=Math.max(max,walking.player.y);if(i===5){const vy=walking.player.vy;walking.jump();assert.equal(walking.player.vy,vy);}}
-  assert.ok(max>.72 && max<.81);assert.equal(walking.player.grounded,true);assert.equal(walking.player.y,.17);
+  for(let i=0;i<70;i++){walking.step(idle,away);max=Math.max(max,walking.player.y);if(i===5){const vy=walking.player.vy;walking.jump();assert.equal(walking.player.vy,vy);}}
+  // A standing jump rises about 0.5 m above the drawn surface after its crouch (waterfront/foot-moves).
+  assert.ok(max>.62 && max<.69);assert.equal(walking.player.grounded,true);assert.equal(walking.player.y,.17);
 });
 
 const get=f=>readFileSync(new URL('../public/tiles/sf/'+f,import.meta.url));

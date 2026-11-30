@@ -79,6 +79,23 @@ export function shoreSurface(x, z) {
   if (x >= WEST_SAND_START && d < -stair && d >= -stair - s.sand) return { y: beachY(s, d), kind: 'sand' };
   return null;
 }
+/** The drawn promenade's inland edge: a slope this wide from the walk down to the ground (model.js). */
+export const WALK_SLOPE_M = 3.6;
+/**
+ * The tyres' height over the ground `g` (the road's 0), less `lift`, on the promenade and on its
+ * sloped inland edge ({ h, ramp }), or null off both. The walk stands up to 14 cm over the street and the lawn
+ * at the end of Jefferson St (drive notes 2026-11-29: the car met it as a kerb); its inland edge is
+ * drawn as a 3.6 m slope down to the ground, so the tyres ride that slope: a ramp, no edge.
+ */
+export function shoreContact(x, z, g, lift = 0) {
+  const shore = shoreSurface(x, z);
+  if (shore) return { h: shore.y - g - lift, ramp: false };
+  const s = shoreAt(x);
+  if (!s) return null;
+  const d = z - s.z;
+  if (d <= s.walk || d > s.walk + WALK_SLOPE_M) return null;
+  return { h: (1 - (d - s.walk) / WALK_SLOPE_M) * (s.y - g - lift), ramp: true };
+}
 export function aquaticGrade(x, z, original) {
   if (x < firstX - 18 || x > lastX + 18) return original;
   const s = shoreSection(x);

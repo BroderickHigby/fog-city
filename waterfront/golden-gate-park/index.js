@@ -4,8 +4,11 @@
 // paths along the park's slopes.
 import * as T from 'three';
 import {createGroves} from './groves.js';
-import turfDetail from '../landscape/turf-detail.webp?url';
 import {createValleyGardens} from './valley.js';
+import {createMusicConcourse} from '../ggp-concourse/index.js';
+import {createParkGroundMaterial} from '../ggp-ground/ground-material.js';
+import {setParkGround} from '../ggp-ground/kerbs.js';
+import {parkWalkMaterials} from '../ggp-ground/walk-material.js';
 const imageUrls=import.meta.glob('./*.webp',{eager:true,import:'default',query:'?url'});
 
 function groundGrid(bounds,ground,lift) {
@@ -21,22 +24,11 @@ export function createGoldenGatePark(scene,ground,renderer) {
   const loader=new T.TextureLoader(), anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const patches=Array.from({length:5},(_,i)=>({id:'park'+i,bounds:[-10320+1020*i,2300,-9300+1020*i,3500]}));
   patches.push({id:'valley',bounds:[-5970,2470,-5700,2670],detail:true});
+  patches.push({id:'concourse',bounds:[-6790,2550,-6250,2990],detail:true});
+  const concourse=createMusicConcourse(scene,ground,renderer);
+  const parkGround=setParkGround(scene,ground,()=>parkWalkMaterials(renderer));
   const groves=createGroves(scene,ground);
-  let gardens,detail;
-  function addGrain(mat) {
-    if(!detail){detail=loader.load(turfDetail);detail.wrapS=detail.wrapT=T.RepeatWrapping;detail.anisotropy=anisotropy;}
-    mat.onBeforeCompile=s=>{
-      s.uniforms.parkGrain={value:detail};
-      s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 parkXZ;').replace('#include <begin_vertex>','#include <begin_vertex>\nparkXZ=position.xz;');
-      s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 parkXZ; uniform sampler2D parkGrain;').replace('#include <map_fragment>',`#include <map_fragment>
-        float grass = smoothstep(.008,.065,diffuseColor.g-min(diffuseColor.r,diffuseColor.b));
-        float grain = texture2D(parkGrain,parkXZ*.87).b;
-        float fine = 1.-smoothstep(.02,.7,max(length(dFdx(parkXZ)),length(dFdy(parkXZ))));
-        diffuseColor.rgb *= mix(vec3(1.),vec3(.88,1.02,.78),grass);
-        diffuseColor.rgb *= 1.+fine*(grain-.52)*mix(.17,.74,grass);`);
-    };
-    mat.customProgramCacheKey=()=>'park-grain-v1';
-  }
+  let gardens;
   function request(p,key){
     const slot=key==='far'?'farTexture':'nearTexture';
     if(p[slot])return;
@@ -51,7 +43,7 @@ export function createGoldenGatePark(scene,ground,renderer) {
     const now=performance.now();
     if(now-lastUpdate<240 && Math.hypot(eye.x-lastX,eye.z-lastZ,eye.y-lastY)<30)return;
     lastUpdate=now;lastX=eye.x;lastZ=eye.z;lastY=eye.y;
-    groves.update(eye);
+    groves.update(eye);concourse.update(eye);parkGround.update(eye);
     for(const p of patches){
       const [x0,z0,x1,z1]=p.bounds, d=Math.hypot(Math.max(x0-eye.x,eye.x-x1,0),Math.max(z0-eye.z,eye.z-z1,0),Math.max(0,eye.y-150));
       if(d>(p.detail?680:1150)){if(p.mesh)p.mesh.visible=false;continue;}
@@ -60,8 +52,8 @@ export function createGoldenGatePark(scene,ground,renderer) {
       const texture=(p.nearTexture?.userData.ready && (d<1350||p.detail))?p.nearTexture:p.farTexture;
       if(!texture?.userData.ready)continue;
       if(!p.mesh){
-        const mat=new T.MeshStandardMaterial({map:texture,roughness:1,alphaTest:.18,polygonOffset:true,polygonOffsetFactor:p.detail?-3:-1,polygonOffsetUnits:-1});
-        addGrain(mat);
+        // the drawn lawn, the park's paths and the graded aerial (waterfront/ggp-ground/ground-material.js)
+        const mat=createParkGroundMaterial(renderer,{map:texture,polygonOffsetFactor:p.detail?-3:-1,name:'ggp-ground '+p.id});
         p.mesh=new T.Mesh(groundGrid(p.bounds,ground,p.detail?.095:.075),mat);p.mesh.name='Golden Gate Park '+p.id;p.mesh.receiveShadow=true;scene.add(p.mesh);
       }
       p.mesh.visible=true;p.mesh.material.map=texture;

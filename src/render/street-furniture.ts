@@ -11,6 +11,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TICK_HZ } from "../sim/contract.ts";
 import { signalPhase, type TrafficSignalControls } from "../sim/traffic-signals.ts";
 import { LocalInstances, type InstanceBlock, type InstanceSink } from "./instance-pool.ts";
+import { createGltfLoader } from "./gltf-loader.ts";
 
 export interface SignalRecord {
   id: string;
@@ -127,9 +128,66 @@ interface Protos {
   stopFace: THREE.MeshStandardMaterial;
   stopBack: THREE.MeshStandardMaterial;
   plaqueMat: THREE.MeshStandardMaterial;
+  /** Poles, mast poles and arms; heads; backplates (the signal kit's atlas once it loads). */
+  frame: THREE.Material;
+  headMat: THREE.Material;
+  backMat: THREE.Material;
+  darkBackMat: THREE.Material;
 }
 
 let protos: Protos | null = null;
+
+/** Parts of public/models/street/signal-kit.glb that replace the procedural signal prototypes. */
+type KitParts = Pick<Protos, "pole" | "head" | "backplate" | "arm" | "armPole"> & { material: THREE.MeshStandardMaterial };
+let kit: KitParts | null = null;
+
+function kitPart(root: THREE.Object3D, name: string): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
+  const node = root.getObjectByName(name);
+  if (!node) return null;
+  const meshes: THREE.Mesh[] = [];
+  if ((node as THREE.Mesh).isMesh) meshes.push(node as THREE.Mesh);
+  // A node with several primitives loads as a group of meshes in the node's own frame.
+  else node.children.forEach((c) => { if ((c as THREE.Mesh).isMesh) meshes.push(c as THREE.Mesh); });
+  const first = meshes[0];
+  if (!first || Array.isArray(first.material)) return null;
+  const parts = meshes.filter((m) => m.material === first.material).map((m) => {
+    const g = m.geometry.clone();
+    if (m !== node) g.applyMatrix4(m.matrix);
+    return g;
+  });
+  const geometry = parts.length === 1 ? parts[0]! : mergeGeometries(parts);
+  return geometry ? { geometry, material: first.material } : null;
+}
+
+/**
+ * Load the street signal kit (node frames as FurnitureCell instances them: face -Z, origins at the
+ * foot or the head centre, the arm 1 m along +X). Cells built after it resolves draw the kit's poles,
+ * mast poles, arms, heads and backplates; lenses stay the instance-coloured discs the sim lights.
+ * On any failure the procedural prototypes stay. Resolves true when the kit is in use.
+ */
+export async function loadSignalKit(url: string): Promise<boolean> {
+  try {
+    const gltf = await createGltfLoader().loadAsync(url);
+    const want = { pole: "pole", armPole: "arm_pole", arm: "arm", head: "head", backplate: "backplate" } as const;
+    const found = Object.fromEntries(Object.entries(want).map(([key, node]) => [key, kitPart(gltf.scene, node)]));
+    const head = found.head;
+    if (!head || Object.values(found).some((f) => !f) || !(head.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return false;
+    const material = head.material as THREE.MeshStandardMaterial;
+    kit = { pole: found.pole!.geometry, armPole: found.armPole!.geometry, arm: found.arm!.geometry, head: head.geometry, backplate: found.backplate!.geometry, material };
+    if (protos) applyKit(protos);
+    return true;
+  } catch (error) {
+    console.warn("signal kit: " + url + " did not load (" + (error as Error).message + ")");
+    return false;
+  }
+}
+
+function applyKit(p: Protos): void {
+  if (!kit) return;
+  // One atlas material carries the galvanised pole, the black housing and the backplate border.
+  Object.assign(p, { pole: kit.pole, armPole: kit.armPole, arm: kit.arm, head: kit.head, backplate: kit.backplate,
+    frame: kit.material, headMat: kit.material, backMat: kit.material, darkBackMat: kit.material });
+}
 
 function textTexture(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, w: number, h: number): THREE.Texture | null {
   if (typeof document === "undefined") return null;
@@ -213,7 +271,7 @@ function getProtos(): Protos {
     ctx.fillText("ALL WAY", w / 2, h / 2 + 2);
   }, 256, 80);
   const lens = new THREE.CircleGeometry(.15, 16).rotateY(Math.PI);
-  protos = {
+  const base = {
     pole: new THREE.CylinderGeometry(0.08, 0.11, POLE_H, 8).translate(0, POLE_H / 2, 0),
     head: vehicleHead(),
     backplate: new THREE.BoxGeometry(.68, 1.50, .045).translate(0, 0, .17),
@@ -233,6 +291,8 @@ function getProtos(): Protos {
     stopBack: new THREE.MeshStandardMaterial({ color: 0x9a9d9a, roughness: 0.6, metalness: 0.5, name: "fc:sign-back" }),
     plaqueMat: new THREE.MeshStandardMaterial({ color: plaqueTex ? 0xffffff : 0xb5121b, map: plaqueTex, roughness: 0.5, name: "fc:stop-plaque" }),
   };
+  protos = { ...base, frame: base.metal, headMat: base.housing, backMat: base.border, darkBackMat: base.housing };
+  applyKit(protos);
   return protos;
 }
 
@@ -332,12 +392,12 @@ export class FurnitureCell {
         this.lamps.push({ index: lenses.length - 1, node: sig.node, group: sig.group, edge: sig.approach ?? sig.id.slice(`sig:${sig.node}:`.length), signalId: sig.id, kind: "ped" });
       }
     }
-    inst(p.pole, p.metal, poles, "signal poles");
-    inst(p.armPole, p.metal, armPoles, "signal mast poles");
-    inst(p.arm, p.metal, arms, "signal mast arms");
-    inst(p.head, p.housing, heads, "signal heads");
-    inst(p.backplate, p.border, yellowBacks, "signal backplates");
-    inst(p.backplate, p.housing, darkBacks, "dark signal backplates");
+    inst(p.pole, p.frame, poles, "signal poles");
+    inst(p.armPole, p.frame, armPoles, "signal mast poles");
+    inst(p.arm, p.frame, arms, "signal mast arms");
+    inst(p.head, p.headMat, heads, "signal heads");
+    inst(p.backplate, p.backMat, yellowBacks, "signal backplates");
+    inst(p.backplate, p.darkBackMat, darkBacks, "dark signal backplates");
     inst(p.pedHead, p.housing, pedHeads, "pedestrian heads");
     this.lenses = inst(p.lens, p.lensMat, lenses, "signal lenses", false, true);
 

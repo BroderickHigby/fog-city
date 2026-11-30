@@ -316,6 +316,8 @@ export function createMaterials() {
   return {
     // Walls, roofs, decks and structures.
     matte: std('matte', { roughness: 0.86, metalness: 0, envMapIntensity: 0.55 }),
+    // Deck tops that carry a tileable timber or concrete set (index.js adds the maps; ../deck-surfaces).
+    deck: std('deck', { roughness: 0.88, metalness: 0, envMapIntensity: 0.55 }),
     // Painted and powder-coated steel, chain link frames, rails.
     metal: std('metal', { roughness: 0.42, metalness: 0.55, envMapIntensity: 0.8 }),
     // Glazing: dark, glossy, with an interior glow that follows the weather's light.
@@ -368,7 +370,7 @@ export class Kit {
       if (builder.p.some((v) => !Number.isFinite(v))) throw Error(`${name}:${k} has a non-finite vertex`);
       const mesh = new T.Mesh(builder.geometry(), this.materials[k]);
       mesh.name = `${name}:${k}`;
-      const solid = k === 'matte' || k === 'metal' || k === 'glass';
+      const solid = k === 'matte' || k === 'metal' || k === 'glass' || k === 'stucco' || k === 'tile' || k === 'pane' || k === 'lit';
       mesh.castShadow = shadows && solid;
       mesh.receiveShadow = k !== 'fence';
       if (k === 'fence') mesh.renderOrder = 2;

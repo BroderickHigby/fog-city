@@ -1,0 +1,41 @@
+// Race Dax, milestone M3: one race car's drift and boost, composed into the tune the sim drives
+// with this tick (src/sim/race-driving.ts reads tune.thrust, kick, powerScale, lateralScale and
+// drift). Pure: the game (index.js) and the feel harness (feel.mjs) both step it, so they drive the
+// same car. No three.js, no DOM, no clock.
+import { createDrift, stepDrift } from './drift.mjs';
+import { createBoost, stepBoost, gainBoost, firing } from './boost.mjs';
+
+export function createRaceCar(units = 0) {
+  return { drift: createDrift(), boost: createBoost(units), powerScale: 1 };
+}
+
+/** Sine of this tick's hardest wall hit against the car's speed (the drift ends over 20 degrees), or 0. */
+export function wallSinOf(car) {
+  const v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+  return car.sinceContact === 0 && v > 1 ? Math.min(1, (car.impactSpeed ?? 0) / v) : 0;
+}
+
+/**
+ * One tick. `controls`: { drift (the drift button held), boost (the boost button down), steer,
+ * throttle, brake } as the car drives them; `car` is the car before the step; `extraPower` a power
+ * multiple from outside (the launch wheelspin). Returns { raceCar, tune (with this tick's thrust,
+ * kick, power and lateral scale and drift), events } where events are the drift's and the boost's.
+ */
+export function stepRaceCar(rc, tune, controls, car, dt, extraPower = 1) {
+  const d = stepDrift(rc.drift, { held: controls.drift, steer: controls.steer ?? 0, throttle: controls.throttle ?? 0,
+    brake: controls.brake ?? 0, speed: car.speed ?? 0, car, wallSin: wallSinOf(car) }, dt);
+  let boost = gainBoost(rc.boost, d.gain, 'drift');
+  const b = stepBoost(boost, Boolean(controls.boost), dt);
+  boost = b.boost;
+  const powerScale = d.powerScale * extraPower;
+  const next = { drift: d.drift, boost, powerScale };
+  const composed = { ...tune, thrust: b.thrust, kick: d.kick, powerScale, lateralScale: b.lateralScale, drift: d.cmd };
+  return { raceCar: next, tune: composed, events: [...d.events.map((e) => ({ ...e, from: 'drift' })), ...b.events.map((e) => ({ ...e, from: 'boost' }))] };
+}
+
+/** Stop any drift or burst (the tune switched off, a respawn). The meter keeps its units, the drift its totals. */
+export function settleRaceCar(rc) {
+  if (rc.drift.phase === 'off' && !firing(rc.boost)) return rc;
+  const { total, best, count } = rc.drift;
+  return { drift: { ...createDrift(), total, best, count }, boost: { ...rc.boost, t: -1, reserve: 0, queued: false, fresh: false }, powerScale: 1 };
+}

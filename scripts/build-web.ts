@@ -35,9 +35,8 @@
 //      are <src>.part<N> (a host never takes a part for a whole .gz); text parts are
 //      <src minus .txt>.part<N>.txt (world.colliders.bin.gz.b64.part0.txt, ...part1.txt), every
 //      cut at a multiple of 4 characters, so each part is valid base64 on its own;
-//    - the world's JSON the game reads is copied as is: the manifest, the road graph and the
-//      data layers in RUNTIME_LAYERS (src/io/world-load.ts); the other layers (sidewalks,
-//      hydrants, ...) stay out until a feature reads them;
+//    - runtime world JSON is copied directly in binary builds. On text hosts, large layers
+//      use the same indexed, lossless gzip/base64 transport as the tile assets;
 //    - per-tile collider JSONs are not shipped (the game reads the collider pack);
 //    - public/audio/ (effects, music, voice lines and their manifests) is copied as plain
 //      .ogg/.mp3/.json files: the page streams them through <audio> by URL;
@@ -493,8 +492,14 @@ export async function buildWeb(opts: BuildOptions): Promise<BuildReport> {
     for (const f of jsonFiles) {
       if (!present.has(f)) throw new Error(`world ${world}: ${f} is named by the manifest but missing`);
       const bytes = readFileSync(join(dir, f));
-      write(join(out, prefix + f), bytes);
-      jsonBytes += bytes.byteLength;
+      // The text host has a stricter total-size cap. Large city layers use the same
+      // lossless transport as tile assets while manifests and small JSON stay directly readable.
+      if (!binary && bytes.byteLength >= 1_000_000) {
+        single(prefix + f, bytes);
+      } else {
+        write(join(out, prefix + f), bytes);
+        jsonBytes += bytes.byteLength;
+      }
     }
     // Shuffled in a binary build: 9.18 MB gzip as it is, 7.79 MB shuffled (2026-10-27 SF world).
     single(prefix + manifest.worldColliders, new Uint8Array(readFileSync(join(dir, manifest.worldColliders))), true);

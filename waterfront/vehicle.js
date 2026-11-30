@@ -55,13 +55,13 @@ export const SPORTS_RIDES = {
   'riptide-spider': {
     name: 'Riptide Spider',
     url: new URL('./assets/cab/riptide-spider.glb', import.meta.url).href,
-    bulbs: [[0.56, 0.44, -2.02], [0.76, 0.49, -1.84]], beam: [0.66, 0.46, -1.95],
+    bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
   },
   'longshore-roadster': {
     name: 'Longshore GT Roadster',
     url: new URL('./assets/cab/longshore-roadster.glb', import.meta.url).href,
-    bulbs: [[0.58, 0.57, -2.10], [0.72, 0.58, -2.02]], beam: [0.65, 0.57, -2.08],
+    bulbs: [[0.552, 0.681, -1.857], [0.674, 0.675, -1.792]], beam: [0.613, 0.678, -1.83],
     chase: { boom: 0.92, rise: 0.74, aim: 1.05 }, eye: 1.14,
   },
 };
@@ -180,11 +180,57 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body.add(beam, beam.target);
     return beam;
   });
+  // A sports car's dark lamps (beams, rear spill) are not among the scene's lights: showing the
+  // car by day then changes no light count, so no material in the scene needs a new program.
+  const rideLights = [];
+  if (ride) chassis.traverse(o => { if (o.isLight) rideLights.push(o); });
+  const dimLights = () => { for (const light of rideLights) light.visible = light.intensity > 0; };
   const anchor = new T.Vector3();
   const shadow = contactShadow(anisotropy);
   scene.add(shadow);
+  // Warm-up of a hidden ride view (main.js calls before() and after() round the frame's draw): its
+  // meshes join the draw at pin-point size, a few materials each frame, so the programs link and
+  // the textures upload before the first frame the player sees the car in.
+  const warmth = { groups: null, at: 0, saved: null, lit: false };
+  const warm = {
+    /** Every material has been in one draw. */
+    get done() { return warmth.groups !== null && warmth.at >= warmth.groups.length; },
+    /** The lamps are on and the scene has not yet been drawn with their two beams among its lights. */
+    get lightsDue() { return !warmth.lit && rideLights.some(light => light.intensity > 0); },
+    /** `lights`: this frame may also count the beams among the scene's lights (one more program set for every material in view). */
+    before(count = 2, lights = false) {
+      if (chassis.visible) { warmth.groups ??= []; warmth.at = warmth.groups.length; warmth.lit = true; return; }
+      if (!warmth.groups) {
+        const by = new Map();
+        chassis.traverse(o => { if (o.isMesh) for (const material of [o.material].flat()) by.set(material, [...(by.get(material) ?? []), o]); });
+        warmth.groups = [...by.values()];
+      }
+      dimLights();
+      const batch = new Set(warmth.groups.slice(warmth.at, warmth.at + count).flat());
+      warmth.at = Math.min(warmth.groups.length, warmth.at + count);
+      const saved = warmth.saved = [];
+      chassis.traverse(o => {
+        saved.push([o, o.visible, o.frustumCulled, o.intensity]);
+        if (o.isLight) { if (lights && o.visible) { o.intensity = 0; warmth.lit = true; } else o.visible = false; }
+        else if (o.isMesh) { o.visible = batch.has(o); o.frustumCulled = false; }
+        else o.visible = true;
+      });
+      chassis.scale.setScalar(1e-4);
+    },
+    after() {
+      if (!warmth.saved) return;
+      for (const [o, visible, culled, intensity] of warmth.saved) { o.visible = visible; o.frustumCulled = culled; if (o.isLight) o.intensity = intensity; }
+      warmth.saved = null;
+      chassis.scale.setScalar(1);
+      chassis.updateMatrixWorld(true);
+    },
+  };
   return {
     occupants,
+    warm,
+    // The sprung body group and the cabin contract (waterfront/driver-takeover seats a civilian with them).
+    body,
+    cabin,
     ride,
     drive: model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
@@ -204,6 +250,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (instant) setReflectionStrength(targetReflectionStrength);
       const beamIntensity = weather === 'night' ? 235 : id === 'clear' ? 0 : id === 'fog' ? 80 : 110;
       for (const beam of beams) beam.intensity = beamIntensity;
+      dimLights();
       for (const { material, optics } of headlights) {
         material.emissiveIntensity = id === 'clear' ? 0 : 0.65;
         optics.uCore.value = id === 'clear' ? 0 : 1.4;
@@ -243,6 +290,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       driverDoor.poseDoors(door, doorFraction);
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
+      dimLights();
       const gap = landingPlane ? Math.max(0,c.y-landingPlane.h) : 0;
       shadow.visible = c.grounded !== false || Boolean(landingPlane);
       shadow.material.opacity = 1 / (1 + .55 * gap);

@@ -54,6 +54,7 @@
 //    out of the body's circles, which stand where the body was at the start of the tick.
 
 import { stepReferenceDriving, type ReferenceDrivingResult, type TireContact } from "./reference-driving.ts";
+import { stepRaceDriving } from "./race-driving.ts";
 import { DT, type CarState, type SimInput } from "./contract.ts";
 import { approach, clamp, datan, datan2, dcos, dsin, dtan, wrapAngle } from "./dmath.ts";
 import { boxBlocked, boxCrossedWall, resolveBox, type Box, type Circle, type ImpactBody } from "./collide.ts";
@@ -179,6 +180,36 @@ export const CAR = {
  * axle's grip with full weight transfer (x1.5 sliding catch-up), the stronger of braking and
  * drive, drag at the speed cap, rolling, understeer scrub, and gravity on any slope.
  */
+/**
+ * Race Dax (race plan 2.4): the wall, contact and landing rules of a car that drives with a race
+ * tune (tireContact.race). A glancing wall touch (under 20 degrees) does not bounce, scrapes
+ * with little friction, keeps most of the grip and eases the nose parallel; 20 to 45 degrees is
+ * today's rule with a higher grip floor; over 45 degrees is today's rule. A hit on another car
+ * spins a race car by at most `bodyKick` and scrapes with less friction (a rear-end passes at most
+ * `rearPass` of the closing speed and spins nothing); a prop that breaks costs
+ * at most `propLoss` of the speed and spins it by at most `propKick`. A landing below
+ * `landingFree` costs no speed, and at most `landingLoss` above it.
+ */
+export const RACE_CONTACT = {
+  glancingSin: 0.3420201433256687, // sin 20 degrees
+  steepSin: 0.7071067811865476, // sin 45 degrees
+  glancingFriction: 0.08,
+  glancingGrip: 0.75,
+  middleGrip: 0.6,
+  alignSeconds: 0.15,
+  bodyKick: 0.5,
+  bodyFriction: 0.1,
+  // M3: a rear-end into a car ahead (within 30 degrees of the nose) passes at most 30% of the
+  // closing speed to it and spins neither car (race plan target 30).
+  rearCos: 0.8660254037844387, // cos 30 degrees
+  rearPass: 0.3,
+  propLoss: 0.08,
+  propKick: 0.25,
+  landingFree: 4,
+  landingLoss: 0.05,
+  landingGrip: 0.9,
+} as const;
+
 export const CAR_MAX_DV_PER_S =
   CAR.gripAccel * (1 + CAR.maxTransfer) * 1.5 + Math.max(CAR.brakeDecel, CAR.accel) + CAR.aero * CAR.speedCap * CAR.speedCap + CAR.rolling + CAR.understeerScrub + CAR.gravity;
 
@@ -455,7 +486,9 @@ export function stepCar(
   if(handlingVersion>=19&&onGround) {
     const gravityF=(-G*g0.slopeF)/Math.sqrt(1+g0.slopeF*g0.slopeF);
     const gravityR=(-G*g0.slopeR)/Math.sqrt(1+g0.slopeR*g0.slopeR);
-    reference=stepReferenceDriving(c,input,mu,f0x*gravityF-f0z*gravityR,f0z*gravityF+f0x*gravityR,handlingVersion,tireContact);
+    reference=tireContact?.race
+      ? stepRaceDriving(c,input,mu,f0x*gravityF-f0z*gravityR,f0z*gravityF+f0x*gravityR,tireContact,tireContact.race)
+      : stepReferenceDriving(c,input,mu,f0x*gravityF-f0z*gravityR,f0z*gravityF+f0x*gravityR,handlingVersion,tireContact);
     ({speed,lateral,yawRate,steer,grip,heading}=reference);
     fx=dsin(heading);fz=-dcos(heading);rx=-fz;rz=fx;
   } else {
@@ -574,6 +607,9 @@ export function stepCar(
   let touched = false;
   let impact = 0;
   let impactPerson = false;
+  // (race tune: the sine of the angle the hardest hit came in at, for the race wall rule)
+  const race = Boolean(tireContact?.race);
+  let impactSin = 1;
   // Speed removed into walls and buildings this tick (their normal impulse, per unit mass).
   let scrape = 0;
   let pushLeft: number = CAR.maxPush;
@@ -635,17 +671,34 @@ export function stepCar(
         if (-vn > impact) {
           impact = -vn;
           impactPerson = false;
+          impactSin = -vn / Math.max(1e-9, Math.sqrt(rvx * rvx + rvz * rvz));
         }
         if (hit) {
           vx -= vn * nx;
           vz -= vn * nz;
         } else {
           const h = box
-            ? boxHit({ mass: CAR.mass, k2: CAR.yawK2, x: metX, z: metZ, vx, vz }, body, box, CAR.bodyRestitution, CAR.boxFriction)!
+            ? boxHit({ mass: CAR.mass, k2: CAR.yawK2, x: metX, z: metZ, vx, vz }, body, box, CAR.bodyRestitution, race ? RACE_CONTACT.bodyFriction : CAR.boxFriction)!
             : bodyHit({ mass: CAR.mass, k2: CAR.yawK2, x, z, vx, vz }, body, res.circle!, res.nx, res.nz, CAR.bodyRestitution)!;
-          vx = h.vx;
-          vz = h.vz;
-          yawRate += h.kick;
+          if (race && body.breakSpeed !== undefined) {
+            // Race tune: a prop that breaks costs at most propLoss of the speed and spins by propKick.
+            const dvx = h.vx - vx, dvz = h.vz - vz, dv = Math.sqrt(dvx * dvx + dvz * dvz);
+            const most = RACE_CONTACT.propLoss * Math.sqrt(vx * vx + vz * vz), k = dv > most ? most / dv : 1;
+            vx += dvx * k;
+            vz += dvz * k;
+            yawRate += clamp(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
+          } else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
+            // Race tune, a rear-end (the race car runs into the back of a car ahead within 30
+            // degrees): the car ahead takes at most rearPass of the closing speed, and no spin.
+            const k = Math.min(1, (RACE_CONTACT.rearPass * -vn * body.mass) / h.contact.j);
+            vx += (h.vx - vx) * k;
+            vz += (h.vz - vz) * k;
+            h.contact = { ...h.contact, j: h.contact.j * k, jt: h.contact.jt * k };
+          } else {
+            vx = h.vx;
+            vz = h.vz;
+            yawRate += race ? clamp(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
+          }
           contacts.push(box ? { ...h.contact, bx: body.x, bz: body.z } : h.contact);
         }
       }
@@ -653,28 +706,35 @@ export function stepCar(
     }
     const vn = vx * res.nx + vz * res.nz;
     if (vn < 0) {
+      const sinIn = -vn / Math.max(1e-9, Math.sqrt(vx * vx + vz * vz));
       if (-vn > impact) {
         impact = -vn;
         impactPerson = res.person;
+        impactSin = sinIn;
       }
       if (!res.person) scrape += -vn;
-      const e = -vn > CAR.restitutionMin ? CAR.restitution : 0;
+      const glancing = race && !res.person && sinIn < RACE_CONTACT.glancingSin;
+      const e = glancing ? 0 : -vn > CAR.restitutionMin ? CAR.restitution : 0;
       const tx = vx - vn * res.nx;
       const tz = vz - vn * res.nz;
       const tmag = Math.sqrt(tx * tx + tz * tz);
-      const fr = tmag > 1e-9 ? Math.max(0, 1 - (CAR.wallFriction * -vn) / tmag) : 0;
+      const fr = tmag > 1e-9 ? Math.max(0, 1 - ((glancing ? RACE_CONTACT.glancingFriction : CAR.wallFriction) * -vn) / tmag) : 0;
       vx = tx * fr - e * vn * res.nx;
       vz = tz * fr - e * vn * res.nz;
     }
   }
 
   if (touched && !impactPerson) {
-    if (impact > CAR.impactLoose) grip = Math.min(grip, CAR.impactGrip);
-    // Scraping along a wall turns the nose to follow it.
+    // (race tune: a glancing touch keeps .75 of the grip, a middle one .6, a steep one today's .4)
+    const floor = !race ? CAR.impactGrip : impactSin < RACE_CONTACT.glancingSin ? RACE_CONTACT.glancingGrip
+      : impactSin < RACE_CONTACT.steepSin ? RACE_CONTACT.middleGrip : CAR.impactGrip;
+    if (impact > CAR.impactLoose) grip = Math.min(grip, floor);
+    // Scraping along a wall turns the nose to follow it (race tune, glancing: eased over 0.15 s).
     const vmag = Math.sqrt(vx * vx + vz * vz);
     if (vmag > 1 && vx * fx + vz * fz > 0) {
       const delta = wrapAngle(datan2(vx, -vz) - heading);
-      const aligned = wrapAngle(heading + clamp(delta, -CAR.wallAlign * DT, CAR.wallAlign * DT));
+      const turnBy = race && impactSin < RACE_CONTACT.glancingSin ? delta * Math.min(1, DT / RACE_CONTACT.alignSeconds) : delta;
+      const aligned = wrapAngle(heading + clamp(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
       // (Never swinging a corner of the body across a wall.)
       if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, { x, z, heading: aligned, hl: dimensions.halfLength, hw: dimensions.halfWidth }, ref)) {
         heading = aligned;
@@ -726,7 +786,13 @@ export function stepCar(
   if (grounded && c.airTicks > 0) {
     // Touchdown: how fast the car was falling relative to the ground under it.
     landingSpeed = Math.max(0, groundRate - vyB);
-    if (landingSpeed > 2) {
+    if (race) {
+      // Race tune: a soft landing costs nothing, a hard one at most landingLoss of the speed.
+      const loss = landingSpeed <= RACE_CONTACT.landingFree ? 0 : Math.min(RACE_CONTACT.landingLoss, 0.01 * (landingSpeed - RACE_CONTACT.landingFree));
+      speed *= 1 - loss;
+      lateral *= 1 - loss;
+      if (loss > 0) grip = Math.min(grip, RACE_CONTACT.landingGrip);
+    } else if (landingSpeed > 2) {
       const loss = Math.min(0.25, 0.02 * landingSpeed);
       speed *= 1 - loss;
       lateral *= 1 - loss;

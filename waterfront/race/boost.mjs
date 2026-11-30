@@ -1,0 +1,159 @@
+// Race Dax, milestone M3: the boost meter (race plan 2.4 "Boost", 2.1 "Launch", target 24).
+// Pure: no three.js, no DOM, no clock. One step per sim tick (60 Hz).
+//
+// The meter has four pips of 25 units. One fresh press of the boost button fires one burst: 25
+// units over 1.0 s. A press during a burst queues one more. A held button does not chain bursts,
+// so a player who holds Shift as the gas spends one pip, not the meter. With an empty meter the
+// button does nothing more (Shift is still full gas in the race key map).
+// Effect (src/sim/race-driving.ts): a flat thrust of +6 m/s^2, +12 for the first 0.3 s of a fresh
+// burst, inside the car's drive limit, fading over the last 2 m/s under the car's boost ceiling;
+// the lateral limit is 8% lower during a burst.
+// Gains: boost cell +25, gold cell fills the meter, drift +10 per s, slipstream +5 per s (within
+// 25 m behind Dax and 2 m sideways), a near miss +5, a good launch +25.
+
+export const BOOST = Object.freeze({
+  pip: 25, pips: 4, max: 100,
+  burstSeconds: 1, thrust: 6, punch: 12, punchSeconds: .3, lateralScale: .92,
+  gains: Object.freeze({ cell: 25, gold: 100, driftPerS: 10, slipPerS: 5, nearMiss: 5, launch: 25 }),
+  // Boost ceilings per car class (race plan 2.4 per-car table).
+  ceiling: Object.freeze({ taxi: 48, longshore: 51, riptide: 52 }),
+});
+
+export function createBoost(units = 0) {
+  return { units: Math.min(BOOST.max, Math.max(0, units)), t: -1, reserve: 0, queued: false, fresh: false, held: false,
+    bursts: 0, spent: 0, gained: Object.freeze({}) };
+}
+export const firing = (b) => b.t >= 0;
+/** Whole pips ready to fire. */
+export const pipsReady = (b) => Math.floor((b.units - b.reserve + 1e-9) / BOOST.pip);
+
+/** Units into the meter from a source ('cell', 'gold', 'drift', 'slip', 'nearMiss', 'launch'). */
+export function gainBoost(b, units, source = 'other') {
+  if (!(units > 0)) return b;
+  const room = BOOST.max - b.units, add = Math.min(room, units);
+  return { ...b, units: b.units + add, gained: Object.freeze({ ...b.gained, [source]: (b.gained[source] ?? 0) + add }) };
+}
+
+function start(b, fresh) {
+  return { ...b, t: 0, reserve: BOOST.pip, fresh, bursts: b.bursts + 1 };
+}
+
+/**
+ * One tick. `pressed`: the boost button is down this tick (Shift, gamepad LB or R3, touch Boost).
+ * Returns { boost, thrust (m/s^2), lateralScale, events }.
+ */
+export function stepBoost(b, pressed, dt) {
+  const events = [];
+  let s = { ...b, held: Boolean(pressed) };
+  const rising = Boolean(pressed) && !b.held;
+  if (rising) {
+    if (firing(s)) {
+      if (!s.queued && s.units - s.reserve >= BOOST.pip - 1e-9) { s.queued = true; events.push({ type: 'queue' }); }
+    } else if (s.units >= BOOST.pip - 1e-9) { s = start(s, true); events.push({ type: 'fire', fresh: true }); }
+    else events.push({ type: 'empty' });
+  }
+  let thrust = 0, lateralScale = 1;
+  if (firing(s)) {
+    thrust = s.fresh && s.t < BOOST.punchSeconds - 1e-9 ? BOOST.punch : BOOST.thrust;
+    lateralScale = BOOST.lateralScale;
+    const drain = Math.min(s.reserve, BOOST.pip / BOOST.burstSeconds * dt);
+    s.units = Math.max(0, s.units - drain); s.reserve -= drain; s.spent += drain;
+    s.t += dt;
+    if (s.t >= BOOST.burstSeconds - 1e-9) {
+      // (a burst always spends its whole pip)
+      s.units = Math.max(0, s.units - s.reserve); s.spent += s.reserve; s.reserve = 0;
+      if (s.queued && s.units >= BOOST.pip - 1e-9) { s = { ...start(s, false), queued: false }; events.push({ type: 'fire', fresh: false }); }
+      else { s = { ...s, t: -1, queued: false, fresh: false }; events.push({ type: 'done' }); }
+    }
+  }
+  return { boost: s, thrust, lateralScale, events };
+}
+
+// ------------------------------------------------------------------ the launch (race plan 2.1)
+
+/**
+ * The launch: a throttle press in the window from 0.25 s before "Go" to 0.15 s after it gives one
+ * pip (+25). Full throttle held for more than 1.0 s before "Go" gives 0.5 s of wheelspin (power
+ * x0.5) and no pip. The touch panel's automatic gas never counts as held: a touch player launches by
+ * letting go of Brake in the window.
+ */
+export const LAUNCH = Object.freeze({ before: 15, after: 9, holdTicks: 60, spin: .5, spinPower: .5, on: .5 });
+export function createLaunch() {
+  return { down: false, downAt: null, done: false, spinLeft: 0, bonus: false, spun: false };
+}
+/** One tick. `rel`: ticks from the "Go" tick (negative before it). Returns { launch, events, powerScale }. */
+export function stepLaunch(l, { rel, throttle = 0, touch = false }, dt = 1 / 60) {
+  const events = [];
+  let s = { ...l };
+  const down = throttle >= LAUNCH.on;
+  if (down && !s.down) s.downAt = rel;
+  if (!down) s.downAt = null;
+  s.down = down;
+  if (!s.done) {
+    if (rel === 0 && down && !touch && s.downAt !== null && s.downAt <= -LAUNCH.holdTicks) {
+      s = { ...s, done: true, spinLeft: LAUNCH.spin, spun: true };
+      events.push({ type: 'spin' });
+    } else if (down && s.downAt !== null && s.downAt >= -LAUNCH.before && s.downAt <= LAUNCH.after && rel >= 0) {
+      s = { ...s, done: true, bonus: true };
+      events.push({ type: 'bonus' });
+    } else if (rel > LAUNCH.after) s = { ...s, done: true };
+  }
+  let powerScale = 1;
+  if (s.spinLeft > 1e-9) { powerScale = LAUNCH.spinPower; s.spinLeft = Math.max(0, s.spinLeft - dt); }
+  return { launch: s, events, powerScale };
+}
+
+// ------------------------------------------------------------------ slipstream and near misses
+
+/** In Dax's draft: 0 to 25 m behind him along the route and within 2 m sideways. */
+export function inSlipstream(player, dax) {
+  if (!player || !dax) return false;
+  const behind = dax.s - player.s;
+  return behind > 0 && behind <= 25 && Math.abs(dax.d - player.d) <= 2;
+}
+
+export const NEAR_MISS = Object.freeze({ clearance: .9, minSpeed: 15, relSpeed: 8, every: 4 * 60, contactQuiet: 60 });
+/**
+ * Near misses this tick: a vehicle body (traffic, a parked car, a streetcar, Dax) that the car passes
+ * with under 0.9 m between the bodies, no contact, at 15 m/s or more and 8 m/s or more faster than it.
+ * Each vehicle counts once in 4 s. `car` is { x, z, heading, speed, lateral, sinceContact } with its
+ * half length and width; `bodies` are { key, x, z, heading, hl, hw, vx, vz }. `memory` maps a key to
+ * the tick it last counted. Returns { memory, keys }.
+ */
+export function nearMisses(car, bodies, memory, tick, hl = 2.36, hw = .95) {
+  const keys = [];
+  if (car.speed < NEAR_MISS.minSpeed || (car.sinceContact ?? 99) < NEAR_MISS.contactQuiet) return { memory, keys };
+  let next = memory;
+  const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  const vx = fx * car.speed + Math.cos(car.heading) * (car.lateral ?? 0), vz = fz * car.speed + Math.sin(car.heading) * (car.lateral ?? 0);
+  for (const b of bodies) {
+    if (!b?.key || (next.get?.(b.key) ?? -Infinity) > tick - NEAR_MISS.every) continue;
+    const rel = Math.hypot(vx - (b.vx ?? 0), vz - (b.vz ?? 0));
+    if (rel < NEAR_MISS.relSpeed) continue;
+    const gap = boxGap(car.x, car.z, car.heading, hl, hw, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
+    if (gap > 0 && gap <= NEAR_MISS.clearance) {
+      // (only once the car is alongside or past: the other body is not still ahead of the nose)
+      const ahead = (b.x - car.x) * fx + (b.z - car.z) * fz;
+      if (ahead > hl) continue;
+      if (next === memory) next = new Map(memory);
+      next.set(b.key, tick);
+      keys.push(b.key);
+    }
+  }
+  return { memory: next, keys };
+}
+/** The gap between two boxes (separating axis, approximate: the larger axis gap, 0 if they overlap). */
+export function boxGap(ax, az, ah, ahl, ahw, bx, bz, bh, bhl, bhw) {
+  let worst = -Infinity;
+  for (const h of [ah, ah + Math.PI / 2, bh, bh + Math.PI / 2]) {
+    const ux = Math.sin(h), uz = -Math.cos(h);
+    const proj = (cx, cz, hh, l, w) => {
+      const c = cx * ux + cz * uz;
+      const r = l * Math.abs(Math.sin(hh) * ux - Math.cos(hh) * uz) + w * Math.abs(Math.cos(hh) * ux + Math.sin(hh) * uz);
+      return [c - r, c + r];
+    };
+    const [a0, a1] = proj(ax, az, ah, ahl, ahw), [b0, b1] = proj(bx, bz, bh, bhl, bhw);
+    worst = Math.max(worst, Math.max(b0 - a1, a0 - b1));
+  }
+  return Math.max(0, worst);
+}

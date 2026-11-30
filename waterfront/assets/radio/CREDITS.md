@@ -31,9 +31,11 @@ The public Bay FM rotation opens with This Beat and includes 18 recordings. Spok
 
 ## Broadcast voice
 
-The original continuity lines and artwork cues were recorded with Terri – Conversational Australian, a catalog voice on a paid ElevenLabs Creator plan. The host recordings are embedded in the game and require no runtime API or credentials. [Recorded breaks](./host/clips.js) · [ElevenLabs publishing terms](https://help.elevenlabs.io/hc/en-us/articles/13313564601361-Can-I-publish-the-content-I-generate-on-the-platform)
+Bay FM is the city guide. When the cab drives into a place, the host tells one checked fact about what is right there; short general lines fill long stretches with no sight. The script, the fact behind each line and its source link are in [the guide script](../../bay-fm/guide-lines.json). Most facts were checked against the English Wikipedia article linked on each line.
 
-The artwork names, artists and locations are documented by the organizer, the artists and the Port. [Big Art Loop](https://www.bigartloop.org/) · [Launch Intention at Marina Green](https://launchintention.com/pages/marina-green-san-francisco-ca) · [Port of San Francisco](https://www.sfport.com/visit/art-port) · [Embarcadero Ribbon](https://www.saitowitz.com/embarcadero-ribbon)
+Two hosts can be picked in the menu. Host A is planned for Terri – Conversational Australian, a catalog voice on a paid ElevenLabs Creator plan (the voice of the earlier station breaks). Host B is a trial male host planned for Darian – Warm Grounded Storyteller, the ElevenLabs voice that replaces its default voice Roger. Recordings are made at build time with `node scripts/audio/generate-bayfm-guide.mjs --generate` and stored in `assets/radio/guide/<host>/`; the game needs no runtime API or credentials. Until a line is recorded, the browser's own built-in voice reads it as a stand-in (a woman for host A, a man for host B; only voices that run on the device, so no text leaves the machine), and it appears as a caption when the browser has no voice. Recorded lines are machine-generated speech. [ElevenLabs publishing terms](https://help.elevenlabs.io/hc/en-us/articles/13313564601361-Can-I-publish-the-content-I-generate-on-the-platform)
+
+The earlier station breaks and artwork cues (`host/`) are no longer played.
 
 ## Optional local Fog City Music recordings
 

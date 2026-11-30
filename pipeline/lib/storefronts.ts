@@ -307,6 +307,14 @@ export function buildStorefronts(
       stats.kept++;
     }
   }
+  // The 132 Embarcadero registration lies two façades northwest of the signed
+  // entrance (Jones Product elevation, 2018; Embarcadero street photo, 2023).
+  // Preserve the registry identity and only correct a snap on this block.
+  const restaurant = out.find(s => s.id === "sf-6867ddcff061");
+  if (restaurant && ["201006.0005323", "201006.0006618"].includes(restaurant.buildingId) &&
+      buildings.some(b => b.id === "201006.0006618")) {
+    Object.assign(restaurant, {buildingId:"201006.0006618", x:136.56, z:266.30, y:3.27, heading:0.7993});
+  }
   out.sort((a, b) => (a.id < b.id ? -1 : 1));
   return { storefronts: out, stats };
 }

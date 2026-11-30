@@ -1,0 +1,183 @@
+// The race course carriageway grade: the road surface under the guided north route, from the
+// Ferry Building to past the Marina Green finish, made as smooth as the real street.
+//
+// The fault. The ground under every street is the 10 m terrain lattice, split into two triangles
+// per cell (heightOnField). Its samples carry the survey's noise of a few centimetres to about
+// 0.2 m, so on a street that is flat in reality the lattice has a crease at every cell edge and
+// every cell diagonal: on The Embarcadero the grade flips between +2.5% and -2.5% every 5 to 10 m
+// (creases of 2 to 4.5 degrees). The car step follows that ground (src/sim/car.ts sampleGround):
+// at race speed it leaves the road at every convex crease (27 times between the Ferry Building
+// and Bay St at 35 to 43 m/s, up to 0.27 s and 0.3 m in the air), lands with a jolt, and has no
+// grip for steering or braking while it flies.
+//
+// The fix. Along the route, the carriageway's own profile is read from the lattice (a least-squares
+// line across the carriageway every metre: the centre height and the cross slope), smoothed along
+// the route with Gaussians (GRADE.sigma for the height, GRADE.slopeSigma for the cross slope), and
+// written back to the lattice samples under the carriageway and its kerb line. A 10 m wavelength
+// (the lattice noise) keeps under 1% of its height; a hill keeps its grade, and the Bay St crest
+// (GRADE.keep) keeps its own profile. Past the kerb the ground keeps its height (strips, plazas and
+// promenades stand on it), except where it falls more than GRADE.drop under the road plane right
+// beside the street (Bay St at Polk St): there it is filled level for GRADE.fill metres. Samples the
+// grade would move more than GRADE.most are left alone.
+//
+// The renderer conforms the drawn ground and road ribbons to the physics lattice (city/terrain.js:
+// changes under 0.9 m apply in full; city.js authoredHeight takes every graded sample through
+// courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
+// car drives on and what is drawn stay one surface.
+import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
+
+export const GRADE = Object.freeze({
+  /** Route metres graded (the race course, 24 to 5,977, with a margin). */
+  from: 0, to: 6120,
+  /**
+   * Route metres where the centre profile keeps the lattice's own shape (blended in over `keepBlend`):
+   * the Bay St crest (race plan test 32, metre 3,458), which the plan keeps as a jump.
+   */
+  keep: Object.freeze([Object.freeze([3392, 3477])]), keepBlend: 15,
+  /** Gaussians along the route, metres: the centre height, and the cross slope (it changes slowly). */
+  sigma: 5, slopeSigma: 12,
+  /** Samples this far past the carriageway edge are under its kerb and take the road's grade. */
+  kerb: 0.5,
+  /**
+   * Past the kerb the ground keeps its own height (the kerb strips, plazas and promenades stand on it:
+   * moving it would leave a ledge behind a strip). Only where it lies more than `drop` under the road
+   * plane (a street on an embankment the lattice cannot hold, Bay St at Polk St) is it filled up to the
+   * road plane out to `fill` past the edge, the fill fading to nothing over `fade` further out.
+   */
+  fill: 4, fade: 4, drop: 0.6,
+  /** A sample the grade would move more than this is left as surveyed, metres (a ramp, a pier, the sea wall). */
+  most: 3.5,
+});
+
+/** The carriageway profile along the route: centre height and cross slope every metre, smoothed. */
+export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to, sigma = GRADE.sigma, slopeSigma = GRADE.slopeSigma, keep = GRADE.keep } = {}) {
+  const pad = Math.ceil(3 * Math.max(sigma, slopeSigma)), s0 = Math.max(0, from - pad), s1 = Math.min(route.length, to + pad);
+  const n = Math.floor(s1 - s0) + 1;
+  const centre = new Float64Array(n), slope = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = s0 + i, half = Math.max(1, route.street(s).width / 2 - 0.5);
+    // A least-squares line across the carriageway: offset d against height.
+    let sw = 0, sd = 0, sh = 0, sdd = 0, sdh = 0;
+    for (let d = -half; d <= half + 1e-9; d += 0.5) {
+      const p = route.at(s, d), h = ground(p.x, p.z);
+      sw++; sd += d; sh += h; sdd += d * d; sdh += d * h;
+    }
+    const den = sw * sdd - sd * sd;
+    slope[i] = den > 1e-9 ? (sw * sdh - sd * sh) / den : 0;
+    centre[i] = (sh - slope[i] * sd) / sw;
+  }
+  const blur = (a, sigma) => {
+    const out = new Float64Array(n), r = Math.ceil(3 * sigma);
+    for (let i = 0; i < n; i++) {
+      let w = 0, v = 0;
+      for (let k = -r; k <= r; k++) {
+        const j = i + k;
+        if (j < 0 || j >= n) continue;
+        const g = Math.exp(-(k * k) / (2 * sigma * sigma));
+        w += g; v += g * a[j];
+      }
+      out[i] = v / w;
+    }
+    return out;
+  };
+  const c = blur(centre, sigma), m = blur(slope, slopeSigma);
+  // (the crest keeps its own profile: the smooth one blends into it over keepBlend metres)
+  for (let i = 0; i < n; i++) {
+    const s = s0 + i;
+    let w = 0;
+    for (const [a, b] of keep) w = Math.max(w, Math.min(1, (s - a + GRADE.keepBlend) / GRADE.keepBlend, (b + GRADE.keepBlend - s) / GRADE.keepBlend));
+    if (w > 0) c[i] += (centre[i] - c[i]) * Math.min(1, w);
+  }
+  /** The smooth carriageway height at route metre s, offset d (positive to the right of travel). */
+  return (s, d) => {
+    const f = Math.max(0, Math.min(n - 1, s - s0)), i = Math.min(n - 2, Math.floor(f)), t = f - i;
+    return c[i] + (c[i + 1] - c[i]) * t + d * (m[i] + (m[i + 1] - m[i]) * t);
+  };
+}
+
+/**
+ * Grade the world's lattice under the course carriageway (in place, like gradeHarborWorld).
+ * Every sample is decided on the ungraded ground first, then written, so the border samples that
+ * neighbouring tiles repeat get the same value. Options: from, to (route metres), keep (metres kept as
+ * they are; the north course's Bay St crest by default), append (another course after the first: samples
+ * graded before stay as they are). Returns { changed, maxRaise, maxDrop, undo }.
+ */
+export function gradeCourse(world, route, options = {}) {
+  const from = options.from ?? GRADE.from, to = options.to ?? GRADE.to;
+  const ground = (x, z) => meshGroundHeight(world, x, z);
+  const profile = courseProfile(route, ground, options);
+  // The corridor's box, to find the lattice samples worth asking about.
+  let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+  const reach = 20 + GRADE.fill + GRADE.fade;
+  for (let s = from; s <= Math.min(to, route.length); s += 5) {
+    const p = route.at(s, 0);
+    bx0 = Math.min(bx0, p.x - reach); bz0 = Math.min(bz0, p.z - reach); bx1 = Math.max(bx1, p.x + reach); bz1 = Math.max(bz1, p.z + reach);
+  }
+  const decided = new Map(), writes = [];
+  const skip = options.append ? new Set(graded.keys()) : null;
+  for (const tile of world.tiles) {
+    const g = tile.ground;
+    if (!g) continue;
+    const c = g.cellSizeM, gx1 = g.x0 + (g.nx - 1) * c, gz1 = g.z0 + (g.nz - 1) * c;
+    if (bx1 < g.x0 || bx0 > gx1 || bz1 < g.z0 || bz0 > gz1) continue;
+    const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((bx1 - g.x0) / c));
+    const iz0 = Math.max(0, Math.floor((bz0 - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((bz1 - g.z0) / c));
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+      const x = g.x0 + ix * c, z = g.z0 + iz * c, key = x + ',' + z;
+      if (!decided.has(key)) {
+        let value = null;
+        // (appending another course: a sample an earlier course graded keeps that grade, so a street two
+        // courses share keeps the first course's profile, the north course's Bay St crest among them)
+        if (skip?.has(key)) { decided.set(key, null); continue; }
+        const near = route.nearest(x, z);
+        // (route.nearest projects a point past a corner onto the corner with a small offset and a large
+        // distance: such a point is off the carriageway, on whatever street carries on past the corner)
+        if (near.s >= from && near.s <= to && near.dist - Math.abs(near.d) < Math.max(1.5, 0.25 * near.dist) && !groundWater(world, x, z)) {
+          const half = route.street(near.s).width / 2, edge = Math.abs(near.d) - half;
+          const before = ground(x, z);
+          let target = null;
+          if (edge <= GRADE.kerb) target = profile(near.s, near.d);
+          else if (edge < GRADE.fill + GRADE.fade) {
+            // Past the kerb: only filled up toward the road plane (at the kerb's height out from the
+            // edge), never cut down, fading from `fill` to nothing one cell further out.
+            const plane = profile(near.s, Math.sign(near.d) * (half + GRADE.kerb));
+            const weight = edge <= GRADE.fill ? 1 : 1 - (edge - GRADE.fill) / GRADE.fade;
+            if (plane - before > GRADE.drop) target = before + weight * (plane - before);
+          }
+          if (target !== null && Math.abs(target - before) <= GRADE.most) value = target;
+        }
+        decided.set(key, value);
+      }
+      const value = decided.get(key);
+      if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+    }
+  }
+  const undo = [];
+  if (!options.append) graded.clear();
+  for (const [key, value] of decided) if (value !== null) graded.set(key, value);
+  let maxRaise = 0, maxDrop = 0;
+  for (const [g, k, value] of writes) {
+    const before = g.heights[k];
+    if (before === value) continue;
+    undo.push([g, k, before]);
+    maxRaise = Math.max(maxRaise, value - before); maxDrop = Math.min(maxDrop, value - before);
+    g.heights[k] = value;
+  }
+  return { changed: undo.length, maxRaise, maxDrop, undo };
+}
+
+// The graded lattice samples of the last gradeCourse, by "x,z": the drawn ground takes the same
+// values (city.js authoredHeight), so a sample moved further than the drawn-ground conform follows
+// (city/terrain.js CONFORM_FULL_M) is still drawn where the car drives.
+const graded = new Map();
+/** The course grade at a lattice sample (x, z) of the drawn ground, or `height` where it grades nothing. */
+export function courseGradeAt(x, z, height) {
+  return graded.get(x + ',' + z) ?? height;
+}
+
+/** Put back the lattice samples gradeCourse changed (before/after comparisons). */
+export function ungradeCourse(result) {
+  graded.clear();
+  for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; g.heights[k] = before; }
+  return result.undo.length;
+}

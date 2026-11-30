@@ -16,6 +16,7 @@
 //    allow on the steering side, by at most handbrakeKick (the v14-v18 kick, now capped by grip).
 import { DT, type CarState, type SimInput } from "./contract.ts";
 import { clamp, dcos, dsin, datan, dtan, wrapAngle } from "./dmath.ts";
+import type { RaceTune } from "./race-driving.ts";
 
 /** City-road handling profile; physical body/mass/safety limits remain CAR's shared contract. */
 export const REFERENCE_DRIVE = Object.freeze({
@@ -65,6 +66,11 @@ export interface TireContact {
   arcadeCab?: boolean;
   /** Keep the waterfront taxi in contact with the drivable surface over crests. */
   followRoad?: boolean;
+  /**
+   * Race Dax (race plan 2.4): a car in a race state drives with this race tune (race-driving.ts)
+   * and the race wall, contact and landing rules in car.ts. Absent: today's handling, bit for bit.
+   */
+  race?: RaceTune;
 }
 /** One signed pedal step: opposite throttle brakes first; a tiny crawl cannot lock reverse. */
 export function referenceDriveSpeed(speed: number, throttle: number, brake: number, dt: number, kickdown = false, quickReverse = false, arcadeCab = false): number {

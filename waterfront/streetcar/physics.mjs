@@ -25,7 +25,9 @@ export function bodyPose(path,s,railTop){
 
 /** The ImpactBody the cab meets: key, mass, centre, world velocity and box. */
 export function impactBody(id,pose,speed){
-  return {key:id,mass:C.mass,x:pose.x,z:pose.z,vx:pose.tx*speed,vz:pose.tz*speed,box:{heading:pose.heading,hl:HALF,hw:HW}};
+  return {key:id,mass:C.mass,x:pose.x,z:pose.z,vx:pose.tx*speed,vz:pose.tz*speed,box:{heading:pose.heading,hl:HALF,hw:HW},
+    // (for a walker on its step or holding its grab bar: waterfront/foot-moves)
+    y:pose.y,kind:'streetcar',height:C.height};
 }
 
 /** Circles of radius half the width along the body axis; they cover the box to within 0.18 m. */

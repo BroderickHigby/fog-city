@@ -16,6 +16,8 @@
 import * as THREE from 'three';
 import { heightOnField } from '../../src/sim/world.ts';
 import { gradedSource, gradeUnder } from './index.mjs';
+import { LAND_AIR } from '../art/air.js';
+import { addBridgeDetail } from './bridge-detail.js';
 
 const COARSE_M = 10;
 const ROAD_LIFT = [-0.2, 1];
@@ -220,6 +222,31 @@ function bridgePaintMaps() {
   return paintMaps;
 }
 
+// The bridge stands in the same air as the headlands behind it: at 2 to 6 km the far tower and
+// the Marin end pale toward the horizon exactly as the hills do (art/landforms.js). Without the
+// far land (node tests, the bench) the strength is zero and nothing changes.
+const AIR_OFF = { ggHorizon: { value: new THREE.Color(0) }, ggAir: { value: new THREE.Vector2(16000, 0) } };
+let bridgeAir = null;
+function airUniforms() {
+  const land = LAND_AIR.uniforms;
+  if (!land?.uHorizon) return AIR_OFF;
+  return bridgeAir ??= { ggHorizon: land.uHorizon, ggAir: { value: new THREE.Vector2(land.uLandAir?.value.x ?? 16000, 1) } };
+}
+const AIR_PARS = 'uniform vec3 ggHorizon;\nuniform vec2 ggAir;\n';
+const AIR_MIX = `#include <opaque_fragment>
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, ggHorizon, (1.0 - exp(-length(vViewPosition) / ggAir.x)) * ggAir.y);`;
+/** Concrete, asphalt and lamps of the bridge: distance haze only. */
+function standInAir(material) {
+  if (!material?.isMeshStandardMaterial || material.userData.bridgeSteel || material.userData.bridgeAir) return;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, airUniforms());
+    shader.fragmentShader = AIR_PARS + shader.fragmentShader.replace('#include <opaque_fragment>', AIR_MIX);
+  };
+  material.customProgramCacheKey = () => 'gg-air-v1';
+  material.userData.bridgeAir = true;
+  material.needsUpdate = true;
+}
+
 function finishBridgeSteel(material) {
   if (material.userData.bridgeSteel) return;
   const tower = material.name.startsWith('light_tower_flood');
@@ -228,10 +255,10 @@ function finishBridgeSteel(material) {
   material.roughness = shadow ? .74 : .6;
   const maps = bridgePaintMaps();
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, maps);
+    Object.assign(shader.uniforms, maps, airUniforms());
     shader.vertexShader = 'varying vec3 vGgPos;\nvarying vec3 vGgNrm;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\n vGgPos = position;\n vGgNrm = objectNormal;');
-    shader.fragmentShader = `varying vec3 vGgPos;
+    shader.fragmentShader = (tower ? '#define GG_TOWER\n' : '') + AIR_PARS + `varying vec3 vGgPos;
 varying vec3 vGgNrm;
 uniform sampler2D ggAlbedo, ggNormal, ggOrm;
 uniform float ggReady, ggRough, ggTile;
@@ -264,6 +291,29 @@ mat3 ggFrame(vec3 eye, vec3 n, vec2 uv) {
       vec3 ggPaint = diffuseColor.rgb * (ggAlb / ggMean) * ggTint;
       // Salt bloom just above the water on the tower bases.
       ggPaint = mix(ggPaint, vec3(.40, .34, .30), (1.0 - smoothstep(3.0, 26.0, vGgPos.y)) * .3);
+      // Shade the model cannot bake: faces that look at the other leg or down at the water sit in
+      // the structure's own shade, and grime gathers below the roadway.
+      float ggInner = smoothstep(.55, .9, -ggN.x * sign(vGgPos.x)) * step(6.0, abs(vGgPos.x));
+      float ggUnder = smoothstep(.3, .9, -ggN.y);
+      ggPaint *= (1.0 - .2 * ggInner) * (1.0 - .36 * ggUnder) * mix(.86, 1.0, smoothstep(8.0, 74.0, vGgPos.y));
+      #ifdef GG_TOWER
+      // Each leg steps in where a strut meets it: a shadow line under the setback, a sunlit ledge on it.
+      float ggFw = max(fwidth(vGgPos.y), 1e-3), ggLine = 0.0, ggLedge = 0.0;
+      for (int i = 0; i < 4; i++) {
+        float ggAt = i == 0 ? 73.0 : i == 1 ? 116.0 : i == 2 ? 160.0 : 199.0;
+        ggLine = max(ggLine, 1.0 - smoothstep(.2, .9 + ggFw, abs(vGgPos.y - ggAt + .7)));
+        ggLedge = max(ggLedge, 1.0 - smoothstep(.1, .5 + ggFw, abs(vGgPos.y - ggAt - .5)));
+      }
+      // The roadway and its truss shade the legs for some 20 m below them.
+      float ggDeck = smoothstep(36.0, 58.0, vGgPos.y) * (1.0 - smoothstep(60.0, 65.0, vGgPos.y));
+      ggPaint *= 1.0 - .3 * ggDeck * (1.0 - .7 * smoothstep(.5, .9, ggN.x * sign(vGgPos.x)));
+      float ggKeep = min(1.0, 1.6 / ggFw);
+      ggPaint *= 1.0 - .3 * ggLine * ggKeep + .12 * ggLedge * ggKeep;
+      // Fluted faces: three shallow vertical channels on each leg face, gone before they can shimmer.
+      float ggAcross = abs(ggN.x) > abs(ggN.z) ? vGgPos.z : vGgPos.x;
+      float ggFlute = (.5 + .5 * cos(ggAcross * 3.927)) * clamp(1.0 - fwidth(ggAcross) / .55, 0.0, 1.0) * (1.0 - abs(ggN.y));
+      ggPaint *= 1.0 - .11 * ggFlute;
+      #endif
       diffuseColor.rgb = mix(diffuseColor.rgb, ggPaint, ggReady);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, clamp(roughnessFactor * ggO.g / ggRough, .4, .95), ggReady);`)
@@ -276,9 +326,10 @@ mat3 ggFrame(vec3 eye, vec3 n, vec2 uv) {
       }`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
       reflectedLight.indirectDiffuse *= mix(1.0, ggO.r, ggReady);
-      reflectedLight.indirectSpecular *= mix(1.0, ggO.r, ggReady);`);
+      reflectedLight.indirectSpecular *= mix(1.0, ggO.r, ggReady);`)
+      .replace('#include <opaque_fragment>', AIR_MIX);
   };
-  material.customProgramCacheKey = () => tower ? 'gg-tower-paint-v2' : 'gg-span-paint-v2';
+  material.customProgramCacheKey = () => tower ? 'gg-tower-paint-v3' : 'gg-span-paint-v3';
   material.userData.bridgeSteel = true;
   material.needsUpdate = true;
 }
@@ -290,13 +341,14 @@ mat3 ggFrame(vec3 eye, vec3 n, vec2 uv) {
  */
 export function correctMarineDriveLandmark(model) {
   if (!model || !/golden-gate-bridge/.test(model.name ?? '')) return null;
-  const out = { strips: 0, paint: null };
+  const out = { strips: 0, paint: null, detail: null };
   let paint = null;
   model.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (/^(paint_bridge_(orange|shadow)|light_tower_flood)/.test(m?.name ?? '')) finishBridgeSteel(m);
       if (/^paint_bridge_orange/.test(m?.name ?? '')) paint ??= m;
+      standInAir(m);
     }
   });
   model.traverse((o) => {
@@ -319,6 +371,8 @@ export function correctMarineDriveLandmark(model) {
     }
   });
   out.paint = paint ? '#' + paint.color.getHexString() : null;
+  // Ropes and cables that hold together at shore distance, and the near tower and cable detail.
+  out.detail = addBridgeDetail(model, paint, { uniforms: airUniforms(), pars: AIR_PARS, mix: AIR_MIX });
   stats.landmarks[model.name] = out;
   return out;
 }

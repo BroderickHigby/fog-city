@@ -65,15 +65,38 @@ export function createValleyGardens(ground) {
     list.forEach(([x,y,z,sx,sy,sz,color],i)=>{o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=i*2.39996;o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,c.setHex(color).multiplyScalar(.76+((i*31)%23)/61));});
     mesh.computeBoundingSphere();group.add(mesh);
   }
-  // Broad, brick-edged terrace stair on the main axis leading to the entrance.
-  const stairMat=new T.MeshStandardMaterial({color:0xad9582,roughness:.95});
+  // Broad terrace stair on the main axis leading to the entrance: brick-red treads with
+  // lighter stone nosings, between low cheek walls capped in stone, urns on the top piers.
+  const stairMat=new T.MeshStandardMaterial({color:0x99604c,roughness:.92});
+  const nosing=new T.MeshStandardMaterial({color:0xcbb9a2,roughness:.85});
   const top=world(453,435), bottom=world(458,471);
-  const count=9, upper=ground(...top)+.12, lower=ground(...bottom)+.05;
+  const count=14, upper=ground(...top)+.12, lower=ground(...bottom)+.05;
+  const rise=Math.max(upper,lower+1.8)-lower, run=Math.hypot(bottom[0]-top[0],bottom[1]-top[1])/count;
   for(let i=0;i<count;i++){
     const t=(i+.5)/count,x=T.MathUtils.lerp(top[0],bottom[0],t),z=T.MathUtils.lerp(top[1],bottom[1],t);
-    const level=Math.max(ground(x,z)+.08,T.MathUtils.lerp(Math.max(upper,lower+1.8),lower,i/count));
-    const step=new T.Mesh(new T.BoxGeometry(12.6,.30,1.25),stairMat);
-    step.position.set(x,level-.15,z);step.rotation.y=.095;group.add(step);
+    const level=Math.max(ground(x,z)+.08,lower+rise*(1-i/count));
+    const depth=Math.max(.35,level-ground(x,z)+.4);
+    const step=new T.Mesh(new T.BoxGeometry(12.6,depth,run+.02),stairMat);
+    step.position.set(x,level-depth/2,z);step.rotation.y=.095;group.add(step);
+    const nose=new T.Mesh(new T.BoxGeometry(12.6,.05,.12),nosing);
+    nose.position.set(x+Math.sin(.095)*run*.45,level+.01,z+Math.cos(.095)*run*.45);nose.rotation.y=.095;group.add(nose);
+  }
+  // cheek walls: a sloped capped wall each side, a pier with an urn at the top
+  const len=Math.hypot(bottom[0]-top[0],bottom[1]-top[1]);
+  for(const side of [-1,1]){
+    const ox=Math.cos(.095)*6.75*side, oz=-Math.sin(.095)*6.75*side;
+    const mid=[(top[0]+bottom[0])/2+ox,(top[1]+bottom[1])/2+oz];
+    const pitch=Math.atan2(rise,len);
+    const wall=new T.Mesh(new T.BoxGeometry(.45,1.5,len/Math.cos(pitch)+.4),stairMat);
+    wall.rotation.order='YXZ';wall.rotation.set(pitch,.095,0);
+    wall.position.set(mid[0],lower+rise/2+.0,mid[1]);group.add(wall);
+    const cap=new T.Mesh(new T.BoxGeometry(.7,.12,len/Math.cos(pitch)+.6),nosing);
+    cap.rotation.order='YXZ';cap.rotation.set(pitch,.095,0);
+    cap.position.set(mid[0],lower+rise/2+.81,mid[1]);group.add(cap);
+    const pier=new T.Mesh(new T.BoxGeometry(.9,1.3,.9),stairMat);
+    pier.position.set(top[0]+ox,upper+.6,top[1]+oz);group.add(pier);
+    const urn=new T.Mesh(new T.LatheGeometry([[.12,0],[.2,.08],[.34,.3],[.3,.55],[.38,.62]].map(([r,y])=>new T.Vector2(r,y)),14),nosing);
+    urn.position.set(top[0]+ox,upper+1.25,top[1]+oz);group.add(urn);
   }
   return group;
 }

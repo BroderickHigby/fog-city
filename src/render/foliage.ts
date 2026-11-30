@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { fcUniforms, injectUniforms } from "./materials.ts";
+import { CulledSet, type PassCulled, type PassViews } from "./pass-cull.ts";
 
 export const FOLIAGE_NEAR_LIMIT = 192;
 export const FOLIAGE_FAR_LIMIT = 4096;
@@ -32,7 +33,11 @@ export type PlacementSpecies = Species | 2 | StreetCrownForm | 5;
 export const STREET_CROWN_DIAMETER = { 3: 4.2, 4: 5.5 } as const;
 interface Placement { measuredAxes?: boolean; matrix: THREE.Matrix4; x: number; z: number; species: PlacementSpecies; tint: THREE.Color }
 interface TileTrees { placements: Placement[]; originals: Array<{ mesh: THREE.InstancedMesh; visible: boolean }> }
-interface Tier { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; capacity: number }
+/** A level's two meshes and their shared instance list (culled per instance and per pass when the layer has a pass-cull registry). */
+interface Tier { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; capacity: number; set: CulledSet }
+/** Metres added to a crown's bounds for the wind sway. */
+const SWAY_MARGIN_M = 0.5;
+const _cl = new THREE.Vector3(), _cb = new THREE.Vector3();
 export interface Prototype { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry }
 /** One look for a species: geometry per variant and level, plus the maps its materials use. */
 export interface CrownSet {
@@ -452,7 +457,7 @@ export class FoliageLayer {
         leaves.customDepthMaterial = depthMaterial;
         const cast = shadows === true || (shadows === "near" && far === 0);
         for (const mesh of [bark, leaves]) { mesh.count = 0; mesh.castShadow = cast; mesh.receiveShadow = shadows === true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; }
-        speciesTiers.push({ bark, leaves, capacity }); this.group.add(bark, leaves);
+        speciesTiers.push({ bark, leaves, capacity, set: new CulledSet([bark, leaves], capacity, [true, true]) }); this.group.add(bark, leaves);
       }
       this.tiers.push([speciesTiers]);
     }
@@ -505,7 +510,7 @@ export class FoliageLayer {
           mesh.receiveShadow = this.shadows || level !== 1 && !!set.castShadow;
         }
         this.group.add(barkMesh, leafMesh);
-        return { bark: barkMesh, leaves: leafMesh, capacity };
+        return { bark: barkMesh, leaves: leafMesh, capacity, set: new CulledSet([barkMesh, leafMesh], capacity, [true, true]) };
       });
     });
     this.dirty = true;
@@ -620,28 +625,44 @@ export class FoliageLayer {
       shaped.copy(matrix);
       if (!placement.measuredAxes) shaped.multiply(shape.makeScale(.88 + crown * .24, 1, 1.10 - crown * .20));
       else { const k = rules?.[variant]?.widthScale; if (k && k !== 1) shaped.multiply(shape.makeScale(k, 1, k)); }
-      tier.leaves.setMatrixAt(count, shaped);
+      tier.set.setMatrix(1, count, shaped);
+      const leafBounds = tier.leaves.geometry.boundingSphere ?? (tier.leaves.geometry.computeBoundingSphere(), tier.leaves.geometry.boundingSphere!);
+      _cl.copy(leafBounds.center).applyMatrix4(shaped);
+      const leafR = leafBounds.radius * shaped.getMaxScaleOnAxis();
       if (rules) {
         // A tall tree on a narrow measured crown keeps wood that suits its height: up to 1.45 x wider trunk and limbs.
         const m = shaped.elements, sy = Math.hypot(m[4]!, m[5]!, m[6]!);
         const kx = Math.min(1.45, Math.max(1, 0.6 * sy / Math.hypot(m[0]!, m[1]!, m[2]!))), kz = Math.min(1.45, Math.max(1, 0.6 * sy / Math.hypot(m[8]!, m[9]!, m[10]!)));
         if (kx > 1.001 || kz > 1.001) shaped.multiply(shape.makeScale(kx, 1, kz));
       }
-      tier.bark.setMatrixAt(count, shaped);
-      tier.leaves.setColorAt(count, placement.tint); tier.bark.setColorAt(count, placement.tint);
+      tier.set.setMatrix(0, count, shaped);
+      const barkBounds = tier.bark.geometry.boundingSphere ?? (tier.bark.geometry.computeBoundingSphere(), tier.bark.geometry.boundingSphere!);
+      _cb.copy(barkBounds.center).applyMatrix4(shaped);
+      tier.set.setSphere(count, _cl.x, _cl.y, _cl.z, Math.max(leafR, _cl.distanceTo(_cb) + barkBounds.radius * shaped.getMaxScaleOnAxis()) + SWAY_MARGIN_M);
+      tier.set.setColor(1, count, placement.tint); tier.set.setColor(0, count, placement.tint);
       counts[placement.species]![variant]![tierIndex] = count + 1;
       if (near) this.nearCount++; else this.farCount++;
       if (hero) this.heroCount++;
     }
     for (let species = 0; species < this.tiers.length; species++) for (let v = 0; v < this.tiers[species]!.length; v++) for (let tier = 0; tier < this.tiers[species]![v]!.length; tier++) {
       const item = this.tiers[species]![v]![tier]!;
-      for (const mesh of [item.bark, item.leaves]) {
-        mesh.count = counts[species]![v]![tier]!;
-        mesh.instanceMatrix.clearUpdateRanges();
-        if(mesh.count){mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);mesh.instanceMatrix.needsUpdate=true;}
-        if(mesh.instanceColor){mesh.instanceColor.clearUpdateRanges();if(mesh.count){mesh.instanceColor.addUpdateRange(0,mesh.count*3);mesh.instanceColor.needsUpdate=true;}}
-      }
+      item.set.count = counts[species]![v]![tier]!;
+      item.set.changed();
+      // Without a pass-cull registry every placed tree is drawn now; with one, the next screen render culls them per pass.
+      if (!this.passCull) item.set.flush(null);
     }
+  }
+
+  private passCull: { add(entry: PassCulled): void; remove(entry: PassCulled): void } | null = null;
+  private readonly passEntry: PassCulled = { flush: (views: PassViews) => {
+    for (const species of this.tiers) for (const variant of species) for (const tier of variant) tier.set.flush(views);
+  } };
+
+  /** Cull every level per tree and per pass at each screen render (pass-cull.ts passCullFor(scene)). */
+  usePassCull(registry: { add(entry: PassCulled): void; remove(entry: PassCulled): void }): void {
+    if (this.disposed || this.passCull) return;
+    this.passCull = registry;
+    registry.add(this.passEntry);
   }
 
   get info(): { near: number; far: number; draws: number } {
@@ -652,6 +673,7 @@ export class FoliageLayer {
 
   dispose(): void {
     if (this.disposed) return;
+    this.passCull?.remove(this.passEntry);
     for (const id of [...this.tiles.keys()]) this.removeTile(id);
     this.disposed = true;
     for (const species of this.tiers) for (const variant of species) for (const tier of variant) for (const mesh of [tier.bark, tier.leaves]) { mesh.dispose(); mesh.geometry.dispose(); }

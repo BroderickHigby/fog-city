@@ -21,12 +21,12 @@ const weatherConditions = {
   night: { fog: .08, rain: 0, hour: 23, sheltered: false },
 };
 
-export function createStreetAudio(ctx, bus, audible = () => true) {
+export function createStreetAudio(ctx, bus, audible = () => true, budget = undefined) {
   const ambience = new AmbienceSynth(ctx, bus),
     clock = new AmbientEventClock();
   const sounds = new Map();
   const footsteps=createFootsteps();
-  const reactions = createStreetReactions(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance);
+  const reactions = createStreetReactions(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, budget);
   for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {
     fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
@@ -90,6 +90,31 @@ export function createStreetAudio(ctx, bus, audible = () => true) {
       voice.start();
     }
   }
+  /**
+   * Another car's horn (waterfront/race: Dax's two-tone air horn): the horn sample at two
+   * pitches together for `seconds`, one step higher when `high`. It never cuts the player's horn.
+   */
+  function otherHorn(seconds, high = false, gain = 0.24) {
+    if (!audible() || ctx.state !== 'running' || !sounds.has('horn')) return false;
+    const t = ctx.currentTime, level = ctx.createGain();
+    level.gain.setValueAtTime(0, t);
+    level.gain.linearRampToValueAtTime(gain, t + 0.02);
+    level.gain.setValueAtTime(gain, t + Math.max(0.03, seconds - 0.04));
+    level.gain.linearRampToValueAtTime(0, t + seconds);
+    level.connect(bus);
+    const voices = (high ? [1.26, 1.59] : [1.12, 1.41]).map((rate) => {
+      const voice = ctx.createBufferSource();
+      voice.buffer = sounds.get('horn');
+      voice.loop = true;
+      voice.playbackRate.value = rate;
+      voice.connect(level);
+      voice.start(t);
+      voice.stop(t + seconds + 0.02);
+      return voice;
+    });
+    voices[0].onended = () => { for (const voice of voices) voice.disconnect(); level.disconnect(); };
+    return true;
+  }
   let nextBackground = 0,
     lastDistrict = null,
     prevX = Infinity,
@@ -150,6 +175,7 @@ export function createStreetAudio(ctx, bus, audible = () => true) {
     footsteps:footsteps.info,
     impacts: () => ({ ...impacts.info(), voices: voices.info() }),
     horn,
+    otherHorn,
     passenger(event='shut') {
       if(event==='unlatch') play('door-close', .075, 2.45, 3600, .4);
       else play('door-close', 0.26, 0.96, 1800, 0.4);

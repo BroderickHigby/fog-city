@@ -1,0 +1,288 @@
+// Race Dax: the field and the courses in the game (drive notes 2026-11-29, "7 or 8 cars that race",
+// "vary the race around the city"): the six rivals' drawn cars and their drivers, the standings HUD
+// (position of 8, the gaps to the cars ahead and behind, a small list), the course list the Start race
+// button opens, and the park groups held off a course while a race runs. index.js drives it.
+import * as T from 'three';
+import { coursesByDistance } from './courses.mjs';
+import { streetVehicles } from '../street-vehicles.mjs';
+import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
+
+/**
+ * A rival's car drawn from the fleet's three tiers (family-models.js: lod0 near, the mid model, lod2
+ * far), its paint on every tier: the best tier within FIELD_VIEW.nearTier m of the camera, the mid one
+ * to FIELD_VIEW.midTier m, the far one beyond (the race's cost: eight cars on a grid). The calls of a ride view.
+ */
+async function createTieredView(scene, id) {
+  const tiers = await vehicleFamilyTiers(id);
+  const chassis = new T.Group(), body = new T.Group();
+  chassis.name = 'race-rival:' + id;
+  chassis.add(body);
+  const roots = {}, paints = [], cabin = FIELD_CABINS[id] ?? null;
+  let dark = null;
+  for (const k of ['near', 'mid', 'far']) {
+    const r = tiers[k].clone(true);
+    r.position.set(0, 0, 0); r.rotation.set(0, 0, 0); r.visible = k === 'near';
+    r.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = k !== 'far' && !o.material.transparent; o.receiveShadow = k === 'near';
+      if (o.material.name === 'paint') { o.material = o.material.clone(); o.material.roughness = 0.36; paints.push(o.material); }
+      // (no seated driver: the glass goes dark)
+      if (!cabin && /glass/.test(o.material.name)) { dark ??= Object.assign(o.material.clone(), { transparent: true, opacity: DARK_GLASS.opacity }); dark.color.set(DARK_GLASS.color); o.material = dark; }
+    });
+    roots[k] = r; body.add(r);
+  }
+  chassis.visible = false;
+  scene.add(chassis);
+  let tier = 'near';
+  return {
+    family: true, body, cabin, tiered: true,
+    setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
+    setVisible(v) { chassis.visible = v; },
+    setTier(d) {
+      const want = d < FIELD_VIEW.nearTier ? 'near' : d < FIELD_VIEW.midTier ? 'mid' : 'far';
+      if (want === tier) return;
+      roots[tier].visible = false; roots[want].visible = true; tier = want;
+    },
+    tier: () => tier,
+    setReflection() {}, setWeather() {},
+    update(c, susp) {
+      chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
+      chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
+      body.position.y = susp?.offset ?? 0;
+      body.rotation.set(susp?.pitch ?? 0, 0, susp?.roll ?? 0);
+    },
+  };
+}
+/**
+ * A rival's seated driver in a tiered car (drive notes 2026-11-29, third pass: "drivers in the street-car
+ * models"): the occupants' seated body (waterfront/occupants, posed for the taxi's cab) moved to each model's
+ * own seat: the street cars' cabin floors against the taxi's (0.27 m), the roadster's open cockpit as the open
+ * cab's. A model with no cabin here has its glass darkened so the empty seat does not show.
+ */
+export const FIELD_CABINS = Object.freeze({
+  'compact-hatch': Object.freeze({ driverOffset: Object.freeze([0, .02, 0]) }),
+  sedan: Object.freeze({ driverOffset: Object.freeze([0, .04, 0]) }),
+  'utility-suv': Object.freeze({ driverOffset: Object.freeze([0, .17, -.05]) }),
+  'short-pickup': Object.freeze({ driverOffset: Object.freeze([0, .2, -.05]) }),
+  'longshore-roadster': Object.freeze({ bodyStyle: 'convertible', driverOffset: Object.freeze([0, -.14, .78]) }),
+});
+/** The glass of a tiered car with no seated driver: dark, so its empty cabin does not show. */
+export const DARK_GLASS = Object.freeze({ color: '#0d1014', opacity: .92 });
+/** The fleet families with tier files (family-models.js): a rival in one of these is drawn tiered. */
+export const TIERED = new Set(['compact-hatch', 'sedan', 'short-pickup', 'utility-suv', 'longshore-roadster', 'riptide-spider', 'cargo-van']);
+
+/** What main.js's rivalView takes for a model id: the id of a sports car or the taxi, else the street car's model. */
+const viewModel = (id) => (['riptide-spider', 'longshore-roadster', 'taxi-sedan'].includes(id) ? id : streetVehicles.find((m) => m.id === id) ?? 'taxi-sedan');
+
+// ------------------------------------------------------------------------------- the rivals' cars
+
+/**
+ * The rivals' drawn cars. `rivalView(model)` (main.js) makes a view for a model id; `takeover`
+ * seats a driver in a car with a cabin. Beyond `far` m from the camera a rival's driver stands
+ * down (a seated body is a skinned mesh); beyond `hide` m the car is not drawn.
+ */
+// (cost, third pass: the full model only within 12 m, the light far tier, which casts no shadow, from 40 m;
+// a seated driver to 30 m, casting no shadow of his own: he sits in the car's)
+export const FIELD_VIEW = Object.freeze({ far: 30, hide: 420, tagFrom: 9, tagTo: 70, nearTier: 12, midTier: 40 });
+
+function nameTag(text, colour) {
+  const c = globalThis.document?.createElement('canvas');
+  const tex = c ? (() => {
+    c.width = 256; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(16,18,22,.78)'; g.fillRect(0, 8, 256, 48);
+    g.fillStyle = colour; g.fillRect(0, 8, 8, 48);
+    g.fillStyle = '#ffffff'; g.font = '600 26px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(text, 18, 33);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+  })() : null;
+  const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
+  s.scale.set(2.6, .65, 1); s.visible = false; s.renderOrder = 4;
+  return s;
+}
+
+export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null }) {
+  const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
+  function ensure(key, entry) {
+    let c = cars.get(key);
+    if (!c) {
+      c = { entry, view: null, loading: null, tag: nameTag(entry.name, entry.paint), seated: false,
+        record: { id: key, occupied: true, seed: 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0), state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true } };
+      scene.add(c.tag);
+      cars.set(key, c);
+    }
+    if (!c.view && !c.loading && (rivalView || TIERED.has(entry.model))) {
+      c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model) : rivalView(viewModel(entry.model))).then((v) => {
+        c.view = v; c.loading = null;
+        v.setPaint?.(entry.paint);
+        v.setVisible(false);
+      }).catch((error) => { console.warn('Rival car unavailable', entry.model, error); c.loading = null; });
+    }
+    return c;
+  }
+  return {
+    /** The rivals of a race: [{ key, entry }]; views load in the background. */
+    prepare(list) { for (const it of list) ensure(it.key, it.entry); },
+    /** Each frame: list [{ key, entry, pose, susp, braking }] in the race; viewer: the camera's ground point. */
+    frame(dt, list, viewer) {
+      const shown = new Set();
+      for (const it of list) {
+        const c = ensure(it.key, it.entry), p = it.pose;
+        shown.add(it.key);
+        const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;
+        c.record.state = p;
+        if (c.view) {
+          const on = d < FIELD_VIEW.hide;
+          c.view.setVisible(on);
+          c.view.setTier?.(d);
+          if (on) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
+          // (a driver in the seat near the camera; beyond `far` he stands down)
+          if (c.view.cabin && takeover) {
+            if (d < FIELD_VIEW.far && !c.seated) { takeover.seat(c.record, c.view.cabin); takeover.stage(c.record, c.view); c.seated = true; }
+            else if (d > FIELD_VIEW.far * 1.25 && c.seated) { takeover.unstage(c.record); takeover.unseat(c.record); c.seated = false; c.shadowOff = false; }
+            // (the seated body loads in the background: once it is there, it casts no shadow)
+            if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
+          }
+        }
+        c.tag.visible = d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
+        c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
+      }
+      for (const [key, c] of cars) if (!shown.has(key)) this.hide(key);
+    },
+    hide(key) {
+      const c = cars.get(key);
+      if (!c) return;
+      c.view?.setVisible(false); c.tag.visible = false;
+      if (c.seated) { takeover?.unstage(c.record); takeover?.unseat(c.record); c.seated = false; }
+    },
+    hideAll() { for (const key of cars.keys()) this.hide(key); },
+    info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
+  };
+}
+
+// ------------------------------------------------------------------------------------ the HUD
+
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+export { ordinal };
+
+/**
+ * The standings: rows [{ key, name, colour, player, gapS (s behind the leader; null for the leader),
+ * done }] in order. A small fixed list at the left under the shift meter; index.js writes the big
+ * position into its own status line.
+ */
+export function createStandingsHud() {
+  const doc = globalThis.document;
+  if (!doc?.body) return { update() {}, hide() {}, info: () => null };
+  const el = doc.createElement('div');
+  el.id = 'race-standings'; el.hidden = true; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;left:16px;top:112px;z-index:20;min-width:186px;padding:6px 8px;border-radius:6px;background:rgba(16,20,26,.78);color:#e8ecf1;font:600 12px/1.45 system-ui,sans-serif;pointer-events:none';
+  doc.body.append(el);
+  let last = '';
+  return {
+    update(rows) {
+      const text = rows.map((r) => r.key + (r.gapS === null ? '' : r.gapS.toFixed(1)) + (r.done ? 'd' : '')).join('|');
+      if (el.hidden) el.hidden = false;
+      if (text === last) return;
+      last = text;
+      el.innerHTML = rows.map((r, i) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${i + 1}</span>`
+        + `<span style="width:8px;height:8px;border-radius:2px;background:${r.colour}"></span><span style="flex:1">${r.name}${r.done ? ' ✓' : ''}</span>`
+        + `<span style="opacity:.8">${r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
+    },
+    hide() { if (!el.hidden) { el.hidden = true; last = ''; } },
+    info: () => (el.hidden ? null : el.textContent),
+  };
+}
+
+// ------------------------------------------------------------------------------ the course list
+
+/** A small map line of a course: an SVG polyline of its lap (or its whole length), north up. */
+export function courseLine(course, w = 120, h = 54) {
+  const r = course.route, L = course.closed ? course.lapLength : course.finish, pts = [];
+  for (let s = course.start; s <= course.start + (course.closed ? L : L - course.start); s += Math.max(20, L / 60)) { const p = r.at(s); pts.push([p.x, p.z]); }
+  const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const k = Math.min((w - 8) / Math.max(1, x1 - x0), (h - 8) / Math.max(1, z1 - z0));
+  const ox = (w - (x1 - x0) * k) / 2, oz = (h - (z1 - z0) * k) / 2;
+  const d = pts.map(([x, z]) => ((x - x0) * k + ox).toFixed(1) + ',' + ((z - z0) * k + oz).toFixed(1)).join(' ');
+  const [sx, sz] = pts[0];
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${d}" fill="none" stroke="#e4ba69" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
+    + `<circle cx="${((sx - x0) * k + ox).toFixed(1)}" cy="${((sz - z0) * k + oz).toFixed(1)}" r="4" fill="#5ad1ff"/></svg>`;
+}
+
+/**
+ * The list the Start race button opens: the courses nearest first, each with its name, length, laps
+ * and a small map line. The nearest says "Race here" when the player is at its start, else "Go to
+ * the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it; Escape closes.
+ * onPick(courseId).
+ */
+export const MENU = Object.freeze({ here: 300 });
+export function createCourseMenu({ onPick }) {
+  const doc = globalThis.document;
+  let open = false, items = [];
+  if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, items: () => items };
+  const el = doc.createElement('div');
+  el.id = 'race-courses'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Choose a race course');
+  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 100px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
+  doc.body.append(el);
+  function render() {
+    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${items.length}</span></div>`;
+    items.forEach((it, i) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.style.cssText = 'display:flex;gap:10px;align-items:center;width:100%;margin:0 0 6px;padding:8px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(255,255,255,.06);color:inherit;font:inherit;text-align:left;cursor:pointer';
+      const c = it.course, km = (c.length / 1000).toFixed(1);
+      const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + (it.dist / 1000).toFixed(1) + ' km away' : (it.dist / 1000).toFixed(1) + ' km away';
+      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br><span style="opacity:.75;font-size:12px">${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}</span><br>`
+        + `<span style="color:${i === 0 ? '#ffd23a' : '#9fb3c8'};font-size:12px">${where}</span></span>`;
+      b.onclick = () => pick(i);
+      el.append(b);
+    });
+  }
+  function pick(i) { const it = items[i]; if (!it) return; close(); onPick(it.course.id); }
+  function key(e) {
+    if (!open) return;
+    if (e.key === 'Escape') { close(); e.preventDefault(); return; }
+    if (e.key === 'Enter') { pick(0); e.preventDefault(); return; }
+    const n = Number(e.key);
+    if (n >= 1 && n <= items.length) { pick(n - 1); e.preventDefault(); e.stopPropagation(); }
+  }
+  doc.addEventListener('keydown', key, true);
+  function close() { open = false; el.hidden = true; }
+  return {
+    /** Open the list for a player at (x, z). */
+    open(courses, x, z) { items = coursesByDistance(courses, x, z); open = true; render(); el.hidden = false; },
+    close, isOpen: () => open, pickFirst: () => pick(0), pick,
+    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, dist: Math.round(it.dist) })),
+  };
+}
+
+// -------------------------------------------------------------------------- park groups held off
+
+/**
+ * Park life's groups (waterfront/park-life, read only) that stand within `reach` m of a course's
+ * carriageway (their people out to the group's own radius, `group` m when it has none; a moving group
+ * anywhere on its path) step off the course for the race: they are taken out of the park's group list
+ * (so they are not drawn and nobody stands there) and put back when the race ends. Returns { held: [ids], restore() }.
+ */
+export const PARK_HOLD = Object.freeze({ reach: 6, group: 4 });
+export function holdParkGroups(api, course) {
+  const groups = api?.groups;
+  if (!Array.isArray(groups)) return { held: [], restore() {} };
+  const route = course.route, held = [], end = (course.closed ? course.start + course.lapLength : course.finish) + 60;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i];
+    // (where the group stands: its anchor, or every point of the path a moving group runs along, 5 m apart)
+    const pts = [[g.x, g.z]];
+    if (Array.isArray(g.path)) for (let k = 1; k < g.path.length; k++) {
+      const [ax, az] = g.path[k - 1], [bx, bz] = g.path[k], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 5));
+      for (let j = 0; j <= n; j++) pts.push([g.x + ax + (bx - ax) * j / n, g.z + az + (bz - az) * j / n]);
+    }
+    const reach = PARK_HOLD.reach + (g.radius ?? PARK_HOLD.group);
+    const near = pts.some(([x, z]) => { const n = route.nearest(x, z); return n.s >= course.start - 60 && n.s <= end && n.dist - route.street(n.s).width / 2 < reach; });
+    if (near) held.push({ g, i });
+  }
+  for (const { i } of held) groups.splice(i, 1);
+  return {
+    held: held.map((h) => h.g.id),
+    restore() { for (const { g, i } of [...held].reverse()) groups.splice(Math.min(i, groups.length), 0, g); held.length = 0; },
+  };
+}

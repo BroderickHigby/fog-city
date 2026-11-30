@@ -1,10 +1,12 @@
+import {gableSideSkin} from '../embarcadero/pier-seventeen-gable-site.mjs';
+import {behindPier17Canopy} from '../embarcadero/pier-seventeen-site.mjs';
 // North Embarcadero pier fronts. Edge pairs are surveyed facade segments from the
 // DataSF footprints. Port register photos 3, 7, 8 and 10 inform the historic bays;
 // the Port's Pier 27 cruise terminal photographs inform the modern screen.
 import { pointInPolygon } from '../../src/sim/world.ts';
 
 const PIERS = [
-  { id: '0000005', edges: [11, 14, 16], label: 'PIER 15', face: 'museum', portalEdge: 14, bays: 8, wall: [0.56, 0.55, 0.51] },
+  { id: '0000005', edges: [11, 14, 16], label: 'PIER 15', face: 'museum', portalEdge: 16, bays: 8, wall: [0.56, 0.55, 0.51] },
   { id: '0000010', edges: [15, 18], label: 'PIER 19', face: 'freight', bays: 4, wall: [0.58, 0.54, 0.45] },
   { id: '0000010', edges: [9, 11], label: 'PIER 23', face: 'pier23', portalEdge: 11, bays: 9, wall: [0.65, 0.61, 0.51] },
   { id: '0014907', edges: [0, 1, 3, 5, 7, 8], label: 'PIER 23 CAFE', face: 'cafe', bays: 11, wall: [0.63, 0.63, 0.47] },
@@ -210,6 +212,10 @@ export function addNorthPierFronts(builder, records, grade) {
     const widest = lengths.indexOf(Math.max(...lengths));
     const labelEdge = pier.portalEdge ?? pier.edges[widest];
     return pier.edges.flatMap((edge, i) => {
+      // The restored west entrance and north exhibit wing stream with their signed municipal walls.
+      // Keep the original bay allocation on the surrounding north pier fronts.
+      if (pier.id === '0000010' && (edge === 15 || edge === 18)) return [];
+      if (pier.id === '0000005' && (edge === 14 || edge === 16)) return [];
       const label = front(builder, record, pier, edge, Math.max(1, Math.round(pier.bays * lengths[i] / total)), grade, edge === labelEdge);
       return label ? [label] : [];
     });
@@ -226,7 +232,12 @@ export function addNorthPierSides(builder, records, grade) {
     record.footprint.forEach((a,edge) => {
       const b = record.footprint[(edge+1)%record.footprint.length];
       const span = Math.hypot(b[0]-a[0],b[1]-a[1]);
-      if (span>45 && !fronts.has(edge)) front(builder, record, pier, edge, Math.round(span/9), grade, false, true);
+      if (span>45 && !fronts.has(edge)) {
+        let skin=builder;
+        if(pier.id==='0000005'&&edge===5)skin=behindPier17Canopy(builder);
+        if(pier.id==='0000005'&&edge===2)skin=gableSideSkin(builder);
+        front(skin, record, pier, edge, Math.round(span/9), grade, false, true);
+      }
     });
     finished.add(pier.id);
   }

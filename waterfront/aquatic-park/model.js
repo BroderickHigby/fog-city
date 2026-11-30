@@ -2,7 +2,7 @@ import {bathhouse} from './bathhouse.js';
 export {museumSignSlot,museumStreetSignSlot} from './bathhouse.js';
 import {buildStands} from './stands.js';
 import {seatingBanks} from './stands-site.mjs';
-import { EAST_LAWN, SCOUTS, SHORE, SHOREFRONT_Y, STEPS, WEST_LAWN, WEST_SAND_START, beachY, museumPoint, shoreAt } from './site.mjs';
+import { EAST_LAWN, SCOUTS, SHORE, SHOREFRONT_Y, STEPS, WEST_LAWN, WEST_SAND_START, WALK_SLOPE_M, beachY, museumPoint, shoreAt } from './site.mjs';
 import { rgb } from '../marina-landmarks/geometry.js';
 import { sash } from '../marina-landmarks/parts.js';
 import { addDistantShore, copyMuseumMassing } from './distant.js';
@@ -31,7 +31,7 @@ function coast(kit, detail, ground) {
   for (let i = 1; i < SHORE.length; i++) {
     const a = SHORE[i-1][0], b = SHORE[i][0];
     ribbon(kit.ground, a,b,0,walk,flat,flat,wash);
-    ribbon(kit.ground, a,b,walk,s=>s.walk+3.6,flat,(s,d,x)=>ground(x,s.z+d)-.07,wash);
+    ribbon(kit.ground, a,b,walk,s=>s.walk+WALK_SLOPE_M,flat,(s,d,x)=>ground(x,s.z+d)-.07,wash);
     for (let j=0;j<STEPS.count;j++) {
       const land = -j*STEPS.run, water = land-STEPS.run;
       const top = s=>s.y-j*STEPS.rise, tread = s=>s.y-(j+1)*STEPS.rise;

@@ -3,6 +3,15 @@
 // 7.138, 7.143 and 7.148 distinguish each frontage. Dimensions are in metres.
 import { Uint8BufferAttribute } from 'three';
 import { CENTRAL_BULKHEADS } from './sites.mjs';
+import { addPierFiveNorthBay } from './pier-five-north.js';
+import { addPierFiveOuterNorthBay } from './pier-five-outer-north.js';
+import { addPierFiveStaffBay } from './pier-five-staff.js';
+import { addPierFiveLoadingBay } from './pier-five-south.js';
+import { addPierThreeNorth } from './pier-three-north.js';
+import { addPierThreePair } from './pier-three-pair.js';
+import { addPierHalfPublicEntrance, addPierHalfRearOpening } from './pier-half-public-entrance.js';
+import { addPierHalfLobbyBar, lobbyBarBay } from './pier-one-half-west.js';
+import { addPierOneSouthWing } from './pier-one-south-wing.js';
 
 const stucco = [.67,.625,.53], trim = [.80,.755,.66], base = [.46,.445,.405];
 const reveal = [.40,.375,.32], glass = [.092,.143,.15], sash = [.15,.17,.16];
@@ -10,7 +19,7 @@ const roof = [.41,.405,.38], door = [.17,.115,.075], gold = [.47,.275,.08];
 const line = [.49,.455,.385];
 const wingHeight = 10.15;
 
-function buildFront(b, record, i0, i1, grade, labels, lighting, glazing) {
+function buildFront(b, record, i0, i1, grade, labels, lighting, glazing, wingFinishes) {
   const ring = record.footprint, a = ring[i0], end = ring[i1];
   const length = Math.hypot(end[0]-a[0],end[1]-a[1]);
   const dx = (end[0]-a[0])/length, dz = (end[1]-a[1])/length;
@@ -52,7 +61,9 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing) {
   for (let i=0;i<ring.length;i++) {
     if (i>=i0 && i<i1) continue;
     const [x,z]=ring[i], [ex,ez]=ring[(i+1)%ring.length];
-    b.quad([x,ground,z],[ex,ground,ez],[ex,ground+wingHeight,ez],[x,ground+wingHeight,z],stucco);
+    const cut=i0===0 && i===26 && addPierHalfRearOpening(b,[x,z],[ex,ez],
+      point=>(point[0]-a[0])*dx+(point[1]-a[1])*dz,ground,stucco);
+    if(!cut)b.quad([x,ground,z],[ex,ground,ez],[ex,ground+wingHeight,ez],[x,ground+wingHeight,z],stucco);
     b.beam([x,ground+wingHeight-.29,z],[ex,ground+wingHeight-.29,ez],.37,.29,trim);
   }
 
@@ -205,11 +216,58 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing) {
     }
   }
 
-  function wing(from,to,kinds,pierHalf=false) {
+  function wing(from,to,kinds,pierHalf=false,northThree=false) {
     const total=kinds.reduce((sum,k)=>sum+(k==='door'?.66:1),0);
     let x0=from;
     for(const [i,kind] of kinds.entries()) {
-      const w=(to-from)*(kind==='door'?.66:1)/total,x1=x0+w,c=(x0+x1)/2;
+      if(northThree && i===2){
+        addPierThreeNorth({p,builder:b,lighting,...wingFinishes});
+        break;
+      }
+      if(pierHalf && i===1) {
+        // The south casing finishes at the face of the adjoining passage pilaster.
+        // Preserve the original concealed uplight on the adjacent door pier.
+        uplight(x0+.20,1.15,.9,7.1,.15,.49);
+        addPierThreePair({p,builder:b,lighting,from:x0,to:79.33,...wingFinishes});
+        x0=79.33;
+        continue;
+      }
+      if(pierHalf && i===2) {
+        // The gate and the following City Room once occupied the same span.
+        // Align their shared pilaster; the previously accepted signed lobby
+        // and its bar retain their original station and facade geometry.
+        addPierHalfPublicEntrance({p,builder:b,lighting,from:x0,to:90.43,ground,groundAt:grade,...wingFinishes});
+        x0=90.43;
+        continue;
+      }
+      if (pierHalf && i===5) {
+        // The last pair of repeated bays used to put a second open passage
+        // in the bar. The single measured bay closes at the wing junction.
+        addPierHalfLobbyBar({p,builder:b,lighting,joinEnd:to,...wingFinishes});
+        break;
+      }
+      const w=(to-from)*(kind==='door'?.66:1)/total;
+      const lobby=pierHalf && kind==='lobby';
+      const cityRoom=pierHalf && i===3;
+      const x1=lobby?lobbyBarBay.start:cityRoom?100.705:x0+w;
+      if (record.id===CENTRAL_BULKHEADS[1] && from>length*.5 && kind==='door') {
+        addPierFiveStaffBay({p,builder:b,lighting,from:x0,to:x1,...wingFinishes});
+        // Both full pilasters and the north boundary lighting overlap the
+        // adjacent parcels. Keep their existing positions, surfaces and colour.
+        uplight(x0+.20,1.15,.9,7.1,.15,.49);
+        for(const x of [x0,x1]){
+          panel(x-.28,x+.28,0,9.32,.13,trim);
+          for(let y=.87;y<9.1;y+=.68)panel(x-.28,x+.28,y,y+.027,.142,line);
+        }
+        x0=x1;
+        continue;
+      }
+      if (record.id===CENTRAL_BULKHEADS[1] && kind==='pass') {
+        addPierFiveLoadingBay({p,builder:b,lighting,from:x0,to:x1,...wingFinishes});
+        x0=x1;
+        continue;
+      }
+      const c=lobby?105.076:cityRoom?96.333:(x0+x1)/2;
       const rounded=kind==='pass'||kind==='shop'||kind==='lobby';
       const radius=w*.326, spring=kind==='pass'?3.6:3.2,rise=kind==='pass'?1.4:.75;
       // Fill the masonry between openings so the sill, head and jambs
@@ -223,7 +281,11 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing) {
         }
         panel(prev,x1,sill,head,0,stucco);
       }
-      if (rounded) {
+      const northFive=record.id===CENTRAL_BULKHEADS[1] && from===0;
+      if (northFive) {
+        const addNorthBay=kind==='pair'?addPierFiveOuterNorthBay:addPierFiveNorthBay;
+        addNorthBay({p,builder:b,panel,lighting,from:x0,to:x1,...wingFinishes});
+      } else if (rounded) {
         panel(x0,c-radius-.25,0,5.96,0,stucco);
         panel(c+radius+.25,x1,0,5.96,0,stucco);
         arch(c,radius,spring,rise,.25,5.96,kind==='pass',0);
@@ -241,24 +303,42 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing) {
         punched([[c-w*.19,ww],[c+w*.19,ww]],.87,4.28,true);
         panel(x0,x1,4.28,5.96,0,stucco);
       }
-      if(kind==='lobby' && pierHalf) label('PIER 1½',c,4.29,3.8,.56,.17);
-      const panes=kind==='door'?2:4;
-      panel(x0,x1,5.96,6.18,0,stucco);
-      const upper=Array.from({length:panes},(_,j)=>[x0+w*(.16+.68*(j+.5)/panes),w*.102]);
-      punched(upper,6.18,8.46,false);
-      upper.forEach(([mid,ww])=>uplight(mid,6.19,ww*.85,1.55,-.17,.38));
+      if(lobby) {
+        // The signed main entrance and its suspended aqua glass canopy are
+        // just north of the bar. The source photograph places the lettering
+        // below the canopy on the transom, away from the retail window.
+        band(c-1.45,c+1.45,2.35,2.81,-.675,-.592,[.075,.083,.060]);
+        label('PIER 1½',c,2.385,2.54,.36,-.575);
+        for(const x of [c-2.43,c+2.43]) {
+          b.beam(p(x,4.39,.09),p(x,3.30,1.38),.029,.029,[.28,.29,.26]);
+          b.beam(p(x,3.00,.04),p(x,3.25,1.43),.075,.069,[.24,.25,.22]);
+        }
+        const canopy=wingFinishes?.glass;
+        (canopy??b).quad(p(c-2.47,3.01,.04),p(c+2.47,3.01,.04),p(c+2.47,3.26,1.43),p(c-2.47,3.26,1.43),[.27,.72,.77]);
+        if(canopy) (canopy.pierAlpha??=[]).push(.48,.48,.58,.48,.58,.58);
+        b.beam(p(c-2.50,3.255,1.43),p(c+2.50,3.255,1.43),.069,.058,[.36,.37,.33]);
+      }
+      if (!northFive) {
+        const panes=kind==='door'?2:4;
+        panel(x0,x1,5.96,6.18,0,stucco);
+        const upper=Array.from({length:panes},(_,j)=>[(lobby||cityRoom?c-w/2:x0)+w*(.16+.68*(j+.5)/panes),w*.102]);
+        punched(upper,6.18,8.46,false);
+        upper.forEach(([mid,ww])=>uplight(mid,6.19,ww*.85,1.55,-.17,.38));
+        panel(x0,x1,8.46,wingHeight,0,stucco);
+      }
       uplight(x0+.20,1.15,.9,7.1,.15,.49);
-      panel(x0,x1,8.46,wingHeight,0,stucco);
       b.quad(p(x0,wingHeight-.13,-2.65),p(x1,wingHeight-.13,-2.65),
         p(x1,wingHeight-.13,0),p(x0,wingHeight-.13,0),roof);
       for(const [y,h,proj] of [[5.96,.12,.14],[9.18,.19,.20],[9.43,.30,.34],[9.94,.24,.38]])
         band(x0,x1,y,y+h,0,proj,trim);
-      for(const x of i===0?[x0,x1]:[x1]) {
+      for(const x of lobby?[]:i===0?[x0,x1]:[x1]) {
         panel(x-.28,x+.28,0,9.32,.13,trim);
         for(let y=.87;y<9.1;y+=.68)panel(x-.28,x+.28,y,y+.027,.142,line);
       }
       const sections=rounded?[[x0,c-radius-.26],[c+radius+.26,x1]]:[[x0,x1]];
-      for(const [lo,hi] of sections){panel(lo,hi,-.2,.70,.03,base);band(lo,hi,.70,.81,0,.125,trim);}
+      if (!northFive) {
+        for(const [lo,hi] of sections){panel(lo,hi,-.2,.70,.03,base);band(lo,hi,.70,.81,0,.125,trim);}
+      }
       x0=x1;
     }
   }
@@ -325,19 +405,19 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing) {
   } else {
     // Pier 1 occupies the southern 210 feet of this continuous survey record.
     const p1=length-64.0;
-    wing(0,39.8,['pair','pass','pair','door']);
+    wing(0,39.8,['pair','pass','pair','door'],false,true);
     pavilion(39.8,62.4,'PIER 3');
     wing(62.4,p1,['door','pair','pass','shop','lobby','shop','pass'],true);
     wing(p1,p1+19.7,['pass','pair']);pavilion(p1+19.7,length-20.6,'PIER 1');
-    wing(length-20.6,length,['pair','door']);
+    addPierOneSouthWing({p, length, builder: b, lighting, ...wingFinishes});
   }
 }
 
-export function addCentralBulkheads(builder,records,grade,lighting,glazing=builder) {
+export function addCentralBulkheads(builder,records,grade,lighting,glazing=builder,wingFinishes) {
   const labels=[];
   for (const [index,id] of CENTRAL_BULKHEADS.entries()) {
     const record=records.get(id);
-    if (record) buildFront(builder,record,index===0?0:2,index===0?8:10,grade,labels,lighting,glazing);
+    if (record) buildFront(builder,record,index===0?0:2,index===0?8:10,grade,labels,lighting,glazing,wingFinishes);
   }
   return labels;
 }

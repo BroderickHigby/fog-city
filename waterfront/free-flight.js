@@ -2,6 +2,8 @@ import { pointInPolygon, meshGroundHeight, surfaceHeight } from '../src/sim/worl
 import { TILE_SIZE_M, tileId, tileIndexOf } from '../src/geo/project.ts';
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+/** Streaming look-ahead in flight (the city's driving default is 70 m); at 220 m/s this is about 1.8 s ahead. */
+export const FLIGHT_LEAD_MAX_M = 400;
 const flightKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright', 'e', 'q', 'shift']);
 
 export function createFreeFlight({ camera, canvas, panel, world, districts, roads }) {
@@ -10,7 +12,9 @@ export function createFreeFlight({ camera, canvas, panel, world, districts, road
   const fields = world.tiles.map(t => t.ground).filter(Boolean);
   const minX = Math.min(...fields.map(g => g.x0)), maxX = Math.max(...fields.map(g => g.x0)) + TILE_SIZE_M;
   const minZ = Math.min(...fields.map(g => g.z0)), maxZ = Math.max(...fields.map(g => g.z0)) + TILE_SIZE_M;
-  const pose = { x: 0, y: 0, z: 0, heading: 0, speed: 0 };
+  // speed: the real ground speed along the heading (m/s, negative when backing), so the city
+  // streams ahead of the camera; leadMax lets that look-ahead reach further than a car's.
+  const pose = { x: 0, y: 0, z: 0, heading: 0, speed: 0, leadMax: FLIGHT_LEAD_MAX_M };
   let pitch = -.45, dragging = null;
   const picker = panel.querySelector('select');
   const locations = new Map(districts.map(d => [d.id, d]));
@@ -21,7 +25,7 @@ export function createFreeFlight({ camera, canvas, panel, world, districts, road
     return tiles.has(tileId(ix,iz));
   }
   function moveTo(x,z,heading=0) {
-    pose.x = x; pose.z = z; pose.heading = heading;
+    pose.x = x; pose.z = z; pose.heading = heading; pose.speed = 0;
     pose.y = surfaceHeight(world, x, z, Infinity) + 70;
     pitch = -.45;
   }
@@ -91,8 +95,11 @@ export function createFreeFlight({ camera, canvas, panel, world, districts, road
     const up = +down('e') - +down('q');
     const scale = dt * (down('shift') ? 220 : 45) / Math.max(1, Math.hypot(forward,right,up));
     const sin = Math.sin(pose.heading), cos = Math.cos(pose.heading);
+    const x0 = pose.x, z0 = pose.z;
     pose.x = clamp(pose.x + scale*(sin*forward+cos*right), minX, maxX);
     pose.z = clamp(pose.z + scale*(-cos*forward+sin*right), minZ, maxZ);
+    // Ground speed along the heading, from the move actually made (the bounds clamp included).
+    pose.speed = dt > 0 ? ((pose.x-x0)*sin - (pose.z-z0)*cos) / dt : 0;
     pose.y = clamp(pose.y + scale*up, Math.max(0,meshGroundHeight(world,pose.x,pose.z)) + 2, 1800);
     camera.position.set(pose.x, pose.y, pose.z);
     camera.up.set(0,1,0);

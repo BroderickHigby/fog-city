@@ -1,7 +1,17 @@
 // Fictional in-game fares, accounted in integer cents.
-const storageKey = 'fog-city-waterfront.shift.v1';
+// One balance for fares and race money (waterfront/race). It can go below zero, so it lives
+// under a new key: an older build resets a negative value, and the v1 key stays as it was.
+const storageKey = 'fog-city-waterfront.wallet.v2';
+const legacyKey = 'fog-city-waterfront.shift.v1';
 const emptyShift = () => ({ cents: 0, rides: 0, recent: {} });
 export const dollars = cents => '$' + (cents / 100).toFixed(2);
+const grouped = whole => String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+/** The balance for the meter: "$1,234.50" at zero or more, "$1,000 down" below zero. */
+export function signedDollars(cents) {
+  const size = Math.abs(Math.round(cents)), whole = Math.floor(size / 100), part = size % 100;
+  const text = '$' + grouped(whole) + (cents < 0 && part === 0 ? '' : '.' + String(part).padStart(2, '0'));
+  return cents < 0 ? text + ' down' : text;
+}
 
 // The passenger books the length of the planned street route once.
 export function quoteRide(route, pickup, drop) {
@@ -36,24 +46,24 @@ export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
   function restore() {
     if (!persistent) return;
     try {
-      const saved = JSON.parse(storage.getItem(storageKey) ?? 'null');
-      if (saved && Number.isSafeInteger(saved.cents) && saved.cents >= 0 &&
+      const wallet = storage.getItem(storageKey);
+      // (first load of this build: the v1 fares move over once; v1 never held a negative value)
+      const saved = JSON.parse(wallet ?? storage.getItem(legacyKey) ?? 'null');
+      if (saved && Number.isSafeInteger(saved.cents) && (wallet !== null || saved.cents >= 0) &&
           Number.isSafeInteger(saved.rides) && saved.rides >= 0) {
         shift = {cents:saved.cents, rides:saved.rides, recent:saved.recent ?? {}};
       }
     } catch { persistent = false; }
   }
   restore();
-  async function settle(fare) {
-    if (!fare?.tripId || fare.phase !== 'complete') return;
+  /** One booking under a unique id: a repeated id changes nothing (a fare's tripId, a race's money line). */
+  async function book(id, amount, ride) {
     const credit = () => {
       restore();
-      const id = fare.tripId;
       if (Object.hasOwn(shift.recent, id)) return;
-      const amount = priceFare(fare);
       const recent = Object.fromEntries(Object.entries(shift.recent).slice(-127));
       recent[id] = amount;
-      shift = {cents:shift.cents + amount, rides:shift.rides + 1, recent};
+      shift = {cents:shift.cents + amount, rides:shift.rides + (ride ? 1 : 0), recent};
       if (persistent) {
         try { storage.setItem(storageKey, JSON.stringify(shift)); }
         catch { persistent = false; }
@@ -64,5 +74,14 @@ export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
       catch { credit(); }
     } else credit();
   }
-  return {newTrip:newId, settle, read:() => ({...shift, available:persistent})};
+  async function settle(fare) {
+    if (!fare?.tripId || fare.phase !== 'complete') return;
+    await book(fare.tripId, priceFare(fare), true);
+  }
+  /** Race money (waterfront/race): a signed change in cents under its own id, not a ride. */
+  async function adjust(id, deltaCents) {
+    if (!id || !Number.isSafeInteger(deltaCents)) return;
+    await book(id, deltaCents, false);
+  }
+  return {newTrip:newId, settle, adjust, read:() => ({...shift, available:persistent})};
 }

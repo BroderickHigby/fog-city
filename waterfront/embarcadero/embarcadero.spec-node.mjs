@@ -32,7 +32,7 @@ import { createTraffic } from '../traffic.mjs';
 import { correctPresidioRoads, extendItinerary } from '../presidio/mason.mjs';
 import { correctPresidioStreetDetail } from '../presidio/street-detail.mjs';
 import { buildAlignment } from '../streetcar/alignment.mjs';
-import { correctEmbarcaderoRoads, embarcaderoCorrection, DATASF_BEFORE, JUNCTIONS, CORRECTED_EDGES } from './junctions.mjs';
+import { correctEmbarcaderoRoads, embarcaderoCorrection, DATASF_BEFORE, JUNCTIONS, ALL_JUNCTIONS, CORRECTED_EDGES } from './junctions.mjs';
 import { junctionRecord, PHOTO, PHOTO_BLUR_M } from './paint.mjs';
 import { correctEmbarcaderoStreetDetail, patchPieces, REPLACED_JUNCTIONS, REPLACED_SIGNALS, ADDED_CORNERS, REMOVED_CORNERS, PATCH_PIECE_M } from './street-detail.mjs';
 import { trimJunctionCurbs, junctionPatches, inPatch } from './curbs.mjs';
@@ -57,7 +57,10 @@ world.props = propsFromStreetDetail({ furniture: detail.furniture, trees, signs:
 propIndex(world);
 const ground = (x, z) => meshGroundHeight(world, x, z);
 const signals = json('signals.json');
-const fix = embarcaderoCorrection();
+const all = embarcaderoCorrection();
+// (this spec checks the two photo-checked junctions; the five median jogs north of Broadway have
+// their own: median-jogs.spec-node.mjs)
+const fix = { ...all, junctions: Object.fromEntries(Object.entries(all.junctions).filter(([id]) => id in JUNCTIONS)) };
 const NODES = Object.keys(JUNCTIONS);
 const patches = junctionPatches();
 const outline = (id) => patches.find((p) => p.id === id).ring;
@@ -89,7 +92,7 @@ const deg = (r) => (r * 180) / Math.PI;
 
 // ------------------------------------------------------------------ road graph
 
-test('only the six carriageway edges change, and only their points at the two junctions', () => {
+test('only the corrected carriageway edges change, and only their points at the corrected junctions', () => {
   assert.equal(JSON.stringify(raw), rawText, 'input unchanged');
   const was = new Map(before.edges.map((e) => [e.id, e])), now = new Map(roads.edges.map((e) => [e.id, e]));
   assert.equal(now.size, was.size);
@@ -97,11 +100,14 @@ test('only the six carriageway edges change, and only their points at the two ju
     if (!CORRECTED_EDGES.includes(id)) { assert.equal(e, was.get(id), id + ' is the same record'); continue; }
     const o = was.get(id);
     assert.deepEqual({ ...e, points: null }, { ...o, points: null }, id + ' keeps its ids, ends, width, lanes and direction');
-    assert.equal(e.points.length, o.points.length);
-    e.points.forEach((p, i) => {
-      const atJunction = (i === 0 && NODES.includes(o.a)) || (i === o.points.length - 1 && NODES.includes(o.b));
-      if (!atJunction) assert.deepEqual(p, o.points[i], `${id} vertex ${i} unchanged`);
-    });
+    // (a median jog that bends is joined by a curve: one more vertex at each end that meets it)
+    const curved = (id) => [...Object.values(fix.junctions), ...Object.values(all.junctions)].some((j) => [j.nb, j.sb].some((c) => c.curve && (c.into === id || c.out === id)));
+    if (!curved(id)) assert.equal(e.points.length, o.points.length);
+    // every vertex but an end at a corrected junction is unchanged, in its order
+    const inner = o.points.filter((_, i) => !((i === 0 && o.a in ALL_JUNCTIONS) || (i === o.points.length - 1 && o.b in ALL_JUNCTIONS)));
+    let k = 0;
+    for (const p of e.points) if (k < inner.length && p[0] === inner[k][0] && p[1] === inner[k][1]) k++;
+    assert.equal(k, inner.length, `${id}: every other vertex unchanged, in order`);
   }
   assert.equal(roads.nodes, before.nodes, 'node ids and positions unchanged');
   for (const [id, j] of Object.entries(JUNCTIONS)) {
@@ -173,11 +179,11 @@ test('the changed joints barely bend: Washington St 0.3 degrees, Broadway 4.7', 
   }
 });
 
-test('the route is shorter by exactly the two median detours (11.7 m and 10.6 m)', () => {
+test('the route is shorter by exactly the median detours (11.7 m and 10.6 m here, 22.5 m at the five north of Broadway)', () => {
   let removed = 0;
-  for (const [id, j] of Object.entries(fix.junctions)) {
-    const c = j.nb, detour = Math.hypot(...sub(j.node, c.from)) + Math.hypot(...sub(c.to, j.node)) - c.length;
-    assert(detour > 8 && detour < 16, `${id}: ${detour.toFixed(2)} m`);
+  for (const [id, j] of Object.entries(all.junctions)) {
+    const c = j.nb, detour = Math.hypot(...sub(j.node, c.from)) + Math.hypot(...sub(c.to, j.node)) - c.joinLength;
+    if (id in JUNCTIONS) assert(detour > 8 && detour < 16, `${id}: ${detour.toFixed(2)} m`);
     removed += detour;
   }
   assert(Math.abs(rawRoute.length - route.length - removed) < 0.05, `${(rawRoute.length - route.length).toFixed(2)} vs ${removed.toFixed(2)}`);
@@ -187,6 +193,7 @@ test('the route is shorter by exactly the two median detours (11.7 m and 10.6 m)
     const a = rawRoute.at(s), b = route.at(s);
     assert(Math.hypot(a.x - b.x, a.z - b.z) < 1e-9, `metre ${s} moved`);
   }
+  // (the districts after the last join: North piers is just past North Point St)
   rawRoute.districts.slice(1).forEach((d, i) => assert(Math.abs(d.s - route.districts[i + 1].s - removed) < 0.05, d.name));
 });
 

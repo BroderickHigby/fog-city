@@ -1,0 +1,24 @@
+{
+  "startX": 63.97167,
+  "endX": 75.815,
+  "bayPitch": 5.9216667,
+  "archHalfWidth": 2.05,
+  "pierDepth": 0.83,
+  "soffitHeight": 5.84,
+  "backDepth": 11.05,
+  "endWallThickness": 0.14,
+  "kiosk": {
+    "startX": 66.15, "endX": 75.43, "bodyDepth": 4.94,
+    "backDepth": 10.40, "baseTop": 1.43,
+    "ledgeStartX": 70.44, "ledgeEndX": 75.24,
+    "ledgeFrontDepth": 4.62, "ledgeTop": 1.49, "ledgeUnder": 1.42,
+    "roofFrontDepth": 4.85, "roofBottom": 3.72, "roofTop": 3.85
+  },
+  "apronTable": {
+    "startX": 64.48, "endX": 66.35,
+    "frontDepth": -1.15, "backDepth": -0.51,
+    "height": 0.75, "underside": 0.71,
+    "stackedSeatX": 65.52, "stackedSeatDepth": -0.84, "stackedSeatWidth": 0.40,
+    "stackedSeatLength": 0.42, "stackedSeatTop": 1.60
+  }
+}

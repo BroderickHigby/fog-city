@@ -57,7 +57,7 @@ async function loadSeated(bytes,file,seat,renderer,compact){
   if(renderer)for(const t of [material.map,material.normalMap,material.roughnessMap])if(t)renderer.initTexture(t);
   const triangles=(mesh.geometry.index?mesh.geometry.index.count:mesh.geometry.getAttribute('position').count)/3;
   // ms: wall time to fetch, then main-thread time to parse, compact and seat (not the fetch).
-  return {root,mesh,rig,file,poses,cost:{drawCalls:1,triangles},ms:{fetch:fetched-t0,build:performance.now()-fetched}};
+  return {root,mesh,rig,file,poses,clips:gltf.animations,cost:{drawCalls:1,triangles},ms:{fetch:fetched-t0,build:performance.now()-fetched}};
 }
 function disposeSeated(c){
   if(!c)return;
@@ -157,8 +157,8 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
       }
       return {root:claimed.root,mesh:claimed.mesh,poses:claimed.poses,file:claimed.file};
     },
-    /** For waterfront/driver-door: the driver's body once it has loaded ({root, mesh, poses:{stand, seated}}), else null. */
-    driverBody(){return disposed||!driverBody?null:{root:driverBody.root,mesh:driverBody.mesh,poses:driverBody.poses,file:driverBody.file};},
+    /** For waterfront/driver-door: the driver's body once it has loaded ({root, mesh, poses:{stand, seated}, clips}), else null. `clips`: the character's own idle, walk and run (waterfront/driver-takeover). */
+    driverBody(){return disposed||!driverBody?null:{root:driverBody.root,mesh:driverBody.mesh,poses:driverBody.poses,file:driverBody.file,clips:driverBody.clips};},
     /**
      * For waterfront/driver-door: take the driver's body to pose it out of the seat (getting out
      * or in). The body shows from now on; update() neither poses nor hides it until releaseDriver().

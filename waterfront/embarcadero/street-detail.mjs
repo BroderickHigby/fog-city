@@ -12,6 +12,17 @@
 //    east corner; WASHINGTON ST, south-west corner). The same rows on the shipped junctions
 //    reproduce the shipped posts exactly. Corner ids count legs clockwise, so they change.
 // embarcadero.spec-node.mjs regenerates every constant here and compares.
+// The five median jogs north of Broadway (junctions.mjs MEDIAN_JOGS): median-jogs.json, written by
+// median-jogs-make.mjs (paint.mjs and the pipeline's builders on the joined roads), applied below.
+import medianJogs from './median-jogs.json' with { type: 'json' };
+
+/** The median jogs' junction records, signal poles (by id) and corner posts. */
+export const MEDIAN_JOG_DETAIL = Object.freeze({
+  junctions: Object.freeze(Object.fromEntries(medianJogs.junctions.map((j) => [j.id, j]))),
+  signals: Object.freeze(Object.fromEntries(medianJogs.signals.map((p) => [p.id, p]))),
+  removeCorners: Object.freeze(medianJogs.removeCorners),
+  addCorners: Object.freeze(medianJogs.addCorners),
+});
 export const REPLACED_JUNCTIONS = Object.freeze({
   n24572000: {"id":"n24572000","x":-150.19,"z":-131.29,"k":"arterial","ring":[28.38,1.76,16.48,10.39,3.01,15.88,-9.35,23.85,-15.3,14.62,-16.13,13.64,-17.11,13.09,-18.22,12.96,-19.48,13.24,-28.08,16.5,-31.97,6.21,-25.29,3.69,-23.57,2.74,-22.74,1.53,-22.78,0.06,-23.72,-1.67,-33.48,-14.85,-21.67,-23.6,-10.63,-26.65,1.25,-35.3,9.87,-23.47,27.81,0.97],"legs":[["c12553201",0.5871,0.8095,11.81,-8.57,7.35,18.09,"c",8.17,14.57,17.64,-6.95,6.95],["c12553103",0.5419,0.8404,-11.29,7.28,7.35,14.98,"c",7.1,14.98,0,0,0],["c13403000",-0.9353,0.3537,0,0,5.5,32.1,"c",22.05,30.45,31.65,-5.1,-0.15],["c12554101",-0.5953,-0.8035,-8.61,6.38,7.35,31.86,"c",21.19,28.09,31.41,-6.95,6.95],["c12554201",-0.5888,-0.8083,11.68,-8.51,7.35,27.8,"c",21.4,27.8,0,0,0]]},
   n24570000: {"id":"n24570000","x":-349.66,"z":-414.5,"k":"arterial","ring":[-4.92,-18.27,7.08,-26.77,10.11,-22.5,23.28,-0.29,26.43,4.19,14.41,12.65,4.59,15.54,-7.37,24.08,-11.01,18.98,-12.07,17.86,-13.24,17.35,-14.51,17.45,-15.88,18.15,-20.41,21.34,-26.97,12.01,-22.15,8.62,-21.03,7.57,-20.51,6.4,-20.6,5.14,-21.3,3.76,-28.52,-6.6,-16.45,-15.01],"legs":[["c12555202",-0.5783,-0.8158,11.35,-8.04,7.35,17.75,"c",12.35,17.75,0,0,0],["c12554201",0.5751,0.8181,9.71,-6.82,7.35,18.63,"c",9.2,15.1,18.18,-6.95,6.95],["c12554101",0.5807,0.8142,-10.29,7.34,7.35,15.32,"c",8.92,15.32,0,0,0],["c3142000",-0.8177,0.5756,0,0,5.7,28.97,"c",18.55,25.2,28.52,-5.3,-0.15],["c12555102",-0.5717,-0.8205,-10.07,7.02,7.35,21.72,"c",11.8,17.7,21.27,-6.95,6.95]]},
@@ -86,7 +97,7 @@ function starFrom(poly, c) {
   return !(pos && neg);
 }
 /** The patch pieces of one corrected junction record, as street-markings.json records. */
-export function patchPieces(record, size = PATCH_PIECE_M) {
+export function patchPieces(record, size = PATCH_PIECE_M, maxDepth = 3) {
   const ring = ringOf(record), leg = record.legs[0], u = [leg[1], leg[2]], r = [-leg[2], leg[1]], o = [record.x, record.z];
   const s = ring.map((p) => (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1]), t = ring.map((p) => (p[0] - o[0]) * r[0] + (p[1] - o[1]) * r[1]);
   const out = [];
@@ -94,7 +105,7 @@ export function patchPieces(record, size = PATCH_PIECE_M) {
     const piece = clipSquare(ring, o, u, r, s0, s1, t0, t1).filter((p, i, a) => Math.hypot(p[0] - a.at(i - 1)[0], p[1] - a.at(i - 1)[1]) > 0.01);
     const c = piece.length >= 3 && centroidOf(piece);
     if (!c || c.area < 0.01) return;
-    if (!starFrom(piece, c) && depth < 3) {
+    if (!starFrom(piece, c) && depth < maxDepth) {
       const sm = (s0 + s1) / 2, tm = (t0 + t1) / 2;
       for (const [a, b, e, f] of [[s0, sm, t0, tm], [sm, s1, t0, tm], [s0, sm, tm, t1], [sm, s1, tm, t1]]) emit(a, b, e, f, depth + 1);
       return;
@@ -125,6 +136,18 @@ const byId = (list, id) => list.find((r) => r.id === id);
  */
 export function correctEmbarcaderoStreetDetail({ markings, furniture, signs } = {}) {
   const out = { markings, furniture, signs };
+  const jogs = MEDIAN_JOG_DETAIL;
+  if (markings?.junctions?.some((r) => r.id in jogs.junctions)) {
+    // (the median jogs: the record and its patch pieces, as at the two junctions below)
+    out.markings = markings = { ...markings, junctions: markings.junctions.flatMap((r) => (jogs.junctions[r.id] ? [{ ...jogs.junctions[r.id], ring: [] }, ...patchPieces(jogs.junctions[r.id], PATCH_PIECE_M, 6)] : [r])) };
+  }
+  if (furniture?.signals?.some((p) => p.id in jogs.signals)) {
+    const ids = new Set(Object.values(jogs.signals).map((p) => p.node));
+    out.furniture = furniture = { ...furniture, signals: furniture.signals.filter((p) => !ids.has(p.node) || jogs.signals[p.id]).map((p) => jogs.signals[p.id] ?? p) };
+  }
+  if (signs?.corners?.some((c) => jogs.removeCorners.includes(c.id))) {
+    out.signs = signs = { ...signs, corners: signs.corners.filter((c) => !jogs.removeCorners.includes(c.id)).concat(jogs.addCorners).sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)) };
+  }
   if (markings?.junctions?.some((r) => r.id in SHIPPED.junctionLeg)) {
     for (const [id, [edge, ux, uz]] of Object.entries(SHIPPED.junctionLeg)) {
       const leg = byId(markings.junctions, id)?.legs.find((l) => l[0] === edge);

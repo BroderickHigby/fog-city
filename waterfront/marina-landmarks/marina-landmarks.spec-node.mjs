@@ -183,10 +183,12 @@ test('createMarinaLandmarks builds every site, hides what it replaces, culls, re
   assert.deepEqual([...hidden].sort(), [...REPLACED_BUILDINGS].sort());
   assert.deepEqual(records.map((r) => r.id).sort(), [...REPLACED_BUILDINGS].sort());
   for (const r of records) assert.ok(r.footprint.length >= 3 && r.topY > r.baseY);
-  assert.deepEqual(Object.keys(marina.sites).sort(), ['aquatic-park', 'fitness', 'fort-mason', 'grocery', 'harbor', 'moscone', 'municipal-pier']);
+  assert.deepEqual(Object.keys(marina.sites).sort(), ['aquatic-park', 'east-beach', 'fitness', 'fort-mason', 'green-restrooms', 'grocery', 'harbor', 'moscone', 'municipal-pier', 'yacht-clubs']);
   marina.update({ x: -3352, z: -905 });
   const info = marina.info();
-  assert.ok(info.draws <= 32, `draws ${info.draws}`);
+  // 33: the Scott Street pier deck has its own timber material (scott-pier.js, deck-surfaces).
+  // +12: the yacht clubs and the Marina Green restrooms in range (shore.js; East Beach is past its 1.3 km).
+  assert.ok(info.draws <= 45, `draws ${info.draws}`);
   assert.ok(info.triangles < 160000, `triangles ${info.triangles}`);
   for (const [id, s] of Object.entries(info.sites)) assert.ok(s.triangles > 500, `${id} has ${s.triangles} triangles`);
   assert.equal(info.report.harbor.office.id,'201006.0153126');

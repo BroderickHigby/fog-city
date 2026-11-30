@@ -70,10 +70,36 @@ function wheelPosition(car, i, sin, cos) {
   return [car.x + cos * right - sin * rear, car.z + sin * right + cos * rear];
 }
 
+// No wheel stands more than SUPPORT_SPAN above the car's lowest wheel (drive notes 2026-11-29,
+// item 1). A kerb (0.16 m), a deck edge or a beach step is well inside it; a surface higher than that
+// beside the car (a seating row, a wall top) is something the wheel runs into, not onto: before,
+// the Aquatic Park seating lifted one side 3 m and the springs rolled the car 96 degrees.
+export const SUPPORT_SPAN = 0.6;
 export function wheelSupports(car, contact) {
   const sin = Math.sin(car.heading),
     cos = Math.cos(car.heading);
-  return wheelOffsets.map((_, i) => contact(...wheelPosition(car, i, sin, cos)));
+  const raw = wheelOffsets.map((_, i) => contact(...wheelPosition(car, i, sin, cos)));
+  const top = Math.min(...raw) + SUPPORT_SPAN;
+  return raw.map((h) => Math.min(h, top));
+}
+// A car never stays on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch the
+// springs are set back to rest on the wheels' supports and the body's extra tilt (`tip`) dies away at
+// RIGHTING.rate per second: from 90 degrees back under 34 in 0.25 s and upright within 1 s, with no
+// swing the other way. The springs then carry on as usual.
+export const RIGHTING = Object.freeze({ from: 0.6, rate: 4 });
+function righted(s, dt) {
+  let tip = s.tip ?? null;
+  if (!tip && (Math.abs(s.roll) > RIGHTING.from || Math.abs(s.pitch) > RIGHTING.from)) {
+    const rest = restingSuspension(s.supports);
+    tip = { roll: s.roll - rest.roll, pitch: s.pitch - rest.pitch };
+    s = { ...s, offset: rest.offset, roll: rest.roll, pitch: rest.pitch, spring: [rest.offset, rest.pitch, rest.roll],
+      wheels: rest.wheels, wheelVelocity: rest.wheelVelocity, velocity: 0, rollRate: 0, pitchRate: 0, terrain: rest.terrain, atRest: false };
+  }
+  if (!tip) return s;
+  const k = Math.exp(-RIGHTING.rate * dt);
+  tip = { roll: tip.roll * k, pitch: tip.pitch * k };
+  if (Math.abs(tip.roll) + Math.abs(tip.pitch) < 0.004) return { ...s, tip: null };
+  return { ...s, roll: s.roll + tip.roll, pitch: s.pitch + tip.pitch, tip };
 }
 
 export function restingSuspension(heights = roadTires) {
@@ -107,7 +133,7 @@ export function stepCurb(car, previous, contact, dt, before) {
     s = result.suspension;
   return {
     car: result.car,
-    suspension: {
+    suspension: righted({
       ...s,
       spring: [s.offset, s.pitch, s.roll],
       offset: s.offset + terrainLag(terrain, 0),
@@ -115,7 +141,7 @@ export function stepCurb(car, previous, contact, dt, before) {
       roll: s.roll + terrainLag(terrain, 2),
       planeRate: rate,
       terrain,
-    },
+    }, dt),
   };
 }
 

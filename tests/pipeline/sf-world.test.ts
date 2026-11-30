@@ -14,6 +14,7 @@ import { interiorPoint, signedArea } from "../../pipeline/lib/geom.ts";
 import { isStorefrontNaics } from "../../pipeline/lib/storefronts.ts";
 import { ROOT, readJson } from "../helpers.ts";
 import { groundIndex, loadSf, type SfBuilding, type SfCollider, type SfManifest, type SfRoads, type SfStorefronts } from "./util.ts";
+import { STREET_SPANS } from "../../src/io/street-spans.ts";
 
 // Whole-city checks: generous timeouts, since the suite shares the CPU with other workers.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -519,7 +520,12 @@ describe("sf world: landmarks replace the right records", () => {
     const ids = new Set(buildings.map((b) => b.id));
     let checked = 0;
     for (const l of doc.landmarks) {
-      for (const id of l.replacesBuildingIds ?? []) expect(ids.has(id), `${l.id} replaces ${id}`).toBe(true);
+      for (const id of l.replacesBuildingIds ?? []) {
+        // A street-span piece (src/io/street-spans.ts) is "<record>:span:<cut>" of a record of this world.
+        const [record, kind, cut] = id.split(":");
+        const piece = kind === "span" && STREET_SPANS.some((c) => c.building === record && c.cuts.some((k) => k.name === cut));
+        expect(ids.has(piece ? record! : id), `${l.id} replaces ${id}`).toBe(true);
+      }
       const probe = report.probes.find((p) => p.id === l.id);
       if (probe && l.replacesBuildingIds) {
         if (l.id === "palace-of-fine-arts") {

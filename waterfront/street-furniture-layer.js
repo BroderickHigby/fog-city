@@ -26,10 +26,15 @@
 // main.js: const furniture = createStreetFurnitureLayer(scene, {routeSegments, stream, roads, streetJson, assetRoot});
 //          furniture.update(camera.position) once a frame. ?furniture=0 turns it off.
 import * as T from 'three';
+import { cullInstances, passCullFor } from '../src/render/pass-cull.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CHUNK_M } from './neighborhood-curbs.mjs';
 import { FURNITURE_KINDS, planFurniture, hash01 } from './street-furniture-plan.mjs';
+import { knockMass } from './knockables/knocks.mjs';
+import { knockedMatrix } from './knockables/pose.js';
+// The light kinds a car knocks over (knockables/knocks.mjs); before, the car drove through every item here.
+const KNOCKED_HERE = new Set(['litter-bin', 'bench', 'news-rack', 'bike-rack']);
 
 const PAINT = ['#ffffff', '#3d6fbd', '#c2392f', '#e6b021', '#3f9658', '#30343a'].map((c) => new T.Color(c));
 const chunkOf = (seg) => Math.floor((seg.a.x + seg.b.x) / 2 / CHUNK_M) + ',' + Math.floor((seg.a.z + seg.b.z) / 2 / CHUNK_M);
@@ -60,10 +65,13 @@ async function modelParts(url) {
   return parts;
 }
 
-export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, roads, streetJson, assetRoot = '', shadows = true, obstacles = null } = {}) {
+export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, roads, streetJson, assetRoot = '', shadows = true, obstacles = null, knocks = null } = {}) {
   const group = new T.Group();
   group.name = 'street-furniture';
   scene.add(group);
+  // Every part is culled per instance and per pass at each screen render (src/render/pass-cull.ts).
+  const passCull = scene?.isScene ? passCullFor(scene) : null;
+  const cull = (mesh) => { if (passCull) cullInstances(mesh, passCull); return mesh; };
   const streets = new Map((roads?.edges ?? []).map((e) => [e.id, { name: e.name, kind: e.kind }]));
   const routeByChunk = new Map();
   for (const seg of routeSegments) {
@@ -89,11 +97,23 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
       mesh.receiveShadow = true;
       mesh.userData.paint = paint;
       group.add(mesh);
-      return mesh;
+      return cull(mesh);
     }));
     dirty = true;
   }
   for (const kind of kinds) setParts(kind, placeholderParts(kind));
+  knocks?.add({
+    near(point, reach) {
+      const out = [];
+      for (const item of items) {
+        if (!KNOCKED_HERE.has(item.kind) || Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1) continue;
+        const [w, , d] = FURNITURE_KINDS[item.kind].size;
+        out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw, r: Math.max(w, d) / 2, mass: knockMass(item.kind) });
+      }
+      return out;
+    },
+  });
+  const knockPose = new T.Matrix4();
 
   // Models listed in the manifest replace the boxes as they arrive.
   fetch(assetRoot + 'models/street/furniture.json')
@@ -118,7 +138,12 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
 
   function replan() {
     const chunks = stream?.liveChunks?.() ?? [];
-    const key = chunks.map((c) => c.key).sort().join(';') + (doors ? '|doors' : '');
+    // Other layers' footprints (kit props, bike-share stations, patios) join the key: a station or
+    // patio placed after the strips streamed in makes the plan step aside on the next pass.
+    const held = (typeof obstacles === 'function' ? obstacles() : obstacles) ?? [];
+    let heldSum = 0;
+    for (const o of held) heldSum += o.x * 0.37 + o.z;
+    const key = chunks.map((c) => c.key).sort().join(';') + (doors ? '|doors' : '') + '|' + held.length + ':' + Math.round(heldSum);
     if (key === planKey) return;
     planKey = key;
     const t0 = performance.now();
@@ -136,7 +161,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
       for (const s of segments) { x0 = Math.min(x0, s.a.x); x1 = Math.max(x1, s.a.x); z0 = Math.min(z0, s.a.z); z1 = Math.max(z1, s.a.z); }
       near = doors.filter((d) => d.x > x0 - 12 && d.x < x1 + 12 && d.z > z0 - 12 && d.z < z1 + 12);
     }
-    items = planFurniture(segments, { street: (id) => streets.get(id), doors: near, obstacles: typeof obstacles === 'function' ? obstacles() : obstacles }).items;
+    items = planFurniture(segments, { street: (id) => streets.get(id), doors: near, obstacles: held }).items;
     planMs = performance.now() - t0;
     dirty = true;
   }
@@ -155,11 +180,13 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
         if (list.length > mesh.instanceMatrix.count) {
           target = new T.InstancedMesh(mesh.geometry, mesh.material, Math.ceil(list.length * 1.5));
           target.name = mesh.name; target.castShadow = mesh.castShadow; target.receiveShadow = true; target.userData.paint = mesh.userData.paint;
-          group.remove(mesh); mesh.dispose(); group.add(target); parts[i] = target;
+          group.remove(mesh); mesh.dispose(); group.add(target); cull(target); parts[i] = target;
         }
         list.forEach((item, n) => {
+          const knocked = knocks?.pose('layer:' + item.key);
           rotation.setFromAxisAngle(up, item.yaw);
-          matrix.compose(at.set(item.x, item.y, item.z), rotation, one);
+          if (knocked) knockedMatrix(knocked, item.yaw, Math.min(FURNITURE_KINDS[item.kind].size[2], FURNITURE_KINDS[item.kind].size[0]) / 2 + 0.05, matrix);
+          else matrix.compose(at.set(item.x, item.y, item.z), rotation, one);
           target.setMatrixAt(n, matrix);
           if (target.userData.paint) target.setColorAt(n, PAINT[Math.floor(hash01(item.key) * PAINT.length)]);
         });
@@ -178,7 +205,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
     update(position) {
       if (disposed) return;
       if (frame++ % 15 === 0) replan();
-      if (dirty || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 36) write(position);
+      if (dirty || knocks?.moving() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 36) write(position);
     },
     /** The current plan (all items near live strips) and what is drawn. */
     stats() {

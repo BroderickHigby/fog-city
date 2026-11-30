@@ -82,6 +82,8 @@ export function createCabBody(ctx, bus) {
     return gain;
   });
   return (state) => {
+    // No state (the player is on foot): the body tone fades out.
+    if (!state) { for (const gain of gains) gain.gain.setTargetAtTime(0, ctx.currentTime, 0.09); return; }
     const { fundamentalHz, harmonicHz, strength, harmonic } = cabBody(state),
       t = ctx.currentTime;
     sources[0].frequency.setTargetAtTime(fundamentalHz, t, 0.055);

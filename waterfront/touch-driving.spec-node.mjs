@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
 import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
 import { bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
@@ -88,4 +89,55 @@ test('simultaneous pedal and steering touches own their captures independently a
   assert.ok(!controls.active && result.throttle===0 && result.steer===0 && result.brake===0);
   pointer(gas,'pointerdown',1); controls.clear();
   assert.equal(controls.sample(0,dt).throttle,0);
+});
+
+test('the touch Horn and Drift buttons: held keys the game reads, Drift brakes like Space, and race gas is automatic', () => {
+  class Control extends EventTarget {
+    dataset = {};
+    setPointerCapture(id) { this.captured=id; }
+    setAttribute() {}
+    getBoundingClientRect() { return {width:145}; }
+  }
+  const pad=new Control(), slider=new Control(), horn=new Control(), drift=new Control();
+  slider.parentElement=pad; horn.dataset.key='horn'; drift.dataset.key='drift';
+  let engaged=0;
+  const controls=bindTouchDriving(slider,[horn,drift],()=>{engaged++;});
+  const pointer=(control,type,id)=>control.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{pointerId:id,pointerType:'touch',clientX:0}));
+  pointer(horn,'pointerdown',7);
+  assert.ok(controls.has('horn') && controls.active && engaged===1, 'a held Horn reads as the horn and engages touch driving');
+  pointer(horn,'pointerup',7);
+  assert.ok(!controls.has('horn'));
+  pointer(drift,'pointerdown',8);
+  const held=controls.sample(18,dt);
+  assert.ok(controls.has('drift') && held.handbrake===true && held.brake===1 && held.throttle===0, 'Drift is the hand brake (Space today)');
+  pointer(drift,'pointercancel',8);
+  assert.equal(controls.sample(18,dt).handbrake,false);
+  // Race key map: touch gas is automatic, Boost has no kickdown, and the corner auto-brake is off.
+  let input={steer:0,throttle:0};
+  for(let i=0;i<30;i++) input=touchDrivingInput(input,1,new Set(),20,dt,true);
+  assert.ok(input.throttle>.99 && input.brake===0 && input.kickdown===false);
+  const shift=touchDrivingInput(input,0,new Set(['shift']),20,dt,true);
+  assert.ok(shift.kickdown===false && shift.throttle>.99);
+  const city=touchDrivingInput({steer:1,throttle:0},1,new Set(['w']),20,dt);
+  assert.ok(city.brake>0 && city.throttle===0, 'outside a race the corner auto-brake is as before');
+});
+
+test('the touch panel has Horn and Drift buttons beside Boost', () => {
+  const html=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  const panel=html.slice(html.indexOf('<div id="touch">'),html.indexOf('</div>',html.indexOf('<div id="touch">')));
+  assert.match(panel,/<button data-key="horn"[^>]*>Horn<\/button>/);
+  assert.match(panel,/<button data-key="drift"[^>]*>Drift<\/button>/);
+});
+
+test('M3, while the race tune drives: Drift is the drift button (no brake, the gas stays on) and Boost presses the meter', () => {
+  let input={steer:0,throttle:0};
+  for(let i=0;i<30;i++) input=touchDrivingInput(input,1,new Set(['drift']),20,dt,true,true);
+  assert.ok(input.drift===true && input.handbrake===false && input.brake===0 && input.throttle>.99, 'Drift held: no brake, full gas');
+  const boost=touchDrivingInput(input,0,new Set(['shift']),20,dt,true,true);
+  assert.ok(boost.boost===true && boost.kickdown===false && boost.throttle>.99);
+  const braking=touchDrivingInput(input,0,new Set(['brake']),20,dt,true,true);
+  assert.ok(braking.brake===1 && braking.throttle===0 && braking.drift===false);
+  // Outside the race tune the Drift button is still the hand brake.
+  const city=touchDrivingInput({steer:0,throttle:0},1,new Set(['drift']),18,dt);
+  assert.ok(city.handbrake===true && city.brake===1 && city.drift===undefined);
 });

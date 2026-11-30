@@ -43,6 +43,7 @@ export function createStreetcars(scene, options) {
   const { world, roads, muni, quality = 'high', assetRoot = '/', renderer = null } = options;
   const ground = options.ground ?? ((x, z) => meshGroundHeight(world, x, z));
   const alignment = buildAlignment(roads, muni, ground);
+  let railHold = null;
   let state = initialState(alignment),
     bodies = {},
     stepMs = 0,
@@ -198,13 +199,15 @@ export function createStreetcars(scene, options) {
       return near.circles;
     },
     /** One fixed tick, after the cab's step: contacts from advanceCab, the cab, and traffic.vehicles. */
-    update(contacts = [], car = null, traffic = []) {
+    /** A race holds the track where held(x, z) is true (null: no hold): race/rail-hold.mjs. */
+    setHold(fn) { railHold = typeof fn === 'function' ? fn : null; },
+    update(contacts = [], car = null, traffic = [], driven = null) {
       const t0 = performance.now();
       const vehicles = [];
       if (car) vehicles.push(vehicleBox(CAB_KEY, car));
       for (const v of traffic)
         if (v?.state) vehicles.push(vehicleBox(v.id, v.state, v.model?.dimensions));
-      state = stepStreetcars(alignment, state, { contacts, bodies, vehicles });
+      state = stepStreetcars(alignment, state, { contacts, bodies, vehicles, driven, held: railHold });
       bodies = {};
       stepMs = performance.now() - t0;
       peakStepMs = Math.max(peakStepMs, stepMs);
@@ -240,6 +243,30 @@ export function createStreetcars(scene, options) {
       }
       cabin.passengers(people, state.cars, poses, dt, matrices, near);
     },
+    /**
+     * The car a walker at `at` can board (waterfront/any-car): within `reach` metres of its body
+     * and slower than `maxSpeed`. { id, d, speed, pose, door: {x, z} (the nearest side door point) } or null.
+     */
+    boardable(at, reach = 2.5, maxSpeed = 2) {
+      let best = null;
+      for (const c of state.cars) {
+        const p = carPose(alignment, c);
+        const dx = at.x - p.x, dz = at.z - p.z;
+        const along = dx * p.tx + dz * p.tz, across = dx * -p.tz + dz * p.tx;
+        const d = Math.hypot(Math.max(0, Math.abs(along) - SPEC.car.length / 2), Math.max(0, Math.abs(across) - HW));
+        if (d > reach || Math.abs(c.v) >= maxSpeed || (best && d >= best.d)) continue;
+        const a = Math.max(-SPEC.car.length / 2 + 1, Math.min(SPEC.car.length / 2 - 1, along)), side = across < 0 ? -1 : 1;
+        best = { id: c.id, d, speed: c.v, pose: p, door: { x: p.x + p.tx * a - p.tz * side * (HW + 0.35), z: p.z + p.tz * a + p.tx * side * (HW + 0.35), y: p.y } };
+      }
+      return best;
+    },
+    /** The world pose and speed of one car ({...carPose, v}), or null. */
+    pose(id) {
+      const c = state.cars.find((k) => k.id === id);
+      return c ? { ...carPose(alignment, c), v: c.v, mode: c.mode, hold: c.hold, s: c.s, leg: c.leg } : null;
+    },
+    halfWidth: HW,
+    halfLength: SPEC.car.length / 2,
     /** Extra tyre height from the boarding island; combine with curbs.contact. */
     contact: (x, z) => islandContact(alignment, x, z),
     reset() {

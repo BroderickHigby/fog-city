@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import * as T from 'three';
-import {prepareWorld} from './world.mjs';
+import {prepareWorld,prepareStreetDetail} from './world.mjs';
 import {correctPresidioStreetDetail} from './presidio/street-detail.mjs';
 import {spawnCab,advanceCab,tourInput,startFare,updateFare,fareTarget,DT} from './journey.mjs';
 import {makeCurbs,CURB_HEIGHT,CURB_WIDTH,CURB_COLORS,curbGeometry,segmentHeight} from './curbs.mjs';
@@ -20,7 +20,9 @@ const read=f=>fs.readFileSync(new URL('../public/tiles/sf/'+f,import.meta.url));
 const file=n=>JSON.parse(read(n+'.json'));
 // The same street data the game loads (world.mjs loadWorld): corrected roads and street detail.
 const {route,world,roads}=prepareWorld(read('world.colliders.bin'),file('roads'),file('boundary'));
-const {markings,furniture,signs}=correctPresidioStreetDetail({markings:file('street-markings'),furniture:file('street-furniture'),signs:file('street-signs')});
+// (world.mjs prepareStreetDetail: the Embarcadero's corrected junctions too; the shipped Green St
+// corner post stands in the northbound lane the median joins of 2026-11-29 straightened)
+const {markings,furniture,signs}=prepareStreetDetail({markings:file('street-markings'),furniture:file('street-furniture'),signs:file('street-signs')});
 world.props=propsFromStreetDetail({furniture,trees:file('street-trees'),signs});
 const curbs=makeCurbs(route,roads,world);
 const edgeById=new Map(roads.edges.map(e=>[e.id,e]));
@@ -299,7 +301,8 @@ test('strips stay off other pavement, junction mouths, buildings, water, motorwa
     if(id===own)return false;const dx=bx-ax,dz=bz-az,t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),0,1);
     return (x-ax-dx*t)**2+(z-az-dz*t)**2<hw*hw;
   });
-  const rings=markings.junctions.map(j=>{const p=[];for(let i=0;i<j.ring.length;i+=2)p.push([j.ring[i]+j.x,j.ring[i+1]+j.z]);return p;});
+  // (a corrected junction's own record has no ring: its patch pieces carry it, embarcadero/street-detail.mjs)
+  const rings=markings.junctions.filter(j=>j.ring.length>=6).map(j=>{const p=[];for(let i=0;i<j.ring.length;i+=2)p.push([j.ring[i]+j.x,j.ring[i+1]+j.z]);return p;});
   const ringAt=new Map();rings.forEach(p=>{const k=Math.floor(p[0][0]/64)+','+Math.floor(p[0][1]/64);(ringAt.get(k)??ringAt.set(k,[]).get(k)).push(p);});
   const inRing=(x,z)=>{for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of ringAt.get((Math.floor(x/64)+i)+','+(Math.floor(z/64)+j))??[])if(pointInPolygon(x,z,p))return true;return false;};
   let points=0;

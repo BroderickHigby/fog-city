@@ -46,6 +46,21 @@ function colour(kind: SurfaceName): string {
   // A metre-based, continuous projection works on tile geometry without TEXCOORD_0 and
   // avoids mistaking a ribbon's normalized kerb-to-kerb U coordinate for real metres.
   vec2 fcSurfaceUv = vFcWorld.xz / fcSurfaceRepeatM;
+  vec2 fcSurfaceGx = dFdx( fcSurfaceUv ), fcSurfaceGy = dFdy( fcSurfaceUv );
+  float fcSurfaceFlip = 1.0;
+  ${kind === "concrete" ? `{
+    // Each 1.5 x 2.0 m running-bond slab (the joints in materials.ts) reads its own patch of the
+    // scan, half of them turned 180 degrees, so the 1.8 m tile never repeats slab to slab.
+    // Gradients come from the continuous coordinate, so the jump at a joint picks no wrong mip.
+    vec2 fcSlab = vFcWorld.xz / vec2( 1.5, 2.0 );
+    fcSlab.x += mod( floor( fcSlab.y ), 2.0 ) * 0.5;
+    vec2 fcSlabId = floor( fcSlab );
+    vec2 fcSlabOff = fract( sin( vec2( dot( fcSlabId, vec2( 127.1, 311.7 ) ), dot( fcSlabId, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 );
+    fcSurfaceFlip = fcSlabOff.x > 0.5 ? -1.0 : 1.0;
+    fcSurfaceUv = fcSurfaceUv * fcSurfaceFlip + fcSlabOff * 7.0;
+    fcSurfaceGx *= fcSurfaceFlip;
+    fcSurfaceGy *= fcSurfaceFlip;
+  }` : ""}
   float fcSurfaceMax = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
   float fcSurfaceMin = min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
   float fcSurfaceChroma = ( fcSurfaceMax - fcSurfaceMin ) / max( fcSurfaceMax, 0.001 );
@@ -58,10 +73,10 @@ function colour(kind: SurfaceName): string {
     * smoothstep( 0.10, 0.22, fcSurfaceMax );`}
   // Albedo's sRGB texture format already decodes into scene-linear RGB on sampling.
   // Dividing by the measured scan mean preserves SF's vertex palette and distant LODs.
-  vec3 fcSurfaceRelative = clamp( texture2D( fcSurfaceAlbedo, fcSurfaceUv ).rgb / fcSurfaceMean,
+  vec3 fcSurfaceRelative = clamp( textureGrad( fcSurfaceAlbedo, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb / fcSurfaceMean,
     vec3( 0.25 ), vec3( 2.0 ) );
   diffuseColor.rgb *= mix( vec3( 1.0 ), fcSurfaceRelative, fcSurfaceWeight * 0.85 );
-  vec3 fcSurfaceData = texture2D( fcSurfaceOrm, fcSurfaceUv ).rgb;
+  vec3 fcSurfaceData = textureGrad( fcSurfaceOrm, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb;
   `;
 }
 
@@ -74,8 +89,8 @@ const NORMAL = /* glsl */ `
   vec3 fcSurfaceB = cross( normal, fcSurfaceT );
   fcSurfaceB /= max( length( fcSurfaceB ), 0.00001 );
   fcSurfaceB *= dot( fcSurfaceB, mat3( viewMatrix ) * vec3( 0.0, 0.0, 1.0 ) ) < 0.0 ? -1.0 : 1.0;
-  vec3 fcSurfaceN = texture2D( fcSurfaceNormal, fcSurfaceUv ).xyz * 2.0 - 1.0;
-  fcSurfaceN.xy *= fcSurfaceNormalStrength * fcSurfaceWeight;
+  vec3 fcSurfaceN = textureGrad( fcSurfaceNormal, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).xyz * 2.0 - 1.0;
+  fcSurfaceN.xy *= fcSurfaceNormalStrength * fcSurfaceWeight * fcSurfaceFlip;
   normal = normalize( fcSurfaceT * fcSurfaceN.x + fcSurfaceB * fcSurfaceN.y
     + normal * max( fcSurfaceN.z, 0.2 ) );
 `;
@@ -106,7 +121,7 @@ function install(material: THREE.MeshStandardMaterial, kind: SurfaceName, scan: 
   reflectedLight.indirectDiffuse *= fcSurfaceAo;
   reflectedLight.indirectSpecular *= fcSurfaceAo;`);
   };
-  const key = () => `${cache.call(material)}|fc:surface:${kind}:v1`;
+  const key = () => `${cache.call(material)}|fc:surface:${kind}:v2`;
   material.onBeforeCompile = compile;
   material.customProgramCacheKey = key;
   material.needsUpdate = true;

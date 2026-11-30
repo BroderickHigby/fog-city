@@ -44,7 +44,8 @@ if (release) {
   if (await fs.realpath(outDir) !== outDir || (await fs.readdir(outDir)).length)
     throw Error('The public release requires an empty output directory without symlinks.');
   const { copyReleaseAssets } = await import('./release-assets.mjs');
-  await copyReleaseAssets(root, source, target);
+  const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
+  await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
 }
 await build({
   configFile: false, root, publicDir: false, base: './',

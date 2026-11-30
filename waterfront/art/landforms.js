@@ -1,7 +1,8 @@
 // The land beyond San Francisco: Alcatraz, Angel Island, Yerba Buena and Treasure Island, the
 // Marin Headlands up to Mount Tamalpais, the Berkeley and Oakland hills, Mount Diablo, Mission
-// Peak and San Bruno Mountain. Marin uses surveyed terrain. The other landforms are built
-// from hand-placed ridges at their real latitude, longitude and summit height.
+// Peak and San Bruno Mountain. Marin uses surveyed terrain. Alcatraz has its own outline, cliffs
+// and buildings (alcatraz.js). The other landforms are built from hand-placed ridges at their
+// real latitude, longitude and summit height. Two scanned surfaces (land-scans.md) add grain.
 //
 // Everything sits at its true position, so parallax while driving is exact. Land farther than the
 // far plane is pulled toward the camera along its own view ray in the vertex shader (same
@@ -15,6 +16,10 @@ import { SKY_PARS, SKY_FUNCS, fogUniforms } from './sky.js';
 import { hexToLinear } from './tonemap.js';
 const marinCoverUrl = new URL('./marin-cover.webp', import.meta.url).href;
 import { MARIN_ELEVATION } from './marin-elevation.mjs';
+import { alcatrazHeight, pushAlcatraz } from './alcatraz.js';
+import { LAND_AIR } from './air.js';
+const landScrubUrl = new URL('./land-scrub.webp', import.meta.url).href;
+const landRockUrl = new URL('./land-rock.webp', import.meta.url).href;
 
 // Earth radius with standard refraction (k = 0.13).
 export const EARTH_EFFECTIVE_RADIUS = 7.32e6;
@@ -24,15 +29,8 @@ export const EARTH_EFFECTIVE_RADIUS = 7.32e6;
 // sunk so shores are steep); `floor` lifts inland patches clear of the water plane.
 export const LANDMASSES = [
   {
-    id: 'alcatraz', bbox: [37.8226, -122.4292, 37.8308, -122.4166], res: 10, sea: 10, rock: 0.75, grain: 0.12,
-    features: [{ dome: [37.8268, -122.4229], along: 285, across: 105, bearing: 300, h: 41, shape: 'plateau' }],
-    boxes: [
-      // cellhouse, lighthouse, the water tower and the low dock buildings, as plain dark masses
-      { at: [37.8267, -122.4231], w: 150, d: 32, h: 14, base: 40, bearing: 300, albedo: '#9b968e' },
-      { at: [37.8262, -122.4227], w: 7, d: 7, h: 26, base: 40, bearing: 300, albedo: '#aaa59c' },
-      { at: [37.8282, -122.4252], w: 10, d: 10, h: 22, base: 30, bearing: 300, albedo: '#8a857e' },
-      { at: [37.8259, -122.4214], w: 80, d: 22, h: 12, base: 6, bearing: 300, albedo: '#8d8780' },
-    ],
+    // Outline, cliffs, terraces and buildings are authored in alcatraz.js.
+    id: 'alcatraz', bbox: [37.8226, -122.4292, 37.8308, -122.4166], island: { height: alcatrazHeight, push: pushAlcatraz },
   },
   {
     id: 'angel', bbox: [37.8445, -122.4535, 37.8775, -122.4095], res: 32, sea: 22, grain: 0.45, rugged: 0.24, trees: 0.45,
@@ -209,6 +207,7 @@ export function makeHeightField(mass) {
   const sw = local(mass.bbox[0], mass.bbox[1]), ne = local(mass.bbox[2], mass.bbox[3]);
   const minX = sw.x, maxX = ne.x, minZ = ne.z, maxZ = sw.z;
   const field = { minX, maxX, minZ, maxZ };
+  if (mass.island) return { ...field, height: mass.island.height };
   if (mass.raster) {
     const heights = rasterSamples(mass.raster);
     return { ...field, height: (x, z) => rasterHeight(x, z, field, mass, heights) };
@@ -280,13 +279,13 @@ function pushBox(out, box, mass) {
     const base = out.positions.length / 3;
     const [p, q] = f.q;
     for (const v of [corner(p[0], p[1], y0), corner(q[0], q[1], y0), corner(q[0], q[1], y1), corner(p[0], p[1], y1)]) {
-      out.positions.push(...v); out.normals.push(...f.n); out.albedo.push(...albedo);
+      out.positions.push(...v); out.normals.push(...f.n); out.albedo.push(...albedo); out.shade.push(1);
     }
     out.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
   const base = out.positions.length / 3;
   for (const v of [corner(-hw, -hd, y1), corner(hw, -hd, y1), corner(hw, hd, y1), corner(-hw, hd, y1)]) {
-    out.positions.push(...v); out.normals.push(0, 1, 0); out.albedo.push(...albedo);
+    out.positions.push(...v); out.normals.push(0, 1, 0); out.albedo.push(...albedo); out.shade.push(1);
   }
   out.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
 }
@@ -302,19 +301,20 @@ function compact(out, base) {
     if (remap[v] < 0) remap[v] = next++;
     out.index[k] = base + remap[v];
   }
-  const keep = (arr) => {
-    const src = arr.slice(base * 3), dst = new Array(next * 3);
-    for (let v = 0; v < count; v++) if (remap[v] >= 0) for (let c = 0; c < 3; c++) dst[remap[v] * 3 + c] = src[v * 3 + c];
-    arr.length = base * 3;
+  const keep = (arr, size = 3) => {
+    const src = arr.slice(base * size), dst = new Array(next * size);
+    for (let v = 0; v < count; v++) if (remap[v] >= 0) for (let c = 0; c < size; c++) dst[remap[v] * size + c] = src[v * size + c];
+    arr.length = base * size;
     for (const x of dst) arr.push(x);
   };
-  keep(out.positions); keep(out.normals); keep(out.albedo);
+  keep(out.positions); keep(out.normals); keep(out.albedo); keep(out.shade, 1);
 }
 
 /** All landmasses merged into one indexed geometry: position, normal, aAlbedo. */
 export function buildLandGeometry(masses = LANDMASSES) {
-  const out = { positions: [], normals: [], albedo: [], index: [] };
+  const out = { positions: [], normals: [], albedo: [], shade: [], index: [] };
   for (const mass of masses) {
+    if (mass.island) { mass.island.push(out); continue; }
     const field = makeHeightField(mass);
     const shoreFn = mass.shore ? compileShore(mass.shore) : null;
     const nx = Math.max(2, Math.round((field.maxX - field.minX) / mass.res) + 1);
@@ -336,6 +336,9 @@ export function buildLandGeometry(masses = LANDMASSES) {
       out.positions.push(x, h, z);
       out.normals.push(...n);
       out.albedo.push(...albedoAt(mass, x, z, h, n[0], n[1], n[2], flatShore));
+      // Ravines sit in their own shade and ridges catch the sky: the hills get their folds back.
+      const hollow = ((at(i + 2, j) + at(i - 2, j) + at(i, j + 2) + at(i, j - 2)) / 4 - h) / (dx + dz);
+      out.shade.push(Math.min(1.12, Math.max(.6, 1 - hollow * 1.5)));
     }
     for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
       const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
@@ -349,6 +352,7 @@ export function buildLandGeometry(masses = LANDMASSES) {
   g.setAttribute('position', new T.Float32BufferAttribute(out.positions, 3));
   g.setAttribute('normal', new T.Float32BufferAttribute(out.normals, 3));
   g.setAttribute('aAlbedo', new T.Float32BufferAttribute(out.albedo, 3));
+  g.setAttribute('aShade', new T.Float32BufferAttribute(out.shade, 1));
   g.setIndex(out.positions.length / 3 > 65535 ? new T.Uint32BufferAttribute(out.index, 1) : new T.Uint16BufferAttribute(out.index, 1));
   return g;
 }
@@ -364,6 +368,8 @@ const VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec3 aAlbedo;
+attribute float aShade;
+varying float vShade;
 uniform vec4 uLandFit;    // knee m, max radius m, effective Earth radius m, unused
 varying vec3 vAlbedo;
 varying vec3 vNormalW;
@@ -380,6 +386,7 @@ void main() {
   vHeight = position.y;
   vLandXZ = position.xz;
   vAlbedo = aAlbedo;
+  vShade = aShade;
   vNormalW = normal;
   gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + rel * (dc / max(dh, 1e-3)), 1.0);
   #include <logdepthbuf_vertex>
@@ -395,11 +402,16 @@ uniform vec3 fogColor;
 uniform float fogDensity;
 uniform sampler2D uMarinCover;
 uniform vec4 uMarinExtent;
+uniform sampler2D uLandScrub;  // scanned grass and rock from above (CC0), sampled at 170 m and 620 m
+uniform sampler2D uLandRock;   // scanned cracked sandstone (CC0), projected on steep faces
+uniform float uLandScan;       // 1 once both scans have loaded
+uniform vec4 uRoadCut;         // Conzelman Road: east x, west x, elevation at each end (m)
 uniform vec3 uSunLight;
 uniform vec3 uHemiSky;
 uniform vec3 uHemiGround;
 uniform vec4 uLandAir;    // visibility m, haze height m, low haze boost, share of scene fog
 varying vec3 vAlbedo;
+varying float vShade;
 varying vec3 vNormalW;
 varying vec3 vRel;
 varying float vHeight;
@@ -413,18 +425,69 @@ void main() {
   float ndl = max(dot(n, uSunDir), 0.0);
   vec3 hemi = mix(uHemiGround, uHemiSky, 0.5 + 0.5 * n.y);
   vec3 albedo = vAlbedo;
+  float steep = 1.0 - n.y;
+  float marin = 0.0;
   vec2 uv=(vLandXZ-uMarinExtent.xy)/uMarinExtent.zw;
   if(all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.))) && vHeight>1.) {
     vec3 measured=texture2D(uMarinCover,uv).rgb;
     float border=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
     albedo=mix(albedo,measured*.94+vec3(.010,.010,.007),.92*smoothstep(0.,.009,border));
+    // Bare rock where the headlands are steep: red-brown chert faces, and the sea cliffs that
+    // drop to the strait. The survey smooths a cliff to a 25 to 45 degree slope, so start early.
+    vec4 grain = texture2D(tCloud, vLandXZ / 1400.0);
+    float crag = smoothstep(.09, .27, steep + (grain.g - .5) * .08);
+    float seaCliff = crag * (1.0 - smoothstep(25.0, 170.0, vHeight));
+    vec3 rockTone = mix(vec3(.33, .225, .135), vec3(.15, .105, .07), smoothstep(.3, .7, grain.r));
+    // Summer cover the survey colour flattens: gold grass on the ridges and sunny faces, dark
+    // coyote brush in the ravines and on the faces that look north.
+    float fold = clamp((vShade - .6) / .52, 0.0, 1.0);
+    float brush = texture2D(tCloud, vLandXZ / 430.0).r;
+    float dry = smoothstep(.46, .86, fold * .7 + n.z * .8 + (grain.b - .5) * .5 + (brush - .5) * .7 + .1);
+    float lum = dot(albedo, vec3(.3, .6, .1));
+    albedo = mix(vec3(lum), albedo, 1.5);
+    albedo = mix(albedo, mix(vec3(.034, .056, .024), vec3(.255, .195, .085), dry) * (.62 + lum * 2.0), .7);
+    albedo *= mix(.6, 1.06, fold);
+    albedo = mix(albedo, rockTone, clamp(crag * .42 + seaCliff * .68, 0.0, .88));
+    // Wet dark rock at the tide line, under the cliffs.
+    albedo = mix(albedo, vec3(.050, .044, .038), (1.0 - smoothstep(2.0, 11.0, vHeight)) * .75);
+    marin = smoothstep(0., .009, border);
+    // The road cut across the south face: a pale bench that climbs west from the bridge.
+    float along = (uRoadCut.x - vLandXZ.x) / (uRoadCut.x - uRoadCut.y);
+    float bench = mix(uRoadCut.z, uRoadCut.w, clamp(along, 0.0, 1.0));
+    float inRun = smoothstep(-.03, .02, along) * (1.0 - smoothstep(.97, 1.04, along));
+    float cut = (1.0 - smoothstep(5.0, 10.0, abs(vHeight - bench))) * inRun * smoothstep(-.08, .06, n.z);
+    // The dug face above the road is pale; the fill that spilled below it is a shade darker.
+    albedo = mix(albedo, vec3(.50, .43, .32), cut * .9);
+    albedo *= 1.0 - .28 * (1.0 - smoothstep(9.0, 20.0, bench - vHeight)) * step(9.0, bench - vHeight) * inRun;
   }
-  vec3 col = albedo * (uSunLight * ndl + hemi) * RECIPROCAL_PI;
+  // Scanned detail, two scales so it reads at 2 km and does not tile at 10 km. The vertex and
+  // survey colours stay in charge: each scan is divided by its own mean.
+  float farMix = smoothstep(2500.0, 9000.0, dist);
+  vec3 scrub = mix(texture2D(uLandScrub, vLandXZ / 173.0).rgb, texture2D(uLandScrub, vLandXZ.yx / 617.0 + .31).rgb, .35 + .4 * farMix)
+    / vec3(.172, .124, .028);
+  scrub = mix(vec3(dot(scrub, vec3(.3, .6, .1))), scrub, .4);   // keep the scan's light and dark, most of the hue stays ours
+  float faceX = n.x * n.x / max(n.x * n.x + n.z * n.z, 1e-4);
+  vec2 rise = vec2(0.0, vHeight * 1.5);
+  vec3 rock = mix(texture2D(uLandRock, (vec2(vLandXZ.x, 0.0) + rise) / 71.0).rgb, texture2D(uLandRock, (vec2(vLandXZ.y, 0.0) + rise) / 71.0).rgb, faceX)
+    / vec3(.644, .362, .179);
+  rock = 1.0 + (rock - 1.0) * 2.4;
+  vec3 scan = clamp(mix(scrub, rock, smoothstep(.15, .36, steep)), .35, 2.1);
+  albedo *= mix(vec3(1.0), scan, .72 * uLandScan);
+  // The 51 m survey rounds every ridge. Light the headlands as if their slopes were twice as
+  // steep, so sunlit faces and shaded faces part along the ridge lines.
+  vec3 nRelief = normalize(vec3(n.x * 2.1, n.y, n.z * 2.1));
+  ndl = mix(ndl, max(dot(nRelief, uSunDir), 0.0) * 1.12, marin);
+  float fold2 = mix(vShade, clamp(1.0 + (vShade - 1.0) * 1.9, .3, 1.25), marin);
+  hemi = mix(hemi, mix(uHemiGround, uHemiSky, 0.5 + 0.5 * nRelief.y), marin);
+  vec3 col = albedo * (uSunLight * ndl * mix(1.0, fold2, .55) + hemi * fold2) * RECIPROCAL_PI;
   // Aerial perspective: the air between us and the hill glows with the horizon sky behind it.
   // Near air scatters cool (the anti-sun horizon tone); only deep air takes the sunset colour.
   vec3 air = mix(uHorizon, fcAir(dir), smoothstep(1500.0, 30000.0, dist));
   float low = exp(-max(vHeight, 0.0) / uLandAir.y);
-  float ap = clamp((1.0 - exp(-dist / uLandAir.x)) * (1.0 + uLandAir.z * low), 0.0, 1.0);
+  // The low sea haze builds with distance: Alcatraz and the near cliffs stay crisp, the far shore pales.
+  // The first kilometre and a half of air is clear and the air beyond is thicker, so each
+  // ridge stands a clear step paler than the one in front of it.
+  float ap = clamp((1.0 - exp(-max(dist - 1400.0, 0.0) / (uLandAir.x * .5))) * (1.0 + uLandAir.z * low * smoothstep(1200.0, 9000.0, dist)), 0.0, 1.0);
   col = mix(col, air, ap);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -442,14 +505,28 @@ export function createLandforms(shared, surveyedIsland = false) {
   const cover=new T.TextureLoader().load(marinCoverUrl);
   cover.colorSpace=T.SRGBColorSpace;
   cover.anisotropy=4;
+  const scan = { value: 0 };
+  let pending = 2;
+  const scanned = (url) => {
+    if (typeof document === 'undefined') return null;  // node tests: vertex colours only
+    const t = new T.TextureLoader().load(url, () => { if (--pending === 0) scan.value = 1; });
+    t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = 8;
+    return t;
+  };
+  const road = [local(37.8290, -122.4830).x, local(37.8255, -122.4996).x];
   const uniforms = {
     ...shared,
+    uLandScrub: { value: scanned(landScrubUrl) }, uLandRock: { value: scanned(landRockUrl) }, uLandScan: scan,
+    uRoadCut: { value: new T.Vector4(road[0], road[1], 138, 266) },
     uMarinCover:{value:cover},
     uMarinExtent:{value:new T.Vector4(sw.x, sw.z, ne.x-sw.x, ne.z-sw.z)},
     ...fogUniforms(),
     uLandFit: { value: new T.Vector4(8500, 13300, EARTH_EFFECTIVE_RADIUS, 0) },
     uLandAir: { value: new T.Vector4(16000, 140, 1, 0.2) },
   };
+  LAND_AIR.uniforms = uniforms;
   const material = new T.ShaderMaterial({
     name: 'fc-landforms',
     uniforms,
