@@ -2,7 +2,7 @@
 """Headless Blender 5.3 builder for all 16 standalone Bay Market dry-goods & pantry GLBs.
 
 Run inside headless Blender:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python-exit-code 1 --python scripts/blender-buildings/supermarket/assets/pantry/build_pantry_goods.py
 
 Builds ONE BY ONE under `public/assets/buildings/supermarket/goods/pantry/`:
@@ -42,6 +42,10 @@ THIS_DIR = Path(__file__).resolve().parent
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
+if str(THIS_DIR.parents[1]) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR.parents[1]))
+
+import market_fonts as mf  # noqa: E402
 from pantry_layouts import (
     ALL_PANTRY_SKUS,
     CEREAL_DIMS,
@@ -1462,6 +1466,10 @@ def export_and_record_sku(sku: str, objs: list[Any], textured_materials: list[st
         "size_m": info["size_m"],
         "materials": info["materials"],
         "textures": textures_spec,
+        # generate_textures.py draws every label in these Overpass weights (it prints them per SKU)
+        "components": [mf.provenance_component(
+            mf.WEIGHTS, used="the label lettering rasterised into its texture maps",
+        )],
     }
     prov_path = PANTRY_OUT_DIR / f"{sku}.provenance.json"
     prov_path.write_text(json.dumps(prov, indent=2, sort_keys=True) + "\n", encoding="utf-8")

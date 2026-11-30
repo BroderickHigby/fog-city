@@ -651,13 +651,13 @@ def _add_deli_flag(
     pos: tuple[float, float, float],
     yaw_deg: float = 0.0,
 ) -> None:
-    """Wood pick + crisp CoreText cream-cardstock deli cheese marker flag facing `-Z`."""
+    """Wood pick + crisp Overpass-lettered cream-cardstock deli cheese marker flag facing `-Z`."""
     b.add_swept_tube(
         mat, wood_rect, [(0.0, 0.0, 0.0), (0.0, 0.072, 0.0)],
         segs=5, radius_fn=lambda t, th: (0.0018, 0.0018),
         pos=pos, yaw_deg=yaw_deg, smooth=False, cap_ends=True,
     )
-    # Front -Z face carries crisp readable CoreText label, tilted +14° upward toward shopper!
+    # Front -Z face carries crisp readable Overpass label, tilted +14° upward toward shopper!
     b.add_box(
         mat,
         pos[0], pos[1] + 0.062, pos[2] - 0.002,

@@ -7,8 +7,8 @@ Generates:
   - `<sku>_normal.png` : 512x512 RGBA8 tangent-space OpenGL (+Y up) normal map
   - `<sku>_orm.png`    : 512x512 RGBA8 packed (R=AO, G=Roughness, B=Metallic, A=255)
 
-Runs under standard macOS Python 3 with Pillow (`/usr/bin/python3`) and uses real
-macOS system typography (`/System/Library/Fonts/`).
+Runs under Python 3 with Pillow and draws every label in Overpass (SIL OFL 1.1), the sign
+art's verified copy (`market_fonts`).
 """
 
 from __future__ import annotations
@@ -16,12 +16,19 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+import sys
 from pathlib import Path
 from typing import Any, Sequence
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageMath
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
+_SUPERMARKET_DIR = Path(__file__).resolve().parents[2]
+if str(_SUPERMARKET_DIR) not in sys.path:
+    sys.path.insert(0, str(_SUPERMARKET_DIR))
+
+import market_fonts as mf  # noqa: E402
+
 PANTRY_OUT_DIR = REPO_ROOT / "public" / "assets" / "buildings" / "supermarket" / "goods" / "pantry"
 PANTRY_URL_PREFIX = "/assets/buildings/supermarket/goods/pantry"
 
@@ -29,60 +36,61 @@ TEX_HI = 1024
 TEX_OUT = 512
 
 # ==============================================================================
-# Verified macOS system font registry (font path, TTC face index)
+# Overpass (SIL OFL 1.1, `market_fonts`) standing in for every style the labels name:
+# (weight, size factor). The factor keeps a line no wider and no taller than the layout
+# was drawn for, so the narrow and small-capital styles set smaller.
 # ==============================================================================
 
-FONT_SPECS: dict[str, tuple[str, int]] = {
-    "clarendon_black": ("/System/Library/Fonts/Supplemental/SuperClarendon.ttc", 7),
-    "clarendon_bold": ("/System/Library/Fonts/Supplemental/SuperClarendon.ttc", 5),
-    "clarendon_reg": ("/System/Library/Fonts/Supplemental/SuperClarendon.ttc", 0),
-    "rockwell_bold": ("/System/Library/Fonts/Supplemental/Rockwell.ttc", 2),
-    "rockwell_reg": ("/System/Library/Fonts/Supplemental/Rockwell.ttc", 0),
-    "didot_bold": ("/System/Library/Fonts/Supplemental/Didot.ttc", 2),
-    "didot_italic": ("/System/Library/Fonts/Supplemental/Didot.ttc", 1),
-    "didot_reg": ("/System/Library/Fonts/Supplemental/Didot.ttc", 0),
-    "baskerville_bold": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 1),
-    "baskerville_semi": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 4),
-    "baskerville_italic": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 2),
-    "baskerville_reg": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 0),
-    "copperplate_bold": ("/System/Library/Fonts/Supplemental/Copperplate.ttc", 2),
-    "copperplate_reg": ("/System/Library/Fonts/Supplemental/Copperplate.ttc", 0),
-    "georgia_bold": ("/System/Library/Fonts/Supplemental/Georgia Bold.ttf", 0),
-    "georgia_italic": ("/System/Library/Fonts/Supplemental/Georgia Italic.ttf", 0),
-    "georgia_reg": ("/System/Library/Fonts/Supplemental/Georgia.ttf", 0),
-    "futura_cond_extra": ("/System/Library/Fonts/Supplemental/Futura.ttc", 4),
-    "futura_bold": ("/System/Library/Fonts/Supplemental/Futura.ttc", 2),
-    "futura_med": ("/System/Library/Fonts/Supplemental/Futura.ttc", 0),
-    "din_cond": ("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 0),
-    "din_alt": ("/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf", 0),
-    "avenir_bold": ("/System/Library/Fonts/Avenir Next.ttc", 0),
-    "avenir_demi": ("/System/Library/Fonts/Avenir Next.ttc", 2),
-    "avenir_reg": ("/System/Library/Fonts/Avenir Next.ttc", 7),
-    "avenir_cond_bold": ("/System/Library/Fonts/Avenir Next Condensed.ttc", 0),
-    "avenir_cond_demi": ("/System/Library/Fonts/Avenir Next Condensed.ttc", 2),
-    "helv_bold": ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
-    "helv_cond_bold": ("/System/Library/Fonts/HelveticaNeue.ttc", 4),
-    "helv_reg": ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
-    "arial_black": ("/System/Library/Fonts/Supplemental/Arial Black.ttf", 0),
-    "arial_bold": ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
-    "arial_narrow_bold": ("/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf", 0),
-    "script": ("/System/Library/Fonts/Supplemental/SignPainter.ttc", 1),
+FONT_SPECS: dict[str, tuple[str, float]] = {
+    "clarendon_black": ("bold", 1.0),
+    "clarendon_bold": ("bold", 1.0),
+    "clarendon_reg": ("regular", 1.0),
+    "rockwell_bold": ("bold", 1.0),
+    "rockwell_reg": ("regular", 1.0),
+    "didot_bold": ("bold", 1.0),
+    "didot_italic": ("regular", 0.97),
+    "didot_reg": ("regular", 1.0),
+    "baskerville_bold": ("bold", 0.94),
+    "baskerville_semi": ("semibold", 0.94),
+    "baskerville_italic": ("regular", 0.77),
+    "baskerville_reg": ("regular", 0.91),
+    "copperplate_bold": ("bold", 0.74),
+    "copperplate_reg": ("regular", 0.74),
+    "georgia_bold": ("bold", 0.99),
+    "georgia_italic": ("regular", 0.99),
+    "georgia_reg": ("regular", 0.99),
+    "futura_cond_extra": ("bold", 0.88),
+    "futura_bold": ("bold", 1.0),
+    "futura_med": ("semibold", 1.0),
+    "din_cond": ("bold", 0.63),
+    "din_alt": ("bold", 0.90),
+    "avenir_bold": ("bold", 1.0),
+    "avenir_demi": ("semibold", 1.0),
+    "avenir_reg": ("regular", 1.0),
+    "avenir_cond_bold": ("bold", 0.80),
+    "avenir_cond_demi": ("semibold", 0.77),
+    "helv_bold": ("bold", 1.0),
+    "helv_cond_bold": ("bold", 0.82),
+    "helv_reg": ("regular", 1.0),
+    "arial_black": ("bold", 1.0),
+    "arial_bold": ("bold", 1.0),
+    "arial_narrow_bold": ("bold", 0.86),
+    "script": ("bold", 0.69),
 }
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+FONT_WEIGHTS_USED: set[str] = set()
 
 
 def get_font(key: str, size: int) -> ImageFont.FreeTypeFont:
-    """Load and cache a crisp macOS TrueType font at integer pixel `size`."""
+    """The Overpass weight standing in for `key` at integer pixel `size`."""
     sz = max(6, int(round(size)))
     ck = (key, sz)
+    weight, scale = FONT_SPECS[key]
+    FONT_WEIGHTS_USED.add(weight)
     if ck in _FONT_CACHE:
         return _FONT_CACHE[ck]
-    path, idx = FONT_SPECS.get(key, FONT_SPECS["helv_bold"])
-    try:
-        f = ImageFont.truetype(path, sz, index=idx)
-    except OSError:
-        f = ImageFont.truetype("/System/Library/Fonts/HelveticaNeue.ttc", sz, index=1)
+    f = mf.pil_font(weight, max(6, int(round(sz * scale))))
     _FONT_CACHE[ck] = f
     return f
 

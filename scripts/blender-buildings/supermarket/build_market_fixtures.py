@@ -39,6 +39,7 @@ if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
 import market_common as mc  # noqa: E402
+import market_fonts as mf  # noqa: E402
 
 if mc.HAS_BPY:
     import bpy  # type: ignore
@@ -57,6 +58,9 @@ SOURCE_TAG = (
 )
 
 TEX_RES = 512
+
+# Albedo URL -> the Overpass weights its texture set was drawn with (filled by `generate_fixture_textures`)
+FONT_USE: dict[str, list[str]] = {}
 
 
 # ==============================================================================
@@ -372,28 +376,22 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 tex_dir = Path(sys.argv[1])
 tex_dir.mkdir(parents=True, exist_ok=True)
+# Overpass {weight: path}, verified against the sign art manifest by `market_fonts`
+FONTS = json.loads(sys.argv[2])
 
-def load_font(paths, size):
-    for p in paths:
-        try:
-            return ImageFont.truetype(p, size, index=0)
-        except Exception:
-            pass
-    return ImageFont.load_default()
+# The Overpass weights loaded since the last texture set was saved (each set loads its own)
+_loaded = set()
+font_use = {}
 
-BOLD = [
-    "/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/Avenir Next.ttc",
-]
-REG = [
-    "/System/Library/Fonts/HelveticaNeue.ttc",
-    "/System/Library/Fonts/Avenir Next.ttc",
-]
-MONO = [
-    "/System/Library/Fonts/Menlo.ttc",
-    "/System/Library/Fonts/Courier.ttc",
-]
+def load_font(spec, size):
+    weight, scale = spec
+    _loaded.add(weight)
+    return ImageFont.truetype(FONTS[weight], max(6, int(round(size * scale))))
+
+# (weight, size factor): the factor keeps a line no wider than the layout was drawn for
+BOLD = ("bold", 0.90)
+REG = ("regular", 1.0)
+MONO = ("regular", 1.0)
 
 def to_normal_512(h_img_1024, strength=2.2):
     h512 = h_img_1024.filter(ImageFilter.GaussianBlur(radius=0.8)).resize((512, 512), Image.Resampling.LANCZOS)
@@ -433,13 +431,16 @@ def save_set(stem, mat_name, alb_1024, h_1024, ao_1024, r_1024, m_1024, n_str=2.
     rg = r_1024.resize((512, 512), Image.Resampling.LANCZOS)
     mt = m_1024.resize((512, 512), Image.Resampling.LANCZOS)
     orm = Image.merge("RGBA", (ao, rg, mt, Image.new("L", (512, 512), 255)))
-    return {
+    spec = {
         "material": mat_name,
         "albedo": save_ref(alb, f"{stem}_albedo.png"),
         "normal": save_ref(nrm, f"{stem}_normal.png"),
         "orm": save_ref(orm, f"{stem}_orm.png"),
         "normal_strength": normal_strength,
     }
+    font_use[spec["albedo"]["url"]] = sorted(_loaded)
+    _loaded.clear()
+    return spec
 
 results = {}
 
@@ -806,6 +807,7 @@ for idx_b, (bg, border, fg, txt, fnt, rval) in enumerate(badge_specs):
     dh.text((tx, ty), txt, font=fnt, fill=190)
 
 results["cart_badges"] = save_set("cart-badges", "bay-cart-badges-uv", alb, hgt, ao, rgh, mtl, n_str=2.0, normal_strength=0.8)
+results["_fonts"] = font_use
 
 print(json.dumps(results))
 """
@@ -843,9 +845,10 @@ def generate_fixture_textures(parts_dir: Path) -> dict[str, dict[str, Any]]:
             import build_market_shell as bms
             specs[key] = getattr(bms, fn_name)(tex_dir)
 
-    # Generate high-DPI Pillow typography textures (`price-rail`, `pos-screen`, `deli-menu`, `cart-badges`)
+    # Generate high-DPI Pillow typography textures (`price-rail`, `pos-screen`, `deli-menu`, `cart-badges`),
+    # every glyph in Overpass (`market_fonts`)
     proc = subprocess.run(
-        [mc.pillow_python(), "-c", _PILLOW_FIXTURE_UI_SCRIPT, str(tex_dir)],
+        [mc.pillow_python(), "-c", _PILLOW_FIXTURE_UI_SCRIPT, str(tex_dir), json.dumps(mf.font_paths())],
         capture_output=True,
         text=True,
         check=False,
@@ -853,6 +856,7 @@ def generate_fixture_textures(parts_dir: Path) -> dict[str, dict[str, Any]]:
     if proc.returncode != 0:
         raise RuntimeError(f"Pillow fixture texture generator failed:\n{proc.stderr}\n{proc.stdout}")
     ui_specs = json.loads(proc.stdout.strip().splitlines()[-1])
+    FONT_USE.update(ui_specs.pop("_fonts", {}))
     specs.update(ui_specs)
 
     print(f"[build_market_fixtures] Ready with {len(specs)} 512x512 PBR texture sets in {tex_dir}")
@@ -1519,6 +1523,12 @@ def _finalize_and_export(
     extra: dict[str, Any] = {}
     if used_tex_specs:
         extra["textures"] = used_tex_specs
+    weights = sorted({w for spec in used_tex_specs for w in FONT_USE.get(spec["albedo"]["url"], ())})
+    if weights:
+        extra["components"] = [mf.provenance_component(
+            weights,
+            used="glyphs of the price tags, screens, menus and badges rasterised into its texture maps",
+        )]
     if part_name in FIXTURE_PLACEMENT_SPECS:
         extra["placement_surfaces"] = FIXTURE_PLACEMENT_SPECS[part_name]
 

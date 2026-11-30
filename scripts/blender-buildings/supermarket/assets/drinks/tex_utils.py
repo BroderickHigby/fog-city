@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """High-DPI procedural PBR texture authoring utilities for Bay Market beverages & dairy.
 
-All artwork is authored at 1024x1024 using Pillow + macOS system fonts and
+All artwork is authored at 1024x1024 using Pillow and Overpass (`market_fonts`) and
 downsampled via LANCZOS to 512x512 RGBA8 PNGs (`*_albedo.png`, `*_normal.png`,
 `*_orm.png`) matching Earth Online's `eo_assets::kit::HIGH_RES` (512x512 RGBA8)
 and `draw.wgsl` (`F_UV0_MAPS`) conventions:
@@ -15,56 +15,64 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+_SUPERMARKET_DIR = Path(__file__).resolve().parents[2]
+if str(_SUPERMARKET_DIR) not in sys.path:
+    sys.path.insert(0, str(_SUPERMARKET_DIR))
+
+import market_fonts as mf  # noqa: E402
+
 WORK_RES = 1024
 OUT_RES = 512
 
-# Verified macOS system fonts (checked on Darwin)
-FONT_SPECS: dict[str, tuple[str, int]] = {
-    "avenir_bold": ("/System/Library/Fonts/Avenir Next.ttc", 0),
-    "avenir_bold_italic": ("/System/Library/Fonts/Avenir Next.ttc", 1),
-    "avenir_demi": ("/System/Library/Fonts/Avenir Next.ttc", 2),
-    "avenir_med": ("/System/Library/Fonts/Avenir Next.ttc", 5),
-    "avenir_reg": ("/System/Library/Fonts/Avenir Next.ttc", 7),
-    "futura_med": ("/System/Library/Fonts/Supplemental/Futura.ttc", 0),
-    "futura_italic": ("/System/Library/Fonts/Supplemental/Futura.ttc", 1),
-    "futura_bold": ("/System/Library/Fonts/Supplemental/Futura.ttc", 2),
-    "futura_cond": ("/System/Library/Fonts/Supplemental/Futura.ttc", 3),
-    "bodoni_book": ("/System/Library/Fonts/Supplemental/Bodoni 72.ttc", 0),
-    "bodoni_italic": ("/System/Library/Fonts/Supplemental/Bodoni 72.ttc", 1),
-    "bodoni_bold": ("/System/Library/Fonts/Supplemental/Bodoni 72.ttc", 2),
-    "bask_reg": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 0),
-    "bask_bold": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 1),
-    "bask_semi": ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 4),
-    "helv_reg": ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
-    "helv_bold": ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
-    "helv_med": ("/System/Library/Fonts/HelveticaNeue.ttc", 10),
-    "din_cond": ("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 0),
-    "din_bold": ("/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf", 0),
-    "optima_reg": ("/System/Library/Fonts/Optima.ttc", 0),
-    "optima_bold": ("/System/Library/Fonts/Optima.ttc", 1),
-    "palatino_reg": ("/System/Library/Fonts/Palatino.ttc", 0),
-    "palatino_italic": ("/System/Library/Fonts/Palatino.ttc", 1),
-    "palatino_bold": ("/System/Library/Fonts/Palatino.ttc", 2),
+# Every style the labels name is drawn in Overpass (SIL OFL 1.1, `market_fonts`): the weight
+# that stands in for it, and a size factor that keeps a line no wider and no taller than
+# the layout was drawn for (the narrow and small-capital styles set smaller).
+FONT_SPECS: dict[str, tuple[str, float]] = {
+    "avenir_bold": ("bold", 1.0),
+    "avenir_bold_italic": ("bold", 1.0),
+    "avenir_demi": ("semibold", 1.0),
+    "avenir_med": ("semibold", 1.0),
+    "avenir_reg": ("regular", 1.0),
+    "futura_med": ("semibold", 1.0),
+    "futura_italic": ("regular", 1.0),
+    "futura_bold": ("bold", 1.0),
+    "futura_cond": ("bold", 0.64),
+    "bodoni_book": ("regular", 0.85),
+    "bodoni_italic": ("regular", 0.84),
+    "bodoni_bold": ("bold", 0.89),
+    "bask_reg": ("regular", 0.91),
+    "bask_bold": ("bold", 0.94),
+    "bask_semi": ("semibold", 0.94),
+    "helv_reg": ("regular", 1.0),
+    "helv_bold": ("bold", 1.0),
+    "helv_med": ("semibold", 1.0),
+    "din_cond": ("bold", 0.63),
+    "din_bold": ("bold", 0.90),
+    "optima_reg": ("regular", 0.96),
+    "optima_bold": ("bold", 0.95),
+    "palatino_reg": ("regular", 0.99),
+    "palatino_italic": ("regular", 0.92),
+    "palatino_bold": ("bold", 0.96),
 }
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+FONT_WEIGHTS_USED: set[str] = set()
 
 
 def font(style: str, size: int) -> ImageFont.FreeTypeFont:
-    """Load a cached macOS TrueType font at `size` px (for 1024x1024 work canvas)."""
+    """The Overpass weight standing in for `style` at `size` px (1024x1024 work canvas)."""
     key = (style, int(size))
+    weight, scale = FONT_SPECS[style]
+    FONT_WEIGHTS_USED.add(weight)
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
-    path, idx = FONT_SPECS.get(style, FONT_SPECS["helv_reg"])
-    try:
-        f = ImageFont.truetype(path, int(size), index=idx)
-    except Exception:
-        f = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", int(size), index=0)
+    f = mf.pil_font(weight, max(6, int(round(int(size) * scale))))
     _FONT_CACHE[key] = f
     return f
 

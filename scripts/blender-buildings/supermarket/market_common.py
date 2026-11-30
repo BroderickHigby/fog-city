@@ -1684,8 +1684,10 @@ def add_3d_text(
     mat=None,
     collection=None,
 ):
-    """Create beveled 3D architectural channel lettering using Blender's built-in Bfont,
-    oriented cleanly in game Y-up coordinates and converted to a triangulated mesh.
+    """Create beveled 3D architectural channel lettering in Overpass Bold (the sign art's
+    verified copy, `market_fonts`; never Blender's built-in font, which changes between
+    Blender releases), oriented cleanly in game Y-up coordinates and converted to a
+    triangulated mesh.
 
     Parameters:
       - `center_game`: center of the text block in game Y-up coords `(gx, gy, gz)`.
@@ -1711,7 +1713,10 @@ def add_3d_text(
             f"Text basis for '{text}' must be right-handed: right={right_game}, up={up_game}, normal={normal_game}"
         )
 
+    import market_fonts as mf  # noqa: WPS433 (Blender-only path)
+
     curve = bpy.data.curves.new(name=f"{name}_curve", type="FONT")
+    curve.font = bpy.data.fonts.load(str(mf.font_path("bold")), check_existing=True)
     curve.body = text
     curve.size = float(size)
     curve.align_x = "CENTER"

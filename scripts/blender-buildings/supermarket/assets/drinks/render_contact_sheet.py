@@ -6,7 +6,7 @@ reads each `<name>.provenance.json`, attaches the exact external 512x512 RGBA8 P
 (`albedo`, `normal`, `orm`), and renders crisp close-up studio contact sheets for visual QA.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python-exit-code 1 --python scripts/blender-buildings/supermarket/assets/drinks/render_contact_sheet.py \
       -- --out-dir /path/to/output_dir
 """

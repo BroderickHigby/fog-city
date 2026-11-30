@@ -2,7 +2,7 @@
 """Generate all 10 high-DPI (1024x1024 -> LANCZOS 512x512 RGBA8) PBR texture sets
 for Bay Market's standalone beverage & dairy hero assets.
 
-Run with standard macOS `python3` (requires Pillow):
+Run with a `python3` that has Pillow (labels in Overpass, see `market_fonts`):
   python3 scripts/blender-buildings/supermarket/assets/drinks/generate_textures.py
 
 Outputs under `public/assets/buildings/supermarket/goods/drinks/`:
@@ -1320,7 +1320,15 @@ def gen_yogurt_cup() -> dict[str, Path]:
     tu.draw_centered(c.da, fcx, fcy + 65, "HONEY VANILLA", tu.font("avenir_bold", 20), (255, 253, 246, 255), letter_spacing=1.4)
     tu.draw_centered(c.da, fcx, fcy + 114, "15g PROTEIN  •  150g", tu.font("avenir_bold", 15), deep_blue)
     # "PEEL" indicator near rim
-    tu.draw_centered(c.da, fcx, fcy + fr * 0.72, "▲ PEEL HERE ▲", tu.font("avenir_bold", 14), (255, 232, 146, 255), letter_spacing=1.6)
+    # (the arrows are drawn: Overpass has no U+25B2)
+    peel_y = fcy + fr * 0.72
+    peel_f = tu.font("avenir_bold", 14)
+    peel_col = (255, 232, 146, 255)
+    tu.draw_centered(c.da, fcx, peel_y, "PEEL HERE", peel_f, peel_col, letter_spacing=1.6)
+    peel_half = (c.da.textlength("PEEL HERE", font=peel_f) + 1.6 * 8) * 0.5
+    for side in (-1.0, 1.0):
+        ax = fcx + side * (peel_half + 13)
+        c.da.polygon([(ax - 5, peel_y + 12), (ax + 5, peel_y + 12), (ax, peel_y + 3)], fill=peel_col)
 
     # --- Molded White Lip & Foil Underside [0.62..0.97, 0.42..0.68] ---
     lw = uvl.px_box(uvl.YOGURT_UV["lip_white"])
@@ -1347,9 +1355,14 @@ def main() -> None:
         ("yogurt-cup", gen_yogurt_cup),
     ]
     for name, fn in generators:
+        tu.FONT_WEIGHTS_USED.clear()
         paths = fn()
         sizes = {k: p.stat().st_size for k, p in paths.items()}
-        print(f"[textures] {name}: albedo={sizes['albedo']}B normal={sizes['normal']}B orm={sizes['orm']}B")
+        weights = ",".join(w for w in tu.mf.WEIGHTS if w in tu.FONT_WEIGHTS_USED)
+        print(
+            f"[textures] {name}: albedo={sizes['albedo']}B normal={sizes['normal']}B orm={sizes['orm']}B "
+            f"overpass={weights}"
+        )
 
 
 if __name__ == "__main__":

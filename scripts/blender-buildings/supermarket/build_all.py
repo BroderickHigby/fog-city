@@ -31,7 +31,7 @@ and writes `public/assets/buildings/supermarket/bay-market.provenance.json`.
 Usage:
   python3 scripts/blender-buildings/supermarket/build_all.py
   python3 scripts/blender-buildings/supermarket/build_all.py --only validate
-  python3 scripts/blender-buildings/supermarket/build_all.py --blender /Applications/Blender.app/Contents/MacOS/Blender
+  python3 scripts/blender-buildings/supermarket/build_all.py --blender "$BLENDER"
   python3 scripts/blender-buildings/supermarket/build_all.py --validate-only
   python3 scripts/blender-buildings/supermarket/build_all.py --only shell,signage,fixtures,validate
 """
@@ -55,9 +55,8 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import market_common as mc  # noqa: E402
+import market_fonts as mf  # noqa: E402
 
-
-DEFAULT_MAC_BLENDER = Path("/Applications/Blender.app/Contents/MacOS/Blender")
 
 SHELL_PARTS = ("storefront-sign", "ceiling-troffer", "department-sign")
 FIXTURE_PARTS = (
@@ -189,7 +188,7 @@ DEFAULT_PLACEMENT_SURFACES: dict[str, dict[str, Any]] = {
 # ==============================================================================
 
 def find_blender(explicit: str | None = None) -> Path:
-    """Resolve the Blender binary path via --blender, $BLENDER, PATH, or macOS default."""
+    """Resolve the Blender binary via --blender, $BLENDER or `blender` on PATH (no fixed install path)."""
     candidates: list[Path] = []
     if explicit:
         candidates.append(Path(explicit))
@@ -199,7 +198,6 @@ def find_blender(explicit: str | None = None) -> Path:
     which_val = shutil.which("blender")
     if which_val:
         candidates.append(Path(which_val))
-    candidates.append(DEFAULT_MAC_BLENDER)
 
     for cand in candidates:
         if cand.is_file() and os.access(cand, os.X_OK):
@@ -507,6 +505,7 @@ def discover_goods_assets(goods_dir: Path) -> tuple[dict[str, dict[str, Any]], l
                 "size_m": size_m,
                 "materials": info["materials"],
                 "textures": textures,
+                "components": prov.get("components", []),
             }
 
         for expected_sku in EXPECTED_GOODS_SKUS[cat]:
@@ -1722,6 +1721,16 @@ def assemble_and_validate(
             insert_at = effective_parts.index("ceiling-troffer") + 1
             effective_parts.insert(insert_at, "ceiling-troffer-warm")
 
+    font_weights: set[str] = set()
+
+    def _record_font_weights(components: list[dict[str, Any]]) -> None:
+        for comp in components:
+            if comp.get("kind") == "font":
+                for f in comp.get("files", []):
+                    stem = Path(f.get("file", "")).stem
+                    if stem.startswith("overpass-"):
+                        font_weights.add(stem[len("overpass-"):])
+
     def _record_tex_layers(tex_list: list[dict[str, Any]]) -> None:
         for spec in tex_list:
             unique_tex_layers.add((spec["albedo"]["sha256"], spec["normal"]["sha256"], spec["orm"]["sha256"]))
@@ -1856,6 +1865,9 @@ def assemble_and_validate(
             extra_keep["textures"] = part_textures
         if "placement_surfaces" in existing_prov:
             extra_keep["placement_surfaces"] = existing_prov["placement_surfaces"]
+        if "components" in existing_prov:
+            extra_keep["components"] = existing_prov["components"]
+            _record_font_weights(existing_prov["components"])
         mc.write_part_provenance(
             glb_p,
             source=src_text,
@@ -1899,6 +1911,7 @@ def assemble_and_validate(
             bounds_by_part[sku] = (g["bounds"][0], g["bounds"][1])
             all_placements[sku] = g_pls
             _record_tex_layers(g["textures"])
+            _record_font_weights(g.get("components", []))
             total_unique_goods_tris += g["triangles"]
             total_goods_instances += len(g_pls)
             inst_tris = g["triangles"] * len(g_pls)
@@ -2021,8 +2034,18 @@ def assemble_and_validate(
     }
     if shell_textures:
         manifest["textures"] = shell_textures
+    if font_weights:
+        manifest["components"] = [mf.provenance_component(
+            font_weights,
+            used=(
+                "lettering of the labels, price tags, signs and menus in the parts' and goods' "
+                "texture maps and the storefront sign's letters (each asset's provenance lists its own)"
+            ),
+        )]
 
     if write_manifest:
+        if font_weights:
+            mf.write_licence_file()
         prov_path = out_dir / "bay-market.provenance.json"
         prov_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"\n[build_all] Updated {prov_path} (ALL checks PASSED!)")

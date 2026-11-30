@@ -3,7 +3,7 @@
 512x512 RGBA8 PBR texture sets, and `.provenance.json` files for Bay Market.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
     --python-exit-code 1 --python scripts/blender-buildings/supermarket/assets/fresh/build_all_fresh.py
 """
 

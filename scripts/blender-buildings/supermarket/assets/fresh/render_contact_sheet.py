@@ -4,7 +4,7 @@ produce, bakery, and deli GLBs using their actual exported `.glb` meshes and
 512x512 RGBA8 `albedo.png` + `normal.png` + `orm.png` PBR textures.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
     --python-exit-code 1 --python scripts/blender-buildings/supermarket/assets/fresh/render_contact_sheet.py \
     -- --out /abs/path/to/contact-sheet.png
 """
@@ -247,7 +247,7 @@ def main() -> None:
     sheet = np.full((rows * cell_h, cols * pw, 4), 255, dtype=np.uint8)
     sheet[:, :, :3] = np.array([26, 25, 24], dtype=np.uint8)
 
-    ct = tex.get_coretext()
+    ct = tex.get_text()
     for idx, (asset_name, caption) in enumerate(selected):
         r = idx // cols
         c = idx % cols
@@ -261,7 +261,7 @@ def main() -> None:
         strip[:, :, 3] = 255
         txt = ct.render_lines(
             pw, label_h,
-            [(caption, "AvenirNext-DemiBold", 19.0 if pw >= 700 else 17.0, 0.52, (0.94, 0.92, 0.87))],
+            [(caption, "semibold", 19.0 if pw >= 700 else 17.0, 0.52, (0.94, 0.92, 0.87))],
             max_width_frac=0.92,
         )
         a = txt[:, :, 3:4]

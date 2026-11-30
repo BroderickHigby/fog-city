@@ -13,7 +13,7 @@ with `draw.wgsl`'s `F_UV0_MAPS` + `F_BLEND | F_GLASS` Fresnel glass!) to visuall
     ribbed soup can, pillow-puffed chip bag, shouldered jars & olive oil bottle)
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python-exit-code 1 --python scripts/blender-buildings/supermarket/assets/pantry/render_contact_sheet.py \
       -- /path/to/output_dir
 """

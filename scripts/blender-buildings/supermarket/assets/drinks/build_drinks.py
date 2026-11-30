@@ -2,7 +2,7 @@
 """Headless Blender 5.x builder for all 10 standalone AAA Bay Market beverage & dairy GLBs.
 
 Run via headless Blender:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python-exit-code 1 --python scripts/blender-buildings/supermarket/assets/drinks/build_drinks.py
 
 Exports under `public/assets/buildings/supermarket/goods/drinks/`:
@@ -44,6 +44,11 @@ if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
 import uv_layout as uvl  # noqa: E402
+
+if str(THIS_DIR.parents[1]) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR.parents[1]))
+
+import market_fonts as mf  # noqa: E402
 
 REPO_ROOT = THIS_DIR.parents[4]
 OUT_DIR = REPO_ROOT / "public" / "assets" / "buildings" / "supermarket" / "goods" / "drinks"
@@ -1364,6 +1369,10 @@ def export_drink_asset(
         "textures": textures_spec,
         "triangles": info["triangles"],
         "url": f"{URL_PREFIX}/{stem}.glb",
+        # generate_textures.py draws every label in these Overpass weights (it prints them per SKU)
+        "components": [mf.provenance_component(
+            mf.WEIGHTS, used="the label lettering rasterised into its texture maps",
+        )],
     }
     prov_path = OUT_DIR / f"{stem}.provenance.json"
     prov_path.write_text(json.dumps(prov, indent=2) + "\n", encoding="utf-8")

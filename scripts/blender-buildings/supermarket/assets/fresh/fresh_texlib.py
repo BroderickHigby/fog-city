@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Procedural high-DPI (1024->512 LANCZOS-3) PBR texture & macOS CoreText
-typography engine for Bay Market standalone fresh produce, bakery, and deli assets.
+"""Procedural high-DPI (1024->512 LANCZOS-3) PBR texture & typography engine for Bay
+Market standalone fresh produce, bakery, and deli assets.
 
-Zero external Python package dependencies beyond `numpy` (bundled in Blender 5.3)
-and macOS CoreGraphics/CoreText via `ctypes`.
+Runs on Blender's bundled `numpy`; the price tags and deli flags are lettered in Overpass
+(SIL OFL 1.1, `market_fonts`), rasterised by Pillow in a subprocess.
 Outputs strictly 512x512 RGBA8 PNGs:
   - `*_albedo.png` (sRGB color, A=255)
   - `*_normal.png` (OpenGL tangent-space +X right, +Y up, +Z out, neutral 128,128,255)
@@ -12,21 +12,30 @@ Outputs strictly 512x512 RGBA8 PNGs:
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import math
 import struct
+import sys
 import zlib
 from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
 
+_SUPERMARKET_DIR = Path(__file__).resolve().parents[2]
+if str(_SUPERMARKET_DIR) not in sys.path:
+    sys.path.insert(0, str(_SUPERMARKET_DIR))
+
+import market_fonts as mf  # noqa: E402
+
 # ==============================================================================
 # Deterministic PNG RGBA8 writer & AssetRef helper
 # ==============================================================================
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
+
+# Albedo URL -> the Overpass weights lettered onto that atlas (`AtlasCanvas.export_pbr_set`)
+FONT_USE: dict[str, list[str]] = {}
 
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
@@ -295,92 +304,13 @@ def height_to_normal(height: np.ndarray, strength: float = 3.0) -> np.ndarray:
 
 
 # ==============================================================================
-# Native macOS CoreText + CoreGraphics anti-aliased typography rasterizer
+# Lettering: Overpass (SIL OFL 1.1), the sign art's verified copy (`market_fonts`)
 # ==============================================================================
 
-class _CGFloat(ctypes.c_double):
-    pass
-
-
-class _CGPoint(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
-
-
-class _CGRect(ctypes.Structure):
-    _fields_ = [
-        ("x", ctypes.c_double),
-        ("y", ctypes.c_double),
-        ("w", ctypes.c_double),
-        ("h", ctypes.c_double),
-    ]
-
-
-class _CoreTextEngine:
-    def __init__(self) -> None:
-        self.cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-        self.cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-        self.ct = ctypes.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
-
-        vp = ctypes.c_void_p
-        sz = ctypes.c_size_t
-        u32 = ctypes.c_uint32
-        f64 = ctypes.c_double
-
-        self.cf.CFStringCreateWithCString.argtypes = [vp, ctypes.c_char_p, u32]
-        self.cf.CFStringCreateWithCString.restype = vp
-        self.cf.CFDictionaryCreate.argtypes = [vp, ctypes.POINTER(vp), ctypes.POINTER(vp), ctypes.c_long, vp, vp]
-        self.cf.CFDictionaryCreate.restype = vp
-        self.cf.CFAttributedStringCreate.argtypes = [vp, vp, vp]
-        self.cf.CFAttributedStringCreate.restype = vp
-        self.cf.CFRelease.argtypes = [vp]
-        self.cf.CFRelease.restype = None
-
-        self.cg.CGColorSpaceCreateDeviceRGB.argtypes = []
-        self.cg.CGColorSpaceCreateDeviceRGB.restype = vp
-        self.cg.CGColorSpaceRelease.argtypes = [vp]
-        self.cg.CGColorSpaceRelease.restype = None
-        self.cg.CGColorCreate.argtypes = [vp, ctypes.POINTER(f64)]
-        self.cg.CGColorCreate.restype = vp
-        self.cg.CGColorRelease.argtypes = [vp]
-        self.cg.CGColorRelease.restype = None
-
-        self.cg.CGBitmapContextCreate.argtypes = [vp, sz, sz, sz, sz, vp, u32]
-        self.cg.CGBitmapContextCreate.restype = vp
-        self.cg.CGContextRelease.argtypes = [vp]
-        self.cg.CGContextRelease.restype = None
-        self.cg.CGContextSetAllowsAntialiasing.argtypes = [vp, ctypes.c_bool]
-        self.cg.CGContextSetShouldAntialias.argtypes = [vp, ctypes.c_bool]
-        self.cg.CGContextSetAllowsFontSmoothing.argtypes = [vp, ctypes.c_bool]
-        self.cg.CGContextSetTextPosition.argtypes = [vp, f64, f64]
-        self.cg.CGContextSetRGBFillColor.argtypes = [vp, f64, f64, f64, f64]
-        self.cg.CGContextFillRect.argtypes = [vp, _CGRect]
-
-        self.ct.CTFontCreateWithName.argtypes = [vp, f64, vp]
-        self.ct.CTFontCreateWithName.restype = vp
-        self.ct.CTLineCreateWithAttributedString.argtypes = [vp]
-        self.ct.CTLineCreateWithAttributedString.restype = vp
-        self.ct.CTLineGetTypographicBounds.argtypes = [
-            vp,
-            ctypes.POINTER(f64),
-            ctypes.POINTER(f64),
-            ctypes.POINTER(f64),
-        ]
-        self.ct.CTLineGetTypographicBounds.restype = f64
-        self.ct.CTLineDraw.argtypes = [vp, vp]
-        self.ct.CTLineDraw.restype = None
-
-        # Lookup CoreText attribute keys and CF dictionary callbacks
-        self.kCTFontAttributeName = vp.in_dll(self.ct, "kCTFontAttributeName")
-        self.kCTForegroundColorAttributeName = vp.in_dll(self.ct, "kCTForegroundColorAttributeName")
-        self.kCFTypeDictionaryKeyCallBacks = ctypes.addressof(
-            ctypes.c_byte.in_dll(self.cf, "kCFTypeDictionaryKeyCallBacks")
-        )
-        self.kCFTypeDictionaryValueCallBacks = ctypes.addressof(
-            ctypes.c_byte.in_dll(self.cf, "kCFTypeDictionaryValueCallBacks")
-        )
-
-    def _cfstr(self, s: str) -> ctypes.c_void_p:
-        return self.cf.CFStringCreateWithCString(None, s.encode("utf-8"), 0x08000100)  # UTF8
+class _OverpassText:
+    """Rasterises centred lines of Overpass for the canvases (Pillow in a subprocess, as
+    Blender's Python may lack it). Each line is `(text, weight, size_px, y_centre_frac,
+    (r, g, b))` with `weight` one of `market_fonts.WEIGHTS`."""
 
     def render_lines(
         self,
@@ -389,93 +319,16 @@ class _CoreTextEngine:
         lines: Sequence[tuple[str, str, float, float, tuple[float, float, float]]],
         max_width_frac: float = 0.80,
     ) -> np.ndarray:
-        """Render multiple centered lines of anti-aliased text into `(height, width, 4)` float32 RGBA (top-down).
-
-        Each entry in `lines` is `(text, font_ps_name, font_size_px, y_top_frac, (r, g, b))`.
-        Automatically scales down any line whose measured typographic width exceeds `width * max_width_frac`.
-        """
-        buf = np.zeros((height, width, 4), dtype=np.uint8)
-        cs = self.cg.CGColorSpaceCreateDeviceRGB()
-        # kCGImageAlphaPremultipliedLast = 1, kCGBitmapByteOrder32Big = (4 << 12) -> standard RGBA bytes
-        ctx = self.cg.CGBitmapContextCreate(
-            buf.ctypes.data,
-            width,
-            height,
-            8,
-            width * 4,
-            cs,
-            1 | (4 << 12),
-        )
-        self.cg.CGContextSetAllowsAntialiasing(ctx, True)
-        self.cg.CGContextSetShouldAntialias(ctx, True)
-        self.cg.CGContextSetAllowsFontSmoothing(ctx, True)
-
-        max_w = width * float(max_width_frac)
-
-        for text, font_name, font_size, y_top_frac, rgb in lines:
-            def _make_line(sz_px: float):
-                cf_fn = self._cfstr(font_name)
-                ct_f = self.ct.CTFontCreateWithName(cf_fn, float(sz_px), None)
-                self.cf.CFRelease(cf_fn)
-                rgba_a = (ctypes.c_double * 4)(float(rgb[0]), float(rgb[1]), float(rgb[2]), 1.0)
-                cg_c = self.cg.CGColorCreate(cs, rgba_a)
-                ks = (ctypes.c_void_p * 2)(
-                    self.kCTFontAttributeName.value,
-                    self.kCTForegroundColorAttributeName.value,
-                )
-                vs = (ctypes.c_void_p * 2)(ct_f, cg_c)
-                at = self.cf.CFDictionaryCreate(
-                    None, ks, vs, 2,
-                    self.kCFTypeDictionaryKeyCallBacks,
-                    self.kCFTypeDictionaryValueCallBacks,
-                )
-                cf_t = self._cfstr(text)
-                astr = self.cf.CFAttributedStringCreate(None, cf_t, at)
-                ln = self.ct.CTLineCreateWithAttributedString(astr)
-                asc = ctypes.c_double(0.0)
-                desc = ctypes.c_double(0.0)
-                lead = ctypes.c_double(0.0)
-                lw = self.ct.CTLineGetTypographicBounds(ln, ctypes.byref(asc), ctypes.byref(desc), ctypes.byref(lead))
-                self.cf.CFRelease(astr)
-                self.cf.CFRelease(cf_t)
-                self.cf.CFRelease(at)
-                self.cg.CGColorRelease(cg_c)
-                self.cf.CFRelease(ct_f)
-                return ln, lw, asc.value, desc.value
-
-            ct_line, line_w, asc_v, desc_v = _make_line(font_size)
-            if line_w > max_w and line_w > 1.0:
-                self.cf.CFRelease(ct_line)
-                fitted_sz = font_size * (max_w / line_w)
-                ct_line, line_w, asc_v, desc_v = _make_line(fitted_sz)
-
-            # CoreGraphics origin is bottom-left; convert y_top_frac (0=top, 1=bottom) to CG baseline y
-            center_y_cg = height * (1.0 - float(y_top_frac))
-            baseline_y = center_y_cg - (asc_v - desc_v) * 0.5
-            start_x = (width - line_w) * 0.5
-            self.cg.CGContextSetTextPosition(ctx, start_x, baseline_y)
-            self.ct.CTLineDraw(ct_line, ctx)
-            self.cf.CFRelease(ct_line)
-
-        self.cg.CGContextRelease(ctx)
-        self.cg.CGColorSpaceRelease(cs)
-
-        out = buf.astype(np.float32) / 255.0
-        # Un-premultiply RGB where alpha > 0
-        alpha = out[:, :, 3:4]
-        safe_a = np.maximum(alpha, 1e-5)
-        out[:, :, :3] = np.where(alpha > 1e-5, np.clip(out[:, :, :3] / safe_a, 0.0, 1.0), 0.0)
-        return out
+        """`(height, width, 4)` float32 straight-alpha RGBA (top-down); a line wider than
+        `width * max_width_frac` is set smaller to fit."""
+        return mf.render_text_lines(width, height, lines, max_width_frac=max_width_frac)
 
 
-_CT_ENGINE: _CoreTextEngine | None = None
+_TEXT = _OverpassText()
 
 
-def get_coretext() -> _CoreTextEngine:
-    global _CT_ENGINE
-    if _CT_ENGINE is None:
-        _CT_ENGINE = _CoreTextEngine()
-    return _CT_ENGINE
+def get_text() -> _OverpassText:
+    return _TEXT
 
 
 # ==============================================================================
@@ -492,6 +345,8 @@ class AtlasCanvas:
     def __init__(self, hi_res: int = 1024, out_res: int = 512) -> None:
         self.hi = int(hi_res)
         self.out = int(out_res)
+        # The Overpass weights lettered onto this atlas (recorded in FONT_USE when saved)
+        self.font_weights: set[str] = set()
         self.albedo = np.full((self.hi, self.hi, 3), 0.5, dtype=np.float32)
         self.normal = np.zeros((self.hi, self.hi, 3), dtype=np.float32)
         self.normal[:, :, 2] = 1.0
@@ -602,6 +457,7 @@ class AtlasCanvas:
         verify_png_rgba8(out_dir / f"{stem}_albedo.png", self.out)
         verify_png_rgba8(out_dir / f"{stem}_normal.png", self.out)
         verify_png_rgba8(out_dir / f"{stem}_orm.png", self.out)
+        FONT_USE[alb_ref["url"]] = sorted(self.font_weights)
         return {"albedo": alb_ref, "normal": nrm_ref, "orm": orm_ref}
 
 
@@ -697,8 +553,9 @@ def paint_chalkboard_tag(
     frame_col = np.array([0.92, 0.91, 0.86], dtype=np.float32)[None, None, :]
     albedo = albedo * (1.0 - frame_m[:, :, None]) + frame_col * frame_m[:, :, None]
 
-    # Render crisp bright hand-lettered white chalk typography (target-05 style!)
-    ct = get_coretext()
+    # Render crisp bright white chalk lettering (target-05 style!) in Overpass
+    ct = get_text()
+    canvas.font_weights.update(("regular", "bold"))
     f_small = max(18.0, h * 0.185)
     f_mid = max(22.0, h * 0.225)
     f_price = max(26.0, h * 0.295)
@@ -707,9 +564,9 @@ def paint_chalkboard_tag(
         w,
         h,
         [
-            (line1, "ChalkboardSE-Regular", f_small, 0.21, (0.95, 0.95, 0.92)),
-            (line2, "ChalkboardSE-Bold", f_mid, 0.44, (0.99, 0.98, 0.95)),
-            (price_line, "ChalkboardSE-Bold", f_price, 0.79, accent_rgb),
+            (line1, "regular", f_small, 0.21, (0.95, 0.95, 0.92)),
+            (line2, "bold", f_mid, 0.44, (0.99, 0.98, 0.95)),
+            (price_line, "bold", f_price, 0.79, accent_rgb),
         ],
         max_width_frac=0.84,
     )
@@ -1360,7 +1217,8 @@ def paint_deli_flags_sheet(
     n = len(labels)
     u0_all, v0_all, u1_all, v1_all = rect
     col_du = (u1_all - u0_all) / float(n)
-    ct = get_coretext()
+    ct = get_text()
+    canvas.font_weights.update(("bold", "semibold"))
 
     for idx, (top_txt, sub_txt) in enumerate(labels):
         sub_rect = (u0_all + idx * col_du, v0_all, u0_all + (idx + 1) * col_du, v1_all)
@@ -1378,8 +1236,8 @@ def paint_deli_flags_sheet(
         txt_rgba = ct.render_lines(
             w, h,
             [
-                (top_txt, "Georgia-Bold", max(20.0, h * 0.30), 0.38, (0.07, 0.05, 0.04)),
-                (sub_txt, "AvenirNext-DemiBold", max(14.0, h * 0.19), 0.72, (0.38, 0.20, 0.08)),
+                (top_txt, "bold", max(20.0, h * 0.30), 0.38, (0.07, 0.05, 0.04)),
+                (sub_txt, "semibold", max(14.0, h * 0.19), 0.72, (0.38, 0.20, 0.08)),
             ],
             max_width_frac=0.82,
         )
@@ -1507,7 +1365,7 @@ def build_shared_cedar_crate_textures(out_dir: Path) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    # Self-test CoreText + Lanczos-3 RGBA8 PNG pipeline into the repo's git-ignored `tmp/`
+    # Self-test Overpass lettering + Lanczos-3 RGBA8 PNG pipeline into the repo's git-ignored `tmp/`
     # (or the folder given as the first argument).
     import sys
 
