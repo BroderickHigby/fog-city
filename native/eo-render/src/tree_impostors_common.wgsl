@@ -80,6 +80,6 @@ fn ti_dither(p: vec2<f32>) -> f32 {
 // level of `side` px a view (its texels' half kept inside the view, so no neighbour bleeds in).
 fn ti_view_uv(g: vec2<f32>, p: vec2<f32>, lod: f32, side: f32) -> vec2<f32> {
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    let half = 0.5 * exp2(lod) / side;
+    let half = 0.5 * exp2(ceil(lod)) / side; // (the coarser of the two levels a fractional one blends)
     return (g + clamp(uv, vec2<f32>(half), vec2<f32>(1.0 - half))) / f32(TI_GRID);
 }

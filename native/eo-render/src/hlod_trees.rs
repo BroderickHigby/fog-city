@@ -559,6 +559,8 @@ pub struct FarTrees {
     slots: std::sync::Mutex<Vec<u32>>,
     /// (`--tree-impostors`) the other tagged trees' slots by their place (`PatchKey::At`).
     at_slots: std::sync::Mutex<std::collections::HashMap<[u32; 2], u32>>,
+    /// (`--tree-impostors`) the list as on the GPU, for `patch`'s runs.
+    mirror: std::sync::Mutex<Vec<FarTree>>,
     patches: std::sync::Mutex<Vec<(PatchKey, FarTree)>>,
     /// (`--tree-impostors`) the far sun map's casters changed (the impostors came up, or the
     /// estimates moved the trees): far_shadow.rs draws its rings again (`take_shadow_stale`).
@@ -778,6 +780,7 @@ impl FarTrees {
             list_buf: list_buf_keep,
             slots: Default::default(),
             at_slots: Default::default(),
+            mirror: Default::default(),
             patches: Default::default(),
             shadow_stale: Default::default(),
         }
@@ -831,15 +834,34 @@ impl FarTrees {
             self.shadow_stale.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         let (slots, at) = (self.slots.lock().unwrap(), self.at_slots.lock().unwrap());
-        let n = self.count() as usize;
+        let mut mirror = self.mirror.lock().unwrap();
+        let n = (self.count() as usize).min(mirror.len());
+        let mut dirty = vec![];
         for (key, t) in trees {
             let k = match key {
                 PatchKey::Street(id) => slots.get(*id as usize).copied(),
                 PatchKey::At(p) => at.get(p).copied(),
             };
             if let Some(k) = k.filter(|&k| (k as usize) < n) {
-                queue.write_buffer(&self.buf, k as u64 * std::mem::size_of::<FarTree>() as u64, bytemuck::bytes_of(t));
+                mirror[k as usize] = *t;
+                dirty.push(k);
             }
+        }
+        // the patched slots in runs (a run spans a gap of up to RUN_GAP untouched slots, written
+        // again as they are): a tile's trees stand in a few blocks, so a handful of writes, not one a tree
+        const RUN_GAP: u32 = 64;
+        dirty.sort_unstable();
+        dirty.dedup();
+        let size = std::mem::size_of::<FarTree>() as u64;
+        let mut i = 0;
+        while i < dirty.len() {
+            let (first, mut last) = (dirty[i], dirty[i]);
+            while i + 1 < dirty.len() && dirty[i + 1] - last <= RUN_GAP {
+                i += 1;
+                last = dirty[i];
+            }
+            queue.write_buffer(&self.buf, first as u64 * size, bytemuck::cast_slice(&mirror[first as usize..=last as usize]));
+            i += 1;
         }
     }
 
@@ -880,6 +902,10 @@ impl FarTrees {
                     }
                 }
             }
+        }
+        if self.impostors.is_some() {
+            // (`--tree-impostors`) the list as written, which `patch` edits and writes back in runs
+            *self.mirror.lock().unwrap() = list.trees[..n].to_vec();
         }
         let mut data = bytemuck::cast_slice(&list.trees[..n]).to_vec();
         data.extend_from_slice(bytemuck::cast_slice(&list.blocks[..nb]));

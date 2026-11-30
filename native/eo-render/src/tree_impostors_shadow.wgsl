@@ -70,7 +70,8 @@ fn ti_shadow_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     let vb = cell + vec2<f32>(1.0, 0.0);
     let vc = cell + vec2<f32>(0.0, 1.0);
     out.views = vec4<u32>(u32(va.x) | (u32(va.y) << 8u), u32(vb.x) | (u32(vb.y) << 8u), u32(vc.x) | (u32(vc.y) << 8u), layer);
-    out.weights = max(w, vec3<f32>(0.0));
+    let w2 = max(w, vec3<f32>(0.0)) * max(w, vec3<f32>(0.0));
+    out.weights = w2 / max(w2.x + w2.y + w2.z, 1e-6); // (as the camera's: tree_impostors.wgsl)
     // the quad's axes in the form's frame (scale taken off), to read each view where its point is
     out.frame_r = ti_unrot(cs, right) / sc;
     out.frame_u = ti_unrot(cs, up) / sc;

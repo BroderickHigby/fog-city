@@ -125,7 +125,10 @@ fn ti_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Ti
     let vb = cell + vec2<f32>(1.0, 0.0);
     let vc = cell + vec2<f32>(0.0, 1.0);
     out.views = vec4<u32>(u32(va.x) | (u32(va.y) << 8u), u32(vb.x) | (u32(vb.y) << 8u), u32(vc.x) | (u32(vc.y) << 8u), layer | ((info.flags & 255u) << 16u) | (mode << 24u));
-    out.weights = max(w, vec3<f32>(0.0));
+    // the weights sharpened (squared, summing to 1): the nearest view leads the outline, which an
+    // even blend of three views would erode where only some of them cover
+    let w2 = max(w, vec3<f32>(0.0)) * max(w, vec3<f32>(0.0));
+    out.weights = w2 / max(w2.x + w2.y + w2.z, 1e-6);
     out.misc = vec2<f32>(fade, f32((t.seed >> 16u) & 255u) / 127.5 - 1.0);
     return out;
 }
@@ -212,6 +215,31 @@ fn ti_shade(in: TiOut) -> TiLit {
     let px = max(length(dpdx(in.world)), length(dpdy(in.world)));
     let texel = 2.0 * rr * max(max(in.scale.x, in.scale.y), in.scale.z) / TI_FRAME;
     let lod = clamp(log2(max(px / texel, 1e-4)), 0.0, f32(TI_LEVELS - 1u));
+    // a pixel well outside the crown leaves before the views' reads: the heaviest view's coverage
+    // where the ray meets its plane, two levels coarser (a texel there spans the parallax step's
+    // reach), none at all
+    if (!TI_LATE_DISCARD) {
+        var kmax = 0u;
+        if (in.weights.y > in.weights[kmax]) {
+            kmax = 1u;
+        }
+        if (in.weights.z > in.weights[kmax]) {
+            kmax = 2u;
+        }
+        let v0 = in.views[kmax];
+        let g0 = vec2<f32>(f32(v0 & 255u), f32((v0 >> 8u) & 255u));
+        let f0 = ti_frame_dir(g0);
+        let r0 = ti_right(f0);
+        let den0 = dot(d, f0);
+        if (abs(den0) > 1e-5) {
+            let p0 = o + d * (-dot(o, f0) / den0);
+            let q0 = clamp(vec2<f32>(dot(p0, r0), dot(p0, cross(f0, r0))), vec2<f32>(-1.0), vec2<f32>(1.0));
+            let lc = min(lod + 2.0, f32(TI_LEVELS - 1u));
+            if (textureSampleLevel(ti_albedo, kit_sampler, ti_view_uv(g0, q0, lc, TI_FRAME), i32(layer), lc).a < 0.004) {
+                discard;
+            }
+        }
+    }
     var col = vec3<f32>(0.0);
     var cover = 0.0;
     var n = vec3<f32>(0.0);
@@ -230,8 +258,8 @@ fn ti_shade(in: TiOut) -> TiLit {
         tt = tt + wa * s.t;
         code = code + wa * s.code;
     }
-    // the coverage's threshold (dithered: the outline's part-covered pixels resolve to their
-    // share over frames) and the hand-over's test (the props' dither, the arriving half)
+    // the coverage's threshold (dithered: an outline pixel part covered shows about its share
+    // of frames, as a card's alpha test at the pixel's one sample does) and the hand-over's test (the props' dither, the arriving half)
 // sf:LOD_FADE-
     let door = ti_dither(floor(in.clip.xy));
     let edge = ti_dither(floor(in.clip.xy) + vec2<f32>(19.0, 47.0));
@@ -245,7 +273,7 @@ fn ti_shade(in: TiOut) -> TiLit {
         fade = smoothstep(0.3, 0.7, fade); // (as the props' pair, props_draw.wgsl `pr_fade_test`)
     }
 // sf:end
-    let cut = cover < mix(0.3, 0.7, edge) || (fade < 0.999 && door >= fade);
+    let cut = cover < mix(0.15, 0.85, edge) || (fade < 0.999 && door >= fade);
     if (!TI_LATE_DISCARD && cut) {
         discard;
     }

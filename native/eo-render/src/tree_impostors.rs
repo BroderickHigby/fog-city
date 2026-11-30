@@ -29,6 +29,16 @@ const SHADOW_LOD: f32 = 1.0;
 
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 static SUPPORTED: AtomicBool = AtomicBool::new(false);
+static SHADOWS: AtomicBool = AtomicBool::new(true);
+
+/// (`--no-tree-impostor-shadow` turns it off) The impostors cast into the far sun map.
+pub fn set_shadows(on: bool) {
+    SHADOWS.store(on, Ordering::Relaxed);
+}
+
+pub fn shadows() -> bool {
+    SHADOWS.load(Ordering::Relaxed)
+}
 
 /// Set with the command line, before the world loads (eo-app, from `--tree-impostors`).
 pub fn set_enabled(on: bool) {
@@ -340,7 +350,7 @@ impl TreeImpostors {
     /// (far_shadow.rs, in a ring tile's depth pass) The `count` far trees of `trees` as the far
     /// map's casters, the ring's view at `offset` of `views`; nothing until the layers are up.
     pub fn encode_far_shadow(&self, device: &wgpu::Device, pass: &mut wgpu::RenderPass<'_>, views: &wgpu::Buffer, view_size: u64, offset: u32, trees: &wgpu::Buffer, count: u32) {
-        let Some(a) = self.atlas.get().filter(|_| self.ready() && count > 0) else { return };
+        let Some(a) = self.atlas.get().filter(|_| self.ready() && count > 0 && shadows()) else { return };
         let bg = self.shadow.bg.get_or_init(|| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("tree-impostor-shadow-bg"),
