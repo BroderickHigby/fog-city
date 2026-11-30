@@ -68,6 +68,10 @@ use std::time::Instant;
 pub const SIM_RADIUS_M: f64 = 600.0;
 /// Re-stream the network when the focus has moved this far.
 const RESTREAM_M: f64 = 32.0;
+/// (`--npc-life`) Radius round the focus the props' legal kerb stalls are handed to the residents in.
+const PROPS_STALL_RADIUS_M: f64 = 240.0;
+/// (`--npc-life`) Distance the focus moves before the props' stalls are handed over again.
+const PROPS_STALL_RESTREAM_M: f64 = 120.0;
 /// Fixed steps run before the first frame so the population has filled in.
 const WARMUP_STEPS: usize = 600;
 pub const SEED_INT: u32 = eo_sim::vehicle_catalogue::RENDERED_SEED;
@@ -492,11 +496,13 @@ pub struct AgentOpts {
     pub car_detail: u8,
     /// `--crowd` (false as before): the population by place and hour, cuts settled.
     pub crowd: bool,
+    /// `--npc-life` (all off as before): resident routines, cars, social encounters, props.
+    pub npc: crate::quality::NpcLifeOptions,
 }
 
 impl Default for AgentOpts {
     fn default() -> Self {
-        Self { on: true, density: 1, car_detail: 0, crowd: false }
+        Self { on: true, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF }
     }
 }
 
@@ -550,7 +556,15 @@ impl TrafficModels {
     }
 
     fn select(&self, lib: &Library, entity: u32, kind: u16) -> Option<(TrafficChassis, f64, eo_player::traffic_contact::TrafficModel)> {
-        let (body, model) = lib.traffic_model(&self.catalog, SEED_INT, entity, kind)?;
+        self.select_with_hint(lib, entity, kind, eo_sim::output::VehicleBodyHint::Auto)
+    }
+
+    /// `select`, with (`--npc-life`) a resident's car's body class in place of the traffic pick.
+    fn select_with_hint(&self, lib: &Library, entity: u32, kind: u16, hint: eo_sim::output::VehicleBodyHint) -> Option<(TrafficChassis, f64, eo_player::traffic_contact::TrafficModel)> {
+        let (body, model) = hint
+            .body_name()
+            .and_then(|name| lib.model(name).map(|m| (name, m)))
+            .or_else(|| lib.traffic_model(&self.catalog, SEED_INT, entity, kind))?;
         let chassis = match self.chassis.get(model as usize).copied().flatten() {
             Some(chassis) => chassis,
             None => {
@@ -564,6 +578,31 @@ impl TrafficModels {
         let actual = lib.meta.model_names.get(model as usize).map_or(body, String::as_str);
         Some((chassis, car_half_base(&lib.models[model as usize]), eo_player::traffic_contact::TrafficModel::from_body(actual)))
     }
+}
+
+/// (`--npc-life`) What the render thread hands the simulation thread for the
+/// residents each frame: the rain (`f32` bits, 0..1) and the player's feet.
+struct LifeShared {
+    rain_bits: std::sync::atomic::AtomicU32,
+    player_pos: std::sync::Mutex<Option<[f64; 3]>>,
+}
+
+impl Default for LifeShared {
+    fn default() -> Self {
+        Self { rain_bits: std::sync::atomic::AtomicU32::new(0.0f32.to_bits()), player_pos: std::sync::Mutex::new(None) }
+    }
+}
+
+/// (`--npc-life`) What a simulation build needs for the residents.
+#[derive(Clone, Default)]
+struct LifeContext {
+    npc: crate::quality::NpcLifeOptions,
+    places: Option<Arc<eo_data::places::PlaceIndex>>,
+    paths: Option<eo_data::DataPaths>,
+    /// 21 Beaver Street's front door (position, outward normal, floor height) when the house is loaded.
+    beaver_door: Option<([f64; 2], [f64; 2], f64)>,
+    /// The drawn hour the residents' day starts at (their routines follow the clock).
+    hour: f64,
 }
 
 pub struct AgentRuntime {
@@ -643,12 +682,21 @@ pub struct AgentRuntime {
     /// `--crowd`: the landmarks' walkable paving (handed to the feed).
     decks: Option<Arc<eo_agents::feed::Decks>>,
     bridge_walk: Option<Arc<eo_agents::feed::Decks>>,
+    /// (`--npc-life`) the place index, the data paths and the house's door the residents read.
+    places: Option<Arc<eo_data::places::PlaceIndex>>,
+    paths: Option<eo_data::DataPaths>,
+    beaver_door: Option<([f64; 2], [f64; 2], f64)>,
+    life_shared: Arc<LifeShared>,
+    /// (`--npc-life`) the legal kerb stalls residents' cars hold now (props' parked cars leave them).
+    occupied_stalls: std::collections::HashSet<u64>,
+    /// (`--npc-life`) the drawn hour the next simulation build starts the residents' day at.
+    life_hour: f64,
 }
 
 /// One region around `focus` at `density` times the default population;
 /// with `crowd` (`--crowd`) the people by place and `hour` instead of the
 /// People setting's disc, the clock starting at `hour` (else noon, as before).
-fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>) -> RegionConfig {
+fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>, npc: crate::quality::NpcLifeOptions) -> RegionConfig {
     let mut cfg = RegionConfig::game_default(SEED_INT);
     let n = density.max(1) as usize;
     if let Some(hour) = traffic {
@@ -670,6 +718,10 @@ fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>) -> Regi
     cfg.incidents.incidents = TRAFFIC_INCIDENTS.load(std::sync::atomic::Ordering::Relaxed);
     cfg.incidents.emergencies = TRAFFIC_EMERGENCIES.load(std::sync::atomic::Ordering::Relaxed);
     cfg.incidents.injury_fx = INJURY_FX.load(std::sync::atomic::Ordering::Relaxed);
+    // (`--npc-life`) the residents' parts; all off without it.
+    cfg.npc_routines = npc.routines;
+    cfg.npc_vehicles = npc.vehicles;
+    cfg.npc_social = npc.social;
     cfg
 }
 
@@ -708,11 +760,17 @@ impl AgentRuntime {
     }
 
     fn start_mode(world: &World, args: &Args, focus: [f64; 3], remote_mode: bool) -> Self {
-        let opts = AgentOpts { on: args.agents, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on() };
+        let opts = AgentOpts { on: args.agents, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc };
         let ground = match &world.street {
             Some(s) => Ground::Street(s.world.clone()),
             None => Ground::Elevation(Arc::new(world.elevation.clone())),
         };
+        // (`--npc-life`) 21 Beaver Street's front door, a venue residents may enter, when the house is loaded.
+        let beaver_door = world.house.as_ref().filter(|_| opts.npc.any_sim()).map(|h| {
+            let p = h.entry_position();
+            let yaw = h.entry_yaw();
+            ([p.x, p.z], [-yaw.sin(), -yaw.cos()], p.y)
+        });
         let mut rt = AgentRuntime {
             opts,
             traffic_obstacle: None,
@@ -765,6 +823,12 @@ impl AgentRuntime {
             plazas: Default::default(),
             decks: if opts.on { walker_decks(world, opts.crowd) } else { None },
             bridge_walk: world.bridge_walk.clone(),
+            places: world.places.clone(),
+            paths: opts.npc.any_sim().then(|| world.paths.clone()),
+            beaver_door,
+            life_shared: Arc::new(LifeShared::default()),
+            occupied_stalls: std::collections::HashSet::new(),
+            life_hour: args.time_of_day,
         };
         if !opts.on {
             return rt;
@@ -781,7 +845,16 @@ impl AgentRuntime {
         // people's heads held steady in the bake; (`--people-idles`) the wider standing repertoire.
         // (`--car-panels`) the panels' filter and the badges, cooked with the cars' materials.
         let car_materials = args.look.car_materials > 0 || args.look.car_contact > 0;
-        let cook = eo_agents::library::CookOptions { far_body: opts.car_detail > 0, car_materials, car_panels: car_materials && eo_render::agents::car_panels(), steady_heads: eo_agents::motion::steady_heads(), more_idles: eo_agents::motion::more_idles() };
+        // (`--npc-life`) the residents' clips and walk, the child avatars, the handheld props and the dog.
+        let cook = eo_agents::library::CookOptions {
+            far_body: opts.car_detail > 0,
+            car_materials,
+            car_panels: car_materials && eo_render::agents::car_panels(),
+            steady_heads: eo_agents::motion::steady_heads(),
+            more_idles: eo_agents::motion::more_idles(),
+            rich_motions: opts.npc.any_sim(),
+            handheld_props: opts.npc.props,
+        };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-agents-load".into())
@@ -810,6 +883,21 @@ impl AgentRuntime {
         rt
     }
 
+    fn life_context(&self) -> LifeContext {
+        LifeContext { npc: self.opts.npc, places: self.places.clone(), paths: self.paths.clone(), beaver_door: self.beaver_door, hour: self.life_hour }
+    }
+
+    /// (`--npc-life`) The drawn hour the next simulation build starts the residents' day at
+    /// (a capture sets its shot's hour before it rebuilds the simulation).
+    pub fn set_life_hour(&mut self, hour: f64) {
+        self.life_hour = hour;
+    }
+
+    /// (`--npc-life`) The legal kerb stalls residents' cars hold now (empty without it).
+    pub fn occupied_stalls(&self) -> &std::collections::HashSet<u64> {
+        &self.occupied_stalls
+    }
+
     /// (Re)build the simulation around `focus` at a population density.
     pub fn restart_sim(&mut self, world: &World, focus: [f64; 3], density: u32) {
         self.sim = None;
@@ -830,6 +918,7 @@ impl AgentRuntime {
         self.last_focus = None;
         let crowd = self.opts.crowd.then_some(self.start_hour);
         let traffic_density = car_density_on().then_some(self.traffic_hour); // (`--car-density`; None without it)
+        let life_ctx = self.life_context();
         let city = self.city.clone();
         let paths = world.paths.clone();
         let street = world.street.as_ref().map(|s| s.world.clone());
@@ -887,7 +976,7 @@ impl AgentRuntime {
                         source = source.with_frontage(frontage_edges(c)).with_paths(walks).with_sections(sections).with_crossings(crossing_points(&paths)).with_zebras(zebras);
                     }
                     let source = Arc::new(source);
-                    let w = build_sim(&source, focus, density, crowd, traffic_density, corridors, WARMUP_STEPS);
+                    let w = build_sim(&source, focus, density, crowd, traffic_density, corridors, WARMUP_STEPS, &life_ctx);
                     Ok((w, source))
                 })();
                 let _ = tx.send(r.map_err(|e| format!("{e:#}")));
@@ -948,7 +1037,9 @@ impl AgentRuntime {
                     return None;
                 }
                 let (s, c) = (a.heading as f64).sin_cos();
-                let (chassis, half_base, model) = models.select(lib, a.id, a.kind)?;
+                // (`--npc-life`) a resident's car keeps its body class; no side channel without it.
+                let hint = r.vehicle_rich.iter().find(|vr| vr.vehicle_id == a.id).map_or(eo_sim::output::VehicleBodyHint::Auto, |vr| vr.body_hint);
+                let (chassis, half_base, model) = models.select_with_hint(lib, a.id, a.kind, hint)?;
                 let level = eo_sim::output::level_of_flags(a.flags);
                 let (y, pitch) = eo_agents::feed::car_ground_on_route(
                     ground, structures, level, x, z, [s, c], half_base, a.vehicle_surface_y(),
@@ -995,6 +1086,7 @@ impl AgentRuntime {
         feeder.plazas = self.plazas.lock().unwrap().clone();
         feeder.decks = self.decks.clone();
         feeder.bridge_walk = self.bridge_walk.clone();
+        feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
         Ok(feeder)
     }
 
@@ -1064,6 +1156,13 @@ impl AgentRuntime {
             eo_player::Mode::Driving(i) => i,
             eo_player::Mode::OnFoot => 0,
         };
+        if self.opts.npc.any_sim() {
+            // (`--npc-life`) the player's feet, for the residents' gaze and the venues' doors.
+            let feet = player.position(cw);
+            if let Ok(mut slot) = self.life_shared.player_pos.lock() {
+                *slot = Some([feet.x, feet.y, feet.z]);
+            }
+        }
         self.on_foot_player = None;
         if player.mode == eo_player::Mode::OnFoot && player.character.grounded {
             let p = player.character.feet();
@@ -1143,7 +1242,7 @@ impl AgentRuntime {
                             if self.opts.crowd {
                                 self.source = Some(src.clone()); // `--crowd`: a cut builds from it
                             }
-                            self.sim = Some(start_async(w, src));
+                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles));
                             self.sim_ready_ms = Some(self.started.elapsed().as_secs_f64() * 1e3);
                         }
                         Err(e) => {
@@ -1187,6 +1286,11 @@ impl AgentRuntime {
         if let Some(h) = &self.corridor_hour {
             h.store(self.last_hour.to_bits(), Ordering::Relaxed);
         }
+        if self.opts.npc.any_sim() {
+            // (`--npc-life`) the rain the residents open umbrellas in and stay in for.
+            let rain = (renderer.look.sky.weather().rain_mm_h / 10.0).clamp(0.0, 1.0) as f32;
+            self.life_shared.rain_bits.store(rain.to_bits(), Ordering::Relaxed);
+        }
         if let Some(sim) = &mut self.sim {
             sim.post_local(dt, &[(0, Focus { x: focus[0], z: focus[1], yaw: focus[2] })], self.traffic_obstacle, self.on_foot_player);
             let fr = sim.latest();
@@ -1196,6 +1300,13 @@ impl AgentRuntime {
             if fr.steps != self.last_steps || fr.corridor_steps != self.last_corridor_steps {
                 self.last_steps = fr.steps;
                 self.last_corridor_steps = fr.corridor_steps;
+                if self.opts.npc.vehicles {
+                    // (`--npc-life`) the stalls the residents' cars hold: the props' parked cars leave them.
+                    self.occupied_stalls.clear();
+                    for r in &fr.regions {
+                        self.occupied_stalls.extend(r.vehicle_rich.iter().map(|v| v.stall_id).filter(|&id| id != eo_sim::output::STALL_NONE));
+                    }
+                }
                 if let Some(feed) = &self.feed {
                     let seq = feed.post_with_traffic(fr.clone(), self.physical_traffic.clone());
                     if self.cut_post == Some(0) {
@@ -1311,7 +1422,7 @@ impl AgentRuntime {
                     self.cut_rx = None;
                     if !stale {
                         if let Some(src) = self.source.clone() {
-                            self.sim = Some(start_async(w, src));
+                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles));
                             self.last_steps = 0;
                             self.cut_post = Some(0); // the next post is the cut's first frame
                             self.cuts += 1;
@@ -1342,11 +1453,12 @@ impl AgentRuntime {
     fn start_cut(&mut self, focus: [f64; 3], hour: f64) {
         let Some(src) = self.source.clone() else { return };
         let density = self.opts.density;
+        let life_ctx = self.life_context();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-agents-sim-cut".into())
             .spawn(move || {
-                let _ = tx.send(Ok(build_sim(&src, focus, density, Some(hour), car_density_on().then_some(hour), None, CUT_WARMUP_STEPS)));
+                let _ = tx.send(Ok(build_sim(&src, focus, density, Some(hour), car_density_on().then_some(hour), None, CUT_WARMUP_STEPS, &life_ctx)));
             })
             .expect("spawn simulation cut");
         self.cut_rx = Some((rx, focus, hour));
@@ -1560,16 +1672,71 @@ fn build_corridors(paths: &eo_data::DataPaths, source: &eo_sim::native::NativeSo
     Ok(c)
 }
 
+/// (`--npc-life`) The legal kerb stalls eo-props plans within `radius_m` of `focus`, as eo-sim stalls.
+fn props_stall_inputs(pw: &eo_props::PropsWorld, focus: [f64; 2], radius_m: f64, curb_width_m: f64) -> Vec<eo_sim::stalls::StallInput> {
+    pw.legal_stalls_near(focus, radius_m)
+        .into_iter()
+        .map(|s| eo_sim::stalls::StallInput {
+            stall_id: s.stall_id,
+            pos: [s.pos[0], s.pos[2]],
+            heading: s.heading,
+            length: s.length,
+            width: curb_width_m,
+            kind: eo_sim::stalls::StallKind::CurbParallel,
+            street_key: s.street_key,
+        })
+        .collect()
+}
+
+/// (`--npc-life`) The venues residents may walk into: 21 Beaver Street when the house is
+/// loaded. (The walkable supermarket registers its own layout here when it is on.)
+fn life_venues(ctx: &LifeContext) -> eo_sim::venues::VenueRegistry {
+    let mut venues = eo_sim::venues::VenueRegistry::new();
+    if let Some((door_pos, door_normal, floor_y)) = ctx.beaver_door {
+        venues.register(eo_sim::venues::beaver_house_layout(door_pos, door_normal, floor_y));
+    }
+    venues
+}
+
 /// A simulation round `focus`: the network within `SIM_RADIUS_M` from the
-/// source, one region (`region_config`), `steps` fixed steps run.
-fn build_sim(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, traffic: Option<f64>, corridors: Option<eo_sim::corridor::Corridors>, steps: usize) -> SimWorld {
+/// source, one region (`region_config`), `steps` fixed steps run; with
+/// `--npc-life` the residents round the focus (`Region::enable_life`).
+#[allow(clippy::too_many_arguments)]
+fn build_sim(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, traffic: Option<f64>, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext) -> SimWorld {
     let tiles = source.resident_tiles(focus[0], focus[1], SIM_RADIUS_M);
     let mut net = source.new_network();
     net.add(source.build(&tiles));
     let mut w = SimWorld::new(net);
     w.corridors = corridors;
     let f = Focus { x: focus[0], z: focus[1], yaw: focus[2] };
-    let r = Region::new(&w.net, 0, region_config(density, crowd, traffic), f);
+    let mut cfg = region_config(density, crowd, traffic, life.npc);
+    if life.npc.any_sim() && crowd.is_none() {
+        // (`--npc-life`) the residents' day at the drawn hour (`--crowd` sets its own).
+        cfg.hour = life.hour.rem_euclid(24.0);
+    }
+    let mut r = Region::new(&w.net, 0, cfg, f);
+    if life.npc.any_sim() {
+        let places = life.places.clone().unwrap_or_else(|| Arc::new(eo_data::places::PlaceIndex::default()));
+        // every stall dimension and setback from the California standards table.
+        let dims = life
+            .paths
+            .as_ref()
+            .and_then(|p| eo_data::CaStandards::load(p).ok())
+            .and_then(|ca| eo_sim::stalls::ParkingDims::from_ca_standards(&ca).ok())
+            .unwrap_or_else(|| eo_sim::stalls::ParkingDims::bundled().expect("the bundled California standards table"));
+        let mut stalls = eo_sim::stalls::StallRegistry::new(dims);
+        if life.npc.vehicles {
+            if let Some(pw) = crate::props::global_props_world() {
+                let inputs = props_stall_inputs(&pw, [focus[0], focus[1]], PROPS_STALL_RADIUS_M, dims.curb_width_m);
+                stalls.ingest_stalls(&w.net, &inputs);
+            }
+            if stalls.is_empty() {
+                stalls.synthesize_from_network(&w.net, &[]);
+            }
+        }
+        let resident_count = (48 * density.max(1) as usize).min(128);
+        r.enable_life(&w.net, places, stalls, life_venues(life), resident_count);
+    }
     w.regions.push(r);
     for _ in 0..steps {
         w.step();
@@ -1586,14 +1753,39 @@ fn build_sim(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u3
     w
 }
 
-/// The simulation on its own thread, streaming the network round its focus.
-fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>) -> AsyncSim {
+/// The simulation on its own thread, streaming the network round its focus;
+/// (`--npc-life`) handing the residents the rain, the player's feet and, with
+/// their cars (`ingest_props_stalls`), the props' kerb stalls as the focus moves.
+fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared: Arc<LifeShared>, ingest_props_stalls: bool) -> AsyncSim {
     let mut last = [f64::NAN; 2];
+    let life_on = w.regions.first().is_some_and(|r| r.life.is_some());
+    let mut last_stalls = w
+        .regions
+        .first()
+        .filter(|r| r.life.as_ref().is_some_and(|l| l.stalls.has_ingested_stalls()))
+        .map_or([f64::NAN; 2], |r| [r.focus.x, r.focus.z]);
     AsyncSim::start_with(w, move |w| {
         let f = w.regions.first().map(|r| [r.focus.x, r.focus.z]).unwrap_or([0.0; 2]);
         if !((f[0] - last[0]).hypot(f[1] - last[1]) < RESTREAM_M) {
             last = f;
             eo_sim::native::stream(w, &src, SIM_RADIUS_M);
+        }
+        if !life_on {
+            return;
+        }
+        let rain = f32::from_bits(life_shared.rain_bits.load(Ordering::Relaxed));
+        let player_pos = life_shared.player_pos.lock().ok().and_then(|g| *g);
+        let SimWorld { net, regions, .. } = w;
+        if let Some(r) = regions.first_mut() {
+            r.set_rain_intensity(rain);
+            r.set_player_pos(player_pos);
+            if ingest_props_stalls && !((f[0] - last_stalls[0]).hypot(f[1] - last_stalls[1]) < PROPS_STALL_RESTREAM_M) {
+                if let (Some(life), Some(pw)) = (r.life.as_mut(), crate::props::global_props_world()) {
+                    let inputs = props_stall_inputs(&pw, f, PROPS_STALL_RADIUS_M, life.stalls.dims.curb_width_m);
+                    life.stalls.ingest_stalls(net, &inputs);
+                    last_stalls = f;
+                }
+            }
         }
     })
 }
@@ -1831,7 +2023,7 @@ mod tests {
             ("embarcadero-blue", 3087.0, -2068.0, 19.25),
         ] {
             let t = std::time::Instant::now();
-            let _ = build_sim(&source, [x, z, 0.0], 1, Some(hour), None, None, 60);
+            let _ = build_sim(&source, [x, z, 0.0], 1, Some(hour), None, None, 60, &LifeContext::default());
             eprintln!("  {name}: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }
@@ -1900,6 +2092,12 @@ mod tests {
             plazas: Default::default(),
             decks: None,
             bridge_walk: None,
+            places: None,
+            paths: None,
+            beaver_door: None,
+            life_shared: Arc::new(LifeShared::default()),
+            occupied_stalls: std::collections::HashSet::new(),
+            life_hour: 12.0,
         };
 
         // Disabled runtime is immediately ready and never failed.
@@ -1957,7 +2155,7 @@ mod tests {
         let zebras = drawn_zebras(&sw);
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(sections).with_crossings(crossing_points(&paths)).with_zebras(zebras);
         let focus = [3060.0, -1420.0, 1.9198621909637936];
-        let w = build_sim(&src, focus, 1, Some(16.25), Some(16.25), None, WARMUP_STEPS);
+        let w = build_sim(&src, focus, 1, Some(16.25), Some(16.25), None, WARMUP_STEPS, &LifeContext::default());
         let r = &w.regions[0];
         let dist_to_bldg = |x: f64, z: f64| -> (bool, f64) {
             let inside = sw.buildings.contains(x, z);

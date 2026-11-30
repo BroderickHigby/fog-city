@@ -278,6 +278,7 @@ fn base_args() -> Args {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
+        npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
     }
 }
 
@@ -651,6 +652,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            // (`--npc-life`; off by default, not part of the play look) resident NPC life.
+            "--npc-life" | "--no-npc-life" => a.npc = crate::quality::NpcLifeOptions::life(s == "--npc-life"),
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
                 g.crowd = Some(on);
@@ -1517,6 +1520,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 if let (Some(p), Some(rt)) = (props_rt.as_mut(), agents_rt.as_mut()) {
                     // tiles, lamps on the simulation clock, parked cars to the agents.
                     p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), dt);
+                    p.set_occupied_stalls(rt.occupied_stalls()); // (`--npc-life`; empty without it)
                     rt.parked = p.parked_agents(rt.lib.as_deref(), cam.eye).to_vec();
                     if let Some(&(center, radius)) = rt.hide_near.first() {
                         rt.parked.retain(|a| (a.pos[0] - center[0]).hypot(a.pos[2] - center[2]) >= radius + 2.5);
@@ -2078,6 +2082,7 @@ mod window {
                 g.props.set_boat_physics(h.poses(&self.cw.physics));
             }
             g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, cam.eye, Some(g.agents.sim_time), wdt);
+            g.props.set_occupied_stalls(g.agents.occupied_stalls()); // (`--npc-life`; empty without it)
             g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
             let transfer = g.agents.lib.as_ref().and_then(|lib| lib.test_player.as_ref())
                 .and_then(|body| self.car_access.frame(&self.player, &self.cw, body));
@@ -3662,6 +3667,20 @@ mod play_defaults_tests {
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn npc_life_is_off_in_play_and_every_tier_until_asked_for() {
+        use crate::quality::NpcLifeOptions;
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+            assert_eq!(parse_full(&raw(line)).unwrap().0.npc, NpcLifeOptions::OFF, "{line:?}");
+        }
+        let on = parse_full(&raw(&["--play", "--npc-life"])).unwrap().0.npc;
+        assert_eq!(on, NpcLifeOptions::life(true));
+        assert!(on.routines && on.vehicles && on.social && on.props && on.any_sim());
+        assert_eq!(parse_full(&raw(&["--play", "--npc-life", "--no-npc-life"])).unwrap().0.npc, NpcLifeOptions::OFF);
+        assert!(!play_look_switches().iter().any(|s| s.contains("npc-life")), "--npc-life is not part of the play look");
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-life"])).is_ok(), "--connect accepts it");
     }
 
     #[test]

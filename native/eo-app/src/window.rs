@@ -216,6 +216,9 @@ impl App {
             eprintln!("model streaming: {e:#}");
         }
         crate::props::global_pump_live(&g.ctx, &g.renderer, &mut g.models.uploads, self.cam.eye, g.agents.sim_time, dt as f64); // props
+        if g.agents.opts.npc.vehicles {
+            crate::props::global_set_occupied_stalls(g.agents.occupied_stalls()); // (`--npc-life`) stalls residents' cars hold
+        }
         g.agents.parked = crate::props::global_parked(g.agents.lib.as_deref(), self.cam.eye); // props
         g.agents.pump(&g.ctx, &g.renderer, crate::agents::AgentRuntime::focus_of(self.cam.eye, self.cam.forward()), dt as f64); // agents
         g.audio.frame(crate::audio::FrameIn::camera(&self.cam, dt as f64, &mut g.agents, &g.renderer, &self.world.elevation)); // audio
