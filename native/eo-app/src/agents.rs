@@ -691,6 +691,12 @@ pub struct AgentRuntime {
     occupied_stalls: std::collections::HashSet<u64>,
     /// (`--npc-life`) the drawn hour the next simulation build starts the residents' day at.
     life_hour: f64,
+    /// (`--npc-interact`; false by default, set by play.rs) the on-foot player bumps the
+    /// walkers near it (dynamic bodies within 14 m) and can take a stopped simulated car (F).
+    pub npc_interact: bool,
+    /// (`--npc-interact`) simulated cars the player took, left out of the colliders until
+    /// the simulation's frame no longer has them.
+    stolen_sim_vehicles: std::collections::HashSet<u32>,
 }
 
 /// One region around `focus` at `density` times the default population;
@@ -829,6 +835,8 @@ impl AgentRuntime {
             life_shared: Arc::new(LifeShared::default()),
             occupied_stalls: std::collections::HashSet::new(),
             life_hour: args.time_of_day,
+            npc_interact: false,
+            stolen_sim_vehicles: std::collections::HashSet::new(),
         };
         if !opts.on {
             return rt;
@@ -1029,8 +1037,12 @@ impl AgentRuntime {
         };
         let ground = &self.ground;
         let structures = self.structures.as_deref();
+        let stolen = &self.stolen_sim_vehicles;
         let regional = frame.regions.iter().enumerate().flat_map(|(ri, r)| {
             r.vehicles.iter().filter_map(move |a| {
+                if !stolen.is_empty() && stolen.contains(&a.id) {
+                    return None; // (`--npc-interact`) the player's now
+                }
                 let (x, z) = (r.origin[0] + a.pos[0] as f64, r.origin[1] + a.pos[2] as f64);
                 let id = ((ri as u64) << 32) | u64::from(a.id);
                 if !nearby(id, x, z) {
@@ -1105,7 +1117,7 @@ impl AgentRuntime {
     }
 
     fn sync_people_bodies(&mut self, people: &mut eo_player::people_contact::PeopleBodies,
-        world: &mut eo_player::CollisionWorld, near: glam::Vec3, contacts: bool, impacts: bool) {
+        world: &mut eo_player::CollisionWorld, near: glam::Vec3, player_feet: Option<glam::DVec3>, contacts: bool, impacts: bool) {
         use eo_player::people_contact::{WalkerTarget, WalkingBodies};
         if self.reset_walkers {
             WalkingBodies::sync(world, []);
@@ -1123,7 +1135,8 @@ impl AgentRuntime {
             Some(WalkerTarget { id: slot.id, feet: slot.feet, drawn: a.pos, model: a.model,
                 scale: a.scale, heading: forward.x.atan2(forward.z), speed: a.speed, phase: slot.phase, stride_m: slot.stride_m })
         });
-        WalkingBodies::sync(world, targets);
+        // (`--npc-interact`) the walkers near the on-foot player get bodies too; as before without it.
+        WalkingBodies::sync_with_focus(world, targets, player_feet.filter(|_| impacts && self.npc_interact));
         let proxies = self.walker_slots.iter().filter_map(|slot| {
             let a = base.get(slot.index)?;
             (visible && !world.walking_bodies.contains(slot.id)
@@ -1141,7 +1154,85 @@ impl AgentRuntime {
             eo_player::Mode::OnFoot => player.ground_speed,
         };
         self.sync_traffic_bodies(vehicles,cw,feet,speed,player.weather,physical,props);
-        self.sync_people_bodies(people, cw, feet.as_vec3(), physical, impacts);
+        let on_foot = (player.mode == eo_player::Mode::OnFoot).then(|| player.character.feet());
+        self.sync_people_bodies(people, cw, feet.as_vec3(), on_foot, physical, impacts);
+    }
+
+    /// (`--npc-interact`) Hand the walkers the on-foot player bumped (Rapier contacts) to
+    /// the simulation, whose residents react. Nothing without the switch.
+    pub fn drain_player_bumps(&mut self, cw: &mut eo_player::CollisionWorld, player_pos: glam::DVec3) {
+        if !self.npc_interact {
+            return;
+        }
+        let bumps = cw.walking_bodies.take_player_bumps();
+        if let (false, Some(sim)) = (bumps.is_empty(), &self.sim) {
+            let p = [player_pos.x, player_pos.y, player_pos.z];
+            for (slot_id, impulse_speed) in bumps {
+                let walker_id = (slot_id & 0xffff_ffff) as u32;
+                sim.push_command(eo_sim::output::SimCommand::BumpNpc { walker_id, player_pos: p, impulse_speed });
+            }
+        }
+    }
+
+    /// (`--npc-interact`) Take the nearest simulated car within 4.2 m of the on-foot
+    /// player that is stopped or nearly (a resident's parked car with `--npc-life`, or a
+    /// traffic car at a light): the simulation drops it (its driver gets out, witnesses
+    /// react) and the player drives a car of its body and paint from where it stood.
+    /// The props' kerb-parked cars are scenery with no simulated car behind them and are
+    /// not taken. Returns whether a car was taken.
+    pub fn try_steal_nearby_vehicle(&mut self, player: &mut eo_player::Player, cw: &mut eo_player::CollisionWorld, visual: &mut PlayerVisual) -> bool {
+        use eo_player::vehicle::{VehicleConfig, VehicleModel};
+        const MAX_RANGE_M: f64 = 4.2;
+        const MAX_SPEED_MS: f32 = 4.5;
+        if !self.npc_interact || !self.opts.on || player.mode != eo_player::Mode::OnFoot {
+            return false;
+        }
+        let (Some(lib), Some(models), Some(sim)) = (self.lib.as_deref(), self.traffic_models.as_ref(), self.sim.as_mut()) else {
+            return false;
+        };
+        let feet = player.character.feet();
+        // (distance, id, datum, yaw, drawn body, paint)
+        let mut best: Option<(f64, u32, glam::DVec3, f64, String, String)> = None;
+        let fr = sim.latest();
+        for r in &fr.regions {
+            let [ox, oz] = r.origin;
+            for a in &r.vehicles {
+                if a.speed > MAX_SPEED_MS || self.stolen_sim_vehicles.contains(&a.id) {
+                    continue;
+                }
+                let (x, z) = (ox + f64::from(a.pos[0]), oz + f64::from(a.pos[2]));
+                let d = (x - feet.x).hypot(z - feet.z);
+                if d > MAX_RANGE_M || best.as_ref().is_some_and(|b| b.0 <= d) {
+                    continue;
+                }
+                let hint = r.vehicle_rich.iter().find(|vr| vr.vehicle_id == a.id).map_or(eo_sim::output::VehicleBodyHint::Auto, |vr| vr.body_hint);
+                let Some((body, model)) = hint.body_name().and_then(|name| lib.model(name).map(|m| (name, m))).or_else(|| lib.traffic_model(&models.catalog, SEED_INT, a.id, a.kind)) else {
+                    continue;
+                };
+                let half_base = car_half_base(&lib.models[model as usize]);
+                let (s, c) = f64::from(a.heading).sin_cos();
+                let level = eo_sim::output::level_of_flags(a.flags);
+                let (y, _) = eo_agents::feed::car_ground_on_route(&self.ground, self.structures.as_deref(), level, x, z, [s, c], half_base, a.vehicle_surface_y());
+                if (y - feet.y).abs() > 2.5 {
+                    continue;
+                }
+                let paint = models.catalog.pick_paint(SEED_INT, a.id, body).hex.clone();
+                let drawn = lib.meta.model_names.get(model as usize).cloned().unwrap_or_else(|| body.to_string());
+                best = Some((d, a.id, glam::DVec3::new(x, y, z), f64::from(a.heading), drawn, paint));
+            }
+        }
+        let Some((_, vehicle_id, datum, yaw, body, paint)) = best else { return false };
+        self.stolen_sim_vehicles.insert(vehicle_id);
+        sim.push_command(eo_sim::output::SimCommand::StealVehicle { vehicle_id, player_pos: [feet.x, feet.y, feet.z], player_yaw: player.yaw });
+        let model = match body.as_str() {
+            "compactHatch" => VehicleModel::Hatchback,
+            "deliveryVan" | "boxTruck" | "pickup" | "cityBus" => VehicleModel::DeliveryVan,
+            _ => VehicleModel::Sedan,
+        };
+        let idx = player.spawn_vehicle_with_config(cw, VehicleConfig { model, ..Default::default() }, datum, yaw);
+        visual.set_vehicle_override(idx, body, paint);
+        player.enter_vehicle(idx);
+        true
     }
 
     pub fn publish_physical_poses(&mut self, cw: &eo_player::CollisionWorld) {
@@ -1306,6 +1397,10 @@ impl AgentRuntime {
                     for r in &fr.regions {
                         self.occupied_stalls.extend(r.vehicle_rich.iter().map(|v| v.stall_id).filter(|&id| id != eo_sim::output::STALL_NONE));
                     }
+                }
+                if !self.stolen_sim_vehicles.is_empty() {
+                    // (`--npc-interact`) a taken car stays masked until the simulation has dropped it.
+                    self.stolen_sim_vehicles.retain(|vid| fr.regions.iter().any(|r| r.vehicles.iter().any(|v| v.id == *vid)));
                 }
                 if let Some(feed) = &self.feed {
                     let seq = feed.post_with_traffic(fr.clone(), self.physical_traffic.clone());
@@ -1797,6 +1892,9 @@ pub struct PlayerVisual {
     pub phase: f64,
     pub spins: Vec<f64>,
     pub time: f64,
+    /// (`--npc-interact`) the body and paint of a player's car taken from the
+    /// simulation, by vehicle slot (none: the player's own sedan).
+    vehicle_overrides: Vec<Option<(String, String)>>,
     test: crate::test_characters::Playback,
 }
 
@@ -1804,6 +1902,16 @@ pub struct PlayerVisual {
 pub const PLAYER_CAR_BODY: &str = "sedan";
 /// The player's car paint (the civilian set's `red`; the JS hero sedan takes its paint from the presentation draw).
 pub const PLAYER_CAR_PAINT: &str = "#a8332b";
+
+impl PlayerVisual {
+    /// (`--npc-interact`) Draw vehicle slot `idx` with `body` and `paint` (a car taken from the simulation).
+    pub fn set_vehicle_override(&mut self, idx: usize, body: String, paint: String) {
+        if self.vehicle_overrides.len() <= idx {
+            self.vehicle_overrides.resize(idx + 1, None);
+        }
+        self.vehicle_overrides[idx] = Some((body, paint));
+    }
+}
 
 impl PlayerVisual {
     pub fn instances(&mut self, lib: &Library, player: &eo_player::Player, cw: &eo_player::world::CollisionWorld, body_visible: bool, dt: f64, out: &mut Vec<GpuAgent>) {
@@ -1833,7 +1941,8 @@ impl PlayerVisual {
             let datum = v.datum(cw);
             let steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
             let braking = v.controls.brake > 0.0 || v.controls.handbrake;
-            if let Some(mut c) = eo_agents::feed::player_car(lib, v.spec.config.model.body(), [datum.x, datum.y, datum.z], [rot.x, rot.y, rot.z, rot.w], self.spins[k], steer, speed, braking, PLAYER_CAR_PAINT) {
+            let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), PLAYER_CAR_PAINT), |(b, p)| (b.as_str(), p.as_str()));
+            if let Some(mut c) = eo_agents::feed::player_car(lib, body, [datum.x, datum.y, datum.z], [rot.x, rot.y, rot.z, rot.w], self.spins[k], steer, speed, braking, paint) {
                 if let Some((i, fraction)) = door && i == k {
                     c.clip_phase = fraction;
                 }
@@ -2098,6 +2207,8 @@ mod tests {
             life_shared: Arc::new(LifeShared::default()),
             occupied_stalls: std::collections::HashSet::new(),
             life_hour: 12.0,
+            npc_interact: false,
+            stolen_sim_vehicles: std::collections::HashSet::new(),
         };
 
         // Disabled runtime is immediately ready and never failed.

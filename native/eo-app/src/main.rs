@@ -837,6 +837,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if a.props2.parse_flag(s) => {}
             "--no-rocketbox" => a.rocketbox = false, // people
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
+            // (`--npc-interact`; off by default) interactive play's bumps and car theft (play.rs); nothing here.
+            "--npc-interact" | "--no-npc-interact" => {}
             // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
             "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
@@ -990,6 +992,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props (off in all presets)\n\
+    --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
     --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
   Experimental (Metal caution — off in all presets):\n\

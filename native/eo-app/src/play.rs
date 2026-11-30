@@ -56,6 +56,10 @@ struct PlayOpts {
     vehicle: VehicleConfig,
     contact_physics: bool,
     pedestrian_physics: bool,
+    /// (`--npc-interact`; off by default, not in the play look) the on-foot player bumps
+    /// and shoves walkers (with the pedestrian physics it turns on) and takes a stopped
+    /// simulated car with F.
+    npc_interact: bool,
     physics_location: Option<std::path::PathBuf>,
     gate_drive: bool,
     record_physics: bool,
@@ -304,7 +308,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2 };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2 };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -330,6 +334,13 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--physics-location" => o.physics_location = Some(val()?.into()),
             "--pedestrian-physics" => o.pedestrian_physics = true,
             "--no-pedestrian-physics" => o.pedestrian_physics = false,
+            // (`--npc-interact`; off by default) bumps, shoves and car theft; with the pedestrian
+            // physics (a later `--no-pedestrian-physics` still wins).
+            "--npc-interact" => {
+                o.npc_interact = true;
+                o.pedestrian_physics = true;
+            }
+            "--no-npc-interact" => o.npc_interact = false,
             "--contact-physics" => o.contact_physics = true,
             "--no-contact-physics" => o.contact_physics = false,
             "--record-physics" => o.record_physics = true,
@@ -1730,6 +1741,7 @@ mod window {
     struct App {
         contact_physics: bool,
         pedestrian_physics: bool,
+        npc_interact: bool,
         interior_eye: bool,
         car_door_animation: bool,
         car_access: crate::car_access::CarAccess,
@@ -1817,6 +1829,7 @@ mod window {
         let mut app = App {
             contact_physics: opts.contact_physics,
             pedestrian_physics: opts.pedestrian_physics,
+            npc_interact: opts.npc_interact,
             interior_eye: args.house_finishes && args.house_furniture && opts.interior_eye,
             car_door_animation: opts.car_door_animation,
             car_access: Default::default(),
@@ -1879,7 +1892,9 @@ mod window {
             let targets = Targets::new(&ctx.device, config.width, config.height, format, self.args.msaa);
             let p = self.player.position(&self.cw);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, Vec3::new(p.x as f32, p.y as f32, p.z as f32), self.process_start);
-            let agents = crate::agents::AgentRuntime::start(&self.world, &self.args, [p.x, p.z, self.player.yaw]); // agents
+            let mut agents = crate::agents::AgentRuntime::start(&self.world, &self.args, [p.x, p.z, self.player.yaw]); // agents
+            agents.npc_interact = self.npc_interact; // (`--npc-interact`)
+            self.player.character.push_pedestrians = self.npc_interact;
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
             let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device); // audio
@@ -2035,6 +2050,15 @@ mod window {
                 self.cw.stream_harbour(feet);
                 if let Some(g) = &mut self.gfx {
                     g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
+                    // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
+                    if self.npc_interact
+                        && input.vehicle_toggle
+                        && self.player.mode == Mode::OnFoot
+                        && self.player.nearby_vehicle(&self.cw).is_none()
+                        && g.agents.try_steal_nearby_vehicle(&mut self.player, &mut self.cw, &mut g.visual)
+                    {
+                        input.vehicle_toggle = false;
+                    }
                 }
                 if self.car_door_animation {
                     let library = self.gfx.as_ref().and_then(|g| g.agents.lib.as_deref());
@@ -2045,6 +2069,10 @@ mod window {
             }
             if let Some(g) = &mut self.gfx {
                 g.agents.publish_physical_poses(&self.cw);
+                if self.npc_interact {
+                    let p = self.player.position(&self.cw);
+                    g.agents.drain_player_bumps(&mut self.cw, p); // (`--npc-interact`) the walkers bumped, to the residents
+                }
             }
             let pos = self.player.position(&self.cw);
             self.cw.pump(pos);
@@ -3667,6 +3695,20 @@ mod play_defaults_tests {
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn npc_interact_is_off_in_play_until_asked_for() {
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--quality", "hyper"], &["--play", "--npc-life"]] {
+            assert!(!parse_full(&raw(line)).unwrap().1.npc_interact, "{line:?}");
+        }
+        let o = parse_full(&raw(&["--play", "--npc-interact"])).unwrap().1;
+        assert!(o.npc_interact && o.pedestrian_physics, "it brings the pedestrian physics");
+        let o = parse_full(&raw(&["--play", "--npc-interact", "--no-pedestrian-physics"])).unwrap().1;
+        assert!(o.npc_interact && !o.pedestrian_physics, "a later --no-pedestrian-physics wins");
+        assert!(!parse_full(&raw(&["--play", "--npc-interact", "--no-npc-interact"])).unwrap().1.npc_interact);
+        assert!(!play_look_switches().iter().any(|s| s.contains("npc-interact")), "not part of the play look");
+        assert!(crate::parse_args_from(&raw(&["--npc-interact"])).is_ok() && crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-interact"])).is_ok());
     }
 
     #[test]
