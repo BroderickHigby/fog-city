@@ -97,6 +97,11 @@ pub struct Character {
     pub kerb_steps: u32,
     pub perch_lifts: u32,
     pub last_kerb_rise_m: f64,
+    /// (`--npc-interact`; false by default) the body shoves a walker's dynamic body it
+    /// runs into and reports the bump (`apply_pedestrian_pushes`); off, nothing is queued.
+    pub push_pedestrians: bool,
+    /// The shoves queued during `step_before_physics`, applied before the world steps.
+    pending_ped_pushes: Vec<(ColliderHandle, RigidBodyHandle, Vector, f32)>,
 }
 
 /// `Character::state` (plain data: a network peer sends it, a client rewinds to it).
@@ -151,6 +156,8 @@ impl Character {
             kerb_steps: 0,
             perch_lifts: 0,
             last_kerb_rise_m: 0.0,
+            push_pedestrians: false,
+            pending_ped_pushes: Vec::new(),
         };
         c.teleport_feet(feet);
         c
@@ -613,6 +620,28 @@ impl Character {
         // apply its motion separately, so Rapier's kinematic friction needs no time advance.
         let friction_dt = if floor.is_some() { 0.0 } else { step as f32 };
         let r = ctl.move_shape(friction_dt, &queries, &shape, &pose, Vector::new(d.x as f32, d.y as f32, d.z as f32), |c| collisions.push(c));
+        if self.push_pedestrians {
+            // (`--npc-interact`) a walker's dynamic body hit at a run or a brisk walk: shoved and told.
+            self.pending_ped_pushes.clear();
+            let horiz_vel = Vector::new((d.x / step) as f32, 0.0, (d.z / step) as f32);
+            let horiz_speed = horiz_vel.length();
+            if horiz_speed > 0.45 && !collisions.is_empty() {
+                let move_dir = horiz_vel / horiz_speed;
+                for c in &collisions {
+                    let col = &world.physics.colliders[c.handle];
+                    if !col.collision_groups().memberships.contains(layer::PEDESTRIAN) {
+                        continue;
+                    }
+                    if let Some(bh) = col.parent().filter(|&bh| world.physics.bodies[bh].is_dynamic()) {
+                        let outward = Vector::new(-c.hit.normal1.x, 0.0, -c.hit.normal1.z);
+                        let push_dir = (outward * 0.65 + move_dir * 0.35).normalize_or_zero();
+                        if push_dir.length_squared() > 1e-4 {
+                            self.pending_ped_pushes.push((c.handle, bh, push_dir, horiz_speed));
+                        }
+                    }
+                }
+            }
+        }
         let moved = DVec3::from_array(r.translation.to_array().map(f64::from));
         if ascending && moved.y < d.y {
             // Lose the inward component of a jump on the actual underside.
@@ -672,6 +701,22 @@ impl Character {
             self.support_velocity.y = 0.0;
         }
         (MoveResult { moved, grounded: self.grounded, support_motion, building_limited, kerb_lift: kerb_lifting }, floor)
+    }
+
+    /// (`--npc-interact`) Apply the shoves queued during `step_before_physics` to the
+    /// walkers' dynamic bodies and record each bump (`WalkingBodies::take_player_bumps`).
+    /// Nothing is queued without `push_pedestrians`.
+    pub fn apply_pedestrian_pushes(&mut self, world: &mut CollisionWorld) {
+        for (col_handle, body_handle, push_dir, horiz_speed) in self.pending_ped_pushes.drain(..) {
+            if let Some(body) = world.physics.bodies.get_mut(body_handle) {
+                if body.is_dynamic() {
+                    let mass = body.mass().max(40.0);
+                    let dv = (horiz_speed * 0.42).clamp(0.55, 2.6);
+                    body.apply_impulse(push_dir * (mass * dv), true);
+                }
+            }
+            world.walking_bodies.record_player_contact(col_handle, horiz_speed);
+        }
     }
 }
 
