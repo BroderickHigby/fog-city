@@ -17,6 +17,10 @@
 //! roughness, `rough_flatten` the leaf's transmission, `thin_absorption` its
 //! thickness (mm). The arbor meshes are the library's last, so the cull can
 //! send their alpha-tested parts to the leaf pipeline (`PropLibrary::arbor`).
+//! Each form goes in through `arbor_mesh`: its vertices as `tree_mesh_bark`
+//! writes an ez form's, plus its leaves' card ids (the colour's alpha) and
+//! crown-bake visibility (the normal's w), each card on the leaf material of
+//! its layer slot.
 
 use super::*;
 use eo_props::arbor::{ArborLibrary, Cards, Level, TAXA, VARIANTS, slot};
@@ -127,7 +131,8 @@ pub(crate) fn cook(out: &mut Out, repo: &std::path::Path, x: &LibExtras, m_bark:
                     ids[k] = id;
                     continue;
                 }
-                tree_mesh_bark(&mut out.b, &f.mesh, m_bark, leaf[t as usize], f32::INFINITY);
+                // (the form's card layers onto the species' leaf materials: one layer a species)
+                arbor_mesh(&mut out.b, f, m_bark, &leaf[t as usize..=t as usize], f32::INFINITY);
                 ids[k] = out.finish();
                 if level == Level::Far {
                     shared.push((key, ids[k]));

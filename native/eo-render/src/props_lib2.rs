@@ -1451,6 +1451,40 @@ pub(crate) fn tree_mesh_bark(b: &mut Builder, m: &eo_props::eztree::EzMesh, m_ba
     }
 }
 
+/// An arbor form into the builder (props_lib2/arbor_models.rs), as `tree_mesh_bark` takes a
+/// mesh (the same vertices, triangles, wind weights and bark cut) plus the vegetation's channels
+/// from the form's side channels (eo-props `arbor::SideChannels`, spec 5.5): a leaf vertex's
+/// card id in its colour's alpha (255 for wood), its crown bake's sky visibility in its normal's
+/// w (0: no bake), and its card's layer slot choosing its leaf material from `m_leaf` (slot 0
+/// the first; a slot past the slice takes its last).
+pub(crate) fn arbor_mesh(b: &mut Builder, f: &eo_props::arbor::ArborForm, m_bark: u32, m_leaf: &[u32], bark_to: f32) {
+    let m = &f.mesh;
+    let s = &f.side;
+    let base = b.v.len() as u32;
+    let height = m.positions.iter().map(|p| p[1]).fold(1.0f32, f32::max);
+    for k in 0..m.positions.len() {
+        let leaf = m.part.get(k).copied().unwrap_or(0) != 0;
+        let c = m.colors.get(k).copied().unwrap_or([1.0; 3]);
+        let uv = m.uvs.get(k).copied().unwrap_or([0.0; 2]);
+        let card = if leaf { s.card_id.get(k).copied().unwrap_or(eo_props::arbor::NO_CARD) } else { eo_props::arbor::NO_CARD };
+        let n_w = if leaf { s.vis_sky.get(k).copied().unwrap_or(0).min(127) as i8 } else { 0 };
+        let slot = s.layer.get(k).copied().unwrap_or(0) as usize;
+        let mat = if leaf { m_leaf.get(slot).or(m_leaf.last()).copied().unwrap_or(m_bark) } else { m_bark };
+        let id = b.vert_rgba(m.positions[k], m.normals[k], n_w, [uv[0], 1.0 - uv[1]], [to_srgb8(c[0]), to_srgb8(c[1]), to_srgb8(c[2]), card], mat);
+        let y = (m.positions[k][1] / height).clamp(0.0, 1.0);
+        let w = if leaf { 0.15 + 0.85 * y.powf(1.5) } else { 0.6 * y * y };
+        b.v[id as usize].pad = w.to_bits();
+    }
+    let cut = bark_to * height;
+    for t in m.indices.chunks_exact(3) {
+        let leaf = t.iter().any(|&v| m.part.get(v as usize).copied().unwrap_or(0) != 0);
+        if !leaf && t.iter().any(|&v| m.positions[v as usize][1] > cut) {
+            continue;
+        }
+        b.tri(leaf, base + t[0], base + t[1], base + t[2]);
+    }
+}
+
 /// A crown core's material flag (props_draw.wgsl `PR_CROWN`: the leaves drawn on the hull).
 pub const P_CROWN: u32 = 1 << 26;
 
@@ -2956,6 +2990,41 @@ fn signal_head_stand_in(out: &mut Out, pm: &PMats, cx: &StandInCtx) {
 #[cfg(test)]
 mod stand_in_tests {
     use super::*;
+
+    /// (the vegetation programme's channel contract) `arbor_mesh` uploads an arbor form as
+    /// `tree_mesh_bark` does, byte for byte, but for each leaf vertex's colour alpha, its card id
+    /// (wood keeps 255), and the normal's w, the crown bake's sky visibility (0 on the base); a
+    /// card's layer slot 0 takes the first leaf material.
+    #[test]
+    fn an_arbor_form_uploads_as_before_but_for_its_card_ids() {
+        let lib = eo_props::arbor::cook_all_with(None, 8).unwrap();
+        let (m_bark, m_leaf) = (7u32, 11u32);
+        let mut leaf_vertices = 0usize;
+        for f in lib.forms.iter().flatten() {
+            let (mut a, mut b) = (Builder::default(), Builder::default());
+            tree_mesh_bark(&mut a, &f.mesh, m_bark, m_leaf, f32::INFINITY);
+            arbor_mesh(&mut b, f, m_bark, &[m_leaf], f32::INFINITY);
+            assert_eq!((a.v.len(), &a.opaque, &a.cut), (b.v.len(), &b.opaque, &b.cut));
+            for (k, (x, y)) in a.v.iter().zip(&b.v).enumerate() {
+                let leaf = f.mesh.part[k] != 0;
+                let mut y2 = *y;
+                if leaf {
+                    assert_eq!(y.color[3], f.side.card_id[k]);
+                    assert!(y.color[3] < 255);
+                    leaf_vertices += 1;
+                    y2.color[3] = 255;
+                }
+                assert_eq!(y.normal[3], 0, "no crown bake on the base");
+                assert_eq!(bytemuck::bytes_of(x), bytemuck::bytes_of(&y2), "{:?} v{} {:?} vertex {k}", f.taxon, f.variant, f.level);
+            }
+        }
+        assert!(leaf_vertices > 100_000, "{leaf_vertices} leaf vertices");
+        // a vertex with alpha 255 and w 0 is `vert`'s
+        let (mut a, mut b) = (Builder::default(), Builder::default());
+        a.vert([1.0, 2.0, 3.0], [0.0, 1.0, 0.0], [0.25, 0.5], [10, 20, 30], 4);
+        b.vert_rgba([1.0, 2.0, 3.0], [0.0, 1.0, 0.0], 0, [0.25, 0.5], [10, 20, 30, 255], 4);
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&a.v), bytemuck::cast_slice::<_, u8>(&b.v));
+    }
 
     #[test]
     fn the_shaders_model_ids_are_the_enums() {

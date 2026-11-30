@@ -119,8 +119,9 @@ fn prop_vs(
     out.normal = nw;
     out.uv = uv;
     out.color = srgb_decode(color.rgb);
-    if (SF_LUMINAIRES && color.a < 0.9) {
+    if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {
         // (`--luminaires`) a district light's lit glass: its radiance (`pr_lamp_glass`) in the colour
+        // (a leaf's alpha is its card id, not glass: eo-render props_lib2.rs `arbor_mesh`)
         out.color = pr_lamp_glass(color, inst, pos, normalize(look.cam_pos.xyz - world));
     }
 // sl:on+

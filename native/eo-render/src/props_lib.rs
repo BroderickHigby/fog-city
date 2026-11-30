@@ -173,6 +173,15 @@ impl Builder {
         self.v.push(PropVertex { pos: p, normal: pack_n(n), uv: uv16(uv[0], uv[1]), color: [c[0], c[1], c[2], 255], material: m, pad: 0 });
         self.v.len() as u32 - 1
     }
+    /// A vertex with its colour's alpha and its normal's w (snorm8) given: the vegetation's
+    /// channels (spec 5.5: an arbor leaf's card id in the alpha, 255 for none; its crown bake's
+    /// sky visibility in the normal's w, 0 for none). `vert` is this with alpha 255 and w 0.
+    pub(crate) fn vert_rgba(&mut self, p: [f32; 3], n: [f32; 3], n_w: i8, uv: [f32; 2], c: [u8; 4], m: u32) -> u32 {
+        let mut normal = pack_n(n);
+        normal[3] = n_w;
+        self.v.push(PropVertex { pos: p, normal, uv: uv16(uv[0], uv[1]), color: c, material: m, pad: 0 });
+        self.v.len() as u32 - 1
+    }
     pub(crate) fn tri(&mut self, cut: bool, a: u32, b: u32, c: u32) {
         let l = if cut { &mut self.cut } else { &mut self.opaque };
         l.extend_from_slice(&[a, b, c]);
@@ -700,6 +709,10 @@ impl PropLibrary {
                 h.update(bytemuck::cast_slice(&f.mesh.colors));
                 h.update(bytemuck::cast_slice(&f.mesh.uvs));
                 h.update(bytemuck::cast_slice(&f.mesh.indices));
+                // the side channels the upload writes (card ids, sky visibility, card layers)
+                h.update(&f.side.card_id);
+                h.update(&f.side.vis_sky);
+                h.update(&f.side.layer);
             }
             if x.leaf_pbr {
                 h.update(b"leaf-pbr");
