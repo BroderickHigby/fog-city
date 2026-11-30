@@ -121,6 +121,13 @@ impl Dem1m {
         Window::sample(lon0, lat0, lon1, lat1, step_m, &|lon, lat| self.height(lon, lat))
     }
 
+    /// Forget the chunks decoded so far (both tiles); later reads decode them again.
+    pub fn forget_tiles(&self) {
+        for t in &self.tiles {
+            t.forget_chunks();
+        }
+    }
+
     /// The tiles' common box in UTM metres (x min, y min, x max, y max).
     pub fn bounds_utm(&self) -> [f64; 4] {
         self.tiles[0].bounds()

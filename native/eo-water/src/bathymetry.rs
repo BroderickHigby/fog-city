@@ -826,18 +826,6 @@ mod tests {
             println!("{name}: {:?}", at(lat, lon));
         }
         assert!(at(37.8160, -122.4780)[0] > 50.0);
-        // (diagnostics) EO_BATHY_DUMP=<dir>: the model's depth, time, K_r and land distance as raw f32
-        if let Ok(dir) = std::env::var("EO_BATHY_DUMP") {
-            let m = cook_model(&_root).unwrap();
-            let dir = std::path::Path::new(&dir);
-            std::fs::create_dir_all(dir).unwrap();
-            let raw = |v: Vec<f32>| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-            std::fs::write(dir.join("depth.f32"), raw(m.depth.clone())).unwrap();
-            std::fs::write(dir.join("time.f32"), raw(m.time.iter().map(|&t| if t.is_finite() { t as f32 } else { -1.0 }).collect())).unwrap();
-            std::fs::write(dir.join("kr.f32"), raw(m.kr.clone())).unwrap();
-            std::fs::write(dir.join("land.f32"), raw(m.land_dist.clone())).unwrap();
-            std::fs::write(dir.join("dims.txt"), format!("{} {} {:?} {}", m.nx, m.nz, m.origin, m.cell_m)).unwrap();
-        }
         println!("total {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     }
 }

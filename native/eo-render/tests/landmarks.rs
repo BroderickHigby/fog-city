@@ -133,7 +133,7 @@ fn the_wgsl_constants_are_the_js_rules() {
 /// tops, the deck luminaires as the street lamps' pools, the necklace.
 #[test]
 fn landmark_lights_join_the_sky_gather() {
-    let l = eo_landmarks::LandmarkLight { pos: [10.0, 70.0, -5.0], base: [10.0, 60.0, -5.0], colour_linear: [1.0, 0.8, 0.6], intensity: 150.0, range_m: 40.0, decay: 2.0, angle: 0.9, penumbra: 0.5, source_lift_m: 2.0 };
+    let l = eo_landmarks::LandmarkLight { meshed_lens: false, covered_road: false, pos: [10.0, 70.0, -5.0], base: [10.0, 60.0, -5.0], colour_linear: [1.0, 0.8, 0.6], intensity: 150.0, range_m: 40.0, decay: 2.0, angle: 0.9, penumbra: 0.5, source_lift_m: 2.0 };
     let s = eo_render::landmarks::sky_lamps(&[l])[0];
     assert_eq!(s.pos, [10.0, 72.0, -5.0]);
     assert!((s.candela - 150.0 / eo_sky::night::lamp_units_per_lux()).abs() < 1e-9);

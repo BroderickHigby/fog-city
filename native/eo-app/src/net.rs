@@ -226,6 +226,7 @@ fn base_args() -> Args {
         player_contact: false, // below, from `Presence`
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
+        play_globals: None,
     }
 }
 
@@ -290,16 +291,12 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--pair-before" => o.pair_before = Some(val()?.into()),
             "--width" => a.width = val()?.parse()?,
             "--height" => a.height = val()?.parse()?,
-            "--water-optics" => a.look.water_optics = true,
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
-            "--no-water-optics" => a.look.water_optics = false,
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
             "--no-weather-fx" => a.look.sky.weather_fx = false,
-            "--dive-exposure" => a.look.dive_exposure = true,
-            "--no-dive-exposure" => a.look.dive_exposure = false,
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
@@ -308,10 +305,23 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-kit" => a.kit = false,
             "--no-models" => a.models = false,
             "--no-props" => a.props = false,
+            "--signals" | "--no-signals" => {
+                let on = s == "--signals";
+                a.props2.set_signals(on);
+                a.look.sky.signal_spill = on;
+            }
+            "--street-trees" | "--no-street-trees" => {
+                a.props2.parse_flag(s);
+            }
             // the furniture walk's poster hoardings (eo-props `furniture::set_poster_hoardings`).
             "--poster-hoardings" | "--no-poster-hoardings" => {
                 a.props2.parse_flag(s);
             }
+            // the street trees' species table and size corrections (render-only: the server needs none).
+            "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
+                a.props2.parse_flag(s);
+            }
+            "--landmark-access" => a.landmark_access = true,
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
@@ -328,12 +338,14 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-external" => {} // main's `external_flag`
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking"
+            | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
     tier.apply(&mut a);
+    crate::apply_cove_look(&mut a, raw);
     // The contact patches' shading compiled in only when they are drawn (`ShaderFeatures::player_contact`).
     a.player_contact = o.presence.bodies && o.presence.contact;
     if o.connect.is_empty() {
@@ -1868,7 +1880,7 @@ mod window {
             }
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
-            let (renderer, base) = make_renderer(&ctx, &self.world, &self.args, format, false)?;
+            let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let eye = Vec3::new(self.spawn[0] as f32, 0.0, self.spawn[1] as f32);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, eye, self.process_start);
@@ -2650,5 +2662,18 @@ mod tests {
         assert!(!parsed(&[]));
         assert!(parsed(&["--poster-hoardings"]));
         assert!(!parsed(&["--poster-hoardings", "--no-poster-hoardings"]));
+    }
+
+    /// Online launches take the street trees' species table and size corrections.
+    #[test]
+    fn species_table_switches_online() {
+        let args = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            let p = parse(&raw).expect("the online arguments parse").0.props2;
+            (p.species_table, p.allometry_fix, p.young_trees)
+        };
+        assert_eq!(args(&[]), (false, false, false));
+        assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
+        assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
     }
 }

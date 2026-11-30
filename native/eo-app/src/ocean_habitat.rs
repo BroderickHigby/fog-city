@@ -16,9 +16,7 @@ pub fn dive_lens(world: &crate::World, cam: &mut eo_render::camera::Camera) {
 }
 
 pub fn sampler(world: &crate::World, cinematic: bool) -> Result<Sampler> {
-    let grid =
-        crate::props::vegetation::TerrainGrid::from_scene(&world.scene, &world.elevation.meta)
-            .context("missing rendered ocean ground")?;
+    let grid = world.terrain_grid.clone().context("missing rendered ocean ground")?;
     let water = world
         .water
         .clone()

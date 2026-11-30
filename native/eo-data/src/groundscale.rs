@@ -75,6 +75,11 @@ pub fn source() -> &'static str {
     SCALE.get().map(|x| x.1).unwrap_or("")
 }
 
+/// Set an explicit ground-plan scale before anything reads it (e.g. from `--ground-scale`).
+pub fn set_scale(s: f64) {
+    let _ = SCALE.set((s, "--ground-scale"));
+}
+
 /// Pin the scale before anything reads it. The JS-oracle tests pin 1.0 (the
 /// JS game is 1:1); panics when the process already uses another value.
 pub fn pin(s: f64) {
@@ -139,26 +144,26 @@ pub const HEIGHT_VERSION: &str = "ground-heights-1";
 
 static HEIGHT: OnceLock<(f64, &'static str)> = OnceLock::new();
 
-/// Resolve the height scale once for the process: a pinned value, else
-/// `EO_HEIGHT_SCALE` (`--height-scale h`), else the plan scale when the
-/// approved `ground-plan-terrain-heights` deviation says heights follow the
-/// plan (so `--ground-scale 1.0` is the surveyed world, heights 1.0, and the
-/// default 1.25 plan has heights 1.25: every grade the surveyed one).
+/// Resolve the height scale once for the process: a pinned/set value
+/// (`--height-scale h`), else the plan scale when the approved
+/// `ground-plan-terrain-heights` deviation says heights follow the plan (so
+/// `--ground-scale 1.0` is the surveyed world, heights 1.0, and the default
+/// 1.25 plan has heights 1.25: every grade the surveyed one).
 pub fn resolve_height() -> Result<f64> {
     if let Some((h, _)) = HEIGHT.get() {
         return Ok(*h);
     }
-    let (h, from) = match std::env::var("EO_HEIGHT_SCALE") {
-        Ok(v) if !v.trim().is_empty() => (parse_scale(&v).context("EO_HEIGHT_SCALE")?, "EO_HEIGHT_SCALE / --height-scale"),
-        _ => {
-            if crate::standards::terrain_heights_follow_plan().context("the terrain-heights deviation (CALIFORNIA_STREET_DEVIATIONS ground-plan-terrain-heights)")? {
-                (resolve()?, "the ground plan (approved terrain-heights deviation)")
-            } else {
-                (1.0, "surveyed")
-            }
-        }
+    let (h, from) = if crate::standards::terrain_heights_follow_plan().context("the terrain-heights deviation (CALIFORNIA_STREET_DEVIATIONS ground-plan-terrain-heights)")? {
+        (resolve()?, "the ground plan (approved terrain-heights deviation)")
+    } else {
+        (1.0, "surveyed")
     };
     Ok(HEIGHT.get_or_init(|| (h, from)).0)
+}
+
+/// Set an explicit height scale before anything reads it (e.g. from `--height-scale`).
+pub fn set_height_scale(h: f64) {
+    let _ = HEIGHT.set((h, "--height-scale"));
 }
 
 /// The ground-height scale `h` about mean sea level (the plan scale by default).
@@ -193,46 +198,59 @@ pub fn lift_by(y: f64, h: f64) -> f64 {
     if h == 1.0 || d <= 0.0 { y } else { crate::SEA_LEVEL_Y + d * h }
 }
 
-/// Evidence switch, on by default: `EO_GS_PULL=0` leaves the neighbours of
-/// the hand-built buildings plainly scaled (the strip beside each stays
-/// open), for the before/after pictures of the fix; never for play.
+static PULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the neighbours of hand-built buildings are pulled onto the scaled plan.
 pub fn pull_enabled() -> bool {
-    static S: OnceLock<bool> = OnceLock::new();
-    *S.get_or_init(|| std::env::var("EO_GS_PULL").map_or(true, |v| v.trim() != "0"))
+    PULL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn env_f64(name: &str, lo: f64, hi: f64) -> f64 {
-    match std::env::var(name).ok().and_then(|v| v.trim().parse::<f64>().ok()) {
-        Some(v) if v.is_finite() && (lo..=hi).contains(&v) => v,
-        Some(v) => {
-            eprintln!("groundscale: {name}={v} outside {lo}..{hi}; ignored (1.0)");
-            1.0
-        }
-        None => 1.0,
+pub fn set_pull_enabled(on: bool) {
+    PULL.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+static PEOPLE_SCALE: OnceLock<f64> = OnceLock::new();
+static VEHICLE_SCALE: OnceLock<f64> = OnceLock::new();
+
+fn clamp_visual_scale(name: &str, v: f64, lo: f64, hi: f64) -> f64 {
+    if v.is_finite() && (lo..=hi).contains(&v) {
+        v
+    } else {
+        eprintln!("groundscale: {name}={v} outside {lo}..{hi}; ignored (1.0)");
+        1.0
     }
 }
 
-/// Drawn people scale (visual only; 1.0 unless `EO_PEOPLE_SCALE` is set).
-pub fn people() -> f64 {
-    static S: OnceLock<f64> = OnceLock::new();
-    *S.get_or_init(|| env_f64("EO_PEOPLE_SCALE", 0.2, 3.0))
+/// Set the drawn people scale (visual only, clamped to 0.2..=3.0).
+pub fn set_people_scale(v: f64) {
+    let _ = PEOPLE_SCALE.set(clamp_visual_scale("people-scale", v, 0.2, 3.0));
 }
 
-/// Drawn vehicle scale (visual only; 1.0 unless `EO_VEHICLE_SCALE` is set).
+/// Drawn people scale (visual only; 1.0 unless `--people-scale` is set).
+pub fn people() -> f64 {
+    *PEOPLE_SCALE.get_or_init(|| 1.0)
+}
+
+/// Set the drawn vehicle scale (visual only, clamped to 0.2..=3.0).
+pub fn set_vehicle_scale(v: f64) {
+    let _ = VEHICLE_SCALE.set(clamp_visual_scale("vehicle-scale", v, 0.2, 3.0));
+}
+
+/// Drawn vehicle scale (visual only; 1.0 unless `--vehicle-scale` is set).
 pub fn vehicles() -> f64 {
-    static S: OnceLock<f64> = OnceLock::new();
-    *S.get_or_init(|| env_f64("EO_VEHICLE_SCALE", 0.2, 3.0))
+    *VEHICLE_SCALE.get_or_init(|| 1.0)
 }
 
 static LOW_CAMERA: OnceLock<bool> = OnceLock::new();
 
-/// The lower third-person camera: the default; `EO_LOW_CAMERA=0`
-/// (`--default-camera`) gives the camera as it was.
+/// Set the third-person camera choice (`--low-camera` / `--default-camera`).
+pub fn set_low_camera(on: bool) {
+    let _ = LOW_CAMERA.set(on);
+}
+
+/// The lower third-person camera: the default; `--default-camera` restores the original height.
 pub fn low_camera() -> bool {
-    *LOW_CAMERA.get_or_init(|| match std::env::var("EO_LOW_CAMERA") {
-        Ok(v) => !(v.trim().is_empty() || v.trim() == "0" || v.trim().eq_ignore_ascii_case("false")),
-        Err(_) => true,
-    })
+    *LOW_CAMERA.get_or_init(|| true)
 }
 
 /// Pin the camera choice before anything reads it (the JS-oracle tests pin

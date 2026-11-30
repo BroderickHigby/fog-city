@@ -14,10 +14,10 @@ use std::collections::{BTreeMap, HashMap};
 
 fn main() {
     let t0 = std::time::Instant::now();
-    let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
-    eo_props::furniture::set_tree_keep(on("EO_TREE_KEEP"));
-    eo_props::furniture::set_tree_sizes(on("EO_TREE_SIZES"));
-    eo_props::furniture::set_tree_species(on("EO_TREE_SPECIES"));
+    let has = |k: &str| std::env::args().any(|a| a == k);
+    eo_props::furniture::set_tree_keep(has("--tree-keep"));
+    eo_props::furniture::set_tree_sizes(has("--tree-sizes"));
+    eo_props::furniture::set_tree_species(has("--tree-species"));
     let paths = eo_data::DataPaths::discover().unwrap();
     let w = std::sync::Arc::new(eo_props::load_world(&paths).unwrap());
     let f = w.furniture().clone();
@@ -43,11 +43,6 @@ fn main() {
             (0.5 * ((hi[0] - lo[0]) + (hi[1] - lo[1])), top)
         })
         .collect();
-    if std::env::var("EO_TREE_EXTENTS").is_ok() {
-        for (v, id) in species_ids.iter().enumerate() {
-            println!("form {id:<20} leaves {:.1} m across, {:.1} m tall at scale 1", extents[v].0, extents[v].1);
-        }
-    }
     // a placed tree's drawn crown and height (m): its street form's mesh extents times its scales.
     let drawn = |v: u32, sc: [f32; 2]| -> (String, f64, f64) {
         let id = species_ids.get(v as usize).cloned().unwrap_or_default();
@@ -100,46 +95,12 @@ fn main() {
             Some((_, why, _)) => format!("owned, refused: {why}"),
             None => match f.tree_owner(&w, id) {
                 // owned by a ribbon whose walk never offered it (a side with no band, a short ribbon).
-                Some(ei) => {
-                    if std::env::var("EO_TREE_DEBUG").is_ok() && by.get("owned, not offered").copied().unwrap_or(0) < 8 {
-                        let r = eo_props::trees::record(&w, id);
-                        let e = &w.street.plan.entries[ei as usize];
-                        eprintln!(
-                            "not offered: id {id} owner {ei} {} half {:.1} walks {:?} trims {:.2} {:.2} len {:.1} proj {:?} take {:?}",
-                            w.segment_of(e).street_name,
-                            e.half,
-                            e.walks,
-                            e.trim_start,
-                            e.trim_end,
-                            e.length,
-                            eo_props::project(e, r.x, r.z),
-                            f.tree_take_why(&w, ei as usize, id)
-                        );
-                    }
-                    "owned, not offered".to_string()
-                }
+                Some(_ei) => "owned, not offered".to_string(),
                 None => format!("unowned: {}", f.tree_unowned_reason(&w, id).0),
             },
         };
         *by.entry(r.clone()).or_default() += 1;
         reason_of.insert(id, r);
-    }
-    // (`EO_TREE_ALL=path`) every list tree: its fate, list point and placed foot (game metres).
-    if let Ok(path) = std::env::var("EO_TREE_ALL") {
-        let mut csv = String::from("id,list_x,list_z,placed_x,placed_z,fate\n");
-        for id in 0..n as u32 {
-            let r = eo_props::trees::record(&w, id);
-            let at = fate.get(&id).filter(|f| f.1 == "placed").map(|f| f.2);
-            csv.push_str(&format!(
-                "{id},{:.2},{:.2},{},{},{}\n",
-                r.x,
-                r.z,
-                at.map(|a| format!("{:.2}", a[0])).unwrap_or_default(),
-                at.map(|a| format!("{:.2}", a[1])).unwrap_or_default(),
-                reason_of[&id]
-            ));
-        }
-        std::fs::write(&path, csv).expect("EO_TREE_ALL");
     }
     println!("{n} list trees; placed {placed} ({:.1}%), not placed {} ({:.1}%)", placed as f64 * 100.0 / n as f64, n - placed, (n - placed) as f64 * 100.0 / n as f64);
     for (k, v) in &by {
@@ -162,29 +123,6 @@ fn main() {
             rows.push((s, nn, id, r));
         }
         rows.sort_by(|a, b| a.1.signum().total_cmp(&b.1.signum()).then(a.0.total_cmp(&b.0)));
-        // (`EO_TREE_CSV=path`) the block's list trees for the capture overlays: game x, z of
-        // the list point and of the placed foot (empty when not placed), and the fate.
-        if let Ok(path) = std::env::var("EO_TREE_CSV") {
-            let mut csv = String::from("id,s,n,list_x,list_z,placed_x,placed_z,form,crown_m,model,drawn_crown_m,drawn_height_m,fate\n");
-            for (s, nn, id, r) in &rows {
-                let at = fate.get(id).filter(|f| f.1 == "placed").map(|f| f.2);
-                let d = look.get(id).map(|&(v, sc)| drawn(v, sc));
-                csv.push_str(&format!(
-                    "{id},{s:.1},{nn:.1},{:.2},{:.2},{},{},{},{},{},{},{},\"{}\"\n",
-                    r.x,
-                    r.z,
-                    at.map(|a| format!("{:.2}", a[0])).unwrap_or_default(),
-                    at.map(|a| format!("{:.2}", a[1])).unwrap_or_default(),
-                    r.form,
-                    r.crown_m.map(|c| format!("{c:.1}")).unwrap_or_default(),
-                    d.as_ref().map(|d| d.0.clone()).unwrap_or_default(),
-                    d.as_ref().map(|d| format!("{:.1}", d.1)).unwrap_or_default(),
-                    d.as_ref().map(|d| format!("{:.1}", d.2)).unwrap_or_default(),
-                    reason_of[id]
-                ));
-            }
-            std::fs::write(&path, csv).expect("EO_TREE_CSV");
-        }
         println!("block ({ax}, {az}) -> ({bx}, {bz}), {len:.1} m: {} list trees", rows.len());
         for (s, nn, id, r) in rows {
             let owner = f.tree_owner(&w, id).or_else(|| f.tree_unowned_reason(&w, id).1);
@@ -206,25 +144,6 @@ fn main() {
                     )
                 })
                 .unwrap_or_default();
-            if std::env::var("EO_TREE_WHY").is_ok_and(|v| v.split(',').any(|x| x == id.to_string())) {
-                let key = ((r.x / 32.0).floor() as i32, (r.z / 32.0).floor() as i32);
-                for &ei in eo_props::signs::entry_cells(&w).get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
-                    let e = &w.street.plan.entries[ei as usize];
-                    let (st, d, lat) = eo_props::project(e, r.x, r.z).unwrap_or((0.0, 0.0, 0.0));
-                    println!(
-                        "      ribbon {ei} {} {} half {:.1} walks [{:.1},{:.1}] span [{:.1},{:.1}] of {:.1}: s {st:.1} d {d:.1} lat {lat:.1} -> {:?}",
-                        w.segment_of(e).street_name,
-                        e.highway,
-                        e.half,
-                        e.walks[0],
-                        e.walks[1],
-                        e.trim_start + 1.2,
-                        e.length - e.trim_end - 1.2,
-                        e.length,
-                        f.tree_take_why(&w, ei as usize, id)
-                    );
-                }
-            }
             let d = look.get(&id).map(|&(v, sc)| drawn(v, sc));
             let rec = f.tree_join.as_ref().and_then(|j| j.record[id as usize].map(|k| (j, k as usize))).map(|(j, k)| {
                 let t = &j.table.trees[k];

@@ -13,6 +13,8 @@ pub(crate) struct WindowAudit {
     pub mapped_stop_lanes: usize,
     pub mapped_stop_ids: Vec<u64>,
     pub stop_sign_stops: u64,
+    pub passes_started: u64,
+    pub hazard_horns: u64,
     pub samples: usize,
     pub max_cars: usize,
     pub max_people: usize,
@@ -51,6 +53,8 @@ impl WindowAudit {
         self.biggest_surface_step_m = biggest_surface_step;
         self.red_entries = r.fleet.stats.red_entries;
         self.stop_sign_stops = r.fleet.stats.stop_sign_stops;
+        self.passes_started = r.fleet.stats.passes_started;
+        self.hazard_horns = r.fleet.stats.hazard_horns;
         self.walk_violations = r.crowd.stats.starts_outside_walk;
         self.replacements = r.stats.car_recycles;
         if sample.overlaps != 0

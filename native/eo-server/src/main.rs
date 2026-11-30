@@ -107,17 +107,15 @@ fn main() -> Result<()> {
     eo_street::options::set_bikeways(f.switch("--bikeways", "--no-bikeways", false));
     eo_street::options::set_survey_parking(f.switch("--survey-parking", "--no-survey-parking", false));
     eo_street::options::set_midblock(f.switch("--midblock-crossings", "--no-midblock-crossings", false));
-    // `--ground-scale S` before anything reads the scale (no other thread yet).
+    // `--ground-scale S` before anything reads the scale.
     if let Some(v) = f.get("--ground-scale") {
-        eo_data::groundscale::parse_scale(&v)?;
-        // SAFETY: first thing in main, before any other thread exists.
-        unsafe { std::env::set_var("EO_GROUND_SCALE", &v) };
+        let s = eo_data::groundscale::parse_scale(&v)?;
+        eo_data::groundscale::set_scale(s);
     }
     // `--height-scale H` (the ground heights; default: they follow the plan).
     if let Some(v) = f.get("--height-scale") {
-        eo_data::groundscale::parse_scale(&v)?;
-        // SAFETY: as above.
-        unsafe { std::env::set_var("EO_HEIGHT_SCALE", &v) };
+        let h = eo_data::groundscale::parse_scale(&v)?;
+        eo_data::groundscale::set_height_scale(h);
     }
     let s = eo_data::groundscale::resolve()?;
     let h = eo_data::groundscale::resolve_height()?;

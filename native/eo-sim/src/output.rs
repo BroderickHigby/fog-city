@@ -42,11 +42,19 @@ impl AgentInstance {
 
 const _: () = assert!(std::mem::size_of::<AgentInstance>() == 32);
 
-/// Vehicle kinds 0..=3 (`TRAFFIC_KIND_MIX` order).
+/// Vehicle kinds 0..=8 (`< KIND_WALKER_BASE`).
+/// 0..=3 match `TRAFFIC_KIND_MIX` order; 4..=8 are native two-wheelers & emergency units.
 pub const KIND_SEDAN: u16 = 0;
 pub const KIND_TAXI: u16 = 1;
 pub const KIND_TRUCK: u16 = 2;
 pub const KIND_BUS: u16 = 3;
+pub const KIND_BICYCLE: u16 = 4;
+pub const KIND_MOTORCYCLE: u16 = 5;
+pub const KIND_POLICE: u16 = 6;
+pub const KIND_AMBULANCE: u16 = 7;
+pub const KIND_TOW_TRUCK: u16 = 8;
+/// Number of distinct vehicle kinds (`KIND_SEDAN..=KIND_TOW_TRUCK`).
+pub const VEHICLE_KIND_COUNT: usize = 9;
 /// Walkers: `KIND_WALKER_BASE + Activity as u16` (walk, wait, talk, phone, browse, stand, carry).
 pub const KIND_WALKER_BASE: u16 = 16;
 
@@ -54,11 +62,21 @@ pub const FLAG_BRAKING: u16 = 1;
 pub const FLAG_STOPPED: u16 = 2;
 pub const FLAG_TURN_LEFT: u16 = 4;
 pub const FLAG_TURN_RIGHT: u16 = 8;
+/// Dual amber hazard flashers (both left and right blinkers flashing in unison).
+pub const FLAG_HAZARDS: u16 = FLAG_TURN_LEFT | FLAG_TURN_RIGHT;
 pub const FLAG_CROSSING: u16 = 16;
+/// Vehicle-only bit 4: white reverse lamps active while backing (disjoint from walker `FLAG_CROSSING`).
+pub const FLAG_REVERSE: u16 = 16;
 pub const FLAG_KERB_WAIT: u16 = 32;
+/// Vehicle-only bit 5: active headlamps / taillights (off when parked; disjoint from walker `FLAG_KERB_WAIT`).
+pub const FLAG_HEADLAMPS: u16 = 32;
 /// Stepped at the reduced far cadence this frame (level of detail).
 pub const FLAG_FAR: u16 = 64;
 pub const FLAG_CORNERING: u16 = 128;
+/// Vehicle-only bit 13: emergency lightbar strobe active (disjoint from walker `FLAG_PARTY_SLOT_MASK`).
+pub const FLAG_EMERGENCY_STROBE: u16 = 0x2000;
+/// Vehicle-only bit 14: parked engine-off state; headlamps/DRL off unless hazards/strobe (disjoint from walker `FLAG_PARTY`).
+pub const FLAG_PARKED: u16 = 0x4000;
 /// A vehicle warning pulse issued by the simulation.
 pub const FLAG_HORN: u16 = 0x8000;
 /// (`--people-groups`) A walker in a social group that keeps together: bit
@@ -107,6 +125,11 @@ pub struct CorridorInstance {
 
 const _: () = assert!(std::mem::size_of::<CorridorInstance>() == 36);
 
+/// Sideband per-vehicle incident visual FX bits (`AgentBuffer::vehicle_incident_fx`),
+/// keeping `AgentInstance` strictly 32 bytes and preserving `FLAG_LEVEL_MASK`/`FLAG_SURFACE_Y`.
+pub const INCIDENT_FX_SMOKE: u8 = 1 << 0;
+pub const INCIDENT_FX_DEBRIS: u8 = 1 << 1;
+
 /// One region's agents after a step.
 #[derive(Clone, Debug, Default)]
 pub struct AgentBuffer {
@@ -114,12 +137,20 @@ pub struct AgentBuffer {
     pub time: f64,
     pub step: u64,
     pub vehicles: Vec<AgentInstance>,
+    /// Optional per-vehicle incident FX sideband parallel to `vehicles` (`INCIDENT_FX_*`).
+    /// Empty whenever no living-city incidents are active (zero overhead on baseline).
+    pub vehicle_incident_fx: Vec<u8>,
     pub walkers: Vec<AgentInstance>,
 }
 
 impl AgentBuffer {
     pub fn bytes(&self) -> (&[u8], &[u8]) {
         (bytemuck::cast_slice(&self.vehicles), bytemuck::cast_slice(&self.walkers))
+    }
+
+    #[inline]
+    pub fn incident_fx_for(&self, index: usize) -> u8 {
+        self.vehicle_incident_fx.get(index).copied().unwrap_or(0)
     }
 }
 

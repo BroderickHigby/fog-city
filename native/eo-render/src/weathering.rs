@@ -176,13 +176,8 @@ pub const CRACK_FILM_COVER: f64 = 0.3;
 pub const CRACK_ALBEDO: [f64; 2] = [0.035, 0.08];
 pub const CRACK_AGED_SHARE: f64 = 0.75;
 
-/// `EO_GRIME_STREET_V1=1` (a diagnostic): the street keeps the weathering
-/// `--grime` drew before the road's cracks (`wx_cracks`) and the markings'
-/// wear (`wx_paint`'s streaks, `PAINT_*`) were redrawn: the crack network
-/// (`wx_snakes`) and the flaked paint, for matched A/B captures on one build.
-/// Read once, when the shaders are built.
 pub fn street_v1() -> bool {
-    std::env::var("EO_GRIME_STREET_V1").is_ok_and(|v| v == "1")
+    false
 }
 
 /// Extra oil darkening down the lane centres (over the decal's own) and the

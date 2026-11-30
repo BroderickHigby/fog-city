@@ -53,9 +53,26 @@ fn cn_bright(c: vec3<f32>) -> vec3<f32> {
     return b * smoothstep(th, th + skyu.bloom.y * th, dot(b, lw));
 }
 
+// The radiance probe's read-back under the cinematic look (EO_AO_DEBUG >= 10,
+// look_light.wgsl `lk_probe`): look_camera.wgsl `cam_probe_encode`'s encoding
+// (eo-look `probe::LOG2_MIN`, `probe::LOG2_SPAN` must match; cine_post.rs's
+// tests hold the two copies equal) of the raw scene texel, before the bloom,
+// exposure, white balance, camera model and grade, so a per-term colour reads
+// back in the play look too.
+fn cn_probe_encode(radiance: vec3<f32>) -> vec3<f32> {
+    return clamp((log2(max(radiance, vec3<f32>(1e-9))) + 14.0) / 18.0, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment
 fn cine_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(textureDimensions(hdr));
+    if (look.ao_params.z > 9.5) {
+        var p = cn_probe_encode(max(textureLoad(hdr, vec2<i32>(pos.xy), 0).rgb, vec3<f32>(0.0)));
+        if (look.post2.z > 0.5) {
+            p = from_srgb(p);
+        }
+        return vec4<f32>(p, 1.0);
+    }
     // (`--cine-camera`) the camera model (look_cine_camera.wgsl; compiled out without it).
     if (SF_CAMERA && cine.cam0.w > 0.5) {
         return cine_camera(pos.xy, dims);

@@ -68,6 +68,8 @@ pub struct MeshArrays {
     pub marking_quads: Vec<u32>,
     /// First vertex of each traffic-bearing road panel, excluding the slab underside.
     pub pavement_quads: Vec<u32>,
+    /// First vertex of each emitting diffuser on a covered road fixture.
+    pub lens_quads: Vec<u32>,
     pub axes: Vec<f64>,
     pub dirs: Vec<f64>,
     pub radii: Vec<f64>,
@@ -86,6 +88,8 @@ pub struct Frozen {
     pub marking_quads: Vec<u32>,
     /// First vertex of each traffic-bearing road panel, excluding the slab underside.
     pub pavement_quads: Vec<u32>,
+    /// First vertex of each emitting diffuser on a covered road fixture.
+    pub lens_quads: Vec<u32>,
     /// Wire records only: a point on the member's axis, its direction, its true radius.
     pub axes: Option<Vec<f32>>,
     pub dirs: Option<Vec<f32>>,
@@ -128,6 +132,7 @@ impl MeshArrays {
             indices: Vec::new(),
             marking_quads: Vec::new(),
             pavement_quads: Vec::new(),
+            lens_quads: Vec::new(),
             axes: Vec::new(),
             dirs: Vec::new(),
             radii: Vec::new(),
@@ -422,6 +427,7 @@ impl MeshArrays {
             indices: self.indices.clone(),
             marking_quads: self.marking_quads.clone(),
             pavement_quads: self.pavement_quads.clone(),
+            lens_quads: self.lens_quads.clone(),
             axes: self.wire.then(|| f(&self.axes)),
             dirs: self.wire.then(|| f(&self.dirs)),
             radii: self.wire.then(|| f(&self.radii)),

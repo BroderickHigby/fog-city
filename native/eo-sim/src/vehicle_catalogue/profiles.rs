@@ -205,6 +205,10 @@ impl ScaleReport {
             .filter_map(|v| Some((v.model.as_str(), v.physical_chassis?)))
     }
 
+    pub(crate) fn chassis_bounds(&self) -> impl Iterator<Item = Bounds> + '_ {
+        self.vehicles.values().filter_map(|vehicle| vehicle.chassis_contact)
+    }
+
     pub fn driving_dimensions(&self, seed: u32, id: u32, kind: u8) -> Option<(f64, f64)> {
         self.vehicle(seed, id, kind)?.driving_dimensions()
     }

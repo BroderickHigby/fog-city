@@ -222,17 +222,6 @@ fn a_box_casts_a_sun_shadow() {
         let px = hdr[(y.min(H - 1) * W + x.min(W - 1)) as usize];
         0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]
     };
-    if std::env::var("EO_LOOK_DEBUG").is_ok() {
-        for y in (0..H).step_by(6) {
-            let row: String = (0..W).step_by(4).map(|x| {
-                let p = hdr[(y * W + x) as usize];
-                let l = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-                b" .:-=+*#%@"[((l * 4.0) as usize).min(9)] as char
-            }).collect();
-            eprintln!("{row}");
-        }
-        eprintln!("away {away:?}");
-    }
     let shadowed = sample(away * 8.0);
     // 8 m out is past the box as the camera sees it (2.5-6 m is hidden behind it).
     let lit = sample(-away * 8.0);

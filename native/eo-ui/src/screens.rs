@@ -1,12 +1,14 @@
-//! Screen layouts, ported rule by rule from the JS stylesheets at the
-//! viewport's CSS-pixel size. Each section names the selectors it follows.
+//! All five interface screens (Title, Loading, Settings, Pause & Map, HUD)
+//! designed 1:1 to the Bay-Slate Nocturne visual specification and references.
 
 use crate::draw::{Dir, ImageId, Painter, Rect};
+use crate::icons;
 use crate::map::{MapView, StreetIndex};
-use crate::settings::{self, Settings};
+use crate::settings::{self, PlayerSettingsTab, Settings, StartupSnapshot};
 use crate::text::{Stack, TextStyle};
-use crate::theme::{self, Bezier, Color, Len, Viewport, hud, pause, perf, rgba, title};
+use crate::theme::{self, Bezier, Color, Len, Viewport, ds, hud, pause, rgba, title};
 use crate::{Action, Hit, HudMemory, HudMode, HudState, Loading, NameTag, PauseTab, Screen, TitleView, WeaponKind};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt::Write as _;
 
 pub(crate) struct MapRefs<'a> {
@@ -14,36 +16,41 @@ pub(crate) struct MapRefs<'a> {
     pub pause_image: ImageId,
     pub title_image: ImageId,
     pub streets: &'a StreetIndex,
+    pub geo: eo_data::geo::GeoFrame,
     pub pause_view: Option<MapView>,
     pub bounds: [f32; 4],
 }
 
 pub(crate) struct Ctx<'a> {
     pub vp: Viewport,
-    /// Seconds since the screen opened.
     pub t: f32,
     pub now: f64,
     pub screen: Screen,
     pub title_view: TitleView,
     pub pause_tab: PauseTab,
+    pub player_tab: PlayerSettingsTab,
+    pub live_scene_bg: bool,
+    pub scene_preview: bool,
+    pub preview_image: ImageId,
+    pub play_defaults: bool,
+    pub startup: Option<&'a StartupSnapshot>,
     pub settings: &'a Settings,
     pub loading: &'a Loading,
     pub hud: &'a HudState,
     pub mem: &'a mut HudMemory,
     pub hits: &'a mut Vec<Hit>,
     pub focus: Option<usize>,
-    pub hover_t: &'a [f32; crate::HOVER_SLOTS],
+    pub hover: Option<usize>,
+    pub hover_t: &'a [f32],
     pub scroll: f32,
+    pub scroll_max: f32,
     pub ready: bool,
     pub reduced_motion: bool,
     pub map: Option<MapRefs<'a>>,
     pub pause_view: Option<(f32, f32, f32)>,
-    /// Set while anything on screen is still moving.
     pub animating: bool,
-    /// Where the pause map's image goes (read back by the Ui).
     pub pause_pane: Rect,
     pub fmt: &'a mut String,
-    /// The other players' name tags, and whether the HUD's plates are drawn.
     pub tags: &'a [NameTag],
     pub avoid: &'a [[f32; 4]],
     pub chrome: bool,
@@ -51,40 +58,57 @@ pub(crate) struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn len(&self, l: Len) -> f32 {
-        l.px(self.vp, theme::REM_PX)
+        l.px(self.vp, 16.0)
     }
-    /// Record a hit region; returns the focus index of a focusable one.
-    fn hit(&mut self, rect: Rect, action: Action, focusable: bool) -> Option<usize> {
-        let idx = if focusable { Some(self.hits.iter().filter(|h| h.focusable).count()) } else { None };
-        self.hits.push(Hit { rect, action, focusable });
-        idx
-    }
-    /// Eased hover/focus amount of a focusable item.
-    fn hover(&self, idx: Option<usize>) -> f32 {
-        idx.and_then(|i| self.hover_t.get(i).copied()).map(|v| title::MENU_EASE.at(v)).unwrap_or(0.0)
-    }
-    fn focused(&self, idx: Option<usize>) -> bool {
-        idx.is_some() && idx == self.focus
-    }
-    /// Progress of a CSS animation with a delay (0..1), eased; flags motion.
-    fn anim(&mut self, delay_ms: f32, dur_ms: f32, ease: Bezier) -> f32 {
-        if self.reduced_motion {
+
+    fn anim(&mut self, delay_ms: f32, dur_ms: f32, curve: Bezier) -> f32 {
+        if self.reduced_motion || dur_ms <= 0.0 {
             return 1.0;
         }
-        let x = (self.t * 1000.0 - delay_ms) / dur_ms;
-        if x < 1.0 {
+        let u = (self.t * 1000.0 - delay_ms) / dur_ms;
+        if u < 1.0 {
             self.animating = true;
         }
-        ease.at(x.clamp(0.0, 1.0))
+        curve.at(u.clamp(0.0, 1.0))
+    }
+
+    fn hit(&mut self, rect: Rect, action: Action, focusable: bool) -> usize {
+        let i = self.hits.iter().filter(|h| h.focusable).count();
+        self.hits.push(Hit { rect, action, focusable });
+        i
+    }
+
+    fn hover(&self, focus_index: usize) -> f32 {
+        self.hover_t.get(focus_index).copied().unwrap_or(0.0)
+    }
+
+    fn focused(&self, focus_index: usize) -> bool {
+        self.focus == Some(focus_index)
     }
 }
 
-/// The radar plate's CSS size (`--hud-map-w`, `--hud-map-h`).
+/// HUD minimap plate size (matches `ref_hud_driving_v2`: sleek 16:10 rounded frame).
 pub(crate) fn hud_map_size(vp: Viewport) -> (f32, f32) {
-    let w = hud::MAP_W.px(vp, theme::REM_PX);
-    (w, w * hud::MAP_H_RATIO)
+    let w = Len::Clamp(theme::px(196.0), theme::vw(15.2), theme::px(292.0)).px(vp, 16.0).round();
+    let h = (w * 0.61).round();
+    (w, h)
 }
 
+/// Balanced San Francisco peninsula overview framing for Pause Map (`ref_pause_map` 1:1)
+/// so Presidio, Golden Gate Park, SoMa, Financial District & bridges sit framed cleanly at 1080p & 720p.
+pub(crate) fn pause_default_view(player: [f32; 2], vp: Viewport, geo: Option<eo_data::geo::GeoFrame>) -> (f32, f32, f32) {
+    let s = pause::OPEN_SCALE * (vp.w / 1920.0).clamp(0.55, 1.35);
+    if let Some(g) = geo {
+        let [ox, oz] = g.plan_xz(37.7768, -122.4395);
+        let cx = ox as f32 * 0.78 + player[0] * 0.22;
+        let cz = oz as f32 * 0.78 + player[1] * 0.22;
+        (cx, cz, s)
+    } else {
+        (player[0], player[1], s)
+    }
+}
+
+/// Build the current screen into `p`.
 pub(crate) fn build(p: &mut Painter, c: &mut Ctx) {
     match c.screen {
         Screen::Title | Screen::Loading => title_screen(p, c),
@@ -98,15 +122,15 @@ pub(crate) fn build(p: &mut Painter, c: &mut Ctx) {
     }
 }
 
-/// A name tag's plate: the HUD's surface ink at 70 % (legible over a bright
-/// sky or a white facade), a 1 px light hairline round it, the name in the
-/// HUD's ink and the second line a little dimmer.
-const TAG_PLATE: Color = rgba(6, 10, 16, 0.70);
-const TAG_EDGE: Color = rgba(237, 245, 251, 0.34);
-const TAG_LEADER: Color = rgba(237, 245, 251, 0.78);
-const TAG_DETAIL: Color = rgba(237, 245, 251, 0.86);
+// ---------------------------------------------------------------------------
+// Online Player Name Tags (unchanged geometry/layout contract)
+// ---------------------------------------------------------------------------
 
-/// One tag's plate as laid out.
+const TAG_PLATE: Color = rgba(10, 14, 21, 0.72);
+const TAG_EDGE: Color = rgba(214, 228, 245, 0.16);
+const TAG_DETAIL: Color = rgba(186, 198, 214, 0.88);
+const TAG_LEADER: Color = rgba(244, 242, 237, 0.34);
+
 struct TagBox {
     rect: Rect,
     name_size: f32,
@@ -114,29 +138,22 @@ struct TagBox {
 }
 
 fn radius_of(b: &TagBox) -> f32 {
-    (b.name_size * 0.62).min(b.rect.h * 0.5)
+    (b.name_size * 0.32).clamp(3.0, 6.0)
 }
 
 fn tag_box(p: &mut Painter, t: &NameTag) -> TagBox {
     let fs = t.size.clamp(7.0, 40.0);
-    let ds = t.detail_size.clamp(7.0, 40.0);
+    let ds_sz = t.detail_size.clamp(7.0, 40.0);
     let ts = st(Stack::HudSans, 600, fs).tracking(0.02);
     let mut w = p.text_width(&t.name, ts);
     if let Some(d) = &t.detail {
-        w = w.max(p.text_width(d, st(Stack::HudSans, 500, ds).tracking(0.03)));
+        w = w.max(p.text_width(d, st(Stack::HudSans, 500, ds_sz).tracking(0.03)));
     }
     let (padx, pady) = (fs * 0.6, fs * 0.28);
-    let h = fs * 1.2 + if t.detail.is_some() { ds * 1.18 } else { 0.0 } + 2.0 * pady;
-    TagBox { rect: Rect::new(t.x - w * 0.5 - padx, 0.0, w + 2.0 * padx, h), name_size: fs, detail_size: ds }
+    let h = fs * 1.2 + if t.detail.is_some() { ds_sz * 1.18 } else { 0.0 } + 2.0 * pady;
+    TagBox { rect: Rect::new(t.x - w * 0.5 - padx, 0.0, w + 2.0 * padx, h), name_size: fs, detail_size: ds_sz }
 }
 
-/// Name tags over the other players. Laid out nearest first: each plate
-/// sits over its head point with a small pointer down to it; one that would
-/// cover a plate already placed or someone else's face (`Ctx::avoid`) tries
-/// the places beside and above (up to three plates up), nearest first, and
-/// draws a 1 px leader line down to its head; with no place clear of the
-/// faces it takes one clear of the other plates; with none of those either
-/// it is left out. Drawn farthest first, so the nearest is on top.
 fn name_tags(p: &mut Painter, c: &mut Ctx) {
     let mut order: Vec<usize> = (0..c.tags.len()).filter(|&i| c.tags[i].alpha > 0.01 && c.tags[i].x.is_finite() && c.tags[i].y.is_finite()).collect();
     order.sort_by(|&a, &b| c.tags[a].depth.total_cmp(&c.tags[b].depth));
@@ -172,7 +189,6 @@ fn name_tags(p: &mut Painter, c: &mut Ctx) {
         p.opacity = t.alpha.min(1.0);
         let point = b.name_size * 0.34;
         if *moved {
-            // The leader: from the plate's lower edge (above the head where it can) down to the point over the head.
             let lx = t.x.clamp(r.x + radius_of(b), r.right() - radius_of(b));
             p.polyline(&[[lx, r.bottom()], [t.x, t.y - 1.0]], 1.0, false, TAG_LEADER);
             p.ellipse(t.x, t.y, 1.6, 1.6, 0.0, TAG_LEADER);
@@ -189,26 +205,29 @@ fn name_tags(p: &mut Painter, c: &mut Ctx) {
         let cx = r.x + r.w * 0.5;
         p.text(cx - nw * 0.5, base, &t.name, ts, hud::INK);
         if let Some(d) = &t.detail {
-            let ds = st(Stack::HudSans, 500, b.detail_size).tracking(0.03);
-            let dw = p.text_width(d, ds);
-            let base = p.text.baseline(ds, r.y + pady + b.name_size * 1.2, 1.18);
-            p.text(cx - dw * 0.5, base, d, ds, TAG_DETAIL);
+            let ds_st = st(Stack::HudSans, 500, b.detail_size).tracking(0.03);
+            let dw = p.text_width(d, ds_st);
+            let base = p.text.baseline(ds_st, r.y + pady + b.name_size * 1.2, 1.18);
+            p.text(cx - dw * 0.5, base, d, ds_st, TAG_DETAIL);
         }
         p.opacity = 1.0;
     }
 }
 
+// ---------------------------------------------------------------------------
+// Shared Primitives, Geography & Controls
+// ---------------------------------------------------------------------------
+
 fn st(stack: Stack, weight: u16, size: f32) -> TextStyle {
     TextStyle::new(stack, weight, size)
 }
 
-/// Mix two colours (straight sRGB) by `k` toward `b`.
 fn lerp_c(a: Color, b: Color, k: f32) -> Color {
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
     Color { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: a.a + (b.a - a.a) * k }
 }
 
-/// Wrap `text` into lines no wider than `w`, drawing each; returns the height.
+/// Wrap `text` into lines no wider than `w`, drawing each; returns total height.
 fn paragraph(p: &mut Painter, x: f32, top: f32, w: f32, text: &str, style: TextStyle, lh: f32, color: Color) -> f32 {
     let line_h = style.size * lh;
     let space = p.text_width(" ", style);
@@ -247,33 +266,111 @@ fn paragraph(p: &mut Painter, x: f32, top: f32, w: f32, text: &str, style: TextS
     lines as f32 * line_h
 }
 
-// ---------------------------------------------------------------------------
-// Title (src/ui/title-menu.css, title-menu.js)
-// ---------------------------------------------------------------------------
+/// San Francisco neighborhoods (`name, lat, lon`) for dynamic Location Card, HUD & Map labels.
+const SF_DISTRICTS: &[(&str, f64, f64)] = &[
+    ("FINANCIAL DISTRICT", 37.7936, -122.4005),
+    ("SOMA", 37.7815, -122.4015),
+    ("PRESIDIO", 37.7989, -122.4662),
+    ("GOLDEN GATE PARK", 37.7694, -122.4862),
+    ("MARINA", 37.8015, -122.4368),
+    ("NORTH BEACH", 37.8005, -122.4091),
+    ("NOB HILL", 37.7930, -122.4161),
+    ("CIVIC CENTER", 37.7793, -122.4193),
+    ("MISSION", 37.7599, -122.4148),
+    ("PACIFIC HEIGHTS", 37.7925, -122.4382),
+    ("RICHMOND", 37.7790, -122.4820),
+    ("SUNSET", 37.7540, -122.4920),
+    ("EMBARCADERO", 37.7955, -122.3935),
+];
 
-/// `animation: ... infinite alternate` progress with an ease-in-out curve.
-fn alternate(t: f32, period_s: f32, reverse: bool) -> f32 {
-    let x = t / period_s;
-    let k = x.floor() as i64;
-    let mut f = x - x.floor();
-    if (k % 2 == 1) != reverse {
-        f = 1.0 - f;
-    }
-    theme::EASE_IN_OUT.at(f)
+fn sf_district_at(lat: f64, lon: f64) -> &'static str {
+    SF_DISTRICTS
+        .iter()
+        .min_by(|a, b| {
+            let da = (a.1 - lat).hypot((a.2 - lon) * 0.79);
+            let db = (b.1 - lat).hypot((b.2 - lon) * 0.79);
+            da.total_cmp(&db)
+        })
+        .map(|d| d.0)
+        .unwrap_or("SAN FRANCISCO")
 }
 
-fn title_screen(p: &mut Painter, c: &mut Ctx) {
+/// Clean outlined keycap pill (`[ESC]`, `[ENTER]`, `[R]`). Returns pill width.
+fn keycap_pill(p: &mut Painter, x: f32, y: f32, h: f32, key_text: &str, label: &str) -> f32 {
+    let ks = st(Stack::Pause, 500, 12.0).tracking(0.02);
+    let text = format!("[{key_text}] {label}");
+    let tw = p.text_width(&text, ks);
+    let w = tw + 22.0;
+    let r = Rect::new(x, y, w, h);
+    p.rrect(r, 6.0, rgba(16, 20, 27, 0.72));
+    p.rrect_stroke(r, 6.0, 1.0, rgba(255, 255, 255, 0.14));
+    let kb = p.text.baseline(ks, r.y + (h - ks.size * 1.15) * 0.5, 1.15);
+    let bracket_text = format!("[{key_text}]");
+    let bw = p.text_width(&bracket_text, ks);
+    p.text(r.x + 11.0, kb, &bracket_text, ks, rgba(232, 238, 245, 0.92));
+    p.text(r.x + 11.0 + bw + 5.0, kb, label, ks, rgba(188, 198, 210, 0.84));
+    w
+}
+
+/// Translucent warm-copper pill toggle switch matching `ref_settings_graphics_v2`.
+fn ref_toggle_switch(p: &mut Painter, x: f32, cy: f32, on: bool) {
+    let (w, h) = (48.0, 24.0);
+    let r = Rect::new(x, cy - h * 0.5, w, h);
+    if on {
+        p.shadow(r, h * 0.5, 0.0, 7.0, ds::ACCENT.alpha(0.32));
+        p.rrect(r, h * 0.5, rgba(229, 154, 75, 0.34));
+        p.rrect_stroke(r, h * 0.5, 1.2, ds::ACCENT.alpha(0.85));
+        let kx = r.x + w - 12.5;
+        p.ellipse(kx, cy + 0.8, 9.0, 9.0, 0.0, rgba(4, 7, 12, 0.34));
+        p.ellipse(kx, cy, 8.8, 8.8, 0.0, theme::hex(0xfaf8f3));
+    } else {
+        p.rrect(r, h * 0.5, rgba(10, 14, 21, 0.72));
+        p.rrect_stroke(r, h * 0.5, 1.1, rgba(214, 228, 245, 0.24));
+        p.ellipse(r.x + 12.5, cy, 8.2, 8.2, 0.0, theme::hex(0x96a3b3));
+    }
+}
+
+/// Glowing warm copper-amber slider matching `ref_settings_graphics_v2`.
+fn ref_slider(p: &mut Painter, x: f32, cy: f32, w: f32, frac: f32, active: bool) {
+    let f = frac.clamp(0.0, 1.0);
+    let fx = x + 7.5 + (w - 15.0).max(0.0) * f;
+    let tr = Rect::new(x, cy - 2.5, w, 5.0);
+    p.rrect(tr, 2.5, rgba(12, 16, 23, 0.76));
+    p.rrect_stroke(tr, 2.5, 1.0, rgba(255, 255, 255, 0.12));
+    let fw = (fx - x).max(4.0);
+    p.shadow(Rect::new(x, cy - 2.5, fw, 5.0), 2.5, 0.0, 6.0, ds::ACCENT.alpha(if active { 0.45 } else { 0.28 }));
+    p.rrect(Rect::new(x, cy - 2.2, fw, 4.4), 2.2, ds::ACCENT);
+    p.ellipse(fx, cy, 13.0, 13.0, 0.0, ds::ACCENT.alpha(if active { 0.26 } else { 0.14 }));
+    p.ellipse(fx, cy + 0.8, 7.6, 7.6, 0.0, rgba(4, 7, 12, 0.45));
+    p.ellipse(fx, cy, 7.5, 7.5, 0.0, theme::hex(0xf9f7f2));
+}
+
+fn alternate(t: f32, period_s: f32, reverse: bool) -> f32 {
+    let cycle = (t / period_s) % 2.0;
+    let u = if cycle <= 1.0 { cycle } else { 2.0 - cycle };
+    let u = if reverse { 1.0 - u } else { u };
+    theme::EASE_IN_OUT.at(u)
+}
+
+/// Required third-party attribution line (kept visible on Title per AGENTS.md).
+pub const TITLE_CREDIT: &str = "Map data \u{a9} OpenStreetMap contributors \u{b7} DataSF \u{b7} Avatars and motion: Microsoft Rocketbox Avatar Library \u{a9} 2020 Microsoft, MIT \u{b7} Walks: The 100STYLE Dataset - Ian Mason, CC BY 4.0 \u{b7} Sounds: Freesound contributors via FSD50K, CC0 / CC BY (AUDIO-CREDITS.md)";
+
+// ---------------------------------------------------------------------------
+// 1. Title Screen & Loading Screen (1:1 to `ref_title_screen`)
+// ---------------------------------------------------------------------------
+
+fn draw_title_fallback_vista(p: &mut Painter, c: &mut Ctx) {
     let (w, h) = (c.vp.w, c.vp.h);
     let t = c.t;
-    let motion_t = if c.settings.background_motion && !c.reduced_motion { t } else { 0.0 };
-    if c.settings.background_motion {
-        c.animating = true;
-    }
     let vmax = w.max(h) / 100.0;
-    // .eo-menu: night ground.
-    p.rect(Rect::new(0.0, 0.0, w, h), title::NIGHT);
+    let motion_t = if c.settings.background_motion {
+        c.animating = true;
+        t
+    } else {
+        0.0
+    };
 
-    // .eo-menu__plate: the city map on a tilted, slowly turning table.
+    p.rect(Rect::new(0.0, 0.0, w, h), ds::CANVAS_DEEP);
     let title_image = c.map.as_ref().map(|m| m.title_image).unwrap_or(0);
     if title_image != 0 {
         let pw = c.len(title::PLATE_W);
@@ -302,21 +399,14 @@ fn title_screen(p: &mut Painter, c: &mut Ctx) {
         }
         let fade = c.anim(0.0, title::PLATE_FADE_MS, theme::EASE);
         p.image_projective(pos, [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], q, title_image, fade);
-        // .eo-menu__here: "you are here" at the backdrop's centre (the spawn).
-        let (here, s) = project(0.0, 0.0);
-        let dot = 0.55 * vmax * s.min(1.6);
-        p.radial(here[0], here[1], dot * 4.0, dot * 4.0, &[(0.0, rgba(226, 173, 97, 0.55 * fade)), (0.45, rgba(226, 173, 97, 0.2 * fade)), (1.0, rgba(226, 173, 97, 0.0))]);
-        p.ellipse(here[0], here[1], dot, dot, 0.0, title::ACCENT.alpha(fade));
-        let ring_k = if c.settings.background_motion { ((t * 1000.0) % 2600.0) / 2600.0 } else { 0.0 };
-        let ring_e = Bezier([0.2, 0.6, 0.3, 1.0]).at(ring_k);
-        let rr = dot * (1.0 + 5.5 * ring_e);
-        p.ellipse(here[0], here[1], rr, rr, 0.14 * vmax * (1.0 + 5.5 * ring_e), title::ACCENT.alpha(0.9 * (1.0 - ring_e) * fade));
     }
 
-    // .eo-menu__glow--warm / --cool.
     let gs = c.len(title::GLOW_SIZE) * 0.5;
     let glow_in = c.anim(200.0, 2200.0, theme::EASE);
-    for (warm, period, cx, cy) in [(true, title::GLOW_DRIFT_WARM_S, w - 17.0 * vmax, h + 7.0 * vmax), (false, title::GLOW_DRIFT_COOL_S, 21.0 * vmax, -7.0 * vmax)] {
+    for (warm, period, cx, cy) in [
+        (true, title::GLOW_DRIFT_WARM_S, w - 16.0 * vmax, h + 6.0 * vmax),
+        (false, title::GLOW_DRIFT_COOL_S, 20.0 * vmax, -6.0 * vmax),
+    ] {
         let k = alternate(motion_t, period, !warm);
         let (dx, dy, sc) = (-3.0 + 7.0 * k, 2.0 - 5.0 * k, 1.0 + 0.14 * k);
         let cols = if warm { title::GLOW_WARM } else { title::GLOW_COOL };
@@ -324,1071 +414,1877 @@ fn title_screen(p: &mut Painter, c: &mut Ctx) {
         let r = gs * sc;
         p.radial(cx + dx * vmax, cy + dy * vmax, r, r, &[(0.0, cols[0].alpha(glow_in)), (mid, cols[1].alpha(glow_in)), (1.0, cols[1].with_a(0.0))]);
     }
+}
 
-    // .eo-menu__shade: two gradients, the first listed on top.
-    let sh = rgba(5, 8, 12, 1.0);
-    p.linear(Rect::new(0.0, 0.0, w, h), Dir::ToRight, &[(0.0, sh.with_a(0.94)), (0.26, sh.with_a(0.7)), (0.58, sh.with_a(0.12)), (1.0, sh.with_a(0.3))]);
-    p.linear(
+fn title_screen(p: &mut Painter, c: &mut Ctx) {
+    let (w, h) = (c.vp.w, c.vp.h);
+    let starting = c.screen == Screen::Loading;
+
+    // 1. Background: live 3D golden-hour San Francisco skyline (zero opaque clear!) or fallback map vista.
+    if !c.live_scene_bg {
+        draw_title_fallback_vista(p, c);
+    }
+
+    // 2. Settings view over Title: uses exact same full-screen frosted-glass Settings studio as Pause Settings!
+    if c.screen == Screen::Title && c.title_view == TitleView::Settings {
+        if !c.live_scene_bg {
+            // Split draw list so self-blur captures the fallback map cleanly in `--ui-bench`.
+            p.list.mark_backdrop_split();
+        }
+        player_settings_screen(p, c, false);
+        return;
+    }
+
+    // 3. Asymmetric left-to-right obsidian gradient scrim (smooth multi-stop falloff, zero luminance knee).
+    let sh = theme::hex(0x0b1019);
+    p.linear_dithered(
+        Rect::new(0.0, 0.0, w, h),
+        Dir::ToRight,
+        &[
+            (0.0, sh.with_a(0.94)),
+            (0.14, sh.with_a(0.86)),
+            (0.28, sh.with_a(0.62)),
+            (0.42, sh.with_a(0.24)),
+            (0.56, sh.with_a(0.0)),
+            (1.0, sh.with_a(0.0)),
+        ],
+    );
+    // Gentle top/bottom atmospheric framing so horizon & bottom credits sit cleanly.
+    p.linear_dithered(
         Rect::new(0.0, 0.0, w, h),
         Dir::ToBottom,
-        &[(0.0, title::NIGHT), (0.14, sh.with_a(0.88)), (0.44, sh.with_a(0.24)), (0.62, sh.with_a(0.2)), (0.88, sh.with_a(0.8)), (1.0, title::NIGHT)],
+        &[
+            (0.0, sh.with_a(if c.live_scene_bg { 0.32 } else { 0.92 })),
+            (0.18, sh.with_a(0.0)),
+            (0.84, sh.with_a(0.0)),
+            (1.0, sh.with_a(0.62)),
+        ],
     );
 
-    // .eo-menu__bars i.
-    let bar = c.len(title::BAR_H);
-    p.rect(Rect::new(0.0, 0.0, w, bar), theme::BLACK);
-    p.rect(Rect::new(0.0, h - bar, w, bar), theme::BLACK);
-
-    // .eo-menu__content padding.
-    let pad_x = c.len(Len::Clamp(theme::rem(1.5), theme::vw(5.5), theme::rem(6.0)));
-    let pad_top = bar + c.len(Len::Clamp(theme::rem(1.5), theme::vh(6.0), theme::rem(4.5)));
-    let pad_bottom = bar + c.len(Len::Clamp(theme::rem(1.0), theme::vh(3.2), theme::rem(2.25)));
-    let x0 = pad_x;
-    let content_w = w - 2.0 * pad_x;
-
-    // .eo-menu__brand: eyebrow, wordmark, rule.
-    let eb = st(Stack::TitleDisplay, 600, c.len(title::EYEBROW_SIZE)).tracking(title::EYEBROW_TRACKING).upper();
-    let rise = c.anim(520.0, 900.0, title::MENU_EASE);
-    let mut y = pad_top;
-    let base = p.text.baseline(eb, y, 1.0);
-    p.dy = (1.0 - rise) * 12.0;
-    p.opacity = rise;
-    p.text(x0, base, "San Francisco", eb, title::ACCENT);
-    p.dy = 0.0;
-    p.opacity = 1.0;
-    y += eb.size + c.len(Len::Clamp(theme::rem(0.5), theme::vh(1.4), theme::rem(1.0)));
-    let wm_size = c.len(title::WORDMARK_SIZE);
-    let mut letter = 0;
-    for (line, word) in ["Earth", "Online"].iter().enumerate() {
-        let style = st(Stack::TitleDisplay, if line == 0 { 700 } else { 300 }, wm_size).stretch(title::WORDMARK_STRETCH as u16).upper();
-        let base = p.text.baseline(style, y, 0.9);
-        let mut x = x0 - 0.04 * wm_size;
-        let mut buf = [0u8; 4];
-        for ch in word.chars() {
-            let s: &str = ch.encode_utf8(&mut buf);
-            let k = c.anim(title::LETTER_DELAY_MS + letter as f32 * title::LETTER_STAGGER_MS, title::LETTER_MS, title::MENU_EASE);
-            p.opacity = k;
-            p.dy = (1.0 - k) * 0.34 * wm_size;
-            // text-shadow: 0 0.06em 0.5em rgba(3, 6, 10, 0.6) - drawn as a soft offset copy.
-            let adv = p.text(x, base + 0.06 * wm_size, s, style, rgba(3, 6, 10, 0.18));
-            p.text(x, base, s, style, theme::hex(0xf6f9fb));
-            x += adv + 0.105 * wm_size;
-            letter += 1;
-        }
-        y += 0.9 * wm_size;
+    if starting {
+        p.linear_dithered(
+            Rect::new(0.0, h * 0.52, w, h * 0.48),
+            Dir::ToBottom,
+            &[(0.0, sh.with_a(0.0)), (0.55, sh.with_a(0.66)), (1.0, sh.with_a(0.94))],
+        );
     }
-    p.opacity = 1.0;
+
+    if c.screen == Screen::Title && c.title_view == TitleView::Exit && !c.live_scene_bg {
+        p.list.mark_backdrop_split();
+    }
+
+    // 4. Left-Aligned Editorial Composition (`ref_title_screen` 1:1 proportions).
+    let x0 = c.len(Len::Clamp(theme::px(54.0), theme::vw(6.1), theme::px(118.0)));
+    let y0 = c.len(Len::Clamp(theme::px(64.0), theme::vh(11.4), theme::px(124.0)));
+    let brand_alpha = if starting { 0.90 } else { 1.0 };
+
+    // Micro-eyebrow: `SAN FRANCISCO · 37.7749° N, 122.4194° W`
+    let eb_sz = c.len(Len::Clamp(theme::px(11.0), theme::vw(0.76), theme::px(14.5)));
+    let eb_st = st(Stack::TitleSans, 400, eb_sz).tracking(0.14).upper();
+    let rise = c.anim(220.0, 720.0, title::MENU_EASE);
+    p.dy = (1.0 - rise) * 10.0;
+    p.opacity = rise * brand_alpha;
+    let eb_base = p.text.baseline(eb_st, y0, 1.1);
+    p.text_shadowed(x0, eb_base, "San Francisco \u{b7} 37.7749\u{b0} N, 122.4194\u{b0} W", eb_st, rgba(196, 208, 222, 0.78), 0.55);
     p.dy = 0.0;
-    y += c.len(Len::Clamp(theme::rem(0.9), theme::vh(2.2), theme::rem(1.6)));
-    let rule_k = c.anim(760.0, 1000.0, title::MENU_EASE);
-    p.opacity = rule_k;
-    p.rect(Rect::new(x0, y, c.len(title::RULE_W) * rule_k, 2.0), title::ACCENT);
+
+    // Single-line wide-tracked light/regular `EARTH ONLINE` display wordmark.
+    let wm_y = y0 + eb_sz * 1.1 + c.len(Len::Clamp(theme::px(12.0), theme::vh(1.8), theme::px(22.0)));
+    let wm_sz = c.len(Len::Clamp(theme::px(38.0), theme::vw(3.25), theme::px(64.0)));
+    let wm_st = st(Stack::TitleDisplay, 300, wm_sz).tracking(0.22).upper();
+    let wm_k = c.anim(120.0, 820.0, title::MENU_EASE);
+    p.opacity = wm_k * brand_alpha;
+    p.dy = (1.0 - wm_k) * 14.0;
+    let wm_base = p.text.baseline(wm_st, wm_y, 1.0);
+    let wm_w = p.text_shadowed(x0 - 2.0, wm_base, "Earth Online", wm_st, theme::hex(0xf6f4ef), 0.55);
+    p.dy = 0.0;
+
+    // Razor-thin copper-amber horizontal accent rule spanning exact wordmark width.
+    let rule_y = wm_y + wm_sz * 1.04 + c.len(Len::Clamp(theme::px(12.0), theme::vh(1.6), theme::px(20.0)));
+    let rule_k = c.anim(420.0, 760.0, title::MENU_EASE);
+    let rule_w = wm_w.max(c.len(Len::Clamp(theme::px(260.0), theme::vw(28.0), theme::px(540.0)))) * rule_k;
+    p.opacity = rule_k * brand_alpha;
+    p.linear(
+        Rect::new(x0, rule_y, rule_w, 1.6),
+        Dir::ToRight,
+        &[(0.0, ds::ACCENT), (0.82, ds::ACCENT.alpha(0.75)), (1.0, ds::ACCENT.with_a(0.0))],
+    );
     p.opacity = 1.0;
-    let brand_bottom = y + 2.0;
 
-    // Grid rows: brand, spacer (>= 1.5rem), rail, loading stage.
-    let starting = c.screen == Screen::Loading;
-    let content_bottom = h - pad_bottom;
-    let stage_h = if starting { loading_stage_height(p, c) } else { 0.0 };
-    let stage_margin = if starting { c.len(Len::Clamp(theme::rem(1.25), theme::vh(4.0), theme::rem(2.75))) } else { 0.0 };
-    let rail_w = (title::RAIL_MAX.px(c.vp, 16.0)).min(content_w);
-    let rail_h = match c.title_view {
-        TitleView::Main => menu_list_height(p, c),
-        TitleView::Settings => c.len(Len::V(theme::L(62.0, theme::Unit::Dvh))),
-        TitleView::Exit => 0.0,
-    };
-    let rail_h = if c.title_view == TitleView::Exit { exit_panel(p, c, x0, 0.0, rail_w, false) } else { rail_h };
-    let min_top = brand_bottom + 24.0;
-    let rail_top = (content_bottom - stage_h - stage_margin - rail_h).max(min_top);
-
-    // .eo-menu__rail (hidden while starting).
-    let rail_k = if starting { 1.0 - c.anim(0.0, 320.0, theme::EASE) } else { 1.0 };
+    // 5. Borderless Vertical Menu Rail or Exit Confirmation Card.
+    let rail_top = rule_y + c.len(Len::Clamp(theme::px(42.0), theme::vh(7.8), theme::px(92.0)));
+    let rail_k = if starting { 1.0 - c.anim(0.0, 280.0, theme::EASE) } else { 1.0 };
     if rail_k > 0.0 {
-        let slide = if starting { (1.0 - rail_k) * -24.0 } else { 0.0 };
-        p.dx = slide;
+        p.dx = if starting { (1.0 - rail_k) * -22.0 } else { 0.0 };
         p.opacity = rail_k;
         match c.title_view {
-            TitleView::Main => menu_list(p, c, x0, rail_top, !starting),
-            TitleView::Settings => {
-                // (native) the panel ends at the content's bottom edge, above the credit line,
-                // and scrolls inside: 62dvh from `min_top` would run off a 16:9 screen.
-                let panel_h = rail_h.min(content_bottom - rail_top);
-                title_settings_panel(p, c, x0, rail_top, rail_w, panel_h)
-            }
+            TitleView::Main => title_menu_rail(p, c, x0, rail_top, !starting),
             TitleView::Exit => {
-                exit_panel(p, c, x0, rail_top, rail_w, true);
+                let card_w = c.len(Len::Clamp(theme::px(360.0), theme::vw(28.0), theme::px(440.0))).min(w - 2.0 * x0);
+                exit_panel(p, c, x0, rail_top, card_w);
             }
+            TitleView::Settings => {}
         }
         p.dx = 0.0;
         p.opacity = 1.0;
     }
 
+    // 6. Loading Stage (when starting).
     if starting {
-        loading_stage(p, c, x0, content_bottom - stage_h, content_w, stage_h);
+        let stage_bottom = h - c.len(Len::Clamp(theme::px(78.0), theme::vh(9.6), theme::px(108.0)));
+        loading_stage(p, c, x0, stage_bottom, w - 2.0 * x0);
     }
 
-    // .eo-menu__credit (+ the Rocketbox avatars' credit).
-    let credit = st(Stack::TitleSans, 400, 0.6 * 16.0).tracking(0.06);
-    let cw = p.text_width(TITLE_CREDIT, credit);
-    let ck = c.anim(0.0, 1600.0, theme::EASE);
-    let cy = h - bar * 0.5;
-    let base = p.text.baseline(credit, cy - credit.size * 0.5, 1.0);
-    p.opacity = ck;
-    p.text(w - pad_x - cw, base, TITLE_CREDIT, credit, rgba(225, 235, 243, 0.34));
-    p.opacity = 1.0;
+    // 7. Bottom Footer Bar (`BUILD 1.0 · OPEN-DATA SAN FRANCISCO` left, `[ENTER] Select` right, legible attribution).
+    p.linear_dithered(
+        Rect::new(0.0, h - 46.0, w, 46.0),
+        Dir::ToTop,
+        &[(0.0, rgba(6, 9, 14, 0.68)), (0.55, rgba(6, 9, 14, 0.30)), (1.0, rgba(6, 9, 14, 0.0))],
+    );
+    let foot_y = h - c.len(Len::Clamp(theme::px(54.0), theme::vh(6.2), theme::px(68.0)));
+    let meta_st = st(Stack::TitleSans, 400, c.len(Len::Clamp(theme::px(10.5), theme::vw(0.68), theme::px(12.5)))).tracking(0.08).upper();
+    let mb = p.text.baseline(meta_st, foot_y, 1.15);
+    p.text_shadowed(x0, mb, "Build 1.0 \u{b7} Open-Data San Francisco", meta_st, rgba(196, 208, 222, 0.68), 0.62);
+
+    if !starting && c.title_view == TitleView::Main {
+        let ks = st(Stack::TitleSans, 500, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.72), theme::px(13.0)))).tracking(0.06);
+        let sel_st = st(Stack::TitleSans, 400, c.len(Len::Clamp(theme::px(12.0), theme::vw(0.80), theme::px(14.5))));
+        let sel_w = p.text_width("Select", sel_st);
+        let key_w = p.text_width("ENTER", ks) + 16.0;
+        let key_h = 24.0;
+        let right = w - x0;
+        let sel_x = right - sel_w;
+        let key_x = sel_x - 10.0 - key_w;
+        let kr = Rect::new(key_x, foot_y - 3.0, key_w, key_h);
+        p.rrect(kr, 4.0, rgba(14, 19, 27, 0.56));
+        p.rrect_stroke(kr, 4.0, 1.0, rgba(235, 240, 248, 0.54));
+        let kb = p.text.baseline(ks, kr.y + (key_h - ks.size * 1.1) * 0.5, 1.1);
+        p.text(kr.x + 8.0, kb, "ENTER", ks, rgba(240, 244, 249, 0.92));
+        let sb = p.text.baseline(sel_st, kr.y + (key_h - sel_st.size * 1.1) * 0.5, 1.1);
+        p.text_shadowed(sel_x, sb, "Select", sel_st, rgba(236, 240, 246, 0.92), 0.62);
+    }
+
+    // Legible shadowed single-line provenance attribution along the bottom edge (per AGENTS.md).
+    let attr_st = st(Stack::TitleSans, 400, 9.8).tracking(0.02);
+    let aw = p.text_width(TITLE_CREDIT, attr_st);
+    let max_aw = (w - 2.0 * x0).max(240.0);
+    let attr_col = rgba(210, 220, 232, 0.68);
+    if aw <= max_aw {
+        let ab = p.text.baseline(attr_st, h - 20.0, 1.15);
+        p.text_shadowed((w - aw) * 0.5, ab, TITLE_CREDIT, attr_st, attr_col, 0.72);
+    } else {
+        let fitted = st(Stack::TitleSans, 400, (9.8 * max_aw / aw).max(8.4)).tracking(0.01);
+        let fw = p.text_width(TITLE_CREDIT, fitted);
+        let ab = p.text.baseline(fitted, h - 19.0, 1.15);
+        p.text_shadowed((w - fw) * 0.5, ab, TITLE_CREDIT, fitted, attr_col, 0.72);
+    }
 }
 
-/// The title's credit line (.eo-menu__credit), and (people) the credit the
-/// Rocketbox avatars' MIT licence travels with (their clips
-/// too, and the 100STYLE walks' CC BY 4.0 attribution), and (audio) the
-/// recorded sounds' (every CC BY clip is listed in native/assets/AUDIO-CREDITS.md).
-pub const TITLE_CREDIT: &str = "Map data \u{a9} OpenStreetMap contributors \u{b7} DataSF \u{b7} Avatars and motion: Microsoft Rocketbox Avatar Library \u{a9} 2020 Microsoft, MIT \u{b7} Walks: The 100STYLE Dataset - Ian Mason, CC BY 4.0 \u{b7} Sounds: Freesound contributors via FSD50K, CC0 / CC BY (AUDIO-CREDITS.md)";
-
-const MENU_ITEMS: [(&str, &str, Action); 4] = [
-    ("Start Game", "Enter San Francisco", Action::Start),
-    ("Ghost View", "Free camera \u{b7} WASD move \u{b7} O to return", Action::Observe),
-    ("Settings", "Performance and controls", Action::TitleSettings),
-    ("Exit", "Leave Earth Online", Action::TitleExit),
+const TITLE_MENU_ITEMS: [(&str, Action); 4] = [
+    ("Explore San Francisco", Action::Start),
+    ("Settings", Action::TitleSettings),
+    ("Photo Mode", Action::Observe),
+    ("Quit to Desktop", Action::TitleExit),
 ];
 
-fn item_style(c: &Ctx, primary: bool) -> TextStyle {
-    if primary {
-        st(Stack::TitleDisplay, 700, c.len(title::PRIMARY_SIZE)).tracking(title::PRIMARY_TRACKING).upper()
-    } else {
-        st(Stack::TitleDisplay, 600, c.len(title::ACTION_SIZE)).tracking(title::ACTION_TRACKING).upper()
-    }
-}
+fn title_menu_rail(p: &mut Painter, c: &mut Ctx, x0: f32, y0: f32, interactive: bool) {
+    let row_h = c.len(Len::Clamp(theme::px(44.0), theme::vh(5.4), theme::px(58.0)));
+    let gap = c.len(Len::Clamp(theme::px(12.0), theme::vh(2.0), theme::px(22.0)));
+    let wash_w = c.len(Len::Clamp(theme::px(340.0), theme::vw(34.0), theme::px(600.0)));
+    let fs_active = c.len(Len::Clamp(theme::px(19.0), theme::vw(1.38), theme::px(25.0)));
+    let fs_rest = c.len(Len::Clamp(theme::px(18.0), theme::vw(1.32), theme::px(24.0)));
 
-fn item_height(c: &Ctx, primary: bool) -> f32 {
-    let s = item_style(c, primary).size;
-    if primary { 0.35 * 16.0 + s * 1.15 + 0.6 * 16.0 } else { 16.0 + s * 1.15 }
-}
+    let mut y = y0;
+    for (i, (label, action)) in TITLE_MENU_ITEMS.iter().enumerate() {
+        let r = Rect::new(x0, y, wash_w * 0.72, row_h);
+        let disabled = !c.ready && matches!(action, Action::Start | Action::Observe);
+        let idx = if interactive && !disabled { c.hit(r, *action, true) } else { usize::MAX };
+        let focused = idx != usize::MAX && c.focused(idx);
+        let h_t = if idx != usize::MAX { c.hover(idx) } else { 0.0 };
+        let active_k = if focused { 1.0 } else { h_t };
 
-fn menu_list_height(_p: &mut Painter, c: &mut Ctx) -> f32 {
-    let gap = c.len(Len::Clamp(theme::rem(0.1), theme::vh(0.5), theme::rem(0.4)));
-    (0..4).map(|i| item_height(c, i == 0)).sum::<f32>() + 3.0 * gap
-}
+        let enter = c.anim(240.0 + i as f32 * 55.0, 480.0, title::MENU_EASE);
+        let keep_op = p.opacity;
+        p.opacity = keep_op * enter * if disabled { 0.36 } else { 1.0 };
 
-/// `.eo-menu__list` with `.eo-menu__action` items.
-fn menu_list(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, interactive: bool) {
-    let gap = c.len(Len::Clamp(theme::rem(0.1), theme::vh(0.5), theme::rem(0.4)));
-    let cap = st(Stack::TitleSans, 600, 0.7 * 16.0).tracking(0.08);
-    let mut y = top;
-    for (i, (label, caption, action)) in MENU_ITEMS.iter().enumerate() {
-        let primary = i == 0;
-        let style = item_style(c, primary);
-        let ih = item_height(c, primary);
-        let pad_top = if primary { 0.35 * 16.0 } else { 8.0 };
-        let enabled = c.ready || !matches!(action, Action::Start | Action::Observe);
-        let tw = p.text_width(label, style);
-        let cw = p.text_width(caption, cap);
-        let bw = 1.6 * 16.0 + tw + 1.1 * 16.0 + cw + 1.25 * 16.0;
-        let idx = if interactive && enabled { c.hit(Rect::new(x, y, bw, ih), *action, true) } else { None };
-        let hv = if enabled { c.hover(idx) } else { 0.0 };
-        let entry = c.anim(title::ITEM_DELAY_MS + i as f32 * title::ITEM_STAGGER_MS, title::ITEM_MS, title::MENU_EASE);
-        let o = p.opacity;
-        p.opacity = o * entry;
-        let base_dx = p.dx;
-        p.dx = base_dx + (1.0 - entry) * -16.0 + hv * 0.45 * 16.0;
-        let base = p.text.baseline(style, y + pad_top, 1.15);
-        let col = if !enabled {
-            title::FAINT
-        } else if primary {
-            lerp_c(title::INK, theme::WHITE, hv)
-        } else {
-            lerp_c(title::MUTED, title::INK, hv)
-        };
-        // ::before marker.
-        if hv > 0.0 {
-            p.rect(Rect::new(x, y + ih * 0.5 - 1.0, 0.95 * 16.0 * hv, 2.0), title::ACCENT.alpha(hv));
+        if active_k > 0.01 {
+            // Soft horizontal luminous frosted wash fading smoothly to the right (zero closed rectangle).
+            let wash_r = Rect::new(x0, y, wash_w, row_h);
+            p.linear(
+                wash_r,
+                Dir::ToRight,
+                &[
+                    (0.0, rgba(255, 255, 255, 0.20 * active_k)),
+                    (0.45, rgba(255, 255, 255, 0.09 * active_k)),
+                    (0.85, rgba(255, 255, 255, 0.02 * active_k)),
+                    (1.0, rgba(255, 255, 255, 0.0)),
+                ],
+            );
+            // Razor-thin top & bottom fading light catches matching `ref_title_screen`.
+            p.linear(
+                Rect::new(x0, y, wash_w * 0.92, 1.0),
+                Dir::ToRight,
+                &[(0.0, rgba(255, 255, 255, 0.32 * active_k)), (0.65, rgba(255, 255, 255, 0.10 * active_k)), (1.0, rgba(255, 255, 255, 0.0))],
+            );
+            p.linear(
+                Rect::new(x0, y + row_h - 1.0, wash_w * 0.92, 1.0),
+                Dir::ToRight,
+                &[(0.0, rgba(255, 255, 255, 0.22 * active_k)), (0.65, rgba(255, 255, 255, 0.06 * active_k)), (1.0, rgba(255, 255, 255, 0.0))],
+            );
+            // Glowing 3.5px warm copper-amber vertical left accent bar.
+            let bar = Rect::new(x0 - 1.0, y, 3.5, row_h);
+            p.shadow(bar, 1.5, 0.0, 6.0, ds::ACCENT.alpha(0.55 * active_k));
+            p.rrect(bar, 1.5, ds::ACCENT.alpha(active_k));
         }
-        // text-shadow: 0 2px 16px rgba(1, 4, 8, 0.9), approximated by a faint offset copy.
-        p.text(x + 1.6 * 16.0, base + 2.0, label, style, rgba(1, 4, 8, 0.35));
-        p.text(x + 1.6 * 16.0, base, label, style, col);
-        if hv > 0.0 {
-            let cx = x + 1.6 * 16.0 + tw + 1.1 * 16.0 - (1.0 - hv) * 8.0;
-            p.text(cx, base, caption, cap, title::FAINT.alpha(hv));
-        }
-        p.dx = base_dx;
-        p.opacity = o;
-        y += ih + gap;
+
+        let is_on = active_k > 0.45;
+        let ls = st(Stack::TitleDisplay, if is_on { 700 } else { 400 }, if is_on { fs_active } else { fs_rest })
+            .tracking(0.06)
+            .upper();
+        let col = if is_on { theme::hex(0xffffff) } else { rgba(226, 232, 240, 0.86) };
+        let b = p.text.baseline(ls, y + (row_h - ls.size * 1.08) * 0.5, 1.08);
+        p.text_shadowed(x0 + 22.0, b, label, ls, col, 0.65);
+
+        p.opacity = keep_op;
+        y += row_h + gap;
     }
 }
 
-/// `.eo-menu__view[data-menu-view="exit"]`.
-fn exit_panel(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, draw: bool) -> f32 {
-    let pad = c.len(title::SETTINGS_PANEL_PAD);
-    let head = st(Stack::TitleDisplay, 600, c.len(title::HEADING_SIZE)).tracking(title::HEADING_TRACKING).upper();
-    let copy = st(Stack::TitleSans, 400, 0.92 * 16.0);
-    let primary = item_style(c, true);
-    let back = st(Stack::TitleDisplay, 700, 0.72 * 16.0).tracking(0.16).upper();
-    let copy_h = 2.0 * copy.size * 1.55;
-    let h = pad + head.size + 16.0 + 2.0 + 1.6 * 16.0 + copy_h + 1.5 * 16.0 + item_height(c, true) + 1.4 * 16.0 + back.size * 1.2 + 19.2 + 1.0 + pad;
-    if !draw {
-        return h;
+fn exit_panel(p: &mut Painter, c: &mut Ctx, x0: f32, y0: f32, w: f32) {
+    let pad = 26.0;
+    let h = 228.0;
+    let r = Rect::new(x0, y0, w, h);
+    p.shadow(r, ds::R_SHEET, 12.0, 22.0, ds::SHADOW);
+    p.glass(r, ds::R_SHEET, rgba(16, 20, 28, 0.78), 0.14, 0.12);
+
+    let hs = st(Stack::TitleDisplay, 600, 22.0).tracking(0.06).upper();
+    let cs = st(Stack::TitleSans, 400, 14.0);
+    let mut y = r.y + pad;
+    let b = p.text.baseline(hs, y, 1.15);
+    p.text(r.x + pad, b, "Quit to Desktop?", hs, ds::INK);
+    y += hs.size * 1.15 + 10.0;
+    let cb = p.text.baseline(cs, y, 1.35);
+    p.text(r.x + pad, cb, "Close Earth Online and return to your desktop.", cs, ds::INK_SEC);
+    y += 42.0;
+
+    let bw = w - 2.0 * pad;
+    let bh = 44.0;
+    let bs = st(Stack::TitleDisplay, 600, 14.0).tracking(0.10).upper();
+
+    let close_r = Rect::new(r.x + pad, y, bw, bh);
+    let idx = c.hit(close_r, Action::Close, true);
+    let on = c.focused(idx) || c.hover(idx) > 0.35;
+    p.rrect(close_r, 8.0, if on { ds::CAUTION.alpha(0.24) } else { rgba(255, 255, 255, 0.05) });
+    if on {
+        p.rrect(Rect::new(close_r.x, close_r.y + 6.0, 3.0, bh - 12.0), 1.5, ds::CAUTION);
     }
-    p.rect(Rect::new(x, top, w, h), title::SURFACE_STRONG);
-    p.border(Rect::new(x, top, w, h), [1.0; 4], rgba(225, 235, 243, 0.18));
-    let ix = x + pad;
-    let mut y = top + pad;
-    let base = p.text.baseline(head, y, 1.0);
-    p.text(ix, base, "Exit Earth Online?", head, title::INK);
-    y += head.size + 16.0;
-    p.rect(Rect::new(ix, y, 3.5 * 16.0, 2.0), title::ACCENT);
-    y += 2.0 + 1.6 * 16.0;
-    paragraph(p, ix, y, 28.0 * copy.size * 0.5, "Close the game window to leave Earth Online.", copy, 1.55, title::MUTED);
-    y += copy_h + 1.5 * 16.0;
-    let ih = item_height(c, true);
-    let tw = p.text_width("Close Game", primary);
-    let idx = c.hit(Rect::new(ix, y, 1.6 * 16.0 + tw + 20.0, ih), Action::Close, true);
-    let hv = c.hover(idx);
-    let b = p.text.baseline(primary, y + 0.35 * 16.0, 1.15);
-    if hv > 0.0 {
-        p.rect(Rect::new(ix, y + ih * 0.5 - 1.0, 0.95 * 16.0 * hv, 2.0), title::ACCENT.alpha(hv));
+    icons::close_x(p, Rect::new(close_r.x + 16.0, close_r.y + (bh - 12.0) * 0.5, 12.0, 12.0), ds::CAUTION);
+    let bb = p.text.baseline(bs, close_r.y + (bh - bs.size * 1.1) * 0.5, 1.1);
+    p.text(close_r.x + 38.0, bb, "Quit Game", bs, ds::INK);
+    y += bh + 10.0;
+
+    let back_r = Rect::new(r.x + pad, y, bw, bh);
+    let idx = c.hit(back_r, Action::Back, true);
+    let on = c.focused(idx) || c.hover(idx) > 0.35;
+    p.rrect(back_r, 8.0, if on { rgba(255, 255, 255, 0.10) } else { rgba(255, 255, 255, 0.04) });
+    if on {
+        p.rrect(Rect::new(back_r.x, back_r.y + 6.0, 3.0, bh - 12.0), 1.5, ds::ACCENT);
     }
-    p.text(ix + 1.6 * 16.0 + hv * 7.2, b, "Close Game", primary, lerp_c(title::INK, theme::WHITE, hv));
-    y += ih + 1.4 * 16.0;
-    back_button(p, c, ix, y, Stack::TitleDisplay);
-    h
+    icons::back_arrow(p, Rect::new(back_r.x + 16.0, back_r.y + (bh - 12.0) * 0.5, 12.0, 12.0), if on { ds::ACCENT_BRIGHT } else { ds::INK_SEC });
+    let bb2 = p.text.baseline(bs, back_r.y + (bh - bs.size * 1.1) * 0.5, 1.1);
+    p.text(back_r.x + 38.0, bb2, "Cancel", bs, if on { ds::INK } else { ds::INK_SEC });
 }
 
-/// `.eo-menu__back`.
-fn back_button(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, stack: Stack) -> f32 {
-    let back = st(stack, 700, 0.72 * 16.0).tracking(0.16).upper();
-    let tw = p.text_width("Back", back);
-    let bh = 0.6 * 16.0 * 2.0 + back.size * 1.2;
-    let idx = c.hit(Rect::new(x, y, tw, bh), Action::Back, true);
-    let hv = c.hover(idx);
-    let b = p.text.baseline(back, y + 0.6 * 16.0, 1.2);
-    p.text(x, b, "Back", back, lerp_c(title::MUTED, title::INK, hv));
-    p.rect(Rect::new(x, y + bh, tw, 1.0), title::LINE);
-    bh + 1.0
-}
+fn loading_stage(p: &mut Painter, c: &mut Ctx, x0: f32, bottom: f32, width: f32) {
+    let frac = c.loading.progress.clamp(0.0, 1.0);
+    let pct = (frac * 100.0).round() as i32;
+    let phase_st = st(Stack::TitleDisplay, 600, c.len(Len::Clamp(theme::px(14.0), theme::vw(1.05), theme::px(18.0)))).tracking(0.14).upper();
+    let pct_st = st(Stack::HudMono, 600, c.len(Len::Clamp(theme::px(14.0), theme::vw(1.05), theme::px(18.0))));
+    let detail_st = st(Stack::TitleSans, 400, c.len(Len::Clamp(theme::px(12.5), theme::vw(0.88), theme::px(15.0))));
 
-/// `.eo-menu__view[data-menu-view="settings"]`: heading, then the shared
-/// graphics and world blocks and the title's own rows, scrolled inside 62dvh.
-fn title_settings_panel(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, h: f32) {
-    let pad = c.len(title::SETTINGS_PANEL_PAD);
-    p.rect(Rect::new(x, top, w, h), title::SURFACE_STRONG);
-    p.border(Rect::new(x, top, w, h), [1.0; 4], rgba(225, 235, 243, 0.18));
-    let screen = [c.vp.w, c.vp.h];
-    p.set_scissor(Some(Rect::new(x + 1.0, top + 1.0, w - 2.0, h - 2.0)), screen);
-    let ix = x + pad;
-    let iw = w - 2.0 * pad;
-    let mut y = top + pad - c.scroll;
-    let head = st(Stack::TitleDisplay, 600, c.len(title::HEADING_SIZE)).tracking(title::HEADING_TRACKING).upper();
-    let base = p.text.baseline(head, y, 1.0);
-    p.text(ix, base, "Settings", head, title::INK);
-    y += head.size + 16.0;
-    p.rect(Rect::new(ix, y, 3.5 * 16.0, 2.0), title::ACCENT);
-    y += 2.0 + 1.6 * 16.0;
-    y += graphics_block(p, c, ix, y, iw, Stack::TitleSans);
-    y += world_block(p, c, ix, y, iw, Stack::TitleSans);
-    // Background motion.
-    let on = c.settings.background_motion;
-    y += title_setting_row(p, c, ix, y, iw, "Background motion", if on { "On" } else { "Off" }, Action::Motion);
-    for (key, label) in settings::INPUT_SLIDERS {
-        let v = c.settings.input.value(key);
-        y += title_slider(p, c, ix, y, iw, label, v, settings::InputSettings::range(key), Action::Slider(key));
-    }
-    let inv = c.settings.input.invert_y;
-    y += title_setting_row(p, c, ix, y, iw, "Invert look Y", if inv { "On" } else { "Off" }, Action::InvertY);
-    y += 1.4 * 16.0;
-    back_button(p, c, ix, y, Stack::TitleDisplay);
-    p.set_scissor(None, screen);
-}
+    let track_h = 4.0;
+    let mut y = bottom - (phase_st.size * 1.2 + 12.0 + track_h + 12.0 + detail_st.size * 1.3);
+    let pb = p.text.baseline(phase_st, y, 1.15);
+    p.text_shadowed(x0, pb, &c.loading.phase, phase_st, ds::INK, 0.65);
 
-/// `.eo-menu__setting`.
-fn title_setting_row(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, value: &str, action: Action) -> f32 {
-    let ls = st(Stack::TitleSans, 400, 0.9 * 16.0).tracking(0.025);
-    let vs = st(Stack::TitleDisplay, 400, 0.76 * 16.0).tracking(0.13).upper();
-    let rh = (0.85 * 16.0 * 2.0 + ls.size * 1.33).max(3.3 * 16.0);
-    let idx = c.hit(Rect::new(x, y, w, rh), action, true);
-    let hv = c.hover(idx);
-    let b = p.text.baseline(ls, y + (rh - ls.size * 1.33) * 0.5, 1.33);
-    p.text(x, b, label, ls, lerp_c(title::MUTED, title::INK, hv));
-    let vw = p.text_width(value, vs);
-    p.text(x + w - vw, b, value, vs, title::ACCENT);
-    p.rect(Rect::new(x, y + rh - 1.0, w, 1.0), rgba(225, 235, 243, 0.14));
-    rh
-}
-
-/// A native `<input type=range>` with `accent-color`, as Chrome draws it.
-fn range_input(p: &mut Painter, x: f32, y: f32, w: f32, frac: f32, accent: Color, focused: bool) -> f32 {
-    let h = 16.0;
-    let ty = y + h * 0.5 - 2.0;
-    let fx = x + 8.0 + (w - 16.0) * frac.clamp(0.0, 1.0);
-    p.rrect(Rect::new(x, ty, w, 4.0), 2.0, rgba(239, 239, 239, 1.0));
-    p.rrect(Rect::new(x, ty, fx - x, 4.0), 2.0, accent);
-    p.ellipse(fx, y + h * 0.5, 8.0, 8.0, 0.0, accent);
-    if focused {
-        p.border(Rect::new(x - 4.0, y - 4.0, w + 8.0, h + 8.0), [1.0; 4], accent);
-    }
-    h
-}
-
-/// `.eo-menu__slider`.
-fn title_slider(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, v: f64, r: settings::Range, action: Action) -> f32 {
-    let ls = st(Stack::TitleSans, 400, 0.86 * 16.0).tracking(0.06).upper();
-    let pad = 0.7 * 16.0;
-    let mut yy = y + pad;
-    let b = p.text.baseline(ls, yy, 1.33);
-    p.text(x, b, label, ls, title::INK);
-    c.fmt.clear();
-    let _ = write!(c.fmt, "{v:.2}\u{d7}");
-    let out = std::mem::take(c.fmt);
-    let ow = p.text_width(&out, ls);
-    p.text(x + w - ow, b, &out, ls, title::ACCENT);
-    *c.fmt = out;
-    yy += ls.size * 1.33 + 0.45 * 16.0;
-    let idx = c.hit(Rect::new(x, yy, w, 16.0), action, true);
-    let f = ((v - r.min) / (r.max - r.min)) as f32;
-    yy += range_input(p, x, yy, w, f, title::ACCENT, c.focused(idx));
-    yy += pad;
-    p.rect(Rect::new(x, yy, w, 1.0), title::LINE);
-    yy + 1.0 - y
-}
-
-/// `installPerformanceSettings` markup with `performance-settings.css`:
-/// the Graphics block both menus share. Returns its height.
-fn graphics_block(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, stack: Stack) -> f32 {
-    let accent = perf::ACCENT;
-    let body = st(stack, 400, perf::BUTTON_SIZE);
-    let small = st(stack, 400, perf::SMALL_SIZE);
-    let lh_normal = 1.33;
-    let mut y = top;
-    let h3 = st(stack, 400, perf::H3_SIZE);
-    let b = p.text.baseline(h3, y, lh_normal);
-    p.text(x, b, "Graphics", h3, perf::INK);
-    y += h3.size * lh_normal + 14.0;
-    // Presets.
-    let current = c.settings.performance.preset_name();
-    let mut bx = x;
-    let bh = 22.0 + body.size * lh_normal + 2.0;
-    for preset in settings::presets() {
-        let tw = p.text_width(preset.label, body);
-        let r = Rect::new(bx, y, tw + 28.0 + 2.0, bh);
-        let idx = c.hit(r, Action::Preset(preset.key), true);
-        let pressed = current == preset.key;
-        button_box(p, r, pressed || c.focused(idx), accent);
-        let tb = p.text.baseline(body, y + 12.0, lh_normal);
-        p.text(bx + 15.0, tb, preset.label, body, if pressed { accent } else { perf::INK });
-        bx += r.w + 8.0;
-    }
-    y += bh + body.size;
-    let desc = settings::presets().into_iter().find(|p| p.key == current).map(|p| p.description).unwrap_or(settings::CUSTOM_DESCRIPTION);
-    y += paragraph(p, x, y, w, desc, body, 1.5, perf::COPY) + body.size;
-    // Adaptive quality: the native build has no governor yet; the row stays, honestly labelled.
-    y += 16.0;
-    y += toggle_row(p, c, x, y, w, "Adaptive quality", "Off", false, Action::Adaptive, body, accent);
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Not in the native build yet: your settings are applied as set.", small, 1.5, perf::COPY);
-    // Render resolution.
-    y += 16.0;
-    let pct = (c.settings.performance.resolution_scale * 100.0).round() as i64;
     c.fmt.clear();
     let _ = write!(c.fmt, "{pct}%");
-    let out = std::mem::take(c.fmt);
-    let lb = p.text.baseline(body, y, lh_normal);
-    p.text(x, lb, "Render resolution ", body, perf::INK);
-    let ow = p.text_width(&out, body);
-    p.text(x + w - ow, lb, &out, body, accent);
-    *c.fmt = out;
-    y += body.size * lh_normal + 12.0;
-    let idx = c.hit(Rect::new(x, y, w, 16.0), Action::MapPane, false);
-    let _ = idx;
-    y += range_input(p, x, y, w, ((c.settings.performance.resolution_scale - 0.5) / 0.5) as f32, accent, false);
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Lower resolution draws fewer pixels. The menus stay sharp.", small, 1.5, perf::COPY);
-    for (key, label, _) in settings::GRAPHICS_OPTIONS {
-        y += 16.0;
-        let v = c.settings.performance.get(key);
-        let pressed = v == "on" || v == "high" || v == "smaa" || v == "native" || v == "hyper";
-        y += toggle_row(p, c, x, y, w, label, settings::option_label(v), pressed, Action::Option(key), body, accent);
-        y += 8.0 - 8.0;
-        // (native) what the row changes at once and what waits for a restart.
-        if let Some(note) = settings::option_note(key) {
-            y += 8.0;
-            y += paragraph(p, x, y, w, note, small, 1.5, perf::COPY);
-        }
+    let ptxt = std::mem::take(c.fmt);
+    let pw = p.text_width(&ptxt, pct_st);
+    p.text_shadowed(x0 + width - pw, pb, &ptxt, pct_st, ds::ACCENT_BRIGHT, 0.65);
+    *c.fmt = ptxt;
+    y += phase_st.size * 1.2 + 12.0;
+
+    p.rrect(Rect::new(x0, y, width, track_h), 2.0, rgba(255, 255, 255, 0.14));
+    let fw = (width * frac).max(6.0);
+    p.shadow(Rect::new(x0, y, fw, track_h), 2.0, 0.0, 8.0, ds::ACCENT.alpha(0.55));
+    p.rrect(Rect::new(x0, y, fw, track_h), 2.0, ds::ACCENT_BRIGHT);
+    y += track_h + 12.0;
+
+    let db = p.text.baseline(detail_st, y, 1.25);
+    p.text_shadowed(x0, db, &c.loading.detail, detail_st, ds::INK_SEC, 0.55);
+}
+
+// ---------------------------------------------------------------------------
+// 2. Streamlined Player Settings Studio (1:1 to `ref_settings_graphics_v2`)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+enum RowKind {
+    Preset,
+    Cycle,
+    Toggle,
+    Slider,
+}
+
+struct SettingRow {
+    label: &'static str,
+    value: String,
+    kind: RowKind,
+    action: Action,
+    frac: Option<f32>,
+    toggle_on: bool,
+    desc: &'static str,
+    live: bool,
+}
+
+fn player_settings_rows(c: &Ctx) -> Vec<SettingRow> {
+    let s = c.settings;
+    let pl = &s.player;
+    let pd = c.play_defaults;
+    let detail = |lvl: usize| settings::DETAIL_TIERS[lvl.min(3)].to_string();
+
+    match c.player_tab {
+        PlayerSettingsTab::Graphics => vec![
+            SettingRow {
+                label: "Graphics Quality",
+                value: s.graphics_preset_label().to_string(),
+                kind: RowKind::Preset,
+                action: Action::PlayerCycle("preset", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Automatically tunes natural lighting, architecture, reflections, shadows, and draw distance to match your computer's performance.",
+                live: true,
+            },
+            SettingRow {
+                label: "Display Mode",
+                value: pl.display_mode_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("displayMode", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Choose between exclusive fullscreen, seamless borderless window for fast multitasking, or a standard resizable window.",
+                live: true,
+            },
+            SettingRow {
+                label: "Resolution",
+                value: pl.resolution_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("resolution", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Controls the internal rendering resolution cap for the San Francisco viewport. Lowering resolution significantly improves frame rate.",
+                live: true,
+            },
+            SettingRow {
+                label: "V-Sync",
+                value: if pl.vsync { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("vsync"),
+                frac: None,
+                toggle_on: pl.vsync,
+                desc: "Synchronizes frame presentation with your monitor's refresh rate to eliminate horizontal screen tearing during fast movement.",
+                live: true,
+            },
+            SettingRow {
+                label: "Shadow Quality",
+                value: detail(s.shadow_quality_level(pd)),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("shadows", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Adjusts sun shadow sharpness, cascade blending, and soft penumbra filtering across San Francisco streets and towers.",
+                live: true,
+            },
+            SettingRow {
+                label: "Reflections & Lighting",
+                value: detail(s.lighting_quality_level(pd)),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("lighting", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Scales natural coastal atmosphere, volumetric cloudscape, bay reflections, and indirect sunlit street bounce.",
+                live: false,
+            },
+            SettingRow {
+                label: "World & Building Detail",
+                value: detail(s.world_detail_level(pd)),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("world", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Controls architectural facade depth, weathered asphalt shading, bridge structures, and horizon draw distance across the city.",
+                live: false,
+            },
+            SettingRow {
+                label: "Foliage & Street Trees",
+                value: detail(s.foliage_detail_level(pd)),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("foliage", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Sets leaf lighting, park canopy richness, and city-surveyed street tree density along avenues and hillsides.",
+                live: false,
+            },
+            SettingRow {
+                label: "Traffic & Crowd Density",
+                value: format!("{}%", (pl.traffic_density * 100.0).round() as i32),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("trafficDensity"),
+                frac: Some(((pl.traffic_density - 0.20) / 0.80) as f32),
+                toggle_on: false,
+                desc: "Controls the density of neighborhood pedestrians and moving traffic across San Francisco corridors.",
+                live: true,
+            },
+            SettingRow {
+                label: "Field of View",
+                value: format!("{}\u{b0}", pl.fov_deg.round() as i32),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("fov"),
+                frac: Some(((pl.fov_deg - 60.0) / 45.0) as f32),
+                toggle_on: false,
+                desc: "Widens or narrows the camera perspective while walking and driving through downtown corridors.",
+                live: true,
+            },
+        ],
+        PlayerSettingsTab::Display => vec![
+            SettingRow {
+                label: "Display Mode",
+                value: pl.display_mode_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("displayMode", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Switch between Fullscreen, Borderless Window, and Windowed presentation.",
+                live: true,
+            },
+            SettingRow {
+                label: "Resolution",
+                value: pl.resolution_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("resolution", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Sets the target rendering resolution for crisp skyline silhouettes and street readability.",
+                live: true,
+            },
+            SettingRow {
+                label: "Render Scale",
+                value: format!("{}%", (s.performance.resolution_scale * 100.0).round() as i32),
+                kind: RowKind::Slider,
+                action: Action::ResScale,
+                frac: Some(((s.performance.resolution_scale - 0.50) / 0.50) as f32),
+                toggle_on: false,
+                desc: "Fine-tunes internal 3D rendering scale independently of the crisp native interface resolution.",
+                live: true,
+            },
+            SettingRow {
+                label: "V-Sync",
+                value: if pl.vsync { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("vsync"),
+                frac: None,
+                toggle_on: pl.vsync,
+                desc: "Locks swapchain presentation to your display refresh to prevent tearing.",
+                live: true,
+            },
+            SettingRow {
+                label: "Frame Rate Cap",
+                value: pl.fps_cap_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("fpsCap", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Limits maximum frame rate to keep GPU temperatures and fan noise steady on laptops and desktops.",
+                live: true,
+            },
+            SettingRow {
+                label: "Field of View",
+                value: format!("{}\u{b0}", pl.fov_deg.round() as i32),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("fov"),
+                frac: Some(((pl.fov_deg - 60.0) / 45.0) as f32),
+                toggle_on: false,
+                desc: "Adjusts horizontal camera field of view between 60\u{b0} and 105\u{b0}.",
+                live: true,
+            },
+            SettingRow {
+                label: "Anti-Aliasing",
+                value: settings::option_label(&s.performance.antialiasing).to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("antialiasing", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Smooths building edges, cables, and street markings using SMAA or lightweight FXAA.",
+                live: false,
+            },
+            SettingRow {
+                label: "Brightness",
+                value: format!("{}%", (pl.brightness * 100.0).round() as i32),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("brightness"),
+                frac: Some(((pl.brightness - 0.50) / 1.0) as f32),
+                toggle_on: false,
+                desc: "Calibrates overall mid-tone luminance to match your monitor and room lighting.",
+                live: true,
+            },
+        ],
+        PlayerSettingsTab::Audio => vec![
+            SettingRow {
+                label: "Master Volume",
+                value: settings::format_audio_volume(s.audio_volume),
+                kind: RowKind::Slider,
+                action: Action::Volume,
+                frac: Some(s.audio_volume as f32),
+                toggle_on: false,
+                desc: "Controls overall audio output level across the entire San Francisco soundscape.",
+                live: true,
+            },
+            SettingRow {
+                label: "City Ambience",
+                value: settings::format_audio_volume(pl.ambience_vol),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("ambience"),
+                frac: Some(pl.ambience_vol as f32),
+                toggle_on: false,
+                desc: "Balances coastal bay wind, harbor foghorns, distant city hum, and neighborhood atmosphere.",
+                live: true,
+            },
+            SettingRow {
+                label: "Vehicles & Traffic",
+                value: settings::format_audio_volume(pl.vehicles_vol),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("vehicles"),
+                frac: Some(pl.vehicles_vol as f32),
+                toggle_on: false,
+                desc: "Adjusts engine acoustics, tyre roll on asphalt, and passing traffic along busy avenues.",
+                live: true,
+            },
+            SettingRow {
+                label: "Sound Effects",
+                value: settings::format_audio_volume(s.audio_mix.sfx),
+                kind: RowKind::Slider,
+                action: Action::Mix("sfx"),
+                frac: Some(s.audio_mix.sfx as f32),
+                toggle_on: false,
+                desc: "Footsteps, door latches, impacts, and tactile UI audio feedback.",
+                live: true,
+            },
+            SettingRow {
+                label: "Music",
+                value: settings::format_audio_volume(s.audio_mix.music),
+                kind: RowKind::Slider,
+                action: Action::Mix("music"),
+                frac: Some(s.audio_mix.music as f32),
+                toggle_on: false,
+                desc: "Controls ambient music and vehicle radio playback levels.",
+                live: true,
+            },
+            SettingRow {
+                label: "Mute When Unfocused",
+                value: if pl.mute_unfocused { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("muteUnfocused"),
+                frac: None,
+                toggle_on: pl.mute_unfocused,
+                desc: "Silences game audio automatically when you switch to another desktop window.",
+                live: true,
+            },
+            SettingRow {
+                label: "Spatial Audio",
+                value: if pl.spatial_audio { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("spatialAudio"),
+                frac: None,
+                toggle_on: pl.spatial_audio,
+                desc: "Enables 3D directional positioning for street traffic, waterfront waves, and urban landmarks.",
+                live: true,
+            },
+        ],
+        PlayerSettingsTab::Controls => vec![
+            SettingRow {
+                label: "Look Sensitivity",
+                value: format!("{:.2}x", s.input.look_x),
+                kind: RowKind::Slider,
+                action: Action::Slider("lookX"),
+                frac: Some(((s.input.look_x - settings::LOOK_RANGE.min) / (settings::LOOK_RANGE.max - settings::LOOK_RANGE.min)) as f32),
+                toggle_on: false,
+                desc: "Adjusts mouse camera turn speed while exploring San Francisco on foot.",
+                live: true,
+            },
+            SettingRow {
+                label: "Aim Sensitivity",
+                value: format!("{:.2}x", s.input.aim_multiplier),
+                kind: RowKind::Slider,
+                action: Action::Slider("aimMultiplier"),
+                frac: Some(((s.input.aim_multiplier - settings::AIM_RANGE.min) / (settings::AIM_RANGE.max - settings::AIM_RANGE.min)) as f32),
+                toggle_on: false,
+                desc: "Precision multiplier applied while focusing the camera or aiming.",
+                live: true,
+            },
+            SettingRow {
+                label: "Driving Sensitivity",
+                value: format!("{:.2}x", pl.drive_sensitivity),
+                kind: RowKind::Slider,
+                action: Action::PlayerSlider("driveSens"),
+                frac: Some(((pl.drive_sensitivity - 0.2) / 2.8) as f32),
+                toggle_on: false,
+                desc: "Controls steering responsiveness and camera orbit speed while driving vehicles.",
+                live: true,
+            },
+            SettingRow {
+                label: "Invert Y-Axis",
+                value: if s.input.invert_y { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::InvertY,
+                frac: None,
+                toggle_on: s.input.invert_y,
+                desc: "Reverses vertical camera pitch when moving the mouse up or down.",
+                live: true,
+            },
+            SettingRow {
+                label: "Sprint Mode",
+                value: if pl.sprint_toggle { "Toggle".into() } else { "Hold".into() },
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("sprintToggle", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Choose whether Shift holds sprint continuously or toggles sprint on press.",
+                live: true,
+            },
+        ],
+        PlayerSettingsTab::Interface => vec![
+            SettingRow {
+                label: "HUD Visibility",
+                value: pl.hud_visibility_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("hudVisibility", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Switches between full navigation HUD, minimal street whisper, or completely hidden HUD.",
+                live: true,
+            },
+            SettingRow {
+                label: "Minimap",
+                value: if pl.show_minimap { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("showMinimap"),
+                frac: None,
+                toggle_on: pl.show_minimap,
+                desc: "Shows the bottom-left tilted coastal radar minimap while exploring San Francisco.",
+                live: true,
+            },
+            SettingRow {
+                label: "Compass Ribbon",
+                value: if pl.show_compass { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("showCompass"),
+                frac: None,
+                toggle_on: pl.show_compass,
+                desc: "Displays the top-center translucent compass ribbon and current street name.",
+                live: true,
+            },
+            SettingRow {
+                label: "Speed Units",
+                value: if pl.speed_mph { "MPH".into() } else { "KM/H".into() },
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("speedMph", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Selects Miles Per Hour (MPH) or Kilometres Per Hour (KM/H) on the driving speedometer.",
+                live: true,
+            },
+            SettingRow {
+                label: "Key Prompts",
+                value: if pl.show_prompts { "ON".into() } else { "OFF".into() },
+                kind: RowKind::Toggle,
+                action: Action::PlayerToggle("showPrompts"),
+                frac: None,
+                toggle_on: pl.show_prompts,
+                desc: "Shows contextual interaction hints like entering vehicles and opening doors.",
+                live: true,
+            },
+            SettingRow {
+                label: "Performance Readout",
+                value: pl.perf_readout_label().to_string(),
+                kind: RowKind::Cycle,
+                action: Action::PlayerCycle("perfReadout", 0),
+                frac: None,
+                toggle_on: false,
+                desc: "Overlays a quiet real-time frame rate counter in the corner of the viewport.",
+                live: true,
+            },
+        ],
     }
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Hyper real, High, Medium and Low change these together. Turn any one down on its own for a custom mix.", small, 1.5, perf::COPY);
-    y += paragraph(
-        p,
-        x,
-        y,
-        w,
-        "Resolution cap: the most pixels the game draws on a large display; above it the picture is stretched to fit. Anti-aliasing: SMAA, the lighter FXAA, or off; a change applies the next time the game starts.",
-        small,
-        1.5,
-        perf::COPY,
+}
+
+/// Full-screen Frosted-Glass Player Settings screen matching `ref_settings_graphics_v2` 1:1.
+fn player_settings_screen(p: &mut Painter, c: &mut Ctx, in_pause: bool) {
+    let (w, h) = (c.vp.w, c.vp.h);
+
+    // 1. Full-screen frosted-glass backdrop over blurred 3D golden-hour downtown SF.
+    p.glass(Rect::new(0.0, 0.0, w, h), 0.0, rgba(16, 18, 24, 0.56), 0.0, 0.0);
+    // Very subtle radial edge darkening for depth and focus.
+    p.linear_dithered(
+        Rect::new(0.0, 0.0, w, h),
+        Dir::ToBottom,
+        &[(0.0, rgba(8, 11, 17, 0.34)), (0.18, rgba(8, 11, 17, 0.0)), (0.85, rgba(8, 11, 17, 0.0)), (1.0, rgba(8, 11, 17, 0.38))],
     );
-    y += 16.0;
-    let fps = c.settings.performance.show_fps;
-    y += toggle_row(p, c, x, y, w, "Show FPS", if fps { "On" } else { "Off" }, fps, Action::Fps, body, accent);
-    y += 8.0;
-    y += paragraph(p, x, y, w, "Saved on this device and applied in the city.", small, 1.5, perf::COPY);
-    y += 22.0;
-    p.rect(Rect::new(x, y, w, 1.0), perf::RULE);
-    y += 1.0 + 28.0;
-    y - top
-}
 
-/// (native) The World block both menus share, after Graphics: what the city
-/// is built with, not how it is drawn (no preset touches it). Returns its height.
-fn world_block(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, stack: Stack) -> f32 {
-    let body = st(stack, 400, perf::BUTTON_SIZE);
-    let small = st(stack, 400, perf::SMALL_SIZE);
-    let h3 = st(stack, 400, perf::H3_SIZE);
-    let lh_normal = 1.33;
-    let mut y = top;
-    let b = p.text.baseline(h3, y, lh_normal);
-    p.text(x, b, "World", h3, perf::INK);
-    y += h3.size * lh_normal + 14.0;
-    for (key, label, _) in settings::WORLD_OPTIONS {
-        let v = c.settings.world.get(key);
-        y += toggle_row(p, c, x, y, w, label, settings::option_label(v), v != "off", Action::World(key), body, perf::ACCENT);
-        if let Some(note) = settings::option_note(key) {
-            y += 8.0;
-            y += paragraph(p, x, y, w, note, small, 1.5, perf::COPY);
+    let mx = c.len(Len::Clamp(theme::px(36.0), theme::vw(4.8), theme::px(92.0)));
+    let top = c.len(Len::Clamp(theme::px(22.0), theme::vh(3.8), theme::px(42.0)));
+    let content_w = w - 2.0 * mx;
+
+    // 2. Top Header: `SETTINGS` micro-eyebrow + 5 horizontal tabs + `RESUME / CLOSE` (or `BACK`).
+    let eb_st = st(Stack::Pause, 500, c.len(Len::Clamp(theme::px(10.5), theme::vw(0.72), theme::px(13.0)))).tracking(0.10).upper();
+    let eb_b = p.text.baseline(eb_st, top, 1.1);
+    p.text(mx, eb_b, "Settings", eb_st, rgba(182, 192, 204, 0.72));
+
+    let tab_y = top + eb_st.size * 1.1 + c.len(Len::Clamp(theme::px(6.0), theme::vh(1.0), theme::px(10.0)));
+    let tab_sz = c.len(Len::Clamp(theme::px(15.5), theme::vw(1.22), theme::px(22.0)));
+    let tab_gap = c.len(Len::Clamp(theme::px(20.0), theme::vw(2.2), theme::px(38.0)));
+    let header_bottom = tab_y + tab_sz * 1.15 + c.len(Len::Clamp(theme::px(14.0), theme::vh(2.0), theme::px(22.0)));
+
+    let mut tx = mx;
+    for tab in PlayerSettingsTab::ALL {
+        let on = c.player_tab == tab;
+        let ts = st(Stack::PauseCondensed, if on { 600 } else { 400 }, tab_sz).tracking(0.05).upper();
+        let tw = p.text_width(tab.label(), ts);
+        let tr = Rect::new(tx - 4.0, tab_y - 4.0, tw + 8.0, header_bottom - tab_y + 4.0);
+        let idx = c.hit(tr, Action::PlayerTab(tab), true);
+        let hv = c.hover(idx) > 0.35 || c.focused(idx);
+        let col = if on {
+            theme::hex(0xf6f4ef)
+        } else if hv {
+            rgba(220, 228, 238, 0.90)
+        } else {
+            rgba(154, 164, 178, 0.76)
+        };
+        let tb = p.text.baseline(ts, tab_y, 1.12);
+        p.text(tx, tb, tab.label(), ts, col);
+        if on {
+            let ul = Rect::new(tx, header_bottom - 3.5, tw, 3.5);
+            p.shadow(ul, 1.5, 0.0, 7.0, ds::ACCENT.alpha(0.65));
+            p.rrect(ul, 1.5, ds::ACCENT);
+        }
+        tx += tw + tab_gap;
+    }
+
+    // Far-right header action: `RESUME / CLOSE` (Pause) or `BACK` (Title).
+    let close_lbl = if in_pause { "Resume / Close" } else { "Back" };
+    let close_st = st(Stack::Pause, 500, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.78), theme::px(14.0)))).tracking(0.08).upper();
+    let close_w = p.text_width(close_lbl, close_st);
+    let close_r = Rect::new(mx + content_w - close_w - 14.0, top - 4.0, close_w + 18.0, 32.0);
+    let close_act = if in_pause { Action::Resume } else { Action::Back };
+    let cidx = c.hit(close_r, close_act, true);
+    let chv = c.hover(cidx) > 0.35 || c.focused(cidx);
+    let cb = p.text.baseline(close_st, top, 1.15);
+    p.text(mx + content_w - close_w, cb, close_lbl, close_st, if chv { ds::INK } else { rgba(212, 220, 230, 0.86) });
+
+    // Full-width subtle horizontal hairline beneath header.
+    p.rect(Rect::new(0.0, header_bottom, w, 1.0), rgba(255, 255, 255, 0.13));
+
+    // 3. Two-Column Layout: Left Setting Rows (~54.5%), Right Frosted Inspection Card (~41%).
+    let body_top = header_bottom + c.len(Len::Clamp(theme::px(18.0), theme::vh(3.6), theme::px(42.0)));
+    let foot_h = 30.0;
+    let foot_y = h - c.len(Len::Clamp(theme::px(22.0), theme::vh(3.2), theme::px(36.0))) - foot_h;
+    let avail_h = (foot_y - 16.0 - body_top).max(260.0);
+
+    let col_gap = c.len(Len::Clamp(theme::px(26.0), theme::vw(3.3), theme::px(60.0)));
+    let left_w = ((content_w - col_gap) * 0.56).round();
+    let right_x = mx + left_w + col_gap;
+    let right_w = (content_w - left_w - col_gap).max(260.0);
+
+    let rows = player_settings_rows(c);
+    let row_count = rows.len().max(1);
+    let row_h = ((avail_h / 10.0).clamp(44.0, 76.0)).floor();
+    let total_h = row_count as f32 * row_h;
+    c.scroll_max = (total_h - avail_h).max(0.0);
+
+    // Determine which row is currently inspected (hovered > focused > row 0).
+    let first_row_focus_idx = c.hits.iter().filter(|h| h.focusable).count();
+    let inspected_row = if let Some(hv) = c.hover {
+        if hv >= first_row_focus_idx && hv < first_row_focus_idx + rows.len() {
+            hv - first_row_focus_idx
+        } else if let Some(fc) = c.focus {
+            if fc >= first_row_focus_idx && fc < first_row_focus_idx + rows.len() {
+                fc - first_row_focus_idx
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+    } else if let Some(fc) = c.focus {
+        if fc >= first_row_focus_idx && fc < first_row_focus_idx + rows.len() {
+            fc - first_row_focus_idx
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+
+    let lbl_sz = c.len(Len::Clamp(theme::px(14.5), theme::vw(1.08), theme::px(19.5)));
+    let val_sz = c.len(Len::Clamp(theme::px(14.0), theme::vw(1.04), theme::px(18.5)));
+    let lbl_st = st(Stack::Pause, 400, lbl_sz);
+    let val_st = st(Stack::Pause, 500, val_sz);
+    let mono_st = st(Stack::HudMono, 500, val_sz * 0.94);
+
+    // Left column: borderless hairline-separated rows.
+    let mut ry = body_top - c.scroll;
+    let ctl_center_x = mx + left_w - c.len(Len::Clamp(theme::px(110.0), theme::vw(9.5), theme::px(168.0)));
+    let ctl_right_x = mx + left_w - 18.0;
+
+    for (i, row) in rows.iter().enumerate() {
+        let rr = Rect::new(mx, ry, left_w, row_h);
+        let idx = c.hit(rr, row.action, true);
+        let active = i == inspected_row;
+
+        // Only the hovered/active row gets a frosted surface wash, subtle outer rim & 3.5px copper left bar.
+        if active {
+            p.rrect(rr, 7.0, rgba(255, 255, 255, 0.065));
+            p.rrect_stroke(rr, 7.0, 1.0, rgba(255, 255, 255, 0.16));
+            let bar = Rect::new(rr.x + 0.5, rr.y + 1.0, 3.5, rr.h - 2.0);
+            p.shadow(bar, 1.5, 0.0, 8.0, ds::ACCENT.alpha(0.60));
+            p.rrect(bar, 1.5, ds::ACCENT);
+        } else if i > 0 && i - 1 != inspected_row {
+            p.rect(Rect::new(mx, ry, left_w, 1.0), rgba(255, 255, 255, 0.09));
+        }
+        // Bottom hairline below every non-active row (and below last row).
+        if !active && i + 1 == rows.len() {
+            p.rect(Rect::new(mx, ry + row_h, left_w, 1.0), rgba(255, 255, 255, 0.09));
+        }
+
+        // Left-aligned setting name.
+        let lb = p.text.baseline(lbl_st, ry + (row_h - lbl_sz * 1.15) * 0.5, 1.15);
+        p.text(mx + 22.0, lb, row.label, lbl_st, if active { theme::hex(0xffffff) } else { rgba(226, 232, 240, 0.90) });
+
+        // Right-side control.
+        match row.kind {
+            RowKind::Preset => {
+                // `< HIGH >` centered in right control zone + 4 horizontal tier pips underneath!
+                let chev = 11.0;
+                let vw = p.text_width(&row.value, val_st);
+                let top_y = ry + (row_h - val_sz * 1.15 - 11.5) * 0.5;
+                let vb = p.text.baseline(val_st, top_y, 1.15);
+                let vx = ctl_center_x - vw * 0.5;
+                let chev_y = top_y + (val_sz * 1.15 - chev) * 0.5;
+                let chev_col = if active { rgba(235, 240, 248, 0.88) } else { rgba(176, 186, 198, 0.62) };
+                let span_pad = 14.0;
+                icons::chevron_left(p, Rect::new(vx - span_pad - chev, chev_y, chev, chev), chev_col);
+                p.text(vx, vb, &row.value, val_st, theme::hex(0xf8f6f1));
+                icons::chevron_right(p, Rect::new(vx + vw + span_pad, chev_y, chev, chev), chev_col);
+
+                // 4 tiny horizontal tier pips directly beneath the preset value.
+                let pip_w = 18.0;
+                let pip_h = 3.5;
+                let pip_gap = 6.0;
+                let pips_total = 4.0 * pip_w + 3.0 * pip_gap;
+                let pip_x0 = ctl_center_x - pips_total * 0.5;
+                let pip_y = top_y + val_sz * 1.15 + 4.5;
+                let active_tier = c.settings.graphics_preset_index();
+                for t_i in 0..4 {
+                    let pr = Rect::new(pip_x0 + t_i as f32 * (pip_w + pip_gap), pip_y, pip_w, pip_h);
+                    let is_cur = active_tier == Some(t_i);
+                    if is_cur {
+                        p.shadow(pr, 1.75, 0.0, 6.0, ds::ACCENT.alpha(0.70));
+                        p.rrect(pr, 1.75, ds::ACCENT);
+                    } else {
+                        p.rrect(pr, 1.75, rgba(255, 255, 255, 0.22));
+                    }
+                }
+            }
+            RowKind::Cycle => {
+                let chev = 11.0;
+                let vw = p.text_width(&row.value, val_st);
+                let top_y = ry + (row_h - val_sz * 1.15) * 0.5;
+                let vb = p.text.baseline(val_st, top_y, 1.15);
+                let vx = ctl_center_x - vw * 0.5;
+                let chev_y = top_y + (val_sz * 1.15 - chev) * 0.5;
+                let chev_col = if active { rgba(235, 240, 248, 0.88) } else { rgba(176, 186, 198, 0.58) };
+                let span_pad = 14.0;
+                icons::chevron_left(p, Rect::new(vx - span_pad - chev, chev_y, chev, chev), chev_col);
+                p.text(vx, vb, &row.value, val_st, if active { theme::hex(0xffffff) } else { rgba(226, 232, 240, 0.90) });
+                icons::chevron_right(p, Rect::new(vx + vw + span_pad, chev_y, chev, chev), chev_col);
+            }
+            RowKind::Toggle => {
+                let sw_x = ctl_right_x - 48.0;
+                let cy = ry + row_h * 0.5;
+                ref_toggle_switch(p, sw_x, cy, row.toggle_on);
+                let tw = p.text_width(&row.value, val_st);
+                let vb = p.text.baseline(val_st, ry + (row_h - val_sz * 1.15) * 0.5, 1.15);
+                p.text(sw_x - 14.0 - tw, vb, &row.value, val_st, if row.toggle_on { theme::hex(0xf4f2ed) } else { rgba(176, 186, 198, 0.72) });
+            }
+            RowKind::Slider => {
+                let vw = p.text_width(&row.value, mono_st);
+                let vb = p.text.baseline(mono_st, ry + (row_h - mono_st.size * 1.15) * 0.5, 1.15);
+                p.text(ctl_right_x - vw, vb, &row.value, mono_st, theme::hex(0xf4f2ed));
+                let sl_w = c.len(Len::Clamp(theme::px(136.0), theme::vw(12.2), theme::px(220.0)));
+                let sl_x = ctl_right_x - 62.0 - sl_w;
+                let sl_r = Rect::new(sl_x, ry, sl_w, row_h);
+                // Replace the row's click hit rect for precise mouse slider dragging!
+                if let Some(last) = c.hits.last_mut() {
+                    last.rect = sl_r;
+                }
+                ref_slider(p, sl_x, ry + row_h * 0.5, sl_w, row.frac.unwrap_or(0.5), active);
+            }
+        }
+        let _ = idx;
+        ry += row_h;
+    }
+
+    // 4. Right Column: Elevated Frosted-Glass Inspection & Live Preview Card (consistent height across all 5 tabs).
+    let card_h = (10.0 * row_h).min(avail_h).max(400.0);
+    let card = Rect::new(right_x, body_top, right_w, card_h);
+    p.shadow(card, 14.0, 10.0, 22.0, rgba(3, 5, 10, 0.52));
+    p.glass(card, 14.0, rgba(24, 28, 36, 0.68), 0.16, 0.12);
+
+    let pad = c.len(Len::Clamp(theme::px(16.0), theme::vw(1.4), theme::px(24.0)));
+    let ix = card.x + pad;
+    let iw = card.w - 2.0 * pad;
+    let mut iy = card.y + pad;
+
+    // 4a. Top 16:9 Live Unblurred San Francisco Preview Window (`r = 10`).
+    let img_h = (iw * 9.0 / 16.0).min(card.h * 0.49).round();
+    let img_r = Rect::new(ix, iy, iw, img_h);
+    p.rrect(img_r, 10.0, ds::CANVAS_DEEP);
+    if c.scene_preview && c.preview_image != 0 {
+        p.image(img_r, c.preview_image, [0.0, 0.0, 1.0, 1.0], 10.0, 1.0);
+    } else if let Some(m) = c.map.as_ref() {
+        if m.title_image != 0 {
+            p.image(img_r, m.title_image, [0.12, 0.12, 0.88, 0.88], 10.0, 1.0);
         }
     }
-    y += 22.0;
-    p.rect(Rect::new(x, y, w, 1.0), perf::RULE);
-    y += 1.0 + 28.0;
-    y - top
-}
+    p.rrect_stroke(img_r, 10.0, 1.0, rgba(255, 255, 255, 0.14));
 
-fn button_box(p: &mut Painter, r: Rect, pressed: bool, accent: Color) {
-    p.rect(r, perf::BUTTON_BG);
-    p.border(r, [1.0; 4], if pressed { accent } else { perf::BUTTON_BORDER });
-}
+    // Bottom-left translucent pill badge inside preview image (e.g. `HIGH PRESET`).
+    let badge_text = match c.player_tab {
+        PlayerSettingsTab::Graphics => format!("{} PRESET", c.settings.graphics_preset_label()),
+        PlayerSettingsTab::Display => format!("{} \u{b7} {}", c.settings.player.resolution_label().to_uppercase(), c.settings.player.fps_cap_label().to_uppercase()),
+        PlayerSettingsTab::Audio => "SAN FRANCISCO AUDIO MIX".to_string(),
+        PlayerSettingsTab::Controls => "KEYBOARD & MOUSE".to_string(),
+        PlayerSettingsTab::Interface => format!("HUD: {}", c.settings.player.hud_visibility_label().to_uppercase()),
+    };
+    let bg_st = st(Stack::Pause, 500, c.len(Len::Clamp(theme::px(10.0), theme::vw(0.66), theme::px(11.5)))).tracking(0.06).upper();
+    let bg_w = p.text_width(&badge_text, bg_st) + 22.0;
+    let bg_h = 24.0;
+    let bg_r = Rect::new(img_r.x + 12.0, img_r.bottom() - 12.0 - bg_h, bg_w.min(iw - 24.0), bg_h);
+    p.rrect(bg_r, 12.0, rgba(12, 16, 22, 0.72));
+    p.rrect_stroke(bg_r, 12.0, 1.0, rgba(255, 255, 255, 0.14));
+    let bg_b = p.text.baseline(bg_st, bg_r.y + (bg_h - bg_st.size * 1.1) * 0.5, 1.1);
+    p.text(bg_r.x + 11.0, bg_b, &badge_text, bg_st, rgba(236, 240, 246, 0.92));
 
-/// `.performance-settings__row.performance-settings__toggle`.
-#[allow(clippy::too_many_arguments)]
-fn toggle_row(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, value: &str, pressed: bool, action: Action, body: TextStyle, accent: Color) -> f32 {
-    let lh = 1.33;
-    let h = 22.0 + body.size * lh + 2.0;
-    let r = Rect::new(x, y, w, h);
-    let idx = c.hit(r, action, true);
-    button_box(p, r, pressed || c.focused(idx), accent);
-    let b = p.text.baseline(body, y + 12.0, lh);
-    let col = if pressed { accent } else { perf::INK };
-    p.text(x + 15.0, b, label, body, col);
-    let vs = TextStyle { weight: 500, ..body };
-    let vw = p.text_width(value, vs);
-    p.text(x + w - 15.0 - vw, b, value, vs, col);
-    h
-}
+    iy += img_h + c.len(Len::Clamp(theme::px(16.0), theme::vh(2.2), theme::px(24.0)));
 
-fn loading_stage_height(_p: &mut Painter, c: &Ctx) -> f32 {
-    let phase = c.len(title::LOADING_PHASE_SIZE);
-    phase * 1.2 + 0.4 * 16.0 + 0.8 * 16.0 * 1.4 + 0.9 * 16.0
-}
+    // 4b. Middle Dynamic Heading & Plain-English Description.
+    let active_row = rows.get(inspected_row).unwrap_or(&rows[0]);
+    let head_sz = c.len(Len::Clamp(theme::px(19.0), theme::vw(1.55), theme::px(27.0)));
+    let head_st = st(Stack::PauseCondensed, 500, head_sz);
+    let desc_sz = c.len(Len::Clamp(theme::px(12.5), theme::vw(0.88), theme::px(15.0)));
+    let desc_st = st(Stack::Pause, 400, desc_sz);
+    let hb = p.text.baseline(head_st, iy, 1.15);
+    p.text(ix, hb, active_row.label, head_st, theme::hex(0xf6f4ef));
+    iy += head_sz * 1.15 + 10.0;
+    let desc_h = paragraph(p, ix, iy, iw, active_row.desc, desc_st, 1.44, rgba(176, 186, 198, 0.86));
+    iy += desc_h + 12.0;
 
-/// `.eo-menu__loading-stage`: phase, detail, key hints and the progress line.
-fn loading_stage(p: &mut Painter, c: &mut Ctx, x: f32, top: f32, w: f32, h: f32) {
-    c.animating = true;
-    let fade = c.anim(0.0, 900.0, theme::EASE);
-    let o = p.opacity;
-    p.opacity = fade;
-    let phase = st(Stack::TitleDisplay, 600, c.len(title::LOADING_PHASE_SIZE)).tracking(title::LOADING_PHASE_TRACKING).upper();
-    let b = p.text.baseline(phase, top, 1.2);
-    p.text(x, b, &c.loading.phase, phase, title::ACCENT);
-    let detail = st(Stack::TitleSans, 400, 0.8 * 16.0);
-    let dy = top + phase.size * 1.2 + 0.4 * 16.0;
-    let b = p.text.baseline(detail, dy, 1.4);
-    p.text(x, b, &c.loading.detail, detail, title::MUTED);
-    // Hints (`CONTROL_HINTS` with `DEFAULT_KEYBOARD_BINDINGS`), one at a time.
-    const HINTS: [(&[&str], &str); 12] = [
-        (&["W", "A", "S", "D"], "Move"),
-        (&["Shift"], "Sprint"),
-        (&["Space"], "Jump"),
-        (&["F"], "Enter or leave a vehicle"),
-        (&["E"], "Interact"),
-        (&["Right mouse"], "Aim"),
-        (&["Left mouse"], "Fire"),
-        (&["Tab"], "Weapon wheel"),
-        (&["P"], "Phone"),
-        (&["J"], "Missions"),
-        (&["O"], "Ghost view"),
-        (&["Esc"], "Pause"),
-    ];
-    let k = ((c.t / 3.6).floor() as usize) % HINTS.len();
-    let ph = ((c.t / 3.6).fract() * 3.6).min(3.6 - (c.t / 3.6).fract() * 3.6);
-    let hint_a = (ph / 0.3).clamp(0.0, 1.0);
-    let (keys, label) = HINTS[k];
-    let kbd = st(Stack::TitleDisplay, 600, 0.72 * 16.0).tracking(0.04);
-    let lab = st(Stack::TitleSans, 600, 0.74 * 16.0).tracking(0.08).upper();
-    let lw = p.text_width(label, lab);
-    let mut total = 0.45 * 16.0 + lw;
-    for key in keys {
-        total += (p.text_width(key, kbd) + 12.8 + 2.0).max(24.0) + 0.35 * 16.0;
+    // Contextual live summary block inside the right card so every tab feels balanced and informative.
+    let footer_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(11.5), theme::vw(0.80), theme::px(13.5))));
+    let footer_y = card.bottom() - pad - footer_st.size * 1.15;
+    let fb = p.text.baseline(footer_st, footer_y, 1.15);
+    let show_gpu_meter = matches!(c.player_tab, PlayerSettingsTab::Graphics | PlayerSettingsTab::Display);
+    let lower_limit = if show_gpu_meter { footer_y - 54.0 } else { footer_y - 22.0 };
+    let sec_hdr = st(Stack::Pause, 600, 11.0).tracking(0.10).upper();
+
+    match c.player_tab {
+        PlayerSettingsTab::Controls if lower_limit - iy > 96.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let kb_b = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, kb_b, "Keybindings", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let bindings = [
+                ("WASD", "Move / Drive"),
+                ("Shift", "Sprint"),
+                ("E", "Enter Vehicle"),
+                ("P", "Photo Mode"),
+                ("M", "City Map"),
+                ("Esc", "Pause Menu"),
+            ];
+            let half_w = iw * 0.5;
+            let row_step = if lower_limit - iy > 102.0 { 28.0 } else { 24.0 };
+            let k_st = st(Stack::HudMono, 600, 11.0);
+            let l_st = st(Stack::Pause, 400, 12.0);
+            for (bi, (k, lbl)) in bindings.iter().enumerate() {
+                let bx = ix + (bi % 2) as f32 * half_w;
+                let by = iy + (bi / 2) as f32 * row_step;
+                let kt_w = p.text_width(k, k_st);
+                let kw = (kt_w + 12.0).max(28.0);
+                let kr = Rect::new(bx, by, kw, 20.0);
+                p.rrect(kr, 4.0, rgba(10, 14, 21, 0.72));
+                p.rrect_stroke(kr, 4.0, 1.0, rgba(255, 255, 255, 0.14));
+                let b1 = p.text.baseline(k_st, kr.y + (20.0 - k_st.size * 1.1) * 0.5, 1.1);
+                p.text(kr.x + (kw - kt_w) * 0.5, b1, k, k_st, ds::INK);
+                let b2 = p.text.baseline(l_st, kr.y + (20.0 - l_st.size * 1.1) * 0.5, 1.1);
+                p.text(kr.right() + 9.0, b2, lbl, l_st, ds::INK_SEC);
+            }
+        }
+        PlayerSettingsTab::Audio if lower_limit - iy > 96.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let hb2 = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, hb2, "Active City Sound Mix", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let s = c.settings;
+            let channels: [(&str, f32); 4] = [
+                ("Master", s.audio_volume as f32),
+                ("Ambience", s.player.ambience_vol as f32),
+                ("Vehicles", s.player.vehicles_vol as f32),
+                ("Music", s.audio_mix.music as f32),
+            ];
+            let half_w = (iw - 18.0) * 0.5;
+            let l_st = st(Stack::Pause, 400, 11.5);
+            let m_st = st(Stack::HudMono, 500, 11.0);
+            let step = if lower_limit - iy > 88.0 { 36.0 } else { 30.0 };
+            for (ci, (name, frac)) in channels.iter().enumerate() {
+                let bx = ix + (ci % 2) as f32 * (half_w + 18.0);
+                let by = iy + (ci / 2) as f32 * step;
+                let lb = p.text.baseline(l_st, by, 1.1);
+                p.text(bx, lb, name, l_st, ds::INK_SEC);
+                let pct = format!("{}%", (frac * 100.0).round() as i32);
+                let pw = p.text_width(&pct, m_st);
+                let pb = p.text.baseline(m_st, by, 1.1);
+                p.text(bx + half_w - pw, pb, &pct, m_st, ds::INK);
+                let tr = Rect::new(bx, by + 17.0, half_w, 4.0);
+                p.rrect(tr, 2.0, rgba(255, 255, 255, 0.12));
+                let fw = (half_w * frac.clamp(0.0, 1.0)).max(2.0);
+                p.rrect(Rect::new(tr.x, tr.y, fw, tr.h), 2.0, ds::ACCENT.alpha(0.85));
+            }
+        }
+        PlayerSettingsTab::Interface if lower_limit - iy > 96.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let hb2 = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, hb2, "Active HUD Modules", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let pl = &c.settings.player;
+            let modules: [(&str, &str, bool); 4] = [
+                ("Minimap", if pl.show_minimap { "Visible" } else { "Hidden" }, pl.show_minimap),
+                ("Compass", if pl.show_compass { "Visible" } else { "Hidden" }, pl.show_compass),
+                ("Speedometer", if pl.speed_mph { "MPH" } else { "KM/H" }, true),
+                ("Key Prompts", if pl.show_prompts { "Enabled" } else { "Hidden" }, pl.show_prompts),
+            ];
+            let half_w = (iw - 14.0) * 0.5;
+            let step = if lower_limit - iy > 88.0 { 36.0 } else { 30.0 };
+            let l_st = st(Stack::Pause, 400, 11.5);
+            let v_st = st(Stack::Pause, 500, 11.5);
+            for (mi, (name, val, on)) in modules.iter().enumerate() {
+                let bx = ix + (mi % 2) as f32 * (half_w + 14.0);
+                let by = iy + (mi / 2) as f32 * step;
+                let chip = Rect::new(bx, by, half_w, 26.0);
+                p.rrect(chip, 6.0, rgba(10, 14, 21, 0.50));
+                p.rrect_stroke(chip, 6.0, 1.0, rgba(255, 255, 255, 0.08));
+                p.ellipse(chip.x + 11.0, chip.y + 13.0, 3.0, 3.0, 0.0, if *on { ds::LIVE } else { ds::INK_MUTED });
+                let lb = p.text.baseline(l_st, chip.y + (26.0 - l_st.size * 1.1) * 0.5, 1.1);
+                p.text(chip.x + 20.0, lb, name, l_st, ds::INK_SEC);
+                let vw = p.text_width(val, v_st);
+                let vb = p.text.baseline(v_st, chip.y + (26.0 - v_st.size * 1.1) * 0.5, 1.1);
+                p.text(chip.right() - 10.0 - vw, vb, val, v_st, if *on { ds::INK } else { ds::INK_MUTED });
+            }
+        }
+        PlayerSettingsTab::Display if lower_limit - iy > 76.0 => {
+            p.rect(Rect::new(ix, iy, iw, 1.0), rgba(255, 255, 255, 0.08));
+            iy += 12.0;
+            let hb2 = p.text.baseline(sec_hdr, iy, 1.1);
+            p.text(ix, hb2, "Output Summary", sec_hdr, ds::ACCENT);
+            iy += 20.0;
+            let pl = &c.settings.player;
+            let cells: [(&str, &str); 3] = [
+                ("Mode", pl.display_mode_label()),
+                ("Target", pl.fps_cap_label()),
+                ("V-Sync", if pl.vsync { "Enabled" } else { "Off" }),
+            ];
+            let gap = 10.0;
+            let cw = (iw - 2.0 * gap) / 3.0;
+            let k_st = st(Stack::Pause, 500, 10.0).tracking(0.08).upper();
+            let v_st = st(Stack::Pause, 500, 12.0);
+            for (ci, (k, val)) in cells.iter().enumerate() {
+                let cr = Rect::new(ix + ci as f32 * (cw + gap), iy, cw, 40.0);
+                p.rrect(cr, 6.0, rgba(10, 14, 21, 0.50));
+                p.rrect_stroke(cr, 6.0, 1.0, rgba(255, 255, 255, 0.08));
+                let kb = p.text.baseline(k_st, cr.y + 6.0, 1.1);
+                p.text(cr.x + 10.0, kb, k, k_st, ds::INK_MUTED);
+                let vb = p.text.baseline(v_st, cr.y + 20.0, 1.1);
+                p.text(cr.x + 10.0, vb, val, v_st, ds::INK);
+            }
+        }
+        _ => {}
     }
-    let hint_bottom = top + h - 0.9 * 16.0;
-    let kh = kbd.size + 6.4 + 2.0;
-    let mut hx = x + w - total;
-    p.opacity = fade * hint_a;
-    for key in keys {
-        let kw = (p.text_width(key, kbd) + 12.8 + 2.0).max(24.0);
-        let r = Rect::new(hx, hint_bottom - kh, kw, kh);
-        p.rrect(r, 3.0, rgba(5, 10, 17, 0.55));
-        p.rrect_stroke(r, 3.0, 1.0, rgba(225, 235, 243, 0.3));
-        let tw = p.text_width(key, kbd);
-        let b = p.text.baseline(kbd, r.y + 3.2 + 1.0, 1.0);
-        p.text(hx + (kw - tw) * 0.5, b, key, kbd, title::INK);
-        hx += kw + 0.35 * 16.0;
-    }
-    let b = p.text.baseline(lab, hint_bottom - kh + (kh - lab.size * 1.2) * 0.5, 1.2);
-    p.text(hx + 0.45 * 16.0 - 0.35 * 16.0, b, label, lab, title::MUTED);
-    p.opacity = fade;
-    // .eo-menu__track
-    let ty = top + h - 2.0;
-    p.rect(Rect::new(x, ty, w, 2.0), rgba(237, 245, 251, 0.14));
-    p.rect(Rect::new(x, ty, w * c.loading.progress.clamp(0.0, 1.0), 2.0), title::ACCENT);
-    let lk = Bezier([0.4, 0.0, 0.3, 1.0]).at(((c.t * 1000.0) % title::LINE_LIGHT_MS) / title::LINE_LIGHT_MS);
-    let lw = 0.22 * w;
-    let lx = x + lw * (-1.1 + 6.7 * lk);
-    let light = rgba(255, 244, 226, 0.75);
-    let seg = Rect::new(lx, ty, lw, 2.0);
-    if seg.x < x + w && seg.right() > x {
-        let screen = [c.vp.w, c.vp.h];
-        p.set_scissor(Some(Rect::new(x, ty, w, 2.0)), screen);
-        p.linear(seg, Dir::ToRight, &[(0.0, light.with_a(0.0)), (0.5, light), (1.0, light.with_a(0.0))]);
+
+    // 4c. Bottom Hardware Impact Meter (on Graphics & Display) + Live/Restart Status Footer.
+
+    if show_gpu_meter {
+        let load = c.settings.gpu_load_estimate(c.play_defaults);
+        let (load_tier, load_col, fps_target) = if load < 0.36 {
+            ("LOW", ds::LIVE, "Target: 120+ FPS at 1080p")
+        } else if load < 0.62 {
+            ("MODERATE", theme::hex(0xd4b968), "Target: 90+ FPS at 1080p")
+        } else if load < 0.84 {
+            ("HIGH", ds::ACCENT, "Target: 60+ FPS at 1080p")
+        } else {
+            ("EXTREME", ds::CAUTION, "Target: 45\u{2013}60 FPS at 1080p")
+        };
+        let bar_h = 16.0;
+        let load_st = st(Stack::Pause, 500, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.76), theme::px(13.0)))).tracking(0.05).upper();
+        let bar_y = footer_y - 10.0 - bar_h;
+        let lbl_y = bar_y - 8.0 - load_st.size * 1.15;
+
+        let lb_b = p.text.baseline(load_st, lbl_y, 1.15);
+        let pre_w = p.text(ix, lb_b, "Estimated GPU load: ", load_st, rgba(168, 178, 190, 0.84));
+        p.text(ix + pre_w, lb_b, load_tier, load_st, load_col);
+
+        // 4-segment gradient meter inside sleek rounded recessed trough with silky rounded left & right endcaps.
+        let bar_r = Rect::new(ix, bar_y, iw, bar_h);
+        p.rrect(bar_r, bar_h * 0.5, rgba(10, 13, 19, 0.78));
+        let in_h = bar_h - 4.0;
+        let cap_r = in_h * 0.5;
+        let fill_w = ((iw - 4.0) * load).clamp(in_h + 4.0, iw - 4.0);
+        let bar_cy = bar_y + bar_h * 0.5;
+        let fill_x0 = ix + 2.0;
+        let fill_x1 = fill_x0 + fill_w;
+        // Rounded left cap (seafoam).
+        p.ellipse(fill_x0 + cap_r, bar_cy, cap_r, cap_r, 0.0, theme::hex(0x4ec498));
+        // Rounded right cap (interpolated active color).
+        let tip_col = if load < 0.45 {
+            theme::hex(0x88c284)
+        } else if load < 0.78 {
+            ds::ACCENT
+        } else {
+            theme::hex(0xe26f55)
+        };
+        p.ellipse(fill_x1 - cap_r, bar_cy, cap_r, cap_r, 0.0, tip_col);
+        // Gradient body between left and right caps.
+        let body_r = Rect::new(fill_x0 + cap_r, bar_y + 2.0, (fill_w - in_h).max(1.0), in_h);
+        let screen = [w, h];
+        p.set_scissor(Some(body_r), screen);
+        p.linear(
+            Rect::new(fill_x0, bar_y + 2.0, iw - 4.0, in_h),
+            Dir::ToRight,
+            &[
+                (0.0, theme::hex(0x4ec498)),
+                (0.45, theme::hex(0xb8c072)),
+                (0.76, ds::ACCENT),
+                (1.0, theme::hex(0xe26f55)),
+            ],
+        );
         p.set_scissor(None, screen);
+        // 3 crisp vertical dark segment dividers at 25%, 50%, 75%.
+        for seg in 1..4 {
+            let sx = ix + iw * (seg as f32 / 4.0);
+            p.rect(Rect::new(sx - 1.0, bar_y + 1.0, 2.0, bar_h - 2.0), rgba(14, 18, 25, 0.92));
+        }
+        p.rrect_stroke(bar_r, bar_h * 0.5, 1.0, rgba(255, 255, 255, 0.16));
+
+        p.text(ix, fb, fps_target, footer_st, rgba(168, 178, 190, 0.84));
+    } else {
+        p.rect(Rect::new(ix, footer_y - 12.0, iw, 1.0), rgba(255, 255, 255, 0.09));
+        let note_l = match c.player_tab {
+            PlayerSettingsTab::Audio => "Changes update the live city mix immediately",
+            PlayerSettingsTab::Controls => "Saved automatically to player profile",
+            _ => "HUD layout updates immediately",
+        };
+        p.text(ix, fb, note_l, footer_st, rgba(168, 178, 190, 0.80));
     }
-    p.opacity = o;
+
+    let needs_restart = show_gpu_meter && (c.startup.is_some_and(|snap| c.settings.needs_restart(snap, c.play_defaults)) || !active_row.live);
+    let (status_txt, status_dot) = if needs_restart {
+        ("Restart Required", ds::ACCENT)
+    } else {
+        ("Applied Live", ds::LIVE)
+    };
+    let st_w = p.text_width(status_txt, footer_st);
+    let st_x = card.right() - pad - st_w;
+    p.ellipse(st_x - 10.0, footer_y + footer_st.size * 0.56, 3.8, 3.8, 0.0, status_dot);
+    p.text(st_x, fb, status_txt, footer_st, rgba(206, 214, 224, 0.90));
+
+    // 5. Bottom-Left Keybind Bar: `[ESC] Back` `[ENTER] Apply` `[R] Reset Defaults`.
+    let mut kx = mx;
+    let w_esc = keycap_pill(p, kx, foot_y, foot_h, "ESC", "Back");
+    c.hit(Rect::new(kx, foot_y, w_esc, foot_h), Action::Back, false);
+    kx += w_esc + 10.0;
+
+    let w_ent = keycap_pill(p, kx, foot_y, foot_h, "ENTER", "Apply");
+    c.hit(Rect::new(kx, foot_y, w_ent, foot_h), close_act, false);
+    kx += w_ent + 10.0;
+
+    let w_rst = keycap_pill(p, kx, foot_y, foot_h, "R", "Reset Defaults");
+    c.hit(Rect::new(kx, foot_y, w_rst, foot_h), Action::ResetDefaults, false);
 }
 
 // ---------------------------------------------------------------------------
-// Pause (src/ui/pause-menu.css, pause-menu.js, pause-map.js)
+// 3. Pause Shell & Full-Bleed Interactive Map (1:1 to `ref_pause_map`)
 // ---------------------------------------------------------------------------
-
-fn edges(vp: Viewport) -> (f32, f32) {
-    // --hud-edge-x / --hud-edge-y: the 16:9 frame, inset 5%.
-    let fw = vp.w.min(vp.h * 16.0 / 9.0);
-    let fh = vp.h.min(vp.w * 9.0 / 16.0);
-    ((vp.w - fw) / 2.0 + fw * 0.05, (vp.h - fh) / 2.0 + fh * 0.05)
-}
 
 fn pause_screen(p: &mut Painter, c: &mut Ctx) {
+    // Settings inside Pause uses the full-screen frosted-glass Settings studio 1:1.
+    if c.pause_tab == PauseTab::Settings {
+        player_settings_screen(p, c, true);
+        return;
+    }
+
     let (w, h) = (c.vp.w, c.vp.h);
-    let open = c.anim(0.0, pause::OPEN_MS, theme::EASE);
-    p.opacity = open;
-    p.rect(Rect::new(0.0, 0.0, w, h), pause::BACKGROUND);
-    // .pause-menu__shade (bottom layer first).
-    p.linear(Rect::new(0.0, 0.0, w, h), Dir::ToRight, &[(0.0, pause::SHADE_BASE[0]), (1.0, pause::SHADE_BASE[1])]);
-    p.radial(0.08 * w, -0.12 * h, 1.1 * w * 0.62, 0.8 * h * 0.62, &[(0.0, pause::SHADE_COOL), (1.0, pause::SHADE_COOL.with_a(0.0))]);
-    p.radial(0.82 * w, 1.08 * h, 1.2 * w * 0.6, 0.9 * h * 0.6, &[(0.0, pause::SHADE_WARM), (1.0, pause::SHADE_WARM.with_a(0.0))]);
+    let enter = c.anim(0.0, pause::OPEN_MS, theme::EASE);
+    p.opacity = enter;
 
-    let (ex, ey) = edges(c.vp);
-    let gap = c.len(pause::GAP);
-    let x0 = ex;
-    let cw = w - 2.0 * ex;
-    let mut y = ey;
-    // Head: "Paused" with its double bar, and the set-type brand.
-    let head_h = 56.0f32;
-    let ts = st(Stack::Pause, 500, c.len(pause::TITLE_SIZE)).tracking(pause::TITLE_TRACKING).upper();
-    p.rect(Rect::new(x0, y + head_h * 0.5 - 8.5, 4.0, 17.0), pause::ACCENT);
-    p.rect(Rect::new(x0 + 8.0, y + head_h * 0.5 - 8.5, 4.0, 17.0), pause::ACCENT);
-    let b = p.text.baseline(ts, y + (head_h - ts.size * 1.15) * 0.5, 1.15);
-    p.text(x0 + 12.0 + 16.0, b, "Paused", ts, pause::INK);
-    let bs = st(Stack::PauseCondensed, 800, c.len(pause::BRAND_SIZE)).tracking(pause::BRAND_TRACKING).upper();
-    let bw = p.text_width("Earth Online", bs);
-    let brand_h = bs.size * (1.0 + 0.12) + 3.0;
-    let by = y + (head_h - brand_h) * 0.5;
-    let b = p.text.baseline(bs, by, 1.0);
-    p.text(x0 + cw - bw, b + 2.0, "Earth Online", bs, pause::BRAND_SHADOW);
-    p.text(x0 + cw - bw, b, "Earth Online", bs, pause::BRAND_INK);
-    p.rect(Rect::new(x0 + cw - bw, by + bs.size * 1.12, bw, 3.0), pause::BRAND_RULE);
-    y += head_h + gap;
-    // Tabs.
-    let tab = st(Stack::PauseCondensed, 600, c.len(pause::TAB_SIZE)).tracking(pause::TAB_TRACKING).upper();
-    let tpx = c.len(pause::TAB_PAD_X);
-    let tab_h = 10.0 + tab.size * 1.15 + 14.0 + 2.0;
-    let tabs = [(PauseTab::Map, "Map"), (PauseTab::Journal, "Journal"), (PauseTab::Inventory, "Inventory"), (PauseTab::Garage, "Garage"), (PauseTab::Settings, "Settings")];
-    let mut tx = x0;
-    let tgap = c.len(pause::TABS_GAP);
-    for (t, label) in tabs {
-        let tw = p.text_width(label, tab) + 2.0 * tpx;
-        let idx = c.hit(Rect::new(tx, y, tw, tab_h), Action::Tab(t), true);
-        let current = c.pause_tab == t || (t == PauseTab::Map && c.pause_tab == PauseTab::Quit && false);
-        let b = p.text.baseline(tab, y + 10.0, 1.15);
-        let col = if current { pause::ACCENT } else if c.focused(idx) { pause::INK } else { pause::MUTED };
-        p.text(tx + tpx, b, label, tab, col);
-        if current {
-            p.rect(Rect::new(tx, y + tab_h - 2.0, tw, 2.0), pause::ACCENT);
-        }
-        tx += tw + tgap;
-    }
-    p.rect(Rect::new(x0, y + tab_h, cw, 1.0), pause::LINE);
-    y += tab_h + 1.0 + gap;
-    // Footer hints.
-    let hint = st(Stack::Pause, 400, 11.0);
-    let foot_h = 1.0 + 14.0 + (hint.size * 1.15 + 8.0 + 2.0);
-    let foot_y = h - ey - foot_h;
-    // Body: pages and the action rail.
-    let body = Rect::new(x0, y, cw, foot_y - gap - y);
-    let rail_w = if c.pause_tab == PauseTab::Map { c.len(pause::RAIL_W) } else { (cw * 1.0 / 2.45).max(260.0) };
-    let pages = Rect::new(body.x, body.y, body.w - rail_w - 12.0, body.h);
-    p.rect(pages, pause::PAGES_BG);
-    p.border(pages, [1.0; 4], pause::PAGES_BORDER);
-    let inner = pages.inset(1.0, 1.0, 1.0, 1.0);
     match c.pause_tab {
-        PauseTab::Map => pause_map(p, c, inner),
-        PauseTab::Settings => pause_settings(p, c, inner),
-        PauseTab::Quit => pause_quit(p, c, inner),
-        PauseTab::Journal => pause_sheet_empty(p, c, inner, "Your story", "Journal", "Your next chapter is out there.", "Jobs and the story are not in the native build yet."),
-        PauseTab::Inventory => pause_sheet_empty(p, c, inner, "What you carry", "Inventory", "Nothing to show yet.", "The economy is not in the native build yet."),
-        PauseTab::Garage => pause_sheet_empty(p, c, inner, "Your vehicles", "Garage", "No vehicles yet.", "Vehicles are not in the native build yet."),
+        PauseTab::Map => pause_map_fullbleed(p, c),
+        PauseTab::Quit => {
+            p.glass(Rect::new(0.0, 0.0, w, h), 0.0, rgba(12, 16, 23, 0.64), 0.0, 0.0);
+            draw_pause_top_nav(p, c);
+            pause_quit(p, c, Rect::new(0.0, 96.0, w, h - 128.0));
+        }
+        PauseTab::Journal | PauseTab::Inventory | PauseTab::Garage => {
+            p.glass(Rect::new(0.0, 0.0, w, h), 0.0, rgba(12, 16, 23, 0.64), 0.0, 0.0);
+            draw_pause_top_nav(p, c);
+            let (eyebrow, title_txt, lead, sub) = match c.pause_tab {
+                PauseTab::Journal => ("Your story", "Journal", "Your next chapter is out there.", "Jobs and missions are not yet active in the native build."),
+                PauseTab::Inventory => ("What you carry", "Inventory", "Nothing to show yet.", "Items and the city economy are not yet active in the native build."),
+                _ => ("Your vehicles", "Garage", "No vehicles stored yet.", "Personal garage storage is not yet active in the native build."),
+            };
+            pause_sheet_empty(p, c, Rect::new(0.0, 96.0, w, h - 128.0), c.pause_tab, eyebrow, title_txt, lead, sub);
+        }
+        PauseTab::Settings => {}
     }
-    // Action rail tiles.
-    let rail = Rect::new(pages.right() + 12.0, body.y, rail_w, body.h);
-    let tiles = [("Resume game", "Return to the city", Action::Resume, true), ("Settings", "Audio, graphics and controls", Action::PauseSettings, false), ("Quit to title", "Leave Earth Online", Action::Quit, false)];
-    let span = st(Stack::PauseCondensed, 650, c.len(pause::TILE_SIZE)).tracking(0.12).upper();
-    let small = st(Stack::Pause, 400, 10.0).tracking(0.1).upper();
-    let tile_h = 13.0 + span.size * 1.15 + 4.0 + small.size * 1.15 + 12.0 + 2.0;
-    let mut ty = rail.y;
-    for (label, sub, action, primary) in tiles {
-        let r = Rect::new(rail.x, ty, rail.w, tile_h);
-        let idx = c.hit(r, action, true);
-        let hv = c.focused(idx) || c.hover(idx) > 0.5;
-        let bg = if primary { pause::TILE_PRIMARY_BG } else { pause::TILE_BG };
-        if primary {
-            p.linear(r, Dir::ToRight, &[(0.0, bg[0]), (0.7, bg[1])]);
-        } else {
-            p.linear(r, Dir::ToRight, &[(0.0, bg[0]), (1.0, bg[1])]);
-        }
-        if hv {
-            p.rect(r, rgba(255, 255, 255, 0.05));
-        }
-        p.border(r, [1.0, 1.0, 1.0, 0.0], pause::TILE_BORDER);
-        p.rect(Rect::new(r.x, r.y, 3.0, r.h), if primary || hv { pause::ACCENT } else { pause::TILE_BORDER.with_a(0.0) });
-        let sb = p.text.baseline(small, r.bottom() - 12.0 - small.size * 1.15, 1.15);
-        let lb = p.text.baseline(span, r.bottom() - 12.0 - small.size * 1.15 - 4.0 - span.size * 1.15, 1.15);
-        p.text(r.x + 3.0 + 16.0, lb, label, span, pause::INK);
-        p.text(r.x + 3.0 + 16.0, sb, sub, small, pause::TILE_SMALL);
-        if primary {
-            let arrow = st(Stack::Pause, 400, 22.0);
-            let aw = p.text_width("\u{2192}", arrow);
-            let ab = p.text.baseline(arrow, r.y + (r.h - 22.0 * 1.15) * 0.5, 1.15);
-            p.text(r.right() - 16.0 - aw, ab, "\u{2192}", arrow, pause::ACCENT);
-        }
-        ty += tile_h + 6.0;
-    }
-    // Footer.
-    p.rect(Rect::new(x0, foot_y, cw, 1.0), pause::LINE);
-    let mut fx = x0;
-    let fy = foot_y + 1.0 + 14.0;
-    let fgap = c.len(Len::Clamp(theme::px(12.0), theme::vw(2.0), theme::px(35.0)));
-    let back_label = if matches!(c.pause_tab, PauseTab::Settings | PauseTab::Quit) { "Back" } else { "Resume" };
-    let items: [(&str, &str, bool); 6] = [("Esc", back_label, true), ("Enter", "Select", true), ("\u{2191}\u{2193}", "Move", true), ("Click", "Waypoint", false), ("Drag", "Pan", false), ("Wheel", "Zoom", false)];
-    for (k, label, always) in items {
-        if !always && c.pause_tab != PauseTab::Map {
-            continue;
-        }
-        let kw = (p.text_width(k, hint) + 14.0 + 2.0).max(20.0 + 2.0);
-        let kh = hint.size * 1.15 + 8.0 + 2.0;
-        p.border(Rect::new(fx, fy, kw, kh), [1.0; 4], pause::KBD_BORDER);
-        let b = p.text.baseline(hint, fy + 5.0, 1.15);
-        let tw = p.text_width(k, hint);
-        p.text(fx + (kw - tw) * 0.5, b, k, hint, pause::INK);
-        let lw = p.text(fx + kw + 8.0, b, label, hint, pause::MUTED);
-        fx += kw + 8.0 + lw + fgap;
-    }
+
     p.opacity = 1.0;
-    if open < 1.0 {
-        c.animating = true;
-    }
 }
 
-fn pause_sheet_empty(p: &mut Painter, c: &mut Ctx, r: Rect, eyebrow: &str, head: &str, big: &str, small_text: &str) {
-    let pad = c.len(pause::SHEET_PAD);
-    let x = r.x + pad;
-    let mut y = r.y + pad;
-    let eb = st(Stack::Pause, 400, 11.0).tracking(0.17).upper();
-    let b = p.text.baseline(eb, y, 1.15);
-    p.text(x, b, eyebrow, eb, pause::ACCENT);
-    y += 11.0 * 1.15 + 5.0;
-    let h3 = st(Stack::Pause, 500, c.len(pause::SHEET_H3));
-    let b = p.text.baseline(h3, y, 1.15);
-    p.text(x, b, head, h3, pause::INK);
-    y += h3.size * 1.15 + 26.0 + 0.08 * c.vp.h;
-    let h4 = st(Stack::Pause, 500, 23.0);
-    y += paragraph(p, x, y, 360.0, big, h4, 1.4, pause::INK) + 14.0;
-    paragraph(p, x, y, 360.0, small_text, st(Stack::Pause, 400, 14.0), 1.6, pause::MUTED);
+/// Floating Rounded Frosted-Glass Top Navigation Bar (`ref_pause_map` 1:1).
+fn draw_pause_top_nav(p: &mut Painter, c: &mut Ctx) {
+    let w = c.vp.w;
+    let margin = c.len(Len::Clamp(theme::px(18.0), theme::vw(1.6), theme::px(30.0)));
+    let nav_h = c.len(Len::Clamp(theme::px(54.0), theme::vh(6.0), theme::px(66.0)));
+    let nav_r = Rect::new(margin, margin * 0.85, w - 2.0 * margin, nav_h);
+
+    p.shadow(nav_r, 14.0, 8.0, 20.0, rgba(2, 5, 10, 0.48));
+    p.glass(nav_r, 14.0, rgba(24, 32, 44, 0.62), 0.16, 0.14);
+
+    // Centered tabs: `MAP`, `GRAPHICS`, `AUDIO`, `CONTROLS` (1:1 to `ref_pause_map`).
+    let tab_sz = c.len(Len::Clamp(theme::px(13.5), theme::vw(0.95), theme::px(17.5)));
+    let tab_st = st(Stack::PauseCondensed, 500, tab_sz).tracking(0.08).upper();
+    let tab_gap = c.len(Len::Clamp(theme::px(24.0), theme::vw(2.6), theme::px(48.0)));
+    let tabs: [(&str, Action, bool); 4] = [
+        ("Map", Action::Tab(PauseTab::Map), c.pause_tab == PauseTab::Map),
+        ("Graphics", Action::PauseSettingsTab(PlayerSettingsTab::Graphics), false),
+        ("Audio", Action::PauseSettingsTab(PlayerSettingsTab::Audio), false),
+        ("Controls", Action::PauseSettingsTab(PlayerSettingsTab::Controls), false),
+    ];
+    let mut widths = [0.0f32; 4];
+    let mut sum = 0.0;
+    for (i, (lbl, _, _)) in tabs.iter().enumerate() {
+        widths[i] = p.text_width(lbl, tab_st) + 16.0;
+        sum += widths[i];
+    }
+    let total = sum + 3.0 * tab_gap;
+    let mut tx = (nav_r.x + (nav_r.w - total) * 0.5).max(nav_r.x + 24.0);
+    for (i, (lbl, act, active)) in tabs.into_iter().enumerate() {
+        let tw = widths[i];
+        let tr = Rect::new(tx, nav_r.y, tw, nav_h);
+        let idx = c.hit(tr, act, true);
+        let hv = c.hover(idx) > 0.35 || c.focused(idx);
+        let tb = p.text.baseline(tab_st, nav_r.y + (nav_h - tab_sz * 1.15) * 0.5, 1.15);
+        let col = if active {
+            theme::hex(0xffffff)
+        } else if hv {
+            rgba(232, 238, 246, 0.94)
+        } else {
+            rgba(168, 179, 194, 0.84)
+        };
+        p.text(tx + 8.0, tb, lbl, tab_st, col);
+        if active {
+            let ul = Rect::new(tx - 4.0, nav_r.bottom() - 3.5, tw + 8.0, 3.5);
+            p.shadow(ul, 1.5, 0.0, 6.0, ds::ACCENT.alpha(0.65));
+            p.rrect(ul, 1.5, ds::ACCENT);
+        }
+        tx += tw + tab_gap;
+    }
+
+    // Right: Crisp Misty-Ivory `RESUME` pill button + subtle `QUIT` text button (`ref_pause_map` 1:1).
+    let act_sz = c.len(Len::Clamp(theme::px(13.0), theme::vw(0.88), theme::px(16.0)));
+    let quit_st = st(Stack::PauseCondensed, 500, act_sz).tracking(0.08).upper();
+    let res_st = st(Stack::PauseCondensed, 700, act_sz).tracking(0.08).upper();
+
+    let quit_w = p.text_width("Quit", quit_st) + 20.0;
+    let quit_r = Rect::new(nav_r.right() - 18.0 - quit_w, nav_r.y + (nav_h - 36.0) * 0.5, quit_w, 36.0);
+    let qidx = c.hit(quit_r, Action::Quit, true);
+    let qhv = c.hover(qidx) > 0.35 || c.focused(qidx) || c.pause_tab == PauseTab::Quit;
+    let qb = p.text.baseline(quit_st, quit_r.y + (36.0 - act_sz * 1.12) * 0.5, 1.12);
+    p.text(quit_r.x + 10.0, qb, "Quit", quit_st, if qhv { ds::CAUTION } else { rgba(176, 188, 204, 0.88) });
+
+    let pill_h = c.len(Len::Clamp(theme::px(34.0), theme::vh(3.8), theme::px(42.0)));
+    let res_w = p.text_width("Resume", res_st) + 42.0;
+    let res_r = Rect::new(quit_r.x - 16.0 - res_w, nav_r.y + (nav_h - pill_h) * 0.5, res_w, pill_h);
+    let ridx = c.hit(res_r, Action::Resume, true);
+    let rhv = c.hover(ridx) > 0.35 || c.focused(ridx);
+    p.shadow(res_r, pill_h * 0.5, 3.0, 10.0, rgba(2, 5, 10, 0.35));
+    p.rrect(res_r, pill_h * 0.5, if rhv { theme::hex(0xffffff) } else { theme::hex(0xe4e9f0) });
+    let rb = p.text.baseline(res_st, res_r.y + (pill_h - act_sz * 1.12) * 0.5, 1.12);
+    p.text(res_r.x + 21.0, rb, "Resume", res_st, theme::hex(0x101620));
 }
 
-fn pause_quit(p: &mut Painter, c: &mut Ctx, r: Rect) {
-    let pad = c.len(pause::SHEET_PAD);
-    let x = r.x + pad;
-    let mut y = r.y + pad;
-    let eb = st(Stack::Pause, 400, 11.0).tracking(0.17).upper();
-    let b = p.text.baseline(eb, y, 1.15);
-    p.text(x, b, "Leave the city", eb, pause::ACCENT);
-    y += 11.0 * 1.15 + 5.0;
-    let h3 = st(Stack::Pause, 500, c.len(pause::SHEET_H3));
-    let b = p.text.baseline(h3, y, 1.15);
-    p.text(x, b, "Quit to title?", h3, pause::INK);
-    y += h3.size * 1.15 + 26.0;
-    y += paragraph(p, x, y, r.w - 2.0 * pad, "Leave the city and return to the title screen?", st(Stack::Pause, 400, 14.0), 1.6, pause::MUTED) + 14.0;
-    let w = (r.w - 2.0 * pad).min(520.0);
-    y += pause_item(p, c, x, y, w, "Quit to title", "", Action::QuitConfirm, true);
-    pause_item(p, c, x, y, w, "Stay", "Esc", Action::Back, false);
-}
-
-/// `.pause-menu__item`.
-fn pause_item(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, small_text: &str, action: Action, danger: bool) -> f32 {
-    let s = st(Stack::Pause, 400, 16.0);
-    let h = 32.0 + s.size * 1.15 + 2.0;
-    let r = Rect::new(x, y + 12.0, w, h);
-    let idx = c.hit(r, action, true);
-    p.rect(r, pause::ITEM_BG);
-    let border = if c.focused(idx) || c.hover(idx) > 0.5 { pause::ACCENT } else if danger { theme::hex(0xcb826a) } else { pause::ITEM_BORDER };
-    p.border(r, [1.0; 4], border);
-    let b = p.text.baseline(s, r.y + 16.0, 1.15);
-    p.text(r.x + 16.0, b, label, s, pause::INK);
-    if !small_text.is_empty() {
-        let sw = p.text_width(small_text, s);
-        p.text(r.right() - 16.0 - sw, b, small_text, s, pause::MUTED);
-    }
-    h + 12.0
-}
-
-/// `.pause-menu__slider` (with `--mix` for the per-category sliders).
-#[allow(clippy::too_many_arguments)]
-fn pause_slider(p: &mut Painter, c: &mut Ctx, x: f32, y: f32, w: f32, label: &str, note: &str, readout: &str, frac: f32, action: Action, mix: bool) -> f32 {
-    let ls = st(Stack::Pause, 400, 13.0);
-    let (pad_y, gap, ix) = if mix { (14.0, 10.0, x + 18.0) } else { (20.0, 16.0, x) };
-    let iw = w - (ix - x);
-    let mut yy = y + pad_y;
-    let b = p.text.baseline(ls, yy, 1.15);
-    p.text(ix, b, label, ls, pause::INK);
-    let rw = p.text_width(readout, ls);
-    p.text(ix + iw - rw, b, readout, ls, pause::ACCENT);
-    yy += ls.size * 1.15;
-    if !note.is_empty() {
-        let ns = st(Stack::Pause, 400, 11.0).tracking(0.01);
-        let b = p.text.baseline(ns, yy + 3.0, 1.15);
-        p.text(ix, b, note, ns, theme::hex(0x8ea3b4));
-        yy += 3.0 + 11.0 * 1.15;
-    }
-    yy += gap;
-    let idx = c.hit(Rect::new(ix, yy, iw, 16.0), action, true);
-    yy += range_input(p, ix, yy, iw, frac, pause::ACCENT, c.focused(idx));
-    yy += pad_y;
-    if mix {
-        p.rect(Rect::new(x, y, 2.0, yy - y), pause::SLIDER_RULE);
-    } else {
-        p.rect(Rect::new(x, yy, w, 1.0), pause::SLIDER_RULE);
-    }
-    yy + if mix { 0.0 } else { 1.0 } - y
-}
-
-/// The pause Settings sheet: audio (master and sound effects drive eo-audio; radio and dialogue have nothing to play yet), the shared graphics
-/// and world blocks, controls.
-fn pause_settings(p: &mut Painter, c: &mut Ctx, r: Rect) {
-    let screen = [c.vp.w, c.vp.h];
-    p.set_scissor(Some(r), screen);
-    let pad = c.len(pause::SHEET_PAD);
-    let x = r.x + pad;
-    let w = r.w - 2.0 * pad;
-    let mut y = r.y + pad - c.scroll;
-    let eb = st(Stack::Pause, 400, 11.0).tracking(0.17).upper();
-    let b = p.text.baseline(eb, y, 1.15);
-    p.text(x, b, "Make it yours", eb, pause::ACCENT);
-    y += 11.0 * 1.15;
-    let h3 = st(Stack::Pause, 500, c.len(pause::SHEET_H3));
-    let heading = |p: &mut Painter, y: &mut f32, text: &str| {
-        *y += 5.0;
-        let b = p.text.baseline(h3, *y, 1.15);
-        p.text(x, b, text, h3, pause::INK);
-        *y += h3.size * 1.15 + 26.0;
-    };
-    heading(p, &mut y, "Audio");
-    let vol = c.settings.audio_volume;
-    let readout = settings::format_audio_volume(vol);
-    y += pause_slider(p, c, x, y, w, "Master volume", "", &readout, vol as f32, Action::Volume, false);
-    y += paragraph(p, x, y + 14.0, w, "Scales every sound in the city. Remembered next time. (Native build: the city and the menus sound; no radio or voices yet.)", st(Stack::Pause, 400, 14.0), 1.6, pause::MUTED) + 28.0;
-    for (key, label, note) in settings::AUDIO_MIX_CATEGORIES {
-        let v = c.settings.audio_mix.get(key);
-        let readout = settings::format_audio_volume(v);
-        y += pause_slider(p, c, x, y, w, label, note, &readout, v as f32, Action::Mix(key), true);
-    }
-    y += 28.0;
-    y += graphics_block(p, c, x, y, w, Stack::Pause);
-    y += world_block(p, c, x, y, w, Stack::Pause);
-    heading(p, &mut y, "Controls");
-    for (key, label) in settings::INPUT_SLIDERS {
-        let v = c.settings.input.value(key);
-        let rg = settings::InputSettings::range(key);
-        c.fmt.clear();
-        let _ = write!(c.fmt, "{v:.2}\u{d7}");
-        let out = std::mem::take(c.fmt);
-        y += pause_slider(p, c, x, y, w, label, "", &out, ((v - rg.min) / (rg.max - rg.min)) as f32, Action::Slider(key), false);
-        *c.fmt = out;
-    }
-    let inv = c.settings.input.invert_y;
-    y += pause_item(p, c, x, y, w, "Invert look Y", if inv { "On" } else { "Off" }, Action::InvertY, false);
-    pause_item(p, c, x, y, w, "Back", "Esc", Action::Back, false);
-    p.set_scissor(None, screen);
-}
-
-/// The Map tab: the city map image, the location plate, tools, legend.
-fn pause_map(p: &mut Painter, c: &mut Ctx, r: Rect) {
-    let screen = [c.vp.w, c.vp.h];
-    let legend_font = st(Stack::Pause, 400, 11.0);
-    let legend_h = 9.0 * 2.0 + legend_font.size * 1.15 + 4.0 + 1.0;
-    let pane = Rect::new(r.x, r.y, r.w, r.h - legend_h);
+fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
+    let (w, h) = (c.vp.w, c.vp.h);
+    let pane = Rect::new(0.0, 0.0, w, h);
     c.pause_pane = pane;
     c.hit(pane, Action::MapPane, false);
-    p.rect(pane, hud::MAP_GROUND);
-    let (cx, cz, s) = c.pause_view.unwrap_or((c.hud.player[0], c.hud.player[1], pause::OPEN_SCALE));
-    let image = c.map.as_ref().map(|m| (m.pause_image, m.pause_view));
-    if let Some((img, Some(v))) = image {
-        if img != 0 && v.w == pane.w.round() as u32 && v.h == pane.h.round() as u32 {
-            p.image(Rect::new(pane.x, pane.y, v.w as f32, v.h as f32), img, [0.0, 0.0, 1.0, 1.0], 0.0, 1.0);
+
+    // 1. Full-bleed edge-to-edge coastal-editorial San Francisco map.
+    p.rect(pane, theme::map::WATER_DEEP);
+    let Some((pause_image, pause_view_drawn, geo, bounds, street)) = c.map.as_ref().map(|m| {
+        let st_name = m.streets.nearest(c.hud.player[0], c.hud.player[1], 160.0).map(|(n, _)| n).unwrap_or("San Francisco");
+        (m.pause_image, m.pause_view, m.geo, m.bounds, st_name)
+    }) else {
+        draw_pause_top_nav(p, c);
+        return;
+    };
+    let (cx, cz, s) = c.pause_view.unwrap_or_else(|| pause_default_view(c.hud.player, c.vp, Some(geo)));
+    if pause_image != 0 {
+        if let Some(drawn) = pause_view_drawn {
+            let dx = (drawn.cx - cx) * s;
+            let dz = (drawn.cz - cz) * s;
+            let k = s / drawn.s;
+            let w0 = drawn.w as f32 * k;
+            let h0 = drawn.h as f32 * k;
+            let dst = Rect::new(w * 0.5 + dx - w0 * 0.5, h * 0.5 + dz - h0 * 0.5, w0, h0);
+            p.image(dst, pause_image, [0.0, 0.0, 1.0, 1.0], 0.0, 1.0);
         }
     }
-    p.set_scissor(Some(pane), screen);
-    // The player arrow (MAP_PALETTE.player).
-    let px = pane.x + pane.w * 0.5 + (c.hud.player[0] - cx) * s;
-    let pz = pane.y + pane.h * 0.5 + (c.hud.player[1] - cz) * s;
-    arrow(p, px, pz, c.hud.heading, 9.0, theme::map::PLAYER, rgba(10, 12, 16, 0.9));
-    p.set_scissor(None, screen);
-    // Location plate.
-    let name = c.map.as_ref().and_then(|m| m.streets.nearest(c.hud.player[0], c.hud.player[1], 150.0)).map(|(n, _)| n).unwrap_or("Current location");
-    let ls = st(Stack::Pause, 600, c.len(pause::LOCATION_SIZE)).tracking(0.12).upper();
-    let ws = st(Stack::Pause, 400, 11.0).tracking(0.08);
-    let nw = p.text_width(name, ls).max(p.text_width("San Francisco", ws));
-    let plate = Rect::new(pane.x + 16.0, pane.y + 14.0, 2.0 + 14.0 + nw + 14.0, 10.0 + ls.size * 1.15 + 4.0 + 11.0 * 1.15 + 9.0);
-    p.rect(plate, pause::LOCATION_BG);
-    p.rect(Rect::new(plate.x, plate.y, 2.0, plate.h), pause::ACCENT);
-    let b = p.text.baseline(ls, plate.y + 10.0, 1.15);
-    p.text(plate.x + 16.0, b, name, ls, pause::ACCENT);
-    let b = p.text.baseline(ws, plate.y + 10.0 + ls.size * 1.15 + 4.0, 1.15);
-    p.text(plate.x + 16.0, b, "San Francisco", ws, pause::MUTED);
-    // North and the tools (top right).
-    let ns = st(Stack::Pause, 600, 11.0);
-    let nw = p.text_width("N", ns);
-    let north = Rect::new(pane.right() - 16.0 - nw - 14.0, pane.y + 14.0, nw + 14.0, 11.0 * 1.15 + 10.0);
-    p.rect(north, pause::NOTE_BG);
-    let b = p.text.baseline(ns, north.y + 5.0, 1.15);
-    p.text(north.x + 7.0, b, "N", ns, pause::ACCENT);
-    let tool = st(Stack::Pause, 500, 11.0);
-    let zoom = st(Stack::Pause, 700, 18.0);
-    let mut tx = pane.right() - 58.0;
-    let tools: [(&str, Action, bool); 4] = [("Whole city", Action::MapFit, false), ("Locate player", Action::MapPlayer, false), ("+", Action::MapIn, true), ("\u{2212}", Action::MapOut, true)];
-    let th = 8.0 * 2.0 + 11.0 * 1.15 + 2.0;
-    for (label, action, is_zoom) in tools {
-        let style = if is_zoom { zoom } else { tool };
-        let tw = p.text_width(label, style);
-        let bw = if is_zoom { (tw + 16.0 + 2.0).max(34.0) } else { tw + 20.0 + 2.0 };
-        tx -= bw;
-        let rr = Rect::new(tx, pane.y + 12.0, bw, th);
-        let idx = c.hit(rr, action, true);
-        p.rect(rr, pause::TOOL_BG);
-        let disabled = (action == Action::MapIn && s >= pause::MAX_SCALE * 0.999) || (action == Action::MapOut && c.map.as_ref().is_some_and(|m| s <= fit_scale(pane, m.bounds) * 1.001));
-        let border = if c.focused(idx) { pause::ACCENT } else if is_zoom { pause::LINE } else { pause::TOOL_BORDER };
-        p.border(rr, [1.0; 4], if disabled { theme::hex(0x34495a) } else { border });
-        let col = if disabled { theme::hex(0x8d99a4) } else if is_zoom { pause::ACCENT } else { pause::INK };
-        let b = p.text.baseline(style, rr.y + (rr.h - style.size * 1.15) * 0.5, 1.15);
-        p.text(rr.x + (bw - tw) * 0.5, b, label, style, col);
-        tx -= 5.0;
+
+    let to_px = |wx: f32, wz: f32| -> [f32; 2] { [w * 0.5 + (wx - cx) * s, h * 0.5 + (wz - cz) * s] };
+
+    // 2. Cartographic San Francisco District Watermarks (`PRESIDIO`, `GOLDEN GATE PARK`, `SOMA`, etc.).
+    let [pl_x, pl_y] = to_px(c.hud.player[0], c.hud.player[1]);
+    let dist_st = st(Stack::PauseCondensed, 500, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.86), theme::px(16.0)))).tracking(0.22).upper();
+    for &(name, lat, lon) in &[
+        ("PRESIDIO", 37.7985, -122.4645),
+        ("GOLDEN GATE PARK", 37.7694, -122.4820),
+        ("SOMA", 37.7785, -122.4045),
+        ("FINANCIAL DISTRICT", 37.7965, -122.4005),
+        ("MISSION", 37.7595, -122.4165),
+        ("NOB HILL", 37.7928, -122.4165),
+    ] {
+        let [wx, wz] = geo.plan_xz(lat, lon);
+        let [px, py] = to_px(wx as f32, wz as f32);
+        let clear_of_player = (px - pl_x).hypot(py - pl_y) > 105.0;
+        if clear_of_player && px > 80.0 && px < w - 80.0 && py > 96.0 && py < h - 96.0 {
+            let tw = p.text_width(name, dist_st);
+            let b = p.text.baseline(dist_st, py - dist_st.size * 0.5, 1.1);
+            p.text_shadowed(px - tw * 0.5, b, name, dist_st, rgba(208, 220, 234, 0.58), 0.72);
+        }
     }
-    // Legend strip.
-    let lg = Rect::new(r.x, pane.bottom(), r.w, legend_h);
-    p.rect(lg, pause::LEGEND_BG);
-    p.rect(Rect::new(lg.x, lg.y, lg.w, 1.0), rgba(196, 216, 235, 0.16));
-    let ly = lg.y + 1.0 + 9.0;
-    let b = p.text.baseline(legend_font, ly, 1.15);
-    let mut lx = lg.x + 16.0;
-    p.ellipse(lx + 3.0, ly + legend_font.size * 0.6, 3.0, 3.0, 0.0, hud::INK);
-    lx += 6.0 + 7.0;
-    lx += p.text(lx, b, "You", legend_font, pause::MUTED) + 7.0 + 8.0;
-    for (label, col) in [("Objective", hud::MAP_ROUTE), ("Waypoint", hud::WAYPOINT)] {
-        let d = [[lx + 4.0, ly + 1.0], [lx + 8.0, ly + 5.0], [lx + 4.0, ly + 9.0], [lx, ly + 5.0]];
-        p.polygon(&d, col);
-        lx += 8.0 + 4.0;
-        lx += p.text(lx, b, label, legend_font, pause::MUTED) + 7.0 + 8.0;
-    }
-    // Ruler: a round metric length near 90 px.
-    let target = 90.0 / s;
-    let power = 10f32.powf(target.log10().floor());
-    let metres = [5.0, 2.0, 1.0].iter().map(|k| k * power).find(|m| *m <= target).unwrap_or(power);
+
+    // 3. Glowing Player Vision Cone & Directional Ivory/Amber Chevron (`ref_pause_map` 1:1).
+    let (px, py) = (pl_x, pl_y);
+    let cone_r = c.len(Len::Clamp(theme::px(90.0), theme::vw(8.5), theme::px(155.0)));
+    view_cone_layered(p, px, py, c.hud.heading, cone_r);
+    p.radial(px, py, 30.0, 30.0, &[(0.0, ds::ACCENT_BRIGHT.alpha(0.50)), (0.5, ds::ACCENT.alpha(0.18)), (1.0, ds::ACCENT.with_a(0.0))]);
+    arrow(p, px, py, c.hud.heading, 15.0, theme::hex(0xfff9ee), rgba(14, 18, 26, 0.85));
+
+    // Split draw list here so all floating frosted-glass chrome blurs the live coastal map behind it!
+    p.list.mark_backdrop_split();
+
+    // 4. Floating Rounded Frosted-Glass Top Navigation Bar.
+    draw_pause_top_nav(p, c);
+
+    // 5. Floating Bottom-Left Frosted-Glass Location Card (`ref_pause_map` 1:1).
+    let edge = c.len(Len::Clamp(theme::px(22.0), theme::vw(2.0), theme::px(36.0)));
+    let card_w = c.len(Len::Clamp(theme::px(270.0), theme::vw(20.5), theme::px(360.0)));
+    let card_h = c.len(Len::Clamp(theme::px(116.0), theme::vh(13.2), theme::px(146.0)));
+    let card_r = Rect::new(edge, h - edge - card_h, card_w, card_h);
+    p.shadow(card_r, 14.0, 10.0, 22.0, rgba(2, 5, 10, 0.52));
+    p.glass(card_r, 14.0, rgba(24, 32, 44, 0.64), 0.16, 0.14);
+
+    let (lat, lon) = geo.lat_lon(c.hud.player[0] as f64, c.hud.player[1] as f64);
+    let district = sf_district_at(lat, lon);
+
+    let pad = 20.0;
+    let eb_st = st(Stack::Pause, 500, 11.0).tracking(0.10).upper();
+    let dist_h_st = st(Stack::PauseCondensed, 700, c.len(Len::Clamp(theme::px(19.0), theme::vw(1.42), theme::px(26.0)))).tracking(0.03).upper();
+    let str_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(13.0), theme::vw(0.90), theme::px(16.0))));
+    let coord_st = st(Stack::HudMono, 400, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.72), theme::px(13.0))));
+
+    let mut cy = card_r.y + 18.0;
+    let b0 = p.text.baseline(eb_st, cy, 1.1);
+    p.text(card_r.x + pad, b0, "Current location", eb_st, rgba(168, 180, 196, 0.84));
+    cy += eb_st.size * 1.1 + 6.0;
+
+    let b1 = p.text.baseline(dist_h_st, cy, 1.08);
+    p.text(card_r.x + pad, b1, district, dist_h_st, theme::hex(0xf8f6f2));
+    cy += dist_h_st.size * 1.08 + 5.0;
+
+    let b2 = p.text.baseline(str_st, cy, 1.15);
+    p.text(card_r.x + pad, b2, street, str_st, rgba(212, 222, 234, 0.90));
+    cy += str_st.size * 1.15 + 10.0;
+
     c.fmt.clear();
-    if metres >= 1000.0 {
-        let _ = write!(c.fmt, "{} km", metres / 1000.0);
-    } else {
-        let _ = write!(c.fmt, "{} m", metres.round());
+    let _ = write!(c.fmt, "{:.4}\u{b0} N, {:.4}\u{b0} W", lat.abs(), lon.abs());
+    let ctxt = std::mem::take(c.fmt);
+    let b3 = p.text.baseline(coord_st, cy, 1.1);
+    p.text(card_r.x + pad, b3, &ctxt, coord_st, rgba(154, 168, 184, 0.84));
+    *c.fmt = ctxt;
+
+    // 6. Floating Bottom-Right Keybind Pill + Stacked Circular Compass & Vertical Zoom Capsule (`ref_pause_map` 1:1).
+    let hint_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.76), theme::px(13.5))));
+    let hint_txt = "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom";
+    let hint_w = p.text_width(hint_txt, hint_st) + 32.0;
+    let hint_h = 34.0;
+    let hint_r = Rect::new(w - edge - hint_w, h - edge - hint_h, hint_w, hint_h);
+    p.shadow(hint_r, 10.0, 6.0, 16.0, rgba(2, 5, 10, 0.45));
+    p.glass(hint_r, 10.0, rgba(24, 32, 44, 0.62), 0.16, 0.12);
+    let hb = p.text.baseline(hint_st, hint_r.y + (hint_h - hint_st.size * 1.15) * 0.5, 1.15);
+    p.text(hint_r.x + 16.0, hb, hint_txt, hint_st, rgba(214, 224, 236, 0.90));
+
+    // Vertical Zoom Capsule (`+`, crosshair `Locate`, `-`) stacked cleanly above the keybind pill.
+    let cap_w = 46.0;
+    let cap_h = 132.0;
+    let cap_x = w - edge - cap_w;
+    let cap_y = hint_r.y - 14.0 - cap_h;
+    let cap_r = Rect::new(cap_x, cap_y, cap_w, cap_h);
+    p.shadow(cap_r, cap_w * 0.5, 8.0, 18.0, rgba(2, 5, 10, 0.48));
+    p.glass(cap_r, cap_w * 0.5, rgba(24, 32, 44, 0.66), 0.16, 0.14);
+
+    let min_scale = fit_scale(pane, bounds);
+    let in_dis = s >= pause::MAX_SCALE * 0.999;
+    let out_dis = s <= min_scale * 1.001;
+    let seg_h = cap_h / 3.0;
+    for (i, (act, dis)) in [(Action::MapIn, in_dis), (Action::MapPlayer, false), (Action::MapOut, out_dis)].into_iter().enumerate() {
+        let sr = Rect::new(cap_x, cap_y + i as f32 * seg_h, cap_w, seg_h);
+        let idx = c.hit(sr, act, true);
+        let hv = !dis && (c.hover(idx) > 0.35 || c.focused(idx));
+        if hv {
+            p.ellipse(sr.x + cap_w * 0.5, sr.y + seg_h * 0.5, 16.0, 16.0, 0.0, rgba(255, 255, 255, 0.12));
+        }
+        if i > 0 {
+            p.rect(Rect::new(cap_x + 10.0, sr.y, cap_w - 20.0, 1.0), rgba(255, 255, 255, 0.10));
+        }
+        let col = if dis {
+            rgba(148, 160, 176, 0.40)
+        } else if hv {
+            ds::ACCENT_BRIGHT
+        } else {
+            rgba(232, 238, 246, 0.92)
+        };
+        let ir = Rect::new(sr.x + (cap_w - 15.0) * 0.5, sr.y + (seg_h - 15.0) * 0.5, 15.0, 15.0);
+        match act {
+            Action::MapIn => icons::plus(p, ir, col),
+            Action::MapPlayer => icons::locate_crosshair(p, ir, col),
+            _ => icons::minus(p, ir, col),
+        }
     }
-    let label = std::mem::take(c.fmt);
-    let bar_w = metres * s;
-    lx += 10.0;
-    let lw = p.text_width(&label, legend_font);
-    let rcx = lx + bar_w.max(lw) * 0.5;
-    p.text(rcx - lw * 0.5, b - 4.0, &label, legend_font, pause::MUTED);
-    let rb = Rect::new(rcx - bar_w * 0.5, b - 1.0, bar_w, 4.0);
-    p.border(rb, [0.0, 1.0, 1.0, 1.0], pause::MUTED);
-    *c.fmt = label;
+
+    // Circular Frosted-Glass Compass Badge (`N` + warm copper North triangle) directly above the zoom capsule.
+    let comp_d = 46.0;
+    let comp_r = Rect::new(cap_x, cap_y - 12.0 - comp_d, comp_d, comp_d);
+    let comp_cx = comp_r.x + comp_d * 0.5;
+    let comp_cy = comp_r.y + comp_d * 0.5;
+    let fidx = c.hit(comp_r, Action::MapFit, true);
+    let fhv = c.hover(fidx) > 0.35 || c.focused(fidx);
+    p.shadow(comp_r, comp_d * 0.5, 6.0, 16.0, rgba(2, 5, 10, 0.48));
+    p.glass(comp_r, comp_d * 0.5, rgba(24, 32, 44, if fhv { 0.78 } else { 0.66 }), 0.16, 0.14);
+    p.polygon(&[[comp_cx, comp_cy - 15.5], [comp_cx + 3.8, comp_cy - 9.5], [comp_cx - 3.8, comp_cy - 9.5]], ds::ACCENT);
+    let n_st = st(Stack::PauseCondensed, 600, 15.0);
+    let nw = p.text_width("N", n_st);
+    let nb = p.text.baseline(n_st, comp_cy - 4.0, 1.1);
+    p.text(comp_cx - nw * 0.5, nb, "N", n_st, theme::hex(0xf4f2ed));
 }
 
 fn fit_scale(pane: Rect, b: [f32; 4]) -> f32 {
     ((pane.w - 48.0).max(1.0) / (b[2] - b[0]).max(1.0)).min((pane.h - 48.0).max(1.0) / (b[3] - b[1]).max(1.0))
 }
 
-/// The player arrow: a chevron pointing along the heading.
-fn arrow(p: &mut Painter, x: f32, y: f32, heading: f32, size: f32, fill: Color, edge: Color) {
+fn pause_quit(p: &mut Painter, c: &mut Ctx, body: Rect) {
+    let cw = 420.0f32.min(body.w - 48.0);
+    let ch = 228.0;
+    let card = Rect::new(body.x + (body.w - cw) * 0.5, body.y + (body.h - ch) * 0.5, cw, ch);
+    p.shadow(card, ds::R_SHEET, 12.0, 22.0, ds::SHADOW);
+    p.glass(card, ds::R_SHEET, rgba(20, 25, 34, 0.78), 0.14, 0.12);
+
+    let pad = 26.0;
+    let mut y = card.y + pad;
+    let eb_st = st(Stack::PauseCondensed, 600, 11.0).tracking(0.18).upper();
+    icons::warning_triangle(p, Rect::new(card.x + pad, y, 13.0, 13.0), ds::CAUTION);
+    let eb = p.text.baseline(eb_st, y, 1.15);
+    p.text(card.x + pad + 20.0, eb, "Leave the city", eb_st, ds::CAUTION);
+    y += 22.0;
+
+    let hs = st(Stack::PauseCondensed, 700, 22.0).tracking(0.06).upper();
+    let hb = p.text.baseline(hs, y, 1.15);
+    p.text(card.x + pad, hb, "Quit to Title?", hs, ds::INK);
+    y += hs.size * 1.15 + 8.0;
+
+    let cs = st(Stack::Pause, 400, 13.5);
+    let cb = p.text.baseline(cs, y, 1.3);
+    p.text(card.x + pad, cb, "Return to the San Francisco title vista.", cs, ds::INK_SEC);
+    y += 34.0;
+
+    let bw = cw - 2.0 * pad;
+    let bh = 40.0;
+    let bs = st(Stack::PauseCondensed, 600, 13.0).tracking(0.10).upper();
+
+    let qr = Rect::new(card.x + pad, y, bw, bh);
+    let qidx = c.hit(qr, Action::QuitConfirm, true);
+    let qon = c.focused(qidx) || c.hover(qidx) > 0.35;
+    p.rrect(qr, 8.0, if qon { ds::CAUTION.alpha(0.26) } else { rgba(255, 255, 255, 0.05) });
+    if qon {
+        p.rrect(Rect::new(qr.x, qr.y + 5.0, 3.0, bh - 10.0), 1.5, ds::CAUTION);
+    }
+    icons::close_x(p, Rect::new(qr.x + 15.0, qr.y + (bh - 12.0) * 0.5, 12.0, 12.0), ds::CAUTION);
+    let b1 = p.text.baseline(bs, qr.y + (bh - bs.size * 1.1) * 0.5, 1.1);
+    p.text(qr.x + 36.0, b1, "Quit to Title", bs, ds::INK);
+    y += bh + 10.0;
+
+    let br = Rect::new(card.x + pad, y, bw, bh);
+    let bidx = c.hit(br, Action::Back, true);
+    let bon = c.focused(bidx) || c.hover(bidx) > 0.35;
+    p.rrect(br, 8.0, if bon { rgba(255, 255, 255, 0.10) } else { rgba(255, 255, 255, 0.04) });
+    if bon {
+        p.rrect(Rect::new(br.x, br.y + 5.0, 3.0, bh - 10.0), 1.5, ds::ACCENT);
+    }
+    icons::back_arrow(p, Rect::new(br.x + 15.0, br.y + (bh - 12.0) * 0.5, 12.0, 12.0), if bon { ds::ACCENT_BRIGHT } else { ds::INK_SEC });
+    let b2 = p.text.baseline(bs, br.y + (bh - bs.size * 1.1) * 0.5, 1.1);
+    p.text(br.x + 36.0, b2, "Stay in City", bs, if bon { ds::INK } else { ds::INK_SEC });
+}
+
+fn pause_sheet_empty(p: &mut Painter, _c: &mut Ctx, body: Rect, tab: PauseTab, eyebrow: &str, title_txt: &str, lead: &str, sub: &str) {
+    let cx = body.x + body.w * 0.5;
+    let cy = body.y + body.h * 0.48;
+    p.ellipse(cx, cy - 58.0, 28.0, 28.0, 0.0, rgba(255, 255, 255, 0.05));
+    p.ellipse(cx, cy - 58.0, 28.0, 28.0, 1.0, rgba(255, 255, 255, 0.14));
+    let ir = Rect::new(cx - 12.0, cy - 70.0, 24.0, 24.0);
+    match tab {
+        PauseTab::Journal => icons::journal_book(p, ir, ds::ACCENT),
+        PauseTab::Inventory => icons::inventory_bag(p, ir, ds::ACCENT),
+        _ => icons::garage_car(p, ir, ds::ACCENT),
+    }
+    let eb_st = st(Stack::PauseCondensed, 600, 11.0).tracking(0.20).upper();
+    let h_st = st(Stack::PauseCondensed, 700, 26.0).tracking(0.08).upper();
+    let l_st = st(Stack::Pause, 400, 15.0);
+    let s_st = st(Stack::Pause, 400, 12.5);
+    let eb_w = p.text_width(eyebrow, eb_st);
+    let b0 = p.text.baseline(eb_st, cy - 16.0, 1.1);
+    p.text(cx - eb_w * 0.5, b0, eyebrow, eb_st, ds::ACCENT);
+    let hw = p.text_width(title_txt, h_st);
+    let b1 = p.text.baseline(h_st, cy + 4.0, 1.12);
+    p.text(cx - hw * 0.5, b1, title_txt, h_st, ds::INK);
+    let lw = p.text_width(lead, l_st);
+    let b2 = p.text.baseline(l_st, cy + 42.0, 1.3);
+    p.text(cx - lw * 0.5, b2, lead, l_st, ds::INK_SEC);
+    let sw = p.text_width(sub, s_st);
+    let b3 = p.text.baseline(s_st, cy + 68.0, 1.3);
+    p.text(cx - sw * 0.5, b3, sub, s_st, ds::INK_MUTED);
+}
+
+fn view_cone_layered(p: &mut Painter, x: f32, y: f32, heading: f32, radius: f32) {
+    // Continuous radial + lateral vertex-colored beam fade (zero concentric step bands).
+    p.cone_gradient(x, y, heading, 36.0f32.to_radians(), radius, ds::ACCENT_BRIGHT.alpha(0.46));
+}
+
+fn arrow(p: &mut Painter, x: f32, y: f32, heading: f32, size: f32, fill: Color, stroke: Color) {
     let (s, c) = heading.sin_cos();
-    let rot = |dx: f32, dy: f32| [x + dx * c - dy * s, y + dx * s + dy * c];
-    let shape = |k: f32| [rot(0.0, -size * k), rot(size * 0.72 * k, size * 0.8 * k), rot(0.0, size * 0.38 * k), rot(-size * 0.72 * k, size * 0.8 * k)];
-    p.polygon(&shape(1.25), edge);
-    p.polygon(&shape(1.0), fill);
-}
-
-// ---------------------------------------------------------------------------
-// HUD (src/ui/player-hud.css, player-hud.js, hud-map.js, index.html markup)
-// ---------------------------------------------------------------------------
-
-const CHIP_HOLD_S: f64 = 2.6;
-const OBJECTIVE_HOLD_S: f64 = 4.2;
-const WEAPON_NAME_HOLD_S: f64 = 1.8;
-
-/// Opacity of an element shown at `since` for `hold` seconds, with the
-/// HUD's 180 ms enter/exit; flags motion while it changes.
-fn held(c: &mut Ctx, since: f64, hold: f64) -> f32 {
-    let age = (c.now - since) as f32;
-    let m = hud::MOTION_MS / 1000.0;
-    let hold = hold as f32;
-    if age < 0.0 {
-        return 0.0;
-    }
-    if age <= hold + m {
-        c.animating = true;
-    }
-    if age < m {
-        hud::EASE.at(age / m)
-    } else if age < hold {
-        1.0
-    } else {
-        1.0 - hud::EASE_OUT.at(((age - hold) / m).min(1.0))
-    }
-}
-
-/// The HUD's plate (`.hud-plate`): border, radius, surface, soft shadow.
-fn plate(p: &mut Painter, r: Rect, sky: Color) {
-    // --hud-shadow: 0 8px 24px rgba(3, 5, 6, 0.28): approximated by three
-    // widening translucent layers (no blur pass).
-    for k in 1..=3 {
-        let e = k as f32 * 4.0;
-        p.rrect(Rect::new(r.x - e, r.y + 8.0 - e, r.w + 2.0 * e, r.h + 2.0 * e), hud::RADIUS + e, rgba(3, 5, 6, 0.05));
-    }
-    p.rrect(r, hud::RADIUS, hud::surface(sky));
-    p.rrect_stroke(r, hud::RADIUS, 1.0, hud::LINE);
+    let r = |lx: f32, ly: f32| [x + lx * c - ly * s, y + lx * s + ly * c];
+    let back = [r(0.0, -size - 1.6), r(size * 0.80 + 1.4, size * 0.85 + 1.2), r(0.0, size * 0.34 + 1.0), r(-size * 0.80 - 1.4, size * 0.85 + 1.2)];
+    p.polygon(&back, stroke);
+    let pts = [r(0.0, -size), r(size * 0.74, size * 0.78), r(0.0, size * 0.30), r(-size * 0.74, size * 0.78)];
+    p.polygon(&pts, fill);
 }
 
 fn star(p: &mut Painter, cx: f32, cy: f32, outer: f32, inner: f32, color: Color) {
     let mut pts = p.take_points();
     for i in 0..10 {
         let r = if i % 2 == 0 { outer } else { inner };
-        let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+        let a = -FRAC_PI_2 + i as f32 * PI / 5.0;
         pts.push([cx + a.cos() * r, cy + a.sin() * r]);
     }
     p.polygon(&pts, color);
     p.give_points(pts);
 }
 
-/// A weapon silhouette from `WEAPON_SHAPES` (straight-segment SVG paths) on
-/// its 34 x 16 box, scaled into `r`.
-fn weapon_glyph(p: &mut Painter, kind: WeaponKind, r: Rect, color: Color) {
-    let d = match kind {
-        WeaponKind::Pistol | WeaponKind::Fists => "M6 2.6h3.4v1.4H6ZM6 3.4h24.4v4.4H6ZM6 7.8h15.4v2H6ZM6 9.8h8.2l-3.1 5.4H3Z",
-        WeaponKind::Smg => "M1 4.8h4.6v3.2H1ZM5 4h18.4v4.8H5ZM23.4 5.4h7.2v2.2h-7.2ZM11.2 8.8h4v6.2h-4ZM5 8.8h4.6l-1.7 4.4H3.4Z",
-        WeaponKind::Rifle => "M2.6 3.4h4.2v1.4H2.6ZM1 4.6h7.4v3.8H1ZM8 4.6h16.2v4.2H8ZM24.2 5.6h8.6v2.2h-8.6ZM29.4 4h1.6v1.8h-1.6ZM13 8.6h4.6l1.4 5.8h-4.6ZM8 8.6h4.2l-1.5 4.6H6.6Z",
-        WeaponKind::Shotgun => "M1 4.8h7.4v3.8H1ZM8 4.2h10.4v4.8H8ZM10 4.2h23v2.4H10ZM18 6.9h9.4v2.3H18ZM8.4 9h4.2l-1.7 4.4H6.6Z",
-        WeaponKind::Thrown => "M15 2.2h4.2v2.6H15ZM19.2 2.4h6.4l-.7 1.7-5.7 1Z",
-    };
-    let (sx, sy) = (r.w / 34.0, r.h / 16.0);
-    let mut pts = p.take_points();
-    let (mut x, mut y) = (0.0f32, 0.0f32);
-    let mut cmd = b'M';
-    let bytes = d.as_bytes();
-    let mut i = 0;
-    let num = |i: &mut usize| -> f32 {
-        while *i < bytes.len() && (bytes[*i] == b' ' || bytes[*i] == b',') {
-            *i += 1;
+// ---------------------------------------------------------------------------
+// 4. In-Game Driving & On-Foot HUD (1:1 to `ref_hud_driving_v2`, zero blur!)
+// ---------------------------------------------------------------------------
+
+fn edges(vp: Viewport) -> (f32, f32) {
+    (
+        Len::Clamp(theme::px(20.0), theme::vw(2.4), theme::px(42.0)).px(vp, 16.0),
+        Len::Clamp(theme::px(18.0), theme::vh(2.8), theme::px(36.0)).px(vp, 16.0),
+    )
+}
+
+/// Top-Center Floating Translucent Rounded Pill Compass + Street/District Whisper (`ref_hud_driving_v2` 1:1).
+fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str) {
+    let vp = c.vp;
+    let cx = vp.w * 0.5;
+    let pw = c.len(Len::Clamp(theme::px(340.0), theme::vw(34.0), theme::px(600.0)));
+    let ph = c.len(Len::Clamp(theme::px(42.0), theme::vh(5.0), theme::px(54.0)));
+    let x0 = (cx - pw * 0.5).round();
+    let y0 = ey.round();
+    let pill = Rect::new(x0, y0, pw, ph);
+
+    // Floating translucent stadium pill (NO backdrop blur pass — strictly <= 0.30 ms budget!).
+    p.shadow(pill, ph * 0.5, 4.0, 14.0, rgba(3, 6, 12, 0.46));
+    p.rrect(pill, ph * 0.5, rgba(14, 20, 30, 0.70));
+    p.rrect_stroke(pill, ph * 0.5, 1.0, rgba(255, 255, 255, 0.24));
+
+    // Glowing warm copper-amber downward heading chevron at top center.
+    let chev_y = y0 + 2.0;
+    p.polygon(&[[cx - 7.5, chev_y], [cx + 7.5, chev_y], [cx, chev_y + 9.0]], ds::ACCENT);
+
+    // Scissored 150-degree compass scale inside pill.
+    let heading_deg = c.hud.heading.to_degrees().rem_euclid(360.0);
+    let span_deg = 150.0f32;
+    let inner_w = pw - 44.0;
+    let px_per_deg = inner_w / span_deg;
+    let screen = [vp.w, vp.h];
+    p.set_scissor(Some(Rect::new(x0 + 18.0, y0 + 2.0, pw - 36.0, ph - 4.0)), screen);
+
+    let card_sz = c.len(Len::Clamp(theme::px(14.5), theme::vw(1.12), theme::px(20.0)));
+    let inter_sz = c.len(Len::Clamp(theme::px(11.5), theme::vw(0.84), theme::px(14.5)));
+    let card_st = st(Stack::HudDisplay, 600, card_sz).tracking(0.04);
+    let inter_st = st(Stack::HudDisplay, 500, inter_sz).tracking(0.04);
+
+    // Fine vertical tick marks every 5 degrees (72 ticks around 360 deg).
+    let tick_bottom = y0 + ph - 9.0;
+    for k in 0..72 {
+        let deg = k as f32 * 5.0;
+        let mut diff = deg - heading_deg;
+        while diff > 180.0 {
+            diff -= 360.0;
         }
-        let s = *i;
-        if *i < bytes.len() && (bytes[*i] == b'-' || bytes[*i] == b'+') {
-            *i += 1;
+        while diff < -180.0 {
+            diff += 360.0;
         }
-        let mut dot = false;
-        while *i < bytes.len() && (bytes[*i].is_ascii_digit() || (bytes[*i] == b'.' && !dot)) {
-            dot |= bytes[*i] == b'.';
-            *i += 1;
-        }
-        d[s..*i].parse().unwrap_or(0.0)
-    };
-    while i < bytes.len() {
-        let ch = bytes[i];
-        if ch.is_ascii_alphabetic() {
-            cmd = ch;
-            i += 1;
-            if cmd == b'Z' || cmd == b'z' {
-                if pts.len() >= 3 {
-                    for q in pts.iter_mut() {
-                        *q = [r.x + q[0] * sx, r.y + q[1] * sy];
-                    }
-                    p.polygon(&pts, color);
-                }
-                pts.clear();
-            }
+        if diff.abs() > span_deg * 0.54 {
             continue;
         }
-        if ch == b' ' || ch == b',' {
-            i += 1;
+        let tx = cx + diff * px_per_deg;
+        let edge_fade = (1.0 - (diff.abs() / (span_deg * 0.52)).powf(2.4)).clamp(0.0, 1.0);
+        if edge_fade <= 0.02 {
             continue;
         }
-        match cmd {
-            b'M' | b'L' => {
-                x = num(&mut i);
-                y = num(&mut i);
-            }
-            b'l' => {
-                x += num(&mut i);
-                y += num(&mut i);
-            }
-            b'h' => x += num(&mut i),
-            b'H' => x = num(&mut i),
-            b'v' => y += num(&mut i),
-            b'V' => y = num(&mut i),
-            _ => {
-                i += 1;
-                continue;
-            }
-        }
-        pts.push([x, y]);
-        if cmd == b'M' {
-            cmd = b'L';
+        let major_card = k % 18 == 0;
+        let inter_card = k % 9 == 0 && !major_card;
+        let tick_h = if major_card { 11.0 } else if inter_card { 8.0 } else { 5.0 };
+        let tick_w = if major_card { 1.5 } else { 1.0 };
+        let tick_a = if major_card { 0.85 } else if inter_card { 0.62 } else { 0.42 };
+        p.rect(Rect::new(tx - tick_w * 0.5, tick_bottom - tick_h, tick_w, tick_h), ds::INK.alpha(tick_a * edge_fade));
+
+        let label = match k {
+            0 => Some(("N", true)),
+            9 => Some(("NE", false)),
+            18 => Some(("E", true)),
+            27 => Some(("SE", false)),
+            36 => Some(("S", true)),
+            45 => Some(("SW", false)),
+            54 => Some(("W", true)),
+            63 => Some(("NW", false)),
+            _ => None,
+        };
+        if let Some((txt, major)) = label {
+            let ls = if major { card_st } else { inter_st };
+            let tw = p.text_width(txt, ls);
+            let center_boost = (1.0 - (diff.abs() / 22.0).clamp(0.0, 1.0)) * 0.25;
+            let ty = y0 + if major { 9.0 } else { 12.5 };
+            let b = p.text.baseline(ls, ty, 1.05);
+            let col = ds::INK.alpha(((if major { 0.85 } else { 0.72 }) + center_boost).min(1.0) * edge_fade);
+            p.text_shadowed(tx - tw * 0.5, b, txt, ls, col, 0.55 * edge_fade);
+        } else if k % 3 == 0 && k % 9 != 0 && diff.abs() > 14.0 {
+            // Subtle dot between cardinal & intercardinal markers (`W · NW · N`).
+            p.ellipse(tx, y0 + 18.0, 1.4, 1.4, 0.0, ds::INK.alpha(0.45 * edge_fade));
         }
     }
-    p.give_points(pts);
+    p.set_scissor(None, screen);
+
+    // Shadowed street · district whisper cleanly centered directly beneath the compass pill
+    // with a feathered dark halo so white text reads effortlessly over sunlit sky & glass.
+    if !street_district.is_empty() {
+        let loc_sz = c.len(Len::Clamp(theme::px(12.0), theme::vw(0.88), theme::px(16.0)));
+        let loc_st = st(Stack::HudDisplay, 600, loc_sz).tracking(0.08).upper();
+        let lw = p.text_width(street_district, loc_st);
+        let loc_y = pill.bottom() + 9.0;
+        let halo = Rect::new(cx - lw * 0.5 - 12.0, loc_y + 1.0, lw + 24.0, loc_sz + 3.0);
+        p.shadow(halo, loc_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
+        let lb = p.text.baseline(loc_st, loc_y, 1.15);
+        p.text_shadowed(cx - lw * 0.5, lb, street_district, loc_st, theme::hex(0xf8f6f1), 0.92);
+    }
+}
+
+/// Bottom-Right Floating Circular Driving Speedometer (`ref_hud_driving_v2` 1:1).
+fn hud_driving_speedometer(p: &mut Painter, c: &mut Ctx, speed_kph: f32, ex: f32, ey: f32) {
+    let vp = c.vp;
+    let mph = c.settings.player.speed_mph;
+    let speed = if mph { (speed_kph * 0.621371).max(0.0) } else { speed_kph.max(0.0) };
+    let max_speed = 180.0f32;
+    let frac = (speed / max_speed).clamp(0.0, 1.0);
+
+    let rad = c.len(Len::Clamp(theme::px(76.0), theme::vw(6.3), theme::px(118.0)));
+    let cx = vp.w - ex - rad;
+    let cy = vp.h - ey - rad;
+
+    // 1. Floating translucent dark circular plate (NO closed 360-deg rim so bottom D3 gap stays open!).
+    let plate_r = Rect::new(cx - rad, cy - rad, rad * 2.0, rad * 2.0);
+    p.shadow(plate_r, rad, 8.0, 18.0, rgba(2, 5, 10, 0.44));
+    p.ellipse(cx, cy, rad, rad, 0.0, rgba(16, 22, 32, 0.60));
+
+    let start_rad = -125.0f32.to_radians();
+    let full_sweep = 250.0f32.to_radians();
+
+    // 2. Outer 250-degree scale arc + glowing active white progress arc + radial ticks (`0, 20, ..., 180`).
+    let outer_r = rad - 2.0;
+    p.arc(cx, cy, outer_r, outer_r - 2.2, start_rad, full_sweep, true, rgba(255, 255, 255, 0.26));
+    if frac > 0.005 {
+        let sweep = frac * full_sweep;
+        p.arc(cx, cy, outer_r + 1.4, outer_r - 4.4, start_rad, sweep, true, rgba(246, 244, 239, 0.26));
+        p.arc(cx, cy, outer_r, outer_r - 3.2, start_rad, sweep, true, rgba(250, 248, 244, 0.94));
+    }
+
+    // 37 ticks (every 5 units from 0 to 180) + scale numbers every 20 units.
+    let num_st = st(Stack::HudSans, 500, c.len(Len::Clamp(theme::px(9.5), theme::vw(0.68), theme::px(12.5))));
+    for ti in 0..=36 {
+        let tf = ti as f32 / 36.0;
+        let a = start_rad + tf * full_sweep;
+        let major = ti % 4 == 0;
+        let r0 = outer_r - 3.5;
+        let r1 = r0 - if major { 8.0 } else { 4.2 };
+        let (sa, ca) = a.sin_cos();
+        let p0 = [cx + sa * r0, cy - ca * r0];
+        let p1 = [cx + sa * r1, cy - ca * r1];
+        let lit = tf <= frac + 0.005;
+        let col = if major {
+            if lit { theme::hex(0xf8f6f0) } else { rgba(226, 232, 240, 0.65) }
+        } else {
+            rgba(220, 228, 238, if lit { 0.58 } else { 0.30 })
+        };
+        p.polyline(&[p0, p1], if major { 1.6 } else { 1.0 }, false, col);
+
+        if major {
+            let val = ti * 5;
+            c.fmt.clear();
+            let _ = write!(c.fmt, "{val}");
+            let lbl = std::mem::take(c.fmt);
+            let nr = outer_r - c.len(Len::Clamp(theme::px(20.0), theme::vw(1.42), theme::px(26.5)));
+            let nx = cx + sa * nr;
+            let ny = cy - ca * nr;
+            let nw = p.text_width(&lbl, num_st);
+            let nb = p.text.baseline(num_st, ny - num_st.size * 0.55, 1.1);
+            p.text(nx - nw * 0.5, nb, &lbl, num_st, rgba(224, 232, 242, if lit { 0.94 } else { 0.72 }));
+            *c.fmt = lbl;
+        }
+    }
+
+    // 3. Inner glowing warm copper-amber progress ring + unobstructed outer/inner leading pointers!
+    let inner_r = rad * 0.635;
+    let ring_w = 5.0;
+    p.arc(cx, cy, inner_r, inner_r - ring_w, start_rad, full_sweep, true, rgba(229, 154, 75, 0.24));
+    p.arc(cx, cy, inner_r + 3.0, inner_r - ring_w - 3.0, start_rad, full_sweep, true, rgba(229, 154, 75, 0.14));
+    if frac > 0.005 {
+        let sweep = frac * full_sweep;
+        p.arc(cx, cy, inner_r + 3.5, inner_r - ring_w - 3.5, start_rad, sweep, true, ds::ACCENT.alpha(0.32));
+        p.arc(cx, cy, inner_r, inner_r - ring_w, start_rad, sweep, true, theme::hex(0xf6d4aa));
+    }
+
+    // Precision rim pointer (strictly inside tick band) + glowing inner arc tip (strictly clear of numerals!).
+    let needle_a = start_rad + frac * full_sweep;
+    let (ns, nc) = needle_a.sin_cos();
+    let tip_in = outer_r - (rad * 0.082).clamp(6.0, 10.5);
+    let tip_out = outer_r + 1.5;
+    let out0 = [cx + ns * tip_in, cy - nc * tip_in];
+    let out1 = [cx + ns * tip_out, cy - nc * tip_out];
+    p.polyline(&[out0, out1], 4.0, false, ds::ACCENT.alpha(0.45));
+    p.polyline(&[out0, out1], 2.0, false, theme::hex(0xffffff));
+
+    let in0 = [cx + ns * (inner_r - ring_w - 1.5), cy - nc * (inner_r - ring_w - 1.5)];
+    let in1 = [cx + ns * (inner_r + 1.0), cy - nc * (inner_r + 1.0)];
+    p.polyline(&[in0, in1], 3.4, false, ds::ACCENT.alpha(0.50));
+    p.polyline(&[in0, in1], 1.8, false, theme::hex(0xffffff));
+    let head_r = inner_r - ring_w * 0.5;
+    let glow_r = (rad * 0.068).clamp(5.5, 8.5);
+    p.radial(
+        cx + ns * head_r,
+        cy - nc * head_r,
+        glow_r,
+        glow_r,
+        &[(0.0, theme::hex(0xfff4e0).alpha(0.75)), (0.5, ds::ACCENT.alpha(0.32)), (1.0, ds::ACCENT.with_a(0.0))],
+    );
+
+    // 4. Center Hero Speed Numeral (`42`) & Unit (`MPH` / `KM/H`).
+    let hero_sz = c.len(Len::Clamp(theme::px(36.0), theme::vw(3.05), theme::px(58.0)));
+    let hero_st = st(Stack::HudDisplay, 600, hero_sz);
+    let unit_sz = c.len(Len::Clamp(theme::px(11.0), theme::vw(0.84), theme::px(15.5)));
+    let unit_st = st(Stack::HudSans, 500, unit_sz).tracking(0.10).upper();
+
+    c.fmt.clear();
+    let _ = write!(c.fmt, "{}", speed.round() as i32);
+    let vtxt = std::mem::take(c.fmt);
+    let vw = p.text_width(&vtxt, hero_st);
+    let nb = p.text.baseline(hero_st, cy - hero_sz * 0.56, 1.0);
+    p.text_shadowed(cx - vw * 0.5, nb, &vtxt, hero_st, theme::hex(0xf8f6f2), 0.72);
+    *c.fmt = vtxt;
+
+    let unit_lbl = if mph { "MPH" } else { "KM/H" };
+    let uw = p.text_width(unit_lbl, unit_st);
+    let ub = p.text.baseline(unit_st, cy + hero_sz * 0.34, 1.1);
+    p.text_shadowed(cx - uw * 0.5, ub, unit_lbl, unit_st, rgba(212, 222, 234, 0.88), 0.55);
+
+    // 5. Sleek Bottom Center Gear Pill (`D3`).
+    let gear = if speed_kph <= 0.5 {
+        "P"
+    } else if speed_kph <= 25.0 {
+        "D1"
+    } else if speed_kph <= 50.0 {
+        "D2"
+    } else if speed_kph <= 80.0 {
+        "D3"
+    } else if speed_kph <= 115.0 {
+        "D4"
+    } else if speed_kph <= 150.0 {
+        "D5"
+    } else {
+        "D6"
+    };
+    let gw = c.len(Len::Clamp(theme::px(42.0), theme::vw(2.9), theme::px(54.0)));
+    let gh = c.len(Len::Clamp(theme::px(22.0), theme::vh(2.6), theme::px(28.0)));
+    let gp = Rect::new(cx - gw * 0.5, cy + rad * 0.64 - gh * 0.5, gw, gh);
+    p.rrect(gp, 9.0, rgba(12, 16, 23, 0.82));
+    p.rrect_stroke(gp, 9.0, 1.0, rgba(255, 255, 255, 0.22));
+    let gs = st(Stack::HudMono, 600, c.len(Len::Clamp(theme::px(12.0), theme::vw(0.86), theme::px(16.0))));
+    let gtw = p.text_width(gear, gs);
+    let gb = p.text.baseline(gs, gp.y + (gh - gs.size * 1.1) * 0.5, 1.1);
+    p.text(gp.x + (gw - gtw) * 0.5, gb, gear, gs, theme::hex(0xf6f4ef));
 }
 
 fn hud_screen(p: &mut Painter, c: &mut Ctx) {
+    let pl = &c.settings.player;
+    if pl.hud_visibility == "off" {
+        return;
+    }
+    let minimal = pl.hud_visibility == "minimal";
     let vp = c.vp;
     let (ex, ey) = edges(vp);
     let hs = c.hud;
-    let fs_label = c.len(hud::FS_LABEL);
-    let fs_body = c.len(hud::FS_BODY);
-    let fs_value = c.len(hud::FS_VALUE);
-    let fs_prompt = c.len(hud::FS_PROMPT);
-    let pad = c.len(hud::PAD);
-    let gap = c.len(hud::GAP);
-
-    // Presentation memory: what changed and when.
     let now = c.now;
+
+    // Presentation memory updates.
     if c.mem.cash != Some(hs.cash) {
         c.mem.cash_from = c.mem.cash.unwrap_or(hs.cash);
         c.mem.cash = Some(hs.cash);
@@ -1408,293 +2304,196 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
         c.mem.weapon = wkind;
         c.mem.weapon_at = now;
     }
-    // Street plate: looked up again only after the player moves 4 m.
     let moved = (hs.player[0] - c.mem.street_at[0]).abs() + (hs.player[1] - c.mem.street_at[1]).abs();
     if moved > 4.0 || c.mem.street.is_empty() {
         c.mem.street_at = hs.player;
-        let name = c.map.as_ref().and_then(|m| m.streets.nearest(hs.player[0], hs.player[1], 30.0)).map(|(n, _)| n).unwrap_or("");
+        let name = c.map.as_ref().and_then(|m| m.streets.nearest(hs.player[0], hs.player[1], 45.0)).map(|(n, _)| n).unwrap_or("");
         if c.mem.street != name {
             c.mem.street.clear();
             c.mem.street.push_str(name);
         }
     }
 
-    // ---- Top-left: objective ------------------------------------------
-    if let Some((title_text, meta)) = &hs.objective {
-        let k = held(c, c.mem.objective_at, OBJECTIVE_HOLD_S);
-        if k > 0.0 {
-            let ts = st(Stack::HudDisplay, 650, fs_value).tracking(0.06).upper();
-            let ms = st(Stack::HudSans, 650, fs_label).tracking(0.14).upper();
-            let tw = p.text_width(title_text, ts).max(p.text_width(meta, ms));
-            let r = Rect::new(ex - (1.0 - k) * 8.0, ey, 2.0 + (pad + 4.0) * 2.0 + tw, pad * 2.0 + fs_value * 1.1 + 4.0 + fs_label * 1.15);
-            p.opacity = k;
-            plate(p, r, hs.sky);
-            p.rect(Rect::new(r.x, r.y + 1.0, 2.0, r.h - 2.0), hud::ACCENT);
-            let b = p.text.baseline(ts, r.y + pad, 1.1);
-            p.text(r.x + 2.0 + pad + 4.0, b, title_text, ts, hud::INK);
-            let b = p.text.baseline(ms, r.y + pad + fs_value * 1.1 + 4.0, 1.15);
-            p.text(r.x + 2.0 + pad + 4.0, b, meta, ms, hud::INK_MUTED);
-            p.opacity = 1.0;
-        }
+    // Build `STREET · DISTRICT` string for top-center whisper (e.g. `FOLSOM ST · SOMA`).
+    let district = c
+        .map
+        .as_ref()
+        .map(|m| {
+            let (lat, lon) = m.geo.lat_lon(hs.player[0] as f64, hs.player[1] as f64);
+            sf_district_at(lat, lon)
+        })
+        .unwrap_or("SAN FRANCISCO");
+    let street_district = if c.mem.street.is_empty() {
+        district.to_string()
+    } else {
+        format!("{} \u{b7} {}", c.mem.street, district)
+    };
+
+    // 1. Top-Center: Floating Translucent Pill Compass + Street/District Whisper (`ref_hud_driving_v2` 1:1).
+    if pl.show_compass {
+        hud_compass_pill(p, c, ey, &street_district);
     }
 
-    // ---- Top-right: wanted stars, cash, then the clock chip -----------
+    // 2. Top-Right: Clean Unboxed Shadowed Clock (`4:35 PM`, zero black box!) + Wanted Stars if active.
     let right = vp.w - ex;
-    let mut ty = ey;
-    let star_h = c.len(hud::STAR);
+    let mut ty = ey + 6.0;
     if hs.wanted > 0 {
-        let sw = star_h * 7.14;
-        let x0 = right - sw;
+        let star_h = c.len(hud::STAR);
+        let sw = star_h * 6.4;
+        let sx0 = right - sw;
         let unit = sw / 100.0;
-        p.radial(x0 + sw * 0.5, ty + star_h * 0.5, sw * 0.62 * 0.5 + 10.0, star_h * 1.2 * 0.5 + 5.0, &[(0.0, rgba(4, 6, 8, 0.52)), (0.7, rgba(4, 6, 8, 0.3)), (1.0, rgba(4, 6, 8, 0.0))]);
         for i in 0..hud::WANTED_STARS {
-            let cx = x0 + (8.0 + i as f32 * 21.0) * unit;
-            let cy = ty + 7.0 * unit;
-            star(p, cx, cy, 6.4 * unit + 0.6, 2.7 * unit + 0.3, rgba(242, 240, 232, 0.3));
-            star(p, cx, cy, 6.4 * unit, 2.7 * unit, if i < hs.wanted { hud::INK } else { rgba(4, 6, 8, 0.72) });
+            let cx = sx0 + (10.0 + i as f32 * 20.0) * unit;
+            let cy = ty + star_h * 0.5;
+            star(p, cx, cy + 1.0, 6.4 * unit, 2.7 * unit, rgba(4, 6, 10, 0.65));
+            star(p, cx, cy, 6.2 * unit, 2.6 * unit, if i < hs.wanted { ds::ACCENT_BRIGHT } else { rgba(244, 242, 237, 0.24) });
         }
-        ty += star_h + 4.0;
+        ty += star_h + 8.0;
     }
-    let cash_k = held(c, c.mem.cash_changed_at, CHIP_HOLD_S);
-    if cash_k > 0.0 {
-        // Count-up over CASH_TICK_MS (520 ms).
-        let tick = (((now - c.mem.cash_changed_at) as f32) / 0.52).clamp(0.0, 1.0);
-        if tick < 1.0 {
-            c.animating = true;
+
+    let rounded = (hs.hour * 4.0).floor() / 4.0;
+    let whole = rounded.floor() as i32;
+    let minutes = ((rounded - whole as f32) * 60.0).round() as i32;
+    let suffix = if whole >= 12 { "PM" } else { "AM" };
+    let display = (whole + 11) % 12 + 1;
+    c.fmt.clear();
+    let _ = write!(c.fmt, "{display}:{minutes:02} {suffix}");
+    let clock = std::mem::take(c.fmt);
+    let clk_st = st(Stack::HudDisplay, 400, c.len(Len::Clamp(theme::px(15.0), theme::vw(1.15), theme::px(21.0)))).tracking(0.02);
+    let clk_w = p.text_width(&clock, clk_st);
+    let clk_b = p.text.baseline(clk_st, ty, 1.1);
+    p.text_shadowed(right - clk_w, clk_b, &clock, clk_st, theme::hex(0xf6f4ef), 0.78);
+    *c.fmt = clock;
+
+    // 3. Bottom-Left: Sculpted Rounded Tilted Minimap + Razor-Thin Segmented Seafoam Health Bar (`ref_hud_driving_v2` 1:1).
+    if pl.show_minimap && !minimal {
+        let (mw, mh) = hud_map_size(vp);
+        let bar_h = 6.5f32;
+        let bottom = vp.h - ey;
+        let bar_y = bottom - bar_h;
+        let map_y = bar_y - 9.0 - mh;
+        let x0 = ex;
+
+        let outer = Rect::new(x0, map_y, mw, mh);
+        p.shadow(outer, 16.0, 8.0, 18.0, rgba(2, 4, 8, 0.56));
+        p.rrect(outer, 16.0, rgba(16, 22, 32, 0.86));
+        let inner = outer.inset(3.0, 3.0, 3.0, 3.0);
+        p.rrect(inner, 13.0, hud::MAP_GROUND);
+        if let Some(m) = c.map.as_ref() {
+            p.radar(inner, 13.0, m.hud_image);
         }
-        let shown = c.mem.cash_from as f64 + (hs.cash - c.mem.cash_from) as f64 * tick as f64;
-        let amount = shown.round() as i64;
-        c.fmt.clear();
-        if amount < 0 {
-            c.fmt.push('-');
-        }
-        c.fmt.push('$');
-        let digits = amount.unsigned_abs();
-        let mut groups = [0u16; 7];
-        let mut n = 0;
-        let mut v = digits;
-        loop {
-            groups[n] = (v % 1000) as u16;
-            n += 1;
-            v /= 1000;
-            if v == 0 {
-                break;
+        p.rrect_stroke(outer, 16.0, 1.2, rgba(255, 255, 255, 0.22));
+
+        // Player luminous ivory chevron + soft copper forward glow inside minimap.
+        let f = hud::FOCAL_RATIO * mh;
+        let pitch = hud::CAM_PITCH_DEG.to_radians();
+        let below = (hud::CAM_HEIGHT_M / hud::CAM_BACK_M).atan() - pitch;
+        let marker_y = outer.y + outer.h * 0.5 + f * below.tan();
+        let mx = outer.x + outer.w * 0.5;
+        p.radial(mx, marker_y, 20.0, 20.0, &[(0.0, ds::ACCENT.alpha(0.32)), (1.0, ds::ACCENT.with_a(0.0))]);
+        arrow(p, mx, marker_y, 0.0, 9.5, theme::hex(0xfffdf8), rgba(6, 10, 16, 0.86));
+
+        // Razor-thin segmented seafoam-green health bar (+ blue armor split if armour > 0) flush underneath.
+        let has_armour = hs.armour > 0.0;
+        let bw = if has_armour { (mw - 6.0) * 0.5 } else { mw };
+        for (i, (frac, col)) in [(hs.health, theme::hex(0x63d6aa)), (hs.armour, ds::ARMOUR)].into_iter().enumerate() {
+            if i == 1 && !has_armour {
+                continue;
+            }
+            let r = Rect::new(x0 + i as f32 * (bw + 6.0), bar_y, bw, bar_h);
+            p.rrect(r, bar_h * 0.5, rgba(10, 14, 21, 0.58));
+            let fw = bw * frac.clamp(0.0, 1.0);
+            if fw > 1.0 {
+                let low = i == 0 && frac < 0.25;
+                p.rrect(Rect::new(r.x, r.y, fw, bar_h), bar_h * 0.5, if low { ds::CAUTION } else { col });
+            }
+            // Crisp segment notches matching `ref_hud_driving_v2`.
+            let segs = if has_armour { 2 } else { 4 };
+            for seg in 1..segs {
+                let sx = r.x + bw * (seg as f32 / segs as f32);
+                p.rect(Rect::new(sx - 1.0, r.y - 0.5, 2.0, bar_h + 1.0), rgba(10, 14, 21, 0.82));
             }
         }
-        for g in (0..n).rev() {
-            if g == n - 1 {
-                let _ = write!(c.fmt, "{}", groups[g]);
-            } else {
-                let _ = write!(c.fmt, ",{:03}", groups[g]);
+    }
+
+    // 4. Bottom-Right: Circular Speedometer (Driving) or Minimal Shadowed Weapon Whisper (On-Foot).
+    match hs.mode {
+        HudMode::Drive { speed_kph } => {
+            hud_driving_speedometer(p, c, speed_kph, ex, ey);
+        }
+        HudMode::OnFoot => {
+            if !minimal {
+                if let Some(wp) = hs.weapon {
+                    let melee = wp.kind == WeaponKind::Fists;
+                    let empty = !melee && wp.magazine == 0;
+                    let bottom = vp.h - ey;
+                    let ms = st(Stack::HudMono, 600, 19.0);
+                    let rs = st(Stack::HudMono, 400, 13.5);
+                    let ns = st(Stack::HudSans, 600, 10.5).tracking(0.14).upper();
+                    let wname = match wp.kind {
+                        WeaponKind::Fists => "Fists",
+                        WeaponKind::Pistol => "Pistol",
+                        WeaponKind::Smg => "SMG",
+                        WeaponKind::Rifle => "Rifle",
+                        WeaponKind::Shotgun => "Shotgun",
+                        WeaponKind::Thrown => "Grenade",
+                    };
+                    let mut rx = right;
+                    if !melee {
+                        c.fmt.clear();
+                        let _ = write!(c.fmt, "/ {}", wp.reserve);
+                        let res = std::mem::take(c.fmt);
+                        let rw = p.text_width(&res, rs);
+                        rx -= rw;
+                        let b = p.text.baseline(ms, bottom - 26.0, 1.05);
+                        p.text_shadowed(rx, b, &res, rs, rgba(206, 216, 228, 0.78), 0.70);
+                        *c.fmt = res;
+
+                        c.fmt.clear();
+                        let _ = write!(c.fmt, "{}", wp.magazine);
+                        let mag = std::mem::take(c.fmt);
+                        let mw = p.text_width(&mag, ms);
+                        rx -= mw + 6.0;
+                        p.text_shadowed(rx, b, &mag, ms, if empty { ds::CAUTION } else { theme::hex(0xf8f6f2) }, 0.78);
+                        *c.fmt = mag;
+                        rx -= 12.0;
+                    }
+                    let gr = Rect::new(rx - 32.0, bottom - 23.0, 32.0, 15.0);
+                    icons::weapon_silhouette(p, wp.kind, gr.translate(0.0, 1.2), rgba(0, 0, 0, 0.62));
+                    icons::weapon_silhouette(p, wp.kind, gr, if empty { ds::CAUTION } else { theme::hex(0xf6f4ef) });
+
+                    let nw = p.text_width(wname, ns);
+                    let nb = p.text.baseline(ns, bottom - 42.0, 1.1);
+                    p.text_shadowed(right - nw, nb, wname, ns, rgba(206, 216, 228, 0.72), 0.65);
+                }
             }
         }
-        let text = std::mem::take(c.fmt);
-        let cs = st(Stack::HudDisplay, 700, fs_body * 1.25).tracking(0.02);
-        let tw = p.text_width(&text, cs);
-        p.opacity = cash_k;
-        let b = p.text.baseline(cs, ty + (1.0 - cash_k) * 2.0, 1.0);
-        p.text(right - tw + 1.0, b + 1.0, &text, cs, rgba(0, 0, 0, 0.45));
-        p.text(right - tw, b, &text, cs, hud::INK);
-        p.opacity = 1.0;
-        *c.fmt = text;
-        ty += cs.size + gap;
-    }
-    let clock_k = held(c, c.mem.clock_at, CHIP_HOLD_S);
-    if clock_k > 0.0 {
-        let rounded = (hs.hour * 4.0).floor() / 4.0;
-        let whole = rounded.floor() as i32;
-        let minutes = ((rounded - whole as f32) * 60.0).round() as i32;
-        let suffix = if whole >= 12 { "PM" } else { "AM" };
-        let display = (whole + 11) % 12 + 1;
-        c.fmt.clear();
-        let _ = write!(c.fmt, "{display}:{minutes:02} {suffix}");
-        let clock = std::mem::take(c.fmt);
-        let vs = st(Stack::HudDisplay, 650, fs_value).tracking(0.04);
-        let ms = st(Stack::HudSans, 650, fs_label).tracking(0.14).upper();
-        let mode = if matches!(hs.mode, HudMode::Drive { .. }) { "Driving" } else { "On foot" };
-        let w1 = p.text_width(&clock, vs);
-        let w2 = p.text_width(mode, ms);
-        let cw = pad * 2.0 + w1 + 10.0 + w2;
-        let chh = (pad - 2.0) * 2.0 + fs_value;
-        let r = Rect::new(right - cw + (1.0 - clock_k) * 8.0, ty, cw, chh);
-        p.opacity = clock_k;
-        plate(p, r, hs.sky);
-        let b = p.text.baseline(vs, r.y + pad - 2.0, 1.0);
-        p.text(r.x + pad, b, &clock, vs, hud::INK);
-        p.text(r.x + pad + w1 + 10.0, b, mode, ms, hud::INK_MUTED);
-        p.opacity = 1.0;
-        *c.fmt = clock;
     }
 
-    // ---- Bottom-left cluster: street, radar, bars, dock ---------------
-    let (mw, mh) = hud_map_size(vp);
-    let bar_h = c.len(hud::BAR_H);
-    let bottom = vp.h - ey;
-    let weapon_shown = hs.weapon.is_some();
-    let name_k = if weapon_shown { held(c, c.mem.weapon_at, WEAPON_NAME_HOLD_S) } else { 0.0 };
-    let dock_h = (fs_body + 1.0 + fs_label * 1.15).max(18.0);
-    let dock_y = bottom - dock_h;
-    let bars_y = dock_y - 4.0 - bar_h;
-    let map_y = bars_y - 4.0 - mh;
-    let x0 = ex;
-    // Street plate over the radar's top-left corner.
-    if !c.mem.street.is_empty() {
-        let ss = st(Stack::HudDisplay, 700, c.len(hud::STREET_SIZE)).tracking(0.14).upper();
-        let sy = map_y - 4.0 - ss.size * 1.1;
-        let b = p.text.baseline(ss, sy, 1.1);
-        let name = std::mem::take(&mut c.mem.street);
-        p.text(x0 + 1.0 + 1.0, b + 1.0, &name, ss, rgba(0, 0, 0, 0.7));
-        p.text(x0 + 1.0, b, &name, ss, hud::INK);
-        c.mem.street = name;
-    }
-    // Radar: rim, frame, the projected map, the player marker, north pip.
-    let outer = Rect::new(x0, map_y, mw, mh);
-    p.rrect(Rect::new(outer.x - 1.0, outer.y + 2.0, outer.w + 2.0, outer.h + 8.0), 9.0, rgba(0, 0, 0, 0.18));
-    p.rrect(Rect::new(outer.x - 1.0, outer.y - 1.0, outer.w + 2.0, outer.h + 2.0), 6.0, hud::RADAR_RIM);
-    p.rrect(outer, 5.0, hud::RADAR_FRAME);
-    let inner = outer.inset(2.0, 2.0, 2.0, 2.0);
-    p.rrect(inner, 3.0, hud::MAP_GROUND);
-    if let Some(m) = c.map.as_ref() {
-        p.radar(inner, 3.0, m.hud_image);
-    }
-    // The player marker sits where the camera puts the player (74% down).
-    let f = hud::FOCAL_RATIO * mh;
-    let pitch = hud::CAM_PITCH_DEG.to_radians();
-    let below = (hud::CAM_HEIGHT_M / hud::CAM_BACK_M).atan() - pitch;
-    let marker_y = outer.y + outer.h * 0.5 + f * below.tan();
-    arrow(p, outer.x + outer.w * 0.5, marker_y, 0.0, 7.5, hud::INK, hud::MAP_OUTLINE);
-    // North pip on the rim, in the direction of north on the plate.
-    let north = -hs.heading;
-    let (sn, cn) = north.sin_cos();
-    let (hw, hh) = (outer.w * 0.5 - 3.0 - 6.5, outer.h * 0.5 - 3.0 - 6.5);
-    let k = (hw / sn.abs().max(1e-4)).min(hh / cn.abs().max(1e-4));
-    let (nx, ny) = (outer.x + outer.w * 0.5 + sn * k, outer.y + outer.h * 0.5 - cn * k);
-    p.ellipse(nx, ny, 6.5, 6.5, 0.0, hud::MAP_OUTLINE.with_a(0.9));
-    let ns = st(Stack::HudDisplay, 700, 8.5);
-    let nw = p.text_width("N", ns);
-    let b = p.text.baseline(ns, ny - 8.5 * 0.55, 1.1);
-    p.text(nx - nw * 0.5, b, "N", ns, hud::MAP_COMPASS_INK);
-    // Health (and armour) bars.
-    let has_armour = hs.armour > 0.0;
-    let bw = if has_armour { (mw - 3.0) * 0.5 } else { mw };
-    for (i, (frac, col)) in [(hs.health, hud::HEALTH_BAR), (hs.armour, hud::ARMOUR_BAR)].into_iter().enumerate() {
-        if i == 1 && !has_armour {
-            continue;
+    // 5. Center-Bottom Contextual Interaction Prompt (`[E] ENTER VEHICLE`).
+    if pl.show_prompts {
+        if let Some((key, text)) = &hs.prompt {
+            let ps = st(Stack::HudSans, 600, c.len(hud::FS_PROMPT)).tracking(0.06).upper();
+            let ks = st(Stack::HudMono, 700, 12.0);
+            let kw = (p.text_width(key, ks) + 14.0).max(24.0);
+            let kh = 24.0;
+            let tw = p.text_width(text, ps);
+            let pw = 28.0 + kw + 12.0 + tw;
+            let ph = 38.0;
+            let r = Rect::new(vp.w * 0.5 - pw * 0.5, vp.h - ey - 4.0 - ph, pw, ph);
+            p.shadow(r, 10.0, 6.0, 16.0, rgba(2, 5, 10, 0.48));
+            p.rrect(r, 10.0, rgba(16, 22, 32, 0.76));
+            p.rrect_stroke(r, 10.0, 1.0, rgba(255, 255, 255, 0.18));
+            let kr = Rect::new(r.x + 12.0, r.y + (ph - kh) * 0.5, kw, kh);
+            p.rrect(kr, 5.0, ds::ACCENT.alpha(0.22));
+            p.rrect_stroke(kr, 5.0, 1.0, ds::ACCENT.alpha(0.65));
+            let kt = p.text_width(key, ks);
+            let kb = p.text.baseline(ks, kr.y + (kh - ks.size * 1.1) * 0.5, 1.1);
+            p.text(kr.x + (kw - kt) * 0.5, kb, key, ks, ds::ACCENT_BRIGHT);
+            let pb = p.text.baseline(ps, r.y + (ph - ps.size * 1.15) * 0.5, 1.15);
+            p.text(kr.right() + 12.0, pb, text, ps, theme::hex(0xf6f4ef));
         }
-        let r = Rect::new(x0 + i as f32 * (bw + 3.0), bars_y, bw, bar_h);
-        p.rrect(r, 2.0, hud::RADAR_FRAME);
-        let in_r = r.inset(1.0, 1.0, 1.0, 1.0);
-        p.rect(in_r, rgba(4, 6, 8, 0.82));
-        let fill_x = in_r.x + bar_h * 1.25;
-        let low = i == 0 && frac < 0.25;
-        p.rect(Rect::new(fill_x, in_r.y, (in_r.right() - fill_x) * frac.clamp(0.0, 1.0), in_r.h), if low { hud::DANGER } else { col });
-        // The glyph cut into the bar's left end: a cross or a shield.
-        let g = bar_h - 2.0;
-        let gx = in_r.x + 1.0;
-        let gy = in_r.y + (in_r.h - g) * 0.5;
-        let white = rgba(255, 255, 255, 0.92);
-        if i == 0 {
-            p.rect(Rect::new(gx + g * 0.36, gy, g * 0.28, g), white);
-            p.rect(Rect::new(gx, gy + g * 0.36, g, g * 0.28), white);
-        } else {
-            let sh = [[gx + g * 0.5, gy], [gx + g * 0.94, gy + g * 0.16], [gx + g * 0.94, gy + g * 0.47], [gx + g * 0.5, gy + g], [gx + g * 0.06, gy + g * 0.47], [gx + g * 0.06, gy + g * 0.16]];
-            p.polygon(&sh, white);
-        }
-    }
-    // Dock: weapon (glyph + ammo), name for a moment after a switch; health readout when low.
-    if let Some(wp) = hs.weapon {
-        let melee = wp.kind == WeaponKind::Fists;
-        let gr = Rect::new(x0 + 2.0, dock_y + (fs_body - 13.0) * 0.5, 28.0, 13.0);
-        let empty = !melee && wp.magazine == 0;
-        weapon_glyph(p, wp.kind, gr.translate(0.0, 1.0), rgba(0, 0, 0, 0.6));
-        weapon_glyph(p, wp.kind, gr, if empty { hud::DANGER } else { hud::INK });
-        let mut ax = gr.right() + 8.0;
-        if !melee {
-            let ms = st(Stack::HudDisplay, 700, fs_body).tracking(0.01);
-            let rs = st(Stack::HudDisplay, 650, fs_label);
-            c.fmt.clear();
-            let _ = write!(c.fmt, "{}", wp.magazine);
-            let mag = std::mem::take(c.fmt);
-            let b = p.text.baseline(ms, dock_y, 1.0);
-            ax += p.text(ax, b, &mag, ms, if empty { hud::DANGER } else { hud::INK }) + 5.0;
-            *c.fmt = mag;
-            c.fmt.clear();
-            let _ = write!(c.fmt, "/ {}", wp.reserve);
-            let res = std::mem::take(c.fmt);
-            p.text(ax, b, &res, rs, hud::INK_MUTED);
-            *c.fmt = res;
-        }
-        if name_k > 0.0 {
-            let ns = st(Stack::HudSans, 700, fs_label).tracking(0.14).upper();
-            let name = match wp.kind {
-                WeaponKind::Fists => "Fists",
-                WeaponKind::Pistol => "Pistol",
-                WeaponKind::Smg => "SMG",
-                WeaponKind::Rifle => "Rifle",
-                WeaponKind::Shotgun => "Shotgun",
-                WeaponKind::Thrown => "Grenade",
-            };
-            p.opacity = name_k;
-            let b = p.text.baseline(ns, dock_y + fs_body + 1.0, 1.15);
-            p.text(x0 + 2.0, b, name, ns, hud::INK);
-            p.opacity = 1.0;
-        }
-    }
-    if hs.health < hud::HEALTH_READOUT_AT {
-        let rs = st(Stack::HudDisplay, 700, fs_label);
-        c.fmt.clear();
-        let _ = write!(c.fmt, "{}", (hs.health * 100.0).round() as i32);
-        let v = std::mem::take(c.fmt);
-        let low = hs.health < 0.25;
-        let b = p.text.baseline(rs, dock_y, 1.0);
-        let vx = x0 + mw * 0.55;
-        let adv = p.text(vx, b, &v, rs, if low { hud::DANGER } else { hud::INK_MUTED });
-        p.text(vx + adv + 5.0, b, if low { "LOW" } else { "HURT" }, st(Stack::HudDisplay, 700, fs_label).tracking(0.14), if low { hud::DANGER } else { hud::ACCENT });
-        *c.fmt = v;
     }
 
-    // ---- Bottom-right: the vehicle cluster's speed readout, while driving.
-    // A reduced port of vehicle-hud.js: the speed numeral and its unit on
-    // the two-stop scrim; dials, gear, fuel and telltales are not ported.
-    if let HudMode::Drive { speed_kph } = hs.mode {
-        let size = c.len(hud::FS_CLUSTER);
-        let ns = st(Stack::HudDisplay, hud::WEIGHT_HERO as u16, size);
-        let ls = st(Stack::HudSans, 700, fs_label).tracking(0.14);
-        c.fmt.clear();
-        let _ = write!(c.fmt, "{}", speed_kph.max(0.0).round() as i32);
-        let v = std::mem::take(c.fmt);
-        let vw = p.text_width(&v, ns);
-        let lw = p.text_width("KM/H", ls);
-        let right_x = vp.w - ex;
-        let base_y = vp.h - ey;
-        let cx = right_x - vw.max(lw) * 0.5;
-        let cy = base_y - size * 0.6;
-        let r = vw.max(lw) * 0.9 + 40.0;
-        p.radial(cx, cy, r, r * 0.8, &[(0.0, hud::VEH_SCRIM), (0.55, hud::VEH_SCRIM_FADE), (1.0, hud::VEH_SCRIM.with_a(0.0))]);
-        let b = base_y - fs_label * 1.4;
-        p.text(right_x - lw, base_y, "KM/H", ls, hud::VEH_INK_LABEL);
-        p.text(right_x - vw, b, &v, ns, hud::INK);
-        *c.fmt = v;
-    }
-
-    // ---- Centre-bottom prompt -----------------------------------------
-    if let Some((key, text)) = &hs.prompt {
-        let ps = st(Stack::HudSans, 650, fs_prompt).tracking(0.06).upper();
-        let ks = st(Stack::HudMono, 700, fs_label).tracking(0.04);
-        let kw = (p.text_width(key, ks) + 0.9 * fs_label).max(1.7 * fs_label);
-        let kh = 1.7 * fs_label;
-        let tw = p.text_width(text, ps);
-        let w = (pad + 6.0) * 2.0 + kw + 12.0 + tw;
-        let h = (pad - 1.0) * 2.0 + kh.max(fs_prompt * 1.2);
-        let r = Rect::new(vp.w * 0.5 - w * 0.5, vp.h - ey - 4.0 - h, w, h);
-        plate(p, r, hs.sky);
-        let kr = Rect::new(r.x + pad + 6.0, r.y + (h - kh) * 0.5, kw, kh);
-        p.rrect(kr, 3.0, hud::ACCENT.fade(0.14));
-        p.rrect_stroke(kr, 3.0, 1.0, hud::line_accent());
-        let kb = p.text.baseline(ks, kr.y + (kh - fs_label) * 0.5, 1.0);
-        let kt = p.text_width(key, ks);
-        p.text(kr.x + (kw - kt) * 0.5, kb, key, ks, hud::ACCENT);
-        let b = p.text.baseline(ps, r.y + (h - fs_prompt * 1.2) * 0.5, 1.2);
-        p.text(kr.right() + 12.0, b, text, ps, hud::INK);
-    }
+    let _ = (lerp_c, TAU);
 }

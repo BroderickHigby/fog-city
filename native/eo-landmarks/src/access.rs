@@ -1390,6 +1390,13 @@ fn gg_frame(js: &LandmarksJs) -> GgFrame {
 /// The east sidewalk on the bridge's panels, including the plates around both
 /// towers. The sidewalk is present with either version of the bridge railing.
 pub fn golden_gate_sidewalk(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
+    let surveyed_landings = crate::golden_gate::surveyed_surfaces()
+        && std::env::args().any(|a| a == "--golden-gate-road-landings")
+        && !std::env::args().any(|a| a == "--no-golden-gate-road-landings");
+    build_gate_sidewalk(js, height_at, surveyed_landings)
+}
+
+fn build_gate_sidewalk(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>, surveyed_landings: bool) -> Deck {
     // the bridge's own site data (golden_gate.rs `data`: its heights and member
     // sizes times the structure scale), so the walk meets the deck as drawn.
     let gd = crate::golden_gate::data(js);
@@ -1402,6 +1409,10 @@ pub fn golden_gate_sidewalk(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Op
     let offset = |c: f64| site.centre_offset(c);
     let mut frame = crate::suspension::Frame::new(site.axis_point(0.0, 0.0), site.axis);
     frame.offset = Some(&offset);
+    let crossfall = |c, s| plan.crossfall(c, s);
+    if surveyed_landings {
+        frame.crossfall = Some(&crossfall);
+    }
     let (curb, half_w, curb_m, panel, sidewalk) = (num(d, "roadwayM") / 2.0, num(d, "widthM") / 2.0, num(d, "curbM"), num(d, "panelM"), num(d, "sidewalkM"));
     let zone = crate::golden_gate::tower_zone_half(gg);
     let stage = gg.leg_stages.iter().find(|s| plan.y_tower - f.water >= s[0] && plan.y_tower - f.water < s[1]).unwrap_or(&gg.leg_stages[2]);
@@ -1556,23 +1567,69 @@ pub fn golden_gate_sidewalk(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Op
             }
         }
     }
-    // The south end: a ramp down to the ground where the deck meets land.
     let c0 = plan.c_south;
-    let gy = |s: f64| {
-        let [x, z] = frame.point(c0, s);
-        ground.at(x, z)
-    };
-    let rise = (side(c0) - gy(curb)).abs().max((side(c0) - gy(half_w)).abs());
-    let ramp = GG_RAMP_M.max(rise * 3.0);
-    let foot = |s: f64| {
-        let [x, z] = frame.point(c0 - ramp, s);
-        [x, ground.at(x, z) - 0.05, z]
-    };
-    b.walk_quad(foot(curb), foot(half_w), pt(c0, half_w), pt(c0, curb));
-    {
-        let conc = srgb_hex(num(d, "concreteSrgb") as u32);
-        let m = b.m("gg-deck");
-        m.quad(foot(curb), pt(c0, curb), pt(c0, half_w), foot(half_w), conc);
+    if surveyed_landings {
+        use eo_data::bridge_survey::{GATE_EAST_LANDING, GATE_WEST_LANDING, game_y};
+        let scale = eo_data::groundscale::scale();
+        for (stations, offsets) in [
+            (GATE_EAST_LANDING, [curb, half_w]),
+            (GATE_WEST_LANDING, [-half_w, -curb]),
+        ] {
+            let mut previous = offsets.map(|s| pt(c0, s));
+            let mut lower = previous.map(|[x, y, z]| [x, y - curb_m, z]);
+            let start = stations[0];
+            let end = stations[stations.len() - 1];
+            let (dx, dz) = (end[0] - start[0], end[1] - start[1]);
+            let length = dx.hypot(dz);
+            // Keep the bridge's published usable sidewalk width as the
+            // mapped landing turns away from the roadway.
+            let normal = [dz / length, -dx / length];
+            for &[x, z, h] in stations {
+                let section = [-0.5, 0.5].map(|k| [
+                    x * scale + normal[0] * sidewalk * k,
+                    game_y(h),
+                    z * scale + normal[1] * sidewalk * k,
+                ]);
+                // The bridge pad meets the land on a skew. A surveyed
+                // cross-section partly on that pad is already accounted for.
+                if section.iter().any(|p| frame.chainage(p[0], p[2]) >= c0) {
+                    continue;
+                }
+                let [a, d] = previous;
+                let [b1, c] = section;
+                b.walk_quad(a, b1, c, d);
+                b.m("gg-deck").quad(a, b1, c, d, sw_c);
+                // The first edge stands on the bridge slab. The measured land
+                // sections stand on local ground, below the raised walkway.
+                let base = section.map(|[x, y, z]| {
+                    [x, y.min(height_at(x, z).unwrap_or_else(|| ground.at(x, z))), z]
+                });
+                for face in [[a, lower[0], base[0], b1], [d, c, base[1], lower[1]]] {
+                    gate_landing_edge(&mut b, face, sw_c);
+                }
+                previous = section;
+                lower = base;
+            }
+            gate_landing_edge(&mut b, [previous[0], lower[0], lower[1], previous[1]], sw_c);
+        }
+    } else {
+        // The south end: a ramp down to the ground where the deck meets land.
+        let gy = |s: f64| {
+            let [x, z] = frame.point(c0, s);
+            ground.at(x, z)
+        };
+        let rise = (side(c0) - gy(curb)).abs().max((side(c0) - gy(half_w)).abs());
+        let ramp = GG_RAMP_M.max(rise * 3.0);
+        let foot = |s: f64| {
+            let [x, z] = frame.point(c0 - ramp, s);
+            [x, ground.at(x, z) - 0.05, z]
+        };
+        b.walk_quad(foot(curb), foot(half_w), pt(c0, half_w), pt(c0, curb));
+        {
+            let conc = srgb_hex(num(d, "concreteSrgb") as u32);
+            let m = b.m("gg-deck");
+            m.quad(foot(curb), pt(c0, curb), pt(c0, half_w), foot(half_w), conc);
+        }
     }
     // The view: the east sidewalk over the main span's middle, looking east into the bay.
     // Short of the mid-span, where the main cable is high over the walk
@@ -1584,6 +1641,16 @@ pub fn golden_gate_sidewalk(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Op
     let cam_eye = [cam[0], cam[1] + EYE_M + 0.6, cam[2]];
     let cam_at = [vf[0], vf[1] + 1.0, vf[2]];
     b.finish("Golden Gate Bridge east sidewalk", "golden-gate-bridge", vec![], vec![], view, -2.0, (cam_eye, cam_at), vf[1], [0.0, 0.0])
+}
+
+/// The same outward-facing triangles close the rendered and physical kerb.
+fn gate_landing_edge(b: &mut B, [a, b1, c, d]: [V3; 4], colour: Rgb) {
+    for [p, q, r] in [[a, b1, c], [a, c, d]] {
+        if p != q && q != r && r != p {
+            b.m("gg-deck").tri(p, q, r, colour);
+            b.barrier.push([p, q, r]);
+        }
+    }
 }
 
 fn golden_gate_tower(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
@@ -2083,6 +2150,25 @@ fn city_hall(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> D
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn south_abutment_joins_both_measured_pavement_edges() {
+        use eo_data::bridge_survey::{GATE_EAST_LANDING, GATE_WEST_LANDING, game_y};
+        let deck = build_gate_sidewalk(LandmarksJs::get(), &|_, _| None, true);
+        let scale = eo_data::groundscale::scale();
+        for stations in [GATE_EAST_LANDING, GATE_WEST_LANDING] {
+            let [x, z, h] = *stations.last().unwrap();
+            let end = [x * scale, game_y(h), z * scale];
+            assert!(deck.walk.iter().any(|tri| {
+                let up = (tri[1][2] - tri[0][2]) * (tri[2][0] - tri[0][0])
+                    - (tri[1][0] - tri[0][0]) * (tri[2][2] - tri[0][2]);
+                up > 0. && (0..3).any(|i| {
+                    let (a, b) = (tri[i], tri[(i + 1) % 3]);
+                    (0..3).all(|k| ((a[k] + b[k]) / 2. - end[k]).abs() < 1e-6)
+                })
+            }), "missing an upward-facing landing at {end:?}");
+        }
+    }
 
     #[test]
     fn inset_moves_a_square_inward_either_winding() {

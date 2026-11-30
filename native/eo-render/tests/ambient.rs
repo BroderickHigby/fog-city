@@ -165,15 +165,6 @@ fn a_canyon_takes_less_sky_light_than_open_ground() {
     if let Some(e) = pollster::block_on(scope.pop()) {
         panic!("validation error: {e}");
     }
-    if let Ok(dir) = std::env::var("EO_AMBIENT_TEST_PNG") {
-        for (name, img) in [("on", &on), ("off", &off)] {
-            let f = std::fs::File::create(format!("{dir}/ambient-test-{name}.png")).unwrap();
-            let mut e = png::Encoder::new(std::io::BufWriter::new(f), W, H);
-            e.set_color(png::ColorType::Grayscale);
-            let px: Vec<u8> = img.iter().map(|v| ((v / (1.0 + v)).powf(1.0 / 2.2) * 255.0) as u8).collect();
-            e.write_header().unwrap().write_image_data(&px).unwrap();
-        }
-    }
     let canyon = Vec3::new(0.0, 0.05, 10.0);
     let open = Vec3::new(95.0, 0.05, 10.0); // 71 m from the east block, in the sun: a few hundredths of its sky taken
     let (c_on, c_off, o_on, o_off) = (at(&on, &cam, canyon), at(&off, &cam, canyon), at(&on, &cam, open), at(&off, &cam, open));

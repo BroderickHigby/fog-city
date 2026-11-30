@@ -58,8 +58,7 @@ pub const MAX_INSTANCES: u32 = 4096;
 pub const TABLE_ENTRIES: u32 = 1 << 20;
 const STRIDE: u64 = std::mem::size_of::<Vertex>() as u64;
 
-/// The scene's tunables (`from_env`: `EO_RT_RADIUS`, `EO_RT_DROP`,
-/// `EO_RT_BUILD`, `EO_RT_KIT_NEAR`).
+/// The scene's tunables.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RtSceneConfig {
     /// Instances within this of the camera (m, to their bounds); BLASes dropped past `drop_radius_m`.
@@ -79,22 +78,7 @@ impl Default for RtSceneConfig {
 
 impl RtSceneConfig {
     pub fn from_env() -> Self {
-        let mut c = Self::default();
-        let get = |k: &str| std::env::var(format!("EO_RT_{k}")).ok().and_then(|s| s.parse::<f64>().ok());
-        if let Some(x) = get("RADIUS") {
-            c.scene_radius_m = x as f32;
-        }
-        if let Some(x) = get("DROP") {
-            c.drop_radius_m = x as f32;
-        }
-        if let Some(x) = get("BUILD") {
-            c.build_triangles = x.max(1.0) as u64;
-        }
-        if let Some(x) = get("KIT_NEAR") {
-            c.kit_near = x > 0.5;
-        }
-        c.drop_radius_m = c.drop_radius_m.max(c.scene_radius_m);
-        c
+        Self::default()
     }
 
     pub fn json(&self) -> serde_json::Value {

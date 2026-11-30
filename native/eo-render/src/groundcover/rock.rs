@@ -343,18 +343,27 @@ impl RockGpu {
         let res = lib.kinds[0].tex_res;
         let mips = res.ilog2() + 1;
         // the normal's x y and the ARM's occlusion and roughness: two channels each (the normal's z is rebuilt, the metalness is 0)
+        // (the library hands its maps over: they are freed with `maps` below)
+        let maps: Vec<eo_landmarks::rocks::scan::Maps> = match lib.kinds.iter().map(|k| k.take_maps()).collect() {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("scanned rock: maps not read ({e:#}); the rock draws as round 2");
+                return None;
+            }
+        };
         let chains: Vec<Vec<Vec<u8>>> = std::thread::scope(|s| {
             let hs: Vec<_> = (0..3)
-                .flat_map(|m| lib.kinds.iter().map(move |k| (m, k)))
-                .map(|(m, k)| {
+                .flat_map(|m| lib.kinds.iter().zip(&maps).map(move |(k, maps)| (m, k, maps)))
+                .map(|(m, k, maps)| {
                     s.spawn(move || {
-                        let c = crate::authored::mip_chain(&k.textures[m], k.tex_res as usize, m == 0);
+                        let c = crate::authored::mip_chain(&maps[m], k.tex_res as usize, m == 0);
                         if m == 0 { c } else { c.into_iter().map(|l| l.chunks_exact(4).flat_map(|p| [p[0], p[1]]).collect()).collect() }
                     })
                 })
                 .collect();
             hs.into_iter().map(|h| h.join().expect("mip thread")).collect()
         });
+        drop(maps);
         let mut tex_bytes = 0u64;
         let make_array = |label: &str, format: wgpu::TextureFormat, map: usize, texel: u32| {
             let t = d.create_texture(&wgpu::TextureDescriptor {
@@ -565,7 +574,7 @@ impl RockGpu {
         let shadow = shadow_pipe("gc-rock-shadow", false);
         let shadow_clip = shadow_pipe("gc-rock-shadow-clip", true);
         let bytes = [&vbuf, &ibuf, &rocks_buf, &visible, &args, &args_template, &stats, &tris_buf, &kinds_buf, &params_s, &params_c, &frame].iter().map(|b| b.size()).sum::<u64>() + tex_bytes;
-        let stats_on = std::env::var_os("EO_ROCK_STATS").is_some();
+        let stats_on = false;
         let build_ms = t0.elapsed().as_secs_f64() * 1e3;
         eprintln!(
             "scanned rock: {} pieces drawn from {} scans, {} vertices, {} indices, {:.0} MB on the GPU, built in {:.0} ms on a worker thread; level edges (px) {:?}",

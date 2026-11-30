@@ -23,9 +23,30 @@
 
 use super::EzMesh;
 
-/// `--tree-crowns` sets `EO_TREE_CROWNS=on`, `--no-tree-crowns` sets it `off`.
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_tree_crowns_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether distant tree crown cores are enabled (`--tree-crowns`).
 pub fn tree_crowns_enabled() -> bool {
-    std::env::var("EO_TREE_CROWNS").is_ok_and(|v| v == "on" || v == "1")
+    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static SPECIES_LOD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_species_lod_enabled(on: bool) {
+    SPECIES_LOD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether each street species' window and far forms are its own (`--species-lod`,
+/// eo-app main.rs `roofs_flags`; eo-render props_lib2.rs). Off, every species past
+/// the near ring (70 m) and in every shadow cascade is the export's silhouette 0,
+/// street-ash: the export's silhouette tables are empty, so
+/// `street_tree_silhouette_for` returns 0 for all of them.
+pub fn species_lod_enabled() -> bool {
+    SPECIES_LOD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `EzMesh::part` of a crown-core vertex.

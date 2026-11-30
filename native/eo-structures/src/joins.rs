@@ -225,7 +225,7 @@ impl StructureWorld {
                     (ChainKind::Tunnel, Some((ei, k))) => portal_cut(streets, ei, k, c, e),
                     _ => None,
                 };
-                ends.push(StructureEnd { at: c.ends[e].at, line: line_from(c, e, LEG_LINE_M), half: piece.half, closed, segment: piece.segment, rise: rises[e], cut });
+                ends.push(StructureEnd { at: c.ends[e].at, line: line_from(c, e, LEG_LINE_M), half: c.half_at(if e == 0 { 0. } else { c.length() }), closed, segment: piece.segment, rise: rises[e], cut });
             }
         }
         StructureJoins { ends }

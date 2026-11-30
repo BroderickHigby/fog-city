@@ -810,6 +810,7 @@ dependencies = [
  "eo-data",
  "eo-landmarks",
  "eo-street",
+ "eo-streetscape",
  "eo-structures",
  "flate2",
  "png",
@@ -871,6 +872,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "eo-data",
+ "eo-streetscape",
  "flate2",
  "serde",
  "serde_json",
@@ -889,7 +891,23 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eo-data",
+ "eo-streetscape",
  "flate2",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "eo-streetscape"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "earcut",
+ "eo-data",
+ "flate2",
+ "glam 0.34.3",
+ "rstar",
  "serde",
  "serde_json",
 ]
@@ -902,6 +920,7 @@ dependencies = [
  "eo-data",
  "eo-landmarks",
  "eo-street",
+ "eo-streetscape",
 ]
 
 [[package]]

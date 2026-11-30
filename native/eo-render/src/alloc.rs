@@ -41,6 +41,14 @@
 //! has the block's layout, and the switch is read once, at the first such
 //! block.
 //!
+//! The cache kept every freed block up to `V_CACHE_MAX` for good, dirty: the
+//! load's large transients filled it and a capture's footprint stayed 0.84 GB
+//! higher for its life (measured: `--no-vm-blocks` 9.16 vs 10.0 GiB). The
+//! janitor now unmaps a block nobody took again within `V_IDLE_S` seconds
+//! (`EO_VM_CACHE_IDLE_S`, 0 keeps them as before); the streaming's churn, which
+//! reuses its blocks within a frame or two, keeps its blocks, and the render
+//! thread still never maps, unmaps or advises memory on a free.
+//!
 //! Elsewhere `EoAlloc` is the system allocator, and the heaps, lists and
 //! classes below are unused.
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -94,6 +102,11 @@ const V_CLASSES: usize = 48;
 const V_CACHE_MAX: usize = 768 << 20;
 static V_CACHE: [std::sync::Mutex<usize>; V_CLASSES] = [const { std::sync::Mutex::new(0) }; V_CLASSES];
 static V_CACHED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The janitor's clock (seconds since it started); a kept block records it in its second word.
+static V_EPOCH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// (macOS) A cached block nobody took for this long (s) is unmapped by the janitor
+/// (`EO_VM_CACHE_IDLE_S` overrides; 0 keeps every block, as before).
+const V_IDLE_S: usize = 10;
 
 /// The size of V class `k`.
 fn v_class_size(k: usize) -> usize {
@@ -127,11 +140,57 @@ fn v_keep(k: usize, base: *mut u8) -> bool {
         return false;
     }
     let Ok(mut head) = V_CACHE[k].lock() else { return false };
-    // SAFETY: the block is free and at least 1 MiB.
-    unsafe { (base as *mut usize).write(*head) };
+    // SAFETY: the block is free and at least 1 MiB: word 0 links it, word 1 says when it was kept.
+    unsafe {
+        (base as *mut usize).write(*head);
+        (base as *mut usize).add(1).write(V_EPOCH.load(Ordering::Relaxed));
+    }
     *head = base as usize;
     V_CACHED.fetch_add(size, Ordering::Relaxed);
     true
+}
+
+/// Unlink from the list at `head` (newest first: a block is kept at the head,
+/// with the clock then) every block kept before `cutoff`; the first of them,
+/// still linked to the rest, or 0.
+fn v_cut_older(head: &mut usize, cutoff: usize) -> usize {
+    let mut link: *mut usize = head;
+    loop {
+        // SAFETY: `link` is the head or a linked block's word 0, written by `v_keep`.
+        let b = unsafe { link.read() };
+        if b == 0 {
+            return 0;
+        }
+        // SAFETY: a free block linked by `v_keep`, its clock in word 1.
+        if unsafe { (b as *const usize).add(1).read() } < cutoff {
+            unsafe { link.write(0) };
+            return b;
+        }
+        link = b as *mut usize;
+    }
+}
+
+/// (macOS, the janitor) Unmap every cached block kept before `cutoff`; the bytes released.
+#[cfg(target_os = "macos")]
+fn v_trim(cutoff: usize) -> usize {
+    let mut released = 0;
+    for k in 0..V_CLASSES {
+        let old = {
+            let Ok(mut head) = V_CACHE[k].lock() else { continue };
+            v_cut_older(&mut head, cutoff)
+        };
+        let size = v_class_size(k);
+        let mut b = old;
+        while b != 0 {
+            // SAFETY: unlinked from the cache above, so ours alone; a mapping of `size`.
+            let next = unsafe { (b as *const usize).read() };
+            unsafe { libc::munmap(b as *mut libc::c_void, size) };
+            V_CACHED.fetch_sub(size, Ordering::Relaxed);
+            released += size;
+            b = next;
+        }
+    }
+    released
 }
 
 /// Return a V block: to the cache, or to the system.
@@ -493,12 +552,22 @@ pub fn claim_render_thread() {
     }
     #[cfg(target_os = "macos")]
     if !JANITOR.swap(true, Ordering::AcqRel) {
+        let idle = std::env::var("EO_VM_CACHE_IDLE_S").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(V_IDLE_S);
         std::thread::Builder::new()
             .name("eo-alloc-janitor".into())
-            .spawn(|| {
+            .spawn(move || {
+                let mut tick = std::time::Instant::now();
                 loop {
                     // SAFETY: V bases pushed by `v_free`, their class and size in words 1 and 2.
                     drain(&V_DEFERRED, |base| unsafe { v_release((base as *const usize).add(1).read(), (base as *const usize).add(2).read(), base) });
+                    // once a second, the blocks nobody took again for `idle` seconds go back to the system
+                    if idle > 0 && tick.elapsed() >= std::time::Duration::from_secs(1) {
+                        tick = std::time::Instant::now();
+                        let now = V_EPOCH.fetch_add(1, Ordering::Relaxed) + 1;
+                        if now > idle {
+                            v_trim(now - idle);
+                        }
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(2));
                 }
             })
@@ -581,6 +650,35 @@ mod tests {
             assert!(t.elapsed().as_secs() < 5, "the janitor returned the deferred blocks");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    /// The idle cut keeps the blocks kept at or after the cutoff (the list's
+    /// head side) and hands back the older ones, still linked.
+    #[test]
+    fn the_idle_cut_takes_the_blocks_kept_before_the_cutoff() {
+        // four fake blocks (words 0 and 1), kept at clocks 1, 2, 5, 7: the list is newest first.
+        let mut blocks = [[0usize; 2]; 4];
+        let mut head = 0usize;
+        for (b, epoch) in blocks.iter_mut().zip([1usize, 2, 5, 7]) {
+            *b = [head, epoch];
+            head = b.as_ptr() as usize;
+        }
+        let at = |b: &[usize; 2]| b.as_ptr() as usize;
+        let older = v_cut_older(&mut head, 5);
+        assert_eq!(head, at(&blocks[3]), "the newest block stays at the head");
+        assert_eq!(blocks[3][0], at(&blocks[2]), "the block kept at the cutoff stays");
+        assert_eq!(blocks[2][0], 0, "the kept list ends there");
+        assert_eq!(older, at(&blocks[1]), "the cut starts at the first older block");
+        assert_eq!(blocks[1][0], at(&blocks[0]), "the cut blocks stay linked");
+        assert_eq!(v_cut_older(&mut head, 0), 0, "nothing is older than 0");
+        let mut all = head;
+        assert_eq!(v_cut_older(&mut all, usize::MAX), head, "everything is older than the end of time");
+        assert_eq!(all, 0);
     }
 }
 

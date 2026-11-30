@@ -40,18 +40,19 @@ pub fn hands_over() -> f32 {
     HANDS_OVER.load(Ordering::Relaxed) as u32 as f32
 }
 
-/// `EO_SURF_DEBUG=1`: the strip draws its surf's height over the still sea (red, 2.5 m full),
-/// how far its crest is breaking (green) and its foam (blue); the wet glaze blue.
 fn debug_mode() -> f32 {
-    static MODE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| std::env::var("EO_SURF_DEBUG").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0))
+    0.0
 }
 
-/// The strip is drawn only with `EO_SURF=1`. A paired comparison of the nine beach cards
-/// preferred the sea's analytic surf on eight of
-/// them, so the default is off again until the strip wins that comparison.
+static SURF_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_enabled(on: bool) {
+    SURF_ENABLED.store(on, Ordering::Relaxed);
+}
+
+/// Off by default; enable via `set_enabled(true)`.
 pub fn enabled() -> bool {
-    std::env::var("EO_SURF").map(|v| v != "0").unwrap_or(false)
+    SURF_ENABLED.load(Ordering::Relaxed)
 }
 
 #[repr(C)]

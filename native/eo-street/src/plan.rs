@@ -300,7 +300,7 @@ pub(crate) fn traffic_sections_with_lines(
     plan: &Plan,
     options: &StreetOptions,
     markings: &[Vec<crate::paint::Line>],
-    surface: impl Fn(usize, f64, f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>),
+    surface: impl Fn(usize, f64, f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>, Option<eo_data::sim_source::TrafficRibbon>),
 ) -> Vec<eo_data::sim_source::TrafficSection> {
     use crate::paint::Paint;
     use eo_data::sim_source::{TrafficLane, TrafficPaint, TrafficSection};
@@ -318,12 +318,7 @@ pub(crate) fn traffic_sections_with_lines(
             .map(|lane| TrafficLane { direction: lane.dir, lateral: lane.lateral, width: lane.width })
             .collect();
         let (mark, gap) = crate::paint::broken_line_pattern(&city.segments[entry.road], &entry.highway, options);
-        let mut start = 0;
-        for &index in &entry.pieces {
-            let source = &city.segments[index];
-            // The merge keeps the first point at each seam and appends the
-            // remaining prepared points of the next piece.
-            let end = start + dedupe_points(&source.points).len() - 1;
+        for (source, start, end) in entry.source_pieces(city) {
             if let Some(way) = source.street_id.as_deref().and_then(|id| id.strip_prefix("sf-street-")) {
                 if !source.separated {
                     let (begin, finish) = (entry.cum[start], entry.cum[end]);
@@ -351,7 +346,7 @@ pub(crate) fn traffic_sections_with_lines(
                             });
                         }
                     }
-                    let (surface, carriageway_spans) = surface(ei, begin, finish);
+                    let (surface, carriageway_spans, ribbon) = surface(ei, begin, finish);
                     sections.push(TrafficSection {
                         way: way.into(),
                         points: entry.points[start..=end].to_vec(),
@@ -371,16 +366,25 @@ pub(crate) fn traffic_sections_with_lines(
                         crosses_road: entry.yield_spans.iter().any(|[a, b]| *a < entry.cum[end] && *b > entry.cum[start]),
                         surface,
                         carriageway_spans,
+                        ribbon,
                     });
                 }
             }
-            start = end;
         }
     }
     sections
 }
 
 impl Entry {
+    pub(crate) fn source_pieces<'a>(&'a self, city: &'a StreetCity) -> impl Iterator<Item = (&'a Segment, usize, usize)> {
+        self.pieces.iter().scan(0, |start, &index| {
+            let source = &city.segments[index];
+            // The merge keeps the first point at each seam and appends the
+            // remaining prepared points of the next piece.
+            let end = *start + dedupe_points(&source.points).len() - 1;
+            Some((source, std::mem::replace(start, end), end))
+        })
+    }
     pub fn frame(&self, s: f64, miter: bool) -> Frame {
         frame_at(&self.points, &self.cum, clamp(s, 0.0, self.length), miter)
     }
@@ -1731,12 +1735,15 @@ pub(crate) fn convex_hull(mut p: Vec<P2>) -> Vec<P2> {
     h
 }
 
-/// (`--no-walk-yield-strict`, `EO_WALK_YIELD_STRICT=0`) a walk keeps the
-/// junction guard over any lesser road's mouth, as the JS did; on (the
-/// default), only over the mouth of a road its own run meets at a junction.
+static WALK_YIELD_STRICT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_walk_yield_strict(on: bool) {
+    WALK_YIELD_STRICT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// (`--no-walk-yield-strict`) strict junction walk yield (default on).
 pub fn walk_yield_strict() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_WALK_YIELD_STRICT").map(|v| v.trim() != "0" && v.trim() != "off").unwrap_or(true))
+    WALK_YIELD_STRICT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) fn carriageway_order(entries: &[Entry], city: &StreetCity) -> Vec<usize> {
@@ -2485,9 +2492,7 @@ fn finalise_junction(ni: usize, node: &mut Node, entries: &[Entry], drawn: &[[Ve
 
 /// `buildStreetscapePlan`'s geometric passes over a street city.
 pub fn build_plan(city: &StreetCity, o: &StreetOptions) -> Plan {
-    let trace = std::env::var("EO_STREET_TRACE").is_ok();
-    let t0 = std::time::Instant::now();
-    let lap = |what: &str| if trace { eprintln!("  plan {what}: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3) };
+    let lap = |_what: &str| {};
     let prepared = prepare(city, o);
     let mut entries = merge_short_runs(prepared, city);
     // (only with `StreetOptions::structures`.)

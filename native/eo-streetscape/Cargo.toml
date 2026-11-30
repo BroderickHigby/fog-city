@@ -1,0 +1,18 @@
+[package]
+name = "eo-streetscape"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "Earth Online native: worldwide fundamental street, sidewalk, junction, parking and traffic-contract creator (S0-S9)"
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+earcut = "0.4.12"
+eo-data = { path = "../eo-data" }
+flate2 = "1.1.11"
+glam = "0.34.3"
+rstar = "0.13.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

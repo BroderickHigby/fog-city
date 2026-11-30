@@ -61,13 +61,15 @@ struct FarUniform {
 /// 3,000 km skirt left a one-pixel dark line where it met the sky.
 pub const SKIRT_M: f32 = 4.0e5;
 
-/// Stage L5's world edge under the cinematic look (the sea's fog test from the
-/// fog in use, the far layer's water everywhere the sea is not, the sea's reach
-/// south, the outer ring, the skirt): on unless `EO_FARSHORE_EDGE=0`, which
-/// keeps the look's frame without it (its A/B on one binary). Read once.
+static WORLD_EDGE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_world_edge_on(on: bool) {
+    WORLD_EDGE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Stage L5's world edge under the cinematic look (default on).
 pub fn world_edge_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EO_FARSHORE_EDGE").map_or(true, |v| v.trim() != "0"))
+    WORLD_EDGE_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Who draws the water at a plan point (stage L5's rule, farshore.wgsl `fs_vs`):
@@ -97,22 +99,17 @@ pub struct FarOptions {
     pub season_per_frame: bool,
 }
 
-fn env_f32(name: &str) -> Option<f32> {
-    std::env::var(name).ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite())
-}
-
 /// How golden the annual grass is on a day of the year (`eo_look::season::dryness`,
 /// the one season curve).
 pub fn dryness_for_day(doy: f64) -> f32 {
     eo_look::season::dryness(doy)
 }
 
-/// The season's dryness both land layers read (`EO_FARSHORE_DRY`, else
-/// `eo_look::season::current`, the season on the sun model's date): the far
-/// layer's grass and the city terrain's far land (eo-app ground_tone), so they
-/// meet at the city grid's edge in one season.
+/// The season's dryness both land layers read (`eo_look::season::current`, the
+/// season on the sun model's date): the far layer's grass and the city terrain's
+/// far land (eo-app ground_tone), so they meet at the city grid's edge in one season.
 pub fn season_dryness() -> f32 {
-    env_f32("EO_FARSHORE_DRY").map(|v| v.clamp(0.0, 1.0)).unwrap_or_else(eo_look::season::current)
+    eo_look::season::current()
 }
 
 /// The far layer's land albedos (farshore.wgsl, linear), shared with the city
@@ -130,13 +127,13 @@ pub const FAR_TOWN: [f32; 3] = [0.092, 0.094, 0.088];
 impl Default for FarOptions {
     fn default() -> Self {
         Self {
-            range0: env_f32("EO_FARSHORE_RANGE").unwrap_or(7000.0).clamp(1500.0, 40000.0),
+            range0: 7000.0,
             morph_start: 0.7,
-            tail: env_f32("EO_FARSHORE_TAIL").unwrap_or(6.0).clamp(0.05, 50.0),
-            self_shadow: std::env::var("EO_FARSHORE_SHADOW").map_or(true, |v| v.trim() != "0"),
-            debug: std::env::var("EO_FARSHORE_DEBUG").is_ok_and(|v| v.trim() == "1"),
+            tail: 6.0,
+            self_shadow: true,
+            debug: false,
             dryness: season_dryness(),
-            season_per_frame: eo_look::season::features().photo_season && env_f32("EO_FARSHORE_DRY").is_none(),
+            season_per_frame: eo_look::season::features().photo_season,
         }
     }
 }

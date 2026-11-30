@@ -2,11 +2,70 @@
 
 use std::collections::{HashMap, HashSet};
 
-use eo_data::sim_source::{TrafficStop, TrafficStopControl};
+use eo_data::sim_source::{TrafficLimitLine, TrafficStop, TrafficStopControl};
 
 use super::{JUNCTION_NODE_MAX_M, LaneMeta, NativeSource, SECTION_MATCH_COS, SECTION_MATCH_M, Seg, qkey, seg_nearest};
 use crate::geom::{P2, cumulative};
 use crate::network::{ControlKind, NetworkBuild};
+
+#[derive(Default)]
+pub(super) struct LimitLineIndex {
+    by_way: HashMap<String, Vec<LimitLine>>,
+}
+
+struct LimitLine {
+    junction: P2,
+    edges: [[P2; 2]; 2],
+}
+
+impl LimitLineIndex {
+    pub(super) fn new(lines: Vec<TrafficLimitLine>) -> Self {
+        let mut index = Self::default();
+        for TrafficLimitLine { way, junction, edges } in lines {
+            index.by_way.entry(way).or_default().push(LimitLine { junction, edges });
+        }
+        index
+    }
+
+    /// Offset and depth along the lane, including when the paint crosses an
+    /// approach at a skew. The source way, junction and two edge crossings
+    /// together identify which line governs this lane.
+    pub(super) fn on_approach(&self, way: &str, end: P2, points: &[P2]) -> Option<(f64, f64)> {
+        self.by_way.get(way)?.iter().filter_map(|line| {
+            let distance = (end[0] - line.junction[0]).hypot(end[1] - line.junction[1]);
+            if !(distance <= SECTION_MATCH_M) {
+                return None;
+            }
+            let near = edge_offset(points, line.edges[0])?;
+            let far = edge_offset(points, line.edges[1])?;
+            (near > 0.0 && far > near).then_some((distance, near.midpoint(far), far - near))
+        }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(_, offset, depth)| (offset, depth))
+    }
+}
+
+fn edge_offset(points: &[P2], [a, b]: [P2; 2]) -> Option<f64> {
+    let [sx, sz] = [b[0] - a[0], b[1] - a[1]];
+    let mut offset = 0.0;
+    for pair in points.windows(2).rev() {
+        let [p, q] = [pair[0], pair[1]];
+        let [rx, rz] = [q[0] - p[0], q[1] - p[1]];
+        let length = rx.hypot(rz);
+        let det = rx * sz - rz * sx;
+        // The exported edges point across the incoming approach. A lane
+        // travelling in the opposite direction does not own this stripe.
+        if det < -f64::EPSILON {
+            let [dx, dz] = [a[0] - p[0], a[1] - p[1]];
+            let t = (dx * sz - dz * sx) / det;
+            let u = (dx * rz - dz * rx) / det;
+            if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                return Some(offset + (1.0 - t) * length);
+            }
+        }
+        offset += length;
+    }
+    None
+}
 
 #[derive(Default)]
 pub(super) struct StopIndex {
@@ -131,6 +190,13 @@ impl NativeSource {
         for (lane, meta) in build.lanes.iter_mut().zip(lanes) {
             let Some(stop) = by_approach.get(&(meta.seg, meta.reverse)) else { continue };
             if lane.control != ControlKind::None {
+                continue;
+            }
+            let road = &self.roads[segs[meta.seg].road as usize];
+            if let Some((offset, depth)) = self.limit_lines.on_approach(&road.id, meta.paint_node, &lane.points) {
+                lane.control = ControlKind::MappedStop {
+                    id: stop.id, all_way: stop.all_way, stop_offset_m: offset, bar_depth_m: depth,
+                };
                 continue;
             }
             let cum = cumulative(&lane.points);

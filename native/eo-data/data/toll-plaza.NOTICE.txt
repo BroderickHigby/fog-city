@@ -1,0 +1,127 @@
+USGS 3DEP CA_SanFrancisco_1_B23. United States Government work, public domain.
+Source: https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/
+EPSG:3857 XY, NAVD88 Z. Local source axes follow OSM toll apron 397086249; see bridge-roads.NOTICE.txt.
+Entwine levels 0–9. Roof strips use the 2nd and 98th longitudinal percentile of class 1 roof returns in 1 m cross-sections.
+The two roof bands and their raised end bay are identified in the District photograph. Profile heights are return medians.
+Island transverse bounds use 3rd–97th percentiles in the exposed nose band, 55.35–55.75 m. Pavement uses adjacent class 2 returns.
+Impact-cushion dimensions use the 2nd–98th percentiles of exposed class 1 returns above the kerb, their approach height the 93rd percentile over the forward 65 percent. The black and yellow faces follow the 2017 approach photograph.
+Apron elevations use the median class 2 returns within 2 m across eleven longitudinal tracks; interpolate across the canopy shadow along each track.
+The undercrossing floor uses class 2 returns within 1.7 m along the two exposed roads; its hidden floor interpolates between surveyed entrances.
+The service entrance branches from the bore floor at OSM way 1525327132; its outer pavement is the median of lower class 2 returns along way 1525327149.
+FHWA 2024 National Bridge Inventory, California record 34 0069, item 54B; GGBHTD Historic Resources Evaluation Report photographs 10–11 show both flat-lintel portals.
+https://www.fhwa.dot.gov/bridge/nbi/2024/delimited/CA24.txt
+Display bounds and case tops follow 2nd–98th percentile returns at the approach eave. The main sign is behind the row.
+Administration building: OSM way 112072211 (Bridge Patrol), OpenStreetMap contributors, ODbL 1.0, public/data/sf/sf-city.NOTICE.txt.
+The footprint identifies the three wings; their outside roof tracks use the first and 99th percentile of the contiguous roof returns within each wing’s 3DEP roof band, its height the median.
+Input public/data/sf/sf-city.json.gz SHA-256 f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d
+Clock position and case depth follow the high returns above the canopy. The historic register gives the 8 ft dial.
+GGBHTD, Building and Operating Committee, July 27 2017, item 3, image on slide 3:
+https://www.goldengate.org/assets/1/25/2017-0727-bocomm-no3-pptreappractgantrydesignsvc.pdf#page=3
+Historic Resources Evaluation Report (May 2008), photographs 8 and 9 and NRHP continuation sheet 16:
+https://www.goldengate.org/assets/1/6/suicide-deterrent-historic-resources-evaluation-report.pdf
+Output src/toll_readings.rs SHA-256 35fce81c9ad25dac7855fea675a50971457975de5983f727b8f2195e45624979
+
+bce1c1f825402afa6a35f2f3d4d9276c4e1bd5979ff17a2991a03f9b2e2d2969  ept-data/0-0-0-0.laz
+70affca78fb6ce48649655542dff162f1a1136d443b52d086c17ce0a343b51f9  ept-data/1-0-1-0.laz
+e4605bd403d54a0ba82bf5843783792be9ba40482038f2785249833f892960bf  ept-data/2-0-3-1.laz
+25a1998729a6d47e96d7fda9651e7c3da5eba9dd3401d9c87458bf3636d91d46  ept-data/3-1-6-3.laz
+77eb4fcf4fb4a202f56141d7e28e937201cad19dbba88882a7ca429e2487cf3c  ept-data/4-3-12-7.laz
+bb367cf16ba6c0de6e51a770ec3a0f100ab8c3f64d5243fa7afed81338aee61a  ept-data/5-6-24-15.laz
+d1cbc913f04a3cba641cef929eaf040c699e10952685af21310f507b793c18ce  ept-data/5-7-24-15.laz
+abb527b4b10284d5b0b29164e1be87207f3fa20800e894ef17ce23b0b8e04562  ept-data/6-13-48-31.laz
+98ba81d8e7d3f992d2c796149f721c6c086779df0a9c9b29b012b6df212e3179  ept-data/6-13-49-31.laz
+d6d113418a8d2600e31b6200a12f9e165e917dde210277ae177b5a003058f9e0  ept-data/6-14-48-31.laz
+dac1da56df444f2892bba27ff71e784146a442619a00d5bdf1d6c813a7263e58  ept-data/6-14-49-31.laz
+d68bee1b08c953c2ef97020ccca5d9be7144d192f77b67b4b1e98a03909b0d37  ept-data/7-26-97-62.laz
+4a37cf18536d52cb19bfbf79a35b30b9d37f3a73ba3f343c095e98d6a761653d  ept-data/7-26-97-63.laz
+d6da5527bf3b5069e8f03ebd96a3eb33b0c20ce047c4d39ff7c2d03c4d6d6dc8  ept-data/7-26-98-62.laz
+60108f7d7e135dec9adb52ca7b9dabd90fc4f1a6827ab42ba5b65503d36149d6  ept-data/7-26-98-63.laz
+dd571869e1da6eb641ed6a292db204bb668413af3e46d24a4ab23e8d639dbcb7  ept-data/7-27-97-63.laz
+3511d1d0f593610b28c7796544f86c3abfdec984526a72f65af7ac5800956dfb  ept-data/7-27-98-62.laz
+55f89b13a08288da5499e4848b5da154ee0e774896c8930409f86ca6f39bd3e8  ept-data/7-27-98-63.laz
+5b4ac9150895c0280080d00d69fd62423d8955c445346ecb368f51b51cb9c915  ept-data/7-28-97-62.laz
+a6867a0f5b959097441183fd383d4372bbd462335729864041d667d061cb33bb  ept-data/7-28-97-63.laz
+950c10c8ac6395a50f0c7de53d56b263d91dcef5610b2cd31c12263d580c14b2  ept-data/7-28-98-62.laz
+5dbb1ee9b14ec98329db90cfe0cd29c442cb941b701d533db16440ff73c2da79  ept-data/7-28-98-63.laz
+512a7c6f205ed5aad31665fefcd371f94b343e28680f3b7d74870257a8bf5762  ept-data/8-53-194-126.laz
+45e84e5d1c378cc66ff374d80209588307f183c232a5a2fd86d1e14b7e0c69e0  ept-data/8-53-195-126.laz
+e96c1bb7ae01ab4084d2e6373140b5365edfa574e681f2efd041ed6a1e3738fc  ept-data/8-53-196-126.laz
+c325a079a059d7653893794c156ac1ca9c88085e47a46277f46cee2dc3cb8afe  ept-data/8-53-197-126.laz
+725d205ecbf18605f34e64262bf1cccb8360354f72fbaa494ef831b15c0d2248  ept-data/8-54-194-126.laz
+ed7d893516133abaf872adbd78a5c435f3ef76d8d611b98f82b9d28640c037fe  ept-data/8-54-195-126.laz
+e48b3a14f876b8baf43d4afba1fe65374053652a4ff9170307c83fc0a6fce91b  ept-data/8-54-196-126.laz
+1901f39ff1a6cce42242e1a596908fde02d9a8ad77a12f442e6c66e97b813aed  ept-data/8-54-197-126.laz
+2e2dfdc1ac428f8c9916fc8ea114c630462fdb82db3179dd5735412062905b82  ept-data/8-55-194-126.laz
+e2f3611d0ee2caf269e415d22db6124edc7915c4afebbec74e11206fd5172b2e  ept-data/8-55-195-126.laz
+4a9d65d00d891be5d049478bf54c935b3a91a976200b971d6ff14c0ad7b6f6ca  ept-data/8-55-196-126.laz
+3a0567e887c5451212bbdfa8a1f77616fcbdf5f7282acbe0950725397584f9d9  ept-data/8-55-197-125.laz
+aa4b25a20dbe51dff8e2b7ed89a7e9bb79625d2497621adb221c28d2fce087b0  ept-data/8-55-197-126.laz
+7039c71acfca1b1f94d41b66547af5a575d4c70c0d62c6d9c1edaa0424c13db6  ept-data/8-56-194-126.laz
+aec7e6c4150f633bd0108633ae31b30fb66b6b65c3ec5f7d266212281a002ed0  ept-data/8-56-195-126.laz
+deb1489be43bb0ba9531d4c4745d75ee39252c04802bc959088a7d19712506ea  ept-data/8-56-196-126.laz
+3ec44f1ea1e512ac2abe99e5224826f37fac94d9ca02552b2ffbf3773ca6bc6f  ept-data/8-56-197-125.laz
+5137d7fa35f3a5669f61bf5b64f255ea2dedf7a5450a709c4d399fef2e325bfc  ept-data/8-56-197-126.laz
+1b587343380e9f33906d1c55f4caa4db7933c84a7fad1493dfe6089279fd0317  ept-data/9-106-388-252.laz
+0e34cb802dae39c4e80d198d8027d6cfe3bc81ea9b44d6376e67267fb2bbb293  ept-data/9-106-389-252.laz
+bad3c05905e27996b622ccea6ce458e9c045737ccc835bff484a245ad9e0f8a7  ept-data/9-106-390-252.laz
+1d04a602be281815bf13a5137e90615284259584770f29b13525426670cc68b4  ept-data/9-106-391-252.laz
+8203eb453f27e304fbbe0ec76c2d8c490a0b5d33e52b01eb70a217ea8b04798c  ept-data/9-106-392-252.laz
+b4a104b93a1d89bb308dedd6117a584b3971f020c24f02d3b19f5b44d1dd43d8  ept-data/9-106-393-252.laz
+afb02693630ffb7af620fc322b5a4305a1d4d626df9b88bd822c2956af7eefe8  ept-data/9-106-394-252.laz
+b8a4bbed75bb0b8206eb40171d1a3ce40e1dbde6e2148f00b7f084ca4f01324a  ept-data/9-106-395-252.laz
+f6cc41ae6b51a138b45413c26f525e34e7c6b8a47342ca485a89df54c9593db3  ept-data/9-107-388-252.laz
+3f4454c7f3cfbcf985f63dfd4575040e2dadc3647a343df50a614618cc6788b2  ept-data/9-107-389-252.laz
+cb058bae5ce7b135c8dcc1744ece0ffb596d99f802a6f9a40c8b3e6dc3f59816  ept-data/9-107-390-252.laz
+4f5b35e7fc9650a16060b143f09de1c353dea1368ab66fbb9e486401bbc28c2e  ept-data/9-107-391-252.laz
+8a66cf0692149fd923295734de198e93f232b54c31d28633eaa1c6bb2bc5f55a  ept-data/9-107-392-252.laz
+0cc47b183c6497fe88f4da52104a418eea2737842e05b6c1fbd10d5250dc274b  ept-data/9-107-393-252.laz
+cca437afbb5872598c3962f290dbe1deea690d48864c33446c049adcd9520927  ept-data/9-107-394-252.laz
+be538ec4f30dfd67f36e35100186b1ad3fdfb1def4e2de54c0b7c1f06ce0fd92  ept-data/9-107-395-252.laz
+4397b26e1ddaac55c64a2f4085e02e69a709c692fcd4036d8e8c83c17608dec0  ept-data/9-108-388-252.laz
+1226b5427a088cd162989ce7d935fa5a7081cf082941398f93863e2c698eedb1  ept-data/9-108-389-252.laz
+fa418a6718092810e79a12b473f5722df167b13284e910b80aa15bc759da19f3  ept-data/9-108-390-252.laz
+51bf1beee3f4532e30f09b5d6203b388c3707461f1411664f5bfd8a277e95061  ept-data/9-108-391-252.laz
+7eaafd270ea25fd3347f72085ac29056700f8c7b3bd6ea8bf7fd80aefa4fe028  ept-data/9-108-392-252.laz
+56e6c988cf963d67c6b1b8a5ba80df168c31993abe5b2102a24914c7101d983e  ept-data/9-108-393-252.laz
+214c338fc29671f30604f092aa98bb5697e21b192f18777a0d34cd2493980786  ept-data/9-108-394-252.laz
+5f1daa29c6d35d926dd0ce679b590d10173307daa5859f7d6f63a68a29e82d93  ept-data/9-108-395-252.laz
+c4f0261178095b45e05ec10ae446866a9472c9f8150d37fbdcbf52ed1cb4576a  ept-data/9-109-388-252.laz
+86804a48068d93ad1ad0928611d33c57de3d163e127cb90af79bbbc7957ac4f3  ept-data/9-109-389-252.laz
+6b74cbf15540a35f5c420c4fe86f495438719fa3765e7eeec9bb213abec9b4b4  ept-data/9-109-390-252.laz
+db01bc26af8062fdd56f11706f8ffb9a4300d79c49a96c34facd74f1e102546a  ept-data/9-109-391-252.laz
+9b18eadc6efda764e9fd7b666b01d507c9fa71b366d1b8fff5542a4376233ceb  ept-data/9-109-392-252.laz
+1659812a8b34894b42d7c965f11ec16833cb07e294a5a056dd693c18b46000ae  ept-data/9-109-393-252.laz
+bd969d127f030ea9c3f05cfb8305737fc5d4375775b6aa54ed897a4d87476524  ept-data/9-109-394-252.laz
+b71d7a4486a062f07aee73eaf13d25b88fcc359a49eec37c0ff029a72361d567  ept-data/9-109-395-252.laz
+5fe4f9eb4c3dd964230c9f49375922173117242cb320118bf6ada020087fc78f  ept-data/9-110-388-252.laz
+216d571e788b8cd665b444231a240f45a90776e8f11168a2a0c6f0815c3a33bc  ept-data/9-110-389-252.laz
+99c1022a1ccf187e40520c6e33aac46d1a7c38d98cbcc81c9fb916f0ae1f55a4  ept-data/9-110-390-252.laz
+440f0d263e537db15b98c59edd9fcbfb9fe1391c11ba88672993f1ccfd80b0e3  ept-data/9-110-391-252.laz
+a196299dbde3fdab8c4ece7ecb347bf4d9c53fd1d2b93297c067de4c3e1d996a  ept-data/9-110-392-252.laz
+31ebf886352f7c376f3dd50e8f9d4de74dfbd58a09ef10088017f20a4861b57b  ept-data/9-110-393-252.laz
+0bfe1202f98e655b6929565c48f81008346f278c00757814183339a377cea513  ept-data/9-110-394-252.laz
+c5dea723a19baaec97c8e0220ce0ac42a7f9a853f791518945dec29b8550c41f  ept-data/9-110-395-252.laz
+066ddb5583b2690c32277023940de2cb5ae6b8b88aebc8acc5e19938dbbe920f  ept-data/9-111-388-252.laz
+22d21230b33eb036f8ac6166961217a221af5a4865f95a9a053e8215d089f047  ept-data/9-111-389-252.laz
+9b5966e8542037352c71a53ba24ed67b646476553c942749bb7659e8128b3933  ept-data/9-111-390-252.laz
+fc529dc7c09d09e7bc79a8f6b22c97fb6cdfc0f08d35282d54a8bb4f2848d527  ept-data/9-111-391-252.laz
+22a127e39743879c8a440643d89b12f40cd788dd90c45173812adb9ded27ab2c  ept-data/9-111-392-252.laz
+ec03aaf44287f6a79afca5379977a1aa8e6b015694bab1acc7fe370568ca4fc2  ept-data/9-111-393-252.laz
+74623507b77e46264ba6dceba88004ec653008b3af1aa51e784c77827c02af6d  ept-data/9-111-394-252.laz
+f6f3bd737dcf23769fb4524833fea5c640c7b5481d38900da58b653c00e85664  ept-data/9-111-395-251.laz
+29d4508ca74c20a665c83005e43e6e3caed4d7f519b55f4696ba8f543a83ec47  ept-data/9-111-395-252.laz
+473ebbf73955ff89aa63df3d9c21970fe913facede74bc90ba8e81b016e88b7e  ept-data/9-112-388-252.laz
+f9c8963fd0737bc3225ef9a54d890a56e12031da8df425283b24eec8dd5b1154  ept-data/9-112-389-252.laz
+440f03a19fcaccc0d3e8472227a68bfe7228c706b79c40dea259928cd60b5f25  ept-data/9-112-390-252.laz
+1297639e524ad12977147fe4d5480bf2ee6a187dfe5f0be0d8ffa676fa70170c  ept-data/9-112-391-252.laz
+2fb8b4a4e3d763b07bd4645f99903227538fe33aa204dac2b50cad131052a38b  ept-data/9-112-392-252.laz
+b03dccbd5fcbab2b8e1bd96f78edfea03c190f9bc29b0dd14085f877ea1548dc  ept-data/9-112-393-252.laz
+a3d0d38926e5e6467dd958e99cd8a53cdebed55989ab3589668303dd6dce62ac  ept-data/9-112-394-252.laz
+c1444684f5672de33941d1a91ebabd96cc81af78db06dfa413ba53b9265ab589  ept-data/9-112-395-251.laz
+824d330b16723461f7937948a59c2f0053e9c68a33a14f29414b75f35fe7ac48  ept-data/9-112-395-252.laz
+205862c82516034a2d469e68d3e7cf6eb700a68926a55e743fc940f58294d9f9  ept-hierarchy/0-0-0-0.json
+520f08f54a20e878551c2a81b52452fbab0ec94edca70b3e9d5a4f4c56ab4107  ept-hierarchy/6-13-48-31.json
+f2e20450274290bbc5a0520a050e3ed482a9360394d17a9269a35b9fdd0e627d  ept-hierarchy/6-13-49-31.json
+98d420b279c4485ed8ffd6d69fd318a03b4a3e0686b664589dfd239031820167  ept-hierarchy/6-14-48-31.json
+129c22aebfac64bec7dbcbd9d858b5036e2b4469983391b854b4dbf4ea73647a  ept-hierarchy/6-14-49-31.json
+85c7c5879cef7ef65155776c41c583acd1c6d3bb450041732dbf00877c6a5c29  ept.json

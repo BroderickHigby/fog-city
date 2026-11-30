@@ -264,7 +264,7 @@ fn a_level_table_of_ways_at_grade_changes_nothing() {
 
 #[test]
 fn drawn_crossing_restores_a_node_between_simplified_ways() {
-    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficJunction, TrafficPlan, TrafficStop, TrafficStopControl};
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficJunction, TrafficLimitLine, TrafficPlan, TrafficStop, TrafficStopControl};
     use eo_sim::geom::Movement;
     use eo_sim::network::ControlKind;
 
@@ -282,12 +282,13 @@ fn drawn_crossing_restores_a_node_between_simplified_ways() {
     let plan = || TrafficPlan {
         sections: vec![],
         junctions: vec![TrafficJunction {
+            covered_ways: vec![],
             ways: vec!["east".into(), "south".into()],
             center: [0.0, 12.0, 0.0],
             triangles: vec![],
             rim: vec![[-8.0, 12.0, -8.0], [8.0, 12.0, -8.0], [8.0, 12.0, 8.0], [-8.0, 12.0, 8.0]],
         }],
-        surveyed_routes: None,
+        ..Default::default()
     };
     let build = |src: NativeSource| {
         let mut net = Network::new(src.timing.clone());
@@ -359,6 +360,23 @@ fn drawn_crossing_restores_a_node_between_simplified_ways() {
     let (x, ..) = eo_sim::geom::at_arc(&lane.pts, &lane.cum, lane.length - minor.stop_offset(controlled[0]));
     assert!((x + 12.0).abs() < 0.001);
 
+    let mut painted = plan();
+    painted.limit_lines.push(TrafficLimitLine {
+        way: "east".into(), junction: [0.55, 0.8],
+        edges: [[[-18.0, 8.0], [-18.0, -8.0]], [[-18.5, 8.0], [-18.5, -8.0]]],
+    });
+    let make_painted = || make(east(), south(), vec![]).with_traffic_plan(painted.clone());
+    assert!(controls(&build(make_painted())).is_empty(), "paint alone does not create a mandatory stop");
+    let signed = build(make_painted().with_stops(vec![signed_stop()]));
+    let painted_control = controls(&signed);
+    assert_eq!(painted_control.len(), 1);
+    let lane = &signed.lanes[painted_control[0] as usize];
+    let ControlKind::MappedStop { id: 2, all_way: false, stop_offset_m, bar_depth_m } = lane.control
+        else { panic!("the source still owns stop priority") };
+    let (x, ..) = eo_sim::geom::at_arc(&lane.pts, &lane.cum, lane.length - stop_offset_m);
+    assert!((x + 18.25).abs() < 0.001);
+    assert!((bar_depth_m - 0.5).abs() < 0.001);
+
     let all = stop_net(false, vec![TrafficStop {
         id: 1, position: [0.0, 0.0], control: TrafficStopControl::Junction { junction: vec!["east".into(), "south".into()] },
     }, signed_stop()]);
@@ -420,7 +438,7 @@ fn a_collapsed_one_way_loop_cannot_create_lanes_or_sidewalks() {
                 lateral: 0.0, width: half * 2.0,
             }],
             shared_bidirectional: false, paint_span: None, paint: vec![],
-            crosses_road: false, surface: vec![], carriageway_spans: vec![],
+            crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
         })
     }).collect();
     let source = NativeSource::new(SimSource { roads, signals: vec![] }, base.dims.clone(), base.timing.clone());
@@ -456,7 +474,7 @@ fn a_one_way_street_uses_the_drawn_chord_when_its_centerlines_diverge() {
             direction: -1, lateral: 0.0, width: lane_width,
         }],
         shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false,
-        surface: vec![], carriageway_spans: vec![],
+        surface: vec![], ribbon: None, carriageway_spans: vec![],
     };
     let build = |section| NativeSource::new(
         SimSource { roads: vec![road.clone()], signals: vec![] }, base.dims.clone(), base.timing.clone(),
@@ -485,6 +503,180 @@ fn a_one_way_street_uses_the_drawn_chord_when_its_centerlines_diverge() {
 }
 
 #[test]
+fn a_signal_bar_stays_aligned_across_the_approach_lanes() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficLimitLine, TrafficPlan};
+    use eo_sim::network::ControlKind;
+
+    let base = source();
+    let make_road = |id: &str, name: &str, points, lanes| SimRoad {
+        id: id.into(), name: name.into(), highway: "secondary".into(),
+        oneway: Oneway::Forward, lanes: Some(lanes), maxspeed: "25 mph".into(),
+        sidewalk: "both".into(), bridge: false, tunnel: false, layer: 0, points,
+    };
+    let center = [60.0, 40.0];
+    let roads = vec![
+        make_road("main", "Main", vec![[0.0, 40.0], center, [120.0, 40.0]], 3),
+        make_road("cross", "Cross", vec![[60.0, 0.0], center, [60.0, 120.0]], 4),
+    ];
+    let native = NativeSource::new(
+        SimSource { roads, signals: vec![center] }, base.dims.clone(), base.timing.clone(),
+    );
+    let tiles = [eo_sim::TileKey::of(center[0], center[1])];
+    let build = native.build(&tiles);
+    let bars: Vec<_> = build.lanes.iter().filter(|lane| lane.segment == "nmain:0").map(|lane| {
+        let ControlKind::Signal { stop_offset_m, .. } = lane.control else { panic!("lane missing its controller") };
+        lane.points.last().unwrap()[0] - stop_offset_m
+    }).collect();
+    assert_eq!(bars.len(), 3);
+    assert!(bars.iter().all(|&bar| (bar - bars[0]).abs() < 1e-8), "{bars:?}");
+
+    // The real bar can be skewed across the approach. Each lane must find
+    // its own crossing even though a second record points the other way.
+    let stripe = |x, z0, z1| [[x + (z0 - 40.0) * 0.1, z0], [x + (z1 - 40.0) * 0.1, z1]];
+    let line = |x, z0, z1| TrafficLimitLine {
+        way: "main".into(), junction: center, edges: [stripe(x, z0, z1), stripe(x - 0.5, z0, z1)],
+    };
+    let painted = native.with_traffic_plan(TrafficPlan {
+        limit_lines: vec![line(48.0, 20.0, 60.0), line(38.0, 60.0, 20.0)],
+        ..Default::default()
+    }).build(&tiles);
+    for lane in painted.lanes.iter().filter(|lane| lane.segment == "nmain:0") {
+        let ControlKind::Signal { stop_offset_m, bar_depth_m, .. } = lane.control else { panic!("lane missing its controller") };
+        let &[x, z] = lane.points.last().unwrap();
+        assert!((x - stop_offset_m - (37.75 + (z - 40.0) * 0.1)).abs() < 1e-8);
+        assert!((bar_depth_m - 0.5).abs() < 1e-8);
+    }
+}
+
+#[test]
+fn a_surface_ramp_follows_its_paved_lanes_without_replacing_deck_lanes() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficDeckSurface, TrafficLane, TrafficSection};
+
+    let base = source();
+    let mapped = [[20.0, 100.0], [70.0, 100.0]];
+    let road = SimRoad {
+        id: "ramp".into(), name: "Ramp".into(), highway: "motorway_link".into(),
+        oneway: Oneway::Forward, lanes: Some(2), maxspeed: "50 mph".into(), sidewalk: "no".into(),
+        bridge: false, tunnel: false, layer: 0, points: mapped.to_vec(),
+    };
+    let section = TrafficSection {
+        way: road.id.clone(), points: mapped.to_vec(), half: 6.0, walks: [0.0; 2],
+        walk_gaps: Default::default(), shared_bidirectional: false, paint_span: None, paint: vec![],
+        crosses_road: false, surface: vec![[20., 4., 100.], [70., 4., 100.]], ribbon: None, carriageway_spans: vec![[0, 1]],
+        lanes: [3.0, -1.5].map(|lateral| TrafficLane { direction: 1, lateral, width: 4.5 }).into(),
+    };
+    let raw = NativeSource::new(SimSource { roads: vec![road], signals: vec![] }, base.dims.clone(), base.timing.clone());
+    let tiles = [eo_sim::TileKey::of(60.0, 100.0)];
+    let unpaved = raw.build(&tiles);
+    let paved = raw.with_traffic_sections(vec![section]);
+    let build = paved.build(&tiles);
+    for (lane, lateral) in build.lanes.iter().zip([3.0, -1.5]) {
+        assert_eq!(lane.points, eo_sim::geom::junction_lane_points(&mapped, lateral, false));
+        assert_eq!(lane.width, 4.5);
+        assert_eq!(lane.max_speed, unpaved.lanes[0].max_speed);
+    }
+
+    let deck = paved.with_deck_surfaces(vec![TrafficDeckSurface {
+        way: "ramp".into(), points: vec![[20., 4., 100.], [70., 5., 100.]], lanes: vec![], ribbon: None,
+    }]).build(&tiles);
+    assert_eq!(deck.lanes[0].points, unpaved.lanes[0].points);
+}
+
+#[test]
+fn native_lanes_follow_the_drawn_carriageway_triangles_at_their_own_offsets() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficLane, TrafficRibbon, TrafficSection};
+
+    let base = source();
+    let points = vec![[20.0, 100.0], [60.0, 100.0]];
+    let road = SimRoad {
+        id: "camber".into(), name: String::new(), highway: "residential".into(),
+        oneway: Oneway::Both, lanes: Some(2), maxspeed: String::new(), sidewalk: "no".into(),
+        bridge: false, tunnel: false, layer: 0, points: points.clone(),
+    };
+    let section = TrafficSection {
+        way: road.id.clone(), points, half: 6.0, walks: [0.0; 2], walk_gaps: Default::default(),
+        lanes: vec![
+            TrafficLane { direction: 1, lateral: 3.0, width: 6.0 },
+            TrafficLane { direction: -1, lateral: -3.0, width: 6.0 },
+        ],
+        shared_bidirectional: false, paint_span: None, paint: vec![], crosses_road: false,
+        surface: vec![[20.0, 8.0, 100.0], [29.0, 10.7, 100.0], [60.0, 20.0, 100.0]],
+        carriageway_spans: vec![[0, 2]],
+        ribbon: Some(TrafficRibbon {
+            columns: 2,
+            runs: vec![vec![
+                [30.0, 8.0, 94.0], [30.0, 8.0, 106.0],
+                [60.0, 8.0, 94.0], [60.0, 20.0, 106.0],
+            ]],
+        }),
+    };
+    let native = NativeSource::new(SimSource { roads: vec![road], signals: vec![] }, base.dims.clone(), base.timing.clone())
+        .with_traffic_sections(vec![section]);
+    let mut net = Network::new(native.timing.clone());
+    net.add(native.build(&[eo_sim::TileKey::of(40.0, 100.0)]));
+    let forward = &net.lanes[net.lane_by_key("ncamber:0-forward-1").unwrap() as usize];
+    let back = &net.lanes[net.lane_by_key("ncamber:0-reverse-1").unwrap() as usize];
+    assert!((forward.surface_at(15.0).unwrap() - 10.0).abs() < 1e-9);
+    assert_eq!(back.surface_at(15.0), Some(14.0));
+    assert_eq!(back.surface_at(5.0), Some(17.0));
+    assert!((forward.surface_at(9.95).unwrap() - forward.surface_at(10.05).unwrap()).abs() < 0.05);
+}
+
+#[test]
+fn a_connector_between_drawn_junctions_keeps_all_lanes_on_its_drawn_chord() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficJunction, TrafficLane, TrafficPlan, TrafficSection};
+
+    let base = source();
+    let mapped = [[20.0, 104.0], [31.0, 104.0]];
+    let drawn = [[18.0, 100.0], [30.0, 100.4]];
+    let road = SimRoad {
+        id: "connector".into(), name: "Connector".into(), highway: "primary".into(),
+        oneway: Oneway::Forward, lanes: Some(3), maxspeed: String::new(), sidewalk: "both".into(),
+        bridge: false, tunnel: false, layer: 0, points: mapped.to_vec(),
+    };
+    let width = base.dims.city_lane_m;
+    let section = TrafficSection {
+        way: road.id.clone(), points: drawn.to_vec(), half: 1.5 * width,
+        walks: [base.dims.throughway_m; 2], walk_gaps: Default::default(),
+        lanes: [-width, 0.0, width].map(|lateral| TrafficLane { direction: 1, width, lateral }).into(),
+        shared_bidirectional: false, paint_span: None, paint: vec![],
+        crosses_road: false, surface: vec![], ribbon: None, carriageway_spans: vec![],
+    };
+    let junctions: Vec<_> = drawn.map(|[x, z]| {
+        let (x, z) = (x as f32, z as f32);
+        TrafficJunction {
+            covered_ways: vec![],
+            ways: vec![road.id.clone()], center: [x, 10.0, z],
+            rim: [[-6.0, -6.0], [6.0, -6.0], [6.0, 6.0], [-6.0, 6.0]]
+                .map(|[dx, dz]| [x + dx, 10.0, z + dz]).into(),
+            triangles: vec![],
+        }
+    }).into();
+    let tiles = [eo_sim::TileKey::of(25.0, 100.0)];
+    let build = |roads, junctions| NativeSource::new(
+        SimSource { roads, signals: vec![] }, base.dims.clone(), base.timing.clone(),
+    ).with_traffic_plan(TrafficPlan { sections: vec![section.clone()], junctions, ..Default::default() })
+        .build(&tiles);
+    let joined = build(vec![road.clone()], junctions.clone());
+    assert_eq!(joined.lanes.len(), 3);
+    for (lane, lateral) in joined.lanes.iter().zip([width, 0.0, -width]) {
+        assert_eq!([lane.start_node, lane.end_node], mapped);
+        assert_eq!(lane.points, eo_sim::geom::junction_lane_points(&drawn, lateral, false));
+    }
+    let incomplete = build(vec![road.clone()], vec![junctions[0].clone()]);
+    assert_eq!(incomplete.lanes[1].points[0], mapped[0]);
+
+    let branch = SimRoad {
+        id: "branch".into(), points: vec![mapped[1], [36.0, 112.0]], ..road.clone()
+    };
+    let mut extended = road;
+    extended.points.push([45.0, 103.0]);
+    let divided = build(vec![extended, branch], junctions);
+    let lane = divided.lanes.iter().find(|lane| lane.key == "nconnector:0-forward-2").unwrap();
+    assert_eq!(lane.points[0], mapped[0], "a connector segment must stay aligned with its continuation");
+}
+
+#[test]
 fn a_registered_shared_lane_does_not_fall_back_to_two_autonomous_lanes() {
     use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficSection};
 
@@ -503,7 +695,7 @@ fn a_registered_shared_lane_does_not_fall_back_to_two_autonomous_lanes() {
         way: "street".into(), points: vec![[20.0, 100.0], [120.0, 100.6]], half,
         walks: [base.dims.throughway_m; 2], walk_gaps: Default::default(), lanes: vec![],
         shared_bidirectional: true, paint_span: None, paint: vec![], crosses_road: false,
-        surface: vec![], carriageway_spans: vec![],
+        surface: vec![], ribbon: None, carriageway_spans: vec![],
     };
     let matched = source.with_traffic_sections(vec![section]);
     let built = matched.build(&tile);
@@ -531,18 +723,19 @@ fn an_approach_keeps_its_drawn_grade_over_lower_junction_asphalt() {
         walks: [0.0; 2], walk_gaps: Default::default(), lanes: vec![], shared_bidirectional: false,
         paint_span: None, paint: vec![], crosses_road: false,
         surface: vec![[-40.0, 13.0, 0.0], [-18.0, 13.0, 0.0], [-5.0, 10.0, 0.0], [0.0, 10.0, 0.0]],
-        carriageway_spans,
+        ribbon: None, carriageway_spans,
     };
     let build = |spans| {
         let source = NativeSource::new(fixture(), base.dims.clone(), base.timing.clone())
             .with_traffic_plan(TrafficPlan {
                 sections: vec![section(spans)],
                 junctions: vec![TrafficJunction {
+                    covered_ways: vec![],
                     ways: vec!["rise".into()], center: [0.0, 10.0, 0.0],
                     triangles: vec![],
                     rim: vec![[-20.0, 10.0, -6.0], [8.0, 10.0, -6.0], [8.0, 10.0, 6.0], [-20.0, 10.0, 6.0]],
                 }],
-                surveyed_routes: None,
+                ..Default::default()
             });
         let mut net = Network::new(source.timing.clone());
         net.add(source.build(&native::tiles_around(0.0, 0.0, 60.0)));
@@ -580,13 +773,14 @@ fn a_trimmed_loop_keeps_its_paved_profile_through_the_shared_pad() {
                 [50.0, 12.0, 40.0], [80.0, 15.0, 40.0], [80.0, 16.0, 80.0],
                 [40.0, 14.0, 80.0], [40.0, 12.0, 50.0],
             ],
-            carriageway_spans: vec![[0, 4]],
+            ribbon: None, carriageway_spans: vec![[0, 4]],
         }],
         junctions: vec![TrafficJunction {
+            covered_ways: vec![],
             center: [40.0, 12.0, 40.0], ways: vec!["loop".into()], triangles: vec![],
             rim: vec![[36.0, 12.0, 36.0], [50.0, 12.0, 36.0], [50.0, 12.0, 50.0], [36.0, 12.0, 50.0]],
         }],
-        surveyed_routes: None,
+        ..Default::default()
     });
     let mut net = Network::new(source.timing.clone());
     net.add(source.build(&[eo_sim::TileKey::of(40.0, 40.0)]));
@@ -606,6 +800,7 @@ fn the_drawn_mouth_completes_a_decks_traffic_surface() {
         bridge, tunnel: false, layer: i32::from(bridge), points,
     };
     let junction = |y, ways| TrafficJunction {
+        covered_ways: vec![],
         ways, center: [0.0, y, 0.0],
         triangles: vec![],
         rim: vec![[-10.0, y, -8.0], [10.0, y, -8.0], [10.0, y, 8.0], [-10.0, y, 8.0]],
@@ -623,14 +818,15 @@ fn the_drawn_mouth_completes_a_decks_traffic_surface() {
             sections: vec![TrafficSection {
                 way: "street".into(), points: vec![[0.0, 0.0], [40.0, 0.0]], half: 4.0,
                 walks: [0.0; 2], walk_gaps: [vec![], vec![]], lanes: vec![], shared_bidirectional: false, paint_span: None,
-                paint: vec![], crosses_road: false, surface: vec![[0.0, 10.0, 0.0], [40.0, 10.0, 0.0]], carriageway_spans: vec![],
+                paint: vec![], crosses_road: false, surface: vec![[0.0, 10.0, 0.0], [40.0, 10.0, 0.0]], ribbon: None, carriageway_spans: vec![],
             }],
             junctions: vec![junction(2.0, vec!["deck".into()]), junction(10.0, vec!["deck".into(), "street".into()])],
-            surveyed_routes: None,
+            ..Default::default()
         }).with_deck_surfaces(vec![TrafficDeckSurface {
             // The exact deck mouth rounds to the f32 junction rim at x=-10.
             way: "deck".into(), points: vec![[-40.0, 11.0, 0.0], [-10.0000004, 10.0, 0.0]],
             lanes: vec![],
+            ribbon: None,
         }]);
     let mut net = Network::new(source.timing.clone());
     net.add(source.build(&native::tiles_around(0.0, 0.0, 60.0)));
@@ -661,6 +857,7 @@ fn painted_deck_tracks_supply_the_position_width_and_grade() {
         .with_levels([("bridge".into(), 1)].into())
         .with_deck_surfaces(vec![TrafficDeckSurface {
             way: "bridge".into(), points: vec![[0.0, 9.0, 0.0], [40.0, 9.0, 0.0]],
+            ribbon: None,
             lanes: vec![TrafficDeckLane {
                 width: 3.0,
                 points: vec![[0.0, 10.0, 2.0], [20.0, 11.0, 5.0], [40.0, 12.0, 2.0]],
@@ -674,6 +871,144 @@ fn painted_deck_tracks_supply_the_position_width_and_grade() {
     assert_eq!([lane.start_node, lane.end_node], [[40.0, 0.0], [0.0, 0.0]]);
     let heights: Vec<_> = build.lane_surfaces[0].1.iter().map(|sample| sample[1]).collect();
     assert_eq!(heights, [12.0, 11.0, 10.0]);
+}
+
+#[test]
+fn deck_ribbon_sets_the_height_under_each_existing_lane() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficDeckSurface, TrafficRibbon};
+
+    let road = SimRoad {
+        id: "deck".into(), name: "Bridge".into(), highway: "secondary".into(),
+        oneway: Oneway::Both, lanes: Some(2), maxspeed: String::new(),
+        sidewalk: "no".into(), bridge: true, tunnel: false, layer: 1,
+        points: vec![[0.0, 0.0], [40.0, 0.0]],
+    };
+    let base = source();
+    let source = NativeSource::new(SimSource { roads: vec![road], signals: vec![] }, base.dims.clone(), base.timing.clone())
+        .with_levels([("deck".into(), 1)].into());
+    let tiles = native::tiles_around(0.0, 0.0, 60.0);
+    let unregistered = source.build(&tiles);
+    let source = source.with_deck_surfaces(vec![TrafficDeckSurface {
+        way: "deck".into(), points: vec![[0.0, 10.0, 0.0], [40.0, 12.0, 0.0]], lanes: vec![],
+        ribbon: Some(TrafficRibbon { columns: 2, runs: vec![vec![
+            [0.0, 9.0, -4.0], [0.0, 11.0, 4.0],
+            [40.0, 11.0, -4.0], [40.0, 13.0, 4.0],
+        ]] }),
+    }]);
+    let mut net = source.new_network();
+    net.add(source.build(&tiles));
+    for original in &unregistered.lanes {
+        let lane = &net.lanes[net.lane_by_key(&original.key).unwrap() as usize];
+        assert_eq!(lane.pts, original.points);
+        for s in [0.0, lane.length / 2.0, lane.length] {
+            let (x, z, ..) = eo_sim::geom::at_arc(&lane.pts, &lane.cum, s);
+            let expected = 10.0 + x / 20.0 + z / 4.0;
+            assert!((lane.surface_at(s).unwrap() - expected).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn measured_deck_handoff_requires_support_on_both_sides() {
+    use eo_sim::geom::LaneRole;
+    use eo_sim::network::{ControlKind, LaneBuild, NetworkBuild};
+
+    for [from_level, to_level] in [[0, 1], [1, 0]] {
+        let lane = |key: &str, a, b, start_node, end_node, level| LaneBuild {
+            key: key.into(), segment: key.into(), street: "Bridge road".into(), highway: "secondary".into(),
+            role: LaneRole::Through, painted_through_mapped: false, width: 4.0,
+            points: vec![[a, 0.0], [b, 0.0]], start_node: [start_node, 0.0], end_node: [end_node, 0.0],
+            max_speed: 8.0, control: ControlKind::None, outgoing: None, legal: None, tile: None, level,
+        };
+        for (first, last, receiving_y, expected) in [
+            (true, true, 10.0, 0.02), (true, false, 10.0, 0.5),
+            (false, true, 10.0, 0.5), (true, true, 10.8, 0.5),
+        ] {
+            let mut net = source().new_network();
+            let lane_carriageway_spans = [(0, first), (1, last)].into_iter()
+                .filter(|&(_, supports)| supports).map(|(id, _)| (id, vec![[0.0, 20.0]])).collect();
+            net.add(NetworkBuild {
+                lanes: vec![lane("from", -20.0, 0.0, -20.0, 0.0, from_level),
+                    lane("to", 0.02, 20.02, 0.0, 20.02, to_level)],
+                lane_surfaces: vec![(0, vec![[0.0, 10.0], [20.0, 10.0]]),
+                    (1, vec![[0.0, receiving_y], [20.0, receiving_y]])],
+                lane_carriageway_spans,
+                continuous_lane_heading: true,
+                ..Default::default()
+            });
+            let plan = net.lanes[0].links[0].plan.as_ref().unwrap();
+            assert!((plan.arc_len - expected).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn native_regraded_pavement_supports_its_lanes_and_turns() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficDeckSurface, TrafficJunction, TrafficPavementPatch, TrafficPlan, TrafficSection};
+    use eo_sim::{rng::Mulberry32, vehicles::Fleet};
+
+    let road = |key: &str, points: [[f64; 2]; 2], bridge| SimRoad {
+        id: key.into(), name: key.into(), highway: "secondary".into(),
+        oneway: Oneway::Forward, lanes: Some(1), maxspeed: String::new(),
+        sidewalk: "no".into(), bridge, tunnel: false, layer: i8::from(bridge).into(), points: points.into(),
+    };
+    let roads = vec![road("entry", [[-40.0, 0.0], [0.0, 0.0]], false),
+        road("exit", [[0.0, 0.0], [0.0, 40.0]], false),
+        road("neighbor", [[-38.0, -4.0], [38.0, -4.0]], false),
+        road("deck", [[-38.0, 4.0], [38.0, 4.0]], true)];
+    let sections = roads.iter().filter(|road| !road.bridge).map(|road| TrafficSection {
+        way: road.id.clone(), points: road.points.clone(), half: 3.0,
+        walks: [0.0; 2], walk_gaps: Default::default(), lanes: vec![], shared_bidirectional: false, paint_span: None,
+        paint: vec![], crosses_road: false, carriageway_spans: vec![], ribbon: None,
+        surface: road.points.iter().map(|&[x, z]| [x, 10.0, z]).collect(),
+    }).collect();
+    let rim = [[-20.0, 10.0, -20.0], [-20.0, 10.0, 20.0], [20.0, 10.0, 20.0], [20.0, 10.0, -20.0]];
+    let triangles = rim.into_iter().zip(rim.into_iter().cycle().skip(1))
+        .map(|(a, b)| [[0.0, 11.0, 0.0], a, b]).collect();
+    let city = source();
+    let source = NativeSource::new(SimSource { roads, signals: vec![] }, city.dims.clone(), city.timing.clone())
+        .with_levels([("deck".into(), 1)].into())
+        .with_deck_surfaces(vec![TrafficDeckSurface {
+            way: "deck".into(), points: vec![[-38.0, 17.0, 4.0], [38.0, 17.0, 4.0]], lanes: vec![], ribbon: None,
+        }])
+        .with_traffic_plan(TrafficPlan {
+            sections,
+            junctions: vec![TrafficJunction {
+                ways: vec!["entry".into(), "exit".into()], covered_ways: vec![], center: [0.0, 10.0, 0.0],
+                rim: rim.into(), triangles: vec![],
+            }],
+            pavement_patches: vec![TrafficPavementPatch {
+                ways: ["entry", "exit", "deck"].map(str::to_owned).into(), triangles,
+            }],
+            ..Default::default()
+        });
+    let mut net = source.new_network();
+    net.add(source.build(&native::tiles_around(0.0, 0.0, 60.0)));
+    let lane = |way: &str| net.lane_by_key(&format!("n{way}:0-forward-1")).unwrap();
+    let from = lane("entry");
+    let to = lane("exit");
+    let approach = &net.lanes[from as usize];
+    assert_eq!(approach.surface_at(10.0), Some(10.0));
+    assert_eq!(approach.surface_at(30.0), Some(10.5));
+    assert_eq!(net.lanes[to as usize].surface_at(10.0), Some(10.5));
+    assert_eq!(net.lanes[lane("neighbor") as usize].surface_at(38.0), Some(10.0));
+    assert_eq!(net.lanes[lane("deck") as usize].surface_at(38.0), Some(17.0));
+
+    let (index, link) = approach.links.iter().enumerate().find(|(_, link)| link.to == to).unwrap();
+    let plan = link.plan.as_ref().unwrap();
+    assert!(plan.arc_len > 1.0);
+    let mut fleet = Fleet::default();
+    assert!(fleet.spawn(&net, &[from], &mut Mulberry32::new(7), 7));
+    fleet.place(&net, 0, from, approach.length - plan.entry_setback, 4.0);
+    fleet.cars[0].lane = to;
+    fleet.cars[0].corner_from = from;
+    fleet.cars[0].corner_link = index as u16;
+    for i in 0..=16 {
+        fleet.cars[0].corner_s = plan.arc_len * f64::from(i) / 16.0;
+        fleet.write_pose(&net, 0);
+        let expected = 11.0 - fleet.x[0].abs().max(fleet.z[0].abs()) / 20.0;
+        assert!((fleet.surface_y[0] - expected).abs() < 1e-9);
+    }
 }
 
 /// The corridor layer keeps every posted second, however the posts are

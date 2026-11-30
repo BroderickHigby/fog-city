@@ -8,6 +8,8 @@ use glam::{DQuat, DVec2, DVec3, Quat};
 struct LeafSpan {
     first: usize,
     closed: Vec<Vertex>,
+    /// the leaf as drawn (the door's own copy: the scene's vertices are freed once uploaded).
+    live: Vec<Vertex>,
 }
 
 pub struct Door {
@@ -59,10 +61,8 @@ impl Door {
             };
             let high = *indices.iter().max().unwrap() as usize;
             let first = vertex_base + low as usize;
-            spans.push(LeafSpan {
-                first,
-                closed: scene.vertices[first..=vertex_base + high].to_vec(),
-            });
+            let closed = scene.vertices[first..=vertex_base + high].to_vec();
+            spans.push(LeafSpan { first, live: closed.clone(), closed });
         }
         ensure!(
             !spans.is_empty() && found.len() == spec.materials.len(),
@@ -134,7 +134,6 @@ impl Door {
         &mut self,
         dt: f64,
         feet: DVec3,
-        scene: &mut Scene,
         collision: &mut CollisionWorld,
     ) -> bool {
         let delta = dt / 0.45 * if self.opening { 1. } else { -1. };
@@ -167,11 +166,8 @@ impl Door {
         );
         let rotation = Quat::from_rotation_y(angle as f32);
         let pivot = self.hinge.as_vec3();
-        for span in &self.spans {
-            for (live, rest) in scene.vertices[span.first..span.first + span.closed.len()]
-                .iter_mut()
-                .zip(&span.closed)
-            {
+        for span in &mut self.spans {
+            for (live, rest) in span.live.iter_mut().zip(&span.closed) {
                 *live = *rest;
                 if next != 0. {
                     live.pos =
@@ -186,13 +182,13 @@ impl Door {
         true
     }
 
-    pub fn upload(&self, scene: &Scene, r: &eo_render::Renderer, q: &eo_render::wgpu::Queue) {
+    pub fn upload(&self, r: &eo_render::Renderer, q: &eo_render::wgpu::Queue) {
         for span in &self.spans {
             r.write(
                 q,
                 eo_render::upload::Target::Vertex,
                 (span.first * std::mem::size_of::<Vertex>()) as u64,
-                bytemuck::cast_slice(&scene.vertices[span.first..span.first + span.closed.len()]),
+                bytemuck::cast_slice(&span.live),
             );
         }
     }

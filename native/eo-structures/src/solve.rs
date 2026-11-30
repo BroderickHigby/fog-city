@@ -200,6 +200,7 @@ enum NodeKind {
 
 /// The per-chain data the solve reuses every round.
 struct Work {
+    surveyed_profile: Option<Vec<f64>>,
     ground: Vec<f64>,
     /// The bound before any crossing: the street datum on the ground; over
     /// open water the datum on the water and, for a freeway class, the
@@ -208,6 +209,36 @@ struct Work {
     tau: Vec<f64>,
     kappa: f64,
     cross: Vec<CrossSpec>,
+}
+
+/// Measured wheel elevations expressed in the deck solver's datum for
+/// authored landmark underpasses (Golden Gate Toll Plaza when opted in).
+fn surveyed_profile(c: &Chain) -> Option<Vec<f64>> {
+    let plaza = eo_data::toll_plaza::enabled()
+        && c.pieces.iter().any(|p| matches!(p.way.as_str(), "1525327158" | "1525327132"));
+    if !plaza || c.kind == ChainKind::Landmark || c.stations.len() < 2 {
+        return None;
+    }
+    let length = c.length();
+    let mut profile: Vec<f64> = c.stations.iter().map(|&s| {
+        let frame = c.frame(s);
+        let way = &c.piece_at(s).way;
+        eo_data::toll_plaza::underpass_floor(way, [frame.x, frame.z]).map(|(y, _)| y)
+    }).collect::<Option<_>>()?;
+    for (e, end) in c.ends.iter().enumerate() {
+        let last = if e == 0 { 0 } else { profile.len() - 1 };
+        let correction = match end.kind {
+            EndKind::Landmark => end.fixed? - profile[last],
+            EndKind::Paved => -end.surface.iter().find(|p| p[0].abs() < f64::EPSILON).map_or(0., |p| p[1]),
+            _ => continue,
+        };
+        for (&s, y) in c.stations.iter().zip(&mut profile) {
+            let d = if e == 0 { s } else { length - s };
+            let reach = if end.kind == EndKind::Paved { crate::sweep::CROWN_BLEND_M } else { VERTICAL_CURVE_M };
+            *y += correction * (1. - d / reach.min(length)).clamp(0., 1.);
+        }
+    }
+    Some(profile)
 }
 
 fn interp(stations: &[f64], heights: &[f64], s: f64) -> f64 {
@@ -315,7 +346,12 @@ pub(crate) fn build(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, st
     let (lift, snap) = (o.road_lift, o.node_snap);
     let limits = Limits::read(standards)?;
     let (pieces, gathered) = chains::gather(streets, roads, &landmarks);
-    let max_half = pieces.iter().map(|p| p.half).fold(0.0, f64::max);
+    let shoulder = if crate::east_span_shoulders() {
+        standards.metric("sf-oakland-bay-bridge-east-span-shoulder")? * eo_data::groundscale::scale()
+    } else {
+        0.0
+    };
+    let max_half = pieces.iter().map(|p| p.half).fold(0.0, f64::max) + shoulder;
     let reach = max_half + BENT_FOOTPRINT_MARGIN_M + snap + 1.0;
     let paved = Paved::new(&streets.plan, reach, o.min_sidewalk_width, o.max_step);
     let nodes = chains::cluster(&pieces, snap);
@@ -357,6 +393,7 @@ pub(crate) fn build(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, st
         let stations: Vec<f64> = (0..=n).map(|i| len * i as f64 / n as f64).collect();
         let end = |k: usize| ChainEnd { kind: EndKind::Free, node: w.nodes[k], at: nodes.at[w.nodes[k] as usize], fixed: None, surface: vec![] };
         out.push(Chain {
+            shoulders: None,
             id: id as u32,
             level: first.level,
             class: first.class,
@@ -378,6 +415,11 @@ pub(crate) fn build(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, st
             merged_with: vec![],
             end_wants: [None, None],
         });
+    }
+    if shoulder > 0.0 {
+        for c in &mut out {
+            c.shoulders = crate::east_span::ShoulderSection::for_chain(c, shoulder);
+        }
     }
     let landmark_of: Vec<Option<usize>> = walked.iter().map(|w| pieces[w.pieces[0].0 as usize].landmark).collect();
     let station_xz = |c: &Chain| -> Vec<P2> {
@@ -462,7 +504,7 @@ pub(crate) fn build(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, st
         let s_end = if e == 0 { 0.0 } else { c.length() };
         let f = c.frame(s_end);
         let out_dir = if e == 0 { [-f.tx, -f.tz] } else { [f.tx, f.tz] };
-        let half = if e == 0 { c.pieces[0].half } else { c.pieces.last().unwrap().half };
+        let half = c.half_at(if e == 0 { 0.0 } else { c.length() });
         crate::sweep::deck_offsets(half, o.gutter_width)
             .map(|u| {
                 let q = [f.x + f.nx * u + out_dir[0] * END_SAMPLE_M, f.z + f.nz * u + out_dir[1] * END_SAMPLE_M];
@@ -678,7 +720,7 @@ pub(crate) fn build(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, st
                     }
                 }
             }
-            Work { ground: g.clone(), floor, tau, kappa, cross: vec![] }
+            Work { surveyed_profile: surveyed_profile(c), ground: g.clone(), floor, tau, kappa, cross: vec![] }
         })
         .collect();
     let mut static_holds: BTreeMap<u32, Hold> = BTreeMap::new();
@@ -1688,6 +1730,18 @@ fn solve_pass(chains: &[Chain], work: &[Work], order: &[u32], held: &BTreeMap<u3
             _ => f64::NEG_INFINITY,
         })
         .collect();
+    // A surveyed shared end sets the grade of every road meeting it.
+    let mut surveyed_nodes = vec![false; node_kind.len()];
+    for (chain, w) in chains.iter().zip(work) {
+        if let Some(y) = &w.surveyed_profile {
+            for (end, h) in chain.ends.iter().zip([y[0], y[y.len() - 1]]) {
+                if end.kind == EndKind::Shared {
+                    node_h[end.node as usize] = h;
+                    surveyed_nodes[end.node as usize] = true;
+                }
+            }
+        }
+    }
     let active: Vec<u32> = order.iter().copied().filter(|id| !held.contains_key(id)).collect();
     let mut violations: BTreeMap<u32, Hold> = BTreeMap::new();
     let mut wants: BTreeMap<(u32, usize), f64> = BTreeMap::new();
@@ -1710,7 +1764,9 @@ fn solve_pass(chains: &[Chain], work: &[Work], order: &[u32], held: &BTreeMap<u3
                     NodeKind::Free => None,
                 }
             };
-            let y = if c.kind == ChainKind::Tunnel {
+            let y = if let Some(surveyed) = &w.surveyed_profile {
+                surveyed.clone()
+            } else if c.kind == ChainKind::Tunnel {
                 let hi: Vec<f64> = w.ground.iter().map(|g| g - MIN_COVER_M - BORE_CLEAR_M).collect();
                 let ends = Ends { a: fixed(0, &node_h), b: fixed(1, &node_h) };
                 let feasible = match (ends.a, ends.b) {
@@ -1828,7 +1884,7 @@ fn solve_pass(chains: &[Chain], work: &[Work], order: &[u32], held: &BTreeMap<u3
                 // a shared end rises to what this chain needs there.
                 for e in 0..2 {
                     let node = c.ends[e].node as usize;
-                    if node_kind[node] != NodeKind::Shared {
+                    if node_kind[node] != NodeKind::Shared || surveyed_nodes[node] {
                         continue;
                     }
                     let z_e = if e == 0 { z[0] } else { z[n - 1] };

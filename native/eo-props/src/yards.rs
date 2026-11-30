@@ -22,39 +22,61 @@
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-/// `--yard-detail` sets `EO_YARD_DETAIL=on`, `--no-yard-detail` sets it `off`.
+static YARD_DETAIL: AtomicBool = AtomicBool::new(false);
+static YARD_PLANTS: AtomicBool = AtomicBool::new(true);
+static YARD_ITEMS: AtomicBool = AtomicBool::new(true);
+static YARD_BACKS: AtomicBool = AtomicBool::new(true);
+static YARD_WOOD: AtomicBool = AtomicBool::new(true);
+
+pub fn set_enabled(on: bool) {
+    YARD_DETAIL.store(on, Ordering::Relaxed);
+}
+
+/// Whether residential rear-yard detail is enabled (`--yard-detail`).
 pub fn enabled() -> bool {
-    std::env::var("EO_YARD_DETAIL").is_ok_and(|v| v == "on" || v == "1")
+    YARD_DETAIL.load(Ordering::Relaxed)
+}
+
+pub fn set_plants_enabled(on: bool) {
+    YARD_PLANTS.store(on, Ordering::Relaxed);
 }
 
 /// Under `--yard-detail`, the canopy map read (`yard-canopy.bin.gz`): the yards'
-/// plants and the ground's aerial tones (`plants`, eo-render yards.rs);
-/// `--no-yard-plants` (`EO_YARD_PLANTS=off`) leaves the map unread and restores
-/// the yards as they were before it.
+/// plants and the ground's aerial tones (`plants`, eo-render yards.rs).
 pub fn plants_enabled() -> bool {
-    enabled() && std::env::var("EO_YARD_PLANTS").map_or(true, |v| v != "off")
+    enabled() && YARD_PLANTS.load(Ordering::Relaxed)
+}
+
+pub fn set_items_enabled(on: bool) {
+    YARD_ITEMS.store(on, Ordering::Relaxed);
 }
 
 /// With the plants, the yards' objects (`items`: collection carts, patio sets,
-/// grills, pots, raised beds, sheds); `--no-yard-objects`
-/// (`EO_YARD_OBJECTS=off`) leaves them out.
+/// grills, pots, raised beds, sheds).
 pub fn items_enabled() -> bool {
-    plants_enabled() && std::env::var("EO_YARD_OBJECTS").map_or(true, |v| v != "off")
+    plants_enabled() && YARD_ITEMS.load(Ordering::Relaxed)
+}
+
+pub fn set_backs_enabled(on: bool) {
+    YARD_BACKS.store(on, Ordering::Relaxed);
 }
 
 /// With the plants, the backs of the yards' houses (eo-app `yards/backs.rs`: wooden
-/// back stairs with their landings and doors, from the kit's plans, and downspouts);
-/// `--no-yard-stairs` (`EO_YARD_STAIRS=off`) leaves them out.
+/// back stairs with their landings and doors, from the kit's plans, and downspouts).
 pub fn backs_enabled() -> bool {
-    plants_enabled() && std::env::var("EO_YARD_STAIRS").map_or(true, |v| v != "off")
+    plants_enabled() && YARD_BACKS.load(Ordering::Relaxed)
+}
+
+pub fn set_wood_enabled(on: bool) {
+    YARD_WOOD.store(on, Ordering::Relaxed);
 }
 
 /// With the plants, the wood of the yards' objects and stairs (eo-render props_yards.wgsl
-/// `pr_yard_item`: the grain, paint worn through to grey wood); `--no-yard-wood`
-/// (`EO_YARD_WOOD=off`) draws them in their flat colours as before.
+/// `pr_yard_item`: the grain, paint worn through to grey wood).
 pub fn wood_enabled() -> bool {
-    plants_enabled() && std::env::var("EO_YARD_WOOD").map_or(true, |v| v != "off")
+    plants_enabled() && YARD_WOOD.load(Ordering::Relaxed)
 }
 
 /// The ground classes of `yard-ground.bin.gz` (0: not a yard).
@@ -687,12 +709,6 @@ pub fn items() -> &'static [YardItem] {
                     n(&|k| *k == ItemKind::RaisedBed),
                     n(&|k| *k == ItemKind::Shed)
                 );
-            }
-            // (`EO_YARD_ITEMS_TRACE=1`: each object's kind and place, for placing cameras.)
-            if std::env::var("EO_YARD_ITEMS_TRACE").is_ok_and(|v| v == "1") {
-                for i in &it {
-                    eprintln!("yards: object {:?} at {:.1} {:.1} yaw {:.2}", i.kind, i.x, i.z, i.yaw);
-                }
             }
             out.extend(it);
         }

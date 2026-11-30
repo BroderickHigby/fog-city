@@ -70,11 +70,19 @@ pub fn pin(on: bool) {
     PINNED.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static CHROMA_CAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static PERIOD_PRIMER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn enabled() -> bool {
     match PINNED.load(std::sync::atomic::Ordering::Relaxed) {
         1 => false,
         2 => true,
-        _ => !matches!(std::env::var("EO_WALL_PAINT").as_deref(), Ok("off") | Ok("0")),
+        _ => ENABLED.load(std::sync::atomic::Ordering::Relaxed),
     }
 }
 
@@ -95,9 +103,13 @@ pub fn cache_tag() -> String {
 /// The most CIELAB chroma (C*ab) a wall body's paint draws.
 pub const WALL_CHROMA_MAX: u32 = 25;
 
-/// The body chroma cap (`EO_WALL_CHROMA=off`: uncapped).
+pub fn set_chroma_cap(on: bool) {
+    CHROMA_CAP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The body chroma cap (`--no-wall-chroma`: uncapped).
 pub fn chroma_cap() -> bool {
-    !matches!(std::env::var("EO_WALL_CHROMA").as_deref(), Ok("off") | Ok("0"))
+    CHROMA_CAP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 // CIE 1976 L*a*b* of linear sRGB (D65 white, the sRGB primaries' matrix of IEC 61966-2-1).
@@ -154,9 +166,13 @@ fn capped_tint(t: u32) -> u32 {
     on_primer(capped_chroma(drawn, WALL_CHROMA_MAX as f32))
 }
 
-/// The timber rows' period paint drawn on the primer (`EO_PERIOD_PAINT=off`: at its finish's luminance).
+pub fn set_period_primer(on: bool) {
+    PERIOD_PRIMER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The timber rows' period paint drawn on the primer (`--no-period-paint`: at its finish's luminance).
 pub fn period_primer() -> bool {
-    !matches!(std::env::var("EO_PERIOD_PAINT").as_deref(), Ok("off") | Ok("0"))
+    PERIOD_PRIMER.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn lin(c: [u8; 3]) -> [f32; 3] {

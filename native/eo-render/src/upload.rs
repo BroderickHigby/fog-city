@@ -47,6 +47,8 @@ pub enum Target {
     /// the street decal grid (headers, cells) and the decal records (byte offsets).
     Cc0Grid,
     Cc0Decals,
+    /// per-vertex streetscape layout semantics sideband buffer (`--streetscape-look`, street.rs).
+    StreetSemantics,
     /// one tile of the ambient volume (`ambient::AmbientGpu::write`): level,
     /// tile index; the whole tile's layers in one write, never split (with
     /// the ground bounce, a second write at the sky part's byte offset holds

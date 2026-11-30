@@ -44,14 +44,20 @@ pub fn expansion_joints(g: &GoldenGate, site: &Site) -> [f64; 2] {
 fn finish_switches() -> (bool, bool, bool, bool) {
     static ON: OnceLock<(bool, bool, bool, bool)> = OnceLock::new();
     *ON.get_or_init(|| {
-        let mut finish = std::env::var("EO_GOLDEN_GATE_FINISH").is_ok_and(|v| v == "on");
+        let mut finish = false;
         let mut surfaces = std::env::var("EO_GOLDEN_GATE_SURFACES").is_ok_and(|v| v == "on");
         let (mut disable_finish, mut disable_surfaces) = (false, false);
         let (mut pavement, mut disable_pavement) = (false, false);
         let (mut wheels, mut disable_wheels) = (false, false);
+        let (mut aggregate, mut disable_aggregate) = (false, false);
+        let (mut seals, mut disable_seals) = (false, false);
         for arg in std::env::args() {
             match arg.as_str() {
                 "--golden-gate-finish" => finish = true,
+                "--golden-gate-exposed-aggregate" => aggregate = true,
+                "--no-golden-gate-exposed-aggregate" => disable_aggregate = true,
+                "--golden-gate-deck-seals" => seals = true,
+                "--no-golden-gate-deck-seals" => disable_seals = true,
                 "--golden-gate-wheel-wear" => wheels = true,
                 "--no-golden-gate-wheel-wear" => disable_wheels = true,
                 "--golden-gate-pavement" => pavement = true,
@@ -64,7 +70,7 @@ fn finish_switches() -> (bool, bool, bool, bool) {
         }
         let surfaces = surfaces && !disable_surfaces && !disable_finish;
         let wheels = wheels && !disable_wheels && !disable_pavement && !disable_finish;
-        let pavement = (pavement || wheels) && !disable_pavement && !disable_finish;
+        let pavement = (pavement || wheels || (seals && !disable_seals) || (aggregate && !disable_aggregate)) && !disable_pavement && !disable_finish;
         ((finish || surfaces || pavement) && !disable_finish, surfaces, pavement, wheels)
     })
 }

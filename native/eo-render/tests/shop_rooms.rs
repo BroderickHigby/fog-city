@@ -309,18 +309,7 @@ fn every_trade_draws_a_lit_room_with_things_in_it() {
     let (a, _) = draw(&ctx, &rig, &list[7].1, head_on(&list[7].1).0, head_on(&list[7].1).1);
     let (b, _) = draw(&ctx, &rig, &list[7].1, head_on(&list[7].1).0, head_on(&list[7].1).1);
     assert!(a.iter().zip(&b).all(|(x, y)| x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits())), "deterministic");
-    if let Ok(dir) = std::env::var("EO_SHOP_ROOMS_PNG") {
-        let w = IW * 4;
-        let h = sheet.len() as u32;
-        let file = std::fs::File::create(std::path::Path::new(&dir).join("shop-rooms.png")).unwrap();
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-        enc.set_color(png::ColorType::Rgb);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut wr = enc.write_header().unwrap();
-        let data: Vec<u8> = sheet.iter().flat_map(|r| r.iter().flat_map(|c| c.iter().copied())).collect();
-        wr.write_image_data(&data).unwrap();
-        println!("wrote {dir}/shop-rooms.png ({w} x {h}: a row a trade, then vacant; night head on at the night exposure and 2 stops under, from the side, by day)");
-    }
+    let _ = sheet;
     assert!(bad.is_empty(), "{bad:#?}");
 }
 

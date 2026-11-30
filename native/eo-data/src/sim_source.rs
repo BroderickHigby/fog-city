@@ -59,6 +59,40 @@ pub struct SimSource {
     pub signals: Vec<[f64; 2]>,
 }
 
+/// A mapped turn restriction from one way through a source junction to another way.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TrafficTurn {
+    pub relation: u64,
+    pub via: u64,
+    #[serde(rename = "from")]
+    pub from_way: String,
+    pub position: [f64; 2],
+    #[serde(rename = "to")]
+    pub to_way: String,
+    /// When true, only the destination way is allowed from this approach.
+    #[serde(default)]
+    pub only: bool,
+}
+
+impl TrafficTurn {
+    pub fn load() -> Result<Vec<Self>> {
+        #[derive(Deserialize)]
+        struct Pack {
+            version: u32,
+            turns: Vec<TrafficTurn>,
+        }
+        let Pack { version, mut turns } = serde_json::from_str(include_str!("../data/sf-traffic-turns.json"))?;
+        anyhow::ensure!(version == 1 && !turns.is_empty(), "invalid traffic turn pack");
+        anyhow::ensure!(turns.windows(2).all(|pair| pair[0].relation < pair[1].relation), "duplicate or unsorted turn relations");
+        for turn in &mut turns {
+            anyhow::ensure!(turn.relation > 0 && turn.via > 0 && !turn.from_way.is_empty() && !turn.to_way.is_empty()
+                && turn.position.iter().all(|value| value.is_finite()), "invalid traffic turn {turn:?}");
+            crate::groundscale::scale_points(std::slice::from_mut(&mut turn.position));
+        }
+        Ok(turns)
+    }
+}
+
 /// A stop-control node joined to the packed map by its original OSM evidence.
 #[derive(Clone, Debug, Deserialize)]
 pub struct TrafficStop {
@@ -138,6 +172,17 @@ pub struct TrafficSection {
     /// Inclusive indices into `surface` that bound each continuous drawn road strip.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carriageway_spans: Vec<[usize; 2]>,
+    /// Near-mesh carriageway strips for sampling heights at the driven lane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ribbon: Option<TrafficRibbon>,
+}
+
+/// Contiguous runs of drawn transverse rows, in the same order as the street
+/// mesh. Each band between consecutive rows uses the mesh's two triangles.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct TrafficRibbon {
+    pub columns: usize,
+    pub runs: Vec<Vec<[f32; 3]>>,
 }
 
 fn walk_gaps_empty(gaps: &[Vec<[f64; 2]>; 2]) -> bool {
@@ -148,6 +193,10 @@ fn walk_gaps_empty(gaps: &[Vec<[f64; 2]>; 2]) -> bool {
 #[derive(Clone, Debug, serde::Serialize, Deserialize)]
 pub struct TrafficJunction {
     pub ways: Vec<String>,
+    /// Additional source ways under the apron where a merged street run
+    /// crosses a source-way boundary before reaching its trimmed mouth.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covered_ways: Vec<String>,
     /// Junction node and boundary vertices in world metres [x, y, z].
     pub center: [f32; 3],
     pub rim: Vec<[f32; 3]>,
@@ -157,13 +206,44 @@ pub struct TrafficJunction {
     pub triangles: Vec<[usize; 3]>,
 }
 
+/// The two transverse edges of a drawn limit line on an arriving approach.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct TrafficLimitLine {
+    pub way: String,
+    pub junction: [f64; 2],
+    /// Junction-side edge first, with each edge oriented along the approach's
+    /// positive lateral axis (counterclockwise from the heading away from the junction).
+    pub edges: [[[f64; 2]; 2]; 2],
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, Deserialize)]
 pub struct TrafficPlan {
     pub sections: Vec<TrafficSection>,
     pub junctions: Vec<TrafficJunction>,
+    /// Regraded carriageway shared by these source ways. The triangles are
+    /// the replacement pavement drawn and used for collision at that site.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pavement_patches: Vec<TrafficPavementPatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limit_lines: Vec<TrafficLimitLine>,
     /// Local surveyed routing carried by the same pavement preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surveyed_routes: Option<SurveyedTrafficRoutes>,
+    /// Continuous roads through forks whose apron follows the through kerb.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub through_bends: Vec<TrafficThroughBend>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct TrafficPavementPatch {
+    pub ways: Vec<String>,
+    pub triangles: Vec<[[f32; 3]; 3]>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct TrafficThroughBend {
+    pub way: String,
+    pub junction: [f64; 2],
 }
 
 #[derive(Clone, Debug, serde::Serialize, Deserialize)]
@@ -201,6 +281,9 @@ pub struct SurveyedTrafficLine {
 pub struct TrafficDeckSurface {
     pub way: String,
     pub points: Vec<[f64; 3]>,
+    /// The drawn deck under the routing lines, including crown and gutters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ribbon: Option<TrafficRibbon>,
     /// Painted lane centre lines, in the source way's point order and from
     /// the median out. Empty for a deck that uses the mapped lane layout.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

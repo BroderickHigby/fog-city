@@ -119,28 +119,19 @@ fn yaw_of(dir: Vec3) -> f32 {
     dir.x.atan2(-dir.z)
 }
 
-mod cc0_shots; // cc0
-mod clutter_shots; // the facade clutter's capture card (`--clutter-shots`)
 mod fix3_shots;
-mod gs_shots;
-mod hlod_shots; // hlod
-mod hero_views; // the key views (`--light-shots`, EO_LIGHT_SHOTS=hero; the cinematic look plan's stage L0)
-mod far_shots;
 mod landmarks_bench; // landmarks
-mod light_shots; // the lighting reference cards (`--light-shots`)
+mod light_shots; // bench JSON stats helpers for lighting passes
 mod occlusion_check; // occlusion
-mod sky_shots; // sky
-mod so_shots; // the sky and ocean review cards
+mod sky_shots; // sky bench paths and sky metadata
 mod street_bench;
 mod structures_bench; // the grade-separated roads' paths (`--structures`)
-mod structures_shots; // the grade-separated roads' capture card (`--structures-shots`)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
-mod sign_shots; // signs
 mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
-mod shots; // offscreen geo-referenced shots (`--shots FILE.json`)
+pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
 struct Segment {
     name: &'static str,
@@ -449,7 +440,6 @@ fn segments(world: &World, args: &Args, aspect: f32, far: f32) -> Vec<Segment> {
     .chain(water_bench::habitat_segments(world, args, frames, aspect, far))
     .chain(structures_bench::freeway_drive_segment(world, frames, aspect, far)) // structures: None without built decks
     .chain(structures_bench::under_viaduct_segment(world, frames, aspect, far))
-    .chain(so_shots::surf_segment(world, frames, aspect, far)) // opt-in (EO_SURF_BENCH=1), Ocean Beach's surf in view
     .chain(landmarks_bench::segments(world, frames, aspect, far)) // landmarks
     .chain(view_bench::turn_segments(world, frames, args.warmup, aspect, far))
     .collect()
@@ -535,17 +525,30 @@ fn settle(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut Mod
     settle_p(ctx, renderer, world, models, None, cam, timeout_s)
 }
 
+/// (`--no-settle-pace` clears it) A settle that only waits on worker threads
+/// pumps once a frame (`SETTLE_IDLE_PERIOD`), as play does, not every millisecond.
+static SETTLE_PACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// A settle's pump period while nothing is left for this thread to write or
+/// evict (60 Hz). Every pump is also a `Renderer::update`, which steps the
+/// world clock a frame (the shots pin it): at a millisecond's pause the clocks
+/// that run ran several times the wall (some 500 pumps a second) for the whole wait.
+const SETTLE_IDLE_PERIOD: std::time::Duration = std::time::Duration::from_micros(16_667);
+/// ... and its pause while something is (as before the pacing).
+const SETTLE_BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
 /// `settle`, also until the street props around `cam` are resident.
 fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut ModelRuntime, mut props: Option<&mut crate::props::PropsRuntime>, cam: &Camera, timeout_s: f64) -> Result<f64> {
     let t = Instant::now();
     models.set_camera(cam.eye);
     let mut last = Instant::now(); // the view clock moves with the wall while settling
     let mut next_note_s = 60.0; // a long settle says what it waits on once a minute
+    let pace = SETTLE_PACE.load(std::sync::atomic::Ordering::Relaxed);
     loop {
         let now = Instant::now();
+        let vis_writes = renderer.vis_writes();
         renderer.observe_view(cam, Some(view_bench::advance((now - last).as_secs_f64())));
         last = now;
-        models.pump(ctx, renderer, world, cam.eye)?;
+        let pumped = models.pump(ctx, renderer, world, cam.eye)?;
         if let Some(p) = props.as_deref_mut() {
             p.pump(ctx, renderer, &mut models.uploads, cam.eye, None, 0.0); // props
         }
@@ -568,7 +571,17 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
             eprintln!("settle: still waiting after {next_note_s:.0} s: {}, props settled {} {}", models.unsettled(), props.as_deref().is_none_or(|p| p.settled()), renderer.ambient.unsettled());
             next_note_s += 60.0;
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        // Pumping faster lands sooner only what this thread writes or evicts a
+        // slice a pump (the upload queue, the far layer's and the distant trees'
+        // writes, stale packs and props, the ambient volume, the traced scene);
+        // with none of it left the settle waits on worker threads, a pump a frame.
+        let busy = pumped.bytes > 0
+            || renderer.vis_writes() != vis_writes
+            || models.pump_bound()
+            || props.as_deref().is_some_and(|p| p.pump_bound())
+            || !renderer.ambient.settled()
+            || !rt_ready;
+        std::thread::sleep(if pace && !busy { SETTLE_IDLE_PERIOD.saturating_sub(now.elapsed()) } else { SETTLE_BUSY_PAUSE });
     }
     ctx.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| anyhow!("{e}"))?;
     Ok(t.elapsed().as_secs_f64() * 1e3)
@@ -576,6 +589,7 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
 
 pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     shots::preflight()?; // a shots file that does not parse stops here, before the world loads
+    SETTLE_PACE.store(args.perf.settle_pace, std::sync::atomic::Ordering::Relaxed);
     // the render thread above normal (workers lower themselves when started).
     hitch::set_worker_priority_lowered(args.perf.thread_priority);
     let raised = args.perf.thread_priority && hitch::raise_render_thread();
@@ -610,7 +624,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let t_r = Instant::now();
     // the check renders object ids (ground truth).
-    let (renderer, bases) = make_renderer(&ctx, &world, args, format, args.perf.occlusion_check)?;
+    let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
@@ -635,10 +649,16 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     if !args.perf.occlusion_check {
         segs.extend(sky_shots::extra_segments(segments(&world, args, aspect, args.far)));
     }
-    // `EO_BENCH_POSES=<pose file>` (the `EO_CAPTURE_POSES` format): a held camera at each
-    // pose, timed as a path `pose-<name>` (`--segments pose-a,pose-b` runs just those).
+    // `EO_BENCH_POSES=<pose file>` (the `EO_CAPTURE_POSES` format, or a `--shots` file such as
+    // the critic cards): a held camera at each pose, timed as a path `pose-<name>`
+    // (`--segments pose-a,pose-b` runs just those).
     if let Ok(f) = std::env::var("EO_BENCH_POSES") {
-        for crate::props::CapturePose { name, camera: mut cam, .. } in crate::props::read_poses(std::path::Path::new(&f))? {
+        let path = std::path::Path::new(&f);
+        let poses = match shots::bench_cameras(&world, args, aspect, path)? {
+            Some(cams) => cams,
+            None => crate::props::read_poses(path)?.into_iter().map(|p| (p.name, p.camera)).collect(),
+        };
+        for (name, mut cam) in poses {
             cam.aspect = aspect;
             let name: &'static str = Box::leak(format!("pose-{name}").into_boxed_str());
             segs.push(Segment { name, description: format!("held camera at pose {name} of {f}"), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
@@ -647,16 +667,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     eprintln!("startup: segments {:.0} ms", t_s.elapsed().as_secs_f64() * 1e3);
     if let Some(only) = &args.segments {
         segs.retain(|s| only.iter().any(|o| o == s.name));
-    }
-    let dive_recording = std::env::var_os("EO_RECORD_DIVE").map(std::path::PathBuf::from);
-    if let Some(dir) = &dive_recording {
-        anyhow::ensure!(segs.len() == 1 && segs[0].name == "cove_descent", "EO_RECORD_DIVE needs --dive-site bay --segments cove_descent");
-        anyhow::ensure!(!args.perf.check_max && !args.check_budget && !args.capture && !args.perf.occlusion_check, "record the dive separately from checks and still captures");
-        // Each take owns a new directory so a failed retry cannot mix two films.
-        if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::create_dir(dir)?;
     }
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
     let first_cam = shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames));
@@ -695,64 +705,14 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     if !agents.wait_ready(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()), 300.0) {
         eprintln!("agents: not ready after 300 s ({:?}); paths run without them", agents.errors); // agents
     }
-    // matched captures (`--capture-props2` chooses the poses from the data and writes
-    // them; `EO_CAPTURE_POSES=<file>` renders a pose file): each pose settled, then captured.
-    let poses_env = std::env::var("EO_CAPTURE_POSES").ok();
-    if poses_env.is_some() || args.props2.capture {
+    // matched captures (`EO_CAPTURE_POSES=<file>` renders a pose file): each pose settled, then captured.
+    if let Ok(f) = std::env::var("EO_CAPTURE_POSES") {
         let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
         std::fs::create_dir_all(&dir)?;
-        let poses = match &poses_env {
-            Some(f) => crate::props::read_poses(std::path::Path::new(f))?,
-            None => {
-                let mut list = vec![];
-                if std::env::var_os("EO_CAPTURE_SIGNS").is_some() {
-                    list.extend(sign_shots::poses(&world, aspect, args.far)); // the sign capture card instead
-                } else if let Some(n) = std::env::var("EO_CAPTURE_STREETS").ok().and_then(|v| v.trim().parse::<usize>().ok()) {
-                    list.extend(crate::props::street_audit_poses(&world, aspect, args.far, n)); // the citywide street audit instead
-                } else {
-                    for (seg_name, frame) in [("kit_street", 260usize), ("sidewalk_walk", 195)] {
-                        if let Some(seg) = segs.iter().find(|s| s.name == seg_name) {
-                            list.push((format!("{seg_name}-frame{frame}"), (seg.camera)(frame, args.warmup + seg.frames), format!("bench path {seg_name}, frame {frame}")));
-                        }
-                    }
-                    // `EO_GS_CAPTURE=1` writes only the two bench-path frames (the
-                    // matched ground-scale pictures); otherwise the props2 poses follow as before.
-                    if std::env::var("EO_GS_CAPTURE").is_err() {
-                        list.extend(crate::props::props2_poses(&world, aspect, args.far));
-                    }
-                }
-                let json: Vec<serde_json::Value> = list.iter().map(|(n, c, w)| crate::props::pose_json(n, c, w)).collect();
-                let p = dir.join("capture-props2-poses.json");
-                std::fs::write(&p, serde_json::to_string_pretty(&json)?)?;
-                println!("wrote {}", p.display());
-                for (n, c, w) in &list {
-                    println!("  pose {n}: eye ({:.1}, {:.2}, {:.1}) yaw {:.3} pitch {:.3}: {w}", c.eye.x, c.eye.y, c.eye.z, c.yaw, c.pitch);
-                }
-                list.into_iter().map(|(name, camera, _)| crate::props::CapturePose { name, camera, player: None, vehicles: None }).collect()
-            }
-        };
+        let poses = crate::props::read_poses(std::path::Path::new(&f))?;
         let label = args.label.as_deref().unwrap_or("props2");
-        // `EO_CAPTURE_HOLD_SKY=1`: every pose at the `--world-time` clock, held while it
-        // settles (the decks drift with the clock, and a pose's settle takes as many frames
-        // as its streaming needs, so two runs met different clouds at one pose).
-        let hold_sky = std::env::var_os("EO_CAPTURE_HOLD_SKY").is_some_and(|v| v == "1");
-        // `EO_CAPTURE_PROPS_CLOCK_STEP=s`: pose k at k s on to the world clock, the water's (its
-        // waves and the boats riding them, eo-app boats.rs; without --water-optics the sea's clock
-        // otherwise holds at 0) and the props' (the trees' sway), so a list of one pose repeated
-        // shows them move; else all stand still.
-        let props_step = std::env::var("EO_CAPTURE_PROPS_CLOCK_STEP").ok().and_then(|v| v.parse::<f64>().ok());
         let mut previous_staged = false;
-        for (k, crate::props::CapturePose { name, camera: cam, player, vehicles }) in poses.into_iter().enumerate() {
-            if hold_sky {
-                renderer.look.sky.set_clock(args.look.sky.world_time_s, 0.0);
-            }
-            if let Some(step) = props_step {
-                props.set_clock(k as f64 * step);
-                renderer.look.sky.set_clock(args.look.sky.world_time_s + k as f64 * step, 0.0);
-                if let Some(w) = renderer.water.get() {
-                    w.set_time(args.look.sky.world_time_s + k as f64 * step);
-                }
-            }
+        for crate::props::CapturePose { name, camera: cam, player, vehicles } in poses {
             let refresh_player = player.is_some() || !agents.extras.is_empty() || previous_staged;
             agents.extras.clear();
             agents.clear_test_pose();
@@ -826,56 +786,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     }
     for (id, e) in &ms.failed {
         eprintln!("  model failed: {id}: {e}");
-    }
-    // `--cc0-shots` writes the CC0 slice's matched capture set instead of the timing.
-    if cc0_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return cc0_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("cc0"));
-    }
-    // `--clutter-shots` writes the facade clutter's capture card instead of the timing.
-    if clutter_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return clutter_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("clutter"));
-    }
-    // `--sky-shots` writes the sky slice's capture set instead of the timing.
-    if sky_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return sky_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("shots"));
-    }
-    // `--structures-shots` writes the grade-separated roads' capture card instead of the timing.
-    if structures_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return structures_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("structures"));
-    }
-    // `--light-shots` writes the lighting reference cards instead of the timing.
-    if light_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return light_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("light"));
-    }
-    // `--dusk-strip` writes the drawn hour's dusk and dawn strips (with or without `--smooth-time`) instead of the timing.
-    if light_shots::strip_requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return light_shots::run_strip(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("strip"));
-    }
-    // `--so-shots` writes the sky and ocean review cards instead of the timing.
-    if so_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return so_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("so"));
-    }
-    // `--gs-shots` writes the street size's matched capture set instead of the timing.
-    if gs_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return gs_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("gs"));
-    }
-    // `--far-shots` writes the far city's fixed card set instead of the timing.
-    if far_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return far_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("far"));
-    }
-    // `--hlod-shots` writes the far layer's capture set instead of the timing.
-    if hlod_shots::requested() {
-        let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-        return hlod_shots::run(&ctx, &renderer, &world, &mut models, &mut props, &mut agents, &segs, args, &color, attach, resolve, &targets, &dir, args.label.as_deref().unwrap_or("shots"));
     }
     // `--shots FILE.json` and `--scene-cards` write their settled shots instead of the timing.
     if let Some(mode) = shots::requested() {
@@ -951,8 +861,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // camera positions along the path; with `Pace::Realtime` the
         // drive's camera follows the wall clock and frames are rendered back
         // to back, so more frames than positions are drawn (up to `total`).
-        // The waterfront review card is 30 seconds of consecutive 60 Hz camera positions.
-        let path_frames = if dive_recording.is_some() { 30 * 60 } else { args.warmup + seg.frames };
+        let path_frames = args.warmup + seg.frames;
         let (paced, realtime) = match args.perf.pace {
             crate::Pace::Realtime => (false, seg.paced),
             crate::Pace::Hz60 => (seg.paced, false),
@@ -968,7 +877,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the path's view clock is its camera time from here.
         vd.settled(&models, &props);
         let path_t0 = view_bench::clock();
-        let streams = seg.streams || args.perf.stream_all_paths;
+        let streams = seg.streams;
         let mut vd_caps = view_bench::capture_frames(seg.name);
         // a ring of `TS_RING` sets, resolved per `TS_FRAMES` frames into one target.
         let chunks = total.div_ceil(TS_FRAMES);
@@ -1046,10 +955,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut subs: Vec<wgpu::SubmissionIndex> = Vec::with_capacity(total);
         // (fixed-slot lists) the slots issued per frame and the slots the lists hold (eo-render draw_ranges).
         let mut range_slots: Vec<(f64, f64)> = Vec::with_capacity(total);
-        // per-frame breakdown, the thread's on-CPU time, the wait for
-        // the frame two back, and (EO_HITCH_ALLOC=1) the allocator's blocks.
+        // per-frame breakdown, the thread's on-CPU time, and the wait for the frame two back.
         let mut traces: Vec<FrameRecord> = Vec::with_capacity(total);
-        let alloc_trace = std::env::var("EO_HITCH_ALLOC").is_ok();
         let mut warmup = args.warmup;
         let mut cam_last = 0;
         let mut idle_ms = 0.0; // the last frame's wait for the GPU (prepay included)
@@ -1091,7 +998,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let overran = prepay.submissions > 0 && wait_ms < PREPAY_FREE_WAIT_MS;
             let charged_ms = if overran { prepay_ms } else { 0.0 };
             idle_ms = if overran { wait_ms } else { prepay_ms + wait_ms };
-            let alloc = if alloc_trace { ctx.device.generate_allocator_report().map(|a| (a.blocks.len() as u32, a.total_reserved_bytes)) } else { None };
+            let alloc: Option<(u32, u64)> = None;
             hitch::take();
             let c0 = hitch::thread_cycles();
             let t0 = Instant::now();
@@ -1121,9 +1028,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let tp = Instant::now();
             if let Some(w) = renderer.water.get() {
                 w.set_time(cam_i as f64 * FRAME_PERIOD_S); // the sea's clock follows the path's
-            }
-            if dive_recording.is_some() {
-                renderer.look.sky.set_clock(args.look.sky.world_time_s + cam_i as f64 * FRAME_PERIOD_S, 0.0);
             }
             hitch::timed(hitch::Phase::CameraUpdate, || renderer.update(&ctx.queue, &cam));
             let enc_span = hitch::span(hitch::Phase::Encode);
@@ -1166,12 +1070,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             encode_ms.push((t1 - tp).as_secs_f64() * 1e3);
             submit_ms.push((t2 - t1).as_secs_f64() * 1e3);
             cpu_ms.push((t2 - t0).as_secs_f64() * 1e3 + charged_ms); // + a prepay the wait did not absorb
-            if let Some(dir) = &dive_recording {
-                // Capture exactly the submitted frame. The still-camera path below
-                // settles the same view repeatedly, which advances temporal effects.
-                write_capture(&ctx, &color, &dir.join(format!("frame-{cam_i:04}.png")))?;
-                continue;
-            }
             // what is on screen at a lower level than its zone wants (outside the frame's timing).
             vd.frame(&world, &models, &cam, cam_i as f64 * FRAME_PERIOD_S * 1e3, pf.bytes, cam_i >= args.warmup);
             if vd_caps.first().is_some_and(|&f| cam_i >= f) {
@@ -1197,10 +1095,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             eo_render::pace::submit(&ctx.queue, [enc.finish()]); // counted
         }
         ctx.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| anyhow!("{e}"))?;
-        if let Some(dir) = &dive_recording {
-            println!("recorded {path_frames} consecutive cove frames at 60 Hz in {}", dir.display());
-            return Ok(());
-        }
         starts.push(Instant::now());
         view_bench::set_clock(path_t0 + cam_last as f64 * FRAME_PERIOD_S);
         let vd_json = vd.finish(&models, &props, args.perf.view_detail.enabled);
@@ -1656,40 +1550,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 "write_bytes_by_target": r.trace.target_bytes().into_iter().map(|(n, v)| (n.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
             }));
         }
-        // EO_HITCH_CSV=DIR writes every measured frame's breakdown (DIR/frames-<label>-<path>.csv).
-        if let Ok(dir) = std::env::var("EO_HITCH_CSV") {
-            let mut csv = String::from("frame,total_ms,cpu_ms,on_cpu_ms,gpu_ms,wait_ms,write_bytes,write_ms,prepay_ms,prepay_submissions,prepay_spiked,prepay_charged_ms");
-            for n in hitch::PHASE_NAMES {
-                csv.push_str(&format!(",{n}"));
-            }
-            for n in hitch::MARK_NAMES {
-                csv.push_str(&format!(",{n}"));
-            }
-            csv.push('\n');
-            for (k, r) in meas.iter().enumerate() {
-                csv.push_str(&format!("{},{:.4},{:.4},{:.4},{:.4},{:.4},{},{:.4}", k + args.warmup, frame_total[k], cpu_meas[k], r.on_cpu_ms, gpu_total_ms.get(k).copied().unwrap_or(f64::NAN), r.wait_ms, r.trace.write_bytes, r.trace.write_ms));
-                csv.push_str(&format!(",{:.4},{},{},{:.4}", r.prepay.1, r.prepay.0.submissions, r.prepay.0.spiked as u8, r.prepay.2));
-                for v in r.trace.ms {
-                    csv.push_str(&format!(",{v:.4}"));
-                }
-                for v in r.trace.marks {
-                    csv.push_str(&format!(",{v}"));
-                }
-                csv.push('\n');
-            }
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(std::path::Path::new(&dir).join(format!("frames-{}-{}.csv", args.label.as_deref().unwrap_or("default"), seg.name)), csv);
-        }
-        // with EO_HITCH_ALLOC=1, every measured frame that grew the GPU allocator, and its frame total.
-        if alloc_trace {
-            let grew: Vec<String> = (0..meas.len().saturating_sub(1))
-                .filter_map(|k| {
-                    let ((b0, r0), (b1, r1)) = (meas[k].alloc?, meas[k + 1].alloc?);
-                    (b1 != b0 || r1 != r0).then(|| format!("f{} {:+}blk {:+.1}MB ({:.2} ms)", k + args.warmup, b1 as i64 - b0 as i64, (r1 as f64 - r0 as f64) / 1e6, frame_total[k]))
-                })
-                .collect();
-            println!("    allocator changed in {} measured frames: {:?}", grew.len(), grew.iter().take(40).collect::<Vec<_>>());
-        }
         let off_cpu: Vec<f64> = meas.iter().zip(cpu_meas).map(|(r, c)| (c - r.prepay.2 - r.on_cpu_ms).max(0.0)).collect(); // a charged prepay is not off-CPU time
         println!(
             "    hitch: {over} frames >= {budget_ms} ms; render thread off-CPU time per frame median {:.3} / max {:.3} ms; priority {}",
@@ -2091,7 +1951,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the switch and its numbers, the arenas (outside the json! above: its recursion limit).
     out["settings"]["view_detail"] = json!({
         "on": args.perf.view_detail.enabled, "margin_deg": args.perf.view_detail.margin_deg, "predict_s": args.perf.view_detail.predict_s,
-        "hold_s": args.perf.view_detail.hold_s, "stream_all_paths": args.perf.stream_all_paths, "full_arenas": args.perf.full_arenas,
+        "hold_s": args.perf.view_detail.hold_s,
         "model_load_drop_ring_m": [crate::models::MODEL_LOAD_M, crate::models::MODEL_DROP_M, crate::models::MODEL_RING_M],
         "kit_arena": models.kit.as_ref().map(|k| [k.arena.vertex_capacity, k.arena.index_capacity, k.arena.object_capacity]),
         "kit_near_part": models.kit.as_ref().and_then(|k| k.near_pool_capacity()),
@@ -2113,6 +1973,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["street_wear"] = serde_json::json!(crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
     out["road_wear"] = serde_json::json!(crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
     out["pavement_age"] = serde_json::json!(crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
+    out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
+    out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
+    out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
+    out["car_signals"] = serde_json::json!(args.look.car_signals); // live vehicle signals & emergency strobes (`--car-signals`)
+    out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
     out["street_tapers"] = serde_json::json!(crate::street_tapers()); // the kerbs tapered at plain joints (`--street-tapers`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
@@ -2141,6 +2006,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         out["cine_camera"]["lens_flare"] = json!(bit(CAM_BIT_FLARE));
         out["cine_camera"]["camera_resolve"] = json!(bit(CAM_BIT_RESOLVE));
         out["cine_camera"]["camera_print"] = json!(bit(CAM_BIT_PRINT));
+        out["cine_camera"]["camera_hue"] = json!(bit(eo_render::cine_post::CAM_BIT_HUE));
     }
     if renderer.far_shadow.attached() {
         // the far sun shadow maps (`--far-shadows`): rings, bytes, what they drew over the run.
@@ -2181,28 +2047,16 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         budget_failures.push(format!("upload {} B in one frame over the {} B budget", ms.max_pump_bytes, args.upload_budget));
     }
     if args.capture {
-        // the promenade, a pier, the skyline across the bay, the bay from the air, Ocean Beach
-        // (EO_CAPTURE_ONLY=water: only these).
         if let Some(w) = renderer.water.get() {
             w.set_time(20.0);
             w.set_always(true);
         }
-        // the bridges, the shore edges, the open spaces (EO_CAPTURE_ONLY=landmarks: only these).
-        let only = std::env::var("EO_CAPTURE_ONLY").ok();
-        if only.as_deref().is_none_or(|v| v == "landmarks") {
-            for (name, cam, what) in landmarks_bench::capture_cameras(&world, aspect, args.far) {
-                settle_p(&ctx, &renderer, &world, &mut models, Some(&mut props), &cam, 600.0)?;
-                crate::props::sync_parked(&ctx, &renderer, &mut props, &mut agents, &cam);
-                let p = dir.join(format!("capture-landmarks-{label}-{name}.png"));
-                capture(&ctx, &renderer, &color, attach, resolve, &targets.depth, &cam, &p)?;
-                println!("wrote {} (eye {:.1} {:.2} {:.1}: {what})", p.display(), cam.eye.x, cam.eye.y, cam.eye.z);
-            }
-            if only.is_some() {
-                return Ok(());
-            }
-        }
-        if only.as_deref() == Some("water") {
-            renderer.look.sky.set_clock(args.look.sky.world_time_s, 0.0);
+        for (name, cam, what) in landmarks_bench::capture_cameras(&world, aspect, args.far) {
+            settle_p(&ctx, &renderer, &world, &mut models, Some(&mut props), &cam, 600.0)?;
+            crate::props::sync_parked(&ctx, &renderer, &mut props, &mut agents, &cam);
+            let p = dir.join(format!("capture-landmarks-{label}-{name}.png"));
+            capture(&ctx, &renderer, &color, attach, resolve, &targets.depth, &cam, &p)?;
+            println!("wrote {} (eye {:.1} {:.2} {:.1}: {what})", p.display(), cam.eye.x, cam.eye.y, cam.eye.z);
         }
         for (name, cam, what) in water_bench::capture_cameras(&world, aspect, args.far) {
             settle_p(&ctx, &renderer, &world, &mut models, Some(&mut props), &cam, 600.0)?;
@@ -2218,9 +2072,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let p = dir.join(format!("capture-water-{label}-city_overview.png"));
             capture(&ctx, &renderer, &color, attach, resolve, &targets.depth, &cam, &p)?;
             println!("wrote {} (eye {:.1} {:.2} {:.1}: the city_overview path's first frame)", p.display(), cam.eye.x, cam.eye.y, cam.eye.z);
-        }
-        if std::env::var("EO_CAPTURE_ONLY").is_ok_and(|v| v == "water") {
-            return Ok(());
         }
         for seg in &segs {
             let total = args.warmup + seg.frames;
@@ -2316,8 +2167,29 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     Ok(())
 }
 
-/// Working set, peak working set, private bytes of this process (Windows; zeros elsewhere).
-fn process_memory() -> (u64, u64, u64) {
+/// Working set, peak working set, private bytes of this process (Windows; on
+/// macOS resident, peak resident and the physical footprint, which also holds
+/// the GPU's private allocations on unified memory; zeros elsewhere).
+pub(crate) fn process_memory() -> (u64, u64, u64) {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+            fn getrusage(who: i32, usage: *mut i64) -> i32;
+            fn getpid() -> i32;
+        }
+        // `struct rusage_info_v4` (sys/resource.h, 296 bytes): ri_resident_size and
+        // ri_phys_footprint are its 9th and 10th u64 (after the 16-byte uuid and 6 counters).
+        const RUSAGE_INFO_V4: i32 = 4;
+        let mut ri = [0u64; 64];
+        // `struct rusage`: two 16-byte timevals, then ru_maxrss (bytes on macOS).
+        let mut ru = [0i64; 32];
+        // SAFETY: both buffers are larger than the structs the calls fill.
+        let ok = unsafe { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, ri.as_mut_ptr()) == 0 && getrusage(0, ru.as_mut_ptr()) == 0 };
+        if ok {
+            return (ri[8], ru[4].max(0) as u64, ri[9]);
+        }
+    }
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -2360,6 +2232,11 @@ fn process_memory() -> (u64, u64, u64) {
 /// world is loaded, so every capture can say when its eye stands inside a
 /// building (a pose that drifted into a building when the plan changed).
 static CAPTURE_BUILDINGS: std::sync::OnceLock<std::sync::Arc<eo_street::StreetWorld>> = std::sync::OnceLock::new();
+
+/// The street world of this capture (the shots log its tile caches).
+pub(crate) fn capture_street_world() -> Option<&'static std::sync::Arc<eo_street::StreetWorld>> {
+    CAPTURE_BUILDINGS.get()
+}
 
 /// an eye higher than this above the ground is an aerial view; a
 /// footprint under it is a roof, not a wall in front of it.
@@ -2460,12 +2337,9 @@ pub(crate) fn capture(
     // kilometre away; the occlusion/bounce history settles with it.
     // (lighting) The probe grid (`--probe-grid`): its set at this camera is
     // captured and faded in first (nine probes of six faces take more than
-    // twenty frames). EO_CAPTURE_SETTLE_PROBE=1: the single probe's capture
-    // at this camera finishes first too (matched pairs with and without the
-    // grid). Without either, nothing more is drawn here.
-    let single = std::env::var_os("EO_CAPTURE_SETTLE_PROBE").is_some();
+    // twenty frames). Without it, nothing more is drawn here.
     for _ in 0..eo_render::probe_grid::SETTLE_FRAMES_MAX {
-        if renderer.probe_grid.settled() && !(single && renderer.probe.capturing()) {
+        if renderer.probe_grid.settled() {
             break;
         }
         draw(ctx, renderer, attach, resolve, depth, cam);
@@ -2562,5 +2436,21 @@ mod budget_tests {
         assert_eq!(budget_verdict(&[], &[]), "not run");
         assert_eq!(budget_verdict(&["street_walk"], &[]), "PASS");
         assert_eq!(budget_verdict(&["street_walk"], &["street_walk median 12.000 ms".into()]), "FAIL");
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    /// The bench's (and each shot's) process memory is read on macOS too: a
+    /// live process has pages resident and a footprint, and its peak is at
+    /// least what it holds now.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn process_memory_reads_this_process() {
+        let held = vec![1u8; 64 << 20];
+        let (resident, peak, private) = super::process_memory();
+        assert!(resident >= 64 << 20 && private >= 64 << 20, "resident {resident}, private {private}");
+        assert!(peak >= resident, "peak {peak} below resident {resident}");
+        drop(held);
     }
 }

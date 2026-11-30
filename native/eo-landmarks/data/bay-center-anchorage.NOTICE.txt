@@ -1,0 +1,42 @@
+Source: USGS 3D Elevation Program, CA_SanFrancisco_1_B23, public domain.
+Index: https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/ept.json
+Design corroboration: California Department of Public Works / American Bridge Co.,
+West Bay Crossing Center Anchorage, Sheet E8, August 1934, HAER CA-32-372.
+https://www.loc.gov/pictures/collection/hh/item/ca1352.photos.192976p/
+Roof rows: chainage from the recorded W4 center and height over the observed
+upper road, in physical metres. The two roof bands agree within 0.16 m.
+Roof width is the median lidar roof extent. The cable axis is reconstructed
+from upper tube returns and the existing cable diameter; the two sides use
+that elevation on the modeled cable planes, registering to the road.
+Rebuild: python3 native/tools/measure-bay-center-anchorage.py
+Output SHA-256: 8e0999a9bb188cf7657c570d41ca3a9d202158d2d24b62211b5255a58d60aece
+
+Source SHA-256 and path:
+bce1c1f825402afa6a35f2f3d4d9276c4e1bd5979ff17a2991a03f9b2e2d2969  ept-data/0-0-0-0.laz
+4a7e0002bdc0e6faed1ac188aac80c8e16898ee6bcc4775e2e60c54c7753c216  ept-data/1-1-1-0.laz
+5f9fe3700855c76a042ef4bd3bc14038bf58237b660e793f84644d72f4cccbb5  ept-data/10-743-719-505.laz
+4141d8c5925eef25298c36abe2d6ae4ca885d061e8ce86707d067678e0377811  ept-data/10-744-721-505.laz
+4d4cfe815bee8eb0245d0e00ec54c690cb8d6ffd6e524dadb230c8917cbecace  ept-data/10-749-727-505.laz
+339008b168890717e7ffa4de21c1d7c220f9a6369f2913b423bab963c92e4ed3  ept-data/2-2-2-1.laz
+5d87984db058480f14781a4d802faf15758a8286be6ffe8eb1442ee5603cbae6  ept-data/3-5-5-3.laz
+0108e92b3bd231d86ccd4cdff0080708ebddd6268aa4ede51ef0899918ccc271  ept-data/4-11-11-7.laz
+e0c1c3ee62d421bca78f3416ff43eb48c15619a0373a62a02647bc477b420dd0  ept-data/5-23-22-15.laz
+4dc4e961de9445cc2f39270c3d2a35e0b9e18985c577c718aeff36c5ea68ea17  ept-data/6-46-44-31.laz
+3ad6eea8e84f7a68d1dcee0d434d11e07d69e53f50e8fd92ccec4452e416b3e2  ept-data/6-46-45-31.laz
+e50ffea55aba7192925f8249a8bd047e24a2833f1a1a346c1916ba78658606c9  ept-data/7-92-89-63.laz
+6bebf00f77c5f1db0acf9990af558b4a66ff2016089b35979c6c134381d28ffa  ept-data/7-93-90-63.laz
+b999e8ab22d067be91926ad4dc6fc9e8fbac9f8f6e8877a5a2a5cd0206280d1f  ept-data/8-185-179-126.laz
+223db0c1b493587a4897b6dc4cbfd4202673de951ddac15186669987c46c706e  ept-data/8-186-180-126.laz
+007840cd0fef1c4d13915b695641cf0ce26b117ff4d69e351e5fb49d9339cf77  ept-data/8-186-181-126.laz
+058ca0b6df515a7f14f9234866c881325219c65dcf37df70395adc4752e48742  ept-data/8-187-181-126.laz
+5cb9d48135de8efbbcbb59e4937f54816b056d402c191ee8f112115b6c122eba  ept-data/9-371-359-252.laz
+5274ac92599bf5dde5cd7865a2ba74ab99fdeebdf693a4f00e94f207d0f8bdad  ept-data/9-372-360-252.laz
+8ff3ac3452cd9b86b1e65802acd32c6b2aad8a64884112d3b6a4db164b2cd017  ept-data/9-372-361-252.laz
+33cb1edd049b36dd27e130f9d3f2f9e9f1030e220d9a713a6143fa62e1bb4a81  ept-data/9-373-361-252.laz
+e1561e69404f633c84285525855465d3f8580e077734b4da2f487083a0f2a660  ept-data/9-373-362-252.laz
+006aee82ab6acecee3e91e8dfb37aff95403032b929b055248c1ec3c14d92834  ept-data/9-374-362-252.laz
+f8c42a0eb76c159e5465a74a3a9ba91ef38dadaee47628c0819e96775f791ebe  ept-data/9-374-363-252.laz
+205862c82516034a2d469e68d3e7cf6eb700a68926a55e743fc940f58294d9f9  ept-hierarchy/0-0-0-0.json
+be76bcdcb40a1f6ab70d9e7c4deac4f91476eb6e4e9c3eda1829dbc785e77374  ept-hierarchy/6-46-44-31.json
+44d0662c498e3e4f30147e56dda4c16b8a9eff37b3f89f2f7bb5e0fbfbe74118  ept-hierarchy/6-46-45-31.json
+85c7c5879cef7ef65155776c41c583acd1c6d3bb450041732dbf00877c6a5c29  ept.json

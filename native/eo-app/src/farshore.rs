@@ -14,7 +14,7 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 static CACHE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 pub fn enabled() -> bool {
-    !std::env::args().any(|a| a == "--no-farshore") && std::env::var("EO_FARSHORE").map_or(true, |v| v.trim() != "0")
+    !std::env::args().any(|a| a == "--no-farshore")
 }
 
 /// Start reading (or cooking) the far terrain.

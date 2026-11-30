@@ -266,9 +266,6 @@ impl Session {
                     let mine = check_of(next, &self.player, &self.cw);
                     let off = (0..3).any(|k| (mine.pos_mm[k] - c.pos_mm[k]).abs() > 2) || mine.driving != c.driving;
                     if off {
-                        if std::env::var_os("EO_NET_DEBUG").is_some() {
-                            eprintln!("server: player {} mismatch at seq {next}: server {:?} client {:?} (applied {} corr {})", self.player_id, mine.pos_mm, c.pos_mm, self.client_applied, self.corr_id);
-                        }
                         self.stats.mismatches += 1;
                         self.queue_state_correction();
                     }

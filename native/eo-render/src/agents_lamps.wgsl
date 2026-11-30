@@ -87,3 +87,116 @@ fn lt_car_toward_eye(l: SkyLight, to_eye: vec3<f32>) -> f32 {
     }
     return 1.0;
 }
+
+/// (`--car-signals`, compiled out when `LT_CAR_SIGNALS` is false) Dynamic ground-spill
+/// lights for emergency roof lightbars (police red/blue, ambulance red/white, tow amber,
+/// fire red/amber), flashing turn/hazard indicators, and reverse backup lamps.
+fn lt_signal_lights(a: LtAgent, m: LtModel, parked: bool) {
+    if (!LT_CAR_SIGNALS) {
+        return;
+    }
+    let scale_cd = lt.scale.y / LT_LOW_BEAM_PEAK_CD;
+    if (scale_cd <= 0.0) {
+        return;
+    }
+    let stagger = fract(f32(a.color & 0xffffu) * 0.000173 + f32(a.model) * 0.137 + f32((a.color >> 16u) & 255u) * 0.00391);
+    let t = skyu.wet.w;
+
+    // 1. Emergency roof lightbar strobe ground & facade spill (active even when parked).
+    if ((a.flags & LT_FLAG_EMERGENCY_STROBE) != 0u) {
+        var pl = 0.0;
+        var pr = 0.0;
+        if (t <= 0.01) {
+            let right_on = (a.flags & LT_FLAG_STROBE_PHASE) != 0u;
+            pl = select(1.0, 0.0, right_on);
+            pr = select(0.0, 1.0, right_on);
+        } else {
+            let p = fract(t * 2.5 + stagger);
+            let l1 = smoothstep(0.01, 0.04, p) * (1.0 - smoothstep(0.12, 0.16, p));
+            let l2 = smoothstep(0.19, 0.22, p) * (1.0 - smoothstep(0.30, 0.34, p));
+            let r1 = smoothstep(0.51, 0.54, p) * (1.0 - smoothstep(0.62, 0.66, p));
+            let r2 = smoothstep(0.69, 0.72, p) * (1.0 - smoothstep(0.80, 0.84, p));
+            pl = max(l1, l2);
+            pr = max(r1, r2);
+        }
+        let peak = max(pl, pr);
+        if (peak > 0.05) {
+            let skind = (a.flags >> LT_FLAG_STROBE_KIND_SHIFT) & 3u;
+            let use_left = pl >= pr;
+            var col = LT_STROBE_AMBER;
+            if (skind == 0u) {
+                col = select(LT_STROBE_BLUE, LT_STROBE_RED, use_left);
+            } else if (skind == 1u) {
+                col = select(LT_STROBE_WHITE, LT_STROBE_RED, use_left);
+            } else if (skind == 3u) {
+                col = select(LT_STROBE_AMBER, LT_STROBE_RED, use_left);
+            }
+            var l: SkyLight;
+            let roof_h = m.center.y + max(m.radius * 0.42, 0.65);
+            l.pos = a.pos + lt_rotate(a.rot, vec3<f32>(select(-0.28, 0.28, use_left), roof_h, m.center.z) * a.scale);
+            l.intensity = scale_cd * 1850.0 * peak;
+            l.color = col;
+            l.range = 15.0;
+            l.dir = vec3<f32>(0.0, -1.0, 0.0);
+            l.cos_outer = -1.0;
+            l.cos_inner = 1.0;
+            l.kind = 2u;
+            l.size = 0.04;
+            l.pad = 0.0;
+            if (lt_visible(l.pos, l.range)) {
+                lt_push(l);
+            }
+        }
+    }
+
+    // 2. Flashing amber turn-signal / dual-hazard ground spill.
+    let turn_l = (a.flags & LT_FLAG_TURN_LEFT) != 0u;
+    let turn_r = (a.flags & LT_FLAG_TURN_RIGHT) != 0u;
+    let hazards = turn_l && turn_r;
+    if (hazards || (!parked && (turn_l || turn_r))) {
+        var blink = 0.0;
+        if (t <= 0.01) {
+            blink = select(0.0, 1.0, (a.flags & LT_AGENT_BLINK_ON) != 0u);
+        } else {
+            let p = fract(t * 1.4 + stagger);
+            blink = smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.46, 0.54, p));
+        }
+        if (blink > 0.1) {
+            let rp = lt_rear_lamp_at(m);
+            let side = select(select(-rp.x, rp.x, turn_l), 0.0, hazards);
+            var l: SkyLight;
+            l.pos = a.pos + lt_rotate(a.rot, vec3<f32>(side, rp.y, rp.z - 0.06) * a.scale);
+            l.intensity = scale_cd * select(160.0, 240.0, hazards) * blink;
+            l.color = LT_STROBE_AMBER;
+            l.range = select(5.2, 6.5, hazards);
+            l.dir = vec3<f32>(0.0, -1.0, 0.0);
+            l.cos_outer = -1.0;
+            l.cos_inner = 1.0;
+            l.kind = 2u;
+            l.size = 0.015;
+            l.pad = 0.0;
+            if (lt_visible(l.pos, l.range)) {
+                lt_push(l);
+            }
+        }
+    }
+
+    // 3. White reverse backup lamp ground spill behind the tail.
+    if (!parked && (a.flags & LT_FLAG_REVERSE) != 0u) {
+        let rp = lt_rear_lamp_at(m);
+        var l: SkyLight;
+        l.pos = a.pos + lt_rotate(a.rot, vec3<f32>(0.0, rp.y, rp.z - 0.12) * a.scale);
+        l.intensity = scale_cd * 340.0;
+        l.color = LT_STROBE_WHITE;
+        l.range = 7.0;
+        l.dir = normalize(lt_rotate(a.rot, vec3<f32>(0.0, -0.18, -1.0)));
+        l.cos_outer = -1.0;
+        l.cos_inner = 1.0;
+        l.kind = 2u;
+        l.size = 0.015;
+        l.pad = 0.0;
+        if (lt_visible(l.pos, l.range)) {
+            lt_push(l);
+        }
+    }
+}

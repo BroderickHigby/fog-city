@@ -36,6 +36,8 @@ mod driveway;
 mod roadbed;
 mod continuous;
 pub mod seams;
+pub mod tile_cache;
+pub mod streetscape_adapter;
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;
@@ -63,6 +65,23 @@ pub const TERRAIN_CAP_MARGIN_M: f64 = 8.0;
 
 /// Street tiles share the kit's 128 m grid.
 pub const STREET_TILE_M: f64 = 128.0;
+
+/// The tile caches' budgets (bytes; `tile_cache`): past one, the tiles read
+/// longest ago are forgotten and rebuilt when next asked for; a tile nobody
+/// read for `tile_cache::IDLE_S` is forgotten too.
+/// Measured over the city (sampled tiles, 2026-11-28): a near mesh ~320 KB
+/// (3 ms to build), a walking surface ~290 KB (it reads the 3 x 3 meshes
+/// round it), paving ~260 KB, a drawn mesh with its ground ~490 KB (~40 ms
+/// with its overlay), an overlay ~180 KB. The load's sweeps need about what
+/// the old entry caps held (2048 meshes, 1024 surfaces, 512 paving, 2048
+/// overlays; a quarter of them thrashed the structures' joins); the drawn
+/// meshes, read round the camera (the street's near packs within 250 m,
+/// collision), about 500.
+const MESH_CACHE_BYTES: usize = 640 << 20;
+const SURFACE_CACHE_BYTES: usize = 288 << 20;
+const PAVING_CACHE_BYTES: usize = 128 << 20;
+const DRAWN_CACHE_BYTES: usize = 256 << 20;
+const OVERLAY_CACHE_BYTES: usize = 352 << 20;
 
 pub fn tile_key(x: f64, z: f64) -> (i32, i32) {
     ((x / STREET_TILE_M).floor() as i32, (z / STREET_TILE_M).floor() as i32)
@@ -335,6 +354,13 @@ pub struct SurfaceTile {
     grid: Vec<Vec<u32>>,
 }
 
+impl tile_cache::HeapBytes for SurfaceTile {
+    fn heap_bytes(&self) -> usize {
+        use tile_cache::vec_bytes;
+        std::mem::size_of::<Self>() + vec_bytes(&self.tris) + vec_bytes(&self.layers) + vec_bytes(&self.grid) + self.grid.iter().map(vec_bytes).sum::<usize>()
+    }
+}
+
 impl SurfaceTile {
     fn build(meshes: &[&TileMesh], key: (i32, i32)) -> Self {
         let cell = 4.0;
@@ -462,8 +488,8 @@ pub struct StreetWorld {
     pub ramp_running_slope_max: f64,
     pub bank_step_m: f64,
     pub bank_reach_m: f64,
-    surface_cache: Mutex<HashMap<(i32, i32), Arc<SurfaceTile>>>,
-    mesh_cache: Mutex<HashMap<(i32, i32), Arc<TileMesh>>>,
+    surface_cache: tile_cache::TileCache<Arc<SurfaceTile>>,
+    mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
     road_openings: Arc<road_openings::RoadOpenings>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
@@ -471,15 +497,15 @@ pub struct StreetWorld {
     apron: mesh::Apron,
     surveyed_junction: Option<mesh::surveyed_junction::Surface>,
     roadbed_caps: HashMap<(i32,i32),f32>,
-    paving_cache: Mutex<HashMap<(i32,i32),Arc<paving::PavingTile>>>,
+    paving_cache: tile_cache::TileCache<Arc<paving::PavingTile>>,
     paving_owners: HashMap<(i32,i32),Vec<(i32,i32)>>,
     /// `drawn_mesh`: the paving and its street ground.
-    drawn_cache: Mutex<HashMap<(i32, i32), Arc<TileMesh>>>,
+    drawn_cache: tile_cache::TileCache<Arc<TileMesh>>,
     /// (`seams`) each run's [start, end] joint: the run it meets end to end
     /// there with no junction, and whether at that run's start.
     pub(crate) joints: Vec<[Option<(usize, bool)>; 2]>,
     /// `ground::overlay_grid`: each street tile's street ground on its lattice.
-    overlay_cache: Mutex<HashMap<(i32, i32), Option<Arc<ground::OverlayGrid>>>>,
+    overlay_cache: tile_cache::TileCache<Option<Arc<ground::OverlayGrid>>>,
     pub build_ms: f64,
     /// Only with `StreetOptions::structures`: whether each structure end's
     /// rise and cut (`joins::StructureEnd::rise`, `cut`) are drawn: the ramp
@@ -516,6 +542,9 @@ pub struct StreetWorld {
     /// (`--midblock-crossings`, `StreetOptions::midblock`) each run's crossings
     /// between junctions, by arc length.
     pub midblock: Vec<Vec<MidCrossing>>,
+    /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
+    /// solved world cache (empty when `--streetscape` is off).
+    pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -549,15 +578,34 @@ fn seg_index(e: &plan::Entry, a: [f64; 2]) -> usize {
 
 impl StreetWorld {
     pub fn traffic_plan(&self) -> eo_data::sim_source::TrafficPlan {
-        use eo_data::sim_source::{TrafficJunction, TrafficPlan};
+        use eo_data::sim_source::{TrafficJunction, TrafficLimitLine, TrafficPlan};
         let sections = plan::traffic_sections_with_lines(&self.city, &self.plan, &self.o, &self.lines, |ei, start, end| {
             self.traffic_surface(ei, start, end)
         });
+        let mut limit_lines = Vec::new();
         let junctions = self.plan.nodes.iter().filter_map(|node| {
+            let mut covered_ways = Vec::new();
             let mut ways: Vec<_> = node.approaches.iter().filter_map(|approach| {
                 let entry = &self.plan.entries[approach.entry];
                 let piece = if approach.at_start { entry.pieces.first()? } else { entry.pieces.last()? };
-                self.city.segments[*piece].street_id.as_deref()?.strip_prefix("sf-street-").map(str::to_owned)
+                let way = self.city.segments[*piece].street_id.as_deref()?.strip_prefix("sf-street-")?;
+                if let Some(edges) = self.traffic_limit_line_edges(node, approach) {
+                    limit_lines.push(TrafficLimitLine { way: way.into(), junction: node.position, edges });
+                }
+                if entry.structure_leg.is_none() && entry.pieces.len() > 1 {
+                    covered_ways.extend(entry.source_pieces(&self.city).filter_map(|(source, start, end)| {
+                        let covered = if approach.at_start {
+                            entry.cum[start] < entry.s0()
+                        } else {
+                            entry.cum[end] > entry.s1()
+                        };
+                        if !covered || source.separated {
+                            return None;
+                        }
+                        source.street_id.as_deref()?.strip_prefix("sf-street-").map(str::to_owned)
+                    }));
+                }
+                Some(way.to_owned())
             }).collect();
             ways.sort_unstable();
             ways.dedup();
@@ -565,7 +613,13 @@ impl StreetWorld {
                 return None;
             }
             let (center, rim, triangles) = self.traffic_junction_pad(node);
-            (rim.len() >= 3).then_some(TrafficJunction { ways, center, rim, triangles })
+            if rim.len() < 3 {
+                return None;
+            }
+            covered_ways.retain(|way| ways.binary_search(way).is_err());
+            covered_ways.sort_unstable();
+            covered_ways.dedup();
+            Some(TrafficJunction { ways, covered_ways, center, rim, triangles })
         }).collect();
         let surveyed_routes = self.o.surveyed_junction.as_ref().and_then(|s| s.traffic_routes.clone()).and_then(|mut routes| {
             for line in routes.approaches.iter_mut().map(|a| &mut a.line).chain(routes.circulation.iter_mut()) {
@@ -580,10 +634,10 @@ impl StreetWorld {
             }
             Some(routes)
         });
-        TrafficPlan { sections, junctions, surveyed_routes }
+        TrafficPlan { sections, junctions, limit_lines, surveyed_routes, through_bends: vec![], pavement_patches: vec![] }
     }
 
-    fn traffic_surface(&self, ei: usize, start: f64, end: f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>) {
+    fn traffic_surface(&self, ei: usize, start: f64, end: f64) -> (Vec<[f64; 3]>, Vec<[usize; 2]>, Option<eo_data::sim_source::TrafficRibbon>) {
         let entry = &self.plan.entries[ei];
         let geom = &self.geoms[ei];
         let stations = &geom.stations;
@@ -615,7 +669,7 @@ impl StreetWorld {
                 spans.push([i, i + 1]);
             }
         }
-        (samples.into_iter().map(|(_, point)| point).collect(), spans)
+        (samples.into_iter().map(|(_, point)| point).collect(), spans, self.traffic_ribbon(ei, start, end))
     }
 
     pub fn build(o: StreetOptions, city: StreetCity, terrain: Terrain, buildings: BuildingIndex) -> Self {
@@ -630,9 +684,6 @@ impl StreetWorld {
             mesh::Apron::fit_curb(&mut plan, &city);
         }
         let t0 = std::time::Instant::now();
-        if std::env::var("EO_STREET_TRACE").is_ok() {
-            eprintln!("  street plan done: {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
-        }
         // (a structure leg, `plan::Entry::structure_leg`, is not drawn: no
         // paint, no carriageway for the corridor queries, no stations.)
         let lines = paint::plan_markings(&city, &plan, &o);
@@ -695,8 +746,8 @@ impl StreetWorld {
             ramp_running_slope_max,
             bank_step_m,
             bank_reach_m,
-            surface_cache: Mutex::new(HashMap::new()),
-            mesh_cache: Mutex::new(HashMap::new()),
+            surface_cache: tile_cache::TileCache::new(SURFACE_CACHE_BYTES),
+            mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
             road_openings: Arc::default(),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
@@ -704,10 +755,10 @@ impl StreetWorld {
             apron: Default::default(),
             surveyed_junction: None,
             roadbed_caps: Default::default(),
-            paving_cache: Default::default(),
+            paving_cache: tile_cache::TileCache::new(PAVING_CACHE_BYTES),
             paving_owners: Default::default(),
-            drawn_cache: Mutex::new(HashMap::new()),
-            overlay_cache: Mutex::new(HashMap::new()),
+            drawn_cache: tile_cache::TileCache::new(DRAWN_CACHE_BYTES),
+            overlay_cache: tile_cache::TileCache::new(OVERLAY_CACHE_BYTES),
             build_ms: 0.0,
             rises_ok: vec![],
             shore_press: std::sync::OnceLock::new(), // sea
@@ -720,6 +771,7 @@ impl StreetWorld {
             bikeways: vec![],
             bike_dims: None,
             midblock: vec![],
+            streetscape_cache: Mutex::new(HashMap::new()),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -766,9 +818,9 @@ impl StreetWorld {
             let surface = mesh::surveyed_junction::Surface::build(&w, survey);
             w.tiles.entry(surface.owner).or_default();
             w.surveyed_junction = Some(surface);
-            w.mesh_cache.get_mut().unwrap().clear();
-            w.surface_cache.get_mut().unwrap().clear();
-            w.paving_cache.get_mut().unwrap().clear();
+            w.mesh_cache.clear();
+            w.surface_cache.clear();
+            w.paving_cache.clear();
         }
         if w.o.pavement_repairs || w.surveyed_junction.is_some() {
             w.roadbed_caps = roadbed::fit(&w);
@@ -806,15 +858,15 @@ impl StreetWorld {
             self.fit_driveways();
             self.pavement_overlap = pavement_overlap::PavementOverlap::build(self);
             self.apron = mesh::Apron::fit(self);
-            self.paving_cache.get_mut().unwrap().clear();
+            self.paving_cache.clear();
         }
         if self.o.pavement_repairs || self.surveyed_junction.is_some() {
             self.roadbed_caps = roadbed::fit(self);
         }
-        self.surface_cache.get_mut().unwrap().clear();
-        self.mesh_cache.get_mut().unwrap().clear();
-        self.drawn_cache.get_mut().unwrap().clear();
-        self.overlay_cache.get_mut().unwrap().clear();
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
@@ -1117,11 +1169,11 @@ impl StreetWorld {
     /// Tiles cooked before it are dropped so every tile reads the same ground.
     pub fn set_shore_press(&self, press: ShorePress) {
         if self.shore_press.set(press).is_ok() {
-            self.paving_cache.lock().unwrap().clear();
-            self.surface_cache.lock().unwrap().clear();
-            self.mesh_cache.lock().unwrap().clear();
-            self.drawn_cache.lock().unwrap().clear();
-            self.overlay_cache.lock().unwrap().clear();
+            self.paving_cache.clear();
+            self.surface_cache.clear();
+            self.mesh_cache.clear();
+            self.drawn_cache.clear();
+            self.overlay_cache.clear();
         }
     }
 
@@ -1630,11 +1682,11 @@ impl StreetWorld {
     /// Install the final tunnel approach geometry after the joined road profiles settle.
     pub fn set_road_openings(&mut self, openings: Arc<road_openings::RoadOpenings>) {
         self.road_openings = openings;
-        self.paving_cache.get_mut().unwrap().clear();
-        self.surface_cache.get_mut().unwrap().clear();
-        self.mesh_cache.get_mut().unwrap().clear();
-        self.drawn_cache.get_mut().unwrap().clear();
-        self.overlay_cache.get_mut().unwrap().clear();
+        self.paving_cache.clear();
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
     }
 
     /// The near (full) street surface of one tile.
@@ -1644,6 +1696,9 @@ impl StreetWorld {
             self.finish_paving(key, &mut m);
         } else {
             m.edge_paving = Vec::new();
+        }
+        if self.o.streetscape {
+            self.apply_streetscape_tile_pass(key, &mut m);
         }
         m
     }
@@ -1786,33 +1841,43 @@ impl StreetWorld {
         out
     }
 
-    /// The near mesh of a tile, shared (built once, kept while the cache is small).
+    /// What the tile caches hold now and how their reads went: the near
+    /// meshes, the walking surfaces, the paving, the drawn meshes and the
+    /// ground overlays.
+    pub fn tile_caches_held(&self) -> [(&'static str, tile_cache::Held); 5] {
+        [
+            ("mesh", self.mesh_cache.held()),
+            ("surface", self.surface_cache.held()),
+            ("paving", self.paving_cache.held()),
+            ("drawn", self.drawn_cache.held()),
+            ("overlay", self.overlay_cache.held()),
+        ]
+    }
+
+    /// `tile_caches_held` as one log line.
+    pub fn tile_caches_line(&self) -> String {
+        self.tile_caches_held()
+            .iter()
+            .map(|(name, h)| format!("{name} {} tiles {:.0} MB ({} read, {} built)", h.tiles, h.bytes as f64 / (1 << 20) as f64, h.hits, h.misses))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The near mesh of a tile, shared (built once, kept while it is read; `MESH_CACHE_BYTES`).
     pub fn cached_mesh(&self, key: (i32, i32)) -> Arc<TileMesh> {
-        if let Some(m) = self.mesh_cache.lock().unwrap().get(&key) {
-            return m.clone();
+        if let Some(m) = self.mesh_cache.get(key) {
+            return m;
         }
-        let m = Arc::new(self.tile_mesh(key));
-        let mut c = self.mesh_cache.lock().unwrap();
-        if c.len() > 2048 {
-            c.clear();
-        }
-        c.insert(key, m.clone());
-        m
+        self.mesh_cache.insert(key, Arc::new(self.tile_mesh(key)))
     }
 
     fn surface_tile(&self, key: (i32, i32)) -> Arc<SurfaceTile> {
-        if let Some(s) = self.surface_cache.lock().unwrap().get(&key) {
-            return s.clone();
+        if let Some(s) = self.surface_cache.get(key) {
+            return s;
         }
         let meshes: Vec<Arc<TileMesh>> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| self.cached_mesh(k)).collect();
         let refs: Vec<&TileMesh> = meshes.iter().map(|m| m.as_ref()).collect();
-        let s = Arc::new(SurfaceTile::build(&refs, key));
-        let mut c = self.surface_cache.lock().unwrap();
-        if c.len() > 1024 {
-            c.clear();
-        }
-        c.insert(key, s.clone());
-        s
+        self.surface_cache.insert(key, Arc::new(SurfaceTile::build(&refs, key)))
     }
 
     /// The street paving drawn at (x, z): the highest walkable street triangle, or None.

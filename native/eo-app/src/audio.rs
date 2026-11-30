@@ -650,10 +650,6 @@ fn scene_path(city: &eo_data::City, street: &eo_street::StreetWorld, s: &Scene, 
             }
             // 2 m in from the building side: clear of the tree wells and poles along the kerb.
             let off = span.map(|(a, b)| (b - 2.0).max(0.5 * (a + b))).unwrap_or(12.0);
-            if std::env::var("EO_AUDIO_RENDER_TRACE").is_ok() && i % 8 == 0 {
-                let probe: String = (0..22).map(|k| match street.paved_layer_at(path[i][0] + r[0] * k as f64 * 2.0, path[i][1] + r[1] * k as f64 * 2.0) { Some(Layer::Sidewalk) => 'S', Some(Layer::Carriageway) => 'c', Some(Layer::CurbTop) => 'k', Some(Layer::Ramp) => 'r', Some(Layer::Verge) => 'v', Some(_) => '?', None => '.' }).collect();
-                eprintln!("  offset {i}: {probe} -> {off:.1} m (span {span:?})");
-            }
             out.push((off, r));
         }
         // Hold the offset steady (the median of its neighbours) so the walk does not zig-zag.
@@ -665,14 +661,6 @@ fn scene_path(city: &eo_data::City, street: &eo_street::StreetWorld, s: &Scene, 
             })
             .collect();
         path = (0..n).map(|i| [path[i][0] + out[i].1[0] * offs[i], path[i][1] + out[i].1[1] * offs[i]]).collect();
-        if std::env::var("EO_AUDIO_RENDER_TRACE").is_ok() {
-            for (i, p) in path.iter().enumerate().take(12) {
-                // Sample the leg to the next point.
-                let q = path[(i + 1).min(n - 1)];
-                let leg: String = (0..10).map(|k| { let t = k as f64 / 10.0; let (x, z) = (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t); if street.buildings.contains(x, z) { 'B' } else { match street.paved_layer_at(x, z) { Some(Layer::Sidewalk) => 'S', Some(Layer::Carriageway) => 'c', Some(Layer::CurbTop) => 'k', Some(Layer::Ramp) => 'r', Some(_) => '?', None => '.' } } }).collect();
-                eprintln!("  wp {i} ({:.1}, {:.1}) off {:.1}: {leg}", p[0], p[1], offs[i]);
-            }
-        }
     }
     Ok(path)
 }
@@ -762,11 +750,7 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
         let mut last_stream = [start.x, start.z];
         let (mut cost, mut cpu, mut cmds, mut mixed_max, mut steps0) = (vec![], vec![], vec![], 0u32, 0u64);
         let t_run = Instant::now();
-        let trace = std::env::var("EO_AUDIO_RENDER_TRACE").is_ok();
         let (mut stuck_s, mut nudges) = (0.0f64, 0u32);
-        if trace {
-            eprintln!("  path: {} points, {:?} .. {:?}", path.len(), path.first(), path.last());
-        }
         for i in 0..frames_total {
             let input = if s.drive { drive.input(&player, &cw) } else { walk.input(&mut player, &cw) };
             player.advance(&mut cw, &input, dt);
@@ -785,9 +769,6 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
                     let to = f + (tgt - f).normalize_or_zero() * 1.5;
                     player.character.teleport_feet(glam::DVec3::new(to.x, cw.surface_y(to.x, to.z), to.z));
                 }
-            }
-            if trace && i % 120 == 0 {
-                eprintln!("  t {:.1} s: at ({:.1}, {:.1}, {:.1}) speed {:.2} m/s, input {:?}", i as f64 * dt, pos.x, pos.y, pos.z, player.ground_speed, (input.move_x, input.move_y, input.throttle));
             }
             let view = player.camera(&cw, dt, 16.0 / 9.0);
             world.set_focus(0, eo_sim::region::Focus { x: pos.x, z: pos.z, yaw: player.yaw });
@@ -816,12 +797,6 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
                 volume: 1.0,
             };
             let n = director.frame(&mut engine, &ci);
-            if let Ok(solo) = std::env::var("EO_AUDIO_SOLO") {
-                // Measuring one bus's share of the mix: the others muted.
-                for (k, b) in [eo_audio::Bus::Ambience, eo_audio::Bus::Traffic, eo_audio::Bus::Footsteps, eo_audio::Bus::Effects, eo_audio::Bus::Ui].into_iter().enumerate() {
-                    engine.send(eo_audio::Cmd::Bus { bus: b, gain: if eo_audio::mixer::BUS_NAMES[k] == solo { 1.0 } else { 0.0 } });
-                }
-            }
             cost.push(t0.elapsed().as_secs_f64() * 1e3);
             cpu.push(eo_render::hitch::on_cpu_ms(c0, eo_render::hitch::thread_cycles()));
             cmds.push(n as f64);

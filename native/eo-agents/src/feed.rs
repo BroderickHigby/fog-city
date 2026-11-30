@@ -14,8 +14,8 @@
 
 use crate::catalog::AgentsJs;
 use crate::library::Library;
-use crate::{AGENT_BLINK_ON, CLIP_IDLE, CLIP_PHONE, CLIP_TALK, GpuAgent, hex_packed};
-use eo_sim::output::{FLAG_CROSSING, FLAG_LEVEL_MASK, FLAG_PARTY, FLAG_PARTY_SLOT_MASK, FLAG_PARTY_SLOT_SHIFT, FLAG_SURFACE_Y, FLAG_TURN_LEFT, FLAG_TURN_RIGHT, KIND_WALKER_BASE, level_of_flags};
+use crate::{AGENT_BLINK_ON, AGENT_STROBE_KIND_SHIFT, AGENT_STROBE_PHASE, CLIP_IDLE, CLIP_PHONE, CLIP_TALK, GpuAgent, hex_packed};
+use eo_sim::output::{FLAG_CROSSING, FLAG_EMERGENCY_STROBE, FLAG_LEVEL_MASK, FLAG_PARTY, FLAG_PARTY_SLOT_MASK, FLAG_PARTY_SLOT_SHIFT, FLAG_SURFACE_Y, FLAG_TURN_LEFT, FLAG_TURN_RIGHT, KIND_AMBULANCE, KIND_POLICE, KIND_TOW_TRUCK, KIND_WALKER_BASE, level_of_flags};
 use eo_sim::world::Frame;
 use glam::Quat;
 use std::collections::HashMap;
@@ -736,8 +736,56 @@ fn vacant_exit(point: [f64; 2], tangent: [f64; 2], [lo, hi]: [f64; 2],
 
 /// Turn signals blink at 1.5 Hz (CA Vehicle Code 24952: 60-120 flashes a minute).
 pub const BLINK_HZ: f64 = 1.5;
+/// Emergency lightbar strobe alternation cadence (~5 Hz, CPU clock).
+pub const STROBE_HZ: f64 = 5.0;
 /// Steer is limited to the catalogue's arcade lock.
 pub const MAX_STEER_RAD: f32 = 0.6;
+
+/// Pack `eo_sim::output::AgentInstance::flags` into `GpuAgent::flags`:
+/// strips structure level (`FLAG_LEVEL_MASK`) and `FLAG_SURFACE_Y`, preserves all live
+/// vehicle lamp bits (`FLAG_BRAKING`, `FLAG_STOPPED`, `FLAG_TURN_LEFT/RIGHT`/`FLAG_HAZARDS`,
+/// `FLAG_REVERSE`, `FLAG_HEADLAMPS`, `FLAG_EMERGENCY_STROBE`, `FLAG_PARKED`, `FLAG_HORN`),
+/// and writes `AGENT_BLINK_ON`, `AGENT_STROBE_PHASE`, `AGENT_STROBE_KIND`, `AGENT_CORRIDOR`,
+/// and `bore_flags` into their disjoint bit ranges.
+pub fn pack_vehicle_gpu_flags(
+    inst_flags: u16,
+    kind: u16,
+    blink_on: bool,
+    strobe_phase: bool,
+    bore: Option<f64>,
+    corridor: bool,
+    incident_fx: u8,
+) -> u32 {
+    let mut flags = (inst_flags & !(FLAG_LEVEL_MASK | FLAG_SURFACE_Y)) as u32;
+    if blink_on && inst_flags & (FLAG_TURN_LEFT | FLAG_TURN_RIGHT) != 0 {
+        flags |= AGENT_BLINK_ON;
+    }
+    if incident_fx & eo_sim::output::INCIDENT_FX_SMOKE != 0 {
+        flags |= crate::AGENT_INCIDENT_SMOKE;
+    }
+    if incident_fx & eo_sim::output::INCIDENT_FX_DEBRIS != 0 {
+        flags |= crate::AGENT_INCIDENT_DEBRIS;
+    }
+    if inst_flags & FLAG_EMERGENCY_STROBE != 0 {
+        if strobe_phase {
+            flags |= AGENT_STROBE_PHASE;
+        }
+        let strobe_kind: u32 = match kind {
+            KIND_POLICE => 0,
+            KIND_AMBULANCE => 1,
+            KIND_TOW_TRUCK => 2,
+            _ => 3,
+        };
+        flags |= strobe_kind << AGENT_STROBE_KIND_SHIFT;
+    }
+    if corridor {
+        flags |= crate::AGENT_CORRIDOR;
+    }
+    if let Some(depth) = bore {
+        flags |= crate::bore_flags(depth);
+    }
+    flags
+}
 
 #[derive(Clone, Copy)]
 struct Car {
@@ -1007,10 +1055,8 @@ impl Feeder {
                 }
                 let rot = Quat::from_rotation_y(a.heading) * Quat::from_rotation_x(-a.pitch);
                 let spin = (a.anim as f64 / car.wheel_radius).rem_euclid(std::f64::consts::TAU) as f32;
-                let mut flags = a.flags as u32 | crate::AGENT_CORRIDOR;
-                if blink && a.flags & (FLAG_TURN_LEFT | FLAG_TURN_RIGHT) != 0 {
-                    flags |= AGENT_BLINK_ON;
-                }
+                let strobe = fract(frame.time * STROBE_HZ) < 0.5;
+                let flags = pack_vehicle_gpu_flags(a.flags, a.kind, blink, strobe, None, true, 0);
                 let (pos, rot, speed) = self.physical.get(&((1 << 63) | u64::from(a.id))).copied().unwrap_or(([x,y,z], rot.to_array(), a.speed));
                 if self.separate {
                     let (s, c) = f64::from(a.heading).sin_cos();
@@ -1074,6 +1120,7 @@ impl Feeder {
         let t0 = Instant::now();
         let lib = self.lib.clone();
         let blink = fract(frame.time * BLINK_HZ) < 0.5;
+        let strobe = fract(frame.time * STROBE_HZ) < 0.5;
         if self.carriageways.is_none() {
             if let Ground::Street(w) = &self.ground {
                 self.carriageways = Some(Carriageways::build(w));
@@ -1085,7 +1132,7 @@ impl Feeder {
         let mut crowd = CrowdFrame::default();
         for (ri, r) in frame.regions.iter().enumerate() {
             let [ox, oz] = r.origin;
-            for a in &r.vehicles {
+            for (vi, a) in r.vehicles.iter().enumerate() {
                 let key = (ri, a.id);
                 let Some(car) = self.car_entry(&lib, key, a.id, a.kind, a.heading, frame.time) else { continue };
                 let (x, z) = (ox + a.pos[0] as f64, oz + a.pos[2] as f64);
@@ -1132,14 +1179,8 @@ impl Feeder {
                     crowd.vehicles.push(self.vehicle_footprint(&lib, car, pos, rotation, [s, c]));
                 }
                 let spin = (a.anim as f64 / car.wheel_radius).rem_euclid(std::f64::consts::TAU) as f32;
-                // (the level rides in the instance flags; the renderer gets the lamp flags only.)
-                let mut flags = (a.flags & !(FLAG_LEVEL_MASK | FLAG_SURFACE_Y)) as u32;
-                if blink && a.flags & (FLAG_TURN_LEFT | FLAG_TURN_RIGHT) != 0 {
-                    flags |= AGENT_BLINK_ON;
-                }
-                if let Some(depth) = bore {
-                    flags |= crate::bore_flags(depth);
-                }
+                // (the level rides in the instance flags; the renderer gets the lamp, strobe & incident FX flags.)
+                let flags = pack_vehicle_gpu_flags(a.flags, a.kind, blink, strobe, bore, false, r.incident_fx_for(vi));
                 out.push(GpuAgent {
                     pos,
                     model: car.model,
@@ -1445,4 +1486,107 @@ pub fn player_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spi
         clip_phase: 0.0,
         clip: 0,
     })
+}
+
+#[cfg(test)]
+mod lamp_flag_tests {
+    use super::*;
+    use eo_sim::output::*;
+
+    #[test]
+    fn gpu_agent_flags_pack_live_lamps_and_emergency_strobe_cleanly() {
+        let inst = FLAG_BRAKING | FLAG_HAZARDS | FLAG_REVERSE | FLAG_HEADLAMPS | FLAG_SURFACE_Y | level_flags(2);
+        let packed = pack_vehicle_gpu_flags(inst, KIND_SEDAN, true, false, None, false, 0);
+        assert_ne!(packed & FLAG_BRAKING as u32, 0);
+        assert_eq!(packed & FLAG_HAZARDS as u32, FLAG_HAZARDS as u32);
+        assert_ne!(packed & FLAG_REVERSE as u32, 0);
+        assert_ne!(packed & FLAG_HEADLAMPS as u32, 0);
+        assert_ne!(packed & AGENT_BLINK_ON, 0);
+        assert_eq!(packed & (FLAG_LEVEL_MASK | FLAG_SURFACE_Y) as u32, 0, "level & surface_y stripped");
+        assert_eq!(packed & (crate::AGENT_INCIDENT_SMOKE | crate::AGENT_INCIDENT_DEBRIS), 0);
+
+        let police = pack_vehicle_gpu_flags(FLAG_EMERGENCY_STROBE | FLAG_HEADLAMPS, KIND_POLICE, false, true, Some(40.0), false, 0);
+        assert_ne!(police & FLAG_EMERGENCY_STROBE as u32, 0);
+        assert_ne!(police & AGENT_STROBE_PHASE, 0);
+        assert_eq!((police & crate::AGENT_STROBE_KIND_MASK) >> AGENT_STROBE_KIND_SHIFT, 0);
+        assert_eq!(crate::bore_depth_of_flags(police), Some(40.0));
+
+        let ambulance = pack_vehicle_gpu_flags(FLAG_EMERGENCY_STROBE, KIND_AMBULANCE, false, false, None, false, 0);
+        assert_eq!(ambulance & AGENT_STROBE_PHASE, 0);
+        assert_eq!((ambulance & crate::AGENT_STROBE_KIND_MASK) >> AGENT_STROBE_KIND_SHIFT, 1);
+
+        let tow = pack_vehicle_gpu_flags(FLAG_EMERGENCY_STROBE | FLAG_HAZARDS, KIND_TOW_TRUCK, true, true, None, true, 0);
+        assert_eq!((tow & crate::AGENT_STROBE_KIND_MASK) >> AGENT_STROBE_KIND_SHIFT, 2);
+        assert_ne!(tow & crate::AGENT_CORRIDOR, 0);
+        assert_ne!(tow & AGENT_BLINK_ON, 0);
+    }
+
+    #[test]
+    fn incident_fx_sideband_forwards_smoke_and_debris_and_respects_no_injury_fx() {
+        use eo_sim::geom::LaneRole;
+        use eo_sim::incidents::{IncidentConfig, IncidentKind};
+        use eo_sim::network::{ControlKind, LaneBuild, Network, NetworkBuild};
+        use eo_sim::region::{Focus, People, Region, RegionConfig};
+
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let standards = eo_sim::standards::Standards::load(&paths).unwrap();
+        let dims = eo_sim::standards::StreetDims::from_standards(&standards).unwrap();
+        let timing = eo_sim::standards::SignalTiming::from_standards(&standards).unwrap();
+
+        let mut net = Network::new(timing);
+        net.add(NetworkBuild {
+            lanes: vec![LaneBuild {
+                key: "incident-lane".into(),
+                segment: "incident-lane".into(),
+                street: "incident-lane".into(),
+                highway: "secondary".into(),
+                role: LaneRole::Through,
+                painted_through_mapped: false,
+                width: dims.city_lane_m,
+                start_node: [0.0, 0.0],
+                end_node: [120.0, 0.0],
+                points: vec![[0.0, 0.0], [120.0, 0.0]],
+                max_speed: 11.0,
+                control: ControlKind::None,
+                outgoing: None,
+                legal: None,
+                tile: None,
+                level: 0,
+            }],
+            ..Default::default()
+        });
+
+        let run_case = |injury_fx: bool| -> u32 {
+            let mut cfg = RegionConfig::js_pool(1, 0);
+            cfg.vehicle_pool = 1;
+            cfg.people = People::None;
+            cfg.incidents = IncidentConfig {
+                incidents: true,
+                emergencies: false,
+                injury_fx,
+                seed: 1,
+                max_concurrent: 2,
+                spawn_interval_s: f64::INFINITY,
+            };
+            let mut region = Region::new(&net, 0, cfg, Focus { x: 60.0, z: 0.0, yaw: 0.0 });
+            region.fleet.place(&net, 0, 0, 50.0, 8.0);
+            let inc_id = region
+                .incident_director
+                .trigger_incident(IncidentKind::SevereCrash, 0, 50.0, &mut region.fleet, &net, 1.0, false)
+                .expect("severe crash triggers");
+            assert!(inc_id > 0);
+            region.step(&net, 1.0 + eo_sim::consts::FIXED_STEP_S, eo_sim::consts::FIXED_STEP_S);
+            let a = region.out.vehicles[0];
+            let fx = region.out.incident_fx_for(0);
+            pack_vehicle_gpu_flags(a.flags, a.kind, true, false, None, false, fx)
+        };
+
+        let with_fx = run_case(true);
+        assert_ne!(with_fx & crate::AGENT_INCIDENT_SMOKE, 0, "smoke bit must forward to GpuAgent::flags");
+        assert_ne!(with_fx & crate::AGENT_INCIDENT_DEBRIS, 0, "debris bit must forward to GpuAgent::flags");
+
+        let no_injury_fx = run_case(false);
+        assert_eq!(no_injury_fx & crate::AGENT_INCIDENT_SMOKE, 0, "--no-injury-fx must suppress smoke bit");
+        assert_eq!(no_injury_fx & crate::AGENT_INCIDENT_DEBRIS, 0, "--no-injury-fx must suppress debris bit");
+    }
 }

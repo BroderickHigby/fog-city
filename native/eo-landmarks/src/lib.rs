@@ -47,20 +47,29 @@ pub mod waterfront;
 
 pub use data::LandmarksJs;
 
+static TOWERS3_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static TOWERS4_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_towers3_on(on: bool) {
+    TOWERS3_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn set_towers4_on(on: bool) {
+    TOWERS4_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The landmark buildings' and skyline towers' third pass (towers2.rs and
 /// skyline.rs under `v3`; eo-render's projector floodlights, glazing and
-/// night windows): on unless `eo-app --no-towers3` set `EO_TOWERS3=off`
-/// before any thread started, which restores the previous output.
+/// night windows): on unless `--no-towers3` disabled it.
 pub fn towers3_on() -> bool {
-    std::env::var("EO_TOWERS3").map(|v| v != "off").unwrap_or(true)
+    TOWERS3_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The fourth pass (towers3.rs, skyline.rs and grove.rs under `v4`;
 /// eo-render's facade relief shadows, spandrels and LED field): on unless
-/// `eo-app --no-towers4` set `EO_TOWERS4=off` before any thread started
-/// (and only with the third pass), which restores the third pass's output.
+/// `--no-towers4` disabled it (and only with the third pass).
 pub fn towers4_on() -> bool {
-    towers3_on() && std::env::var("EO_TOWERS4").map(|v| v != "off").unwrap_or(true)
+    towers3_on() && TOWERS4_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Which pass the switches leave on: 2 (`--no-towers3`), 3 (`--no-towers4`) or 4.
@@ -110,6 +119,10 @@ pub struct Built {
 /// generators), so the set's list is empty until a JS source adds one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LandmarkLight {
+    /// A near-field emitting mesh supplies the visible source at this position.
+    pub meshed_lens: bool,
+    /// A shielded light mounted under the upper deck of a road bridge.
+    pub covered_road: bool,
     /// The luminaire; the source sits `source_lift_m` above it.
     pub pos: [f64; 3],
     /// What it stands on (a tower leg's foot, a deck).

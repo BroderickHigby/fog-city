@@ -1,10 +1,18 @@
-// The interface's one pipeline: rounded rectangles (SDF), gradients
-// (vertex colours), glyphs (R8 atlas), images (with an optional projective
-// coordinate), the radar plate (ground under a pinhole camera) and ellipses.
-// Colours arrive premultiplied, in sRGB as CSS authors them.
+// The interface's single 2D pipeline:
+//   0u MODE_FILL         - rounded rect / gradient fill (+ optional anti-banding dither)
+//   1u MODE_GLYPH        - R8 glyph atlas sampling
+//   2u MODE_IMAGE        - textured / projective quad + SDF rounded clip
+//   3u MODE_RADAR        - pinhole ground projection + subtle inner edge vignette
+//   4u MODE_ELLIPSE      - analytic AA SDF ellipse / stroked ring
+//   5u MODE_SHADOW       - analytic Gaussian-erf rounded-box drop shadow / glow
+//   6u MODE_GLASS        - frosted glass panel sampling @group(1) blurred backdrop + top specular + rim
+//   7u MODE_RRECT_STROKE - analytic AA SDF rounded-rect outline (4 verts)
+//   8u MODE_ARC          - analytic AA SDF circular arc with optional round caps (4 verts)
+//
+// Colours arrive premultiplied in sRGB space.
 
 struct Globals {
-    // w, h, 1 when the target encodes sRGB itself (then we output linear), 0
+    // w, h, 1 when target encodes sRGB itself (then we output linear), 1 when backdrop blur is bound
     screen: vec4<f32>,
     // player x, z, forward x, forward z (world metres, x east, z south)
     radar0: vec4<f32>,
@@ -20,6 +28,7 @@ struct Globals {
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var image: texture_2d<f32>;
 @group(0) @binding(3) var samp: sampler;
+@group(1) @binding(0) var backdrop: texture_2d<f32>;
 
 struct VIn {
     @location(0) pos: vec2<f32>,
@@ -71,6 +80,25 @@ fn coverage(i: VOut) -> f32 {
     return clamp(0.5 - d, 0.0, 1.0);
 }
 
+// Interleaved Gradient Noise triangular dither (±1/255) to eliminate 8-bit dark gradient banding.
+fn ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn dither_rgb(rgb: vec3<f32>, a: f32, frag: vec2<f32>) -> vec3<f32> {
+    let n = (ign(frag) + ign(frag + vec2<f32>(1.0, 1.0)) - 1.0) * (1.0 / 255.0);
+    return clamp(rgb + vec3<f32>(n * a), vec3<f32>(0.0), vec3<f32>(a));
+}
+
+// Abramowitz & Stegun 7.1.26 approximation to erfc(x), max error 1.5e-7.
+fn erfc_approx(x: f32) -> f32 {
+    let ax = abs(x);
+    let t = 1.0 / (1.0 + 0.3275911 * ax);
+    let poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    let e = poly * exp(-ax * ax);
+    return select(2.0 - e, e, x >= 0.0);
+}
+
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
     let lo = c / 12.92;
     let hi = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
@@ -92,8 +120,8 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
             c = t * i.color.a * coverage(i);
         }
         case 3u: {
-            // radar: the plate pixel (local, y down, from the plate centre)
-            // back-projected onto the ground under the map camera.
+            // radar: plate pixel back-projected onto the ground under the map camera,
+            // with optional subtle inner edge vignette (uv.x > 0.5).
             let a = i.local.x / g.radar1.x;
             let b = i.local.y / g.radar1.x;
             let sp = g.radar2.x;
@@ -107,7 +135,14 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
             let w = g.radar0.xy + right * u + fwd * d;
             let uv = (w - g.radar2.zw) * g.radar3.xy;
             let tex = textureSampleLevel(image, samp, uv, 0.0);
-            c = tex * g.radar1.w * i.color.a * coverage(i);
+            let d_rad = rrect(i.local, i.half_size, i.radius);
+            let cov = clamp(0.5 - d_rad, 0.0, 1.0);
+            var col = tex * g.radar1.w * i.color.a;
+            if (i.uv.x > 0.5) {
+                let edge = smoothstep(0.0, 16.0, -d_rad);
+                col = vec4<f32>(col.rgb * mix(0.76, 1.0, edge), col.a);
+            }
+            c = col * cov;
         }
         case 4u: {
             // ellipse (radius > 0: a ring of that width)
@@ -121,8 +156,102 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
             }
             c = i.color * cov;
         }
+        case 5u: {
+            // analytic Gaussian-erf rounded-box drop shadow / ambient glow (fast-path skip far exterior/interior)
+            let d = rrect(i.local, i.half_size, i.radius);
+            let sigma = max(i.q, 0.5);
+            if (d > 2.8 * sigma) {
+                discard;
+            }
+            var cov: f32;
+            if (d < -2.2 * sigma) {
+                cov = 1.0;
+            } else {
+                cov = 0.5 * erfc_approx(d / (1.41421356 * sigma));
+            }
+            let raw = i.color * cov;
+            c = vec4<f32>(dither_rgb(raw.rgb, raw.a, i.clip.xy), raw.a);
+        }
+        case 6u: {
+            // frosted glass panel: blurred backdrop + premultiplied tint + subtle rim & top specular
+            let d = rrect(i.local, i.half_size, i.radius);
+            let cov = clamp(0.5 - d, 0.0, 1.0);
+            let panel_alpha = i.uv.x;
+            var base_rgb: vec3<f32>;
+            var base_a: f32;
+            if (g.screen.w > 0.5) {
+                let bg = textureSampleLevel(backdrop, samp, i.clip.xy / g.screen.xy, 0.0).rgb;
+                base_rgb = i.color.rgb + bg * (1.0 - i.color.a);
+                base_a = 1.0;
+            } else {
+                let a_fb = min(i.color.a + 0.16, 0.94);
+                let straight = select(vec3<f32>(0.0), i.color.rgb / i.color.a, i.color.a > 1e-4);
+                base_rgb = straight * a_fb;
+                base_a = a_fb;
+            }
+            let rim_band = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 + d + 1.0, 0.0, 1.0);
+            let spec_band = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 + d + 1.25, 0.0, 1.0);
+            let top_dist = i.local.y + i.half_size.y;
+            let top_mask = 1.0 - smoothstep(0.0, max(i.radius, 6.0) + 2.0, top_dist);
+            let rim_add = vec3<f32>(0.84, 0.90, 0.96) * (i.q * rim_band);
+            let spec_add = vec3<f32>(1.0, 0.99, 0.97) * (i.uv.y * spec_band * top_mask);
+            let lit_rgb = min(base_rgb + (rim_add + spec_add) * base_a, vec3<f32>(base_a));
+            let out_a = base_a * cov * panel_alpha;
+            let out_rgb = lit_rgb * cov * panel_alpha;
+            c = vec4<f32>(dither_rgb(out_rgb, out_a, i.clip.xy), out_a);
+        }
+        case 7u: {
+            // analytic AA SDF rounded-rect stroke (q = stroke width px)
+            let d = rrect(i.local, i.half_size, i.radius);
+            let cov = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 + d + i.q, 0.0, 1.0);
+            c = i.color * cov;
+        }
+        case 8u: {
+            // analytic AA SDF circular arc (half = [r_outer, r_inner], uv = [start_rad, sweep_rad], radius > 0.5 = round caps)
+            let tau = 6.28318530718;
+            let start = i.uv.x;
+            let sweep = clamp(i.uv.y, 0.0, tau);
+            if (sweep > 1e-4) {
+                let r_out = i.half_size.x;
+                let r_in = i.half_size.y;
+                let r_mid = 0.5 * (r_out + r_in);
+                let half_w = 0.5 * (r_out - r_in);
+                let p = i.local;
+                let len_p = length(p);
+                let a_raw = atan2(p.x, -p.y) - start;
+                let rel = a_raw - tau * floor(a_raw / tau);
+                let dist_in = abs(len_p - r_mid) - half_w;
+                var d = dist_in;
+                if (sweep < tau - 1e-4) {
+                    if (i.radius > 0.5) {
+                        let p0 = vec2<f32>(sin(start), -cos(start)) * r_mid;
+                        let p1 = vec2<f32>(sin(start + sweep), -cos(start + sweep)) * r_mid;
+                        let dist_cap = min(length(p - p0), length(p - p1)) - half_w;
+                        d = select(dist_cap, dist_in, rel <= sweep);
+                    } else {
+                        if (rel <= sweep) {
+                            let edge_d = min(rel, sweep - rel) * len_p;
+                            d = max(dist_in, -edge_d);
+                        } else {
+                            let dir0 = vec2<f32>(sin(start), -cos(start));
+                            let dir1 = vec2<f32>(sin(start + sweep), -cos(start + sweep));
+                            let proj0 = clamp(dot(p, dir0), r_in, r_out);
+                            let proj1 = clamp(dot(p, dir1), r_in, r_out);
+                            d = min(length(p - dir0 * proj0), length(p - dir1 * proj1));
+                        }
+                    }
+                }
+                let cov = clamp(0.5 - d, 0.0, 1.0);
+                c = i.color * cov;
+            }
+        }
         default: {
-            c = i.color * coverage(i);
+            let cov = coverage(i);
+            var col = i.color * cov;
+            if (i.uv.x > 0.5) {
+                col = vec4<f32>(dither_rgb(col.rgb, col.a, i.clip.xy), col.a);
+            }
+            c = col;
         }
     }
     if (g.screen.z > 0.5 && c.a > 0.0) {

@@ -56,9 +56,15 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::f64::consts::{PI, TAU};
 
-/// On unless `eo-app --no-grove` set `EO_GROVE=off` (and only with the third pass).
+static GROVE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_grove_on(on: bool) {
+    GROVE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// On unless `--no-grove` disabled it (and only with the third pass).
 pub fn grove_on() -> bool {
-    crate::towers3_on() && std::env::var("EO_GROVE").map(|v| v != "off").unwrap_or(true)
+    crate::towers3_on() && GROVE_ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// ESA WorldCover's tree-cover class.

@@ -45,6 +45,7 @@ pub mod signals;
 pub mod sign_models; // the SFMTA sign plates as Blender models (eo-app `--no-sign-models`)
 pub mod signs;
 pub mod tree_survey; // the list trees joined to the current DataSF records (`--tree-sizes`, `--tree-species`)
+pub mod arbor; // the SF street-tree species table (`--species-table`, `--allometry-fix`)
 pub mod trees;
 pub mod yards; // rear-yard fences and ground measured from parcels, lidar and aerial (eo-app `--yard-detail`)
 
@@ -662,7 +663,15 @@ impl PropsWorld {
     }
 
     /// `sidewalkBand(seg, side, o, clear)`.
+    /// When `--streetscape` is enabled, consumes the layout's authoritative
+    /// `CorridorRoadsideBand` zones directly from `eo-streetscape` instead of
+    /// guessing a band; falls back cleanly to legacy computation when off.
     pub fn band(&self, e: &Entry, side: f64, clear_width: f64) -> Option<Band> {
+        if self.street.o.streetscape {
+            if let Some(band) = self.streetscape_band(e, side, clear_width) {
+                return Some(band);
+            }
+        }
         let o = &self.street.o;
         let walk = if side > 0.0 { e.walks[0] } else { e.walks[1] };
         if !(walk >= o.min_sidewalk_width) {
@@ -676,6 +685,38 @@ impl PropsWorld {
         }
         let clear = usable.min(clear_width.max(self.std.throughway_min));
         Some(Band { side, walk, inner, outer, usable, clear })
+    }
+
+    /// Authoritative `eo-streetscape` roadside zone band for run `e` on `side` (+1 / -1).
+    pub fn streetscape_band(&self, e: &Entry, side: f64, clear_width: f64) -> Option<Band> {
+        let seg = self.segment_of(e);
+        let way_id = seg.street_id.as_deref().unwrap_or(&seg.id);
+        let mid = e.points.get(e.points.len() / 2).copied()?;
+        let tk = eo_street::tile_key(mid[0], mid[1]);
+        let want_side: i8 = if side > 0.0 { 1 } else { -1 };
+        let bands = self.street.streetscape_bands_for(tk, way_id);
+        let b = bands.into_iter().find(|b| b.side == want_side)?;
+        let walk = (b.frontage_outer_m - b.kerb_offset_m).max(0.0);
+        if !(walk >= self.street.o.min_sidewalk_width) {
+            return None;
+        }
+        let inner = b.furnishing_inner_m;
+        let outer = b.frontage_outer_m;
+        let usable = outer - inner;
+        if !(usable > 0.25) {
+            return None;
+        }
+        let clear = usable.min(clear_width.max((b.throughway_outer_m - b.throughway_inner_m).max(self.std.throughway_min)));
+        Some(Band { side, walk, inner, outer, usable, clear })
+    }
+
+    /// Direct access to solved `eo-streetscape` roadside zones (trees, planting strips,
+    /// hedges, fences, walls, guardrails, bollards) for tile `key` when `--streetscape` is on.
+    pub fn streetscape_roadside_zones(&self, key: (i32, i32)) -> Vec<eo_streetscape::access::RoadsideZone> {
+        self.street
+            .streetscape_tile(key)
+            .map(|sw| sw.access.roadside_zones.clone())
+            .unwrap_or_default()
     }
 
     pub fn segment_of(&self, e: &Entry) -> &eo_street::city::Segment {
@@ -778,4 +819,60 @@ pub fn census(w: &PropsWorld, keys: &[(i32, i32)]) -> (HashMap<Model, usize>, us
         parked += t.parked.len();
     }
     (by, parked)
+}
+
+#[cfg(test)]
+mod streetscape_hook_tests {
+    use super::*;
+
+    #[test]
+    fn streetscape_zone_hook_stays_inert_when_off_and_supplies_bands_when_on() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let rings: Vec<Vec<[f64; 2]>> = city
+            .buildings
+            .iter()
+            .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            .collect();
+
+        // Off (default legacy): streetscape_roadside_zones is empty.
+        let o_off = eo_street::StreetOptions::load().unwrap();
+        assert!(!o_off.streetscape, "--streetscape must be opt-in (off by default)");
+        let lift = o_off.open_ground_lift;
+        let sw_off = Arc::new(StreetWorld::build(
+            o_off,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid: grid.clone(), carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings.clone()),
+        ));
+        let std = Standards::load(&CaStandards::load(&paths).unwrap()).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+        let pw_off = PropsWorld::new(sw_off, js.clone(), std.clone());
+        let sample_key = pw_off.street.tile_keys().into_iter().next().unwrap();
+        assert!(pw_off.streetscape_roadside_zones(sample_key).is_empty());
+
+        // On (`--streetscape`): streetscape_band returns authoritative bands and roadside zones!
+        let mut o_on = eo_street::StreetOptions::load().unwrap();
+        o_on.streetscape = true;
+        let sw_on = Arc::new(StreetWorld::build(
+            o_on,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings),
+        ));
+        let pw_on = PropsWorld::new(sw_on, js, std);
+        let mut hits = 0usize;
+        for e in pw_on.street.plan.entries.iter().take(60) {
+            if pw_on.streetscape_band(e, 1.0, 1.5).is_some() {
+                hits += 1;
+                let b = pw_on.band(e, 1.0, 1.5).unwrap();
+                assert!(b.usable > 0.25 && b.clear >= pw_on.std.throughway_min.min(b.usable));
+            }
+            if hits >= 5 {
+                break;
+            }
+        }
+        assert!(hits >= 5, "expected eo-props to consume authoritative eo-streetscape bands");
+    }
 }
