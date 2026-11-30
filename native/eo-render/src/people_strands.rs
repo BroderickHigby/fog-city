@@ -310,10 +310,11 @@ pub fn dom_shader_source() -> String {
 
 pub fn draw_shader_source(features: HeroPeopleFeatures, debug_ids: bool) -> String {
     let header = format!(
-        "{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n",
         crate::look::look_common_source(),
         features.wgsl_consts(),
         include_str!("people_hero_common.wgsl"),
+        crate::people_hero::hero_ambient_source(),
     );
     let body = preprocess_ifdef(include_str!("people_hero_strands.wgsl"), "draw");
     let ids = if debug_ids {

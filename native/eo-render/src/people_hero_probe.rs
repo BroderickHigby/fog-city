@@ -9,8 +9,9 @@
 //! Convolved on the GPU into:
 //! - 5 glossy mip levels (`64..4`) sampled by `people_hero_eye.wgsl` (wet corneas &
 //!   tear menisci reflect the real local SF street, neon, sky & Bay Market interior!)
-//! - 2nd-order cosine-convolved RGB Spherical Harmonics (`SH9`) sampled by
-//!   `people_hero_skin.wgsl` (real warm brick/stucco wall & indoor colored bounce on cheeks!).
+//! - 2nd-order cosine-convolved RGB Spherical Harmonics (`SH9`): its first row is the
+//!   probe's place and validity the eyes read; the fill no longer takes the SH (a hero's
+//!   diffuse light is the city's, people_hero_common.wgsl `hero_indirect_irradiance`).
 //!
 //! Zero cost (`0` bytes, `0` passes) when `HeroPeopleFeatures::hero_probe` is off (`medium`).
 

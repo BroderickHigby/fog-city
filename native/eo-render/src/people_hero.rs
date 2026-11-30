@@ -747,10 +747,11 @@ pub fn hero_shader_sources(features: HeroPeopleFeatures, debug_ids: bool) -> Her
         ""
     };
     let header = format!(
-        "{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n",
         crate::look::look_common_source(),
         features.wgsl_consts(),
         include_str!("people_hero_common.wgsl"),
+        hero_ambient_source(),
     );
     let ssss_raw = include_str!("people_hero_ssss.wgsl");
     HeroShaderSources {
@@ -766,6 +767,15 @@ pub fn hero_shader_sources(features: HeroPeopleFeatures, debug_ids: bool) -> Her
         ssss_h: preprocess_ifdef(ssss_raw, "h"),
         ssss_v: preprocess_ifdef(ssss_raw, "v"),
     }
+}
+
+/// The city's ambient volume (ambient.wgsl, its plane and both levels) for the hero's fill
+/// (people_hero_common.wgsl `hero_indirect_irradiance`), with the street's own sky read at the
+/// point as the agents' module reads it (`AMB_OL_STREET` off), and the physical daylight's
+/// weight it reads (look_light.wgsl `lk_phys`).
+pub(crate) fn hero_ambient_source() -> String {
+    let amb = crate::ambient::wgsl(crate::ambient::ShaderLevels::Full).replacen("const AMB_OL_STREET: bool = true;", "const AMB_OL_STREET: bool = false;", 1);
+    format!("fn lk_phys() -> f32 {{\n    if (!SF_PHYS_SKY) {{\n        return 0.0;\n    }}\n    return clamp(look.hemi_sky.w, 0.0, 1.0);\n}}\n{amb}")
 }
 
 pub struct HeroShaderSources {

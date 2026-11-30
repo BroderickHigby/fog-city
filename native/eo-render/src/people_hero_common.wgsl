@@ -166,6 +166,9 @@ struct HeroStrandDomUniform {
 @group(1) @binding(9) var<storage, read> sky_clusters: array<u32>;
 @group(1) @binding(10) var sky_prev: texture_2d<f32>;
 @group(1) @binding(11) var sky_rep: sampler;
+// (look_ext.wgsl 13, 14) the ambient volume and its street-level plane (`amb_sample`).
+@group(1) @binding(13) var lx_ambient_volume: texture_3d<f32>;
+@group(1) @binding(14) var lx_ambient_plane: texture_2d<f32>;
 @group(1) @binding(23) var lk_cloud_refl: texture_2d<f32>;
 
 struct HeroVertOut {
@@ -575,12 +578,20 @@ fn hero_ssgi_bounce(b: vec3<f32>) -> vec3<f32> {
 fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let sm_enc = hero_sm_enclosure(world);
     let out_w = 1.0 - sm_enc;
-    let day_w = smoothstep(0.12, 0.55, lk_luma(look.key.xyz)) * out_w;
-    let sky_fill = look.hemi_sky.xyz * mix(vec3<f32>(1.0), vec3<f32>(0.94, 0.99, 1.09), day_w);
-    let gnd_fill = look.hemi_ground.xyz * mix(vec3<f32>(1.0), vec3<f32>(1.12, 0.99, 0.88), day_w);
-    let hemi = mix(gnd_fill, sky_fill, smoothstep(-0.75, 0.85, n.y));
-    let env_i = look.ambient.w * max(look.env_class.x, 0.45);
-    let irr_raw = hemi + look.ambient.xyz + hero_sh(n) * env_i;
+    // The city's fill (look_light.wgsl), as the crowd beside the hero takes it: the rig's two
+    // hemispheres, its ambient and the sky's SH at the city's weight (the whole of it under the
+    // physical daylight), and with the ambient volume (`--ambient-volume`) the volume's
+    // irradiance: the sky the street's walls and lids hide replaced by the light off them
+    // (ambient.wgsl `amb_irradiance`). With the open sky in shade a hero went grey and cool
+    // beside the warm crowd (round 3, Castro). The volume's ground bounce is left to
+    // `hskin_ground_bounce`, which measures the street itself in its place, as the crowd's does.
+    let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+    let env_i = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
+    let env_e = hero_sh(n) * env_i;
+    var irr_raw = hemi + look.ambient.xyz + env_e;
+    if (amb_on()) {
+        irr_raw = amb_irradiance(amb_sample(world, n), n, env_e);
+    }
     // The scene's own fill, as the crowd is lit (no floor of the sun's light in the shade: a floor
     // proportional to the key once lit shaded hands and faces orange at golden hour).
     var irr = irr_raw;
@@ -591,21 +602,10 @@ fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let sm_bounce = mix(vec3<f32>(0.99, 0.96, 0.91), vec3<f32>(1.03, 1.01, 0.97), n.y * 0.5 + 0.5) * sm_base;
         irr = mix(irr, sm_bounce, sm_enc);
     }
-    // Blend real local 64x64 SF street/interior 2nd-order SH9 colored bounce (`--hero-probe`)
-    // onto shaded cheeks, necks, and garments while preserving calibrated indoor/outdoor exposure!
-    if (HF_HERO_PROBE && arrayLength(&h_probe_sh) >= 10u && h_probe_sh[0].w > 0.5) {
-        let probe_dist = length(world - h_probe_sh[0].xyz);
-        let probe_w = smoothstep(24.0, 5.0, probe_dist) * clamp(h_probe_sh[0].w, 0.0, 1.0) * mix(0.42, 0.22, sm_enc);
-        if (probe_w > 0.005) {
-            let p_raw = hero_probe_sh(n);
-            let p_lum = lk_luma(p_raw);
-            // Preserve true SF wall / Bay Market shelf / night neon chromatic bounce hue while
-            // capping luminance to the scene's calibrated local rig irradiance (kills indoor whiteout!).
-            let p_cap = max(lk_luma(irr), 0.015) * mix(1.20, 0.95, sm_enc);
-            let p_irr = select(p_raw, p_raw * (p_cap / max(p_lum, 1e-4)), p_lum > p_cap);
-            irr = mix(irr, max(p_irr, irr * 0.52), probe_w);
-        }
-    }
+    // (No hero probe here: its SH, held to the fill's luminance but keeping its own hue, mostly
+    // the sky's, cooled and dimmed heroes in daylight shade against the crowd, which has no such
+    // term (round 4, Castro: R/B 1.34 with it, 1.38 without, the crowd 1.48). The eyes still
+    // reflect the probe.)
     // 5-tap denoised screen-space AO fetch (softened so raw GTAO noise never mottles smooth cheeks;
     // damp indoor bright-floor SSGI bleed `ao_s.rgb` cleanly by `out_w`!)
     if (look.ao_params.x > 0.5) {
