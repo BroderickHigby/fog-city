@@ -299,12 +299,12 @@ impl Rng {
     }
 }
 
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-fn hash32(x: u32) -> u32 {
+pub(crate) fn hash32(x: u32) -> u32 {
     let mut h = x.wrapping_mul(0x9E37_79B1);
     h ^= h >> 15;
     h = h.wrapping_mul(0x85EB_CA77);
@@ -328,6 +328,18 @@ pub mod role {
     pub const HORN: &str = "horn";
     pub const SIREN: &str = "siren";
     pub const CAR_DOOR: &str = "car_door";
+    // (`--audio-cues`) the synthesised cues' roles (synth.rs); no recorded clip has them.
+    pub const CAR_LOCK_CHIRP: &str = "car_lock_chirp";
+    pub const CAR_DOOR_OPEN: &str = "car_door_open";
+    pub const CAR_DOOR_CLOSE: &str = "car_door_close";
+    pub const MARKET_DOOR: &str = "market_door";
+    pub const CHECKOUT_BEEP: &str = "checkout_beep";
+    pub const CART_RUMBLE: &str = "cart_rumble";
+    pub const MARKET_AMBIENCE: &str = "market_ambience";
+    pub const NPC_CHAT: &str = "npc_chat";
+    pub const NPC_LAUGH: &str = "npc_laugh";
+    pub const NPC_SCOFF: &str = "npc_scoff";
+    pub const NPC_ARGUE: &str = "npc_argue";
     pub const GULL: &str = "gull";
     pub const PIGEON: &str = "pigeon";
     pub const BIRD: &str = "bird";
@@ -450,6 +462,8 @@ pub struct Director {
     /// The world buses and master last sent.
     sent: (f32, f32),
     pub stats: DirectorStats,
+    /// (`--audio-cues`) the world's cues (cues.rs); None without it.
+    pub cues: Option<Box<crate::cues::WorldCues>>,
 }
 
 impl Director {
@@ -483,6 +497,7 @@ impl Director {
             vel: [0.0; 3],
             sent: (-1.0, -1.0),
             stats: DirectorStats::default(),
+            cues: None,
         };
         d.siren_t = d.rng.wait(90.0);
         d.streetcar_t = d.rng.wait(40.0);
@@ -490,6 +505,11 @@ impl Director {
         d.ship_t = d.rng.wait(120.0);
         d.fog_t = (0..d.places.foghorns.len()).map(|i| 3.0 + 11.0 * i as f64).collect();
         d
+    }
+
+    /// (`--audio-cues`) Play the world's cues (cues.rs) from now on.
+    pub fn enable_cues(&mut self) {
+        self.cues.get_or_insert_with(Default::default);
     }
 
     fn pick(&mut self, bank: &Bank, role: &str) -> Option<ClipId> {
@@ -518,7 +538,12 @@ impl Director {
         let before = e.pending();
         let dt = inp.dt.clamp(0.0, 0.25);
         self.time += dt as f64;
-        let Some(bank) = e.bank().cloned() else { return 0 };
+        let Some(bank) = e.bank().cloned() else {
+            if let Some(c) = &mut self.cues {
+                c.drop_queued(); // (`--audio-cues`) none waits for the bank
+            }
+            return 0;
+        };
         // Listener velocity from its motion (a teleport is not a Doppler).
         let mut l = inp.listener;
         if let Some(p) = self.last_pos {
@@ -552,6 +577,11 @@ impl Director {
             self.player(e, &bank, inp);
             self.beds(e, &bank, inp);
             self.events(e, &bank, inp, &l);
+            if let Some(c) = &mut self.cues {
+                c.frame(e, &bank, self.time, dt, &l); // (`--audio-cues`)
+            }
+        } else if let Some(c) = &mut self.cues {
+            c.drop_queued();
         }
         let n = e.pending().saturating_sub(before);
         self.stats.commands = n;
@@ -1120,6 +1150,9 @@ impl Director {
         self.cable = Handle(0);
         self.streetcar = None;
         self.siren = None;
+        if let Some(c) = &mut self.cues {
+            c.stopped();
+        }
     }
 }
 

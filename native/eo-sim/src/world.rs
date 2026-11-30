@@ -32,7 +32,7 @@ use std::time::Instant;
 use crate::consts::FIXED_STEP_S;
 use crate::network::Network;
 use crate::corridor::Corridors;
-use crate::output::{AgentBuffer, CorridorInstance};
+use crate::output::{AgentBuffer, CorridorInstance, SimCommand};
 use crate::region::{Focus, Region};
 use crate::vehicles::TrafficObstacle;
 
@@ -317,6 +317,11 @@ impl Frame {
             dst.vehicles.extend_from_slice(&r.out.vehicles);
             dst.walkers.clear();
             dst.walkers.extend_from_slice(&r.out.walkers);
+            // (`--npc-life`) the residents' side channels; empty without it.
+            dst.npc_rich.clear();
+            dst.npc_rich.extend_from_slice(&r.out.npc_rich);
+            dst.vehicle_rich.clear();
+            dst.vehicle_rich.extend_from_slice(&r.out.vehicle_rich);
         }
         self.corridor.clear();
         self.corridor_steps = world.corridor_steps;
@@ -333,6 +338,8 @@ struct Mailbox {
     pending_dt: f64,
     foci: Vec<Option<Focus>>,
     traffic_obstacle: Option<(Option<TrafficObstacle>, Option<TrafficObstacle>)>,
+    /// (`--npc-interact`) the player's actions since the last step; empty without it.
+    pending_commands: Vec<SimCommand>,
     middle: Frame,
     fresh: bool,
     shutdown: bool,
@@ -367,6 +374,7 @@ impl AsyncSim {
                 pending_dt: 0.0,
                 foci: vec![None; regions],
                 traffic_obstacle: None,
+                pending_commands: Vec::new(),
                 middle: first.clone(),
                 fresh: false,
                 shutdown: false,
@@ -380,9 +388,9 @@ impl AsyncSim {
                 let mut back = Frame::default();
                 let mut foci: Vec<Option<Focus>> = vec![None; regions];
                 loop {
-                    let (dt, obstacle) = {
+                    let (dt, obstacle, commands) = {
                         let mut m = s.mail.lock().unwrap();
-                        while m.pending_dt <= 0.0 && !m.shutdown {
+                        while m.pending_dt <= 0.0 && m.pending_commands.is_empty() && !m.shutdown {
                             m = s.wake.wait(m).unwrap();
                         }
                         if m.shutdown {
@@ -392,7 +400,7 @@ impl AsyncSim {
                         for f in m.foci.iter_mut() {
                             *f = None;
                         }
-                        (std::mem::take(&mut m.pending_dt), m.traffic_obstacle.take())
+                        (std::mem::take(&mut m.pending_dt), m.traffic_obstacle.take(), std::mem::take(&mut m.pending_commands))
                     };
                     for (i, f) in foci.iter().enumerate() {
                         if let Some(f) = f {
@@ -404,7 +412,25 @@ impl AsyncSim {
                         region.on_foot_player = person;
                     }
                     hook(&mut world); // agents
-                    if world.advance(dt) > 0 {
+                    // (`--npc-interact`) the player's actions, on the first region (the local one).
+                    let had_commands = !commands.is_empty();
+                    if had_commands {
+                        let t = world.time;
+                        if let Some(region) = world.regions.first_mut() {
+                            for cmd in commands {
+                                region.apply_command(&world.net, cmd, t);
+                            }
+                        }
+                    }
+                    let ran = world.advance(dt);
+                    if ran == 0 && had_commands {
+                        // no step this time: the output shows the action now.
+                        let t = world.time;
+                        if let Some(region) = world.regions.first_mut() {
+                            region.write_output(&world.net, t);
+                        }
+                    }
+                    if ran > 0 || had_commands {
                         back.copy_from(&world);
                         let mut m = s.mail.lock().unwrap();
                         std::mem::swap(&mut m.middle, &mut back);
@@ -414,6 +440,14 @@ impl AsyncSim {
             })
             .expect("spawn simulation thread");
         AsyncSim { shared, front: first, thread: Some(thread) }
+    }
+
+    /// (`--npc-interact`) Queue a player's action (a car taken, a walker bumped, a horn)
+    /// for the simulation thread, applied before its next step.
+    pub fn push_command(&self, cmd: SimCommand) {
+        let mut m = self.shared.mail.lock().unwrap();
+        m.pending_commands.push(cmd);
+        self.shared.wake.notify_one();
     }
 
     /// Render thread, once per frame: hand over the frame's time and focus inputs.

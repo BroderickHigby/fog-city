@@ -173,6 +173,23 @@ impl Bank {
         }
         b
     }
+
+    /// (`--audio-cues`) Add the procedural cues (synth.rs) for every role this bank
+    /// has no recorded clip for; a role it has keeps its recordings only.
+    pub fn attach_procedural_cues(&mut self) {
+        let recorded: std::collections::HashSet<String> = self.by_role.iter().filter(|(_, ids)| !ids.is_empty()).map(|(r, _)| r.clone()).collect();
+        for c in crate::synth::procedural_cues() {
+            if recorded.contains(&c.role) {
+                continue;
+            }
+            if let Some(d) = &c.data {
+                self.memory_bytes += d.len() * 2;
+            }
+            let id = self.clips.len() as ClipId;
+            self.by_role.entry(c.role.clone()).or_default().push(id);
+            self.clips.push(c);
+        }
+    }
 }
 
 fn safe_rel(rel: &str) -> Result<()> {

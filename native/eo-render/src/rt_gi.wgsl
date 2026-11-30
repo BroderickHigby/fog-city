@@ -97,6 +97,10 @@ fn rt_guide(v: vec4<f32>, n: vec3<f32>) -> f32 {
 // environment, the environment's open share) and rt_out_b (normal, view depth).
 // ---------------------------------------------------------------------------
 
+// sf:INTERIOR_PBR+
+// (`--interior-pbr`) rt_scene.wgsl `rt_hit_light`: this pass is the diffuse light.
+const RT_PASS_GI: bool = true;
+// sf:end
 @compute @workgroup_size(8, 8)
 fn rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= rt.size.x || gid.y >= rt.size.y) {
@@ -115,19 +119,32 @@ fn rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let n = normalize(gn.xyz * 2.0 - 1.0);
     let world = c.xyz + rt.cam.xyz;
+// sf:RT_REFINE-
     let o = world + n * (rt.params.x + rt.params.y * vd);
+// sf:RT_REFINE+
+    // (`--rt-refine`) up close the ray starts nearer the surface (a shelf, a sill, a kerb's lip)
+    let o = world + n * (min(rt.params.x, max(0.004, vd * 0.005)) + rt.params.y * vd);
+// sf:end
     let d = rt_cosine(n, rt_rand2(gid.xy, u32(rt.cam.w), 0u));
     let h = rt_hit(o, d, 0.0, rt.fwd.w);
     var l = rt_hemi_radiance(d);
     var open = 1.0;
     if (h.hit) {
+// sf:RT_REFINE-
         l = rt_hit_light(h, o, d, rt.params.z, 2.0 * rt.fwd.w);
+// sf:RT_REFINE+
+        l = rt_hit_light(h, o, d, rt.params.z, 2.0 * rt.fwd.w, 0.55);
+// sf:end
         open = 0.0;
     }
     // one cosine-distributed sample: the irradiance estimate is pi x its radiance,
     // soft-clamped relative to exposure to eliminate single-ray bounce fireflies.
     var irr = l * LK_PI;
+// sf:RT_REFINE-
     let gi_cap = 14.0 / max(look.key.w, 0.1);
+// sf:RT_REFINE+
+    let gi_cap = 18.0 / max(look.key.w, 0.1); // (`--rt-refine`) room for the emissive surfaces' light
+// sf:end
     let gi_lum = lk_luma(irr);
     if (gi_lum > gi_cap) {
         irr = irr * (gi_cap / max(gi_lum, 1e-5));
@@ -169,6 +186,9 @@ fn rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let base = vec2<i32>(floor(f));
             let fr = f - floor(f);
             let expect = dot(world - rt.prev_cam.xyz, rt.prev_fwd.xyz);
+// sf:RT_REFINE+
+            let z_tol = 0.03 * expect + min(0.10, 0.02 * expect + 0.008); // (`--rt-refine`) tighter up close
+// sf:end
             var wsum = 0.0;
             for (var k = 0; k < 4; k++) {
                 let o = vec2<i32>(k & 1, k >> 1);
@@ -177,7 +197,11 @@ fn rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                     continue;
                 }
                 let pg = textureLoad(rt_in_c, q, 0);
+// sf:RT_REFINE-
                 if (pg.w < 0.0 || abs(pg.w - expect) > 0.03 * expect + 0.1 || dot(pg.xyz, g.xyz) < 0.8) {
+// sf:RT_REFINE+
+                if (pg.w < 0.0 || abs(pg.w - expect) > z_tol || dot(pg.xyz, g.xyz) < 0.8) {
+// sf:end
                     continue;
                 }
                 let bw = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
@@ -192,11 +216,18 @@ fn rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 var m1 = vec4<f32>(0.0);
                 var m2 = vec4<f32>(0.0);
                 var cnt = 0.0;
+// sf:RT_REFINE+
+                let n_ztol = 0.06 * g.w + min(0.25, 0.04 * g.w + 0.015);
+// sf:end
                 for (var dy = -1; dy <= 1; dy++) {
                     for (var dx = -1; dx <= 1; dx++) {
                         let nq = clamp(hp + vec2<i32>(dx, dy), vec2<i32>(0), dims - 1);
                         let ng = textureLoad(rt_in_b, nq, 0);
+// sf:RT_REFINE-
                         if (ng.w >= 0.0 && abs(ng.w - g.w) < 0.06 * g.w + 0.25 && dot(ng.xyz, g.xyz) > 0.75) {
+// sf:RT_REFINE+
+                        if (ng.w >= 0.0 && abs(ng.w - g.w) < n_ztol && dot(ng.xyz, g.xyz) > 0.75) {
+// sf:end
                             let s = textureLoad(rt_in_a, nq, 0);
                             m1 = m1 + s;
                             m2 = m2 + s * s;
@@ -266,7 +297,12 @@ fn rt_atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p0 = rt_ray_rel(hp, g0.w);
     let kern = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
     // the plane tolerance grows with the depth and the step (a texel's footprint).
+// sf:RT_REFINE-
     let tol = rt.fade.w * (1.0 + 0.02 * g0.w) * f32(step);
+// sf:RT_REFINE+
+    // (`--rt-refine`) and tightens near the camera (shelves, bottles, sills)
+    let tol = min(rt.fade.w, max(0.012, g0.w * 0.035)) * (1.0 + 0.02 * g0.w) * f32(step);
+// sf:end
     // the guide's stop: its history's standard deviation (3 x 3 mean of the
     // variance), shrinking as the passes average (as a filtered variance would);
     // a short history (few frames) stops on the value alone, loosely.

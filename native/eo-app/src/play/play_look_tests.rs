@@ -273,3 +273,78 @@ fn the_play_look_plants_the_ground_and_keeps_each_kill_switch() {
         assert!(play_look_switches().iter().any(|s| s == f), "{f}");
     }
 }
+
+/// `--fleet-v4` (the fleet-v4 car bodies) is a play-look default since the gated merge
+/// of 2026-11-30: on in `--play` and `--play-look` (every tier), off in plain runs and
+/// plain `--quality` tiers until a line asks; `--no-fleet-v4` wins when it comes last,
+/// and `--connect` takes both.
+#[test]
+fn fleet_v4_is_on_in_the_play_look_and_off_in_plain_runs() {
+    for tier in ["low", "medium", "high", "hyper"] {
+        assert!(!main_parse(&["--quality", tier]).fleet_v4, "--quality {tier}");
+        assert!(main_parse(&["--play-look", "--quality", tier]).fleet_v4, "--play-look --quality {tier}");
+        assert!(play(&["--quality", tier]).0.fleet_v4, "--play --quality {tier}");
+    }
+    assert!(!main_parse(&[]).fleet_v4);
+    assert!(main_parse(&["--play-look"]).fleet_v4);
+    assert!(main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look"]).fleet_v4);
+    assert!(!main_parse(&["--shots", "cards.json", "--out", "caps"]).fleet_v4);
+    assert!(play(&[]).0.fleet_v4);
+    assert!(play(&["--bench", "--play-look"]).0.fleet_v4);
+    assert!(!play(&["--no-fleet-v4"]).0.fleet_v4);
+    assert!(!main_parse(&["--play-look", "--no-fleet-v4"]).fleet_v4);
+    assert!(play_look_switches().iter().any(|s| s == "--fleet-v4"), "a play-look default");
+    for (line, want) in [(&["--fleet-v4"][..], true), (&["--fleet-v4", "--no-fleet-v4"][..], false), (&["--no-fleet-v4", "--fleet-v4"][..], true)] {
+        assert_eq!(main_parse(line).fleet_v4, want, "{line:?}");
+        assert_eq!(main_parse(&[&["--play-look", "--quality", "hyper"], line].concat()).fleet_v4, want, "--play-look --quality hyper {line:?}");
+        assert_eq!(play(line).0.fleet_v4, want, "--play {line:?}");
+        assert!(crate::net::parse_connect_for_test(&raw(&[&["--connect", "local"], line].concat())).is_ok(), "--connect {line:?}");
+    }
+}
+
+/// (the merge gate's ports) `--shop-patrons` stays off in every default: a plain run,
+/// `--play`, `--play-look` and every `--quality` tier; the line turns it on, and the last of
+/// it and its `--no-` form wins, in `--play`, `--play-look` shots and `--connect` alike.
+#[test]
+fn the_shop_patrons_are_opt_in_everywhere() {
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.shop_patrons, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.shop_patrons, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.shop_patrons, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.shop_patrons, "--play --bench --play-look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--shop-patrons"]);
+    assert!(on.look.shop_patrons && on.look.sky.shop_light > 0, "--play-look --shop-patrons: on, with the play look's shop light");
+    let f = eo_render::look::ShaderFeatures::of(&on.look, false, false, false);
+    assert!(f.shop_patrons, "compiled in with its switch and the shop light");
+    assert!(!eo_render::look::ShaderFeatures::of(&main_parse(&["--play-look"]).look, false, false, false).shop_patrons, "compiled out in the play look");
+    assert!(!eo_render::look::ShaderFeatures::of(&main_parse(&["--shop-patrons"]).look, false, false, false).shop_patrons, "no shop rooms without the shop light: nothing compiled in");
+    assert!(play(&["--shop-patrons"]).0.look.shop_patrons);
+    assert!(!play(&["--shop-patrons", "--no-shop-patrons"]).0.look.shop_patrons, "the last wins");
+    assert!(main_parse(&["--no-shop-patrons", "--shop-patrons"]).look.shop_patrons, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--shop-patrons", "--no-shop-patrons"])).is_ok(), "--connect accepts both forms");
+}
+
+/// (the merge gate's ports) `--grade-retune` stays off in every default: a plain run,
+/// `--play`, `--play-look` and every `--quality` tier; the line turns it on (compiled in only
+/// under the cinematic look), and the last of it and its `--no-` form wins, in `--play`,
+/// `--play-look` shots and `--connect` alike.
+#[test]
+fn the_grade_retune_is_opt_in_everywhere() {
+    let compiled = |a: &Args| eo_render::look::ShaderFeatures::of(&a.look, false, false, false).grade_retune;
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.grade_retune, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.grade_retune, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.grade_retune, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.grade_retune, "--play --bench --play-look {tier:?}");
+        assert!(!compiled(&main_parse(&[&["--play-look"], tier].concat())), "compiled out in the play look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--grade-retune"]);
+    assert!(on.look.grade_retune && on.look.look.is_cinematic() && compiled(&on), "--play-look --grade-retune: on, compiled in");
+    assert!(!compiled(&main_parse(&["--grade-retune"])), "no cinematic look, no grade to retune: nothing compiled in");
+    assert!(compiled(&main_parse(&["--look", "cinematic", "--grade-retune"])));
+    assert!(play(&["--grade-retune"]).0.look.grade_retune);
+    assert!(!play(&["--grade-retune", "--no-grade-retune"]).0.look.grade_retune, "the last wins");
+    assert!(main_parse(&["--no-grade-retune", "--grade-retune"]).look.grade_retune, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--grade-retune", "--no-grade-retune"])).is_ok(), "--connect accepts both forms");
+}

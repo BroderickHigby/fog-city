@@ -73,6 +73,19 @@ pub const CINEMATIC_DEVIATIONS: &[Deviation] = &[
         default: "three's ACES filmic fit after a /0.6 and the JS chain's highlight shoulder, per channel (display 0.99 at about 33 x grey; eo-look tone::display)",
         reason: "a real white point and a soft shoulder that keeps a light's hue until it is very bright: lamp pools and the sky round a low sun roll to white instead of clipping per channel to a pure hue or crawling grey toward white",
     },
+    // (`--grade-retune`, under review: only with the switch, which replaces KEY_DAY and the golden hours)
+    Deviation {
+        name: "RETUNE_KEY_DAY",
+        cinematic: "(--grade-retune) the per-hour grade's day key: richer filmic S-curve and highlight vibrancy with neutral grey/skin balance (contrast 1.12 about 0.42, sat 1.02 in shadows, 1.12 in highlights)",
+        default: "the default grade (no per-hour S-curve or highlight vibrancy boost); the cinematic day key without the switch is KEY_DAY (contrast 1.06 about 0.45, sat 1.0 and 1.03)",
+        reason: "gives sunlit California exteriors and lit retail interiors deeper shadows and cleaner colour separation without tinting neutral greys or skin",
+    },
+    Deviation {
+        name: "RETUNE_KEY_GOLDEN_PM",
+        cinematic: "(--grade-retune) the per-hour grade's evening golden-hour key: warm sunlit highlights against cool-slate shadows (contrast 1.14 about 0.40, sat 0.99 in shadows, 1.18 in highlights, shadow balance [0.92, 0.992, 1.095], highlight balance [1.075, 1.004, 0.885])",
+        default: "the default grade (flat saturation across shadows and highlights, no warm/cool split); the cinematic key without the switch is KEY_GOLDEN_PM (contrast 1.08 about 0.42, sat 0.96 and 1.10, balances [0.95, 1.0, 1.06] and [1.05, 1.0, 0.92])",
+        reason: "delivers the warm-highlight vs. cool-shadow late-afternoon California look while staying within the 4 % mid-grey and 8 deg skin-hue bounds",
+    },
     Deviation {
         name: "KEY_NIGHT",
         cinematic: "the per-hour grade's night key: cool deep blacks, warm lights kept saturated (contrast 1.35 about 0.25, sat 0.90 in shadows, 1.3 in highlights)",

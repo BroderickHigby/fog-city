@@ -24,9 +24,11 @@
 
 pub mod bank;
 pub mod city;
+pub mod cues; // (`--audio-cues`) the world's cues
 pub mod mixer;
 pub mod spatial;
 pub mod stream;
+pub mod synth; // (`--audio-cues`) the procedural cues
 
 pub use bank::{Bank, ClipId};
 pub use mixer::{Bus, Cmd, Mixer, Play, Source, Spatial, Stats};
@@ -110,6 +112,12 @@ impl Engine {
     /// Start an output and load `manifest` from `root` on a thread (no root:
     /// silence; the game runs the same).
     pub fn start(output: Output, root: Option<std::path::PathBuf>) -> Engine {
+        Self::start_with(output, root, false)
+    }
+
+    /// [`Engine::start`]; with `procedural_cues` (`--audio-cues`) the loader also adds
+    /// the synthesised cues (synth.rs) to the bank. Without it none is made.
+    pub fn start_with(output: Output, root: Option<std::path::PathBuf>, procedural_cues: bool) -> Engine {
         let bank: Arc<OnceLock<Arc<Bank>>> = Arc::new(OnceLock::new());
         let stats = Arc::new(Stats::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -138,11 +146,14 @@ impl Engine {
                     .name("eo-audio-load".into())
                     .spawn(move || {
                         worker_started();
-                        let b = match (root, bank::Manifest::embedded()) {
+                        let mut b = match (root, bank::Manifest::embedded()) {
                             (Some(r), Ok(m)) => Bank::load(&m, &r),
                             (_, Err(err)) => Bank { errors: vec![format!("{err:#}")], ..Bank::empty() },
                             (None, _) => Bank::empty(),
                         };
+                        if procedural_cues {
+                            b.attach_procedural_cues(); // (`--audio-cues`)
+                        }
                         if !b.errors.is_empty() {
                             eprintln!("audio: {} clips refused, first: {}", b.errors.len(), b.errors[0]);
                         }

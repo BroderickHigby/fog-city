@@ -25,6 +25,8 @@ use std::time::Instant;
 pub const STEADY_HEADS_VERSION: u32 = 1;
 /// (`--people-idles`) Bump when `motion::MORE_IDLES` changes (part of the key with the option on).
 pub const MORE_IDLES_VERSION: u32 = 1;
+/// (`--npc-life`) Bump when the rich motions or the child avatars' cook change (part of the key with the option on).
+pub const RICH_MOTIONS_COOK_VERSION: u32 = 1;
 /// Bump when the cooked layout or the cook changes.
 pub const COOK_VERSION: u32 = 8; // -> 8 (GpuModel carries both driver_door and pad)
 const MAGIC: &[u8; 4] = b"EOAL";
@@ -73,6 +75,20 @@ pub struct Meta {
     /// hips (`rig::contacts`), appended after loading (`Library::add_contact_model`):
     /// it is not cooked, so the cache is the same with or without it.
     pub contact_model: Option<u32>,
+    /// (`--npc-life`) The handheld prop models in `props::ALL_PROPS` order, appended
+    /// after loading (`Library::install_handheld_props`): not cooked, not cached.
+    #[serde(skip)]
+    pub handheld_prop_models: Vec<u32>,
+    /// (`--npc-life`) The companion dog's procedural model, appended with the props.
+    #[serde(skip)]
+    pub dog_model: Option<u32>,
+    /// (`--npc-life`, `CookOptions::rich_motions`) The Rocketbox child avatars
+    /// (manifest role `child`); empty, and absent from the cache, without it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub child_models: Vec<u32>,
+    /// Index into `motion.person_group` and `family_heights` for each of `child_models`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub child_pools: Vec<usize>,
 }
 
 /// where the street people come from.
@@ -122,6 +138,18 @@ pub struct CookOptions {
     /// `--people-idles`: the standing repertoire `motion::MORE_IDLES` baked
     /// after `motion::ROLES`' loops. Off: the bake and the cache key are as before.
     pub more_idles: bool,
+    /// `--fleet-v4`: the bodies fleet-v4 holds cooked from its files
+    /// (`catalog::AgentsJs::load_fleet`) instead of fleet-v3's. Off: no
+    /// fleet-v4 file is read, and the library and its cache key are as before.
+    pub fleet_v4: bool,
+    /// `--npc-life`: the residents' clips (`motion::RICH_ROLES`) and walk
+    /// (`motion::RICH_STYLES`) baked after the others, the child avatars cooked,
+    /// and room kept for the props. Off: the bake and the cache key are as before.
+    pub rich_motions: bool,
+    /// `--npc-life`: the handheld props and the companion dog appended after
+    /// loading (`Library::install_handheld_props`). Not cooked: the cache and its key
+    /// are the same with or without it.
+    pub handheld_props: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -229,6 +257,11 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
             h.update(crate::vehicles::CAR_PANELS_VERSION.to_le_bytes());
         }
     }
+    // (`--fleet-v4`) the overlay that put fleet-v4's files in `js`; nothing added without it.
+    if opts.fleet_v4 {
+        h.update(b"fleet-v4");
+        h.update(crate::catalog::FLEET_V4.as_bytes());
+    }
     // Which vehicle files this checkout holds (a body left out of it is not drawn).
     for b in js.vehicles.values() {
         for l in &b.lods {
@@ -250,6 +283,20 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
             h.update(b"more-idles");
             h.update(MORE_IDLES_VERSION.to_le_bytes());
             for r in &crate::motion::MORE_IDLES {
+                h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
+            }
+        }
+        // (`--npc-life`) the residents' clips and walk, the child avatars; nothing added without it.
+        if opts.rich_motions && motions.any() {
+            h.update(b"rich-motions");
+            h.update(b"child-avatars-v1");
+            h.update(RICH_MOTIONS_COOK_VERSION.to_le_bytes());
+            h.update(crate::motion::RICH_MOTIONS_VERSION.to_le_bytes());
+            for (style, phone) in crate::motion::RICH_STYLES {
+                h.update(style.as_bytes());
+                h.update([phone as u8]);
+            }
+            for r in &crate::motion::RICH_ROLES {
                 h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
             }
         }
@@ -336,7 +383,7 @@ impl Library {
     /// `load_with` and the cook options (`--car-detail`: the far bodies).
     pub fn load_opts(repo_root: &Path, cache_dir: Option<&Path>, people: &PeopleSource, opts: CookOptions) -> Result<Self> {
         let t = Instant::now();
-        let js = AgentsJs::load()?;
+        let js = AgentsJs::load_fleet(opts.fleet_v4)?;
         // the Rocketbox clips and the 100STYLE walks, when present and not switched off.
         let motions = if matches!(people, PeopleSource::Rocketbox(_)) { MotionRoots::from_env() } else { MotionRoots::default() };
         let key = cache_key(repo_root, &js, people, &motions, opts);
@@ -347,6 +394,9 @@ impl Library {
                     Ok(mut lib) => {
                         lib.from_cache = true;
                         lib.add_contact_model();
+                        if opts.handheld_props {
+                            lib.install_handheld_props(repo_root);
+                        }
                         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
                         lib.cache_path = Some(p);
                         say_people(&lib, people, &motions);
@@ -367,6 +417,9 @@ impl Library {
             }
         }
         lib.add_contact_model();
+        if opts.handheld_props {
+            lib.install_handheld_props(repo_root);
+        }
         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
         say_people(&lib, people, &motions);
         Ok(lib)
@@ -400,6 +453,53 @@ impl Library {
         self.models.push(GpuModel { meshes: [mesh; LODS], wheel: [[0.0; 4]; 4], center: [0.0; 3], radius: std::f32::consts::SQRT_2, class: CLASS_VEHICLE, skeleton: 0, joints: 0, wheel_radius: 0.0, driver_door: [0.0; 4], pad: [0; 4] });
         self.meta.model_names.push("contact".into());
         self.meta.contact_model = Some(m);
+    }
+
+    /// (`--npc-life`) Append the handheld prop models (`props::ALL_PROPS`) and the
+    /// companion dog after loading, where the cull can still address their meshes.
+    /// Not cooked: the cache is the same with or without them. Idempotent.
+    pub fn install_handheld_props(&mut self, repo_root: &Path) {
+        if self.meta.handheld_prop_models.len() == crate::props::HANDHELD_PROP_COUNT {
+            return;
+        }
+        let mut models = vec![NO_MESH; crate::props::HANDHELD_PROP_COUNT];
+        for (slot, &kind) in crate::props::ALL_PROPS.iter().enumerate() {
+            if self.meshes.len() >= MAX_MESHES {
+                break;
+            }
+            let body = crate::props::load_prop_body(repo_root, kind);
+            models[slot] = self.append_static_body(&body, crate::props::prop_model_name(kind), 0.15);
+        }
+        self.meta.handheld_prop_models = models;
+        if self.meta.dog_model.is_none() && self.meshes.len() < MAX_MESHES {
+            let body = crate::props::dog_companion_body();
+            self.meta.dog_model = Some(self.append_static_body(&body, "prop-dog-companion", 0.25));
+        }
+    }
+
+    /// Append one static body (every level of detail the same mesh) as a model of its own.
+    fn append_static_body(&mut self, body: &CookedBody, name: &str, min_radius: f32) -> u32 {
+        let mat0 = self.materials.len() as u32;
+        self.materials.extend_from_slice(&body.materials);
+        let base = self.vertices.len() as i32;
+        for v in &body.vertices {
+            let mut v = *v;
+            v.tag = (v.tag & !0xffff) | (mat0 + (v.tag & 0xffff));
+            self.vertices.push(v);
+        }
+        let first = self.indices.len() as u32;
+        self.indices.extend_from_slice(&body.opaque);
+        let glass_first = self.indices.len() as u32;
+        self.indices.extend_from_slice(&body.glass);
+        self.meshes.push(GpuMesh { first_index: first, index_count: body.opaque.len() as u32, glass_first, glass_count: body.glass.len() as u32, base_vertex: base, pad: [0; 3] });
+        self.meta.mesh_triangles.push(body.triangles);
+        let mesh = self.meshes.len() as u32 - 1;
+        let c = [(body.min[0] + body.max[0]) * 0.5, (body.min[1] + body.max[1]) * 0.5, (body.min[2] + body.max[2]) * 0.5];
+        let r = (0..3).map(|k| (body.max[k] - body.min[k]).powi(2)).sum::<f32>().sqrt() * 0.5;
+        let m = self.models.len() as u32;
+        self.models.push(GpuModel { meshes: [mesh; LODS], wheel: [[0.0; 4]; 4], center: c, radius: r.max(min_radius), class: CLASS_VEHICLE, skeleton: 0, joints: 0, wheel_radius: 0.0, driver_door: [0.0; 4], pad: [0; 4] });
+        self.meta.model_names.push(name.into());
+        m
     }
 
     pub fn model(&self, name: &str) -> Option<u32> {
@@ -610,7 +710,7 @@ pub fn cook_opts(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions
     match people {
         PeopleSource::Rocketbox(root) => {
             let t = Instant::now();
-            match cook_rocketbox(&mut b, root, motions, opts.steady_heads, opts.more_idles) {
+            match cook_rocketbox(&mut b, root, motions, opts) {
                 Ok(res) => {
                     atlas_res = res;
                     b.lib.meta.people_source = "rocketbox".into();
@@ -656,16 +756,22 @@ pub const MAX_MESHES: usize = 511;
 /// Rocketbox clips and the 100STYLE walks (both are needed: there is no other
 /// motion). The player's body is the first pool avatar. Returns the atlas
 /// side. Nothing is appended to the library unless at least one avatar cooked.
-fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: bool, more_idles: bool) -> Result<u32> {
+fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: CookOptions) -> Result<u32> {
+    let (steady, more_idles, rich_motions) = (opts.steady_heads, opts.more_idles, opts.rich_motions);
     let manifest = rocketbox::Manifest::load()?;
     // The licence travels with the copy: no LICENSES.md (as the manifest pins it), no people.
     rocketbox::read_verified(root, &manifest, "LICENSES.md").context("the copy's LICENSES.md")?;
     // The motions first: without them nothing could move the avatars.
     let mut motion = crate::motion::MotionMeta::default();
-    let mo = motion_sources(motions, &mut motion, more_idles)?;
-    let budget = MAX_MESHES.saturating_sub(b.lib.meshes.len()) / LODS;
+    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions)?;
+    // (`--npc-life`) room kept for the props and the dog appended after loading.
+    let reserve = if rich_motions { crate::props::HANDHELD_PROP_COUNT + 1 } else { 0 };
+    let budget = MAX_MESHES.saturating_sub(b.lib.meshes.len() + reserve) / LODS;
+    // (`--npc-life`) the child avatars, cooked after the pool's adults.
+    let child_defs: Vec<&rocketbox::ManifestAvatar> =
+        if rich_motions { manifest.avatars.iter().filter(|a| a.role == "child").take(4).collect() } else { Vec::new() };
     let wanted = manifest.avatars.iter().filter(|a| a.pool).count();
-    let pool = rocketbox::pool(&manifest, budget);
+    let pool = rocketbox::pool(&manifest, budget.saturating_sub(child_defs.len()));
     if pool.is_empty() {
         bail!("no room for people in the {MAX_MESHES}-mesh budget");
     }
@@ -673,6 +779,9 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: b
         let left: Vec<&str> = manifest.avatars.iter().filter(|a| a.pool).skip(pool.len()).map(|a| a.id.as_str()).collect();
         b.lib.meta.people_notes.push(format!("{} pool avatars over the {MAX_MESHES}-mesh budget, not cooked: {}", left.len(), left.join(", ")));
     }
+    let adult_count = pool.len();
+    let mut pool = pool;
+    pool.extend(child_defs);
     // Cook on worker threads.
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -684,18 +793,18 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: b
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(a) = pool.get(i) else { break };
-                        out.push((i, rocketbox::cook_avatar(root, &manifest, a).with_context(|| a.id.clone())));
+                        out.push((i, i >= adult_count, rocketbox::cook_avatar(root, &manifest, a).with_context(|| a.id.clone())));
                     }
                     out
                 })
             })
             .collect();
-        let mut all: Vec<(usize, Result<rocketbox::RbAvatar>)> = hs.into_iter().flat_map(|h| h.join().expect("people cook thread")).collect();
-        all.sort_by_key(|(i, _)| *i);
+        let mut all: Vec<(usize, bool, Result<rocketbox::RbAvatar>)> = hs.into_iter().flat_map(|h| h.join().expect("people cook thread")).collect();
+        all.sort_by_key(|(i, _, _)| *i);
         all
     });
     let mut errors = vec![];
-    avatars.retain(|(_, r)| match r {
+    avatars.retain(|(_, _, r)| match r {
         Ok(_) => true,
         Err(e) => {
             errors.push(format!("{e:#}"));
@@ -713,8 +822,8 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: b
     // exact key would split the men's one skeleton three ways on a
     // quaternion's sign).
     let mut group_first: Vec<usize> = vec![];
-    let mut grouped: Vec<(rocketbox::RbAvatar, usize)> = vec![];
-    for (_, r) in avatars {
+    let mut grouped: Vec<(rocketbox::RbAvatar, usize, bool)> = vec![];
+    for (_, is_child, r) in avatars {
         let av = r.expect("kept");
         let g = match group_first.iter().position(|&first| rocketbox::same_bind(&grouped[first].0.skeleton, &av.skeleton)) {
             Some(g) => g,
@@ -723,20 +832,20 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: b
                 group_first.len() - 1
             }
         };
-        grouped.push((av, g));
+        grouped.push((av, g, is_child));
     }
     let female: Vec<bool> = (0..group_first.len())
         .map(|g| {
-            let ids: Vec<&str> = grouped.iter().filter(|(_, x)| *x == g).map(|(a, _)| a.id.as_str()).collect();
+            let ids: Vec<&str> = grouped.iter().filter(|(_, x, _)| *x == g).map(|(a, _, _)| a.id.as_str()).collect();
             2 * ids.iter().filter(|id| id.contains("female")).count() > ids.len()
         })
         .collect();
     let skels: Vec<&rocketbox::BipSkeleton> = group_first.iter().map(|&i| &grouped[i].0.skeleton).collect();
     let (segs, tables) = bake_groups(&skels, &female, &mo, &mut motion, &mut b.lib.meta.missing, steady);
     let mut kept = vec![];
-    for (av, g) in grouped {
+    for (av, g, is_child) in grouped {
         match &tables[g] {
-            Some(_) => kept.push((av, g)),
+            Some(_) => kept.push((av, g, is_child)),
             None => b.lib.meta.missing.push(format!("people: {}: its proportion group could not be baked", av.id)),
         }
     }
@@ -752,7 +861,7 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: b
         }
     }
     let mut groups_used: Vec<usize> = vec![];
-    for (av, g) in kept {
+    for (av, g, is_child) in kept {
         let at = group_at[g];
         b.lib.meta.people_notes.extend(av.notes.iter().cloned());
         let layer = b.lib.atlases.len() as i32;
@@ -773,7 +882,13 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, steady: b
         let m = b.lib.models.len() as u32;
         b.lib.models.push(GpuModel { meshes, wheel: [[0.0; 4]; 4], center: c, radius: r, class: CLASS_PERSON, skeleton: at, joints: rocketbox::JOINTS.len() as u32, wheel_radius: 0.0, driver_door: [0.0; 4], pad: [0; 4] });
         b.lib.meta.model_names.push(av.id.clone());
-        b.lib.meta.people_models.push(m);
+        if is_child {
+            // (`--npc-life`) a child: drawn only for a resident child, never in the street pool.
+            b.lib.meta.child_models.push(m);
+            b.lib.meta.child_pools.push(motion.person_group.len());
+        } else {
+            b.lib.meta.people_models.push(m);
+        }
         b.lib.meta.family_heights.push(av.height);
         motion.person_group.push(g as u32);
         if !groups_used.contains(&g) {
@@ -827,9 +942,10 @@ struct MotionSources {
 }
 
 /// Both motion sources, or why the people cannot move.
-fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool) -> Result<MotionSources> {
-    use crate::motion::{Manifest, STYLES, load_rb_clip};
-    let roles = crate::motion::roles(more_idles);
+fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool) -> Result<MotionSources> {
+    use crate::motion::{Manifest, load_rb_clip};
+    let roles = crate::motion::roles_opts(more_idles, rich_motions);
+    let style_list = crate::motion::styles(rich_motions);
     if !crate::motion::enabled() {
         bail!("the Rocketbox motions are switched off (--no-rocketbox-motions), and nothing else moves the people");
     }
@@ -854,16 +970,16 @@ fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, mor
         let m = Manifest::styles()?;
         m.read(styles_root, "LICENSES.md").context("the copy's LICENSES.md")?;
         // Every file read and verified first (a damaged copy is refused) ...
-        let files: Vec<Vec<u8>> = STYLES.iter().map(|(name, _)| m.read(styles_root, &crate::motion::style_file(name))).collect::<Result<_>>()?;
+        let files: Vec<Vec<u8>> = style_list.iter().map(|(name, _)| m.read(styles_root, &crate::motion::style_file(name))).collect::<Result<_>>()?;
         let loaded: Vec<Result<crate::motion::StyleCycle>> = std::thread::scope(|s| {
-            STYLES.iter().zip(&files).map(|((name, phone), bytes)| s.spawn(move || crate::motion::style_from_bytes(bytes, name, *phone))).collect::<Vec<_>>().into_iter().map(|h| h.join().expect("style thread")).collect()
+            style_list.iter().zip(&files).map(|((name, phone), bytes)| s.spawn(move || crate::motion::style_from_bytes(bytes, name, *phone))).collect::<Vec<_>>().into_iter().map(|h| h.join().expect("style thread")).collect()
         });
         // ... then a take with no clean cycle is left out (the data decides it, not the copy).
         let mut v = vec![];
         for (i, c) in loaded.into_iter().enumerate() {
             match c {
                 Ok(c) => v.push(c),
-                Err(e) => meta.notes.push(format!("100STYLE {} left out: {e:#}", STYLES[i].0)),
+                Err(e) => meta.notes.push(format!("100STYLE {} left out: {e:#}", style_list[i].0)),
             }
         }
         if v.is_empty() {

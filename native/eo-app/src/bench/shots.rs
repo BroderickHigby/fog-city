@@ -855,6 +855,9 @@ impl Io<'_> {
             return json!({ "on": false });
         }
         let t = Instant::now();
+        if self.agents.opts.npc.any_sim() {
+            self.agents.set_life_hour(self.renderer.look.time_of_day()); // (`--npc-life`) the residents' day at the shot's hour
+        }
         self.agents.restart_sim(self.world, focus, self.agents.opts.density);
         while !self.agents.ready() && t.elapsed().as_secs_f64() < 300.0 {
             self.agents.pump(self.ctx, self.renderer, focus, 0.0);

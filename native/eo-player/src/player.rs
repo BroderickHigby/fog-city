@@ -202,6 +202,14 @@ impl Player {
         self.vehicles.len() - 1
     }
 
+    /// (`--npc-interact`) Spawn a vehicle with `config` at `datum` and `yaw` (a car the
+    /// player took from the simulation, its body class kept).
+    pub fn spawn_vehicle_with_config(&mut self, world: &mut CollisionWorld, config: VehicleConfig, datum: DVec3, yaw: f64) -> usize {
+        let v = Vehicle::spawn(world, config.spec(), datum, yaw);
+        self.vehicles.push(v);
+        self.vehicles.len() - 1
+    }
+
     /// Where the body is: the feet on foot, the road datum when driving.
     pub fn position(&self, world: &CollisionWorld) -> DVec3 {
         match self.mode {
@@ -302,6 +310,7 @@ impl Player {
                     self.swim_step(world, input, dt);
                 } else {
                     floor = self.walk_step(world, input, dt);
+                    self.character.apply_pedestrian_pushes(world); // (`--npc-interact`; nothing queued without it)
                 }
                 for v in &mut self.vehicles {
                     v.park_with_weather(world, &self.weather);
