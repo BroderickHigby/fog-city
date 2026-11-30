@@ -25,12 +25,47 @@
     ]
   ],
   "bytes": 14456,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
     "bay-pantry-coffee-mission"
   ],
   "name": "coffee-mission",
-  "sha256": "536e2bc31cefd1a599d581e0b93e3f915987ac9fa77f4f25c2a96fe271106f75",
+  "sha256": "5dc9f19dbecb534c0a9954e895f5b60bab4c64e6f711e41ef62cbc6957e6f621",
   "size_m": [
     0.1192,
     0.215,
@@ -40,8 +75,8 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 123840,
-        "sha256": "6cb27293d9d2a4039902f62d58369ddb54cc181e1e87b69fa3aefb668d215abe",
+        "bytes": 118191,
+        "sha256": "37a79b1771e09a1065b03b878aac251bbd8f711a7c1f481ed7d447817617407e",
         "url": "/assets/buildings/supermarket/goods/pantry/coffee-mission_albedo.png"
       },
       "material": "bay-pantry-coffee-mission",

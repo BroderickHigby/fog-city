@@ -25,12 +25,47 @@
     ]
   ],
   "bytes": 31044,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
     "bay-pantry-soup-chowder"
   ],
   "name": "soup-chowder",
-  "sha256": "7cdf1de6ed63b1dfcda4d5cae83b4341cf842cc2345be95f530ed672669b4c2c",
+  "sha256": "90356c1d73352133bf40cb00d7891d6e718676b0a30037cbb1da55bda0f97473",
   "size_m": [
     0.0756,
     0.112,
@@ -40,8 +75,8 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 103885,
-        "sha256": "81446347aca0860424da28af87d67718c012f61abfbff03af6ae2fa71acfb9d3",
+        "bytes": 98429,
+        "sha256": "d40a292b1a1457cfe1c74912e78568b2d00464f120b8ec2e6741fedf8a470156",
         "url": "/assets/buildings/supermarket/goods/pantry/soup-chowder_albedo.png"
       },
       "material": "bay-pantry-soup-chowder",

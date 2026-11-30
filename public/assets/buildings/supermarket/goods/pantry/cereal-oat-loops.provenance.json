@@ -25,12 +25,47 @@
     ]
   ],
   "bytes": 11548,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
     "bay-pantry-cereal-oat-loops"
   ],
   "name": "cereal-oat-loops",
-  "sha256": "6cbf5f4cacab44a1af4443f413f92c664d8018acd89822bd2a60912af8099be7",
+  "sha256": "772029f363a67c9ee677a7878333c6557a8877bfd6452082e5fe400aee636c17",
   "size_m": [
     0.195,
     0.3055,
@@ -40,20 +75,20 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 181903,
-        "sha256": "ec7493a1052c196f27d6b9b558f3e72d72b27843c2ad0d96337619d07bdb9979",
+        "bytes": 170217,
+        "sha256": "80359b49f30e0259914dda9c502fd4f8bc0086cc74505af082b58b19a0d1cf55",
         "url": "/assets/buildings/supermarket/goods/pantry/cereal-oat-loops_albedo.png"
       },
       "material": "bay-pantry-cereal-oat-loops",
       "normal": {
-        "bytes": 282072,
-        "sha256": "b430d5542896d2f72b0d32a46786df144af02bcf31acfd5a529f0ef558438760",
+        "bytes": 280311,
+        "sha256": "d4a539d6da9e893cf16d3d0559ec73b87a4358e8bf380cd9dc1a58eb821f2bce",
         "url": "/assets/buildings/supermarket/goods/pantry/cereal-oat-loops_normal.png"
       },
       "normal_strength": 1.0,
       "orm": {
-        "bytes": 14789,
-        "sha256": "96694cbf57a94ac7f4ecae7e77cd459ba34fd6453fc09b67b50642a084088347",
+        "bytes": 12648,
+        "sha256": "232645af7a63cb7c33d25bbc222a5beeffb2148f19e2434cfe5bb29f333f06c9",
         "url": "/assets/buildings/supermarket/goods/pantry/cereal-oat-loops_orm.png"
       }
     }

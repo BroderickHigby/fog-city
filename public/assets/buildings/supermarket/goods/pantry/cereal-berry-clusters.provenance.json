@@ -25,12 +25,47 @@
     ]
   ],
   "bytes": 11564,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
     "bay-pantry-cereal-berry-clusters"
   ],
   "name": "cereal-berry-clusters",
-  "sha256": "164dbcc32717b28d3312f831c3135265dc53b51adf583b2c7e1dc35420d365fe",
+  "sha256": "da16dfb9a2a9b20cf81289efb6d210a97cd80ec57ab7a0e872134c0bc95ae15c",
   "size_m": [
     0.195,
     0.3055,
@@ -40,20 +75,20 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 185142,
-        "sha256": "db059c2470d0a093676ae57e969202588429a8194b36d79150c42f9041d74434",
+        "bytes": 176783,
+        "sha256": "c671e57a4ebb1ca686b425138bf71b22b43cbaa075fba1ce32d0244d4989c770",
         "url": "/assets/buildings/supermarket/goods/pantry/cereal-berry-clusters_albedo.png"
       },
       "material": "bay-pantry-cereal-berry-clusters",
       "normal": {
-        "bytes": 280172,
-        "sha256": "a58cdf3bb9e48a86939c9bcd29430efefc9834cd146b5938c2eb6040fd281909",
+        "bytes": 280045,
+        "sha256": "40961cf604309e387999399b318c9e7cc9f38bdfb085be74314691d072399a12",
         "url": "/assets/buildings/supermarket/goods/pantry/cereal-berry-clusters_normal.png"
       },
       "normal_strength": 1.0,
       "orm": {
-        "bytes": 15260,
-        "sha256": "f31e16e18df3a64cfb3592eb8063b6b769a3da8012e6b329304400d0b259cccf",
+        "bytes": 14127,
+        "sha256": "0857f706c0d54e29bfad1fc9d54469f75fa030f189470e090935f653f4e4b67d",
         "url": "/assets/buildings/supermarket/goods/pantry/cereal-berry-clusters_orm.png"
       }
     }

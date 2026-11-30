@@ -25,13 +25,48 @@
     ]
   ],
   "bytes": 30236,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
-    "bay-pantry-glass-clear",
-    "bay-pantry-sauce-marinara"
+    "bay-pantry-sauce-marinara",
+    "bay-pantry-glass-clear"
   ],
   "name": "sauce-marinara",
-  "sha256": "42900a8ec7c46ceffc3dcea467bc56c21c43e7716524adf9a1765a10600f947d",
+  "sha256": "53447fd1cc217fe1a151d64831005e8c2a99875df65447600ff0b64cb04afaf3",
   "size_m": [
     0.0828,
     0.165,
@@ -41,14 +76,14 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 162013,
-        "sha256": "3e0093d74e79aefa1bc3ac51bb8a162fe75c3e5410f0520626e71dfc48010def",
+        "bytes": 157600,
+        "sha256": "ca7d1233065eb693a5227d4012d5e633a16775b6c7704730fa4bea75dbbcfef3",
         "url": "/assets/buildings/supermarket/goods/pantry/sauce-marinara_albedo.png"
       },
       "material": "bay-pantry-sauce-marinara",
       "normal": {
-        "bytes": 206479,
-        "sha256": "85d27b2eff0903e9cfceddb1ce6b5f1ecf8823315a45b48adb37ea6e0f18c2c8",
+        "bytes": 206217,
+        "sha256": "b6bae76a2c2de641be990f332f4253e90a8792926f10ac2be30b5bbf98d1c088",
         "url": "/assets/buildings/supermarket/goods/pantry/sauce-marinara_normal.png"
       },
       "normal_strength": 1.0,

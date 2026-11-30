@@ -25,12 +25,47 @@
     ]
   ],
   "bytes": 23452,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
     "bay-pantry-chips-sea-salt"
   ],
   "name": "chips-sea-salt",
-  "sha256": "c2eda19dbcc5581ba5ca8aa03800647a249b3c658fbd86c604e3d557c9209aa7",
+  "sha256": "efe8450eae5ce82145b9ebd15f3dee8c2359b1c7d6ed54a5d8cc4f6e63efb9b2",
   "size_m": [
     0.176,
     0.255,
@@ -40,8 +75,8 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 121702,
-        "sha256": "f2fdaecd8baf16ca23c759b019bdace40d10b26d29b327955cd3a60c96935b0f",
+        "bytes": 112666,
+        "sha256": "b06d004ab86a82ef97a0a80677c9265764f20d993b817b81240d8cbc9e62c062",
         "url": "/assets/buildings/supermarket/goods/pantry/chips-sea-salt_albedo.png"
       },
       "material": "bay-pantry-chips-sea-salt",

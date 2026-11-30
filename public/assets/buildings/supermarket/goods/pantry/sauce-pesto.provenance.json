@@ -25,13 +25,48 @@
     ]
   ],
   "bytes": 30220,
+  "components": [
+    {
+      "copyright": "Copyright 2015 Red Hat, Inc.",
+      "files": [
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+          "bytes": 96096,
+          "file": "overpass-regular.ttf",
+          "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+          "bytes": 93420,
+          "file": "overpass-semibold.ttf",
+          "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+        },
+        {
+          "archiveEntry": "Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+          "bytes": 94520,
+          "file": "overpass-bold.ttf",
+          "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+        }
+      ],
+      "kind": "font",
+      "license": "OFL-1.1",
+      "licenseFile": "/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt",
+      "licenseNote": "SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)",
+      "licenseUrl": "https://github.com/RedHatOfficial/Overpass/blob/master/LICENSE.md",
+      "name": "Overpass 3.0.5",
+      "shipped": false,
+      "source": "Overpass 3.0.5 release archive (Red Hat)",
+      "url": "https://github.com/RedHatOfficial/Overpass/releases/download/v3.0.5/overpass-3.0.5.zip",
+      "used": "the label lettering rasterised into its texture maps"
+    }
+  ],
   "license": "MIT",
   "materials": [
-    "bay-pantry-glass-clear",
-    "bay-pantry-sauce-pesto"
+    "bay-pantry-sauce-pesto",
+    "bay-pantry-glass-clear"
   ],
   "name": "sauce-pesto",
-  "sha256": "1d5a583fbf43d4e85599f7c50ec5fbc2902d17bef7f5116e1067ada001707806",
+  "sha256": "2a71218cf98007b82b11282c73370a17032b80f9ec54c3f5250f1f415631d9cd",
   "size_m": [
     0.0828,
     0.165,
@@ -41,14 +76,14 @@
   "textures": [
     {
       "albedo": {
-        "bytes": 160177,
-        "sha256": "88a1f4bee5cd0986453b49131be723c1edd47870631adfe2b2faafe04660a67f",
+        "bytes": 155699,
+        "sha256": "667116d8e5d8d62ecc3885735287f38a6b84a1b7c35a66507199e0cbd833f59f",
         "url": "/assets/buildings/supermarket/goods/pantry/sauce-pesto_albedo.png"
       },
       "material": "bay-pantry-sauce-pesto",
       "normal": {
-        "bytes": 230315,
-        "sha256": "a65b4349d80ca49b80235450384590df0497711e4d9f431f2efe17b8be29a228",
+        "bytes": 229997,
+        "sha256": "c9d08fe60ddb87a9613d4a7a8d43efb39efb75926c8fb6e4ecd846eac35beee4",
         "url": "/assets/buildings/supermarket/goods/pantry/sauce-pesto_normal.png"
       },
       "normal_strength": 1.0,
