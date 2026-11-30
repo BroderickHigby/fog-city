@@ -937,6 +937,9 @@ fn play_look_defaults_with(
     a.look.car_contact = u8::from(query("--car-contact", "--no-car-contact", Some(("--car-finish", "--no-car-finish"))));
     a.look.car_reflections = u8::from(query("--car-reflections", "--no-car-reflections", Some(("--car-finish", "--no-car-finish"))));
     a.look.car_finish = u8::from(query("--car-finish", "--no-car-finish", None));
+    // the fleet-v4 car bodies (`--fleet-v4`): on in the play look since the gated merge of
+    // 2026-11-30 (blind A/B 6-1-2 against fleet-v3, no frame cost); `--no-fleet-v4` draws fleet-v3's.
+    a.fleet_v4 = query("--fleet-v4", "--no-fleet-v4", None);
     g.car_panels = Some(query("--car-panels", "--no-car-panels", Some(("--car-finish", "--no-car-finish"))));
     g.car_density = Some(query("--car-density", "--no-car-density", Some(("--car-finish", "--no-car-finish"))));
     if a.look.car_lamps > 0 || a.look.car_wet > 0 {
