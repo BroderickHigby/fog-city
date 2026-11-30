@@ -781,7 +781,7 @@ impl AgentRuntime {
         // people's heads held steady in the bake; (`--people-idles`) the wider standing repertoire.
         // (`--car-panels`) the panels' filter and the badges, cooked with the cars' materials.
         let car_materials = args.look.car_materials > 0 || args.look.car_contact > 0;
-        let cook = eo_agents::library::CookOptions { far_body: opts.car_detail > 0, car_materials, car_panels: car_materials && eo_render::agents::car_panels(), steady_heads: eo_agents::motion::steady_heads(), more_idles: eo_agents::motion::more_idles() };
+        let cook = eo_agents::library::CookOptions { far_body: opts.car_detail > 0, car_materials, car_panels: car_materials && eo_render::agents::car_panels(), steady_heads: eo_agents::motion::steady_heads(), more_idles: eo_agents::motion::more_idles(), fleet_v4: false };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-agents-load".into())
