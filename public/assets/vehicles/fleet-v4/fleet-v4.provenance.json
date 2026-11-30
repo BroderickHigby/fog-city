@@ -1,0 +1,1297 @@
+{
+  "schemaVersion": 1,
+  "asset": "fleet-v4",
+  "name": "Fleet v4: ten fleet-v3 car bodies with photoreal detail",
+  "replaces": "public/assets/vehicles/fleet-v3, body by body, only under eo-app --fleet-v4 (off by default)",
+  "licence": "Original work of this repository (Earth Online contributors): the fleet-v3 hand-built bodies, detailed by the scripts named here; no third-party geometry or pixels",
+  "thirdPartyContent": false,
+  "sourcePixels": "none",
+  "copyrightOwner": "Earth Online contributors",
+  "references": "Look-only concept images (front three-quarter, rear three-quarter and side views per body) made with an image generator in the authoring agent's workspace; not in the repository, and no pixel, trace or geometry from them is in the asset. No text- or image-to-3D generator was used: every part is built by Blender Python in the scripts named here",
+  "generator": "scripts/assets/enhance-vehicles/build_fleet_v4.py",
+  "generatorSha256": "33c8d1ae8aa9fa619c0b38a29ef359b233d1cd1e41a49eebe3c99193ac302767",
+  "consumer": "native/eo-agents/data/fleet-v4.json (eo-agents catalog `AgentsJs::apply_fleet_v4`); every GLB is SHA-256 checked at load",
+  "frame": "lhd-v1, as fleet-v3: glTF +Y up, +X left, +Z toward the nose, metres, the ground at y = 0",
+  "bodies": {
+    "coupe": {
+      "vehicleId": "coupe",
+      "body": "coupe",
+      "label": "Two-door sports coupe (vehicle skill build)",
+      "lengthM": 4.5,
+      "wheelRadiusM": 0.345,
+      "typeIds": [
+        "coupe"
+      ],
+      "lods": [
+        {
+          "file": "coupe-lod0.glb",
+          "sha256": "4330ed5469bb6866794a1d4d59f78e48bc1d5dcdd25f37514b7ccebd441dc336",
+          "bytes": 4031792,
+          "triangles": 125506
+        },
+        {
+          "file": "coupe-lod1.glb",
+          "sha256": "de19e17fe6a6f496448872ef0cfb65c34f6b0d576f1c5a173758f4cbbd60004a",
+          "bytes": 876820,
+          "triangles": 21992
+        },
+        {
+          "file": "coupe-lod2.glb",
+          "sha256": "d20f69090372cb6b2ae835a317abe509df03590d4d66abf981fd1a5e9b5ae85d",
+          "bytes": 266188,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/coupe-lod0.glb",
+          "sha256": "469d395e89c8b9018df103c4ff841c2a5ed716a8d0619197841b4c6adc20aa2c",
+          "bytes": 4635728,
+          "triangles": 145248
+        },
+        {
+          "file": "fleet-v3/coupe-lod1.glb",
+          "sha256": "00c712304986dae9044b7691dea63cc16f9b1fa35593d6443d7a7940acf27d3f",
+          "bytes": 661280,
+          "triangles": 21693
+        },
+        {
+          "file": "fleet-v3/coupe-lod2.glb",
+          "sha256": "9300e70d2d22617997c15dc759c43030fedc598eeb972ea570612a6b43520574",
+          "bytes": 170228,
+          "triangles": 5788
+        }
+      ],
+      "build": "rebuilt",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/coupe-lod0.glb",
+        "sha256": "469d395e89c8b9018df103c4ff841c2a5ed716a8d0619197841b4c6adc20aa2c",
+        "bytes": 4635728,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
+      "blender": "Blender 4.5.3 LTS",
+      "recipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_coupe.py": "a4c9a5d16617dc2e3a98baaa8c8ed087ecbf11f5384517470da1f57ba796bbc7",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": true,
+      "equivalence": "rebuild matches the authoring run's: the same parts, materials and per-part triangle counts at LOD0, every LOD0 part within 2 mm (the wheel lips); LOD1 and LOD2 differ only in decimation (largest 6.3 cm on a brake disc at LOD1). With Blender 5.3.0 LOD2 is byte-identical and LOD0/LOD1 are within 2 mm",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "coupe-lod0.glb",
+            "sha256": "b5ed05fe0d2ec67f526c0611bc96edd7915a5b7df6e490c64fec3e2090e8c738",
+            "bytes": 4031716,
+            "triangles": 125506
+          },
+          {
+            "file": "coupe-lod1.glb",
+            "sha256": "8c4f880f9c73656f8a87181711bfcbe17b81988afbac38418472e22bec44021a",
+            "bytes": 875636,
+            "triangles": 21991
+          },
+          {
+            "file": "coupe-lod2.glb",
+            "sha256": "e3b7ed678626fc3911cce627de38ab0aa5a6353926cd82abd1ce8eda49be09ed",
+            "bytes": 266232,
+            "triangles": 5992
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_coupe.py": "a4c9a5d16617dc2e3a98baaa8c8ed087ecbf11f5384517470da1f57ba796bbc7",
+          "scripts/assets/enhance-vehicles/common_parts.py": "a68e304ea52e1b4ed298bf96a086c4c35606203f9019b3ea7cfb309b369190da",
+          "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "compactSuv": {
+      "vehicleId": "compactSuv",
+      "body": "compactSuv",
+      "label": "Compact SUV (vehicle skill build)",
+      "lengthM": 4.55,
+      "wheelRadiusM": 0.36,
+      "typeIds": [
+        "compactSuv"
+      ],
+      "lods": [
+        {
+          "file": "compactSuv-lod0.glb",
+          "sha256": "eaba7cca21b783b529b77f887dde318ecd5cb9ab107deb530115342c311e8dbb",
+          "bytes": 3908748,
+          "triangles": 125429
+        },
+        {
+          "file": "compactSuv-lod1.glb",
+          "sha256": "599aab92e4bc027bdb86a5732e3359d269502ed1b0a27e68a4686360954b70d3",
+          "bytes": 871376,
+          "triangles": 21992
+        },
+        {
+          "file": "compactSuv-lod2.glb",
+          "sha256": "387f1fb01bac91a3ed3cdbba3bf8bd2ccd36a4c2683be4376e81dccabe24893b",
+          "bytes": 319472,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/compactSuv-lod0.glb",
+          "sha256": "54eec6c040af6c8c7de0aed9b1f773028bb8987e2dcb606e9519084704fbb810",
+          "bytes": 4332072,
+          "triangles": 147000
+        },
+        {
+          "file": "fleet-v3/compactSuv-lod1.glb",
+          "sha256": "0d5ac259590de81632cb2ab4d617f18c3b2b35647d623a1624b3cf0415f53d9d",
+          "bytes": 707904,
+          "triangles": 21328
+        },
+        {
+          "file": "fleet-v3/compactSuv-lod2.glb",
+          "sha256": "84b47f0c08645a7c75f1b86f25dc862217ca06acf915fcc2d12e68eb4ac51c89",
+          "bytes": 168288,
+          "triangles": 5591
+        }
+      ],
+      "build": "rebuilt",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/compactSuv-lod0.glb",
+        "sha256": "54eec6c040af6c8c7de0aed9b1f773028bb8987e2dcb606e9519084704fbb810",
+        "bytes": 4332072,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
+      "blender": "Blender 4.5.3 LTS",
+      "recipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_suv.py": "c387cc7cbb8d5655c9c5b3a9a8151d3ba1d7bd1c68da45e5aa1ba551d4cb6763",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": true,
+      "equivalence": "rebuild matches the authoring run's at LOD0 (the same parts, materials and per-part triangle counts, every part within 2 mm); LOD1 differs in decimation (6.3 cm on a brake disc); LOD2 is decimated by the newer build_lods.py, which keeps the B-pillar gloss and the rear valence (body within 14.6 cm)",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "compactSuv-lod0.glb",
+            "sha256": "ffdb80ed05fbd399f20738ce7ba3a8a03f425e1db61781dd8ac1c4f663767f7a",
+            "bytes": 3908708,
+            "triangles": 125429
+          },
+          {
+            "file": "compactSuv-lod1.glb",
+            "sha256": "856ccbfb88a77a763270d1dba38fe014627559cafc2f599df92b01ed9d8c8001",
+            "bytes": 862704,
+            "triangles": 21992
+          },
+          {
+            "file": "compactSuv-lod2.glb",
+            "sha256": "548a2a812b9c9acb26dcf61823bf0bcb02b3feee6420484092bf13deb539ed4a",
+            "bytes": 315796,
+            "triangles": 5991
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_compact_suv.py": "c387cc7cbb8d5655c9c5b3a9a8151d3ba1d7bd1c68da45e5aa1ba551d4cb6763",
+          "scripts/assets/enhance-vehicles/common_parts.py": "8f118b313cd2432a5c0814932e332a07c63815e4e01a42865558dba0a0b472e4",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "patrolSuv": {
+      "vehicleId": "patrolSuv",
+      "body": "patrolSuv",
+      "label": "Compact patrol SUV (trim of the compactSuv skill build)",
+      "lengthM": 4.55,
+      "wheelRadiusM": 0.36,
+      "typeIds": [
+        "patrolSuv"
+      ],
+      "lods": [
+        {
+          "file": "patrolSuv-lod0.glb",
+          "sha256": "364f9ff5b753ac93c7563a4373126e086793af93a3db4e17d97c8a04807e6f40",
+          "bytes": 4212456,
+          "triangles": 135454
+        },
+        {
+          "file": "patrolSuv-lod1.glb",
+          "sha256": "f9886f0184eb90031bfd52e3ab7c1bfb6f86352b671c896e0e8bbc2c5fa930e3",
+          "bytes": 871880,
+          "triangles": 21991
+        },
+        {
+          "file": "patrolSuv-lod2.glb",
+          "sha256": "86e94512f226b080c4145b5a68938c806b602bc770820b97cd9828efbf1d6f15",
+          "bytes": 336700,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/patrolSuv-lod0.glb",
+          "sha256": "e118ff2195068566633448950ef26cd6be220990caf0a2e014f31096d7c8c41d",
+          "bytes": 4303828,
+          "triangles": 147000
+        },
+        {
+          "file": "fleet-v3/patrolSuv-lod1.glb",
+          "sha256": "f247d3670c8c98c6a4582485d1b7debb6e3e8139ae9853e4c2d117f95ad1143b",
+          "bytes": 721304,
+          "triangles": 21742
+        },
+        {
+          "file": "fleet-v3/patrolSuv-lod2.glb",
+          "sha256": "84f8e9179ab3295e12b6b0de9e6ea4a28e100d87fc31fa9d8f61427f43d3c7c7",
+          "bytes": 194440,
+          "triangles": 5761
+        }
+      ],
+      "build": "rebuilt",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/patrolSuv-lod0.glb",
+        "sha256": "e118ff2195068566633448950ef26cd6be220990caf0a2e014f31096d7c8c41d",
+        "bytes": 4303828,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
+      "blender": "Blender 4.5.3 LTS",
+      "recipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_patrol_suv.py": "0391ecdf61905e9dffaa9c8e51452e7a56a36e7983b4a4ed0b63fd0c3713577a",
+        "scripts/assets/enhance-vehicles/enhance_compact_suv.py": "c387cc7cbb8d5655c9c5b3a9a8151d3ba1d7bd1c68da45e5aa1ba551d4cb6763",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": true,
+      "equivalence": "rebuild matches the authoring run's: LOD0 the same parts, materials and per-part triangle counts, every part within 1.8 mm; LOD1 and LOD2 differ only in decimation (largest 7.5 cm, the grille bars at LOD1). With Blender 5.3.0 all three LODs are byte-identical to the authoring run's",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "patrolSuv-lod0.glb",
+            "sha256": "1fc0ff441e37697bb7c1fb0aab90752f790a8590bc6a6ac44f3143d5e03eee25",
+            "bytes": 4212432,
+            "triangles": 135454
+          },
+          {
+            "file": "patrolSuv-lod1.glb",
+            "sha256": "cc74a090c12128e376c5dfbe4d7ade4e91e0d591c136c0e38f7a6694d15e20da",
+            "bytes": 868692,
+            "triangles": 21991
+          },
+          {
+            "file": "patrolSuv-lod2.glb",
+            "sha256": "9c226ef55ffdf835561b9fb91b287bc93f1567c415084562907bcec735daaa7b",
+            "bytes": 336336,
+            "triangles": 5992
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_patrol_suv.py": "0391ecdf61905e9dffaa9c8e51452e7a56a36e7983b4a4ed0b63fd0c3713577a",
+          "scripts/assets/enhance-vehicles/enhance_compact_suv.py": "c387cc7cbb8d5655c9c5b3a9a8151d3ba1d7bd1c68da45e5aa1ba551d4cb6763",
+          "scripts/assets/enhance-vehicles/common_parts.py": "aedb2c5d0eff98c95cfabb7df48109a378241c44bf8d167e4125098753154f91",
+          "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "deliveryVan": {
+      "vehicleId": "deliveryVan",
+      "body": "deliveryVan",
+      "label": "Full-size panel delivery van, medium roof (vehicle skill build)",
+      "lengthM": 5.53,
+      "wheelRadiusM": 0.375,
+      "typeIds": [
+        "deliveryVan"
+      ],
+      "lods": [
+        {
+          "file": "deliveryVan-lod0.glb",
+          "sha256": "561edfb46b23262e8c2dde89a8695d8da4f4dd1901d6bc6ec8c87db724462938",
+          "bytes": 2781900,
+          "triangles": 87637
+        },
+        {
+          "file": "deliveryVan-lod1.glb",
+          "sha256": "bbd2108c96a661e9d45e11a02c99cc8c94401cc8967a65e4ab3798983749e6c4",
+          "bytes": 719748,
+          "triangles": 21991
+        },
+        {
+          "file": "deliveryVan-lod2.glb",
+          "sha256": "578d5ddcf1b73bfc6bc7b3cae9ae6ee49b0aa6f2a719fcc84a94ee6c2a2400b4",
+          "bytes": 268352,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/deliveryVan-lod0.glb",
+          "sha256": "0a1496a0b677c29176ae6b88c70fcc729725136b04a8e887ba02d5bfdd8ee94b",
+          "bytes": 3514332,
+          "triangles": 146092
+        },
+        {
+          "file": "fleet-v3/deliveryVan-lod1.glb",
+          "sha256": "1bc3bead486fa0d30c4fcdd26e6579795a9c1e68767902e02c866f833caadca0",
+          "bytes": 648928,
+          "triangles": 20621
+        },
+        {
+          "file": "fleet-v3/deliveryVan-lod2.glb",
+          "sha256": "15cbd930ced186d45a1c3cc2cadac996edf1c84c32ca0d8fe0fcb57f113e6a71",
+          "bytes": 150464,
+          "triangles": 5514
+        }
+      ],
+      "build": "rebuilt",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/deliveryVan-lod0.glb",
+        "sha256": "0a1496a0b677c29176ae6b88c70fcc729725136b04a8e887ba02d5bfdd8ee94b",
+        "bytes": 3514332,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
+      "blender": "Blender 4.5.3 LTS",
+      "recipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_delivery_van.py": "b4c8e16e0c59cb98d298b71ac9fd02b4471751582b2a6b6fec3c0e0015a53c41",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": true,
+      "equivalence": "rebuild matches the authoring run's: LOD0 geometry identical part for part (with Blender 5.3.0 byte-identical); LOD1 and LOD2 differ only in decimation (largest 5.9 cm, the rear bumper at LOD1)",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "deliveryVan-lod0.glb",
+            "sha256": "806a03348e6dfb4179ec5decff8d87bf4aa12fc78616f597123aa4c46229290f",
+            "bytes": 2781812,
+            "triangles": 87637
+          },
+          {
+            "file": "deliveryVan-lod1.glb",
+            "sha256": "91ce0dfa763429d6c2f40485106356ec55844d90313b7f69963548ebae1b35ab",
+            "bytes": 710352,
+            "triangles": 21991
+          },
+          {
+            "file": "deliveryVan-lod2.glb",
+            "sha256": "8e79b5c26be113f8ae84043a814ce335a26f3a53c6e551dde2e23455a106c8ae",
+            "bytes": 267440,
+            "triangles": 5992
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_delivery_van.py": "b4c8e16e0c59cb98d298b71ac9fd02b4471751582b2a6b6fec3c0e0015a53c41",
+          "scripts/assets/enhance-vehicles/common_parts.py": "3a196b927ee5c59bf3a1c13a9f0708c037e0002f98aa29703ac1ae317a7524e7",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "sedan": {
+      "vehicleId": "sedan",
+      "body": "sedan",
+      "label": "Mid-size saloon (vehicle skill build)",
+      "lengthM": 4.85,
+      "wheelRadiusM": 0.34,
+      "typeIds": [
+        "sedan"
+      ],
+      "lods": [
+        {
+          "file": "sedan-lod0.glb",
+          "sha256": "f0bef3a6c186eefb1550c288034d46a652900042b49f39ce7a80d4f66c885645",
+          "bytes": 4330012,
+          "triangles": 142201
+        },
+        {
+          "file": "sedan-lod1.glb",
+          "sha256": "294d4903a0fe079ff90fea6c55e3f5e4bb9be09d5d84ccbcb04b3ad5de485d19",
+          "bytes": 797272,
+          "triangles": 21991
+        },
+        {
+          "file": "sedan-lod2.glb",
+          "sha256": "5b860de7ab5eaeb1304ed081ba03cd5243df06a80915d4d8ec051082c41bc0c8",
+          "bytes": 284148,
+          "triangles": 5991
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/sedan-lod0.glb",
+          "sha256": "e6bd920461d350be3a2ef92b1a520c1fdf0ab8b1d71ecf153728841c45003a58",
+          "bytes": 4025912,
+          "triangles": 146353
+        },
+        {
+          "file": "fleet-v3/sedan-lod1.glb",
+          "sha256": "747a021d1b6f5365447c258e5e97fd033da859c9ec291d009b99a6b48bdd7312",
+          "bytes": 615940,
+          "triangles": 20176
+        },
+        {
+          "file": "fleet-v3/sedan-lod2.glb",
+          "sha256": "cbffa0acfb6b9dd2cc809d6c7d39d761547d0a0798cdb80078b26f4f75f42fb6",
+          "bytes": 166756,
+          "triangles": 5906
+        }
+      ],
+      "build": "carried",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/sedan-lod0.glb",
+        "sha256": "e6bd920461d350be3a2ef92b1a520c1fdf0ab8b1d71ecf153728841c45003a58",
+        "bytes": 4025912,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+      "blender": "not recorded by the authoring run; its exporter string names Blender's glTF I/O v5.3.43",
+      "recordedRecipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_sedan.py": "5c71db21ee334a1c470a81e76ccb3cea0159bb68ef80cf5288e41b5adade1c1e",
+        "scripts/assets/enhance-vehicles/common_parts.py": "7c96fd947689e519fdc0ef17cb42c098ad16a8068fcfec0aa8119a2e4552e59c",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+      },
+      "committedScriptSha256": {
+        "scripts/assets/enhance-vehicles/enhance_sedan.py": "5c71db21ee334a1c470a81e76ccb3cea0159bb68ef80cf5288e41b5adade1c1e",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": false,
+      "note": "The authoring run's GLBs, carried byte for byte from commit 606b0899. Its recorded common_parts.py and build_lods.py digests match no version that survives: both scripts were edited after this body was exported, and the exact versions are not recoverable. Its enhance script is the committed one (same digest).",
+      "equivalence": "not reproduced: rebuilt from the scripts here, the door handles lose their chrome inlays (4 parts) and are reshaped (344 to 216 triangles each), and the mirrors are rebuilt (housing 576 to 880 triangles); parts move up to 1.4 cm, +184 triangles at LOD0",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "sedan-lod0.glb",
+            "sha256": "f0bef3a6c186eefb1550c288034d46a652900042b49f39ce7a80d4f66c885645",
+            "bytes": 4330012,
+            "triangles": 142201
+          },
+          {
+            "file": "sedan-lod1.glb",
+            "sha256": "294d4903a0fe079ff90fea6c55e3f5e4bb9be09d5d84ccbcb04b3ad5de485d19",
+            "bytes": 797272,
+            "triangles": 21991
+          },
+          {
+            "file": "sedan-lod2.glb",
+            "sha256": "5b860de7ab5eaeb1304ed081ba03cd5243df06a80915d4d8ec051082c41bc0c8",
+            "bytes": 284148,
+            "triangles": 5991
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_sedan.py": "5c71db21ee334a1c470a81e76ccb3cea0159bb68ef80cf5288e41b5adade1c1e",
+          "scripts/assets/enhance-vehicles/common_parts.py": "7c96fd947689e519fdc0ef17cb42c098ad16a8068fcfec0aa8119a2e4552e59c",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "sedanSport": {
+      "vehicleId": "sedanSport",
+      "body": "sedanSport",
+      "label": "Mid-size saloon, sport trim (trim of the sedan skill build)",
+      "lengthM": 4.85,
+      "wheelRadiusM": 0.34,
+      "typeIds": [
+        "sedanSport"
+      ],
+      "lods": [
+        {
+          "file": "sedanSport-lod0.glb",
+          "sha256": "eec060e911fac4218e5591bc24c8ffde6990da32e5d58bdb070041ce2fc7db47",
+          "bytes": 4324912,
+          "triangles": 140473
+        },
+        {
+          "file": "sedanSport-lod1.glb",
+          "sha256": "d3858e0d7bb8f40b7d5f59b7c8cf821cb5127414f6f2e26df68899131a695c42",
+          "bytes": 802808,
+          "triangles": 21991
+        },
+        {
+          "file": "sedanSport-lod2.glb",
+          "sha256": "a158ddeeab913bf7ee8be12420ad59e40d9e88ec4dd4dc5296207cb6de882a52",
+          "bytes": 286220,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/sedanSport-lod0.glb",
+          "sha256": "d9ee48b6a5913f28e58c6e46c83cc67780bcb86d60a64dcdafe82936390db763",
+          "bytes": 4012232,
+          "triangles": 146115
+        },
+        {
+          "file": "fleet-v3/sedanSport-lod1.glb",
+          "sha256": "51b9573747f24aeea84fdb65706709de6f4f87e824262df9a0776ffbf8adc4aa",
+          "bytes": 652876,
+          "triangles": 21178
+        },
+        {
+          "file": "fleet-v3/sedanSport-lod2.glb",
+          "sha256": "3e4b7c3e7fab0499fd982d227081b49a7322ce3eb3ea960434d2fbe76c80fb9c",
+          "bytes": 169196,
+          "triangles": 5884
+        }
+      ],
+      "build": "carried",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/sedanSport-lod0.glb",
+        "sha256": "d9ee48b6a5913f28e58c6e46c83cc67780bcb86d60a64dcdafe82936390db763",
+        "bytes": 4012232,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+      "blender": "not recorded by the authoring run; its exporter string names Blender's glTF I/O v5.3.43",
+      "recordedRecipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_sedan_sport.py": "8664360e5f22bf6966a012c88bef9f86c01d39cb4ede524ee7d9ad7af09e52a6",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aa48e2aa5935cf855166379ee63eb1146a0e63cbc318c798c4cad4fc88a5b8ba",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+      },
+      "committedScriptSha256": {
+        "scripts/assets/enhance-vehicles/enhance_sedan_sport.py": "8664360e5f22bf6966a012c88bef9f86c01d39cb4ede524ee7d9ad7af09e52a6",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": false,
+      "note": "The authoring run's GLBs, carried byte for byte from commit 606b0899. Its recorded common_parts.py and build_lods.py digests match no version that survives: both scripts were edited after this body was exported, and the exact versions are not recoverable. Its enhance script is the committed one (same digest).",
+      "equivalence": "not reproduced: rebuilt from the scripts here, the door handles and their chrome inlays are reshaped (344 to 216 and 84 to 68 triangles each) and the mirrors are rebuilt (housing 576 to 880 triangles); parts move up to 0.9 cm, +456 triangles at LOD0",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "sedanSport-lod0.glb",
+            "sha256": "eec060e911fac4218e5591bc24c8ffde6990da32e5d58bdb070041ce2fc7db47",
+            "bytes": 4324912,
+            "triangles": 140473
+          },
+          {
+            "file": "sedanSport-lod1.glb",
+            "sha256": "d3858e0d7bb8f40b7d5f59b7c8cf821cb5127414f6f2e26df68899131a695c42",
+            "bytes": 802808,
+            "triangles": 21991
+          },
+          {
+            "file": "sedanSport-lod2.glb",
+            "sha256": "a158ddeeab913bf7ee8be12420ad59e40d9e88ec4dd4dc5296207cb6de882a52",
+            "bytes": 286220,
+            "triangles": 5992
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_sedan_sport.py": "8664360e5f22bf6966a012c88bef9f86c01d39cb4ede524ee7d9ad7af09e52a6",
+          "scripts/assets/enhance-vehicles/common_parts.py": "aa48e2aa5935cf855166379ee63eb1146a0e63cbc318c798c4cad4fc88a5b8ba",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "sedanLuxe": {
+      "vehicleId": "sedanLuxe",
+      "body": "sedanLuxe",
+      "label": "Mid-size saloon, luxury trim (trim of the sedan skill build)",
+      "lengthM": 4.85,
+      "wheelRadiusM": 0.34,
+      "typeIds": [
+        "sedanLuxe"
+      ],
+      "lods": [
+        {
+          "file": "sedanLuxe-lod0.glb",
+          "sha256": "bc238b77205c84549a9bc48f84e80beea551a0750f8ca86990e3e5baae699ec8",
+          "bytes": 4361928,
+          "triangles": 141397
+        },
+        {
+          "file": "sedanLuxe-lod1.glb",
+          "sha256": "bb1bd620852f7cfdf01e7c32d0d4ebaa330b0679c5bc2ea913f91e14e8ea0618",
+          "bytes": 795240,
+          "triangles": 21992
+        },
+        {
+          "file": "sedanLuxe-lod2.glb",
+          "sha256": "8d2fc91364b0bd87acfd1af9ff967f10d50bb6938a754a8d33a6844fe70d601b",
+          "bytes": 285248,
+          "triangles": 5991
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/sedanLuxe-lod0.glb",
+          "sha256": "d002f13614495fdc2efcc42b5af6bcc7c52a32e3b4ad638194d0453467d83303",
+          "bytes": 4016212,
+          "triangles": 146177
+        },
+        {
+          "file": "fleet-v3/sedanLuxe-lod1.glb",
+          "sha256": "5328934abaecc8b736470fc79e1a29e671030dad61e99007ce3b0c5b96143b2b",
+          "bytes": 650332,
+          "triangles": 21388
+        },
+        {
+          "file": "fleet-v3/sedanLuxe-lod2.glb",
+          "sha256": "6df4d252084dd2e8fa244cf0100feef7b666bd7a1ef8c0080c8b2e51184ea840",
+          "bytes": 166948,
+          "triangles": 5915
+        }
+      ],
+      "build": "carried",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/sedanLuxe-lod0.glb",
+        "sha256": "d002f13614495fdc2efcc42b5af6bcc7c52a32e3b4ad638194d0453467d83303",
+        "bytes": 4016212,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+      "blender": "not recorded by the authoring run; its exporter string names Blender's glTF I/O v5.3.43",
+      "recordedRecipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_sedan_luxe.py": "c8ddcc6095f5edf74002e5d5e024b989ba5eca02db84e0c3c5074bb04c46ad77",
+        "scripts/assets/enhance-vehicles/common_parts.py": "85b2d9ac8688fd7de8e6c156615947fa1e5cd360e4c4e537f4de9d585f619638",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+      },
+      "committedScriptSha256": {
+        "scripts/assets/enhance-vehicles/enhance_sedan_luxe.py": "c8ddcc6095f5edf74002e5d5e024b989ba5eca02db84e0c3c5074bb04c46ad77",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": false,
+      "note": "The authoring run's GLBs, carried byte for byte from commit 606b0899. Its recorded common_parts.py and build_lods.py digests match no version that survives: both scripts were edited after this body was exported, and the exact versions are not recoverable. Its enhance script is the committed one (same digest).",
+      "equivalence": "not reproduced: rebuilt from the scripts here, the door handles and their chrome inlays are reshaped (344 to 216 and 84 to 68 triangles each) and the mirrors are rebuilt (housing 576 to 880 triangles); parts move up to 0.9 cm, +456 triangles at LOD0",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "sedanLuxe-lod0.glb",
+            "sha256": "bc238b77205c84549a9bc48f84e80beea551a0750f8ca86990e3e5baae699ec8",
+            "bytes": 4361928,
+            "triangles": 141397
+          },
+          {
+            "file": "sedanLuxe-lod1.glb",
+            "sha256": "bb1bd620852f7cfdf01e7c32d0d4ebaa330b0679c5bc2ea913f91e14e8ea0618",
+            "bytes": 795240,
+            "triangles": 21992
+          },
+          {
+            "file": "sedanLuxe-lod2.glb",
+            "sha256": "8d2fc91364b0bd87acfd1af9ff967f10d50bb6938a754a8d33a6844fe70d601b",
+            "bytes": 285248,
+            "triangles": 5991
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_sedan_luxe.py": "c8ddcc6095f5edf74002e5d5e024b989ba5eca02db84e0c3c5074bb04c46ad77",
+          "scripts/assets/enhance-vehicles/common_parts.py": "85b2d9ac8688fd7de8e6c156615947fa1e5cd360e4c4e537f4de9d585f619638",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "compactHatch": {
+      "vehicleId": "compactHatch",
+      "body": "compactHatch",
+      "label": "Compact five-door hatchback (vehicle skill build)",
+      "lengthM": 4.06,
+      "wheelRadiusM": 0.315,
+      "typeIds": [
+        "compactHatch"
+      ],
+      "lods": [
+        {
+          "file": "compactHatch-lod0.glb",
+          "sha256": "3b9712e5aefc5c8d7a456e8a749fc0171890606d8b8c0c1bb91b110adaf8b6ff",
+          "bytes": 3850076,
+          "triangles": 117715
+        },
+        {
+          "file": "compactHatch-lod1.glb",
+          "sha256": "e340c866348f26ad2d5035c6c315722dd78d2292f4282cd2f3d501ec4554426b",
+          "bytes": 841756,
+          "triangles": 21992
+        },
+        {
+          "file": "compactHatch-lod2.glb",
+          "sha256": "38484a8b4dcdb8257d44c8548998f5cca0ff33536c4a21f6c4e1f86eebcd8a74",
+          "bytes": 291748,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/compactHatch-lod0.glb",
+          "sha256": "efaf1c110d837b85596aab5b716d9a6441aee6b1ba1e95fdef9cb0efe7e87525",
+          "bytes": 4254084,
+          "triangles": 146253
+        },
+        {
+          "file": "fleet-v3/compactHatch-lod1.glb",
+          "sha256": "be198fe786774a97a72534d145a682740e68a7bfbd28141cfea6787710a00766",
+          "bytes": 697820,
+          "triangles": 21419
+        },
+        {
+          "file": "fleet-v3/compactHatch-lod2.glb",
+          "sha256": "82f44db3908e9fa25a3a3fa36a154f6523b6ccabfb2eb021d39796e70e17ed06",
+          "bytes": 158844,
+          "triangles": 5486
+        }
+      ],
+      "build": "carried",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/compactHatch-lod0.glb",
+        "sha256": "efaf1c110d837b85596aab5b716d9a6441aee6b1ba1e95fdef9cb0efe7e87525",
+        "bytes": 4254084,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+      "blender": "not recorded by the authoring run; its exporter string names Blender's glTF I/O v5.3.43",
+      "recordedRecipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch.py": "8645c1964051d98f2a0e38a7a2c6b1a154cf58aab6800656002f817f6e3c1147",
+        "scripts/assets/enhance-vehicles/common_parts.py": "f623250d92de45796e01fc3058e10874549bfc564eeea047d779de8f239afd11",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+      },
+      "committedScriptSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch.py": "8645c1964051d98f2a0e38a7a2c6b1a154cf58aab6800656002f817f6e3c1147",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": false,
+      "note": "The authoring run's GLBs, carried byte for byte from commit 606b0899. Its recorded common_parts.py and build_lods.py digests match no version that survives: both scripts were edited after this body was exported, and the exact versions are not recoverable. Its enhance script is the committed one (same digest).",
+      "equivalence": "not reproduced: rebuilt from the scripts here, the mirrors are rebuilt (housing 576 to 880 triangles) and the four wheel-arch liners move by up to 6.2 cm; +1,032 triangles at LOD0",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "compactHatch-lod0.glb",
+            "sha256": "3b9712e5aefc5c8d7a456e8a749fc0171890606d8b8c0c1bb91b110adaf8b6ff",
+            "bytes": 3850076,
+            "triangles": 117715
+          },
+          {
+            "file": "compactHatch-lod1.glb",
+            "sha256": "e340c866348f26ad2d5035c6c315722dd78d2292f4282cd2f3d501ec4554426b",
+            "bytes": 841756,
+            "triangles": 21992
+          },
+          {
+            "file": "compactHatch-lod2.glb",
+            "sha256": "38484a8b4dcdb8257d44c8548998f5cca0ff33536c4a21f6c4e1f86eebcd8a74",
+            "bytes": 291748,
+            "triangles": 5992
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_compact_hatch.py": "8645c1964051d98f2a0e38a7a2c6b1a154cf58aab6800656002f817f6e3c1147",
+          "scripts/assets/enhance-vehicles/common_parts.py": "f623250d92de45796e01fc3058e10874549bfc564eeea047d779de8f239afd11",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "compactHatchCross": {
+      "vehicleId": "compactHatchCross",
+      "body": "compactHatchCross",
+      "label": "Compact five-door hatchback, raised trim (trim of the compactHatch skill build)",
+      "lengthM": 4.06,
+      "wheelRadiusM": 0.315,
+      "typeIds": [
+        "compactHatchCross"
+      ],
+      "lods": [
+        {
+          "file": "compactHatchCross-lod0.glb",
+          "sha256": "5e4f6d29aff41caa5f6af1ff64b873b6a57584067f1c74946ad4cf9d4e921595",
+          "bytes": 3725396,
+          "triangles": 116807
+        },
+        {
+          "file": "compactHatchCross-lod1.glb",
+          "sha256": "20003da3588ad2cbf2712c74d2241967df7ce3e379d37cc57c5a3e1fb1920239",
+          "bytes": 836560,
+          "triangles": 21991
+        },
+        {
+          "file": "compactHatchCross-lod2.glb",
+          "sha256": "1bc986bea9ae5b14c9beb8495d3da626d76375a980d24e05b15212d96a61aee4",
+          "bytes": 301980,
+          "triangles": 5991
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/compactHatchCross-lod0.glb",
+          "sha256": "f7afef7cb7492e1ee6f34e833ee8df3453ab651973e11b297885baad04e40f53",
+          "bytes": 4132892,
+          "triangles": 146674
+        },
+        {
+          "file": "fleet-v3/compactHatchCross-lod1.glb",
+          "sha256": "d50e6552791709e8c351bfaf093780c4292c2c67d289827c95b5a407d26cbdca",
+          "bytes": 736188,
+          "triangles": 21674
+        },
+        {
+          "file": "fleet-v3/compactHatchCross-lod2.glb",
+          "sha256": "85c9952556ef1f505a00b068db03414808357b0bbd3ded0a2e931db35f8bd153",
+          "bytes": 179712,
+          "triangles": 5616
+        }
+      ],
+      "build": "carried",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/compactHatchCross-lod0.glb",
+        "sha256": "f7afef7cb7492e1ee6f34e833ee8df3453ab651973e11b297885baad04e40f53",
+        "bytes": 4132892,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+      "blender": "not recorded by the authoring run; its exporter string names Blender's glTF I/O v5.3.43",
+      "recordedRecipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch_cross.py": "a0992f467d9def97fa684bac6cf729d2a0f499097131e82694a0024a6a29ba3d",
+        "scripts/assets/enhance-vehicles/common_parts.py": "342d05f76a6f2031422a2efc6389efe1ef9f78f5c2e19e060cef7fed0f66f0f4",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+      },
+      "committedScriptSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch_cross.py": "a0992f467d9def97fa684bac6cf729d2a0f499097131e82694a0024a6a29ba3d",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": false,
+      "note": "The authoring run's GLBs, carried byte for byte from commit 606b0899. Its recorded common_parts.py and build_lods.py digests match no version that survives: both scripts were edited after this body was exported, and the exact versions are not recoverable. Its enhance script is the committed one (same digest).",
+      "equivalence": "not reproduced: rebuilt from the scripts here, the mirrors are rebuilt (housing 576 to 880 triangles) and the four wheel-arch liners move by up to 6.4 cm; +1,032 triangles at LOD0",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "compactHatchCross-lod0.glb",
+            "sha256": "5e4f6d29aff41caa5f6af1ff64b873b6a57584067f1c74946ad4cf9d4e921595",
+            "bytes": 3725396,
+            "triangles": 116807
+          },
+          {
+            "file": "compactHatchCross-lod1.glb",
+            "sha256": "20003da3588ad2cbf2712c74d2241967df7ce3e379d37cc57c5a3e1fb1920239",
+            "bytes": 836560,
+            "triangles": 21991
+          },
+          {
+            "file": "compactHatchCross-lod2.glb",
+            "sha256": "1bc986bea9ae5b14c9beb8495d3da626d76375a980d24e05b15212d96a61aee4",
+            "bytes": 301980,
+            "triangles": 5991
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_compact_hatch_cross.py": "a0992f467d9def97fa684bac6cf729d2a0f499097131e82694a0024a6a29ba3d",
+          "scripts/assets/enhance-vehicles/common_parts.py": "342d05f76a6f2031422a2efc6389efe1ef9f78f5c2e19e060cef7fed0f66f0f4",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    },
+    "compactHatchSport": {
+      "vehicleId": "compactHatchSport",
+      "body": "compactHatchSport",
+      "label": "Compact five-door hatchback, sport trim (trim of the compactHatch skill build)",
+      "lengthM": 4.06,
+      "wheelRadiusM": 0.315,
+      "typeIds": [
+        "compactHatchSport"
+      ],
+      "lods": [
+        {
+          "file": "compactHatchSport-lod0.glb",
+          "sha256": "69a974729236dc1626913bfd566ad36bcf4dfb37f915f0902174b41d893f5591",
+          "bytes": 3635368,
+          "triangles": 115052
+        },
+        {
+          "file": "compactHatchSport-lod1.glb",
+          "sha256": "87cdf698e1170a6757c1c11eeb8ae4a8670226970d76de2a1e6094ab963d6eb7",
+          "bytes": 829004,
+          "triangles": 21991
+        },
+        {
+          "file": "compactHatchSport-lod2.glb",
+          "sha256": "e5bbc5ab9d2ebcbed1d9a65c1f46aacc2cb9008b864b287472bfe055fca735a7",
+          "bytes": 289296,
+          "triangles": 5992
+        }
+      ],
+      "replaces": [
+        {
+          "file": "fleet-v3/compactHatchSport-lod0.glb",
+          "sha256": "cc70a4c5686c4e3aca8771b2a5c01e8aa3cad59adb1229d488aabbce900a091d",
+          "bytes": 4147144,
+          "triangles": 145994
+        },
+        {
+          "file": "fleet-v3/compactHatchSport-lod1.glb",
+          "sha256": "ebd103cb014de50d15cff0778bf0bdb6e04c651e0912f0f15199ba6d2fd87854",
+          "bytes": 712624,
+          "triangles": 21702
+        },
+        {
+          "file": "fleet-v3/compactHatchSport-lod2.glb",
+          "sha256": "b196f5ace64d21127fb6cdf76d15a67f5ce3727ee7921190cd8d867be9cdd654",
+          "bytes": 168000,
+          "triangles": 5794
+        }
+      ],
+      "build": "carried",
+      "source": {
+        "file": "public/assets/vehicles/fleet-v3/compactHatchSport-lod0.glb",
+        "sha256": "cc70a4c5686c4e3aca8771b2a5c01e8aa3cad59adb1229d488aabbce900a091d",
+        "bytes": 4147144,
+        "method": "fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"
+      },
+      "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+      "blender": "not recorded by the authoring run; its exporter string names Blender's glTF I/O v5.3.43",
+      "recordedRecipeSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch_sport.py": "edfc92b61a22a5631f148214e1ef29f31c730b29910317137b17f89fc17d51a8",
+        "scripts/assets/enhance-vehicles/common_parts.py": "c9c88e229bd0bfc8a53f91e583709fc0c517c59369b7b88019baed58154bfc90",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+      },
+      "committedScriptSha256": {
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch_sport.py": "edfc92b61a22a5631f148214e1ef29f31c730b29910317137b17f89fc17d51a8",
+        "scripts/assets/enhance-vehicles/common_parts.py": "aab043038db7ec8fa538b801de82afd17c1aeb847f00cfeaf2ac2e654c1f58ff",
+        "scripts/assets/enhance-vehicles/build_lods.py": "ac452ec0a5b3d1973cb1ee8f8f90221df09fe1b872a9af631b46cb3ebfd94714",
+        "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
+        "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
+      },
+      "reproducible": false,
+      "note": "The authoring run's GLBs, carried byte for byte from commit 606b0899. Its recorded common_parts.py and build_lods.py digests match no version that survives: both scripts were edited after this body was exported, and the exact versions are not recoverable. Its enhance script is the committed one (same digest).",
+      "equivalence": "not reproduced: rebuilt from the scripts here, the mirrors are rebuilt (housing 576 to 880 triangles) and the four wheel-arch liners move by up to 6.4 cm; +1,032 triangles at LOD0",
+      "authoringRun": {
+        "commit": "606b0899",
+        "lods": [
+          {
+            "file": "compactHatchSport-lod0.glb",
+            "sha256": "69a974729236dc1626913bfd566ad36bcf4dfb37f915f0902174b41d893f5591",
+            "bytes": 3635368,
+            "triangles": 115052
+          },
+          {
+            "file": "compactHatchSport-lod1.glb",
+            "sha256": "87cdf698e1170a6757c1c11eeb8ae4a8670226970d76de2a1e6094ab963d6eb7",
+            "bytes": 829004,
+            "triangles": 21991
+          },
+          {
+            "file": "compactHatchSport-lod2.glb",
+            "sha256": "e5bbc5ab9d2ebcbed1d9a65c1f46aacc2cb9008b864b287472bfe055fca735a7",
+            "bytes": 289296,
+            "triangles": 5992
+          }
+        ],
+        "recordedRecipeSha256": {
+          "scripts/assets/enhance-vehicles/enhance_compact_hatch_sport.py": "edfc92b61a22a5631f148214e1ef29f31c730b29910317137b17f89fc17d51a8",
+          "scripts/assets/enhance-vehicles/common_parts.py": "c9c88e229bd0bfc8a53f91e583709fc0c517c59369b7b88019baed58154bfc90",
+          "scripts/assets/enhance-vehicles/build_lods.py": "b742ab0bf36f139c8ec1a4348b8d52826717c3741e8ac010e6cb5dd4681d622e"
+        }
+      },
+      "status": "candidate; interaction and blind visual review required"
+    }
+  },
+  "outputs": {
+    "assets/vehicles/fleet-v4/compactHatch-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatch-lod0.glb",
+      "sha256": "3b9712e5aefc5c8d7a456e8a749fc0171890606d8b8c0c1bb91b110adaf8b6ff",
+      "bytes": 3850076,
+      "triangles": 117715,
+      "body": "compactHatch",
+      "lod": 0,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatch-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatch-lod1.glb",
+      "sha256": "e340c866348f26ad2d5035c6c315722dd78d2292f4282cd2f3d501ec4554426b",
+      "bytes": 841756,
+      "triangles": 21992,
+      "body": "compactHatch",
+      "lod": 1,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatch-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatch-lod2.glb",
+      "sha256": "38484a8b4dcdb8257d44c8548998f5cca0ff33536c4a21f6c4e1f86eebcd8a74",
+      "bytes": 291748,
+      "triangles": 5992,
+      "body": "compactHatch",
+      "lod": 2,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatchCross-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatchCross-lod0.glb",
+      "sha256": "5e4f6d29aff41caa5f6af1ff64b873b6a57584067f1c74946ad4cf9d4e921595",
+      "bytes": 3725396,
+      "triangles": 116807,
+      "body": "compactHatchCross",
+      "lod": 0,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatchCross-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatchCross-lod1.glb",
+      "sha256": "20003da3588ad2cbf2712c74d2241967df7ce3e379d37cc57c5a3e1fb1920239",
+      "bytes": 836560,
+      "triangles": 21991,
+      "body": "compactHatchCross",
+      "lod": 1,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatchCross-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatchCross-lod2.glb",
+      "sha256": "1bc986bea9ae5b14c9beb8495d3da626d76375a980d24e05b15212d96a61aee4",
+      "bytes": 301980,
+      "triangles": 5991,
+      "body": "compactHatchCross",
+      "lod": 2,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatchSport-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatchSport-lod0.glb",
+      "sha256": "69a974729236dc1626913bfd566ad36bcf4dfb37f915f0902174b41d893f5591",
+      "bytes": 3635368,
+      "triangles": 115052,
+      "body": "compactHatchSport",
+      "lod": 0,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatchSport-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatchSport-lod1.glb",
+      "sha256": "87cdf698e1170a6757c1c11eeb8ae4a8670226970d76de2a1e6094ab963d6eb7",
+      "bytes": 829004,
+      "triangles": 21991,
+      "body": "compactHatchSport",
+      "lod": 1,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactHatchSport-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactHatchSport-lod2.glb",
+      "sha256": "e5bbc5ab9d2ebcbed1d9a65c1f46aacc2cb9008b864b287472bfe055fca735a7",
+      "bytes": 289296,
+      "triangles": 5992,
+      "body": "compactHatchSport",
+      "lod": 2,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/compactSuv-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactSuv-lod0.glb",
+      "sha256": "eaba7cca21b783b529b77f887dde318ecd5cb9ab107deb530115342c311e8dbb",
+      "bytes": 3908748,
+      "triangles": 125429,
+      "body": "compactSuv",
+      "lod": 0,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/compactSuv-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactSuv-lod1.glb",
+      "sha256": "599aab92e4bc027bdb86a5732e3359d269502ed1b0a27e68a4686360954b70d3",
+      "bytes": 871376,
+      "triangles": 21992,
+      "body": "compactSuv",
+      "lod": 1,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/compactSuv-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/compactSuv-lod2.glb",
+      "sha256": "387f1fb01bac91a3ed3cdbba3bf8bd2ccd36a4c2683be4376e81dccabe24893b",
+      "bytes": 319472,
+      "triangles": 5992,
+      "body": "compactSuv",
+      "lod": 2,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/coupe-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/coupe-lod0.glb",
+      "sha256": "4330ed5469bb6866794a1d4d59f78e48bc1d5dcdd25f37514b7ccebd441dc336",
+      "bytes": 4031792,
+      "triangles": 125506,
+      "body": "coupe",
+      "lod": 0,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/coupe-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/coupe-lod1.glb",
+      "sha256": "de19e17fe6a6f496448872ef0cfb65c34f6b0d576f1c5a173758f4cbbd60004a",
+      "bytes": 876820,
+      "triangles": 21992,
+      "body": "coupe",
+      "lod": 1,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/coupe-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/coupe-lod2.glb",
+      "sha256": "d20f69090372cb6b2ae835a317abe509df03590d4d66abf981fd1a5e9b5ae85d",
+      "bytes": 266188,
+      "triangles": 5992,
+      "body": "coupe",
+      "lod": 2,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/deliveryVan-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/deliveryVan-lod0.glb",
+      "sha256": "561edfb46b23262e8c2dde89a8695d8da4f4dd1901d6bc6ec8c87db724462938",
+      "bytes": 2781900,
+      "triangles": 87637,
+      "body": "deliveryVan",
+      "lod": 0,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/deliveryVan-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/deliveryVan-lod1.glb",
+      "sha256": "bbd2108c96a661e9d45e11a02c99cc8c94401cc8967a65e4ab3798983749e6c4",
+      "bytes": 719748,
+      "triangles": 21991,
+      "body": "deliveryVan",
+      "lod": 1,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/deliveryVan-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/deliveryVan-lod2.glb",
+      "sha256": "578d5ddcf1b73bfc6bc7b3cae9ae6ee49b0aa6f2a719fcc84a94ee6c2a2400b4",
+      "bytes": 268352,
+      "triangles": 5992,
+      "body": "deliveryVan",
+      "lod": 2,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/patrolSuv-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/patrolSuv-lod0.glb",
+      "sha256": "364f9ff5b753ac93c7563a4373126e086793af93a3db4e17d97c8a04807e6f40",
+      "bytes": 4212456,
+      "triangles": 135454,
+      "body": "patrolSuv",
+      "lod": 0,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/patrolSuv-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/patrolSuv-lod1.glb",
+      "sha256": "f9886f0184eb90031bfd52e3ab7c1bfb6f86352b671c896e0e8bbc2c5fa930e3",
+      "bytes": 871880,
+      "triangles": 21991,
+      "body": "patrolSuv",
+      "lod": 1,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/patrolSuv-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/patrolSuv-lod2.glb",
+      "sha256": "86e94512f226b080c4145b5a68938c806b602bc770820b97cd9828efbf1d6f15",
+      "bytes": 336700,
+      "triangles": 5992,
+      "body": "patrolSuv",
+      "lod": 2,
+      "build": "rebuilt"
+    },
+    "assets/vehicles/fleet-v4/sedan-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedan-lod0.glb",
+      "sha256": "f0bef3a6c186eefb1550c288034d46a652900042b49f39ce7a80d4f66c885645",
+      "bytes": 4330012,
+      "triangles": 142201,
+      "body": "sedan",
+      "lod": 0,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedan-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedan-lod1.glb",
+      "sha256": "294d4903a0fe079ff90fea6c55e3f5e4bb9be09d5d84ccbcb04b3ad5de485d19",
+      "bytes": 797272,
+      "triangles": 21991,
+      "body": "sedan",
+      "lod": 1,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedan-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedan-lod2.glb",
+      "sha256": "5b860de7ab5eaeb1304ed081ba03cd5243df06a80915d4d8ec051082c41bc0c8",
+      "bytes": 284148,
+      "triangles": 5991,
+      "body": "sedan",
+      "lod": 2,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedanLuxe-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedanLuxe-lod0.glb",
+      "sha256": "bc238b77205c84549a9bc48f84e80beea551a0750f8ca86990e3e5baae699ec8",
+      "bytes": 4361928,
+      "triangles": 141397,
+      "body": "sedanLuxe",
+      "lod": 0,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedanLuxe-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedanLuxe-lod1.glb",
+      "sha256": "bb1bd620852f7cfdf01e7c32d0d4ebaa330b0679c5bc2ea913f91e14e8ea0618",
+      "bytes": 795240,
+      "triangles": 21992,
+      "body": "sedanLuxe",
+      "lod": 1,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedanLuxe-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedanLuxe-lod2.glb",
+      "sha256": "8d2fc91364b0bd87acfd1af9ff967f10d50bb6938a754a8d33a6844fe70d601b",
+      "bytes": 285248,
+      "triangles": 5991,
+      "body": "sedanLuxe",
+      "lod": 2,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedanSport-lod0.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedanSport-lod0.glb",
+      "sha256": "eec060e911fac4218e5591bc24c8ffde6990da32e5d58bdb070041ce2fc7db47",
+      "bytes": 4324912,
+      "triangles": 140473,
+      "body": "sedanSport",
+      "lod": 0,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedanSport-lod1.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedanSport-lod1.glb",
+      "sha256": "d3858e0d7bb8f40b7d5f59b7c8cf821cb5127414f6f2e26df68899131a695c42",
+      "bytes": 802808,
+      "triangles": 21991,
+      "body": "sedanSport",
+      "lod": 1,
+      "build": "carried"
+    },
+    "assets/vehicles/fleet-v4/sedanSport-lod2.glb": {
+      "path": "public/assets/vehicles/fleet-v4/sedanSport-lod2.glb",
+      "sha256": "a158ddeeab913bf7ee8be12420ad59e40d9e88ec4dd4dc5296207cb6de882a52",
+      "bytes": 286220,
+      "triangles": 5992,
+      "body": "sedanSport",
+      "lod": 2,
+      "build": "carried"
+    }
+  }
+}
