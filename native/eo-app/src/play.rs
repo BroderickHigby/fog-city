@@ -81,6 +81,7 @@ pub struct PlayGlobals {
     play_street_defaults: bool,
     play_facade_defaults: bool,
     yard_detail: Option<bool>,
+    species_lod: Option<bool>,
     road_wear: Option<bool>,
     pavement_age: Option<bool>,
     street_tapers: Option<bool>,
@@ -90,6 +91,7 @@ pub struct PlayGlobals {
     streetscape: Option<bool>,
     rocketbox_motions: Option<bool>,
     palm_detail: Option<bool>,
+    mown_grass: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
     traffic_incidents: Option<bool>,
@@ -123,6 +125,10 @@ impl PlayGlobals {
         if let Some(v) = self.yard_detail {
             eo_props::yards::set_enabled(v);
         }
+        if let Some(v) = self.species_lod {
+            // SAFETY: as above (eo-props `eztree::species_lod_enabled` reads it).
+            unsafe { std::env::set_var("EO_SPECIES_LOD", if v { "on" } else { "off" }) };
+        }
         if let Some(v) = self.road_wear { crate::models::set_play_road_wear(v); }
         if let Some(v) = self.pavement_age { crate::models::set_play_pavement_age(v); }
         if let Some(v) = self.street_tapers { eo_street::options::set_tapers(v); }
@@ -132,6 +138,7 @@ impl PlayGlobals {
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
         if let Some(v) = self.rocketbox_motions { eo_agents::motion::set_enabled(v); }
         if let Some(v) = self.palm_detail { eo_landmarks::features::set_palm_detail(v); }
+        if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
         if let Some(v) = self.traffic_incidents { crate::agents::set_traffic_incidents(v); }
@@ -464,6 +471,12 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             }
             // canonical group 4: weather FX & rain (`--weather-fx` / `--no-weather-fx`)
             "--weather-fx" | "--no-weather-fx" => a.look.sky.weather_fx = s == "--weather-fx",
+            "--fair-cumulus" => a.look.sky.fair_cumulus = true,
+            "--no-fair-cumulus" => a.look.sky.fair_cumulus = false,
+            "--sky-ground-light" => a.look.sky.sky_ground_light = true,
+            "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
+            "--haze-medium" => a.look.sky.haze_medium = true,
+            "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--weather" => {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
@@ -494,6 +507,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--width" => a.width = val()?.parse()?,
             "--height" => a.height = val()?.parse()?,
             "--msaa" => a.msaa = val()?.parse()?,
+            "--leaf-diag" => a.props2.veg.leaf_diag = crate::props::VegSwitches::parse_leaf_diag(&val()?)?, // (the vegetation programme's debug path)
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
@@ -627,6 +641,14 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
                 a.look.sky.cine_camera = on;
                 a.look.sky.cam_bits = if on { eo_render::cine_post::CAM_BITS_ALL } else { 0 };
             }
+            "--mown-grass" => g.mown_grass = Some(true),
+            "--no-mown-grass" => g.mown_grass = Some(false),
+            "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
+            "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
+            "--lawn-tone" => a.look.nature |= eo_render::look::NATURE_LAWN_TONE,
+            "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
+            "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
+            "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             "--crowd" | "--no-crowd" => {
@@ -669,6 +691,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
             "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
+            "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
+            "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
             "--crowd" => g.crowd = Some(true),
             "--no-crowd" => g.crowd = Some(false),
             "--people-shading" => g.people_shading = Some(true),
@@ -698,7 +722,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--people-idles" => g.people_idles = Some(true),
             "--no-people-idles" => g.people_idles = Some(false),
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather"
-            | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina"
+            | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--drip-grime" | "--no-drip-grime"
             | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
@@ -872,6 +896,26 @@ fn play_look_defaults_with(
     g.bikeways = Some(query("--bikeways", "--no-bikeways", Some(("--street-survey", "--no-street-survey"))));
     g.survey_parking = Some(query("--survey-parking", "--no-survey-parking", Some(("--street-survey", "--no-street-survey"))));
     g.midblock_crossings = Some(query("--midblock-crossings", "--no-midblock-crossings", Some(("--street-survey", "--no-street-survey"))));
+    // Vegetation V1/V2: each street species' own distant forms (`--species-lod`), the SF
+    // species table's street forms, and the cited size corrections and young-tree sizing
+    // (`--allometry-fix`, `--young-trees`, read with `--tree-sizes`). Each its own switch.
+    g.species_lod = Some(query("--species-lod", "--no-species-lod", None));
+    a.props2.species_table = query("--species-table", "--no-species-table", None);
+    a.props2.allometry_fix = query("--allometry-fix", "--no-allometry-fix", None);
+    a.props2.young_trees = query("--young-trees", "--no-young-trees", None);
+    // (V4) the hero species grown by the arbor generator, their leaves in the leaf pipeline
+    a.props2.arbor = query("--arbor", "--no-arbor", None);
+    a.props2.leaf_pbr = query("--leaf-pbr", "--no-leaf-pbr", None);
+    // (the AAA vegetation programme, wave 1) its switches, each with its `--no-` form; carried
+    // inert by the base (V0) until its package lands; `--veg-baseline` turns them all off
+    // (props.rs `VegSwitches::resolved`)
+    for (on, off, f) in crate::props::VegSwitches::SWITCHES {
+        *f(&mut a.props2.veg) = query(on, off, None);
+    }
+    // 5b. Sky track (San Francisco's fair-weather cumulus; the haze in the sky's own medium)
+    a.look.sky.fair_cumulus = query("--fair-cumulus", "--no-fair-cumulus", None);
+    a.look.sky.haze_medium = query("--haze-medium", "--no-haze-medium", None);
+    a.look.sky.sky_ground_light = query("--sky-ground-light", "--no-sky-ground-light", None);
     // 4. Light track (`--soft-shadows`, `--screen-gi`)
     a.look.dome_env = query("--dome-env", "--no-dome-env", Some(("--screen-gi", "--no-screen-gi")));
     a.look.dome_yield = query("--dome-yield", "--no-dome-yield", Some(("--screen-gi", "--no-screen-gi")));
@@ -944,6 +988,9 @@ fn play_look_defaults_with(
         ("--leaf-shade", "--no-leaf-shade", eo_render::look::NATURE_LEAF_SHADE),
         ("--wet-foliage", "--no-wet-foliage", eo_render::look::NATURE_WET_FOLIAGE),
         ("--lawn-albedo", "--no-lawn-albedo", eo_render::look::NATURE_LAWN_ALBEDO),
+        ("--lawn-pattern", "--no-lawn-pattern", eo_render::look::NATURE_LAWN_PATTERN),
+        ("--lawn-tone", "--no-lawn-tone", eo_render::look::NATURE_LAWN_TONE),
+        ("--lawn-keep", "--no-lawn-keep", eo_render::look::NATURE_LAWN_KEEP),
     ] {
         if query(on, off, None) {
             nat |= bit;
@@ -951,6 +998,8 @@ fn play_look_defaults_with(
     }
     a.look.nature = nat;
     g.palm_detail = Some(nat & eo_render::look::NATURE_PALM != 0);
+    // (`--mown-grass`) OSM's mown grass planted and toned as lawn, not as wild grassland
+    g.mown_grass = Some(query("--mown-grass", "--no-mown-grass", None));
     // V8. The street's ground plants (eo-props `ground_plants`; the owner's word of 2026-11-29:
     // default in the game): every part on, each `--no-<part>` turning its part off and
     // `--no-ground-plants` all of them.
@@ -982,7 +1031,8 @@ fn play_look_defaults_with(
                 cb |= bit;
             }
         }
-        a.look.sky.cam_bits = cb;
+        // (`--camera-chroma`: opt-in until a blind panel judges it) kept as the line set it
+        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA);
     } else {
         a.look.sky.cam_bits = 0;
     }
@@ -3655,11 +3705,16 @@ mod play_defaults_tests {
         assert!(a.look.sky.night_photometry && a.look.sky.lamp_bounce && a.look.sky.urban_sky && a.look.sky.office_floors && a.look.sky.luminaires && a.props2.luminaires);
         assert_ne!(a.look.nature & eo_render::look::NATURE_FOLIAGE, 0);
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_ALBEDO, 0);
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_PATTERN, 0, "--lawn-pattern is the play look's");
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_TONE, 0, "--lawn-tone is the play look's");
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_KEEP, 0, "--lawn-keep is the play look's");
+        assert_eq!(g.mown_grass, Some(true), "--mown-grass is the play look's");
         assert!(a.look.sky.cine_camera);
         assert_ne!(a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_TONE, 0);
         assert!(g.play_street_defaults && g.play_facade_defaults);
         assert_eq!(g.yard_detail, Some(true));
         assert!(a.props2.tree_keep && a.props2.tree_sizes && a.props2.tree_species);
+        assert!(a.props2.arbor && a.props2.leaf_pbr);
         assert_eq!(g.road_wear, Some(true));
         assert_eq!(g.pavement_age, Some(true));
         assert_eq!(g.street_tapers, Some(true));
@@ -3702,6 +3757,8 @@ mod play_defaults_tests {
             "--no-tree-keep",
             "--no-tree-sizes",
             "--no-tree-species",
+            "--no-arbor",
+            "--no-leaf-pbr",
             "--no-road-wear",
             "--no-pavement-age",
             "--no-street-tapers",
@@ -3719,6 +3776,7 @@ mod play_defaults_tests {
         assert!(!a.look.sky.cine_camera);
         assert_eq!(g.yard_detail, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
+        assert!(!a.props2.arbor && !a.props2.leaf_pbr);
         assert_eq!(g.road_wear, Some(false));
         assert_eq!(g.pavement_age, Some(false));
         assert_eq!(g.street_tapers, Some(false));
@@ -3727,6 +3785,66 @@ mod play_defaults_tests {
         assert_eq!(g.midblock_crossings, Some(false));
         assert_eq!(g.crowd, Some(false));
         assert_eq!(g.people_groups, Some(false));
+    }
+
+    #[test]
+    fn lawn_pattern_is_a_play_default_with_its_kill_switch() {
+        let on = parse_full(&raw(&["--play"])).unwrap().0.look.nature;
+        let off = parse_full(&raw(&["--play", "--no-lawn-pattern"])).unwrap().0.look.nature;
+        assert_ne!(on & eo_render::look::NATURE_LAWN_PATTERN, 0);
+        assert_eq!(off & eo_render::look::NATURE_LAWN_PATTERN, 0, "--no-lawn-pattern turns it off");
+        assert_eq!(on & !eo_render::look::NATURE_LAWN_PATTERN, off, "and nothing else");
+        // the play look's line (eo-app --play-look) accepts both forms
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--lawn-pattern") && names.iter().any(|n| n == "--no-lawn-pattern"));
+        // outside the play look it is opt-in, as the other nature bits
+        let (a, _, _) = parse_full(&raw(&["--play", "--bench", "--lawn-pattern"])).unwrap();
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_PATTERN, 0);
+    }
+
+    #[test]
+    fn lawn_tone_and_keep_are_play_defaults_with_their_kill_switches() {
+        let on = parse_full(&raw(&["--play"])).unwrap().0.look.nature;
+        for (flag, bit) in [("--no-lawn-tone", eo_render::look::NATURE_LAWN_TONE), ("--no-lawn-keep", eo_render::look::NATURE_LAWN_KEEP)] {
+            assert_ne!(on & bit, 0, "{flag}: on in the play look");
+            let off = parse_full(&raw(&["--play", flag])).unwrap().0.look.nature;
+            assert_eq!(off, on & !bit, "{flag} turns its bit off and nothing else");
+            let names = play_look_switches();
+            assert!(names.iter().any(|n| n == flag) && names.iter().any(|n| *n == flag.replacen("--no-", "--", 1)));
+        }
+    }
+
+    /// The vegetation programme's wave-1 switches: on in `--play` and `--play-look`, each `--no-`
+    /// form turns its own off and nothing else, `--veg-baseline` turns every one off, and the play
+    /// look's switch list names both forms.
+    #[test]
+    fn the_vegetation_programme_switches_are_play_defaults_with_their_kill_switches() {
+        let on = parse_full(&raw(&["--play"])).unwrap().0.props2.veg;
+        let names = play_look_switches();
+        for (yes, no, f) in crate::props::VegSwitches::SWITCHES {
+            let mut v = on;
+            assert!(*f(&mut v), "{yes}: on in the play look");
+            let off = parse_full(&raw(&["--play", no])).unwrap().0.props2.veg;
+            let mut want = on;
+            *f(&mut want) = false;
+            assert_eq!(off, want, "{no} turns its own off and nothing else");
+            assert!(names.iter().any(|n| n == yes) && names.iter().any(|n| n == no), "{yes} / {no} in the play look's list");
+        }
+        let base = parse_full(&raw(&["--play", "--veg-baseline"])).unwrap().0.props2.veg;
+        assert!(base.baseline && base.resolved().cook_flags() == eo_props::arbor::CookFlags::OFF && base.resolved().render_bits() == 0);
+        assert_eq!(parse_full(&raw(&["--play", "--leaf-diag", "4"])).unwrap().0.props2.veg.leaf_diag, 4);
+        assert!(parse_full(&raw(&["--play", "--leaf-diag", "9"])).is_err());
+    }
+
+    #[test]
+    fn mown_grass_is_a_play_default_with_its_kill_switch() {
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.mown_grass, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-mown-grass"])).unwrap().2.mown_grass, Some(false), "--no-mown-grass turns it off");
+        assert_eq!(parse_full(&raw(&["--play", "--no-mown-grass", "--mown-grass"])).unwrap().2.mown_grass, Some(true), "the last word wins");
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--mown-grass") && names.iter().any(|n| n == "--no-mown-grass"));
+        // outside the play look it is left to the command line (eo_landmarks::ground_cover::mown_grass)
+        assert_eq!(parse_full(&raw(&["--play", "--bench"])).unwrap().2.mown_grass, None);
     }
 
     #[test]
@@ -3746,6 +3864,7 @@ mod play_defaults_tests {
         assert!(!g.play_street_defaults && !g.play_facade_defaults);
         assert_eq!(g.yard_detail, None);
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
+        assert!(!a.props2.arbor && !a.props2.leaf_pbr);
         assert_eq!(g.road_wear, None);
         assert_eq!(g.pavement_age, None);
         assert_eq!(g.street_tapers, None);

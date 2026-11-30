@@ -144,6 +144,12 @@ pub struct PropLibrary {
     pub face_count: u32,
     /// detectable-warning domes: base diameter, height, pitch (m), pad depth (`caMetric`).
     pub dome: [f32; 4],
+    /// (`--arbor`) the arbor trees' first mesh and kit layers (`props_lib2::arbor_models`); None
+    /// without them.
+    pub arbor: Option<crate::props_lib2::arbor_models::ArborCooked>,
+    /// (`--leaf-pbr`, with `arbor`) the alpha-tested parts of the meshes from `arbor.first_mesh`
+    /// draw in the leaf pipeline (props.rs `leaf_pbr_from`).
+    pub leaf_pbr: bool,
 }
 
 #[derive(Default)]
@@ -165,6 +171,15 @@ fn uv16(u: f32, v: f32) -> [u16; 2] {
 impl Builder {
     pub(crate) fn vert(&mut self, p: [f32; 3], n: [f32; 3], uv: [f32; 2], c: [u8; 3], m: u32) -> u32 {
         self.v.push(PropVertex { pos: p, normal: pack_n(n), uv: uv16(uv[0], uv[1]), color: [c[0], c[1], c[2], 255], material: m, pad: 0 });
+        self.v.len() as u32 - 1
+    }
+    /// A vertex with its colour's alpha and its normal's w (snorm8) given: the vegetation's
+    /// channels (spec 5.5: an arbor leaf's card id in the alpha, 255 for none; its crown bake's
+    /// sky visibility in the normal's w, 0 for none). `vert` is this with alpha 255 and w 0.
+    pub(crate) fn vert_rgba(&mut self, p: [f32; 3], n: [f32; 3], n_w: i8, uv: [f32; 2], c: [u8; 4], m: u32) -> u32 {
+        let mut normal = pack_n(n);
+        normal[3] = n_w;
+        self.v.push(PropVertex { pos: p, normal, uv: uv16(uv[0], uv[1]), color: c, material: m, pad: 0 });
         self.v.len() as u32 - 1
     }
     pub(crate) fn tri(&mut self, cut: bool, a: u32, b: u32, c: u32) {
@@ -682,6 +697,26 @@ impl PropLibrary {
         if x.tree_crowns {
             h.update(b"tree-crowns");
             h.update(include_bytes!("../../eo-props/src/eztree/crown.rs"));
+        }
+        // (`--arbor`) the arbor trees only when given (off: the key as before), with their cards'
+        // provenance (the atlases' digests) and their forms; (`--leaf-pbr`) the leaf optics.
+        if let Some(a) = x.arbor {
+            h.update(b"arbor");
+            h.update(include_bytes!("props_lib2/arbor_models.rs"));
+            h.update(eo_props::arbor::CARDS_PROVENANCE.as_bytes());
+            for f in a.forms.iter().flatten() {
+                h.update(bytemuck::cast_slice(&f.mesh.positions));
+                h.update(bytemuck::cast_slice(&f.mesh.colors));
+                h.update(bytemuck::cast_slice(&f.mesh.uvs));
+                h.update(bytemuck::cast_slice(&f.mesh.indices));
+                // the side channels the upload writes (card ids, sky visibility, card layers)
+                h.update(&f.side.card_id);
+                h.update(&f.side.vis_sky);
+                h.update(&f.side.layer);
+            }
+            if x.leaf_pbr {
+                h.update(b"leaf-pbr");
+            }
         }
         // The boats only when drawn (`--no-boats`: the key over the inputs before them).
         if let Some(bodies) = x.boats {
@@ -1250,8 +1285,11 @@ impl PropLibrary {
             }
             // the ground plants (`--basin-plants` .. `--wall-ivy`; none on: the library as before)
             crate::props_lib2::ground_plant_models::cook(&mut out);
-            info
+            // (`--arbor`) the arbor trees, the library's last meshes (off: the library as before)
+            let arbor = crate::props_lib2::arbor_models::cook(&mut out, repo, extras, m_bark);
+            (info, arbor)
         };
+        let (info, arbor) = info;
 
         // Plate faces (sRGB linearised in the shader) and the plate back.
         let faces_js = &js.consts["signFaceColours"];
@@ -1307,6 +1345,8 @@ impl PropLibrary {
             tree_dims: info.tree_dims,
             face_count,
             dome,
+            leaf_pbr: extras.leaf_pbr && arbor.is_some(),
+            arbor,
         })
     }
 
@@ -1346,6 +1386,9 @@ impl PropLibrary {
         put(&mut out, bytemuck::cast_slice(&self.tree_dims));
         put(&mut out, &self.face_count.to_le_bytes());
         put(&mut out, bytemuck::cast_slice(&self.dome));
+        // (`--arbor`) the arbor trees' first mesh, the leaf pipeline's switch, their kit layers (empty: none)
+        let arbor: Vec<u32> = self.arbor.as_ref().map(|a| [vec![a.first_mesh, self.leaf_pbr as u32], a.layers.clone()].concat()).unwrap_or_default();
+        put(&mut out, bytemuck::cast_slice(&arbor));
         let digest = sha2::Sha256::digest(&out);
         out.extend_from_slice(&digest);
         if let Some(d) = path.parent() {
@@ -1403,6 +1446,11 @@ impl PropLibrary {
         dome.copy_from_slice(&dome_v[..4]);
         let mut lens = [[0.0f32; 4]; 6];
         lens.copy_from_slice(&lens_v[..6]);
+        let arbor_v: Vec<u32> = bytemuck::pod_collect_to_vec(take()?);
+        let (arbor, leaf_pbr) = match arbor_v.as_slice() {
+            [first, pbr, layers @ ..] => (Some(crate::props_lib2::arbor_models::ArborCooked { first_mesh: *first, layers: layers.to_vec() }), *pbr != 0),
+            _ => (None, false),
+        };
         Ok(Self {
             vertices,
             indices,
@@ -1420,6 +1468,8 @@ impl PropLibrary {
             tree_dims,
             face_count,
             dome,
+            arbor,
+            leaf_pbr,
         })
     }
 }

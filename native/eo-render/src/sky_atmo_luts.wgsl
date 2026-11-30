@@ -108,6 +108,16 @@ fn at_ms_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             fms = fms + trans * m.scat * k_int;
             trans = trans * st;
         }
+        // (`--sky-ground-light`, `atmo_g`) a direction that meets the ground gathers the
+        // sunlight the ground reflects there (Lambertian), as Hillaire's table does (eo-look
+        // `Tables::integrate_ms`, the same term).
+        if (g > 0.0 && skyu.atmo_g.w > 0.5) {
+            let pg = vec3<f32>(0.0, r, 0.0) + dir * len;
+            let rg = length(pg);
+            let mu_g = dot(pg / rg, sun);
+            let tg = at_transmittance(rg + 1e-3, mu_g);
+            l2 = l2 + trans * tg * max(mu_g, 0.0) * skyu.atmo_g.rgb * (1.0 / AT_PI);
+        }
     }
     l2 = l2 / f32(nd);
     fms = fms / f32(nd);

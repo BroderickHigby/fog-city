@@ -467,6 +467,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 val()?;
             }
             "--msaa" => a.msaa = val()?.parse()?,
+            // (the vegetation programme) the leaf pipeline's debug path: 1-5 (props.rs `VegSwitches`)
+            "--leaf-diag" => a.props2.veg.leaf_diag = props::VegSwitches::parse_leaf_diag(&val()?)?,
             "--no-indirect-validation" => a.indirect_validation = false,
             "--no-indirect-count" => a.no_indirect_count = true,
             "--no-count-emulation" => a.no_count_emulation = true,
@@ -625,6 +627,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
             // test-locked & experimental facade switches (`--aaa-buildings` expands the rest via `eo_render::facade::set_play_defaults`)
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
+            "--drip-grime" | "--no-drip-grime" => {} // read by eo_render::facade::drip_grime_from_args
             "--no-agent-occlusion" => a.look.facade &= !eo_render::facade::RUN_AGENT_HZB, // agents not tested against the pyramid
             "--no-probe-defer" => a.look.facade &= !eo_render::facade::RUN_PROBE_DEFER, // a probe face on any frame
             // canonical group 1: soft & distant shadows (`--soft-shadows` / `--no-soft-shadows`)
@@ -651,6 +654,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 }
             }
             "--no-sky" => a.look.sky = eo_render::sky::SkyOptions { weather: a.look.sky.weather, ..eo_render::sky::SkyOptions::off() },
+            "--fair-cumulus" => a.look.sky.fair_cumulus = true,
+            "--no-fair-cumulus" => a.look.sky.fair_cumulus = false,
+            "--sky-ground-light" => a.look.sky.sky_ground_light = true,
+            "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
+            "--haze-medium" => a.look.sky.haze_medium = true,
+            "--no-haze-medium" => a.look.sky.haze_medium = false,
             // canonical group 3: volumetric clouds (`--volumetric-clouds` / `--no-volumetric-clouds`)
             "--volumetric-clouds" | "--no-volumetric-clouds" => {
                 let on = s == "--volumetric-clouds";
@@ -742,6 +751,13 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 a.look.nature = 0;
                 eo_landmarks::features::set_palm_detail(false);
             }
+            "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
+            "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
+            "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
+            "--lawn-tone" => a.look.nature |= eo_render::look::NATURE_LAWN_TONE,
+            "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
+            "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
+            "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
             "--no-fog" => a.look.sky.fog = false,
             "--no-shafts" => a.look.sky.shafts = false,
             "--no-ssr" => a.look.sky.ssr = false,
@@ -756,6 +772,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
+            "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
+            "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
             "--no-contact-shadows" => a.look.sky.contact = false,
             // canonical group 7: physical atmosphere (`--phys-sky` / `--no-phys-sky`)
             "--phys-sky" | "--no-phys-sky" => {
@@ -956,6 +974,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
     --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
+    --arbor              Generated hero street-tree species, their own branching and leaf cards (--leaf-pbr two-faced leaves)\n\
     --yard-detail        Measured rear yards, fences, plantings & back stairs (requires EO_PARCELS_DIR)\n\
     --water-detail       Ocean wind texture, anisotropic lean & waterfront quay detail (--water-wind-texture, --water-lean)\n\
     --underwater-habitats Coastal & Bay seabed habitats, kelp reefs, Aquatic Park cove, intertidal rock & dive optics (--dive-site, --start-underwater)\n\
@@ -1256,6 +1275,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_props::signal_models::set_signal_models(args.props && args.props2.signal_models);
     // the signal lenses as lights (`--no-signal-light`): before the props draw module is built.
     eo_render::props::set_signal_light(args.props2.signal_light);
+    // the vegetation programme's switches (`--crown-v2` .. `--legacy-leaf-hue`, `--leaf-diag`,
+    // `--veg-baseline`): before the arbor cook, the furniture walk and the props modules.
+    args.props2.veg.apply();
     let street_plan = args.streets.then(streets::spawn_plan);
     let paths = DataPaths::discover()?;
     let street_maps_job = args.streets.then(|| spawn_street_maps(paths.repo_root.clone(), cache_dir(args)));

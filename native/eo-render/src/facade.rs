@@ -190,6 +190,8 @@ pub fn facade_constants_wgsl() -> String {
     // (`--facade-patina`) the finishes cast in units (precast and civic concrete, cast stone): bit (index + 1) of the detail finish
     let panels = fins.iter().enumerate().filter(|(_, (k, _))| PANEL_FINISHES.contains(&k.as_str())).fold(0u32, |m, (i, _)| m | (1 << (i + 1)));
     s.push_str(&format!("const FP_PANEL_FINISHES: u32 = {panels}u;\n"));
+    // (`--drip-grime`) the patina's grime field at its mean where the run-off draws its own drip paths
+    s.push_str(&format!("const FP_DRIP_GRIME: bool = {};\n", drip_grime_from_args()));
     s
 }
 
@@ -577,6 +579,25 @@ pub fn patina_from_args() -> bool {
     *ON.get_or_init(|| {
         let args: Vec<String> = std::env::args().collect();
         last_switch_default(&args, "--facade-patina", "--no-facade-patina", play_default())
+    })
+}
+
+/// `--drip-grime` (`--no-drip-grime`; off by default, on in the play look with
+/// the facades' defaults; it acts with `--facade-patina` and `--facade-weather`):
+/// the kit walls' rain-carried grime only where the water runs. The patina's
+/// grime field (two value noises stretched upright, on the wall's slow warp,
+/// thresholded) drew meandering dark bands down every wall and pier, like wood
+/// grain or marble, with no source above them; with the window run-off and the
+/// parapet's streaks and plumes drawn on their own drip paths (`fw_apply`), the
+/// field gives way to its mean (`FP_GRIME_MEAN`), so the wall's mean tone is kept
+/// and its streaks are the ones that hang from a sill, a sill's ends or the
+/// coping. Compiled in as a constant (`FP_DRIP_GRIME`); off, the branch is dead
+/// and the frame is as before.
+pub fn drip_grime_from_args() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        last_switch_default(&args, "--drip-grime", "--no-drip-grime", play_default())
     })
 }
 

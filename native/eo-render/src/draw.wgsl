@@ -1919,6 +1919,9 @@ fn shade(in: VOut) -> vec4<f32> {
     if (HM_ON && cc0_plain && in.aux.x > 254.5 && in.world.y > LM_SEA_LEVEL_Y + 0.5) {
         let hm = hm_ground(in.world, dpx, dpy);
         hm_w = hm.a;
+// sf:TURF&LAWN_KEEP+
+        hm_w = hm_w * nt_lawn_keep(s.albedo, hm.rgb); // (`--lawn-keep`) a mapped lawn keeps its tone where the image is not green turf
+// sf:end
         s.albedo = mix(s.albedo, hm.rgb, hm_w);
     }
     hm_ground_w = hm_w; // (cc0.wgsl `hm_cured`: the scans and the turf read the survey's cured grass as grass)

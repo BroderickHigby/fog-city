@@ -101,6 +101,13 @@ fn prop_vs(
     @location(5) sway: f32,
     @builtin(instance_index) ii: u32,
 ) -> PrOut {
+    return pr_vs_core(pos, normal, uv, color, material, sway, ii);
+}
+
+// `prop_vs`'s body: the instance's transform and wind, the normal, the colour, the lit glass
+// and lenses, the cross-fade. A vertex entry point of the leaf pipeline shares it (its own
+// outputs added after), so a leaf is placed and moved as every prop is.
+fn pr_vs_core(pos: vec3<f32>, normal: vec4<f32>, uv: vec2<f32>, color: vec4<f32>, material: u32, sway: f32, ii: u32) -> PrOut {
     let word = pr_visible[ii];
     let idx = word & PR_INDEX_MASK;
     let inst = pr_instances[idx];
@@ -119,8 +126,9 @@ fn prop_vs(
     out.normal = nw;
     out.uv = uv;
     out.color = srgb_decode(color.rgb);
-    if (SF_LUMINAIRES && color.a < 0.9) {
+    if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {
         // (`--luminaires`) a district light's lit glass: its radiance (`pr_lamp_glass`) in the colour
+        // (a leaf's alpha is its card id, not glass: eo-render props_lib2.rs `arbor_mesh`)
         out.color = pr_lamp_glass(color, inst, pos, normalize(look.cam_pos.xyz - world));
     }
 // sl:on+
@@ -662,8 +670,8 @@ fn pr_foliage(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, s
 // over a crown's leaf area index of 2: e^-(1 - f), f its height in the crown
 // from the wind weight), so a crown in shade is lit from its top, not
 // evenly through. The sun's shade inside the crown is the cascades' (the
-// leaves cast) and the cooked crown tone's.
-const PR_LEAF_CHROMA: vec3<f32> = vec3<f32>(0.64, 1.17, 0.50);
+// leaves cast) and the cooked crown tone's. (The leaf chroma, `PR_LEAF_CHROMA`, is in
+// props_leaf_legacy.wgsl.)
 const PR_CROWN_KL: f32 = 1.0; // k 0.5 x leaf area index 2
 var<private> pr_crown_sky: f32 = 1.0;
 // sf:end

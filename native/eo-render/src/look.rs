@@ -385,7 +385,7 @@ pub struct LookOptions {
     /// The natural-detail shading (`NATURE_*` bits; eo-app `--foliage-light`,
     /// `--temporal-lod-fade`, `--turf`, `--palm-detail`, `--hill-cover`, `--ground-cover`, `--bare-ground`,
     /// `--palm-variety`, `--crown-light`, `--far-palms`, `--prop-far-shadow`, `--hill-relief`, `--leaf-shade`,
-    /// `--wet-foliage`, `--lawn-albedo`): 0 (the default) is the frame as before,
+    /// `--wet-foliage`, `--lawn-albedo`, `--lawn-pattern`, `--lawn-tone`, `--lawn-keep`): 0 (the default) is the frame as before,
     /// and each bit's shader code is compiled out while it is off (`sf_select`).
     pub nature: u32,
     /// AAA photoreal building & skyline shaders (`AAA_*` bits; eo-app `--aaa-buildings`
@@ -423,7 +423,12 @@ pub const AAA_SKYLINE_FIELD: u32 = 32;
 /// shaded street's colour measured against photographs does not have (the shade
 /// of an urban canyon is near neutral: its sunlit walls cancel the sky's blue).
 /// Its own bit so it can be measured and taken out without the facade BRDF
-/// (`--no-skyline-brdf` cleared both); in `AAA_ALL`, so a tier's frame is unchanged.
+/// (`--no-skyline-brdf` cleared both). Off in every tier since 2026-11-29 (not in
+/// `AAA_ALL`): on shaded walls it added about 15 % over the physical shade light
+/// (sky reference x 0.185 x 0.71, tinted), and the second blind panel read the
+/// photo-exposed frame's shade as a "milky haze" with a weak sun/shade split on
+/// facades; without it the shaded darks fall 9-14 % (Dolores St, Dolores Park).
+/// `--shade-fill` (or `--skyline-brdf`) draws it again.
 pub const AAA_SHADE_FILL: u32 = 64;
 /// (`--night-indigo`, with `AAA_BRDF`) the night's cool skylight add on unlit
 /// facades, roofs and asphalt (look_light.wgsl); its own bit as `AAA_SHADE_FILL`.
@@ -449,7 +454,7 @@ pub const AAA_LEAF_SKY_WRAP: u32 = 512;
 /// 32 SF photos. Off in every tier since 2026-11-29 (not in `AAA_ALL`: the owner's
 /// measured look by default); `--leaf-palette` draws it again.
 pub const AAA_LEAF_PALETTE: u32 = 1024;
-pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_SHADE_FILL | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
+pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
 
 /// `--foliage-light`: leaves and palm fronds pass light through (props_draw.wgsl
 /// `pr_foliage`, hlod_trees.wgsl `ft_foliage`).
@@ -504,6 +509,21 @@ pub const NATURE_WET_FOLIAGE: u32 = 8192;
 /// `--lawn-albedo` (with `--turf`): a mown lawn's tone held to a measured turf's
 /// luminance, 0.06-0.10 (landmarks_surface.wgsl `NT_TURF_LUM`).
 pub const NATURE_LAWN_ALBEDO: u32 = 16384;
+/// `--lawn-pattern` (with `--turf`): a park lawn's pattern as the city's parks are
+/// photographed (landmarks_surface.wgsl `nt_lawn_pattern`): faint mower stripes that
+/// come and go and wander, each pass its own strength, in place of the even 14 %
+/// square wave; the tones on a warped field turned off the noise lattice, weaker
+/// irrigation patches, clover clumps, and dry patches graded into the green over
+/// metres with a ragged foot.
+pub const NATURE_LAWN_PATTERN: u32 = 32768;
+/// `--lawn-tone` (with `--turf`): a mown lawn's colour held to a turf canopy's chromaticity
+/// (linear sRGB r/g 0.55, b/g 0.35), its luminance kept (landmarks_surface.wgsl `nt_lawn_tone`):
+/// the scans' olive pull and the aerial survey's colour left the city's lawns grey.
+pub const NATURE_LAWN_TONE: u32 = 65536;
+/// `--lawn-keep` (with `--turf`): where the terrain's tone is a mapped lawn and the aerial
+/// survey's summer image is not green turf there (worn, picnicked or dry-season turf), the lawn
+/// keeps its tone (draw.wgsl, landmarks_surface.wgsl `nt_lawn_keep`).
+pub const NATURE_LAWN_KEEP: u32 = 131072;
 /// `--street-wear` (the street track, round 2; street_pbr.wgsl `sw_*`): the
 /// carriageway's distress as laid out by its causes (transverse and lane-joint
 /// cracks, fatigue cracking in the wheel paths, sealed with meandering tar
@@ -561,7 +581,7 @@ pub const PAVEMENT_AGE: u32 = 256;
 /// legacy `eo-street` fallback. Off by default (compiled out via `SF_STREETSCAPE_LOOK`).
 pub const STREETSCAPE_LOOK: u32 = 512;
 /// Every natural-detail bit.
-pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO;
+pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO | NATURE_LAWN_PATTERN | NATURE_LAWN_TONE | NATURE_LAWN_KEEP;
 
 impl Default for LookOptions {
     fn default() -> Self {
@@ -1732,7 +1752,7 @@ fn night_gain(on: bool, f: &LookFrame) -> f32 {
 
 /// A shader file's natural-detail blocks for the features compiled in now: the
 /// lines between `// sf:NAME+` and `// sf:end` are kept only with the bit NAME
-/// (`FOLIAGE`, `LOD_FADE`, `TURF`, `PALM`, `HILLS`, `COVER`, `BARE`, `PALM_VARIETY`, `CROWN`, `FAR_PALMS`, `PROP_FAR`, `HILL_RELIEF`, `LEAF_SHADE`, `WET_FOLIAGE`, `LAWN_ALBEDO`: `NATURE_*`) in, those between `// sf:NAME-`
+/// (`FOLIAGE`, `LOD_FADE`, `TURF`, `PALM`, `HILLS`, `COVER`, `BARE`, `PALM_VARIETY`, `CROWN`, `FAR_PALMS`, `PROP_FAR`, `HILL_RELIEF`, `LEAF_SHADE`, `WET_FOLIAGE`, `LAWN_ALBEDO`, `LAWN_PATTERN`, `LAWN_TONE`, `LAWN_KEEP`: `NATURE_*`) in, those between `// sf:NAME-`
 /// and `// sf:end` only without it, and the marker lines are dropped (`NAME|OTHER`:
 /// either bit; `NAME&OTHER`: both; `!NAME`: without it; blocks do not nest). With every
 /// bit out the text is the file as it was before the bits existed, so a shader
@@ -1760,6 +1780,9 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "LEAF_SHADE" => f.nature & NATURE_LEAF_SHADE != 0,
         "WET_FOLIAGE" => f.nature & NATURE_WET_FOLIAGE != 0,
         "LAWN_ALBEDO" => f.nature & NATURE_LAWN_ALBEDO != 0,
+        "LAWN_PATTERN" => f.nature & NATURE_LAWN_PATTERN != 0,
+        "LAWN_TONE" => f.nature & NATURE_LAWN_TONE != 0,
+        "LAWN_KEEP" => f.nature & NATURE_LAWN_KEEP != 0,
         "VOL_CLOUDS" => f.volumetric_clouds,
         "WEATHER_FX" => f.weather_fx,
         "WEATHER_FX_FLOOR" => f.weather_fx && weather_fx_floor,
@@ -3848,6 +3871,8 @@ impl LookGpu {
             // the ground the sky light sees from the eye (eo-look `phys::ground_albedo_at`).
             let eye = s.cur_cam.map_or([0.0; 3], |c| [c.1.x as f64, c.1.y as f64, c.1.z as f64]);
             let ground = eo_look::phys::ground_albedo_at(eye);
+            // (`--sky-ground-light`) the region's ground under the air (eo-look `phys::regional_albedo`).
+            let air_ground = opts.sky_ground_light.then(eo_look::phys::regional_albedo);
             // what a daylight is made for (`DaylightKey`), its sun and its weight (eo-sky `frame::daylight_weight`)
             let made_for = |hour: f64, sun: eo_look::sun::Sun| {
                 let weight = eo_look::phys::weather_weight(sun.altitude_deg, w.profile.overcast);
@@ -3862,7 +3887,7 @@ impl LookGpu {
                     if let Some((_, d)) = s.soft_daylight.iter().find(|(k, _)| *k == key) {
                         return d.clone();
                     }
-                    let d = Arc::new(Daylight::new_with_ground(sun.dir(), density, weight, ground));
+                    let d = Arc::new(Daylight::new_with_ground_light(sun.dir(), density, weight, ground, air_ground));
                     s.soft_daylight.push((key, d.clone()));
                     if s.soft_daylight.len() > 3 {
                         s.soft_daylight.remove(0);
@@ -3876,7 +3901,7 @@ impl LookGpu {
             } else {
                 let (key, weight) = made_for(s.hour, f.model.sun);
                 if s.daylight.as_ref().is_none_or(|(k, _)| *k != key) {
-                    s.daylight = Some((key, Arc::new(Daylight::new_with_ground(f.model.sun.dir(), density, weight, ground))));
+                    s.daylight = Some((key, Arc::new(Daylight::new_with_ground_light(f.model.sun.dir(), density, weight, ground, air_ground))));
                 }
                 s.daylight.as_ref().unwrap().1.clone()
             };
