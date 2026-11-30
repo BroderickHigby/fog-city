@@ -550,15 +550,9 @@ fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let hemi = mix(gnd_fill, sky_fill, smoothstep(-0.75, 0.85, n.y));
     let env_i = look.ambient.w * max(look.env_class.x, 0.45);
     let irr_raw = hemi + look.ambient.xyz + hero_sh(n) * env_i;
+    // The scene's own fill, as the crowd is lit (no floor of the sun's light in the shade: a floor
+    // proportional to the key once lit shaded hands and faces orange at golden hour).
     var irr = irr_raw;
-    // Open-sky + sunlit-facade horizontal bounce floor (OUTDOORS ONLY; sealed indoors by `out_w`!)
-    let horiz_wrap = 0.48 + 0.52 * (1.0 - abs(n.y));
-    let key_l = lk_luma(look.key.xyz);
-    let bounce_floor = (sky_fill * 0.44 + max(gnd_fill, sky_fill * 0.46) * 0.44
-        + vec3<f32>(0.96, 0.94, 0.92) * (key_l * 0.048 * day_w)) * horiz_wrap
-        + look.ambient.xyz * 0.65;
-    let irr_out = max(irr, bounce_floor) + vec3<f32>(0.95, 0.96, 1.02) * (key_l * 0.022 * day_w * horiz_wrap);
-    irr = mix(irr, irr_out, out_w);
     if (sm_enc > 0.001) {
         // Commercial interior enclosure matching `look_light.wgsl:846,863-870`:
         // `look_light` applies `--ambient-volume` (~0.18x indoors) BEFORE `0.18x` `sm_base` -> `~0.034x`!

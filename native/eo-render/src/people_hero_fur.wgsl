@@ -177,7 +177,7 @@ fn hero_fur_eval(in: HeroFurVertOut) -> vec4<f32> {
 
     let l_key = look.key_dir.xyz;
     let vis_key = hero_sun_vis(world, ng);
-    let e_key = look.key.xyz * mix(0.22, 1.0, vis_key);
+    let e_key = look.key.xyz * vis_key; // no sun in shadow (the 22 % floor lit shaded fuzz)
     let ind_irr = hero_indirect_irradiance(world, ng);
 
     // Backlit forward-scatter & soft diffuse wrap common to fine volumetric fibers

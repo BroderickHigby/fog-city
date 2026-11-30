@@ -977,12 +977,9 @@ fn hskin_resolve(in: HeroVertOut, duvx: vec2<f32>, duvy: vec2<f32>, is_front: bo
             let is_shoe = local_h < 0.14;
             let cloth_fade = 1.0 - smoothstep(1.1, 3.8, dist);
             if (is_shoe) {
-                let l_uv = in.uv * 14.0;
-                let grain = textureSampleGrad(h_pore_detail, h_samp_repeat, l_uv, duvx * 14.0, duvy * 14.0);
-                comb_xy = comb_xy + (grain.rg * 2.0 - 1.0) * (0.20 * cloth_fade);
-                out.rough_broad = mix(0.42, 0.16, rain_wet);
-                out.sheen_str = 0.04;
-                out.sheen_rough = 0.55;
+                // Shoes and hems keep their own material: a forced gloss (roughness 0.42) and the
+                // skin's pore grain lit them cream in every backlit view.
+                out.sheen_str = 0.0;
             } else {
                 // Lift dark tailored fabric/blazer albedo floor & ensure natural wool/twill sheen!
                 out.albedo = max(out.albedo, vec3<f32>(0.018, 0.018, 0.020));
@@ -1071,8 +1068,9 @@ fn hskin_shade_diffuse(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
     // Allow generous golden-hour crimson translucency strictly through thin ear cartilage & nostril alae
     // (`s.thickness < 0.55` -> `is_thin_cart`), ZERO glow through solid chin/lips/hands (`thickness >= 0.86`)!
     let is_thin_cart = smoothstep(0.70, 0.40, s.thickness);
-    let back_align = smoothstep(0.15, 0.55, dot(v, -l_key));
-    let e_key_back = look.key.xyz * mix(0.42 * back_align, 1.0, vis_key) * (is_thin_cart * out_w);
+    // Light through the thin cartilage only where the sun reaches (a floor of 42 % of the key
+    // once lit shaded ears red when backlit).
+    let e_key_back = look.key.xyz * vis_key * (is_thin_cart * out_w);
 
     if (s.is_skin) {
         let lambert = max(nl_key, 0.0);

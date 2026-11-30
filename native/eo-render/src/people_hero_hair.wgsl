@@ -534,7 +534,6 @@ fn hhair_shade(in: HeroVertOut, s: HeroHairSample) -> vec3<f32> {
     let l_key = look.key_dir.xyz;
     let vis_key = hero_sun_vis(world, n_shade);
     let c_lum = lk_luma(s.albedo);
-    let light_hair = smoothstep(0.16, 0.34, c_lum);
     let day_w = smoothstep(0.12, 0.55, lk_luma(look.key.xyz));
 
     // Attenuate backlit TT transmission on opaque dark eyelashes/brows/stubble, flat scalp roots,
@@ -558,17 +557,9 @@ fn hhair_shade(in: HeroVertOut, s: HeroHairSample) -> vec3<f32> {
     }
 
     let is_facial_hair = s.groom_kind == HERO_GROOM_EYELASH || s.groom_kind == HERO_GROOM_EYEBROW || s.groom_kind == HERO_GROOM_STUBBLE;
-    // Match shadowed `M_ROLE_HAIR` ponytail ribbons (`0.08..0.14`) seamlessly to the shadowed head ponytail base!
-    let base_vis = select(
-        select(
-            select(mix(0.24, 0.36, light_hair) + 0.04 * s.root_to_tip, mix(0.08, 0.14, light_hair) + 0.03 * s.root_to_tip, s.groom_kind == 0u),
-            0.38,
-            s.groom_kind == HERO_GROOM_FLYAWAY,
-        ),
-        0.14,
-        is_facial_hair,
-    );
-    let vis_hair = mix(base_vis, 1.0, vis_key);
+    // The sun reaches the hair as it reaches the rest of the scene: none in shadow (a floor of
+    // 8 to 38 % of the key once lit shaded hair, a glowing head in the shade).
+    let vis_hair = vis_key;
     let e_key = look.key.xyz * vis_hair;
     // When backlit (`dot(v, -l_key) > 0.22`) on Rocketbox hair (`groom_kind == 0`), damp oblique
     // protruding fins sitting on the shadow side of the head/ponytail so they blend seamlessly into
