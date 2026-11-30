@@ -159,6 +159,10 @@ pub struct Args {
     pub agent_density: u32,
     /// the Rocketbox people walk the streets when the people folder (external/people, or EO_PEOPLE_ROOT) holds a copy; `--no-rocketbox` draws no people.
     pub rocketbox: bool,
+    /// (`--fleet-v4`; off in plain runs, on in the play look) the bodies public/assets/vehicles/fleet-v4
+    /// holds draw from its files instead of fleet-v3's (eo-agents
+    /// `CookOptions::fleet_v4`); `--no-fleet-v4`: fleet-v3's, as before.
+    pub fleet_v4: bool,
     pub test_character: Option<eo_agents::test_characters::Selection>,
     /// street props, trees and parked cars (`--no-props` turns them off).
     pub props: bool,
@@ -412,6 +416,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         agents: true, // agents
         agent_density: 1,
         rocketbox: true, // people
+        fleet_v4: false, // `--fleet-v4`
         test_character: None,
         props: true, // props
         props2: Default::default(),
@@ -831,6 +836,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
             s if a.props2.parse_flag(s) => {}
             "--no-rocketbox" => a.rocketbox = false, // people
+            // the fleet-v4 car bodies (`--fleet-v4`; off in plain runs and tiers, on in the play look)
+            "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4",
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {

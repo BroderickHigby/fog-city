@@ -1201,6 +1201,13 @@ impl Feeder {
             for a in &r.walkers {
                 let key = (ri, a.id);
                 let (sx, sz) = (ox + a.pos[0] as f64, oz + a.pos[2] as f64);
+                if !(sx.is_finite() && sz.is_finite()) {
+                    // A walker the simulation has at NaN (a standing group's members whose leader's
+                    // heading is NaN) is not drawn this frame: the footing search below
+                    // (`supported_segment`) halves its segment until the halves meet, which with NaN
+                    // they never do, and the feed thread's stack overflowed.
+                    continue;
+                }
                 if !self.walkers.contains_key(&key) {
                     let k = format!("ambient-{}", a.id);
                     let fams = &lib.meta.people_models;

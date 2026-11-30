@@ -204,7 +204,11 @@ source, licence and SHA-256; the program refuses a file that does not match.
   footprints, LiDAR heights, the assessor roll). Per-building provenance
   beside each model.
 - **Vehicles** (`public/assets/vehicles/fleet-v3/`): hand-built in Blender
-  for this project; see `build-report.json` beside them.
+  for this project; see `build-report.json` beside them. The fleet-v4 bodies
+  (`public/assets/vehicles/fleet-v4/`, drawn only with `--fleet-v4`) are those
+  bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
+  third-party geometry or pixels. Per-body provenance:
+  `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
 - **Street props** (`public/assets/street-props/`): three models, all
   from Poly Haven under CC0 1.0: `cafeSet` (Outdoor Table Chair Set 01,
   James Ray Cock), `sandwichBoard` (Standing Chalkboard 01, ParzivalCG) and

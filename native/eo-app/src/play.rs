@@ -265,6 +265,7 @@ fn base_args() -> Args {
         agents: true, // agents
         agent_density: 1,
         rocketbox: true, // people
+        fleet_v4: false, // `--fleet-v4`
         test_character: None,
         props: true, // props
         props2: Default::default(),
@@ -520,6 +521,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
             "--no-rocketbox" => a.rocketbox = false, // people
+            "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--no-rocketbox-motions" => g.rocketbox_motions = Some(false),
             "--no-props" => a.props = false, // props
             // canonical group 21: walkable landmark decks (`--landmark-access` / `--no-landmark-access`)
@@ -935,6 +937,9 @@ fn play_look_defaults_with(
     a.look.car_contact = u8::from(query("--car-contact", "--no-car-contact", Some(("--car-finish", "--no-car-finish"))));
     a.look.car_reflections = u8::from(query("--car-reflections", "--no-car-reflections", Some(("--car-finish", "--no-car-finish"))));
     a.look.car_finish = u8::from(query("--car-finish", "--no-car-finish", None));
+    // the fleet-v4 car bodies (`--fleet-v4`): on in the play look since the gated merge of
+    // 2026-11-30 (blind A/B 6-1-2 against fleet-v3, no frame cost); `--no-fleet-v4` draws fleet-v3's.
+    a.fleet_v4 = query("--fleet-v4", "--no-fleet-v4", None);
     g.car_panels = Some(query("--car-panels", "--no-car-panels", Some(("--car-finish", "--no-car-finish"))));
     g.car_density = Some(query("--car-density", "--no-car-density", Some(("--car-finish", "--no-car-finish"))));
     if a.look.car_lamps > 0 || a.look.car_wet > 0 {

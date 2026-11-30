@@ -878,6 +878,7 @@ fn default_args() -> Args {
         agents: true, // agents
         agent_density: 1,
         rocketbox: true, // people
+        fleet_v4: false, // `--fleet-v4`
         test_character: None,
         props: true, // props
         props2: Default::default(),
