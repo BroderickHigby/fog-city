@@ -1292,6 +1292,13 @@ impl Feeder {
             for a in &r.walkers {
                 let key = (ri, a.id);
                 let (sx, sz) = (ox + a.pos[0] as f64, oz + a.pos[2] as f64);
+                if !(sx.is_finite() && sz.is_finite()) {
+                    // A walker the simulation has at NaN (a standing group's members whose leader's
+                    // heading is NaN; it happens on main too) is not drawn this frame: the footing
+                    // search below (`supported_segment`) halves its segment until the halves meet,
+                    // which with NaN they never do, and the feed thread's stack overflowed.
+                    continue;
+                }
                 let rich = if npc_rich.is_empty() { None } else { npc_rich.get(&a.id).copied() };
                 if let Some(nr) = rich {
                     // (`--npc-life`) a companion dog: its own procedural body, no human rig.
