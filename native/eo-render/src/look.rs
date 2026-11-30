@@ -385,7 +385,7 @@ pub struct LookOptions {
     /// The natural-detail shading (`NATURE_*` bits; eo-app `--foliage-light`,
     /// `--temporal-lod-fade`, `--turf`, `--palm-detail`, `--hill-cover`, `--ground-cover`, `--bare-ground`,
     /// `--palm-variety`, `--crown-light`, `--far-palms`, `--prop-far-shadow`, `--hill-relief`, `--leaf-shade`,
-    /// `--wet-foliage`, `--lawn-albedo`, `--lawn-pattern`): 0 (the default) is the frame as before,
+    /// `--wet-foliage`, `--lawn-albedo`, `--lawn-pattern`, `--lawn-tone`, `--lawn-keep`): 0 (the default) is the frame as before,
     /// and each bit's shader code is compiled out while it is off (`sf_select`).
     pub nature: u32,
     /// AAA photoreal building & skyline shaders (`AAA_*` bits; eo-app `--aaa-buildings`
@@ -503,6 +503,14 @@ pub const NATURE_LAWN_ALBEDO: u32 = 16384;
 /// irrigation patches, clover clumps, and dry patches graded into the green over
 /// metres with a ragged foot.
 pub const NATURE_LAWN_PATTERN: u32 = 32768;
+/// `--lawn-tone` (with `--turf`): a mown lawn's colour held to a turf canopy's chromaticity
+/// (linear sRGB r/g 0.55, b/g 0.35), its luminance kept (landmarks_surface.wgsl `nt_lawn_tone`):
+/// the scans' olive pull and the aerial survey's colour left the city's lawns grey.
+pub const NATURE_LAWN_TONE: u32 = 65536;
+/// `--lawn-keep` (with `--turf`): where the terrain's tone is a mapped lawn and the aerial
+/// survey's summer image is not green turf there (worn, picnicked or dry-season turf), the lawn
+/// keeps its tone (draw.wgsl, landmarks_surface.wgsl `nt_lawn_keep`).
+pub const NATURE_LAWN_KEEP: u32 = 131072;
 /// `--street-wear` (the street track, round 2; street_pbr.wgsl `sw_*`): the
 /// carriageway's distress as laid out by its causes (transverse and lane-joint
 /// cracks, fatigue cracking in the wheel paths, sealed with meandering tar
@@ -555,7 +563,7 @@ pub const ROAD_WEAR: u32 = 128;
 /// poor one worn, cracked and patched.
 pub const PAVEMENT_AGE: u32 = 256;
 /// Every natural-detail bit.
-pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO | NATURE_LAWN_PATTERN;
+pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO | NATURE_LAWN_PATTERN | NATURE_LAWN_TONE | NATURE_LAWN_KEEP;
 
 impl Default for LookOptions {
     fn default() -> Self {
@@ -1706,7 +1714,7 @@ fn night_gain(on: bool, f: &LookFrame) -> f32 {
 
 /// A shader file's natural-detail blocks for the features compiled in now: the
 /// lines between `// sf:NAME+` and `// sf:end` are kept only with the bit NAME
-/// (`FOLIAGE`, `LOD_FADE`, `TURF`, `PALM`, `HILLS`, `COVER`, `BARE`, `PALM_VARIETY`, `CROWN`, `FAR_PALMS`, `PROP_FAR`, `HILL_RELIEF`, `LEAF_SHADE`, `WET_FOLIAGE`, `LAWN_ALBEDO`, `LAWN_PATTERN`: `NATURE_*`) in, those between `// sf:NAME-`
+/// (`FOLIAGE`, `LOD_FADE`, `TURF`, `PALM`, `HILLS`, `COVER`, `BARE`, `PALM_VARIETY`, `CROWN`, `FAR_PALMS`, `PROP_FAR`, `HILL_RELIEF`, `LEAF_SHADE`, `WET_FOLIAGE`, `LAWN_ALBEDO`, `LAWN_PATTERN`, `LAWN_TONE`, `LAWN_KEEP`: `NATURE_*`) in, those between `// sf:NAME-`
 /// and `// sf:end` only without it, and the marker lines are dropped (`NAME|OTHER`:
 /// either bit; `NAME&OTHER`: both; `!NAME`: without it; blocks do not nest). With every
 /// bit out the text is the file as it was before the bits existed, so a shader
@@ -1735,6 +1743,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "WET_FOLIAGE" => f.nature & NATURE_WET_FOLIAGE != 0,
         "LAWN_ALBEDO" => f.nature & NATURE_LAWN_ALBEDO != 0,
         "LAWN_PATTERN" => f.nature & NATURE_LAWN_PATTERN != 0,
+        "LAWN_TONE" => f.nature & NATURE_LAWN_TONE != 0,
+        "LAWN_KEEP" => f.nature & NATURE_LAWN_KEEP != 0,
         "VOL_CLOUDS" => f.volumetric_clouds,
         "WEATHER_FX" => f.weather_fx,
         "WEATHER_FX_FLOOR" => f.weather_fx && weather_fx_floor,

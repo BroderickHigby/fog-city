@@ -370,6 +370,10 @@ mod tests {
             look::NATURE_LAWN_PATTERN,
             look::NATURE_TURF | look::NATURE_LAWN_PATTERN,
             look::NATURE_TURF | look::NATURE_LAWN_ALBEDO | look::NATURE_LAWN_PATTERN | look::NATURE_COVER | look::NATURE_BARE,
+            look::NATURE_LAWN_TONE | look::NATURE_LAWN_KEEP,
+            look::NATURE_TURF | look::NATURE_LAWN_TONE,
+            look::NATURE_TURF | look::NATURE_LAWN_KEEP,
+            look::NATURE_TURF | look::NATURE_LAWN_TONE | look::NATURE_LAWN_KEEP | look::NATURE_LAWN_ALBEDO | look::NATURE_COVER | look::NATURE_BARE,
             look::NATURE_ALL,
         ] {
             sets.push((format!("nature {bit}"), look::ShaderFeatures { nature: bit, ..none })); // (`--foliage-light`, `--temporal-lod-fade`, `--turf`, `--palm-detail`, `--hill-cover`, `--ground-cover`, `--bare-ground`, `--palm-variety`, `--crown-light`, `--far-palms`, `--prop-far-shadow`)
@@ -492,6 +496,13 @@ mod tests {
                 assert_eq!(city.contains("alb = nt_lawn_pattern(alb, w, p, v, fw);"), lawn_pattern, "{name}: its hook follows both bits");
                 assert_eq!(city.contains("alb = alb * (1.0 - NT_TURF_STRIPE * lean * toward * sk);"), turf && !lawn_pattern, "{name}: the old stripes without it");
                 assert_eq!(city.contains("let patchy = st_noise(p / 41.0"), turf && !lawn_pattern, "{name}: the old patches without it");
+                // (`--lawn-tone`, `--lawn-keep`) with `--turf`: the lawn's colour held to turf's; the aerial colour held off a mapped lawn
+                let lawn_tone = f.nature & look::NATURE_LAWN_TONE != 0 && turf;
+                let lawn_keep = f.nature & look::NATURE_LAWN_KEEP != 0 && turf;
+                assert_eq!(city.contains("fn nt_lawn_tone("), lawn_tone, "{name}: the lawn's tone follows both bits");
+                assert_eq!(city.contains("alb = nt_lawn_tone(alb, w.x);"), lawn_tone, "{name}: its hook follows both bits");
+                assert_eq!(city.contains("fn nt_lawn_keep("), lawn_keep, "{name}: the lawn's keep follows both bits");
+                assert_eq!(city.contains("hm_w = hm_w * nt_lawn_keep(s.albedo, hm.rgb);"), lawn_keep, "{name}: its hook in the aerial ground follows both bits");
                 let stages = if prop_far { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::FRAGMENT };
                 assert_eq!(look::far_map_stages(), stages, "{name}: the far map reaches the vertex stage with the bit only");
                 let agents = format!(
