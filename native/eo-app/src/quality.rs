@@ -130,16 +130,19 @@ pub const NPC_FUR: u32 = 1 << 13;
 pub const NPC_HUMAN_DNA: u32 = 1 << 14;
 pub const NPC_STRAND_HAIR: u32 = 1 << 15;
 pub const NPC_HERO_PROBE: u32 = 1 << 16;
+/// (`--portrait-dof`, with `--npc-hero` or `--player-dna`, under the camera model) the depth
+/// of field focused on the nearest hero's eyes. A camera choice that blurs the whole frame
+/// behind the hero, so a switch of its own: `--npc-hero` alone leaves the frame's focus as it was.
 pub const NPC_PORTRAIT_DOF: u32 = 1 << 17;
 /// What `--npc-hero` turns on: live poses (IK, car entry and exit, seated drivers with
 /// `--npc-life`'s cars), HD heads and morphs, subsurface skin, eyes, hair, the close-up
-/// cast, wrinkles, fuzz and stubble, the hero probe and the portrait focus.
-pub const NPC_HERO_MASK: u32 = NPC_LIVE_POSE | NPC_HD_HEAD | NPC_MORPHS | NPC_SSS | NPC_EYES | NPC_HAIR_HQ | NPC_HERO_CAST | NPC_WRINKLES | NPC_FUR | NPC_HERO_PROBE | NPC_PORTRAIT_DOF;
+/// cast, wrinkles, fuzz and stubble, and the hero probe.
+pub const NPC_HERO_MASK: u32 = NPC_LIVE_POSE | NPC_HD_HEAD | NPC_MORPHS | NPC_SSS | NPC_EYES | NPC_HAIR_HQ | NPC_HERO_CAST | NPC_WRINKLES | NPC_FUR | NPC_HERO_PROBE;
 /// What `--player-dna` turns on: the people (the player among them) from the unified
 /// digital-human pack, with their strand hair.
 pub const NPC_PLAYER_DNA_MASK: u32 = NPC_HUMAN_DNA | NPC_STRAND_HAIR;
-/// The hero renderer's parts, either switch's.
-pub const NPC_HERO_ALL: u32 = NPC_HERO_MASK | NPC_PLAYER_DNA_MASK;
+/// The hero renderer's parts, any switch's.
+pub const NPC_HERO_ALL: u32 = NPC_HERO_MASK | NPC_PLAYER_DNA_MASK | NPC_PORTRAIT_DOF;
 const _: () = assert!(NPC_HERO_ALL & NPC_LIFE_SIM_MASK == 0 && NPC_HERO_ALL & (1 << 3) == 0);
 
 /// (`--npc-life` / `--no-npc-life`, `--npc-hero`, `--player-dna`) The resident NPC
@@ -178,7 +181,8 @@ pub struct NpcLifeOptions {
     pub strand_hair: bool,
     /// (`--npc-hero`) the hero's street reflection and bounce probe.
     pub hero_probe: bool,
-    /// (`--npc-hero`, under the camera model) the portrait focus on the nearest hero's eyes.
+    /// (`--portrait-dof`, with a hero switch, under the camera model) the portrait focus on
+    /// the nearest hero's eyes.
     pub portrait_dof: bool,
 }
 
@@ -448,9 +452,10 @@ pub struct Switches {
     // the world switches (no tier sets them).
     structures: Option<bool>,
     tunnels: Option<bool>,
-    // (`--npc-hero`, `--player-dna [preset|seed]`; no tier sets them) the near-field hero,
-    // and the playable character's digital-human identity.
+    // (`--npc-hero`, `--player-dna [preset|seed]`, `--portrait-dof`; no tier sets them) the
+    // near-field hero, the playable character's digital-human identity, the portrait focus.
     npc_hero: Option<bool>,
+    portrait_dof: Option<bool>,
     player_dna: Option<(bool, Option<String>)>,
     // existing switches a tier also sets, seen on the line (the tier then leaves them).
     shadow_map_given: bool,
@@ -762,6 +767,10 @@ impl Switches {
                 self.npc_hero = Some(flag == "--npc-hero");
                 0
             }
+            "--portrait-dof" | "--no-portrait-dof" => {
+                self.portrait_dof = Some(flag == "--portrait-dof");
+                0
+            }
             // an optional identity: a preset's name or index, or a seed (decimal or 0x hex).
             "--player-dna" => match next.filter(|v| !v.is_empty() && !v.starts_with("--")) {
                 Some(v) => {
@@ -893,9 +902,11 @@ impl Switches {
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
-        // (`--npc-hero`, `--player-dna`) over whatever `--npc-life` set; no tier sets them.
+        // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
+        // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
         let dna = self.player_dna.as_ref().is_some_and(|(on, _)| *on);
         let hero = if self.npc_hero.unwrap_or(false) { NPC_HERO_MASK } else { 0 } | if dna { NPC_PLAYER_DNA_MASK } else { 0 };
+        let hero = hero | if hero != 0 && self.portrait_dof.unwrap_or(false) { NPC_PORTRAIT_DOF } else { 0 };
         a.npc = NpcLifeOptions::from_mask((a.npc.mask() & !NPC_HERO_ALL) | hero);
         a.player_dna = self.player_dna.as_ref().filter(|(on, _)| *on).and_then(|(_, spec)| spec.clone());
     }
@@ -1082,7 +1093,12 @@ mod tests {
         }
         let a = parse(&["--quality", "hyper", "--npc-hero"]);
         assert_eq!(a.npc.mask(), NPC_HERO_MASK);
-        assert!(a.npc.live_pose && a.npc.sss && a.npc.eyes && a.npc.portrait_dof && !a.npc.human_dna && !a.npc.any_sim());
+        assert!(a.npc.live_pose && a.npc.sss && a.npc.eyes && !a.npc.portrait_dof && !a.npc.human_dna && !a.npc.any_sim());
+        // the portrait focus: its own switch, and only with a hero to focus on.
+        assert_eq!(parse(&["--npc-hero", "--portrait-dof"]).npc.mask(), NPC_HERO_MASK | NPC_PORTRAIT_DOF);
+        assert_eq!(parse(&["--portrait-dof", "--player-dna"]).npc.mask(), NPC_PLAYER_DNA_MASK | NPC_PORTRAIT_DOF);
+        assert_eq!(parse(&["--portrait-dof"]).npc, NpcLifeOptions::OFF);
+        assert_eq!(parse(&["--npc-hero", "--portrait-dof", "--no-portrait-dof"]).npc.mask(), NPC_HERO_MASK);
         assert_eq!(parse(&["--npc-hero", "--no-npc-hero"]).npc, NpcLifeOptions::OFF);
         // `--npc-life` and the hero combine in either order.
         assert_eq!(parse(&["--npc-hero", "--npc-life"]).npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK);
@@ -1096,7 +1112,7 @@ mod tests {
         assert_eq!((a.npc.mask(), a.player_dna.clone()), (NPC_PLAYER_DNA_MASK | NPC_HERO_MASK, None), "a switch after it is not its value");
         let a = parse(&["--player-dna", "7", "--no-player-dna"]);
         assert_eq!((a.npc, a.player_dna), (NpcLifeOptions::OFF, None));
-        for m in [NPC_LIFE_SIM_MASK, NPC_HERO_MASK, NPC_PLAYER_DNA_MASK, NPC_HERO_ALL | NPC_LIFE_SIM_MASK] {
+        for m in [NPC_LIFE_SIM_MASK, NPC_HERO_MASK, NPC_PLAYER_DNA_MASK, NPC_PORTRAIT_DOF, NPC_HERO_ALL | NPC_LIFE_SIM_MASK] {
             assert_eq!(NpcLifeOptions::from_mask(m).mask(), m);
         }
     }
