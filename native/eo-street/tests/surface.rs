@@ -491,3 +491,70 @@ fn streetscape_citywide_edge_cases_solve_cleanly_with_signals_and_zero_pokes() {
         }
     }
 }
+
+#[test]
+fn streetscape_four_hard_sf_intersections_zero_overlaps() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = ElevationGrid::load(&paths).unwrap();
+    let mut o = StreetOptions::load().unwrap();
+    o.streetscape = true;
+    let lift = o.open_ground_lift;
+    let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+    let w = StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: Arc::new(elev), carpet_lift: lift }, BuildingIndex::new(rings));
+
+    let sites = [
+        ("Market & Van Ness", [4.38, 389.13]),
+        ("Masonic & Geary", [-3100.01, -599.11]),
+        ("Columbus & Broadway", [1392.74, -2746.53]),
+        ("Castro & Market & 17th", [-1738.00, 2113.38]),
+    ];
+    for (name, [cx, cz]) in sites {
+        let tk = eo_street::tile_key(cx, cz);
+        let sw = w.streetscape_tile(tk).expect("tile must solve");
+        let rep = eo_streetscape::validate::validate_world(&sw);
+        assert!(rep.is_zero_error(), "{name}: validator errors: {:?}", rep.defects);
+
+        // Probe a 90m x 90m grid at 2m spacing centered on each hard SF intersection:
+        // direct MeshWorld cutover must hold 0 fighting surfaces and 0 overlapping walkable sheets.
+        let (mut multi_sheet, mut fights, mut road_hits, mut walk_hits) = (0usize, 0usize, 0usize, 0usize);
+        for gz in -22..=22 {
+            for gx in -22..=22 {
+                let x = cx + gx as f64 * 2.0;
+                let z = cz + gz as f64 * 2.0;
+                let layers = w.paved_layers(x, z);
+                if layers.is_empty() {
+                    continue;
+                }
+                if layers.iter().any(|(_, l)| *l == eo_street::Layer::Carriageway) {
+                    road_hits += 1;
+                }
+                if layers.iter().any(|(_, l)| matches!(l, eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop)) {
+                    walk_hits += 1;
+                }
+                let mut hs: Vec<f64> = layers.iter().map(|(h, _)| *h).collect();
+                hs.sort_by(|a, b| a.total_cmp(b));
+                if hs.windows(2).any(|q| q[1] - q[0] > 0.0005 && q[1] - q[0] < 0.008) {
+                    fights += 1;
+                }
+                if hs.windows(2).any(|q| q[1] - q[0] > 0.0005 && q[1] - q[0] < 2.0) {
+                    multi_sheet += 1;
+                }
+            }
+        }
+        assert!(road_hits > 400, "{name}: expected dense paved carriageway coverage, got {road_hits}");
+        assert!(walk_hits > 150, "{name}: expected continuous sidewalk coverage, got {walk_hits}");
+        assert_eq!(fights, 0, "{name}: fighting surfaces must be 0");
+        assert_eq!(multi_sheet, 0, "{name}: overlapping walkable sheets must be 0");
+    }
+
+    // Twin Peaks hairpin tile must also hold 0 overlapping sheets and 0 validator errors.
+    for [fx, fz] in [[-2704.72, 4336.86], [-2739.24, 4282.59]] {
+        let ptk = eo_street::tile_key(fx, fz);
+        let psw = w.streetscape_tile(ptk).expect("Twin Peaks tile must solve");
+        let rep = eo_streetscape::validate::validate_world(&psw);
+        assert!(rep.is_zero_error(), "Twin Peaks {ptk:?} failed validation: {:?}", rep.defects);
+        let layers = w.paved_layers(fx, fz);
+        assert_eq!(layers.len(), 1, "Twin Peaks hairpin ({fx}, {fz}) must have single walkable sheet, got {layers:?}");
+    }
+}

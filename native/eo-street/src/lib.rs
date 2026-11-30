@@ -1694,14 +1694,16 @@ impl StreetWorld {
 
     /// The near (full) street surface of one tile.
     pub fn tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            let mut m = self.build_streetscape_tile_mesh(key);
+            m.open_roadways(&self.road_openings);
+            return m;
+        }
         let mut m = self.draw_tile(key, true);
         if self.o.pavement_repairs {
             self.finish_paving(key, &mut m);
         } else {
             m.edge_paving = Vec::new();
-        }
-        if self.o.streetscape {
-            self.apply_streetscape_tile_pass(key, &mut m);
         }
         m
     }

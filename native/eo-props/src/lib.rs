@@ -814,7 +814,14 @@ impl PropsWorld {
         // `(-dz, dx)`, so side polarity flips iff corridor direction opposes `e.points`.
         let b = sw.access.bands.iter().find(|b| {
             let matches_way = b.source_way_ids.iter().any(|id| {
-                id == way_id || id == norm || id.strip_prefix("sf-street-") == Some(norm)
+                id == way_id
+                    || id == norm
+                    || id.strip_prefix("sf-street-") == Some(norm)
+                    || id.split('#').any(|part| {
+                        part == way_id
+                            || part == norm
+                            || part.strip_prefix("sf-street-") == Some(norm)
+                    })
             });
             if !matches_way {
                 return false;
