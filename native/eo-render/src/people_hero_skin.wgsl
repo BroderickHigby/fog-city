@@ -1267,12 +1267,12 @@ fn hskin_shade_spec(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
     let ao_spec = s.ao * s.pore_cav * s.mouth_spec_damp;
 
     let refl = reflect(-v, n);
-    let env_broad = hero_env_radiance_at(world, refl, s.rough_broad) * fss * broad_w;
+    let env_broad = hero_env_occluded(hero_env_radiance_at(world, refl, s.rough_broad), ind_irr) * fss * broad_w;
     var env_sharp = vec3<f32>(0.0);
     if (sharp_eff > 0.01) {
         let dfg_s = hero_dfg(nv, s.rough_sharp);
         let fss_s = f0 * dfg_s.x + vec3<f32>(dfg_s.y);
-        env_sharp = hero_env_radiance_at(world, refl, s.rough_sharp) * fss_s * sharp_eff;
+        env_sharp = hero_env_occluded(hero_env_radiance_at(world, refl, s.rough_sharp), ind_irr) * fss_s * sharp_eff;
     }
     let env_teeth_scale = select(1.0, 0.06, s.role == HERO_ROLE_TEETH);
     spec_acc = spec_acc + (env_broad + env_sharp) * (ao_spec * env_teeth_scale * s.mouth_env_damp);

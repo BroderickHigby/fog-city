@@ -640,7 +640,7 @@ fn hhair_shade(in: HeroVertOut, s: HeroHairSample) -> vec3<f32> {
     }
     // Scale down sky-dome environment reflection cleanly at night & tint toward hair hue so dark night
     // hair cards never reflect cool-grey sky as flat matte-grey bang quads over dark scalp!
-    let ind_spec = hero_env_radiance_at(world, r_aniso, select(0.28, 0.16, s.groom_kind == HERO_GROOM_EYELASH))
+    let ind_spec = hero_env_occluded(hero_env_radiance_at(world, r_aniso, select(0.28, 0.16, s.groom_kind == HERO_GROOM_EYELASH)), ind_irr)
         * (env_spec_w * (0.45 + 0.55 * s.root_to_tip) * mix(0.14, 1.0, day_w) * out_w)
         * mix(vec3<f32>(1.0), hair_hue_t, 0.45);
 

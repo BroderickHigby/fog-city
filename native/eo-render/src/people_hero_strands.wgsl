@@ -626,7 +626,7 @@ fn strand_shade(in: StrandVertOut) -> vec4<f32> {
     let r_aniso = reflect(-v, normalize(mix(n_shade, t_env, 0.55)));
     let fres_env = sdr_fresnel(max(dot(n_shade, v), 0.05));
     let env_w = clamp(fres_env * select(0.24, 0.10, is_facial), 0.006, 0.16);
-    let ind_spec = hero_env_radiance_at(world, r_aniso, 0.24)
+    let ind_spec = hero_env_occluded(hero_env_radiance_at(world, r_aniso, 0.24), ind_irr)
         * (env_w * (0.45 + 0.55 * t_along) * mix(0.05, 0.85, day_w) * out_w)
         * mix(vec3<f32>(1.0), hair_hue_t, 0.65);
 

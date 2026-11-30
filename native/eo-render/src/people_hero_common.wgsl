@@ -523,6 +523,18 @@ fn hero_env_radiance(r: vec3<f32>, rough: f32) -> vec3<f32> {
     return max(env * env_i, vec3<f32>(0.0));
 }
 
+// The sky a hero's skin, hair and cloth reflect is no brighter than the light that reaches them:
+// `hero_env_radiance_at` sees the open dome, so the setting sun's glow behind a wall or down a
+// street canyon lit a shaded head like gold chrome. Its luminance is held to
+// `HERO_ENV_IRR_CAP` times the radiance of the surface's own fill `irr` (which carries the
+// scene's ambient and occlusion), its hue kept.
+const HERO_ENV_IRR_CAP: f32 = 1.5;
+fn hero_env_occluded(env: vec3<f32>, irr: vec3<f32>) -> vec3<f32> {
+    let cap = HERO_ENV_IRR_CAP * lk_luma(irr) / HERO_PI;
+    let l = lk_luma(env);
+    return select(env, env * (cap / max(l, 1e-6)), l > cap);
+}
+
 // World-aware environment reflection replacing bright outdoor blue sky with neutral indoor
 // store lighting inside Bay Market (`hero_sm_enclosure(world)` matching `look_light.wgsl`).
 fn hero_env_radiance_at(world: vec3<f32>, r: vec3<f32>, rough: f32) -> vec3<f32> {
