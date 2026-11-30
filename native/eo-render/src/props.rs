@@ -212,6 +212,49 @@ fn leaf_pbr_shaders_validate() {
     validate("cull", &plain(None));
 }
 
+/// (the vegetation programme's shader seams) `--leaf-diag`: off, the leaf module is the file's
+/// with the `ld:on+` blocks left out (no `LP_DIAG`); each mode 1-5 parses and validates with the
+/// colour module's feature sets. `--legacy-leaf-hue`: every props module gets one leaf chroma,
+/// the same value either way on the base; the instance transform (props_instance.wgsl) is in
+/// every module that composes the types, once.
+#[test]
+fn the_vegetation_seams_compose_and_validate() {
+    use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_FOLIAGE, NATURE_LEAF_SHADE, NATURE_PROP_FAR};
+    let validate = |label: &str, source: &str| {
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+    };
+    let off = leaf_pbr_source_for(0);
+    assert!(!off.contains("LP_DIAG") && !off.contains("// ld:"), "off: no debug path");
+    assert_eq!(marker_select(include_str!("props_leaf_pbr.wgsl"), "ld", false).lines().filter(|l| l.contains("LP_DIAG")).count(), 0);
+    for nature in [0, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE | NATURE_PROP_FAR] {
+        for aaa_buildings in [0, AAA_DETAIL] {
+            let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
+            for diag in 1..=LEAF_DIAG_MODES {
+                let src = crate::look::with_shader_features(features, || leaf_pbr_source_for(diag));
+                assert!(src.contains(&format!("const LP_DIAG: u32 = {diag}u;")) && !src.contains("// ld:"));
+                validate(&format!("leaf diag {diag} nature={nature} detail={aaa_buildings}"), &src);
+            }
+        }
+    }
+    let (off_llh, on_llh) = (leaf_legacy_wgsl(false), leaf_legacy_wgsl(true));
+    for t in [&off_llh, &on_llh] {
+        assert_eq!(t.matches("const PR_LEAF_CHROMA").count(), 1, "one chroma");
+        assert!(!t.contains("// llh:"));
+    }
+    let value = |t: &str| t.lines().find(|l| l.contains("const PR_LEAF_CHROMA")).unwrap().to_string();
+    assert_eq!(value(&off_llh), value(&on_llh), "the base's --legacy-leaf-hue block holds the same chroma");
+    let types = pr_types_src();
+    for f in ["fn pr_local(", "fn pr_local_dir(", "fn pr_world(", "fn pr_world_leaf(", "const PR_LEAF_CHROMA"] {
+        assert_eq!(types.matches(f).count(), 1, "{f} once in the composed types");
+    }
+    assert!(!include_str!("props_types.wgsl").contains("fn pr_world("), "the instance transform lives in props_instance.wgsl");
+    assert!(include_str!("props_draw.wgsl").contains("fn pr_vs_core(") && include_str!("props_draw.wgsl").contains("return pr_vs_core(pos, normal, uv, color, material, sway, ii);"));
+    assert!(include_str!("props_draw.wgsl").contains("if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {"), "the luminaire glass test leaves the leaves' card ids alone");
+}
+
 /// (`--leaf-pbr` off) the cull's text is the file's with the routing's blocks left out, the
 /// markers dropped and nothing added; the colour module has no leaf pipeline in it.
 #[test]
@@ -231,9 +274,68 @@ fn leaf_pbr_off_leaves_the_shaders_as_they_were() {
     assert!(on.contains("const PR_LP_FIRST: u32 = 9u;"));
 }
 
+// ---- the vegetation programme's switches (eo-app; V0: carried, inert) ----
+//
+// The wave-1 switches that reach the renderer, as bits (`set_veg_bits`, before the props
+// modules are built): each package's code reads its own bit when it lands; in the base every
+// bit but `VEG_LEGACY_LEAF_HUE` changes nothing, and that one selects props_leaf_legacy.wgsl's
+// `llh:on+` block, which holds the base's constant. `--leaf-diag <mode>` (`set_leaf_diag`) is
+// the leaf pipeline's debug path (props_leaf_pbr.wgsl `ld:` blocks), compiled out at 0.
+
+/// (`--leaf-decorrelate`, W1-LEAF) the leaf coverage's threshold seeded per card.
+pub const VEG_LEAF_DECORRELATE: u32 = 1;
+/// (`--leaf-near-casters`, W1-LEAF) the arbor near forms cast in cascade 0.
+pub const VEG_LEAF_NEAR_CASTERS: u32 = 1 << 1;
+/// (`--leaf-shadow-hash`, W1-LEAF) hashed alpha in the leaves' shadow pass.
+pub const VEG_LEAF_SHADOW_HASH: u32 = 1 << 2;
+/// (`--leaf-crown-terms`, W1-LEAF) the crown-scale terms on the crown's normal.
+pub const VEG_LEAF_CROWN_TERMS: u32 = 1 << 3;
+/// (`--legacy-leaf-hue`, W1-HUE) the legacy leaves' chroma (props_leaf_legacy.wgsl `llh:on+`).
+pub const VEG_LEGACY_LEAF_HUE: u32 = 1 << 4;
+/// (`--basin-contact`, W1-TRUNK) the basin's contact ring at the trunk.
+pub const VEG_BASIN_CONTACT: u32 = 1 << 5;
+/// (`--leaf-cards2`, W1-CARDS) the cards v2's layers and leaf materials.
+pub const VEG_LEAF_CARDS2: u32 = 1 << 6;
+/// (`--tree-variety`, W1-VARIETY) the street trees' instance words decoded (the mirror).
+pub const VEG_TREE_VARIETY: u32 = 1 << 7;
+/// Every bit.
+pub const VEG_ALL: u32 = (1 << 8) - 1;
+
+static VEG_BITS: AtomicU32 = AtomicU32::new(0);
+static LEAF_DIAG: AtomicU32 = AtomicU32::new(0);
+/// `--leaf-diag`'s modes (props_leaf_pbr.wgsl): 0 off, 1 no cuticle reflection, 2 no light
+/// through the leaf, 3 diffuse only, 4 a neutral grey leaf, 5 the card's flat colour.
+pub const LEAF_DIAG_MODES: u32 = 5;
+
+/// Set before the props modules are built (eo-app, from the programme's switches).
+pub fn set_veg_bits(bits: u32) {
+    VEG_BITS.store(bits & VEG_ALL, Ordering::Relaxed);
+}
+
+pub fn veg_bits() -> u32 {
+    VEG_BITS.load(Ordering::Relaxed)
+}
+
+/// (`--leaf-diag <mode>`) Set before the props modules are built; a mode past
+/// `LEAF_DIAG_MODES` is off.
+pub fn set_leaf_diag(mode: u32) {
+    LEAF_DIAG.store(if mode <= LEAF_DIAG_MODES { mode } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn leaf_diag() -> u32 {
+    LEAF_DIAG.load(Ordering::Relaxed)
+}
+
+/// props_leaf_legacy.wgsl with its `llh:` block for `--legacy-leaf-hue` (`on`).
+pub(crate) fn leaf_legacy_wgsl(on: bool) -> String {
+    marker_select(include_str!("props_leaf_legacy.wgsl"), "llh", on)
+}
+
 /// props_types.wgsl with the vegetation's range and thinning ahead of it
-/// (`props_lib2::vegetation_models::thin_wgsl`): every shader that composes
-/// props_types.wgsl takes it from here (light_shadow.rs's props variant too).
+/// (`props_lib2::vegetation_models::thin_wgsl`), the instance transform after it
+/// (props_instance.wgsl) and the legacy leaves' chroma (props_leaf_legacy.wgsl,
+/// `--legacy-leaf-hue`'s block): every shader that composes props_types.wgsl
+/// takes it from here (light_shadow.rs's props variant too).
 pub(crate) fn pr_types_src() -> String {
     let boats = crate::props_lib2::BOAT_BASE..crate::props_lib2::SIGN_MODEL_BASE;
     format!(
@@ -245,8 +347,8 @@ pub(crate) fn pr_types_src() -> String {
         crate::props_lib2::YARD_FENCE,
         crate::props_lib2::YARD_ITEM_BASE,
         crate::props_lib2::YARD_BACK_BASE + crate::props_lib2::yard_backs::COUNT,
-        crate::props_lib2::ground_plant_models::types_wgsl(include_str!("props_types.wgsl"))
-    )
+        crate::props_lib2::ground_plant_models::types_wgsl(&format!("{}\n{}", include_str!("props_types.wgsl"), include_str!("props_instance.wgsl")))
+    ) + &leaf_legacy_wgsl(veg_bits() & VEG_LEGACY_LEAF_HUE != 0)
 }
 
 // ---- (`--signal-light`, eo-app `--no-signal-light`) the signal lenses as lights ----
@@ -617,9 +719,16 @@ pub(crate) fn cull_source(lp_first: Option<u32>) -> String {
 }
 
 /// (`--leaf-pbr`) The leaf pipeline's module: props_draw.wgsl (as `prop_draw_source` composes it)
-/// with props_leaf_pbr.wgsl's entry points appended.
+/// with props_leaf_pbr.wgsl's entry points appended, its `ld:` blocks for `--leaf-diag`'s mode
+/// (off: the `ld:off+` blocks, as before).
 pub(crate) fn leaf_pbr_source() -> String {
-    let draw = format!("{}\n{}", crate::props_yards::draw_wgsl(), include_str!("props_leaf_pbr.wgsl"));
+    leaf_pbr_source_for(leaf_diag())
+}
+
+pub(crate) fn leaf_pbr_source_for(diag: u32) -> String {
+    let leaf = marker_select(include_str!("props_leaf_pbr.wgsl"), "ld", diag != 0);
+    let leaf = if diag != 0 { format!("// generated by props.rs leaf_pbr_source (`--leaf-diag {diag}`)\nconst LP_DIAG: u32 = {diag}u;\n{leaf}") } else { leaf };
+    let draw = format!("{}\n{}", crate::props_yards::draw_wgsl(), leaf);
     format!("{}\n{}\n{}", crate::look::props_city_base_source(), pr_types_src(), signal_light_select(&crate::look::sf_select(&draw)))
 }
 

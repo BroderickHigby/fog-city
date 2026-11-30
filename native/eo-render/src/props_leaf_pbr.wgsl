@@ -68,6 +68,16 @@ const LP_NV_MIN: f32 = 0.28;
 // the normals' spread a pixel covering many leaves adds to the lobe (alpha^2), and the footprint
 // (m) over which it comes in
 const LP_TOKSVIG: f32 = 0.06;
+// ld:on+
+// (`--leaf-diag <mode>`, a debug path; props.rs `leaf_pbr_source` keeps these blocks and declares
+// `LP_DIAG` only with it, so off the module is as before) each mode takes one term out of the
+// leaf, so the light, the camera and the leaf's own colour can be measured apart on the same code:
+// 1 no cuticle reflection (the same light on a black leaf, its reflection, taken out), 2 no light
+// through the leaf, 3 diffuse only (1 and 2), 4 a neutral grey leaf (albedo LP_DIAG_GREY, its
+// light through the same grey), 5 the card's flat colour (its layer's mean, the top mip, times
+// the tree's tint) in place of the leaves' texels.
+const LP_DIAG_GREY: f32 = 0.08;
+// ld:end
 
 // Light through a leaf toward the eye (radiance before the fog): `t` its transmittance, `n` the
 // face the eye sees, `sh` the key light's shadow on the far face, `ao` the occlusion there.
@@ -162,6 +172,16 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     let tint = in.color / tone * (1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7));
     albedo = albedo * tint;
     upper = upper * tint;
+// ld:on+
+    if (LP_DIAG == 4u) {
+        albedo = vec3<f32>(LP_DIAG_GREY);
+        upper = vec3<f32>(LP_DIAG_GREY);
+    } else if (LP_DIAG == 5u) {
+        let flat_c = textureSampleLevel(kit_albedo, kit_sampler, in.uv, m.layer, 16.0).rgb * tint;
+        albedo = flat_c;
+        upper = flat_c;
+    }
+// ld:end
     var s: Surface;
     s.albedo = albedo;
     s.rough = clamp(rough, 0.03, 1.0);
@@ -192,14 +212,37 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
         // the street's lamps on the far face pass through as the sun does
         through = through + sky_local_lights_ao(in.world, -n, -n, t, vec3<f32>(0.0), 1.0, 1.0);
     }
+// ld:on+
+    if (LP_DIAG == 2u || LP_DIAG == 3u) {
+        through = vec3<f32>(0.0);
+    }
+// ld:end
     m.emissive = vec4<f32>(through / gain, 0.0);
     m.rough_flatten = 0.0;
     m.thin_absorption = 0.0;
     let c = look_light(s, m, v, in.world, n, 0u);
+// ld:on+
+    var cd = c;
+    if (LP_DIAG == 1u || LP_DIAG == 3u) {
+        // the same light on a black leaf is its reflection (and the fog over it): taken out, the
+        // fog put back
+        var sb = s;
+        sb.albedo = vec3<f32>(0.0);
+        var mb = m;
+        mb.emissive = vec4<f32>(0.0);
+        let spec = look_light(sb, mb, v, in.world, n, 0u);
+        cd = vec4<f32>(c.rgb - spec.rgb + look.fog_color.xyz * lk_fog_out, c.a);
+    }
+// ld:end
 // sf:CROWN+
     lk_leaf_sun = 1.0;
 // sf:end
+// ld:off+
     return c;
+// ld:end
+// ld:on+
+    return cd;
+// ld:end
 }
 
 @fragment
