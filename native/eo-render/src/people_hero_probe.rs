@@ -2,9 +2,9 @@
 //!
 //! Captures the real San Francisco scene (buildings, storefronts, night streetlights,
 //! Bay Market interior shelves, sky) around the active close-up human/camera cluster
-//! into a lightweight `64x64x6` Rgba16Float cubemap (amortized 1 face/frame during
-//! movement, ~0.12-0.18 ms/frame; full 6-face burst on cold start / camera cut > 10 m
-//! so single-frame captures always have a live probe).
+//! into a lightweight `64x64x6` Rgba16Float cubemap (amortized 1 face/frame, on cold start
+//! and camera cuts > 10 m as well, ~0.12-0.18 ms/frame; captured round the eye while a hero
+//! is drawn, after it moved 6 m).
 //!
 //! Convolved on the GPU into:
 //! - 5 glossy mip levels (`64..4`) sampled by `people_hero_eye.wgsl` (wet corneas &
@@ -25,7 +25,7 @@ pub const HERO_PROBE_MIPS: u32 = 5; // 64 -> 32 -> 16 -> 8 -> 4
 pub const HERO_PROBE_NEAR_M: f32 = 0.22;
 pub const HERO_PROBE_FAR_M: f32 = 140.0;
 pub const HERO_PROBE_KIT_BOX_M: f32 = 45.0;
-pub const HERO_PROBE_HYSTERESIS_M: f32 = 2.0;
+pub const HERO_PROBE_HYSTERESIS_M: f32 = 6.0;
 pub const HERO_PROBE_CUT_M: f32 = 10.0;
 pub const HERO_PROBE_DRAW_CAP: u32 = 2048;
 
@@ -437,20 +437,15 @@ impl HeroProbeGpu {
             queue.write_buffer(&self.frame_bufs[face as usize], 0, bytemuck::cast_slice(&fu));
         };
 
-        if cold_or_cut {
-            // Instant 6-face burst on cold start / camera cut (24k px total -> < 0.6 ms once).
-            for f in 0..6u32 {
-                write_face(f, anchor);
-                s.pending_faces.push(f);
-            }
-            s.capturing = None;
-            s.finish_pos = Some(anchor);
+        if cold_or_cut && s.capturing.is_none_or(|(p, _)| p.distance(anchor) > HERO_PROBE_CUT_M) {
+            // A new place (first use, or the eye jumped): a capture there from its first face, one
+            // face a frame as any other. Six faces in one frame (12,288 indirect draws) hitched the
+            // frame a hero first came into view; the probe the shaders read stays the last one
+            // (weighted by distance) until this one is whole.
+            s.capturing = Some((anchor, 0));
             s.hour = hour;
             s.sky_up = sky_up;
-            queue.write_buffer(&self.meta_buf, 0, bytemuck::bytes_of(&HProbeMetaUniform { pos_valid: [anchor.x, anchor.y, anchor.z, 1.0] }));
-            return;
         }
-
         if s.capturing.is_none() {
             let moved = s.front_pos.is_none_or(|p| p.distance(anchor) > HERO_PROBE_HYSTERESIS_M);
             if moved || clock_moved || sky_moved {

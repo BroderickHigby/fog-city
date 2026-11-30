@@ -2528,10 +2528,12 @@ impl Renderer {
             }
             self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid, bytemuck::cast_ref(&frame));
             self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on, cut);
-            // (`--npc-hero`) the hero probe round the nearest hero (else the eye).
+            // (`--npc-hero`) the hero probe round the eye, and only while a hero is drawn (they stand within the live-pose
+            // radius of it; without one nothing reads the probe). The eye moves smoothly where the
+            // nearest hero jumps from one person to the next, which recaptured a face every frame.
             if let Some(hp) = &self.hero_probe {
-                let anchor = self.agents.get().and_then(|a| a.hero_probe_anchor(cam.eye)).unwrap_or(cam.eye);
-                hp.update(queue, anchor, self.look.time_of_day(), sky_up, true, bytemuck::cast_ref(&frame));
+                let on = self.agents.get().is_some_and(|a| a.hero_probe_anchor(cam.eye).is_some());
+                hp.update(queue, cam.eye, self.look.time_of_day(), sky_up, on, bytemuck::cast_ref(&frame));
             }
         }
         // the rig is solved for the probe's measured transfer (keyFillBalance

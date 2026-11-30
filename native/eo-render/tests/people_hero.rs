@@ -856,7 +856,15 @@ fn phase1_gpu_strands_probe_and_portrait_dof_run_cleanly_on_metal() {
             let targets = Targets::new(&ctx.device, W, H, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
             let cam = Camera::new(Vec3::new(0.0, 1.62, 0.0), 0.0, 0.0, W as f32 / H as f32);
 
-            // Frame 1: cold-start 6-face HeroProbeGpu burst + strand sim + DOM + hero draw + SSSS + portrait DoF
+            // Frames 1-5: the hero probe's cold-start capture, one face a frame (people_hero_probe.rs).
+            for _ in 0..5 {
+                r.update(&ctx.queue, &cam);
+                let mut enc = ctx.device.create_command_encoder(&Default::default());
+                r.encode(&mut enc, &ov, None, &targets.depth, None);
+                ctx.queue.submit([enc.finish()]);
+            }
+            assert_eq!(r.hero_probe().unwrap().captures(), 0, "the cold-start capture finishes on its sixth face, not before");
+            // Frame 6: the probe's last face + strand sim + DOM + hero draw + SSSS + portrait DoF
             r.update(&ctx.queue, &cam);
             let mut enc = ctx.device.create_command_encoder(&Default::default());
             r.encode(&mut enc, &ov, None, &targets.depth, None);
@@ -878,7 +886,7 @@ fn phase1_gpu_strands_probe_and_portrait_dof_run_cleanly_on_metal() {
             enc.copy_buffer_to_buffer(&r.hero_probe().unwrap().sh_buf, 0, &sh_st, 0, 160);
             ctx.queue.submit([enc.finish()]);
 
-            assert_eq!(r.hero_probe().unwrap().captures(), 1, "cold-start burst must finish 6-face probe on frame 1");
+            assert_eq!(r.hero_probe().unwrap().captures(), 1, "the cold-start capture must finish on frame 6");
             let sh_words: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&read_mapped(&ctx, &sh_st).unwrap());
             assert_eq!(sh_words.len(), 10);
             assert!(sh_words[0][3] > 0.5, "probe SH9 valid flag must be 1.0, got {}", sh_words[0][3]);

@@ -33,6 +33,16 @@ use wgpu::util::DeviceExt;
 
 /// Maximum LOD0 hero characters processed per frame.
 pub const HERO_MAX_INSTANCES: usize = 64;
+/// How far from the drawn eye a person is drawn as a hero (the feed's live-pose radius): past
+/// it, or out of view, the crowd draws them.
+pub const HERO_DRAW_RADIUS_M: f32 = eo_agents::pose_pool::LIVE_POSE_RADIUS_M;
+/// How far from the eye a hero's skin takes the separable subsurface blur (fading over the last
+/// 2 m; people_hero_skin.wgsl): past it the blur is under two pixels at 1080p and 40 degrees.
+pub const HERO_SSS_FAR_M: f32 = 8.0;
+/// A drawn hero's centre (1 m over the feet) within this of the eye can show blurred skin.
+const HERO_SSS_REACH_M: f32 = HERO_SSS_FAR_M + 1.5;
+/// The sphere round a body (per unit of its scale) kept in view for the hero.
+pub const HERO_VIEW_SPHERE_M: f32 = 1.4;
 /// Active ARKit (52) + viseme (15) morph weights plus 1 padding float (= 17 vec4).
 pub const HERO_MORPH_WEIGHTS: usize = 68;
 /// Maximum joints per live palette slot (covers Rocketbox 55+24=79 & Hero Cast rigs).
@@ -230,7 +240,7 @@ impl HeroPeopleFeatures {
             self.human_dna,
             self.strand_hair,
             self.hero_probe
-        )
+        ) + &format!("const HERO_SSS_FAR_M: f32 = {HERO_SSS_FAR_M:?};\n")
     }
 }
 
@@ -604,6 +614,10 @@ pub struct PeopleHeroGpu {
     pending_strands: Mutex<Vec<eo_agents::HeroStrandInstance>>,
     last_time_sec: Mutex<Option<f64>>,
     cam_eye: Mutex<Vec3>,
+    /// The drawn camera's frustum planes (the last `update`): a hero out of view is the crowd's.
+    cam_planes: Mutex<Option<[glam::Vec4; 6]>>,
+    /// Which of the last hero frame's instances were drawn (bit per instance, `hero_selection`).
+    selection: std::sync::atomic::AtomicU64,
     active_verts: AtomicU32,
     active_heroes: AtomicU32,
     frame_counter: AtomicU32,
@@ -2416,6 +2430,8 @@ impl PeopleHeroGpu {
             pending_strands: Mutex::new(Vec::new()),
             last_time_sec: Mutex::new(None),
             cam_eye: Mutex::new(Vec3::ZERO),
+            cam_planes: Mutex::new(None),
+            selection: std::sync::atomic::AtomicU64::new(0),
             active_verts: AtomicU32::new(0),
             active_heroes: AtomicU32::new(0),
             frame_counter: AtomicU32::new(0),
@@ -2681,8 +2697,36 @@ impl PeopleHeroGpu {
         self.features.sss && self.active_count() > 0 && depth.texture().sample_count() == self.sample_count
     }
 
-    /// Upload this frame's LOD0 hero instances, 67-weight morph vectors, and 64-slot live bones.
+    /// Which of `instances` the hero draws (bit i: the i-th): those within the live-pose
+    /// radius of the drawn eye and in its view (a sphere round the body). The others stay the
+    /// crowd's, as they are without the hero: a camera high over the street or looking away
+    /// draws no hero, no subsurface pass and no hero probe.
+    pub fn hero_selection(&self, instances: &[HeroInstanceData]) -> u64 {
+        let eye = *self.cam_eye.lock().unwrap();
+        let planes = *self.cam_planes.lock().unwrap();
+        let mut bits = 0u64;
+        for (i, inst) in instances.iter().take(HERO_MAX_INSTANCES.min(64)).enumerate() {
+            let s = inst.pos_scale[3].max(0.25);
+            let c = Vec3::new(inst.pos_scale[0], inst.pos_scale[1] + 0.9 * s, inst.pos_scale[2]);
+            let near = c.distance(eye) <= HERO_DRAW_RADIUS_M;
+            let seen = planes.is_none_or(|pl| pl.iter().all(|q| q.truncate().dot(c) + q.w >= -HERO_VIEW_SPHERE_M * s));
+            if near && seen {
+                bits |= 1 << i;
+            }
+        }
+        bits
+    }
+
+    /// Whether the drawn camera now shows another set of `instances` than the hero drew.
+    pub fn selection_changed(&self, instances: &[HeroInstanceData]) -> bool {
+        self.hero_selection(instances) != self.selection.load(Ordering::Relaxed)
+    }
+
+    /// Upload this frame's LOD0 hero instances, 67-weight morph vectors, and 64-slot live bones
+    /// (of those the drawn camera shows, `hero_selection`).
     pub fn upload_frame(&self, queue: &wgpu::Queue, frame: HeroFrameUpload<'_>) -> usize {
+        let shown = self.hero_selection(frame.instances);
+        self.selection.store(shown, Ordering::Relaxed);
         let splits = self.splits_by_base.lock().unwrap();
         let mut instances: Vec<HeroInstanceData> = Vec::with_capacity(frame.instances.len().min(HERO_MAX_INSTANCES));
         let mut jobs: Vec<HeroJob> = Vec::with_capacity(frame.instances.len().min(HERO_MAX_INSTANCES));
@@ -2690,7 +2734,10 @@ impl PeopleHeroGpu {
         let mut claimed: Vec<u32> = Vec::with_capacity(frame.instances.len().min(HERO_MAX_INSTANCES));
 
         let mut cursor = 0u32;
-        for &raw in frame.instances.iter().take(HERO_MAX_INSTANCES) {
+        for (i, &raw) in frame.instances.iter().take(HERO_MAX_INSTANCES).enumerate() {
+            if shown & (1 << i) == 0 {
+                continue;
+            }
             let Some(&split) = splits.get(&raw.mesh_slice[0]) else { continue };
             let vcount = if raw.mesh_slice[1] > 0 { raw.mesh_slice[1].min(split.vert_count) } else { split.vert_count };
             if vcount == 0 || cursor + vcount > HERO_VERTEX_POOL_CAP {
@@ -2778,6 +2825,7 @@ impl PeopleHeroGpu {
 
     fn update_inner(&self, queue: &wgpu::Queue, cam: &Camera, key_dir: Vec3, wind_xy_gust: [f32; 3], screen_wh: (u32, u32), seconds: f64) {
         *self.cam_eye.lock().unwrap() = cam.eye;
+        *self.cam_planes.lock().unwrap() = Some(crate::camera::frustum_planes(cam.view_proj()));
         let fidx = self.frame_counter.fetch_add(1, Ordering::Relaxed);
         let t_mod = seconds.rem_euclid(3600.0) as f32;
         let dt_sec = {
@@ -2960,47 +3008,12 @@ impl PeopleHeroGpu {
         }
     }
 
-    /// Stage 3 (after `city_pass`, before AO/bloom/post): Jimenez 2-Pass Separable
-    /// Subsurface Scattering (`hero-sss-mask` -> tile-culled `ssss_h_cs` -> `ssss_v_fs` into `hdr`).
-    pub fn encode_ssss(&self, enc: &mut wgpu::CommandEncoder, look: &LookGpu, hdr: &wgpu::TextureView, depth: &wgpu::TextureView) {
-        if !self.features.sss {
-            return;
-        }
-        let (Some(mask_pipe), Some(h_bgl), Some(v_bgl), Some(h_pipe), Some(v_pipe)) =
-            (&self.sss_mask_pipe, &self.ssss_h_bgl, &self.ssss_v_bgl, &self.ssss_h_pipe, &self.ssss_v_pipe)
-        else {
-            return;
-        };
-        let draws = self.active_draws.lock().unwrap();
-        if draws.is_empty() || hdr.texture().sample_count() != 1 || depth.texture().sample_count() != self.sample_count {
-            return;
-        }
-
-        let w = hdr.texture().width();
-        let h = hdr.texture().height();
-        if w == 0 || h == 0 {
-            return;
-        }
-
-        // Compute yaw/pitch-invariant projection focal length in pixels from active camera
-        // (row 0 / row 1 upper-3x3 norms of `P * V` equal `|P[0][0]|` and `|P[1][1]|`).
-        let (focal_x, focal_y) = if let Some((vp, _, _, _)) = look.current_camera() {
-            let fx = glam::Vec3::new(vp.x_axis.x, vp.y_axis.x, vp.z_axis.x).length().max(0.2) * (w as f32) * 0.5;
-            let fy = glam::Vec3::new(vp.x_axis.y, vp.y_axis.y, vp.z_axis.y).length().max(0.2) * (h as f32) * 0.5;
-            (fx, fy)
-        } else {
-            let fy = (h as f32) * 0.866_025_4;
-            (fy, fy)
-        };
-        let params = SsssParams {
-            screen: [w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32],
-            proj: [focal_x, focal_y, 0.0044, 16.0],
-            bilateral: [0.009, 5.5, 0.25, 1.0],
-        };
-        self.queue.write_buffer(&self.ssss_params_buf, 0, bytemuck::bytes_of(&params));
-
-        // Lazily create or resize SSSS mask, unblurred specular MRT & temp targets to match `hdr`.
+    /// The subsurface pass's mask, specular and temporary targets at `hdr`'s size (made once, and
+    /// again on a resize).
+    fn ensure_ssss_targets(&self, w: u32, h: u32) {
+        let Some(v_bgl) = &self.ssss_v_bgl else { return };
         let mut t_guard = self.ssss_targets.lock().unwrap();
+        // Lazily create or resize SSSS mask, unblurred specular MRT & temp targets to match `hdr`.
         let rebuild = t_guard.as_ref().is_none_or(|t| t.size != (w, h) || t.sample_count != self.sample_count);
         if rebuild {
             let d = &self.device;
@@ -3050,108 +3063,161 @@ impl PeopleHeroGpu {
                 v_bg,
             });
         }
-        let targets = t_guard.as_mut().unwrap();
-        let hdr_tex = hdr.texture();
-        if targets.h_bg_hdr_ptr.as_ref() != Some(hdr_tex) {
-            let h_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("hero-ssss-h-bg"),
-                layout: h_bgl,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.ssss_params_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(hdr) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&targets.mask_view) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&targets.temp_view) },
-                ],
-            });
-            targets.h_bg_hdr_ptr = Some(hdr_tex.clone());
-            targets.h_bg = Some(h_bg);
-        }
+    }
 
-        // Pass 0 (2-RT MRT): Render skin mask (strength, z_view, oct_n) + unblurred 2-octave pore specular + peach-fuzz.
-        {
-            let draw_bg = self.draw_bg.lock().unwrap();
-            let ibuf = self.hero_ibuf.lock().unwrap();
-            let (mask_att_view, mask_att_resolve) = match &targets.mask_msaa_view {
-                Some(msaa) => (msaa, Some(&targets.mask_view)),
-                None => (&targets.mask_view, None),
+    /// Stage 3 (after `city_pass`, before AO/bloom/post): Jimenez 2-Pass Separable
+    /// Subsurface Scattering (`hero-sss-mask` -> tile-culled `ssss_h_cs` -> `ssss_v_fs` into `hdr`).
+    pub fn encode_ssss(&self, enc: &mut wgpu::CommandEncoder, look: &LookGpu, hdr: &wgpu::TextureView, depth: &wgpu::TextureView) {
+        if !self.features.sss {
+            return;
+        }
+        let (Some(mask_pipe), Some(h_bgl), Some(_), Some(h_pipe), Some(v_pipe)) =
+            (&self.sss_mask_pipe, &self.ssss_h_bgl, &self.ssss_v_bgl, &self.ssss_h_pipe, &self.ssss_v_pipe)
+        else {
+            return;
+        };
+        if hdr.texture().sample_count() != 1 || depth.texture().sample_count() != self.sample_count {
+            return;
+        }
+        let w = hdr.texture().width();
+        let h = hdr.texture().height();
+        if w == 0 || h == 0 {
+            return;
+        }
+        // The targets are made on the first frame, hero or not: made when the first hero came
+        // into view, they hitched that frame.
+        self.ensure_ssss_targets(w, h);
+        let draws = self.active_draws.lock().unwrap();
+        if draws.is_empty() {
+            return;
+        }
+        let cam_eye = *self.cam_eye.lock().unwrap();
+        let blur = draws.iter().any(|d| d.split.skin_count > 0 && d.world_pos.distance(cam_eye) <= HERO_SSS_REACH_M);
+
+        // The blur only with a hero near enough to show it (`HERO_SSS_FAR_M`; past it the skin
+        // keeps its own specular, people_hero_skin.wgsl): the fur, cornea and fringe pass after it
+        // either way.
+        if blur {
+            // Compute yaw/pitch-invariant projection focal length in pixels from active camera
+            // (row 0 / row 1 upper-3x3 norms of `P * V` equal `|P[0][0]|` and `|P[1][1]|`).
+            let (focal_x, focal_y) = if let Some((vp, _, _, _)) = look.current_camera() {
+                let fx = glam::Vec3::new(vp.x_axis.x, vp.y_axis.x, vp.z_axis.x).length().max(0.2) * (w as f32) * 0.5;
+                let fy = glam::Vec3::new(vp.x_axis.y, vp.y_axis.y, vp.z_axis.y).length().max(0.2) * (h as f32) * 0.5;
+                (fx, fy)
+            } else {
+                let fy = (h as f32) * 0.866_025_4;
+                (fy, fy)
             };
-            let (spec_att_view, spec_att_resolve) = match &targets.spec_msaa_view {
-                Some(msaa) => (msaa, Some(&targets.spec_view)),
-                None => (&targets.spec_view, None),
+            let params = SsssParams {
+                screen: [w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32],
+                proj: [focal_x, focal_y, 0.0044, 16.0],
+                bilateral: [0.009, 5.5, 0.25, 1.0],
             };
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("people-hero-sss-mask"),
-                color_attachments: &[
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: mask_att_view,
-                        depth_slice: None,
-                        resolve_target: mask_att_resolve,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            self.queue.write_buffer(&self.ssss_params_buf, 0, bytemuck::bytes_of(&params));
+
+            let mut t_guard = self.ssss_targets.lock().unwrap();
+            let Some(targets) = t_guard.as_mut() else { return };
+            let hdr_tex = hdr.texture();
+            if targets.h_bg_hdr_ptr.as_ref() != Some(hdr_tex) {
+                let h_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("hero-ssss-h-bg"),
+                    layout: h_bgl,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.ssss_params_buf.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(hdr) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&targets.mask_view) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&targets.temp_view) },
+                    ],
+                });
+                targets.h_bg_hdr_ptr = Some(hdr_tex.clone());
+                targets.h_bg = Some(h_bg);
+            }
+
+            // Pass 0 (2-RT MRT): Render skin mask (strength, z_view, oct_n) + unblurred 2-octave pore specular + peach-fuzz.
+            {
+                let draw_bg = self.draw_bg.lock().unwrap();
+                let ibuf = self.hero_ibuf.lock().unwrap();
+                let (mask_att_view, mask_att_resolve) = match &targets.mask_msaa_view {
+                    Some(msaa) => (msaa, Some(&targets.mask_view)),
+                    None => (&targets.mask_view, None),
+                };
+                let (spec_att_view, spec_att_resolve) = match &targets.spec_msaa_view {
+                    Some(msaa) => (msaa, Some(&targets.spec_view)),
+                    None => (&targets.spec_view, None),
+                };
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("people-hero-sss-mask"),
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: mask_att_view,
+                            depth_slice: None,
+                            resolve_target: mask_att_resolve,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: spec_att_view,
+                            depth_slice: None,
+                            resolve_target: spec_att_resolve,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                        }),
+                    ],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
                     }),
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: spec_att_view,
-                        depth_slice: None,
-                        resolve_target: spec_att_resolve,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                    }),
-                ],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(mask_pipe);
-            pass.set_bind_group(0, &*draw_bg, &[]);
-            look.bind_main(&mut pass);
-            pass.set_vertex_buffer(0, self.skinned_vb.slice(..));
-            pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-            for d in draws.iter() {
-                if d.split.skin_count > 0 {
-                    pass.draw_indexed(d.split.skin_first..d.split.skin_first + d.split.skin_count, d.dst_base, 0..1);
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(mask_pipe);
+                pass.set_bind_group(0, &*draw_bg, &[]);
+                look.bind_main(&mut pass);
+                pass.set_vertex_buffer(0, self.skinned_vb.slice(..));
+                pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                for d in draws.iter() {
+                    if d.split.skin_count > 0 {
+                        pass.draw_indexed(d.split.skin_first..d.split.skin_first + d.split.skin_count, d.dst_base, 0..1);
+                    }
                 }
             }
-        }
 
-        // Pass 1: Tile-culled Horizontal Bilateral SSSS Compute (`hdr` -> `sss_temp`).
-        {
-            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("people-hero-ssss-h"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(h_pipe);
-            pass.set_bind_group(0, targets.h_bg.as_ref().unwrap(), &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
+            // Pass 1: Tile-culled Horizontal Bilateral SSSS Compute (`hdr` -> `sss_temp`).
+            {
+                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("people-hero-ssss-h"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(h_pipe);
+                pass.set_bind_group(0, targets.h_bg.as_ref().unwrap(), &[]);
+                pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            }
 
-        // Pass 2: Vertical Bilateral SSSS Render Pass directly back into `hdr` (non-skin discarded).
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("people-hero-ssss-v"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: hdr,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(v_pipe);
-            pass.set_bind_group(0, &targets.v_bg, &[]);
-            pass.draw(0..3, 0..1);
+            // Pass 2: Vertical Bilateral SSSS Render Pass directly back into `hdr` (non-skin discarded).
+            {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("people-hero-ssss-v"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: hdr,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(v_pipe);
+                pass.set_bind_group(0, &targets.v_bg, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
 
         // Pass 3 (1x TAA + SSSS): Composite 6-shell volumetric peach-fuzz/wool (`--people-fur`,
         // ONLY for heroes within 8.5 m), 3D wet lower-eyelid tear meniscus & inner caruncle (`eye_cornea_post`),
         // and smooth alpha-blended hair fringe / 3D stubble whiskers / 3D scalp card roots / eyebrows / eyelashes
         // directly over finished SSSS+spec skin (depth-tested GreaterEqual, no depth write).
-        let cam_eye = *self.cam_eye.lock().unwrap();
         let draw_fur = self.fur_post_pipe.is_some()
             && draws.iter().any(|d| d.split.skin_count > 0 && d.world_pos.distance_squared(cam_eye) <= 8.5 * 8.5);
         let draw_cornea = self.eye_cornea_post_pipe.is_some() && draws.iter().any(|d| d.split.eye_cornea_count > 0);

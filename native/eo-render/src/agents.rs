@@ -1224,6 +1224,12 @@ impl AgentsGpu {
         }
     }
 
+    /// (`--npc-hero`) Whether the drawn camera now shows another set of `hero`'s people than the
+    /// hero renderer holds (then the frame is written again, else `upload_keeping_heroes`).
+    pub fn hero_selection_changed(&self, hero: &eo_agents::HeroFrameOutput) -> bool {
+        self.hero.as_ref().is_some_and(|h| h.selection_changed(&hero.instances))
+    }
+
     /// `upload`, each of the `claimed` people marked `AGENT_HERO_CLAIMED`.
     fn upload_claimed(&self, queue: &wgpu::Queue, agents: &[GpuAgent], claimed: &[u32]) -> usize {
         if claimed.is_empty() || agents.is_empty() {

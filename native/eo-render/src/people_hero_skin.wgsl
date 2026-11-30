@@ -1039,6 +1039,10 @@ fn hskin_resolve(in: HeroVertOut, duvx: vec2<f32>, duvy: vec2<f32>, is_front: bo
         out.n_spec = nw;
     }
 
+    // The separable subsurface blur only on near faces: its radius is under two pixels past
+    // `HERO_SSS_FAR_M`, where the pass (people_hero.rs `encode_ssss`) is left out and the skin
+    // carries its own specular again.
+    out.sss_strength = out.sss_strength * (1.0 - smoothstep(HERO_SSS_FAR_M - 2.0, HERO_SSS_FAR_M, dist));
     return out;
 }
 
