@@ -970,7 +970,10 @@ The Node scripts in `tools/` are how the manifests were made:
 `fetch-cc0.mjs` and `fetch-sign-art.mjs` fetch their sets and rewrite
 their manifests, and `write-people-manifest.mjs` and
 `write-motion-manifests.mjs` regenerate the people and motion manifests
-from a local copy. Inside the repository they download only into
+from a local copy. Without Node, `fetch_cc0.py` and `survey_manifest.py`
+write the same bytes (`--offline` makes no request; `--record <file>` adds
+sets already downloaded from that download's record, every file checked on
+disk). Inside the repository they download only into
 `external/<set>` (the manifests they rewrite are tracked files in `assets/`
 and `eo-props/data/`); they send nothing about the user in their requests
 and never execute what they download.
