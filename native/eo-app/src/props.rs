@@ -223,11 +223,14 @@ pub struct Props2Args {
     /// their mid level ends; each far tree at the near tier's place, size, yaw and tint once a
     /// tile holding it is planned (`TilePack::far`), estimated before. Off: the far cards as before.
     pub tree_impostors: bool,
+    /// (with `--tree-impostors`; `--no-tree-impostor-shadow` turns it off) the impostors cast into
+    /// the far sun map (eo-render `tree_impostors::set_shadows`).
+    pub tree_impostor_shadow: bool,
 }
 
 impl Default for Props2Args {
     fn default() -> Self {
-        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, arbor: false, leaf_pbr: false, tree_impostors: false }
+        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, arbor: false, leaf_pbr: false, tree_impostors: false, tree_impostor_shadow: true }
     }
 }
 
@@ -236,7 +239,7 @@ impl Props2Args {
     pub fn parse_flag(&mut self, s: &str) -> bool {
         match s {
             "--no-props2" => {
-                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, arbor: self.arbor, leaf_pbr: self.leaf_pbr, tree_impostors: self.tree_impostors };
+                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, arbor: self.arbor, leaf_pbr: self.leaf_pbr, tree_impostors: self.tree_impostors, tree_impostor_shadow: self.tree_impostor_shadow };
             }
             "--no-furniture" => self.furniture = false,
             "--no-eztree" => self.eztree = false,
@@ -294,6 +297,7 @@ impl Props2Args {
             "--no-leaf-pbr" => self.leaf_pbr = false,
             "--tree-impostors" => self.tree_impostors = true,
             "--no-tree-impostors" => self.tree_impostors = false,
+            "--no-tree-impostor-shadow" => self.tree_impostor_shadow = false,
             _ => return false,
         }
         true
