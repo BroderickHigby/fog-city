@@ -97,6 +97,10 @@ fn rt_guide(v: vec4<f32>, n: vec3<f32>) -> f32 {
 // environment, the environment's open share) and rt_out_b (normal, view depth).
 // ---------------------------------------------------------------------------
 
+// sf:INTERIOR_PBR+
+// (`--interior-pbr`) rt_scene.wgsl `rt_hit_light`: this pass is the diffuse light.
+const RT_PASS_GI: bool = true;
+// sf:end
 @compute @workgroup_size(8, 8)
 fn rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= rt.size.x || gid.y >= rt.size.y) {

@@ -28,6 +28,28 @@ struct RtMat {
     rough_flatten: f32,
     thin_absorption: f32,
 };
+// sf:INTERIOR_PBR+
+
+// (`--interior-pbr`) the market's enclosure and its practicals (rt_scene.rs `RtInteriorParams`).
+struct RtInteriorParams {
+    // xy origin_xz, zw extent_xz (width, depth in local metres)
+    origin_extent: vec4<f32>,
+    // xy inv_x (dot(dp, inv_x) = local_x), zw inv_z (dot(dp, inv_z) = local_z)
+    inv_basis: vec4<f32>,
+    // x floor_y, y ceiling_y, z active (1.0 when registered, else 0.0), w spare
+    y_active: vec4<f32>,
+    // x night_k_int, y lamps_on (0..1), z weather_beam (0..1), w light_count
+    light_scale: vec4<f32>,
+};
+
+// (`--interior-pbr`) a practical (rt_scene.rs `RtInteriorLight`).
+struct RtInteriorLight {
+    // xyz world position (m), w effective range (m)
+    pos_range: vec4<f32>,
+    // rgb linear colour (unit-luminance), w candela (scaled by `rt_interior_k`)
+    color_intensity: vec4<f32>,
+};
+// sf:end
 
 @group(0) @binding(0) var<uniform> look: Look;
 @group(0) @binding(1) var rt_acc: acceleration_structure;
@@ -39,6 +61,17 @@ struct RtMat {
 @group(0) @binding(5) var<storage, read> rt_mats: array<RtMat>;
 // each kit map layer's mean albedo (linear rgb), 0.5 grey until the bake lands.
 @group(0) @binding(6) var<storage, read> rt_layer_mean: array<vec4<f32>>;
+// sf:INTERIOR_PBR+
+// (`--interior-pbr`) the market's enclosure and practicals (rt_scene.rs `set_interior`).
+@group(0) @binding(7) var<uniform> rt_int: RtInteriorParams;
+@group(0) @binding(8) var<storage, read> rt_int_lights: array<RtInteriorLight>;
+// sf:end
+// sf:SUPERMARKET+
+// (`--supermarket`) the kit texture array's albedo for the UV0-mapped hits (authored.rs F_UV0_MAPS).
+@group(0) @binding(9) var rt_albedo_tex: texture_2d_array<f32>;
+@group(0) @binding(10) var rt_albedo_samp: sampler;
+const RT_F_UV0_MAPS: u32 = 524288u;
+// sf:end
 
 const RT_F_GLASS: u32 = 8u;
 const RT_F_VERTEX_COLOUR: u32 = 1u;
@@ -159,6 +192,74 @@ fn rt_albedo(g: RtGeo, colour: u32) -> vec3<f32> {
     return clamp(a, vec3<f32>(0.0), vec3<f32>(0.95));
 }
 
+// sf:SUPERMARKET+
+// (`--supermarket`) A UV0-mapped material's albedo at a hit: its map at mip 1.5 at the UV0 the
+// triangle's colour bytes carry (draw.wgsl `vs`), interpolated, over its tint; the layer's
+// mean until the map has landed.
+fn rt_uv0_albedo(m: RtMat, c0: u32, c1: u32, c2: u32, bary: vec2<f32>) -> vec3<f32> {
+    let uv = unpack2x16float(c0) * (1.0 - bary.x - bary.y) + unpack2x16float(c1) * bary.x + unpack2x16float(c2) * bary.y;
+    let samp = textureSampleLevel(rt_albedo_tex, rt_albedo_samp, uv, m.layer, 1.5);
+    let tex = select(rt_layer_mean[m.layer].rgb, samp.rgb, samp.a > 0.01);
+    return clamp(m.base.rgb * tex, vec3<f32>(0.0), vec3<f32>(0.95));
+}
+
+// sf:end
+// sf:INTERIOR_PBR+
+// (`--interior-pbr`) The market's enclosure [0..1] (its sky and rim sealed out): z = 0 is the
+// storefront glass, the front ramping over 0.05..2.2 m so the entrance's sky spills in.
+fn rt_in_interior_enclosure(p: vec3<f32>) -> f32 {
+    if (rt_int.y_active.z < 0.5) {
+        return 0.0;
+    }
+    let dp = p.xz - rt_int.origin_extent.xy;
+    let lx = dot(dp, rt_int.inv_basis.xy);
+    let lz = dot(dp, rt_int.inv_basis.zw);
+    let w = rt_int.origin_extent.z;
+    let d = rt_int.origin_extent.w;
+    let y0 = rt_int.y_active.x;
+    let y1 = rt_int.y_active.y;
+    let sx = smoothstep(0.05, 0.30, lx) * (1.0 - smoothstep(w - 0.30, w - 0.05, lx));
+    let sz_front = smoothstep(0.05, 2.2, lz);
+    let sz_back = 1.0 - smoothstep(d - 0.30, d - 0.05, lz);
+    let sy = smoothstep(y0 - 0.4, y0 - 0.05, p.y) * (1.0 - smoothstep(y1 + 0.02, y1 + 0.30, p.y));
+    return sx * sz_front * sz_back * sy;
+}
+
+// (`--interior-pbr`) Where the market's practicals light [0..1]: the whole ground floor, the
+// displays just inside the glass and ~0.5 m out of the entrance.
+fn rt_in_interior_lights(p: vec3<f32>) -> f32 {
+    if (rt_int.y_active.z < 0.5) {
+        return 0.0;
+    }
+    let dp = p.xz - rt_int.origin_extent.xy;
+    let lx = dot(dp, rt_int.inv_basis.xy);
+    let lz = dot(dp, rt_int.inv_basis.zw);
+    let w = rt_int.origin_extent.z;
+    let d = rt_int.origin_extent.w;
+    let y0 = rt_int.y_active.x;
+    let y1 = rt_int.y_active.y;
+    let sx = smoothstep(-0.15, 0.25, lx) * (1.0 - smoothstep(w - 0.25, w + 0.15, lx));
+    let sz_front = smoothstep(-0.6, 0.25, lz);
+    let sz_back = 1.0 - smoothstep(d - 0.25, d + 0.15, lz);
+    let sy = smoothstep(y0 - 0.4, y0 - 0.05, p.y) * (1.0 - smoothstep(y1 + 0.02, y1 + 0.30, p.y));
+    return sx * sz_front * sz_back * sy;
+}
+
+// (`--interior-pbr`) The practicals' units per candela, as sky.rs's gather (`interior_k`).
+fn rt_interior_k() -> f32 {
+    let key_g = lk_luma(look.key.xyz) * max(look.key_dir.y, 0.0) * rt_int.light_scale.z;
+    let fill_g = lk_luma(look.hemi_sky.xyz + look.ambient.xyz + rt_sh(vec3<f32>(0.0, 1.0, 0.0)) * (look.ambient.w * 0.55));
+    let day_k = 0.022 * max(0.45 + 0.55 * (key_g + fill_g), 0.75);
+    return mix(day_k, rt_int.light_scale.x, rt_int.light_scale.y);
+}
+
+// (`--interior-pbr`) The store's light for a reflection ray that leaves through a seam, downward.
+fn rt_interior_miss_radiance() -> vec3<f32> {
+    let int_k = rt_interior_k();
+    return vec3<f32>(1.01, 0.98, 0.93) * (int_k * 8.0 / LK_PI);
+}
+
+// sf:end
 fn rt_vpos(i: u32) -> vec3<f32> {
     let b = i * 5u;
     return vec3<f32>(bitcast<f32>(rt_verts[b]), bitcast<f32>(rt_verts[b + 1u]), bitcast<f32>(rt_verts[b + 2u]));
@@ -236,6 +337,15 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
 // sf:RT_REFINE+
     r.emissive = max(rt_mats[mi].emissive.rgb, vec3<f32>(0.0));
 // sf:end
+// sf:SUPERMARKET+
+    // (`--supermarket`) a UV0-mapped surface: its map's texel at the hit, not the layer's mean
+    let mu = rt_mats[mi];
+    if ((mu.flags & RT_F_UV0_MAPS) != 0u && (mu.flags & RT_F_GLASS) == 0u && mu.layer >= 0 && u32(mu.layer) < arrayLength(&rt_layer_mean)) {
+        let c1 = rt_verts[(g.base_vertex + rt_idx[at + 1u]) * 5u + 4u];
+        let c2 = rt_verts[(g.base_vertex + rt_idx[at + 2u]) * 5u + 4u];
+        r.albedo = rt_uv0_albedo(mu, colour, c1, c2, h.barycentrics);
+    }
+// sf:end
     return r;
 }
 
@@ -253,22 +363,94 @@ fn rt_hit_light(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32) -> v
 fn rt_hit_light(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, emissive_scale: f32) -> vec3<f32> {
     let p = o + d * h.t + h.n * clamp(h.t * 0.008, 0.004, 0.03);
 // sf:end
+// sf:INTERIOR_PBR-
     var e = rt_rig_irradiance(h.n) * sky;
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) inside the market's enclosure no open sky: the cream floor's warm bounce
+    // (stronger on the down-facing ceiling slats and signs), and below its practicals.
+    let in_enc = rt_in_interior_enclosure(p);
+    let in_lgt = rt_in_interior_lights(p);
+    var e = rt_rig_irradiance(h.n) * sky * (1.0 - in_enc);
+    if (in_enc > 0.001) {
+        let warm_floor = vec3<f32>(1.01, 0.98, 0.93) * (rt_interior_k() * 14.5 * (0.60 + 0.40 * max(-h.n.y, 0.0)));
+        e = e + warm_floor * in_enc;
+    }
+// sf:end
     let l = look.key_dir.xyz;
     let nl = dot(h.n, l);
     var sun_vis = 0.0;
     if (nl > 0.0 && look.key_dir.w > 0.0) {
         sun_vis = rt_sun_visible(p, l, reach);
+// sf:INTERIOR_PBR-
         e = e + look.key.xyz * (nl * look.key_dir.w * sun_vis);
+// sf:INTERIOR_PBR+
+        e = e + look.key.xyz * (nl * look.key_dir.w * sun_vis * mix(1.0, 1.35, in_lgt)); // a sunlit patch inside carries into the room
+// sf:end
     }
+// sf:INTERIOR_PBR-
     e = e + look.rim.xyz * max(dot(h.n, look.rim_dir.xyz), 0.0);
+// sf:INTERIOR_PBR+
+    e = e + look.rim.xyz * max(dot(h.n, look.rim_dir.xyz), 0.0) * (1.0 - in_enc);
+    // the practicals (ceiling troffers and pendants through downward cones; the coolers', the
+    // deli's and the under-shelf strips all round), one shadow ray toward the strongest.
+    let n_lights = min(u32(rt_int.light_scale.w + 0.5), 64u);
+    if (in_lgt > 0.001 && n_lights > 0u) {
+        let int_k = rt_interior_k();
+        let ceil_thresh = rt_int.y_active.x + 2.45;
+        var e_int = vec3<f32>(0.0);
+        var dom_score = 0.0;
+        var dom_dir = vec3<f32>(0.0, 1.0, 0.0);
+        var dom_dist = 0.0;
+        for (var li_idx = 0u; li_idx < n_lights; li_idx = li_idx + 1u) {
+            let li = rt_int_lights[li_idx];
+            let dv = li.pos_range.xyz - p;
+            let d2 = max(dot(dv, dv), 0.06);
+            let dist = sqrt(d2);
+            let rng = max(li.pos_range.w, 0.1);
+            if (dist >= rng) {
+                continue;
+            }
+            let ldir = dv / dist;
+            let nli = max(dot(h.n, ldir), 0.0);
+            if (nli <= 0.0) {
+                continue;
+            }
+            let u = dist / rng;
+            let u2 = u * u;
+            let win = clamp(1.0 - u2 * u2, 0.0, 1.0);
+            let is_ceil = li.pos_range.y > ceil_thresh;
+            let shape = select(1.0, smoothstep(-0.30, 0.45, ldir.y), is_ceil);
+            let atten = (li.color_intensity.w * int_k) * shape * win * win / d2 * nli;
+            if (atten > 0.0) {
+                e_int = e_int + li.color_intensity.rgb * atten;
+                if (atten > dom_score) {
+                    dom_score = atten;
+                    dom_dir = ldir;
+                    dom_dist = dist;
+                }
+            }
+        }
+        if (dom_score > 0.02 && dom_dist > 0.30) {
+            // stopping 0.25 m short so the fixture never shades itself
+            let dom_vis = rt_sun_visible(p, dom_dir, dom_dist - 0.25);
+            e_int = e_int * mix(0.40, 1.0, dom_vis);
+        }
+        e = e + e_int * in_lgt;
+    }
+// sf:end
     // Approximate 2nd+ order urban canyon multi-bounce energy: 1 / (1 - 0.38 * albedo)
     // and warm sunlit-facade carry (strictly daytime via `look.sun.y`, never moonlit night).
     let day_sun = smoothstep(-0.02, 0.08, look.sun.y);
     let night_w = 1.0 - day_sun;
     let mb = vec3<f32>(1.0) / max(vec3<f32>(1.0) - min(h.albedo * 0.42, vec3<f32>(0.36)), vec3<f32>(0.64));
     let sun_warm = mix(vec3<f32>(1.0), vec3<f32>(1.14, 1.07, 0.96), sun_vis * max(nl, 0.0) * day_sun);
+// sf:INTERIOR_PBR-
     var out = (h.albedo / LK_PI) * e * mb * sun_warm;
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) the diffuse light (not a reflection) a 1.95x lift deep inside the market:
+    // the floor's, the ceiling's and the plaster's further bounces.
+    var out = (h.albedo / LK_PI) * e * mb * sun_warm * select(1.0, mix(1.0, 1.95, in_enc), RT_PASS_GI);
+// sf:end
 // sf:RT_REFINE+
     // (`--rt-refine`) emissive surfaces light and reflect; for the diffuse light a soft knee
     // (toward ~5.2) so a glowing strip lights its surroundings without fireflies.
@@ -292,8 +474,13 @@ fn rt_hit_light(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, emis
         let env_i = mix(look.ambient.w * look.env_class.y, 1.0, phys);
         let sky_tint = mix(vec3<f32>(0.76, 0.90, 1.06), vec3<f32>(0.42, 0.62, 1.14), night_w);
         let g_sky = (rt_sh(gr) / LK_PI) * env_i * sky_tint;
+// sf:INTERIOR_PBR-
         out = out + g_sky * (fv * 0.55);
         if (night_w > 0.02) {
+// sf:INTERIOR_PBR+
+        out = out + g_sky * (fv * 0.55) * (1.0 - in_enc); // (`--interior-pbr`) no sky in the market's glass
+        if (night_w > 0.02 && in_enc < 0.5) {
+// sf:end
             // Subtle multi-temperature glowing interior windows on reflected night glass facades
             // (alternating 2600K warm amber, 3600K soft white, and 5200K cool office blue-white).
             let cell = floor(vec3<f32>(p.x / 3.4, p.y / 3.2, p.z / 3.4));

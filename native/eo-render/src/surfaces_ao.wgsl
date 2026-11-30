@@ -55,6 +55,20 @@ fn ao_arc(h: f32, n: f32) -> f32 {
     return 0.25 * (-cos(2.0 * h - n) + cos(n) + 2.0 * h * sin(n));
 }
 
+// sf:INTERIOR_PBR+
+/// (`--interior-pbr`) Whether a world point is on the walkable market's ground floor (look.rs
+/// `InteriorEnclosure`, its lanes of the look uniform; look_light.wgsl `lk_sm_enclosure`).
+fn ao_sm_inside(world: vec3<f32>) -> bool {
+    if (look.hemi_ground.w < 0.5 || world.y < look.house_sky.w - 0.3 || world.y > look.fog.w + 0.1) {
+        return false;
+    }
+    let d = world.xz - look.house_sky.yz;
+    let lx = dot(d, look.field.zw);
+    let lz = dot(d, vec2<f32>(look.rim_dir.w, look.rim.w));
+    return lx > -0.2 && lx < 24.2 && lz > -0.2 && lz < 24.2;
+}
+
+// sf:end
 @compute @workgroup_size(8, 8)
 fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let half_dims = vec2<i32>(textureDimensions(ao_out));
@@ -110,6 +124,14 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fi = look.post2.w;
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
     let jitter = fract(noise * 7.13 + 0.37);
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) inside the market and within 10 m: the 4 mm..45 cm crevices under bottles,
+    // jars, boxes and shelf lips (a tighter tangent bias and a second, short horizon search).
+    let interior_macro = vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz);
+    let tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
+    let macro_reach = select(0.0, min(0.45 * focal / max(vd, 0.1), 42.0), interior_macro);
+    var macro_vis = 0.0;
+// sf:end
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
@@ -128,6 +150,9 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let cos_n = clamp(dot(pn / plen, V), -1.0, 1.0);
         let n = sign(dot(ortho, pn)) * acos(cos_n);
         var slice_vis = 0.0;
+// sf:INTERIOR_PBR+
+        var slice_mvis = 0.0;
+// sf:end
         var slice_b = vec3<f32>(0.0);
         for (var side = 0; side < 2; side = side + 1) {
             let sg = select(-1.0, 1.0, side == 1);
@@ -148,7 +173,11 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 // Coplanar detail (paint lifted 12 mm, a kerb lip seen edge-on)
                 // is not an occluder: under 3 cm above the tangent plane is open.
+// sf:INTERIOR_PBR-
                 if (dot(delta, N) < 0.03) {
+// sf:INTERIOR_PBR+
+                if (dot(delta, N) < tan_bias) { // (`--interior-pbr`: 4 mm up close in the market)
+// sf:end
                     continue;
                 }
                 let q = (dist * dist) / (radius * radius);
@@ -183,16 +212,61 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // The visible arc on this side (GTAO's IntegrateArc at the horizon).
             slice_vis = slice_vis + ao_arc(h, n);
+// sf:INTERIOR_PBR+
+            if (interior_macro && macro_reach >= 2.0) {
+                var hm = n + sg * 0.5 * LK_PI;
+                let m_open = hm;
+                for (var mj = 0; mj < 4; mj = mj + 1) {
+                    let mt = (f32(mj) + jitter) / 4.0;
+                    let moff = dir * sg * (mt * mt * macro_reach + 1.0);
+                    let msp = px + vec2<i32>(round(moff));
+                    let mS = ao_pos(msp, dims);
+                    if (mS.w <= 0.0) {
+                        continue;
+                    }
+                    let mdelta = mS.xyz - P;
+                    let mdist = length(mdelta);
+                    if (mdist < 1e-3 || dot(mdelta, N) < tan_bias) {
+                        continue;
+                    }
+                    let mq = (mdist * mdist) / (0.45 * 0.45);
+                    let mfall = clamp(1.0 - mq, 0.0, 1.0);
+                    if (mfall <= 0.0) {
+                        continue;
+                    }
+                    let mcs = dot(mdelta / mdist, V);
+                    let mang = sg * acos(clamp(mcs, -1.0, 1.0));
+                    let mcand = mix(m_open, mang, mfall);
+                    let mtighter = select(mcand > hm, mcand < hm, side == 1);
+                    if (mtighter) {
+                        hm = clamp(mcand, n - 0.5 * LK_PI, n + 0.5 * LK_PI);
+                    }
+                }
+                slice_mvis = slice_mvis + ao_arc(hm, n);
+            }
+// sf:end
         }
         // Normalised by the slice's own unoccluded integral, so visibility and
         // the bounce weights are fractions of the cosine-weighted hemisphere.
         let open_total = ao_arc(n + 0.5 * LK_PI, n) + ao_arc(n - 0.5 * LK_PI, n);
         vis = vis + plen * slice_vis;
+// sf:INTERIOR_PBR+
+        if (interior_macro && macro_reach >= 2.0) {
+            macro_vis = macro_vis + plen * slice_mvis;
+        }
+// sf:end
         bounce = bounce + plen * slice_b;
         norm = norm + plen * open_total;
     }
     if (norm > 1e-4) {
         vis = clamp(vis / norm, 0.0, 1.0);
+// sf:INTERIOR_PBR+
+        if (interior_macro && macro_reach >= 2.0) {
+            let mv = clamp(macro_vis / norm, 0.0, 1.0);
+            let mw = 1.0 - smoothstep(4.0, 10.0, vd);
+            vis = min(vis, mix(1.0, mv, mw));
+        }
+// sf:end
         bounce = bounce / norm;
     } else {
         vis = 1.0;

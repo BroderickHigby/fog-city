@@ -162,6 +162,10 @@ fn rr_miss_sky(l: vec3<f32>, rough: f32, env_i: f32) -> vec3<f32> {
 // distance) and rr_out_b (normal, view depth; RR_NONE where nothing traced).
 // ---------------------------------------------------------------------------
 
+// sf:INTERIOR_PBR+
+// (`--interior-pbr`) rt_scene.wgsl `rt_hit_light`: this pass is the reflections, not the diffuse light.
+const RT_PASS_GI: bool = false;
+// sf:end
 @compute @workgroup_size(8, 8)
 fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= rr.size.x || gid.y >= rr.size.y) {
@@ -185,9 +189,20 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (dot(n, v) < 0.0) {
         n = -n; // a two-sided face seen from behind
     }
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) on the market's honed floor (roughness <= 0.12) the lobe narrows toward the
+    // mirror ray: one ray a texel finds the 0.14 m ceiling bars, the endcaps and the coolers.
+    let in_int_floor = rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85;
+    let trace_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
+// sf:end
     var l = reflect(-v, n);
+// sf:INTERIOR_PBR-
     if (rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, rough * rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
+// sf:INTERIOR_PBR+
+    if (trace_rough >= RR_MIRROR) {
+        let h = rr_vndf(v, n, trace_rough * trace_rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
+// sf:end
         let lh = reflect(-v, h);
         if (dot(lh, n) > 1e-3) {
             l = lh;
@@ -210,13 +225,19 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
 // sf:end
         t = hit.t;
+// sf:INTERIOR_PBR+
+    } else if (l.y < 0.0 && rt_in_interior_enclosure(world) > 0.5) {
+        rad = rt_interior_miss_radiance(); // (`--interior-pbr`) a downward ray out through a seam: the store
+// sf:end
     } else {
         rad = rr_miss_sky(l, rough, gd.a);
     }
     // Exposure-aware firefly suppression (tighter on rough stochastic lobes, generous safety ceiling on mirrors).
     let exp_cap = min(rr.limits.w, 8.0 / max(look.key.w, 0.15));
-// sf:!RT_REFINE+
+// sf:!RT_REFINE&!INTERIOR_PBR+
     let cap = select(exp_cap * 3.0, exp_cap, rough >= RR_MIRROR);
+// sf:!RT_REFINE&INTERIOR_PBR+
+    let cap = select(exp_cap * 3.0, exp_cap, trace_rough >= RR_MIRROR);
 // sf:RT_REFINE+
     // (`--rt-refine`) a rough lobe's cap by its roughness; a smooth surface keeps an emissive hit's
     // contrast (a lit sign, an LED diffuser: 25-40 x the diffuse around it).
@@ -224,8 +245,15 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rough_cap = mix(exp_cap * 1.6, exp_cap * 0.80, smoothstep(0.14, 0.50, rough));
     let smooth_em = select(0.0, 1.0 - smoothstep(0.16, 0.32, rough), em_hit);
     let inv_exp = 1.0 / max(look.key.w, 0.15);
-// sf:RT_REFINE+
+// sf:RT_REFINE&!INTERIOR_PBR+
     let cap = max(select(exp_cap * 3.0, rough_cap, rough >= RR_MIRROR), smooth_em * (24.0 * inv_exp));
+// sf:RT_REFINE&INTERIOR_PBR+
+    // (`--interior-pbr`) the honed floor's coherent mirror lobe on a lit fixture: its full contrast
+    let floor_em = select(0.0, 1.0 - smoothstep(RR_MIRROR, 0.12, trace_rough), in_int_floor && em_hit);
+    if (floor_em > 0.001) {
+        rad = rad * mix(1.0, 5.5, floor_em);
+    }
+    let cap = max(max(select(exp_cap * 3.0, rough_cap, trace_rough >= RR_MIRROR), smooth_em * (24.0 * inv_exp)), floor_em * (60.0 * inv_exp));
 // sf:end
     let y = lk_luma(rad);
     if (y > cap) {
@@ -256,10 +284,18 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let px = min(hp * 2, vec2<i32>(rr.size.zw) - 1);
     let rough = textureLoad(rr_gb_c, px, 0).a;
-// sf:!RT_REFINE+
+// sf:!RT_REFINE&!INTERIOR_PBR+
     let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, rough));
-// sf:RT_REFINE+
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) the market's honed floor keeps a mirror's short history
+    let in_int_floor = rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85;
+    let eff_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
+// sf:!RT_REFINE&INTERIOR_PBR+
+    let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, eff_rough));
+// sf:RT_REFINE&!INTERIOR_PBR+
     let most = mix(1.0, rr.params.w, pow(clamp((rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
+// sf:RT_REFINE&INTERIOR_PBR+
+    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85));
 // sf:end
     var hist = vec4<f32>(0.0);
     var mom = vec4<f32>(0.0);
