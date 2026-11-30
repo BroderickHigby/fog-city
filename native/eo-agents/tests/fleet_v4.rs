@@ -4,7 +4,8 @@
 //! is read; on, each fleet-v4 body draws from its own files and nothing else
 //! changes: the same catalogue slot, footprint numbers and paint, the same
 //! wheel pivots, driver door and rear lamps as its fleet-v3 namesake. Every
-//! file verifies against the overlay's digest and the provenance beside it.
+//! file verifies against the overlay's digest and the provenance beside it,
+//! whose recipe digests are the committed build scripts'.
 
 use std::collections::BTreeMap;
 
@@ -66,15 +67,12 @@ fn every_fleet_v4_file_matches_its_provenance() {
             read_verified(&root, &l.asset()).unwrap_or_else(|e| panic!("{key}: {e:#}"));
             n += 1;
         }
-        let build = prov["bodies"][id]["build"].as_str();
-        assert!(matches!(build, Some("rebuilt" | "carried")), "{id}: build {build:?}");
-        // A carried body says it is not reproducible and records what the run recorded.
-        if build == Some("carried") {
-            assert_eq!(prov["bodies"][id]["reproducible"].as_bool(), Some(false), "{id}");
-            assert!(prov["bodies"][id]["recordedRecipeSha256"].is_object(), "{id}");
-        } else {
-            assert_eq!(prov["bodies"][id]["reproducible"].as_bool(), Some(true), "{id}");
-            assert!(prov["bodies"][id]["recipeSha256"].is_object(), "{id}");
+        // Every body is rebuilt by the scripts the provenance names, with the digests that ran.
+        assert_eq!(prov["bodies"][id]["reproducible"].as_bool(), Some(true), "{id}");
+        let recipe = prov["bodies"][id]["recipeSha256"].as_object().unwrap_or_else(|| panic!("{id}: recipe"));
+        for (script, digest) in recipe {
+            let bytes = std::fs::read(root.join(script)).unwrap_or_else(|e| panic!("{id}: {script}: {e}"));
+            assert_eq!(Some(eo_assets::glb::sha256_hex(&bytes).as_str()), digest.as_str(), "{id}: {script} is not the script that built it");
         }
     }
     assert_eq!(n, outputs.len(), "every output is a catalogue file");
