@@ -83,7 +83,7 @@ pub fn shader_source(fallback: bool, late_discard: bool) -> String {
         "fn ft_index(ii: u32) -> u32 { return ii; }\n"
     };
     crate::look::sf_select(&format!(
-        "{}\n{}const TI_LEVELS: u32 = {}u;\nconst TI_FLAG_ARBOR: u32 = {}u;\nconst TI_BARK_CODE: f32 = {:?};\nconst TI_LEAF_ROUGH: f32 = {:?};\nconst TI_ARBOR_ROUGH: f32 = {:?};\nconst TI_BARK_ROUGH: f32 = {:?};\n// props_leaf_pbr.wgsl `LP_T_OVER_R`, `LP_FWD_G`, `LP_FWD_SHARE`, `LP_TINT`\nconst TI_T_OVER_R: vec3<f32> = vec3<f32>(0.8, 0.95, 0.35);\nconst TI_FWD_G: f32 = 0.5;\nconst TI_FWD_SHARE: f32 = 0.3;\nconst TI_TINT: f32 = 0.06;\nconst TI_LEAF_CHROMA: vec3<f32> = vec3<f32>(0.64, 1.17, 0.50);\n{COMMON_WGSL}\n{WGSL}\n{index}const TI_LATE_DISCARD: bool = {late_discard};\n",
+        "{}\n{}const TI_LEVELS: u32 = {}u;\nconst TI_FLAG_ARBOR: u32 = {}u;\nconst TI_BARK_CODE: f32 = {:?};\nconst TI_LEAF_ROUGH: f32 = {:?};\nconst TI_ARBOR_ROUGH: f32 = {:?};\nconst TI_BARK_ROUGH: f32 = {:?};\n// props_leaf_pbr.wgsl `LP_T_OVER_R`, `LP_FWD_G`, `LP_FWD_SHARE`, `LP_TINT`\nconst TI_T_OVER_R: vec3<f32> = vec3<f32>(0.8, 0.95, 0.35);\nconst TI_FWD_G: f32 = 0.5;\nconst TI_FWD_SHARE: f32 = 0.3;\nconst TI_TINT: f32 = 0.06;\nconst TI_COVER_TEST: f32 = {:?};\nconst TI_LEAF_CHROMA: vec3<f32> = vec3<f32>(0.64, 1.17, 0.50);\n{COMMON_WGSL}\n{WGSL}\n{index}const TI_LATE_DISCARD: bool = {late_discard};\n",
         crate::look::city_shader_source_far(),
         shared_consts(),
         impostor_bake::LEVELS,
@@ -92,6 +92,7 @@ pub fn shader_source(fallback: bool, late_discard: bool) -> String {
         LEAF_ROUGH,
         ARBOR_ROUGH,
         BARK_ROUGH,
+        impostor_bake::COVER_TEST,
     ))
 }
 
@@ -397,6 +398,15 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("fallback {fallback}, late {late}: {}", e.emit_to_string(&src)));
         }
+    }
+
+    #[test]
+    fn the_constants_land_in_their_names() {
+        let src = shader_source(false, false);
+        assert!(src.contains(&format!("const TI_COVER_TEST: f32 = {:?};", impostor_bake::COVER_TEST)));
+        assert!(src.contains(&format!("const TI_BARK_CODE: f32 = {:?};", impostor_bake::BARK_CODE)));
+        assert!(src.contains(&format!("const TI_BARK_ROUGH: f32 = {BARK_ROUGH:?};")));
+        assert!(src.contains(&format!("const TI_LEVELS: u32 = {}u;", impostor_bake::LEVELS)));
     }
 
     #[test]

@@ -258,22 +258,22 @@ fn ti_shade(in: TiOut) -> TiLit {
         tt = tt + wa * s.t;
         code = code + wa * s.code;
     }
-    // the coverage's threshold (dithered: an outline pixel part covered shows about its share
-    // of frames, as a card's alpha test at the pixel's one sample does) and the hand-over's test (the props' dither, the arriving half)
+    // the coverage's test, fixed as a card's alpha test (the levels keep their coverage at it,
+    // impostor_bake.rs `COVER_TEST`; a test dithered over frames left a crown a few pixels wide
+    // to the temporal resolve, which drew it faint) and the hand-over's (the props' dither, the
+    // arriving half)
 // sf:LOD_FADE-
     let door = ti_dither(floor(in.clip.xy));
-    let edge = ti_dither(floor(in.clip.xy) + vec2<f32>(19.0, 47.0));
     var fade = in.misc.x;
 // sf:end
 // sf:LOD_FADE+
     let door = ti_dither(floor(in.clip.xy) + vec2<f32>(5.588238 * look.post2.w));
-    let edge = ti_dither(floor(in.clip.xy) + vec2<f32>(19.0, 47.0) + vec2<f32>(5.588238 * look.post2.w + 2.0));
     var fade = in.misc.x;
     if (mode == 1u) {
         fade = smoothstep(0.3, 0.7, fade); // (as the props' pair, props_draw.wgsl `pr_fade_test`)
     }
 // sf:end
-    let cut = cover < mix(0.15, 0.85, edge) || (fade < 0.999 && door >= fade);
+    let cut = cover < TI_COVER_TEST || (fade < 0.999 && door >= fade);
     if (!TI_LATE_DISCARD && cut) {
         discard;
     }

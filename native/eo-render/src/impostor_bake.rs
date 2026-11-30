@@ -459,8 +459,8 @@ fn dilate(aux: &mut [[f32; 4]], w: &mut [f32], gx: usize, gy: usize) {
     }
 }
 
-/// The alpha test's threshold the coverage is kept at (tree_impostors.wgsl tests at 0.3-0.7, dithered).
-const COVER_TEST: f32 = 0.5;
+/// The alpha test's threshold the coverage is kept at (tree_impostors.wgsl `TI_COVER_TEST`).
+pub const COVER_TEST: f32 = 0.5;
 
 /// Coverage-preserving levels (the alpha-tested foliage's rule): in each view of each level past the
 /// first, the alpha (and the premultiplied colour with it) scaled so that the share of its texels
