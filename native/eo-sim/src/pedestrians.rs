@@ -613,8 +613,10 @@ impl Crowd {
                 let clear = vehicle_hit_fraction(ctx, start, end, PERSON_CAPSULE_R_M, true);
                 w.passing_offset = offset + shift * clear.clamp(0.0, 1.0);
             }
-            if let Some(dir) = social_dir.filter(|d| d.hold_position && w.leg.is_none() && w.kerb.is_none()) {
-                // (`--npc-life`) held in a chat or a confrontation: stand, turned to the other.
+            // (`--npc-life`) held in a chat or a confrontation: stand, turned to the other. A walker
+            // whose heading is NaN (the crowd has standing walkers with one, as on main) is not held:
+            // held, it keeps the NaN, and a group it leads then places its members at NaN.
+            if let Some(dir) = social_dir.filter(|d| d.hold_position && w.leg.is_none() && w.kerb.is_none() && w.yaw.is_finite()) {
                 w.ground_speed = 0.0;
                 w.activity = match dir.state {
                     crate::output::SocialState::ChatTalk
