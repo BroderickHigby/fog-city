@@ -953,9 +953,12 @@ impl FacialController {
                 let p0 = SPEECH_PHONEMES[(hash_u64(seed ^ syl_idx.wrapping_mul(31)) as usize) % SPEECH_PHONEMES.len()];
                 let p1 = SPEECH_PHONEMES[(hash_u64(seed ^ (syl_idx + 1).wrapping_mul(31)) as usize) % SPEECH_PHONEMES.len()];
                 let blend = (frac * frac * (3.0 - 2.0 * frac)).clamp(0.0, 1.0);
-                target[p0] = (env * (1.0 - blend * 0.65)).clamp(0.0, 1.0);
-                target[p1] = (env * blend * 0.65).clamp(0.0, 1.0);
-                let jaw_amp = if inp.shouting { 0.82 } else { 0.42 };
+                // Conversation parts the lips a few millimetres: at the shout's lip shapes and 0.42 of
+                // the jaw, a talking face 5-8 m away showed a gaping black mouth.
+                let lips = if inp.shouting { 1.0 } else { 0.5 };
+                target[p0] = (env * lips * (1.0 - blend * 0.65)).clamp(0.0, 1.0);
+                target[p1] = (env * lips * blend * 0.65).clamp(0.0, 1.0);
+                let jaw_amp = if inp.shouting { 0.82 } else { 0.22 };
                 target[AK_JAW_OPEN] = target[AK_JAW_OPEN].max((env * jaw_amp).clamp(0.0, 0.95));
                 if inp.shouting {
                     target[AK_MOUTH_LOWER_DOWN_L] = (env * 0.65).min(1.0);
