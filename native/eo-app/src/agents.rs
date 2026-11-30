@@ -1936,13 +1936,19 @@ fn life_venues(ctx: &LifeContext) -> eo_sim::venues::VenueRegistry {
 /// `--npc-life` the residents round the focus (`Region::enable_life`).
 #[allow(clippy::too_many_arguments)]
 fn build_sim(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, traffic: Option<f64>, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext) -> SimWorld {
+    build_sim_with(source, focus, density, crowd, region_config(density, crowd, traffic, life.npc), corridors, steps, life)
+}
+
+/// `build_sim` with the region's configuration given (a test sets the play look's
+/// crowd switches on it without the process-wide statics `region_config` reads).
+#[allow(clippy::too_many_arguments)]
+fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, mut cfg: RegionConfig, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext) -> SimWorld {
     let tiles = source.resident_tiles(focus[0], focus[1], SIM_RADIUS_M);
     let mut net = source.new_network();
     net.add(source.build(&tiles));
     let mut w = SimWorld::new(net);
     w.corridors = corridors;
     let f = Focus { x: focus[0], z: focus[1], yaw: focus[2] };
-    let mut cfg = region_config(density, crowd, traffic, life.npc);
     if life.npc.any_sim() && crowd.is_none() {
         // (`--npc-life`) the residents' day at the drawn hour (`--crowd` sets its own).
         cfg.hour = life.hour.rem_euclid(24.0);
@@ -2477,6 +2483,181 @@ mod tests {
         assert_eq!(inner_s.len(), 4);
         for &p in &inner_s {
             assert!(eo_street::point_in_ring(p[0], p[1], &sliver), "sliver corner {p:?} left plaza");
+        }
+    }
+
+    /// (`--npc-life` in the play look) The simulation with the residents, through the
+    /// feed the way the scene cards run it: the drawn street as the ground, the crowd
+    /// kept apart (`separate`, personal space), the handheld props, the library with
+    /// the residents' clips, children and props, the first card's focus at noon. Fed on
+    /// a thread with the feed thread's stack (2 MiB, the default). It once overflowed
+    /// that stack (`eo-agents-feed`): a group's members at NaN (its leader held in a
+    /// chat with an unset heading) sent the footing search into unbounded recursion.
+    #[test]
+    fn the_feed_runs_the_play_looks_residents() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let people = eo_agents::library::PeopleSource::from_env();
+        if matches!(people, eo_agents::library::PeopleSource::Off) {
+            eprintln!("no Rocketbox people in this checkout; skipped");
+            return;
+        }
+        let city = eo_data::City::load(&paths).unwrap();
+        let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+        let o = eo_street::StreetOptions::load().unwrap();
+        let sc = eo_street::StreetCity::load().unwrap();
+        let plan = eo_street::plan::build_plan(&sc, &o);
+        let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(eo_street::StreetWorld::from_plan(o, sc, plan, eo_street::Terrain { grid: Arc::new(elev), carpet_lift: lift }, eo_street::BuildingIndex::new(rings)));
+        let prings = plaza_rings(&paths.repo_root, &sw);
+        let mut walks = walk_paths(&paths, &city);
+        let base_src = eo_sim::native::load(&paths).unwrap();
+        let inset = base_src.dims.frontage_zone_m + 0.5 * base_src.dims.throughway_m;
+        walks.extend(plaza_paths(&prings, inset));
+        let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
+        let places = Arc::new(eo_data::places::PlaceIndex::load(&paths, &city).unwrap());
+        let npc = crate::quality::NpcLifeOptions::life(true);
+        let life = LifeContext { npc, places: Some(places), paths: Some(paths.clone()), beaver_door: None, hour: 12.0 };
+        // the play look's crowd (`--crowd`: groups, window stops, staggered lines, the evening's
+        // footfall) and traffic by street class, set here without the process-wide statics.
+        let mut cfg = region_config(1, Some(12.0), Some(12.0), npc);
+        let crowd = cfg.crowd.expect("the crowd by place and hour");
+        cfg.crowd = Some(eo_sim::consts::CrowdDensity { evening: true, ..crowd });
+        (cfg.groups, cfg.windows, cfg.stagger) = (true, true, true);
+        let mut w = build_sim_with(&src, [2577.0, -2139.0, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life);
+        assert!(w.regions[0].life.as_ref().is_some_and(|l| l.citizens.iter().any(|c| c.materialized)), "residents round the focus");
+        assert!(w.regions[0].crowd.walkers.iter().any(|w| w.party.is_some()), "the crowd's groups");
+        // the play look's cook: the far bodies, the cars' materials and panels, the steady heads, the wider idles.
+        let cook = eo_agents::library::CookOptions {
+            far_body: true,
+            car_materials: true,
+            car_panels: true,
+            steady_heads: true,
+            more_idles: true,
+            rich_motions: true,
+            handheld_props: true,
+        };
+        let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
+        eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)
+        let lib = Arc::new(lib);
+        assert_eq!(lib.meta.handheld_prop_models.len(), eo_agents::props::HANDHELD_PROP_COUNT);
+        let mut feeder = Feeder::new(lib.clone(), Ground::Street(sw.clone()), None, SEED_INT).unwrap();
+        feeder.separate = true;
+        feeder.plazas = Some(Arc::new(eo_agents::feed::Plazas::new(prings.into_iter().map(|(_, r)| r).collect())));
+        feeder.life.handheld_props = true;
+        let fed = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                let (mut props, mut people) = (0, 0);
+                for _ in 0..1500 {
+                    w.step();
+                    let mut frame = eo_sim::world::Frame::default();
+                    frame.time = w.time;
+                    frame.regions = w.regions.iter().map(|r| r.out.clone()).collect();
+                    let mut out = vec![];
+                    feeder.build(&frame, &mut out);
+                    assert!(out.iter().all(|a| a.pos.iter().all(|v| v.is_finite())), "every instance placed");
+                    props = props.max(out.iter().filter(|a| lib.meta.handheld_prop_models.contains(&a.model)).count());
+                    people = people.max(out.iter().filter(|a| lib.models.get(a.model as usize).is_some_and(|m| m.class == eo_agents::CLASS_PERSON)).count());
+                }
+                (props, people)
+            })
+            .unwrap()
+            .join()
+            .expect("the feed ran 1500 frames on the feed thread's stack");
+        eprintln!("feed: at most {} people and {} handheld props a frame", fed.1, fed.0);
+        assert!(fed.1 > 0);
+    }
+
+    /// With `--npc-life` and `--npc-interact` off, the play look's population runs
+    /// and is drawn exactly as on origin/main 17d39008: the scene cards' first focus
+    /// at noon, the source eo-app builds with `--crowd` (fronts, walks, plazas,
+    /// drawn sections, crossings, zebras), the crowd with its groups, window stops,
+    /// staggered lines and evening footfall, the traffic by street class, 600
+    /// warm-up steps, then 900 steps fed through the feed (the drawn street as the
+    /// ground, the bodies kept apart) with the play look's cooked library. Every 150
+    /// steps the simulation's records and the feed's instances are hashed; the
+    /// expected fingerprints were taken by this same test on origin/main's tree.
+    #[test]
+    fn the_play_looks_population_runs_and_draws_as_on_main_with_the_switches_off() {
+        use std::hash::{Hash, Hasher};
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let people = eo_agents::library::PeopleSource::from_env();
+        if matches!(people, eo_agents::library::PeopleSource::Off) {
+            eprintln!("no Rocketbox people in this checkout; skipped");
+            return;
+        }
+        let city = eo_data::City::load(&paths).unwrap();
+        let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+        let o = eo_street::StreetOptions::load().unwrap();
+        let sc = eo_street::StreetCity::load().unwrap();
+        let plan = eo_street::plan::build_plan(&sc, &o);
+        let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(eo_street::StreetWorld::from_plan(o, sc, plan, eo_street::Terrain { grid: Arc::new(elev), carpet_lift: lift }, eo_street::BuildingIndex::new(rings)));
+        let prings = plaza_rings(&paths.repo_root, &sw);
+        let mut walks = walk_paths(&paths, &city);
+        let base_src = eo_sim::native::load(&paths).unwrap();
+        let inset = base_src.dims.frontage_zone_m + 0.5 * base_src.dims.throughway_m;
+        walks.extend(plaza_paths(&prings, inset));
+        let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
+        // the region as `build_sim` makes it for the play look (`region_config` with `--crowd` and `--car-density`).
+        let focus = [2577.0, -2139.0, 0.0];
+        let mut net = src.new_network();
+        net.add(src.build(&src.resident_tiles(focus[0], focus[1], SIM_RADIUS_M)));
+        let mut w = SimWorld::new(net);
+        let mut cfg = RegionConfig::game_default(SEED_INT);
+        cfg.vehicle_pool = eo_sim::consts::DENSE_VEHICLE_POOL;
+        cfg.traffic = Some(eo_sim::region::TrafficDensity::standard(12.0));
+        cfg.hour = 12.0;
+        cfg.crowd = Some(eo_sim::consts::CrowdDensity { evening: true, ..eo_sim::consts::CrowdDensity::standard(1.0) });
+        (cfg.groups, cfg.windows, cfg.stagger) = (true, true, true);
+        w.regions.push(Region::new(&w.net, 0, cfg, Focus { x: focus[0], z: focus[1], yaw: focus[2] }));
+        for _ in 0..WARMUP_STEPS {
+            w.step();
+        }
+        // the play look's cook: the far bodies, the cars' materials and panels, the steady heads, the wider idles.
+        let cook = eo_agents::library::CookOptions { far_body: true, car_materials: true, car_panels: true, steady_heads: true, more_idles: true, ..Default::default() };
+        let lib = Arc::new(Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap());
+        let mut feeder = Feeder::new(lib, Ground::Street(sw.clone()), None, SEED_INT).unwrap();
+        feeder.separate = true;
+        feeder.plazas = Some(Arc::new(eo_agents::feed::Plazas::new(prings.into_iter().map(|(_, r)| r).collect())));
+        let mut got = vec![];
+        for s in 1..=900 {
+            w.step();
+            let mut frame = eo_sim::world::Frame::default();
+            frame.time = w.time;
+            frame.regions = w.regions.iter().map(|r| r.out.clone()).collect();
+            let mut out = vec![];
+            feeder.build(&frame, &mut out);
+            if s % 150 == 0 {
+                let mut hs = std::collections::hash_map::DefaultHasher::new();
+                for r in &frame.regions {
+                    for a in r.vehicles.iter().chain(&r.walkers) {
+                        a.pos.map(f32::to_bits).hash(&mut hs);
+                        (a.heading.to_bits(), a.speed.to_bits(), a.anim.to_bits(), a.kind, a.flags, a.id).hash(&mut hs);
+                    }
+                }
+                let mut hf = std::collections::hash_map::DefaultHasher::new();
+                for a in &out {
+                    a.pos.map(f32::to_bits).hash(&mut hf);
+                    a.rot.map(f32::to_bits).hash(&mut hf);
+                    (a.model, a.color, a.flags, a.anim.to_bits(), a.steer.to_bits(), a.speed.to_bits(), a.scale.to_bits(), a.clip_phase.to_bits(), a.clip).hash(&mut hf);
+                }
+                eprintln!("FP play-look step {s}: sim {:#018x} ({} vehicles, {} walkers), feed {:#018x} ({} instances)", hs.finish(), frame.regions[0].vehicles.len(), frame.regions[0].walkers.len(), hf.finish(), out.len());
+                got.push((s, hs.finish(), hf.finish()));
+            }
+        }
+        if std::env::var_os("EO_FINGERPRINT_PRINT").is_none() {
+            let want: [(usize, u64, u64); 6] = [
+                (150, 0xcd4b04074e0eeadd, 0xdd064f3e24797432),
+                (300, 0xe99669dd359fac50, 0x434077257390f1fa),
+                (450, 0xc1d195a713ac9bec, 0x1bdd1bad40b83fd9),
+                (600, 0x4b4895798868bc24, 0xd6cf7216240cf445),
+                (750, 0x60e4416c211fec45, 0xa2bf7e9c5debbd1a),
+                (900, 0xf9a287c5463862e9, 0x44ed29bee465f2b8),
+            ];
+            assert_eq!(got, want, "with the switches off the play look's population runs and draws as on main");
         }
     }
 }
