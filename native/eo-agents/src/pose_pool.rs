@@ -26,6 +26,9 @@ use std::collections::HashMap;
 
 pub const LIVE_POSE_JOINTS: usize = 55;
 pub const LIVE_POSE_RADIUS_M: f32 = 22.0;
+/// A talking hero's lip motion is whole within `LIPS_NEAR_M` of the eye and gone past `LIPS_FAR_M`.
+pub const LIPS_NEAR_M: f32 = 3.0;
+pub const LIPS_FAR_M: f32 = 6.0;
 
 // Key Bip01 joint indices in `rocketbox::JOINTS`.
 pub const J_PELVIS: usize = 0;
@@ -1246,6 +1249,13 @@ impl LivePosePool {
             };
             facial_in.head_yaw_rad = total_head_yaw;
             facial_in.walking_speed = req.agent.speed;
+            // Conversation's lip motion only where it can be read (gone past 6 m from the eye): further
+            // off, a parted mouth is a few dark pixels, a hole in the face (round 3's blind pass, Geary
+            // Street at 5-8 m). A shout still shows.
+            if !facial_in.shouting {
+                let t = ((req.dist_to_cam - LIPS_NEAR_M) / (LIPS_FAR_M - LIPS_NEAR_M)).clamp(0.0, 1.0);
+                facial_in.speaking *= 1.0 - t * t * (3.0 - 2.0 * t);
+            }
             let facial = slot_state.facial.step(&facial_in);
 
             // Apply binocular eye bone rotations + subtle jaw pitch in exact post-IK head-local axes.
