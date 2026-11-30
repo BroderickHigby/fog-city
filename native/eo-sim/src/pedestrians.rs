@@ -208,6 +208,9 @@ pub struct WalkCtx<'a> {
     /// Clear distance to the pedestrian ahead at the start of the tick.
     /// Empty for the independent ambient pool.
     pub following_gaps: &'a [WalkClearance],
+    /// (`--npc-life`; None by default) Per-walker social directives for chats,
+    /// heated confrontations, cold avoidance, and bystander look-at.
+    pub social: Option<&'a HashMap<u32, crate::social::SocialDirective>>,
 }
 
 /// `cadenceForSpeed(speed)` at the reference height, steps/s (gait-activity-contract.js).
@@ -412,7 +415,15 @@ impl Walker {
 impl Crowd {
     /// Sense neighbours before any walker moves. Use actual positions so
     /// strangers walking abreast and members of the same party can keep pace.
-    pub(crate) fn following_gap(&self, i: usize, net: &Network, grid: &crate::grid::Grid, player: Option<crate::vehicles::TrafficObstacle>) -> WalkClearance {
+    /// `extra_people`: (`--npc-life`) the residents on foot, kept clear of like the player; empty without it.
+    pub(crate) fn following_gap(
+        &self,
+        i: usize,
+        net: &Network,
+        grid: &crate::grid::Grid,
+        player: Option<crate::vehicles::TrafficObstacle>,
+        extra_people: &[crate::vehicles::TrafficObstacle],
+    ) -> WalkClearance {
         let w = &self.walkers[i];
         if w.leg.is_some() || !net.footways[w.footway as usize].alive {
             return WalkClearance::default();
@@ -458,11 +469,14 @@ impl Crowd {
                 clearance.gap = clearance.gap.min((ahead - WALKER_LEN_M).max(0.0));
             }
         });
-        if let Some(player) = player.filter(|p| p.level == 0) {
-            let (dx, dz) = (player.pos[0] - x, player.pos[1] - z);
+        let mut apply_person = |person: crate::vehicles::TrafficObstacle| {
+            if person.level != 0 {
+                return;
+            }
+            let (dx, dz) = (person.pos[0] - x, person.pos[1] - z);
             let ahead = (dx*tx + dz*tz) * f64::from(w.dir);
             let lateral = dz*tx - dx*tz;
-            let radius = 0.5 * (WALKER_WIDTH_M + player.width);
+            let radius = 0.5 * (WALKER_WIDTH_M + person.width);
             if ahead >= -WALKER_LEN_M && ahead < reach && lateral.abs() < radius + 0.3 {
                 let other_lane = w.lateral + w.passing_offset + lateral;
                 let side = if lateral.abs() > 0.05 { -lateral.signum() } else { f64::from(w.dir) };
@@ -470,9 +484,15 @@ impl Crowd {
                 if target.abs() > WALKER_LATERAL_LIMIT_M { target = other_lane - side * (radius + 0.12); }
                 clearance.passing_offset = target.clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M) - w.lateral;
                 if ahead >= 0.0 && lateral.abs() < radius {
-                    clearance.gap = clearance.gap.min((ahead - (WALKER_LEN_M + player.length)*0.5).max(0.0));
+                    clearance.gap = clearance.gap.min((ahead - (WALKER_LEN_M + person.length)*0.5).max(0.0));
                 }
             }
+        };
+        if let Some(player) = player {
+            apply_person(player);
+        }
+        for &person in extra_people {
+            apply_person(person);
         }
         clearance
     }
@@ -575,7 +595,14 @@ impl Crowd {
             if !ctx.net.footways[w.footway as usize].alive {
                 continue;
             }
-            let clearance = ctx.following_gaps.get(i).copied().unwrap_or_default();
+            let mut clearance = ctx.following_gaps.get(i).copied().unwrap_or_default();
+            let social_dir = ctx.social.and_then(|m| m.get(&w.key).copied());
+            if let Some(dir) = social_dir {
+                if dir.avoidance_shift_m.abs() > 1e-4 {
+                    clearance.passing_offset = (clearance.passing_offset + dir.avoidance_shift_m)
+                        .clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
+                }
+            }
             let sidestep = GROUP_STEP_ASIDE_MPS * step_dt;
             let offset = w.passing_offset;
             let shift = (clearance.passing_offset - offset).clamp(-sidestep, sidestep);
@@ -586,7 +613,25 @@ impl Crowd {
                 let clear = vehicle_hit_fraction(ctx, start, end, PERSON_CAPSULE_R_M, true);
                 w.passing_offset = offset + shift * clear.clamp(0.0, 1.0);
             }
-            step_walker(ctx, w, step_dt, clearance.gap, &mut stats);
+            if let Some(dir) = social_dir.filter(|d| d.hold_position && w.leg.is_none() && w.kerb.is_none()) {
+                // (`--npc-life`) held in a chat or a confrontation: stand, turned to the other.
+                w.ground_speed = 0.0;
+                w.activity = match dir.state {
+                    crate::output::SocialState::ChatTalk
+                    | crate::output::SocialState::ChatListen
+                    | crate::output::SocialState::ArgueTalk
+                    | crate::output::SocialState::ArgueListen
+                    | crate::output::SocialState::Laugh => Activity::Talk,
+                    _ => Activity::Stand,
+                };
+                if dir.desired_yaw.is_finite() {
+                    let step = PEDESTRIAN_TURN_RATE * step_dt.max(0.0);
+                    let diff = normalize_angle(dir.desired_yaw - w.yaw);
+                    w.yaw = normalize_angle(w.yaw + js_clamp(diff, -step, step));
+                }
+            } else {
+                step_walker(ctx, w, step_dt, clearance.gap, &mut stats);
+            }
             let (x, z) = position(ctx.net, w);
             self.x[i] = x;
             self.z[i] = z;
@@ -1177,6 +1222,7 @@ mod corner_tests {
         WalkCtx {
             net, fleet, obstacle_grid: None, vehicle, time: 0.0, hour: 12.0,
             traffic_observations: &[], groups: false, windows: false, stagger: false, following_gaps: &[],
+            social: None,
         }
     }
 

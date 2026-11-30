@@ -32,6 +32,7 @@ pub mod geom;
 pub mod grid;
 pub mod import_js;
 pub mod incidents;
+pub mod life; // (`--npc-life`) persistent residents: daily routines, owned cars, social encounters
 pub mod native;
 pub mod network;
 pub mod output;
@@ -39,17 +40,24 @@ pub mod parking;
 pub mod pedestrians;
 pub mod region;
 pub mod rng;
+pub mod routing; // (`--npc-life`) footway and lane A* for residents' trips
 pub mod signals;
+pub mod social; // (`--npc-life`) relationships, awareness, chats and conflicts
+pub mod stalls; // (`--npc-life`) the kerb and lot stall registry residents park in (not `parking`, the manoeuvres)
 pub mod standards;
 pub mod stats;
 pub mod vehicle_catalogue;
 pub mod vehicles;
+pub mod venues; // (`--npc-life`) venue interiors, slots and queues residents visit
 pub mod world;
 
+pub use life::{Citizen, CitizenId, LifeSim, LifeStats};
 pub use network::{Network, NetworkBuild, TileKey};
-pub use output::{AgentBuffer, AgentInstance};
+pub use output::{AgentBuffer, AgentInstance, NpcRichState, VehicleRichState};
 pub use region::{Focus, People, Region, RegionConfig};
+pub use stalls::{ParkingDims, StallId, StallInput, StallKind, StallRegistry};
 pub use standards::{SignalTiming, Standards, StreetDims};
+pub use venues::{Venue, VenueId, VenueKind, VenueLayout, VenueRegistry};
 pub use world::{AsyncSim, World};
 
 /// A network loaded with the shipped JS window (the oracle), ready to step.

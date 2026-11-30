@@ -130,6 +130,297 @@ const _: () = assert!(std::mem::size_of::<CorridorInstance>() == 36);
 pub const INCIDENT_FX_SMOKE: u8 = 1 << 0;
 pub const INCIDENT_FX_DEBRIS: u8 = 1 << 1;
 
+/// Handheld prop carried by an NPC (`--npc-life`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum HeldPropKind {
+    #[default]
+    None = 0,
+    GroceryBag = 1,
+    ShoppingBasket = 2,
+    ShoppingCart = 3,
+    CoffeeCup = 4,
+    Briefcase = 5,
+    Phone = 6,
+    Umbrella = 7,
+}
+
+/// High-level social interaction state driving gestures, poses, and audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum SocialState {
+    #[default]
+    None = 0,
+    Greeting = 1,
+    ChatTalk = 2,
+    ChatListen = 3,
+    Laugh = 4,
+    Glare = 5,
+    ColdAvoid = 6,
+    ArgueTalk = 7,
+    ArgueListen = 8,
+    StormOff = 9,
+    BystanderLook = 10,
+    PanicFlee = 11,
+    ConfrontThief = 12,
+}
+
+/// Visual body archetype for rich NPC & companion rendering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum NpcBodyKind {
+    #[default]
+    Adult = 0,
+    Child = 1,
+    CompanionDog = 2,
+}
+
+/// Preferred vehicle body class driven by citizen wealth and occupation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum VehicleBodyHint {
+    #[default]
+    Auto = 0,
+    CompactHatch = 1,
+    Sedan = 2,
+    SedanLuxe = 3,
+    ExoticCoupe = 4,
+    Coupe = 5,
+    Wagon = 6,
+    CompactSuv = 7,
+    Minivan = 8,
+    Pickup = 9,
+    FullSizeSuv = 10,
+    DeliveryVan = 11,
+}
+
+impl VehicleBodyHint {
+    pub const fn body_name(self) -> Option<&'static str> {
+        match self {
+            VehicleBodyHint::Auto => None,
+            VehicleBodyHint::CompactHatch => Some("compactHatch"),
+            VehicleBodyHint::Sedan => Some("sedan"),
+            VehicleBodyHint::SedanLuxe => Some("sedanLuxe"),
+            VehicleBodyHint::ExoticCoupe => Some("exoticCoupe"),
+            VehicleBodyHint::Coupe => Some("coupe"),
+            VehicleBodyHint::Wagon => Some("wagon"),
+            VehicleBodyHint::CompactSuv => Some("compactSuv"),
+            VehicleBodyHint::Minivan => Some("minivan"),
+            VehicleBodyHint::Pickup => Some("pickup"),
+            VehicleBodyHint::FullSizeSuv => Some("fullSizeSuv"),
+            VehicleBodyHint::DeliveryVan => Some("deliveryVan"),
+        }
+    }
+}
+
+/// Car entry/exit/driving transfer phase synchronized with vehicle doors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum CarAccessPhase {
+    #[default]
+    None = 0,
+    ApproachCar = 1,
+    UnlockCar = 2,
+    EnterCar = 3,
+    Driving = 4,
+    ParkCar = 5,
+    ExitCar = 6,
+    LockCar = 7,
+    PullOutCar = 8,
+}
+
+/// Fine-grained routine/venue activity hint for motion-family selection & upper-body layering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum NpcActivityHint {
+    #[default]
+    Walk = 0,
+    Idle = 1,
+    ShopPushCart = 2,
+    ShopBrowseShelf = 3,
+    ShopQueueWait = 4,
+    ShopCheckout = 5,
+    CashierScan = 6,
+    SitCafe = 7,
+    SitOffice = 8,
+    DrinkCoffee = 9,
+    OpenDoor = 10,
+    WalkAngry = 11,
+    WalkRushed = 12,
+    CarryBagWalk = 13,
+    UmbrellaWalk = 14,
+    SeatedDriver = 15,
+    WalkDog = 16,
+    RunPanic = 17,
+    Study = 18,
+}
+
+/// Facial expression & speech viseme intent consumed by `eo-agents::FacialController`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ExpressionIntent {
+    /// Smile intensity [0, 1].
+    pub smile: f32,
+    /// Anger / brow-furrow / scowl intensity [0, 1].
+    pub anger: f32,
+    /// Disgust / sneer intensity [0, 1].
+    pub sneer: f32,
+    /// Surprise / alarm intensity [0, 1].
+    pub surprise: f32,
+    /// Sadness / fatigue intensity [0, 1].
+    pub sadness: f32,
+    /// Speaking loudness / jaw-open drive [0, 1] (>0 activates syllable viseme oscillator).
+    pub speaking: f32,
+    /// Physiological facial flush [0, 1] (anger, exertion) for skin shader hemoglobin tint.
+    pub flush: f32,
+    /// Suppress natural blinking (e.g. intense angry glare).
+    pub stare_lock: bool,
+}
+
+/// Bitflags for spatial audio events emitted in `NpcRichState` and `VehicleRichState`.
+pub const AUDIO_EVENT_NONE: u32 = 0;
+pub const AUDIO_EVENT_GREET: u32 = 1 << 0;
+pub const AUDIO_EVENT_CHAT_MURMUR: u32 = 1 << 1;
+pub const AUDIO_EVENT_LAUGH: u32 = 1 << 2;
+pub const AUDIO_EVENT_SCOFF: u32 = 1 << 3;
+pub const AUDIO_EVENT_ARGUE_SHOUT: u32 = 1 << 4;
+pub const AUDIO_EVENT_CAR_LOCK_CHIRP: u32 = 1 << 5;
+pub const AUDIO_EVENT_CAR_DOOR_OPEN: u32 = 1 << 6;
+pub const AUDIO_EVENT_CAR_DOOR_CLOSE: u32 = 1 << 7;
+pub const AUDIO_EVENT_CHECKOUT_BEEP: u32 = 1 << 8;
+pub const AUDIO_EVENT_CART_ROLL: u32 = 1 << 9;
+pub const AUDIO_EVENT_SLIDING_DOOR: u32 = 1 << 10;
+pub const AUDIO_EVENT_HORN_ANGRY: u32 = 1 << 11;
+
+/// Sentinel for "no override" on `avatar_override`.
+pub const AVATAR_DEFAULT: u16 = u16::MAX;
+/// Sentinel for "none" on entity/citizen/vehicle IDs.
+pub const ID_NONE: u32 = u32::MAX;
+/// Sentinel for "none" on parking stall IDs.
+pub const STALL_NONE: u64 = u64::MAX;
+
+/// Rich per-NPC state side-channel for live pose, facial animation, props, and audio.
+/// Emitted only when rich NPC life/social features are enabled (empty on default `medium`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcRichState {
+    /// Matches `AgentInstance::id` in `AgentBuffer::walkers` (`ID_NONE` if seated inside a car).
+    pub walker_id: u32,
+    /// Persistent citywide citizen ID (stable across walk/drive/venue transitions).
+    pub citizen_id: u32,
+    /// Optional avatar/hero-cast override index (`AVATAR_DEFAULT` = hash from `citizen_id`).
+    pub avatar_override: u16,
+    /// True when eligible for a near-field hero close-up (read by the hero renderer; ignored by `--npc-life` alone).
+    pub hero_candidate: bool,
+    /// Continuous emotional state: valence in [-1, 1], arousal/anger/stress in [0, 1].
+    pub valence: f32,
+    pub arousal: f32,
+    pub anger: f32,
+    pub stress: f32,
+    /// Facial expression & viseme intent.
+    pub expression: ExpressionIntent,
+    /// Look-at world point relative to `AgentBuffer::origin` (`[f32::NAN; 3]` = look forward).
+    /// `look_at[1]` is vertical offset above ground (e.g. eye height ~1.62 m) or interior world Y.
+    pub look_at: [f32; 3],
+    /// Head/eye look-at blend weight [0, 1].
+    pub look_at_weight: f32,
+    /// Socketed handheld prop.
+    pub held_prop: HeldPropKind,
+    /// Fine-grained activity hint for motion/pose selection.
+    pub activity_hint: NpcActivityHint,
+    /// Social encounter state.
+    pub social_state: SocialState,
+    /// Partner/rival citizen ID if in an encounter (`ID_NONE` if none).
+    pub social_partner: u32,
+    /// Car entry/exit/driving phase.
+    pub car_access: CarAccessPhase,
+    /// Progress [0, 1] inside the current car-access phase.
+    pub car_access_progress: f32,
+    /// Associated vehicle `AgentInstance::id` (`ID_NONE` if none).
+    pub vehicle_id: u32,
+    /// Spatial audio cue bitflags (`AUDIO_EVENT_*`).
+    pub audio_events: u32,
+    /// World Y override when inside a walkable interior (`f32::NAN` = ground normally).
+    pub interior_y: f32,
+    /// Visual body archetype (adult, child, companion dog).
+    pub body_kind: NpcBodyKind,
+}
+
+impl Default for NpcRichState {
+    fn default() -> Self {
+        Self {
+            walker_id: ID_NONE,
+            citizen_id: ID_NONE,
+            avatar_override: AVATAR_DEFAULT,
+            hero_candidate: false,
+            valence: 0.0,
+            arousal: 0.0,
+            anger: 0.0,
+            stress: 0.0,
+            expression: ExpressionIntent::default(),
+            look_at: [f32::NAN; 3],
+            look_at_weight: 0.0,
+            held_prop: HeldPropKind::None,
+            activity_hint: NpcActivityHint::Walk,
+            social_state: SocialState::None,
+            social_partner: ID_NONE,
+            car_access: CarAccessPhase::None,
+            car_access_progress: 0.0,
+            vehicle_id: ID_NONE,
+            audio_events: AUDIO_EVENT_NONE,
+            interior_y: f32::NAN,
+            body_kind: NpcBodyKind::Adult,
+        }
+    }
+}
+
+/// Rich per-vehicle state side-channel for doors, seated driver, unlock flashes, and audio.
+/// Emitted only when rich NPC vehicle features are enabled (empty on default `medium`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VehicleRichState {
+    /// Matches `AgentInstance::id` in `AgentBuffer::vehicles`.
+    pub vehicle_id: u32,
+    /// Persistent owner citizen ID (`ID_NONE` for ambient traffic).
+    pub owner_citizen_id: u32,
+    /// Seated driver citizen ID (`ID_NONE` when parked/unoccupied).
+    pub seated_driver_citizen_id: u32,
+    /// Optional avatar override for seated driver (`AVATAR_DEFAULT` = hash from citizen ID).
+    pub driver_avatar_override: u16,
+    /// Driver door open fraction [0, 1].
+    pub driver_door_open: f32,
+    /// Front passenger door open fraction [0, 1].
+    pub passenger_door_open: f32,
+    /// True while keyfob unlock/lock amber hazard double-flash is active.
+    pub lock_flash: bool,
+    /// True when parked in a curb/lot stall (headlamps/DRL off).
+    pub parked: bool,
+    /// Claimed parking stall ID (`STALL_NONE` if moving/none).
+    pub stall_id: u64,
+    /// Driver anger [0, 1].
+    pub driver_anger: f32,
+    /// Spatial audio cue bitflags (`AUDIO_EVENT_*`).
+    pub audio_events: u32,
+    /// Preferred vehicle body class reflecting owner wealth & occupation.
+    pub body_hint: VehicleBodyHint,
+}
+
+impl Default for VehicleRichState {
+    fn default() -> Self {
+        Self {
+            vehicle_id: ID_NONE,
+            owner_citizen_id: ID_NONE,
+            seated_driver_citizen_id: ID_NONE,
+            driver_avatar_override: AVATAR_DEFAULT,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: false,
+            stall_id: STALL_NONE,
+            driver_anger: 0.0,
+            audio_events: AUDIO_EVENT_NONE,
+            body_hint: VehicleBodyHint::Auto,
+        }
+    }
+}
+
 /// One region's agents after a step.
 #[derive(Clone, Debug, Default)]
 pub struct AgentBuffer {
@@ -141,6 +432,10 @@ pub struct AgentBuffer {
     /// Empty whenever no living-city incidents are active (zero overhead on baseline).
     pub vehicle_incident_fx: Vec<u8>,
     pub walkers: Vec<AgentInstance>,
+    /// (`--npc-life`) Rich per-NPC side-channel; empty when off.
+    pub npc_rich: Vec<NpcRichState>,
+    /// (`--npc-life`) Rich per-vehicle side-channel; empty when off.
+    pub vehicle_rich: Vec<VehicleRichState>,
 }
 
 impl AgentBuffer {

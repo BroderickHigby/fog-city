@@ -35,14 +35,21 @@
 //! step) - the JS `farBridge` cadence, which the JS keeps off only because of
 //! the life layer's street-wide encounter caps, which this crowd does not have.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use crate::consts::*;
 use crate::geom::{self, js_clamp};
 use crate::grid::Grid;
+use crate::life::{CitizenId, LifeSim, PedObstacle};
 use crate::network::{FootwayId, LaneId, Network, TileKey};
 use crate::output::*;
-use crate::pedestrians::{Crowd, WalkCtx, Walker};
+use crate::pedestrians::{Crowd, LegKind, WalkCtx, Walker};
 use crate::rng::Mulberry32;
-use crate::vehicles::{Band, Fleet, StepCtx};
+use crate::social::{Personality, SocialActorInput, SocialDirective};
+use crate::stalls::{StallId, StallRegistry};
+use crate::vehicles::{Band, Fleet, StepCtx, TrafficObstacle};
+use crate::venues::{BAY_MARKET_BUILDING_ID, VenueRegistry};
 
 #[derive(Clone, Copy, Debug)]
 pub enum People {
@@ -90,6 +97,25 @@ pub struct RegionConfig {
     /// Opt-in living-city traffic incidents & emergency response (`--traffic-incidents`,
     /// `--traffic-emergencies`, `--no-injury-fx`; all OFF by default).
     pub incidents: crate::incidents::IncidentConfig,
+    /// (`--npc-life`; false by default) Persistent citywide daily schedules & A* trips.
+    pub npc_routines: bool,
+    /// (`--npc-life`; false by default) Resident-owned vehicles, curb parking & door access.
+    pub npc_vehicles: bool,
+    /// (`--npc-life`; false by default) Relationship graph, awareness cones, chats & conflicts.
+    pub npc_social: bool,
+    /// (false by default; the walkable supermarket feature sets it) Walkable venue interiors
+    /// residents shop in (`venues::bay_market_layout`). `--npc-life` alone leaves it off.
+    pub supermarket: bool,
+    /// Current precipitation intensity `[0, 1]` for umbrella deployment & indoor routine bias.
+    pub rain_intensity: f32,
+}
+
+impl RegionConfig {
+    /// Whether any rich NPC life/vehicle/social/supermarket subsystem is active.
+    #[inline]
+    pub const fn rich_life_enabled(&self) -> bool {
+        self.npc_routines || self.npc_vehicles || self.npc_social || self.supermarket
+    }
 }
 
 /// (`--car-density`) The fleet put down and kept round the focus at each
@@ -157,6 +183,11 @@ impl RegionConfig {
             windows: false,
             stagger: false,
             incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
+            npc_routines: false,
+            npc_vehicles: false,
+            npc_social: false,
+            supermarket: false,
+            rain_intensity: 0.0,
         }
     }
 
@@ -179,6 +210,11 @@ impl RegionConfig {
             windows: false,
             stagger: false,
             incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
+            npc_routines: false,
+            npc_vehicles: false,
+            npc_social: false,
+            supermarket: false,
+            rain_intensity: 0.0,
         }
     }
 }
@@ -309,6 +345,11 @@ pub struct Region {
     pub claim: Option<Claim>,
     shared_last: Vec<[f64; 2]>,
     view_scratch: Vec<Focus>,
+    /// (`--npc-life`) The citywide resident life, routing, parking, venue and social engine
+    /// (`None` while every rich NPC switch is off: no cost).
+    pub life: Option<LifeSim>,
+    ambient_social: HashMap<u32, SocialDirective>,
+    ambient_social_seeded: HashSet<u32>,
 }
 
 impl Region {
@@ -352,6 +393,9 @@ impl Region {
             claim: None,
             shared_last: vec![],
             view_scratch: vec![],
+            life: None,
+            ambient_social: HashMap::new(),
+            ambient_social_seeded: HashSet::new(),
         };
         r.fleet.next_id = base; // net
         r.crowd.next_key = base;
@@ -360,6 +404,71 @@ impl Region {
             r.spawn_pool(net, n);
         }
         r
+    }
+
+    /// (`--npc-life`) Attach a citywide `PlaceIndex`, `StallRegistry`, and `VenueRegistry` and
+    /// populate deterministic residents around the current focus.
+    pub fn enable_life(
+        &mut self,
+        net: &Network,
+        places: Arc<eo_data::places::PlaceIndex>,
+        stalls: StallRegistry,
+        venues: VenueRegistry,
+        resident_count: usize,
+    ) {
+        let mut life = LifeSim::new(self.cfg.seed_int, places, stalls, venues);
+        life.enable_routines = self.cfg.npc_routines;
+        life.enable_vehicles = self.cfg.npc_vehicles;
+        life.enable_social = self.cfg.npc_social;
+        life.enable_supermarket = self.cfg.supermarket;
+        life.enable_district_streaming = self.cfg.npc_routines;
+        life.rain_intensity = self.cfg.rain_intensity;
+        if resident_count > 0 {
+            life.populate_near(net, [self.focus.x, self.focus.z], 400.0, resident_count, self.cfg.hour);
+        }
+        self.life = Some(life);
+    }
+
+    /// Install a caller-constructed `LifeSim` directly (for custom scenes or tests).
+    pub fn install_life(&mut self, life: LifeSim) {
+        self.life = Some(life);
+    }
+
+    /// Update precipitation intensity (`0..=1`) for umbrellas and weather-aware routines.
+    pub fn set_rain_intensity(&mut self, rain: f32) {
+        self.cfg.rain_intensity = rain.clamp(0.0, 1.0);
+        if let Some(life) = &mut self.life {
+            life.rain_intensity = self.cfg.rain_intensity;
+        }
+    }
+
+    /// Update player world position `[x, y, z]` for venue sliding doors and NPC look-at.
+    pub fn set_player_pos(&mut self, pos: Option<[f64; 3]>) {
+        if let Some(life) = &mut self.life {
+            life.player_pos = pos;
+        }
+    }
+
+    /// Currently claimed (reserved/occupied) parking stall IDs so static `eo-props` parked cars skip them.
+    pub fn claimed_parking_stalls(&self) -> Option<&HashSet<StallId>> {
+        self.life.as_ref().map(|l| l.stalls.claimed_stall_ids())
+    }
+
+    /// Current sliding-door open fraction `[0, 1]` of the walkable supermarket venue (0 without one).
+    pub fn supermarket_door_open(&self) -> f32 {
+        self.life.as_ref().map_or(0.0, |l| l.venue_door_open(BAY_MARKET_BUILDING_ID))
+    }
+
+    /// Pin a citizen so they remain materialized continuously without recycling.
+    pub fn pin_citizen(&mut self, citizen_id: CitizenId) {
+        if let Some(life) = &mut self.life {
+            life.pin_citizen(citizen_id);
+        }
+    }
+
+    /// World position `[x, y, z]` of a persistent citizen, if present.
+    pub fn citizen_pos(&self, citizen_id: CitizenId) -> Option<[f64; 3]> {
+        self.life.as_ref().and_then(|l| l.citizen_pos(citizen_id))
     }
 
     fn spawn_fleet(&mut self, net: &Network) {
@@ -1256,10 +1365,16 @@ impl Region {
         self.update_lod();
         let parity = self.step_index;
         // SENSE: people index and occupied crossings, then every car's gaps.
+        // (`--npc-life`) the residents on foot are kept clear of like the player; none without it.
+        let resident_people = self.life.as_ref().map_or_else(Vec::new, LifeSim::on_foot_obstacles);
         self.walker_grid.build(&self.crowd.x, &self.crowd.z, PERSON_CELL_M, |_| true);
         self.following_gaps.clear();
-        if self.cfg.crowd.is_some() {
-            self.following_gaps.extend((0..self.crowd.walkers.len()).map(|i| self.crowd.following_gap(i, net, &self.walker_grid, self.on_foot_player)));
+        if self.cfg.crowd.is_some() || !resident_people.is_empty() {
+            self.following_gaps.extend(
+                (0..self.crowd.walkers.len()).map(|i| {
+                    self.crowd.following_gap(i, net, &self.walker_grid, self.on_foot_player, &resident_people)
+                }),
+            );
         }
         self.crowd.bands(&mut self.bands);
         self.fleet.set_pass_bounds(self.claim.map(|claim| [claim.min, claim.max]));
@@ -1271,7 +1386,33 @@ impl Region {
             self.fleet.sense_traffic_observation(net, observation);
         }
         if let Some(person) = self.on_foot_player { self.fleet.sense_person(net, person); }
-        // ACT: cars in id order, then walkers.
+        // (`--npc-life`) ambient cars brake for residents crossing on foot, and treat
+        // residents' moving cars as obstacles.
+        for &person in &resident_people {
+            self.fleet.sense_person(net, person);
+        }
+        if let Some(life) = &self.life {
+            for c in &life.citizens {
+                if !c.materialized {
+                    continue;
+                }
+                if let Some(car) = &c.owned_car {
+                    if !car.parked {
+                        self.fleet.sense_obstacle(
+                            net,
+                            TrafficObstacle {
+                                pos: car.pos,
+                                yaw: car.heading,
+                                length: car.len,
+                                width: car.wid,
+                                level: 0,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        // ACT: cars in id order, then (`--npc-life`) the residents, then walkers.
         let landing_clear = |body| self.crowd.traffic_landing_clear(body, self.on_foot_player);
         if let Some(vs) = &self.viewers {
             // a shared region: seen by any viewer, homing on the first.
@@ -1298,6 +1439,80 @@ impl Region {
             self.incident_director.step(net, &mut self.fleet, time, dt);
             self.emergency_director.step(net, &mut self.fleet, &mut self.incident_director, dt, self.cfg.seed_int);
         }
+        // (`--npc-life`) resident life, parking, venues & social perception; skipped while off.
+        if !self.ambient_social.is_empty() {
+            self.ambient_social.clear();
+        }
+        if self.cfg.rich_life_enabled() && self.life.is_none() {
+            let mut life = LifeSim::standalone_for_network(
+                self.cfg.seed_int,
+                net,
+                self.cfg.npc_routines,
+                self.cfg.npc_vehicles,
+                self.cfg.npc_social,
+                self.cfg.supermarket,
+            );
+            life.rain_intensity = self.cfg.rain_intensity;
+            self.life = Some(life);
+        }
+        if let Some(life) = &mut self.life {
+            life.enable_routines = self.cfg.npc_routines || !life.citizens.is_empty();
+            life.enable_vehicles = self.cfg.npc_vehicles || life.enable_vehicles;
+            life.enable_social = self.cfg.npc_social || life.enable_social;
+            life.enable_supermarket = self.cfg.supermarket || !life.venues.is_empty();
+            life.rain_intensity = self.cfg.rain_intensity;
+
+            let mut ambient_inputs = Vec::new();
+            let mut extra_peds = Vec::with_capacity(self.crowd.walkers.len());
+            if !self.crowd.walkers.is_empty() {
+                let mut new_keys = Vec::new();
+                for (wi, w) in self.crowd.walkers.iter().enumerate() {
+                    let yaw = if w.yaw.is_finite() { w.yaw } else { 0.0 };
+                    let (s, c) = yaw.sin_cos();
+                    extra_peds.push(PedObstacle {
+                        id: w.key,
+                        pos: [self.crowd.x[wi], self.crowd.z[wi]],
+                        vel: [s * w.ground_speed, c * w.ground_speed],
+                        radius: 0.36,
+                        is_player: false,
+                    });
+                    if life.enable_social {
+                        if self.ambient_social_seeded.insert(w.key) {
+                            new_keys.push((w.key, w.footway, w.footway));
+                        }
+                        ambient_inputs.push(SocialActorInput {
+                            citizen_id: w.key,
+                            pos: [self.crowd.x[wi], self.crowd.z[wi]],
+                            y: 0.0,
+                            yaw,
+                            busy_in_vehicle: w.leg.is_some_and(|l| l.kind == LegKind::Cross),
+                            personality: Personality::for_citizen(w.key, self.cfg.seed_int),
+                        });
+                    }
+                }
+                if life.enable_social && new_keys.len() >= 2 {
+                    life.social.graph.seed_roster(&new_keys, self.cfg.seed_int ^ 0x51a7_c0de);
+                }
+            }
+            let directives = life.step_with_world(
+                net,
+                &self.fleet,
+                [self.focus.x, self.focus.z],
+                hour,
+                time,
+                dt,
+                &ambient_inputs,
+                &extra_peds,
+                self.traffic_obstacle,
+            );
+            if life.enable_social {
+                for w in &self.crowd.walkers {
+                    if let Some(&d) = directives.get(&w.key) {
+                        self.ambient_social.insert(w.key, d);
+                    }
+                }
+            }
+        }
         {
             let obstacle_reach = (!self.crowd.walkers.is_empty() && !self.fleet.cars.is_empty())
                 .then(|| self.fleet.index_walker_obstacles());
@@ -1313,6 +1528,7 @@ impl Region {
                 windows: self.cfg.windows,
                 stagger: self.cfg.stagger,
                 following_gaps: &self.following_gaps,
+                social: (!self.ambient_social.is_empty()).then_some(&self.ambient_social),
             };
             self.crowd.step(&wctx, dt, parity);
         }
@@ -1328,6 +1544,8 @@ impl Region {
         out.step = self.step_index;
         out.vehicles.clear();
         out.vehicle_incident_fx.clear();
+        out.npc_rich.clear();
+        out.vehicle_rich.clear();
         let emit_incident_fx = self.incident_director.cfg.injury_fx && !self.incident_director.active.is_empty();
         let hour = (self.cfg.hour + time / 3600.0).rem_euclid(24.0);
         let ambient_headlamps = !(6.5..18.5).contains(&hour);
@@ -1416,6 +1634,63 @@ impl Region {
                 flags,
                 id: w.key,
             });
+            // (`--npc-life`) an ambient walker's social state: its gaze, prop and activity.
+            if let Some(&dir) = self.ambient_social.get(&w.key).filter(|_| !self.ambient_social.is_empty()) {
+                let look_at = if dir.look_at_world[0].is_finite() {
+                    [
+                        (dir.look_at_world[0] - origin[0]) as f32,
+                        dir.look_at_world[1] as f32,
+                        (dir.look_at_world[2] - origin[1]) as f32,
+                    ]
+                } else {
+                    [f32::NAN; 3]
+                };
+                let rain = self.cfg.rain_intensity > 0.15;
+                let held_prop = if rain {
+                    HeldPropKind::Umbrella
+                } else if w.activity == Activity::Phone {
+                    HeldPropKind::Phone
+                } else {
+                    HeldPropKind::None
+                };
+                let activity_hint = if dir.state == SocialState::PanicFlee {
+                    NpcActivityHint::RunPanic
+                } else if matches!(dir.state, SocialState::StormOff | SocialState::ConfrontThief) {
+                    NpcActivityHint::WalkAngry
+                } else if rain {
+                    NpcActivityHint::UmbrellaWalk
+                } else if w.ground_speed > 0.05 {
+                    NpcActivityHint::Walk
+                } else {
+                    NpcActivityHint::Idle
+                };
+                out.npc_rich.push(NpcRichState {
+                    walker_id: w.key,
+                    citizen_id: w.key,
+                    avatar_override: AVATAR_DEFAULT,
+                    body_kind: NpcBodyKind::Adult,
+                    hero_candidate: false,
+                    valence: dir.emotion.valence,
+                    arousal: dir.emotion.arousal,
+                    anger: dir.emotion.anger,
+                    stress: dir.emotion.stress,
+                    expression: dir.expression,
+                    look_at,
+                    look_at_weight: dir.look_at_weight,
+                    held_prop,
+                    activity_hint,
+                    social_state: dir.state,
+                    social_partner: dir.partner_id,
+                    car_access: CarAccessPhase::None,
+                    car_access_progress: 0.0,
+                    vehicle_id: ID_NONE,
+                    audio_events: dir.audio_events,
+                    interior_y: f32::NAN,
+                });
+            }
+        }
+        if let Some(life) = &self.life {
+            life.write_output(out, origin);
         }
         let _ = net;
     }

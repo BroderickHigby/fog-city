@@ -317,6 +317,11 @@ impl Frame {
             dst.vehicles.extend_from_slice(&r.out.vehicles);
             dst.walkers.clear();
             dst.walkers.extend_from_slice(&r.out.walkers);
+            // (`--npc-life`) the residents' side channels; empty without it.
+            dst.npc_rich.clear();
+            dst.npc_rich.extend_from_slice(&r.out.npc_rich);
+            dst.vehicle_rich.clear();
+            dst.vehicle_rich.extend_from_slice(&r.out.vehicle_rich);
         }
         self.corridor.clear();
         self.corridor_steps = world.corridor_steps;
