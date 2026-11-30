@@ -292,14 +292,17 @@ pub fn bake_form_rgba(src: &Source, atlas: &Image, alpha_test: f32) -> (Impostor
                     cut = alpha_test + (EDGE_TEST - alpha_test) * e;
                 }
                 let [ua, ub, uc] = ids.map(|k| Vec2::from(m.uvs.get(k).copied().unwrap_or([0.0; 2])));
-                // the maps' level: a texel about half a raster pixel
+                // the maps' level: a leaf's its full one (a box-filtered level averages a card's leaves
+                // with its gaps under the alpha test, which the props' coverage-keeping levels do not:
+                // the raster's own pixels then hit leaf or gap as often as the card holds them, and
+                // their average is the coverage); the bark's, a texel about half a raster pixel
                 let img = match (&src.leaves, leaf) {
                     (Leaves::Cards(cm), true) => &cm.albedo,
                     _ => atlas,
                 };
                 let (tw, th) = img.size();
                 let uv_area = ((ub - ua).perp_dot(uc - ua)).abs() * (tw * th) as f32;
-                let lod = (0.5 * (uv_area / area.abs()).max(1e-6).log2() - 1.0).max(0.0) as usize;
+                let lod = if leaf { 0 } else { (0.5 * (uv_area / area.abs()).max(1e-6).log2() - 1.0).max(0.0) as usize };
                 let lo_px = a.min(b).min(cc).floor().max(Vec2::ZERO);
                 let hi_px = a.max(b).max(cc).ceil().min(Vec2::splat(RASTER as f32));
                 for y in lo_px.y as usize..hi_px.y as usize {
@@ -336,7 +339,7 @@ pub fn bake_form_rgba(src: &Source, atlas: &Image, alpha_test: f32) -> (Impostor
                             if let Leaves::Cards(cm) = &src.leaves {
                                 if !front {
                                     // the other face (props_leaf_pbr.wgsl: the baked face's ratio, either way round)
-                                    let under = cm.orm.at(uv, lod.saturating_sub(1))[0] as f32 / 255.0;
+                                    let under = cm.orm.at(uv, 0)[0] as f32 / 255.0;
                                     let rt = Vec3::from(cm.lower_ratio).max(Vec3::splat(1e-3));
                                     col *= rt + (rt.recip() - rt) * under;
                                 }
@@ -462,10 +465,16 @@ fn dilate(aux: &mut [[f32; 4]], w: &mut [f32], gx: usize, gy: usize) {
 /// The alpha test's threshold the coverage is kept at (tree_impostors.wgsl `TI_COVER_TEST`).
 pub const COVER_TEST: f32 = 0.5;
 
-/// Coverage-preserving levels (the alpha-tested foliage's rule): in each view of each level past the
+/// The share of a crown's footprint (a view's texels with any coverage) the coarsest level fills.
+const FAR_FILL: f32 = 0.85;
+
+/// Coverage-keeping levels (the alpha-tested foliage's rule): in each view of each level past the
 /// first, the alpha (and the premultiplied colour with it) scaled so that the share of its texels
-/// at or over `COVER_TEST` is the first level's in that view (box filtering thins it: a crown far
-/// away would dissolve into its gaps).
+/// at or over `COVER_TEST` is at least the first level's (box filtering thins it: a crown far away
+/// would dissolve into its gaps), rising level by level toward `FAR_FILL` of the level's footprint
+/// at the coarsest: as the props' cards fill a crown once a card is a pixel or two (their
+/// coverage-keeping maps pass a card's texel whole) and a real crown reads at a distance. The first
+/// level, the one the hand-over at 200 m reads, is the bake's own.
 fn keep_coverage(levels: &mut [Vec<[f32; 4]>]) {
     let g = GRID as usize;
     let side0 = SIDE as usize;
@@ -492,7 +501,15 @@ fn keep_coverage(levels: &mut [Vec<[f32; 4]>]) {
                     }
                     n as f32 / (f * f) as f32
                 };
-                let (mut lo, mut hi) = (1.0f32, 8.0f32);
+                let mut any = 0usize;
+                for y in 0..f {
+                    for x in 0..f {
+                        any += (levels[l][at(x, y)][3] > 0.02) as usize;
+                    }
+                }
+                let reach = (l as f32 / (levels.len() - 1).max(1) as f32).min(1.0);
+                let target = target + (FAR_FILL * any as f32 / (f * f) as f32 - target).max(0.0) * reach;
+                let (mut lo, mut hi) = (1.0f32, 64.0f32);
                 if share(1.0, &levels[l]) >= target {
                     continue;
                 }
@@ -622,29 +639,57 @@ pub fn layout_dims(ez: &eo_props::eztree::EzLibrary, arbor: Option<&eo_props::ar
     let layout = Layout { street: streets.len() as u32, arbor: arbor.map_or(0, |a| a.forms.len() as u32) };
     let mut dims: Vec<[f32; 2]> = streets.iter().map(|s| form_dims(&s.mesh)).collect();
     if let Some(a) = arbor {
-        dims.extend(a.forms.iter().map(|f| form_dims(arbor_form(f))));
+        dims.extend(arbor_forms(a)?.iter().map(|m| form_dims(m)));
     }
     Ok((layout, dims))
 }
 
-/// The street species' near forms in order (the near tier's street tree models).
+/// The street species' forms in order (the near tier's street tree models): each one's far form,
+/// the props' level past their mid one (its fewer, larger cards keep the crown's cover at a
+/// distance: a crown a few dozen pixels across reads whole, as a far tree does), its species' own
+/// with `--species-lod`, else the export's silhouette (props_lib2.rs, the street trees' mesh 2).
 fn street_forms(ez: &eo_props::eztree::EzLibrary) -> Vec<Arc<eo_props::eztree::StreetTreeMesh>> {
     let mode = eo_props::eztree::StreetTreeMode::default();
     let n = eo_props::eztree::street_tree_species().map(|s| s.len()).unwrap_or(0).min(crate::props_lib2::MAX_TREE_SPECIES as usize);
-    // the form the props hand over from: each species' window form (`--species-lod`), else the
-    // export's silhouette (props_lib2.rs, the street trees' mesh 1)
     let species_lod = eo_props::eztree::species_lod_enabled();
     (0..n)
         .map_while(|si| {
             let sil = if species_lod { si } else { eo_props::eztree::street_tree_silhouette_for(si, mode).unwrap_or(0) };
-            ez.street_tree(sil, true, false, mode).ok().cloned()
+            ez.street_tree(sil, true, true, mode).ok().cloned()
         })
         .collect()
 }
 
-/// An arbor slot's form the props hand over from: its mid level.
-fn arbor_form(f: &[Arc<eo_props::arbor::ArborForm>; 3]) -> &EzMesh {
-    &f[eo_props::arbor::Level::Mid as usize].mesh
+/// Each arbor slot's own far level (the library keeps one a group of `FAR_SHARE`: the others are
+/// grown again here, a few milliseconds each), so a far tree keeps its variant.
+fn arbor_forms(a: &eo_props::arbor::ArborLibrary) -> Result<Vec<Arc<EzMesh>>> {
+    let far = eo_props::arbor::Level::Far as usize;
+    let jobs: Vec<usize> = (0..a.forms.len()).collect();
+    let built: Vec<Result<Arc<EzMesh>>> = std::thread::scope(|s| {
+        let threads = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(4).clamp(1, 8);
+        let chunk = jobs.len().div_ceil(threads).max(1);
+        let hs: Vec<_> = jobs
+            .chunks(chunk)
+            .map(|c| {
+                s.spawn(move || {
+                    c.iter()
+                        .map(|&k| {
+                            let f = &a.forms[k][far];
+                            let (t, v) = (a.forms[k][0].taxon, a.forms[k][0].variant);
+                            if f.variant == v {
+                                Ok(Arc::new(f.mesh.clone()))
+                            } else {
+                                let mut levels = eo_props::arbor::build_forms(t, v)?;
+                                Ok(Arc::new(levels.swap_remove(far).mesh))
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    built.into_iter().collect()
 }
 
 fn hash_mesh(h: &mut impl sha2::Digest, m: &EzMesh) {
@@ -683,6 +728,7 @@ pub fn load_or_bake(inp: &Inputs, cache_dir: Option<&Path>) -> Result<ImpostorSe
     use sha2::Digest;
     let t0 = std::time::Instant::now();
     let streets = street_forms(inp.ez);
+    let arbors = inp.arbor.map(arbor_forms).transpose()?.unwrap_or_default();
     let layout = Layout { street: streets.len() as u32, arbor: inp.arbor.map_or(0, |a| a.forms.len() as u32) };
     let cards = inp.arbor.map(|_| eo_props::arbor::Cards::get()).transpose()?;
     // the key: this file, the bake's constants, the forms, the maps' provenance
@@ -697,8 +743,9 @@ pub fn load_or_bake(inp: &Inputs, cache_dir: Option<&Path>) -> Result<ImpostorSe
     }
     if let Some(a) = inp.arbor {
         h.update(eo_props::arbor::CARDS_PROVENANCE.as_bytes());
-        for f in &a.forms {
-            hash_mesh(&mut h, arbor_form(f));
+        let _ = a;
+        for m in &arbors {
+            hash_mesh(&mut h, m);
         }
     }
     let key: String = h.finalize().iter().take(12).map(|b| format!("{b:02x}")).collect();
@@ -734,9 +781,9 @@ pub fn load_or_bake(inp: &Inputs, cache_dir: Option<&Path>) -> Result<ImpostorSe
         sources.push(Source { mesh: &s.mesh, leaves: Leaves::Atlas, transmission: 1.0, flags: 0 });
     }
     if let (Some(a), Some(cards)) = (inp.arbor, cards) {
-        for f in &a.forms {
+        for (f, m) in a.forms.iter().zip(&arbors) {
             let t = f[0].taxon;
-            sources.push(Source { mesh: arbor_form(f), leaves: Leaves::Cards(&card_maps[t as usize]), transmission: cards.of(t).transmission as f32, flags: FLAG_ARBOR });
+            sources.push(Source { mesh: m, leaves: Leaves::Cards(&card_maps[t as usize]), transmission: cards.of(t).transmission as f32, flags: FLAG_ARBOR });
         }
     }
     let threads = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(4).clamp(1, 8);
@@ -879,13 +926,19 @@ mod tests {
         let m = street_forms(&ez).into_iter().next().unwrap();
         let (info, al, ax) = bake_form_rgba(&Source { mesh: &m.mesh, leaves: Leaves::Atlas, transmission: 1.0, flags: 0 }, &atlas, 0.42);
         eprintln!("street 0: {info:?}");
+        for (l, lv) in al.iter().enumerate() {
+            let n = lv.len() / 4;
+            let over = lv.chunks_exact(4).filter(|p| p[3] >= 128).count();
+            let any = lv.chunks_exact(4).filter(|p| p[3] > 0).count();
+            eprintln!("  level {l}: {:.4} of texels at or over the test, {:.4} with any coverage", over as f64 / n as f64, any as f64 / n as f64);
+        }
         write("street0-albedo.png", SIDE, &al[0]);
         write("street0-aux.png", AUX_SIDE, &ax[0]);
         let arbor = eo_props::arbor::cook_all(cache.as_deref()).unwrap();
         let cards = eo_props::arbor::Cards::get().unwrap();
         let (a, o) = (card_atlas(&data.repo_root, cards, "albedo").unwrap(), card_atlas(&data.repo_root, cards, "orm").unwrap());
         for slot in [0usize, 16, 64] {
-            let f = &arbor.forms[slot][eo_props::arbor::Level::Mid as usize];
+            let f = &arbor.forms[slot][eo_props::arbor::Level::Far as usize];
             let t = f.taxon;
             let (ax0, ay0) = cards.tile_origin(t, cards.tile);
             let (nx, ny) = cards.tile_origin(t, cards.aux_tile);
