@@ -720,6 +720,7 @@ impl Flags {
                 "--beaver-house" => args.beaver_house = true,
                 "--no-beaver-house" => args.beaver_house = false,
                 "--supermarket" | "--no-supermarket" => args.supermarket = s == "--supermarket", // (`--supermarket`) the walkable Bay Market
+                "--audio-cues" | "--no-audio-cues" => args.audio_cues = s == "--audio-cues", // (`--audio-cues`) the procedural sound cues
                 "--landmark-access" => args.landmark_access = true,
                 "--dive-exposure" => args.look.dive_exposure = true,
                 "--no-dive-exposure" => args.look.dive_exposure = false,
@@ -897,6 +898,7 @@ fn default_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
         supermarket: false,
+        audio_cues: false, // `--audio-cues`
     }
 }
 
@@ -1834,7 +1836,7 @@ mod window {
             self.last_time_pref = (ui.settings.features.time_of_day, ui.settings.features.live_sf_time);
             self.last_weather_pref = ui.settings.features.weather.clone();
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
-            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device); // audio
+            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
             audio.set_volume(&ui.settings);
             self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio });
             Ok(())

@@ -285,6 +285,7 @@ fn base_args() -> Args {
         play_globals: None, // set below for `--play` and `--play-look`
         npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
         supermarket: false, // `--supermarket` (off, also in the play look)
+        audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
 }
 
@@ -674,6 +675,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--npc-life" | "--no-npc-life" => a.npc = crate::quality::NpcLifeOptions::life(s == "--npc-life"),
             // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
+            // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.
+            "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
                 g.crowd = Some(on);
@@ -1923,7 +1926,7 @@ mod window {
             self.player.character.push_pedestrians = self.npc_interact;
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
-            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device); // audio
+            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
             if self.settings_apply {
                 if let Some(path) = eo_ui::settings::default_path() {
                     let s = eo_ui::settings::Settings::load(&path);
@@ -2043,8 +2046,11 @@ mod window {
                     let feet = self.player.position(&self.cw);
                     let walkers = self.gfx.as_ref().map(|g| g.agents.nearby_npc_positions(doors.world_center(), 6.0)).unwrap_or_default();
                     if doors.advance(dt, Some(feet), &walkers, &mut self.cw)
-                        && let Some(g) = &self.gfx
+                        && let Some(g) = &mut self.gfx
                     {
+                        if doors.just_started_moving() {
+                            g.audio.market_doors(doors.world_center()); // (`--audio-cues`) their motor and rail; nothing without it
+                        }
                         doors.upload(&g.renderer, &g.ctx.queue);
                     }
                 }
@@ -3762,6 +3768,18 @@ mod play_defaults_tests {
             assert!(!play_look_switches().iter().any(|f| f.contains(s)), "--{s} is not part of the play look");
         }
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--supermarket", "--interior-pbr", "--rt-refine"])).is_ok(), "--connect accepts them");
+    }
+
+    #[test]
+    fn audio_cues_are_off_in_play_and_every_tier_until_asked_for() {
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"], &["--play", "--npc-life", "--supermarket"]] {
+            assert!(!parse_full(&raw(line)).unwrap().0.audio_cues, "{line:?}");
+        }
+        assert!(parse_full(&raw(&["--play", "--audio-cues", "--quality", "hyper"])).unwrap().0.audio_cues, "a tier does not undo it");
+        assert!(!parse_full(&raw(&["--play", "--audio-cues", "--no-audio-cues"])).unwrap().0.audio_cues, "the last word wins");
+        assert!(!play_look_switches().iter().any(|s| s.contains("audio-cues")), "--audio-cues is not part of the play look");
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--audio-cues"])).is_ok(), "--connect accepts it");
+        assert!(crate::parse_args_from(&raw(&["--audio-cues"])).is_ok_and(|a| a.audio_cues));
     }
 
     #[test]

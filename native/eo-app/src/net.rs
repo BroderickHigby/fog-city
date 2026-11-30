@@ -233,6 +233,7 @@ fn base_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
         supermarket: false, // `--supermarket` (accepted, no effect online)
+        audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
 }
 
@@ -280,6 +281,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
             "--supermarket" | "--no-supermarket" => {}
+            // (`--audio-cues`) accepted, no effect online: the client plays no sound, and the server has no residents.
+            "--audio-cues" | "--no-audio-cues" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
             "--net-shots" => {
                 o.mode = Mode2::Shots;

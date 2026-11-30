@@ -1272,8 +1272,7 @@ impl SlidingDoors {
         self.fraction as f32
     }
 
-    /// True on the frame a door slide begins (the door's sound cue; not wired yet).
-    #[allow(dead_code)]
+    /// True on the frame a door slide begins (`--audio-cues`: the doors' sound, audio.rs).
     pub fn just_started_moving(&self) -> bool {
         self.was_moving
     }
