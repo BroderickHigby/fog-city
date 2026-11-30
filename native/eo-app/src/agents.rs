@@ -1604,7 +1604,7 @@ impl AgentRuntime {
                 st.uploaded = match hero {
                     // no new hero frame: the list alone, as without the hero (a capture's people
                     // step on the pumps' timing).
-                    Some(_) if self.physical_walkers.is_empty() && self.hero_on_gpu => g.upload_keeping_heroes(&ctx.queue, list),
+                    Some(h) if self.physical_walkers.is_empty() && self.hero_on_gpu && !g.hero_selection_changed(h) => g.upload_keeping_heroes(&ctx.queue, list),
                     Some(h) if self.physical_walkers.is_empty() => {
                         self.hero_on_gpu = true;
                         g.upload_hero_output(&ctx.queue, list, h).0
