@@ -1517,7 +1517,20 @@ fn rm_shop_pane(f: SrFront, pos: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, distan
     let ro = vec3<f32>(clamp(f.x, 0.0, w), clamp(pos.y - f.floor, 0.0, r.size.y), max(f.z, 0.0));
     // (`--room-depth`) the lit surfaces at the street's exposure (`RD_SHOP_SURFACE`)
     sr_surface = select(1.0, RD_SHOP_SURFACE, SF_ROOM_DEPTH && (skyu.flags.x & SKY_ROOM_DEPTH) != 0u);
+    // sf:SHOP_PATRONS+
+    // (`--shop-patrons`) the people by the hour: the world clock for their sway and stroll,
+    // the shops' evening occupancy, the local hour (the cinematic look's clock, work.w;
+    // none without it: every trade open)
+    sr_anim_time = skyu.wet.w;
+    sr_shop_occ = look.rooms_env.z;
+    sr_shop_hour = select(-1.0, work.w / 3600.0, work.w > 0.0);
+    // sf:end
     let room = sr_room(ro, vec3<f32>(dir.x, dir.y, into), r, work.y, distance);
+    // sf:SHOP_PATRONS+
+    sr_anim_time = 0.0;
+    sr_shop_occ = -1.0;
+    sr_shop_hour = -1.0;
+    // sf:end
     sr_surface = 1.0;
     // (seen as the eye adapted to this window sees it: `sr_adapt`)
     let light = select(vec3<f32>(0.0), rm_shop_override.rgb, rm_shop_override.w > 0.0) * sr_adapt(f.lum);

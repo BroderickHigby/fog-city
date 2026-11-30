@@ -1991,6 +1991,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["photo_finish"] = crate::quality::photo_finish_json(args); // the camera, the air, the lens (`--photo-finish`)
     out["facade_clutter"] = crate::quality::facade_clutter_json(args); // fire escapes, awnings, signs (`--facade-clutter`)
     out["shop_light"] = crate::quality::shop_light_json(args, eo_render::shop_lights::census().as_ref()); // lit shop windows (`--shop-light`)
+    out["shop_patrons"] = serde_json::json!(eo_render::look::shader_features().shop_patrons); // the shop rooms' people by the hour (`--shop-patrons`, with `--shop-light`)
     out["look_profile"] = crate::quality::look_profile_json(args); // the look profile (`--look cinematic`)
     out["cine_camera"] = json!({ "on": args.look.sky.cine_camera && args.look.look.is_cinematic() }); // the camera model (`--cine-camera`)
     {

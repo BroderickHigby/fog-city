@@ -24,10 +24,12 @@ fn ctx() -> GpuContext {
     GpuContext::new(GpuContext::create_instance(&opts), None, opts).expect("a GPU adapter is required")
 }
 
+/// The harness over the shop rooms' WGSL with the features compiled in now
+/// (`look::sf_select`: `--shop-patrons`' blocks in or out, as the city shader takes them).
 fn harness() -> String {
     format!(
         "@group(0) @binding(0) var<storage, read> lx_shop_fronts: array<vec4<u32>>;\n{}\n{}",
-        shop_lights::rooms_wgsl(),
+        eo_render::look::sf_select(&shop_lights::rooms_wgsl()),
         r#"
 struct Hp { eye: vec4<f32>, win: vec4<f32>, room: vec4<f32>, info: vec4<u32> };
 @group(0) @binding(1) var<uniform> hp: Hp;
@@ -80,7 +82,10 @@ struct Rig {
 }
 
 fn rig(ctx: &GpuContext) -> Rig {
-    let src = harness();
+    rig_of(ctx, harness())
+}
+
+fn rig_of(ctx: &GpuContext, src: String) -> Rig {
     let module = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("shop rooms harness"), source: wgpu::ShaderSource::Wgsl(src.into()) });
     let pipe = |e: &str| ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: None, module: &module, entry_point: Some(e), compilation_options: Default::default(), cache: None });
     Rig { img: pipe("sr_image"), lookup: pipe("sr_lookup") }
@@ -311,6 +316,71 @@ fn every_trade_draws_a_lit_room_with_things_in_it() {
     assert!(a.iter().zip(&b).all(|(x, y)| x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits())), "deterministic");
     let _ = sheet;
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// (`--shop-patrons`) The people by the hour, compiled in. With the room's
+/// drive at rest (no hour, no occupancy, the clock at 0: the defaults
+/// rooms.wgsl `rm_shop_pane` restores) every trade's room is bit for bit the
+/// room without the switch. At 03:00 every trade is shut, so no one is in:
+/// the room is the same at 04:30. At each trade's busy hour with the evening
+/// full some rooms have people the shut ones lack, and the world clock moves
+/// them. Compiled out (the default), the harness holds none of its code.
+#[test]
+fn shop_patrons_follow_the_hours_and_leave_the_room_as_before_at_rest() {
+    let ctx = ctx();
+    let off_src = harness();
+    assert!(!off_src.contains("sr_open_factor") && !off_src.contains("// sf:"), "compiled out: none of its code, no marker");
+    let on = eo_render::look::ShaderFeatures { shop_patrons: true, ..eo_render::look::ShaderFeatures::ALL };
+    let on_src = eo_render::look::with_shader_features(on, harness);
+    assert!(on_src.contains("fn sr_open_factor(") && on_src.matches("fn sr_person_at(").count() == 1 && !on_src.contains("// sf:"));
+    // the room's drive as rm_shop_pane sets it, for one room
+    let at = |hour: f32, occ: f32, clock: f32| {
+        let call = "    let out = sr_room(o, d, r, hp.eye.w, length(o - hp.eye.xyz));";
+        assert_eq!(on_src.matches(call).count(), 1);
+        on_src.replacen(call, &format!("    sr_shop_hour = {hour:?};\n    sr_shop_occ = {occ:?};\n    sr_anim_time = {clock:?};\n{call}"), 1)
+    };
+    let off = rig_of(&ctx, off_src.clone());
+    let rest = rig_of(&ctx, on_src.clone());
+    let shut = rig_of(&ctx, at(3.0, 1.0, 0.0));
+    let shut2 = rig_of(&ctx, at(4.5, 1.0, 0.0));
+    let same = |a: &[[f32; 3]], b: &[[f32; 3]]| a.iter().zip(b).all(|(x, y)| x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits()));
+    let (mut emptied, mut busier, mut moved) = (vec![], vec![], vec![]);
+    for (name, s) in shops() {
+        let (eye, win) = ([s.size[0] * 0.5, 1.6, -4.5], [0.0, 0.3, s.size[0], 2.7]);
+        let (n0, d0) = draw(&ctx, &off, &s, eye, win);
+        let (n1, d1) = draw(&ctx, &rest, &s, eye, win);
+        assert!(same(&n0, &n1) && same(&d0, &d1), "{name}: at rest, the room as without the switch");
+        let (ns, ds) = draw(&ctx, &shut, &s, eye, win);
+        let (ns2, ds2) = draw(&ctx, &shut2, &s, eye, win);
+        assert!(same(&ns, &ns2) && same(&ds, &ds2), "{name}: shut at 03:00 and 04:30 alike, no one in");
+        if !same(&ns, &n0) {
+            emptied.push(name);
+        }
+        // its busy hour (a market's evening rush, a bar's late evening, a cafe's morning, a restaurant's dinner)
+        let busy = match s.kind {
+            ShopKind::Bar => 21.5,
+            ShopKind::Cafe => 10.0,
+            ShopKind::Restaurant => 19.5,
+            ShopKind::Market => 17.8,
+            _ => 12.5,
+        };
+        let open = rig_of(&ctx, at(busy, 1.0, 0.0));
+        let (no, _) = draw(&ctx, &open, &s, eye, win);
+        if !same(&no, &ns) {
+            busier.push(name);
+        }
+        let later = rig_of(&ctx, at(busy, 1.0, 600.0));
+        let (nl, _) = draw(&ctx, &later, &s, eye, win);
+        let (nl2, _) = draw(&ctx, &later, &s, eye, win);
+        assert!(same(&nl, &nl2), "{name}: deterministic");
+        if !same(&nl, &no) {
+            moved.push(name);
+        }
+    }
+    println!("shut at 03:00 (people gone): {emptied:?}\nbusy hour (people in): {busier:?}\nmoved by the clock: {moved:?}");
+    assert!(emptied.len() >= 3, "shut, the rooms that had people have none: {emptied:?}");
+    assert!(busier.len() >= 3, "open at the busy hour, people are in: {busier:?}");
+    assert!(!moved.is_empty() && moved.iter().all(|n| busier.contains(n)), "only a room with people in moves: {moved:?}");
 }
 
 /// The fronts table: the GPU's lookup (shop_rooms.wgsl `sr_front`) finds

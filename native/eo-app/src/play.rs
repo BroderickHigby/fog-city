@@ -602,6 +602,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-structure-weather" => a.look.structure_weather = false,
             "--car-signals" => a.look.car_signals = true,
             "--no-car-signals" => a.look.car_signals = false,
+            // the shop rooms' people by the hour: opt-in, not a play-look default until it passes its gate
+            "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             "--injury-fx" => {
                 a.look.injury_fx = true;
                 g.injury_fx = Some(true);

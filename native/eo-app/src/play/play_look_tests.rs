@@ -273,3 +273,26 @@ fn the_play_look_plants_the_ground_and_keeps_each_kill_switch() {
         assert!(play_look_switches().iter().any(|s| s == f), "{f}");
     }
 }
+
+/// (the merge gate's ports) `--shop-patrons` stays off in every default: a plain run,
+/// `--play`, `--play-look` and every `--quality` tier; the line turns it on, and the last of
+/// it and its `--no-` form wins, in `--play`, `--play-look` shots and `--connect` alike.
+#[test]
+fn the_shop_patrons_are_opt_in_everywhere() {
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.shop_patrons, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.shop_patrons, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.shop_patrons, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.shop_patrons, "--play --bench --play-look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--shop-patrons"]);
+    assert!(on.look.shop_patrons && on.look.sky.shop_light > 0, "--play-look --shop-patrons: on, with the play look's shop light");
+    let f = eo_render::look::ShaderFeatures::of(&on.look, false, false, false);
+    assert!(f.shop_patrons, "compiled in with its switch and the shop light");
+    assert!(!eo_render::look::ShaderFeatures::of(&main_parse(&["--play-look"]).look, false, false, false).shop_patrons, "compiled out in the play look");
+    assert!(!eo_render::look::ShaderFeatures::of(&main_parse(&["--shop-patrons"]).look, false, false, false).shop_patrons, "no shop rooms without the shop light: nothing compiled in");
+    assert!(play(&["--shop-patrons"]).0.look.shop_patrons);
+    assert!(!play(&["--shop-patrons", "--no-shop-patrons"]).0.look.shop_patrons, "the last wins");
+    assert!(main_parse(&["--no-shop-patrons", "--shop-patrons"]).look.shop_patrons, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--shop-patrons", "--no-shop-patrons"])).is_ok(), "--connect accepts both forms");
+}

@@ -405,6 +405,13 @@ pub struct LookOptions {
     /// Optional severe-incident smoke/steam/debris FX when `--car-signals` is on
     /// (`--no-injury-fx` disables them while keeping turn/brake/reverse/strobe signals active).
     pub injury_fx: bool,
+    /// (`--shop-patrons` / `--no-shop-patrons`; with `--shop-light`) the people behind a lit
+    /// shop's window by the hour: each trade's opening hours and the shops' evening
+    /// occupancy (`rooms_env.z`) decide who is in, a third card (a second patron) in a
+    /// busy trade's room, and the cards' slow sway and stroll by the world clock
+    /// (shop_rooms.wgsl `sr_person_at`, its `// sf:SHOP_PATRONS` blocks). Off by default:
+    /// its code is compiled out, the frame as before (`ShaderFeatures::shop_patrons`).
+    pub shop_patrons: bool,
 }
 
 /// `--aaa-buildings` sub-feature bits (`LookOptions::aaa_buildings`, `ShaderFeatures::aaa_buildings`):
@@ -636,6 +643,7 @@ impl Default for LookOptions {
             structure_weather: false,
             car_signals: false,
             injury_fx: true,
+            shop_patrons: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1374,6 +1382,10 @@ pub struct ShaderFeatures {
     /// Live traffic & emergency vehicle lighting (`--car-signals`; `SF_CAR_SIGNALS`,
     /// `// sf:CAR_SIGNALS`). Opt-in (`ALL` and `NONE` leave it false).
     pub car_signals: bool,
+    /// The shop rooms' people by the hour (`--shop-patrons`, with `--shop-light`;
+    /// `// sf:SHOP_PATRONS`, rooms.wgsl and shop_rooms.wgsl, the city's near pipelines
+    /// only). New code with no runtime test: opt-in (`ALL` and `NONE` leave it false).
+    pub shop_patrons: bool,
 }
 
 impl ShaderFeatures {
@@ -1396,6 +1408,7 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        shop_patrons: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1414,6 +1427,7 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        shop_patrons: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1484,6 +1498,7 @@ impl ShaderFeatures {
             aaa_buildings: o.aaa_buildings & AAA_ALL,
             structure_weather: structures && o.structure_weather,
             car_signals: o.car_signals,
+            shop_patrons: o.sky.shop_light > 0 && o.shop_patrons,
         }
     }
 
@@ -1589,6 +1604,7 @@ impl ShaderFeatures {
         l.sky.aaa_aerial &= (self.aaa_buildings & AAA_AERIAL) != 0;
         l.structure_weather &= self.structure_weather;
         l.car_signals &= self.car_signals;
+        l.shop_patrons &= self.shop_patrons;
         l
     }
 
@@ -1795,6 +1811,9 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "STREETSCAPE_LOOK" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
         "STRUCTURE_WEATHER" => f.structure_weather && weather_fx_floor,
         "CAR_SIGNALS" => f.car_signals,
+        // (`--shop-patrons`) the shop rooms' people by the hour: the city's near pipelines only
+        // (the far layer, props and agents never draw a shop room: their shaders as before)
+        "SHOP_PATRONS" => f.shop_patrons && weather_fx_floor,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);

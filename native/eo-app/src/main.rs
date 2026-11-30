@@ -678,6 +678,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // Phase 4A opt-in render switches (`--structure-weather`, `--car-signals`, `--injury-fx`/`--no-injury-fx`).
             "--structure-weather" | "--no-structure-weather" => a.look.structure_weather = s == "--structure-weather",
             "--car-signals" | "--no-car-signals" => a.look.car_signals = s == "--car-signals",
+            // the shop rooms' people by the hour (opt-in, with `--shop-light`; eo-render `LookOptions::shop_patrons`)
+            "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             "--injury-fx" | "--no-injury-fx" => {
                 let on = s == "--injury-fx";
                 a.look.injury_fx = on;

@@ -312,6 +312,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
             "--no-weather-fx" => a.look.sky.weather_fx = false,
+            // the shop rooms' people by the hour (render-only, opt-in; with `--shop-light`)
+            "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
