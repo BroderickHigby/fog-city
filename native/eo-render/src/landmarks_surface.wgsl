@@ -2505,7 +2505,7 @@ fn nt_rpv(mi: f32, mv: f32, cg: f32, cp: f32) -> f32 {
 // into the green over metres with a ragged foot (a hard threshold drew a cut edge).
 const NT_LP_STRIPE: f32 = 0.045; // the freshest pass's lean contrast
 const NT_LP_LUSH: f32 = 0.07; // the irrigation patches' luminance swing
-const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.82, 0.92, 1.0); // white clover's leaves over the grass's (darker, bluer)
+const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.80, 0.93, 0.86); // white clover's leaves over the grass's (darker, less yellow; no greyer)
 const NT_LP_DRY: f32 = 0.6; // the driest patch's straw
 
 fn nt_lp_turn(q: vec2<f32>, a: f32) -> vec2<f32> {
@@ -2530,9 +2530,9 @@ fn nt_lawn_pattern(c: vec3<f32>, w: vec2<f32>, p: vec2<f32>, v: vec3<f32>, fw: f
     // the slow warp every field is carried on (up to 7 m over 29 m): no edge runs straight
     let wp = nt_lp_turn(p / 29.0, 0.4);
     let q = p + (vec2<f32>(st_noise(wp + vec2<f32>(1.7, 9.2)), st_noise(wp + vec2<f32>(6.3, 2.8))) - 0.5) * 14.0;
-    // irrigation and soil (38 m and 14 m): lusher and bluer, or thinner and yellower
+    // irrigation and soil (38 m and 14 m): lusher and greener, or thinner and yellower
     let lush = (nt_lp_field(q, 38.0, fw, 0.0) - 0.5) * 2.0;
-    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.06, 1.01, 0.88), vec3<f32>(0.95, 1.02, 1.04), lush > 0.0), abs(lush) * 0.5);
+    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.06, 1.01, 0.88), vec3<f32>(0.94, 1.03, 0.98), lush > 0.0), abs(lush) * 0.5);
     alb = alb * (1.0 + NT_LP_LUSH * lush);
     // clumps and tufts (2.2 m and 0.7 m), turned, gone where a pixel spans them
     let ck = 1.0 - smoothstep(0.4, 1.4, fw);
@@ -2563,6 +2563,37 @@ fn nt_lawn_pattern(c: vec3<f32>, w: vec2<f32>, p: vec2<f32>, v: vec3<f32>, fw: f
         alb = alb * (1.0 - NT_LP_STRIPE * lean * toward * sk * fresh * pk);
     }
     return alb;
+}
+// sf:end
+// sf:TURF&LAWN_TONE+
+// (`--lawn-tone`) A mown lawn's colour held to a turf canopy's. Green turf reflects about
+// 0.11 at its 550 nm peak (Trenholm, Carrow and Duncan 1999), and about 0.05 in the red
+// trough and 0.04 in the blue where chlorophyll absorbs (INFERRED from the canopy's
+// spectral shape): linear sRGB about r/g 0.55, b/g 0.35. The tone reaching the turf ran
+// grey (b/g 0.62 in the Dolores Park frame against 0.36 in the photo, Oklab C 0.032
+// against 0.069): the scans' olive pull (cc0_ground, the AAA detail) and the aerial
+// survey's colour took its chroma. The lawn keeps its luminance and a quarter of its own
+// hue; three quarters is the turf's.
+const NT_LT_TURF: vec3<f32> = vec3<f32>(0.55, 1.0, 0.35);
+const NT_LT_HOLD: f32 = 0.75;
+
+fn nt_lawn_tone(c: vec3<f32>, lawn: f32) -> vec3<f32> {
+    let k = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let turf = NT_LT_TURF * (dot(c, k) / dot(NT_LT_TURF, k));
+    return mix(c, turf, lawn * NT_LT_HOLD);
+}
+// sf:end
+// sf:TURF&LAWN_KEEP+
+// (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a summer image: an
+// irrigated park lawn worn, covered in picnics or browned by the dry season reads cured or
+// bare in it, and Dolores Park's lawn drew as a pale sandy patch where the photos of late
+// May show it green. Where the terrain's own tone is a mapped lawn (ground_tone.rs keeps an
+// irrigated mapped lawn's tone on a slope too, `--mown-grass`) and the image's texel is not
+// green turf, the lawn's tone is kept: the share of the image's colour this returns.
+fn nt_lawn_keep(tone: vec3<f32>, aerial: vec3<f32>) -> f32 {
+    let lawn = nt_turf_weight(tone).x;
+    let green = nt_turf_weight(aerial).x;
+    return 1.0 - lawn * (1.0 - green);
 }
 // sf:end
 // sf:TURF+
@@ -2596,6 +2627,9 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
     alb = alb * mix(1.0, nt_lawn_k, w.x); // (`--lawn-albedo`) the tone's scale, the scans' detail kept
+// sf:end
+// sf:TURF&LAWN_TONE+
+    alb = nt_lawn_tone(alb, w.x); // (`--lawn-tone`) the mown lawn's colour a turf canopy's
 // sf:end
 // sf:TURF+
     // The pixel's footprint (m): what is finer than it averages out.
