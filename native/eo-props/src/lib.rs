@@ -687,26 +687,80 @@ impl PropsWorld {
         Some(Band { side, walk, inner, outer, usable, clear })
     }
 
-    /// Authoritative `eo-streetscape` roadside zone band for run `e` on `side` (+1 / -1).
+    /// Authoritative `eo-streetscape` roadside zone band for run `e` on `side` (+1 / -1),
+    /// anchored in `Entry`'s drawn kerb/footway coordinate frame (`e.half` and `e.walks`)
+    /// so `eo-props` consumers (`furniture`, `trees`, `overhead`) never shift into the drawn
+    /// carriageway or building footprints and keep the full furnishing zone (`b.outer - b.clear`).
     pub fn streetscape_band(&self, e: &Entry, side: f64, clear_width: f64) -> Option<Band> {
-        let seg = self.segment_of(e);
-        let way_id = seg.street_id.as_deref().unwrap_or(&seg.id);
-        let mid = e.points.get(e.points.len() / 2).copied()?;
-        let tk = eo_street::tile_key(mid[0], mid[1]);
-        let want_side: i8 = if side > 0.0 { 1 } else { -1 };
-        let bands = self.street.streetscape_bands_for(tk, way_id);
-        let b = bands.into_iter().find(|b| b.side == want_side)?;
-        let walk = (b.frontage_outer_m - b.kerb_offset_m).max(0.0);
-        if !(walk >= self.street.o.min_sidewalk_width) {
+        let o = &self.street.o;
+        let drawn_walk = if side > 0.0 { e.walks[0] } else { e.walks[1] };
+        if !(drawn_walk >= o.min_sidewalk_width) {
             return None;
         }
-        let inner = b.furnishing_inner_m;
-        let outer = b.frontage_outer_m;
+        let seg = self.segment_of(e);
+        let way_id = seg.street_id.as_deref().unwrap_or(&seg.id);
+        let st = station_at(e, e.length * 0.5, false);
+        let mid = [st.x, st.z];
+        let tk = eo_street::tile_key(mid[0], mid[1]);
+        let sw = self.street.streetscape_tile(tk)?;
+        let norm = way_id.strip_prefix("sf-street-").unwrap_or(way_id);
+        let want_side: i8 = if side > 0.0 { 1 } else { -1 };
+
+        // Align `Entry` tangent polarity with the matching `eo-streetscape` corridor:
+        // both `eo-street::frame_at` and `eo-streetscape::right_normal` map `+1` to
+        // `(-dz, dx)`, so side polarity flips iff corridor direction opposes `e.points`.
+        let b = sw.access.bands.iter().find(|b| {
+            let matches_way = b.source_way_ids.iter().any(|id| {
+                id == way_id || id == norm || id.strip_prefix("sf-street-") == Some(norm)
+            });
+            if !matches_way {
+                return false;
+            }
+            let aligned_side = sw
+                .network
+                .corridors
+                .iter()
+                .find(|c| c.id == b.corridor_id && c.points.len() >= 2)
+                .map(|c| {
+                    let mut best_d2 = f64::INFINITY;
+                    let mut c_dir = [0.0, 0.0];
+                    for w in c.points.windows(2) {
+                        let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                        let l2 = dx * dx + dz * dz;
+                        if l2 < 1e-12 {
+                            continue;
+                        }
+                        let t = (((mid[0] - w[0][0]) * dx + (mid[1] - w[0][1]) * dz) / l2).clamp(0.0, 1.0);
+                        let (qx, qz) = (w[0][0] + dx * t, w[0][1] + dz * t);
+                        let d2 = (mid[0] - qx).powi(2) + (mid[1] - qz).powi(2);
+                        if d2 < best_d2 {
+                            best_d2 = d2;
+                            c_dir = [dx, dz];
+                        }
+                    }
+                    let dot = st.tx * c_dir[0] + st.tz * c_dir[1];
+                    if dot < 0.0 { -b.side } else { b.side }
+                })
+                .unwrap_or(b.side);
+            aligned_side == want_side
+        })?;
+
+        let band_walk = (b.frontage_outer_m - b.kerb_offset_m).max(0.0);
+        if !(band_walk >= o.min_sidewalk_width) {
+            return None;
+        }
+
+        // Anchor into `Entry`'s drawn kerb/footway coordinate frame (`e.half` + `drawn_walk`)
+        // and keep `Band.clear` as the minimum required pedestrian clear throughway
+        // (not the residual `SidewalkThroughway` strip width).
+        let walk = drawn_walk;
+        let inner = e.half + o.curb_top_width;
+        let outer = e.half + walk;
         let usable = outer - inner;
         if !(usable > 0.25) {
             return None;
         }
-        let clear = usable.min(clear_width.max((b.throughway_outer_m - b.throughway_inner_m).max(self.std.throughway_min)));
+        let clear = usable.min(clear_width.max(self.std.throughway_min));
         Some(Band { side, walk, inner, outer, usable, clear })
     }
 
@@ -852,7 +906,8 @@ mod streetscape_hook_tests {
         let sample_key = pw_off.street.tile_keys().into_iter().next().unwrap();
         assert!(pw_off.streetscape_roadside_zones(sample_key).is_empty());
 
-        // On (`--streetscape`): streetscape_band returns authoritative bands and roadside zones!
+        // On (`--streetscape`): streetscape_band returns authoritative bands anchored in Entry's
+        // drawn kerb/footway frame, and Hero Corridor props stay at full parity with legacy off!
         let mut o_on = eo_street::StreetOptions::load().unwrap();
         o_on.streetscape = true;
         let sw_on = Arc::new(StreetWorld::build(
@@ -874,5 +929,123 @@ mod streetscape_hook_tests {
             }
         }
         assert!(hits >= 5, "expected eo-props to consume authoritative eo-streetscape bands");
+
+        // Locate the Ferry Building / downtown east terminus of Market Street (Hero Corridor origin).
+        let anchor = pw_on
+            .street
+            .plan
+            .entries
+            .iter()
+            .filter(|e| pw_on.segment_of(e).street_name == "Market Street")
+            .flat_map(|e| e.points.iter().copied())
+            .max_by(|a, b| a[0].total_cmp(&b[0]))
+            .expect("Market Street must exist in street plan");
+
+        let hero_streets = ["Market Street", "California Street", "The Embarcadero"];
+        let mut hero_tiles: std::collections::BTreeSet<(i32, i32)> = std::collections::BTreeSet::new();
+        let mut per_street_band_hits = [0usize; 3];
+        let mut wide_commercial_checked = 0usize;
+
+        for e in &pw_on.street.plan.entries {
+            let name = pw_on.segment_of(e).street_name.as_str();
+            let Some(si) = hero_streets.iter().position(|&s| s == name) else { continue };
+            let mid = station_at(e, e.length * 0.5, false);
+            if (mid.x - anchor[0]).hypot(mid.z - anchor[1]) > 500.0 {
+                continue;
+            }
+            hero_tiles.insert(eo_street::tile_key(mid.x, mid.z));
+            for side in [1.0, -1.0] {
+                let walk = if side > 0.0 { e.walks[0] } else { e.walks[1] };
+                if let Some(b) = pw_on.streetscape_band(e, side, 1.05) {
+                    per_street_band_hits[si] += 1;
+                    assert!(
+                        b.inner >= e.half + pw_on.street.o.curb_top_width - 1e-6,
+                        "{name} side={side}: band.inner ({}) fell inside drawn kerb ({})",
+                        b.inner,
+                        e.half + pw_on.street.o.curb_top_width
+                    );
+                    assert!(
+                        b.outer <= e.half + walk + 1e-6,
+                        "{name} side={side}: band.outer ({}) exceeded drawn footway ({})",
+                        b.outer,
+                        e.half + walk
+                    );
+                    if walk >= 3.0 {
+                        wide_commercial_checked += 1;
+                        assert!(
+                            b.outer - b.clear > b.inner + 0.12,
+                            "{name} side={side}: furnishing strip collapsed (inner={}, outer={}, clear={})",
+                            b.inner,
+                            b.outer,
+                            b.clear
+                        );
+                    }
+                }
+            }
+        }
+        for (si, name) in hero_streets.iter().enumerate() {
+            assert!(
+                per_street_band_hits[si] > 0,
+                "expected streetscape_band hits on Hero Corridor street {name}"
+            );
+        }
+        assert!(wide_commercial_checked > 0, "expected wide commercial sidewalks on Hero Corridor");
+        assert!(!hero_tiles.is_empty(), "expected Hero Corridor tiles");
+
+        // Install furniture + overhead on both worlds and verify zero mass prop drop across Hero Corridor tiles.
+        pw_off.install_furniture(&city.buildings).unwrap();
+        pw_on.install_furniture(&city.buildings).unwrap();
+        overhead::install(&pw_off, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+        overhead::install(&pw_on, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+
+        #[derive(Default, Debug, PartialEq, Eq)]
+        struct HeroCounts {
+            trees: usize,
+            meters: usize,
+            bins: usize,
+            signs: usize,
+            lamps: usize,
+            lights: usize,
+            total_props: usize,
+            overhead_poles: usize,
+            overhead_signs: usize,
+        }
+        let tally = |pw: &PropsWorld| -> HeroCounts {
+            let mut c = HeroCounts::default();
+            for &tk in &hero_tiles {
+                let tp = pw.plan_tile(tk);
+                c.total_props += tp.props.len();
+                c.lights += tp.lights.len();
+                for p in &tp.props {
+                    match p.model {
+                        Model::Tree | Model::Palm => c.trees += 1,
+                        Model::ParkingMeter | Model::PayStation => c.meters += 1,
+                        Model::WasteBin => c.bins += 1,
+                        Model::SignPole | Model::BusStopFlag | Model::SignPost => c.signs += 1,
+                        Model::LampHistoric | Model::LampBanner | Model::LampCobra => c.lamps += 1,
+                        _ => {}
+                    }
+                }
+                let ov = overhead::plan_tile(pw, tk);
+                c.overhead_poles += ov.poles.len();
+                c.overhead_signs += ov.signs.len();
+            }
+            c
+        };
+
+        let off = tally(&pw_off);
+        let on = tally(&pw_on);
+        eprintln!("Hero Corridor ({} tiles) off={off:?} on={on:?}", hero_tiles.len());
+        assert!(off.trees > 0 && off.meters > 0 && off.bins > 0 && off.signs > 0 && off.lamps > 0 && off.lights > 0);
+        assert!(off.overhead_poles > 0);
+        assert_eq!(on.trees, off.trees, "--streetscape must not drop Hero Corridor trees");
+        assert_eq!(on.meters, off.meters, "--streetscape must not drop Hero Corridor parking meters");
+        assert_eq!(on.bins, off.bins, "--streetscape must not drop Hero Corridor waste bins");
+        assert_eq!(on.signs, off.signs, "--streetscape must not drop Hero Corridor sign posts");
+        assert_eq!(on.lamps, off.lamps, "--streetscape must not drop Hero Corridor street lamp poles");
+        assert_eq!(on.lights, off.lights, "--streetscape must not drop or orphan Hero Corridor street lights");
+        assert_eq!(on.overhead_poles, off.overhead_poles, "--streetscape must not drop Hero Corridor overhead poles");
+        assert_eq!(on.overhead_signs, off.overhead_signs, "--streetscape must not drop Hero Corridor overhead signs");
+        assert_eq!(on.total_props, off.total_props, "--streetscape must maintain full Hero Corridor prop parity");
     }
 }

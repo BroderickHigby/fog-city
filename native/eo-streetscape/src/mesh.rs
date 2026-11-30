@@ -503,10 +503,21 @@ pub fn build_meshes(
         for tri in tris {
             let pts = tri.map(|vi| {
                 let p = verts[vi];
-                let d = project_point_to_polyline(p, &tc.centerline)
-                    .map(|(s, _, _, _)| prof.datum_at_s(s))
-                    .unwrap_or_else(|| terrain.sample_ground(p[0], p[1]) + heights.road_lift_m);
-                let y = if skind == SurfaceKind::Sidewalk { heights.sidewalk_y(d, 1.0) } else { terrain.sample_ground(p[0], p[1]) };
+                let y = if skind == SurfaceKind::Sidewalk {
+                    if tc.level_id == 0 {
+                        // Match enclosed block sidewalks so adjacent corridors, blocks,
+                        // and 128 m tile boundaries share one continuous ground-sidewalk height.
+                        let g = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
+                        heights.sidewalk_y(g, 1.5)
+                    } else {
+                        let d = project_point_to_polyline(p, &tc.centerline)
+                            .map(|(s, _, _, _)| prof.datum_at_s(s))
+                            .unwrap_or_else(|| terrain.sample_ground(p[0], p[1]) + heights.road_lift_m);
+                        heights.sidewalk_y(d, 1.0)
+                    }
+                } else {
+                    terrain.sample_ground(p[0], p[1])
+                };
                 [p[0], y, p[1]]
             });
             let sems = tri.map(|vi| VertexSemantics {

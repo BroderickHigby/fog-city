@@ -214,6 +214,20 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
                 if let Some(&prev_y) = boundary_heights.get(&k) {
                     if (prev_y - p[1]).abs() > 0.01 {
                         rep.unwelded_seams += 1;
+                        if rep.defects.len() < 64 {
+                            rep.defects.push(ReportDefect {
+                                code: "SEAM".into(),
+                                severity: "error".into(),
+                                pos: [p[0] as f64, p[2] as f64],
+                                message: format!(
+                                    "Tile-boundary height step {:.3}m on surface_kind {} ({:.3} vs {:.3})",
+                                    (prev_y - p[1]).abs(),
+                                    sk,
+                                    prev_y,
+                                    p[1]
+                                ),
+                            });
+                        }
                     }
                 } else {
                     boundary_heights.insert(k, p[1]);
