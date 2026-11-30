@@ -4,7 +4,7 @@
  "rootEnv": "EO_SURVEY_ROOT",
  "note": "Owner-approved survey and scan files for the Golden Gate area, kept outside the repository; paths are relative to the root. eo-farshore survey readers check every file they open against bytes and sha256 here.",
  "downloadNote": "Owner-approved survey and scan files for the Golden Gate area. USGS and NOAA files are public domain (U.S. Government work); Poly Haven models are CC0 1.0. The 20 USGS lidar .laz files (group L*) were not fetched: rockyweb.usgs.gov answered HTTP 429 to every request.",
- "totalBytes": 849019843,
+ "totalBytes": 992785849,
  "sets": [
   {
    "group": "A1",
@@ -704,6 +704,170 @@
      "bytes": 1202317,
      "sha256": "a45e95f3c78c31a1d411c58232089bd472bb31ebe146ba4237c3f1a930f49fc9",
      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/shrub_04/shrub_04_diff_2k.jpg"
+    }
+   ]
+  },
+  {
+   "group": "S1",
+   "id": "coastal_cliff_04",
+   "what": "Poly Haven scanned rock models (glTF, 2k diffuse, normal and ARM maps)",
+   "publisher": "Poly Haven (polyhaven.com)",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution": "Poly Haven (polyhaven.com), CC0; no attribution required",
+   "complete": true,
+   "files": [
+    {
+     "path": "S1/coastal_cliff_04/coastal_cliff_04_2k.gltf",
+     "bytes": 2828,
+     "sha256": "b0b1298ae7399404a8be7e894ae68c120ebe55835b6ea6bba6c29bbc211b2919",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/coastal_cliff_04/coastal_cliff_04_2k.gltf"
+    },
+    {
+     "path": "S1/coastal_cliff_04/coastal_cliff_04_diff_2k.jpg",
+     "bytes": 2900951,
+     "sha256": "ffb03e9b43a4c5c44b5894bb79db473acd1b9119a3243c60ccee2a3d834bec75",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coastal_cliff_04/coastal_cliff_04_diff_2k.jpg"
+    },
+    {
+     "path": "S1/coastal_cliff_04/coastal_cliff_04.bin",
+     "bytes": 43704136,
+     "sha256": "f7c3a18acc848552b91b0de931ba8439d5f2a8849bd0d4ac718878aa4a90abcf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/coastal_cliff_04/coastal_cliff_04.bin"
+    },
+    {
+     "path": "S1/coastal_cliff_04/coastal_cliff_04_nor_gl_2k.jpg",
+     "bytes": 4733530,
+     "sha256": "66c0d6e808c9f4d5ce36608b253e54eea3bfff913f80902d64fe52ff2f5ee571",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coastal_cliff_04/coastal_cliff_04_nor_gl_2k.jpg"
+    },
+    {
+     "path": "S1/coastal_cliff_04/coastal_cliff_04_arm_2k.jpg",
+     "bytes": 2753906,
+     "sha256": "d341cd1cbb32d3d5e06d4f17bc500fe50d330cef5546fd3559f2a8aa08714446",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coastal_cliff_04/coastal_cliff_04_arm_2k.jpg"
+    }
+   ]
+  },
+  {
+   "group": "S1",
+   "id": "coast_rocks_03",
+   "what": "Poly Haven scanned rock models (glTF, 2k diffuse, normal and ARM maps)",
+   "publisher": "Poly Haven (polyhaven.com)",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution": "Poly Haven (polyhaven.com), CC0; no attribution required",
+   "complete": true,
+   "files": [
+    {
+     "path": "S1/coast_rocks_03/coast_rocks_03_2k.gltf",
+     "bytes": 2811,
+     "sha256": "b12da85ca435c27a3aea6c87dc15eca66690e888a3f1b781a97939b111f9d89e",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/coast_rocks_03/coast_rocks_03_2k.gltf"
+    },
+    {
+     "path": "S1/coast_rocks_03/coast_rocks_03_arm_2k.jpg",
+     "bytes": 2818453,
+     "sha256": "1bd0c4794e9a7db859057df39c21210a6f1b6123a250fc7e7873afd622f43532",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_rocks_03/coast_rocks_03_arm_2k.jpg"
+    },
+    {
+     "path": "S1/coast_rocks_03/coast_rocks_03.bin",
+     "bytes": 23052416,
+     "sha256": "3936cfa8f679c237a1d9479a471c5008a219e7803aba142f2748ce6dbec54ca5",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/coast_rocks_03/coast_rocks_03.bin"
+    },
+    {
+     "path": "S1/coast_rocks_03/coast_rocks_03_nor_gl_2k.jpg",
+     "bytes": 4812731,
+     "sha256": "a9cafd4c0c515f9f08c7067723965ddc488fb0d60e8adc4fe11379062f6609d4",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_rocks_03/coast_rocks_03_nor_gl_2k.jpg"
+    },
+    {
+     "path": "S1/coast_rocks_03/coast_rocks_03_diff_2k.jpg",
+     "bytes": 2215049,
+     "sha256": "b64a6afd0abc1dea881f570a0d2843532837731b33fb63119b76ab057a864bc0",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_rocks_03/coast_rocks_03_diff_2k.jpg"
+    }
+   ]
+  },
+  {
+   "group": "S1",
+   "id": "coast_land_rocks_04",
+   "what": "Poly Haven scanned rock models (glTF, 2k diffuse, normal and ARM maps)",
+   "publisher": "Poly Haven (polyhaven.com)",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution": "Poly Haven (polyhaven.com), CC0; no attribution required",
+   "complete": true,
+   "files": [
+    {
+     "path": "S1/coast_land_rocks_04/coast_land_rocks_04_2k.gltf",
+     "bytes": 2855,
+     "sha256": "f8a235cbcce38eecceccfcc27e325448abef20678a0967bf3a8706b369409446",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/coast_land_rocks_04/coast_land_rocks_04_2k.gltf"
+    },
+    {
+     "path": "S1/coast_land_rocks_04/coast_land_rocks_04_nor_gl_2k.jpg",
+     "bytes": 4165150,
+     "sha256": "3aa1f188e6f41839e32922a503d76929f4792b701c1a3f61973a07df655214c8",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_land_rocks_04/coast_land_rocks_04_nor_gl_2k.jpg"
+    },
+    {
+     "path": "S1/coast_land_rocks_04/coast_land_rocks_04.bin",
+     "bytes": 30731664,
+     "sha256": "a498867f5a7257e2f27299c41f391745ebe399b9cc138ca7ea880ae7f32ba34b",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/coast_land_rocks_04/coast_land_rocks_04.bin"
+    },
+    {
+     "path": "S1/coast_land_rocks_04/coast_land_rocks_04_diff_2k.jpg",
+     "bytes": 3378711,
+     "sha256": "98d321b8198a1e88dedc512a5c102cb71ffc5c59974b4c1a157eaaf2193c1012",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_land_rocks_04/coast_land_rocks_04_diff_2k.jpg"
+    },
+    {
+     "path": "S1/coast_land_rocks_04/coast_land_rocks_04_arm_2k.jpg",
+     "bytes": 3123559,
+     "sha256": "87bef8d40f12977d7598c9bf1f35d3634357449115faea015644a47099b1bd87",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_land_rocks_04/coast_land_rocks_04_arm_2k.jpg"
+    }
+   ]
+  },
+  {
+   "group": "S1",
+   "id": "mountainside",
+   "what": "Poly Haven scanned rock models (glTF, 2k diffuse, normal and ARM maps)",
+   "publisher": "Poly Haven (polyhaven.com)",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution": "Poly Haven (polyhaven.com), CC0; no attribution required",
+   "complete": true,
+   "files": [
+    {
+     "path": "S1/mountainside/mountainside_2k.gltf",
+     "bytes": 2776,
+     "sha256": "ccdbbb75744b764b19c8868e5f47b6a85e62961fa2f7fe3dc9b73b219c89834d",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/mountainside/mountainside_2k.gltf"
+    },
+    {
+     "path": "S1/mountainside/mountainside_nor_gl_2k.jpg",
+     "bytes": 4568125,
+     "sha256": "dbfd022b4dad44a2d6fb30b7bd68d44a7349a22c06a9701bcfbedc8e73400a87",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/mountainside/mountainside_nor_gl_2k.jpg"
+    },
+    {
+     "path": "S1/mountainside/mountainside_diff_2k.jpg",
+     "bytes": 3557566,
+     "sha256": "3fe1a61dc38423b07a757fc74e1dce5d02a5ea0b4fbab52b5bcddece052df811",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/mountainside/mountainside_diff_2k.jpg"
+    },
+    {
+     "path": "S1/mountainside/mountainside.bin",
+     "bytes": 4409280,
+     "sha256": "08e4ca60e050045de8224d12d23af84f9406bc558943038114d81e184158d953",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/mountainside/mountainside.bin"
+    },
+    {
+     "path": "S1/mountainside/mountainside_arm_2k.jpg",
+     "bytes": 2829509,
+     "sha256": "a494e404df96eb43df11ae7b4c14901461d129af0ae6b3ecc8f75390c3b41c35",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/mountainside/mountainside_arm_2k.jpg"
     }
    ]
   }
