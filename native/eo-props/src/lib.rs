@@ -62,6 +62,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub use data::JsProps;
+pub use parking::LegalStall;
 pub use roadway::RoadwayIndex;
 
 pub type P2 = [f64; 2];
@@ -192,6 +193,8 @@ pub struct Prop {
 /// A parked car (static; drawn with eo-agents' vehicle library).
 #[derive(Clone, Debug)]
 pub struct ParkedCar {
+    /// Stable deterministic identifier of the legal curb stall this car occupies.
+    pub stall_id: u64,
     /// The JS catalogue id (`VEHICLE_SPECS[].id`).
     pub spec: String,
     /// Body centre on the ground: x, ground y, z.
@@ -545,6 +548,28 @@ impl PropsWorld {
     /// Everything placed in one 128 m street tile (owned by position).
     pub fn plan_tile(&self, key: (i32, i32)) -> TilePlacement {
         self.plan_tile_stats(key).0
+    }
+
+    /// Like [`plan_tile`], skipping any static parked car whose curb `stall_id`
+    /// is present in `occupied_stalls` (claimed by a live `eo-sim` resident vehicle).
+    pub fn plan_tile_filtered(&self, key: (i32, i32), occupied_stalls: Option<&std::collections::HashSet<u64>>) -> TilePlacement {
+        let mut out = self.plan_tile(key);
+        if let Some(occ) = occupied_stalls {
+            if !occ.is_empty() {
+                out.parked.retain(|c| !occ.contains(&c.stall_id));
+            }
+        }
+        out
+    }
+
+    /// All legal curb parking stalls (occupied and empty) whose centre falls in 128 m tile `key`.
+    pub fn legal_stalls_in_tile(&self, key: (i32, i32)) -> Vec<parking::LegalStall> {
+        parking::legal_stalls_in_tile(self, key)
+    }
+
+    /// All legal curb parking stalls (occupied and empty) within `radius_m` of `center` `[x, z]`.
+    pub fn legal_stalls_near(&self, center: [f64; 2], radius_m: f64) -> Vec<parking::LegalStall> {
+        parking::legal_stalls_near(self, center, radius_m)
     }
 
     /// `plan_tile`, with what keeping clear of the structures did there
