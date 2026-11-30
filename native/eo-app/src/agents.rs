@@ -693,6 +693,9 @@ pub struct AgentRuntime {
     last: Option<Arc<Vec<GpuAgent>>>,
     /// (`--npc-hero`) the feed's latest near-field hero output (None without it).
     last_hero: Option<Arc<eo_agents::HeroFrameOutput>>,
+    /// (`--npc-hero`) the hero renderer holds `last_hero`'s frame: a pump with no new one
+    /// writes only the list (the heroes' bones and weights are as they were).
+    hero_on_gpu: bool,
     /// (`--player-dna`) the player posed with the people this frame, and its identity spec.
     player_hero_input: Option<eo_agents::feed::PlayerHeroInput>,
     player_dna: Option<String>,
@@ -866,6 +869,7 @@ impl AgentRuntime {
             reset_walkers: false,
             last: None,
             last_hero: None,
+            hero_on_gpu: false,
             player_hero_input: None,
             player_dna: None,
             last_steps: 0,
@@ -988,6 +992,7 @@ impl AgentRuntime {
         self.feed_failed = false;
         self.last = None;
         self.last_hero = None;
+        self.hero_on_gpu = false;
         self.walker_slots.clear();
         self.physical_walkers.clear();
         self.reset_walkers = true;
@@ -1203,6 +1208,7 @@ impl AgentRuntime {
         self.walker_slots = feeder.walker_slots;
         // (`--npc-hero`) the held frame's heroes too.
         self.last_hero = (feeder.hero.live_pose && !feeder.hero_output.instances.is_empty()).then(|| Arc::new(feeder.hero_output));
+        self.hero_on_gpu = false;
         self.last = Some(Arc::new(instances));
         Ok(())
     }
@@ -1523,6 +1529,7 @@ impl AgentRuntime {
                 self.walker_slots = o.walkers;
                 self.last = Some(o.agents);
                 self.last_hero = o.hero; // (`--npc-hero`)
+                self.hero_on_gpu = false;
                 if self.cut_post.is_some_and(|p| p > 0 && seq >= p) {
                     self.physical_walkers.clear();
                     self.reset_walkers = true;
@@ -1595,9 +1602,19 @@ impl AgentRuntime {
                 // (`--npc-hero`) with the heroes when the list keeps the feed's order (no person hidden).
                 let hero = self.last_hero.as_deref().filter(|h| !h.instances.is_empty() && !self.hide_people && self.hide_near.is_empty());
                 st.uploaded = match hero {
-                    Some(h) if self.physical_walkers.is_empty() => g.upload_hero_output(&ctx.queue, list, h).0,
-                    Some(h) => g.upload_hero_output(&ctx.queue, list, &patch_hero_with_physical_walkers(h, list)).0,
+                    // no new hero frame: the list alone, as without the hero (a capture's people
+                    // step on the pumps' timing).
+                    Some(_) if self.physical_walkers.is_empty() && self.hero_on_gpu => g.upload_keeping_heroes(&ctx.queue, list),
+                    Some(h) if self.physical_walkers.is_empty() => {
+                        self.hero_on_gpu = true;
+                        g.upload_hero_output(&ctx.queue, list, h).0
+                    }
+                    Some(h) => {
+                        self.hero_on_gpu = false; // moved onto this pump's walkers: written each pump
+                        g.upload_hero_output(&ctx.queue, list, &patch_hero_with_physical_walkers(h, list)).0
+                    }
                     None => {
+                        self.hero_on_gpu = false;
                         if g.hero().is_some() {
                             g.upload_heroes(&ctx.queue, Default::default());
                         }
@@ -2327,6 +2344,7 @@ mod tests {
             reset_walkers: false,
             last: None,
             last_hero: None,
+            hero_on_gpu: false,
             player_hero_input: None,
             player_dna: None,
             last_steps: 0,
