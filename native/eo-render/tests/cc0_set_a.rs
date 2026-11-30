@@ -1,0 +1,98 @@
+//! The CC0 set A uses (eo-render cc0.rs `SET_A_*`, one opt-in switch each): off, the arrays,
+//! the material table's classes and the shader text are as before; each use alone and all
+//! together load their sets at the layers the shaders read, and the city, far-layer, blend and
+//! props shaders parse and validate (naga, on the CPU). One test: the switches are process-wide.
+
+use eo_assets::cc0 as ac;
+use eo_render::cc0 as rc;
+
+fn validate(name: &str, src: &str) {
+    let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(src)));
+    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(src)));
+}
+
+fn shaders() -> Vec<(&'static str, String)> {
+    vec![
+        ("city", eo_render::look::city_shader_source()),
+        ("far", eo_render::look::city_shader_source_far()),
+        ("blend", eo_render::look::city_shader_source_blend()),
+        ("props", eo_render::look::props_city_base_source()),
+    ]
+}
+
+#[test]
+fn set_a_uses_load_only_their_sets_and_their_shaders_validate() {
+    rc::set_set_a(0);
+    let base_layers = rc::material_layers();
+    let base_sets = rc::all_sets().len();
+    let base_text: Vec<String> = shaders().into_iter().map(|(_, s)| s).collect();
+    let base_consts = rc::wgsl_constants(0.914);
+    // off: no set A layer, constant, class or shader line
+    for (_, d) in rc::SET_A_SETS.iter() {
+        assert!(rc::layer_of(d.id).is_none(), "{} loaded with every use off", d.id);
+        assert!(!base_consts.contains(&format!("CC0_L_{}", d.id.to_uppercase())), "{}", d.id);
+    }
+    assert_eq!(rc::kit_class("asphalt-roof").unwrap().a, "tarred_gravel");
+    assert!(rc::kit_class("asphalt-roof").unwrap().b.is_none());
+    assert!(rc::kit_class("painted-stucco").unwrap().b.is_none());
+    for s in &base_text {
+        for marker in ["`--roof-bitumen`", "`--stucco-wear`", "`--asphalt-cracks`", "`--leaf-litter`", "`--trail-ground`"] {
+            assert!(!s.contains(marker), "{marker} compiled in with every use off");
+        }
+    }
+    // every set A id is in the provenance manifest (and so verified before it is read)
+    let man = ac::Cc0Manifest::get();
+    for (_, d) in rc::SET_A_SETS.iter() {
+        assert!(man.assets.iter().any(|a| a.id == d.id), "{} not in cc0-manifest.json", d.id);
+    }
+
+    // each use alone, then all of them
+    let all = rc::SET_A_SWITCHES.iter().fold(0, |m, (_, b)| m | b);
+    let cases: Vec<(String, u32)> = rc::SET_A_SWITCHES.iter().map(|(n, b)| (n.to_string(), *b)).chain([("all".to_string(), all)]).collect();
+    for (name, bits) in cases {
+        rc::set_set_a(bits);
+        let loaded: Vec<&str> = rc::SET_A_SETS.iter().filter(|(b, _)| bits & b != 0).map(|(_, d)| d.id).collect();
+        assert_eq!(rc::material_layers(), base_layers + loaded.len(), "{name}");
+        assert_eq!(rc::all_sets().len(), base_sets + loaded.len(), "{name}");
+        let consts = rc::wgsl_constants(0.914);
+        for (k, id) in loaded.iter().enumerate() {
+            let layer = (base_layers + k) as u32;
+            assert_eq!(rc::layer_of(id), Some(layer), "{name}: {id}");
+            assert!(rc::all_sets().iter().any(|(kind, l, d)| *kind == ac::SetKind::Material && *l == layer && d.id == *id), "{name}: {id}");
+            assert!(consts.contains(&format!("const CC0_L_{}: i32 = {layer};", id.to_uppercase())), "{name}: {id}");
+        }
+        if bits & rc::SET_A_ROOF_BITUMEN != 0 {
+            let c = rc::kit_class("asphalt-roof").unwrap();
+            assert_eq!((c.a, c.b, c.drive), ("bitumen", Some("tarred_gravel"), rc::DRIVE_PAINT));
+        }
+        if bits & rc::SET_A_STUCCO_WEAR != 0 {
+            for n in ["painted-stucco", "float-finish-stucco", "scanned-painted-plaster"] {
+                let c = rc::kit_class(n).unwrap();
+                assert_eq!((c.a, c.b, c.drive), ("white_stucco", Some("plastered_wall_02"), rc::DRIVE_WEAR), "{n}");
+            }
+        }
+        for (label, src) in shaders() {
+            validate(&format!("{label} ({name})"), &src);
+        }
+        let city = eo_render::look::city_shader_source();
+        for (bit, marker) in [
+            (rc::SET_A_ROOF_BITUMEN, "`--roof-bitumen`"),
+            (rc::SET_A_STUCCO_WEAR, "`--stucco-wear`"),
+            (rc::SET_A_ASPHALT_CRACKS, "`--asphalt-cracks`"),
+            (rc::SET_A_LEAF_LITTER, "`--leaf-litter`"),
+            (rc::SET_A_TRAIL_GROUND, "`--trail-ground`"),
+        ] {
+            assert_eq!(city.contains(marker), bits & bit != 0, "{name}: {marker}");
+        }
+    }
+
+    // back off: everything as it was, byte for byte
+    rc::set_set_a(0);
+    assert_eq!(rc::material_layers(), base_layers);
+    assert_eq!(rc::wgsl_constants(0.914), base_consts);
+    for (s, b) in shaders().into_iter().zip(&base_text) {
+        assert!(s.1 == *b, "{} differs after the uses are off again", s.0);
+    }
+}

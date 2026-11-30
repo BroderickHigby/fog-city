@@ -1795,6 +1795,12 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "STREETSCAPE_LOOK" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
         "STRUCTURE_WEATHER" => f.structure_weather && weather_fx_floor,
         "CAR_SIGNALS" => f.car_signals,
+        // (the CC0 set A uses, cc0.rs `SET_A_*`) each use's code out of every pipeline without it
+        "ROOF_BITUMEN" => crate::cc0::set_a_uses() & crate::cc0::SET_A_ROOF_BITUMEN != 0,
+        "STUCCO_WEAR" => crate::cc0::set_a_uses() & crate::cc0::SET_A_STUCCO_WEAR != 0,
+        "ASPHALT_CRACKS" => crate::cc0::set_a_uses() & crate::cc0::SET_A_ASPHALT_CRACKS != 0,
+        "LEAF_LITTER" => crate::cc0::set_a_uses() & crate::cc0::SET_A_LEAF_LITTER != 0,
+        "TRAIL_GROUND" => crate::cc0::set_a_uses() & crate::cc0::SET_A_TRAIL_GROUND != 0,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
