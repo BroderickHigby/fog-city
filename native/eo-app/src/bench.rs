@@ -1988,6 +1988,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["street_glare"] = serde_json::json!(crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
     out["quay_fill"] = serde_json::json!(crate::quay_fill()); // the promenade paved on to the street's walk (`--quay-fill`)
     out["car_detail"] = crate::quality::car_detail_json(args); // far bodies and nearer full-detail cars (`--car-detail`)
+    out["fleet_v4"] = serde_json::json!(args.fleet_v4); // the fleet-v4 car bodies (`--fleet-v4`)
     out["photo_finish"] = crate::quality::photo_finish_json(args); // the camera, the air, the lens (`--photo-finish`)
     out["facade_clutter"] = crate::quality::facade_clutter_json(args); // fire escapes, awnings, signs (`--facade-clutter`)
     out["shop_light"] = crate::quality::shop_light_json(args, eo_render::shop_lights::census().as_ref()); // lit shop windows (`--shop-light`)

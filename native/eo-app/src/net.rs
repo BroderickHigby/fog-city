@@ -217,6 +217,7 @@ fn base_args() -> Args {
         agents: true,
         agent_density: 1,
         rocketbox: true, // people
+        fleet_v4: false, // `--fleet-v4`
         test_character: None,
         props: true,
         props2: Default::default(),
@@ -340,6 +341,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
+            "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--no-thread-priority" => a.perf.thread_priority = false,
             "--no-submit-pacing" => a.perf.submit_pacing = false,
             "--time-of-day" => a.time_of_day = val()?.parse()?,

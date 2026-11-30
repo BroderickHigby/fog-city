@@ -9,6 +9,22 @@ use std::path::Path;
 
 pub const AGENTS_JS: &str = include_str!("../data/agents-js.json");
 
+/// (`--fleet-v4`) The fleet-v4 bodies (public/assets/vehicles/fleet-v4): each
+/// replaces its fleet-v3 namesake's three files and nothing else. Written by
+/// scripts/assets/enhance-vehicles/build_fleet_v4.py with the provenance
+/// beside the files.
+pub const FLEET_V4: &str = include_str!("../data/fleet-v4.json");
+
+#[derive(Deserialize)]
+struct Overlay {
+    vehicles: BTreeMap<String, OverlayBody>,
+}
+
+#[derive(Deserialize)]
+struct OverlayBody {
+    lods: Vec<Lod>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Lod {
     pub url: String,
@@ -98,6 +114,29 @@ pub struct AgentsJs {
 impl AgentsJs {
     pub fn load() -> Result<Self> {
         serde_json::from_str(AGENTS_JS).context("eo-agents/data/agents-js.json")
+    }
+
+    /// `load`, and with `fleet_v4` (`--fleet-v4`) the fleet-v4 bodies' files
+    /// in place of fleet-v3's (`apply_fleet_v4`); without it, `load` exactly.
+    pub fn load_fleet(fleet_v4: bool) -> Result<Self> {
+        let mut js = Self::load()?;
+        if fleet_v4 {
+            js.apply_fleet_v4()?;
+        }
+        Ok(js)
+    }
+
+    /// Each body fleet-v4 holds draws from its fleet-v4 files: only the
+    /// level-of-detail files change (their digests too); the catalogue
+    /// slot, footprint, paint and every other body are as loaded.
+    pub fn apply_fleet_v4(&mut self) -> Result<()> {
+        let overlay: Overlay = serde_json::from_str(FLEET_V4).context("eo-agents/data/fleet-v4.json")?;
+        for (id, b) in overlay.vehicles {
+            let body = self.vehicles.get_mut(&id).ok_or_else(|| anyhow!("fleet-v4 body {id} is not in the catalogue"))?;
+            anyhow::ensure!(b.lods.len() == body.lods.len(), "fleet-v4 body {id} has {} levels of detail, the catalogue {}", b.lods.len(), body.lods.len());
+            body.lods = b.lods;
+        }
+        Ok(())
     }
 
 
