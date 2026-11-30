@@ -310,6 +310,8 @@ pub struct Switches {
     rt_reflect: Option<bool>,
     // the ray-traced light's refinements (`--rt-refine`, `--no-rt-refine`; no tier sets it).
     rt_refine: Option<bool>,
+    // the walkable market's interior shading (`--interior-pbr`, `--no-interior-pbr`; no tier sets it).
+    interior_pbr: Option<bool>,
     // a shadow switch a tier sets (each wins over the tier).
     shadow_slope_bias: Option<bool>,
     // surface weathering (`--grime [1|2]`, `--no-grime`; wins over the tier).
@@ -444,6 +446,11 @@ impl Switches {
             // (`--rt-refine`; off by default, in no tier) with `--rt-gi` or `--rt-reflect`.
             "--rt-refine" | "--no-rt-refine" => {
                 self.rt_refine = Some(flag == "--rt-refine");
+                0
+            }
+            // (`--interior-pbr`; off by default, in no tier) with `--supermarket`.
+            "--interior-pbr" | "--no-interior-pbr" => {
+                self.interior_pbr = Some(flag == "--interior-pbr");
                 0
             }
             "--shadow-slope-bias" | "--no-shadow-slope-bias" => {
@@ -770,9 +777,12 @@ impl Switches {
         // the ground bounce lives in the ambient volume: on with it unless `--no-ground-bounce`, never without it.
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
-        // (`--rt-refine`) as given: no tier sets it (off by default).
+        // (`--rt-refine`, `--interior-pbr`) as given: no tier sets them (off by default).
         if let Some(v) = self.rt_refine {
             a.look.rt_refine = v;
+        }
+        if let Some(v) = self.interior_pbr {
+            a.look.interior_pbr = v;
         }
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
     }
@@ -798,6 +808,8 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "rt_gi": l.rt_gi,
         "rt_reflect": l.rt_reflect,
         "rt_refine": args.look.rt_refine,
+        "interior_pbr": args.look.interior_pbr,
+        "supermarket": args.supermarket,
     })
 }
 
@@ -948,6 +960,18 @@ mod tests {
         assert!(parse(&["--rt-gi", "--rt-refine", "--quality", "hyper"]).look.rt_refine, "a tier does not undo it");
         assert!(!parse(&["--rt-refine", "--no-rt-refine"]).look.rt_refine);
         assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--rt-refine"].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn the_market_and_its_shading_are_off_on_every_tier_and_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+        }
+        let a = parse(&["--supermarket", "--interior-pbr", "--rt-refine", "--quality", "hyper"]);
+        assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine, "a tier does not undo them");
+        let a = parse(&["--interior-pbr", "--no-interior-pbr", "--rt-refine", "--no-rt-refine", "--supermarket", "--no-supermarket"]);
+        assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine);
     }
 
     #[test]

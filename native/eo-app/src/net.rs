@@ -231,6 +231,7 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
+        supermarket: false, // `--supermarket` (accepted, no effect online)
     }
 }
 
@@ -276,6 +277,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--npc-life" | "--no-npc-life" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
+            // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
+            "--supermarket" | "--no-supermarket" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
             "--net-shots" => {
                 o.mode = Mode2::Shots;

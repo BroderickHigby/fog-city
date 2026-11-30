@@ -527,6 +527,9 @@ struct LibFacts {
     arbor: Option<ArborFacts>,
     /// (`--tree-impostors`) the impostor set's layout and each form's top and reach; None without.
     ti: Option<TiFacts>,
+    /// (`--supermarket`) the walkable market's ground plan: no street prop on its floor or in its
+    /// doorway (`prop_blocked_by_supermarket`); None without it.
+    supermarket: Option<crate::supermarket::VenueLayout>,
 }
 
 /// (`--tree-impostors`) what the tile workers make a far tree's impostor record from.
@@ -894,6 +897,7 @@ impl PropsRuntime {
         let veg_water = world.water.clone();
         let city = world.city.clone(); // the furniture frontage and the service drops read the loaded buildings
         let structures = world.structures.clone(); // the grade-separated roads (`--structures`)
+        let supermarket = world.supermarket.as_ref().map(|sm| sm.venue_layout()); // (`--supermarket`)
         let p2 = args.props2;
         let (fleet, fleet_bodies) = (world.fleet.clone(), world.fleet_bodies.clone()); // the moored boats (main.rs)
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1093,7 +1097,7 @@ impl PropsRuntime {
                         .flatten()
                         .and_then(|r| r.map_err(|e| eprintln!("tree impostors: forms not read ({e:#}); the far trees stay cards")).ok())
                         .map(|(layout, dims)| TiFacts { layout, dims });
-                    let facts = LibFacts { species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts };
+                    let facts = LibFacts { species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket };
                     // (`--tree-impostors`) the set baked (or read from the cache) and every list tree's far
                     // record estimated, each on a thread of its own
                     let ti = match (&facts.ti, &ez) {
@@ -2188,6 +2192,15 @@ fn cook_fine(world: &PropsWorld, veg: Option<&vegetation::VegGround>, key: Key) 
     TilePack { key, ring: RING_FINE, instances, lives: vec![], parked: vec![], counts: HashMap::new(), ms: t0.elapsed().as_secs_f64() * 1e3, wires: vec![], lights: vec![], overhead_ms: 0.0, extra_counts, far: vec![] }
 }
 
+/// (`--supermarket`) Whether a street prop at `pos` stands on the walkable market's floor (local
+/// x, z in [-0.2, 24.2]) or in its open doorway on Howard Street (x in [9.8, 14.2], z from -1.0).
+fn prop_blocked_by_supermarket(layout: &crate::supermarket::VenueLayout, pos: [f64; 3]) -> bool {
+    let loc = layout.world_to_local(glam::DVec3::from_array(pos));
+    let on_floor = (-0.2..=24.2).contains(&loc.x) && (-0.2..=24.2).contains(&loc.z);
+    let in_doorway = (9.8..=14.2).contains(&loc.x) && (-1.0..=24.2).contains(&loc.z);
+    on_floor || in_doorway
+}
+
 /// Plan one tile and build its instances (worker thread).
 fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &Mutex<HashMap<eo_sim::TileKey, Arc<Vec<Arc<SignalJunction>>>>>, key: Key, p2: &Props2Args, facts: &LibFacts) -> TilePack {
     let t0 = Instant::now();
@@ -2318,6 +2331,11 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         vegetation::retain_rooted(roads, &mut plants);
         props.retain(|p| !matches!(p.model, Model::Tree | Model::Palm) || roads.terrain_cut_at(p.pos[0], p.pos[2]).is_none());
     }
+    if let Some(sm) = &facts.supermarket {
+        // (`--supermarket`) nothing of the street's on the market's floor or in its doorway
+        props.retain(|p| !prop_blocked_by_supermarket(sm, p.pos));
+        plants.retain(|p| !prop_blocked_by_supermarket(sm, p.pos));
+    }
     let mut instances = Vec::with_capacity(props.len() + plants.len());
     let mut lives = vec![];
     let mut counts: HashMap<Model, usize> = HashMap::new();
@@ -2418,6 +2436,9 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     }
     // the signal poles' added pieces: the arms' roots and end caps, the heads' mounts.
     for pc in signal_hw.iter().flat_map(|h| h.added.iter()) {
+        if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pc.pos)) {
+            continue; // (`--supermarket`)
+        }
         *extra_counts.entry("signal pole hardware").or_insert(0) += 1;
         // a pull box's lid lies on the sidewalk's plane: the ground's gradient under it (props_types.wgsl
         // `pr_veg_grad` shears it so, its model `props::set_grade_model`)
@@ -2442,6 +2463,9 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     }
     // the arms' Street Name signs: the plates' own model, their faces past the inventory's.
     for pl in signal_hw.iter().flat_map(|h| h.plates.iter()) {
+        if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.pos)) {
+            continue; // (`--supermarket`)
+        }
         *extra_counts.entry("arm name sign").or_insert(0) += 1;
         instances.push(GpuPropInstance {
             pos: [pl.pos[0] as f32, pl.pos[1] as f32, pl.pos[2] as f32],
@@ -2479,6 +2503,8 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         .iter()
         .map(|l| (l, bore.iter().find(|h| h.pos == l.pos).map(|h| h.flux_share)))
         .filter(|(_, share)| p2.furniture || share.is_some())
+        // (`--supermarket`) no street lamp on the market's floor or in its doorway (a bore's lamps stay)
+        .filter(|(l, share)| share.is_some() || facts.supermarket.as_ref().is_none_or(|sm| !prop_blocked_by_supermarket(sm, l.base)))
         .flat_map(|(l, bore_share)| {
             let in_bore = bore_share.is_some();
             // (`--luminaires`) the lamp at each socket of its post's GLB glass (a twin post's two
@@ -2523,6 +2549,9 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     let mut wires = vec![];
     if let Some(oh) = &oh {
         let mut put = |model: u32, pos: [f64; 3], yaw: f64, scale: [f32; 3], name: &'static str| {
+            if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pos)) {
+                return; // (`--supermarket`)
+            }
             *extra_counts.entry(name).or_insert(0) += 1;
             instances.push(GpuPropInstance { pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32], yaw: yaw as f32, scale, model, variant: 0, lamp: 0, slope: 0.0, pad: 0 });
         };
