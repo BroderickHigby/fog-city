@@ -11,7 +11,7 @@
 //! forms bake theirs), its normal bent toward the crown's outward one; its
 //! side channels (`form.rs`) carry its id (`card_id`: hashed from its index in
 //! the skeleton, so the same card has the same id at every level), the crown
-//! bake's visibilities and its card's layer (0: one layer a species).
+//! bake's visibilities and its card's layer (`CardOptics::card_layer`).
 //!
 //! The leaf scale is the ez cook's crown search: the near level's cards are
 //! kept (outer and higher first) or scaled up (to `NEAR_SCALE_CAP` of their
@@ -224,11 +224,14 @@ fn emit_cards(out: &mut FormOut, cards: &[&Card], optics: &CardOptics, scale: f6
     let light = crown_bake::light(env, cards, &mids);
     for (k, c) in cards.iter().enumerate() {
         let (g, mid, l) = (&geos[k], mids[k], &light[k]);
+        // the card drawn for its group (`CardOptics::pick`, seeded by the card's own id) and its
+        // part of the species' tile
         let hash = card_hash(c.index);
-        let (u0, u1) = if c.card == 0 { (0.0, 0.5) } else { (0.5, 1.0) };
-        let (v0, v1) = (0.0, 1.0);
+        let pick = optics.pick(c.card as usize, hash);
+        let uv = optics.card_uv(pick);
+        let (u0, u1, v0, v1) = (uv[0], uv[2], uv[1], uv[3]);
         let col = sk.leaf_tint.map(|t| (l.tone * t).min(1.0));
-        let side = LeafSide { card_id: card_id(hash), vis_sky: l.vis_sky, vis_ground: l.vis_ground, crown_n: l.crown_n, layer: 0 };
+        let side = LeafSide { card_id: card_id(hash), vis_sky: l.vis_sky, vis_ground: l.vis_ground, crown_n: l.crown_n, layer: optics.card_layer(pick) };
         let out_n = env.outward(mid);
         let bend = |face: V3| -> V3 {
             let s = if dot(face, out_n) < 0.0 { -1.0 } else { 1.0 };

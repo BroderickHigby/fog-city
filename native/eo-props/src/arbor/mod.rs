@@ -53,7 +53,7 @@
 //! per-vertex side channels), `budget` (the levels' triangle budgets),
 //! `hero` (the species' crowns), `trunk_params` (their trunks), `routing`
 //! (which species a surveyed tree draws as), `variety` (placement variety;
-//! its switches), `cards` (the leaf cards' provenance),
+//! its switches), `cards` (the leaf cards' provenance and its accessor),
 //! `cook` (the cache, its key and the cook's flags).
 
 pub mod budget;
@@ -72,7 +72,7 @@ pub mod species;
 mod trunk_params;
 pub mod variety;
 
-pub use cards::{CARDS_PROVENANCE, CardFile, CardOptics, Cards};
+pub use cards::{CARDS_PROVENANCE, CardClass, CardFile, CardOptics, CardRole, Cards};
 pub use cook::{ArborLibrary, CookFlags, cook_all, cook_all_with, cook_flags, flags, set_cook_flags};
 pub use form::{ArborForm, LEVELS, Level, NO_CARD, SideChannels};
 pub use hero::{ArborSpecies, Habit, TAXA, Taxon, species};

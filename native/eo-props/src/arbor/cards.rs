@@ -4,6 +4,15 @@
 //! digests (the renderer checks the bytes it loads against them), and per
 //! species its card's size, opaque fraction (the crown search's
 //! `leafOpaqueFraction`) and leaf optics (eo-render `--leaf-pbr`).
+//!
+//! `CardOptics`'s accessor (`card_count`, `card_uv`, `card_class`,
+//! `card_role`, `card_layer`, `hull`, `hull_tris`, `opaque_frac`, `pick`) is
+//! the programme's card contract (fixed by V0): every reader of a species'
+//! cards goes through it, so the cards v2 (`--leaf-cards2`, W1-CARDS) change
+//! its values, not its readers. Version 1's values: two cards a species side
+//! by side in its tile (`card_uv`), both sprays for any light, on the species'
+//! one layer (0), each a quad hull (4 triangles folded, 2 flat), the group a
+//! card was placed for drawn as itself (`pick(group, _) = group`).
 
 use super::{TAXA, Taxon, species};
 use anyhow::{Context, Result, anyhow};
@@ -78,6 +87,72 @@ pub struct CardOptics {
     pub thickness_mm: f64,
     /// Light through the leaf against a thin mesophytic leaf's (1).
     pub transmission: f64,
+    /// Each card's share of texels at or over the alpha test (the provenance's list, card order).
+    pub opaque_fractions: Vec<f64>,
+}
+
+/// What a card holds (`CardOptics::card_class`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CardClass {
+    /// A leafy spray (version 1's cards).
+    Spray,
+    /// A small shoot of a few leaves (a clump's shell).
+    Shoot,
+    /// A mid-level cluster card (several sprays as one).
+    Cluster,
+}
+
+/// Which shoot a card was baked from (`CardOptics::card_role`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CardRole {
+    /// For any light (version 1's cards).
+    Any,
+    Sun,
+    Shade,
+}
+
+impl CardOptics {
+    /// The cards the species has.
+    pub fn card_count(&self) -> usize {
+        self.opaque_fractions.len().max(1)
+    }
+    /// Card `i`'s part of the species' tile: [u0, v0, u1, v1] (y-up, 0..1 of the tile).
+    pub fn card_uv(&self, i: usize) -> [f64; 4] {
+        let n = self.card_count() as f64;
+        let k = (i % self.card_count()) as f64;
+        [k / n, 0.0, (k + 1.0) / n, 1.0]
+    }
+    pub fn card_class(&self, _i: usize) -> CardClass {
+        CardClass::Spray
+    }
+    pub fn card_role(&self, _i: usize) -> CardRole {
+        CardRole::Any
+    }
+    /// Card `i`'s layer slot among the species' leaf layers (eo-render `arbor_mesh` draws it
+    /// with that layer's leaf material).
+    pub fn card_layer(&self, _i: usize) -> u8 {
+        0
+    }
+    /// Card `i`'s alpha hull, counter-clockwise in the card's own unit square (x across, y up
+    /// its stem).
+    pub fn hull(&self, _i: usize) -> &'static [[f64; 2]] {
+        const QUAD: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        &QUAD
+    }
+    /// The triangles card `i` takes, folded along its stem (the near level) or flat.
+    pub fn hull_tris(&self, i: usize, folded: bool) -> usize {
+        let k = self.hull(i).len();
+        if folded { 2 * (k - 2) } else { k - 2 }
+    }
+    /// Card `i`'s share of texels at or over the alpha test.
+    pub fn opaque_frac(&self, i: usize) -> f64 {
+        self.opaque_fractions.get(i % self.card_count()).copied().unwrap_or(self.opaque_fraction)
+    }
+    /// The card drawn for a card placed for `group` (the skeleton's card choice), `hash` its own
+    /// seed: version 1 draws the group's own card.
+    pub fn pick(&self, group: usize, _hash: u64) -> usize {
+        group
+    }
 }
 
 pub struct Cards {
@@ -126,6 +201,7 @@ impl Cards {
                 roughness: s.roughness,
                 thickness_mm: s.thickness_mm,
                 transmission: s.transmission,
+                opaque_fractions: s.opaque_fraction.clone(),
             });
         }
         for k in ["albedo", "normal", "orm"] {
