@@ -810,6 +810,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "rt_refine": args.look.rt_refine,
         "interior_pbr": args.look.interior_pbr,
         "supermarket": args.supermarket,
+        "audio_cues": args.audio_cues,
     })
 }
 
@@ -972,6 +973,16 @@ mod tests {
         assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine, "a tier does not undo them");
         let a = parse(&["--interior-pbr", "--no-interior-pbr", "--rt-refine", "--no-rt-refine", "--supermarket", "--no-supermarket"]);
         assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine);
+    }
+
+    #[test]
+    fn audio_cues_are_off_on_every_tier_and_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"], &["--npc-life", "--supermarket"]] {
+            assert!(!parse(line).audio_cues, "{line:?}");
+        }
+        assert!(parse(&["--audio-cues", "--quality", "hyper"]).audio_cues, "a tier does not undo it");
+        assert!(!parse(&["--audio-cues", "--no-audio-cues"]).audio_cues);
+        assert_eq!(lighting_json(&parse(&["--audio-cues"]))["audio_cues"], true);
     }
 
     #[test]

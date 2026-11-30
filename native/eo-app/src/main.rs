@@ -211,6 +211,11 @@ pub struct Args {
     /// with UV0-mapped maps, its practicals, sliding doors and collision, the street props
     /// off its floor and doorway; with `--npc-life` the residents shop in it.
     pub supermarket: bool,
+    /// (`--audio-cues`; off by default: no tier, `--play` or `--play-look` turns it on)
+    /// the procedural sound cues (eo-audio `synth`, `cues`): the residents' voices and
+    /// car doors with `--npc-life`, the market's doors, checkout, trolleys and room
+    /// tone with `--supermarket`; silent without either.
+    pub audio_cues: bool,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -437,6 +442,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         play_globals: None, // `--play-look`, below
         npc: quality::NpcLifeOptions::OFF, // `--npc-life`
         supermarket: false, // `--supermarket`
+        audio_cues: false, // `--audio-cues`
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
     // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
@@ -850,6 +856,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
+            // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
+            "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -1003,6 +1011,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props (off in all presets)\n\
     --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
     --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
+    --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
     --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
   Experimental (Metal caution — off in all presets):\n\
