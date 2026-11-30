@@ -534,6 +534,24 @@ pub fn resolve_player_dna_input(lib: &Library, spec: Option<&str>, default_prese
     }
 }
 
+/// (`--npc-hero`) The camera and the air the live poses and the faces read: the drawn camera,
+/// unless it is another place's (a capture places its people before it draws its own camera),
+/// then the focus at eye height.
+fn hero_feed_context(renderer: &Renderer, focus: [f64; 3], ground: &Ground, last_hour: f64, player: Option<eo_agents::feed::PlayerHeroInput>) -> eo_agents::feed::FeedContext {
+    let w = renderer.look.sky.weather();
+    let eye = renderer.look.current_camera().map(|(_, eye, _, _)| eye).filter(|e| (f64::from(e.x) - focus[0]).hypot(f64::from(e.z) - focus[1]) < 40.0);
+    let cam_pos = eye.map_or([focus[0] as f32, ground.y(focus[0], focus[1]) as f32 + 1.65, focus[1] as f32], |e| e.to_array());
+    let sun = if (6.5..19.0).contains(&last_hour) { (w.profile.brightness as f32).clamp(0.2, 1.0) } else { 0.05 };
+    eo_agents::feed::FeedContext {
+        cam_pos,
+        ev100: 4.0 + 9.5 * sun,
+        cold_fog: (w.profile.marine / eo_sky::weather::MARINE_FOG_SIGMA).clamp(0.0, 1.0) as f32,
+        rain_wetness: w.wetness.clamp(0.0, 1.0) as f32,
+        wind_world: [w.wind[0] as f32, 0.0, w.wind[1] as f32],
+        player,
+    }
+}
+
 /// (`--npc-hero`) The hero instances moved onto their walkers' physical bodies (`--pedestrian-physics`).
 fn patch_hero_with_physical_walkers(hero: &eo_agents::HeroFrameOutput, list: &[GpuAgent]) -> eo_agents::HeroFrameOutput {
     let mut patched = hero.clone();
@@ -1456,22 +1474,11 @@ impl AgentRuntime {
             self.life_shared.rain_bits.store(rain.to_bits(), Ordering::Relaxed);
         }
         // (`--npc-hero`) the camera and the air the live poses and the faces read; None without it.
-        let feed_ctx = self.opts.npc.any_hero().then(|| {
-            let w = renderer.look.sky.weather();
-            // the drawn camera, unless it is another place's (a capture places its people before
-            // it draws its own camera): then the focus, at eye height.
-            let eye = renderer.look.current_camera().map(|(_, eye, _, _)| eye).filter(|e| (f64::from(e.x) - focus[0]).hypot(f64::from(e.z) - focus[1]) < 40.0);
-            let cam_pos = eye.map_or([focus[0] as f32, self.ground.y(focus[0], focus[1]) as f32 + 1.65, focus[1] as f32], |e| e.to_array());
-            let sun = if (6.5..19.0).contains(&self.last_hour) { (w.profile.brightness as f32).clamp(0.2, 1.0) } else { 0.05 };
-            eo_agents::feed::FeedContext {
-                cam_pos,
-                ev100: 4.0 + 9.5 * sun,
-                cold_fog: (w.profile.marine / eo_sky::weather::MARINE_FOG_SIGMA).clamp(0.0, 1.0) as f32,
-                rain_wetness: w.wetness.clamp(0.0, 1.0) as f32,
-                wind_world: [w.wind[0] as f32, 0.0, w.wind[1] as f32],
-                player: self.player_hero_input,
-            }
-        });
+        // Read only for a frame the feed takes: a pump with no new frame does no more than without
+        // the hero (a capture's people step on the pumps' timing).
+        let hero_ctx = self.opts.npc.any_hero();
+        let (ground, last_hour, player) = (&self.ground, self.last_hour, self.player_hero_input);
+        let feed_ctx = || hero_ctx.then(|| hero_feed_context(renderer, focus, ground, last_hour, player));
         if let Some(sim) = &mut self.sim {
             sim.post_local(dt, &[(0, Focus { x: focus[0], z: focus[1], yaw: focus[2] })], self.traffic_obstacle, self.on_foot_player);
             let fr = sim.latest();
@@ -1493,7 +1500,7 @@ impl AgentRuntime {
                     self.stolen_sim_vehicles.retain(|vid| fr.regions.iter().any(|r| r.vehicles.iter().any(|v| v.id == *vid)));
                 }
                 if let Some(feed) = &self.feed {
-                    let seq = feed.post_with_context(fr.clone(), self.physical_traffic.clone(), feed_ctx);
+                    let seq = feed.post_with_context(fr.clone(), self.physical_traffic.clone(), feed_ctx());
                     if self.cut_post == Some(0) {
                         self.cut_post = Some(seq); // `--crowd`: the cut's first frame
                     }
@@ -1504,7 +1511,7 @@ impl AgentRuntime {
             self.sim_time = fr.time;
             clock_read = true;
             if let Some(feed) = &self.feed {
-                feed.post_with_context(fr, std::mem::take(&mut self.remote_traffic), feed_ctx);
+                feed.post_with_context(fr, std::mem::take(&mut self.remote_traffic), feed_ctx());
             }
         }
         if clock_read {
