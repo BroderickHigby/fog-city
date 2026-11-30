@@ -98,11 +98,30 @@ pub struct FeedContext {
     pub wind_world: [f32; 3],
     /// (`--player-dna`) the playable character, posed with the people.
     pub player: Option<PlayerHeroInput>,
+    /// `cam_pos` stands on the ground at eye height: its y is the ground's under (x, z) plus
+    /// `GROUND_EYE_M`, found by the feed's thread (the street surface's lookup can take tens of
+    /// milliseconds, too long for the render thread).
+    pub cam_on_ground: bool,
 }
+
+/// (`FeedContext::cam_on_ground`) The eye's height over the ground.
+pub const GROUND_EYE_M: f64 = 1.65;
 
 impl Default for FeedContext {
     fn default() -> Self {
-        Self { cam_pos: [0.0; 3], ev100: 13.0, cold_fog: 0.0, rain_wetness: 0.0, wind_world: [0.0; 3], player: None }
+        Self { cam_pos: [0.0; 3], ev100: 13.0, cold_fog: 0.0, rain_wetness: 0.0, wind_world: [0.0; 3], player: None, cam_on_ground: false }
+    }
+}
+
+impl FeedContext {
+    /// `cam_pos` with its height found on `ground` when it stands on it (`cam_on_ground`).
+    pub fn grounded(mut self, ground: &Ground) -> Self {
+        if self.cam_on_ground {
+            let [x, _, z] = self.cam_pos;
+            self.cam_pos[1] = (ground.y(f64::from(x), f64::from(z)) + GROUND_EYE_M) as f32;
+            self.cam_on_ground = false;
+        }
+        self
     }
 }
 
@@ -1873,7 +1892,7 @@ impl FeedThread {
                     buf.clear();
                     feeder.physical = physical;
                     if let Some(c) = context {
-                        feeder.context = c; // (`--npc-hero`) the camera and the air
+                        feeder.context = c.grounded(&feeder.ground); // (`--npc-hero`) the camera and the air
                     }
                     feeder.build(&frame, &mut buf);
                     let hero = (feeder.hero.live_pose && !feeder.hero_output.instances.is_empty()).then(|| Arc::new(std::mem::take(&mut feeder.hero_output)));
