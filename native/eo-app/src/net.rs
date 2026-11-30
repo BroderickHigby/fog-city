@@ -124,7 +124,10 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
     if !raw.iter().any(|a| a == "--connect") {
         return None;
     }
-    Some(parse(&raw).and_then(|(args, o)| match o.mode {
+    Some(parse(&raw).and_then(|(args, o)| {
+        crate::props::ground_plants::apply(&args);
+        Ok((args, o))
+    }).and_then(|(args, o)| match o.mode {
         Mode2::Window => window::run(&args, &o, process_start),
         Mode2::Bench => bench(&args, &o, process_start),
         Mode2::Capture => capture(&args, &o, process_start),
@@ -228,6 +231,12 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
     }
+}
+
+/// (tests) Whether `--connect`'s parser takes this line.
+#[cfg(test)]
+pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
+    parse(raw).map(|_| ())
 }
 
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
@@ -336,6 +345,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--low-camera" | "--default-camera" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
+            // the ground plants' parts (eo-props `ground_plants`), as the line gives them.
+            s if eo_props::ground_plants::FLAGS.contains(&s) => {
+                a.props2.parse_flag(s);
+            }
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking"
             | "--street-survey" | "--no-street-survey"

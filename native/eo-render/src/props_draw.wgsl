@@ -1991,42 +1991,45 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             s.rough = max(s.rough, 0.78);
         }
         if ((m.flags & PR_LEAF) != 0u) {
-            // Coastal California botanical palette for near/mid street & park trees:
-            // natural deep olive/cypress/eucalyptus/plane tones that stay rich and grounded
-            // inside shaded skyscraper canyons (`04`) and hillside streets (`05a`, `05b`).
-            let h0 = st_hash(floor(inst.pos.xz * 0.5) + vec2<f32>(3.7, 9.1));
-            let h1 = st_hash(floor(inst.pos.xz * 0.5) + vec2<f32>(11.3, 2.9));
-            let h2 = st_hash(floor(inst.pos.xz * 0.5) + vec2<f32>(5.9, 17.3));
-            var sp_c: vec3<f32>;
-            if (h0 < 0.22) {
-                sp_c = vec3<f32>(0.066, 0.082, 0.048); // Mediterranean olive / holm oak
-            } else if (h0 < 0.44) {
-                sp_c = vec3<f32>(0.042, 0.058, 0.036); // Monterey cypress / coast live oak
-            } else if (h0 < 0.62) {
-                sp_c = vec3<f32>(0.060, 0.078, 0.064); // silvery blue-gum eucalyptus
-            } else if (h0 < 0.80) {
-                sp_c = vec3<f32>(0.072, 0.088, 0.046); // London plane / street sycamore
-            } else if (h0 < 0.90) {
-                sp_c = vec3<f32>(0.048, 0.064, 0.038); // Monterey pine / coastal conifer
-            } else {
-                sp_c = vec3<f32>(0.086, 0.082, 0.042); // late-summer warm olive accent
+            // (`--leaf-palette`, `SF_AAA_LEAF_PALETTE`; look.rs `AAA_LEAF_PALETTE`)
+            if (SF_AAA_LEAF_PALETTE) {
+                // Coastal California botanical palette for near/mid street & park trees:
+                // natural deep olive/cypress/eucalyptus/plane tones that stay rich and grounded
+                // inside shaded skyscraper canyons (`04`) and hillside streets (`05a`, `05b`).
+                let h0 = st_hash(floor(inst.pos.xz * 0.5) + vec2<f32>(3.7, 9.1));
+                let h1 = st_hash(floor(inst.pos.xz * 0.5) + vec2<f32>(11.3, 2.9));
+                let h2 = st_hash(floor(inst.pos.xz * 0.5) + vec2<f32>(5.9, 17.3));
+                var sp_c: vec3<f32>;
+                if (h0 < 0.22) {
+                    sp_c = vec3<f32>(0.066, 0.082, 0.048); // Mediterranean olive / holm oak
+                } else if (h0 < 0.44) {
+                    sp_c = vec3<f32>(0.042, 0.058, 0.036); // Monterey cypress / coast live oak
+                } else if (h0 < 0.62) {
+                    sp_c = vec3<f32>(0.060, 0.078, 0.064); // silvery blue-gum eucalyptus
+                } else if (h0 < 0.80) {
+                    sp_c = vec3<f32>(0.072, 0.088, 0.046); // London plane / street sycamore
+                } else if (h0 < 0.90) {
+                    sp_c = vec3<f32>(0.048, 0.064, 0.038); // Monterey pine / coastal conifer
+                } else {
+                    sp_c = vec3<f32>(0.086, 0.082, 0.042); // late-summer warm olive accent
+                }
+                let sp_lum = max(dot(sp_c, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-4);
+                let sp_chroma = sp_c / sp_lum;
+                let alb_lum = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+                let green_w = smoothstep(1.02, 1.24, s.albedo.g / max(s.albedo.r, 1e-4));
+                let target_lum = clamp(mix(alb_lum, sp_lum * (0.90 + 0.24 * h1), 0.60), 0.042, 0.098);
+                let cal_c = sp_chroma * target_lum * mix(vec3<f32>(0.95, 0.99, 1.04), vec3<f32>(1.06, 1.00, 0.90), h2);
+                let cluster = st_noise(in.world.xz * 1.15 + vec2<f32>(in.world.y * 0.85, 0.0));
+                let crown_h = smoothstep(2.0, 7.5, in.local.y);
+                let crown_r = smoothstep(0.3, 2.8, length(in.local.xz));
+                let outer = clamp(0.55 * crown_h + 0.45 * crown_r, 0.0, 1.0);
+                let depth_tint = mix(vec3<f32>(0.84, 0.90, 0.96), vec3<f32>(1.06, 1.02, 0.90), outer);
+                s.albedo = mix(s.albedo, cal_c * (0.84 + 0.30 * cluster) * depth_tint, green_w * 0.84);
+                // Bounded interior canopy self-shadowing so shaded canyon/hill trees stay deep natural olive.
+                s.ao = s.ao * mix(0.60, 1.0, clamp(0.65 * outer + 0.35 * cluster, 0.0, 1.0));
+                let dry_leaf = 1.0 - select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+                s.rough = max(s.rough, 0.84 * dry_leaf);
             }
-            let sp_lum = max(dot(sp_c, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-4);
-            let sp_chroma = sp_c / sp_lum;
-            let alb_lum = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let green_w = smoothstep(1.02, 1.24, s.albedo.g / max(s.albedo.r, 1e-4));
-            let target_lum = clamp(mix(alb_lum, sp_lum * (0.90 + 0.24 * h1), 0.60), 0.042, 0.098);
-            let cal_c = sp_chroma * target_lum * mix(vec3<f32>(0.95, 0.99, 1.04), vec3<f32>(1.06, 1.00, 0.90), h2);
-            let cluster = st_noise(in.world.xz * 1.15 + vec2<f32>(in.world.y * 0.85, 0.0));
-            let crown_h = smoothstep(2.0, 7.5, in.local.y);
-            let crown_r = smoothstep(0.3, 2.8, length(in.local.xz));
-            let outer = clamp(0.55 * crown_h + 0.45 * crown_r, 0.0, 1.0);
-            let depth_tint = mix(vec3<f32>(0.84, 0.90, 0.96), vec3<f32>(1.06, 1.02, 0.90), outer);
-            s.albedo = mix(s.albedo, cal_c * (0.84 + 0.30 * cluster) * depth_tint, green_w * 0.84);
-            // Bounded interior canopy self-shadowing so shaded canyon/hill trees stay deep natural olive.
-            s.ao = s.ao * mix(0.60, 1.0, clamp(0.65 * outer + 0.35 * cluster, 0.0, 1.0));
-            let dry_leaf = 1.0 - select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
-            s.rough = max(s.rough, 0.84 * dry_leaf);
         } else if (is_wild_shrub) {
             // Diversify & soften coastal scrub mounds toward California coyote-brush, sagebrush & chaparral.
             let g_exc = smoothstep(1.12, 1.50, s.albedo.g / max(s.albedo.r, 1e-4));

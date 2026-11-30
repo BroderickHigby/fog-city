@@ -169,6 +169,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
                 crate::ui::apply_play_settings(&stored, &raw, &mut args);
             }
         }
+        crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
@@ -666,6 +667,43 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
+            "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
+            "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
+            "--crowd" => g.crowd = Some(true),
+            "--no-crowd" => g.crowd = Some(false),
+            "--people-shading" => g.people_shading = Some(true),
+            "--no-people-shading" => g.people_shading = Some(false),
+            "--people-bounce" => g.people_bounce = Some(true),
+            "--no-people-bounce" => g.people_bounce = Some(false),
+            "--people-contact" => g.people_contact = Some(true),
+            "--no-people-contact" => g.people_contact = Some(false),
+            "--people-capsules" => g.people_capsules = Some(true),
+            "--no-people-capsules" => g.people_capsules = Some(false),
+            "--people-lamps" => g.people_lamps = Some(true),
+            "--no-people-lamps" => g.people_lamps = Some(false),
+            "--people-space" => g.people_space = Some(true),
+            "--no-people-space" => g.people_space = Some(false),
+            "--people-groups" => g.people_groups = Some(true),
+            "--no-people-groups" => g.people_groups = Some(false),
+            "--people-crosswalks" => g.people_crosswalks = Some(true),
+            "--no-people-crosswalks" => g.people_crosswalks = Some(false),
+            "--people-windows" => g.people_windows = Some(true),
+            "--no-people-windows" => g.people_windows = Some(false),
+            "--people-stagger" => g.people_stagger = Some(true),
+            "--no-people-stagger" => g.people_stagger = Some(false),
+            "--people-evening" => g.people_evening = Some(true),
+            "--no-people-evening" => g.people_evening = Some(false),
+            "--people-motion" => g.people_motion = Some(true),
+            "--no-people-motion" => g.people_motion = Some(false),
+            "--people-idles" => g.people_idles = Some(true),
+            "--no-people-idles" => g.people_idles = Some(false),
+            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather"
+            | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina"
+            | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
+            | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
+            | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
+            | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
+            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
             // play_look_defaults reads it from `raw`.
             flag if play_look_switches().iter().any(|n| n == flag) => {}
@@ -913,6 +951,16 @@ fn play_look_defaults_with(
     }
     a.look.nature = nat;
     g.palm_detail = Some(nat & eo_render::look::NATURE_PALM != 0);
+    // V8. The street's ground plants (eo-props `ground_plants`; the owner's word of 2026-11-29:
+    // default in the game): every part on, each `--no-<part>` turning its part off and
+    // `--no-ground-plants` all of them.
+    let all = query("--ground-plants", "--no-ground-plants", None);
+    a.props2.ground_plants = 0;
+    for (on, off, bit) in eo_props::ground_plants::PARTS {
+        if query(on, off, None) && all {
+            a.props2.ground_plants |= bit;
+        }
+    }
     // 10. Camera model under cinematic look (tone, white balance, lens halation, flare, print)
     a.look.sky.cine_camera = a.look.look.is_cinematic() && query("--cine-camera", "--no-cine-camera", None);
     if a.look.sky.cine_camera {
@@ -925,14 +973,16 @@ fn play_look_defaults_with(
             ("--lens-flare", "--no-lens-flare", eo_render::cine_post::CAM_BIT_FLARE),
             ("--camera-resolve", "--no-camera-resolve", eo_render::cine_post::CAM_BIT_RESOLVE),
             ("--camera-print", "--no-camera-print", eo_render::cine_post::CAM_BIT_PRINT),
+            // (the photo-library round, 2026-11-29: the owner's measured look by default) the
+            // hue-preserving curve and the stills camera's day key
+            ("--camera-hue", "--no-camera-hue", eo_render::cine_post::CAM_BIT_HUE),
+            ("--photo-meter", "--no-photo-meter", eo_render::cine_post::CAM_BIT_METER),
         ] {
             if query(on, off, None) {
                 cb |= bit;
             }
         }
-        // the opt-in camera bits are not the play look's: kept as the line set them
-        // (`--camera-hue` was cleared here, so a play-look shot never drew it).
-        a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_HUE);
+        a.look.sky.cam_bits = cb;
     } else {
         a.look.sky.cam_bits = 0;
     }

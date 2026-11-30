@@ -754,6 +754,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
+            "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--no-contact-shadows" => a.look.sky.contact = false,
             // canonical group 7: physical atmosphere (`--phys-sky` / `--no-phys-sky`)
             "--phys-sky" | "--no-phys-sky" => {
@@ -2045,6 +2047,8 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
+    props::ground_plants::apply(&args);
     // `--play-look`: the play look's statics, before the world loads or any worker starts.
     if let Some(g) = &args.play_globals {
         g.apply();

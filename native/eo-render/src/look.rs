@@ -438,6 +438,17 @@ pub const AAA_LEAF_TINT: u32 = 256;
 /// tree leaf by day (props_draw.wgsl `sky_wrap`, 0.2 of the dome x the leaf's
 /// colour x AO squared), over the leaf's own sky light; its own bit as `AAA_LEAF_TINT`.
 pub const AAA_LEAF_SKY_WRAP: u32 = 512;
+/// (`--leaf-palette`, with `AAA_DETAIL`) every near street-tree leaf recoloured to
+/// one of six hashed palette colours (props_draw.wgsl, the "botanical palette":
+/// not by species, unsourced), its luminance pulled 60 % toward 0.05-0.08 and
+/// clamped to 0.042-0.098, the crown's inside darkened by up to 0.6 and the leaf
+/// held matte (roughness 0.84). Off (`--no-leaf-palette`), a leaf keeps its own
+/// cooked colour under the measured chroma (`--crown-light`). Measured on the
+/// Sacramento St card: near-leaf albedo luminance 0.069 under it, the bottom of a
+/// leaf's measured range, and the sunlit leaves 0.20 of the sky against 0.28 in
+/// 32 SF photos. Off in every tier since 2026-11-29 (not in `AAA_ALL`: the owner's
+/// measured look by default); `--leaf-palette` draws it again.
+pub const AAA_LEAF_PALETTE: u32 = 1024;
 pub const AAA_ALL: u32 = AAA_BRDF | AAA_CLOUD_REFL | AAA_BOUNCE | AAA_AERIAL | AAA_DETAIL | AAA_SKYLINE_FIELD | AAA_SHADE_FILL | AAA_NIGHT_INDIGO | AAA_LEAF_TINT | AAA_LEAF_SKY_WRAP;
 
 /// `--foliage-light`: leaves and palm fronds pass light through (props_draw.wgsl
@@ -1653,6 +1664,7 @@ impl ShaderFeatures {
                 ("SF_AAA_NIGHT_INDIGO", self.aaa_buildings & AAA_NIGHT_INDIGO != 0),
                 ("SF_AAA_LEAF_TINT", self.aaa_buildings & AAA_LEAF_TINT != 0),
                 ("SF_AAA_LEAF_SKY_WRAP", self.aaa_buildings & AAA_LEAF_SKY_WRAP != 0),
+                ("SF_AAA_LEAF_PALETTE", self.aaa_buildings & AAA_LEAF_PALETTE != 0),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
