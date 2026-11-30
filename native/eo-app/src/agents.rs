@@ -601,6 +601,8 @@ struct LifeContext {
     paths: Option<eo_data::DataPaths>,
     /// 21 Beaver Street's front door (position, outward normal, floor height) when the house is loaded.
     beaver_door: Option<([f64; 2], [f64; 2], f64)>,
+    /// (`--supermarket`) the walkable market's floor height when it is loaded: the residents shop in it.
+    supermarket_floor: Option<f64>,
     /// The drawn hour the residents' day starts at (their routines follow the clock).
     hour: f64,
 }
@@ -686,6 +688,8 @@ pub struct AgentRuntime {
     places: Option<Arc<eo_data::places::PlaceIndex>>,
     paths: Option<eo_data::DataPaths>,
     beaver_door: Option<([f64; 2], [f64; 2], f64)>,
+    /// (`--supermarket` with `--npc-life`) the walkable market's floor height (None without it).
+    supermarket_floor: Option<f64>,
     life_shared: Arc<LifeShared>,
     /// (`--npc-life`) the legal kerb stalls residents' cars hold now (props' parked cars leave them).
     occupied_stalls: std::collections::HashSet<u64>,
@@ -772,6 +776,7 @@ impl AgentRuntime {
             None => Ground::Elevation(Arc::new(world.elevation.clone())),
         };
         // (`--npc-life`) 21 Beaver Street's front door, a venue residents may enter, when the house is loaded.
+        let supermarket_floor = world.supermarket.as_ref().filter(|_| opts.npc.any_sim()).map(|sm| sm.floor_y());
         let beaver_door = world.house.as_ref().filter(|_| opts.npc.any_sim()).map(|h| {
             let p = h.entry_position();
             let yaw = h.entry_yaw();
@@ -832,6 +837,7 @@ impl AgentRuntime {
             places: world.places.clone(),
             paths: opts.npc.any_sim().then(|| world.paths.clone()),
             beaver_door,
+            supermarket_floor,
             life_shared: Arc::new(LifeShared::default()),
             occupied_stalls: std::collections::HashSet::new(),
             life_hour: args.time_of_day,
@@ -894,7 +900,7 @@ impl AgentRuntime {
     }
 
     fn life_context(&self) -> LifeContext {
-        LifeContext { npc: self.opts.npc, places: self.places.clone(), paths: self.paths.clone(), beaver_door: self.beaver_door, hour: self.life_hour }
+        LifeContext { npc: self.opts.npc, places: self.places.clone(), paths: self.paths.clone(), beaver_door: self.beaver_door, supermarket_floor: self.supermarket_floor, hour: self.life_hour }
     }
 
     /// (`--npc-life`) The drawn hour the next simulation build starts the residents' day at
@@ -904,6 +910,18 @@ impl AgentRuntime {
     }
 
     /// (`--npc-life`) The legal kerb stalls residents' cars hold now (empty without it).
+    /// (`--supermarket`) The walkers within `radius_m` (on the ground plan) of `center` this frame:
+    /// the market's sliding doors open for them as for the player.
+    pub fn nearby_npc_positions(&self, center: glam::DVec3, radius_m: f64) -> Vec<glam::DVec3> {
+        let (Some(lib), Some(list)) = (self.lib.as_deref(), self.last.as_deref()) else { return Vec::new() };
+        let r2 = radius_m * radius_m;
+        list.iter()
+            .filter(|a| lib.models.get(a.model as usize).is_some_and(|m| m.class == eo_agents::CLASS_PERSON))
+            .map(|a| glam::DVec3::new(f64::from(a.pos[0]), f64::from(a.pos[1]), f64::from(a.pos[2])))
+            .filter(|p| (p.x - center.x).powi(2) + (p.z - center.z).powi(2) <= r2)
+            .collect()
+    }
+
     pub fn occupied_stalls(&self) -> &std::collections::HashSet<u64> {
         &self.occupied_stalls
     }
@@ -1786,9 +1804,12 @@ fn props_stall_inputs(pw: &eo_props::PropsWorld, focus: [f64; 2], radius_m: f64,
 }
 
 /// (`--npc-life`) The venues residents may walk into: 21 Beaver Street when the house is
-/// loaded. (The walkable supermarket registers its own layout here when it is on.)
+/// loaded, and (`--supermarket`) the walkable Bay Market at its floor's height.
 fn life_venues(ctx: &LifeContext) -> eo_sim::venues::VenueRegistry {
     let mut venues = eo_sim::venues::VenueRegistry::new();
+    if let Some(floor_y) = ctx.supermarket_floor {
+        venues.register(eo_sim::venues::bay_market_layout(eo_data::groundscale::scale(), floor_y));
+    }
     if let Some((door_pos, door_normal, floor_y)) = ctx.beaver_door {
         venues.register(eo_sim::venues::beaver_house_layout(door_pos, door_normal, floor_y));
     }
@@ -1817,6 +1838,8 @@ fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], densit
         // (`--npc-life`) the residents' day at the drawn hour (`--crowd` sets its own).
         cfg.hour = life.hour.rem_euclid(24.0);
     }
+    // (`--supermarket` with `--npc-life`) the residents shop in the walkable market (eo-sim `venues`).
+    cfg.supermarket = life.npc.any_sim() && life.supermarket_floor.is_some();
     let mut r = Region::new(&w.net, 0, cfg, f);
     if life.npc.any_sim() {
         let places = life.places.clone().unwrap_or_else(|| Arc::new(eo_data::places::PlaceIndex::default()));
@@ -2212,6 +2235,7 @@ mod tests {
             places: None,
             paths: None,
             beaver_door: None,
+            supermarket_floor: None,
             life_shared: Arc::new(LifeShared::default()),
             occupied_stalls: std::collections::HashSet::new(),
             life_hour: 12.0,
@@ -2376,7 +2400,7 @@ mod tests {
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
         let places = Arc::new(eo_data::places::PlaceIndex::load(&paths, &city).unwrap());
         let npc = crate::quality::NpcLifeOptions::life(true);
-        let life = LifeContext { npc, places: Some(places), paths: Some(paths.clone()), beaver_door: None, hour: 12.0 };
+        let life = LifeContext { npc, places: Some(places), paths: Some(paths.clone()), beaver_door: None, supermarket_floor: None, hour: 12.0 };
         // the play look's crowd (`--crowd`: groups, window stops, staggered lines, the evening's
         // footfall) and traffic by street class, set here without the process-wide statics.
         let mut cfg = region_config(1, Some(12.0), Some(12.0), npc);

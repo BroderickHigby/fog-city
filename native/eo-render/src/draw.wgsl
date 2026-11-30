@@ -54,6 +54,10 @@ const F_THIN_GLASS: u32 = 16u;
 const F_STREET: u32 = 32u;
 const F_FRONT_DAYLIGHT: u32 = 64u;
 const F_STOOP_LIGHT: u32 = 262144u;
+// sf:SUPERMARKET+
+// (`--supermarket`) direct UV0-mapped maps (authored.rs F_UV0_MAPS): the vertex colour packs the f16 x 2 UV0.
+const F_UV0_MAPS: u32 = 524288u;
+// sf:end
 const F_JOINERY_LIGHT: u32 = 128u;
 const WALL_DAYLIGHT_BIT: u32 = 0x80000000u;
 const FLOOR_SCAN_BIT: u32 = 512u;
@@ -245,6 +249,13 @@ fn vs(
     if (house_bit(o.kind, FITTED_ROOM_BIT)) {
         out.ft = unpack2x16float(pack4x8unorm(color));
     }
+// sf:SUPERMARKET+
+    // (`--supermarket`) a hand-built model's UV0-mapped material: the colour bytes are its UV0, the tint white.
+    if (kind == 4u && (materials[out.material].flags & F_UV0_MAPS) != 0u) {
+        out.ft = unpack2x16float(pack4x8unorm(color));
+        out.color = vec3<f32>(1.0);
+    }
+// sf:end
     if (kind == 5u) {
         // Kit building: the vertex alpha byte is the kit palette index (the
         // object's material is the palette's first entry); rgb is the paint.
@@ -1707,6 +1718,11 @@ fn shade(in: VOut) -> vec4<f32> {
     let dpy = dpdy(in.world);
     let scan_dx = dpdx(in.ft);
     let scan_dy = dpdy(in.ft);
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) the normal's azimuthal curvature: a bottle's or a jar's round side, not a flat pane.
+    let n_xz_dir = in.normal.xz / max(length(in.normal.xz), 1e-4);
+    let dn_azim = length(dpdx(n_xz_dir)) + length(dpdy(n_xz_dir));
+// sf:end
     let face = normalize(cross(dpx, dpy));
     cc0_daux = vec2<f32>(dpdx(in.aux.y), dpdy(in.aux.y)); // the footway's across coordinate (scoring joints)
     cc0_drx = dpdx(in.rel); // cc0
@@ -2182,8 +2198,57 @@ fn shade(in: VOut) -> vec4<f32> {
             tz = vec3<f32>(tz.xy * str + n.xy, abs(tz.z) * n.z);
             s.n = normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
         }
+// sf:SUPERMARKET-
     }
+// sf:SUPERMARKET+
+    } else if ((m.flags & F_UV0_MAPS) != 0u && m.layer >= 0) {
+        // (`--supermarket`) direct UV0-mapped PBR maps (512 x 512: albedo sRGB, normal tangent-space +Y, ORM).
+        let alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
+        let orm = textureSampleGrad(kit_orm, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
+        let bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, scan_dx, scan_dy).xyz * 2.0 - 1.0;
+        s.albedo = alb.rgb * m.base.rgb;
+        s.ao = orm.r * 0.85 + 0.15;
+        s.rough = mix(orm.g, m.params.x, m.rough_flatten);
+        s.metal = orm.b;
+        // the tangent frame from the UV0's screen derivatives
+        let det = scan_dx.x * scan_dy.y - scan_dy.x * scan_dx.y;
+        if (abs(det) > 1e-12) {
+            let inv_det = 1.0 / det;
+            let t_vec = (dpx * scan_dy.y - dpy * scan_dx.y) * inv_det;
+            let b_vec = (dpy * scan_dx.x - dpx * scan_dy.x) * inv_det;
+            if (dot(t_vec, t_vec) > 1e-12 && dot(b_vec, b_vec) > 1e-12) {
+                let along = normalize(t_vec);
+                let across = normalize(b_vec);
+                let bump_n = n * max(bump.z, 0.05) + m.params.z * (along * bump.x - across * bump.y);
+                if (dot(bump_n, bump_n) > 1e-12) {
+                    s.n = normalize(bump_n);
+                }
+            }
+        }
+        if ((m.flags & F_BLEND) != 0u) {
+            s.alpha = clamp(m.base.a * alb.a, 0.0, 1.0);
+            if ((m.flags & F_GLASS) != 0u) {
+                let nv = clamp(dot(s.n, v), 0.0, 1.0);
+                let fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+                s.alpha = clamp(s.alpha + fres * 0.55 * (1.0 - s.alpha), 0.0, 1.0);
+            }
+        }
+    }
+// sf:end
     s.rough = clamp(s.rough, 0.03, 1.0);
+// sf:INTERIOR_PBR+
+    if (LK_INTERIOR_PBR) {
+        // (`--interior-pbr`) a round PET or glass bottle or jar (azimuthal curvature or the normal map's
+        // ribs) sparkles under the tubes; a flat cooler door or a deli guard (`dn_azim` 0) does not.
+        sm_bottle_sparkle = 0.0;
+        if ((m.flags & F_GLASS) != 0u && (m.flags & F_BLEND) != 0u) {
+            let bump_dev = clamp(1.0 - dot(s.n, n), 0.0, 1.0);
+            let curved = smoothstep(0.012, 0.044, dn_azim) + smoothstep(0.004, 0.030, bump_dev);
+            let vert_w = 1.0 - smoothstep(0.45, 0.72, abs(s.n.y));
+            sm_bottle_sparkle = clamp(curved, 0.0, 1.0) * vert_w;
+        }
+    }
+// sf:end
     // the room behind kit glazing (rooms.wgsl; kit/materials.js: by day
     // the pane's colour mixes to the room's albedo by its share and gives up
     // 70 % of its metalness there, by night the lit room is its emission).

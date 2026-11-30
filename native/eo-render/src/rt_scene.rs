@@ -30,9 +30,9 @@
 //! tracing pass exists and eo-app says so in one line.
 
 use crate::kit::RangeAlloc;
-use crate::scene::{GpuObject, LOD_ALWAYS, LOD_LANDMARK_NEAR, LOD_STREET_FAR, Vertex};
+use crate::scene::{BLEND_BIT, GpuObject, LOD_ALWAYS, LOD_LANDMARK_NEAR, LOD_STREET_FAR, Vertex};
 use glam::Vec3;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::util::DeviceExt;
@@ -51,6 +51,81 @@ pub fn wanted() -> bool {
 
 /// Static cells' size (m).
 pub const CELL_M: f32 = 256.0;
+/// (`--supermarket`) The traced models' cell (m): the market's fixtures and goods in 8 m chunks.
+const STATIC_MODEL_CELL_M: f32 = 8.0;
+/// (`--supermarket`) A traced model chunk's caps: geometries and triangles (quick builds).
+const STATIC_MODEL_MAX_GEOMS: usize = 256;
+const STATIC_MODEL_MAX_TRIS: u64 = 180_000;
+/// (`--interior-pbr`) The market's practicals each traced hit reads at most (rt_scene.wgsl).
+pub const MAX_INTERIOR_LIGHTS: usize = 64;
+
+/// (`--supermarket`) The initial table's objects that are static hand-built models to trace
+/// (the market's: eo-app sets them before it makes the renderer); empty, none (as before).
+static TRACED_MODELS: Mutex<std::ops::Range<usize>> = Mutex::new(0..0);
+
+/// (`--supermarket`) The objects of the initial table whose opaque meshes join the traced scene
+/// (`static_cells`'s `RtKey::StaticModel` chunks): the walkable market's, so its walls, shelves
+/// and goods shade and occlude its traced light. Set before the renderer is made; `0..0` none.
+pub fn set_traced_models(objects: std::ops::Range<usize>) {
+    *TRACED_MODELS.lock().unwrap() = objects;
+}
+
+pub fn traced_models() -> std::ops::Range<usize> {
+    TRACED_MODELS.lock().unwrap().clone()
+}
+
+/// (`--interior-pbr`) One of the market's practicals as a traced hit reads it (rt_scene.wgsl).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct RtInteriorLight {
+    /// `xyz`: world position (m), `w`: its range (m).
+    pub pos_range: [f32; 4],
+    /// `rgb`: linear colour at unit luminance (`GpuShopLight::colour`), `w`: candela
+    /// (`GpuShopLight::candela`; scaled by the shader's `rt_interior_k`).
+    pub color_intensity: [f32; 4],
+}
+
+/// (`--interior-pbr`) The market's oriented ground floor: `world.xz = origin_xz + across_xz * x
+/// + back_xz * z` with `x` in `[0, extent_xz[0]]`, `z` in `[0, extent_xz[1]]` (`z = 0` the
+/// storefront glass) and `world.y` in `y_range`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RtInteriorBox {
+    pub origin_xz: [f32; 2],
+    pub across_xz: [f32; 2],
+    pub back_xz: [f32; 2],
+    pub extent_xz: [f32; 2],
+    pub y_range: [f32; 2],
+}
+
+/// (`--interior-pbr`) rt_scene.wgsl `RtInteriorParams`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+struct RtInteriorParams {
+    /// xy = origin_xz, zw = extent_xz
+    origin_extent: [f32; 4],
+    /// xy = inv_x (dot(dp, inv_x) = local_x), zw = inv_z (dot(dp, inv_z) = local_z)
+    inv_basis: [f32; 4],
+    /// x = floor_y, y = ceiling_y, z = active (1.0 when set, else 0.0), w = spare
+    y_active: [f32; 4],
+    /// x = night units per candela, y = lamps on (0..1), z = the weather's beam (0..1), w = light count
+    light_scale: [f32; 4],
+}
+
+/// (`--interior-pbr`) The box's rows for the shaders (rt_scene.wgsl, rt_composite.wgsl); None
+/// for a degenerate one.
+fn pack_interior_box(b: RtInteriorBox) -> Option<[[f32; 4]; 3]> {
+    let det = b.across_xz[0] * b.back_xz[1] - b.across_xz[1] * b.back_xz[0];
+    if det.abs() <= 1e-8 || b.extent_xz[0] <= 0.0 || b.extent_xz[1] <= 0.0 || b.y_range[1] <= b.y_range[0] {
+        return None;
+    }
+    let ix = [b.back_xz[1] / det, -b.back_xz[0] / det];
+    let iz = [-b.across_xz[1] / det, b.across_xz[0] / det];
+    Some([
+        [b.origin_xz[0], b.origin_xz[1], b.extent_xz[0], b.extent_xz[1]],
+        [ix[0], ix[1], iz[0], iz[1]],
+        [b.y_range[0], b.y_range[1], 1.0, 0.0],
+    ])
+}
 /// The TLAS's capacity (instances).
 pub const MAX_INSTANCES: u32 = 4096;
 /// Geometry table entries (16 bytes each); a TLAS instance's custom data is
@@ -109,6 +184,8 @@ pub enum RtKey {
     Kit(u32, u8),
     /// A hand-built model (its first object).
     Model(u32),
+    /// (`--supermarket`) A chunk of the initial table's traced static models (`set_traced_models`).
+    StaticModel(u32),
 }
 
 struct Built {
@@ -168,6 +245,10 @@ struct SceneState {
     instances: Vec<RtKey>,
     tlas_live: bool,
     stats: RtSceneStats,
+    /// (`--interior-pbr`) the market's box's rows (None: none) and its practicals' scale and count.
+    interior_box_gpu: Option<[[f32; 4]; 3]>,
+    interior_params: RtInteriorParams,
+    interior_light_count: u32,
 }
 
 /// The traced scene (made only with a tracing pass on a device with ray queries).
@@ -179,6 +260,8 @@ pub struct RtScene {
     index_buf: wgpu::Buffer,
     geo_buf: wgpu::Buffer,
     layer_mean_buf: wgpu::Buffer,
+    /// (`--interior-pbr`) rt_scene.wgsl bindings 7 and 8 (made only with its code compiled in).
+    interior_bufs: Option<(wgpu::Buffer, wgpu::Buffer)>,
     tlas: Mutex<wgpu::Tlas>,
     bgl: wgpu::BindGroupLayout,
     bg: wgpu::BindGroup,
@@ -193,6 +276,9 @@ pub struct RtSceneInit<'a> {
     pub index_buf: &'a wgpu::Buffer,
     pub material_buf: &'a wgpu::Buffer,
     pub look_buf: &'a wgpu::Buffer,
+    /// (`--supermarket`) the kit texture array's albedo (`D2Array`, sRGB) for the UV0-mapped hits
+    /// (rt_scene.wgsl binding 9; read only with the market's code compiled in).
+    pub kit_albedo_view: Option<&'a wgpu::TextureView>,
     /// Kit map layers (the mean albedo table's length).
     pub kit_layers: u32,
 }
@@ -203,7 +289,8 @@ pub const SCENE_WGSL: &str = include_str!("rt_scene.wgsl");
 /// A tracing pass's shader source: the ray-query extension, the look's
 /// common code, the street constants, the scene (rt_scene.wgsl), then `pass`.
 pub fn module_source(pass: &str) -> String {
-    format!("enable wgpu_ray_query;\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::look::street_constants_wgsl(), SCENE_WGSL, pass)
+    // (`--supermarket`, `--interior-pbr`, `--rt-refine`) their blocks (`// sf:`) with their code compiled in.
+    format!("enable wgpu_ray_query;\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::look::street_constants_wgsl(), crate::look::sf_select(SCENE_WGSL), crate::look::sf_select(pass))
 }
 
 /// Whether a static object of the initial table is traced (`RtKey::Cell`):
@@ -229,11 +316,16 @@ fn cell_of(min: [f32; 3], max: [f32; 3]) -> (i32, i32) {
 /// (`static_object_traced`) with its vertex count from its indices (where
 /// they are in `indices`; an object written later, the structures' static
 /// level, gets the rest of the arena from its base vertex, which the build
-/// validates and Metal does not read for indexed geometry).
-pub fn static_cells(objects: &[GpuObject], indices: &[u32], vertex_capacity: u32) -> Vec<(RtKey, Vec<RtGeom>, Vec3, Vec3)> {
+/// validates and Metal does not read for indexed geometry). The opaque hand-built
+/// models among `models` (`set_traced_models`: the walkable market's; empty, none)
+/// join too, in `RtKey::StaticModel` chunks: spans over 10 m by the static cell,
+/// the rest by an 8 m cell, each chunk capped in geometries and triangles.
+pub fn static_cells(objects: &[GpuObject], indices: &[u32], vertex_capacity: u32, models: std::ops::Range<usize>) -> Vec<(RtKey, Vec<RtGeom>, Vec3, Vec3)> {
     let mut cells: HashMap<(i32, i32), (Vec<RtGeom>, Vec3, Vec3)> = HashMap::new();
-    for o in objects {
-        if o.index_count < 3 || o.copy != 0 || !static_object_traced(o) || o.base_vertex < 0 {
+    let mut model_buckets: BTreeMap<(i32, i32, i32), Vec<(RtGeom, Vec3, Vec3)>> = BTreeMap::new();
+    for (i, o) in objects.iter().enumerate() {
+        let model = models.contains(&i) && o.kind & 255 == 4 && o.lod_role == LOD_ALWAYS && o.kind & BLEND_BIT == 0;
+        if o.index_count < 3 || o.copy != 0 || !(model || static_object_traced(o)) || o.base_vertex < 0 {
             continue;
         }
         let base = o.base_vertex as u32;
@@ -249,12 +341,44 @@ pub fn static_cells(objects: &[GpuObject], indices: &[u32], vertex_capacity: u32
             continue;
         }
         let g = RtGeom { base_vertex: base, vertex_count, first_index: o.first_index, index_count: count as u32, material: o.material, kind: o.kind & 255 };
+        if model {
+            let (mn, mx) = (Vec3::from(o.min), Vec3::from(o.max));
+            let key = if (mx.x - mn.x).max(mx.z - mn.z) > 10.0 {
+                let c = cell_of(o.min, o.max);
+                (0, c.0, c.1)
+            } else {
+                let c = (mn + mx) * 0.5;
+                (1, (c.x / STATIC_MODEL_CELL_M).floor() as i32, (c.z / STATIC_MODEL_CELL_M).floor() as i32)
+            };
+            model_buckets.entry(key).or_default().push((g, mn, mx));
+            continue;
+        }
         let e = cells.entry(cell_of(o.min, o.max)).or_insert_with(|| (vec![], Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)));
         e.0.push(g);
         e.1 = e.1.min(Vec3::from(o.min));
         e.2 = e.2.max(Vec3::from(o.max));
     }
     let mut out: Vec<_> = cells.into_iter().map(|(k, (g, mn, mx))| (RtKey::Cell(k.0, k.1), g, mn, mx)).collect();
+    let mut chunk = 0u32;
+    for items in model_buckets.into_values() {
+        let (mut geoms, mut mn, mut mx, mut tris) = (Vec::new(), Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0u64);
+        for (g, g_min, g_max) in items {
+            let g_tris = g.index_count as u64 / 3;
+            if !geoms.is_empty() && (geoms.len() >= STATIC_MODEL_MAX_GEOMS || tris + g_tris > STATIC_MODEL_MAX_TRIS) {
+                out.push((RtKey::StaticModel(chunk), std::mem::take(&mut geoms), mn, mx));
+                chunk += 1;
+                (mn, mx, tris) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0);
+            }
+            geoms.push(g);
+            mn = mn.min(g_min);
+            mx = mx.max(g_max);
+            tris += g_tris;
+        }
+        if !geoms.is_empty() {
+            out.push((RtKey::StaticModel(chunk), geoms, mn, mx));
+            chunk += 1;
+        }
+    }
     out.sort_by_key(|e| e.0);
     out
 }
@@ -303,23 +427,50 @@ impl RtScene {
         let e = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: cs, ty, count: None };
         let ubuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let sbuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None };
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("rt-scene-bgl"),
-            entries: &[e(0, ubuf), e(1, wgpu::BindingType::AccelerationStructure { vertex_return: false }), e(2, sbuf), e(3, sbuf), e(4, sbuf), e(5, sbuf), e(6, sbuf)],
+        let mut layout_entries = vec![e(0, ubuf), e(1, wgpu::BindingType::AccelerationStructure { vertex_return: false }), e(2, sbuf), e(3, sbuf), e(4, sbuf), e(5, sbuf), e(6, sbuf)];
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: init.look_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: tlas.as_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: init.vertex_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: init.index_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: geo_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: init.material_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: layer_mean_buf.as_entire_binding() },
+        ];
+        let features = crate::look::shader_features();
+        // (`--interior-pbr`) the market's enclosure and practicals: bindings 7 and 8, only with its code.
+        let init_int = RtInteriorParams { light_scale: [0.0014, 0.0, 1.0, 0.0], ..Default::default() };
+        let interior_bufs = (features.interior_pbr && features.supermarket).then(|| {
+            let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rt-interior-params"), contents: bytemuck::bytes_of(&init_int), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST });
+            let zero = [RtInteriorLight { pos_range: [0.0; 4], color_intensity: [0.0; 4] }; MAX_INTERIOR_LIGHTS];
+            let lights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rt-interior-lights"), contents: bytemuck::cast_slice(&zero), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST });
+            (params, lights)
         });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("rt-scene-bg"),
-            layout: &bgl,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: init.look_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: tlas.as_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: init.vertex_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: init.index_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: geo_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: init.material_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 6, resource: layer_mean_buf.as_entire_binding() },
-            ],
+        if let Some((params, lights)) = &interior_bufs {
+            layout_entries.extend([e(7, ubuf), e(8, sbuf)]);
+            entries.extend([wgpu::BindGroupEntry { binding: 7, resource: params.as_entire_binding() }, wgpu::BindGroupEntry { binding: 8, resource: lights.as_entire_binding() }]);
+        }
+        // (`--supermarket`) the kit albedo for the UV0-mapped hits: bindings 9 and 10, only with its code.
+        let albedo_samp = features.supermarket.then(|| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("rt-albedo-sampler"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                address_mode_w: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
         });
+        if let (Some(samp), Some(view)) = (&albedo_samp, init.kit_albedo_view) {
+            let tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false };
+            layout_entries.extend([e(9, tex), e(10, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]);
+            entries.extend([wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(samp) }]);
+        }
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-scene-bgl"), entries: &layout_entries });
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-scene-bg"), layout: &bgl, entries: &entries });
+        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size());
         Self {
             config,
             device: device.clone(),
@@ -328,11 +479,12 @@ impl RtScene {
             index_buf: init.index_buf.clone(),
             geo_buf,
             layer_mean_buf,
+            interior_bufs,
             tlas: Mutex::new(tlas),
             bgl,
             bg,
-            state: Mutex::new(SceneState { entries: HashMap::new(), table: RangeAlloc::new(TABLE_ENTRIES), instances: vec![], tlas_live: false, stats: RtSceneStats::default() }),
-            bytes: TABLE_ENTRIES as u64 * 16 + layers as u64 * 16,
+            state: Mutex::new(SceneState { entries: HashMap::new(), table: RangeAlloc::new(TABLE_ENTRIES), instances: vec![], tlas_live: false, stats: RtSceneStats::default(), interior_box_gpu: None, interior_params: init_int, interior_light_count: 0 }),
+            bytes: TABLE_ENTRIES as u64 * 16 + layers as u64 * 16 + int_bytes,
         }
     }
 
@@ -378,6 +530,54 @@ impl RtScene {
         }
     }
 
+    /// (`--interior-pbr`) Set (or clear with None and `&[]`) the market's enclosure and its
+    /// practicals (at most `MAX_INTERIOR_LIGHTS`); nothing without its code compiled in.
+    pub fn set_interior(&self, enclosure: Option<RtInteriorBox>, lights: &[RtInteriorLight]) {
+        let Some((params_buf, lights_buf)) = &self.interior_bufs else { return };
+        let packed = enclosure.and_then(pack_interior_box);
+        let count = lights.len().min(MAX_INTERIOR_LIGHTS);
+        if count > 0 {
+            self.queue.write_buffer(lights_buf, 0, bytemuck::cast_slice(&lights[..count]));
+        }
+        let mut st = self.state.lock().unwrap();
+        st.interior_box_gpu = packed;
+        st.interior_light_count = count as u32;
+        let [oe, ib, ya] = packed.unwrap_or([[0.0; 4]; 3]);
+        st.interior_params.origin_extent = oe;
+        st.interior_params.inv_basis = ib;
+        st.interior_params.y_active = ya;
+        st.interior_params.light_scale[3] = count as f32;
+        let params = st.interior_params;
+        drop(st);
+        self.queue.write_buffer(params_buf, 0, bytemuck::bytes_of(&params));
+    }
+
+    /// (`--interior-pbr`) The practicals' scale at the sky's hour (nothing without an enclosure).
+    pub fn sync_interior_scale(&self, look: &crate::look::LookGpu) {
+        let Some((params_buf, _)) = &self.interior_bufs else { return };
+        let mut st = self.state.lock().unwrap();
+        if st.interior_box_gpu.is_none() && st.interior_light_count == 0 {
+            return;
+        }
+        let (night_k, lamps_on, beam) = match look.sky.terms() {
+            Some(t) => ((t.lamp_units_per_lux * 0.48) as f32, t.lamps_on.clamp(0.0, 1.0) as f32, eo_sky::night::mean_beam(&t.weather) as f32),
+            None => (0.0014, 0.0, 1.0),
+        };
+        let next = [night_k, lamps_on, beam, st.interior_light_count as f32];
+        if st.interior_params.light_scale != next {
+            st.interior_params.light_scale = next;
+            let params = st.interior_params;
+            drop(st);
+            self.queue.write_buffer(params_buf, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
+    /// (`--interior-pbr`) The market's box's rows for the composite (None: none, at no cost without its code).
+    pub fn interior_box_gpu(&self) -> Option<[[f32; 4]; 3]> {
+        self.interior_bufs.as_ref()?;
+        self.state.lock().unwrap().interior_box_gpu
+    }
+
     pub fn stats(&self) -> RtSceneStats {
         let st = self.state.lock().unwrap();
         let mut s = st.stats;
@@ -405,6 +605,7 @@ impl RtScene {
     /// look `update` wants, several frames' budget at a time; true when nothing
     /// wanted is left unbuilt, so a capture starts on the whole traced scene.
     pub fn prepare(&self, look: &crate::look::LookGpu) -> bool {
+        self.sync_interior_scale(look); // (`--interior-pbr`)
         let Some((_, eye, _, _)) = look.current_camera() else { return true };
         let mut guard = self.state.lock().unwrap();
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rt-scene-prepare") });
@@ -593,7 +794,7 @@ mod tests {
         let late = GpuObject::new(ObjectKind::Terrain, [0.0; 3], [1.0; 3], 100, 3, 50); // indices not in the table yet
         objs.push(late);
         let indices = [0, 1, 2, 2, 3, 0, 0, 1, 2];
-        let cells = static_cells(&objs, &indices, 64);
+        let cells = static_cells(&objs, &indices, 64, 0..0);
         assert_eq!(cells.len(), 2, "{cells:?}");
         let a = cells.iter().find(|c| c.0 == RtKey::Cell(0, 0)).unwrap();
         assert_eq!(a.1.len(), 2, "the terrain and the late terrain");
@@ -608,5 +809,65 @@ mod tests {
     fn the_config_reads_its_defaults() {
         let c = RtSceneConfig::default();
         assert!(c.drop_radius_m >= c.scene_radius_m);
+    }
+
+    /// (`--supermarket`) Only the market's opaque models join, in chunks; blended glass, streamed
+    /// models and every model outside its range stay out, so without it the cells are as before.
+    #[test]
+    fn static_cells_take_the_markets_opaque_models_only() {
+        let indices = [0u32, 1, 2, 2, 3, 0];
+        let shell = GpuObject::new(ObjectKind::Model, [0.0, 0.0, 0.0], [24.0, 4.5, 24.0], 0, 6, 0);
+        let shelf = GpuObject::new(ObjectKind::Model, [2.0, 0.0, 2.0], [3.0, 2.0, 3.0], 0, 6, 4);
+        let mut glass = GpuObject::new(ObjectKind::Model, [0.0, 0.0, 0.0], [24.0, 4.0, 0.2], 0, 6, 8);
+        glass.kind |= BLEND_BIT;
+        let mut streamed = GpuObject::new(ObjectKind::Model, [50.0, 0.0, 50.0], [70.0, 12.0, 70.0], 0, 6, 12);
+        streamed.lod_role = crate::scene::LOD_NEAR;
+        let other = GpuObject::new(ObjectKind::Model, [90.0, 0.0, 90.0], [91.0, 1.0, 91.0], 0, 6, 16);
+        let objs = vec![shell, shelf, glass, streamed, other];
+        assert!(static_cells(&objs, &indices, 64, 0..0).is_empty(), "no traced models: as before");
+        let cells = static_cells(&objs, &indices, 64, 0..4);
+        assert_eq!(cells.len(), 2, "the shell's chunk and the fixture's: {cells:?}");
+        assert!(matches!(cells[0].0, RtKey::StaticModel(0)) && matches!(cells[1].0, RtKey::StaticModel(1)));
+        assert_eq!((cells[0].1.len(), cells[1].1.len()), (1, 1));
+        assert_eq!(cells[1].1[0].base_vertex, 4);
+    }
+
+    #[test]
+    fn static_model_chunks_keep_to_their_geometry_cap() {
+        let indices = [0u32, 1, 2];
+        let objs: Vec<GpuObject> = (0..(STATIC_MODEL_MAX_GEOMS + 10)).map(|i| GpuObject::new(ObjectKind::Model, [1.0, 0.0, 1.0], [2.0, 1.0, 2.0], 0, 3, (i as i32) * 3)).collect();
+        let cells = static_cells(&objs, &indices, (objs.len() * 3 + 3) as u32, 0..objs.len());
+        assert_eq!(cells.len(), 2, "the overflow is a second chunk");
+        assert_eq!((cells[0].1.len(), cells[1].1.len()), (STATIC_MODEL_MAX_GEOMS, 10));
+    }
+
+    /// (`--interior-pbr`) The box's inverse basis maps a turned, scaled basis back to its local metres.
+    #[test]
+    fn the_interior_box_inverts_a_turned_basis() {
+        let theta = 0.62f32;
+        let across = [theta.cos() * 1.05, theta.sin() * 1.05];
+        let back = [-theta.sin() * 0.98, theta.cos() * 0.98];
+        let origin = [120.5, -45.25];
+        let b = RtInteriorBox { origin_xz: origin, across_xz: across, back_xz: back, extent_xz: [24.0, 24.0], y_range: [3.2, 7.7] };
+        let [oe, ib, ya] = pack_interior_box(b).expect("a valid basis");
+        assert_eq!(ya, [3.2, 7.7, 1.0, 0.0]);
+        let (tx, tz) = (13.4f32, 18.7f32);
+        let dp = [origin[0] + across[0] * tx + back[0] * tz - oe[0], origin[1] + across[1] * tx + back[1] * tz - oe[1]];
+        let (lx, lz) = (dp[0] * ib[0] + dp[1] * ib[1], dp[0] * ib[2] + dp[1] * ib[3]);
+        assert!((lx - tx).abs() < 1e-4 && (lz - tz).abs() < 1e-4, "({lx}, {lz})");
+        assert!(pack_interior_box(RtInteriorBox { back_xz: across, ..b }).is_none(), "degenerate");
+    }
+
+    /// (`--interior-pbr`) The structs the traced hit reads are the shader's.
+    #[test]
+    fn the_interior_structs_are_the_shaders() {
+        let f = crate::look::ShaderFeatures { supermarket: true, interior_pbr: true, rt_gi: true, ..crate::look::ShaderFeatures::ALL };
+        let src = crate::look::with_shader_features(f, crate::rt_gi::shader_source);
+        let m = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+        for (name, size) in [("RtInteriorParams", std::mem::size_of::<RtInteriorParams>()), ("RtInteriorLight", std::mem::size_of::<RtInteriorLight>())] {
+            let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some(name)).expect(name);
+            let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!("{name}") };
+            assert_eq!(span as usize, size, "{name}");
+        }
     }
 }

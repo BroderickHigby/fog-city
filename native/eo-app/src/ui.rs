@@ -719,6 +719,7 @@ impl Flags {
                 }
                 "--beaver-house" => args.beaver_house = true,
                 "--no-beaver-house" => args.beaver_house = false,
+                "--supermarket" | "--no-supermarket" => args.supermarket = s == "--supermarket", // (`--supermarket`) the walkable Bay Market
                 "--landmark-access" => args.landmark_access = true,
                 "--dive-exposure" => args.look.dive_exposure = true,
                 "--no-dive-exposure" => args.look.dive_exposure = false,
@@ -895,6 +896,7 @@ fn default_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
+        supermarket: false,
     }
 }
 

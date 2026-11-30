@@ -284,6 +284,7 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
         npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
+        supermarket: false, // `--supermarket` (off, also in the play look)
     }
 }
 
@@ -671,6 +672,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             // (`--npc-life`; off by default, not part of the play look) resident NPC life.
             "--npc-life" | "--no-npc-life" => a.npc = crate::quality::NpcLifeOptions::life(s == "--npc-life"),
+            // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
+            "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
                 g.crowd = Some(on);
@@ -1105,6 +1108,13 @@ fn collision_world(
         let index = world.city.buildings.iter().position(|b| crate::house::owns(&b.id)).unwrap();
         for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
         decks.parts.push(house.collision.clone());
+    }
+    if let Some(sm) = &world.supermarket {
+        // (`--supermarket`) the market's own floor, walls and fixtures in place of its footprint's box
+        if let Some(index) = world.city.buildings.iter().position(|b| crate::supermarket::owns(&b.id)) {
+            for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
+        }
+        decks.parts.push(sm.collision.clone());
     }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
     let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
@@ -1770,6 +1780,8 @@ mod window {
         traffic_bodies: eo_player::traffic::TrafficBodies,
         people_bodies: eo_player::people_contact::PeopleBodies,
         door: Option<crate::house::Door>,
+        /// (`--supermarket`) the market's sliding doors (they open for the player and the walkers near them).
+        supermarket_doors: Option<crate::supermarket::SlidingDoors>,
         player: Player,
         map: ActionMap,
         raw: RawInput,
@@ -1792,6 +1804,10 @@ mod window {
         let args = &resolved;
         let world = load_world(args)?;
         let (mut cw, door) = collision_world(&world, opts.collision_threads, args.landmark_access)?;
+        let supermarket_doors = match (&world.supermarket, world.supermarket_handles) {
+            (Some(sm), Some(handles)) => Some(crate::supermarket::SlidingDoors::new(sm, &world.scene, handles, &mut cw)?),
+            _ => None,
+        };
         let s = crate::bench::spawn(); // the spawn on the scaled plan
         let mut feet = DVec3::new(s[0] as f64, world.elevation.ground(s[0] as f64, s[1] as f64), s[1] as f64);
         let mut yaw = 0.0;
@@ -1857,6 +1873,7 @@ mod window {
             traffic_bodies: Default::default(),
             people_bodies: Default::default(),
             door,
+            supermarket_doors,
             player,
             map: ActionMap::default(),
             raw: RawInput::default(),
@@ -2019,6 +2036,16 @@ mod window {
                     {
                         g.renderer.look.set_front_door_angle(door.opening_angle());
                         door.upload(&g.renderer, &g.ctx.queue);
+                    }
+                }
+                if let Some(doors) = &mut self.supermarket_doors {
+                    // (`--supermarket`) the sliding doors open for the player and the walkers within 6 m of them
+                    let feet = self.player.position(&self.cw);
+                    let walkers = self.gfx.as_ref().map(|g| g.agents.nearby_npc_positions(doors.world_center(), 6.0)).unwrap_or_default();
+                    if doors.advance(dt, Some(feet), &walkers, &mut self.cw)
+                        && let Some(g) = &self.gfx
+                    {
+                        doors.upload(&g.renderer, &g.ctx.queue);
                     }
                 }
                 self.player.look(frame.look_yaw, frame.look_pitch);
@@ -3718,6 +3745,23 @@ mod play_defaults_tests {
         assert!(!parse_full(&raw(&["--play", "--npc-interact", "--no-npc-interact"])).unwrap().1.npc_interact);
         assert!(!play_look_switches().iter().any(|s| s.contains("npc-interact")), "not part of the play look");
         assert!(crate::parse_args_from(&raw(&["--npc-interact"])).is_ok() && crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-interact"])).is_ok());
+    }
+
+    #[test]
+    fn the_market_and_its_shading_are_off_in_play_and_every_tier_until_asked_for() {
+        // (`--supermarket`, `--interior-pbr`, `--rt-refine`) off in plain play, the play look and every tier
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+            let a = parse_full(&raw(line)).unwrap().0;
+            assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+        }
+        let a = parse_full(&raw(&["--play", "--supermarket", "--interior-pbr", "--rt-gi", "--rt-refine"])).unwrap().0;
+        assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine && a.look.lighting.rt_gi);
+        let a = parse_full(&raw(&["--play", "--supermarket", "--interior-pbr", "--rt-refine", "--no-supermarket", "--no-interior-pbr", "--no-rt-refine"])).unwrap().0;
+        assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "the last word wins");
+        for s in ["supermarket", "interior-pbr", "rt-refine"] {
+            assert!(!play_look_switches().iter().any(|f| f.contains(s)), "--{s} is not part of the play look");
+        }
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--supermarket", "--interior-pbr", "--rt-refine"])).is_ok(), "--connect accepts them");
     }
 
     #[test]
