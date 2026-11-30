@@ -998,6 +998,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
   Experimental (Metal caution — off in all presets):\n\
     --rt-gi              Ray-traced one-bounce diffuse GI (requires hardware ray queries)\n\
     --rt-reflect         Ray-traced reflections on streets & glazing (requires hardware ray queries)\n\
+    --rt-refine          With --rt-gi/--rt-reflect: near-field offsets, emissive hits, normal-aware upsample, shade sky floor\n\
     --far-facades        HLOD far building facades (Metal shader compiler caution with High/Hyper)\n\
     --tree-crowns        Distant tree crown hulls past 70 m\n\
     --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\

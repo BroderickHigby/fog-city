@@ -308,6 +308,8 @@ pub struct Switches {
     rt_gi: Option<bool>,
     // the ray-traced reflections (`--rt-reflect`, `--no-rt-reflect`; no tier sets it).
     rt_reflect: Option<bool>,
+    // the ray-traced light's refinements (`--rt-refine`, `--no-rt-refine`; no tier sets it).
+    rt_refine: Option<bool>,
     // a shadow switch a tier sets (each wins over the tier).
     shadow_slope_bias: Option<bool>,
     // surface weathering (`--grime [1|2]`, `--no-grime`; wins over the tier).
@@ -437,6 +439,11 @@ impl Switches {
             }
             "--rt-reflect" | "--no-rt-reflect" => {
                 self.rt_reflect = Some(flag == "--rt-reflect");
+                0
+            }
+            // (`--rt-refine`; off by default, in no tier) with `--rt-gi` or `--rt-reflect`.
+            "--rt-refine" | "--no-rt-refine" => {
+                self.rt_refine = Some(flag == "--rt-refine");
                 0
             }
             "--shadow-slope-bias" | "--no-shadow-slope-bias" => {
@@ -763,6 +770,10 @@ impl Switches {
         // the ground bounce lives in the ambient volume: on with it unless `--no-ground-bounce`, never without it.
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
+        // (`--rt-refine`) as given: no tier sets it (off by default).
+        if let Some(v) = self.rt_refine {
+            a.look.rt_refine = v;
+        }
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
     }
 }
@@ -786,6 +797,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "ground_bounce": l.ground_bounce_on(),
         "rt_gi": l.rt_gi,
         "rt_reflect": l.rt_reflect,
+        "rt_refine": args.look.rt_refine,
     })
 }
 
@@ -926,6 +938,16 @@ mod tests {
     /// `Args` has no PartialEq; its Debug form names every field and value.
     fn same(a: &Args, b: &Args) -> bool {
         format!("{a:?}") == format!("{b:?}")
+    }
+
+    #[test]
+    fn rt_refine_is_off_on_every_tier_and_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--rt-gi"]] {
+            assert!(!parse(line).look.rt_refine, "{line:?}");
+        }
+        assert!(parse(&["--rt-gi", "--rt-refine", "--quality", "hyper"]).look.rt_refine, "a tier does not undo it");
+        assert!(!parse(&["--rt-refine", "--no-rt-refine"]).look.rt_refine);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--rt-refine"].map(String::from)).is_ok());
     }
 
     #[test]
