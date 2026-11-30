@@ -2968,6 +2968,10 @@ impl LifeSim {
                 if car.horn_timer_s > 5.7 {
                     flags |= FLAG_HORN;
                 }
+                if car.parked {
+                    // parked: no running lamps (the renderer's `FLAG_PARKED`), as the props' parked cars.
+                    flags |= FLAG_PARKED;
+                }
                 out.vehicles.push(AgentInstance {
                     pos: [(car.pos[0] - origin[0]) as f32, 0.0, (car.pos[1] - origin[1]) as f32],
                     heading: car.heading as f32,
