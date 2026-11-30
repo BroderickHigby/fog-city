@@ -95,8 +95,15 @@ fn ti_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Ti
     if (dot(rel, look.cam_fwd.xyz) < -rw || dist < rw * 1.05) {
         return out;
     }
-    // the quad facing the eye, wide enough for the sphere's outline in perspective
-    let e = -rel / dist;
+    // the quad facing the eye over the tree's upright cylinder (its reach round the trunk's axis,
+    // from its foot to its top): the outline of everything the rays below can meet, about half
+    // the sphere's square for a tree taller than it is wide; grown for perspective
+    let r = info.reach * max(sc.x, sc.z);
+    let h = info.top * sc.y;
+    let mid = t.pos + vec3<f32>(0.0, 0.5 * h, 0.0);
+    let m = mid - cam;
+    let md = length(m);
+    let e = -m / md;
     var right = cross(vec3<f32>(0.0, 1.0, 0.0), e);
     if (dot(right, right) < 1e-6) {
         right = vec3<f32>(1.0, 0.0, 0.0);
@@ -105,8 +112,10 @@ fn ti_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Ti
     let up = cross(e, right);
     var k = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
     let c = k[vi % 6u];
-    let grow = inverseSqrt(max(1.0 - (rw / dist) * (rw / dist), 0.25));
-    let p = centre + (right * c.x + up * c.y) * (rw * grow);
+    let rc = length(vec2<f32>(r, 0.5 * h));
+    let grow = 1.03 * inverseSqrt(max(1.0 - (rc / md) * (rc / md), 0.25));
+    let half = vec2<f32>(r, 0.5 * h * abs(up.y) + r * sqrt(max(1.0 - up.y * up.y, 0.0))) * grow;
+    let p = mid + right * (c.x * half.x) + up * (c.y * half.y);
     out.clip = frame.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.centre = centre;
