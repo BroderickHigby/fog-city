@@ -7,20 +7,17 @@ native/eo-agents/data/fleet-v4.json, swaps a body's three LOD files for its
 fleet-v4 ones. fleet-v3 itself and native/eo-agents/data/agents-js.json are
 never touched.
 
-Every body here was made by its `enhance_<body>.py` (on the body's fleet-v3
-LOD0, in Blender, headless) and `build_lods.py` (LOD1 and LOD2 from that LOD0).
-The authoring run of 2026-11-29/30 kept editing `common_parts.py` and
-`build_lods.py` after it exported some bodies, so a body is one of two kinds:
+Every body is built here, headless, with the pinned Blender 4.5.3 LTS: its
+`enhance_<body>.py` on the body's fleet-v3 LOD0, then `build_lods.py` (LOD1 and
+LOD2 from that LOD0). The build is deterministic (two runs give the same
+bytes), and the digests recorded are the scripts that ran.
 
-  rebuilt  Built again here, headless, with the pinned Blender 4.5.3 LTS from the
-           scripts in this folder; the digests recorded are the scripts that
-           ran. The authoring run's own GLBs for these bodies are matched by the
-           rebuild (see EQUIVALENCE).
-  carried  The authoring run's GLBs, byte for byte, read from the commit that
-           holds them (AUTHORING_COMMIT) and checked against the digests that
-           run recorded. The scripts here no longer reproduce them (see
-           EQUIVALENCE), and the script versions that did are not recoverable:
-           the provenance records the digests the run recorded and says so.
+The scripts come from the authoring run of 2026-11-29/30 (commit
+AUTHORING_COMMIT), fixed after the gate review of 2026-11-30 (NOTES). That run's
+own GLBs are not shipped: it kept editing `common_parts.py` and
+`build_lods.py` after exporting most bodies, and the versions that made them
+are not recoverable. Its recorded digests stay in each body's `authoringRun`
+record, for history.
 
 Writes (from the repository root):
   public/assets/vehicles/fleet-v4/<body>-lod{0,1,2}.glb
@@ -56,20 +53,17 @@ PROVENANCE = V4 / "fleet-v4.provenance.json"
 OVERLAY = ROOT / "native" / "eo-agents" / "data" / "fleet-v4.json"
 
 PINNED_BLENDER = "Blender 4.5.3"
-# The commit holding the authoring run's GLBs and its fleet-v3 build report
-# (branch backup/live-checkout-2026-11-30): the carried bodies' bytes and the
-# digests that run recorded come from it.
+# The commit holding the authoring run's scripts, GLBs and fleet-v3 build report
+# (branch backup/live-checkout-2026-11-30): each body's `authoringRun` record.
 AUTHORING_COMMIT = "606b0899"
 AUTHORING_REPORT = "public/assets/vehicles/fleet-v3/build-report.json"
 
-REBUILT = {
+BODIES = {
     # body: the scripts it runs, in order (enhance first; build_lods is shared)
     "coupe": ["enhance_coupe.py"],
     "compactSuv": ["enhance_compact_suv.py"],
     "patrolSuv": ["enhance_patrol_suv.py", "enhance_compact_suv.py"],
     "deliveryVan": ["enhance_delivery_van.py"],
-}
-CARRIED = {
     "sedan": ["enhance_sedan.py"],
     "sedanSport": ["enhance_sedan_sport.py"],
     "sedanLuxe": ["enhance_sedan_luxe.py"],
@@ -81,21 +75,33 @@ SHARED = ["common_parts.py", "build_lods.py"]
 # Read by build_lods.py, from main's scripts/assets.
 UPSTREAM = ["scripts/assets/vehicle_mid_lod.py", "scripts/assets/export-skill-vehicle-lods.py"]
 
-# Measured 2026-11-30 by comparing each LOD part by part (node names, materials,
-# per-part triangle counts, and the largest distance from either part's
-# vertices to the other's surface) between the authoring run's GLB and a
-# rebuild from the scripts in this folder, with Blender 4.5.3 LTS and 5.3.0.
-EQUIVALENCE = {
-    "coupe": "rebuild matches the authoring run's: the same parts, materials and per-part triangle counts at LOD0, every LOD0 part within 2 mm (the wheel lips); LOD1 and LOD2 differ only in decimation (largest 6.3 cm on a brake disc at LOD1). With Blender 5.3.0 LOD2 is byte-identical and LOD0/LOD1 are within 2 mm",
-    "compactSuv": "rebuild matches the authoring run's at LOD0 (the same parts, materials and per-part triangle counts, every part within 2 mm); LOD1 differs in decimation (6.3 cm on a brake disc); LOD2 is decimated by the newer build_lods.py, which keeps the B-pillar gloss and the rear valence (body within 14.6 cm)",
-    "patrolSuv": "rebuild matches the authoring run's: LOD0 the same parts, materials and per-part triangle counts, every part within 1.8 mm; LOD1 and LOD2 differ only in decimation (largest 7.5 cm, the grille bars at LOD1). With Blender 5.3.0 all three LODs are byte-identical to the authoring run's",
-    "deliveryVan": "rebuild matches the authoring run's: LOD0 geometry identical part for part (with Blender 5.3.0 byte-identical); LOD1 and LOD2 differ only in decimation (largest 5.9 cm, the rear bumper at LOD1)",
-    "sedan": "not reproduced: rebuilt from the scripts here, the door handles lose their chrome inlays (4 parts) and are reshaped (344 to 216 triangles each), and the mirrors are rebuilt (housing 576 to 880 triangles); parts move up to 1.4 cm, +184 triangles at LOD0",
-    "sedanSport": "not reproduced: rebuilt from the scripts here, the door handles and their chrome inlays are reshaped (344 to 216 and 84 to 68 triangles each) and the mirrors are rebuilt (housing 576 to 880 triangles); parts move up to 0.9 cm, +456 triangles at LOD0",
-    "sedanLuxe": "not reproduced: rebuilt from the scripts here, the door handles and their chrome inlays are reshaped (344 to 216 and 84 to 68 triangles each) and the mirrors are rebuilt (housing 576 to 880 triangles); parts move up to 0.9 cm, +456 triangles at LOD0",
-    "compactHatch": "not reproduced: rebuilt from the scripts here, the mirrors are rebuilt (housing 576 to 880 triangles) and the four wheel-arch liners move by up to 6.2 cm; +1,032 triangles at LOD0",
-    "compactHatchCross": "not reproduced: rebuilt from the scripts here, the mirrors are rebuilt (housing 576 to 880 triangles) and the four wheel-arch liners move by up to 6.4 cm; +1,032 triangles at LOD0",
-    "compactHatchSport": "not reproduced: rebuilt from the scripts here, the mirrors are rebuilt (housing 576 to 880 triangles) and the four wheel-arch liners move by up to 6.4 cm; +1,032 triangles at LOD0",
+# What the gate review of 2026-11-30 fixed, every body: the door-mirror glass faces the driver and
+# reflects as chromium glass (45 %), not a white cap seen from behind; satin wheel nuts, not a chrome
+# speck; LOD1 drops the grille and intake lattices instead of decimating them into shards and stray
+# struts; the wheel-arch liners' ends stay inside the body below the axle.
+COMMON_FIXES = ("gate review 2026-11-30: mirror glass faces the driver at 45 % reflectance; satin wheel nuts; "
+                "LOD1 drops grille and intake lattices; arch-liner ends clamped inside the body below the axle")
+NOTES = {
+    "coupe": "twin spokes made radial (they read as skewed)",
+    "compactSuv": "no front skid plate (it read as a slab jutting out), a flatter front bumper, and both bumper wraps run flush into the wheel arches (a dark flap stood out behind the rear wheel)",
+    "patrolSuv": "both bumper wraps run flush into the wheel arches (the shared SUV platform)",
+    "deliveryVan": "",
+    "sedan": "door handles and mirrors as the committed common_parts.py builds them (the authoring run's handles had chrome inlays)",
+    "sedanSport": "door handles and mirrors as the committed common_parts.py builds them",
+    "sedanLuxe": "door handles and mirrors as the committed common_parts.py builds them",
+    "compactHatch": "mirrors and arch liners as the committed common_parts.py builds them",
+    "compactHatchCross": "mirrors and arch liners as the committed common_parts.py builds them",
+    "compactHatchSport": "lower air dam narrowed to the bumper's forward face inside a gloss-black bezel, its diagonal struts removed (its edges tore into ragged paint)",
+}
+
+# Which of the authoring run's GLBs its own scripts (commit AUTHORING_COMMIT) rebuild byte for byte:
+# measured 2026-11-30 with Blender 5.3.0 (the exporter string in that run's GLBs, glTF I/O v5.3.43);
+# with Blender 4.5.3 none is byte-identical. The other bodies' runs used common_parts.py and
+# build_lods.py versions edited away afterwards.
+AUTHORING_REPRODUCED = {
+    "patrolSuv": dict(reproducedWith="Blender 5.3.0 from the scripts at commit 606b0899: all three GLBs byte for byte"),
+    "deliveryVan": dict(reproducedWith="Blender 5.3.0 from the scripts at commit 606b0899: LOD0 byte for byte; LOD1 and LOD2 were made by an earlier build_lods.py"),
+    "coupe": dict(reproducedWith="Blender 5.3.0 from the scripts at commit 606b0899: LOD2 byte for byte; LOD0 and LOD1 within 2 mm (common_parts.py edited after the run)"),
 }
 
 LICENCE = "Original work of this repository (Earth Online contributors): the fleet-v3 hand-built bodies, detailed by the scripts named here; no third-party geometry or pixels"
@@ -163,18 +169,18 @@ def authoring_report(previous: dict | None) -> dict:
                 lods=[dict(file=l["file"], sha256=l["sha256"], bytes=l["bytes"], triangles=l["triangles"]) for l in bodies[key]["lods"]],
                 recordedRecipeSha256={k: v for k, v in bodies[key]["recipeSha256"].items() if "enhance-vehicles/" in k},
             )
-            for key in list(REBUILT) + list(CARRIED)
+            for key in BODIES
         }
     if previous is None:
         raise SystemExit(f"commit {AUTHORING_COMMIT} is not in this clone and no earlier {rel(PROVENANCE)} records it")
-    return {key: {k: v for k, v in b["authoringRun"].items() if k != "commit"} for key, b in previous["bodies"].items()}
+    return {key: {k: v for k, v in b["authoringRun"].items() if k not in ("commit", "reproducedWith")} for key, b in previous["bodies"].items()}
 
 
 def blender_version(blender: str) -> str:
     out = subprocess.run([blender, "--version"], capture_output=True, text=True, check=True).stdout
     first = out.strip().splitlines()[0].strip()
     if not first.startswith(PINNED_BLENDER):
-        raise SystemExit(f"{blender} is {first!r}; the rebuilt bodies are built with {PINNED_BLENDER}")
+        raise SystemExit(f"{blender} is {first!r}; fleet-v4 is built with {PINNED_BLENDER}")
     return first
 
 
@@ -192,13 +198,13 @@ def v3_record(key: str) -> dict:
 
 
 def recipe(key: str) -> dict:
-    files = [HERE / s for s in REBUILT.get(key, CARRIED.get(key, []))] + [HERE / s for s in SHARED] + [ROOT / u for u in UPSTREAM]
+    files = [HERE / s for s in BODIES[key]] + [HERE / s for s in SHARED] + [ROOT / u for u in UPSTREAM]
     return {rel(p): file_sha(p) for p in files}
 
 
 def build(blender: str, staging: Path) -> str:
     version = blender_version(blender)
-    for key, scripts in REBUILT.items():
+    for key, scripts in BODIES.items():
         src = V3 / f"{key}-lod0.glb"
         out = staging / key
         out.mkdir(parents=True, exist_ok=True)
@@ -211,20 +217,6 @@ def build(blender: str, staging: Path) -> str:
     return version
 
 
-def carry(authoring: dict) -> None:
-    for key in CARRIED:
-        for lod in authoring[key]["lods"]:
-            dst = V4 / lod["file"]
-            data = git_show(AUTHORING_COMMIT, f"public/assets/vehicles/fleet-v3/{lod['file']}")
-            if data is None:
-                if not dst.is_file():
-                    raise SystemExit(f"{lod['file']}: commit {AUTHORING_COMMIT} is not in this clone and {rel(dst)} is missing")
-                data = dst.read_bytes()
-            if sha256(data) != lod["sha256"] or len(data) != lod["bytes"]:
-                raise SystemExit(f"{lod['file']}: does not match the digest the authoring run recorded")
-            dst.write_bytes(data)
-
-
 def lod_record(path: Path) -> tuple[dict, dict]:
     data = path.read_bytes()
     facts = glb_facts(data)
@@ -233,7 +225,7 @@ def lod_record(path: Path) -> tuple[dict, dict]:
 
 def manifests(blender: str | None, authoring: dict, previous: dict | None) -> tuple[dict, dict]:
     bodies, outputs, overlay = {}, {}, {}
-    for key in list(REBUILT) + list(CARRIED):
+    for key in BODIES:
         v3 = v3_record(key)
         src = V3 / f"{key}-lod0.glb"
         src_sha = file_sha(src)
@@ -244,46 +236,28 @@ def manifests(blender: str | None, authoring: dict, previous: dict | None) -> tu
             r, f = lod_record(V4 / f"{key}-lod{k}.glb")
             lods.append(r)
             facts.append(f)
-        rebuilt = key in REBUILT
         exporters = sorted({f["exporter"] for f in facts})
+        if blender is None:
+            blender = previous["bodies"][key]["blender"] if previous else None
         rec = dict(
             vehicleId=v3["vehicleId"], body=key, label=v3["label"], lengthM=v3["lengthM"], wheelRadiusM=v3["wheelRadiusM"],
             typeIds=v3["typeIds"], lods=lods,
             replaces=[dict(file=f"fleet-v3/{l['file']}", sha256=l["sha256"], bytes=l["bytes"], triangles=l["triangles"]) for l in v3["lods"]],
-            build="rebuilt" if rebuilt else "carried",
             source=dict(file=rel(src), sha256=src_sha, bytes=src.stat().st_size,
                         method="fleet-v3's hand-built body (scripts/assets/export-skill-vehicle-lods.py), detailed by the enhance script below"),
+            blender=blender,
             gltfExporter=exporters[0] if len(exporters) == 1 else exporters,
-        )
-        if rebuilt:
-            if blender is None:
-                blender = previous["bodies"][key]["blender"] if previous else None
-            rec.update(
-                blender=blender,
-                recipeSha256=recipe(key),
-                reproducible=True,
-            )
-        else:
-            rec.update(
-                blender="not recorded by the authoring run; its exporter string names Blender's glTF I/O " + rec["gltfExporter"].split()[-1],
-                recordedRecipeSha256=authoring[key]["recordedRecipeSha256"],
-                committedScriptSha256=recipe(key),
-                reproducible=False,
-                note=("The authoring run's GLBs, carried byte for byte from commit " + AUTHORING_COMMIT + ". Its recorded "
-                      "common_parts.py and build_lods.py digests match no version that survives: both scripts were edited "
-                      "after this body was exported, and the exact versions are not recoverable. Its enhance script is the "
-                      "committed one (same digest)."),
-            )
-        rec.update(
-            equivalence=EQUIVALENCE[key],
-            authoringRun=dict(commit=AUTHORING_COMMIT, **authoring[key]),
+            recipeSha256=recipe(key),
+            reproducible=True,
+            fixes=COMMON_FIXES + ("; " + NOTES[key] if NOTES[key] else ""),
+            authoringRun=dict(commit=AUTHORING_COMMIT, **authoring[key], **AUTHORING_REPRODUCED.get(key, {})),
             status="candidate; interaction and blind visual review required",
         )
         bodies[key] = rec
         overlay[key] = dict(lods=[dict(url=f"/assets/vehicles/fleet-v4/{l['file']}", sha256=l["sha256"], bytes=l["bytes"]) for l in lods])
         for k, l in enumerate(lods):
             outputs[f"assets/vehicles/fleet-v4/{l['file']}"] = dict(path=f"public/assets/vehicles/fleet-v4/{l['file']}", sha256=l["sha256"],
-                                                                     bytes=l["bytes"], triangles=l["triangles"], body=key, lod=k, build=rec["build"])
+                                                                     bytes=l["bytes"], triangles=l["triangles"], body=key, lod=k)
     provenance = dict(
         schemaVersion=1,
         asset="fleet-v4",
@@ -311,7 +285,7 @@ def write_json(path: Path, value: dict, indent: int) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--blender", help=f"path to {PINNED_BLENDER} (rebuilds the rebuilt bodies)")
+    ap.add_argument("--blender", help=f"path to {PINNED_BLENDER}")
     ap.add_argument("--staging", type=Path, help="scratch folder for the Blender runs (default: a new temporary folder)")
     ap.add_argument("--check", action="store_true", help="verify only; build and write nothing")
     a = ap.parse_args()
@@ -320,7 +294,7 @@ def main() -> int:
         if previous is None:
             print(f"{rel(PROVENANCE)} is missing")
             return 1
-        authoring = {key: {k: v for k, v in b["authoringRun"].items() if k != "commit"} for key, b in previous["bodies"].items()}
+        authoring = {key: {k: v for k, v in b["authoringRun"].items() if k not in ("commit", "reproducedWith")} for key, b in previous["bodies"].items()}
         prov, ov = manifests(None, authoring, previous)
         prov["generatorSha256"] = previous["generatorSha256"]
         ok = prov == previous and ov == json.loads(OVERLAY.read_text())
@@ -333,7 +307,6 @@ def main() -> int:
     staging = a.staging or Path(tempfile.mkdtemp(prefix="fleet-v4-"))
     staging.mkdir(parents=True, exist_ok=True)
     version = build(a.blender, staging)
-    carry(authoring)
     prov, ov = manifests(version, authoring, previous)
     write_json(PROVENANCE, prov, 2)
     write_json(OVERLAY, ov, 1)

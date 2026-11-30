@@ -948,6 +948,15 @@ def _should_drop_lod1(ob: bpy.types.Object, cfg: dict[str, Any], req: set[str], 
         return True
     if nm.endswith("_Grille"):
         return True
+    # A grille or intake lattice of thin ribs (`Grille_*_Bars`, `Intake_*_Bars`, and a lower intake
+    # assembly of matte-black honeycomb ribs): decimated to the LOD1 cap it breaks into shards and
+    # stray struts; the dark housing or recess behind it reads as the opening at LOD1 distance. (An
+    # assembly that carries the grille's chrome or gloss surround stays: without it the housing's
+    # decimated outline shows.)
+    if nm.startswith(("Grille_", "Intake_")) and nm.endswith("_Bars"):
+        return True
+    if nm == "Intake_Lower_Assembly" and "VehicleTrimBlack" in mats:
+        return True
     if nm.startswith("Handle_") and nm.endswith(("_Recess", "_Chrome")):
         return True
     if nm.startswith(LOD1_DROP_PREFIXES) or nm.endswith(LOD1_DROP_SUFFIXES):
@@ -1082,6 +1091,8 @@ def _lod1_aux_cap(n: str) -> int | None:
         return 64
     if "Grille" in n:
         return 48 if n.endswith("_Housing") else 140
+    if n == "Intake_Lower_Bezel":
+        return 96
     if n.startswith("Intake"):
         return 36 if n.endswith("_Housing") else 48
     if n.startswith("Arch_"):

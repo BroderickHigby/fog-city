@@ -535,11 +535,13 @@ def build_hatch_front_fascia(body_bvh, mats):
             return h_d.y + (h_u.y - h_d.y) * t_z
         return -2.012 + 0.300 * (x * x) + 0.145 * (max(0.0, abs(x) - 0.50) ** 1.7)
 
-    # 1) Full-width deep pitch-black VehicleVoid backing reaching |x|=0.825 (100% opaque corner seal -> ZERO silver sky sliver!)
+    # 1) Deep pitch-black VehicleVoid backing a little wider than the opening (|x| 0.735).
+    #    (2026-11-30, gate review) The opening ends at |x| 0.70, on the bumper's forward face: carried
+    #    round the corner cheek to |x| 0.79 its edge tore into ragged paint and folded ribs.
     l_back = []
     for rz in range(7):
         zz = z_lo_l - 0.008 + (z_hi_l - z_lo_l + 0.016) * (rz / 6.0)
-        hw = 0.825
+        hw = 0.735
         row = [bm_low.verts.new(((-hw + 2.0 * hw * (k / 18.0)), lower_body_y(-hw + 2.0 * hw * (k / 18.0), zz) + 0.025, zz)) for k in range(19)]
         l_back.append(row)
     for ra, rb in zip(l_back, l_back[1:]):
@@ -557,7 +559,7 @@ def build_hatch_front_fascia(body_bvh, mats):
             for k in range(6):
                 zz = z_lo_l + 0.006 + (z_hi_l - z_lo_l - 0.012) * (k / 5.0)
                 xx = c_x + sgn * (zz - 0.347) / slope_l
-                if abs(xx) <= 0.780:
+                if abs(xx) <= 0.690:
                     pts.append((xx, zz))
             if len(pts) >= 2:
                 add_honeycomb_rib(bm_low, pts, lower_body_y, depth=0.016, half_t=0.0025, y_off=0.008, mat_idx=2)
@@ -566,8 +568,8 @@ def build_hatch_front_fascia(body_bvh, mats):
     #    Top rail tracks Body's true cutout arch (`z=0.402` under PlateFront rising to `0.415` at corners)
     #    and sits cleanly recessed `+8 mm` inside the mouth -> ZERO black whiskers crossing PlateFront!
     u_low_2d = rounded_poly_2d([
-        (-0.796, 0.414), (-0.360, 0.402), (0.360, 0.402), (0.796, 0.414),
-        (0.786,  z_lo_l), (-0.786, z_lo_l),
+        (-0.704, 0.414), (-0.360, 0.402), (0.360, 0.402), (0.704, 0.414),
+        (0.696,  z_lo_l), (-0.696, z_lo_l),
     ], fillet=0.022, arc_steps=4, edge_steps=5)
     ul_f = [bm_low.verts.new((xx, lower_body_y(xx, zz) + 0.008, zz)) for xx, zz in u_low_2d[:-1]]
     ul_b = [bm_low.verts.new((xx, lower_body_y(xx, zz) + 0.034, zz)) for xx, zz in u_low_2d[:-1]]
@@ -585,7 +587,7 @@ def build_hatch_front_fascia(body_bvh, mats):
         h_rings = []
         for k in range(8):
             u = k / 7.0
-            ax = 0.500 + (0.786 - 0.500) * u
+            ax = 0.500 + (0.690 - 0.500) * u
             zz = 0.354 + 0.014 * (u ** 1.4)
             yf = lower_body_y(sx * ax, zz) + 0.003
             hh = 0.0072 * (0.65 + 0.35 * u)
@@ -612,6 +614,9 @@ def build_hatch_front_fascia(body_bvh, mats):
         [mats['void'], mats['trim_black'], mats['trim_satin']],
         smooth_angle_deg=36.0
     )
+    # Matte-black bezel band round the opening (`Intake_Lower_Bezel`, common_parts): it covers the
+    # recess ramp's ragged paint teeth and closes on the paint with a clean edge.
+    CP.build_intake_bezel('Intake_Lower_Bezel', u_low_2d, body_bvh, lower_body_y, mats['trim_black'], z_probe=(0.252, 0.430))
 
     # ---- C. Reseat PlateFront cleanly on the solid painted bumper bridge (exact 3.55 mm proud!) ----
     pf = bpy.data.objects.get('PlateFront')
@@ -1204,8 +1209,8 @@ def resculpt_and_fair_hatch_body(mats):
             # fog-pocket interior (`0.545 < |x| < 0.798, 0.278 < z < 0.418, y < -1.70`) +34 mm aft so
             # LOD0, LOD1 & LOD2 all show ONE continuous sleek lower mouth with ZERO red vertical fang!
             ax_v = abs(w.x)
-            if 0.540 < ax_v < 0.805 and w.y < -1.70 and 0.272 < w.z < 0.422:
-                wx_d = _ss(0.540, 0.575, ax_v) * _ss(0.805, 0.775, ax_v)
+            if 0.540 < ax_v < 0.722 and w.y < -1.70 and 0.272 < w.z < 0.422:
+                wx_d = _ss(0.540, 0.575, ax_v) * _ss(0.722, 0.690, ax_v)
                 wz_d = _ss(0.272, 0.295, w.z) * _ss(0.422, 0.402, w.z)
                 w.y += 0.036 * wx_d * wz_d
                 changed_v = True
@@ -1257,7 +1262,7 @@ def resculpt_and_fair_hatch_body(mats):
                 continue
             # 2) Unified lower front corner divider recess ONLY (`y > -1.965, 0.288 < z < 0.408`) -> keeps outer painted
             #    lower chin & bumper cheek 100% red paint on LOD0/1/2!
-            if 0.558 < ax_c < 0.785 and -1.965 < c.y < -1.68 and 0.288 < c.z < 0.408:
+            if 0.558 < ax_c < 0.700 and -1.965 < c.y < -1.68 and 0.288 < c.z < 0.408:
                 p.material_index = void_idx_b
                 recess_void_cnt += 1
                 continue

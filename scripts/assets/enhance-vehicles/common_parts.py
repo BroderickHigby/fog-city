@@ -134,8 +134,10 @@ def calibrate_standard_materials(
         'VehicleGlassTint', (0.014, 0.019, 0.021), metallic=0.0, roughness=0.015,
         coat=1.0, coat_rough=0.01, specular=0.85, alpha=0.62
     )
+    # Chromium-coated door-mirror glass reflects about 45 % (FMVSS 111 asks at least 35 %), not a
+    # polished silver's 95 %: seen from behind the car it mirrors the street as a dark pane, not a white cap.
     M['mirror'] = ensure_vehicle_material(
-        'VehicleMirror', (0.94, 0.96, 0.98), metallic=1.0, roughness=0.02, coat=0.4, coat_rough=0.01
+        'VehicleMirror', (0.45, 0.46, 0.47), metallic=1.0, roughness=0.03, coat=0.4, coat_rough=0.01
     )
     M['head_lens'] = ensure_vehicle_material(
         'VehicleHeadlampLens', (0.036, 0.042, 0.048), metallic=0.0, roughness=0.012,
@@ -257,6 +259,18 @@ def remove_by_prefix(prefixes):
     for o in list(bpy.data.objects):
         if any(o.name.startswith(p) for p in prefixes):
             remove_obj(o)
+
+
+def face_rearward(bm):
+    """Orient a mirror pane's faces toward the driver: +Y, rearward in the authoring frame (nose -Y).
+    recalc_face_normals leaves an open pane facing either way."""
+    bm.faces.ensure_lookup_table()
+    acc = Vector((0.0, 0.0, 0.0))
+    for f in bm.faces:
+        acc += f.normal * f.calc_area()
+    if acc.y < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.normal_update()
 
 
 def create_mesh_obj(name, bm, mat_list, parent=None, local_space=False, smooth_angle_deg=None):
@@ -757,10 +771,12 @@ def build_photoreal_wheel(
         elif style == 'coupe_twin5':
             # 19" grand-touring coupe two-tone machined-silver & dark-gunmetal 5-twin-spoke parallel-blade concave alloy
             # matching `ref_coupe_{front34,rear34,side}.jpg`! Mathematically parallel slender blades stay razor-crisp on L0/L1!
+            # Each twin is two radial blades (the same angle at hub and rim): parallel blades offset
+            # off the radial read as skewed spokes at street distance.
             n_pairs = 5
-            pair_angles = (-0.365, 0.365)
-            tip_angles = (-0.095, 0.095)
-            root_w, tip_w = 0.0215, 0.0205
+            pair_angles = (-0.105, 0.105)
+            tip_angles = (-0.105, 0.105)
+            root_w, tip_w = 0.0185, 0.0205
         elif style == 'exotic_twin5':
             # 20" staggered forged satin-black supercar sculpted 5-twin-V-spoke motorsport wheels matching
             # `ref_exoticcoupe_{front34,rear34,side}.jpg`! Muscular forged blades + crisp bevels stay sharp on L0/1/2!
@@ -1228,11 +1244,9 @@ def build_photoreal_wheel(
         add_cylinder(bm_lugs, 0.0042, 0.0042, 0.007, v_pos + Vector((sx * 0.013, 0, 0)), axis='X', segs=8, mat_idx=hw_mat)
 
         bmesh.ops.remove_doubles(bm_lugs, verts=bm_lugs.verts, dist=1e-5)
-        lugs_mats = (
-            [mats['alloy'], mats['alloy_dark'], mats['alloy'], mats['trim_gloss']]
-            if style == 'exotic_twin5'
-            else [mats['alloy'], mats['alloy_dark'], mats['chrome'], mats['trim_gloss']]
-        )
+        # Satin alloy nuts and valve cap on every style: polished chrome ones caught the sun as a
+        # one-pixel white speck on the hub at street distance.
+        lugs_mats = [mats['alloy'], mats['alloy_dark'], mats['alloy'], mats['trim_gloss']]
         create_mesh_obj(
             f'Wheel_{side_code}_Lugs', bm_lugs,
             lugs_mats,
@@ -1580,6 +1594,7 @@ def build_photoreal_mirror(side, sx, door_pivot, anchor_pos, mats, cap_mat=None)
         f2.material_index = 0
         f2.smooth = True
     bmesh.ops.recalc_face_normals(bm_gl, faces=bm_gl.faces)
+    face_rearward(bm_gl)
     glass_ob = create_mesh_obj(
         f'Mirror_{side}_Glass', bm_gl, [mats['mirror']],
         parent=door_pivot, local_space=False, smooth_angle_deg=45.0
@@ -1750,6 +1765,7 @@ def build_commercial_van_mirror(side, sx, door_pivot, anchor_world, mats, height
                 f = bm_gl.faces.new((g_grid[iz][ix], g_grid[iz][ix + 1], g_grid[iz + 1][ix + 1], g_grid[iz + 1][ix]))
                 f.material_index = 0; f.smooth = True
     bmesh.ops.recalc_face_normals(bm_gl, faces=bm_gl.faces)
+    face_rearward(bm_gl)
     glass_ob = create_mesh_obj(
         f'Mirror_{side}_Glass', bm_gl, [mats['mirror']],
         parent=door_pivot, local_space=False, smooth_angle_deg=45.0
@@ -2563,6 +2579,77 @@ def build_photoreal_taillamp(side, sx, outer_lens, outer_housing, inner_lens, in
 # 10. Photoreal Recessed Wheel-Arch Liners (Zero Poke-Through, Zero Daylight Leak!)
 # ---------------------------------------------------------------------------
 
+def build_intake_bezel(name, poly2d, body_bvh, base_y, mat, z_probe=(0.252, 0.424)):
+    """A bezel band round a lower intake opening cut into the bumper by a smooth recess.
+
+    `poly2d` is the opening's closed (x, z) loop (last point = first), `base_y(x, z)` the bumper
+    front the intake builder uses. The recess ramps over 20-40 mm, so the body's triangles that
+    straddle the opening's edge show as ragged paint teeth; this band, a few millimetres proud of the
+    unrecessed bumper, covers the ramp from 20-30 mm inside the opening and closes on the paint
+    16 mm outside it (not above the top edge, under the plate).
+    """
+    src = poly2d[:-1]
+    seg = [(src[k], src[(k + 1) % len(src)]) for k in range(len(src))]
+    perim = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in seg)
+    # every 12 mm: long chords sink behind the curved bumper and let the paint show in front
+    n_r = max(24, int(perim / 0.012))
+    ring2d = []
+    acc_l, k_seg = 0.0, 0
+    for i_s in range(n_r):
+        target = perim * i_s / n_r
+        while True:
+            a, b = seg[k_seg]
+            l_ab = math.hypot(b[0] - a[0], b[1] - a[1])
+            if acc_l + l_ab >= target or k_seg == len(seg) - 1:
+                t_ab = 0.0 if l_ab < 1e-9 else (target - acc_l) / l_ab
+                ring2d.append((a[0] + (b[0] - a[0]) * t_ab, a[1] + (b[1] - a[1]) * t_ab))
+                break
+            acc_l += l_ab
+            k_seg += 1
+
+    def env_y(x, z):
+        # the unrecessed bumper's front: the most forward of the builder's surface and the body just
+        # below and above the recess band (the recess itself sits up to 48 mm behind)
+        ys = [base_y(x, z)]
+        for z_s in z_probe:
+            h_s, _, _, _ = body_bvh.ray_cast(Vector((x, -3.2, z_s)), Vector((0, 1, 0)), 2.5)
+            if h_s is not None:
+                ys.append(h_s.y)
+        return min(ys)
+
+    cx = sum(p[0] for p in ring2d) / n_r
+    cz = sum(p[1] for p in ring2d) / n_r
+    rings = []
+    for k in range(n_r):
+        xa, za = ring2d[(k - 2) % n_r]
+        xb, zb = ring2d[(k + 2) % n_r]
+        xx, zz = ring2d[k]
+        tx, tz = xb - xa, zb - za
+        tl = math.hypot(tx, tz) or 1.0
+        nx, nz = tz / tl, -tx / tl
+        if nx * (xx - cx) + nz * (zz - cz) < 0.0:
+            nx, nz = -nx, -nz
+        top = nz > 0.6
+        inset = 0.020 if top else 0.030
+        outset = 0.0 if top else 0.016
+        pts = []
+        for off, proud in ((outset, 0.002), (outset - 0.006, 0.0045), (-inset + 0.006, 0.0045), (-inset, 0.002), (-inset - 0.004, -0.012)):
+            px, pz = xx + nx * off, zz + nz * off
+            pts.append([px, env_y(px, pz) - proud, pz])
+        rings.append(pts)
+    # a 9-sample running mean of the depth along the loop, so the envelope's sources switch over
+    # without a step
+    ys = [[r[j][1] for r in rings] for j in range(5)]
+    for k in range(n_r):
+        for j in range(5):
+            rings[k][j][1] = sum(ys[j][(k + d) % n_r] for d in range(-4, 5)) / 9.0
+    bm = bmesh.new()
+    add_loft(bm, [[Vector(p) for p in r] for r in rings], mat_idx=0, cap_start=False, cap_end=False, smooth=True, close_u=True)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return create_mesh_obj(name, bm, [mat], smooth_angle_deg=40.0)
+
+
 def build_photoreal_arch_liner(name, sx, axle_y, arch_z, arch_r, outer_x_max, inner_x, mats, body_bvh=None):
     """Build a solid, deeply recessed dark wheel-well liner strictly inboard of the body/door skin."""
     bm = bmesh.new()
@@ -2570,19 +2657,35 @@ def build_photoreal_arch_liner(name, sx, axle_y, arch_z, arch_r, outer_x_max, in
     r_liner = arch_r - 0.016
     x_out_default = outer_x_max - 0.032
     n_arc = 28
-    rows = []
+    samples = []
     for i in range(n_arc + 1):
         a = math.radians(-12.0 + 204.0 * (i / n_arc))
         yy = axle_y + r_liner * math.cos(a)
         zz = arch_z + r_liner * math.sin(a)
         if zz < 0.19:
             zz = 0.19
-        x_out = x_out_default
         # Clamp strictly >= 30 mm inboard of actual body surface at (yy, zz) if body_bvh provided!
+        # Below the axle the arch's ends run past the narrowing bumper corners and sills: clamp to
+        # those too (any outer skin outboard of 0.70 m), or the liner's dark end hangs out past the
+        # arch as a flap (gate review 2026-11-30). Above it only the outer fender (> 0.82 m) counts,
+        # never the inner wheel-house wall a ray through the opening meets.
+        x_hit = None
         if body_bvh is not None:
             h, _, _, _ = body_bvh.ray_cast(Vector((sx * 2.0, yy, zz)), Vector((-sx, 0, 0)), 3.0)
-            if h is not None and abs(h.x) > 0.82 and (h.x * sx) > 0.0:
-                x_out = min(x_out, abs(h.x) - 0.030)
+            x_min_hit = 0.70 if zz < arch_z else 0.82
+            if h is not None and abs(h.x) > x_min_hit and (h.x * sx) > 0.0:
+                x_hit = abs(h.x)
+        samples.append([yy, zz, x_hit])
+    # A low end below the body's bottom edge meets no skin at all: it takes its nearest clamped
+    # neighbour's width instead of the full default reach.
+    if body_bvh is not None:
+        valid = [k for k, smp in enumerate(samples) if smp[2] is not None]
+        for k, smp in enumerate(samples):
+            if smp[2] is None and smp[1] < arch_z and valid:
+                smp[2] = samples[min(valid, key=lambda q: abs(q - k))][2]
+    rows = []
+    for yy, zz, x_hit in samples:
+        x_out = x_out_default if x_hit is None else min(x_out_default, x_hit - 0.030)
         rows.append([
             bm.verts.new((sx * x_out, yy, zz)),
             bm.verts.new((sx * (x_out * 0.55 + inner_x * 0.45), yy, zz + 0.015)),

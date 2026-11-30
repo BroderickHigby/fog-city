@@ -1754,11 +1754,16 @@ def build_suv_front_fascia(body_bvh, mats, chrome_grille=True, include_emblem=Tr
         z_hi = 0.366 + 0.010 * side_t
         z_lo = 0.258 + 0.022 * side_t
         z_mid = 0.5 * (z_hi + z_lo)
+        # A flatter section than the first cut's 17 mm roll (it read as a bulbous lip), and the proud
+        # faces run down to the body over the last arc length at each side end, so the wrap ends flush
+        # at the wheel arch instead of a tab standing out past it.
+        u_s = i / n_fwrap
+        end_t = _ss(0.0, 0.10, u_s) * _ss(1.0, 0.90, u_s)
         bf_rings.append([
             Vector((p0.x, p0.y, z_hi + 0.003)) - n0 * 0.018,
-            Vector((p0.x, p0.y, z_hi))         + n0 * 0.014,
-            Vector((p0.x, p0.y, z_mid))        + n0 * 0.017,
-            Vector((p0.x, p0.y, z_lo + 0.014)) + n0 * 0.010,
+            Vector((p0.x, p0.y, z_hi))         + n0 * (0.008 * end_t),
+            Vector((p0.x, p0.y, z_mid))        + n0 * (0.010 * end_t),
+            Vector((p0.x, p0.y, z_lo + 0.014)) + n0 * (0.006 * end_t),
             Vector((p0.x, p0.y, z_lo))         - n0 * 0.010,
             Vector((p0.x, p0.y, z_lo + 0.004)) - n0 * 0.095,
         ])
@@ -2416,11 +2421,20 @@ def build_suv_rear_fascia(body_bvh, trunk_pivot, mats, include_emblem=True, silv
         z_hi = 0.506 - 0.105 * _ss(42.0, 92.0, ang_d)
         z_lo = 0.312 + 0.018 * _ss(42.0, 92.0, ang_d)
         z_mid = 0.5 * (z_hi + z_lo)
+        # Over the side run to the wheel arch (the last tenth of the arc length at each end) the proud
+        # faces run down to the body, the band drops to its lower half and tucks 12 mm in under the
+        # flank's tumblehome, so the wrap ends low and flush behind the rear wheel instead of a dark
+        # flap standing out past the arch.
+        u_s = i / n_rwrap
+        end_t = _ss(0.0, 0.10, u_s) * _ss(1.0, 0.90, u_s)
+        z_hi = z_lo + (z_hi - z_lo) * (0.45 + 0.55 * end_t)
+        z_mid = 0.5 * (z_hi + z_lo)
+        p0 = p0 - n0 * (0.012 * (1.0 - end_t))
         wrap_rings.append([
             Vector((p0.x, p0.y, z_hi + 0.003)) - n0 * 0.020,
-            Vector((p0.x, p0.y, z_hi))         + n0 * 0.015,
-            Vector((p0.x, p0.y, z_mid))        + n0 * 0.017,
-            Vector((p0.x, p0.y, z_lo + 0.014)) + n0 * 0.008,
+            Vector((p0.x, p0.y, z_hi))         + n0 * (0.015 * end_t),
+            Vector((p0.x, p0.y, z_mid))        + n0 * (0.017 * end_t),
+            Vector((p0.x, p0.y, z_lo + 0.014)) + n0 * (0.008 * end_t),
             Vector((p0.x, p0.y, z_lo))         - n0 * 0.012,
             Vector((p0.x, p0.y, z_lo + 0.005)) - n0 * 0.105,
         ])
@@ -2689,11 +2703,13 @@ def enhance_compact_suv_platform(
     CP.build_hatch_rear_wiper(trunk_piv, bpy.data.objects.get('RearWindow'), mats)
 
     # 8. Commanding Front Fascia (Hexagonal Chrome Grille + Pearl-White Plate Bridge + Fog Pods + Front Skid Plate!)
+    # No front skid plate: from above and at street distance it read as a flat grey slab jutting out
+    # ahead of the bumper (gate review 2026-11-30); the rear one stays.
     build_suv_front_fascia(
         body_bvh, mats,
         chrome_grille=chrome_grille,
         include_emblem=include_emblem,
-        silver_skid=silver_skid,
+        silver_skid=False,
     )
 
     # 9. Dark-Chamber Multi-Element Bi-LED Headlamps with Sweeping L-Hook DRL Lightguides!

@@ -494,11 +494,13 @@ def build_sport_front_fascia_and_aero(body_bvh, mats):
             return h_d.y + (h_u.y - h_d.y) * t_z
         return -2.012 + 0.300 * (x * x) + 0.145 * (max(0.0, abs(x) - 0.50) ** 1.7)
 
-    # 1) Full-width deep pitch-black VehicleVoid backing reaching |x|=0.825 (100% opaque corner seal!)
+    # 1) Deep pitch-black VehicleVoid backing a little wider than the opening (|x| 0.735).
+    #    (2026-11-30, gate review) The opening ends at |x| 0.70, on the bumper's forward face: carried
+    #    round the corner cheek to |x| 0.79 its edge tore into ragged paint and folded ribs.
     l_back = []
     for rz in range(7):
         zz = z_lo_l - 0.008 + (z_hi_l - z_lo_l + 0.016) * (rz / 6.0)
-        hw = 0.825
+        hw = 0.735
         row = [bm_low.verts.new(((-hw + 2.0 * hw * (k / 18.0)), lower_body_y(-hw + 2.0 * hw * (k / 18.0), zz) + 0.024, zz)) for k in range(19)]
         l_back.append(row)
     for ra, rb in zip(l_back, l_back[1:]):
@@ -516,15 +518,15 @@ def build_sport_front_fascia_and_aero(body_bvh, mats):
             for k in range(6):
                 zz = z_lo_l + 0.006 + (z_hi_l - z_lo_l - 0.012) * (k / 5.0)
                 xx = c_x + sgn * (zz - 0.343) / slope_l
-                if abs(xx) <= 0.768:
+                if abs(xx) <= 0.690:
                     pts.append((xx, zz))
             if len(pts) >= 2:
                 add_honeycomb_rib(bm_low, pts, lower_body_y, depth=0.016, half_t=0.0025, y_off=0.010, mat_idx=2)
 
     # 3) Unified Gloss-Black Lower Air-Dam Perimeter Surround & Sealing Collar (`z = 0.402` under PlateFront -> ZERO whiskers!)
     u_low_2d = rounded_poly_2d([
-        (-0.794, 0.416), (-0.360, 0.402), (0.360, 0.402), (0.794, 0.416),
-        (0.782,  z_lo_l), (-0.782, z_lo_l),
+        (-0.704, 0.414), (-0.360, 0.402), (0.360, 0.402), (0.704, 0.414),
+        (0.696,  z_lo_l), (-0.696, z_lo_l),
     ], fillet=0.020, arc_steps=4, edge_steps=5)
     ul_f = [bm_low.verts.new((xx, lower_body_y(xx, zz) + 0.007, zz)) for xx, zz in u_low_2d[:-1]]
     ul_b = [bm_low.verts.new((xx, lower_body_y(xx, zz) + 0.034, zz)) for xx, zz in u_low_2d[:-1]]
@@ -536,39 +538,8 @@ def build_sport_front_fascia_and_aero(body_bvh, mats):
     ul_rim = [Vector((xx, lower_body_y(xx, zz) + 0.007, zz)) for xx, zz in u_low_2d]
     CP.add_tube_along_curve(bm_low, ul_rim, 0.0068, segs=6, mat_idx=1, cap_ends=False, aspect=(0.82, 1.35))
 
-    # 4) Aggressive Sculpted Gloss-Black Diagonal Air-Curtain Divider Struts & Outer C-Bezel Corner Frames
-    #    Separates wide central intercooler mouth (`|x| < 0.44`) from angular outer brake-duct intakes (`|x| = 0.48..0.78`)!
-    for sx in (-1.0, 1.0):
-        # Bold beveled diagonal gloss-black fin sweeping inward/downward (`(|x|=0.44, z=0.408)` -> `(|x|=0.53, z=0.264)`)
-        diag_rings = []
-        for k in range(7):
-            u = k / 6.0
-            ax = 0.442 + 0.092 * u
-            zz = 0.408 - 0.144 * u
-            yf = lower_body_y(sx * ax, zz) - 0.002
-            hw_d = 0.0185 + 0.004 * (1.0 - abs(2.0 * u - 1.0))
-            diag_rings.append([
-                Vector((sx * (ax - hw_d), yf,         zz)),
-                Vector((sx * (ax - hw_d), yf + 0.030, zz)),
-                Vector((sx * (ax + hw_d), yf + 0.030, zz)),
-                Vector((sx * (ax + hw_d), yf,         zz)),
-            ])
-        CP.add_loft(bm_low, diag_rings, mat_idx=1, cap_start=True, cap_end=True, smooth=True)
-        # Crisp glossy outer-corner C-bezel horizontal blade cleanly bounding outer intake
-        h_rings = []
-        for k in range(7):
-            u = k / 6.0
-            ax = 0.515 + (0.780 - 0.515) * u
-            zz = 0.340 + 0.018 * (u ** 1.3)
-            yf = lower_body_y(sx * ax, zz) + 0.002
-            hh = 0.0085 * (0.70 + 0.30 * u)
-            h_rings.append([
-                Vector((sx * ax, yf,         zz + hh)),
-                Vector((sx * ax, yf + 0.026, zz + hh * 0.7)),
-                Vector((sx * ax, yf + 0.026, zz - hh * 0.7)),
-                Vector((sx * ax, yf,         zz - hh)),
-            ])
-        CP.add_loft(bm_low, h_rings, mat_idx=1, cap_start=True, cap_end=True, smooth=True)
+    # 4) (removed 2026-11-30, gate review) The diagonal air-curtain struts and the outer horizontal
+    #    blades read as stray struts across the honeycomb at street distance.
 
     # 5) Subtle Flush Gloss-Black Center ADAS Radar Sensor Block inside Lower Center Honeycomb (`ref_compacthatchsport_front34.jpg`!)
     y_rad = lower_body_y(0.0, 0.335) + 0.011
@@ -589,6 +560,11 @@ def build_sport_front_fascia_and_aero(body_bvh, mats):
         [mats['void'], mats['trim_gloss'], mats['trim_black']],
         smooth_angle_deg=36.0
     )
+
+    # 6) Gloss-black bezel band round the lower air-dam opening (`Intake_Lower_Bezel`, common_parts):
+    #    the body's recess ramps over 20-40 mm, so its triangles straddling the opening's edge showed
+    #    as ragged paint teeth into the honeycomb; the band covers that ramp and closes on the paint.
+    CP.build_intake_bezel('Intake_Lower_Bezel', u_low_2d, body_bvh, lower_body_y, mats['trim_gloss'])
 
     # ---- C. Sculpted Gloss-Black Motorsport Front Chin Splitter (`SportSplitter`, preserved on LOD0, LOD1 & LOD2!) ----
     #    Flush top seal against lower bumper chin (ZERO air gap!) + crisp +44 mm motorsport leading lip + outer winglets!
@@ -1445,8 +1421,8 @@ def resculpt_and_fair_sport_body(mats):
             ax_v = abs(w.x)
             # FULL-WIDTH LOWER FRONT INTAKE RECESS (`|x| < 0.805, 0.262 < z < 0.416`) -> completely clears
             # baseline compactHatchSport's horizontal orange bumper beam & outer corner teeth on LOD0/1/2!
-            if ax_v < 0.808 and w.y < -1.68 and 0.260 < w.z < 0.418:
-                wx_d = _ss(0.808, 0.768, ax_v)
+            if ax_v < 0.722 and w.y < -1.68 and 0.260 < w.z < 0.418:
+                wx_d = _ss(0.722, 0.690, ax_v)
                 wz_d = _ss(0.260, 0.285, w.z) * _ss(0.418, 0.398, w.z)
                 w.y += 0.048 * wx_d * wz_d
                 changed_v = True
@@ -1483,7 +1459,7 @@ def resculpt_and_fair_sport_body(mats):
                 recess_void_cnt += 1
                 continue
             # 2) Full-width recessed lower intake pocket interior -> ZERO orange beam or corner teeth on LOD0/1/2!
-            if ax_c < 0.785 and -1.985 < c.y < -1.68 and 0.274 < c.z < 0.404:
+            if ax_c < 0.700 and -1.985 < c.y < -1.68 and 0.274 < c.z < 0.404:
                 p.material_index = void_idx_b
                 recess_void_cnt += 1
                 continue

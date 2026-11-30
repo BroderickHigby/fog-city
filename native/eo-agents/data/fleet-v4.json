@@ -6,13 +6,13 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/coupe-lod0.glb",
-     "sha256": "4330ed5469bb6866794a1d4d59f78e48bc1d5dcdd25f37514b7ccebd441dc336",
+     "sha256": "9617b53e0537196af13d1b83fba891a3749d0ba639eca02f7eee4708480ed0d3",
      "bytes": 4031792
     },
     {
      "url": "/assets/vehicles/fleet-v4/coupe-lod1.glb",
-     "sha256": "de19e17fe6a6f496448872ef0cfb65c34f6b0d576f1c5a173758f4cbbd60004a",
-     "bytes": 876820
+     "sha256": "b636ced54c3d07e0ed32e14be04fa203cbe8171b99f3d54d93e2a0538336070b",
+     "bytes": 859720
     },
     {
      "url": "/assets/vehicles/fleet-v4/coupe-lod2.glb",
@@ -25,18 +25,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/compactSuv-lod0.glb",
-     "sha256": "eaba7cca21b783b529b77f887dde318ecd5cb9ab107deb530115342c311e8dbb",
-     "bytes": 3908748
+     "sha256": "b501a44fad3f85fdc0cb5be89f15fa6f3f2521277e0de51a210fdb1c42c16964",
+     "bytes": 3900944
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactSuv-lod1.glb",
-     "sha256": "599aab92e4bc027bdb86a5732e3359d269502ed1b0a27e68a4686360954b70d3",
-     "bytes": 871376
+     "sha256": "ebba82cd4e0ce0da5967b97512d77751e27b98243aac03653645a3c4f0df3a7e",
+     "bytes": 861320
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactSuv-lod2.glb",
-     "sha256": "387f1fb01bac91a3ed3cdbba3bf8bd2ccd36a4c2683be4376e81dccabe24893b",
-     "bytes": 319472
+     "sha256": "fae2801d9c19236def591c05a883924e08afe783e65d52d3daaf1d0c22e7073d",
+     "bytes": 319520
     }
    ]
   },
@@ -44,18 +44,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/patrolSuv-lod0.glb",
-     "sha256": "364f9ff5b753ac93c7563a4373126e086793af93a3db4e17d97c8a04807e6f40",
+     "sha256": "a4b0b7cba4d5456af45d0876c573e50d4d76d886c8e496340c9567a3999f979c",
      "bytes": 4212456
     },
     {
      "url": "/assets/vehicles/fleet-v4/patrolSuv-lod1.glb",
-     "sha256": "f9886f0184eb90031bfd52e3ab7c1bfb6f86352b671c896e0e8bbc2c5fa930e3",
-     "bytes": 871880
+     "sha256": "83b5617e3d678dbe8f6638e140765b078821c6315491c7c251af786032cd4ea3",
+     "bytes": 861488
     },
     {
      "url": "/assets/vehicles/fleet-v4/patrolSuv-lod2.glb",
-     "sha256": "86e94512f226b080c4145b5a68938c806b602bc770820b97cd9828efbf1d6f15",
-     "bytes": 336700
+     "sha256": "d37970469c6469a22226bd0211d7b1273d750977998c2f3c10de4ef9a63ecfe5",
+     "bytes": 336756
     }
    ]
   },
@@ -63,13 +63,13 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/deliveryVan-lod0.glb",
-     "sha256": "561edfb46b23262e8c2dde89a8695d8da4f4dd1901d6bc6ec8c87db724462938",
+     "sha256": "297d59a247d0ae098d8383eceeaa37c8f8a214d653824614ecf10b4e60c6d763",
      "bytes": 2781900
     },
     {
      "url": "/assets/vehicles/fleet-v4/deliveryVan-lod1.glb",
-     "sha256": "bbd2108c96a661e9d45e11a02c99cc8c94401cc8967a65e4ab3798983749e6c4",
-     "bytes": 719748
+     "sha256": "c3656dfb8d16aec88c70a128a9cba07acabeb2d602fd70b7cd620e1042d45622",
+     "bytes": 717324
     },
     {
      "url": "/assets/vehicles/fleet-v4/deliveryVan-lod2.glb",
@@ -82,18 +82,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/sedan-lod0.glb",
-     "sha256": "f0bef3a6c186eefb1550c288034d46a652900042b49f39ce7a80d4f66c885645",
-     "bytes": 4330012
+     "sha256": "042cd729d88173570d5042d1d10099240064b3f1f908669a1ba0df5dd6a96be5",
+     "bytes": 4326032
     },
     {
      "url": "/assets/vehicles/fleet-v4/sedan-lod1.glb",
-     "sha256": "294d4903a0fe079ff90fea6c55e3f5e4bb9be09d5d84ccbcb04b3ad5de485d19",
-     "bytes": 797272
+     "sha256": "40f055d7937f0f39851edd0d0207732b791e37c322ebebea27cf8260122de972",
+     "bytes": 800572
     },
     {
      "url": "/assets/vehicles/fleet-v4/sedan-lod2.glb",
-     "sha256": "5b860de7ab5eaeb1304ed081ba03cd5243df06a80915d4d8ec051082c41bc0c8",
-     "bytes": 284148
+     "sha256": "094d19e782d9a7b188252d16549938b6413648dd696a40b3004bf52ab387f1dc",
+     "bytes": 285932
     }
    ]
   },
@@ -101,18 +101,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/sedanSport-lod0.glb",
-     "sha256": "eec060e911fac4218e5591bc24c8ffde6990da32e5d58bdb070041ce2fc7db47",
-     "bytes": 4324912
+     "sha256": "77761c55b8f225e0c848d33d7430ebe0f3b8c60a3bae01f758ab609a9cd1b566",
+     "bytes": 4331936
     },
     {
      "url": "/assets/vehicles/fleet-v4/sedanSport-lod1.glb",
-     "sha256": "d3858e0d7bb8f40b7d5f59b7c8cf821cb5127414f6f2e26df68899131a695c42",
-     "bytes": 802808
+     "sha256": "bf0340e9c4e6805e655e99fd51dcf84620efea6147499ecd07cf9fbabb4d345a",
+     "bytes": 810676
     },
     {
      "url": "/assets/vehicles/fleet-v4/sedanSport-lod2.glb",
-     "sha256": "a158ddeeab913bf7ee8be12420ad59e40d9e88ec4dd4dc5296207cb6de882a52",
-     "bytes": 286220
+     "sha256": "6bd62ebe323f676ab45d766dcaef7524fd77a578d491874b613f7f4f980b9cc1",
+     "bytes": 287648
     }
    ]
   },
@@ -120,18 +120,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/sedanLuxe-lod0.glb",
-     "sha256": "bc238b77205c84549a9bc48f84e80beea551a0750f8ca86990e3e5baae699ec8",
-     "bytes": 4361928
+     "sha256": "07c648f598be6ecab152f082efd052ae77800d1aa643273229385d279622136f",
+     "bytes": 4369920
     },
     {
      "url": "/assets/vehicles/fleet-v4/sedanLuxe-lod1.glb",
-     "sha256": "bb1bd620852f7cfdf01e7c32d0d4ebaa330b0679c5bc2ea913f91e14e8ea0618",
-     "bytes": 795240
+     "sha256": "a97bd3b566a882aab0a1380a3d01938ef77fe08ebdc310ac1717768a7abb8946",
+     "bytes": 802632
     },
     {
      "url": "/assets/vehicles/fleet-v4/sedanLuxe-lod2.glb",
-     "sha256": "8d2fc91364b0bd87acfd1af9ff967f10d50bb6938a754a8d33a6844fe70d601b",
-     "bytes": 285248
+     "sha256": "10427bf7f55efa1aa255ea51e926f891a4227d6b838c1787c4a99d3c320ece6a",
+     "bytes": 286904
     }
    ]
   },
@@ -139,18 +139,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/compactHatch-lod0.glb",
-     "sha256": "3b9712e5aefc5c8d7a456e8a749fc0171890606d8b8c0c1bb91b110adaf8b6ff",
-     "bytes": 3850076
+     "sha256": "4effeb2d3cbd8bafa41ddc9da66d14fbcc7b5cf1657a6e7ac1ef3e4fe6d43c49",
+     "bytes": 3923396
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactHatch-lod1.glb",
-     "sha256": "e340c866348f26ad2d5035c6c315722dd78d2292f4282cd2f3d501ec4554426b",
-     "bytes": 841756
+     "sha256": "ba5ff8ff72cd71d742001b4b5889a105bbe07dba9ff6d6d79927da9feb5a46a6",
+     "bytes": 841656
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactHatch-lod2.glb",
-     "sha256": "38484a8b4dcdb8257d44c8548998f5cca0ff33536c4a21f6c4e1f86eebcd8a74",
-     "bytes": 291748
+     "sha256": "eea851e370e77d97c4c18e23236268ea3bd6cc93533ba8b52f3606695bb4c19b",
+     "bytes": 293676
     }
    ]
   },
@@ -158,18 +158,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/compactHatchCross-lod0.glb",
-     "sha256": "5e4f6d29aff41caa5f6af1ff64b873b6a57584067f1c74946ad4cf9d4e921595",
-     "bytes": 3725396
+     "sha256": "d6da80a2ff81589109ba5a4f04d759ce24f5e3c579ab41f7eb6ee97dbf4a2d7c",
+     "bytes": 3745188
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactHatchCross-lod1.glb",
-     "sha256": "20003da3588ad2cbf2712c74d2241967df7ce3e379d37cc57c5a3e1fb1920239",
-     "bytes": 836560
+     "sha256": "8b71f05cffae8bb229cbfbdc4ef9e919178cb8a0d3eb5ff8092ed9ef929b76fb",
+     "bytes": 843988
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactHatchCross-lod2.glb",
-     "sha256": "1bc986bea9ae5b14c9beb8495d3da626d76375a980d24e05b15212d96a61aee4",
-     "bytes": 301980
+     "sha256": "ed22b8389e6f734a02db1188fa9240714fc9937eb328e7aab6c254d10815a437",
+     "bytes": 305056
     }
    ]
   },
@@ -177,18 +177,18 @@
    "lods": [
     {
      "url": "/assets/vehicles/fleet-v4/compactHatchSport-lod0.glb",
-     "sha256": "69a974729236dc1626913bfd566ad36bcf4dfb37f915f0902174b41d893f5591",
-     "bytes": 3635368
+     "sha256": "713cd7c1a8d25148430bfb2648c5ca33f92257e74c0cffe60ff515679e09da9e",
+     "bytes": 3703120
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactHatchSport-lod1.glb",
-     "sha256": "87cdf698e1170a6757c1c11eeb8ae4a8670226970d76de2a1e6094ab963d6eb7",
-     "bytes": 829004
+     "sha256": "f5a842b7768c154a0a07c8c4e533df2e2c2896ae5087ef38e87d1ec5f0606287",
+     "bytes": 824968
     },
     {
      "url": "/assets/vehicles/fleet-v4/compactHatchSport-lod2.glb",
-     "sha256": "e5bbc5ab9d2ebcbed1d9a65c1f46aacc2cb9008b864b287472bfe055fca735a7",
-     "bytes": 289296
+     "sha256": "07c0359d937ca70957db64aa32d1f689ae47610d26e5f43ee5e001882ff28c6a",
+     "bytes": 291180
     }
    ]
   }
