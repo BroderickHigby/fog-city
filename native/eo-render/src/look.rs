@@ -412,6 +412,12 @@ pub struct LookOptions {
     /// (shop_rooms.wgsl `sr_person_at`, its `// sf:SHOP_PATRONS` blocks). Off by default:
     /// its code is compiled out, the frame as before (`ShaderFeatures::shop_patrons`).
     pub shop_patrons: bool,
+    /// (`--grade-retune` / `--no-grade-retune`; under `--look cinematic`) the cinematic
+    /// grade's retuned day and golden-hour keys (eo-look `grade::RETUNE_GRADE_KEYS`, and
+    /// under the camera model cine_post.rs `CAM_GRADE_KEYS_RETUNE`, its white balance's
+    /// preset with them). Off by default: the grade's tables are baked from the keys as
+    /// before (`ShaderFeatures::grade_retune`; no shader code, the tables are baked at start).
+    pub grade_retune: bool,
 }
 
 /// `--aaa-buildings` sub-feature bits (`LookOptions::aaa_buildings`, `ShaderFeatures::aaa_buildings`):
@@ -644,6 +650,7 @@ impl Default for LookOptions {
             car_signals: false,
             injury_fx: true,
             shop_patrons: false,
+            grade_retune: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1386,6 +1393,10 @@ pub struct ShaderFeatures {
     /// `// sf:SHOP_PATRONS`, rooms.wgsl and shop_rooms.wgsl, the city's near pipelines
     /// only). New code with no runtime test: opt-in (`ALL` and `NONE` leave it false).
     pub shop_patrons: bool,
+    /// The cinematic grade's retuned keys (`--grade-retune`, under `--look cinematic`): no
+    /// shader code; cine_post.rs `CineGpu::new` bakes the grade's tables from them at start,
+    /// as it bakes the camera's bits' keys. Opt-in (`ALL` and `NONE` leave it false).
+    pub grade_retune: bool,
 }
 
 impl ShaderFeatures {
@@ -1409,6 +1420,7 @@ impl ShaderFeatures {
         structure_weather: false,
         car_signals: false,
         shop_patrons: false,
+        grade_retune: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1428,6 +1440,7 @@ impl ShaderFeatures {
         structure_weather: false,
         car_signals: false,
         shop_patrons: false,
+        grade_retune: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1499,6 +1512,7 @@ impl ShaderFeatures {
             structure_weather: structures && o.structure_weather,
             car_signals: o.car_signals,
             shop_patrons: o.sky.shop_light > 0 && o.shop_patrons,
+            grade_retune: o.look.is_cinematic() && o.grade_retune,
         }
     }
 
@@ -1605,6 +1619,7 @@ impl ShaderFeatures {
         l.structure_weather &= self.structure_weather;
         l.car_signals &= self.car_signals;
         l.shop_patrons &= self.shop_patrons;
+        l.grade_retune &= self.grade_retune;
         l
     }
 

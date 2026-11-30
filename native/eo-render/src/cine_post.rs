@@ -551,6 +551,26 @@ pub const CAM_TONE_GRADE_KEYS: [grade::GradeKey; grade::KEY_COUNT] = [
     grade::GradeKey { name: "cam-tone-day", shadow_balance: [1.0, 1.0, 1.0], ..CAM_GRADE_KEYS[4] },
     CAM_GRADE_KEYS[5],
 ];
+/// (`--camera-tone` with `--grade-retune`) `CAM_TONE_GRADE_KEYS` over the retuned keys
+/// (`CAM_GRADE_KEYS_RETUNE`): the day's shadows neutral, as without the switch.
+pub const CAM_TONE_GRADE_KEYS_RETUNE: [grade::GradeKey; grade::KEY_COUNT] = [
+    CAM_GRADE_KEYS_RETUNE[0],
+    CAM_GRADE_KEYS_RETUNE[1],
+    CAM_GRADE_KEYS_RETUNE[2],
+    CAM_GRADE_KEYS_RETUNE[3],
+    grade::GradeKey { name: "cam-tone-day-retune", shadow_balance: [1.0, 1.0, 1.0], ..CAM_GRADE_KEYS_RETUNE[4] },
+    CAM_GRADE_KEYS_RETUNE[5],
+];
+/// The camera's keys in use: `CAM_GRADE_KEYS` (`CAM_TONE_GRADE_KEYS` with `tone`,
+/// `--camera-tone`), or with `retune` (`--grade-retune`) their retuned sets.
+pub fn cam_grade_keys(tone: bool, retune: bool) -> &'static [grade::GradeKey; grade::KEY_COUNT] {
+    match (tone, retune) {
+        (false, false) => &CAM_GRADE_KEYS,
+        (true, false) => &CAM_TONE_GRADE_KEYS,
+        (false, true) => &CAM_GRADE_KEYS_RETUNE,
+        (true, true) => &CAM_TONE_GRADE_KEYS_RETUNE,
+    }
+}
 /// (`--white-balance`) a camera key with the camera's grade (`CAM_SHOW_*`) in
 /// place of the hour's tints (they move into the white balance: `wb_preset`).
 pub fn show_key(k: &grade::GradeKey) -> grade::GradeKey {
@@ -658,8 +678,13 @@ pub fn hue_tone(x: [f64; 3], lo: f64) -> [f64; 3] {
 /// (`--white-balance`) the hour's saturation as the camera's colour rendering
 /// (the keys' mean of their shadows' and highlights' saturation, weighted by `w`).
 pub fn wb_preset_sat(w: &[f64; grade::KEY_COUNT]) -> f64 {
+    wb_preset_sat_with(&CAM_GRADE_KEYS, w)
+}
+
+/// `wb_preset_sat` over the camera's keys `keys` (`cam_grade_keys`: `--grade-retune`'s or the model's).
+pub fn wb_preset_sat_with(keys: &[grade::GradeKey; grade::KEY_COUNT], w: &[f64; grade::KEY_COUNT]) -> f64 {
     let (mut s, mut ws) = (0.0, 0.0);
-    for (k, wi) in CAM_GRADE_KEYS.iter().zip(w.iter()) {
+    for (k, wi) in keys.iter().zip(w.iter()) {
         s += wi * 0.5 * (k.sat_shadow + k.sat_highlight);
         ws += wi;
     }
@@ -667,9 +692,14 @@ pub fn wb_preset_sat(w: &[f64; grade::KEY_COUNT]) -> f64 {
 }
 
 pub fn wb_preset(w: &[f64; grade::KEY_COUNT]) -> [f64; 3] {
+    wb_preset_with(&CAM_GRADE_KEYS, w)
+}
+
+/// `wb_preset` over the camera's keys `keys` (`cam_grade_keys`: `--grade-retune`'s or the model's).
+pub fn wb_preset_with(keys: &[grade::GradeKey; grade::KEY_COUNT], w: &[f64; grade::KEY_COUNT]) -> [f64; 3] {
     let mut l = [0.0; 3];
     let mut ws = 0.0;
-    for (k, wi) in CAM_GRADE_KEYS.iter().zip(w.iter()) {
+    for (k, wi) in keys.iter().zip(w.iter()) {
         if *wi > 0.0 {
             for c in 0..3 {
                 l[c] += wi * ((k.shadow_balance[c] * k.highlight_balance[c]).max(1e-6).sqrt() * k.gain[c]).max(1e-6).ln();
@@ -1022,6 +1052,21 @@ pub const CAM_GRADE_KEYS: [grade::GradeKey; grade::KEY_COUNT] = [
     grade::GradeKey { name: "cam-golden-pm", contrast: 1.16, pivot: 0.42, sat_shadow: 1.0, sat_highlight: 1.20, shadow_balance: [0.95, 0.98, 1.065], highlight_balance: [1.12, 1.0, 0.84], split: 0.36, gain: [1.03, 1.0, 0.94] },
     grade::GradeKey { name: "cam-day", contrast: 1.12, pivot: 0.45, sat_shadow: 1.0, sat_highlight: 1.12, shadow_balance: [0.97, 0.995, 1.045], highlight_balance: [1.05, 1.0, 0.93], split: 0.40, gain: [1.015, 1.0, 0.975] },
     grade::GradeKey { name: "cam-overcast", contrast: 1.10, pivot: 0.45, sat_shadow: 0.97, sat_highlight: 1.04, shadow_balance: [0.97, 1.0, 1.035], highlight_balance: [1.02, 1.0, 0.98], split: 0.40, gain: [0.995, 1.0, 1.005] },
+];
+
+/// (`--grade-retune`, under review) `CAM_GRADE_KEYS` with the golden hours and the day
+/// retuned (eo-look `RETUNE_GRADE_KEYS`' companions under the camera model): a little
+/// less contrast at the golden hours (am 1.13, pm 1.15), less highlight saturation
+/// (am 1.12, pm 1.15, day 1.10) and a milder warm/cool split and gain (the golden hours'
+/// and the day's cast nearer neutral). The night, blue-hour and overcast keys are the
+/// model's. Without the switch the camera's keys are `CAM_GRADE_KEYS`, as before.
+pub const CAM_GRADE_KEYS_RETUNE: [grade::GradeKey; grade::KEY_COUNT] = [
+    CAM_GRADE_KEYS[0],
+    CAM_GRADE_KEYS[1],
+    grade::GradeKey { name: "cam-golden-am-retune", contrast: 1.13, pivot: 0.42, sat_shadow: 1.0, sat_highlight: 1.12, shadow_balance: [0.955, 0.99, 1.055], highlight_balance: [1.06, 1.002, 0.915], split: 0.38, gain: [1.008, 1.0, 0.982] },
+    grade::GradeKey { name: "cam-golden-pm-retune", contrast: 1.15, pivot: 0.42, sat_shadow: 1.0, sat_highlight: 1.15, shadow_balance: [0.96, 0.99, 1.05], highlight_balance: [1.085, 1.002, 0.885], split: 0.36, gain: [1.015, 1.0, 0.97] },
+    grade::GradeKey { name: "cam-day-retune", contrast: 1.12, pivot: 0.45, sat_shadow: 1.0, sat_highlight: 1.10, shadow_balance: [0.97, 0.995, 1.045], highlight_balance: [1.028, 1.0, 0.962], split: 0.40, gain: [1.006, 1.0, 0.988] },
+    CAM_GRADE_KEYS[5],
 ];
 
 /// The grade's S-curve on a luma (0..1), eo-look's: power curves either side of the pivot.
@@ -1429,10 +1474,13 @@ pub struct CineGpu {
     lut: wgpu::Texture,
     lut_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
-    /// each key's table (`grade::GRADE_KEYS` order), baked once.
+    /// each key's table (`grade::GRADE_KEYS` order; `--grade-retune`: `grade::RETUNE_GRADE_KEYS`), baked once.
     keys: Vec<Vec<[f32; 3]>>,
     /// (`--cine-camera`) the camera's keys' tables (`CAM_GRADE_KEYS`), when its code is compiled in.
     cam_keys: Vec<Vec<[f32; 3]>>,
+    /// (`--white-balance`) the camera's keys the hour's preset is taken from (`CAM_GRADE_KEYS`;
+    /// `--grade-retune`: `CAM_GRADE_KEYS_RETUNE`).
+    wb_keys: &'static [grade::GradeKey; grade::KEY_COUNT],
     /// the weights the table in use was baked for.
     last: Mutex<Option<[f64; grade::KEY_COUNT]>>,
     /// how many times the table was baked and uploaded.
@@ -1650,15 +1698,18 @@ impl CineGpu {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let keys = grade::GRADE_KEYS.iter().map(grade::bake_lut).collect();
+        // (`--grade-retune`) the retuned day and golden hours, chosen at start like the camera's bits
+        let retune = crate::look::shader_features().grade_retune;
+        let keys = grade::grade_keys(retune).iter().map(grade::bake_lut).collect();
         // (`--cine-camera`) the camera's keys for its curve; (`--white-balance`) with the one grade's
         // balances; (`--camera-tone`) its own keys, the table open at the top.
         let bits = crate::look::shader_features().camera_bits;
         let (wb, tone, print, hue) = (bits & CAM_BIT_WB != 0, bits & CAM_BIT_TONE != 0, bits & CAM_BIT_PRINT != 0, bits & CAM_BIT_HUE != 0);
+        let wb_keys = cam_grade_keys(false, retune);
         let cam_keys = if !camera_in {
             Vec::new()
         } else {
-            let keys = if tone { &CAM_TONE_GRADE_KEYS } else { &CAM_GRADE_KEYS };
+            let keys = cam_grade_keys(tone, retune);
             // (`--camera-print`) the golden hours' shadows balanced as the day's (`print_key`);
             // (`--camera-hue`) no saturation in the grade (`hue_key`).
             keys.iter()
@@ -1669,7 +1720,7 @@ impl CineGpu {
                 .collect()
         };
         let camera = camera_in.then(|| CameraGpu::new(device));
-        Self { pipeline, bgl, uniform, uniform_upstream, photo, lut, lut_view, sampler, keys, cam_keys, last: Mutex::new(None), uploads: Default::default(), camera }
+        Self { pipeline, bgl, uniform, uniform_upstream, photo, lut, lut_view, sampler, keys, cam_keys, wb_keys, last: Mutex::new(None), uploads: Default::default(), camera }
     }
 
     /// One bind group per post source (the HDR scene, the resolved history 0, 1).
@@ -1748,11 +1799,11 @@ impl CineGpu {
         let w = grade::key_weights(sun_alt_deg, hour, overcast);
         let mut u = if camera { CineUniform::with_camera(sun_alt_deg) } else { CineUniform::new() };
         if camera && crate::look::shader_features().camera_bits & CAM_BIT_WB != 0 {
-            // (`--white-balance`) the hour's preset, in the scene before the curve.
-            let p = wb_preset(&w);
+            // (`--white-balance`) the hour's preset, in the scene before the curve (`--grade-retune`: its keys').
+            let p = wb_preset_with(self.wb_keys, &w);
             // (`--camera-hue`) the hour's balance kept, its saturation not (the colour is the scene's).
             let bits = crate::look::shader_features().camera_bits;
-            let sat = if bits & CAM_BIT_HUE != 0 { if bits & CAM_BIT_CHROMA != 0 { CAM_HUE_CHROMA } else { 1.0 } } else { wb_preset_sat(&w) };
+            let sat = if bits & CAM_BIT_HUE != 0 { if bits & CAM_BIT_CHROMA != 0 { CAM_HUE_CHROMA } else { 1.0 } } else { wb_preset_sat_with(self.wb_keys, &w) };
             u.cam7 = [p[0] as f32, p[1] as f32, p[2] as f32, sat as f32];
         }
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
@@ -2413,5 +2464,53 @@ mod tests {
         // the table's texel centres: 0 -> half a texel in, 1 -> half a texel short of the end.
         assert!((u.grade[2] - 0.5 / 32.0).abs() < 1e-9 && (u.grade[1] + u.grade[2] - 31.5 / 32.0).abs() < 1e-7);
         assert_eq!(lut_bytes(&[[0.5, 0.25, 1.0]]).len(), 8);
+    }
+
+    /// (`--grade-retune`) the camera's retuned keys replace the golden hours and the day
+    /// only; their tone set keeps the day's shadows neutral as the model's does; without the
+    /// switch the keys and the white balance's preset are the model's; with it the preset's
+    /// warm cast by day and at the golden hours is milder (nearer neutral), within the keys'
+    /// bounds (balances within 12 % a channel, the day's shadows within 7 %).
+    #[test]
+    fn the_retuned_camera_keys_replace_the_golden_hours_and_day_only() {
+        assert_eq!(cam_grade_keys(false, false), &CAM_GRADE_KEYS);
+        assert_eq!(cam_grade_keys(true, false), &CAM_TONE_GRADE_KEYS);
+        assert_eq!(cam_grade_keys(false, true), &CAM_GRADE_KEYS_RETUNE);
+        assert_eq!(cam_grade_keys(true, true), &CAM_TONE_GRADE_KEYS_RETUNE);
+        for i in 0..grade::KEY_COUNT {
+            assert_eq!(CAM_GRADE_KEYS_RETUNE[i] != CAM_GRADE_KEYS[i], matches!(i, 2..=4), "{}", CAM_GRADE_KEYS[i].name);
+            let (tone, tone_re) = (&CAM_TONE_GRADE_KEYS_RETUNE[i], &CAM_GRADE_KEYS_RETUNE[i]);
+            if i == 4 {
+                assert_eq!(tone.shadow_balance, [1.0; 3]);
+                assert_eq!(grade::GradeKey { shadow_balance: tone_re.shadow_balance, name: tone_re.name, ..*tone }, *tone_re);
+            } else {
+                assert_eq!(tone, tone_re);
+            }
+        }
+        assert_eq!(CAM_GRADE_KEYS_RETUNE.iter().filter(|k| k.name.contains("golden")).count(), 2, "print_key finds the golden hours");
+        for k in &CAM_GRADE_KEYS_RETUNE {
+            for c in 0..3 {
+                assert!((k.highlight_balance[c] - 1.0).abs() <= 0.12 && (k.shadow_balance[c] - 1.0).abs() <= 0.12, "{}", k.name);
+            }
+            assert!(cam_grade([0.0; 3], k).iter().all(|v| v.abs() < 1e-9), "{}", k.name);
+            assert_eq!(cam_bake_lut(k).len(), grade::LUT_SIZE.pow(3));
+        }
+        assert!(CAM_GRADE_KEYS_RETUNE[4].shadow_balance.iter().all(|v| (v - 1.0).abs() <= 0.07));
+        // the preset: the model's without the switch; milder with it (blue over red nearer 1)
+        let w = |i: usize| {
+            let mut w = [0.0; grade::KEY_COUNT];
+            w[i] = 1.0;
+            w
+        };
+        for i in 0..grade::KEY_COUNT {
+            assert_eq!(wb_preset(&w(i)), wb_preset_with(&CAM_GRADE_KEYS, &w(i)));
+            assert_eq!(wb_preset_sat(&w(i)), wb_preset_sat_with(&CAM_GRADE_KEYS, &w(i)));
+            let (old, new) = (wb_preset(&w(i)), wb_preset_with(&CAM_GRADE_KEYS_RETUNE, &w(i)));
+            if matches!(i, 2..=4) {
+                assert!(new[2] / new[0] > old[2] / old[0] && new[2] / new[0] < 1.0, "{}: {old:?} -> {new:?}", CAM_GRADE_KEYS[i].name);
+            } else {
+                assert_eq!(old, new);
+            }
+        }
     }
 }

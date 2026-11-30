@@ -314,6 +314,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-weather-fx" => a.look.sky.weather_fx = false,
             // the shop rooms' people by the hour (render-only, opt-in; with `--shop-light`)
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
+            // the cinematic grade's retuned day and golden hours (render-only, opt-in)
+            "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),

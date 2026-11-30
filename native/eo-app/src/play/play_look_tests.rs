@@ -296,3 +296,27 @@ fn the_shop_patrons_are_opt_in_everywhere() {
     assert!(main_parse(&["--no-shop-patrons", "--shop-patrons"]).look.shop_patrons, "the last wins");
     assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--shop-patrons", "--no-shop-patrons"])).is_ok(), "--connect accepts both forms");
 }
+
+/// (the merge gate's ports) `--grade-retune` stays off in every default: a plain run,
+/// `--play`, `--play-look` and every `--quality` tier; the line turns it on (compiled in only
+/// under the cinematic look), and the last of it and its `--no-` form wins, in `--play`,
+/// `--play-look` shots and `--connect` alike.
+#[test]
+fn the_grade_retune_is_opt_in_everywhere() {
+    let compiled = |a: &Args| eo_render::look::ShaderFeatures::of(&a.look, false, false, false).grade_retune;
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.grade_retune, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.grade_retune, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.grade_retune, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.grade_retune, "--play --bench --play-look {tier:?}");
+        assert!(!compiled(&main_parse(&[&["--play-look"], tier].concat())), "compiled out in the play look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--grade-retune"]);
+    assert!(on.look.grade_retune && on.look.look.is_cinematic() && compiled(&on), "--play-look --grade-retune: on, compiled in");
+    assert!(!compiled(&main_parse(&["--grade-retune"])), "no cinematic look, no grade to retune: nothing compiled in");
+    assert!(compiled(&main_parse(&["--look", "cinematic", "--grade-retune"])));
+    assert!(play(&["--grade-retune"]).0.look.grade_retune);
+    assert!(!play(&["--grade-retune", "--no-grade-retune"]).0.look.grade_retune, "the last wins");
+    assert!(main_parse(&["--no-grade-retune", "--grade-retune"]).look.grade_retune, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--grade-retune", "--no-grade-retune"])).is_ok(), "--connect accepts both forms");
+}

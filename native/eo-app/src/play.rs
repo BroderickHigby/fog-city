@@ -604,6 +604,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-car-signals" => a.look.car_signals = false,
             // the shop rooms' people by the hour: opt-in, not a play-look default until it passes its gate
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
+            // the cinematic grade's retuned keys: opt-in, not a play-look default until it passes its gate
+            "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--injury-fx" => {
                 a.look.injury_fx = true;
                 g.injury_fx = Some(true);
