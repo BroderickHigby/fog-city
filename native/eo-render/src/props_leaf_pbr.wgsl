@@ -48,11 +48,19 @@ const LP_FWD_G: f32 = 0.5;
 const LP_FWD_SHARE: f32 = 0.3;
 // transmission falls by e per this much thickness past the species' blade (mm)
 const LP_T_MM: f32 = 0.5;
-// a card seen edge-on: |face . eye| under x is gone, from x to y its alpha test rises to LP_EDGE_TEST
-const LP_EDGE_FACE: vec2<f32> = vec2<f32>(0.06, 0.34);
-const LP_EDGE_TEST: f32 = 0.92;
+// a card seen edge-on: |face . eye| under x is gone, from x to y it fades in (dithered)
+const LP_EDGE_FACE: vec2<f32> = vec2<f32>(0.08, 0.42);
+// the leaves' alpha from a level this much finer than the pixel's footprint (one mip: a thin
+// leaf keeps its coverage at a distance, as the props' vegetation cards do)
+const LP_ALPHA_K: f32 = 0.5;
 // an instance's tint jitter at its word's full -1..1
 const LP_TINT: f32 = 0.06;
+// The sun inside the crown (with `--crown-light`, through look_light's `lk_leaf_sun`): Monsi and
+// Saeki's e^-(k LAI), k 0.5 for leaves facing every way over a street crown's leaf area index of
+// about 3, the share of it over the card from the crown tone (1 on the shell, 0.4 deep inside:
+// mesh.rs `emit_cards`). The cascades cast the crown's own shadow, but through the cards' holes
+// at their texel size, so a crown's inner leaves stood nearly as bright as its sunlit shell.
+const LP_CROWN_KL: f32 = 1.5;
 // the orm map's thickness at 1 (mm)
 const LP_THICK_FULL_MM: f32 = 0.6;
 // the least n.v a seen leaf's shading normal keeps (props_draw.wgsl PR_LEAF_NV_MIN)
@@ -93,12 +101,17 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     let dpx = dpdx(in.world);
     let dpy = dpdy(in.world);
     let tex = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy);
-    // a card turning edge-on keeps only its densest leaves: its alpha test rises from the props'
-    // to LP_EDGE_TEST as the card's own face turns from LP_EDGE_FACE.y to LP_EDGE_FACE.x of the eye,
-    // and it is gone under LP_EDGE_FACE.x (seen edge-on, a card's sprays smeared into streaks)
+    // The leaves' outline, anti-aliased: the alpha one mip finer than the footprint, its contour
+    // (the props' alpha test) spread over one pixel as coverage, dithered with the moving
+    // interleaved-gradient noise (`pr_dither`, as `--temporal-lod-fade`) so the temporal resolve
+    // blends the edge (a hard test cut the leaves into stair-stepped texel squares). A card
+    // turning edge-on fades out the same way as its own face turns from LP_EDGE_FACE.y to .x of
+    // the eye (seen edge-on, a card's sprays smear into streaks; a raised test left only its
+    // densest texels, as blocks).
+    let a = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx * LP_ALPHA_K, duvy * LP_ALPHA_K).a;
     let face = abs(dot(normalize(cross(dpx, dpy)), normalize(frame.cam_pos.xyz - in.world)));
-    let edge = 1.0 - smoothstep(LP_EDGE_FACE.x, LP_EDGE_FACE.y, face);
-    if (face < LP_EDGE_FACE.x || tex.a < mix(pr.lens.y, LP_EDGE_TEST, edge)) {
+    let cov = clamp((a - pr.lens.y) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0) * smoothstep(LP_EDGE_FACE.x, LP_EDGE_FACE.y, face);
+    if (cov <= pr_dither(floor(in.clip.xy) + vec2<f32>(5.588238 * look.post2.w))) {
         discard;
     }
     let orm = textureSampleGrad(kit_orm, kit_sampler, in.uv, m.layer, duvx, duvy);
@@ -160,10 +173,15 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     // light through the leaf
     let thick = orm.a * LP_THICK_FULL_MM;
     let t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
+    let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {
         sh = lk_shadow(in.world, -n);
     }
+// sf:CROWN+
+    lk_leaf_sun = sun_in;
+    sh = sh * sun_in;
+// sf:end
     var ao = s.ao;
     if (frame.copy_step.z < 0.5) {
         ao = ao * ao_multi_bounce(ao_fetch(in.world).a);
@@ -177,7 +195,11 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     m.emissive = vec4<f32>(through / gain, 0.0);
     m.rough_flatten = 0.0;
     m.thin_absorption = 0.0;
-    return look_light(s, m, v, in.world, n, 0u);
+    let c = look_light(s, m, v, in.world, n, 0u);
+// sf:CROWN+
+    lk_leaf_sun = 1.0;
+// sf:end
+    return c;
 }
 
 @fragment
