@@ -1635,7 +1635,7 @@ impl Region {
                 id: w.key,
             });
             // (`--npc-life`) an ambient walker's social state: its gaze, prop and activity.
-            if let Some(&dir) = self.ambient_social.get(&w.key).filter(|_| !self.ambient_social.is_empty()) {
+            if let Some(&dir) = (!self.ambient_social.is_empty()).then(|| self.ambient_social.get(&w.key)).flatten() {
                 let look_at = if dir.look_at_world[0].is_finite() {
                     [
                         (dir.look_at_world[0] - origin[0]) as f32,
