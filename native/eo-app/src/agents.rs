@@ -2419,6 +2419,8 @@ mod tests {
             more_idles: true,
             rich_motions: true,
             handheld_props: true,
+            // fleet-v3's bodies, as when this test's fingerprints were taken (the play look now cooks fleet-v4).
+            fleet_v4: false,
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
         eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)
