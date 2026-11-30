@@ -1050,6 +1050,10 @@ pub struct LookGpu {
     photo: Option<crate::photo::PhotoGpu>,
     /// (`--look cinematic`) the cinematic post pass (cine_post.rs), made the first time the look is on.
     cine: Option<crate::cine_post::CineGpu>,
+    /// (`--npc-hero`) the portrait focus `(focus_m, f_number)`: a caller's lock, and the
+    /// nearest hero's eyes found each frame (read only under the camera model).
+    portrait_dof_override: Mutex<Option<(f32, f32)>>,
+    portrait_dof_auto: Mutex<Option<(f32, f32)>>,
     /// the camera look's table and switches (`--no-camera-look`, `--no-gg2-camera`).
     cam_lut: camera_look::CameraLut,
     pub cam_switches: CameraSwitches,
@@ -1374,6 +1378,14 @@ pub struct ShaderFeatures {
     /// Live traffic & emergency vehicle lighting (`--car-signals`; `SF_CAR_SIGNALS`,
     /// `// sf:CAR_SIGNALS`). Opt-in (`ALL` and `NONE` leave it false).
     pub car_signals: bool,
+    /// The near-field hero's claim on the crowd's cull (eo-app `--npc-hero`, `--player-dna`;
+    /// `// sf:NPC_HERO` blocks in agents_cull.wgsl). Its own shaders (people_hero.rs) are
+    /// made only with it. The app's: `of` leaves it off; `ALL` and `NONE` too.
+    pub npc_hero: bool,
+    /// The hero's portrait focus in the camera model's depth of field (`--npc-hero` under
+    /// `--cine-camera`; `// sf:PORTRAIT_DOF` blocks in look_cine_camera.wgsl). The app's:
+    /// `of` leaves it off; `ALL` and `NONE` too.
+    pub portrait_dof: bool,
 }
 
 impl ShaderFeatures {
@@ -1396,6 +1408,8 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        npc_hero: false,
+        portrait_dof: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1414,6 +1428,8 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        npc_hero: false,
+        portrait_dof: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1484,6 +1500,8 @@ impl ShaderFeatures {
             aaa_buildings: o.aaa_buildings & AAA_ALL,
             structure_weather: structures && o.structure_weather,
             car_signals: o.car_signals,
+            npc_hero: false,
+            portrait_dof: false,
         }
     }
 
@@ -1795,6 +1813,9 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "STREETSCAPE_LOOK" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
         "STRUCTURE_WEATHER" => f.structure_weather && weather_fx_floor,
         "CAR_SIGNALS" => f.car_signals,
+        // (`--npc-hero`) the hero's claim on the crowd's cull and its portrait focus
+        "NPC_HERO" => f.npc_hero,
+        "PORTRAIT_DOF" => f.portrait_dof && f.camera,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -3152,6 +3173,8 @@ impl LookGpu {
             post: Mutex::new(None),
             photo: None, // (`--photo-finish`) made by `set_options`
             cine: None,  // (`--look cinematic`) made by `set_options`
+            portrait_dof_override: Mutex::new(None),
+            portrait_dof_auto: Mutex::new(None),
             cam_lut,
             cam_switches,
             meter,
@@ -4267,6 +4290,10 @@ impl LookGpu {
             let (lamps, dome) = terms.map(|t| (t.lamps_on, t.weather.profile.brightness)).unwrap_or((0.0, 1.0));
             let photo = (self.options.photo_finish > 0).then(|| crate::photo::params(self.options.photo_finish, frame_index, out_size, cam, m.sun.altitude_deg, lamps, dome));
             let overcast = terms.map(|t| t.weather.profile.overcast).unwrap_or(0.0);
+            // (`--npc-hero`) the portrait focus: a caller's lock, else the nearest hero's eyes.
+            if shader_features().portrait_dof {
+                c.set_portrait_dof(self.portrait_dof_override.lock().unwrap().or(*self.portrait_dof_auto.lock().unwrap()));
+            }
             c.write(queue, photo.as_ref(), m.sun.altitude_deg, f.hour, overcast, crate::sky::camera_on(&self.sky.options())); // (`--cine-camera`)
         }
         let mut planes = [[0f32; 4]; 18];
@@ -4558,6 +4585,17 @@ impl LookGpu {
             let [a, b, c] = &t.srcs;
             t.cine_bind = Some(cine.bind_groups(&self.device, &self.look_buf, [a, b, c], &self.sky.uniform, &t.bloom, self.sky.linear_sampler()));
         }
+    }
+
+    /// (`--npc-hero`) Lock the portrait focus to `(focus_m, f_number)`, or `None` to follow
+    /// the nearest hero's eyes.
+    pub fn set_portrait_dof(&self, target: Option<(f32, f32)>) {
+        *self.portrait_dof_override.lock().unwrap() = target;
+    }
+
+    /// (`--npc-hero`) The nearest hero's eye plane as `(focus_m, f_number)`, set each frame.
+    pub(crate) fn set_portrait_dof_auto(&self, target: Option<(f32, f32)>) {
+        *self.portrait_dof_auto.lock().unwrap() = target;
     }
 
     /// The frame the post reads this frame when the sky resolve ran (its

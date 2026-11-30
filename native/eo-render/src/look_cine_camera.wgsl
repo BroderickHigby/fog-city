@@ -285,6 +285,23 @@ fn cam_lens(pos: vec2<f32>, dims: vec2<f32>) -> vec3<f32> {
 /// frame's vertical field gives, at f-number `cam4.w`, focused at the meter's
 /// `focus` (dioptres): (f^2 / N) |1/S - 1/D| on the sensor.
 fn cam_coc(a: f32, dims: vec2<f32>) -> f32 {
+    // sf:PORTRAIT_DOF+
+    // (`--npc-hero`) the portrait focus: on the nearest hero's eyes (`cine.bloom.z`, dioptres)
+    // at its f-number (`cine.bloom.w`), the head and its plane held sharp (no blur within a
+    // band of 14 % of the distance, 0.2 m or more) while the walls behind soften, at most 11 px.
+    if (cine.bloom.z > 0.0 && cine.bloom.w > 0.0) {
+        if (!(a >= 2.0)) {
+            return 0.0;
+        }
+        let pdd = select(1.0 / max(a - 2.0, 0.05), 0.0, a > 60000.0);
+        let pf_mm = 0.5 * CAM_SENSOR_MM / max(skyu.cluster.z, 1e-3);
+        let p_px = pf_mm * pf_mm / cine.bloom.w * 0.001 / CAM_SENSOR_MM * dims.y;
+        let focus_m = 1.0 / max(cine.bloom.z, 1e-4);
+        let deadzone_d = max(0.20, focus_m * 0.14) / max(focus_m * focus_m, 0.25);
+        let excess_d = max(abs(pdd - cine.bloom.z) - deadzone_d, 0.0);
+        return min(p_px * excess_d, min(CAM_DOF_MAX_PX, 11.0) * dims.y / 1080.0);
+    }
+    // sf:end
     if (!(a >= 2.0) || !(cine.cam4.w > 0.0) || cam_state.focus_ok < 0.5) {
         return 0.0;
     }

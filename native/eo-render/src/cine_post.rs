@@ -1366,7 +1366,8 @@ pub fn shader_source() -> String {
             } else {
                 "\nfn cam_spikes(pos: vec2<f32>, dims: vec2<f32>) -> vec3<f32> {\n    return vec3<f32>(0.0);\n}\n".to_string()
             },
-            include_str!("look_cine_camera.wgsl")
+            // (`--npc-hero`) the portrait focus (`// sf:PORTRAIT_DOF+`), compiled in only with it.
+            crate::look::sf_select(include_str!("look_cine_camera.wgsl"))
         )
     } else {
         "\nfn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(0.0);\n}\n".to_string()
@@ -1439,6 +1440,8 @@ pub struct CineGpu {
     uploads: std::sync::atomic::AtomicU64,
     /// (`--cine-camera`) the camera model's meter, made only when its code is compiled in.
     camera: Option<CameraGpu>,
+    /// (`--npc-hero`, under the camera model) the portrait focus `(focus_m, f_number)`, None as before.
+    portrait_dof: Mutex<Option<(f32, f32)>>,
 }
 
 /// (`--cine-camera`) the meter's passes and their buffers; the grid's are sized with the frame.
@@ -1669,7 +1672,7 @@ impl CineGpu {
                 .collect()
         };
         let camera = camera_in.then(|| CameraGpu::new(device));
-        Self { pipeline, bgl, uniform, uniform_upstream, photo, lut, lut_view, sampler, keys, cam_keys, last: Mutex::new(None), uploads: Default::default(), camera }
+        Self { pipeline, bgl, uniform, uniform_upstream, photo, lut, lut_view, sampler, keys, cam_keys, last: Mutex::new(None), uploads: Default::default(), camera, portrait_dof: Mutex::new(None) }
     }
 
     /// One bind group per post source (the HDR scene, the resolved history 0, 1).
@@ -1743,6 +1746,11 @@ impl CineGpu {
     /// Returns whether it was.
     /// `camera`: the camera model draws this frame (`--cine-camera`; sky.rs `camera_on`):
     /// its uniform terms, its meter's passes and its grade's keys.
+    /// (`--npc-hero`) Focus the camera model's depth of field on `(focus_m, f_number)`; None: its own focus.
+    pub(crate) fn set_portrait_dof(&self, target: Option<(f32, f32)>) {
+        *self.portrait_dof.lock().unwrap() = target;
+    }
+
     pub(crate) fn write(&self, queue: &wgpu::Queue, photo: Option<&crate::photo::PhotoUniform>, sun_alt_deg: f64, hour: f64, overcast: f64, camera: bool) -> bool {
         let camera = camera && self.camera.is_some();
         let w = grade::key_weights(sun_alt_deg, hour, overcast);
@@ -1754,6 +1762,15 @@ impl CineGpu {
             let bits = crate::look::shader_features().camera_bits;
             let sat = if bits & CAM_BIT_HUE != 0 { if bits & CAM_BIT_CHROMA != 0 { CAM_HUE_CHROMA } else { 1.0 } } else { wb_preset_sat(&w) };
             u.cam7 = [p[0] as f32, p[1] as f32, p[2] as f32, sat as f32];
+        }
+        // (`--npc-hero`) the portrait focus in the bloom's spare words (look_cine_camera.wgsl `cam_coc`).
+        if camera && crate::look::shader_features().portrait_dof {
+            if let Some((focus_m, f_num)) = *self.portrait_dof.lock().unwrap() {
+                if focus_m.is_finite() && focus_m > 0.20 && f_num.is_finite() && f_num > 0.5 {
+                    u.bloom[2] = 1.0 / focus_m.max(0.25);
+                    u.bloom[3] = f_num.clamp(1.4, 16.0);
+                }
+            }
         }
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         queue.write_buffer(&self.uniform_upstream, 0, bytemuck::bytes_of(&CineUniform { bloom: [u.bloom[0], 1.0, 0.0, 0.0], ..u }));
