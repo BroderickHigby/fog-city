@@ -14,6 +14,7 @@ mod agents; // agents
 mod test_characters;
 mod car_access;
 mod house;
+mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod play;
 mod props; // props
 mod bench;
@@ -159,6 +160,10 @@ pub struct Args {
     pub agent_density: u32,
     /// the Rocketbox people walk the streets when the people folder (external/people, or EO_PEOPLE_ROOT) holds a copy; `--no-rocketbox` draws no people.
     pub rocketbox: bool,
+    /// (`--fleet-v4`; off in plain runs, on in the play look) the bodies public/assets/vehicles/fleet-v4
+    /// holds draw from its files instead of fleet-v3's (eo-agents
+    /// `CookOptions::fleet_v4`); `--no-fleet-v4`: fleet-v3's, as before.
+    pub fleet_v4: bool,
     pub test_character: Option<eo_agents::test_characters::Selection>,
     /// street props, trees and parked cars (`--no-props` turns them off).
     pub props: bool,
@@ -209,6 +214,16 @@ pub struct Args {
     /// digital-human pack) the playable character's identity: a preset's name or
     /// index, or a seed (decimal or 0x hex); None the pack's first preset.
     pub player_dna: Option<String>,
+    /// (`--supermarket`; off by default: no tier, `--play` or `--play-look` turns it on) the
+    /// walkable Bay Market at 182 2nd Street (supermarket.rs): its shell, fixtures and goods
+    /// with UV0-mapped maps, its practicals, sliding doors and collision, the street props
+    /// off its floor and doorway; with `--npc-life` the residents shop in it.
+    pub supermarket: bool,
+    /// (`--audio-cues`; off by default: no tier, `--play` or `--play-look` turns it on)
+    /// the procedural sound cues (eo-audio `synth`, `cues`): the residents' voices and
+    /// car doors with `--npc-life`, the market's doors, checkout, trolleys and room
+    /// tone with `--supermarket`; silent without either.
+    pub audio_cues: bool,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -420,6 +435,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         agents: true, // agents
         agent_density: 1,
         rocketbox: true, // people
+        fleet_v4: false, // `--fleet-v4`
         test_character: None,
         props: true, // props
         props2: Default::default(),
@@ -435,6 +451,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         play_globals: None, // `--play-look`, below
         npc: quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna`
         player_dna: None, // `--player-dna`
+        supermarket: false, // `--supermarket`
+        audio_cues: false, // `--audio-cues`
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
     // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
@@ -688,6 +706,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // Phase 4A opt-in render switches (`--structure-weather`, `--car-signals`, `--injury-fx`/`--no-injury-fx`).
             "--structure-weather" | "--no-structure-weather" => a.look.structure_weather = s == "--structure-weather",
             "--car-signals" | "--no-car-signals" => a.look.car_signals = s == "--car-signals",
+            // the shop rooms' people by the hour (opt-in, with `--shop-light`; eo-render `LookOptions::shop_patrons`)
+            "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
+            // the cinematic grade's retuned day and golden hours (opt-in, under `--look cinematic`; eo-render `LookOptions::grade_retune`)
+            "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--injury-fx" | "--no-injury-fx" => {
                 let on = s == "--injury-fx";
                 a.look.injury_fx = on;
@@ -841,11 +863,17 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
             s if a.props2.parse_flag(s) => {}
             "--no-rocketbox" => a.rocketbox = false, // people
+            // the fleet-v4 car bodies (`--fleet-v4`; off in plain runs and tiers, on in the play look)
+            "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4",
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
             // (`--npc-interact`; off by default) interactive play's bumps and car theft (play.rs); nothing here.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
             "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
+            // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
+            "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
+            // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
+            "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -1001,11 +1029,14 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --npc-hero           Near-field hero people: live poses (IK, car entry and exit, seated drivers with --npc-life), HD heads, facial morphs, subsurface skin, eyes, hair (off in all presets)\n\
     --portrait-dof       With --npc-hero or --player-dna, under the camera model: depth of field focused on the nearest hero's eyes (off in all presets)\n\
     --player-dna [ID]    People from the digital-human pack (external/human-dna), the player one of them; ID a preset or seed (off in all presets)\n\
+    --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
+    --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
     --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
   Experimental (Metal caution — off in all presets):\n\
     --rt-gi              Ray-traced one-bounce diffuse GI (requires hardware ray queries)\n\
     --rt-reflect         Ray-traced reflections on streets & glazing (requires hardware ray queries)\n\
+    --rt-refine          With --rt-gi/--rt-reflect: near-field offsets, emissive hits, normal-aware upsample, shade sky floor\n\
     --far-facades        HLOD far building facades (Metal shader compiler caution with High/Hyper)\n\
     --tree-crowns        Distant tree crown hulls past 70 m\n\
     --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\
@@ -1172,6 +1203,12 @@ pub fn bridge_detail() -> bool {
 
 pub struct World {
     pub house_layer_count: u32,
+    /// (`--supermarket`) the market's UV0 map layers in the kit texture array, after the
+    /// shore rock's and before the house's (0 without it).
+    pub supermarket_layer_count: u32,
+    /// (`--supermarket`) the walkable Bay Market and where its doors and objects are in the scene.
+    pub supermarket: Option<Arc<supermarket::Supermarket>>,
+    pub supermarket_handles: Option<supermarket::SupermarketSceneHandles>,
     pub house_vertex_base: usize,
     pub house: Option<Arc<house::House>>,
     pub paths: DataPaths,
@@ -1368,7 +1405,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let street_job = street_plan.map(|p| streets::spawn(p, &city, &elevation));
     let standards = CaStandards::load(&paths)?;
     let mut kit_rx = None;
-    let kit_lib = if args.models || args.kit || args.beaver_house { Some(KitLibrary::load()?) } else { None };
+    let kit_lib = if args.models || args.kit || args.beaver_house || args.supermarket { Some(KitLibrary::load()?) } else { None };
     let mut authored = if args.models {
         let constants = PlacementConstants::load()?;
         AuthoredSet::prepare(&paths.repo_root, &city, &elevation, kit_lib.as_ref().unwrap(), &constants)?
@@ -1457,6 +1494,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let ground = |x, z| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |w| w.surface_at(x, z, None));
         Some(Arc::new(house::House::build(args.interior_lighting, finishes.as_ref(), record, &ground, street_world.as_deref(), &paths.repo_root, kit_lib.as_ref().unwrap(), &mut authored.materials)?))
     } else { None };
+    // (`--supermarket`) the walkable Bay Market on its footprint, claimed from the kit and the far layer.
+    let mut supermarket_loaded = if args.supermarket {
+        let record = city.buildings.iter().find(|b| supermarket::owns(&b.id)).ok_or_else(|| anyhow::anyhow!("missing the Bay Market's footprint ({})", supermarket::ID))?;
+        landmark_claims.insert(supermarket::ID.to_string());
+        let ground = |x, z| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |w| w.surface_at(x, z, None));
+        Some(supermarket::Supermarket::load(record, &ground, &paths.repo_root, kit_lib.as_ref().unwrap(), &mut authored.materials)?)
+    } else { None };
     // Kit buildings: every building the authored registry does not draw.
     let t = Instant::now();
     let mut kit_set = None;
@@ -1508,6 +1552,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let house_has_scans = finishes.as_ref().is_some_and(|f| !f.scans.is_empty());
     let finish_maps = finishes.map(house::Finishes::into_maps).unwrap_or_default();
     let house_layer_count = finish_maps.len() as u32;
+    // (`--supermarket`) the market's UV0 maps: their layers after the shore rock's, before the house's.
+    let supermarket_maps = supermarket_loaded.as_mut().map(supermarket::Supermarket::take_texture_maps).unwrap_or_default();
+    let supermarket_layer_count = supermarket_maps.len() as u32;
+    let supermarket = supermarket_loaded.map(Arc::new);
     let kit_prepare_ms = t.elapsed().as_secs_f64() * 1e3;
     let mut street_parts = None;
     if let Some(sw) = &street_world {
@@ -1519,11 +1567,16 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut rock_material = eo_render::scene::MATERIAL_VERTEX_COLOUR;
     if let Some(kit) = kit_lib {
         // The kit bake runs beside the first frames; models and kit packs wait for it.
-        // the shore rock takes the layer right after the kit's bake; the house's maps follow it.
+        // the shore rock takes the layer right after the kit's bake; (`--supermarket`) the market's
+        // UV0 maps follow it, then the house's (at the array's end, where draw.wgsl finds them).
         let rock_maps = args.black_point_intertidal
             .then(|| eo_render::seabed::rock_maps::load(&paths.repo_root)).transpose()?;
+        if !supermarket_maps.is_empty() {
+            let first = authored.materials.layers.len() + usize::from(rock_maps.is_some());
+            supermarket::Supermarket::bind_texture_layers(&mut authored.materials, first);
+        }
         if house_has_scans {
-            house::Scan::bind(&mut authored.materials, usize::from(rock_maps.is_some()));
+            house::Scan::bind(&mut authored.materials, usize::from(rock_maps.is_some()) + supermarket_maps.len());
         }
         let layers = authored.materials.layers.clone();
         if let Some(maps) = &rock_maps {
@@ -1550,9 +1603,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                         }
                     }
                     // the layers after the kit's bake: the shore rock (`rock_maps::register`
-                    // above), then the house's maps (`house::Finishes::into_maps`), which
+                    // above), (`--supermarket`) the market's UV0 maps (`Supermarket::bind_texture_layers`),
+                    // then the house's maps (`house::Finishes::into_maps`), which
                     // its materials address from their first layer and draw.wgsl from the array's end.
                     maps.extend(rock_maps);
+                    maps.extend(supermarket_maps);
                     maps.extend(finish_maps);
                     (KitUpload::build(&maps), t.elapsed().as_secs_f64() * 1e3)
                 })
@@ -1877,6 +1932,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     }
     let house_vertex_base = scene.vertices.len();
     if let Some(house) = &house { house.append(&mut scene, &authored.materials, args.house_photo_lod); }
+    let supermarket_handles = supermarket.as_ref().map(|sm| sm.append(&mut scene, &authored.materials)); // (`--supermarket`)
     let mut dive_sites = vec![];
     if args.look.water && (args.underwater_habitats || args.cove_detail || args.dive_site.is_some() || args.capture || args.bench)
         && let (Some(data), Some(height)) = (&water, &carpet_fn)
@@ -2005,7 +2061,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

@@ -93,8 +93,14 @@ file digests and the changes made are in
   under OFL-1.1). The sign atlases rasterise its glyphs when the sign art
   folder is present, and `scripts/assets/build-signal-poles-v1.py` bakes them
   into the push buttons' R10-3e(CA) sign in `public/assets/signal-poles/` (its
-  digest is in that set's provenance); the font file is not copied into the
-  repository.
+  digest is in that set's provenance). `scripts/blender-buildings/supermarket/`
+  draws every label, price tag, menu and sign in the Bay Market's textures in
+  it, and extrudes the storefront sign's letters from it
+  (`public/assets/buildings/supermarket/`): each of those assets names
+  Overpass, the files it was drawn with and their SHA-256 in its provenance,
+  and the OFL text is in
+  [public/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt](public/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt).
+  The font file is not copied into the repository.
   Source and digest are in `native/eo-props/data/sign-art-manifest.json`.
 
 ## City and map data (shipped)
@@ -204,7 +210,11 @@ source, licence and SHA-256; the program refuses a file that does not match.
   footprints, LiDAR heights, the assessor roll). Per-building provenance
   beside each model.
 - **Vehicles** (`public/assets/vehicles/fleet-v3/`): hand-built in Blender
-  for this project; see `build-report.json` beside them.
+  for this project; see `build-report.json` beside them. The fleet-v4 bodies
+  (`public/assets/vehicles/fleet-v4/`, drawn only with `--fleet-v4`) are those
+  bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
+  third-party geometry or pixels. Per-body provenance:
+  `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
 - **Street props** (`public/assets/street-props/`): three models, all
   from Poly Haven under CC0 1.0: `cafeSet` (Outdoor Table Chair Set 01,
   James Ray Cock), `sandwichBoard` (Standing Chalkboard 01, ParzivalCG) and

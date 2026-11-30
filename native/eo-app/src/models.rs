@@ -145,6 +145,74 @@ const PALETTE_CELL_M: f64 = 16.0;
 /// The renderer, with the static scene uploaded; the world's CPU copy of the scene's
 /// vertices and indices is freed after (`World::release_scene_geometry`), so a world
 /// makes one renderer.
+/// (`--supermarket`) The market's practicals as shop lights for the sky's gather (sky_lights.wgsl
+/// `lt_interior_shop`): open all day (`span` 24), aimed down, each tube's axis in its kind
+/// (shop_lights.rs `INTERIOR_TUBE_*_KIND`), linear colour at unit luminance. The ceiling
+/// troffers and the gallery lights shift toward a neutral 3600-3850 K, the pendants keep their
+/// 2700 K and the coolers their 5500 K; the troffers reach 15 m (at 0.8 x their candela) so the
+/// honed floor's reflections run the aisle's length.
+fn supermarket_shop_lights(sm: &crate::supermarket::Supermarket) -> Vec<eo_render::shop_lights::GpuShopLight> {
+    supermarket_shop_lights_from(&sm.lights)
+}
+
+fn supermarket_shop_lights_from(lights: &[crate::supermarket::PracticalLight]) -> Vec<eo_render::shop_lights::GpuShopLight> {
+    use eo_render::shop_lights::{INTERIOR_TUBE_X_KIND, INTERIOR_TUBE_Y_KIND, INTERIOR_TUBE_Z_KIND};
+    lights
+        .iter()
+        .map(|l| {
+            let mut lin = l.color.map(|c| c.clamp(0.0, 1.0).powf(2.2));
+            let white_mix = match l.kind.as_str() {
+                "troffer_z" | "troffer_x" => 0.55,
+                "gallery_warm" => 0.62,
+                "pendant_warm" => 0.25,
+                "undershelf_led" | "undershelf_x" => 0.15,
+                _ => 0.0,
+            };
+            for c in &mut lin {
+                *c += (1.0 - *c) * white_mix;
+            }
+            let lum = (0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]).max(1e-4);
+            let ceiling = l.radius_m >= 8.5 && matches!(l.kind.as_str(), "troffer_z" | "troffer_x" | "gallery_warm");
+            let (kind, half_len_m) = match l.kind.as_str() {
+                "cooler_cool" => (INTERIOR_TUBE_Y_KIND, 0.8),
+                "troffer_x" | "undershelf_x" => (INTERIOR_TUBE_X_KIND, 1.2),
+                "pendant_warm" => (INTERIOR_TUBE_Z_KIND, 0.16),
+                _ => (INTERIOR_TUBE_Z_KIND, 1.2), // troffer_z, gallery_warm, undershelf_led: along the market's z
+            };
+            eo_render::shop_lights::GpuShopLight {
+                pos: l.position.to_array(),
+                range: if ceiling { l.radius_m.max(15.0) } else { l.radius_m }.clamp(4.0, 16.0),
+                colour: lin.map(|c| c / lum),
+                candela: (l.intensity * 65.0 * if ceiling { 0.80 } else { 1.0 }).clamp(120.0, 1600.0),
+                dir: [0.0, -1.0, 0.0],
+                area: half_len_m,
+                open: 0.0,
+                span: 24.0,
+                security: 1.0,
+                kind,
+            }
+        })
+        .collect()
+}
+
+/// (`--interior-pbr` with `--rt-gi` or `--rt-reflect`) The market's enclosure and practicals for the traced scene.
+fn supermarket_rt_interior(sm: &crate::supermarket::Supermarket, lights: &[eo_render::shop_lights::GpuShopLight]) -> (eo_render::rt_scene::RtInteriorBox, Vec<eo_render::rt_scene::RtInteriorLight>) {
+    let l = &sm.layout;
+    let enclosure = eo_render::rt_scene::RtInteriorBox {
+        origin_xz: [l.origin.x as f32, l.origin.y as f32],
+        across_xz: [l.across.x as f32, l.across.y as f32],
+        back_xz: [l.back.x as f32, l.back.y as f32],
+        extent_xz: [24.0, 24.0],
+        y_range: [l.floor_y as f32, l.ceiling_y as f32],
+    };
+    let lights = lights
+        .iter()
+        .take(eo_render::rt_scene::MAX_INTERIOR_LIGHTS)
+        .map(|g| eo_render::rt_scene::RtInteriorLight { pos_range: [g.pos[0], g.pos[1], g.pos[2], g.range], color_intensity: [g.colour[0], g.colour[1], g.colour[2], g.candela] })
+        .collect();
+    (enclosure, lights)
+}
+
 pub fn make_renderer(ctx: &GpuContext, world: &mut World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
     anyhow::ensure!(!world.scene_released, "the static scene's vertices were freed after this world's first renderer");
     let made = build_renderer(ctx, world, args, format, debug_ids)?;
@@ -249,6 +317,11 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let features = eo_render::look::ShaderFeatures::of(&args.look, crate::structures::drawn(world).is_some(), args.structures.as_ref().is_some_and(|s| s.tunnels), args.facade_clutter > 0);
     // the playable house's materials, lights and optics: with the house loaded (`--beaver-house`, `--house-*`).
     let features = eo_render::look::ShaderFeatures { house: world.house.is_some(), ..features };
+    // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
+    // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
+    let features = eo_render::look::ShaderFeatures { supermarket: world.supermarket.is_some(), interior_pbr: world.supermarket.is_some() && args.look.interior_pbr, ..features };
+    // (`--supermarket`) its opaque models in the traced scene (`--rt-gi`, `--rt-reflect`); none without it.
+    eo_render::rt_scene::set_traced_models(world.supermarket_handles.map_or(0..0, |h| h.objects.0..h.objects.1));
     // other players' ground contact: in an online session that draws it (net.rs, `--no-player-contact`).
     let features = eo_render::look::ShaderFeatures { player_contact: args.player_contact, ..features };
     // photo mode's term in a shared pass (the cinematic look's bloom), unless `--no-photo-mode`.
@@ -316,9 +389,10 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             groups: &groups,
             hlod_enter_m: set.hlod_enter_m,
             hlod_exit_m: set.hlod_exit_m,
-            // the kit's bake, the shore rock, then the house's maps (main.rs `load_world`)
+            // the kit's bake, the shore rock, (`--supermarket`) the market's UV0 maps, then the house's maps (main.rs `load_world`)
             kit_layers: set.materials.layers.len() as u32
                 + u32::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
+                + world.supermarket_layer_count
                 + world.house_layer_count,
             kit_res: eo_assets::kit::HIGH_RES as u32,
             color_format: format,
@@ -336,7 +410,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         r.bytes.vertex += r.attach_street_semantics(ctx, street);
     }
     // the house's first layer in the texture array: after the kit's bake and the shore rock (main.rs `load_world`).
-    let house_first_layer = set.materials.layers.len() + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some());
+    let house_first_layer = set.materials.layers.len() + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some()) + world.supermarket_layer_count as usize;
     r.look.kitchen_frame = world.house.as_ref().map(|house| house.kitchen_frame()).unwrap_or_default();
     r.look.fitted_finish = world.house.as_ref().map(|house| house.fitted_finish()).unwrap_or_default();
     r.look.oak_finish = world.house.as_ref().map(|house| house.oak_finish()).unwrap_or_default();
@@ -387,6 +461,17 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     eo_render::hitch::set_worker_priority_lowered(args.perf.thread_priority); // workers started after this
     // the clock and the shadow quality.
     r.look.set_time_of_day(args.time_of_day);
+    if let Some(sm) = &world.supermarket {
+        // (`--supermarket`) its practicals in the light gather (with or without `--shop-light`, whose
+        // windows' lights join them once placed), and (`--interior-pbr`) its enclosure and traced interior.
+        r.look.sky.set_shop_lights(&ctx.queue, &supermarket_shop_lights(sm));
+        let l = &sm.layout;
+        r.look.interior_enclosure = eo_render::look::InteriorEnclosure::from_basis([l.origin.x, l.origin.y], [l.across.x, l.across.y], [l.back.x, l.back.y], l.floor_y, l.ceiling_y);
+        if args.look.interior_pbr {
+            let (rt_box, rt_lights) = supermarket_rt_interior(sm, &supermarket_shop_lights(sm));
+            r.set_rt_interior(Some(rt_box), &rt_lights);
+        }
+    }
     r.look.set_options(&ctx.device, args.look);
     // surface weathering (`--grime`): its street decals (kerb paint, building-line dirt) placed from the first tile on.
     eo_render::cc0_decals::set_weathering(args.look.grime > 0);
@@ -924,7 +1009,10 @@ impl ModelRuntime {
         let t = Instant::now();
         // (`--shop-light`) the shop windows' lights, once placed: to the sky's light gather.
         if let Some(rx) = &self.shop_rx {
-            if let Ok((lights, fronts)) = rx.try_recv() {
+            if let Ok((mut lights, fronts)) = rx.try_recv() {
+                if let Some(sm) = &world.supermarket {
+                    lights.splice(0..0, supermarket_shop_lights(sm)); // (`--supermarket`) its practicals first
+                }
                 renderer.look.sky.set_shop_lights(&ctx.queue, &lights);
                 renderer.look.set_shop_fronts(eo_render::shop_lights::fronts_buffer(&ctx.device, &ctx.queue, &fronts).as_ref()); // (stage N2) the shops' rooms
                 self.shop_rx = None;
@@ -1347,5 +1435,40 @@ impl ModelRuntime {
             && self.hlod_trees == 0 // and the distant trees
             && self.cc0.as_ref().map(|c| c.settled()).unwrap_or(true) // cc0
             && self.shop_rx.is_none() // (`--shop-light`) the shop windows' lights placed
+    }
+}
+
+#[cfg(test)]
+mod supermarket_light_tests {
+    use super::supermarket_shop_lights_from;
+    use crate::supermarket::PracticalLight;
+    use eo_render::shop_lights::{INTERIOR_TUBE_X_KIND, INTERIOR_TUBE_Y_KIND, INTERIOR_TUBE_Z_KIND, is_interior};
+    use glam::Vec3;
+
+    /// (`--supermarket`) Each practical's kind takes its tube's axis and length, the colours are at
+    /// unit luminance (the troffers neutral, the pendants warm, the coolers cool), every one a
+    /// market practical to the gather.
+    #[test]
+    fn the_practicals_encode_their_tubes() {
+        let light = |x: f32, color: [f32; 3], intensity: f32, radius_m: f32, kind: &str| PracticalLight { position: Vec3::new(x, 4.0, 2.0), color, intensity, radius_m, kind: kind.into() };
+        let lights = [
+            light(1.0, [1.0, 0.90, 0.76], 14.5, 6.5, "troffer_z"),
+            light(3.0, [1.0, 0.80, 0.54], 15.5, 6.5, "gallery_warm"),
+            light(5.0, [1.0, 0.92, 0.80], 14.0, 6.5, "troffer_x"),
+            light(7.0, [0.72, 0.91, 1.0], 12.0, 5.5, "cooler_cool"),
+            light(9.0, [1.0, 0.74, 0.44], 9.0, 5.0, "pendant_warm"),
+            light(11.0, [1.0, 0.85, 0.64], 5.2, 4.5, "undershelf_led"),
+        ];
+        let gpu = supermarket_shop_lights_from(&lights);
+        let kinds: Vec<(u32, f32)> = gpu.iter().map(|l| (l.kind, l.area)).collect();
+        assert_eq!(kinds, [(INTERIOR_TUBE_Z_KIND, 1.2), (INTERIOR_TUBE_Z_KIND, 1.2), (INTERIOR_TUBE_X_KIND, 1.2), (INTERIOR_TUBE_Y_KIND, 0.8), (INTERIOR_TUBE_Z_KIND, 0.16), (INTERIOR_TUBE_Z_KIND, 1.2)]);
+        assert!(gpu.iter().all(is_interior));
+        for l in &gpu {
+            let lum = 0.2126 * l.colour[0] + 0.7152 * l.colour[1] + 0.0722 * l.colour[2];
+            assert!((lum - 1.0).abs() < 1e-4, "{lum}");
+        }
+        assert!(gpu[0].colour[2] >= 0.84 && gpu[1].colour[2] >= 0.80, "the ceiling lights neutral");
+        assert!(gpu[4].colour[2] < 0.60, "the pendants warm");
+        assert!(gpu[3].colour[2] > gpu[3].colour[0], "the coolers cool");
     }
 }

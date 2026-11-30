@@ -28,6 +28,13 @@ struct RtCompositeView {
     // irradiance), w EO_RT_REFLECT_DEBUG (1 the traced reflection alone, 2 its
     // radiance, 3 the rig's reflection it replaces)
     misc: vec4<f32>,
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) the market's enclosure (rt_scene.wgsl `RtInteriorParams`): xy origin_xz,
+    // zw extent_xz; the inverse basis (xy inv_x, zw inv_z); x floor_y, y ceiling_y, z 1 when set
+    int_origin_extent: vec4<f32>,
+    int_inv_basis: vec4<f32>,
+    int_y_active: vec4<f32>,
+// sf:end
 };
 
 @group(0) @binding(0) var<uniform> look: Look;
@@ -77,8 +84,37 @@ struct RcSample {
     v: vec4<f32>,
     w: f32,
 };
+// sf:INTERIOR_PBR+
 
+// (`--interior-pbr`) The market's enclosure [0..1] (rt_scene.wgsl `rt_in_interior_enclosure`).
+fn rc_in_interior(p: vec3<f32>) -> f32 {
+    if (rc_view.int_y_active.z < 0.5) {
+        return 0.0;
+    }
+    let dp = p.xz - rc_view.int_origin_extent.xy;
+    let lx = dot(dp, rc_view.int_inv_basis.xy);
+    let lz = dot(dp, rc_view.int_inv_basis.zw);
+    let w = rc_view.int_origin_extent.z;
+    let d = rc_view.int_origin_extent.w;
+    let y0 = rc_view.int_y_active.x;
+    let y1 = rc_view.int_y_active.y;
+    let sx = smoothstep(0.05, 0.30, lx) * (1.0 - smoothstep(w - 0.30, w - 0.05, lx));
+    let sz_front = smoothstep(0.05, 2.2, lz);
+    let sz_back = 1.0 - smoothstep(d - 0.30, d - 0.05, lz);
+    let sy = smoothstep(y0 - 0.4, y0 - 0.05, p.y) * (1.0 - smoothstep(y1 + 0.02, y1 + 0.30, p.y));
+    return sx * sz_front * sz_back * sy;
+}
+// sf:end
+
+// sf:RT_REFINE-
 fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32) -> RcSample {
+// sf:RT_REFINE+
+// (`--rt-refine`) joint-bilateral by depth (tighter up close) and by the normal `n_full`: no bleed
+// round a wall's foot or a shelf's edge.
+fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, n_full: vec3<f32>) -> RcSample {
+    let fd = vec2<i32>(rc_view.size.zw);
+    let z_tol = 0.04 * vd + min(0.15, 0.025 * vd + 0.010);
+// sf:end
     let hd = vec2<i32>(rc_view.size.xy);
     let f = (vec2<f32>(p) + 0.5) * 0.5 - 0.5;
     let base = vec2<i32>(floor(f));
@@ -89,14 +125,28 @@ fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32) -
         let o = vec2<i32>(k & 1, k >> 1);
         let q = clamp(base + o, vec2<i32>(0), hd - 1);
         let z = textureLoad(tz, q, 0).r;
+// sf:RT_REFINE-
         if (z < 0.0 || abs(z - vd) > 0.04 * vd + 0.15) {
             continue;
         }
         let bw = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4;
+// sf:RT_REFINE+
+        if (z < 0.0 || abs(z - vd) > z_tol) {
+            continue;
+        }
+        let gnq = textureLoad(rc_gb_n, min(q * 2, fd - 1), 0);
+        let nq = normalize(gnq.xyz * 2.0 - 1.0);
+        let nw = select(1e-4, max(pow(max(dot(n_full, nq), 0.0), 6.0), 1e-4), gnq.a >= 0.5);
+        let bw = (select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4) * nw;
+// sf:end
         s = s + textureLoad(t, q, 0) * bw;
         wsum = wsum + bw;
     }
+// sf:RT_REFINE-
     if (wsum <= 1e-3) {
+// sf:RT_REFINE+
+    if (wsum <= 1e-6) {
+// sf:end
         return RcSample(vec4<f32>(0.0), 0.0);
     }
     return RcSample(s / wsum, 1.0);
@@ -118,15 +168,31 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     let uv = (vec2<f32>(p) + 0.5) / dims;
     let w4 = look.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
     let vd = dot(w4.xyz / w4.w, look.cam_fwd.xyz);
+// sf:RT_REFINE+
+    let n_up = normalize(gn.xyz * 2.0 - 1.0); // (`--rt-refine`) the upsample's normal
+// sf:end
+// sf:INTERIOR_PBR+
+    let rel = w4.xyz / w4.w;
+    let in_box = rc_in_interior(rel + look.cam_pos.xyz); // (`--interior-pbr`) the market's enclosure
+// sf:end
     var add = vec3<f32>(0.0);
     var dbg = vec3<f32>(0.0);
     var any_term = false;
     if (rc_view.misc.x > 0.5) {
         // At night (`look.sun.y < 0`) the static RT BVH carries no streetlamps/shop lights,
         // so ease RTGI blend down toward the rig's night ambient fill while keeping full daytime bounce.
+// sf:INTERIOR_PBR-
         let day_gi = mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y));
+// sf:INTERIOR_PBR+
+        // (`--interior-pbr`) the market's practicals are in the traced scene: its traced light stays whole at night
+        let day_gi = max(mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y)), in_box);
+// sf:end
         let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y * day_gi;
+// sf:RT_REFINE-
         let s = rc_upsample(rc_gi, rc_gi_z, p, vd);
+// sf:RT_REFINE+
+        let s = rc_upsample(rc_gi, rc_gi_z, p, vd, n_up);
+// sf:end
         if (fade > 0.0 && s.w > 0.0) {
             let ga = textureLoad(rc_gb_a, p, 0);
             let gb = textureLoad(rc_gb_b, p, 0);
@@ -134,8 +200,35 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             // Keep a realistic residual indirect canyon floor so deeply occluded alleys never
             // collapse to pure black, while preserving crisp traced bounce color & occlusion.
             let sky_vis = clamp(s.v.a, 0.0, 1.0);
+// sf:!RT_REFINE&!INTERIOR_PBR+
             let e = s.v.rgb + look.ambient.xyz + rc_sh(n) * ga.a * mix(0.08, 1.0, sky_vis);
+// sf:RT_REFINE&!INTERIOR_PBR+
+            // (`--rt-refine`) a floor of the cool Pacific sky in the traced shade (none in the open
+            // sky, so it is never counted twice): shaded brick, walks and the facades across the street airy.
+            let day_out = smoothstep(0.02, 0.16, look.sun.y);
+            let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
+            let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis));
+            let e = s.v.rgb + hemi_floor + look.ambient.xyz + rc_sh(n) * cool_sh * ga.a * mix(0.26, 1.0, sky_vis);
+// sf:INTERIOR_PBR+
+            // (`--interior-pbr`) inside the market the outdoor sky's ambient is cut: the shelves' crevices stay rich.
+            let inside = smoothstep(0.05, 0.35, in_box);
+            let amb_scale = mix(1.0, mix(0.18, 0.85, sky_vis), inside);
+// sf:!RT_REFINE&INTERIOR_PBR+
+            let e = s.v.rgb + look.ambient.xyz * amb_scale + rc_sh(n) * ga.a * mix(0.08 * (1.0 - inside), 1.0, sky_vis);
+// sf:RT_REFINE&INTERIOR_PBR+
+            // (`--rt-refine`) the sky floor in the traced shade outdoors, none in the market.
+            let day_out = smoothstep(0.02, 0.16, look.sun.y) * (1.0 - inside);
+            let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
+            let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis) * (1.0 - inside));
+            let e = s.v.rgb + hemi_floor + look.ambient.xyz * amb_scale + rc_sh(n) * cool_sh * ga.a * mix(0.26 * (1.0 - inside), 1.0, sky_vis);
+// sf:!INTERIOR_PBR+
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - rc_view.gi.x));
+// sf:INTERIOR_PBR+
+            // (`--interior-pbr`) near the eye (< 12 m) in the market the bottles', jars' and shelves' contact occlusion stays.
+            let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - max(rc_view.gi.x, mix(rc_view.gi.x, 0.78, inside * (1.0 - lk_smooth(2.5, 12.0, vd))))));
+// sf:end
             let traced = gb.rgb * e * ao;
             add = add + fade * (traced - ga.rgb);
             dbg = select(select(s.v.rgb, vec3<f32>(s.v.a), rc_view.misc.z < 2.5), traced, rc_view.misc.z < 1.5);
@@ -144,11 +237,29 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     }
     if (rc_view.misc.y > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.refl.z, rc_view.refl.w, vd)) * rc_view.refl.y;
+// sf:RT_REFINE-
         let s = rc_upsample(rc_refl, rc_refl_z, p, vd);
+// sf:RT_REFINE+
+        let s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+// sf:end
         if (fade > 0.0 && s.w > 0.0) {
             let gc = textureLoad(rc_gb_c, p, 0);
             let gd = textureLoad(rc_gb_d, p, 0);
+// sf:INTERIOR_PBR-
             let traced = gd.rgb * s.v.rgb;
+// sf:INTERIOR_PBR+
+            // (`--interior-pbr`) the market's honed floor (roughness <= 0.14): a waxed coat's Fresnel, so
+            // the ceiling bars, the oak endcaps and the coolers gleam across it.
+            let n_c = normalize(gn.xyz * 2.0 - 1.0);
+            let floor_coat = smoothstep(0.05, 0.35, in_box) * smoothstep(0.80, 0.92, n_c.y) * (1.0 - smoothstep(0.11, 0.18, gc.a));
+            var gd_eff = gd.rgb;
+            if (floor_coat > 0.001) {
+                let nv_c = clamp(dot(n_c, normalize(-rel)), 0.0, 1.0);
+                let wax_f = 0.09 + 0.32 * pow(1.0 - nv_c, 3.2);
+                gd_eff = mix(gd.rgb, max(gd.rgb, vec3<f32>(wax_f)), floor_coat);
+            }
+            let traced = gd_eff * s.v.rgb;
+// sf:end
             add = add + fade * (traced - gc.rgb);
             if (rc_view.misc.w > 0.5) {
                 dbg = select(select(gc.rgb, s.v.rgb, rc_view.misc.w < 2.5), traced, rc_view.misc.w < 1.5);

@@ -152,6 +152,10 @@ pub struct CookOptions {
     /// `--people-idles`: the standing repertoire `motion::MORE_IDLES` baked
     /// after `motion::ROLES`' loops. Off: the bake and the cache key are as before.
     pub more_idles: bool,
+    /// `--fleet-v4`: the bodies fleet-v4 holds cooked from its files
+    /// (`catalog::AgentsJs::load_fleet`) instead of fleet-v3's. Off: no
+    /// fleet-v4 file is read, and the library and its cache key are as before.
+    pub fleet_v4: bool,
     /// `--npc-life`: the residents' clips (`motion::RICH_ROLES`) and walk
     /// (`motion::RICH_STYLES`) baked after the others, the child avatars cooked,
     /// and room kept for the props. Off: the bake and the cache key are as before.
@@ -371,6 +375,11 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
             h.update(crate::vehicles::CAR_PANELS_VERSION.to_le_bytes());
         }
     }
+    // (`--fleet-v4`) the overlay that put fleet-v4's files in `js`; nothing added without it.
+    if opts.fleet_v4 {
+        h.update(b"fleet-v4");
+        h.update(crate::catalog::FLEET_V4.as_bytes());
+    }
     // Which vehicle files this checkout holds (a body left out of it is not drawn).
     for b in js.vehicles.values() {
         for l in &b.lods {
@@ -525,7 +534,7 @@ impl Library {
     /// `load_with` and the cook options (`--car-detail`: the far bodies).
     pub fn load_opts(repo_root: &Path, cache_dir: Option<&Path>, people: &PeopleSource, opts: CookOptions) -> Result<Self> {
         let t = Instant::now();
-        let js = AgentsJs::load()?;
+        let js = AgentsJs::load_fleet(opts.fleet_v4)?;
         // the Rocketbox clips and the 100STYLE walks, when present and not switched off.
         let motions = if matches!(people, PeopleSource::Rocketbox(_)) { MotionRoots::from_env() } else { MotionRoots::default() };
         let key = cache_key(repo_root, &js, people, &motions, opts);

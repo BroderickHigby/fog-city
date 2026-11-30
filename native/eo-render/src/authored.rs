@@ -43,6 +43,10 @@ pub const F_FRONT_DAYLIGHT: u32 = 64;
 pub const F_JOINERY_LIGHT: u32 = 128;
 /// Registered diffuse light on the fitted entrance clay.
 pub const F_STOOP_LIGHT: u32 = 1 << 18;
+/// (`--supermarket`) Direct UV0-mapped PBR maps: albedo, normal and ORM layers in the
+/// kit texture array, the vertex colour packing the f16 x 2 UV0 (draw.wgsl, compiled
+/// in only with `ShaderFeatures::supermarket`: no material carries it otherwise).
+pub const F_UV0_MAPS: u32 = 1 << 19;
 
 /// One material (64 bytes, std430).
 #[repr(C)]

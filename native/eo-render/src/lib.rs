@@ -1216,12 +1216,14 @@ impl Renderer {
             },
             count: None,
         };
+        // (`--supermarket`) the vertex stage reads a model's material for its UV0 maps (draw.wgsl `vs`).
+        let materials_vis = if look::shader_features().supermarket { vf } else { fs };
         let draw_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("draw-bgl"),
             entries: &[
                 buf_entry(0, vf, wgpu::BufferBindingType::Uniform),
                 buf_entry(1, vf, storage(true)),
-                buf_entry(2, fs, storage(true)),
+                buf_entry(2, materials_vis, storage(true)),
                 tex_entry(3),
                 tex_entry(4),
                 wgpu::BindGroupLayoutEntry { visibility: vf, ..tex_entry(5) },
@@ -1463,8 +1465,10 @@ impl Renderer {
         };
         // (`--rt-gi`) the traced scene with its static cells, and the pass.
         let rt_scene = rt_live.then(|| {
-            let s = rt_scene::RtScene::new(d, &ctx.queue, rt_scene::RtSceneInit { vertex_buf: &vertex_buf, index_buf: &index_buf, material_buf: &material_buf, look_buf: look_gpu.look_buffer(), kit_layers: init.kit_layers });
-            let cells = rt_scene::static_cells(init.objects, init.indices, vertex_capacity);
+            // (`--supermarket`) the kit albedo for the traced UV0-mapped hits, only with the market's code.
+            let rt_albedo_view = look::shader_features().supermarket.then(|| array_view(&albedo_tex));
+            let s = rt_scene::RtScene::new(d, &ctx.queue, rt_scene::RtSceneInit { vertex_buf: &vertex_buf, index_buf: &index_buf, material_buf: &material_buf, look_buf: look_gpu.look_buffer(), kit_albedo_view: rt_albedo_view.as_ref(), kit_layers: init.kit_layers });
+            let cells = rt_scene::static_cells(init.objects, init.indices, vertex_capacity, rt_scene::traced_models());
             eprintln!("rt: scene on ({} static cells, {} triangles; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), s.config);
             for (k, g, mn, mx) in cells {
                 s.add(k, g, mn, mx);
@@ -1607,6 +1611,14 @@ impl Renderer {
     /// without one).
     pub fn rt_prepare(&self) -> bool {
         self.rt_scene.as_ref().is_none_or(|s| s.prepare(&self.look))
+    }
+
+    /// (`--interior-pbr` with `--rt-gi` or `--rt-reflect`) Set (or clear) the market's enclosure and
+    /// its practicals in the traced scene (nothing without one).
+    pub fn set_rt_interior(&self, enclosure: Option<rt_scene::RtInteriorBox>, lights: &[rt_scene::RtInteriorLight]) {
+        if let Some(s) = &self.rt_scene {
+            s.set_interior(enclosure, lights);
+        }
     }
 
     /// (`--rt-gi`) The traced scene, when there is one.
@@ -3166,6 +3178,7 @@ impl Renderer {
             // (`--rt-gi`, `--rt-reflect`) the scene round this frame's camera, the
             // traces and their composite on the opaque city, then the rest of the
             // city pass over it.
+            scene.sync_interior_scale(&self.look); // (`--interior-pbr`) the practicals at the hour (nothing without them)
             if let Some((_, eye, _, _)) = self.look.current_camera() {
                 scene.update(enc, eye);
             }
@@ -3186,7 +3199,7 @@ impl Renderer {
             };
             let gi_in = self.rt_gi.as_ref().zip(gi.as_ref()).map(|(g, (r, z))| g.composite_input(r, z));
             let refl_in = self.rt_reflect.as_ref().zip(refl.as_ref()).map(|(p, (r, z))| p.composite_input(r, z));
-            comp.encode(enc, depth, &hdr, gi_in, refl_in, lts);
+            comp.encode(enc, depth, &hdr, gi_in, refl_in, scene.interior_box_gpu(), lts);
             city_pass(enc, true, true, CityPart::Rest, lts.map(|(q, b)| (q, b + lighting::Q_CITY_REST)));
         } else {
             lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");

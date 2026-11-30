@@ -217,6 +217,7 @@ fn base_args() -> Args {
         agents: true,
         agent_density: 1,
         rocketbox: true, // people
+        fleet_v4: false, // `--fleet-v4`
         test_character: None,
         props: true,
         props2: Default::default(),
@@ -232,6 +233,8 @@ fn base_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
         player_dna: None, // `--player-dna`: not online
+        supermarket: false, // `--supermarket` (accepted, no effect online)
+        audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
 }
 
@@ -277,6 +280,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--npc-life" | "--no-npc-life" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
+            // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
+            "--supermarket" | "--no-supermarket" => {}
+            // (`--audio-cues`) accepted, no effect online: the client plays no sound, and the server has no residents.
+            "--audio-cues" | "--no-audio-cues" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
             "--net-shots" => {
                 o.mode = Mode2::Shots;
@@ -318,6 +325,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
             "--no-weather-fx" => a.look.sky.weather_fx = false,
+            // the shop rooms' people by the hour (render-only, opt-in; with `--shop-light`)
+            "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
+            // the cinematic grade's retuned day and golden hours (render-only, opt-in)
+            "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
@@ -346,6 +357,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
+            "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--no-thread-priority" => a.perf.thread_priority = false,
             "--no-submit-pacing" => a.perf.submit_pacing = false,
             "--time-of-day" => a.time_of_day = val()?.parse()?,
