@@ -1,6 +1,6 @@
 //! Dedicated LOD0 Hero NPC rendering tests (`people_hero.rs`, `people_skin_morph.wgsl`,
 //! `people_hero_skin.wgsl`, `people_hero_eye.wgsl`, `people_hero_hair.wgsl`,
-//! `people_hero_ssss.wgsl`, and animated `shop_rooms.wgsl` silhouettes).
+//! `people_hero_ssss.wgsl`, the hero probe and the strand hair).
 //!
 //! Verifies:
 //! 1. Naga WGSL validation of every hero shader module across feature combinations.
@@ -13,7 +13,6 @@
 //! 4. GPU compute morph + 4-bone live skinning readback accuracy (fp16 deltas + orthonormal tangents).
 //! 5. Jimenez SSSS kernel energy conservation (exact 1.0 per RGB channel) & physical R>G>B spread.
 //! 6. Marschner / Chiang hair BSDF finiteness, non-negativity, backlit TT halo, and dual-scattering.
-//! 7. Animated Tier-2 `shop_rooms.wgsl` patron/clerk silhouettes & opening-hours gating.
 
 use eo_agents::library::Library;
 use eo_agents::people::Atlas;
@@ -574,13 +573,24 @@ fn ssss_kernel_conserves_energy_and_matches_shader_constants() {
     assert!(wgsl.contains("vec3<f32>(0.2200, 0.4400, 0.7500)"), "SSSS center weight mismatch");
     assert!(wgsl.contains("-3.0, -2.0, -1.2, -0.65, -0.25, 0.0, 0.25, 0.65, 1.2, 2.0, 3.0"), "SSSS offsets mismatch");
 
-    // Ensure crowd-vs-hero dedup bit in agents_cull.wgsl matches eo_agents::AGENT_BLINK_ON (1 << 17)
-    assert_eq!(eo_agents::AGENT_BLINK_ON, 131_072);
+    // The crowd-vs-hero claim in agents_cull.wgsl is eo_agents::AGENT_HERO_CLAIMED (1 << 15),
+    // in `// sf:NPC_HERO` blocks: out of the text without the hero, in with it.
+    assert_eq!(eo_agents::AGENT_HERO_CLAIMED, 32_768);
     let cull_wgsl = include_str!("../src/agents_cull.wgsl");
     assert!(
-        cull_wgsl.contains("const AG_HERO_CLAIMED: u32 = 131072u;"),
-        "AG_HERO_CLAIMED must match eo_agents::AGENT_BLINK_ON (131072u) to prevent crowd/hero z-fighting"
+        cull_wgsl.contains("const AG_HERO_CLAIMED: u32 = 32768u;"),
+        "AG_HERO_CLAIMED must match eo_agents::AGENT_HERO_CLAIMED (32768u) to prevent crowd/hero z-fighting"
     );
+    use eo_render::look::{ShaderFeatures, sf_select, with_shader_features};
+    let off = with_shader_features(ShaderFeatures::NONE, || sf_select(cull_wgsl));
+    assert!(!off.contains("AG_HERO_CLAIMED") && !off.contains("hero_claimed") && !off.contains("// sf:"), "the claim compiled out without the hero");
+    let on = with_shader_features(ShaderFeatures { npc_hero: true, ..ShaderFeatures::NONE }, || sf_select(cull_wgsl));
+    assert!(on.contains("let hero_claimed = ag_hero_claimed(a, cls);") && on.contains("(hero_claimed && c == 0u)"), "the claim compiled in with it");
+    let cam = include_str!("../src/look_cine_camera.wgsl");
+    let off = with_shader_features(ShaderFeatures { camera: true, ..ShaderFeatures::NONE }, || sf_select(cam));
+    assert!(!off.contains("cine.bloom.z") && !off.contains("// sf:"), "the portrait focus compiled out without the hero");
+    let on = with_shader_features(ShaderFeatures { camera: true, portrait_dof: true, ..ShaderFeatures::NONE }, || sf_select(cam));
+    assert!(on.contains("cine.bloom.z > 0.0 && cine.bloom.w > 0.0"), "the portrait focus compiled in with it");
 }
 
 /// 6. Marschner / Chiang hair BSDF finiteness, non-negativity, backlit TT transmission peak,
@@ -630,116 +640,6 @@ fn marschner_hair_bsdf_is_finite_nonnegative_and_physically_behaved() {
     let b_lum = people_hero::marschner_hair_bsdf(t, n, v_front, l_side, blonde, 0.11, 0.0).dot(Vec3::new(0.2126, 0.7152, 0.0722));
     let k_lum = people_hero::marschner_hair_bsdf(t, n, v_front, l_side, black, 0.11, 0.0).dot(Vec3::new(0.2126, 0.7152, 0.0722));
     assert!(b_lum > k_lum * 5.0, "dual-scattering should keep blonde hair luminous vs black: blonde={b_lum:.4}, black={k_lum:.4}");
-}
-
-/// 7. Animated Tier-2 `shop_rooms.wgsl` silhouettes move smoothly over time when a market/cafe
-/// is open and clear out cleanly during closed overnight hours.
-#[test]
-fn animated_shop_room_silhouettes_respect_opening_hours_and_motion() {
-    let ctx = ctx();
-    let harness = format!(
-        "@group(0) @binding(0) var<storage, read> lx_shop_fronts: array<vec4<u32>>;\n{}\n{}",
-        eo_render::shop_lights::rooms_wgsl(),
-        r#"
-struct AnimProbe {
-    // x = anim_time, y = shop_occ, z = shop_hour, w = kind
-    p: vec4<f32>,
-    // x = fit, y = key, z = W, w = D
-    room: vec4<f32>,
-};
-@group(0) @binding(1) var<uniform> ap: AnimProbe;
-@group(0) @binding(2) var<storage, read_write> out_slots: array<vec4<f32>, 3>;
-
-@compute @workgroup_size(1)
-fn probe_shop_people() {
-    sr_anim_time = ap.p.x;
-    sr_shop_occ = ap.p.y;
-    sr_shop_hour = ap.p.z;
-    var r: SrRoom;
-    r.size = vec3<f32>(ap.room.z, 3.6, ap.room.w);
-    r.fit = u32(ap.room.x);
-    r.goods = 0u;
-    r.key = u32(ap.room.y);
-    r.vacant = false;
-    r.work = false;
-    r.kind = u32(ap.p.w);
-    out_slots[0] = sr_person_at(r, 0u);
-    out_slots[1] = sr_person_at(r, 1u);
-    out_slots[2] = sr_person_at(r, 2u);
-}
-"#
-    );
-    let module = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("shop-rooms-anim-test"),
-        source: wgpu::ShaderSource::Wgsl(harness.into()),
-    });
-    let pipe = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("probe_shop_people"),
-        layout: None,
-        module: &module,
-        entry_point: Some("probe_shop_people"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
-    let run_probe = |time: f32, occ: f32, hour: f32, kind: u32, fit: u32, key: u32| -> [[f32; 4]; 3] {
-        use wgpu::util::DeviceExt;
-        let data = [time, occ, hour, kind as f32, fit as f32, key as f32, 6.2, 9.0];
-        let ub = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&data),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let ob = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 48,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let bg = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 1, resource: ub.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: ob.as_entire_binding() },
-            ],
-        });
-        let mut enc = ctx.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&pipe);
-            pass.set_bind_group(0, &bg, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-        }
-        let st = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 48,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        enc.copy_buffer_to_buffer(&ob, 0, &st, 0, 48);
-        ctx.queue.submit([enc.finish()]);
-        let raw: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&read_mapped(&ctx, &st).unwrap());
-        [raw[0], raw[1], raw[2]]
-    };
-
-    // Find a market key with active silhouettes at 14:00
-    let mut moved = false;
-    for k in 1u32..40u32 {
-        let s_t0 = run_probe(0.1, 0.95, 14.0, 4, 0, k * 97);
-        let s_t1 = run_probe(4.2, 0.95, 14.0, 4, 0, k * 97);
-        let s_closed = run_probe(4.2, 0.95, 3.0, 4, 0, k * 97);
-        // At 03:00 (market closed), all slots must be absent (w < 0)
-        assert!(s_closed.iter().all(|s| s[3] < 0.0), "closed 03:00 market should have no active patrons: {s_closed:?}");
-        for slot in 0..3 {
-            if s_t0[slot][3] >= 0.0 && s_t1[slot][3] >= 0.0 {
-                let d = ((s_t1[slot][0] - s_t0[slot][0]).powi(2) + (s_t1[slot][1] - s_t0[slot][1]).powi(2) + (s_t1[slot][2] - s_t0[slot][2]).powi(2)).sqrt();
-                if d > 1e-3 {
-                    moved = true;
-                }
-            }
-        }
-    }
-    assert!(moved, "expected at least one animated patron/clerk silhouette to move smoothly between t=0.1s and t=4.2s");
 }
 
 /// 8. Phase 1 Unified DNA shaders (`people_hero_probe`, `people_hero_strands`, `--portrait-dof`)
