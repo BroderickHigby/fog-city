@@ -550,6 +550,25 @@ fn hero_env_radiance_at(world: vec3<f32>, r: vec3<f32>, rough: f32) -> vec3<f32>
     return max(env, vec3<f32>(0.0));
 }
 
+// The screen-space bounce (the AO pass's rgb, previous frame) as irradiance: the city adds it as
+// outgoing radiance `bounce x albedo` (look_light.wgsl), so pi times it here, its peak channel
+// capped at dusk and night as there. (At 0.12 of it, a hero took a 26th of the light the crowd
+// beside them takes back from a sunlit street and its walls.)
+fn hero_ssgi_bounce(b: vec3<f32>) -> vec3<f32> {
+    var bb = b;
+    if (SF_AAA_BRDF) {
+        let night_b = max(clamp(look.rooms_env.x, 0.0, 1.0), smoothstep(0.25, 0.75, skyu.night.z)) * (1.0 - smoothstep(-0.01, 0.08, look.sun.y));
+        if (night_b > 0.001) {
+            let b_cap = 0.032 / max(look.key.w, 0.5);
+            let b_pk = max(max(b.r, b.g), b.b);
+            if (b_pk > 1e-6) {
+                bb = mix(bb, b * (b_cap * (b_pk / (b_pk + b_cap)) / b_pk), night_b);
+            }
+        }
+    }
+    return bb * HERO_PI;
+}
+
 // Indirect diffuse irradiance at `n` (warm-ground / cool-sky hemisphere + ambient + SH9),
 // with horizontal urban-bounce floor (prevents crushed charcoal backlit shadow cheeks!),
 // exact Bay Market interior enclosure sealing (`hero_sm_enclosure`), and 5-tap denoised SSAO.
@@ -593,7 +612,13 @@ fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let clip = look.ao_vp * vec4<f32>(world, 1.0);
         if (clip.w > 1e-3) {
             let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
-            if (all(uv >= vec2<f32>(0.01)) && all(uv <= vec2<f32>(0.99))) {
+            // the previous frame's depth there must be this surface's (surfaces_ao_use.wgsl
+            // `ao_fetch`): where it is not (a walker's last-frame place) it holds what was behind.
+            let z_dims = vec2<i32>(textureDimensions(lk_ao_z));
+            let z_prev = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(z_dims)), vec2<i32>(0), z_dims - 1), 0).r;
+            let z_here = dot(world - look.ao_cam.xyz, look.ao_fwd.xyz);
+            let z_ok = z_prev >= 0.0 && abs(z_prev - z_here) <= 0.04 * z_here + 0.12;
+            if (z_ok && all(uv >= vec2<f32>(0.01)) && all(uv <= vec2<f32>(0.99))) {
                 let ao_dims = max(vec2<f32>(textureDimensions(lk_ao)), vec2<f32>(1.0));
                 let st = vec2<f32>(2.0) / ao_dims;
                 let a0 = textureSampleLevel(lk_ao, lk_ao_samp, uv, 0.0);
@@ -602,7 +627,7 @@ fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
                 let a3 = textureSampleLevel(lk_ao, lk_ao_samp, uv + vec2<f32>(0.0, st.y), 0.0);
                 let a4 = textureSampleLevel(lk_ao, lk_ao_samp, uv - vec2<f32>(0.0, st.y), 0.0);
                 let ao_s = (a0 * 2.0 + a1 + a2 + a3 + a4) / 6.0;
-                irr = irr * mix(1.0, clamp(ao_s.a, 0.65, 1.0), mix(0.24, 0.52, sm_enc)) + ao_s.rgb * (0.12 * out_w);
+                irr = irr * mix(1.0, clamp(ao_s.a, 0.65, 1.0), mix(0.24, 0.52, sm_enc)) + hero_ssgi_bounce(ao_s.rgb) * out_w;
             }
         }
     }
@@ -630,17 +655,88 @@ fn hero_light_cluster(world: vec3<f32>) -> vec2<u32> {
     return vec2<u32>(gr.x * gr.y * gr.z + c * HERO_CLUSTER_CAP, min(sky_clusters[c], HERO_CLUSTER_CAP));
 }
 
+// A frame light's luminaire shape toward a hero, as the city shapes it for every other surface
+// (sky_light.wgsl `sky_local_lights_ao`, the copies below kept to its constants): a street
+// lamp's batwing (the cinematic look's cobra head), a headlamp's low beam with its cut-off and
+// the near field's falloff, a rear lamp's lens field, a spot's cone. A plain cone for the
+// headlamps lit a hero's back from a car behind them at the beam's peak (a glowing back at
+// night, 2.4x the lamp-lit pavement).
+const HERO_COBRA_GAIN: f32 = 2.2;
+const HERO_COBRA_ALONG_COS: vec2<f32> = vec2<f32>(0.4694716, 0.1391731);
+const HERO_COBRA_ACROSS_COS: vec2<f32> = vec2<f32>(0.7431448, 0.3420201);
+const HERO_COBRA_ROUND: f32 = 0.5;
+const HERO_BEAM_CUT: vec2<f32> = vec2<f32>(0.4, 0.0);
+const HERO_BEAM_STEP: f32 = 2.0;
+const HERO_BEAM_EDGE: f32 = 0.35;
+const HERO_BEAM_GLARE: f32 = 0.031;
+const HERO_BEAM_HOT: vec2<f32> = vec2<f32>(1.5, 7.0);
+const HERO_BEAM_SPREAD: f32 = 0.18;
+const HERO_HEAD_STRAY: vec3<f32> = vec3<f32>(4.0, 10.0, 0.0031);
+
+fn hero_cobra(l: vec3<f32>, dir: vec3<f32>) -> f32 {
+    let c = l.y;
+    let ax = dir.xz;
+    var along2 = HERO_COBRA_ROUND;
+    if (dot(ax, ax) > 1e-6) {
+        let hd = -l.xz;
+        let k = dot(hd, ax);
+        along2 = k * k / max(dot(hd, hd) * dot(ax, ax), 1e-12);
+    }
+    let lo = mix(HERO_COBRA_ACROSS_COS.x, HERO_COBRA_ALONG_COS.x, along2);
+    let hi = mix(HERO_COBRA_ACROSS_COS.y, HERO_COBRA_ALONG_COS.y, along2);
+    return (1.0 + HERO_COBRA_GAIN * max(1.0 - c * c, 0.0) * along2) * smoothstep(hi, lo, c);
+}
+
+fn hero_head_glare(glare: f32, dep: f32) -> f32 {
+    return mix(glare, HERO_HEAD_STRAY.z, smoothstep(HERO_HEAD_STRAY.x, HERO_HEAD_STRAY.y, -dep));
+}
+
+fn hero_low_beam(dep: f32, h: f32) -> f32 {
+    let cut = mix(HERO_BEAM_CUT.x, HERO_BEAM_CUT.y, smoothstep(0.0, HERO_BEAM_STEP, h));
+    let under = smoothstep(cut, cut + HERO_BEAM_EDGE, dep);
+    let x = (h - HERO_BEAM_HOT.x) / HERO_BEAM_HOT.y;
+    let hot = HERO_BEAM_SPREAD + (1.0 - HERO_BEAM_SPREAD) * exp(-x * x);
+    let fall = select(1.0, (2.5 / max(dep, 1e-3)) * (2.5 / max(dep, 1e-3)), dep > 2.5);
+    return mix(hero_head_glare(HERO_BEAM_GLARE, dep), hot * fall, under);
+}
+
 fn hero_local_light_e(li: HeroSkyLight, l: vec3<f32>, dist: f32) -> f32 {
     // Physical area-light radius floor prevents 1/r^2 singularities when an NPC stands within
     // centimetres of a streetlamp, parked car headlamp, or shop display emitter!
     let d2 = max(dist * dist + li.size * li.size * 0.5, 0.25);
     let w = clamp(1.0 - pow(dist / max(li.range, 0.1), 4.0), 0.0, 1.0);
     let ca = dot(-l, li.dir);
+    let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
     var shape = 1.0;
     if (li.kind == 0u) {
-        shape = (1.0 + 1.4 * (1.0 - ca * ca)) * smoothstep(li.cos_outer, li.cos_inner, ca);
-    } else if (li.kind == 1u || li.kind >= 3u) {
+        shape = (1.0 + 1.5 * (1.0 - ca * ca)) * smoothstep(li.cos_outer, li.cos_inner, ca);
+        if (cine) {
+            shape = hero_cobra(l, li.dir);
+        }
+    } else if (li.kind == 1u) {
+        let dep = asin(clamp(l.y, -1.0, 1.0)) * 57.29578;
+        var vert = 1.0;
+        if (dep < 0.6) {
+            vert = hero_head_glare(0.031, dep);
+        } else if (dep < 1.3) {
+            vert = mix(0.031, 1.0, (dep - 0.6) / 0.7);
+        } else if (dep > 2.5) {
+            vert = (2.5 / dep) * (2.5 / dep);
+        }
+        let hl = normalize(vec2<f32>(-l.x, -l.z) + vec2<f32>(1e-6, 0.0));
+        let ha = normalize(vec2<f32>(li.dir.x, li.dir.z) + vec2<f32>(1e-6, 0.0));
+        let side = smoothstep(li.cos_outer, li.cos_inner, dot(hl, ha));
+        let near = clamp(max(dist, 0.4) / 6.5, 0.0, 1.0);
+        if (cine) {
+            let hr = vec2<f32>(-ha.y, ha.x);
+            vert = hero_low_beam(dep, atan2(dot(hl, hr), dot(hl, ha)) * 57.29578);
+        }
+        shape = vert * side * near * near;
+    } else if (li.kind >= 3u) {
         shape = smoothstep(li.cos_outer, li.cos_inner, ca);
+        if (SF_CAR_LAMPS && li.kind == SF_REAR_LAMP_KIND) {
+            shape = sf_rear_lamp_shape(-l, li.dir);
+        }
     }
     let raw_e = li.intensity * shape * w * w / d2;
     return min(raw_e, 14.0);

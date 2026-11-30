@@ -265,28 +265,51 @@ fn hskin_anatomical_wrinkles(
     return vec3<f32>(g_xy, cav);
 }
 
-// Screen-space ground bounce under a hero's feet (lifts chin & underside naturally at night).
+// The street round a hero's feet lighting them from below, as the crowd has it (agents_draw.wgsl
+// `pb_ground`, `pb_person`): the previous frame's radiance L of the ground on a 0.9 m ring round
+// the feet (six points, each kept where the previous depth shows that ground), its irradiance
+// pi L (1 - n.y) / 2 in place of the rig's ground lobe, by the share of the ring found. (At
+// 0.42 L (1 - n.y) / 2 a sunlit or lamp-lit street gave a hero a seventh of the crowd's light
+// from below: cloth grey and dim beside the same people in the crowd.) May be negative where
+// the ground is darker than the rig's.
 fn hskin_ground_bounce(foot: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if (look.ao_params.x < 0.5) {
         return vec3<f32>(0.0);
     }
     let lower = 0.5 - 0.5 * n.y;
-    if (lower <= 0.04) {
+    if (lower <= 0.02) {
         return vec3<f32>(0.0);
     }
-    let clip = look.ao_vp * vec4<f32>(foot + vec3<f32>(0.0, 0.04, 0.0), 1.0);
-    if (clip.w <= 1e-3) {
+    let dims = vec2<i32>(textureDimensions(lk_ao_z));
+    var sum = vec3<f32>(0.0);
+    var found = 0.0;
+    for (var k = 0u; k < 6u; k = k + 1u) {
+        let a = (f32(k) + 0.5) * (2.0 * HERO_PI / 6.0);
+        let p = foot + vec3<f32>(cos(a) * 0.9, 0.02, sin(a) * 0.9);
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            continue;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            continue;
+        }
+        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        if (z <= 0.0 || abs(zr - z) > 0.2 + 0.02 * zr) {
+            continue;
+        }
+        let tap = max(textureSampleLevel(sky_prev, lk_ao_samp, uv, 0.0).rgb, vec3<f32>(0.0));
+        let tl = lk_luma(tap);
+        let cap = min(1.4, 0.65 / max(look.key.w, 0.25)) * mix(1.0, 0.72, clamp(skyu.wet.x, 0.0, 1.0));
+        let soft = tl / (1.0 + tl / max(cap, 0.05));
+        sum = sum + tap * (soft / max(tl, 1e-4));
+        found = found + 1.0;
+    }
+    if (found < 1.0) {
         return vec3<f32>(0.0);
     }
-    let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
-    if (any(uv < vec2<f32>(0.02)) || any(uv > vec2<f32>(0.98))) {
-        return vec3<f32>(0.0);
-    }
-    let tap = max(textureSampleLevel(sky_prev, lk_ao_samp, uv, 0.0).rgb, vec3<f32>(0.0));
-    let tl = lk_luma(tap);
-    let soft = tl / (1.0 + tl / 1.4);
-    let ground_l = tap * (soft / max(tl, 1e-4));
-    return ground_l * (lower * 0.42);
+    return (HERO_PI * sum / found - look.hemi_ground.xyz) * (lower * found / 6.0);
 }
 
 // Resolved surface material state shared between diffuse, specular, and SSSS mask passes.
@@ -1144,7 +1167,7 @@ fn hskin_shade_diffuse(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
     }
     diffuse_acc = diffuse_acc + local_diff;
 
-    let ind_irr = hero_indirect_irradiance(world, n) + hskin_ground_bounce(inst.pos_scale.xyz, n) * out_w;
+    let ind_irr = max(hero_indirect_irradiance(world, n) + hskin_ground_bounce(inst.pos_scale.xyz, n) * out_w, vec3<f32>(0.0));
     let dfg = hero_dfg(nv, s.rough_broad);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     let kd = (vec3<f32>(1.0) - fss) * (1.0 - s.metal);
@@ -1265,7 +1288,7 @@ fn hskin_shade_spec(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
         }
     }
 
-    let ind_irr = hero_indirect_irradiance(world, n) + hskin_ground_bounce(inst.pos_scale.xyz, n) * out_w;
+    let ind_irr = max(hero_indirect_irradiance(world, n) + hskin_ground_bounce(inst.pos_scale.xyz, n) * out_w, vec3<f32>(0.0));
     let dfg = hero_dfg(nv, s.rough_broad);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     let ao_spec = s.ao * s.pore_cav * s.mouth_spec_damp;
