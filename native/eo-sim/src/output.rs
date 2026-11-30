@@ -421,6 +421,29 @@ impl Default for VehicleRichState {
     }
 }
 
+/// (`--npc-interact`) A player's discrete action on the simulation, applied on the
+/// simulation thread before its next step (`AsyncSim::push_command`).
+#[derive(Clone, Copy, Debug)]
+pub enum SimCommand {
+    /// The player takes a simulated car (a resident's, or a stopped traffic car): it
+    /// leaves the simulation, its driver (if any) gets out, witnesses react.
+    StealVehicle {
+        vehicle_id: u32,
+        player_pos: [f64; 3],
+        player_yaw: f64,
+    },
+    /// The player physically bumped a walker (from the Rapier contact).
+    BumpNpc {
+        walker_id: u32,
+        player_pos: [f64; 3],
+        impulse_speed: f32,
+    },
+    /// The player sounded a horn at `pos`, startling nearby walkers and drivers.
+    PlayerHonk {
+        pos: [f64; 3],
+    },
+}
+
 /// One region's agents after a step.
 #[derive(Clone, Debug, Default)]
 pub struct AgentBuffer {

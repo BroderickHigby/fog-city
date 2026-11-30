@@ -459,6 +459,59 @@ impl Region {
         self.life.as_ref().map_or(0.0, |l| l.venue_door_open(BAY_MARKET_BUILDING_ID))
     }
 
+    /// (`--npc-interact`) Apply a player's action: a car taken (a resident's through its
+    /// `LifeSim`, else a traffic car leaves the fleet; witnesses within 22 m react when
+    /// the residents' social life runs), a walker bumped, a horn sounded.
+    pub fn apply_command(&mut self, _net: &Network, cmd: SimCommand, time: f64) {
+        match cmd {
+            SimCommand::StealVehicle { vehicle_id, player_pos, player_yaw: _ } => {
+                let ambient_witnesses: Vec<u32> = self
+                    .crowd
+                    .walkers
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, _)| geom::hypot(self.crowd.x[i] - player_pos[0], self.crowd.z[i] - player_pos[2]) <= 22.0)
+                    .map(|(_, w)| w.key)
+                    .collect();
+                let mut stole_resident = false;
+                if let Some(life) = &mut self.life {
+                    if vehicle_id != ID_NONE && life.steal_vehicle(vehicle_id, player_pos, time).is_some() {
+                        stole_resident = true;
+                        if !ambient_witnesses.is_empty() {
+                            life.social.record_car_theft(None, false, &ambient_witnesses, player_pos, time);
+                        }
+                    }
+                }
+                if !stole_resident {
+                    if vehicle_id != ID_NONE {
+                        let _ = self.fleet.remove_by_id(vehicle_id);
+                    }
+                    if let Some(life) = &mut self.life {
+                        let mut witnesses = ambient_witnesses;
+                        for c in &life.citizens {
+                            if c.materialized && geom::hypot(c.pos[0] - player_pos[0], c.pos[1] - player_pos[2]) <= 22.0 {
+                                witnesses.push(c.id);
+                            }
+                        }
+                        if !witnesses.is_empty() {
+                            life.social.record_car_theft(None, false, &witnesses, player_pos, time);
+                        }
+                    }
+                }
+            }
+            SimCommand::BumpNpc { walker_id, player_pos, impulse_speed } => {
+                if let Some(life) = &mut self.life {
+                    life.bump_walker(walker_id, player_pos, impulse_speed, time);
+                }
+            }
+            SimCommand::PlayerHonk { pos } => {
+                if let Some(life) = &mut self.life {
+                    life.player_honk(pos, time);
+                }
+            }
+        }
+    }
+
     /// Pin a citizen so they remain materialized continuously without recycling.
     pub fn pin_citizen(&mut self, citizen_id: CitizenId) {
         if let Some(life) = &mut self.life {
@@ -1535,8 +1588,9 @@ impl Region {
         self.write_output(net, time);
     }
 
-    /// Fill `out` with this step's instance records.
-    fn write_output(&mut self, net: &Network, time: f64) {
+    /// Fill `out` with this step's instance records (also after a player's
+    /// command on a frame with no step, `AsyncSim`).
+    pub(crate) fn write_output(&mut self, net: &Network, time: f64) {
         let origin = TileKey::of(self.focus.x, self.focus.z).origin();
         let out = &mut self.out;
         out.origin = origin;
