@@ -35,6 +35,57 @@ pub const FACE_2: u8 = 4;
 pub const BOULDER: u8 = 5;
 pub const CLIFF: u8 = 6;
 
+/// (`--rock-variety`, opt-in) Four more S1 scans after `KINDS` (CC0 set A, owner-approved
+/// 2026-11-30): loaded only with the switch, so without it the library, the renderer's arrays
+/// and every placement are as before. `vary` hands a share of the cliff band's and the hill
+/// outcrops' faces, cliffs and patches to them, each scaled to the scan it stands in for.
+pub const EXTRA_KINDS: [&str; 4] = ["coast_rocks_03", "coast_land_rocks_04", "mountainside", "coastal_cliff_04"];
+pub const COAST_ROCKS_B: u8 = 7;
+pub const LAND_ROCKS_B: u8 = 8;
+pub const FACE_3: u8 = 9;
+pub const CLIFF_B: u8 = 10;
+/// The share of each placement `vary` hands to the other scan (INFERRED: enough to break the
+/// repeat, not so much that the scans already tuned to the shore are lost).
+pub const VARIETY_SHARE: f64 = 0.4;
+
+/// The scans the library loads, in the renderer's array order: `KINDS`, then (`--rock-variety`) `EXTRA_KINDS`.
+pub fn kinds() -> Vec<&'static str> {
+    let mut v = KINDS.to_vec();
+    if switches().variety {
+        v.extend(EXTRA_KINDS);
+    }
+    v
+}
+
+/// A kind's scan name (its index in `kinds()` order).
+pub fn kind_name(kind: u8) -> &'static str {
+    KINDS.iter().chain(EXTRA_KINDS.iter()).nth(kind as usize).copied().unwrap_or("?")
+}
+
+/// Whether a kind is a rock face laid on its slope (sunk a share of its height where placed).
+pub fn is_face_scan(kind: u8) -> bool {
+    matches!(kind, FACE_1 | FACE_2 | FACE_3)
+}
+
+/// (`--rock-variety`) With the extra scans loaded, `u` under `VARIETY_SHARE` hands a placement's
+/// face, cliff, cluster or patch to the other scan of its kind, its scale times the ratio of
+/// the two scans' extents (the bounds' diagonals), so it covers the ground the first would
+/// have; otherwise the placement as given.
+pub fn vary(lib: &Library, kind: u8, s0: f64, u: f64) -> (u8, f64) {
+    if lib.kinds.len() < KINDS.len() + EXTRA_KINDS.len() || u >= VARIETY_SHARE {
+        return (kind, s0);
+    }
+    let other = match kind {
+        FACE_1 | FACE_2 => FACE_3,
+        CLIFF => CLIFF_B,
+        COAST_ROCKS => COAST_ROCKS_B,
+        LAND_ROCKS => LAND_ROCKS_B,
+        _ => return (kind, s0),
+    };
+    let diag = |k: &Kind| ((0..3).map(|i| ((k.max[i] - k.min[i]) as f64).powi(2)).sum::<f64>()).sqrt().max(1e-3);
+    (other, s0 * diag(&lib.kinds[kind as usize]) / diag(&lib.kinds[other as usize]))
+}
+
 /// The levels of detail, triangles per piece (the plan's 20k, 5k, 1.2k, 300).
 pub const LOD_TRIANGLES: [usize; 4] = [20_000, 5_000, 1_200, 300];
 /// Each level's error bound, relative to the scan's extent (meshopt's
@@ -86,7 +137,7 @@ pub enum Role {
 pub fn role(kind: u8) -> Role {
     match kind {
         BOULDER => Role::Boulder,
-        COAST_ROCKS | SAND_ROCKS | LAND_ROCKS => Role::Patch,
+        COAST_ROCKS | SAND_ROCKS | LAND_ROCKS | COAST_ROCKS_B | LAND_ROCKS_B => Role::Patch,
         _ => Role::Face,
     }
 }
@@ -104,6 +155,9 @@ pub fn clip_m(kind: u8) -> f32 {
         SAND_ROCKS => 0.04,
         COAST_ROCKS => 0.07,
         LAND_ROCKS => 0.16,
+        // (`--rock-variety`; INFERRED: as the scans they stand in for, not measured on these)
+        COAST_ROCKS_B => 0.07,
+        LAND_ROCKS_B => 0.16,
         _ => -1.0e3,
     }
 }
@@ -214,17 +268,20 @@ pub struct Switches {
     pub riprap: bool,
     /// Tints from the mapped geologic units (`--no-rock-geology`: round 2's colours).
     pub geology: bool,
+    /// (`--rock-variety`, opt-in; the last of it and `--no-rock-variety` wins) the four more scans (`EXTRA_KINDS`).
+    pub variety: bool,
 }
 
 impl Switches {
-    pub const OFF: Switches = Switches { scan: false, cliff: false, surf: false, riprap: false, geology: false };
+    pub const OFF: Switches = Switches { scan: false, cliff: false, surf: false, riprap: false, geology: false, variety: false };
 
     pub fn from_args(args: &[String]) -> Switches {
         let has = |s: &str| args.iter().any(|a| a == s);
         if has("--no-gg3-rock") || has("--no-gg3") || has("--no-scan-rocks") {
             return Switches::OFF;
         }
-        Switches { scan: true, cliff: !has("--no-cliff-dressing"), surf: !has("--no-surf-rocks"), riprap: !has("--no-scan-riprap"), geology: !has("--no-rock-geology") }
+        let variety = args.iter().rev().find(|a| *a == "--rock-variety" || *a == "--no-rock-variety").is_some_and(|a| a == "--rock-variety");
+        Switches { scan: true, cliff: !has("--no-cliff-dressing"), surf: !has("--no-surf-rocks"), riprap: !has("--no-scan-riprap"), geology: !has("--no-rock-geology"), variety }
     }
 }
 
@@ -268,8 +325,8 @@ fn load_now() -> Option<Arc<Library>> {
     let root = super::hills::library_root()?;
     let cache = crate::features::cache_dir();
     let kinds: Vec<Option<Kind>> = std::thread::scope(|s| {
-        let hs: Vec<_> = KINDS
-            .iter()
+        let hs: Vec<_> = kinds()
+            .into_iter()
             .enumerate()
             .map(|(i, name)| {
                 let (root, cache) = (&root, cache.as_deref());
@@ -278,9 +335,15 @@ fn load_now() -> Option<Arc<Library>> {
             .collect();
         hs.into_iter().map(|h| h.join().ok().flatten()).collect()
     });
-    if kinds.iter().any(|k| k.is_none()) {
+    let mut kinds = kinds;
+    if kinds.iter().take(KINDS.len()).any(|k| k.is_none()) {
         eprintln!("scanned rock: a scan is missing; the rock draws as round 2");
         return None;
+    }
+    if kinds.iter().any(|k| k.is_none()) {
+        // (`--rock-variety`) an extra scan missing: the seven as before
+        eprintln!("scanned rock: --rock-variety's scans are not all present; the seven as before");
+        kinds.truncate(KINDS.len());
     }
     let lib = Library { kinds: kinds.into_iter().flatten().collect(), load_ms: t0.elapsed().as_secs_f64() * 1e3 };
     eprintln!(
@@ -566,7 +629,15 @@ mod tests {
     #[test]
     fn switches_roll_up() {
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(Switches::from_args(&a(&["eo-app"])), Switches { scan: true, cliff: true, surf: true, riprap: true, geology: true });
+        assert_eq!(Switches::from_args(&a(&["eo-app"])), Switches { scan: true, cliff: true, surf: true, riprap: true, geology: true, variety: false });
+        // (`--rock-variety`) opt-in, the last of it and its `--no-` form wins, and off with the scans
+        assert!(Switches::from_args(&a(&["x", "--rock-variety"])).variety);
+        assert!(!Switches::from_args(&a(&["x", "--rock-variety", "--no-rock-variety"])).variety);
+        assert!(Switches::from_args(&a(&["x", "--no-rock-variety", "--rock-variety"])).variety);
+        assert!(!Switches::from_args(&a(&["x", "--rock-variety", "--no-scan-rocks"])).variety);
+        assert_eq!(kind_name(CLIFF_B), "coastal_cliff_04");
+        assert_eq!(kind_name(CLIFF), "coastal_cliff_02");
+        assert!(is_face_scan(FACE_3) && !is_face_scan(CLIFF_B) && role(CLIFF_B) == Role::Face && role(LAND_ROCKS_B) == Role::Patch);
         assert_eq!(Switches::from_args(&a(&["eo-app", "--no-gg3-rock"])), Switches::OFF);
         assert_eq!(Switches::from_args(&a(&["eo-app", "--no-gg3"])), Switches::OFF);
         assert_eq!(Switches::from_args(&a(&["eo-app", "--no-scan-rocks"])), Switches::OFF);
