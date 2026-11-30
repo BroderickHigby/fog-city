@@ -2536,6 +2536,7 @@ mod tests {
             more_idles: true,
             rich_motions: true,
             handheld_props: true,
+            ..Default::default() // (`--npc-hero`, `--player-dna` off)
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
         eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)
