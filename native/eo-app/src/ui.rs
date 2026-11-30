@@ -892,6 +892,7 @@ fn default_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
+        player_dna: None,
     }
 }
 

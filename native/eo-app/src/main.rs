@@ -205,6 +205,10 @@ pub struct Args {
     /// persistent residents with routines, cars, stalls, social encounters and
     /// handheld props (eo-sim `life`; quality.rs `NpcLifeOptions`).
     pub npc: quality::NpcLifeOptions,
+    /// (`--player-dna [preset|seed]`; with it the people come from the unified
+    /// digital-human pack) the playable character's identity: a preset's name or
+    /// index, or a seed (decimal or 0x hex); None the pack's first preset.
+    pub player_dna: Option<String>,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -429,7 +433,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // `--play-look`, below
-        npc: quality::NpcLifeOptions::OFF, // `--npc-life`
+        npc: quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna`
+        player_dna: None, // `--player-dna`
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
     // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
@@ -993,6 +998,8 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props (off in all presets)\n\
     --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
+    --npc-hero           Near-field hero people: live poses (IK, car entry and exit, seated drivers with --npc-life), HD heads, facial morphs, subsurface skin, eyes, hair, portrait focus (off in all presets)\n\
+    --player-dna [ID]    People from the digital-human pack (external/human-dna), the player one of them; ID a preset or seed (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
     --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
   Experimental (Metal caution — off in all presets):\n\

@@ -496,14 +496,56 @@ pub struct AgentOpts {
     pub car_detail: u8,
     /// `--crowd` (false as before): the population by place and hour, cuts settled.
     pub crowd: bool,
-    /// `--npc-life` (all off as before): resident routines, cars, social encounters, props.
+    /// `--npc-life` (all off as before): resident routines, cars, social encounters, props;
+    /// `--npc-hero`, `--player-dna`: the near-field hero (all off as before).
     pub npc: crate::quality::NpcLifeOptions,
+    /// (`--npc-hero` on `--quality hyper`) 64 people posed live, not 24, and 2048 px head maps.
+    pub hero_hyper: bool,
 }
 
 impl Default for AgentOpts {
     fn default() -> Self {
-        Self { on: true, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF }
+        Self { on: true, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF, hero_hyper: false }
     }
+}
+
+/// (`--player-dna [preset|seed]`) The player's identity as `(preset, seed)` in the pack's
+/// catalog: a preset's name or index, a seed (decimal or 0x hex), a spec the catalog
+/// resolves; no spec (or no pack) the default preset.
+pub fn resolve_player_dna_input(lib: &Library, spec: Option<&str>, default_preset: usize) -> (Option<usize>, u64) {
+    let Some(raw) = spec.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default")) else {
+        return (Some(default_preset), 0);
+    };
+    let Some(cat) = lib.human_dna.as_ref() else {
+        return (Some(default_preset), 0);
+    };
+    if let Some(idx) = cat.identities.iter().position(|id| id.id.eq_ignore_ascii_case(raw)) {
+        return (Some(idx), 0);
+    }
+    if let Some(seed) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")).and_then(|h| u64::from_str_radix(h, 16).ok()) {
+        return (None, seed);
+    }
+    if let Ok(n) = raw.parse::<u64>() {
+        return if (n as usize) < cat.identities.len() { (Some(n as usize), 0) } else { (None, n) };
+    }
+    match cat.resolve_spec(raw) {
+        Some(dna) => (None, dna.seed),
+        None => (Some(default_preset), 0),
+    }
+}
+
+/// (`--npc-hero`) The hero instances moved onto their walkers' physical bodies (`--pedestrian-physics`).
+fn patch_hero_with_physical_walkers(hero: &eo_agents::HeroFrameOutput, list: &[GpuAgent]) -> eo_agents::HeroFrameOutput {
+    let mut patched = hero.clone();
+    for inst in &mut patched.instances {
+        if let Some(a) = list.get(inst.mesh_slice[3] as usize) {
+            inst.pos_scale[0] = a.pos[0];
+            inst.pos_scale[1] = a.pos[1];
+            inst.pos_scale[2] = a.pos[2];
+            inst.rot = a.rot;
+        }
+    }
+    patched
 }
 
 #[derive(Clone, Debug, Default)]
@@ -631,6 +673,11 @@ pub struct AgentRuntime {
     posed_agents: Vec<GpuAgent>,
     reset_walkers: bool,
     last: Option<Arc<Vec<GpuAgent>>>,
+    /// (`--npc-hero`) the feed's latest near-field hero output (None without it).
+    last_hero: Option<Arc<eo_agents::HeroFrameOutput>>,
+    /// (`--player-dna`) the player posed with the people this frame, and its identity spec.
+    player_hero_input: Option<eo_agents::feed::PlayerHeroInput>,
+    player_dna: Option<String>,
     last_steps: u64,
     last_corridor_steps: u64,
     scratch: Vec<GpuAgent>,
@@ -766,7 +813,7 @@ impl AgentRuntime {
     }
 
     fn start_mode(world: &World, args: &Args, focus: [f64; 3], remote_mode: bool) -> Self {
-        let opts = AgentOpts { on: args.agents, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc };
+        let opts = AgentOpts { on: args.agents, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc, hero_hyper: args.quality == crate::quality::Quality::Hyper };
         let ground = match &world.street {
             Some(s) => Ground::Street(s.world.clone()),
             None => Ground::Elevation(Arc::new(world.elevation.clone())),
@@ -800,6 +847,9 @@ impl AgentRuntime {
             posed_agents: Vec::new(),
             reset_walkers: false,
             last: None,
+            last_hero: None,
+            player_hero_input: None,
+            player_dna: None,
             last_steps: 0,
             last_corridor_steps: 0,
             scratch: vec![],
@@ -838,6 +888,7 @@ impl AgentRuntime {
             npc_interact: false,
             stolen_sim_vehicles: std::collections::HashSet::new(),
         };
+        rt.player_dna = args.player_dna.clone(); // (`--player-dna`)
         if !opts.on {
             return rt;
         }
@@ -862,6 +913,12 @@ impl AgentRuntime {
             more_idles: eo_agents::motion::more_idles(),
             rich_motions: opts.npc.any_sim(),
             handheld_props: opts.npc.props,
+            // (`--npc-hero`) the HD heads, the morphs and the close-up cast; (`--player-dna`) the digital-human pack.
+            hd_head: opts.npc.hd_head,
+            hd_head_2k: opts.npc.hd_head && opts.hero_hyper,
+            morphs: opts.npc.morphs,
+            hero_cast: opts.npc.hero_cast,
+            human_dna: opts.npc.human_dna,
         };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -912,6 +969,7 @@ impl AgentRuntime {
         self.feed = None;
         self.feed_failed = false;
         self.last = None;
+        self.last_hero = None;
         self.walker_slots.clear();
         self.physical_walkers.clear();
         self.reset_walkers = true;
@@ -1099,6 +1157,19 @@ impl AgentRuntime {
         feeder.decks = self.decks.clone();
         feeder.bridge_walk = self.bridge_walk.clone();
         feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
+        if self.opts.npc.any_hero() {
+            // (`--npc-hero`, `--player-dna`) the live poses near the camera, 24 at once (64 on hyper).
+            let n = &self.opts.npc;
+            feeder.hero = eo_agents::feed::FeedHeroConfig {
+                live_pose: true,
+                max_live_slots: if self.opts.hero_hyper { 64 } else { 24 },
+                live_radius_m: eo_agents::pose_pool::LIVE_POSE_RADIUS_M,
+                hero_cast: n.hero_cast,
+                seated_drivers: n.vehicles,
+                human_dna: n.human_dna,
+                strand_hair: n.strand_hair,
+            };
+        }
         Ok(feeder)
     }
 
@@ -1112,6 +1183,8 @@ impl AgentRuntime {
         let mut instances = vec![];
         feeder.build(frame, &mut instances);
         self.walker_slots = feeder.walker_slots;
+        // (`--npc-hero`) the held frame's heroes too.
+        self.last_hero = (feeder.hero.live_pose && !feeder.hero_output.instances.is_empty()).then(|| Arc::new(feeder.hero_output));
         self.last = Some(Arc::new(instances));
         Ok(())
     }
@@ -1382,6 +1455,23 @@ impl AgentRuntime {
             let rain = (renderer.look.sky.weather().rain_mm_h / 10.0).clamp(0.0, 1.0) as f32;
             self.life_shared.rain_bits.store(rain.to_bits(), Ordering::Relaxed);
         }
+        // (`--npc-hero`) the camera and the air the live poses and the faces read; None without it.
+        let feed_ctx = self.opts.npc.any_hero().then(|| {
+            let w = renderer.look.sky.weather();
+            // the drawn camera, unless it is another place's (a capture places its people before
+            // it draws its own camera): then the focus, at eye height.
+            let eye = renderer.look.current_camera().map(|(_, eye, _, _)| eye).filter(|e| (f64::from(e.x) - focus[0]).hypot(f64::from(e.z) - focus[1]) < 40.0);
+            let cam_pos = eye.map_or([focus[0] as f32, self.ground.y(focus[0], focus[1]) as f32 + 1.65, focus[1] as f32], |e| e.to_array());
+            let sun = if (6.5..19.0).contains(&self.last_hour) { (w.profile.brightness as f32).clamp(0.2, 1.0) } else { 0.05 };
+            eo_agents::feed::FeedContext {
+                cam_pos,
+                ev100: 4.0 + 9.5 * sun,
+                cold_fog: (w.profile.marine / eo_sky::weather::MARINE_FOG_SIGMA).clamp(0.0, 1.0) as f32,
+                rain_wetness: w.wetness.clamp(0.0, 1.0) as f32,
+                wind_world: [w.wind[0] as f32, 0.0, w.wind[1] as f32],
+                player: self.player_hero_input,
+            }
+        });
         if let Some(sim) = &mut self.sim {
             sim.post_local(dt, &[(0, Focus { x: focus[0], z: focus[1], yaw: focus[2] })], self.traffic_obstacle, self.on_foot_player);
             let fr = sim.latest();
@@ -1403,7 +1493,7 @@ impl AgentRuntime {
                     self.stolen_sim_vehicles.retain(|vid| fr.regions.iter().any(|r| r.vehicles.iter().any(|v| v.id == *vid)));
                 }
                 if let Some(feed) = &self.feed {
-                    let seq = feed.post_with_traffic(fr.clone(), self.physical_traffic.clone());
+                    let seq = feed.post_with_context(fr.clone(), self.physical_traffic.clone(), feed_ctx);
                     if self.cut_post == Some(0) {
                         self.cut_post = Some(seq); // `--crowd`: the cut's first frame
                     }
@@ -1414,7 +1504,7 @@ impl AgentRuntime {
             self.sim_time = fr.time;
             clock_read = true;
             if let Some(feed) = &self.feed {
-                feed.post_with_traffic(fr, std::mem::take(&mut self.remote_traffic));
+                feed.post_with_context(fr, std::mem::take(&mut self.remote_traffic), feed_ctx);
             }
         }
         if clock_read {
@@ -1425,6 +1515,7 @@ impl AgentRuntime {
             if let Some((o, seq)) = out {
                 self.walker_slots = o.walkers;
                 self.last = Some(o.agents);
+                self.last_hero = o.hero; // (`--npc-hero`)
                 if self.cut_post.is_some_and(|p| p > 0 && seq >= p) {
                     self.physical_walkers.clear();
                     self.reset_walkers = true;
@@ -1494,7 +1585,18 @@ impl AgentRuntime {
                     }
                     &self.scratch
                 };
-                st.uploaded = g.upload(&ctx.queue, list);
+                // (`--npc-hero`) with the heroes when the list keeps the feed's order (no person hidden).
+                let hero = self.last_hero.as_deref().filter(|h| !h.instances.is_empty() && !self.hide_people && self.hide_near.is_empty());
+                st.uploaded = match hero {
+                    Some(h) if self.physical_walkers.is_empty() => g.upload_hero_output(&ctx.queue, list, h).0,
+                    Some(h) => g.upload_hero_output(&ctx.queue, list, &patch_hero_with_physical_walkers(h, list)).0,
+                    None => {
+                        if g.hero().is_some() {
+                            g.upload_heroes(&ctx.queue, Default::default());
+                        }
+                        g.upload(&ctx.queue, list)
+                    }
+                };
                 st.upload_bytes = st.uploaded * std::mem::size_of::<GpuAgent>()
                     + g.upload_test_player(&ctx.queue, &self.test_rows);
             }
@@ -1637,6 +1739,7 @@ impl AgentRuntime {
     pub fn set_player_with_car_access(&mut self, visual: &mut PlayerVisual, player: &eo_player::Player, cw: &eo_player::world::CollisionWorld, body_visible: bool, dt: f64, transfer: Option<&crate::car_access::Frame>) {
         self.extras.clear();
         self.test_rows.clear();
+        self.player_hero_input = None;
         if let Some(lib) = &self.lib {
             let mut test_drawn = None;
             if let Some(body) = &lib.test_player {
@@ -1653,7 +1756,36 @@ impl AgentRuntime {
                 }
             }
             let door = transfer.map(|frame| (frame.vehicle, frame.door));
-            visual.instances_with_door(lib, player, cw, body_visible && lib.test_player.is_none(), dt, &mut self.extras, door);
+            // (`--player-dna`) the player one of the digital humans: its identity, and on foot its
+            // body posed by the people's own live pool (the feed draws it then, not the extras).
+            let (dna_preset, dna_seed) = resolve_player_dna_input(lib, self.player_dna.as_deref(), 0);
+            visual.dna = lib.human_dna.as_ref().and_then(|cat| match dna_preset {
+                Some(i) => cat.resolve_preset(i),
+                None => cat.resolve_seed(dna_seed),
+            });
+            let unified = self.opts.npc.human_dna && lib.human_dna.is_some() && lib.test_player.is_none() && self.feed.is_some() && player.mode == eo_player::Mode::OnFoot && body_visible;
+            let feed_has_player = self.last.as_deref().is_some_and(|l| l.iter().any(|a| a.flags & eo_agents::AGENT_PLAYER != 0));
+            let draw_body = body_visible && lib.test_player.is_none() && !(unified && feed_has_player);
+            visual.instances_with_door(lib, player, cw, draw_body, dt, &mut self.extras, door);
+            if unified {
+                let f = player.character.feet();
+                let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64 * f64::from(visual.dna.map_or(1.0, |d| d.height_scale));
+                self.player_hero_input = Some(eo_agents::feed::PlayerHeroInput {
+                    feet: [f.x, f.y, f.z],
+                    yaw: player.facing_yaw,
+                    speed: player.ground_speed,
+                    walk_phase: visual.phase,
+                    time: visual.time,
+                    dna_seed,
+                    dna_preset,
+                    look_target_world: None,
+                    speaking: 0.0,
+                    visible: true,
+                });
+                if !draw_body {
+                    eo_render::deck_rooms::set_player(Some(([f.x, f.y, f.z], height)));
+                }
+            }
             if test_drawn.is_some() {
                 // the demo avatar stands in for the pool body on a landmark deck too (eo-render deck_rooms.rs).
                 eo_render::deck_rooms::set_player(test_drawn);
@@ -1692,7 +1824,13 @@ impl AgentRuntime {
             self.test_rows = pose.rows;
             Ok(body.instance(feet.map(|v| v as f32), glam::Quat::from_rotation_y(yaw as f32)))
         } else {
-            eo_agents::feed::player_body(lib, feet, yaw, 0.0, 0.0, f64::from(time))
+            // (`--player-dna`) its identity's body; the first pool person without it.
+            let (preset, seed) = resolve_player_dna_input(lib, self.player_dna.as_deref(), 0);
+            let dna = lib.human_dna.as_ref().and_then(|cat| match preset {
+                Some(i) => cat.resolve_preset(i),
+                None => cat.resolve_seed(seed),
+            });
+            eo_agents::feed::player_body_with_dna(lib, dna.as_ref(), feet, yaw, 0.0, 0.0, f64::from(time))
                 .ok_or_else(|| anyhow::anyhow!("no verified player avatar available for scale reference"))
         }
     }
@@ -1895,6 +2033,8 @@ pub struct PlayerVisual {
     /// (`--npc-interact`) the body and paint of a player's car taken from the
     /// simulation, by vehicle slot (none: the player's own sedan).
     vehicle_overrides: Vec<Option<(String, String)>>,
+    /// (`--player-dna`) the player's identity (None: the first pool person, as before).
+    pub dna: Option<eo_agents::human_dna::CitizenDna>,
     test: crate::test_characters::Playback,
 }
 
@@ -1926,7 +2066,7 @@ impl PlayerVisual {
         let mut drawn = None;
         if player.mode == Mode::OnFoot && body_visible {
             let f = player.character.feet();
-            if let Some(b) = eo_agents::feed::player_body(lib, [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time) {
+            if let Some(b) = eo_agents::feed::player_body_with_dna(lib, self.dna.as_ref(), [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time) {
                 out.push(b);
                 drawn = Some(([f.x, f.y, f.z], height));
             }
@@ -2173,6 +2313,9 @@ mod tests {
             posed_agents: Vec::new(),
             reset_walkers: false,
             last: None,
+            last_hero: None,
+            player_hero_input: None,
+            player_dna: None,
             last_steps: 0,
             last_corridor_steps: 0,
             scratch: vec![],

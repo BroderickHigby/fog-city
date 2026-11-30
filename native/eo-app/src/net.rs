@@ -231,6 +231,7 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
+        player_dna: None, // `--player-dna`: not online
     }
 }
 
@@ -369,6 +370,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
         }
     }
     tier.apply(&mut a);
+    // (`--npc-hero`, `--player-dna`) accepted (Switches::take), no effect online yet: the people
+    // drawn as before, the player's own body as before.
+    a.npc = crate::quality::NpcLifeOptions::OFF;
+    a.player_dna = None;
     crate::apply_cove_look(&mut a, raw);
     // The contact patches' shading compiled in only when they are drawn (`ShaderFeatures::player_contact`).
     a.player_contact = o.presence.bodies && o.presence.contact;

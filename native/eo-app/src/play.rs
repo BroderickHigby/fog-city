@@ -282,7 +282,8 @@ fn base_args() -> Args {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
-        npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
+        npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna` (off, also in the play look)
+        player_dna: None, // `--player-dna`
     }
 }
 
@@ -3709,6 +3710,24 @@ mod play_defaults_tests {
         assert!(!parse_full(&raw(&["--play", "--npc-interact", "--no-npc-interact"])).unwrap().1.npc_interact);
         assert!(!play_look_switches().iter().any(|s| s.contains("npc-interact")), "not part of the play look");
         assert!(crate::parse_args_from(&raw(&["--npc-interact"])).is_ok() && crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-interact"])).is_ok());
+    }
+
+    #[test]
+    fn npc_hero_and_player_dna_are_off_in_play_and_every_tier_until_asked_for() {
+        use crate::quality::{NPC_HERO_MASK, NPC_LIFE_SIM_MASK, NPC_PLAYER_DNA_MASK};
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--npc-life"]] {
+            let a = parse_full(&raw(line)).unwrap().0;
+            assert!(!a.npc.any_hero() && a.player_dna.is_none(), "{line:?}");
+        }
+        let a = parse_full(&raw(&["--play", "--npc-hero", "--npc-life"])).unwrap().0;
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK);
+        let a = parse_full(&raw(&["--play", "--player-dna", "3", "--npc-hero"])).unwrap().0;
+        assert_eq!((a.npc.mask(), a.player_dna.as_deref()), (NPC_HERO_MASK | NPC_PLAYER_DNA_MASK, Some("3")));
+        assert!(!parse_full(&raw(&["--play", "--npc-hero", "--no-npc-hero"])).unwrap().0.npc.any_hero());
+        assert!(!play_look_switches().iter().any(|s| s.contains("npc-hero") || s.contains("player-dna")), "not part of the play look");
+        assert!(crate::parse_args_from(&raw(&["--npc-hero", "--player-dna"])).is_ok());
+        let online = crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-hero", "--player-dna", "7"]));
+        assert!(online.is_ok(), "--connect accepts them");
     }
 
     #[test]
