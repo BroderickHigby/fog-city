@@ -301,3 +301,26 @@ fn fleet_v4_is_on_in_the_play_look_and_off_in_plain_runs() {
         assert!(crate::net::parse_connect_for_test(&raw(&[&["--connect", "local"], line].concat())).is_ok(), "--connect {line:?}");
     }
 }
+
+/// The CC0 set A switches (eo-render cc0.rs `SET_A_*`; eo-landmarks `rocks::scan`'s
+/// `--rock-variety`) are opt-in everywhere: no tier and not the play look turns one on (they are
+/// read from the line alone, models.rs and eo-landmarks), so a line without them draws main's
+/// frame; every parser takes each as the line gives it, `--connect` too, and none changes `Args`.
+#[test]
+fn cc0_set_a_switches_are_opt_in_everywhere() {
+    use eo_render::cc0::{SET_A_FLAGS, SET_A_LEAF_LITTER, set_a_from_args};
+    let digest = crate::bench::shots::look_digest;
+    for f in SET_A_FLAGS {
+        assert!(!play_look_switches().iter().any(|s| s == f), "{f} is not a play-look default");
+        assert_eq!(digest(&main_parse(&[f])), digest(&main_parse(&[])), "{f}");
+        assert_eq!(digest(&main_parse(&["--play-look", "--quality", "hyper", f])), digest(&main_parse(&["--play-look", "--quality", "hyper"])), "--play-look {f}");
+        main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", f]);
+        play(&[f]);
+        play(&["--bench", "--play-look", f]);
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");
+    }
+    for line in [&["--play"][..], &["--play-look"][..], &["--quality", "hyper"][..], &["--play-look", "--quality", "low"][..], &["--street-pbr", "--street-survey"][..]] {
+        assert_eq!(set_a_from_args(&raw(line)), 0, "{line:?}");
+    }
+    assert_eq!(set_a_from_args(&raw(&["--play-look", "--roof-bitumen", "--leaf-litter", "--no-roof-bitumen"])), SET_A_LEAF_LITTER);
+}

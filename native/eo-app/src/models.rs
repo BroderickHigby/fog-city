@@ -297,6 +297,11 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if streetscape_look {
         features.street |= eo_render::look::STREETSCAPE_LOOK;
     }
+    // (the CC0 set A uses, eo-render cc0.rs `SET_A_*`: `--roof-bitumen`, `--stucco-wear`,
+    // `--asphalt-cracks`, `--leaf-litter`, `--trail-ground`) opt-in in every mode, in no tier and
+    // not in the play look, the last of `--<name>` / `--no-<name>` winning; set before the shaders,
+    // the CC0 arrays and the material table are made, which read them
+    eo_render::cc0::set_set_a(eo_render::cc0::set_a_from_args(&std::env::args().collect::<Vec<_>>()));
     eo_render::look::set_shader_features(features);
     let mut r = Renderer::from_init(
         ctx,
