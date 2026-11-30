@@ -97,6 +97,9 @@ pub struct ArborSpecies {
     /// The crown's cover the near level aims for (opaque leaf area over its side silhouette;
     /// at least the ez rule's `minCover`): denser for the fig, more open for the plane.
     pub cover: f64,
+    /// The crown's gaps (one to three holes where a limb was lost or cut back) at this share of
+    /// their size: a card spray's reach to twice it, less in a dense evergreen's crown.
+    pub gaps: f64,
     /// Linear bark tint (times the atlas's bark), a second tint low on the trunk to a share of
     /// the height (the Brisbane box's fibrous base), and a mottle (the plane's and gum's
     /// shedding bark: patches between the tint and `mottle_tint`).
@@ -141,6 +144,7 @@ static SPECIES: [ArborSpecies; 6] = [
         twig_per_m: 1.6,
         shell: 0.35,
         cover: 3.6,
+        gaps: 1.0,
         bark: [0.72, 0.68, 0.56],
         bark_low: None,
         mottle: 0.55,
@@ -172,6 +176,7 @@ static SPECIES: [ArborSpecies; 6] = [
         twig_per_m: 3.0,
         shell: 0.4,
         cover: 3.6,
+        gaps: 1.0,
         bark: [0.70, 0.60, 0.50],
         bark_low: None,
         mottle: 0.4,
@@ -203,6 +208,7 @@ static SPECIES: [ArborSpecies; 6] = [
         twig_per_m: 3.2,
         shell: 0.45,
         cover: 4.4,
+        gaps: 1.0,
         bark: [0.62, 0.58, 0.52],
         bark_low: None,
         mottle: 0.0,
@@ -234,6 +240,7 @@ static SPECIES: [ArborSpecies; 6] = [
         twig_per_m: 3.5,
         shell: 0.5,
         cover: 4.8,
+        gaps: 1.0,
         bark: [0.78, 0.77, 0.72],
         bark_low: None,
         mottle: 0.0,
@@ -251,20 +258,24 @@ static SPECIES: [ArborSpecies; 6] = [
         widest: 0.45,
         bottom_p: 2.0,
         top_p: 1.7,
-        habit: Habit::Leader { whorl: 3 },
+        // a street tree's dense oval crown of glossy evergreen leaves: its branches in
+        // pseudo-whorls of two up the leader (in threes the crown stood in tiers with bare
+        // trunk between), many short shoots, foliage well into the crown
+        habit: Habit::Leader { whorl: 2 },
         dbh_m: 0.23,
         flare: 1.35,
         buttress: 4,
         stems: [1, 1, 1],
-        fork: 0.32,
-        limbs: (6, 9),
-        limb_rise_deg: (34.0, 50.0),
-        limb_up: 0.05,
-        branch_per_m: 1.8,
+        fork: 0.30,
+        limbs: (12, 16),
+        limb_rise_deg: (36.0, 54.0),
+        limb_up: 0.06,
+        branch_per_m: 3.0,
         branch_angle_deg: 40.0,
-        twig_per_m: 2.4,
-        shell: 0.4,
-        cover: 3.2,
+        twig_per_m: 4.4,
+        shell: 0.22,
+        cover: 4.6,
+        gaps: 0.4,
         bark: [0.84, 0.62, 0.54],
         bark_low: Some(([0.56, 0.46, 0.38], 0.36)),
         mottle: 0.0,
@@ -296,6 +307,7 @@ static SPECIES: [ArborSpecies; 6] = [
         twig_per_m: 2.6,
         shell: 0.45,
         cover: 4.2,
+        gaps: 1.0,
         bark: [0.66, 0.63, 0.58],
         bark_low: None,
         mottle: 0.0,
