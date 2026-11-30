@@ -563,6 +563,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-mown-grass" => g.mown_grass = Some(false),
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
+            "--lawn-tone" => a.look.nature |= eo_render::look::NATURE_LAWN_TONE,
+            "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
+            "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
+            "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
             "--cine-camera" | "--no-cine-camera" => a.look.sky.cine_camera = s == "--cine-camera",
             "--camera-tone" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_TONE,
             "--no-camera-tone" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_TONE,
@@ -821,6 +825,8 @@ fn play_look_defaults_with(a: &mut Args, g: &mut PlayGlobals, want: &mut dyn FnM
         ("--wet-foliage", "--no-wet-foliage", eo_render::look::NATURE_WET_FOLIAGE),
         ("--lawn-albedo", "--no-lawn-albedo", eo_render::look::NATURE_LAWN_ALBEDO),
         ("--lawn-pattern", "--no-lawn-pattern", eo_render::look::NATURE_LAWN_PATTERN),
+        ("--lawn-tone", "--no-lawn-tone", eo_render::look::NATURE_LAWN_TONE),
+        ("--lawn-keep", "--no-lawn-keep", eo_render::look::NATURE_LAWN_KEEP),
     ] {
         if want(on, off) {
             nat |= bit;
@@ -3298,6 +3304,8 @@ mod play_defaults_tests {
         assert_ne!(a.look.nature & eo_render::look::NATURE_FOLIAGE, 0);
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_ALBEDO, 0);
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_PATTERN, 0, "--lawn-pattern is the play look's");
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_TONE, 0, "--lawn-tone is the play look's");
+        assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_KEEP, 0, "--lawn-keep is the play look's");
         assert_eq!(g.mown_grass, Some(true), "--mown-grass is the play look's");
         assert!(a.look.sky.cine_camera);
         assert_ne!(a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_TONE, 0);
@@ -3386,6 +3394,18 @@ mod play_defaults_tests {
         // outside the play look it is opt-in, as the other nature bits
         let (a, _, _) = parse_full(&raw(&["--play", "--bench", "--lawn-pattern"])).unwrap();
         assert_ne!(a.look.nature & eo_render::look::NATURE_LAWN_PATTERN, 0);
+    }
+
+    #[test]
+    fn lawn_tone_and_keep_are_play_defaults_with_their_kill_switches() {
+        let on = parse_full(&raw(&["--play"])).unwrap().0.look.nature;
+        for (flag, bit) in [("--no-lawn-tone", eo_render::look::NATURE_LAWN_TONE), ("--no-lawn-keep", eo_render::look::NATURE_LAWN_KEEP)] {
+            assert_ne!(on & bit, 0, "{flag}: on in the play look");
+            let off = parse_full(&raw(&["--play", flag])).unwrap().0.look.nature;
+            assert_eq!(off, on & !bit, "{flag} turns its bit off and nothing else");
+            let names = play_look_switches();
+            assert!(names.iter().any(|n| n == flag) && names.iter().any(|n| *n == flag.replacen("--no-", "--", 1)));
+        }
     }
 
     #[test]
