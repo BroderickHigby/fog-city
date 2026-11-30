@@ -39,7 +39,7 @@ to the studio reference targets (`ref_sedanluxe_{front34,rear34,side}.jpg`):
 zero transmission, zero morph targets.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python scripts/assets/enhance-vehicles/enhance_sedan_luxe.py -- \
       --src <orig_sedanLuxe-lod0.glb> --out-dir <artifact_dir>/staging/sedanLuxe_c1
 """

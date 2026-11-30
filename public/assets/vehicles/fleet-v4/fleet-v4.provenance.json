@@ -73,7 +73,7 @@
       "recipeSha256": {
         "scripts/assets/enhance-vehicles/enhance_coupe.py": "a4c9a5d16617dc2e3a98baaa8c8ed087ecbf11f5384517470da1f57ba796bbc7",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -170,7 +170,7 @@
       "recipeSha256": {
         "scripts/assets/enhance-vehicles/enhance_compact_suv.py": "bc7181a02bd8b55ee5617b59ad04675ad9e03e03af67ad3fff9b37a774a6f269",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -267,7 +267,7 @@
         "scripts/assets/enhance-vehicles/enhance_patrol_suv.py": "0391ecdf61905e9dffaa9c8e51452e7a56a36e7983b4a4ed0b63fd0c3713577a",
         "scripts/assets/enhance-vehicles/enhance_compact_suv.py": "bc7181a02bd8b55ee5617b59ad04675ad9e03e03af67ad3fff9b37a774a6f269",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -363,9 +363,9 @@
       "blender": "Blender 4.5.3 LTS",
       "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
       "recipeSha256": {
-        "scripts/assets/enhance-vehicles/enhance_delivery_van.py": "b4c8e16e0c59cb98d298b71ac9fd02b4471751582b2a6b6fec3c0e0015a53c41",
+        "scripts/assets/enhance-vehicles/enhance_delivery_van.py": "df4df715e83e0cd817ab9359ddd3e28a4a789cb0467d66aa524c621417fe3663",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -460,9 +460,9 @@
       "blender": "Blender 4.5.3 LTS",
       "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
       "recipeSha256": {
-        "scripts/assets/enhance-vehicles/enhance_sedan.py": "5c71db21ee334a1c470a81e76ccb3cea0159bb68ef80cf5288e41b5adade1c1e",
+        "scripts/assets/enhance-vehicles/enhance_sedan.py": "b5366b5defdd860dd4de914eec4ebaa6673cd30e5e4fcc967add2c2d4283f2c5",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -556,9 +556,9 @@
       "blender": "Blender 4.5.3 LTS",
       "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
       "recipeSha256": {
-        "scripts/assets/enhance-vehicles/enhance_sedan_sport.py": "8664360e5f22bf6966a012c88bef9f86c01d39cb4ede524ee7d9ad7af09e52a6",
+        "scripts/assets/enhance-vehicles/enhance_sedan_sport.py": "1e8f50e41c59edfcbf3aecf67c874f8b3a710bee29db4f83ffb32854f22e4a47",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -652,9 +652,9 @@
       "blender": "Blender 4.5.3 LTS",
       "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
       "recipeSha256": {
-        "scripts/assets/enhance-vehicles/enhance_sedan_luxe.py": "c8ddcc6095f5edf74002e5d5e024b989ba5eca02db84e0c3c5074bb04c46ad77",
+        "scripts/assets/enhance-vehicles/enhance_sedan_luxe.py": "d0540d28ef1b6d404ae8aa3cb0c2bff85363e1b1b343bbc2d0e666f1b5b372f5",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -748,9 +748,9 @@
       "blender": "Blender 4.5.3 LTS",
       "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
       "recipeSha256": {
-        "scripts/assets/enhance-vehicles/enhance_compact_hatch.py": "aaa1f1bf91010e87fbffa4fa2a8960826f88188f1b1eb506b797effbe9a8ba97",
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch.py": "7019a313b66468d49529b291501c3a33feba6b730210ffa0037bd32271608c64",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -846,7 +846,7 @@
       "recipeSha256": {
         "scripts/assets/enhance-vehicles/enhance_compact_hatch_cross.py": "a0992f467d9def97fa684bac6cf729d2a0f499097131e82694a0024a6a29ba3d",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },
@@ -940,9 +940,9 @@
       "blender": "Blender 4.5.3 LTS",
       "gltfExporter": "Khronos glTF Blender I/O v4.5.48",
       "recipeSha256": {
-        "scripts/assets/enhance-vehicles/enhance_compact_hatch_sport.py": "e6e31f11ca2dd6ad05b48b7dada9f23a2d86df7ecbe9b17c7a6d9caecd3949b9",
+        "scripts/assets/enhance-vehicles/enhance_compact_hatch_sport.py": "66423cba9edc23824f4fd089052a32a1c5e7df1c0eeb5f312da885151efebfa6",
         "scripts/assets/enhance-vehicles/common_parts.py": "784cfb4dbe8703a1454a46881eca144f67a86b5ec834b76abd94dfea7a716e18",
-        "scripts/assets/enhance-vehicles/build_lods.py": "8cea6777a0036349d823cb723d6ea5ea4b0bef24817a884328d507866be36fbd",
+        "scripts/assets/enhance-vehicles/build_lods.py": "b63d63c37629540e57d886ac46a0ab1697f4472d338b4892b172f1b393b96629",
         "scripts/assets/vehicle_mid_lod.py": "581538fc038e6235e51f8b6d5cca7525df53a97cca8ab5ec40913c747188a2b4",
         "scripts/assets/export-skill-vehicle-lods.py": "5b4ea987956cec2553a015cc2ba1220b5c52ce53f0d4b81890cd81d2ee1e50bf"
       },

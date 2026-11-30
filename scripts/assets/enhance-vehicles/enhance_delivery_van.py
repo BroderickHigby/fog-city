@@ -15,7 +15,7 @@ Preserves every Earth Online runtime contract:
   - Clean LOD0 (<= 147k), LOD1 (<= 22k, Body >= 8k), LOD2 (<= 6k watertight) via `build_lods.py`
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 \
+  "$BLENDER" -b --factory-startup --python-exit-code 1 \
       -P scripts/assets/enhance-vehicles/enhance_delivery_van.py -- \
       --src <orig_deliveryVan-lod0.glb> --out-dir <staging_dir>
 """

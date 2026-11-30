@@ -34,7 +34,7 @@ matched to the studio reference targets (`ref_sedansport_{front34,rear34,side}.j
 zero transmission, zero morph targets.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python scripts/assets/enhance-vehicles/enhance_sedan_sport.py -- \
       --src <orig_sedanSport-lod0.glb> --out-dir <artifact_dir>/staging/sedanSport_c2
 """

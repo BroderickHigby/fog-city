@@ -42,7 +42,7 @@ photorealistic performance European hot hatch matched to the studio reference ta
 zero transmission, zero morph targets.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python scripts/assets/enhance-vehicles/enhance_compact_hatch_sport.py -- \
       --src <orig_compactHatchSport-lod0.glb> --out-dir <artifact_dir>/staging/compactHatchSport_c1
 """

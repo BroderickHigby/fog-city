@@ -36,7 +36,7 @@ photorealistic taut European 5-door hatchback matched to the studio reference ta
 zero transmission, zero morph targets.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python scripts/assets/enhance-vehicles/enhance_compact_hatch.py -- \
       --src <orig_compactHatch-lod0.glb> --out-dir <artifact_dir>/staging/compactHatch_c1
 """

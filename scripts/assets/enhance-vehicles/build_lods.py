@@ -6,7 +6,7 @@ enhanced LOD0 GLB (never stacking LOD2 on LOD1), preserving every Earth Online
 runtime contract across all 21 fleet-v3 road vehicle bodies.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
+  "$BLENDER" -b --factory-startup \
       -P scripts/assets/enhance-vehicles/build_lods.py -- \
       --body <body_id> --lod0 <enhanced-lod0.glb> --out-dir <dir> \
       [--only lod1|lod2] [--lod1-cap 22000] [--lod2-cap 6000] [--report <out.json>]

@@ -24,7 +24,7 @@ photorealistic studio reference targets:
 100% hand-crafted deterministic Blender Python ONLY. Zero textures/images, zero AI 3D generators.
 
 Usage:
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  "$BLENDER" --background --factory-startup \
       --python scripts/assets/enhance-vehicles/enhance_sedan.py -- \
       --src <orig_sedan-lod0.glb> --out-dir <artifact_dir>/staging/sedan
 """
