@@ -794,6 +794,9 @@ pub struct PropsRuntime {
     vehicle_rings: Vec<(f64, usize)>,
     parked_cam: Option<Vec3>,
     parked_dirty: bool,
+    /// (`--npc-life`) The legal kerb stalls residents' cars hold: the parked cars
+    /// planned in them are left out, so live and static cars never overlap. Empty without it.
+    occupied_stalls: HashSet<u64>,
     pub parked: Vec<eo_agents::GpuAgent>,
     pub stats: PropsStats,
     pub errors: Vec<String>,
@@ -855,6 +858,7 @@ impl PropsRuntime {
             vehicle_rings: vec![],
             parked_cam: None,
             parked_dirty: true,
+            occupied_stalls: HashSet::new(),
             parked: vec![],
             stats: PropsStats::default(),
             errors: vec![],
@@ -1853,6 +1857,20 @@ impl PropsRuntime {
     /// The parked cars to draw this frame, nearest first within the JS rings'
     /// radii and caps, as agent instances (rebuilt when the camera moved 4 m
     /// or tiles changed).
+    /// (`--npc-life`) The loaded props world (when ready), for its legal kerb stalls.
+    pub fn props_world(&self) -> Option<Arc<PropsWorld>> {
+        self.world.clone()
+    }
+
+    /// (`--npc-life`) The legal kerb stalls residents' cars hold now; the parked
+    /// cars are rebuilt only when the set changes (never without the switch).
+    pub fn set_occupied_stalls(&mut self, stalls: &HashSet<u64>) {
+        if self.occupied_stalls != *stalls {
+            self.occupied_stalls.clone_from(stalls);
+            self.parked_dirty = true;
+        }
+    }
+
     pub fn parked_agents(&mut self, lib: Option<&eo_agents::library::Library>, eye: Vec3) -> &[eo_agents::GpuAgent] {
         let Some(lib) = lib else {
             self.parked.clear();
@@ -1882,6 +1900,9 @@ impl PropsRuntime {
             if let Slot::Resident { parked, .. } = s {
                 for g in parked.iter() {
                     let c = &g.car;
+                    if !self.occupied_stalls.is_empty() && self.occupied_stalls.contains(&c.stall_id) {
+                        continue; // (`--npc-life`) a resident's car holds this stall
+                    }
                     let d = ((c.pos[0] - eye.x as f64).powi(2) + (c.pos[2] - eye.z as f64).powi(2)).sqrt();
                     if d <= far {
                         cars.push((d, g));
@@ -2648,6 +2669,7 @@ impl PropsRuntime {
 pub fn sync_parked(ctx: &GpuContext, renderer: &Renderer, props: &mut PropsRuntime, agents: &mut crate::agents::AgentRuntime, cam: &eo_render::camera::Camera) {
     let focus = crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward());
     if props.on {
+        props.set_occupied_stalls(agents.occupied_stalls()); // (`--npc-life`; empty without it)
         agents.parked = props.parked_agents(agents.lib.as_deref(), cam.eye).to_vec();
         agents.pump(ctx, renderer, focus, 0.0);
     }
@@ -2680,6 +2702,18 @@ pub fn global_settled() -> bool {
 
 pub fn global_parked(lib: Option<&eo_agents::library::Library>, eye: Vec3) -> Vec<eo_agents::GpuAgent> {
     GLOBAL.lock().unwrap().as_mut().map(|p| p.parked_agents(lib, eye).to_vec()).unwrap_or_default()
+}
+
+/// (`--npc-life`) `PropsRuntime::set_occupied_stalls` on the shared runtime.
+pub fn global_set_occupied_stalls(stalls: &HashSet<u64>) {
+    if let Some(p) = GLOBAL.lock().unwrap().as_mut() {
+        p.set_occupied_stalls(stalls);
+    }
+}
+
+/// (`--npc-life`) The shared runtime's props world (its legal kerb stalls), once loaded.
+pub fn global_props_world() -> Option<Arc<PropsWorld>> {
+    GLOBAL.lock().unwrap().as_ref().and_then(|p| p.props_world())
 }
 
 // ---- props2: matched captures from a pose file (`EO_CAPTURE_POSES`), poses chosen from the data

@@ -205,6 +205,10 @@ pub struct Args {
     /// `play_look_defaults`), applied before the world loads; None without
     /// them, the frame as before.
     pub play_globals: Option<play::PlayGlobals>,
+    /// (`--npc-life`; off by default: no tier, `--play` or `--play-look` turns it on)
+    /// persistent residents with routines, cars, stalls, social encounters and
+    /// handheld props (eo-sim `life`; quality.rs `NpcLifeOptions`).
+    pub npc: quality::NpcLifeOptions,
 }
 
 /// occlusion / hitch: one `Args` field, so `play.rs` and `ui.rs` name it once.
@@ -430,6 +434,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // `--play-look`, below
+        npc: quality::NpcLifeOptions::OFF, // `--npc-life`
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
     // `--play-look`: the frame `--play` draws (its tier first, so any switch on the line overrides it).
@@ -843,6 +848,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // the fleet-v4 car bodies (`--fleet-v4`; off in plain runs and tiers, on in the play look)
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4",
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
+            // (`--npc-interact`; off by default) interactive play's bumps and car theft (play.rs); nothing here.
+            "--npc-interact" | "--no-npc-interact" => {}
+            // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
+            "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -993,6 +1002,8 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --landmark-access    Walkable landmark decks, towers & lifts\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
+    --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props (off in all presets)\n\
+    --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
     --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
   Experimental (Metal caution — off in all presets):\n\
@@ -1227,6 +1238,10 @@ pub struct World {
     /// `scene.vertices` and `scene.indices` were freed after the renderer took them
     /// (`release_scene_geometry`); the objects and the stats stay.
     pub scene_released: bool,
+    /// (`--npc-life`) The semantic place index (homes, workplaces, shops, cafes,
+    /// parks, landmarks) the residents' routines read, loaded beside the world
+    /// only with the switch (None without it).
+    pub places: Option<Arc<eo_data::places::PlaceIndex>>,
 }
 
 impl World {
@@ -1339,6 +1354,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let cover_job = (args.landmarks && args.landmarks2).then(|| {
         let root = paths.repo_root.clone();
         std::thread::spawn(move || eo_landmarks::ground_cover::GroundCover::load(&root))
+    });
+    // (`--npc-life`) the semantic place index the residents' routines read, beside the load; none without it.
+    let places_job = (args.agents && args.npc.any_sim()).then(|| {
+        let (p, c) = (paths.clone(), city.clone());
+        std::thread::spawn(move || eo_data::places::PlaceIndex::load(&p, &c))
     });
     let t = Instant::now();
     let land = LandCover::load(&paths).ok().map(Arc::new);
@@ -1979,7 +1999,16 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         None => (None, Arc::new(vec![])),
     };
-    let mut world = World { terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let places = match places_job.map(|j| j.join()) {
+        Some(Ok(Ok(index))) => Some(Arc::new(index)),
+        Some(Ok(Err(e))) => {
+            eprintln!("npc-life: the place index is not loaded ({e:#}); residents fall back to the network's edges");
+            None
+        }
+        Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
+        None => None,
+    };
+    let mut world = World { places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

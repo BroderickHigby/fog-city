@@ -103,6 +103,64 @@ use crate::Args;
 use anyhow::{Result, anyhow, bail};
 use eo_render::look::{LightingOptions, LookProfile};
 
+/// (`--npc-life`) The resident NPC life's parts as bits. No tier sets any of
+/// them: `--npc-life` is off on every tier, `--play` and `--play-look` until
+/// the gate decides otherwise. Bits 3 and 4 and up are kept for the walkable
+/// supermarket and the near-field hero, which extend these options.
+pub const NPC_ROUTINES: u32 = 1 << 0;
+pub const NPC_VEHICLES: u32 = 1 << 1;
+pub const NPC_SOCIAL: u32 = 1 << 2;
+pub const NPC_PROPS: u32 = 1 << 5;
+/// What `--npc-life` turns on: daily routines, residents' cars and stalls,
+/// social encounters, handheld props.
+pub const NPC_LIFE_SIM_MASK: u32 = NPC_ROUTINES | NPC_VEHICLES | NPC_SOCIAL | NPC_PROPS;
+
+/// (`--npc-life` / `--no-npc-life`) The resident NPC life switches, resolved.
+/// All off by default (`OFF`), on every tier.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NpcLifeOptions {
+    /// Persistent residents with daily schedules and A* trips (eo-sim `life`).
+    pub routines: bool,
+    /// Residents' own cars, kerb stalls, door and lock animation (eo-sim `stalls`).
+    pub vehicles: bool,
+    /// Relationships, awareness, chats and conflicts (eo-sim `social`).
+    pub social: bool,
+    /// Handheld props in residents' hands (eo-agents `props`).
+    pub props: bool,
+}
+
+impl NpcLifeOptions {
+    pub const OFF: Self = Self { routines: false, vehicles: false, social: false, props: false };
+
+    pub const fn from_mask(mask: u32) -> Self {
+        Self {
+            routines: mask & NPC_ROUTINES != 0,
+            vehicles: mask & NPC_VEHICLES != 0,
+            social: mask & NPC_SOCIAL != 0,
+            props: mask & NPC_PROPS != 0,
+        }
+    }
+
+    pub const fn mask(self) -> u32 {
+        (self.routines as u32 * NPC_ROUTINES) | (self.vehicles as u32 * NPC_VEHICLES) | (self.social as u32 * NPC_SOCIAL) | (self.props as u32 * NPC_PROPS)
+    }
+
+    /// `--npc-life` (true) or `--no-npc-life` (false).
+    pub const fn life(on: bool) -> Self {
+        Self::from_mask(if on { NPC_LIFE_SIM_MASK } else { 0 })
+    }
+
+    /// Whether an eo-sim life subsystem runs (a `LifeSim` is attached to the region).
+    pub const fn any_sim(self) -> bool {
+        self.routines || self.vehicles || self.social
+    }
+
+    /// Whether any part is on.
+    pub const fn any(self) -> bool {
+        self.mask() != 0
+    }
+}
+
 /// The quality tier (`--quality`); `Medium` is the default (the street look).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
@@ -868,6 +926,17 @@ mod tests {
     /// `Args` has no PartialEq; its Debug form names every field and value.
     fn same(a: &Args, b: &Args) -> bool {
         format!("{a:?}") == format!("{b:?}")
+    }
+
+    #[test]
+    fn npc_life_is_off_on_every_tier_and_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+            assert_eq!(parse(line).npc, NpcLifeOptions::OFF, "{line:?}");
+        }
+        assert_eq!(parse(&["--quality", "hyper", "--npc-life"]).npc, NpcLifeOptions::life(true));
+        assert_eq!(parse(&["--npc-life", "--quality", "high"]).npc.mask(), NPC_LIFE_SIM_MASK, "a tier does not undo it");
+        assert_eq!(parse(&["--npc-life", "--no-npc-life"]).npc, NpcLifeOptions::OFF);
+        assert_eq!(NpcLifeOptions::from_mask(NPC_LIFE_SIM_MASK).mask(), NPC_LIFE_SIM_MASK);
     }
 
     #[test]

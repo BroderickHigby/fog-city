@@ -1,0 +1,584 @@
+//! Socketed handheld props (`--npc-life`): loads the verified GLBs built by
+//! `scripts/assets/build-handheld-props-v1.py` under `public/assets/props/handheld/`
+//! (a procedural stand-in of the same origin and size when one is absent or refused)
+//! and attaches per-frame `GpuAgent` instances to the `Bip01 L/R Hand` sockets of the
+//! baked pose (`rig::left_hand` / `rig::right_hand`), or of a live pose a caller passes
+//! (`LiveHands`). Also the companion dog's procedural body.
+
+use crate::library::Library;
+use crate::vehicles::{CookedBody, pack_normal};
+use crate::{AGENT_PLAYER, AgentMaterial, AgentVertex, F_BLEND, GpuAgent, tag};
+use anyhow::{Context, Result, anyhow, bail};
+use eo_sim::output::HeldPropKind;
+use glam::{Mat3, Mat4, Quat, Vec3};
+use std::path::Path;
+
+/// All non-None handheld prop kinds in canonical array order (index `0..HANDHELD_PROP_COUNT`).
+pub const ALL_PROPS: [HeldPropKind; 7] = [
+    HeldPropKind::GroceryBag,
+    HeldPropKind::ShoppingBasket,
+    HeldPropKind::ShoppingCart,
+    HeldPropKind::CoffeeCup,
+    HeldPropKind::Briefcase,
+    HeldPropKind::Phone,
+    HeldPropKind::Umbrella,
+];
+
+pub const HANDHELD_PROP_COUNT: usize = ALL_PROPS.len();
+
+/// Map a `HeldPropKind` to its slot index `0..7` (`None` for `HeldPropKind::None`).
+pub fn prop_slot(kind: HeldPropKind) -> Option<usize> {
+    match kind {
+        HeldPropKind::None => None,
+        HeldPropKind::GroceryBag => Some(0),
+        HeldPropKind::ShoppingBasket => Some(1),
+        HeldPropKind::ShoppingCart => Some(2),
+        HeldPropKind::CoffeeCup => Some(3),
+        HeldPropKind::Briefcase => Some(4),
+        HeldPropKind::Phone => Some(5),
+        HeldPropKind::Umbrella => Some(6),
+    }
+}
+
+/// Filename under `public/assets/props/handheld/` for each prop kind.
+pub fn prop_glb_name(kind: HeldPropKind) -> Option<&'static str> {
+    match kind {
+        HeldPropKind::None => None,
+        HeldPropKind::GroceryBag => Some("grocery-bag.glb"),
+        HeldPropKind::ShoppingBasket => Some("shopping-basket.glb"),
+        HeldPropKind::ShoppingCart => Some("shopping-cart.glb"),
+        HeldPropKind::CoffeeCup => Some("coffee-cup.glb"),
+        HeldPropKind::Briefcase => Some("briefcase.glb"),
+        HeldPropKind::Phone => Some("smartphone.glb"),
+        HeldPropKind::Umbrella => Some("umbrella.glb"),
+    }
+}
+
+/// Model name stored in `Library::meta.model_names`.
+pub fn prop_model_name(kind: HeldPropKind) -> &'static str {
+    match kind {
+        HeldPropKind::None => "prop-none",
+        HeldPropKind::GroceryBag => "prop-grocery-bag",
+        HeldPropKind::ShoppingBasket => "prop-shopping-basket",
+        HeldPropKind::ShoppingCart => "prop-shopping-cart",
+        HeldPropKind::CoffeeCup => "prop-coffee-cup",
+        HeldPropKind::Briefcase => "prop-briefcase",
+        HeldPropKind::Phone => "prop-smartphone",
+        HeldPropKind::Umbrella => "prop-umbrella",
+    }
+}
+
+/// A hand's frame in world space: the wrist, the fingers' direction, the palm
+/// normal and the lateral axis (pinky to index), as `rig::right_hand` returns it.
+#[derive(Clone, Copy, Debug)]
+pub struct HandSocketWorld {
+    pub wrist: Vec3,
+    pub fingers: Vec3,
+    pub palm_normal: Vec3,
+    pub lateral: Vec3,
+}
+
+/// Both hands of a live (not baked) pose, for a caller that poses bodies itself.
+/// `None` in `emit_handheld_prop` reads the baked pose's hands.
+#[derive(Clone, Copy, Debug)]
+pub struct LiveHands {
+    pub left: HandSocketWorld,
+    pub right: HandSocketWorld,
+}
+
+/// The bytes of a shipped GLB, refused unless its `<name>.provenance.json`
+/// beside it exists and its `bytes` and `sha256` match.
+pub fn read_verified_glb(glb_path: &Path) -> Result<Vec<u8>> {
+    let bytes = std::fs::read(glb_path).with_context(|| format!("reading {}", glb_path.display()))?;
+    let prov_path = glb_path.with_extension("provenance.json");
+    let prov_text = std::fs::read_to_string(&prov_path).with_context(|| format!("reading {}", prov_path.display()))?;
+    let prov: serde_json::Value = serde_json::from_str(&prov_text).with_context(|| format!("parsing {}", prov_path.display()))?;
+    let want_bytes = prov.get("bytes").and_then(|v| v.as_u64()).ok_or_else(|| anyhow!("{}: no bytes", prov_path.display()))?;
+    if bytes.len() as u64 != want_bytes {
+        bail!("{}: {} bytes, provenance says {want_bytes}", glb_path.display(), bytes.len());
+    }
+    let want_sha = prov.get("sha256").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("{}: no sha256", prov_path.display()))?;
+    let got = eo_assets::glb::sha256_hex(&bytes);
+    if got != want_sha {
+        bail!("{}: SHA-256 {got} differs from provenance {want_sha}", glb_path.display());
+    }
+    Ok(bytes)
+}
+
+/// Load a handheld prop from `public/assets/props/handheld/<name>.glb` (SHA-256 verified
+/// against its companion `*.provenance.json`), falling back to a procedural mesh with
+/// the same origin and physical dimensions if absent or refused.
+pub fn load_prop_body(repo_root: &Path, kind: HeldPropKind) -> CookedBody {
+    if let Some(fname) = prop_glb_name(kind) {
+        let path = repo_root.join("public/assets/props/handheld").join(fname);
+        if path.is_file() {
+            match load_prop_glb(&path) {
+                Ok(body) => return body,
+                Err(e) => eprintln!("agents: handheld prop {} refused ({e:#}); using procedural fallback", path.display()),
+            }
+        }
+    }
+    procedural_prop_body(kind)
+}
+
+/// Parse a verified static PBR prop GLB into a `CookedBody`.
+pub fn load_prop_glb(path: &Path) -> Result<CookedBody> {
+    let bytes = read_verified_glb(path)?;
+    let gltf = gltf::Gltf::from_slice(&bytes).map_err(|e| anyhow!("glTF parse: {e}"))?;
+    let blob = gltf.blob.as_deref();
+    let doc = &gltf.document;
+    let scene = doc.default_scene().or_else(|| doc.scenes().next()).ok_or_else(|| anyhow!("no scene"))?;
+    let mut out = CookedBody::default();
+    let mut mat_map = std::collections::BTreeMap::<usize, u32>::new();
+    let default_mat = AgentMaterial { base: [0.5, 0.5, 0.5, 1.0], params: [0.65, 0.0, 0.0, 0.0], layer: -1, ..Default::default() };
+    let (mut mn, mut mx) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
+    while let Some((node, parent)) = stack.pop() {
+        let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        for child in node.children() {
+            stack.push((child, world));
+        }
+        let Some(mesh) = node.mesh() else { continue };
+        let normal_m = Mat3::from_mat4(world).inverse().transpose();
+        for p in mesh.primitives() {
+            if p.mode() != gltf::mesh::Mode::Triangles {
+                continue;
+            }
+            let reader = p.reader(|b| match b.source() {
+                gltf::buffer::Source::Bin => blob,
+                gltf::buffer::Source::Uri(_) => None,
+            });
+            let Some(pos_it) = reader.read_positions() else { continue };
+            let positions: Vec<[f32; 3]> = pos_it.collect();
+            let normals: Option<Vec<[f32; 3]>> = reader.read_normals().map(|n| n.collect());
+            let local = match p.material().index() {
+                Some(i) => *mat_map.entry(i).or_insert_with(|| {
+                    let m = p.material();
+                    let pbr = m.pbr_metallic_roughness();
+                    let bc = pbr.base_color_factor();
+                    let blend = m.alpha_mode() == gltf::material::AlphaMode::Blend;
+                    let es = m.emissive_strength().unwrap_or(1.0);
+                    let e = m.emissive_factor();
+                    out.materials.push(AgentMaterial {
+                        base: [bc[0], bc[1], bc[2], if blend { bc[3] } else { 1.0 }],
+                        emissive: [e[0] * es, e[1] * es, e[2] * es, 0.0],
+                        params: [pbr.roughness_factor(), pbr.metallic_factor(), 0.0, 0.0],
+                        layer: -1,
+                        flags: if blend { F_BLEND } else { 0 },
+                        ..Default::default()
+                    });
+                    out.material_names.push(m.name().unwrap_or("prop").to_string());
+                    out.materials.len() as u32 - 1
+                }),
+                None => *mat_map.entry(usize::MAX).or_insert_with(|| {
+                    out.materials.push(default_mat);
+                    out.material_names.push("prop-default".into());
+                    out.materials.len() as u32 - 1
+                }),
+            };
+            let blend = out.materials[local as usize].flags & F_BLEND != 0;
+            let base = out.vertices.len() as u32;
+            for (i, p3) in positions.iter().enumerate() {
+                let wp = world.transform_point3(Vec3::from(*p3));
+                mn = mn.min(wp);
+                mx = mx.max(wp);
+                let n = normals.as_ref().map(|n| normal_m * Vec3::from(n[i])).unwrap_or(Vec3::Y);
+                out.vertices.push(AgentVertex {
+                    pos: wp.to_array(),
+                    normal: pack_normal(n),
+                    uv: [0, 0],
+                    joints: [0; 4],
+                    weights: [0; 4],
+                    tag: tag(local, 0),
+                });
+            }
+            let ix: Vec<u32> = match reader.read_indices() {
+                Some(r) => r.into_u32().map(|i| i + base).collect(),
+                None => (0..positions.len() as u32).map(|i| i + base).collect(),
+            };
+            out.triangles += ix.len() as u32 / 3;
+            if blend { out.glass.extend(ix) } else { out.opaque.extend(ix) }
+        }
+    }
+    if out.vertices.is_empty() {
+        anyhow::bail!("prop GLB has no geometry");
+    }
+    out.min = mn.to_array();
+    out.max = mx.to_array();
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ Procedural PBR Fallbacks
+
+fn push_box(b: &mut CookedBody, lo: [f32; 3], hi: [f32; 3], m: u32) {
+    let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
+        ([1.0, 0.0, 0.0], [[hi[0], lo[1], lo[2]], [hi[0], hi[1], lo[2]], [hi[0], hi[1], hi[2]], [hi[0], lo[1], hi[2]]]),
+        ([-1.0, 0.0, 0.0], [[lo[0], lo[1], hi[2]], [lo[0], hi[1], hi[2]], [lo[0], hi[1], lo[2]], [lo[0], lo[1], lo[2]]]),
+        ([0.0, 1.0, 0.0], [[lo[0], hi[1], lo[2]], [lo[0], hi[1], hi[2]], [hi[0], hi[1], hi[2]], [hi[0], hi[1], lo[2]]]),
+        ([0.0, -1.0, 0.0], [[lo[0], lo[1], hi[2]], [lo[0], lo[1], lo[2]], [hi[0], lo[1], lo[2]], [hi[0], lo[1], hi[2]]]),
+        ([0.0, 0.0, 1.0], [[hi[0], lo[1], hi[2]], [hi[0], hi[1], hi[2]], [lo[0], hi[1], hi[2]], [lo[0], lo[1], hi[2]]]),
+        ([0.0, 0.0, -1.0], [[lo[0], lo[1], lo[2]], [lo[0], hi[1], lo[2]], [hi[0], hi[1], lo[2]], [hi[0], lo[1], lo[2]]]),
+    ];
+    for (n, q) in faces {
+        let base = b.vertices.len() as u32;
+        for p in q {
+            b.vertices.push(AgentVertex { pos: p, normal: pack_normal(Vec3::from(n)), tag: tag(m, 0), ..Default::default() });
+        }
+        b.opaque.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        b.triangles += 2;
+    }
+}
+
+fn push_cyl(b: &mut CookedBody, center: [f32; 3], r_bot: f32, r_top: f32, y0: f32, y1: f32, segs: u32, m: u32) {
+    let base = b.vertices.len() as u32;
+    for i in 0..segs {
+        let a = std::f32::consts::TAU * i as f32 / segs as f32;
+        let (sa, ca) = a.sin_cos();
+        let n = Vec3::new(ca, 0.0, sa);
+        b.vertices.push(AgentVertex { pos: [center[0] + r_bot * ca, center[1] + y0, center[2] + r_bot * sa], normal: pack_normal(n), tag: tag(m, 0), ..Default::default() });
+        b.vertices.push(AgentVertex { pos: [center[0] + r_top * ca, center[1] + y1, center[2] + r_top * sa], normal: pack_normal(n), tag: tag(m, 0), ..Default::default() });
+    }
+    for i in 0..segs {
+        let j = (i + 1) % segs;
+        let (b0, t0, b1, t1) = (base + i * 2, base + i * 2 + 1, base + j * 2, base + j * 2 + 1);
+        b.opaque.extend_from_slice(&[b0, t0, t1, b0, t1, b1]);
+        b.triangles += 2;
+    }
+    // Top cap.
+    let tc = b.vertices.len() as u32;
+    b.vertices.push(AgentVertex { pos: [center[0], center[1] + y1, center[2]], normal: pack_normal(Vec3::Y), tag: tag(m, 0), ..Default::default() });
+    for i in 0..segs {
+        let j = (i + 1) % segs;
+        b.opaque.extend_from_slice(&[tc, base + i * 2 + 1, base + j * 2 + 1]);
+        b.triangles += 1;
+    }
+}
+
+fn finalize_bounds(b: &mut CookedBody) {
+    let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in &b.vertices {
+        for k in 0..3 {
+            mn[k] = mn[k].min(v.pos[k]);
+            mx[k] = mx[k].max(v.pos[k]);
+        }
+    }
+    b.min = mn;
+    b.max = mx;
+}
+
+fn mat(rgb: [f32; 3], rough: f32, metal: f32) -> AgentMaterial {
+    AgentMaterial { base: [rgb[0], rgb[1], rgb[2], 1.0], params: [rough, metal, 0.0, 0.0], layer: -1, ..Default::default() }
+}
+
+/// The procedural stand-in for `kind`: the same origin and physical bounds as its GLB.
+pub fn procedural_prop_body(kind: HeldPropKind) -> CookedBody {
+    match kind {
+        HeldPropKind::Phone => crate::rig::phone_body(),
+        HeldPropKind::GroceryBag => {
+            // Kraft paper bag with baguette & greens peeking out; origin = carry grip, hangs y in [-0.36, 0.18].
+            let mut b = CookedBody {
+                materials: vec![
+                    mat([0.36, 0.22, 0.11], 0.88, 0.0), // kraft paper
+                    mat([0.45, 0.25, 0.09], 0.78, 0.0), // baguette crust
+                    mat([0.08, 0.24, 0.06], 0.65, 0.0), // leafy greens
+                ],
+                material_names: vec!["kraft".into(), "baguette".into(), "greens".into()],
+                ..Default::default()
+            };
+            push_box(&mut b, [-0.15, -0.36, -0.09], [0.15, 0.02, 0.09], 0);
+            push_cyl(&mut b, [-0.06, 0.0, 0.0], 0.032, 0.028, -0.02, 0.18, 8, 1);
+            push_box(&mut b, [0.02, -0.02, -0.04], [0.11, 0.11, 0.04], 2);
+            finalize_bounds(&mut b);
+            b
+        }
+        HeldPropKind::ShoppingBasket => {
+            // Plastic hand basket with handle at origin, body y in [-0.34, 0.0].
+            let mut b = CookedBody {
+                materials: vec![
+                    mat([0.06, 0.22, 0.12], 0.55, 0.0), // market green basket
+                    mat([0.12, 0.12, 0.13], 0.45, 0.2), // handle
+                ],
+                material_names: vec!["basket".into(), "handle".into()],
+                ..Default::default()
+            };
+            push_box(&mut b, [-0.21, -0.34, -0.14], [0.21, -0.12, 0.14], 0);
+            push_box(&mut b, [-0.18, -0.02, -0.015], [0.18, 0.015, 0.015], 1);
+            push_box(&mut b, [-0.19, -0.12, -0.012], [-0.16, 0.0, 0.012], 1);
+            push_box(&mut b, [0.16, -0.12, -0.012], [0.19, 0.0, 0.012], 1);
+            finalize_bounds(&mut b);
+            b
+        }
+        HeldPropKind::ShoppingCart => {
+            // Rolling supermarket cart: origin = ground under rear handle, handle at y=0.96, body +Z to 0.92 m.
+            let mut b = CookedBody {
+                materials: vec![
+                    mat([0.62, 0.64, 0.68], 0.28, 0.85), // chrome steel frame
+                    mat([0.55, 0.04, 0.04], 0.48, 0.0),  // red handle bar
+                    mat([0.03, 0.03, 0.03], 0.82, 0.0),  // rubber casters
+                ],
+                material_names: vec!["cart-steel".into(), "cart-handle".into(), "cart-wheel".into()],
+                ..Default::default()
+            };
+            // Handlebar & rear uprights
+            push_box(&mut b, [-0.26, 0.94, -0.02], [0.26, 0.98, 0.02], 1);
+            push_box(&mut b, [-0.26, 0.14, 0.0], [-0.23, 0.95, 0.04], 0);
+            push_box(&mut b, [0.23, 0.14, 0.0], [0.26, 0.95, 0.04], 0);
+            // Lower tray & basket rails
+            push_box(&mut b, [-0.25, 0.16, 0.05], [0.25, 0.20, 0.86], 0);
+            push_box(&mut b, [-0.26, 0.52, 0.12], [0.26, 0.56, 0.90], 0);
+            push_box(&mut b, [-0.27, 0.55, 0.12], [-0.24, 0.88, 0.90], 0);
+            push_box(&mut b, [0.24, 0.55, 0.12], [0.27, 0.88, 0.90], 0);
+            push_box(&mut b, [-0.26, 0.55, 0.88], [0.26, 0.88, 0.92], 0);
+            // Four casters
+            for &(x, z) in &[(-0.22, 0.08), (0.22, 0.08), (-0.22, 0.80), (0.22, 0.80)] {
+                push_box(&mut b, [x - 0.025, 0.0, z - 0.05], [x + 0.025, 0.11, z + 0.05], 2);
+            }
+            finalize_bounds(&mut b);
+            b
+        }
+        HeldPropKind::CoffeeCup => {
+            // Takeout coffee cup + sleeve + lid; origin = sleeve mid, height 0.15 m.
+            let mut b = CookedBody {
+                materials: vec![
+                    mat([0.82, 0.80, 0.76], 0.72, 0.0), // white paper cup
+                    mat([0.38, 0.24, 0.13], 0.86, 0.0), // kraft sleeve
+                    mat([0.04, 0.04, 0.04], 0.42, 0.0), // black sip lid
+                ],
+                material_names: vec!["cup".into(), "sleeve".into(), "lid".into()],
+                ..Default::default()
+            };
+            push_cyl(&mut b, [0.0, 0.0, 0.0], 0.028, 0.040, -0.075, 0.058, 12, 0);
+            push_cyl(&mut b, [0.0, 0.0, 0.0], 0.034, 0.038, -0.028, 0.028, 12, 1);
+            push_cyl(&mut b, [0.0, 0.0, 0.0], 0.043, 0.041, 0.055, 0.075, 12, 2);
+            finalize_bounds(&mut b);
+            b
+        }
+        HeldPropKind::Briefcase => {
+            // Leather work briefcase; origin = handle grip, body y in [-0.35, 0.0].
+            let mut b = CookedBody {
+                materials: vec![
+                    mat([0.07, 0.045, 0.03], 0.46, 0.0), // dark espresso leather
+                    mat([0.65, 0.56, 0.30], 0.25, 0.9),  // brass clasps
+                ],
+                material_names: vec!["leather".into(), "brass".into()],
+                ..Default::default()
+            };
+            push_box(&mut b, [-0.05, -0.35, -0.21], [0.05, -0.05, 0.21], 0);
+            push_box(&mut b, [-0.015, -0.05, -0.07], [0.015, 0.01, 0.07], 0);
+            push_box(&mut b, [-0.054, -0.10, -0.12], [0.054, -0.07, -0.09], 1);
+            push_box(&mut b, [-0.054, -0.10, 0.09], [0.054, -0.07, 0.12], 1);
+            finalize_bounds(&mut b);
+            b
+        }
+        HeldPropKind::Umbrella => {
+            // Open rain umbrella; origin = handle grip, canopy y in [0.62, 0.86], r = 0.52 m.
+            let mut b = CookedBody {
+                materials: vec![
+                    mat([0.04, 0.05, 0.08], 0.55, 0.0), // dark navy canopy
+                    mat([0.12, 0.08, 0.05], 0.45, 0.1), // handle & shaft
+                ],
+                material_names: vec!["canopy".into(), "shaft".into()],
+                ..Default::default()
+            };
+            push_cyl(&mut b, [0.0, 0.0, 0.0], 0.012, 0.008, -0.06, 0.86, 8, 1);
+            // Multi-ring dome canopy
+            push_cyl(&mut b, [0.0, 0.0, 0.0], 0.52, 0.34, 0.62, 0.77, 12, 0);
+            push_cyl(&mut b, [0.0, 0.0, 0.0], 0.34, 0.03, 0.77, 0.86, 12, 0);
+            finalize_bounds(&mut b);
+            b
+        }
+        HeldPropKind::None => CookedBody::default(),
+    }
+}
+
+// ------------------------------------------------------------------ Companion Dog Model
+
+/// Clean procedural PBR companion dog (`prop-dog-companion`, golden retriever / shepherd proportions)
+/// with paws standing at `y = 0`, facing `+Z`.
+pub fn dog_companion_body() -> CookedBody {
+    let mut b = CookedBody {
+        materials: vec![
+            mat([0.52, 0.34, 0.16], 0.86, 0.0), // warm golden-tan coat
+            mat([0.28, 0.17, 0.09], 0.88, 0.0), // darker ears / saddle / tail tip
+            mat([0.05, 0.05, 0.06], 0.40, 0.0), // nose & eyes
+            mat([0.62, 0.08, 0.08], 0.55, 0.1), // red dog collar
+        ],
+        material_names: vec!["dog-coat".into(), "dog-trim".into(), "dog-nose".into(), "dog-collar".into()],
+        ..Default::default()
+    };
+    // Torso & chest (length ~0.64 m, shoulder height ~0.50 m)
+    push_box(&mut b, [-0.14, 0.28, -0.32], [0.14, 0.52, 0.24], 0);
+    push_box(&mut b, [-0.13, 0.34, -0.18], [0.13, 0.53, 0.14], 1); // subtle saddle trim
+    // Neck + collar
+    push_box(&mut b, [-0.08, 0.44, 0.16], [0.08, 0.60, 0.31], 0);
+    push_box(&mut b, [-0.09, 0.47, 0.15], [0.09, 0.53, 0.32], 3);
+    // Head & snout facing +Z
+    push_box(&mut b, [-0.09, 0.54, 0.22], [0.09, 0.70, 0.42], 0);
+    push_box(&mut b, [-0.05, 0.55, 0.42], [0.05, 0.63, 0.54], 0);
+    push_box(&mut b, [-0.025, 0.59, 0.53], [0.025, 0.63, 0.56], 2); // nose
+    // Floppy ears
+    push_box(&mut b, [-0.12, 0.51, 0.25], [-0.08, 0.68, 0.35], 1);
+    push_box(&mut b, [0.08, 0.51, 0.25], [0.12, 0.68, 0.35], 1);
+    // Four sturdy legs with paws resting cleanly at y = 0.0
+    for &(lx, lz) in &[(-0.09, 0.15), (0.09, 0.15), (-0.09, -0.24), (0.09, -0.24)] {
+        push_box(&mut b, [lx - 0.036, 0.0, lz - 0.04], [lx + 0.036, 0.31, lz + 0.04], 0);
+    }
+    // Upright wagging tail behind -Z
+    push_box(&mut b, [-0.028, 0.46, -0.44], [0.028, 0.56, -0.31], 0);
+    push_box(&mut b, [-0.024, 0.54, -0.50], [0.024, 0.68, -0.41], 1);
+    finalize_bounds(&mut b);
+    b
+}
+
+// ------------------------------------------------------------------ Socketed GpuAgent Placement
+
+/// Emit a socketed `GpuAgent` instance for `kind` at `live`'s hands when a caller
+/// poses the body itself, else at the baked pose's hands (`rig`).
+pub fn emit_handheld_prop(
+    lib: &Library,
+    npc: &GpuAgent,
+    kind: HeldPropKind,
+    live: Option<&LiveHands>,
+    ground_y: f32,
+) -> Option<GpuAgent> {
+    let slot = prop_slot(kind)?;
+    let model = *lib.meta.handheld_prop_models.get(slot).filter(|&&m| m != crate::NO_MESH)?;
+    let npc_rot = Quat::from_array(npc.rot).normalize();
+    let npc_fwd = {
+        let f = npc_rot * Vec3::Z;
+        Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::Z)
+    };
+    let yaw_rot = Quat::from_rotation_y(npc_fwd.x.atan2(npc_fwd.z));
+
+    if kind == HeldPropKind::ShoppingCart {
+        // Rolling cart sits directly on the floor ahead of the NPC's torso along walking heading.
+        let pos = Vec3::new(npc.pos[0], ground_y, npc.pos[2]) + npc_fwd * (0.44 * npc.scale);
+        return Some(GpuAgent {
+            pos: pos.to_array(),
+            model,
+            rot: yaw_rot.to_array(),
+            color: 0xffffffff,
+            flags: AGENT_PLAYER | (npc.flags & crate::AGENT_IN_BORE),
+            anim: 0.0,
+            steer: 0.0,
+            speed: npc.speed,
+            scale: 1.0,
+            clip_phase: 0.0,
+            clip: 0,
+        });
+    }
+
+    let use_left = kind == HeldPropKind::ShoppingBasket;
+    let hand: HandSocketWorld = if let Some(hands) = live {
+        if use_left { hands.left } else { hands.right }
+    } else if use_left {
+        let (w, f, n, l) = crate::rig::left_hand(lib, npc)?;
+        HandSocketWorld { wrist: w, fingers: f, palm_normal: n, lateral: l }
+    } else {
+        let (w, f, n, l) = crate::rig::right_hand(lib, npc)?;
+        HandSocketWorld { wrist: w, fingers: f, palm_normal: n, lateral: l }
+    };
+
+    let s = npc.scale;
+    let grip = hand.wrist + hand.fingers * (0.055 * s) + hand.palm_normal * (0.022 * s);
+    let side_yaw = yaw_rot * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let hook_grip = hand.wrist + hand.fingers * (0.105 * s) + hand.palm_normal * (0.024 * s);
+    let bag_grip = hand.wrist + hand.fingers * (0.056 * s) + hand.palm_normal * (0.022 * s);
+    let (pos, rot) = match kind {
+        HeldPropKind::Briefcase => {
+            // Briefcase long axis already runs along Z; seat handle directly inside hooked right fingers.
+            (hook_grip, yaw_rot)
+        }
+        HeldPropKind::GroceryBag => {
+            // Kraft paper bag body rim sits at local y = -0.06 m (with crease flap up to +0.01 m);
+            // raise 4.9 cm relative to basket hook_grip so the opaque paper rim & top fold clench
+            // snugly inside the hooked right fingers with zero hover gap.
+            (bag_grip, side_yaw)
+        }
+        HeldPropKind::ShoppingBasket => {
+            // Rotate 90 deg so the basket's handle bar runs front-to-back along Z, seated cleanly inside
+            // the hooked left fingers with zero wrist intersection.
+            (hook_grip, side_yaw)
+        }
+        HeldPropKind::CoffeeCup => {
+            // Seat the 4.1 cm radius kraft sleeve dead-center across the index/middle/ring finger grip
+            // (2.0 cm down along `-lateral` from wrist center, 4.4 cm tangent to palm).
+            (
+                hand.wrist
+                    + hand.fingers * (0.062 * s)
+                    + hand.palm_normal * (0.044 * s)
+                    - hand.lateral * (0.020 * s),
+                yaw_rot,
+            )
+        }
+        HeldPropKind::Umbrella => {
+            // Vertical shaft held slightly pitched into the wind / forward.
+            (grip, yaw_rot * Quat::from_rotation_x(0.08))
+        }
+        HeldPropKind::Phone => {
+            let (y, z) = (hand.lateral, hand.palm_normal);
+            let x = y.cross(z).normalize_or(Vec3::X);
+            let r = Quat::from_mat3(&Mat3::from_cols(x, y, z)).normalize();
+            (grip + hand.lateral * (0.02 * s), r)
+        }
+        HeldPropKind::None | HeldPropKind::ShoppingCart => unreachable!(),
+    };
+
+    Some(GpuAgent {
+        pos: pos.to_array(),
+        model,
+        rot: rot.to_array(),
+        color: 0xffffffff,
+        flags: AGENT_PLAYER | (npc.flags & crate::AGENT_IN_BORE),
+        anim: 0.0,
+        steer: 0.0,
+        speed: 0.0,
+        scale: 1.0,
+        clip_phase: 0.0,
+        clip: 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shipped_glbs_load_verified_and_match_their_stand_ins() {
+        let root = eo_data::DataPaths::discover().expect("data paths").repo_root;
+        for kind in ALL_PROPS {
+            let path = root.join("public/assets/props/handheld").join(prop_glb_name(kind).unwrap());
+            let body = load_prop_glb(&path).unwrap_or_else(|e| panic!("{kind:?}: {e:#}"));
+            assert!(body.triangles >= 12 && !body.vertices.is_empty(), "{kind:?}");
+            let stand_in = procedural_prop_body(kind);
+            for k in 0..3 {
+                // the stand-in keeps the GLB's origin and size (within a few centimetres).
+                assert!((body.min[k] - stand_in.min[k]).abs() < 0.12 && (body.max[k] - stand_in.max[k]).abs() < 0.12, "{kind:?} axis {k}: {:?}..{:?} vs {:?}..{:?}", body.min, body.max, stand_in.min, stand_in.max);
+            }
+        }
+        // a file whose digest differs from its provenance is refused.
+        let dir = std::env::temp_dir().join(format!("eo-props-refuse-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = root.join("public/assets/props/handheld");
+        let mut bytes = std::fs::read(src.join("briefcase.glb")).unwrap();
+        *bytes.last_mut().unwrap() ^= 0x20;
+        std::fs::write(dir.join("briefcase.glb"), &bytes).unwrap();
+        std::fs::copy(src.join("briefcase.provenance.json"), dir.join("briefcase.provenance.json")).unwrap();
+        assert!(read_verified_glb(&dir.join("briefcase.glb")).is_err(), "a changed GLB is refused");
+        std::fs::remove_file(dir.join("briefcase.provenance.json")).unwrap();
+        assert!(read_verified_glb(&dir.join("briefcase.glb")).is_err(), "a GLB without provenance is refused");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn procedural_fallbacks_have_valid_geometry_and_bounds() {
+        for kind in ALL_PROPS {
+            let body = procedural_prop_body(kind);
+            assert!(body.triangles >= 12, "{kind:?} triangles: {}", body.triangles);
+            assert!(!body.vertices.is_empty());
+            for k in 0..3 {
+                assert!(body.max[k] > body.min[k], "{kind:?} axis {k} degenerate");
+            }
+        }
+    }
+}

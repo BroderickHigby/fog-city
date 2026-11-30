@@ -894,6 +894,7 @@ fn default_args() -> Args {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
+        npc: crate::quality::NpcLifeOptions::OFF,
     }
 }
 
