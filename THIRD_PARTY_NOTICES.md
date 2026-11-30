@@ -93,8 +93,14 @@ file digests and the changes made are in
   under OFL-1.1). The sign atlases rasterise its glyphs when the sign art
   folder is present, and `scripts/assets/build-signal-poles-v1.py` bakes them
   into the push buttons' R10-3e(CA) sign in `public/assets/signal-poles/` (its
-  digest is in that set's provenance); the font file is not copied into the
-  repository.
+  digest is in that set's provenance). `scripts/blender-buildings/supermarket/`
+  draws every label, price tag, menu and sign in the Bay Market's textures in
+  it, and extrudes the storefront sign's letters from it
+  (`public/assets/buildings/supermarket/`): each of those assets names
+  Overpass, the files it was drawn with and their SHA-256 in its provenance,
+  and the OFL text is in
+  [public/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt](public/assets/buildings/supermarket/bay-market-fonts.LICENSE.txt).
+  The font file is not copied into the repository.
   Source and digest are in `native/eo-props/data/sign-art-manifest.json`.
 
 ## City and map data (shipped)

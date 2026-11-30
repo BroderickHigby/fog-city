@@ -248,6 +248,63 @@ pub const KEY_OVERCAST: GradeKey = GradeKey {
 pub const GRADE_KEYS: [GradeKey; 6] = [KEY_NIGHT, KEY_BLUE, KEY_GOLDEN_AM, KEY_GOLDEN_PM, KEY_DAY, KEY_OVERCAST];
 pub const KEY_COUNT: usize = 6;
 
+// ---- (`--grade-retune`, under review) the retuned day and golden hours ----
+//
+// An alternative to `KEY_DAY`, `KEY_GOLDEN_PM` and `KEY_GOLDEN_AM`, selected by
+// `--grade-retune` (`grade_keys`); the night, blue-hour and overcast keys are
+// the same. Without the switch the grade is `GRADE_KEYS`, as before.
+
+/// Day, retuned: neutral greys with a richer filmic S-curve (contrast 1.12
+/// about 0.42) and crisper highlight vibrancy (saturation 1.02 in the shadows,
+/// 1.12 in the highlights).
+pub const RETUNE_KEY_DAY: GradeKey = GradeKey {
+    name: "day-retune",
+    contrast: 1.12,
+    pivot: 0.42,
+    sat_shadow: 1.02,
+    sat_highlight: 1.12,
+    shadow_balance: [1.0, 1.0, 1.0],
+    highlight_balance: [1.0, 1.0, 1.0],
+    split: 0.4,
+    gain: [1.0, 1.0, 1.0],
+};
+
+/// Golden hour, evening, retuned: warm sunlit highlights against cool-slate
+/// shadows, a punchier S-curve and more saturated highlights (produce, brick),
+/// mid-greys and skin kept within the keys' bounds.
+pub const RETUNE_KEY_GOLDEN_PM: GradeKey = GradeKey {
+    name: "golden-pm-retune",
+    contrast: 1.14,
+    pivot: 0.40,
+    sat_shadow: 0.99,
+    sat_highlight: 1.18,
+    shadow_balance: [0.92, 0.992, 1.095],
+    highlight_balance: [1.075, 1.004, 0.885],
+    split: 0.38,
+    gain: [1.01, 1.0, 0.982],
+};
+
+/// Golden hour, morning, retuned: as the evening's, cooler and softer.
+pub const RETUNE_KEY_GOLDEN_AM: GradeKey = GradeKey {
+    name: "golden-am-retune",
+    contrast: 1.11,
+    pivot: 0.41,
+    sat_shadow: 0.99,
+    sat_highlight: 1.12,
+    shadow_balance: [0.945, 0.996, 1.075],
+    highlight_balance: [1.045, 1.002, 0.935],
+    split: 0.38,
+    gain: [1.0, 1.0, 0.99],
+};
+
+/// (`--grade-retune`) every keyframe with the retuned day and golden hours, in the order of `key_weights`.
+pub const RETUNE_GRADE_KEYS: [GradeKey; KEY_COUNT] = [KEY_NIGHT, KEY_BLUE, RETUNE_KEY_GOLDEN_AM, RETUNE_KEY_GOLDEN_PM, RETUNE_KEY_DAY, KEY_OVERCAST];
+
+/// The keyframes in use: `GRADE_KEYS`, or with `retune` (`--grade-retune`) `RETUNE_GRADE_KEYS`.
+pub fn grade_keys(retune: bool) -> &'static [GradeKey; KEY_COUNT] {
+    if retune { &RETUNE_GRADE_KEYS } else { &GRADE_KEYS }
+}
+
 /// The sun altitudes (deg) the keys hand over at: full night at or under
 /// the first; blue hour at the second; golden hour from the third to the
 /// fourth; day at and over the last. Smoothstep between neighbours, so the
@@ -582,6 +639,47 @@ mod tests {
         assert!(sat(w) >= 0.85 * sat(warm), "{w:?}");
         let lit = [0.55, 0.36, 0.17];
         assert!(sat(grade(lit, &KEY_NIGHT)) >= sat(lit), "{:?}", grade(lit, &KEY_NIGHT));
+    }
+
+    /// (`--grade-retune`) the retuned keys replace the day and the golden hours only, keep
+    /// the day's greys neutral and skin's hue, and stay within every key's bounds; without
+    /// the switch the keys are `GRADE_KEYS`.
+    #[test]
+    fn the_retuned_keys_replace_the_day_and_golden_hours_and_stay_tasteful() {
+        assert_eq!(grade_keys(false), &GRADE_KEYS);
+        assert_eq!(grade_keys(true), &RETUNE_GRADE_KEYS);
+        for i in 0..KEY_COUNT {
+            let changed = RETUNE_GRADE_KEYS[i] != GRADE_KEYS[i];
+            assert_eq!(changed, matches!(i, 2..=4), "{}: only the golden hours and the day are retuned", GRADE_KEYS[i].name);
+        }
+        let hue_deg = |c: Rgb| {
+            let (r, g, b) = (c[0], c[1], c[2]);
+            (3f64.sqrt() * (g - b)).atan2(2.0 * r - g - b).to_degrees()
+        };
+        for i in 0..=255 {
+            let v = i as f64 / 255.0;
+            let g = grade([v; 3], &RETUNE_KEY_DAY);
+            let spread = g[0].max(g[1]).max(g[2]) - g[0].min(g[1]).min(g[2]);
+            assert!(spread < 0.5 / 255.0, "{v}: {g:?}");
+        }
+        let skin = [224.0 / 255.0, 172.0 / 255.0, 140.0 / 255.0];
+        assert!((hue_deg(grade(skin, &RETUNE_KEY_DAY)) - hue_deg(skin)).abs() < 2.0);
+        for k in RETUNE_GRADE_KEYS {
+            let g = grade([0.46; 3], &k);
+            assert!(g.iter().all(|v| (v / luma(g) - 1.0).abs() < 0.04), "{}: {g:?}", k.name);
+            assert!((hue_deg(grade(skin, &k)) - hue_deg(skin)).abs() < 8.0, "{}", k.name);
+            assert!(grade([0.0; 3], &k).iter().all(|v| *v < 1e-9), "{}", k.name);
+            assert!(grade([1.0; 3], &k).iter().all(|v| *v > 0.97), "{}", k.name);
+        }
+        // the retuned day has more contrast than the day: a dark grey darker, a light one lighter
+        assert!(grade([0.2; 3], &RETUNE_KEY_DAY)[1] < grade([0.2; 3], &KEY_DAY)[1]);
+        assert!(grade([0.8; 3], &RETUNE_KEY_DAY)[1] > grade([0.8; 3], &KEY_DAY)[1]);
+        // a table baked from either set is the same size and finite
+        for k in RETUNE_GRADE_KEYS {
+            let t = bake_lut(&k);
+            assert_eq!(t.len(), LUT_SIZE.pow(3));
+            assert!(t.iter().all(|c| c.iter().all(|v| v.is_finite())), "{}", k.name);
+        }
     }
 
     #[test]

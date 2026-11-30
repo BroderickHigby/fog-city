@@ -274,6 +274,51 @@ pub struct Stall {
     pub corners: [P2; 4],
 }
 
+/// A planned legal curb parking stall under California street standards
+/// (`CaStandards`) and the city's surveyed kerb rules, exposed for `eo-sim`'s
+/// dynamic `StallRegistry` so live resident vehicles park in legal bays and
+/// never overlap static parked cars.
+#[derive(Clone, Debug)]
+pub struct LegalStall {
+    /// Stable deterministic stall identifier derived from `(street_key, side, ordinal)`.
+    pub stall_id: u64,
+    /// Stable street run key (`stall_key`: its segment keys joined by `+`, else plan entry id).
+    pub street_key: String,
+    /// Plan entry index in `PropsWorld::street.plan.entries`.
+    pub entry: u32,
+    /// Kerb side (`+1` or `-1` relative to the entry's centreline).
+    pub side: i8,
+    /// Longitudinal station along the entry's centreline (m).
+    pub station: f64,
+    /// Stall centre on the paved carriageway (`[x, y, z]`, world metres).
+    pub pos: [f64; 3],
+    /// Heading in radians (`+Z` forward: `(sin heading, cos heading)`), aligned with lane flow.
+    pub heading: f64,
+    /// Verified clear parallel stall length along the kerb (m).
+    pub length: f64,
+    /// Verified stall width inside the parking bay (m).
+    pub width: f64,
+    /// Whether the static kerb occupancy draw places a static parked car here by default.
+    pub static_occupied: bool,
+    /// Plan footprint corners (`vehicle_footprint`, 0.05 m margin) for overlap checks.
+    pub corners: [P2; 4],
+}
+
+/// Deterministic 64-bit FNV-1a identifier for a legal curb parking stall.
+pub fn stall_id(street_key: &str, side: i8, ordinal: u32) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    };
+    mix(street_key.as_bytes());
+    mix(&[0xff, side as u8]);
+    mix(&ordinal.to_le_bytes());
+    h
+}
+
 /// The JS overlap grid (`makeGrid(8)`, `gridHit`, `gridAdd`).
 #[derive(Default)]
 pub struct OverlapGrid {
@@ -445,7 +490,12 @@ impl Observed {
 
 /// `planParkedVehicles`' body for one run (segment), with `key` naming its stall streams.
 pub fn plan_kerbs(w: &PropsWorld, ei: usize, key: &str, ctx: &mut PlanCtx) -> Vec<Stall> {
+    plan_kerbs_inner(w, ei, key, ctx, None)
+}
+
+fn plan_kerbs_inner(w: &PropsWorld, ei: usize, key: &str, ctx: &mut PlanCtx, mut legal_out: Option<&mut Vec<LegalStall>>) -> Vec<Stall> {
     let mut out = vec![];
+    let mut legal_grid = legal_out.is_some().then(OverlapGrid::default);
     let r = rules(w);
     let e = &w.street.plan.entries[ei];
     let seg = w.segment_of(e);
@@ -519,7 +569,7 @@ pub fn plan_kerbs(w: &PropsWorld, ei: usize, key: &str, ctx: &mut PlanCtx) -> Ve
         let obs = Observed::of(w, r, ei, side);
         let mut cast_taken: HashSet<u64> = HashSet::new();
         let mut cursor = start;
-        let mut guard = 0;
+        let mut guard = 0u32;
         let mut last_spec: Option<String> = None;
         let mut last_paint: Option<u32> = None;
         while cursor < end && guard < 400 {
@@ -636,7 +686,8 @@ pub fn plan_kerbs(w: &PropsWorld, ei: usize, key: &str, ctx: &mut PlanCtx) -> Ve
                     continue;
                 }
             }
-            if rand.next() < empty_rate && !obs.stall(station, 0.0, None).is_some_and(|o| o.full) {
+            let is_empty = rand.next() < empty_rate && !obs.stall(station, 0.0, None).is_some_and(|o| o.full);
+            if is_empty && legal_out.is_none() {
                 ctx.reject("stall-empty");
                 continue;
             }
@@ -650,11 +701,15 @@ pub fn plan_kerbs(w: &PropsWorld, ei: usize, key: &str, ctx: &mut PlanCtx) -> Ve
             let inner = u.abs() - spec.width / 2.0;
             let running = if lanes == 2.0 { inner * 2.0 } else { inner + e.half };
             if !(running >= k("minRunningLane")) {
-                ctx.reject("no-running-lane");
+                if !is_empty {
+                    ctx.reject("no-running-lane");
+                }
                 continue;
             }
             if u.abs() + spec.width / 2.0 > e.half - 0.02 {
-                ctx.reject("over-the-kerb");
+                if !is_empty {
+                    ctx.reject("over-the-kerb");
+                }
                 continue;
             }
             let f = station_at(e, station.clamp(0.0, e.length), true);
@@ -664,30 +719,65 @@ pub fn plan_kerbs(w: &PropsWorld, ei: usize, key: &str, ctx: &mut PlanCtx) -> Ve
             let [x, z] = f.at(u);
             let corners = vehicle_footprint(spec.length, spec.width, x, z, yaw, 0.05);
             if r.laps_other_street(&corners, ei) {
-                ctx.reject("stall-across-another-street");
+                if !is_empty {
+                    ctx.reject("stall-across-another-street");
+                }
                 continue;
             }
             if let Some(why) = r.footprint_reason(&corners, ei) {
-                ctx.reject(&format!("stall-in-{why}"));
+                if !is_empty {
+                    ctx.reject(&format!("stall-in-{why}"));
+                }
                 continue;
             }
             // (`--structures`: off the columns, and under nothing lower than the car.)
             if let Some(why) = r.structure_reason(w, &corners, spec.height) {
-                ctx.reject(&format!("stall-{why}"));
+                if !is_empty {
+                    ctx.reject(&format!("stall-{why}"));
+                }
                 continue;
             }
             if r.on_mapped_crossing(&corners, yaw) {
-                ctx.reject("stall-on-mapped-crossing");
+                if !is_empty {
+                    ctx.reject("stall-on-mapped-crossing");
+                }
                 continue;
             }
             if ctx.grid.hit(&corners) {
-                ctx.reject("overlaps-another-vehicle");
+                if !is_empty {
+                    ctx.reject("overlaps-another-vehicle");
+                }
+                continue;
+            }
+            let sid = stall_id(key, side, guard);
+            let y = w.street.paved_at(x, z).unwrap_or_else(|| w.ground(x, z));
+            if let Some(legal) = legal_out.as_deref_mut() {
+                if let Some(lg) = legal_grid.as_mut() {
+                    if !is_empty || !lg.hit(&corners) {
+                        lg.add(corners);
+                        legal.push(LegalStall {
+                            stall_id: sid,
+                            street_key: key.to_string(),
+                            entry: ei as u32,
+                            side,
+                            station,
+                            pos: [x, y, z],
+                            heading: yaw,
+                            length: spec.length,
+                            width: spec.width,
+                            static_occupied: !is_empty,
+                            corners,
+                        });
+                    }
+                }
+            }
+            if is_empty {
+                ctx.reject("stall-empty");
                 continue;
             }
             ctx.grid.add(corners);
-            let y = w.street.paved_at(x, z).unwrap_or_else(|| w.ground(x, z));
             ctx.placed += 1;
-            out.push(Stall { car: ParkedCar { spec: spec.id.clone(), pos: [x, y, z], yaw, paint, entry: ei as u32, side, station }, corners });
+            out.push(Stall { car: ParkedCar { stall_id: sid, spec: spec.id.clone(), pos: [x, y, z], yaw, paint, entry: ei as u32, side, station }, corners });
         }
     }
     out
@@ -712,10 +802,19 @@ fn raw_entry(w: &PropsWorld, ei: usize) -> Arc<Vec<Stall>> {
 /// The parked cars of one run (runtime): its stable-key kerb plan, less every car
 /// that overlaps a car of a neighbouring run with a lower plan index.
 pub fn plan_entry(w: &PropsWorld, ei: usize) -> Vec<ParkedCar> {
+    plan_entry_filtered(w, ei, None)
+}
+
+/// Like [`plan_entry`], skipping any static parked car whose curb stall id is
+/// present in `occupied_stalls` (claimed by a live `eo-sim` resident vehicle).
+pub fn plan_entry_filtered(w: &PropsWorld, ei: usize, occupied_stalls: Option<&HashSet<u64>>) -> Vec<ParkedCar> {
     let r = rules(w);
     let own = raw_entry(w, ei);
     let mut out = Vec::with_capacity(own.len());
     for st in own.iter() {
+        if occupied_stalls.is_some_and(|occ| occ.contains(&st.car.stall_id)) {
+            continue;
+        }
         let mut clash = false;
         let mut near: Vec<u32> = vec![];
         for c in &st.corners {
@@ -733,6 +832,95 @@ pub fn plan_entry(w: &PropsWorld, ei: usize) -> Vec<ParkedCar> {
             out.push(st.car.clone());
         }
     }
+    out
+}
+
+/// Every legal curb parking stall (both occupied by a static parked car and
+/// empty) planned for one run under California street standards, less any
+/// stall overlapping a static stall on a neighbouring run with a lower plan index.
+pub fn legal_stalls_entry(w: &PropsWorld, ei: usize) -> Vec<LegalStall> {
+    let r = rules(w);
+    let key = stall_key(w, ei);
+    let mut ctx = PlanCtx::new(true, usize::MAX);
+    let mut legal = vec![];
+    let _ = plan_kerbs_inner(w, ei, &key, &mut ctx, Some(&mut legal));
+    legal.retain(|st| {
+        let mut near: Vec<u32> = vec![];
+        for c in &st.corners {
+            near.extend(r.entries_near(c[0], c[1]).iter().copied().filter(|&o| (o as usize) < ei));
+        }
+        near.sort_unstable();
+        near.dedup();
+        !near.into_iter().any(|o| raw_entry(w, o as usize).iter().any(|s| quads_overlap(&st.corners, &s.corners)))
+    });
+    legal
+}
+
+/// Every legal curb parking stall whose centre falls inside 128 m street tile `key`.
+pub fn legal_stalls_in_tile(w: &PropsWorld, key: (i32, i32)) -> Vec<LegalStall> {
+    let mut entries: Vec<u32> = vec![];
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            if let Some(t) = w.street.tiles.get(&(key.0 + dx, key.1 + dz)) {
+                entries.extend(t.spans.iter().map(|s| s.0));
+            }
+        }
+    }
+    entries.sort_unstable();
+    entries.dedup();
+    let mut out = vec![];
+    for ei in entries {
+        out.extend(
+            legal_stalls_entry(w, ei as usize)
+                .into_iter()
+                .filter(|st| eo_street::tile_key(st.pos[0], st.pos[2]) == key),
+        );
+    }
+    out
+}
+
+/// Every legal curb parking stall within `radius_m` of `center` `[x, z]`,
+/// ordered deterministically by distance then `stall_id`.
+pub fn legal_stalls_near(w: &PropsWorld, center: [f64; 2], radius_m: f64) -> Vec<LegalStall> {
+    if !(radius_m > 0.0) {
+        return vec![];
+    }
+    let tile_m = eo_street::STREET_TILE_M;
+    let t0 = eo_street::tile_key(center[0] - radius_m, center[1] - radius_m);
+    let t1 = eo_street::tile_key(center[0] + radius_m, center[1] + radius_m);
+    let mut entries: Vec<u32> = vec![];
+    for tz in (t0.1 - 1)..=(t1.1 + 1) {
+        for tx in (t0.0 - 1)..=(t1.0 + 1) {
+            if let Some(t) = w.street.tiles.get(&(tx, tz)) {
+                entries.extend(t.spans.iter().map(|s| s.0));
+            }
+        }
+    }
+    entries.sort_unstable();
+    entries.dedup();
+    let r2 = radius_m * radius_m;
+    let mut out: Vec<LegalStall> = vec![];
+    for ei in entries {
+        let e = &w.street.plan.entries[ei as usize];
+        if e.points.is_empty() {
+            continue;
+        }
+        let reach = radius_m + e.length + tile_m;
+        let p0 = e.points[0];
+        if (p0[0] - center[0]).hypot(p0[1] - center[1]) > reach {
+            continue;
+        }
+        out.extend(legal_stalls_entry(w, ei as usize).into_iter().filter(|st| {
+            let dx = st.pos[0] - center[0];
+            let dz = st.pos[2] - center[1];
+            dx * dx + dz * dz <= r2
+        }));
+    }
+    out.sort_by(|a, b| {
+        let da = (a.pos[0] - center[0]).powi(2) + (a.pos[2] - center[1]).powi(2);
+        let db = (b.pos[0] - center[0]).powi(2) + (b.pos[2] - center[1]).powi(2);
+        da.total_cmp(&db).then_with(|| a.stall_id.cmp(&b.stall_id))
+    });
     out
 }
 
@@ -765,4 +953,57 @@ pub fn plan_window(w: &PropsWorld, runs: &[(usize, String)], focus: [f64; 2], ca
         out.extend(plan_kerbs(w, *ei, key, &mut ctx));
     }
     (out, ctx.rejections)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stall_id_is_deterministic_and_distinct() {
+        let a = stall_id("sf-street-100", 1, 1);
+        let b = stall_id("sf-street-100", 1, 1);
+        let c = stall_id("sf-street-100", -1, 1);
+        let d = stall_id("sf-street-100", 1, 2);
+        let e = stall_id("sf-street-101", 1, 1);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(a, d);
+        assert_ne!(a, e);
+    }
+
+    #[test]
+    fn legal_stalls_and_occupied_skip_filter() {
+        let paths = eo_data::DataPaths::discover().expect("data paths");
+        let w = crate::load_world(&paths).expect("props world");
+        let focus = eo_data::groundscale::plan([1539.0, -366.0]);
+        let stalls = w.legal_stalls_near(focus, 160.0);
+        assert!(!stalls.is_empty(), "expected legal curb stalls near Folsom & 4th");
+        let mut seen = HashSet::new();
+        let mut static_occ = 0usize;
+        for st in &stalls {
+            assert!(st.length > 2.5 && st.width > 1.2, "bad stall size: {st:?}");
+            assert!(st.pos.iter().all(|v| v.is_finite()) && st.heading.is_finite());
+            assert!(!st.street_key.is_empty());
+            assert!(seen.insert(st.stall_id), "duplicate stall_id {}", st.stall_id);
+            if st.static_occupied {
+                static_occ += 1;
+            }
+        }
+        assert!(static_occ > 0, "expected some statically occupied curb stalls");
+
+        let tile = eo_street::tile_key(focus[0], focus[1]);
+        let base = w.plan_tile(tile);
+        assert!(!base.parked.is_empty(), "expected static parked cars in spawn tile");
+        let claim: HashSet<u64> = base.parked.iter().take(3).map(|c| c.stall_id).collect();
+        let filtered = w.plan_tile_filtered(tile, Some(&claim));
+        assert_eq!(filtered.parked.len() + claim.len(), base.parked.len());
+        assert!(filtered.parked.iter().all(|c| !claim.contains(&c.stall_id)));
+        let tile_legal: HashMap<u64, LegalStall> = w.legal_stalls_in_tile(tile).into_iter().map(|s| (s.stall_id, s)).collect();
+        for c in &base.parked {
+            let st = tile_legal.get(&c.stall_id).expect("static parked car must match a LegalStall");
+            assert!((st.pos[0] - c.pos[0]).hypot(st.pos[2] - c.pos[2]) < 1e-6);
+            assert!((st.heading - c.yaw).abs() < 1e-6);
+        }
+    }
 }

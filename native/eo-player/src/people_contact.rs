@@ -96,6 +96,8 @@ struct WalkingBody {
     target: WalkerTarget,
     seen: u64,
     unbalanced: u16,
+    /// (`--npc-interact`) steps before another player bump of this walker is reported.
+    player_bump_cooldown: u16,
     struck: bool,
     phase: f32,
     walking_speed: f32,
@@ -105,6 +107,8 @@ struct WalkingBody {
 pub struct WalkingBodies {
     bodies: BTreeMap<u64, WalkingBody>,
     pub vehicle_impacts: u64,
+    /// (`--npc-interact`) the walkers the on-foot player bumped since the last take: (id, speed).
+    recent_player_bumps: Vec<(u64, f32)>,
     generation: u64,
 }
 
@@ -129,6 +133,7 @@ impl WalkingBody {
         let physics = &world.physics;
         let mut ground_normal = Vector::ZERO;
         self.struck = false;
+        self.player_bump_cooldown = self.player_bump_cooldown.saturating_sub(1);
         let mass = physics.bodies[self.handle].mass();
         for pair in physics.narrow_phase.contact_pairs_with(self.collider) {
             if !pair.has_any_active_contact() {
@@ -344,6 +349,26 @@ impl WalkingBodies {
         self.bodies.contains_key(&id)
     }
 
+    /// (`--npc-interact`) The walkers the on-foot player bumped since the last call: (id, speed).
+    pub fn take_player_bumps(&mut self) -> Vec<(u64, f32)> {
+        std::mem::take(&mut self.recent_player_bumps)
+    }
+
+    pub(crate) fn record_player_contact(&mut self, collider: ColliderHandle, impulse_speed: f32) {
+        for (&id, body) in &mut self.bodies {
+            if body.collider == collider {
+                if body.player_bump_cooldown == 0 {
+                    body.player_bump_cooldown = 90;
+                    if impulse_speed >= 3.2 {
+                        body.unbalanced = body.unbalanced.max(24);
+                    }
+                    self.recent_player_bumps.push((id, impulse_speed));
+                }
+                break;
+            }
+        }
+    }
+
     pub fn poses<'a>(
         &'a self,
         physics: &'a PhysicsWorld,
@@ -361,12 +386,71 @@ impl WalkingBodies {
     }
 
     pub fn sync(world: &mut CollisionWorld, targets: impl IntoIterator<Item = WalkerTarget>) {
+        Self::sync_with_focus(world, targets, None);
+    }
+
+    /// `sync`, and (`--npc-interact`, `player_feet` Some) the 24 nearest walkers within
+    /// 14 m of the on-foot player made dynamic bodies too (kept to 16.5 m), so the player
+    /// can bump them. With `player_feet` None exactly `sync`: a body only near a vehicle.
+    pub fn sync_with_focus(world: &mut CollisionWorld, targets: impl IntoIterator<Item = WalkerTarget>, player_feet: Option<glam::DVec3>) {
+        const NEAR_PLAYER_RADIUS_M: f32 = 14.0;
+        const NEAR_PLAYER_KEEP_M: f32 = 16.5;
+        const MAX_NEAR_PLAYER_BODIES: usize = 24;
+        let near_vehicle = |world: &CollisionWorld, bounds: &Aabb| {
+            let vehicles = QueryFilter::default().groups(InteractionGroups::new(
+                Group::ALL,
+                layer::VEHICLE,
+                InteractionTestMode::And,
+            ));
+            world
+                .physics
+                .intersect_aabb_conservative(*bounds, vehicles)
+                .any(|(_, c)| c.compute_aabb().intersects(bounds))
+        };
+        let Some(pf) = player_feet else {
+            return Self::sync_inner(world, targets, &std::collections::HashSet::new(), None, near_vehicle);
+        };
+        // (`--npc-interact`) the walkers near the player.
+        let targets: Vec<WalkerTarget> = targets.into_iter().collect();
+        let mut ranked: Vec<(f32, u64)> = targets
+            .iter()
+            .filter_map(|t| {
+                let (dx, dz) = (t.drawn[0] - pf.x as f32, t.drawn[2] - pf.z as f32);
+                let d2 = dx * dx + dz * dz;
+                (d2 <= NEAR_PLAYER_RADIUS_M * NEAR_PLAYER_RADIUS_M).then_some((d2, t.id))
+            })
+            .collect();
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let near_player = ranked.iter().take(MAX_NEAR_PLAYER_BODIES).map(|&(_, id)| id).collect();
+        Self::sync_inner(world, targets, &near_player, Some((pf, NEAR_PLAYER_KEEP_M)), near_vehicle)
+    }
+
+    fn sync_inner(
+        world: &mut CollisionWorld,
+        targets: impl IntoIterator<Item = WalkerTarget>,
+        near_player: &std::collections::HashSet<u64>,
+        keep: Option<(glam::DVec3, f32)>,
+        near_vehicle: impl Fn(&CollisionWorld, &Aabb) -> bool,
+    ) {
         let mut walkers = std::mem::take(&mut world.walking_bodies);
         walkers.generation += 1;
         for target in targets {
             let feet = Vector::from_array(target.drawn);
+            let extent = capsule::CENTER_FROM_FEET_M as f32 * target.scale;
+            let centre = feet + Vector::Y * extent;
+            // Includes the distance a vehicle can cover in the next fixed tick.
+            let bounds = Aabb::from_half_extents(centre, Vector::new(2.0, extent + 0.4, 2.0));
             if let Some(walker) = walkers.bodies.get_mut(&target.id) {
-                if walker.target.model == target.model
+                // (`--npc-interact`) one kept for the player and now far from it, by no vehicle, upright, goes.
+                let wanted = match keep {
+                    None => true,
+                    Some((pf, keep_m)) => {
+                        let (dx, dz) = (target.drawn[0] - pf.x as f32, target.drawn[2] - pf.z as f32);
+                        dx * dx + dz * dz <= keep_m * keep_m || walker.unbalanced > 0 || near_vehicle(world, &bounds)
+                    }
+                };
+                if wanted
+                    && walker.target.model == target.model
                     && target.scale == walker.target.scale
                     && Vector::from_array(walker.target.feet)
                         .distance_squared(Vector::from_array(target.feet))
@@ -378,24 +462,14 @@ impl WalkingBodies {
                 }
                 world.physics.remove_body(walker.handle);
                 walkers.bodies.remove(&target.id);
+                if !wanted {
+                    continue;
+                }
             }
             if !world.is_resident(feet.x.into(), feet.z.into()) {
                 continue;
             }
-            let extent = capsule::CENTER_FROM_FEET_M as f32 * target.scale;
-            let centre = feet + Vector::Y * extent;
-            // Includes the distance a vehicle can cover in the next fixed tick.
-            let bounds = Aabb::from_half_extents(centre, Vector::new(2.0, extent + 0.4, 2.0));
-            let vehicles = QueryFilter::default().groups(InteractionGroups::new(
-                Group::ALL,
-                layer::VEHICLE,
-                InteractionTestMode::And,
-            ));
-            if world
-                .physics
-                .intersect_aabb_conservative(bounds, vehicles)
-                .all(|(_, c)| !c.compute_aabb().intersects(&bounds))
-            {
+            if !near_player.contains(&target.id) && !near_vehicle(world, &bounds) {
                 continue;
             }
             let at = glam::DVec3::from(target.drawn.map(f64::from));
@@ -448,6 +522,7 @@ impl WalkingBodies {
                     target,
                     seen: walkers.generation,
                     unbalanced: 0,
+                    player_bump_cooldown: 0,
                     struck: false,
                     phase: target.phase,
                     walking_speed: target.travel().length(),
@@ -462,5 +537,74 @@ impl WalkingBodies {
             false
         });
         world.walking_bodies = walkers;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BuildingSet, GroundProvider, Player, StepInput};
+    use glam::DVec3;
+
+    struct Flat;
+    impl GroundProvider for Flat {
+        fn ground_y(&self, _: f64, _: f64) -> f64 {
+            0.0
+        }
+    }
+
+    /// (`--npc-interact`) Near the on-foot player a walker gets a dynamic body, and
+    /// running into it shoves it and reports the bump; without the switch neither.
+    #[test]
+    fn near_player_walkers_promote_to_dynamic_bodies_and_report_bumps() {
+        use std::sync::Arc;
+        let mut cw = CollisionWorld::new(Arc::new(Flat), Arc::new(BuildingSet::empty()), 0);
+        cw.lockstep = true;
+        cw.prepare_support(DVec3::ZERO, DVec3::new(0.0, 0.0, 6.0), 12.0);
+        let mut player = Player::new(DVec3::ZERO, 0.0);
+        let target = WalkerTarget {
+            id: 42,
+            model: 1,
+            feet: [0.0, 0.0, 1.3],
+            drawn: [0.0, 0.0, 1.3],
+            scale: 1.0,
+            heading: std::f32::consts::PI,
+            phase: 0.0,
+            stride_m: 1.2,
+            speed: 0.0,
+        };
+        // Without the player's feet (and no vehicle) no body, as before.
+        WalkingBodies::sync(&mut cw, [target]);
+        assert!(cw.walking_bodies.is_empty());
+        // Without the switch the player queues no shove even beside a dynamic body.
+        WalkingBodies::sync_with_focus(&mut cw, [target], Some(player.character.feet()));
+        assert_eq!(cw.walking_bodies.len(), 1);
+        assert!(cw.walking_bodies.contains(42));
+        for _ in 0..45 {
+            WalkingBodies::sync_with_focus(&mut cw, [target], Some(player.character.feet()));
+            player.fixed_step(&mut cw, &StepInput { move_y: 1.0, sprint: true, ..Default::default() });
+        }
+        assert!(cw.walking_bodies.take_player_bumps().is_empty(), "no bump is reported without push_pedestrians");
+
+        let mut cw = CollisionWorld::new(Arc::new(Flat), Arc::new(BuildingSet::empty()), 0);
+        cw.lockstep = true;
+        cw.prepare_support(DVec3::ZERO, DVec3::new(0.0, 0.0, 6.0), 12.0);
+        let mut player = Player::new(DVec3::ZERO, 0.0);
+        player.character.push_pedestrians = true;
+        WalkingBodies::sync_with_focus(&mut cw, [target], Some(player.character.feet()));
+        let mut got_bump = false;
+        let initial_z = cw.walking_bodies.poses(&cw.physics).next().unwrap().1.feet[2];
+        for _ in 0..45 {
+            WalkingBodies::sync_with_focus(&mut cw, [target], Some(player.character.feet()));
+            player.fixed_step(&mut cw, &StepInput { move_y: 1.0, sprint: true, ..Default::default() });
+            for (wid, spd) in cw.walking_bodies.take_player_bumps() {
+                if wid == 42 && spd > 0.5 {
+                    got_bump = true;
+                }
+            }
+        }
+        let pushed_z = cw.walking_bodies.poses(&cw.physics).next().unwrap().1.feet[2];
+        assert!(got_bump, "sprinting into the walker's body reports a bump");
+        assert!(pushed_z > initial_z + 0.05, "the walker's body moves when shoved ({initial_z:.3} -> {pushed_z:.3})");
     }
 }

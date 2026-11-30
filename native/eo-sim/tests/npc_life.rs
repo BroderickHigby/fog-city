@@ -1,0 +1,1570 @@
+//! Deterministic unit & integration tests for the citywide NPC daily life,
+//! routing, dynamic parking, walkable supermarket, social/hostility engine,
+//! and backward compatibility when switches are off.
+
+use std::sync::Arc;
+
+use eo_data::places::{DoorAnchor, Place, PlaceIndex, PlaceKind};
+use eo_data::{CaStandards, DataPaths};
+use eo_sim::consts::FIXED_STEP_S;
+use eo_sim::geom::LaneRole;
+use eo_sim::life::{
+    AgeGroup, Citizen, CitizenLeg, CitizenProfile, CompanionDog, LifeSim, Occupation, OwnedVehicle,
+    PedObstacle, RESIDENT_DOG_ID_BASE, RESIDENT_VEHICLE_ID_BASE, RESIDENT_WALKER_ID_BASE,
+    ScheduleBlock, WealthTier,
+};
+use eo_sim::network::{
+    ControlKind, FootEndBuild, FootNodeBuild, FootwayBuild, LaneBuild, Network, NetworkBuild,
+};
+use eo_sim::output::*;
+use eo_sim::stalls::{ParkingDims, StallInput, StallKind, StallRegistry};
+use eo_sim::region::{Focus, People, Region, RegionConfig};
+use eo_sim::routing::{
+    DEFAULT_MAX_EXPANSIONS, FootTransition, find_footway_route, find_lane_route,
+    find_lane_route_between, nearest_footway,
+};
+use eo_sim::signals::{AxisInput, JunctionInput, MemberInput};
+use eo_sim::social::{
+    GrievanceKind, Personality, RelationKind, RelationshipEdge, SocialActorInput, SocialEngine,
+    in_hearing_radius, in_vision_cone,
+};
+use eo_sim::standards::{SignalTiming, Standards};
+use eo_sim::vehicles::Fleet;
+use eo_sim::venues::{
+    BAY_MARKET_BUILDING_ID, SmartSlotKind, VenueEvent, VenueRegistry, bay_market_layout,
+};
+
+fn load_timing() -> (Standards, SignalTiming) {
+    let paths = DataPaths::discover().expect("discover repo paths");
+    let standards = Standards::load(&paths).expect("load CA street standards");
+    let timing = SignalTiming::from_standards(&standards).expect("signal timing");
+    (standards, timing)
+}
+
+/// Build a small deterministic two-block city grid with a signalized intersection,
+/// one-way & two-way streets, and connected sidewalks + legal crosswalks.
+fn synthetic_city_network(timing: SignalTiming) -> Network {
+    let mut net = Network::new(timing);
+    let lane = |key: &str, pts: Vec<[f64; 2]>, control: ControlKind| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "residential".into(),
+        role: LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.1,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 11.0,
+        control,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+
+    // Signalized intersection at (80, 0).
+    // Route loop:
+    //   L0: (0, 0) -> (80, 0)  [signalized approach on axis 0]
+    //   L1: (80, 0) -> (160, 0)
+    //   L2: (160, 0) -> (160, 80)
+    //   L3: (160, 80) -> (80, 80)
+    //   L4: (80, 80) -> (0, 80)
+    //   L5: (0, 80) -> (0, 0)
+    //   L6: (80, -80) -> (80, 0) [cross street axis 1]
+    //   L7: (80, 0) -> (80, 80)
+    let sig_axis0 = ControlKind::Signal {
+        junction: 0,
+        axis: 0,
+        stop_offset_m: 6.5,
+        bar_depth_m: 1.5,
+        drawn: true,
+    };
+    let sig_axis1 = ControlKind::Signal {
+        junction: 0,
+        axis: 1,
+        stop_offset_m: 6.5,
+        bar_depth_m: 1.5,
+        drawn: true,
+    };
+    let lanes = vec![
+        lane("e0", vec![[0.0, 0.0], [80.0, 0.0]], sig_axis0),
+        lane("e1", vec![[80.0, 0.0], [160.0, 0.0]], ControlKind::None),
+        lane("s1", vec![[160.0, 0.0], [160.0, 80.0]], ControlKind::None),
+        lane("w1", vec![[160.0, 80.0], [80.0, 80.0]], ControlKind::None),
+        lane("w0", vec![[80.0, 80.0], [0.0, 80.0]], ControlKind::None),
+        lane("n0", vec![[0.0, 80.0], [0.0, 0.0]], ControlKind::None),
+        lane("s0", vec![[80.0, -80.0], [80.0, 0.0]], sig_axis1),
+        lane("s0b", vec![[80.0, 0.0], [80.0, 80.0]], ControlKind::None),
+    ];
+
+    let junctions = vec![JunctionInput {
+        signal_ids: vec!["sig-80-0".into()],
+        centre: [80.0, 0.0],
+        phase_offset: 0.0,
+        orphan: false,
+        axes: vec![
+            AxisInput {
+                bearing: 0.0,
+                members: vec![MemberInput {
+                    lane: 0,
+                    highway: "residential".into(),
+                    posted_mps: 11.0,
+                    recorded_mps: None,
+                    stop_offset_m: 6.5,
+                    carriageway_half_m: Some(4.0),
+                }],
+            },
+            AxisInput {
+                bearing: std::f64::consts::FRAC_PI_2,
+                members: vec![MemberInput {
+                    lane: 6,
+                    highway: "residential".into(),
+                    posted_mps: 11.0,
+                    recorded_mps: None,
+                    stop_offset_m: 6.5,
+                    carriageway_half_m: Some(4.0),
+                }],
+            },
+        ],
+        crossing_m: vec![8.0, 8.0],
+        tile: None,
+    }];
+
+    let mk_end = |no_crossing: bool| FootEndBuild {
+        kerb_trim: 2.0,
+        crossing_arc: 4.0,
+        no_crossing,
+        zebra_only: false,
+    };
+    let footways = vec![
+        // North sidewalk along y = -5, x: 0..80 (fw 0) and x: 80..160 (fw 2)
+        // South sidewalk along y = +5, x: 0..80 (fw 1) and x: 80..160 (fw 3)
+        FootwayBuild {
+            points: vec![[0.0, -5.0], [80.0, -5.0]],
+            highway: "residential".into(),
+            segment: "e0".into(),
+            road_side: -1,
+            node_keys: Some(["n-0-0".into(), "n-80-0".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(1), Some(1)],
+            original_arc_start: None,
+            ends: [mk_end(false), mk_end(false)],
+            tile: None,
+        },
+        FootwayBuild {
+            points: vec![[0.0, 5.0], [80.0, 5.0]],
+            highway: "residential".into(),
+            segment: "e0".into(),
+            road_side: 1,
+            node_keys: Some(["n-0-0".into(), "n-80-0".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(0), Some(0)],
+            original_arc_start: None,
+            ends: [mk_end(false), mk_end(false)],
+            tile: None,
+        },
+        FootwayBuild {
+            points: vec![[80.0, -5.0], [160.0, -5.0]],
+            highway: "residential".into(),
+            segment: "e1".into(),
+            road_side: -1,
+            node_keys: Some(["n-80-0".into(), "n-160-0".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(3), Some(3)],
+            original_arc_start: None,
+            ends: [mk_end(false), mk_end(false)],
+            tile: None,
+        },
+        FootwayBuild {
+            points: vec![[80.0, 5.0], [160.0, 5.0]],
+            highway: "residential".into(),
+            segment: "e1".into(),
+            road_side: 1,
+            node_keys: Some(["n-80-0".into(), "n-160-0".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(2), Some(2)],
+            original_arc_start: None,
+            ends: [mk_end(false), mk_end(false)],
+            tile: None,
+        },
+    ];
+    let foot_nodes = vec![
+        FootNodeBuild { key: "n-0-0".into(), pos: [0.0, 0.0], signal: None },
+        FootNodeBuild { key: "n-80-0".into(), pos: [80.0, 0.0], signal: Some(0) },
+        FootNodeBuild { key: "n-160-0".into(), pos: [160.0, 0.0], signal: None },
+    ];
+
+    net.add(NetworkBuild {
+        lanes,
+        footways,
+        foot_nodes,
+        junctions,
+        contain_walk_corners: true,
+        ..Default::default()
+    });
+    net
+}
+
+#[test]
+fn routing_astar_obeys_one_ways_and_legal_crossings_deterministically() {
+    let (_, timing) = load_timing();
+    let net = synthetic_city_network(timing);
+
+    // 1. Lane A*: driving from e0 (x=15, z=0) to w0 (x=30, z=80) must obey one-way links around the block!
+    let r1 = find_lane_route(&net, 0, 15.0, 4, 50.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS)
+        .expect("lane route around one-way loop");
+    let r2 = find_lane_route(&net, 0, 15.0, 4, 50.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS)
+        .expect("deterministic replay");
+    assert_eq!(r1.steps, r2.steps, "A* lane route must be bit-for-bit deterministic");
+    assert!(r1.steps.len() >= 3, "must traverse multiple directed lanes: {:?}", r1.steps);
+    // Verify every transition in the route is a legal, drivable link on the network.
+    for pair in r1.steps.windows(2) {
+        let from_lane = &net.lanes[pair[0].lane as usize];
+        let link = &from_lane.links[pair[0].next_link as usize];
+        assert!(link.drivable && link.legal, "route used illegal/non-drivable link");
+        assert_eq!(link.to, pair[1].lane);
+    }
+
+    // 2. One-way refusal: reverse direction against one-way street (no return edge from s0 to north) fails cleanly.
+    let no_way = find_lane_route(&net, 1, 10.0, 6, 40.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS);
+    assert!(no_way.is_none(), "lane A* must never drive backwards down a one-way street");
+
+    // 3. Footway A*: walking from north sidewalk (fw 0, x=20, z=-5) to south sidewalk (fw 3, x=140, z=5)
+    // must use a legal street crossing transition.
+    let fr1 = find_footway_route(&net, 0, 20.0, 3, 60.0, DEFAULT_MAX_EXPANSIONS)
+        .expect("footway route with legal crossing");
+    let fr2 = find_footway_route(&net, 0, 20.0, 3, 60.0, DEFAULT_MAX_EXPANSIONS)
+        .expect("deterministic footway replay");
+    assert_eq!(fr1.steps.len(), fr2.steps.len());
+    assert!(
+        fr1.steps.iter().any(|s| s.transition == FootTransition::Cross),
+        "must cross street legally at junction: {:?}",
+        fr1.steps
+    );
+    assert!(nearest_footway(&net, [20.0, -5.0], 10.0).is_some());
+}
+
+#[test]
+fn parking_registry_enforces_ca_standards_and_zero_overlaps() {
+    let (standards, timing) = load_timing();
+    let dims = ParkingDims::from_standards(&standards).expect("read parking standards");
+    let ca_dims = ParkingDims::from_ca_standards(&CaStandards::bundled().unwrap()).unwrap();
+    assert_eq!(dims, ca_dims);
+    // Verify California statutory metrics (never magic literals!).
+    assert!((dims.hydrant_clearance_m - 4.572).abs() < 1e-3, "15 ft hydrant clearance");
+    assert!((dims.crosswalk_daylighting_m - 6.096).abs() < 1e-3, "20 ft AB 413 daylighting");
+    assert!((dims.signal_approach_m - 9.144).abs() < 1e-3, "30 ft signalized approach");
+
+    let net = synthetic_city_network(timing);
+    let mut reg = StallRegistry::new(dims);
+
+    // Place a fire hydrant at mid-block (x=40, z=4.5) and verify synthesized stalls respect 15 ft clearance!
+    let hydrant = [40.0, 4.5];
+    let added = reg.synthesize_from_network(&net, &[hydrant]);
+    assert!(added > 0, "should synthesize legal curb bays");
+    assert!(reg.has_no_overlaps(), "synthesized stalls must never overlap");
+
+    for st in reg.all() {
+        let d_hydrant = (st.pos[0] - hydrant[0]).hypot(st.pos[1] - hydrant[1]);
+        assert!(
+            d_hydrant >= dims.hydrant_clearance_m + dims.curb_length_m * 0.5 - 1e-6,
+            "stall {} violated 15 ft hydrant setback ({d_hydrant:.2} m)",
+            st.id
+        );
+    }
+
+    // Reserve/occupy/release exclusivity + static parked car skip set.
+    let sid = reg.find_nearest_free([20.0, 5.0], 80.0, 4.6).expect("free stall");
+    assert!(reg.reserve(sid, 100, 9001));
+    assert!(!reg.reserve(sid, 101, 9002), "second citizen cannot steal reserved stall");
+    assert!(reg.claimed_stall_ids().contains(&sid), "claimed set hides stall from static eo-props cars");
+    assert!(reg.occupy(sid, 100, 9001));
+    assert!(!reg.occupy(sid, 101, 9002));
+    assert!(reg.release(sid, 100));
+    assert!(!reg.claimed_stall_ids().contains(&sid));
+
+    // Ingesting an overlapping stall from outside is rejected cleanly.
+    let existing = reg.get(sid).unwrap().clone();
+    let rejected = reg.ingest_stalls(
+        &net,
+        &[StallInput {
+            stall_id: 999_999,
+            pos: existing.pos,
+            heading: existing.heading,
+            length: existing.length,
+            width: existing.width,
+            kind: StallKind::CurbParallel,
+            street_key: "overlap-test".into(),
+        }],
+    );
+    assert_eq!(rejected, 0, "overlapping stall candidate must be refused");
+    assert!(reg.has_no_overlaps());
+}
+
+#[test]
+fn supermarket_venue_fifo_checkout_sliding_doors_and_queue_cut_grievance() {
+    let mut venues = VenueRegistry::new();
+    let vid = venues.register(bay_market_layout(1.0, 0.0));
+    let v = venues.get_mut(vid).unwrap();
+    assert_eq!(v.building_id, BAY_MARKET_BUILDING_ID);
+    assert_eq!(v.checkout_lanes.len(), 3, "Bay Market has 3 checkout lanes");
+
+    // Verify navmesh path from entrance to rear cooler exists cleanly.
+    let cooler = v
+        .slots
+        .iter()
+        .find(|s| s.kind == SmartSlotKind::ShelfBrowseSlot)
+        .unwrap()
+        .pos;
+    let path = v.find_path(v.entrance_outside, cooler);
+    assert!(path.len() >= 3, "aisle-respecting navmesh path should route via interior nodes");
+
+    // Assign cashier and enqueue 3 shoppers into FIFO checkout lanes.
+    assert!(v.assign_cashier(0, 1).is_some());
+    let (l0, s0) = v.join_checkout_queue(10, 2, 10.0).unwrap();
+    let (l1, _) = v.join_checkout_queue(11, 2, 10.0).unwrap();
+    let (l2, _) = v.join_checkout_queue(12, 2, 10.0).unwrap();
+    // 4th and 5th shoppers queue behind lane 0 in FIFO order!
+    let (l3, _) = v.join_checkout_queue(13, 2, 10.0).unwrap();
+    let (l4, _) = v.join_checkout_queue(14, 2, 5.0).unwrap();
+    assert_eq!((l0, l1, l2, l3, l4), (0, 1, 2, 0, 1));
+    assert_eq!(v.slots[s0 as usize].occupant, 10);
+
+    // Enqueue a 6th shopper into lane 0 behind shopper 13, then simulate a rude queue cut!
+    let (l5, _) = v.join_checkout_queue(15, 2, 10.0).unwrap();
+    assert_eq!(l5, 2);
+    let (l6, _) = v.join_checkout_queue(16, 2, 10.0).unwrap();
+    assert_eq!(l6, 0);
+    let (victim, cut_ev) = v.cut_checkout_queue(0, 16).expect("shopper 16 cuts ahead of 13");
+    assert_eq!(victim, 13);
+    assert!(matches!(cut_ev, VenueEvent::QueueCut { victim_id: 13, offender_id: 16, .. }));
+
+    // Step venue with an actor right outside the entrance door -> sliding doors open & items scan!
+    let door_pt = [v.door_center[0], v.door_center[2]];
+    let mut events = Vec::new();
+    for _ in 0..180 {
+        v.step(0.1, &[door_pt], &mut events);
+    }
+    assert!(v.door_open > 0.95, "sliding doors must open on proximity: {}", v.door_open);
+    assert!(
+        events.iter().any(|e| matches!(e, VenueEvent::SlidingDoorOpened { .. })),
+        "sliding door open audio event expected"
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, VenueEvent::ItemScanned { shopper_id: 10, .. })),
+        "checkout scanner beep expected"
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, VenueEvent::ShopperCheckoutComplete { shopper_id: 10, .. })),
+        "first shopper must complete checkout"
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, VenueEvent::ShopperCheckoutComplete { shopper_id: 16, .. })),
+        "next shopper in FIFO queue must advance and complete checkout"
+    );
+}
+
+#[test]
+fn social_vision_hearing_friendly_chat_and_hostile_confrontation_with_bystander() {
+    // 1. Vision cone (110 deg, 15 m) & hearing radius (18 m) checks.
+    assert!(in_vision_cone([0.0, 0.0], 0.0, [0.0, 14.5]), "directly ahead within 15 m");
+    assert!(!in_vision_cone([0.0, 0.0], 0.0, [0.0, 16.0]), "beyond 15 m");
+    assert!(!in_vision_cone([0.0, 0.0], 0.0, [0.0, -5.0]), "behind observer");
+    assert!(in_vision_cone([0.0, 0.0], 0.0, [7.0, 7.0]), "45 deg off-axis inside 55 deg half-FOV");
+    assert!(!in_vision_cone([0.0, 0.0], 0.0, [10.0, 2.0]), "78 deg off-axis outside 55 deg half-FOV");
+    assert!(in_hearing_radius([0.0, 0.0], [17.5, 0.0], 1.0));
+    assert!(!in_hearing_radius([0.0, 0.0], [19.0, 0.0], 1.0));
+
+    // 2. Friendly pair -> Greeting -> F-formation ChatTalk / ChatListen + smile + look-at!
+    let mut eng = SocialEngine::new(42);
+    eng.graph.set_edge(
+        1,
+        2,
+        RelationshipEdge {
+            affinity: 0.85,
+            familiarity: 0.9,
+            kind: RelationKind::Friend,
+            grievance: 0.0,
+            last_interaction_s: f64::NEG_INFINITY,
+        },
+    );
+    let friendly_pers = Personality { sociability: 0.9, patience: 0.8, volatility: 0.1, punctuality: 0.5 };
+    let actors = [
+        SocialActorInput { citizen_id: 1, pos: [0.0, 0.0], y: 0.0, yaw: 0.0, busy_in_vehicle: false, personality: friendly_pers },
+        SocialActorInput { citizen_id: 2, pos: [0.0, 2.5], y: 0.0, yaw: std::f64::consts::PI, busy_in_vehicle: false, personality: friendly_pers },
+    ];
+    let mut saw_greet = false;
+    let mut saw_chat = false;
+    for step in 0..120 {
+        let dirs = eng.step(step as f64 * 0.1, 0.1, &actors, &[], None);
+        let d1 = dirs[&1];
+        let d2 = dirs[&2];
+        if d1.state == SocialState::Greeting || d2.state == SocialState::Greeting {
+            saw_greet = true;
+            assert!(d1.expression.smile > 0.5);
+            assert!(d1.look_at_weight > 0.8);
+        }
+        if matches!(d1.state, SocialState::ChatTalk | SocialState::ChatListen | SocialState::Laugh) {
+            saw_chat = true;
+            assert!(d1.hold_position && d2.hold_position, "friendly chat holds F-formation");
+        }
+    }
+    assert!(saw_greet && saw_chat, "friendly pair must greet and converse");
+
+    // 3. Hostile pair ("hate each other -> aware -> pissed off") + bystander reaction + angry aftermath!
+    let mut host = SocialEngine::new(99);
+    host.graph.set_edge(
+        10,
+        20,
+        RelationshipEdge {
+            affinity: -0.90,
+            familiarity: 0.85,
+            kind: RelationKind::Enemy,
+            grievance: 0.0,
+            last_interaction_s: f64::NEG_INFINITY,
+        },
+    );
+    let volatile_pers = Personality { sociability: 0.3, patience: 0.15, volatility: 0.92, punctuality: 0.5 };
+    let calm_pers = Personality { sociability: 0.5, patience: 0.7, volatility: 0.2, punctuality: 0.5 };
+    let trio = [
+        SocialActorInput { citizen_id: 10, pos: [0.0, 0.0], y: 0.0, yaw: 0.0, busy_in_vehicle: false, personality: volatile_pers },
+        SocialActorInput { citizen_id: 20, pos: [0.0, 3.0], y: 0.0, yaw: std::f64::consts::PI, busy_in_vehicle: false, personality: volatile_pers },
+        // Bystander 5 m away
+        SocialActorInput { citizen_id: 30, pos: [4.5, 1.5], y: 0.0, yaw: 0.0, busy_in_vehicle: false, personality: calm_pers },
+    ];
+
+    let mut saw_glare = false;
+    let mut saw_argue_turn_a = false;
+    let mut saw_argue_turn_b = false;
+    let mut saw_bystander = false;
+    let mut saw_storm_off = false;
+    for step in 0..320 {
+        let t = step as f64 * 0.1;
+        let dirs = host.step(t, 0.1, &trio, &[], None);
+        let d10 = dirs[&10];
+        let d20 = dirs[&20];
+        let d30 = dirs[&30];
+        if d10.state == SocialState::Glare {
+            saw_glare = true;
+            assert!(d10.expression.stare_lock, "instant glare locks gaze");
+            assert!(d10.emotion.anger >= 0.65, "instant anger spike on spotting enemy");
+            assert!(d10.expression.flush >= 0.45, "physiological anger flush");
+        }
+        if d10.state == SocialState::ArgueTalk && d20.state == SocialState::ArgueListen {
+            saw_argue_turn_a = true;
+            assert!(d10.audio_events & AUDIO_EVENT_ARGUE_SHOUT != 0);
+            assert!(d10.expression.speaking > 0.8 && d10.expression.anger > 0.85);
+        }
+        if d20.state == SocialState::ArgueTalk && d10.state == SocialState::ArgueListen {
+            saw_argue_turn_b = true;
+        }
+        if d30.state == SocialState::BystanderLook {
+            saw_bystander = true;
+            assert!(d30.look_at_weight > 0.35, "bystander turns head toward argument");
+            assert!(d30.avoidance_shift_m.abs() > 0.1, "bystander widens passing clearance");
+        }
+        if d10.state == SocialState::StormOff && d20.state == SocialState::StormOff {
+            saw_storm_off = true;
+            assert!(d10.emotion.anger > 0.60, "lingering anger after confrontation");
+            assert!(d10.speed_scale > 1.15, "storms off briskly");
+        }
+    }
+    assert!(saw_glare, "hostile rivals must glare upon visual awareness");
+    assert!(saw_argue_turn_a && saw_argue_turn_b, "heated confrontation must alternate speakers");
+    assert!(saw_bystander, "nearby bystander must notice and steer clear");
+    assert!(saw_storm_off, "rivals must storm off angrily afterward");
+
+    // 4. Dynamic grievance from queue cutting turns strangers hostile immediately.
+    host.trigger_grievance(100, 200, GrievanceKind::QueueCut);
+    let edge = host.graph.get(100, 200).expect("grievance edge created");
+    assert!(edge.effective_affinity() < -0.5, "queue cut creates strong hostility");
+    assert!(host.emotion(100).anger > 0.6, "victim becomes pissed off");
+}
+
+#[test]
+fn full_lifecycle_home_car_drive_park_supermarket_checkout_home_zero_red_entries() {
+    let (standards, timing) = load_timing();
+    let net = synthetic_city_network(timing);
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut stalls = StallRegistry::new(dims);
+    let added = stalls.synthesize_from_network(&net, &[]);
+    assert!(added >= 6, "expected synthesized curb stalls");
+
+    // Place a Home near (15, -5) and a walkable Supermarket near (130, 80) on the loop!
+    let home_pos = [15.0, -5.0];
+    let market_pos = [125.0, 85.0];
+    let places = Arc::new(PlaceIndex::from_places(vec![
+        Place {
+            id: 0,
+            building_id: "home-1".into(),
+            name: "Resident Home".into(),
+            kind: PlaceKind::Home,
+            door: DoorAnchor { pos: home_pos, normal: [0.0, 1.0] },
+            centroid: [15.0, -10.0],
+            residential_units: 1,
+            storeys: 2,
+            open_hours: [0.0, 24.0],
+        },
+        Place {
+            id: 1,
+            building_id: "test-market".into(),
+            name: "Test Walkable Supermarket".into(),
+            kind: PlaceKind::Supermarket,
+            door: DoorAnchor { pos: market_pos, normal: [0.0, -1.0] },
+            centroid: [125.0, 95.0],
+            residential_units: 0,
+            storeys: 1,
+            open_hours: [7.0, 22.0],
+        },
+    ]));
+
+    // Build a walkable supermarket venue right at `market_pos` (shifted Bay Market layout).
+    let mut market_layout = bay_market_layout(1.0, 0.0);
+    let shift_x = market_pos[0] - market_layout.entrance_outside[0];
+    let shift_z = market_pos[1] - market_layout.entrance_outside[2];
+    market_layout.building_id = "test-market".into();
+    for p in [&mut market_layout.entrance_outside, &mut market_layout.entrance_inside, &mut market_layout.door_center] {
+        p[0] += shift_x;
+        p[2] += shift_z;
+    }
+    for s in &mut market_layout.slots {
+        s.pos[0] += shift_x;
+        s.pos[2] += shift_z;
+    }
+    for n in &mut market_layout.nav_nodes {
+        n.pos[0] += shift_x;
+        n.pos[2] += shift_z;
+    }
+
+    let mut venues = VenueRegistry::new();
+    let vid = venues.register(market_layout);
+    venues.get_mut(vid).unwrap().assign_cashier(0, 999);
+
+    // Reserve resident's home curb stall near Home.
+    let home_stall = stalls.find_nearest_free(home_pos, 45.0, 4.6).expect("home curb stall");
+    let vehicle_id = RESIDENT_VEHICLE_ID_BASE + 1;
+    assert!(stalls.occupy(home_stall, 1, vehicle_id));
+    let st = stalls.get(home_stall).unwrap().clone();
+
+    let mut life = LifeSim::new(777, places, stalls, venues);
+    life.add_citizen(Citizen {
+        id: 1,
+        walker_id: RESIDENT_WALKER_ID_BASE + 1,
+        home_place: 0,
+        work_place: 0,
+        favorite_supermarket: 1,
+        favorite_cafe: 1,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: 0,
+        hero_candidate: true,
+        personality: Personality { sociability: 0.5, patience: 0.8, volatility: 0.2, punctuality: 0.9 },
+        cruise_speed: 1.45,
+        schedule: vec![
+            ScheduleBlock { start_hour: 0.0, place_id: 0, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false },
+            ScheduleBlock { start_hour: 10.0, place_id: 1, place_kind: PlaceKind::Supermarket, is_cashier_shift: false, is_dog_walk: false },
+        ],
+        active_block: 1,
+        owned_car: Some(OwnedVehicle {
+            vehicle_id,
+            kind: 0,
+            body_hint: VehicleBodyHint::Sedan,
+            len: 4.6,
+            wid: 1.9,
+            home_stall: Some(home_stall),
+            current_stall: Some(home_stall),
+            pos: st.pos,
+            heading: st.heading,
+            speed: 0.0,
+            travelled: 0.0,
+            lane: st.lane,
+            arc: st.lane_arc,
+            braking: false,
+            turn_side: 0,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: true,
+            stop_hold_s: 0.0,
+            stop_released: false,
+            horn_timer_s: 0.0,
+        }),
+        leg: CitizenLeg::InsidePortal {
+            place_id: 0,
+            place_kind: PlaceKind::Home,
+            macro_dest: None,
+            macro_progress: 0.0,
+        },
+        materialized: true,
+        pos: home_pos,
+        y: f64::NAN,
+        yaw: 0.0,
+        speed: 0.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+
+    assert!(life.dispatch_citizen_to(&net, 1, 1));
+
+    let fleet = Fleet::default();
+    let mut saw_unlock = false;
+    let mut saw_enter_door_open = false;
+    let mut saw_pull_out = false;
+    let mut saw_driving = false;
+    let mut saw_parking = false;
+    let mut saw_exit_door_open = false;
+    let mut saw_cart = false;
+    let mut saw_checkout_beep = false;
+    let mut saw_grocery_bag = false;
+    let mut saw_enter_building = false;
+    let mut saw_return_home = false;
+
+    // Step up to 360 seconds of simulated time at fixed 60 Hz steps (with focus tracking citizen 1!).
+    let mut buf = AgentBuffer::default();
+    for step in 0..(360 * 60) {
+        let time = step as f64 * FIXED_STEP_S;
+        let focus = life.citizens[0].pos;
+        life.step(&net, &fleet, focus, 10.5, time, FIXED_STEP_S, &[]);
+
+        buf.vehicles.clear();
+        buf.walkers.clear();
+        buf.npc_rich.clear();
+        buf.vehicle_rich.clear();
+        life.write_output(&mut buf, [0.0, 0.0]);
+
+        // Invariant: NEVER emit a standing walker AND a seated driver for the same citizen on the same frame!
+        if let Some(vr) = buf.vehicle_rich.first() {
+            let has_seated = vr.seated_driver_citizen_id == 1;
+            let has_standing = buf.walkers.iter().any(|w| w.id == RESIDENT_WALKER_ID_BASE + 1);
+            assert!(
+                !(has_seated && has_standing),
+                "duplicate twin bug on step {step}: both seated driver and standing walker emitted!"
+            );
+            if vr.lock_flash {
+                saw_unlock = true;
+            }
+            if vr.driver_door_open > 0.7 && matches!(life.citizens[0].leg, CitizenLeg::EnterCar { .. }) {
+                saw_enter_door_open = true;
+            }
+            if vr.driver_door_open > 0.7 && matches!(life.citizens[0].leg, CitizenLeg::ExitCar { .. }) {
+                saw_exit_door_open = true;
+            }
+        }
+        if matches!(life.citizens[0].leg, CitizenLeg::PullOutCar { .. }) {
+            saw_pull_out = true;
+        }
+        if matches!(life.citizens[0].leg, CitizenLeg::EnterBuilding { .. }) {
+            saw_enter_building = true;
+        }
+        if let Some(nr) = buf.npc_rich.first() {
+            if nr.car_access == CarAccessPhase::Driving {
+                saw_driving = true;
+            }
+            if nr.car_access == CarAccessPhase::ParkCar {
+                saw_parking = true;
+            }
+            if nr.held_prop == HeldPropKind::ShoppingCart {
+                saw_cart = true;
+            }
+            if nr.audio_events & AUDIO_EVENT_CHECKOUT_BEEP != 0 {
+                saw_checkout_beep = true;
+            }
+            if nr.held_prop == HeldPropKind::GroceryBag {
+                saw_grocery_bag = true;
+            }
+        }
+
+        if saw_grocery_bag {
+            if let CitizenLeg::InsidePortal { place_id: 0, .. } = life.citizens[0].leg {
+                saw_return_home = true;
+                break;
+            }
+        }
+    }
+
+    assert!(saw_unlock, "expected keyfob unlock flash");
+    assert!(saw_enter_door_open, "expected driver door opening on EnterCar");
+    assert!(saw_pull_out, "expected smooth PullOutCar from curb stall into lane");
+    assert!(saw_driving, "expected A* driving leg on network");
+    assert!(saw_parking, "expected smooth ParkCar into free stall");
+    assert!(saw_exit_door_open, "expected driver door opening on ExitCar");
+    assert!(saw_cart, "expected shopping cart inside walkable supermarket");
+    assert!(saw_checkout_beep, "expected checkout scanner beep");
+    assert!(saw_grocery_bag, "expected grocery bag after checkout");
+    assert!(saw_enter_building, "expected doorway pause EnterBuilding before entering Home");
+    assert!(saw_return_home, "expected citizen to complete full trip back Home");
+    assert_eq!(life.stats.red_entries, 0, "ZERO red-light entries allowed");
+    assert_eq!(life.stats.starts_outside_walk, 0, "ZERO crosswalk violations allowed");
+    assert_eq!(life.stats.teleports_detected, 0, "ZERO teleports during continuous follow");
+    assert!(life.stalls.has_no_overlaps(), "ZERO parking stall overlaps");
+}
+
+#[test]
+fn rain_deploys_umbrellas_and_switches_off_is_bit_identical_to_baseline() {
+    let paths = DataPaths::discover().unwrap();
+    let (net, _oracle) = eo_sim::window_network(&paths).unwrap();
+    let focus = Focus { x: 0.0, z: 0.0, yaw: 0.0 };
+
+    // 1. Default `medium` (all new switches OFF): life is None, side-channels empty, deterministic!
+    let cfg_off = RegionConfig::game_default(42);
+    assert!(!cfg_off.rich_life_enabled());
+    let mut r_a = Region::new(&net, 0, cfg_off, focus);
+    let mut r_b = Region::new(&net, 0, cfg_off, focus);
+    assert!(r_a.life.is_none());
+    for s in 1..=60 {
+        let t = s as f64 * FIXED_STEP_S;
+        r_a.step(&net, t, FIXED_STEP_S);
+        r_b.step(&net, t, FIXED_STEP_S);
+    }
+    assert!(r_a.life.is_none(), "life must stay None when switches are off");
+    assert!(r_a.out.npc_rich.is_empty(), "npc_rich must stay empty on medium default");
+    assert!(r_a.out.vehicle_rich.is_empty(), "vehicle_rich must stay empty on medium default");
+    assert_eq!(r_a.out.vehicles, r_b.out.vehicles, "vehicles bit-identical");
+    assert_eq!(r_a.out.walkers, r_b.out.walkers, "walkers bit-identical");
+
+    // 2. Real SF window_network lane A* route succeeds and is deterministic.
+    let mut drivable: Vec<u32> = net.alive_lanes().filter(|&l| net.lanes[l as usize].length > 15.0).collect();
+    drivable.sort_unstable();
+    let a_pt = net.lanes[drivable[0] as usize].pts[0];
+    let b_pt = net.lanes[drivable[drivable.len() / 2] as usize].pts[0];
+    let r1 = find_lane_route_between(&net, a_pt, b_pt, 25.0, 4.6, 1.9);
+    let r2 = find_lane_route_between(&net, a_pt, b_pt, 25.0, 4.6, 1.9);
+    assert_eq!(r1.as_ref().map(|r| &r.steps), r2.as_ref().map(|r| &r.steps));
+
+    // 3. Rain intensity > 0.15 with `--npc-social` equips umbrellas on outdoor walkers!
+    let mut cfg_rain = RegionConfig::game_default(42);
+    cfg_rain.npc_social = true;
+    cfg_rain.rain_intensity = 0.7;
+    cfg_rain.people = People::Pool(12);
+    let mut r_rain = Region::new(&net, 0, cfg_rain, focus);
+    let mut r_rain2 = Region::new(&net, 0, cfg_rain, focus);
+    for s in 1..=20 {
+        let t = s as f64 * FIXED_STEP_S;
+        r_rain.step(&net, t, FIXED_STEP_S);
+        r_rain2.step(&net, t, FIXED_STEP_S);
+    }
+    assert!(!r_rain.out.npc_rich.is_empty(), "rich side-channel populated when npc_social enabled");
+    assert!(
+        r_rain.out.npc_rich.iter().any(|n| n.held_prop == HeldPropKind::Umbrella && n.activity_hint == NpcActivityHint::UmbrellaWalk),
+        "rainy outdoor walkers must deploy umbrellas"
+    );
+    assert_eq!(
+        format!("{:?}", r_rain.out.npc_rich),
+        format!("{:?}", r_rain2.out.npc_rich),
+        "rich side-channel must be bit-for-bit deterministic (including NaN sentinels)"
+    );
+}
+
+#[test]
+fn real_sf_bay_market_neighborhood_residents_and_parking_invariants() {
+    let paths = DataPaths::discover().unwrap();
+    let places = Arc::new(PlaceIndex::load_from_paths(&paths).unwrap());
+    let bm_places = places.by_building(BAY_MARKET_BUILDING_ID);
+    assert!(!bm_places.is_empty(), "Bay Market building 79377222 must exist in SF PlaceIndex");
+    let bm_pos = places.get(bm_places[0]).unwrap().door.pos;
+
+    let src = eo_sim::native::load(&paths).unwrap();
+    let tiles = eo_sim::native::tiles_around(bm_pos[0], bm_pos[1], 450.0);
+    let mut net = Network::new(src.timing.clone());
+    net.add(src.build(&tiles));
+
+    let run_once = || {
+        let dims = ParkingDims::bundled().unwrap();
+        let mut stalls = StallRegistry::new(dims);
+        stalls.synthesize_from_network(&net, &[]);
+        let mut venues = VenueRegistry::new();
+        venues.register(bay_market_layout(eo_data::groundscale::scale(), 0.0));
+
+        let mut cfg = RegionConfig::game_default(12345);
+        cfg.hour = 16.99; // Crosses 17:00 supermarket/evening transition!
+        cfg.npc_routines = true;
+        cfg.npc_vehicles = true;
+        cfg.npc_social = true;
+        cfg.supermarket = true;
+
+        let mut region = Region::new(&net, 0, cfg, Focus { x: bm_pos[0], z: bm_pos[1], yaw: 0.0 });
+        region.enable_life(&net, Arc::clone(&places), stalls, venues, 24);
+        for s in 1..=240 {
+            region.step(&net, s as f64 * FIXED_STEP_S, FIXED_STEP_S);
+        }
+        region
+    };
+
+    let r1 = run_once();
+    let r2 = run_once();
+    let life = r1.life.as_ref().expect("life enabled");
+
+    assert_eq!(life.citizens.len(), 24);
+    assert!(life.stalls.len() > 20, "real SF streets around 2nd & Howard should have legal curb stalls");
+    assert!(life.stalls.has_no_overlaps(), "real SF parking stalls must have zero overlaps");
+    assert!(
+        r1.claimed_parking_stalls().is_some_and(|s| !s.is_empty()),
+        "resident cars must claim stalls so static parked cars skip them"
+    );
+    assert!(!r1.out.npc_rich.is_empty(), "rich NPC states emitted in real SF");
+    assert!(!r1.out.vehicle_rich.is_empty(), "rich vehicle states emitted in real SF");
+    assert_eq!(life.stats.red_entries, 0, "ZERO red-light entries in real SF");
+    assert_eq!(life.stats.starts_outside_walk, 0, "ZERO crosswalk violations in real SF");
+    assert_eq!(life.stats.teleports_detected, 0, "ZERO teleports in real SF");
+    assert_eq!(
+        format!("{:?}", r1.out.npc_rich),
+        format!("{:?}", r2.out.npc_rich),
+        "real SF life simulation must be deterministic"
+    );
+    assert_eq!(
+        format!("{:?}", r1.out.vehicle_rich),
+        format!("{:?}", r2.out.vehicle_rich),
+        "real SF vehicle rich state must be deterministic"
+    );
+}
+
+#[test]
+fn bay_market_slots_and_navmesh_clear_all_provenance_colliders() {
+    let paths = DataPaths::discover().unwrap();
+    let prov_path = paths.repo_root.join("public/assets/buildings/supermarket/bay-market.provenance.json");
+    if !prov_path.is_file() {
+        return;
+    }
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&prov_path).unwrap()).unwrap();
+    let boxes: Vec<([f64; 3], [f64; 3])> = raw["boxes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|b| {
+            let lo = b.get(0)?.as_array()?;
+            let hi = b.get(1)?.as_array()?;
+            let a = [lo[0].as_f64()?, lo[1].as_f64()?, lo[2].as_f64()?];
+            let c = [hi[0].as_f64()?, hi[1].as_f64()?, hi[2].as_f64()?];
+            // Skip floor slab (`y_max <= 0.05`).
+            (c[1] > 0.05).then_some((a, c))
+        })
+        .collect();
+    assert!(!boxes.is_empty(), "expected solid Bay Market fixture colliders");
+
+    // Inverse local transform of `bay_market_layout(1.0, 0.0)`:
+    // origin = r1 = (1840.7, -971.0), across = (r2 - r1)/24, back = (r0 - r1)/24.
+    let r0 = [1823.7_f64, -988.0];
+    let r1 = [1840.7_f64, -971.0];
+    let r2 = [1823.6_f64, -954.2];
+    let ax = (r2[0] - r1[0]) / 24.0;
+    let az = (r2[1] - r1[1]) / 24.0;
+    let bx = (r0[0] - r1[0]) / 24.0;
+    let bz = (r0[1] - r1[1]) / 24.0;
+    let det = ax * bz - az * bx;
+    let to_local = |w: [f64; 3]| -> [f64; 2] {
+        let dx = w[0] - r1[0];
+        let dz = w[2] - r1[1];
+        [(dx * bz - dz * bx) / det, (ax * dz - az * dx) / det]
+    };
+
+    let dist_pt_aabb = |p: [f64; 2], lo: [f64; 3], hi: [f64; 3]| -> f64 {
+        let dx = (lo[0] - p[0]).max(0.0).max(p[0] - hi[0]);
+        let dz = (lo[2] - p[1]).max(0.0).max(p[1] - hi[2]);
+        dx.hypot(dz)
+    };
+
+    let layout = bay_market_layout(1.0, 0.0);
+    let min_clearance = 0.30;
+
+    // 1. Every Smart-Object slot must clear every solid collider by >= 0.30 m.
+    for (si, slot) in layout.slots.iter().enumerate() {
+        let lp = to_local(slot.pos);
+        for (bi, &(lo, hi)) in boxes.iter().enumerate() {
+            let d = dist_pt_aabb(lp, lo, hi);
+            assert!(
+                d >= min_clearance,
+                "Bay Market slot #{si} ({:?}) at local ({:.2}, {:.2}) violates clearance to box #{bi} [{:.2}..{:.2}]x[{:.2}..{:.2}] (d={:.3} m < {min_clearance})",
+                slot.kind, lp[0], lp[1], lo[0], hi[0], lo[2], hi[2], d
+            );
+        }
+    }
+
+    // 2. Every navmesh node & edge sample must clear every solid collider by >= 0.30 m.
+    for (ni, node) in layout.nav_nodes.iter().enumerate() {
+        let lp = to_local(node.pos);
+        for (bi, &(lo, hi)) in boxes.iter().enumerate() {
+            let d = dist_pt_aabb(lp, lo, hi);
+            assert!(
+                d >= min_clearance,
+                "Bay Market nav node #{ni} at local ({:.2}, {:.2}) violates clearance to box #{bi} (d={:.3} m)",
+                lp[0], lp[1], d
+            );
+        }
+    }
+    for &(a, b) in &layout.nav_edges {
+        let pa = to_local(layout.nav_nodes[a].pos);
+        let pb = to_local(layout.nav_nodes[b].pos);
+        let len = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
+        let samples = (len / 0.15).ceil().max(2.0) as usize;
+        for k in 0..=samples {
+            let t = k as f64 / samples as f64;
+            let p = [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t];
+            for (bi, &(lo, hi)) in boxes.iter().enumerate() {
+                let d = dist_pt_aabb(p, lo, hi);
+                assert!(
+                    d >= min_clearance,
+                    "Bay Market nav edge {a}->{b} sample ({:.2}, {:.2}) clips box #{bi} [{:.2}..{:.2}]x[{:.2}..{:.2}] (d={:.3} m < {min_clearance})",
+                    p[0], p[1], lo[0], hi[0], lo[2], hi[2], d
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn short_connector_footway_crossing_never_panics_on_inverted_kerb_trim() {
+    let (_std, timing) = load_timing();
+    let mut net = Network::new(timing);
+    // Exact reproduction of real SF short connector footway where
+    // `ends[0].kerb_trim + ends[1].kerb_trim > length` (min = 5.715 > max = 0.6005915237286912).
+    let short_len = 5.715 + 0.6005915237286912;
+    let footways = vec![
+        FootwayBuild {
+            points: vec![[0.0, -5.0], [40.0, -5.0]],
+            highway: "secondary".into(),
+            segment: "s0".into(),
+            road_side: -1,
+            node_keys: Some(["n0".into(), "n1".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(1), Some(1)],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 2.0, crossing_arc: 4.0, no_crossing: false, zebra_only: false },
+                FootEndBuild { kerb_trim: 2.0, crossing_arc: 4.0, no_crossing: false, zebra_only: false },
+            ],
+            tile: None,
+        },
+        FootwayBuild {
+            points: vec![[0.0, 5.0], [short_len, 5.0]],
+            highway: "secondary".into(),
+            segment: "s0".into(),
+            road_side: 1,
+            node_keys: Some(["n0".into(), "n2".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(0), Some(2)],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 5.715, crossing_arc: 5.715, no_crossing: false, zebra_only: false },
+                FootEndBuild { kerb_trim: 5.715, crossing_arc: 5.715, no_crossing: false, zebra_only: false },
+            ],
+            tile: None,
+        },
+        FootwayBuild {
+            points: vec![[short_len, 12.0], [short_len + 0.05, 12.0]],
+            highway: "residential".into(),
+            segment: "s1".into(),
+            road_side: -1,
+            node_keys: Some(["n2".into(), "n3".into()]),
+            normal: [0.0, 1.0],
+            cross_index: [Some(1), None],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 5.715, crossing_arc: 5.715, no_crossing: false, zebra_only: false },
+                FootEndBuild { kerb_trim: 5.715, crossing_arc: 5.715, no_crossing: false, zebra_only: false },
+            ],
+            tile: None,
+        },
+    ];
+    let junctions = vec![JunctionInput {
+        signal_ids: vec!["sig-n0".into()],
+        centre: [0.0, 0.0],
+        phase_offset: 0.0,
+        orphan: false,
+        axes: vec![AxisInput {
+            bearing: 0.0,
+            members: vec![],
+        }],
+        crossing_m: vec![10.0],
+        tile: None,
+    }];
+    let foot_nodes = vec![
+        FootNodeBuild { key: "n0".into(), pos: [0.0, 0.0], signal: Some(0) },
+        FootNodeBuild { key: "n1".into(), pos: [40.0, 0.0], signal: None },
+        FootNodeBuild { key: "n2".into(), pos: [short_len, 0.0], signal: Some(0) },
+        FootNodeBuild { key: "n3".into(), pos: [short_len + 0.05, 12.0], signal: None },
+    ];
+    net.add(NetworkBuild {
+        lanes: vec![],
+        junctions,
+        footways,
+        foot_nodes,
+        contain_walk_corners: true,
+        ..Default::default()
+    });
+
+    // Crossing from normal footway onto short inverted-trim connector and back must never panic.
+    let route = find_footway_route(&net, 0, 20.0, 1, 3.0, DEFAULT_MAX_EXPANSIONS)
+        .expect("crossing route onto short connector must succeed");
+    assert!(route.steps.iter().any(|s| s.transition == FootTransition::Cross));
+    for step in &route.steps {
+        let fw = &net.footways[step.footway as usize];
+        assert!(step.enter_arc.is_finite() && step.enter_arc >= 0.0 && step.enter_arc <= fw.length);
+        assert!(step.exit_arc.is_finite() && step.exit_arc >= 0.0 && step.exit_arc <= fw.length);
+    }
+
+    let rev = find_footway_route(&net, 1, 3.0, 0, 20.0, DEFAULT_MAX_EXPANSIONS)
+        .expect("reverse crossing route from short connector must succeed");
+    for step in &rev.steps {
+        let fw = &net.footways[step.footway as usize];
+        assert!(step.enter_arc.is_finite() && step.enter_arc >= 0.0 && step.enter_arc <= fw.length);
+        assert!(step.exit_arc.is_finite() && step.exit_arc >= 0.0 && step.exit_arc <= fw.length);
+    }
+
+    // Crossing through onto an ultra-short 0.05 m connector must also stay finite and panic-free.
+    if let Some(deep) = find_footway_route(&net, 0, 20.0, 2, 0.02, DEFAULT_MAX_EXPANSIONS) {
+        for step in &deep.steps {
+            let fw = &net.footways[step.footway as usize];
+            assert!(step.enter_arc.is_finite() && step.enter_arc >= 0.0 && step.enter_arc <= fw.length);
+            assert!(step.exit_arc.is_finite() && step.exit_arc >= 0.0 && step.exit_arc <= fw.length);
+        }
+    }
+
+    // `nearest_footway` snapping onto the short connector must clamp cleanly to its midpoint.
+    let snapped = nearest_footway(&net, [3.0, 5.0], 10.0).expect("snap to short connector");
+    assert_eq!(snapped.footway, 1);
+    assert!(snapped.arc.is_finite() && (snapped.arc - 0.5 * short_len).abs() < 1e-6);
+
+    // Also sweep real SF downtown footways around Financial District / Market St where
+    // clipped short connectors occur and verify crossing routing never panics.
+    let paths = DataPaths::discover().unwrap();
+    let src = eo_sim::native::load(&paths).unwrap();
+    let tiles = eo_sim::native::tiles_around(1840.0, -971.0, 900.0);
+    let mut sf_net = Network::new(src.timing.clone());
+    sf_net.add(src.build(&tiles));
+    let mut checked_inverted = 0usize;
+    for (fid, fw) in sf_net.footways.iter().enumerate() {
+        if !fw.alive || fw.pts.len() < 2 {
+            continue;
+        }
+        if fw.ends[0].kerb_trim + fw.ends[1].kerb_trim > fw.length {
+            for &near in &fw.cross {
+                if near != eo_sim::network::NONE && sf_net.footways[near as usize].alive {
+                    let near_len = sf_net.footways[near as usize].length;
+                    let _ = find_footway_route(&sf_net, near, near_len * 0.5, fid as u32, fw.length * 0.5, 512);
+                    let _ = find_footway_route(&sf_net, fid as u32, fw.length * 0.5, near, near_len * 0.5, 512);
+                    checked_inverted += 1;
+                }
+            }
+            if checked_inverted >= 32 {
+                break;
+            }
+        }
+    }
+    // Even if this neighborhood happens to have 0 inverted connectors, synthetic case above ran;
+    // when real SF inverted connectors exist here, we exercised them directly without panic.
+    let _ = checked_inverted;
+}
+
+#[test]
+fn head_on_walking_sidesteps_without_overlapping() {
+    let (standards, timing) = load_timing();
+    let net = synthetic_city_network(timing);
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let stalls = StallRegistry::new(dims);
+    let venues = VenueRegistry::new();
+
+    let places = Arc::new(PlaceIndex::from_places(vec![
+        Place {
+            id: 0,
+            building_id: "west-door".into(),
+            name: "West".into(),
+            kind: PlaceKind::Home,
+            door: DoorAnchor { pos: [10.0, -5.0], normal: [0.0, 1.0] },
+            centroid: [10.0, -9.0],
+            residential_units: 1,
+            storeys: 2,
+            open_hours: [0.0, 24.0],
+        },
+        Place {
+            id: 1,
+            building_id: "east-door".into(),
+            name: "East".into(),
+            kind: PlaceKind::Cafe,
+            door: DoorAnchor { pos: [60.0, -5.0], normal: [0.0, 1.0] },
+            centroid: [60.0, -9.0],
+            residential_units: 0,
+            storeys: 1,
+            open_hours: [6.0, 22.0],
+        },
+    ]));
+
+    let mut life = LifeSim::new(55, places, stalls, venues);
+    life.enable_vehicles = false;
+    life.enable_social = false;
+
+    let mk_walker = |id: u32, start: [f64; 2], home: u32| Citizen {
+        id,
+        walker_id: RESIDENT_WALKER_ID_BASE + id,
+        home_place: home,
+        work_place: 1 - home,
+        favorite_supermarket: 1,
+        favorite_cafe: 1,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: true,
+        personality: Personality::for_citizen(id, 55),
+        cruise_speed: 1.4,
+        schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: home, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false }],
+        active_block: 0,
+        owned_car: None,
+        leg: CitizenLeg::InsidePortal { place_id: home, place_kind: PlaceKind::Home, macro_dest: None, macro_progress: 0.0 },
+        materialized: true,
+        pos: start,
+        y: f64::NAN,
+        yaw: 0.0,
+        speed: 0.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    };
+
+    life.add_citizen(mk_walker(1, [10.0, -5.0], 0));
+    life.add_citizen(mk_walker(2, [60.0, -5.0], 1));
+    assert!(life.dispatch_citizen_to(&net, 1, 1));
+    assert!(life.dispatch_citizen_to(&net, 2, 0));
+
+    let fleet = Fleet::default();
+    let mut min_dist = f64::INFINITY;
+    let mut passed_each_other = false;
+    for step in 0..(60 * 60) {
+        let t = step as f64 * FIXED_STEP_S;
+        life.step(&net, &fleet, [35.0, -5.0], 12.0, t, FIXED_STEP_S, &[]);
+        let a = life.citizens[0].pos;
+        let b = life.citizens[1].pos;
+        let d = (a[0] - b[0]).hypot(a[1] - b[1]);
+        min_dist = min_dist.min(d);
+        if a[0] > b[0] + 2.0 {
+            passed_each_other = true;
+        }
+    }
+
+    assert!(passed_each_other, "head-on walkers must cleanly pass each other");
+    assert!(
+        min_dist >= 0.50,
+        "head-on walkers must never overlap (min separation was {min_dist:.3} m < 0.50 m)"
+    );
+}
+
+#[test]
+fn resident_driver_brakes_for_crosswalk_pedestrian_and_player_vehicle() {
+    let (standards, timing) = load_timing();
+    let net = synthetic_city_network(timing);
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut stalls = StallRegistry::new(dims);
+    stalls.synthesize_from_network(&net, &[]);
+    let venues = VenueRegistry::new();
+
+    let places = Arc::new(PlaceIndex::from_places(vec![
+        Place {
+            id: 0,
+            building_id: "h0".into(),
+            name: "Home".into(),
+            kind: PlaceKind::Home,
+            door: DoorAnchor { pos: [10.0, -5.0], normal: [0.0, 1.0] },
+            centroid: [10.0, -9.0],
+            residential_units: 1,
+            storeys: 2,
+            open_hours: [0.0, 24.0],
+        },
+        Place {
+            id: 1,
+            building_id: "w0".into(),
+            name: "Work".into(),
+            kind: PlaceKind::Workplace,
+            door: DoorAnchor { pos: [145.0, -5.0], normal: [0.0, 1.0] },
+            centroid: [145.0, -9.0],
+            residential_units: 0,
+            storeys: 3,
+            open_hours: [8.0, 18.0],
+        },
+    ]));
+
+    let route = find_lane_route(&net, 0, 5.0, 1, 60.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS).unwrap();
+    let mut life = LifeSim::new(88, places, stalls, venues);
+    let (x0, z0, yaw0) = (5.0, 0.0, std::f64::consts::FRAC_PI_2);
+    life.add_citizen(Citizen {
+        id: 1,
+        walker_id: RESIDENT_WALKER_ID_BASE + 1,
+        home_place: 0,
+        work_place: 1,
+        favorite_supermarket: 1,
+        favorite_cafe: 1,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: true,
+        personality: Personality::for_citizen(1, 88),
+        cruise_speed: 1.4,
+        schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: 1, place_kind: PlaceKind::Workplace, is_cashier_shift: false, is_dog_walk: false }],
+        active_block: 0,
+        owned_car: Some(OwnedVehicle {
+            vehicle_id: RESIDENT_VEHICLE_ID_BASE + 1,
+            kind: 0,
+            body_hint: VehicleBodyHint::Sedan,
+            len: 4.6,
+            wid: 1.9,
+            home_stall: None,
+            current_stall: None,
+            pos: [x0, z0],
+            heading: yaw0,
+            speed: 8.0,
+            travelled: 0.0,
+            lane: 0,
+            arc: 5.0,
+            braking: false,
+            turn_side: 0,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: false,
+            stop_hold_s: 0.0,
+            stop_released: false,
+            horn_timer_s: 0.0,
+        }),
+        leg: CitizenLeg::Driving { dest_place: 1, dest_stall: None, route, step_idx: 0 },
+        materialized: true,
+        pos: [x0, z0],
+        y: f64::NAN,
+        yaw: yaw0,
+        speed: 8.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+
+    // Place a standing pedestrian directly in the driving lane at x=30, z=0!
+    let blocker = [PedObstacle { id: 9999, pos: [30.0, 0.0], vel: [0.0, 0.0], radius: 0.4, is_player: true }];
+    let fleet = Fleet::default();
+    for step in 0..(12 * 60) {
+        life.step_with_world(&net, &fleet, [30.0, 0.0], 10.0, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[], &blocker, None);
+    }
+    let car = life.citizens[0].owned_car.as_ref().unwrap();
+    assert!(car.speed < 0.1, "resident car must stop for pedestrian ahead (speed={:.2})", car.speed);
+    assert!(
+        car.pos[0] < 30.0 - 2.0,
+        "resident car must stop cleanly before hitting pedestrian (x={:.2} vs ped x=30.0)",
+        car.pos[0]
+    );
+}
+
+#[test]
+fn car_theft_and_carjacking_ejects_driver_alerts_witnesses_and_walks_home() {
+    let (standards, timing) = load_timing();
+    let net = synthetic_city_network(timing);
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut stalls = StallRegistry::new(dims);
+    stalls.synthesize_from_network(&net, &[]);
+    let venues = VenueRegistry::new();
+
+    let home_pos = [15.0, -5.0];
+    let places = Arc::new(PlaceIndex::from_places(vec![Place {
+        id: 0,
+        building_id: "h0".into(),
+        name: "Home".into(),
+        kind: PlaceKind::Home,
+        door: DoorAnchor { pos: home_pos, normal: [0.0, 1.0] },
+        centroid: [15.0, -10.0],
+        residential_units: 1,
+        storeys: 2,
+        open_hours: [0.0, 24.0],
+    }]));
+
+    let stall_id = stalls.find_nearest_free(home_pos, 40.0, 4.6).unwrap();
+    let vid1 = RESIDENT_VEHICLE_ID_BASE + 1;
+    let vid2 = RESIDENT_VEHICLE_ID_BASE + 2;
+    assert!(stalls.occupy(stall_id, 1, vid1));
+    let st = stalls.get(stall_id).unwrap().clone();
+    let route = find_lane_route(&net, 0, 10.0, 1, 50.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS).unwrap();
+
+    let mut life = LifeSim::new(321, places, stalls, venues);
+    // Citizen 1: standing next to their parked car.
+    life.add_citizen(Citizen {
+        id: 1,
+        walker_id: RESIDENT_WALKER_ID_BASE + 1,
+        home_place: 0,
+        work_place: 0,
+        favorite_supermarket: 0,
+        favorite_cafe: 0,
+        profile: CitizenProfile { wealth: WealthTier::Affluent, occupation: Occupation::Executive, ..Default::default() },
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: true,
+        personality: Personality { sociability: 0.4, patience: 0.2, volatility: 0.85, punctuality: 0.8 },
+        cruise_speed: 1.4,
+        schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: 0, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false }],
+        active_block: 0,
+        owned_car: Some(OwnedVehicle {
+            vehicle_id: vid1,
+            kind: 0,
+            body_hint: VehicleBodyHint::ExoticCoupe,
+            len: 4.6,
+            wid: 1.9,
+            home_stall: Some(stall_id),
+            current_stall: Some(stall_id),
+            pos: st.pos,
+            heading: st.heading,
+            speed: 0.0,
+            travelled: 0.0,
+            lane: st.lane,
+            arc: st.lane_arc,
+            braking: false,
+            turn_side: 0,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: true,
+            stop_hold_s: 0.0,
+            stop_released: false,
+            horn_timer_s: 0.0,
+        }),
+        leg: CitizenLeg::Walking {
+            goal: [40.0, -5.0],
+            purpose: eo_sim::life::WalkPurpose::Stroll,
+            route: None,
+            step_idx: 0,
+            footway: eo_sim::network::NONE,
+            arc: 0.0,
+            dir: 1,
+            kerb_wait: None,
+            crossing_leg: None,
+        },
+        materialized: true,
+        pos: [st.pos[0] + 3.0, st.pos[1] - 3.0],
+        y: f64::NAN,
+        yaw: 0.0,
+        speed: 0.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+    // Citizen 2: actively driving a car (carjack target).
+    life.add_citizen(Citizen {
+        id: 2,
+        walker_id: RESIDENT_WALKER_ID_BASE + 2,
+        home_place: 0,
+        work_place: 0,
+        favorite_supermarket: 0,
+        favorite_cafe: 0,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: true,
+        personality: Personality { sociability: 0.5, patience: 0.7, volatility: 0.15, punctuality: 0.7 },
+        cruise_speed: 1.4,
+        schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: 0, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false }],
+        active_block: 0,
+        owned_car: Some(OwnedVehicle {
+            vehicle_id: vid2,
+            kind: 0,
+            body_hint: VehicleBodyHint::Sedan,
+            len: 4.6,
+            wid: 1.9,
+            home_stall: None,
+            current_stall: None,
+            pos: [25.0, 0.0],
+            heading: std::f64::consts::FRAC_PI_2,
+            speed: 2.0,
+            travelled: 0.0,
+            lane: 0,
+            arc: 25.0,
+            braking: false,
+            turn_side: 0,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: false,
+            stop_hold_s: 0.0,
+            stop_released: false,
+            horn_timer_s: 0.0,
+        }),
+        leg: CitizenLeg::Driving { dest_place: 0, dest_stall: None, route, step_idx: 0 },
+        materialized: true,
+        pos: [25.0, 0.0],
+        y: f64::NAN,
+        yaw: std::f64::consts::FRAC_PI_2,
+        speed: 2.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+    // Citizen 3: nearby witness on sidewalk.
+    life.add_citizen(Citizen {
+        id: 3,
+        walker_id: RESIDENT_WALKER_ID_BASE + 3,
+        home_place: 0,
+        work_place: 0,
+        favorite_supermarket: 0,
+        favorite_cafe: 0,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: false,
+        personality: Personality::for_citizen(3, 321),
+        cruise_speed: 1.3,
+        schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: 0, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false }],
+        active_block: 0,
+        owned_car: None,
+        leg: CitizenLeg::Walking {
+            goal: [35.0, -5.0],
+            purpose: eo_sim::life::WalkPurpose::Stroll,
+            route: None,
+            step_idx: 0,
+            footway: eo_sim::network::NONE,
+            arc: 0.0,
+            dir: 1,
+            kerb_wait: None,
+            crossing_leg: None,
+        },
+        materialized: true,
+        pos: [st.pos[0] + 6.0, st.pos[1] - 4.0],
+        y: f64::NAN,
+        yaw: 0.0,
+        speed: 0.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+
+    // 1. Steal parked car vid1!
+    let out1 = life.steal_vehicle(vid1, [st.pos[0], 0.0, st.pos[1]], 1.0).expect("steal parked car");
+    assert!(!out1.was_occupied);
+    assert!(out1.owner_confronts, "volatile nearby owner should confront thief");
+    assert!(out1.witnesses_alerted >= 1, "nearby witness must be alerted");
+    assert!(life.citizens[0].owned_car.is_none(), "stolen car stripped from owner");
+    assert!(!life.stalls.claimed_stall_ids().contains(&stall_id), "stall freed after theft");
+    assert!(matches!(life.citizens[0].leg, CitizenLeg::ReactingToCrime { confront: true, .. }));
+
+    // 2. Carjack driving car vid2!
+    let out2 = life.steal_vehicle(vid2, [25.0, 0.0, 0.0], 2.0).expect("carjack occupied car");
+    assert!(out2.was_occupied);
+    assert!(!out2.owner_confronts, "calm carjacked driver panics & flees");
+    assert!(life.citizens[1].owned_car.is_none());
+    assert!(matches!(life.citizens[1].leg, CitizenLeg::ReactingToCrime { confront: false, .. }));
+    assert_eq!(life.stats.cars_stolen, 2);
+
+    // 3. Step forward -> stranded owners finish reacting and walk back Home!
+    let fleet = Fleet::default();
+    for step in 0..(45 * 60) {
+        life.step(&net, &fleet, [20.0, 0.0], 12.0, 2.0 + step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[]);
+    }
+    assert!(
+        matches!(life.citizens[0].leg, CitizenLeg::Walking { .. } | CitizenLeg::EnterBuilding { .. } | CitizenLeg::InsidePortal { place_id: 0, .. }),
+        "stranded owner 1 should walk home after crime reaction, got {:?}",
+        life.citizens[0].leg
+    );
+
+    // 4. Player bump triggers anger reaction!
+    life.bump_walker(RESIDENT_WALKER_ID_BASE + 3, [20.0, 0.0, -5.0], 3.8, 50.0);
+    assert_eq!(life.stats.player_bumps, 1);
+    assert!(life.social.emotion(3).anger >= 0.4, "bumped NPC must get annoyed/angry");
+}
+
+#[test]
+fn deep_citizen_profiles_wealth_schools_kids_and_companion_dogs() {
+    let paths = DataPaths::discover().unwrap();
+    let places = Arc::new(PlaceIndex::load_from_paths(&paths).unwrap());
+    let bm_pos = places.get(places.by_building(BAY_MARKET_BUILDING_ID)[0]).unwrap().door.pos;
+
+    let src = eo_sim::native::load(&paths).unwrap();
+    let tiles = eo_sim::native::tiles_around(bm_pos[0], bm_pos[1], 450.0);
+    let mut net = Network::new(src.timing.clone());
+    net.add(src.build(&tiles));
+
+    let dims = ParkingDims::bundled().unwrap();
+    let mut stalls = StallRegistry::new(dims);
+    stalls.synthesize_from_network(&net, &[]);
+    let mut venues = VenueRegistry::new();
+    venues.register(bay_market_layout(eo_data::groundscale::scale(), 0.0));
+
+    let mut life = LifeSim::new(4242, places, stalls, venues);
+    life.populate_near(&net, bm_pos, 420.0, 60, 8.5);
+
+    assert_eq!(life.citizens.len(), 60);
+    let has_affluent = life.citizens.iter().any(|c| c.profile.wealth == WealthTier::Affluent);
+    let has_middle = life.citizens.iter().any(|c| c.profile.wealth == WealthTier::MiddleClass);
+    let has_working = life.citizens.iter().any(|c| c.profile.wealth == WealthTier::WorkingClass);
+    let has_student_budget = life.citizens.iter().any(|c| c.profile.wealth == WealthTier::StudentBudget);
+    assert!(has_affluent && has_middle && has_working && has_student_budget, "all 4 wealth tiers should populate");
+
+    let has_child = life.citizens.iter().any(|c| c.profile.age_group == AgeGroup::Child);
+    assert!(has_child, "households with children should populate");
+
+    let has_school_sched = life.citizens.iter().any(|c| {
+        c.profile.occupation == Occupation::Student
+            && c.schedule.iter().any(|b| b.place_kind == PlaceKind::School)
+    });
+    assert!(has_school_sched, "students must have PlaceKind::School blocks in their schedule");
+
+    let distinct_bodies: std::collections::HashSet<VehicleBodyHint> = life
+        .citizens
+        .iter()
+        .filter_map(|c| c.owned_car.as_ref().map(|v| v.body_hint))
+        .collect();
+    assert!(distinct_bodies.len() >= 4, "wealth/family/job profiles should drive >= 4 car body classes, got {distinct_bodies:?}");
+
+    // Activate a dog owner + child walking outdoors and verify write_output emits Child + CompanionDog rich states!
+    if let Some(dog_owner) = life.citizens.iter_mut().find(|c| c.dog.is_some()) {
+        dog_owner.materialized = true;
+        dog_owner.leg = CitizenLeg::Walking {
+            goal: [dog_owner.pos[0] + 25.0, dog_owner.pos[1]],
+            purpose: eo_sim::life::WalkPurpose::Stroll,
+            route: None,
+            step_idx: 0,
+            footway: eo_sim::network::NONE,
+            arc: 0.0,
+            dir: 1,
+            kerb_wait: None,
+            crossing_leg: None,
+        };
+        if let Some(d) = &mut dog_owner.dog {
+            d.active = true;
+            assert!(d.walker_id >= RESIDENT_DOG_ID_BASE);
+        }
+    }
+    if let Some(kid) = life.citizens.iter_mut().find(|c| c.profile.age_group == AgeGroup::Child) {
+        kid.materialized = true;
+        kid.leg = CitizenLeg::Walking {
+            goal: [kid.pos[0] + 20.0, kid.pos[1]],
+            purpose: eo_sim::life::WalkPurpose::Stroll,
+            route: None,
+            step_idx: 0,
+            footway: eo_sim::network::NONE,
+            arc: 0.0,
+            dir: 1,
+            kerb_wait: None,
+            crossing_leg: None,
+        };
+    }
+
+    let fleet = Fleet::default();
+    for s in 0..30 {
+        life.step(&net, &fleet, bm_pos, 8.5, s as f64 * FIXED_STEP_S, FIXED_STEP_S, &[]);
+    }
+    let mut out = AgentBuffer::default();
+    life.write_output(&mut out, [0.0, 0.0]);
+    assert!(
+        out.npc_rich.iter().any(|n| n.body_kind == NpcBodyKind::CompanionDog && n.activity_hint == NpcActivityHint::WalkDog),
+        "active companion dog must emit NpcBodyKind::CompanionDog"
+    );
+    assert!(
+        out.npc_rich.iter().any(|n| n.body_kind == NpcBodyKind::Child),
+        "walking child citizen must emit NpcBodyKind::Child"
+    );
+    let _ = CompanionDog { walker_id: 0, pos: [0.0, 0.0], yaw: 0.0, speed: 0.0, gait: 0.0, active: false };
+}

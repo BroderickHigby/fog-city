@@ -118,6 +118,21 @@ pub fn right_hand(lib: &Library, a: &GpuAgent) -> Option<(Vec3, Vec3, Vec3, Vec3
     Some((w, f, n, f.cross(n)))
 }
 
+/// (`--npc-life`) The left hand's frame this frame, mirrored from `right_hand`:
+/// the wrist, the fingers' direction, the palm normal and the lateral axis
+/// (pinky to index), for a prop held in the left hand.
+pub fn left_hand(lib: &Library, a: &GpuAgent) -> Option<(Vec3, Vec3, Vec3, Vec3)> {
+    let side = Side::Left;
+    let w = joint_at(lib, a, side.j("Hand"))?;
+    let f = (joint_at(lib, a, side.j("Finger2"))? - w).normalize_or_zero();
+    let l = (joint_at(lib, a, side.j("Finger1"))? - joint_at(lib, a, side.j("Finger4"))?).normalize_or_zero();
+    let n = (-l.cross(f)).normalize_or_zero();
+    if f == Vec3::ZERO || n == Vec3::ZERO {
+        return None;
+    }
+    Some((w, f, n, (-f.cross(n)).normalize_or(l)))
+}
+
 /// A 6.1-inch handset: 146.7 x 71.5 x 7.8 mm (a common published handset
 /// size), in its own frame (x across, y along, z out of the screen).
 pub const PHONE_M: [f32; 3] = [0.0715, 0.1467, 0.0078];

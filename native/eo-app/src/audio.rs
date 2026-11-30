@@ -11,6 +11,12 @@
 //! commands to the mixer's thread. The surface under the player's feet is
 //! looked up on a worker thread (`eo-audio-surface`).
 //!
+//! (`--audio-cues`, off by default) the director also plays the world's cues
+//! (eo-audio `cues`, from the clips `synth` makes): the `AUDIO_EVENT_*` flags of
+//! the simulation's resident NPCs and their cars (`--npc-life`), once per step,
+//! and the walkable market's sliding doors and room tone (`--supermarket`).
+//! Without the switch no clip is made, no cue is read and the mix is as before.
+//!
 //!   eo-app --audio-render walk|drive|rain|all [--out DIR] [--seconds 30]
 //!
 //! renders 30 s mixes through the same mixer offline from scripted runs (no
@@ -346,13 +352,94 @@ pub struct AudioRuntime {
     /// The same, on-CPU only (the thread's cycles: a preemption is not the audio's cost).
     pub cpu_ms: Vec<f64>,
     pub commands: Vec<f64>,
+    /// (`--audio-cues`) what feeds the director's world cues; None without it.
+    cues: Option<CueFeed>,
+}
+
+/// (`--audio-cues`) The source id of the market's sliding doors (a cue's cooldown is per source).
+const MARKET_DOORS: u32 = 0x7937_7222;
+
+/// (`--audio-cues`) The simulation's and the market's cues, to the director.
+struct CueFeed {
+    /// The simulation step last read: each step's flags go to the director once.
+    last_step: u64,
+    /// (`--supermarket`) the walkable market and its extent in its own metres (width, depth, storey).
+    market: Option<(Arc<crate::supermarket::Supermarket>, [f64; 3])>,
+    /// Walkers on the market's floor at the last step read.
+    shoppers: u32,
+}
+
+impl CueFeed {
+    fn new(market: Option<Arc<crate::supermarket::Supermarket>>) -> CueFeed {
+        let market = market.map(|sm| {
+            let l = &sm.layout;
+            let (w, d) = l.footprint_xz.iter().fold((0.0f64, 0.0f64), |(w, d), p| {
+                let q = l.world_to_local(glam::DVec3::new(p[0], l.floor_y, p[1]));
+                (w.max(q.x), d.max(q.z))
+            });
+            let h = l.ceiling_y - l.floor_y;
+            (sm, [w, d, h])
+        });
+        CueFeed { last_step: u64::MAX, market, shoppers: 0 }
+    }
+
+    /// A new simulation step's cues to `cues` (none for a step already read).
+    fn step(&mut self, fr: &eo_sim::world::Frame, elevation: &eo_data::ElevationGrid, cues: &mut eo_audio::cues::WorldCues) {
+        if fr.steps == self.last_step {
+            return;
+        }
+        self.last_step = fr.steps;
+        sim_cues(&fr.regions, elevation, |source, flags, pos, vel, intensity| cues.push_flags(source, flags, pos, vel, intensity));
+        if let Some((sm, _)) = &self.market {
+            let floor = sm.layout.floor_y + 0.2;
+            self.shoppers = fr.regions.iter().map(|b| b.walkers.iter().filter(|w| sm.contains_feet(glam::DVec3::new(b.origin[0] + w.pos[0] as f64, floor, b.origin[1] + w.pos[2] as f64))).count() as u32).sum();
+        }
+    }
+
+    /// The market's room tone for a listener at `eye`: full inside its walls, fading
+    /// out over 1.5 m inside to 2 m outside them (2.5 m out of the doorway).
+    fn market_at(&self, eye: [f32; 3]) -> Option<eo_audio::cues::Market> {
+        let (sm, [w, d, h]) = self.market.as_ref()?;
+        let p = sm.layout.world_to_local(glam::DVec3::new(eye[0] as f64, eye[1] as f64, eye[2] as f64));
+        let s = |a: f32, b: f32, x: f64| smooth(a, b, x as f32);
+        let inside = s(-2.0, 1.5, p.x) * s(-2.0, 1.5, w - p.x) * s(-2.5, 1.5, p.z) * s(-2.0, 1.5, d - p.z) * s(-1.0, 0.5, p.y) * s(-1.0, 0.5, h - p.y);
+        Some(eo_audio::cues::Market { active: inside > 0.01, centre: sm.interior_camera_position().as_vec3().to_array(), inside, shoppers: self.shoppers })
+    }
+}
+
+/// (`--audio-cues`) Each resident's and resident car's `AUDIO_EVENT_*` flags in one
+/// step's records, with where they sound: a resident at its mouth (1.5 m over its
+/// floor inside, else over the ground), one seated in its car at the car, a car
+/// 0.9 m over the ground. A voice's intensity is its anger or arousal (0.45 at
+/// least). The ambient crowd and traffic carry none: eo-sim's rich states are
+/// empty without `--npc-life`.
+pub fn sim_cues(regions: &[eo_sim::output::AgentBuffer], elevation: &eo_data::ElevationGrid, mut push: impl FnMut(u32, u32, [f32; 3], [f32; 3], f32)) {
+    use eo_sim::output::ID_NONE;
+    for b in regions {
+        for r in b.npc_rich.iter().filter(|r| r.audio_events != 0) {
+            let walker = (r.walker_id != ID_NONE).then(|| b.walkers.iter().find(|w| w.id == r.walker_id)).flatten();
+            let Some(a) = walker.or_else(|| (r.vehicle_id != ID_NONE).then(|| b.vehicles.iter().find(|v| v.id == r.vehicle_id)).flatten()) else {
+                continue;
+            };
+            let (x, z) = (b.origin[0] + a.pos[0] as f64, b.origin[1] + a.pos[2] as f64);
+            let floor = if r.interior_y.is_finite() { r.interior_y as f64 } else { elevation.ground(x, z) };
+            let source = if r.citizen_id != ID_NONE { r.citizen_id } else { r.walker_id };
+            push(source, r.audio_events, [x as f32, (floor + 1.5) as f32, z as f32], [0.0; 3], r.anger.max(r.arousal).clamp(0.45, 1.0));
+        }
+        for vr in b.vehicle_rich.iter().filter(|v| v.audio_events != 0) {
+            let Some(v) = b.vehicles.iter().find(|v| v.id == vr.vehicle_id) else { continue };
+            let (x, z) = (b.origin[0] + v.pos[0] as f64, b.origin[1] + v.pos[2] as f64);
+            let (sn, cs) = v.heading.sin_cos();
+            push(vr.vehicle_id | 0x8000_0000, vr.audio_events, [x as f32, (elevation.ground(x, z) + 0.9) as f32, z as f32], [sn * v.speed, 0.0, cs * v.speed], 0.8);
+        }
+    }
 }
 
 impl AudioRuntime {
     /// `default`: `Output::Device` for the windowed game, `Output::Null` for benches
     /// (`--no-audio` and `--audio-null` on the command line override it; a bench is
-    /// never given the device).
-    pub fn start(world: &World, default: Output) -> AudioRuntime {
+    /// never given the device). `audio_cues`: `--audio-cues`.
+    pub fn start(world: &World, default: Output, audio_cues: bool) -> AudioRuntime {
         let output = Output::from_args(default);
         // The audio's worker threads lower themselves as the streaming workers do (the device callback is left alone).
         let _ = eo_audio::WORKER_STARTED.set(eo_render::hitch::worker_started);
@@ -363,7 +450,7 @@ impl AudioRuntime {
         if let (true, Some(r)) = (output != Output::Off, &root) {
             eprintln!("audio: sound bank from {}", r.display());
         }
-        let engine = Engine::start(output, root);
+        let engine = Engine::start_with(output, root, audio_cues); // (`--audio-cues`) the procedural cues' clips
         let (tx, rx) = std::sync::mpsc::channel();
         if output != Output::Off {
             let (city, paths) = (world.city.clone(), world.paths.clone());
@@ -379,9 +466,16 @@ impl AudioRuntime {
         let probe = (output != Output::Off).then(|| spawn_probe(world.street.as_ref().map(|s| s.world.clone()), world.paths.clone()));
         let settings = eo_ui::settings::default_path().map(|p| eo_ui::settings::Settings::load(&p)).unwrap_or_default();
         eprintln!("audio: output {}", output.name());
+        let mut director = Director::new(0x5eed_a0d1);
+        // (`--audio-cues`) the world's cues; none without the switch (or with no output).
+        let cues = (audio_cues && output != Output::Off).then(|| {
+            director.enable_cues();
+            eprintln!("audio: procedural cues on (--audio-cues)");
+            CueFeed::new(world.supermarket.clone())
+        });
         AudioRuntime {
             engine,
-            director: Director::new(0x5eed_a0d1),
+            director,
             place: None,
             place_rx: Some(rx),
             probe,
@@ -391,6 +485,14 @@ impl AudioRuntime {
             cost_ms: vec![],
             cpu_ms: vec![],
             commands: vec![],
+            cues,
+        }
+    }
+
+    /// (`--audio-cues`) The market's sliding doors began to move (play.rs); nothing without the cues.
+    pub fn market_doors(&mut self, at: glam::DVec3) {
+        if let Some(c) = self.director.cues.as_deref_mut() {
+            c.push(eo_audio::cues::Cue { source: MARKET_DOORS, kind: eo_audio::cues::CueKind::SlidingDoor, pos: at.as_vec3().to_array(), vel: [0.0; 3], intensity: 0.75 });
         }
     }
 
@@ -417,6 +519,9 @@ impl AudioRuntime {
             Some(a) => match a.sim.as_mut() {
                 Some(sim) => {
                     let fr = sim.latest();
+                    if let (Some(feed), Some(c)) = (&mut self.cues, self.director.cues.as_deref_mut()) {
+                        feed.step(fr, f.elevation, c); // (`--audio-cues`)
+                    }
                     cars_near(fr.regions.iter(), f.eye, f.elevation, &mut self.cars)
                 }
                 None => {
@@ -429,6 +534,11 @@ impl AudioRuntime {
                 0.0
             }
         };
+        if let (Some(feed), Some(c)) = (&self.cues, self.director.cues.as_deref_mut()) {
+            if let Some(m) = feed.market_at(f.eye) {
+                c.set_market(m); // (`--audio-cues`, `--supermarket`) the market's room tone
+            }
+        }
         let surface = match (&mut self.probe, f.player) {
             (Some(p), Some((pl, _))) => {
                 while let Ok(s) = p.rx.try_recv() {
@@ -519,6 +629,10 @@ impl AudioRuntime {
             b.map(|b| b.load_ms).unwrap_or(0.0),
             b.map(|b| b.errors.len()).unwrap_or(0),
         );
+        if let Some(c) = self.director.cues.as_deref() {
+            let s = c.stats;
+            println!("audio cues (--audio-cues): {} voices, {} car fobs and doors, {} market cues played; {} out of reach, {} waiting out a cooldown", s.voices, s.cars, s.market, s.out_of_reach, s.cooled);
+        }
     }
 }
 
@@ -540,6 +654,92 @@ mod timing_tests {
     fn optional_cpu_counter_keeps_missing_readings_out_of_percentiles() {
         assert_eq!(on_cpu_summary([f64::NAN; 2].into_iter()), "unavailable");
         assert_eq!(on_cpu_summary([0.0, f64::NAN, 0.5, 1.0].into_iter()), "0.5000 / 1.0000 / 1.0000 ms");
+    }
+}
+
+#[cfg(test)]
+mod cue_tests {
+    use super::sim_cues;
+    use eo_audio::cues::flag;
+    use eo_sim::output::*;
+
+    /// eo-audio mirrors eo-sim's flags bit for bit (it does not depend on eo-sim).
+    #[test]
+    fn the_cue_flags_are_eo_sims() {
+        assert_eq!(
+            [flag::GREET, flag::CHAT_MURMUR, flag::LAUGH, flag::SCOFF, flag::ARGUE_SHOUT, flag::CAR_LOCK_CHIRP, flag::CAR_DOOR_OPEN, flag::CAR_DOOR_CLOSE, flag::CHECKOUT_BEEP, flag::CART_ROLL, flag::SLIDING_DOOR, flag::HORN_ANGRY],
+            [AUDIO_EVENT_GREET, AUDIO_EVENT_CHAT_MURMUR, AUDIO_EVENT_LAUGH, AUDIO_EVENT_SCOFF, AUDIO_EVENT_ARGUE_SHOUT, AUDIO_EVENT_CAR_LOCK_CHIRP, AUDIO_EVENT_CAR_DOOR_OPEN, AUDIO_EVENT_CAR_DOOR_CLOSE, AUDIO_EVENT_CHECKOUT_BEEP, AUDIO_EVENT_CART_ROLL, AUDIO_EVENT_SLIDING_DOOR, AUDIO_EVENT_HORN_ANGRY]
+        );
+    }
+
+    /// The region `--audio-render` builds (main's traffic and crowd round Market Street at
+    /// noon), with or without `--npc-life`'s social layer, run 600 steps (10 s) to settle,
+    /// then 1,200 (20 s) read as the game reads them: each step's cues (`sim_cues`) to a
+    /// director with the cues on (offline mixer, the procedural bank, a listener at head
+    /// height among the walkers), one frame a step. Returns the flags read, the cues played
+    /// and the most walkers and cars seen.
+    fn twenty_seconds(npc_social: bool) -> (usize, eo_audio::cues::CueStats, usize, usize) {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let elevation = eo_data::ElevationGrid::load(&paths).unwrap();
+        let source = eo_sim::native::load(&paths).unwrap();
+        let focus = [2577.0, -2139.0];
+        let mut net = eo_sim::Network::new(source.timing.clone());
+        net.add(source.build(&eo_sim::native::tiles_around(focus[0], focus[1], crate::agents::SIM_RADIUS_M)));
+        let mut w = eo_sim::World::new(net);
+        let mut cfg = eo_sim::region::RegionConfig::game_default(crate::agents::SEED_INT);
+        cfg.hour = 12.0;
+        cfg.npc_social = npc_social;
+        w.regions.push(eo_sim::region::Region::new(&w.net, 0, cfg, eo_sim::region::Focus { x: focus[0], z: focus[1], yaw: 0.0 }));
+        for _ in 0..600 {
+            w.step();
+        }
+        let mut bank = eo_audio::Bank::empty();
+        bank.attach_procedural_cues();
+        let (mut engine, mut offline) = eo_audio::Engine::offline(std::sync::Arc::new(bank), eo_audio::NULL_RATE);
+        let mut director = eo_audio::city::Director::new(1);
+        director.enable_cues();
+        // the listener among the walkers (their middle, at head height).
+        let r = &w.regions[0].out;
+        let n = r.walkers.len().max(1) as f64;
+        let (x, z) = r.walkers.iter().fold((0.0, 0.0), |(x, z), a| (x + (r.origin[0] + a.pos[0] as f64) / n, z + (r.origin[1] + a.pos[2] as f64) / n));
+        let listener = eo_audio::Listener { pos: [x as f32, elevation.ground(x, z) as f32 + 1.6, z as f32], forward: [0.0, 0.0, 1.0], up: [0.0, 1.0, 0.0], vel: [0.0; 3] };
+        let (mut flags_read, mut walkers, mut cars, mut pcm) = (0, 0, 0, vec![]);
+        for _ in 0..1200 {
+            w.step();
+            let regions: Vec<AgentBuffer> = w.regions.iter().map(|r| r.out.clone()).collect();
+            walkers = walkers.max(regions.iter().map(|b| b.walkers.len()).sum());
+            cars = cars.max(regions.iter().map(|b| b.vehicles.len()).sum());
+            let cues = director.cues.as_deref_mut().unwrap();
+            sim_cues(&regions, &elevation, |source, flags, pos, vel, intensity| {
+                assert!(flags != 0 && pos.iter().all(|v| v.is_finite()) && (0.45..=1.0).contains(&intensity));
+                flags_read += 1;
+                cues.push_flags(source, flags, pos, vel, intensity);
+            });
+            let input = eo_audio::city::CityInput { dt: 1.0 / 60.0, listener, player: eo_audio::city::PlayerAudio::None, cars: &[], walkers_near: 0.0, weather: Default::default(), hour: 12.0, place: Default::default(), ui: 0, menu: eo_audio::city::Menu::None, volume: 1.0 };
+            director.frame(&mut engine, &input);
+            pcm.clear();
+            offline.render(&mut pcm, (eo_audio::NULL_RATE / 60) as usize);
+            assert!(pcm.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        }
+        (flags_read, director.cues.as_ref().unwrap().stats, walkers, cars)
+    }
+
+    /// (`--audio-cues` without `--npc-life`) main's own crowd and traffic send no cue.
+    #[test]
+    fn mains_crowd_and_traffic_send_no_cue() {
+        let (flags, played, walkers, cars) = twenty_seconds(false);
+        assert!(walkers > 0 && cars > 0, "{walkers} walkers, {cars} cars");
+        assert_eq!((flags, played.voices + played.cars + played.market), (0, 0));
+    }
+
+    /// With `--npc-life`'s social layer the same crowd's greetings and chats are cues,
+    /// each source's repeats held to one per cooldown.
+    #[test]
+    fn npc_lifes_encounters_send_cues() {
+        let (flags, played, walkers, _) = twenty_seconds(true);
+        eprintln!("with the social layer, 20 s round {walkers} walkers: {flags} flagged records, {played:?}");
+        assert!(flags > 0 && played.voices > 0);
+        assert!(played.voices < flags as u32 / 4, "the cooldowns hold a talker's every-step flag to one voice per clip");
     }
 }
 

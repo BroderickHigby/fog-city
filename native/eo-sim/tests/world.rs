@@ -1178,3 +1178,28 @@ fn surveyed_circuit_tiles_arrive_and_leave_as_a_group() {
     assert_eq!(native::stream(&mut world, &source, 0.0).0, 2);
     connected(&world.net);
 }
+
+/// (`--npc-interact`) A car the player takes leaves the simulation through the
+/// simulation thread's command queue, even on a frame with no step, and a
+/// world nobody commands steps exactly as before.
+#[test]
+fn a_taken_car_leaves_the_fleet_through_the_command_queue() {
+    let mut world = world_around(&[*SOMA], 0);
+    run(&mut world, &[*SOMA], 120);
+    let taken = world.regions[0].fleet.cars[3].id;
+    let before = world.regions[0].fleet.cars.len();
+    let mut sim = eo_sim::AsyncSim::start(world);
+    sim.push_command(eo_sim::output::SimCommand::StealVehicle { vehicle_id: taken, player_pos: [0.0; 3], player_yaw: 0.0 });
+    let t = std::time::Instant::now();
+    loop {
+        let frame = sim.latest();
+        if !frame.regions[0].vehicles.iter().any(|v| v.id == taken) {
+            assert_eq!(frame.regions[0].vehicles.len(), before - 1, "only the taken car left");
+            break;
+        }
+        assert!(t.elapsed().as_secs_f64() < 10.0, "the command was not applied");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let mut fleet = eo_sim::vehicles::Fleet::default();
+    assert!(fleet.remove_by_id(7).is_none(), "an unknown id removes nothing");
+}

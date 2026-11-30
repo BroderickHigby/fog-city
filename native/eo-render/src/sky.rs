@@ -781,6 +781,11 @@ struct LtParams {
     /// (the lamps' scale times the rooms' dusk; 0 without them), the drawn
     /// hour, the eye distance they are gathered within (sky_lights.wgsl `lights_shops`).
     shops: [f32; 4],
+    /// (`--supermarket`) the walkable market's practicals, open day and night: x units per
+    /// candela (0 without them), y the eye distance they are gathered within
+    /// (sky_lights.wgsl `lt_interior_shop`). Written only with the market's shader code
+    /// compiled in (`SkyGpu::lt_params_len`): the uniform as before without it.
+    interior: [f32; 4],
 }
 
 /// The mask words: the props tiles resident (STREET_TILE_M keys -128..127 on
@@ -914,6 +919,9 @@ struct State {
     /// (`--shop-light`) the shop windows' lights (shop_lights.rs `GpuShopLight`)
     /// and how many: bound with the lights at binding 12 (None: a stand-in).
     shops: Option<(wgpu::Buffer, u32)>,
+    /// (`--supermarket`) `shops` holds the market's practicals (a light open all day aimed
+    /// down: shop_lights.rs `is_interior`), lit and gathered without `--shop-light`.
+    has_interior_shops: bool,
 }
 
 pub struct SkyGpu {
@@ -952,6 +960,9 @@ pub struct SkyGpu {
     pub(crate) counter: wgpu::Buffer,
     pub(crate) clusters: wgpu::Buffer,
     pub(crate) lt_params: wgpu::Buffer,
+    /// The bytes of `LtParams` written each frame: all of it with the market's code compiled in
+    /// (`ShaderFeatures::supermarket`), else all but its `interior` row (the write as before).
+    lt_params_len: usize,
     /// sky_lights.wgsl `lt_mask` (`MASK_WORDS`).
     masks: wgpu::Buffer,
     dummy_storage: wgpu::Buffer,
@@ -1163,7 +1174,9 @@ impl SkyGpu {
         // (`--lamp-streaks`) the cars' rear lamps' indices after them, only with both compiled in.
         let streak_words = streak_words + rear;
         let clusters = buffer("sky-clusters", (ncl * (1 + CLUSTER_CAP as u64) + streak_words) * 4, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
-        let lt_params = buffer("sky-light-params", std::mem::size_of::<LtParams>() as u64, uni);
+        // (`--supermarket`) the `interior` row only with the market's code compiled in: the uniform as before without it.
+        let lt_params_len = if crate::look::shader_features().supermarket { std::mem::size_of::<LtParams>() } else { std::mem::offset_of!(LtParams, interior) };
+        let lt_params = buffer("sky-light-params", lt_params_len as u64, uni);
         let dummy_storage = buffer("sky-dummy-storage", 256, wgpu::BufferUsages::STORAGE);
         // (`--look cinematic`, stage L2) the lamp palette's words after the masks, only with the look compiled in.
         let mask_words = MASK_WORDS + if crate::look::shader_features().cinematic { PALETTE_WORDS } else { 0 };
@@ -1230,7 +1243,8 @@ impl SkyGpu {
             entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, sbuf(false)), entry(4, cs, sbuf(false)), entry(5, cs, sbuf(true)), entry(6, cs, sbuf(true)), entry(7, cs, ubuf), entry(8, cs, sbuf(false)), entry(9, cs, sbuf(true)), entry(10, cs, sbuf(true)), entry(11, cs, sbuf(true)), entry(12, cs, sbuf(true))],
         });
         let sky_only = include_str!("sky_common.wgsl");
-        let lm = module("sky_lights.wgsl", format!("{sky_only}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}", sea_wgsl(), eo_street::STREET_TILE_M, crate::shop_lights::wgsl(), cine_lamps_wgsl(crate::look::shader_features().cinematic) + &night_photometry_wgsl() + &lamp_bounce_wgsl() + &lamp_units_wgsl(), include_str!("sky_lights.wgsl")));
+        // (`--supermarket`) the market's practicals' blocks (`// sf:SUPERMARKET`) with its code compiled in.
+        let lm = module("sky_lights.wgsl", format!("{sky_only}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}", sea_wgsl(), eo_street::STREET_TILE_M, crate::shop_lights::wgsl(), cine_lamps_wgsl(crate::look::shader_features().cinematic) + &night_photometry_wgsl() + &lamp_bounce_wgsl() + &lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl"))));
         let ll = layout("sky-lights-layout", &lights_bgl);
         let lights_pipes = [
             compute("lights_lamps", &ll, &lm, "lights_lamps"),
@@ -1576,6 +1590,7 @@ impl SkyGpu {
             counter,
             clusters,
             lt_params,
+            lt_params_len,
             masks,
             dummy_storage,
             lights_bgl,
@@ -1661,6 +1676,7 @@ impl SkyGpu {
                 led: false,
                 photo: 0,
                 shops: None,
+                has_interior_shops: false,
             }),
             bytes,
             reflect: crate::look::shader_features().screen_reflect.then(|| crate::sky_reflect::ReflectPyramid::new(d)),
@@ -2016,6 +2032,7 @@ impl SkyGpu {
     /// their hours. An empty set binds the stand-in and gathers nothing.
     pub fn set_shop_lights(&self, queue: &wgpu::Queue, lights: &[crate::shop_lights::GpuShopLight]) {
         let mut s = self.state.lock().unwrap();
+        s.has_interior_shops = lights.iter().any(crate::shop_lights::is_interior);
         s.shops = (!lights.is_empty()).then(|| {
             let b = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sky-shop-lights"),
@@ -2443,9 +2460,21 @@ impl SkyGpu {
         let lamps_on = if o.lights { terms.lamps_on } else { 0.0 };
         // (`--shop-light`) the shop windows' lights, once placed: lit with the rooms
         // behind kit glass (rooms.rs `drive`'s dusk), at the lamps' units per candela.
-        let shop_n = s.shops.as_ref().filter(|_| o.shop_light > 0 && o.lights).map(|(_, n)| *n).unwrap_or(0);
-        let shop_k = if shop_n > 0 { lamp_k * crate::rooms::drive_ramp(f.model.sun.altitude_deg, f.hour, crate::rooms::dusk_ramp()).0[0] as f64 } else { 0.0 };
-        let shop_bits = if shop_n > 0 { crate::shop_lights::SKY_SHOPS | if o.shop_light >= 2 { crate::shop_lights::SKY_SHOPS_FAR } else { 0 } } else { 0 };
+        // (`--supermarket`) the market's practicals are gathered with or without `--shop-light`.
+        let shop_n = s.shops.as_ref().filter(|_| (o.shop_light > 0 || s.has_interior_shops) && o.lights).map(|(_, n)| *n).unwrap_or(0);
+        let shop_k = if shop_n > 0 && o.shop_light > 0 { lamp_k * crate::rooms::drive_ramp(f.model.sun.altitude_deg, f.hour, crate::rooms::dusk_ramp()).0[0] as f64 } else { 0.0 };
+        let shop_bits = if shop_n > 0 && o.shop_light > 0 { crate::shop_lights::SKY_SHOPS | if o.shop_light >= 2 { crate::shop_lights::SKY_SHOPS_FAR } else { 0 } } else { 0 };
+        // (`--supermarket`) the market's practicals, lit day and night: by day at an indoor
+        // commercial level that holds against the daylight's exposure, by night at the lamps' scale.
+        let interior_k = if shop_n > 0 && s.has_interior_shops {
+            let day_g = eo_sky::night::key_on_ground(f) * eo_sky::night::mean_beam(&terms.weather) + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
+            let day_k = 0.022 * (0.45 + 0.55 * day_g).max(0.75);
+            let night_k = lamp_k * 0.48;
+            let nt = terms.lamps_on.clamp(0.0, 1.0);
+            day_k * (1.0 - nt) + night_k * nt
+        } else {
+            0.0
+        };
         let veh = if o.lights { terms.vehicle_lamps } else { 0.0 };
         let moon = terms.moon;
         let volume_ok = depth_ok && o.needs_volume();
@@ -2454,7 +2483,7 @@ impl SkyGpu {
         // (lighting, `--lit-fog`) any local light lit this frame.
         s.lights_live = lamps_on > 0.0 || veh > 0.0 || bore_units > 0.0;
         s.sprites_live = lamps_on > 0.0 || bore_units > 0.0;
-        s.shops_live = shop_k > 0.0;
+        s.shops_live = shop_k > 0.0 || interior_k > 0.0;
         s.rain_live = rate > 0.0;
         let u = SkyUniform {
             vp: vp.to_cols_array_2d(),
@@ -2596,8 +2625,9 @@ impl SkyGpu {
             led: if s.led { led_params().0 } else { [0.0; 4] },
             led_key: if s.led { led_params().1 } else { [0.0; 4] },
             shops: [shop_n as f32, shop_k as f32, f.hour.rem_euclid(24.0) as f32, crate::shop_lights::reach_m(o.shop_light) as f32],
+            interior: [interior_k as f32, crate::shop_lights::reach_m(1) as f32, 0.0, 0.0],
         };
-        queue.write_buffer(&self.lt_params, 0, bytemuck::bytes_of(&p));
+        queue.write_buffer(&self.lt_params, 0, &bytemuck::bytes_of(&p)[..self.lt_params_len]);
         let bw: Vec<[f32; 4]> = if bloom_level_count() == CAM_BLOOM_LEVELS && camera_on(&o) {
             // (`--cine-camera`) the camera's levels (cine_post.rs `bloom_level_weights`, summing to 1:
             // the prefilter takes the shares), and the exposure the prefilter meters by (level 0's z).
@@ -2714,7 +2744,8 @@ impl SkyGpu {
             pass.dispatch_workgroups(agents.div_ceil(64), 1, 1);
         }
         // (`--shop-light`) the shop windows' lights, after every other (the frame list's cap drops them first).
-        if let Some((_, n)) = s.shops.as_ref().filter(|(_, n)| *n > 0 && s.opts.shop_light > 0) {
+        // (`--supermarket`) and the market's practicals, with or without the windows'.
+        if let Some((_, n)) = s.shops.as_ref().filter(|(_, n)| *n > 0 && (s.opts.shop_light > 0 || s.has_interior_shops)) {
             pass.set_pipeline(&self.lights_pipes[4]);
             pass.dispatch_workgroups(n.div_ceil(64), 1, 1);
         }
@@ -3341,5 +3372,27 @@ mod lamp_map_tests {
         assert!(foot > 20.0 && foot < 40.0, "the pool's nadir near the RP-8 peak (30 lx): {foot}");
         assert!(at(116.0, -40.0) > 2.0 && at(116.0, -40.0) < foot, "16 m out lit, less: {}", at(116.0, -40.0));
         assert_eq!(at(160.0, -40.0), 0.0, "past the reach, dark");
+    }
+}
+
+#[cfg(test)]
+mod market_lights_tests {
+    use wgpu::naga;
+
+    /// (`--supermarket`) The gather's uniform with the market's row is the CPU's, and without its
+    /// code the bytes written stop where the shader's struct ends (the write as before).
+    #[test]
+    fn the_light_params_are_the_gathers() {
+        let f = crate::look::ShaderFeatures { supermarket: true, ..crate::look::ShaderFeatures::ALL };
+        let src = crate::look::with_shader_features(f, || {
+            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), super::sea_wgsl(), crate::shop_lights::wgsl() + &super::cine_lamps_wgsl(true) + &super::night_photometry_wgsl() + &super::lamp_bounce_wgsl() + &super::lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl")))
+        });
+        let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+        let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("LtParams")).expect("LtParams");
+        let naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
+        assert_eq!(span as usize, std::mem::size_of::<super::LtParams>());
+        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(include_str!("sky_lights.wgsl")));
+        assert!(!off.contains("interior: vec4<f32>"));
+        assert_eq!(std::mem::offset_of!(super::LtParams, interior) + 16, std::mem::size_of::<super::LtParams>(), "the row is last");
     }
 }

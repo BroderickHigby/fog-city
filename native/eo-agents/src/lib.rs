@@ -27,6 +27,7 @@ pub mod motion;
 pub mod packed_glb; // people
 pub mod people;
 pub mod pose_edit; // the players' emotes, edited at the bake
+pub mod props; // (`--npc-life`) socketed handheld props (bag, basket, cart, coffee, briefcase, phone, umbrella) and the companion dog
 pub mod remote; // other players' bodies (online)
 pub mod rig; // where a drawn body's head and hands are (name tags, the selfie's phone)
 pub mod rocketbox; // people

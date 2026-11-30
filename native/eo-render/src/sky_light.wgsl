@@ -152,6 +152,94 @@ var<private> sky_streak_pud: f32;
 var<private> sky_coat: f32;
 var<private> sky_coat_rough: f32;
 var<private> sky_coat_lights: vec3<f32>;
+// sf:INTERIOR_PBR+
+/// (`--interior-pbr`) The market's interior shading compiled into this pipeline (the city's;
+/// look.rs folds it out of the street and landmark classes).
+const LK_INTERIOR_PBR: bool = true;
+/// (`--interior-pbr`) The clearcoat on a glossy UV0 surface in the market (look_light sets it,
+/// 0 elsewhere) and the tubes' reflections in it (gathered by `sky_local_lights_ao`).
+var<private> sm_coat: f32;
+var<private> sm_coat_lights: vec3<f32>;
+/// (`--interior-pbr`) A round bottle's or jar's sparkle weight (draw.wgsl sets it; 0 on flat
+/// cooler doors and deli guards, and elsewhere).
+var<private> sm_bottle_sparkle: f32;
+
+/// (`--interior-pbr`) An 8-step march of the screen's depth (0.015..0.65 m) toward the
+/// strongest practical inside the market, within 14.5 m of the eye: the contact shadow
+/// under shelves, crates and bottles.
+fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dist: f32) -> f32 {
+    if (look.ao_params.x < 0.5 || frame.copy_step.z > 0.5) {
+        return 1.0;
+    }
+    let dist = length(world - skyu.eye.xyz);
+    let fade = 1.0 - smoothstep(9.0, 14.5, dist);
+    if (fade <= 0.0) {
+        return 1.0;
+    }
+    let dims = vec2<i32>(textureDimensions(lk_ao_z));
+    let bias = max(0.014, dist * 0.0018);
+    let start = world + n * bias;
+    let march_len = min(0.65, max(max_dist - 0.12, 0.14));
+    var hits = 0.0;
+    for (var i = 1; i <= 8; i = i + 1) {
+        let t = f32(i) / 8.0;
+        let p = start + l_dir * (march_len * t * t);
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            break;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            break;
+        }
+        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        let dz = zr - z;
+        if (z > 0.0 && dz > bias && dz < 0.42) {
+            hits = hits + 1.0;
+        }
+    }
+    let occ = clamp(hits / (0.40 * 8.0), 0.0, 1.0);
+    return 1.0 - occ * 0.46 * fade * smoothstep(0.0, 0.20, dot(n, l_dir));
+}
+
+/// (`--interior-pbr`) A market practical's tube axis in the world from the enclosure's inverse
+/// basis (`field.zw` the inverse across, `(rim_dir.w, rim.w)` the inverse back), its kind
+/// carried by `cos_outer` (sky_lights.wgsl `lt_interior_shop`): vertical, along x, along z.
+fn sky_sm_tube_axis(cos_outer: f32) -> vec3<f32> {
+    if (cos_outer < -0.8) {
+        return vec3<f32>(0.0, 1.0, 0.0);
+    }
+    if (cos_outer < -0.315) {
+        let ib = vec2<f32>(look.rim_dir.w, look.rim.w);
+        let ax = normalize(vec2<f32>(ib.y, -ib.x) + vec2<f32>(1e-6, 0.0));
+        return vec3<f32>(ax.x, 0.0, ax.y);
+    }
+    let ia = look.field.zw;
+    let bk = normalize(vec2<f32>(-ia.y, ia.x) + vec2<f32>(1e-6, 0.0));
+    return vec3<f32>(bk.x, 0.0, bk.y);
+}
+
+/// (`--interior-pbr`) The representative point (Karis 2013) of a tube of radius `tube_r` from
+/// `p_c - axis * half_len` to `p_c + axis * half_len` nearest the reflection ray `r_dir`:
+/// (the unit direction to it, its distance).
+fn sky_tube_rep(world: vec3<f32>, r_dir: vec3<f32>, p_c: vec3<f32>, t_axis: vec3<f32>, half_len: f32, tube_r: f32) -> vec4<f32> {
+    let l0 = (p_c - t_axis * half_len) - world;
+    let ld = t_axis * (2.0 * half_len);
+    let r_dot_l0 = dot(r_dir, l0);
+    let r_dot_ld = dot(r_dir, ld);
+    let l0_dot_ld = dot(l0, ld);
+    let ld_len2 = max(dot(ld, ld), 1e-4);
+    let denom = max(ld_len2 - r_dot_ld * r_dot_ld, 1e-4);
+    let t_seg = clamp((r_dot_l0 * r_dot_ld - l0_dot_ld) / denom, 0.0, 1.0);
+    var seg_p = l0 + ld * t_seg;
+    let center_to_ray = dot(seg_p, r_dir) * r_dir - seg_p;
+    let ctr_len = max(length(center_to_ray), 1e-4);
+    seg_p = seg_p + center_to_ray * clamp(tube_r / ctr_len, 0.0, 1.0);
+    let seg_dist = max(length(seg_p), 0.14);
+    return vec4<f32>(seg_p / seg_dist, seg_dist);
+}
+// sf:end
 
 /// (`--weather damp`) How much of the film is left at a point of the street
 /// an hour after rain: drying patches by noise, the crown first, the gutter
@@ -355,6 +443,15 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
     let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
     var out = vec3<f32>(0.0);
+// sf:INTERIOR_PBR+
+    // (`--interior-pbr`) the market's practicals, gathered apart: their contact shadow toward the strongest
+    var int_out = vec3<f32>(0.0);
+    var dom_e = 0.0;
+    var dom_l = vec3<f32>(0.0, 1.0, 0.0);
+    var dom_dist = 1.0;
+    let int_pbr = LK_INTERIOR_PBR && look.hemi_ground.w > 0.5;
+    let r_refl = reflect(-v, n);
+// sf:end
     let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
     for (var k = 0u; k < count; k = k + 1u) {
         let li = sky_lights[sky_clusters[base + k]];
@@ -417,28 +514,107 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
         let nl = max(dot(n, l), 0.0);
         var e = li.intensity * shape * w * w / d2 * nl;
+// sf:SUPERMARKET+
+        // (`--supermarket`) a market practical: a shop light (kind 4) whose `cos_outer` < 0 carries its tube
+        let interior_diffuser = li.kind == 4u && li.cos_outer < 0.0;
+// sf:end
         if (LS_SHADER && li.pad != 0.0 && e > 0.0) {
             e = e * ao;
             if (li.pad >= 1.0) {
                 e = e * ls_light_visibility(u32(li.pad) - 1u, world, n);
             }
         }
+// sf:INTERIOR_PBR+
+        else if (LK_INTERIOR_PBR && interior_diffuser && int_pbr && e > 0.0) {
+            e = e * mix(1.0, ao, 0.68); // (`--interior-pbr`) the shelves' and crates' cavities
+        }
+// sf:end
 // sf:LEAF_SHADE+
         if (SKY_LEAF_ON && sky_leaf.w > 0.0 && e > 0.0 && li.pad < 1.0) {
             e = e * sky_leaf_t(world, li.pos); // (`--leaf-shade`) a light with no map of its own, through the crown's leaves
         }
 // sf:end
         if (e > 0.0) {
+// sf:INTERIOR_PBR+
+            if (LK_INTERIOR_PBR && interior_diffuser && int_pbr) {
+                if (e > dom_e) {
+                    dom_e = e;
+                    dom_l = l;
+                    dom_dist = dist;
+                }
+                // (`--interior-pbr`) linear tube GGX by the representative point (Karis 2013): the 2.4 m
+                // ceiling troffers, the 1.6 m cooler bars, the under-shelf strips, the small pendants.
+                let t_axis = sky_sm_tube_axis(li.cos_outer);
+                let half_len = clamp(li.size, 0.06, 2.5);
+                let is_floor = n.y > 0.85 && rough < 0.22;
+                let tube_r = select(select(0.075, 0.055, is_floor), 0.040, li.cos_outer < -0.8);
+                let rep = sky_tube_rep(world, r_refl, li.pos, t_axis, half_len, tube_r);
+                let l_spec = rep.xyz;
+                let d_spec = rep.w;
+                let nl_spec = max(dot(n, l_spec), 0.0);
+                let re_tube = sqrt(min(rough * rough + tube_r / (2.0 * d_spec), 1.0));
+                let scale_max = select(1.5, 2.6, is_floor || sm_bottle_sparkle > 0.25);
+                let spec_scale = clamp((d2 / max(d_spec * d_spec, 0.08)) * (nl_spec / max(nl, 0.05)), 0.0, scale_max);
+                let is_clear_glass = !is_floor && sm_coat < 0.001 && rough < 0.14 && f0.r < 0.06;
+                // flat display glass (cooler doors, the deli guard) capped at 0.22 (no glare bar); round
+                // bottles sparkle up to 4.4; the honed terrazzo takes long bright streaks up to 6.8.
+                let glass_cap = mix(0.22, 4.4, sm_bottle_sparkle);
+                let opaque_cap = select(1.4, 6.8, is_floor);
+                let spec_cap = select(opaque_cap, glass_cap, is_clear_glass);
+                let spec = min(lk_ggx(n, v, l_spec, f0, re_tube) * spec_scale, vec3<f32>(spec_cap));
+                if (sm_coat > 0.001) {
+                    if (is_floor && li.pos.y > world.y + 2.35 && nl_spec > 0.0) {
+                        // the waxed terrazzo's coat, anisotropic along the view: the overhead bars and
+                        // pendants stretched into long streaks down the aisle.
+                        let t_along = normalize(vec3<f32>(v.x, 0.0, v.z) + vec3<f32>(1e-5, 0.0, 0.0));
+                        let t_across = normalize(cross(n, t_along));
+                        let ax = 0.042;
+                        let ay = 0.20;
+                        let h = normalize(v + l_spec);
+                        let hx = dot(h, t_across) / ax;
+                        let hy = dot(h, t_along) / ay;
+                        let hn = max(dot(h, n), 1e-4);
+                        let d_den = hx * hx + hy * hy + hn * hn;
+                        let d_aniso = 1.0 / (LK_PI * ax * ay * d_den * d_den);
+                        let nv_f = max(dot(n, v), 1e-4);
+                        let gv = nl_spec * length(vec3<f32>(ax * dot(t_across, v), ay * dot(t_along, v), nv_f));
+                        let gl = nv_f * length(vec3<f32>(ax * dot(t_across, l_spec), ay * dot(t_along, l_spec), nl_spec));
+                        let vis_a = 0.5 / max(gv + gl, 1e-6);
+                        let f_a = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+                        let micro_v = mix(0.65, 1.35, smoothstep(0.15, 0.05, rough));
+                        let e_refl = li.intensity * shape * w / max(min(d_spec * d_spec, 22.0), 4.0);
+                        let cc_a = min(d_aniso * vis_a * f_a * micro_v, 11.5);
+                        sm_coat_lights = sm_coat_lights + li.color * e_refl * cc_a;
+                    } else if (!is_floor) {
+                        let r_cc = sqrt(min(0.08 * 0.08 + tube_r / (2.0 * d_spec), 1.0));
+                        let cc_spec = min(lk_ggx(n, v, l_spec, vec3<f32>(0.04), r_cc) * spec_scale, vec3<f32>(2.4));
+                        sm_coat_lights = sm_coat_lights + li.color * e * cc_spec;
+                    }
+                }
+                int_out = int_out + li.color * e * (diffuse / LK_PI + spec);
+            } else {
+            // (the light as before)
+// sf:end
             var re = rough;
             if (cine) {
                 // (`--look cinematic`) the source's size widens the lobe (a shop window: half its glazed side).
                 let src = select(select(SKY_CINE_SRC_STREET, SKY_CINE_SRC_HEADLAMP, li.kind == 1u), 0.5 * sqrt(max(li.size, 0.0)), li.kind >= 4u);
                 re = sqrt(min(rough * rough + src / (2.0 * dist), 1.0));
             }
+// sf:SUPERMARKET+
+            if (!cine && interior_diffuser) {
+                re = sqrt(min(rough * rough + 0.35 / (2.0 * dist), 1.0)); // (`--supermarket`) a broad linear diffuser: no fireflies
+            }
+// sf:end
             var spec = lk_ggx(n, v, l, f0, re);
             if (cine) {
                 spec = min(spec, vec3<f32>(SKY_CINE_SPEC_CAP));
             }
+// sf:SUPERMARKET+
+            if (!cine && interior_diffuser) {
+                spec = min(spec, vec3<f32>(1.6));
+            }
+// sf:end
             if (SKY_CINE_FULL && sky_coat > 0.0) {
                 // (stage L3) the paint's clearcoat (look_light), its lobe widened by the
                 // source as above, bounded as a mirror (the lens's luminance x Fresnel)
@@ -453,8 +629,20 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 spec = spec * (1.0 - sky_streak_w);
             }
             out = out + li.color * e * (diffuse / LK_PI + spec);
+// sf:INTERIOR_PBR+
+            }
+// sf:end
         }
     }
+// sf:INTERIOR_PBR+
+    if (LK_INTERIOR_PBR && dom_e > 0.0) {
+        let sh_int = sky_interior_shadow(world, n, dom_l, dom_dist);
+        out = out + int_out * mix(1.0, sh_int, 0.78);
+        if (sm_coat > 0.001) {
+            sm_coat_lights = sm_coat_lights * mix(1.0, sh_int, 0.65);
+        }
+    }
+// sf:end
     if (SKY_CINE_FULL && cine && sky_streak_w > 0.0) {
         out = out + sky_cine_streaks(world, n, v); // (stage L3) the lights' streaks on the wet street
     }
