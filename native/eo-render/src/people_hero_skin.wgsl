@@ -86,29 +86,42 @@ fn hskin_crease(d: f32, half_w: f32) -> vec2<f32> {
     return vec2<f32>(slope, g);
 }
 
-// Penner (2011) pre-integrated crimson-orange subsurface shadow-terminator wrap +
-// Jensen skin1 Gaussian wrap, smoothly adapted across all human epidermal melanin levels!
+// Jensen skin1 Gaussian wrap across the shadow terminator, its sigma narrowed with melanin.
 fn hskin_terminator(nl: f32, sigma: vec3<f32>, melanin: f32) -> vec3<f32> {
     let sig = sigma * mix(1.0, 0.64, melanin);
     let d = asin(clamp(nl, -1.0, 1.0));
     let z = vec3<f32>(d) / sig;
     let cdf = 0.5 * (vec3<f32>(1.0) + tanh(0.7978846 * (z + 0.044715 * z * z * z)));
     let pdf = exp(-0.5 * z * z) * 0.3989423;
-    let jensen = max(vec3<f32>(d) * cdf + sig * pdf - vec3<f32>(max(d, 0.0)), vec3<f32>(0.0));
-    // Pre-integrated crimson-amber-orange dermal scatter band peaking across nl in [-0.22..+0.20]
-    let term_r = exp(-hskin_sq((nl + 0.03) / 0.30));
-    let term_g = exp(-hskin_sq((nl - 0.04) / 0.22));
-    let term_b = exp(-hskin_sq((nl - 0.09) / 0.16));
-    let penner_warm = vec3<f32>(0.36 * term_r, 0.115 * term_g, 0.036 * term_b) * mix(1.0, 0.68, melanin);
-    return jensen + penner_warm;
+    // The blurred terminator alone, as the crowd's skin has it (agents_draw.wgsl `pp_terminator`):
+    // a fixed red band on top of it (0.36 of the key in red at n.l ~ 0) burnt sunlit faces and
+    // lamp-lit hands orange-red.
+    return max(vec3<f32>(d) * cdf + sig * pdf - vec3<f32>(max(d, 0.0)), vec3<f32>(0.0));
 }
 
 // Warm subsurface-tinted anatomical cavity AO (nostrils, ear concha, under-lip, neck/collar):
 // living flesh cavities bounce crimson-amber dermal scatter instead of dead muddy grey-black!
 fn hskin_cavity_tint(ao: f32, melanin: f32) -> vec3<f32> {
     let a = clamp(ao, 0.08, 1.0);
-    let exp_rgb = mix(vec3<f32>(0.76, 1.06, 1.24), vec3<f32>(0.84, 1.04, 1.18), melanin);
+    // A warm cast, not a red one (0.76 / 1.06 / 1.24 turned a 0.4 occlusion into a dark red ring).
+    let exp_rgb = mix(vec3<f32>(0.90, 1.02, 1.08), vec3<f32>(0.93, 1.01, 1.05), melanin);
     return pow(vec3<f32>(a), exp_rgb);
+}
+
+// Cloth's grazing sheen for one light (before n.l and its strength): the Charlie sheen at
+// roughness `alpha` with the Neubelt-Pettineo visibility, the eye's n.v held at 0.12 or more, as
+// the crowd's cloth has it (agents_draw.wgsl `pp_charlie`). With the roughness squared and no
+// floor on n.v, the lobe peaked hard at a jacket's silhouette and lit dark cloth grey.
+fn hskin_cloth_sheen(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f32) -> f32 {
+    let h = normalize(l + v);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let nl = max(dot(n, l), 0.0);
+    let nv = max(dot(n, v), 0.12);
+    let sin2 = max(1.0 - nh * nh, 0.0);
+    let inv = 1.0 / max(alpha, 0.05);
+    let d = (2.0 + inv) * pow(sin2, 0.5 * inv) / (2.0 * HERO_PI);
+    let vis = 1.0 / max(4.0 * (nl + nv - nl * nv), 1e-4);
+    return d * vis;
 }
 
 // Beer-Lambert thin-feature backlit subsurface transmission (ears, nostrils, lips).
@@ -1103,7 +1116,9 @@ fn hskin_shade_diffuse(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
         let lambert = max(nl_key, 0.0);
         let sss_raw = hskin_terminator(nl_key, sigma, s.melanin) * wrap_gain;
         let sss_wrap = mix(sss_raw, vec3<f32>(lk_luma(sss_raw)) * vec3<f32>(1.06, 0.98, 0.95), select(0.0, 0.54, s.is_dna));
-        let dir_ao = mix(vec3<f32>(1.0), hskin_cavity_tint(s.ao, s.melanin), select(0.52, 0.20, s.is_dna));
+        // The cavities' occlusion mostly on the fill: the key's own shadow is the shadow map's
+        // (at 52 % on the sun, the occlusion drew dark red rings round sunlit eyes).
+        let dir_ao = mix(vec3<f32>(1.0), hskin_cavity_tint(s.ao, s.melanin), 0.20);
         let pore_dir = mix(1.0, s.pore_cav, 0.34);
         diffuse_acc = diffuse_acc + e_key * (vec3<f32>(lambert) + sss_wrap) * (s.albedo / HERO_PI) * (dir_ao * pore_dir);
         diffuse_acc = diffuse_acc + e_key_back * hskin_backlit(n, v, l_key, s.thickness, s.albedo, s.melanin);
@@ -1145,7 +1160,7 @@ fn hskin_shade_diffuse(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
         if (s.is_skin) {
             let sss_l_raw = hskin_terminator(nl, sigma, s.melanin) * wrap_gain;
             let sss_l = mix(sss_l_raw, vec3<f32>(lk_luma(sss_l_raw)) * vec3<f32>(1.06, 0.98, 0.95), select(0.0, 0.54, s.is_dna));
-            let dir_ao = mix(vec3<f32>(1.0), hskin_cavity_tint(s.ao, s.melanin), select(0.45, 0.20, s.is_dna));
+            let dir_ao = mix(vec3<f32>(1.0), hskin_cavity_tint(s.ao, s.melanin), 0.20);
             local_diff = local_diff + rad * (vec3<f32>(max(nl, 0.0)) + sss_l) * (s.albedo / HERO_PI) * dir_ao;
             // Gate local-light backlit crimson transmission strictly to thin ear/nostril cartilage
             // (`is_thin_cart`), eliminating neon-orange glowing hands under SF streetlamps!
@@ -1199,7 +1214,9 @@ fn hskin_shade_spec(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
     // Physically albedo-coupled microfiber sheen: dark tailored wool/suiting reflects subtle dark
     // charcoal sheen instead of an additive 0.33 white veil under 16 overhead Bay Market troffers!
     let sheen_tint = select(
-        mix(sqrt(max(s.albedo, vec3<f32>(0.02))), vec3<f32>(0.92), 0.22),
+        // the fabric's own colour's square root, as the crowd's cloth sheen (agents_draw.wgsl
+        // `pp_lobes`): a 22 % white lift made dark trousers grey and a grey hoodie cream under lamps.
+        sqrt(max(s.albedo, vec3<f32>(0.0))),
         mix(s.albedo * 1.45 + vec3<f32>(0.012), sqrt(max(s.albedo, vec3<f32>(0.008))), 0.26),
         s.is_dna && s.is_cloth,
     );
@@ -1231,10 +1248,7 @@ fn hskin_shade_spec(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
             let g_s = select(vec3<f32>(0.0), hero_ggx(n, v, l_key, f0, s.rough_sharp) * s.sharp_w, s.sharp_w > 0.01);
             spec_acc = spec_acc + e_key * nl_key * (g_b + g_s) * (s.pore_cav * s.mouth_spec_damp);
             if (s.sheen_str > 0.01) {
-                let h_k = normalize(l_key + v);
-                let nh_k = max(dot(n, h_k), 0.0);
-                let vis_c = 1.0 / max(4.0 * (nl_key + nv - nl_key * nv), 1e-3);
-                spec_acc = spec_acc + e_key * nl_key * hero_charlie_d(nh_k, s.sheen_rough) * vis_c * s.sheen_str * sheen_tint;
+                spec_acc = spec_acc + e_key * nl_key * hskin_cloth_sheen(n, v, l_key, s.sheen_rough) * s.sheen_str * sheen_tint;
             }
         }
     }
@@ -1280,10 +1294,7 @@ fn hskin_shade_spec(in: HeroVertOut, s: HeroSkinSample) -> vec3<f32> {
             let g_s = select(vec3<f32>(0.0), hero_ggx(n, v, l, f0, s.rough_sharp) * s.sharp_w, s.sharp_w > 0.01);
             spec_acc = spec_acc + rad * nl * (g_b + g_s) * (s.pore_cav * s.mouth_spec_damp);
             if (s.sheen_str > 0.01) {
-                let h_l = normalize(l + v);
-                let nh_l = max(dot(n, h_l), 0.0);
-                let vis_c = 1.0 / max(4.0 * (nl + nv - nl * nv), 1e-3);
-                spec_acc = spec_acc + rad * nl * hero_charlie_d(nh_l, s.sheen_rough) * vis_c * s.sheen_str * sheen_tint;
+                spec_acc = spec_acc + rad * nl * hskin_cloth_sheen(n, v, l, s.sheen_rough) * s.sheen_str * sheen_tint;
             }
         }
     }
