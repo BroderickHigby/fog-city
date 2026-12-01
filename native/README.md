@@ -615,8 +615,9 @@ turns it back off), add to the habitats while they await review:
 - `--bed-ripples`: the sediment's ripples take their length from the near-bed
   orbital diameter of the formative swell and bay sea (0.62 d0, up to 535
   median grain diameters; coarse shell-sand patches carry longer ripples),
-  their crests turned by refraction toward the shore, and fade where the waves
-  no longer move the sand or wash it flat (eo-render `ocean_life::ripples`).
+  their crests turned by refraction toward the shore and their troughs darker
+  with coarse lag, and fade where the waves no longer move the sand or wash
+  it flat (eo-render `ocean_life::ripples`).
 
 Run `./target/release/eo-app --play --dive-site kelp` to enter the
 Pacific kelp habitat. The additional rock outcrops, colonies and schooling fish
