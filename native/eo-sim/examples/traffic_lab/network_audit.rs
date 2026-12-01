@@ -246,7 +246,18 @@ pub(crate) fn audit(source: &NativeSource, roads: &[SimRoad]) -> Result<String> 
         let lane = &net.lanes[l as usize];
         let others = net.nodes[lane.start_node as usize].incoming.iter()
             .any(|&k| net.lanes[k as usize].alive && net.lanes[k as usize].segment != lane.segment);
-        *entry_less_lanes.entry(if others { "at a junction" } else { "dead-end street or map edge" }).or_default() += 1;
+        // A lane added beside a through lane (one lane becoming two): the
+        // only entry is a straight link stepping sideways by about a lane.
+        let added = others && net.nodes[lane.start_node as usize].incoming.iter().any(|&k| {
+            net.lanes[k as usize].links.iter().any(|link| link.to == l && link.movement == eo_sim::geom::Movement::Through
+                && link.plan.as_ref().is_some_and(|p| p.kind == eo_sim::geom::PlanKind::Line
+                    && p.lateral_step <= 1.25 * lane.width))
+        });
+        *entry_less_lanes.entry(match (others, added) {
+            (true, true) => "at a junction: a lane added beside a through lane",
+            (true, false) => "at a junction: other",
+            _ => "dead-end street or map edge",
+        }).or_default() += 1;
         entry_less.push(EntryLessLane {
             key: lane.key.clone(), highway: lane.highway.clone(), at_junction: others, lat_lon: lat_lon(lane.pts[0]),
         });
