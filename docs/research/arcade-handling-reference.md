@@ -43,7 +43,7 @@ The ratio is peak braking ÷ peak cornering grip. A tyre that grips equally in e
 | TORCS, Corvette | 1.36 g | 1.50 g | 0.90 or less | Its brake system, not its tyres |
 | VDrift, touring / sports / racing tyre | 1.34 / 1.57 / 1.80 | 1.16 / 1.38 / 1.53 | 1.16 / 1.14 / 1.18 | Separate Pacejka curves, at 3.5 kN |
 | Stunt Rally 3, asphalt tyre | 3.44 | 2.78 | 1.24 | Separate Pacejka curves |
-| Stunt Rally 3, gravel tyre | 2.17 | 2.83 | 0.77 | A loose-surface tyre |
+| Stunt Rally 3, gravel tyre (tyre alone) | 2.17 | 2.83 | 0.77 | A loose-surface tyre |
 | Trigger Rally | 1.5 | 1.5 | 1.00 | One cap on the force vector |
 | Rigs of Rods | 1.2 | 1.2 | 1.00 | One coefficient per node |
 | Godot and Bullet raycast vehicle | 2 × limit | 1 × limit | 2.00 | A fixed 0.5 weight on the forward impulse in the friction test |
@@ -68,14 +68,14 @@ first comparison's figure of 16 to 17 m/s² is the bottom of that range. The oth
 the lateral limit to the brake limit: 10.4 m/s² is 1.06 g, a real sports car's cornering.
 
 Two things to check before raising the brake limit. In `race-driving.ts` the same number also caps drive and boost
-thrust (lines 172 and 231), so the launch gets harder with it. And a stop from 54 m/s shortens from 140 m to 86 m †,
+thrust (lines 172 and 231), so the launch gets stronger with it. And a stop from 54 m/s shortens from 140 m to 86 m †,
 which moves every braking point on a course.
 
 ## 3. What a tuner should change, ranked
 
 1. **Raise race braking to the lateral limit**: 17.0 to 18.7 m/s² for the taxi, against 10.4 (ratio 0.61). Rows: P1 and P2 (1.03 to 1.10), A4 (1.14 to 1.18), A2, A3, A6, A7 (1.00), P3.
 2. **Give drive its own limit first**, so item 1 does not also raise launch and boost thrust (`race-driving.ts:172`, `:231`). A2, A3, A4 and A5 set drive from an engine and braking from brakes and tyres.
-3. **Flip only from a hit or a trip, never from steering.** Real cars slide (0.87 to 1.02 g) long before they tip (1.40 to 1.75 g), and 4.2 % of rollovers are untripped (P1, P2, P3); the taxi corners at 1.73 g, above a sedan's tip point. Keep roll out of grip driving as A1, A5, A8 and A9 do.
+3. **Flip only from a hit or a trip, never from steering.** Real cars slide (0.87 to 1.02 g) long before they tip (1.40 to 1.75 g), and 4.2 % of single-vehicle rollovers are untripped (P1, P2, P3); the taxi corners at 1.73 g, above a sedan's tip point. Keep roll out of grip driving as A1, A5, A8 and A9 do.
 4. **Reset a flipped car without a key press.** A1: over 60° and under 3 m/s, at once, 1.2 s lift, back on the route. A6: 84° for 4 s, righted in place over 3 s. The owner's 2 s sits between them; Fog City at `ad65272` waits 3 s at 40° and then only offers a key.
 5. **In the open city, right the car where it is with its heading kept** (A6, A4, A7); in a race, keep the route respawn (A1 does the same).
 6. **Pay more for a drift.** A1 gives +18 % of top speed for 3 s after 1 s and +26 % for 4 s after 3 s, with no speed loss; Fog City gives +3 % to +8 % of 54 m/s and ×1.25 power for 0.4 to 1.2 s.
