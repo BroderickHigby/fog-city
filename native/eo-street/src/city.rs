@@ -219,8 +219,14 @@ impl StreetCity {
     /// road directions the OSM table corrects (`apply_way_traffic`) unless
     /// `--no-osm-way-tags` turned it off.
     pub fn load() -> Result<Self> {
+        Self::load_with(eo_data::way_traffic::WayTraffic::active())
+    }
+
+    /// `load` with the way table given (None: the exporter's own directions),
+    /// for a caller that must not read or set the process-wide switch.
+    pub fn load_with(table: Option<&eo_data::way_traffic::WayTraffic>) -> Result<Self> {
         let mut c = Self::load_gz(&eo_data::native_dir().join("eo-street/data/street-city.json.gz"))?;
-        if let Some(table) = eo_data::way_traffic::WayTraffic::active() {
+        if let Some(table) = table {
             c.apply_way_traffic(table);
         }
         // A leaf shares the fixed approach's cross-section and lane layout.
