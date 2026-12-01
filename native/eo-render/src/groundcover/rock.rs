@@ -32,7 +32,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wgpu::util::DeviceExt;
 
 const VIEWS: u64 = 4;
-const KINDS: u64 = 7;
+/// The per-scan tables' room (`lod`, the kinds uniform): eight scans as drawn before, sixteen
+/// with `--rock-variety`'s scans (eo-landmarks `rocks::scan::EXTRA_KINDS`), the shaders'
+/// arrays widened to it only then.
+const MAX_KINDS: usize = 16;
+const BASE_SLOTS: usize = 8;
 const LODS: u64 = 4;
 const ARGS_WORDS: u64 = 5;
 
@@ -91,7 +95,7 @@ struct GcParams {
     view_proj: [[f32; 4]; 4],
     counts: [u32; 4],
     dist: [f32; 4],
-    lod: [[f32; 4]; 8],
+    lod: [[f32; 4]; MAX_KINDS],
 }
 
 /// draw.wgsl's `Frame`.
@@ -130,7 +134,7 @@ impl RockSetup {
 pub struct RockGpu {
     pub count: u32,
     pub bytes: u64,
-    lod: [[f32; 4]; 8],
+    lod: [[f32; 4]; MAX_KINDS],
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
     args: wgpu::Buffer,
@@ -154,7 +158,12 @@ pub struct RockGpu {
     pub stats_on: bool,
     frames: AtomicU32,
     /// Whether each scan draws through the clipped pipelines (an open scan: its rim frays).
-    clip_kind: [bool; KINDS as usize],
+    clip_kind: Vec<bool>,
+    /// The scans drawn (the library's: seven, eleven with `--rock-variety`).
+    kinds: u64,
+    /// The bytes of `GcParams` the shaders read: its `lod` table cut to the slots drawn (eight,
+    /// the buffers as before, without `--rock-variety`).
+    params_len: usize,
 }
 
 /// Test a placed scan after its slope rotation and scaling. A rock may be
@@ -264,6 +273,13 @@ impl RockGpu {
         let d = &setup.device;
         let queue = &setup.queue;
         use wgpu::BufferUsages as U;
+        // the scans drawn: the library's (seven, eleven with `--rock-variety`)
+        #[allow(non_snake_case)]
+        let KINDS = lib.kinds.len() as u64;
+        if KINDS as usize > MAX_KINDS {
+            eprintln!("scanned rock: {KINDS} scans, past the tables' {MAX_KINDS}; none drawn");
+            return None;
+        }
         // geometry: every scan's vertices, its four levels' indices after one another
         let mut verts: Vec<GcVertex> = vec![];
         let mut indices: Vec<u32> = vec![];
@@ -284,11 +300,11 @@ impl RockGpu {
             }
         }
         let n = rocks.len().max(1) as u64;
-        let mut per_kind = [0u64; KINDS as usize];
+        let mut per_kind = vec![0u64; KINDS as usize];
         for r in &rocks {
             per_kind[r.kind as usize] += 1;
         }
-        let mut kind_off = [0u64; KINDS as usize];
+        let mut kind_off = vec![0u64; KINDS as usize];
         for k in 1..KINDS as usize {
             kind_off[k] = kind_off[k - 1] + per_kind[k - 1];
         }
@@ -318,9 +334,10 @@ impl RockGpu {
         let stats = empty("gc-rock-stats", 32, U::STORAGE | U::COPY_DST | U::COPY_SRC);
         let tris_buf = init("gc-rock-triangles", bytemuck::cast_slice(&tris), U::STORAGE);
         // per scan: its rim plane (and a patch's clip height), its rim's fray; its level edges
-        let mut kinds = [[0.0f32; 4]; 16];
-        let mut lod = [[f32::MAX, f32::MAX, f32::MAX, MIN_PX]; 8];
-        let mut clip_kind = [false; KINDS as usize];
+        let slots = (KINDS as usize).max(BASE_SLOTS);
+        let mut kinds = vec![[0.0f32; 4]; 2 * slots];
+        let mut lod = [[f32::MAX, f32::MAX, f32::MAX, MIN_PX]; MAX_KINDS];
+        let mut clip_kind = vec![false; KINDS as usize];
         for (k, kind) in lib.kinds.iter().enumerate() {
             kinds[2 * k] = match (kind.role, kind.rim) {
                 (Role::Patch, Some(r)) => [r.a as f32, r.b as f32, r.c as f32, scans::clip_m(k as u8)],
@@ -333,8 +350,9 @@ impl RockGpu {
             lod[k] = [e[0], e[1], e[2], MIN_PX];
         }
         let kinds_buf = init("gc-rock-kinds", bytemuck::cast_slice(&kinds), U::UNIFORM);
-        let params_s = empty("gc-rock-params-pre", std::mem::size_of::<GcParams>() as u64, U::UNIFORM | U::COPY_DST);
-        let params_c = empty("gc-rock-params-camera", std::mem::size_of::<GcParams>() as u64, U::UNIFORM | U::COPY_DST);
+        let params_len = std::mem::offset_of!(GcParams, lod) + 16 * slots;
+        let params_s = empty("gc-rock-params-pre", params_len as u64, U::UNIFORM | U::COPY_DST);
+        let params_c = empty("gc-rock-params-camera", params_len as u64, U::UNIFORM | U::COPY_DST);
         let frame = empty("gc-rock-frame", std::mem::size_of::<GcFrame>() as u64, U::UNIFORM | U::COPY_DST);
         let objects = init("gc-rock-object", &[0u8; 64], U::STORAGE);
         let materials = init("gc-rock-material", &[0u8; 64], U::STORAGE);
@@ -438,11 +456,19 @@ impl RockGpu {
         };
         let cull_bg_s = cull_bg(&params_s, "gc-rock-cull-bg-pre");
         let cull_bg_c = cull_bg(&params_c, "gc-rock-cull-bg-camera");
-        let types = include_str!("rock_types.wgsl");
-        let plain_src = format!("{types}\n{}\nfn gc_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("rock_cull.wgsl"));
+        // (`--rock-variety`) the scans' count and, past eight, the per-scan arrays widened; seven: the files as they are
+        let widen = |src: &str| -> String {
+            let s = src.replace("const GC_KINDS: u32 = 7u;", &format!("const GC_KINDS: u32 = {KINDS}u;"));
+            if slots > BASE_SLOTS { s.replace("array<GcKind, 8>", &format!("array<GcKind, {slots}>")).replace("lod: array<vec4<f32>, 8>", &format!("lod: array<vec4<f32>, {slots}>")) } else { s }
+        };
+        let types = widen(include_str!("rock_types.wgsl"));
+        let rock_cull = widen(include_str!("rock_cull.wgsl"));
+        let rock_draw = widen(include_str!("rock_draw.wgsl"));
+        let rock_shadow = widen(include_str!("rock_shadow.wgsl"));
+        let plain_src = format!("{types}\n{}\nfn gc_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", rock_cull);
         let hzb_src = format!(
             "{types}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn gc_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, gc.view_proj, hzb_info.screen.xy); }}\n",
-            include_str!("rock_cull.wgsl"),
+            rock_cull,
             crate::occlusion::OCCLUSION_WGSL
         );
         let plain_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rock_cull.wgsl"), source: wgpu::ShaderSource::Wgsl(plain_src.into()) });
@@ -506,13 +532,13 @@ impl RockGpu {
         // cannot run here. Their inclusion exhausted Metal's compiler on the
         // clipped coastal pieces, losing the entire rock library at runtime.
         let lighting = crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false);
-        let draw_src = format!("{lighting}\n{types}\n{}", include_str!("rock_draw.wgsl"));
+        let draw_src = format!("{lighting}\n{types}\n{}", rock_draw);
         let draw_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rock_draw.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_src.into()) });
         // the clipped scans (an open scan's frayed rim, a discard) take the props' lighter city shader
         // (the ambient volume's plane, the cascades without the far map): with play mode's look
         // compiled in, Apple's compiler service dies on the full one (XPC_ERROR_CONNECTION_INTERRUPTED,
         // as it does on the props' cut-outs: look.rs `ShadowLevels`)
-        let clip_src = format!("{}\n{types}\n{}", crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, crate::look::ShadowLevels::Near, false), include_str!("rock_draw.wgsl"));
+        let clip_src = format!("{}\n{types}\n{}", crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, crate::look::ShadowLevels::Near, false), rock_draw);
         let clip_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rock_draw.wgsl (clipped)"), source: wgpu::ShaderSource::Wgsl(clip_src.into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("gc-rock-draw"), bind_group_layouts: &[Some(&draw_bgl), Some(&setup.main_bgl), Some(&data_bgl)], immediate_size: 0 });
         let attrs = [
@@ -554,7 +580,7 @@ impl RockGpu {
             layout: &view_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &setup.shadow_view, offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }) }],
         });
-        let shadow_src = format!("{types}\n{}", include_str!("rock_shadow.wgsl"));
+        let shadow_src = format!("{types}\n{}", rock_shadow);
         let shadow_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rock_shadow.wgsl"), source: wgpu::ShaderSource::Wgsl(shadow_src.into()) });
         let shadow_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("gc-rock-shadow"), bind_group_layouts: &[Some(&view_bgl), None, Some(&data_bgl)], immediate_size: 0 });
         let shadow_attrs = [attrs[0], attrs[1]];
@@ -613,6 +639,8 @@ impl RockGpu {
             stats_on,
             frames: AtomicU32::new(0),
             clip_kind,
+            kinds: KINDS,
+            params_len,
         })
     }
 
@@ -629,8 +657,8 @@ impl RockGpu {
         };
         let s = GcParams { counts: [self.count, 0b1110 | if occlusion { 0 } else { 1 }, self.stats_on as u32, 0], ..base };
         let c = GcParams { counts: [self.count, 0b0001, self.stats_on as u32, 0], ..base };
-        queue.write_buffer(&self.params_s, 0, bytemuck::bytes_of(&s));
-        queue.write_buffer(&self.params_c, 0, bytemuck::bytes_of(&c));
+        queue.write_buffer(&self.params_s, 0, &bytemuck::bytes_of(&s)[..self.params_len]);
+        queue.write_buffer(&self.params_c, 0, &bytemuck::bytes_of(&c)[..self.params_len]);
         self.camera_late.store(occlusion, Ordering::Relaxed);
         let f = GcFrame {
             view_proj: vp.to_cols_array_2d(),
@@ -691,12 +719,12 @@ impl RockGpu {
     fn draws(&self, pass: &mut wgpu::RenderPass<'_>, view: u64, opaque: &wgpu::RenderPipeline, clipped: &wgpu::RenderPipeline) {
         for clip in [false, true] {
             pass.set_pipeline(if clip { clipped } else { opaque });
-            for k in 0..KINDS {
+            for k in 0..self.kinds {
                 if self.clip_kind[k as usize] != clip {
                     continue;
                 }
                 for l in 0..LODS {
-                    let b = (view * KINDS + k) * LODS + l;
+                    let b = (view * self.kinds + k) * LODS + l;
                     pass.draw_indexed_indirect(&self.args, b * ARGS_WORDS * 4);
                 }
             }

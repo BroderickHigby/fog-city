@@ -77,22 +77,127 @@ pub fn terrain_sets_on() -> bool {
     eo_landmarks::features::gg3_ground("terrain-materials")
 }
 
-/// Material array layers: the shared sets, then the terrain's when on.
-pub fn material_layers() -> usize {
-    ac::MATERIAL_SETS.len() + if terrain_sets_on() { TERRAIN_SETS.len() } else { 0 }
+/// The CC0 set A uses (Poly Haven, owner-approved 2026-11-30; `native/tools/fetch-cc0.mjs`),
+/// each its own opt-in switch (eo-app sets them before the GPU starts, `set_set_a`). A set is
+/// loaded, after the terrain's, only with the use that draws it, and each use's shader code
+/// is compiled in only with it (`// sf:` blocks, look.rs `sf_select`): without them the arrays,
+/// the material table, the shaders and every pixel are as before.
+/// `--roof-bitumen`: flat roofs bitumen where the paint is fresh, tar and gravel where it aged.
+pub const SET_A_ROOF_BITUMEN: u32 = 1;
+/// `--stucco-wear`: the worn buildings' stucco as the weathered plaster scan.
+pub const SET_A_STUCCO_WEAR: u32 = 2;
+/// `--asphalt-cracks`: the carriageway's cracked patches as the weathered asphalt scan.
+pub const SET_A_ASPHALT_CRACKS: u32 = 4;
+/// `--leaf-litter`: the ground under trees and scrub as fallen leaves.
+pub const SET_A_LEAF_LITTER: u32 = 8;
+/// `--trail-ground`: bare earth's second state as the stony trail scan.
+pub const SET_A_TRAIL_GROUND: u32 = 16;
+// (`aerial_asphalt_01` and `rocky_terrain_02` were fetched for far streets and far hillsides
+// and are not drawn: at the distances they would draw, their tone varies 4-6 % (measured on
+// their 2k maps at 0.5-5 m a texel), under what a frame shows.)
+/// Each use's switch name (eo-app parses `--<name>` and `--no-<name>`).
+pub const SET_A_SWITCHES: [(&str, u32); 5] = [
+    ("roof-bitumen", SET_A_ROOF_BITUMEN),
+    ("stucco-wear", SET_A_STUCCO_WEAR),
+    ("asphalt-cracks", SET_A_ASPHALT_CRACKS),
+    ("leaf-litter", SET_A_LEAF_LITTER),
+    ("trail-ground", SET_A_TRAIL_GROUND),
+];
+/// Every set A switch on a command line: `SET_A_SWITCHES`' `--<name>` and `--no-<name>`, and
+/// eo-landmarks `rocks::scan`'s `--rock-variety` (the four more rock scans). eo-app's parsers
+/// accept them in every mode; none is in a tier, and only `SET_A_PLAY_LOOK`'s are in the play look.
+pub const SET_A_FLAGS: [&str; 12] = [
+    "--roof-bitumen",
+    "--no-roof-bitumen",
+    "--stucco-wear",
+    "--no-stucco-wear",
+    "--asphalt-cracks",
+    "--no-asphalt-cracks",
+    "--leaf-litter",
+    "--no-leaf-litter",
+    "--trail-ground",
+    "--no-trail-ground",
+    "--rock-variety",
+    "--no-rock-variety",
+];
+
+/// The set A uses the play look draws (`--play`, `--play-look`) since the gated merge of
+/// 2026-11-30, each the blind A/B's pick over main in matched play-look captures: the leaf litter
+/// (preferred 3, the same 1) and the asphalt cracks (preferred 1, the same 2). Each `--no-` form
+/// still turns it off; plain runs and the tiers keep main's frame.
+pub const SET_A_PLAY_LOOK: u32 = SET_A_ASPHALT_CRACKS | SET_A_LEAF_LITTER;
+
+/// The set A uses a command line turns on (`SET_A_*` bits): each the last of its `--<name>` and
+/// `--no-<name>`; when neither is there, on in the play look for `SET_A_PLAY_LOOK`'s, else off.
+pub fn set_a_from_args(args: &[String]) -> u32 {
+    let play_look = args.iter().any(|a| a == "--play" || a == "--play-look");
+    SET_A_SWITCHES.iter().fold(0, |bits, (name, bit)| {
+        let (on, off) = (format!("--{name}"), format!("--no-{name}"));
+        match args.iter().rev().find(|a| **a == on || **a == off) {
+            Some(a) if *a == on => bits | bit,
+            Some(_) => bits,
+            None if play_look && SET_A_PLAY_LOOK & bit != 0 => bits | bit,
+            None => bits,
+        }
+    })
+}
+const fn set_a(id: &'static str) -> ac::SetDef {
+    ac::SetDef { id, kind: ac::SetKind::Material, scale: ac::Scale::Site, rough_default: 0.8 }
+}
+/// Set A's sets in layer order, each with the use that loads it.
+pub const SET_A_SETS: [(u32, ac::SetDef); 5] = [
+    (SET_A_ROOF_BITUMEN, set_a("bitumen")),
+    (SET_A_STUCCO_WEAR, set_a("plastered_wall_02")),
+    (SET_A_ASPHALT_CRACKS, set_a("asphalt_04")),
+    (SET_A_LEAF_LITTER, set_a("forest_leaves_04")),
+    (SET_A_TRAIL_GROUND, set_a("rocky_trail")),
+];
+
+static SET_A_ON: AtomicU32 = AtomicU32::new(0);
+
+/// The set A uses on (`SET_A_*` bits): set before the city's shaders and arrays are made.
+pub fn set_set_a(bits: u32) {
+    SET_A_ON.store(bits, Ordering::Relaxed);
 }
 
-/// Every set the runtime loads: eo-assets `all_sets`, then the terrain's.
+pub fn set_a_uses() -> u32 {
+    SET_A_ON.load(Ordering::Relaxed)
+}
+
+/// Set A's loaded sets, in layer order.
+fn set_a_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
+    let on = set_a_uses();
+    SET_A_SETS.iter().filter(move |(b, _)| on & b != 0).map(|(_, d)| d)
+}
+
+fn terrain_layers() -> usize {
+    if terrain_sets_on() { TERRAIN_SETS.len() } else { 0 }
+}
+
+/// Material array layers: the shared sets, then the terrain's when on, then set A's loaded ones.
+pub fn material_layers() -> usize {
+    ac::MATERIAL_SETS.len() + terrain_layers() + set_a_loaded().count()
+}
+
+/// Every set the runtime loads: eo-assets `all_sets`, then the terrain's, then set A's.
 pub fn all_sets() -> Vec<(ac::SetKind, u32, ac::SetDef)> {
     let mut v = ac::all_sets();
     if terrain_sets_on() {
         v.extend(TERRAIN_SETS.iter().enumerate().map(|(k, d)| (ac::SetKind::Material, (ac::MATERIAL_SETS.len() + k) as u32, *d)));
     }
+    let base = ac::MATERIAL_SETS.len() + terrain_layers();
+    v.extend(set_a_loaded().enumerate().map(|(k, d)| (ac::SetKind::Material, (base + k) as u32, *d)));
     v
 }
 
+/// A material set's layer: the shared sets, then set A's loaded ones (the terrain's are drawn by
+/// the terrain pass alone).
 pub fn layer_of(id: &str) -> Option<u32> {
-    ac::MATERIAL_SETS.iter().position(|d| d.id == id).map(|i| i as u32)
+    if let Some(i) = ac::MATERIAL_SETS.iter().position(|d| d.id == id) {
+        return Some(i as u32);
+    }
+    let base = ac::MATERIAL_SETS.len() + terrain_layers();
+    set_a_loaded().position(|d| d.id == id).map(|k| (base + k) as u32)
 }
 
 pub fn decal_layer_of(id: &str) -> Option<u32> {
@@ -124,7 +229,15 @@ const fn cu(a: &'static str, b: Option<&'static str>, mode: u32, drive: u32, nor
 /// listed (glass, canvas, signage, steel, lamp lens, membrane, terracotta,
 /// composition shingle, the scanned plaster atlas) keep their kit maps.
 pub fn kit_class(name: &str) -> Option<ClassUse> {
+    let set_a = set_a_uses();
     Some(match name {
+        // (`--roof-bitumen`) a flat roof bitumen while the building's paint is fresh, its tar and
+        // gravel once the paint has aged (the per-building paint driver and threshold)
+        "asphalt-roof" if set_a & SET_A_ROOF_BITUMEN != 0 => cu("bitumen", Some("tarred_gravel"), MODE_NATURAL, DRIVE_PAINT, 1.05, 0.0, 0.25, 1.0),
+        // (`--stucco-wear`) a worn building's stucco as the weathered plaster scan's luminance under its paint
+        "painted-stucco" | "float-finish-stucco" | "scanned-painted-plaster" if set_a & SET_A_STUCCO_WEAR != 0 => {
+            cu("white_stucco", Some("plastered_wall_02"), MODE_PAINTED, DRIVE_WEAR, 1.15, 0.005, 0.36, 1.00)
+        }
         "painted-clapboard" | "wood-siding" => cu("WoodSiding009", Some("Planks010"), MODE_PAINTED, DRIVE_PAINT, 1.25, 0.011, 0.55, 0.98),
         "cedar-shingle" => cu("WoodSiding011", None, MODE_NATURAL, DRIVE_NONE, 1.18, 0.011, 0.55, 0.95),
         "painted-shingle" => cu("WoodSiding011", None, MODE_PAINTED, DRIVE_NONE, 1.15, 0.009, 0.48, 0.85),
@@ -359,6 +472,12 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
     for (k, d) in TERRAIN_SETS.iter().enumerate() {
         // (a layer index past the arrays when the terrain's sets are off: never sampled then, GG3_MATERIALS false)
         s.push_str(&format!("const CC0_L_{}: i32 = {};\n", d.id.to_uppercase(), ac::MATERIAL_SETS.len() + k));
+    }
+    // (set A) a loaded set's layer; a set not loaded is -1, read only by code its use compiles in
+    if set_a_uses() != 0 {
+        for (_, d) in SET_A_SETS.iter() {
+            s.push_str(&format!("const CC0_L_{}: i32 = {};\n", d.id.to_uppercase(), layer_of(d.id).map_or(-1, |l| l as i32)));
+        }
     }
     s.push_str(&format!("const CC0_MAT_LAYERS: u32 = {}u;\n", material_layers()));
     s.push_str(&format!(
@@ -809,6 +928,30 @@ mod tests {
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
             .validate(&module)
             .unwrap_or_else(|e| panic!("city shader: {}", e.emit_to_string(&src)));
+    }
+
+    /// The set A switches: off in plain runs unless its own `--<name>` comes last; the play look
+    /// (`--play`, `--play-look`) draws `SET_A_PLAY_LOOK`'s unless their `--no-` form comes last;
+    /// the flag list is the five uses' and the rock scans' (eo-landmarks reads `--rock-variety`).
+    #[test]
+    fn set_a_switches_are_off_unless_asked() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(set_a_from_args(&a(&["eo-app"])), 0);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--quality", "hyper", "--street-pbr"])), 0);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--play"])), SET_A_PLAY_LOOK);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--play-look", "--quality", "hyper", "--street-pbr"])), SET_A_PLAY_LOOK);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--play-look", "--no-leaf-litter", "--no-asphalt-cracks"])), 0);
+        assert_eq!(SET_A_PLAY_LOOK, SET_A_LEAF_LITTER | SET_A_ASPHALT_CRACKS);
+        assert_eq!(set_a_from_args(&a(&["x", "--roof-bitumen"])), SET_A_ROOF_BITUMEN);
+        assert_eq!(set_a_from_args(&a(&["x", "--roof-bitumen", "--no-roof-bitumen"])), 0);
+        assert_eq!(set_a_from_args(&a(&["x", "--no-leaf-litter", "--leaf-litter", "--trail-ground"])), SET_A_LEAF_LITTER | SET_A_TRAIL_GROUND);
+        assert_eq!(set_a_from_args(&a(&["x", "--rock-variety"])), 0, "the rock scans are eo-landmarks'");
+        let mut want: Vec<String> = SET_A_SWITCHES.iter().flat_map(|(n, _)| [format!("--{n}"), format!("--no-{n}")]).collect();
+        want.extend(["--rock-variety".to_string(), "--no-rock-variety".to_string()]);
+        assert_eq!(SET_A_FLAGS.to_vec(), want);
+        let all = SET_A_SWITCHES.iter().fold(0, |m, (_, b)| m | b);
+        assert_eq!(set_a_from_args(&SET_A_FLAGS.iter().step_by(2).map(|s| s.to_string()).collect::<Vec<_>>()), all);
+        assert_eq!(SET_A_SETS.map(|(b, _)| b), SET_A_SWITCHES.map(|(_, b)| b));
     }
 
     #[test]

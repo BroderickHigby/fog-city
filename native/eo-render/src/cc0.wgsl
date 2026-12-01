@@ -516,7 +516,13 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
                     micro_rough = micro_rough * (1.0 - 0.14 * bev);
                 }
             }
+// sf:STUCCO_WEAR-
         } else if (layer == CC0_L_WHITE_STUCCO) {
+// sf:end
+// sf:STUCCO_WEAR+
+        } else if (layer == CC0_L_WHITE_STUCCO || layer == CC0_L_PLASTERED_WALL_02) {
+            // (`--stucco-wear`) a worn building's plaster scan keeps the stucco's joints and tooth
+// sf:end
             // California sand-float stucco: subtle horizontal floor control-joint reveals (3.15 m) & crisp fine plaster tooth.
             let sv_y = max(world.y - bldg_base_y, 0.0) / 3.15;
             let fsv = fract(sv_y);
@@ -596,8 +602,20 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     // tar-mastic repair patches, gravel/ballast drift, drainage ponding soot, rubber service walkways,
     // and bold inward parapet flashing & shadow-gutter AO — reads cleanly from 20 m to 350 m.
     let roof_deck_cap = SF_AAA_DETAIL && n.y > 0.85 && world.y > ob.max.y - 1.8
+// sf:STUCCO_WEAR-
         && (layer == CC0_L_WHITE_STUCCO || layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE);
+// sf:end
+// sf:STUCCO_WEAR+
+        // (`--stucco-wear`) and a worn stucco building's plaster scan
+        && (layer == CC0_L_WHITE_STUCCO || layer == CC0_L_PLASTERED_WALL_02 || layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE);
+// sf:end
+// sf:ROOF_BITUMEN-
     if (!vertex_colour && bldg_ext && n.y > 0.65 && (layer == CC0_L_TARRED_GRAVEL || layer == CC0_L_CONCRETE_FLOOR_WORN_001 || roof_deck_cap)) {
+// sf:end
+// sf:ROOF_BITUMEN+
+    // (`--roof-bitumen`) a flat roof's bitumen membrane takes the same seams, mastic, ballast and ponding
+    if (!vertex_colour && bldg_ext && n.y > 0.65 && (layer == CC0_L_TARRED_GRAVEL || layer == CC0_L_BITUMEN || layer == CC0_L_CONCRETE_FLOOR_WORN_001 || roof_deck_cap)) {
+// sf:end
         let fw = max(length(dpx), length(dpy));
         let keep_seam = 1.0 - smoothstep(0.04, 0.28, fw);
         let keep_mid = 1.0 - smoothstep(0.35, 1.45, fw);
@@ -717,13 +735,25 @@ fn cc0_ground_sets(c: vec3<f32>) -> vec3<i32> {
         if (l > 0.055) {
             return vec3<i32>(CC0_L_GRASS004, CC0_L_LEAFY_GRASS, 90); // lawn and park turf
         }
+// sf:LEAF_LITTER-
         return vec3<i32>(CC0_L_FOREST_FLOOR, CC0_L_LEAFY_GRASS, 80); // understorey, scrub
+// sf:end
+// sf:LEAF_LITTER+
+        // (`--leaf-litter`) the understorey's ground as fallen leaves
+        return vec3<i32>(CC0_L_FOREST_LEAVES_04, CC0_L_LEAFY_GRASS, 80); // understorey, scrub
+// sf:end
     }
     if (abs(c.r - c.g) < 0.12 * c.g && warm > 1.25) {
         return vec3<i32>(CC0_L_WITHERED_GRASS, CC0_L_PARK_DIRT, 85); // dry grass
     }
     if (c.r > c.g && c.g > c.b && warm > 1.25) {
+// sf:TRAIL_GROUND-
         return vec3<i32>(CC0_L_PARK_DIRT, CC0_L_GRAVEL_FLOOR_03, 85); // worn dirt, bare earth
+// sf:end
+// sf:TRAIL_GROUND+
+        // (`--trail-ground`) bare earth's second state as a stony trail
+        return vec3<i32>(CC0_L_PARK_DIRT, CC0_L_ROCKY_TRAIL, 85); // worn dirt, bare earth
+// sf:end
     }
     // the neutral paving of the city's yards and lots (ground2.rs: green equal to red, which no
     // mapped tone has): worn concrete, one set (no far hue shift).
@@ -1376,7 +1406,13 @@ fn gg3_terrain(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: v
         return;
     }
     let litter = dot(sub, CC0_LUMA) < 0.075;
+// sf:LEAF_LITTER-
     let soil_l = select(CC0_L_PARK_DIRT, CC0_L_FOREST_FLOOR, litter);
+// sf:end
+// sf:LEAF_LITTER+
+    // (`--leaf-litter`) the dark soil under the canopy as fallen leaves
+    let soil_l = select(CC0_L_PARK_DIRT, CC0_L_FOREST_LEAVES_04, litter);
+// sf:end
     let grass_l = select(CC0_L_LEAFY_GRASS, CC0_L_WITHERED_GRASS, dry > 0.5);
     var ts = gg3_ground_tap(world, dpx, dpy, soil_l, 0.0);
     var tg = ts;
@@ -1578,7 +1614,13 @@ fn cc0_street_asphalt(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy: 
     if (m < 0.56 || length(frame.cam_pos.xyz - world) > CC0_EXTRA_FAR * 0.5) {
         return;
     }
+// sf:ASPHALT_CRACKS-
     let lc = CC0_L_ROAD_DAMAGED;
+// sf:end
+// sf:ASPHALT_CRACKS+
+    // (`--asphalt-cracks`) the cracked patches as the weathered asphalt scan
+    let lc = CC0_L_ASPHALT_04;
+// sf:end
     let ic = cc0_linv(lc);
     let t = cc0_tap(p * ic + 0.43, gx * ic, gy * ic, lc);
     let w = clamp((m - 0.6) * 5.0 + (0.55 - t.h) * 1.6, 0.0, 1.0);

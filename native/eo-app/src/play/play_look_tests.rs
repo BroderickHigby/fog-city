@@ -302,6 +302,37 @@ fn fleet_v4_is_on_in_the_play_look_and_off_in_plain_runs() {
     }
 }
 
+/// The CC0 set A switches (eo-render cc0.rs `SET_A_*`; eo-landmarks `rocks::scan`'s
+/// `--rock-variety`) are read from the line alone (models.rs and eo-landmarks), not from `Args`:
+/// no tier turns one on, and the play look turns on only `SET_A_PLAY_LOOK`'s (the leaf litter and
+/// the asphalt cracks, since the gated merge of 2026-11-30); every parser takes each as the line
+/// gives it, `--connect` too, and none changes `Args`.
+#[test]
+fn cc0_set_a_switches_are_read_from_the_line() {
+    use eo_render::cc0::{SET_A_ASPHALT_CRACKS, SET_A_FLAGS, SET_A_LEAF_LITTER, SET_A_PLAY_LOOK, set_a_from_args};
+    let digest = crate::bench::shots::look_digest;
+    for f in SET_A_FLAGS {
+        assert!(!play_look_switches().iter().any(|s| s == f), "{f} is not a play-look default");
+        assert_eq!(digest(&main_parse(&[f])), digest(&main_parse(&[])), "{f}");
+        assert_eq!(digest(&main_parse(&["--play-look", "--quality", "hyper", f])), digest(&main_parse(&["--play-look", "--quality", "hyper"])), "--play-look {f}");
+        main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", f]);
+        play(&[f]);
+        play(&["--bench", "--play-look", f]);
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");
+    }
+    // plain runs and the tiers keep main's frame; the play look draws `SET_A_PLAY_LOOK`'s (the
+    // gated merge of 2026-11-30: the leaf litter and the asphalt cracks), each `--no-` form wins.
+    for line in [&[][..], &["--quality", "hyper"][..], &["--street-pbr", "--street-survey"][..], &["--shots", "cards.json", "--out", "caps"][..]] {
+        assert_eq!(set_a_from_args(&raw(line)), 0, "{line:?}");
+    }
+    for line in [&["--play"][..], &["--play-look"][..], &["--play-look", "--quality", "low"][..], &["--bench", "--play-look"][..]] {
+        assert_eq!(set_a_from_args(&raw(line)), SET_A_PLAY_LOOK, "{line:?}");
+    }
+    assert_eq!(set_a_from_args(&raw(&["--play-look", "--no-leaf-litter"])), SET_A_ASPHALT_CRACKS);
+    assert_eq!(set_a_from_args(&raw(&["--play", "--no-leaf-litter", "--no-asphalt-cracks"])), 0);
+    assert_eq!(set_a_from_args(&raw(&["--play-look", "--roof-bitumen", "--no-asphalt-cracks", "--no-roof-bitumen"])), SET_A_LEAF_LITTER);
+}
+
 /// (the merge gate's ports) `--shop-patrons` stays off in every default: a plain run,
 /// `--play`, `--play-look` and every `--quality` tier; the line turns it on, and the last of
 /// it and its `--no-` form wins, in `--play`, `--play-look` shots and `--connect` alike.
