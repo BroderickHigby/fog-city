@@ -836,6 +836,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // agents
             "--no-agents" => a.agents = false,
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" | "--no-traffic-recycle-spread"
+            | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
             "--no-landmarks" => a.landmarks = false, // landmarks
@@ -2164,6 +2165,11 @@ fn main() -> Result<()> {
             anyhow::bail!("multiplayer uses the OSM road directions on both peers");
         }
         eo_data::way_traffic::set_enabled(false);
+    }
+    // `--no-traffic-lane-openings`: a lane opening beside a through lane gets no
+    // way in (eo-sim `native::set_lane_openings`), as before.
+    if std::env::args_os().any(|a| a == "--no-traffic-lane-openings") {
+        eo_sim::native::set_lane_openings(false);
     }
     // `--street-survey` expands to the 4 surveyed street switches (individual switches override).
     eo_street::options::set_tapers(street_tapers());
