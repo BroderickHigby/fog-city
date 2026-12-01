@@ -474,10 +474,13 @@ button:active {
   filter: brightness(1.25);
 }
 @media (pointer: coarse) {
-  #hud {
+  body {
+    --pad-top: max(10px, env(safe-area-inset-top));
     --pad-left: max(12px, env(safe-area-inset-left));
     --pad-right: max(12px, env(safe-area-inset-right));
     --pad-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  #hud {
     --pad-height: 52px;
     --instruments-bottom: calc(var(--pad-bottom) + var(--pad-height) + 10px);
   }
@@ -511,8 +514,8 @@ button:active {
     border: 1px solid #eee8;
     border-radius: 8px;
   }
-  #navcard { left: var(--pad-left); }
-  #meter { right: var(--pad-right); }
+  #hud #navcard { left: var(--pad-left); }
+  #hud #meter { right: var(--pad-right); }
   #hud :is(#navcard, #meter) { bottom: var(--instruments-bottom); }
   #hud-messages {
     position: absolute;
@@ -539,9 +542,13 @@ button:active {
   #hud-messages #act-hint.gone, #hud:has(#options:not([hidden])) #hud-messages { display: none; }
   #hud nav { gap: 8px; }
   #hud nav button, #hail { min-height: 44px; min-width: 44px; }
-  #hud nav { right: var(--pad-right); top: max(10px, env(safe-area-inset-top)); }
-  #options { top: calc(max(10px, env(safe-area-inset-top)) + 52px); max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 52px - var(--pad-bottom)); }
-
+  #hud header { left: var(--pad-left); top: var(--pad-top); }
+  #hud nav { right: var(--pad-right); top: var(--pad-top); }
+  #hud #options {
+    top: calc(var(--pad-top) + 52px);
+    right: var(--pad-right);
+    max-height: calc(100dvh - var(--pad-top) - 52px - var(--pad-bottom));
+  }
 }
 @media (max-width: 640px) {
   header {
@@ -878,6 +885,12 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 
 
 @media (pointer: coarse) {
+  #intro {
+    left: var(--pad-left);
+    bottom: var(--pad-bottom);
+    width: min(520px, calc(100% - var(--pad-left) - var(--pad-right)));
+    max-height: calc(100dvh - var(--pad-top) - var(--pad-bottom));
+  }
   .start-fields select, #intro .entry button { min-height: 48px; font-size: 15px; }
   #intro #help summary, .sight-links :is(button,a), .flight-bar :is(select,button) {
     min-height: 44px;
@@ -886,6 +899,9 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   .opt-group { gap: 8px; }
 }
 
+@media (pointer: coarse) and (max-width: 640px) {
+  #hud #options { left: var(--pad-left); }
+}
 @media (pointer: coarse) and (max-width: 600px) {
   #hud { --pad-height: 108px; }
   #touch {
@@ -907,10 +923,6 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #intro #qa-ride-start { background: transparent; border-color: #78898555; }
   #intro .entry button { padding-inline: 10px; }
   #hud nav button { font-size: 12px; }
-  #hud #options {
-    top: calc(max(10px, env(safe-area-inset-top)) + 52px);
-    max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 52px - var(--pad-bottom));
-  }
 }
 @media (pointer: coarse) and (max-width: 460px) {
   #hud-messages { left: calc(var(--pad-left) + 126px); }
