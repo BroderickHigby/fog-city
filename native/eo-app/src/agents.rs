@@ -870,6 +870,8 @@ impl AgentRuntime {
             rich_motions: opts.npc.any_sim(),
             handheld_props: opts.npc.props,
             fleet_v4: args.fleet_v4,
+            // (`--npc-life` dogs, `--pigeons`) wired at the integration; off: as before.
+            creatures: false,
         };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -2421,6 +2423,7 @@ mod tests {
             handheld_props: true,
             // fleet-v3's bodies, as when this test's fingerprints were taken (the play look now cooks fleet-v4).
             fleet_v4: false,
+            creatures: false,
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
         eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)

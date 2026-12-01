@@ -82,6 +82,20 @@ pub struct Meta {
     /// (`--npc-life`) The companion dog's procedural model, appended with the props.
     #[serde(skip)]
     pub dog_model: Option<u32>,
+    /// (`CookOptions::creatures`) The animals drawn from their shipped GLBs
+    /// (`creatures::ALL` that cooked), appended after loading: not cooked, not cached.
+    #[serde(skip)]
+    pub creatures: Vec<crate::creatures::CreatureMeta>,
+    /// (`CookOptions::creatures`) A leash's segment (`creatures::leash_segment_body`,
+    /// a creature model drawn with `CREATURE_STRETCH`).
+    #[serde(skip)]
+    pub leash_model: Option<u32>,
+    /// (`CookOptions::creatures`) What a walked dog leaves on the pavement: the
+    /// puddle and the pieces (`public/assets/animals/dog-puddle.glb`, `dog-poop.glb`).
+    #[serde(skip)]
+    pub dog_puddle_model: Option<u32>,
+    #[serde(skip)]
+    pub dog_poop_model: Option<u32>,
     /// (`--npc-life`, `CookOptions::rich_motions`) The Rocketbox child avatars
     /// (manifest role `child`); empty, and absent from the cache, without it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -150,6 +164,11 @@ pub struct CookOptions {
     /// loading (`Library::install_handheld_props`). Not cooked: the cache and its key
     /// are the same with or without it.
     pub handheld_props: bool,
+    /// (`--npc-life` dogs, `--pigeons`) the animals (`creatures::ALL`), a leash's
+    /// segment and the dog's props appended after loading
+    /// (`Library::install_creatures`). Not cooked: the cache and its key are the
+    /// same with or without it.
+    pub creatures: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -397,6 +416,9 @@ impl Library {
                         if opts.handheld_props {
                             lib.install_handheld_props(repo_root);
                         }
+                        if opts.creatures {
+                            lib.install_creatures(repo_root);
+                        }
                         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
                         lib.cache_path = Some(p);
                         say_people(&lib, people, &motions);
@@ -419,6 +441,9 @@ impl Library {
         lib.add_contact_model();
         if opts.handheld_props {
             lib.install_handheld_props(repo_root);
+        }
+        if opts.creatures {
+            lib.install_creatures(repo_root);
         }
         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
         say_people(&lib, people, &motions);
@@ -475,6 +500,99 @@ impl Library {
             let body = crate::props::dog_companion_body();
             self.meta.dog_model = Some(self.append_static_body(&body, "prop-dog-companion", 0.25));
         }
+    }
+
+    /// (`CookOptions::creatures`) Append the animals (`creatures::ALL`), a
+    /// leash's segment and the dog's two props after loading, where the cull
+    /// can still address their meshes (and before a test player's live
+    /// palette, which must end the joint buffer). Not cooked: the cache and
+    /// its key are the same with or without them. An animal whose files are
+    /// missing or refused is left out, and said so. Idempotent.
+    pub fn install_creatures(&mut self, repo_root: &Path) {
+        if self.meta.leash_model.is_some() {
+            return;
+        }
+        for spec in crate::creatures::ALL {
+            if self.meshes.len() + LODS > MAX_MESHES {
+                eprintln!("agents: no agent mesh left for the creature {}", spec.name);
+                break;
+            }
+            match crate::creatures::cook(repo_root, spec).and_then(|c| self.append_creature(c)) {
+                Ok(_) => {}
+                Err(e) => eprintln!("agents: creature {} not drawn ({e:#})", spec.name),
+            }
+        }
+        if self.meshes.len() < MAX_MESHES {
+            let body = crate::creatures::leash_segment_body();
+            let m = self.append_static_body(&body, "leash-segment", 0.0);
+            self.models[m as usize].class = crate::CLASS_CREATURE;
+            self.models[m as usize].pad[3] = crate::CREATURE_STRETCH;
+            self.meta.leash_model = Some(m);
+        }
+        let dir = repo_root.join(crate::creatures::DIR);
+        for (file, name) in [("dog-puddle.glb", "dog-puddle"), ("dog-poop.glb", "dog-poop")] {
+            let path = dir.join(file);
+            if self.meshes.len() >= MAX_MESHES || !path.is_file() {
+                continue;
+            }
+            match crate::props::load_prop_glb(&path) {
+                Ok(body) => {
+                    let m = Some(self.append_static_body(&body, name, 0.05));
+                    if name == "dog-puddle" {
+                        self.meta.dog_puddle_model = m;
+                    } else {
+                        self.meta.dog_poop_model = m;
+                    }
+                }
+                Err(e) => eprintln!("agents: {} refused ({e:#})", path.display()),
+            }
+        }
+    }
+
+    /// Append one cooked creature: its bake to the joint buffer, its atlas, its
+    /// four levels of detail and its model; returns the model.
+    fn append_creature(&mut self, c: crate::creatures::Cooked) -> Result<u32> {
+        if let Some(a) = self.atlases.first() {
+            anyhow::ensure!(c.atlas.res == self.meta.atlas_res && c.atlas.bc_levels == a.bc_levels, "its atlas ({} px, {} levels) is not the library's ({} px, {} levels)", c.atlas.res, c.atlas.bc_levels, self.meta.atlas_res, a.bc_levels);
+        } else {
+            self.meta.atlas_res = c.atlas.res;
+        }
+        let skeleton = (self.bones.len() / 3) as u32;
+        self.bones.extend_from_slice(&c.bones);
+        let layer = self.atlases.len() as i32;
+        self.atlases.push(c.atlas);
+        let mut builder = Builder { lib: std::mem::take(self), mat_ids: HashMap::new() };
+        let material = builder.material(&AgentMaterial { base: [1.0; 4], params: [1.0, 0.0, c.normal_strength, 0.0], layer, flags: M_ATLAS, ..Default::default() });
+        let meshes: [u32; LODS] = std::array::from_fn(|i| builder.tier(&c.tiers[i], material, skeleton, c.joints));
+        let model = builder.lib.models.len() as u32;
+        let m = c.meta;
+        builder.lib.models.push(GpuModel {
+            meshes,
+            wheel: [m.slot_frames.map(|f| f as f32), m.slot_base.map(|b| b as f32), [0.0; 4], [0.0; 4]],
+            center: c.center,
+            radius: c.radius,
+            class: crate::CLASS_CREATURE,
+            skeleton,
+            joints: c.joints,
+            ..Default::default()
+        });
+        builder.lib.meta.model_names.push(format!("creature-{}", m.name));
+        builder.lib.meta.creatures.push(crate::creatures::CreatureMeta { model, ..m });
+        *self = builder.lib;
+        Ok(model)
+    }
+
+    /// Append the creature `spec` cooked from the files in `dir` (tests and
+    /// tools; the game's are `install_creatures`'): returns its model.
+    pub fn install_creature_from(&mut self, dir: &Path, spec: &crate::creatures::Spec) -> Result<u32> {
+        anyhow::ensure!(self.meshes.len() + LODS <= MAX_MESHES, "no agent mesh left for the creature {}", spec.name);
+        let c = crate::creatures::cook_in(dir, spec)?;
+        self.append_creature(c)
+    }
+
+    /// The creature named `name` (`creatures::Spec::name`), when it was installed.
+    pub fn creature(&self, name: &str) -> Option<&crate::creatures::CreatureMeta> {
+        self.meta.creatures.iter().find(|c| c.name == name)
     }
 
     /// Append one static body (every level of detail the same mesh) as a model of its own.
