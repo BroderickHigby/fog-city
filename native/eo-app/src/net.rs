@@ -276,7 +276,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-player-contact" => o.presence.contact = false,
             "--traffic-contact" | "--no-traffic-contact" => {} // read when starting the embedded server
             // (`--npc-life`) accepted, no effect: the server runs the simulation, and it has no residents yet.
-            "--npc-life" | "--no-npc-life" => {}
+            "--npc-life" | "--no-npc-life" | "--npc-dogs" | "--no-npc-dogs" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.

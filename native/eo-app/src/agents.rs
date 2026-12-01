@@ -870,8 +870,8 @@ impl AgentRuntime {
             rich_motions: opts.npc.any_sim(),
             handheld_props: opts.npc.props,
             fleet_v4: args.fleet_v4,
-            // (`--npc-life` dogs, `--pigeons`) wired at the integration; off: as before.
-            creatures: false,
+            // (`--npc-life` dogs; `--no-npc-dogs` off) the animals' models, appended after loading.
+            creatures: opts.npc.dogs(),
         };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -1121,6 +1121,7 @@ impl AgentRuntime {
         feeder.decks = self.decks.clone();
         feeder.bridge_walk = self.bridge_walk.clone();
         feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
+        feeder.life.skinned_dogs = self.opts.npc.dogs(); // (`--npc-life`, `--no-npc-dogs`)
         Ok(feeder)
     }
 
@@ -1607,13 +1608,16 @@ impl AgentRuntime {
     /// all and within 50 / 150 m of `eye`, and the cuts made so far.
     pub fn census_json(&self, eye: Vec3) -> serde_json::Value {
         let lib = self.lib.as_deref();
-        let person = |a: &GpuAgent| lib.and_then(|l| l.models.get(a.model as usize)).is_some_and(|m| m.class == eo_agents::CLASS_PERSON);
+        // a model's class (people, vehicles, and the animals and their leashes apart).
+        let class = |a: &GpuAgent| lib.and_then(|l| l.models.get(a.model as usize)).map_or(eo_agents::CLASS_VEHICLE, |m| m.class);
         let list = self.last.as_deref().map(|v| v.as_slice()).unwrap_or(&[]);
         let near = |a: &GpuAgent, r: f32| Vec3::from(a.pos).distance(eye) < r;
-        let count = |p: bool, r: f32| list.iter().filter(|a| person(a) == p && near(a, r)).count();
+        let count = |c: u32, r: f32| list.iter().filter(|a| class(a) == c && near(a, r)).count();
+        let (person, vehicle, creature) = (eo_agents::CLASS_PERSON, eo_agents::CLASS_VEHICLE, eo_agents::CLASS_CREATURE);
         serde_json::json!({
-            "people": count(true, f32::INFINITY), "people_50m": count(true, 50.0), "people_150m": count(true, 150.0),
-            "vehicles": count(false, f32::INFINITY), "vehicles_50m": count(false, 50.0), "vehicles_150m": count(false, 150.0),
+            "people": count(person, f32::INFINITY), "people_50m": count(person, 50.0), "people_150m": count(person, 150.0),
+            "vehicles": count(vehicle, f32::INFINITY), "vehicles_50m": count(vehicle, 50.0), "vehicles_150m": count(vehicle, 150.0),
+            "creatures": count(creature, f32::INFINITY), "creatures_50m": count(creature, 50.0),
             "parked": self.parked.len(), "cuts": self.cuts,
         })
     }
