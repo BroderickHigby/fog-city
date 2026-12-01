@@ -214,6 +214,13 @@ pub fn uw_fx_on(bit: u8) -> bool {
     v & bit != 0
 }
 
+/// `EO_UW_DEBUG` (0 off): the submerged camera draws a term instead of the
+/// frame. 1: the bed's caustic focus (grey, 0.4 x the factor, before any blur);
+/// 2: the light's entries (r the sightline's sun, g its sky, b the bed's sun).
+fn uw_debug() -> u32 {
+    std::env::var("EO_UW_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
 /// Set an underwater effect on or off (tests and tools).
 pub fn set_uw_fx(bit: u8, on: bool) {
     let v = if uw_fx_on(bit) == on { return } else { UW_FX.load(Ordering::Relaxed) };
@@ -568,7 +575,7 @@ pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String 
     if o.water_optics {
         // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
         draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", o.dive_exposure, o.dive_detail, o.coastal_habitat, o.dive_daylight)
-            + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS)) + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
+            + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\nconst UW_DEBUG: u32 = {}u;\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS), uw_debug()) + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
     } else {
         draw_src
     }

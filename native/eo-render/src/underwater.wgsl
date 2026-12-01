@@ -394,12 +394,14 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     var direct = open_sun * cam_light.x * cam_light.y;
     // (`--no-dive-shade`: 1) the share of the sky the sightline's water sees
     var beam_sky = 1.0;
+    var debug = vec3<f32>(cam_light.x * cam_light.y, 1.0, 0.0); // (`EO_UW_DEBUG`)
     if UW_SHADE || UW_CLOUD_SHADOW {
         // Each lit point's own entry: the volume's along the sightline, the bed's and the surface's below.
         let jitter = fract(52.9829189 * fract(dot(i.clip.xy, vec2<f32>(0.06711056, 0.00583715))));
         let beam = uw_beam_light(origin, ray, path, down0, lk_luma(ext), sun_up, jitter, cam_light);
         direct = open_sun * beam.x;
         beam_sky = beam.y;
+        debug = vec3<f32>(beam, 0.0);
     }
     // The entry hemisphere illuminates the suspended volume even in
     // bridge shadow. The diffuse irradiance includes sky and ambient fill.
@@ -526,7 +528,9 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         if UW_SHADE || UW_CLOUD_SHADOW {
             bed_entry = uw_entry_light(end, down1, sun_up, cam_light);
             direct_share = lk_luma(open_sun * bed_entry.x) / max(lk_luma(open_sun * bed_entry.x + ambient_open), 1e-5);
+            debug.z = bed_entry.x;
         }
+        if UW_DEBUG == 1u { return vec4<f32>(vec3<f32>(0.4 * w_caustic(end, down1, sun_up)), 1.0); }
         var focus = 1.0;
         if W_CAUSTIC_DETILE {
             // (`--no-caustic-detile`: the ripples' focus, blurred as one below) each cascade blurred at its own scale
@@ -586,6 +590,8 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     let radiance = boundary * exp(-ext * path) + vol
         + grains * scatter * (ambient + direct * 0.25) * exp(-ext * diffuse_depth * down0 / 0.75);
     // the dive exposure (`UW_DEPTH_EXPOSURE`; 1 without it), then the display transform
+    if UW_DEBUG == 1u { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    if UW_DEBUG == 2u { return vec4<f32>(debug, 1.0); }
     var shown = max(radiance, vec3<f32>(0.0)) * i.exposure;
     if UW_MENISCUS {
         if film_pixel {
