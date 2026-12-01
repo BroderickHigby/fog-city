@@ -8,16 +8,39 @@ if (!site || !directory) throw Error('Usage: node scripts/qa/waterfront/live.mjs
 const url = new URL(site);
 await fs.mkdir(directory, { recursive: true });
 const mobile = process.env.WATERFRONT_MOBILE === '1';
+const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
+const viewport = mobile ? {width: 390, height: 844} : software ? {width: 480, height: 320} : {width: 1280, height: 720};
 const browser = await chromium.launch({
   channel: process.env.WATERFRONT_BROWSER_CHANNEL || undefined,
-  args: ['--mute-audio', '--enable-unsafe-swiftshader'],
+  args: ['--mute-audio', '--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])],
 });
 const context = await browser.newContext({
-  viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 },
+  viewport,
   isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1,
 });
 const results = [];
-const report = {site, expectedRevision, browser: browser.version(), results};
+const report = {site, expectedRevision, browser: browser.version(), viewport,
+  profile: software ? 'ci-swiftshader' : mobile ? 'mobile-viewport' : 'desktop', quality: software ? 'low' : 'default', results};
+const saveReport = () => fs.writeFile(path.join(directory, 'latency.json'), JSON.stringify(report, null, 2));
+
+// Renderer stalls can suspend animation frames and page timers. This deadline runs in Node.
+async function bounded(task, ms, description) {
+  let timer;
+  try {
+    return await Promise.race([task, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error(description + ' timed out after ' + ms + ' ms')), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function picture(page, file) {
+  // CDP captures the compositor surface without waiting for Playwright's actionability frames.
+  const session = await context.newCDPSession(page);
+  try {
+    const {data} = await session.send('Page.captureScreenshot', {format: 'jpeg', quality: 78});
+    await fs.writeFile(file, Buffer.from(data, 'base64'));
+  } finally { await session.detach().catch(() => {}); }
+}
 try {
   if (expectedRevision) {
     const release = new URL('release.json', url);
@@ -62,33 +85,62 @@ try {
     const game = new URL(url);
     game.searchParams.set('perf', '1');
     game.searchParams.set('view', 'ferry');
+    if (software) game.searchParams.set('quality', 'low');
+    async function stage(name) {
+      sample.stage = name;
+      await saveReport();
+    }
     try {
+      await stage('navigate');
       const response = await page.goto(game.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
       assert.equal(response?.status(), 200);
       sample.documentRevision = await page.evaluate(() => document.querySelector('meta[name="fogcity-revision"]')?.content ?? null);
       if (expectedRevision) assert.equal(sample.documentRevision, expectedRevision, 'The loaded game HTML is stale');
+      await stage('intro');
       await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro' &&
         !window.document.getElementById('drive').disabled, null, { timeout: 180000, polling: 250 });
       sample.readyMs = await page.evaluate(() => Math.round(performance.now()));
-      await page.locator('#drive').click();
+      await stage('start driver');
+      if (software) {
+        // The hosted compositor can stall native click acknowledgement while uploading the city.
+        // Check the actual hit target, then activate the same button through its DOM handler.
+        sample.driveTarget = await bounded(page.evaluate(() => {
+          const button = document.getElementById('drive');
+          button.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+          const rect = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          button.focus({preventScroll: true});
+          const target = {hit: hit?.id, exposed: button.contains(hit), focused: document.activeElement === button};
+          if (target.exposed && target.focused && !button.disabled) button.click();
+          return target;
+        }), 30000, 'Activate the visible drive button');
+        assert(sample.driveTarget.exposed && sample.driveTarget.focused, 'Drive button covered or unable to focus');
+      } else {
+        await page.locator('#drive').click();
+      }
       await page.waitForFunction(() => window.__waterfront?.info().mode === 'driver', null, { timeout: 30000, polling: 100 });
       sample.drivingMs = await page.evaluate(() => Math.round(performance.now()));
+      await stage('stream city');
       await page.waitForFunction(() => window.__waterfront?.info().cityLoad.settled, null, { timeout: 180000, polling: 500 });
       sample.settledMs = await page.evaluate(() => Math.round(performance.now()));
+      await stage('accelerate');
       const startCar = await page.evaluate(() => window.__waterfront.info().car);
-      await page.keyboard.down('ArrowUp');
-      const metrics = await page.evaluate(async () => {
+      await bounded(page.keyboard.down('ArrowUp'), 30000, 'Press accelerator');
+      const metrics = await bounded(page.evaluate(async startCar => {
         const info = window.__waterfront.info();
         const frames = [];
         const start = performance.now();
         let previous = await new Promise(requestAnimationFrame);
-        while (previous - start < 3000 || frames.length < 6) {
+        // The simulation caps its step. A slow renderer needs more wall time for the same travel.
+        let car = startCar;
+        while (previous - start < 3000 || frames.length < 6 || Math.hypot(car.x - startCar.x, car.z - startCar.z) <= 0.25) {
           const time = await new Promise(requestAnimationFrame);
           frames.push(time - previous);
           previous = time;
+          if (frames.length >= 6 && time - start >= 3000) car = window.__waterfront.info().car;
+          if (time - start >= 25000) break;
         }
         frames.sort((a,b) => a-b);
-        const car = window.__waterfront.info().car;
         const nav = performance.getEntriesByType('navigation')[0];
         const resources = performance.getEntriesByType('resource');
         return {
@@ -101,26 +153,31 @@ try {
           frameMedianMs: Math.round(frames[Math.floor(frames.length / 2)] * 10) / 10,
           frameP95Ms: Math.round(frames[Math.ceil(frames.length * .95) - 1] * 10) / 10,
         };
-      });
-      await page.keyboard.up('ArrowUp');
+      }, startCar), 40000, 'Sampling rendered frames while accelerating');
+      await bounded(page.keyboard.up('ArrowUp'), 15000, 'Release accelerator');
       Object.assign(sample, metrics);
       sample.distanceMetres = Math.round(Math.hypot(metrics.carX - startCar.x, metrics.carZ - startCar.z) * 100) / 100;
-      await page.screenshot({path: path.join(directory, cache + '.jpg'), type: 'jpeg', quality: 78});
-      console.log(JSON.stringify(sample));
       assert(sample.distanceMetres > 0.25, 'Cab did not move while accelerating');
+      assert(metrics.frameSamples >= 6, 'Fewer than six moving frame intervals');
       assert(metrics.cityTiles > 0 && metrics.triangles > 0, 'Empty city');
       assert.deepEqual(metrics.missingLandmarks, [], 'City reported missing landmarks');
+      await stage('capture drive');
+      await bounded(picture(page, path.join(directory, cache + '.jpg')), 15000, 'Capture driving screenshot');
       assert.deepEqual(errors, [], 'Game errors');
+      await stage('complete');
+      console.log(JSON.stringify(sample));
     } catch (error) {
       sample.failure = error.message;
-      await page.screenshot({path: path.join(directory, cache + '-failure.jpg'), timeout: 5000}).catch(() => {});
+      await saveReport();
+      try { await bounded(picture(page, path.join(directory, cache + '-failure.jpg')), 5000, 'Capture failure screenshot'); }
+      catch (captureError) { sample.captureError = captureError.message; }
       throw error;
-    } finally { await page.close(); }
+    } finally { await bounded(page.close(), 10000, 'Close page'); }
   }
 } catch (error) {
   report.failure = error.message;
   throw error;
 } finally {
-  await fs.writeFile(path.join(directory, 'latency.json'), JSON.stringify(report, null, 2));
-  await browser.close();
+  await saveReport();
+  await bounded(browser.close(), 10000, 'Close browser');
 }

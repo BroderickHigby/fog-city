@@ -15,6 +15,11 @@ concurrency:
 permissions:
   contents: read
 
+# Hosted Linux runners use a CPU renderer. Keep their timings distinguishable
+# from the full-quality hardware measurements taken with the same probe.
+env:
+  WATERFRONT_PROFILE: ci-swiftshader
+
 jobs:
   build:
     name: Build and play the public site
@@ -35,6 +40,19 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Boot the artifact and drive
         run: node scripts/qa/waterfront/portable-subpath.mjs "$RUNNER_TEMP/site"
+      - name: Exercise the production probe on the built game
+        run: |
+          python3 -m http.server 4174 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/probe-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4174/release.json
+          node scripts/qa/waterfront/live.mjs http://127.0.0.1:4174/ "$RUNNER_TEMP/artifact-probe" "$GITHUB_SHA"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: artifact-game-latency
+          path: ${{ runner.temp }}/artifact-probe
+          if-no-files-found: ignore
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
