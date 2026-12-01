@@ -1,0 +1,52 @@
+# The Fog City leaderboard as a systemd service (Amazon Linux 2023).
+# Installed by setup-instance.sh as /etc/systemd/system/fog-city-board.service.
+#
+# - Runs as the unprivileged user "fogcity", never as root.
+# - Restarts on failure, for as long as it takes: the first start fails until the owner has put
+#   the two secrets in Parameter Store, and then succeeds on its own.
+# - start-board.sh reads the secrets with the instance's role and starts Node. The settings that
+#   are not secret are in /etc/fog-city/board.env (written by setup-instance.sh).
+# - Output goes to /var/log/fog-city/board.log, which the CloudWatch agent ships to the log
+#   group /fog-city/board.
+
+[Unit]
+Description=Fog City leaderboard
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/var/lib/fog-city
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=fogcity
+Group=fogcity
+EnvironmentFile=/etc/fog-city/board.env
+WorkingDirectory=/opt/fog-city/app
+ExecStart=/opt/fog-city/app/server/leaderboard/deploy/start-board.sh
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+StandardOutput=append:/var/log/fog-city/board.log
+StandardError=inherit
+
+# The server may write its database folder and nothing else.
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fog-city/board
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target

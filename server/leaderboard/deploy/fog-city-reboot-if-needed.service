@@ -1,0 +1,10 @@
+# Restarts the instance when an installed update needs it (a new kernel, most of all).
+# Started by fog-city-reboot-if-needed.timer. "needs-restarting -r" exits 1 only when a restart
+# is needed; any other answer (0: not needed, or the tool is missing) does nothing.
+
+[Unit]
+Description=Restart the Fog City board instance when an update needs it
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'needs-restarting -r >/dev/null 2>&1; if [ "$$?" -eq 1 ]; then systemctl reboot; fi'

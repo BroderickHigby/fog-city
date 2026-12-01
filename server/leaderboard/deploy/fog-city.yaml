@@ -1,0 +1,988 @@
+# Fog City hosting, stage 1 (good to about 10,000 players).
+#
+# WRITTEN, NOT APPLIED. Nothing here has been created, planned or sent to any account. Each
+# step below waits for the owner's yes (server/leaderboard/README.md, "What hosting needs").
+#
+# One file, two stacks, because CloudFront only takes a certificate from us-east-1:
+#
+#   1. us-east-1, stack "fog-city-certificate": creates the certificate and nothing else.
+#      It waits until the owner has added the validation records the certificate asks for at
+#      the DNS host, then outputs CertificateArn.
+#   2. us-west-2, stack "fog-city": creates everything else, with that CertificateArn.
+#
+# The file decides by the region it is created in (Conditions). Any other region is refused
+# (Rules). The us-west-2 stack names its two IAM roles, so creating it needs the capability
+# CAPABILITY_NAMED_IAM.
+#
+# What the us-west-2 stack does NOT create, on purpose:
+#   - DNS records. The domain is a parameter; the records to add at the DNS host are Outputs.
+#   - The two secrets. /fog-city/board/LEADERBOARD_SECRET and /fog-city/board/MAIL_KEY are
+#     SecureString parameters the owner creates by hand (CloudFormation cannot create a
+#     SecureString, and no value belongs in a file). Only their names are in this file.
+#   - A mail sender. MailSender (resend or ses) and MailFrom are settings for the instance.
+#   - A topic for alarms. Give AlarmTopicArn to be told when an alarm fires; without it the
+#     three alarms only show in the console.
+#
+# Names: everything is called fog-city-* and tagged Project=fog-city, so it stays apart from
+# anything else in the account.
+#
+# Offline lint: cfn-lint server/leaderboard/deploy/fog-city.yaml
+
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Fog City hosting, stage 1. In us-west-2: the game in a private S3 bucket behind CloudFront
+  (play.<domain>), the leaderboard on one t4g.micro instance behind a second CloudFront
+  distribution (board.<domain>), backups, logs, alarms and a monthly budget. In us-east-1: the
+  certificate only.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Both stacks }
+        Parameters: [DomainName]
+      - Label: { default: us-west-2 stack }
+        Parameters:
+          - CertificateArn
+          - GameOriginPath
+          - MailSender
+          - MailFrom
+          - AlertEmail
+          - AlarmTopicArn
+          - DeployPrincipalArn
+          - RepositoryUrl
+          - RepositoryRef
+          - BoardPort
+          - AvailabilityZone
+          - BoardImageId
+          - CloudFrontOriginPrefixListId
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: The owner's domain. The game is served at play.<domain> and the leaderboard at board.<domain>.
+    AllowedPattern: ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$
+    ConstraintDescription: A domain in lower case, such as example.com.
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: us-west-2 stack only. The CertificateArn output of the us-east-1 stack.
+    AllowedPattern: ^$|^arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]{36}$
+    ConstraintDescription: A certificate ARN in us-east-1, or empty in the us-east-1 stack.
+  GameOriginPath:
+    Type: String
+    Default: /releases/first
+    Description: >-
+      The folder of the game bucket that play.<domain> serves. Each release is uploaded to a new
+      folder under releases/ and the deploy role switches the distribution to it. When this
+      stack is updated later, give the folder that is live then, or the update switches back.
+    AllowedPattern: ^/releases/[A-Za-z0-9._-]+$
+    ConstraintDescription: /releases/<name>, the name made of letters, digits, ".", "_" and "-".
+  MailSender:
+    Type: String
+    Default: resend
+    AllowedValues: [resend, ses]
+    Description: Which provider sends the confirm mail. The key for it goes in /fog-city/board/MAIL_KEY.
+  MailFrom:
+    Type: String
+    Default: ''
+    Description: us-west-2 stack only. The sender on the verified mail domain, such as Fog City <updates@mail.example.com>.
+    AllowedPattern: ^$|^[A-Za-z0-9 ._-]*<?[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+>?$
+    ConstraintDescription: A sender such as Fog City <updates@mail.example.com>.
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: us-west-2 stack only. The address that gets the budget alerts at $25 and $100.
+    AllowedPattern: ^$|^[^\s@]+@[^\s@]+\.[^\s@]+$
+    ConstraintDescription: An email address.
+  AlarmTopicArn:
+    Type: String
+    Default: ''
+    Description: Optional. An SNS topic that is told when one of the three alarms fires or clears.
+    AllowedPattern: ^$|^arn:aws:sns:us-west-2:[0-9]{12}:[A-Za-z0-9_-]+$
+    ConstraintDescription: An SNS topic ARN in us-west-2, or empty.
+  DeployPrincipalArn:
+    Type: String
+    Default: ''
+    Description: Optional. The one user or role that may use fog-city-deploy. Empty means any identity in this account that its own policy allows.
+    AllowedPattern: ^$|^arn:aws:iam::[0-9]{12}:(user|role)/.+$
+    ConstraintDescription: An IAM user or role ARN, or empty.
+  RepositoryUrl:
+    Type: String
+    Default: https://github.com/BroderickHigby/fog-city.git
+    Description: The public repository the instance takes the leaderboard server from.
+    AllowedPattern: ^https://[A-Za-z0-9./_-]+$
+  RepositoryRef:
+    Type: String
+    Default: main
+    Description: The branch, tag or full commit id the instance checks out (only server/leaderboard/ is fetched).
+    AllowedPattern: ^[A-Za-z0-9._/-]+$
+  BoardPort:
+    Type: Number
+    Default: 8788
+    MinValue: 1024
+    MaxValue: 65535
+    Description: The port the leaderboard listens on. Only CloudFront can reach it.
+  AvailabilityZone:
+    Type: String
+    Default: us-west-2a
+    AllowedPattern: ^us-west-2[a-d]$
+    Description: The zone of the subnet, the instance and the data volume.
+  BoardImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+    Description: >-
+      Amazon Linux 2023 for arm64. The default is the newest image at the time of each stack
+      update, and a newer image replaces the instance (the data volume is kept and attached
+      again). Give a fixed image parameter to stop that.
+  CloudFrontOriginPrefixListId:
+    Type: String
+    Default: pl-82a045eb
+    AllowedPattern: ^pl-[0-9a-f]{8,17}$
+    Description: >-
+      The AWS-managed prefix list com.amazonaws.global.cloudfront.origin-facing in us-west-2.
+      Confirm the id in the account before the first create (EC2 console, Managed prefix lists).
+
+Rules:
+  OnlyTheTwoRegions:
+    Assertions:
+      - Assert: !Contains [[us-west-2, us-east-1], !Ref 'AWS::Region']
+        AssertDescription: Create this stack in us-west-2 (everything but the certificate) or in us-east-1 (the certificate only).
+  HomeRegionNeedsItsSettings:
+    RuleCondition: !Equals [!Ref 'AWS::Region', us-west-2]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref CertificateArn, '']]
+        AssertDescription: The us-west-2 stack needs CertificateArn, the output of the us-east-1 stack.
+      - Assert: !Not [!Equals [!Ref MailFrom, '']]
+        AssertDescription: The us-west-2 stack needs MailFrom, the sender on the verified mail domain.
+      - Assert: !Not [!Equals [!Ref AlertEmail, '']]
+        AssertDescription: The us-west-2 stack needs AlertEmail, the address for the budget alerts.
+
+Conditions:
+  InCertificateRegion: !Equals [!Ref 'AWS::Region', us-east-1]
+  # (us-west-2, with the certificate in hand: the Rules above refuse us-west-2 without it)
+  InHomeRegion: !And
+    - !Equals [!Ref 'AWS::Region', us-west-2]
+    - !Not [!Equals [!Ref CertificateArn, '']]
+  HasAlarmTopic: !Not [!Equals [!Ref AlarmTopicArn, '']]
+  HasDeployPrincipal: !Not [!Equals [!Ref DeployPrincipalArn, '']]
+
+Resources:
+
+  # ---- (4) the certificate, us-east-1 only -----------------------------------------------------
+
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: InCertificateRegion
+    Properties:
+      DomainName: !Sub play.${DomainName}
+      SubjectAlternativeNames:
+        - !Sub board.${DomainName}
+      ValidationMethod: DNS
+      Tags:
+        - { Key: Name, Value: fog-city-play-board }
+        - { Key: Project, Value: fog-city }
+
+  # ---- (1) the game bucket ---------------------------------------------------------------------
+
+  GameBucket:
+    Type: AWS::S3::Bucket
+    Condition: InHomeRegion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub fog-city-game-${AWS::AccountId}
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      Tags:
+        - { Key: Project, Value: fog-city }
+
+  # Only the play distribution may read the bucket (origin access control), and only over TLS.
+  # ListBucket lets a missing file answer 404 instead of 403; the distribution forwards no query
+  # string, so a visitor cannot ask for a listing.
+  GameBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: InHomeRegion
+    Properties:
+      Bucket: !Ref GameBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: PlayDistributionReads
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${GameBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${PlayDistribution}
+          - Sid: PlayDistributionSeesMissingFiles
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:ListBucket
+            Resource: !GetAtt GameBucket.Arn
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${PlayDistribution}
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt GameBucket.Arn
+              - !Sub ${GameBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # ---- (3) one response-headers policy and two cache policies ----------------------------------
+
+  SecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Condition: InHomeRegion
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: fog-city-security-headers
+        Comment: HTTPS only, no content sniffing, no framing by other sites. On both distributions.
+        SecurityHeadersConfig:
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: false
+            Preload: false
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: SAMEORIGIN
+            Override: false
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: false
+
+  # The game: each object says how long it may be kept (scripts/deploy/upload-plan.mjs sets
+  # Cache-Control: a year for content-named files, no-cache for the rest). The address is the
+  # whole cache key: no cookie, header or query string.
+  GameCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Condition: InHomeRegion
+    Properties:
+      CachePolicyConfig:
+        Name: fog-city-game
+        Comment: The game's files. The object's own Cache-Control decides, up to one year.
+        MinTTL: 0
+        DefaultTTL: 60
+        MaxTTL: 31536000
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig:
+            CookieBehavior: none
+          HeadersConfig:
+            HeaderBehavior: none
+          QueryStringsConfig:
+            QueryStringBehavior: none
+
+  # The two public top lists: kept for 2 seconds whatever the board answers (it answers
+  # "no-store"; a minimum of 2 seconds overrides that at the edge only). Origin is in the cache
+  # key because the board's answer carries the allowed origin: without it, one request with no
+  # Origin header would be handed to the game page and the browser would refuse it.
+  BoardTopCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Condition: InHomeRegion
+    Properties:
+      CachePolicyConfig:
+        Name: fog-city-board-top
+        Comment: The public top lists of the board, kept for 2 seconds.
+        MinTTL: 2
+        DefaultTTL: 2
+        MaxTTL: 2
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: false
+          EnableAcceptEncodingBrotli: false
+          CookiesConfig:
+            CookieBehavior: none
+          HeadersConfig:
+            HeaderBehavior: whitelist
+            Headers: [Origin]
+          QueryStringsConfig:
+            QueryStringBehavior: none
+
+  # ---- (2) the play distribution ---------------------------------------------------------------
+
+  PlayOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: InHomeRegion
+    Properties:
+      OriginAccessControlConfig:
+        Name: fog-city-play
+        Description: The play distribution signs its requests to the game bucket.
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  PlayDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: InHomeRegion
+    Properties:
+      DistributionConfig:
+        Comment: fog-city-play
+        Enabled: true
+        Aliases:
+          - !Sub play.${DomainName}
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        Origins:
+          - Id: game-bucket
+            DomainName: !GetAtt GameBucket.RegionalDomainName
+            OriginPath: !Ref GameOriginPath
+            OriginAccessControlId: !GetAtt PlayOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: game-bucket
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: !Ref GameCachePolicy
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+      Tags:
+        - { Key: Name, Value: fog-city-play }
+        - { Key: Project, Value: fog-city }
+
+  # ---- (6) the network -------------------------------------------------------------------------
+
+  Vpc:
+    Type: AWS::EC2::VPC
+    Condition: InHomeRegion
+    Properties:
+      CidrBlock: 10.60.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: Name, Value: fog-city-vpc }
+        - { Key: Project, Value: fog-city }
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Condition: InHomeRegion
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.60.0.0/26
+      AvailabilityZone: !Ref AvailabilityZone
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: fog-city-public }
+        - { Key: Project, Value: fog-city }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Condition: InHomeRegion
+    Properties:
+      Tags:
+        - { Key: Name, Value: fog-city-igw }
+        - { Key: Project, Value: fog-city }
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Condition: InHomeRegion
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Condition: InHomeRegion
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: fog-city-public }
+        - { Key: Project, Value: fog-city }
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    Condition: InHomeRegion
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: InHomeRegion
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # ---- (7) the security group: in from CloudFront on the board port, no SSH --------------------
+
+  BoardSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: InHomeRegion
+    Properties:
+      GroupName: fog-city-board-sg
+      GroupDescription: Fog City board. In - only CloudFront, on the board port. No SSH. Out - HTTPS.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: CloudFront origin-facing servers to the board port
+          IpProtocol: tcp
+          FromPort: !Ref BoardPort
+          ToPort: !Ref BoardPort
+          SourcePrefixListId: !Ref CloudFrontOriginPrefixListId
+      SecurityGroupEgress:
+        - Description: HTTPS out - updates, the repository, Parameter Store, S3, logs, the mail API
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - { Key: Name, Value: fog-city-board-sg }
+        - { Key: Project, Value: fog-city }
+
+  # ---- (15) the backup bucket ------------------------------------------------------------------
+
+  # Not versioned, so the 30-day rule really removes a backup: a player who deleted their data
+  # is gone from every backup 30 days after the delete.
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    Condition: InHomeRegion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub fog-city-board-backup-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: delete-backups-after-30-days
+            Status: Enabled
+            ExpirationInDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      Tags:
+        - { Key: Project, Value: fog-city }
+
+  # ---- (16) logs -------------------------------------------------------------------------------
+
+  BoardLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: InHomeRegion
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /fog-city/board
+      RetentionInDays: 14
+      Tags:
+        - { Key: Project, Value: fog-city }
+
+  # ---- (13) the instance's role ----------------------------------------------------------------
+
+  # Session Manager, the two secrets, write-only backups, and its own logs and metrics.
+  # (The AWS-managed Session Manager policy is not used: it may read every parameter in the
+  # account. These five actions are what Session Manager needs.) The two secrets are encrypted
+  # with the account's default Parameter Store key, which any identity allowed to read the
+  # parameter may use; a key of the owner's own would also need kms:Decrypt here.
+  BoardInstanceRole:
+    Type: AWS::IAM::Role
+    Condition: InHomeRegion
+    Properties:
+      RoleName: fog-city-board-instance
+      Description: The Fog City board instance - Session Manager, its two secrets, backups, logs.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: session-manager
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+        - PolicyName: read-the-two-secrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/fog-city/board/LEADERBOARD_SECRET
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/fog-city/board/MAIL_KEY
+        - PolicyName: write-backups
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                Resource: !Sub ${BackupBucket.Arn}/board/*
+        - PolicyName: logs-and-metrics
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:DescribeLogStreams
+                  - logs:PutLogEvents
+                Resource: !GetAtt BoardLogGroup.Arn
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: FogCity/Board
+      Tags:
+        - { Key: Project, Value: fog-city }
+
+  BoardInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: InHomeRegion
+    Properties:
+      InstanceProfileName: fog-city-board-instance
+      Roles:
+        - !Ref BoardInstanceRole
+
+  # ---- (9) the disk for the SQLite file --------------------------------------------------------
+
+  # Kept when the stack or the instance goes, so no stack change can lose the database.
+  BoardDataVolume:
+    Type: AWS::EC2::Volume
+    Condition: InHomeRegion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !Ref AvailabilityZone
+      Size: 8
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - { Key: Name, Value: fog-city-board-data }
+        - { Key: Project, Value: fog-city }
+
+  # ---- (10) one public IPv4 address ------------------------------------------------------------
+
+  BoardAddress:
+    Type: AWS::EC2::EIP
+    Condition: InHomeRegion
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: fog-city-board }
+        - { Key: Project, Value: fog-city }
+
+  # ---- (8) the instance ------------------------------------------------------------------------
+
+  # Instance metadata version 2 only. No key pair, no SSH: Session Manager is the way in.
+  # Standard CPU credits, so a busy day slows the board down instead of adding to the bill.
+  # The first boot fetches only server/leaderboard/ from the repository and runs
+  # deploy/setup-instance.sh. No secret is in this script. It runs once: after a later change
+  # to a parameter it uses, run setup-instance.sh again through Session Manager with the new
+  # values (the script is safe to repeat), or replace the instance.
+  BoardInstance:
+    Type: AWS::EC2::Instance
+    Condition: InHomeRegion
+    DependsOn: PublicRoute
+    Properties:
+      InstanceType: t4g.micro
+      ImageId: !Ref BoardImageId
+      IamInstanceProfile: !Ref BoardInstanceProfile
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !GetAtt BoardSecurityGroup.GroupId
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      CreditSpecification:
+        CPUCredits: standard
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # First boot of the Fog City board instance (see server/leaderboard/deploy/).
+          set -euo pipefail
+          exec >> /var/log/fog-city-setup.log 2>&1
+          # The public address is attached a few seconds after launch: wait for the way out.
+          for attempt in $(seq 1 120); do
+            if curl -fsS --max-time 5 -o /dev/null https://github.com; then break; fi
+            sleep 5
+          done
+          dnf -y -q install git
+          install -d -m 0755 /opt/fog-city/app
+          cd /opt/fog-city/app
+          if [ ! -d .git ]; then
+            git init -q
+            git remote add origin '${RepositoryUrl}'
+            git sparse-checkout set --no-cone '/server/leaderboard/'
+          fi
+          git fetch -q --depth 1 --filter=blob:none origin '${RepositoryRef}'
+          git checkout -q --detach FETCH_HEAD
+          FOG_DOMAIN='${DomainName}' \
+          FOG_REGION='${AWS::Region}' \
+          FOG_BOARD_PORT='${BoardPort}' \
+          FOG_DATA_VOLUME_ID='${BoardDataVolume}' \
+          FOG_BACKUP_BUCKET='${BackupBucket}' \
+          FOG_MAIL_SENDER='${MailSender}' \
+          FOG_MAIL_FROM='${MailFrom}' \
+            bash /opt/fog-city/app/server/leaderboard/deploy/setup-instance.sh
+      Tags:
+        - { Key: Name, Value: fog-city-board }
+        - { Key: Project, Value: fog-city }
+
+  BoardAddressAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Condition: InHomeRegion
+    Properties:
+      AllocationId: !GetAtt BoardAddress.AllocationId
+      InstanceId: !Ref BoardInstance
+
+  BoardDataVolumeAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Condition: InHomeRegion
+    Properties:
+      Device: /dev/sdf
+      InstanceId: !Ref BoardInstance
+      VolumeId: !Ref BoardDataVolume
+
+  # ---- (11) the board distribution -------------------------------------------------------------
+
+  # Caching is off (the AWS-managed policy "CachingDisabled") except for the two public top
+  # lists, which are kept for 2 seconds. Errors are never kept. Every header and the query
+  # string go through to the board (the AWS-managed origin request policy "AllViewer"): it needs
+  # Authorization, Origin and the token in mail links. CloudFront reaches the instance over HTTP
+  # on the board port; visitors reach CloudFront over HTTPS only.
+  BoardDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: InHomeRegion
+    DependsOn: BoardAddressAssociation
+    Properties:
+      DistributionConfig:
+        Comment: fog-city-board
+        Enabled: true
+        Aliases:
+          - !Sub board.${DomainName}
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: board-instance
+            DomainName: !Sub
+              - ec2-${Dashed}.${AWS::Region}.compute.amazonaws.com
+              - Dashed: !Join ['-', !Split ['.', !GetAtt BoardAddress.PublicIp]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: !Ref BoardPort
+              OriginReadTimeout: 30
+              OriginKeepaliveTimeout: 5
+        DefaultCacheBehavior:
+          TargetOriginId: board-instance
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: false
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # AWS-managed: CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AWS-managed: AllViewer
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /courses/*/top
+            TargetOriginId: board-instance
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD]
+            Compress: false
+            CachePolicyId: !Ref BoardTopCachePolicy
+            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AWS-managed: AllViewer
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          - PathPattern: /daily/*/top
+            TargetOriginId: board-instance
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD]
+            Compress: false
+            CachePolicyId: !Ref BoardTopCachePolicy
+            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AWS-managed: AllViewer
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+        CustomErrorResponses:
+          - { ErrorCode: 400, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 403, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 404, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 405, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 500, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 502, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 503, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 504, ErrorCachingMinTTL: 0 }
+      Tags:
+        - { Key: Name, Value: fog-city-board }
+        - { Key: Project, Value: fog-city }
+
+  # ---- (14) the deploy role --------------------------------------------------------------------
+
+  # Uploads a release under releases/, switches the play distribution to it and invalidates
+  # index.html. It cannot delete or overwrite-then-hide anything: the bucket is versioned and
+  # the role has no delete. IAM cannot narrow UpdateDistribution to the origin path alone, or
+  # CreateInvalidation to one path, so the role may change that one distribution and no other.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Condition: InHomeRegion
+    Properties:
+      RoleName: fog-city-deploy
+      Description: Publishes a Fog City release - writes the game bucket, switches the origin path, invalidates index.html.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !If [HasDeployPrincipal, !Ref DeployPrincipalArn, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root']
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: write-the-game-bucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                Resource: !Sub ${GameBucket.Arn}/releases/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt GameBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: releases/*
+        - PolicyName: switch-the-release
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:UpdateDistribution
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${PlayDistribution}
+      Tags:
+        - { Key: Project, Value: fog-city }
+
+  # ---- (16) three alarms -----------------------------------------------------------------------
+
+  # A line with "Error" or "failed" in the board's log (an error the server did not expect, a
+  # mail that was not taken, a failed backup). The metric is 0 when there is none.
+  BoardErrorLines:
+    Type: AWS::Logs::MetricFilter
+    Condition: InHomeRegion
+    Properties:
+      LogGroupName: !Ref BoardLogGroup
+      FilterPattern: '?Error ?error ?Failed ?failed'
+      MetricTransformations:
+        - MetricNamespace: FogCity/Board
+          MetricName: BoardErrorLines
+          MetricValue: '1'
+          DefaultValue: 0
+          Unit: Count
+
+  BoardErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: InHomeRegion
+    DependsOn: BoardErrorLines
+    Properties:
+      AlarmName: fog-city-board-errors
+      AlarmDescription: The board logged 5 or more error lines in 5 minutes.
+      Namespace: FogCity/Board
+      MetricName: BoardErrorLines
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+
+  # The fuller of the two disks (the data volume and the system disk) is 80% full.
+  BoardDiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: InHomeRegion
+    Properties:
+      AlarmName: fog-city-board-disk-full
+      AlarmDescription: A disk of the board instance is 80% full or more.
+      Metrics:
+        - Id: data
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Maximum
+            Metric:
+              Namespace: FogCity/Board
+              MetricName: disk_used_percent
+              Dimensions:
+                - { Name: InstanceId, Value: !Ref BoardInstance }
+                - { Name: path, Value: /var/lib/fog-city }
+        - Id: system
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Maximum
+            Metric:
+              Namespace: FogCity/Board
+              MetricName: disk_used_percent
+              Dimensions:
+                - { Name: InstanceId, Value: !Ref BoardInstance }
+                - { Name: path, Value: / }
+        - Id: fullest
+          Expression: MAX([data, system])
+          Label: Fullest disk, percent used
+          ReturnData: true
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: missing
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+
+  # No leaderboard process for 3 minutes. No data counts as down: a stopped instance or a dead
+  # agent must not look healthy.
+  BoardProcessAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: InHomeRegion
+    Properties:
+      AlarmName: fog-city-board-process-down
+      AlarmDescription: The leaderboard process is not running on the board instance.
+      Namespace: FogCity/Board
+      MetricName: procstat_lookup_pid_count
+      Dimensions:
+        - { Name: InstanceId, Value: !Ref BoardInstance }
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref 'AWS::NoValue']
+
+  # ---- (17) the budget -------------------------------------------------------------------------
+
+  # The whole account's cost for the month, with a mail at $25 and at $100. A budget tells; it
+  # does not stop anything.
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Condition: InHomeRegion
+    Properties:
+      Budget:
+        BudgetName: fog-city-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 100
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 25
+            ThresholdType: ABSOLUTE_VALUE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: ABSOLUTE_VALUE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+
+Outputs:
+  CertificateArn:
+    Condition: InCertificateRegion
+    Description: Give this to the us-west-2 stack as CertificateArn.
+    Value: !Ref Certificate
+  PlayDnsRecord:
+    Condition: InHomeRegion
+    Description: (5) The record to add at the DNS host for the game.
+    Value: !Sub play.${DomainName} CNAME ${PlayDistribution.DomainName}
+  BoardDnsRecord:
+    Condition: InHomeRegion
+    Description: (5) The record to add at the DNS host for the leaderboard.
+    Value: !Sub board.${DomainName} CNAME ${BoardDistribution.DomainName}
+  GameBucketName:
+    Condition: InHomeRegion
+    Description: Where releases are uploaded, under releases/<name>/.
+    Value: !Ref GameBucket
+  PlayDistributionId:
+    Condition: InHomeRegion
+    Description: The distribution the deploy role switches to a new release.
+    Value: !Ref PlayDistribution
+  DeployRoleArn:
+    Condition: InHomeRegion
+    Description: The role that publishes a release.
+    Value: !GetAtt DeployRole.Arn
+  BoardInstanceId:
+    Condition: InHomeRegion
+    Description: Open a Session Manager session to this instance. There is no SSH.
+    Value: !Ref BoardInstance
+  BackupBucketName:
+    Condition: InHomeRegion
+    Description: Daily copies of the leaderboard database, deleted after 30 days.
+    Value: !Ref BackupBucket
+  SecretsToCreate:
+    Condition: InHomeRegion
+    Description: The two SecureString parameters the owner creates by hand in us-west-2. No value is in any file.
+    Value: /fog-city/board/LEADERBOARD_SECRET and /fog-city/board/MAIL_KEY

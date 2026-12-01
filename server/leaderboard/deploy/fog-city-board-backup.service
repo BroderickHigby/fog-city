@@ -1,0 +1,34 @@
+# One backup of the leaderboard database to the backup bucket (backup-to-bucket.sh).
+# Started by fog-city-board-backup.timer. Runs as the unprivileged user "fogcity".
+
+[Unit]
+Description=Fog City leaderboard backup
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/var/lib/fog-city
+
+[Service]
+Type=oneshot
+User=fogcity
+Group=fogcity
+EnvironmentFile=/etc/fog-city/board.env
+ExecStart=/opt/fog-city/app/server/leaderboard/deploy/backup-to-bucket.sh
+StandardOutput=append:/var/log/fog-city/board.log
+StandardError=inherit
+
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fog-city/board /var/lib/fog-city/backup-work
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
