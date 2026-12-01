@@ -247,6 +247,13 @@ pub fn traffic_passing_on() -> bool {
     !std::env::args().any(|arg| arg == "--no-traffic-passing")
 }
 
+/// `--no-traffic-recycle-spread`: the car recycler's JS placement rule
+/// (eo-sim `RegionConfig::recycle_spread`), which sent every recycled car
+/// down the lane nearest the player, away from them.
+pub fn traffic_recycle_spread_on() -> bool {
+    !std::env::args().any(|arg| arg == "--no-traffic-recycle-spread")
+}
+
 /// `--crowd`: the paved plazas the landmarks lay (eo-landmarks `plaza::plan`
 /// over sf-lots-parks, a footprint test from the drawn buildings): each
 /// one's id and outer ring. None when the plazas do not load.
@@ -708,6 +715,7 @@ pub struct AgentRuntime {
 /// People setting's disc, the clock starting at `hour` (else noon, as before).
 fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>, npc: crate::quality::NpcLifeOptions) -> RegionConfig {
     let mut cfg = RegionConfig::game_default(SEED_INT);
+    cfg.recycle_spread = traffic_recycle_spread_on();
     let n = density.max(1) as usize;
     if let Some(hour) = traffic {
         // (`--car-density`) the traffic by street class at the hour

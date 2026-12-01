@@ -834,7 +834,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-water-glint" => a.look.water_features &= !eo_render::water::FEAT_GLINT, // quality::tests
             // agents
             "--no-agents" => a.agents = false,
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
+            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" | "--no-traffic-recycle-spread"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
             "--no-landmarks" => a.landmarks = false, // landmarks
