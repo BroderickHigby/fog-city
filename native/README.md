@@ -245,6 +245,19 @@ reason in the title bar: a slope over 45°, a spot inside or under a building
 The collision tiles there are made resident first, so the frame waits for any
 still being cooked. The title bar names the nearest street.
 
+**Map teleport** (`--play`, the pause menu's map; eo-ui `Ui::map_teleport`,
+`fly::map_landing`). A click on the map that moves no more than 6 px before
+its release marks a pin there (a drag still pans); the pin's card names the
+nearest street and has "Teleport here". A second click within 0.45 s and
+12 px of the first (a double-click) teleports at once. The player lands on the
+mapped street or path nearest the pin within 40 m (never a freeway, its ramps
+or a road in a tunnel), else at the pin itself, as fly mode's teleport lands
+from 1000 m over that point (on a street, or a deck over it; at the pin, the
+ground, a roof, or the sea to swim in), keeps their heading, and the game
+resumes there. When there is nowhere to land, the card says why and the map
+stays open. `--no-map-teleport` gives the map as before; `--capture-ui
+map-pin` draws a pin and its card.
+
 ### Online
 
 ```sh
@@ -382,7 +395,7 @@ switch it does not take.
 | `--traffic-bend-braking`, `--no-traffic-bend-braking` | Preview earlier braking for mapped lane bends in the game and server. Off by default while city flow is being verified. |
 | `--traffic-contact`, `--no-traffic-contact` | Opt-in preview for `eo-server` and `eo-app --connect local`. A collision moves both the player's vehicle and the fleet car. The server sends the resulting pose to every client. Off by default. |
 | `--pedestrian-physics`, `--no-pedestrian-physics` | In local play, allow nearby vehicles to displace a supported pedestrian and show the resulting fall and recovery. Requires contact physics. Off by default. The `pedestrian_crossing` play bench includes a repeatable car and pedestrian contact. |
-| `--capture-ui SCREEN` | Writes an offscreen PNG (at `--width`/`--height`, default 1920 x 1080) of one screen: `title`, `loading`, `settings`, `pause`, `map`, `hud`, `hud-drive` or `all`; also (not in `all`) `settings-hyper`, `settings-max`, `settings-lighting`, `settings-world`, `settings-nature`, `settings-life`, `settings-audio`, `settings-experimental`, `pause-settings`, `pause-settings-lighting`, `pause-settings-world`, `pause-settings-experimental`, `photo` (photo mode's Camera page with focus peaking on) and `photo-look` (Look page, monochrome) |
+| `--capture-ui SCREEN` | Writes an offscreen PNG (at `--width`/`--height`, default 1920 x 1080) of one screen: `title`, `loading`, `settings`, `pause`, `map`, `hud`, `hud-drive` or `all`; also (not in `all`) `settings-hyper`, `settings-max`, `settings-lighting`, `settings-world`, `settings-nature`, `settings-life`, `settings-audio`, `settings-experimental`, `pause-settings`, `pause-settings-lighting`, `pause-settings-world`, `pause-settings-experimental`, `photo` (photo mode's Camera page with focus peaking on), `photo-look` (Look page, monochrome) and `map-pin` (`--play`'s map with a pin marked and its teleport card) |
 | `--ui-bench` | Interface cost over the street walk and each full-screen menu |
 | `--audio-render all --out DIR` | Offline sound mixes; no GPU, no audio device |
 
@@ -773,6 +786,7 @@ online, and crate-level kill switches.
 | Online (`--connect`) | `--no-remote-bodies`, `--no-name-tags`, `--no-player-contact`, `--no-shared-sky` |
 | Photo mode | `--no-photo-mode`, `--no-dof` |
 | Fly mode (`--play`) | `--no-fly-mode` |
+| Map teleport (`--play`) | `--no-map-teleport` |
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
 | Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |

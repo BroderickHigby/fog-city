@@ -550,7 +550,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-agents" => a.agents = false, // agents
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
-            "--no-fly-mode" => {} // read by fly.rs
+            "--no-fly-mode" | "--no-map-teleport" => {} // read by fly.rs
             "--no-rocketbox" => a.rocketbox = false, // people
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--no-rocketbox-motions" => g.rocketbox_motions = Some(false),
@@ -2014,6 +2014,7 @@ mod window {
                 }),
             );
             u.play_defaults = true;
+            u.map_teleport = crate::fly::map_teleport_enabled(); // the pause map's pin and teleport
             if u.settings.features.is_empty()
                 && u.settings.performance.lighting == eo_ui::settings::DEFAULT_LIGHTING_LEVEL
                 && u.settings.world.structures == "off"
@@ -2395,9 +2396,43 @@ mod window {
                     }
                     self.set_looking(true);
                 }
+                Some(eo_ui::Event::Teleport { x, z }) => self.map_teleport_to(f64::from(x), f64::from(z)),
                 Some(eo_ui::Event::QuitToTitle | eo_ui::Event::Exit) => el.exit(),
                 _ => {}
             }
+        }
+
+        /// The pause map's pin (`eo_ui::Event::Teleport`): stand the player there (fly.rs
+        /// `map_landing`) and resume; or say on the pin's card why not and stay on the map.
+        fn map_teleport_to(&mut self, x: f64, z: f64) {
+            let landed = if self.car_access.is_active() {
+                Err("getting in or out of the car")
+            } else {
+                crate::fly::map_landing(&mut self.cw, &self.world.city, x, z)
+            };
+            let feet = match landed {
+                Ok(feet) => feet,
+                Err(why) => {
+                    if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                        u.set_map_note(Some(format!("Can't land here: {why}")));
+                    }
+                    return;
+                }
+            };
+            let yaw = self.player.yaw;
+            crate::fly::teleport(&mut self.player, &mut self.cw, feet, yaw);
+            if self.fly.as_ref().is_some_and(|f| f.on) {
+                self.toggle_fly();
+            }
+            let street = crate::fly::nearest_street(&self.world.city, feet.x, feet.z).unwrap_or("unnamed road");
+            eprintln!("teleport: map pin ({x:.1}, {z:.1}) landed at {feet:.2} near {street}");
+            self.location_notice = Some((Instant::now(), format!("Teleported near {street} - ")));
+            self.paused = false;
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.set_screen(eo_ui::Screen::Hud);
+                u.release_pause_map();
+            }
+            self.set_looking(true);
         }
 
         /// P: enter or leave photo mode.
@@ -2575,6 +2610,8 @@ mod window {
                             self.ui_mouse_down = state == ElementState::Pressed;
                             if self.ui_mouse_down {
                                 self.ui_input.click = true;
+                            } else {
+                                self.ui_input.release = true; // (the pause map's click-to-mark)
                             }
                         }
                         return;
@@ -3998,6 +4035,29 @@ mod teleport_tests {
         assert!(player.is_swimming(&cw), "swims where it landed: {:?}", player.character.feet());
         let deep = crate::fly::landing(&mut cw, DVec3::new(x, surface - 4.0, z)).expect("lands underwater");
         assert!((deep.y - (surface - 4.0 - f64::from(crate::bench::EYE_HEIGHT_M))).abs() < 1e-6, "{deep:?}");
+
+        // 4. The pause map's pin: 25 m off a street, the player stands on that street (or the
+        //    nearest other walkable road), on its surface; out in the bay, the player swims.
+        let walkable = |r: &eo_data::Road| !r.tunnel && !matches!(r.highway.as_str(), "motorway" | "motorway_link" | "trunk" | "trunk_link");
+        let (road, p, _) = crate::fly::nearest_road(&world.city, sx + 600.0, sz, walkable).expect("a road near downtown");
+        let pin = p + glam::DVec2::new(0.0, 25.0);
+        let feet = crate::fly::map_landing(&mut cw, &world.city, pin.x, pin.y).expect("a map pin by a street lands");
+        let (_, on, off) = crate::fly::nearest_road(&world.city, feet.x, feet.z, walkable).unwrap();
+        eprintln!("teleport map pin: {} at {p:.1?}, pin {pin:.1?}, landed {feet:.2}, {off:.2} m off {on:.1?}", road.name);
+        assert!(off < 0.5 && (feet.y - cw.arrival_y(feet.x, feet.z)).abs() < 0.3, "on the street's surface: {feet:?}");
+        crate::fly::teleport(&mut player, &mut cw, feet, 0.0);
+        let settled = settle(&mut player, &mut cw);
+        assert!(player.character.grounded && (settled - feet).length() < 0.15, "stands where it landed: {settled:?}");
+        let (x, z, surface) = (1..400)
+            .map(|k| (sx, sz - 50.0 * f64::from(k)))
+            .find_map(|(x, z)| {
+                let far = crate::fly::nearest_road(&world.city, x, z, walkable).is_none_or(|(_, _, d)| d > 200.0);
+                cw.ground.water_column(x, z).filter(|(f, s)| far && s - f > 8.0).map(|(_, s)| (x, z, s))
+            })
+            .expect("deep water 200 m from any road north of the spawn");
+        let feet = crate::fly::map_landing(&mut cw, &world.city, x, z).expect("a map pin in the bay lands");
+        eprintln!("teleport map pin in the bay: ({x:.1}, {z:.1}) landed {feet:.2}");
+        assert!((feet - DVec3::new(x, surface - crate::fly::SWIM_FEET_M, z)).length() < 1e-9, "swims at the pin: {feet:?}");
     }
 }
 

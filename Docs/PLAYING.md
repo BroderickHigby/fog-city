@@ -86,6 +86,12 @@ ends fly mode there. Your cars stay where you left them; press V for a new one.
 If there is nowhere to stand (inside a building, a steep roof), the window
 title says why and you keep flying.
 
+**Teleport from the map.** Press Esc for the pause menu; the map opens.
+Click a spot to drop a pin, then press **Teleport here** on its card, or
+double-click a spot to go at once. You arrive on the nearest street or path
+(within 40 m), or right at the pin on open ground or in the sea, and the game
+resumes. Dragging still moves the map and the wheel still zooms.
+
 ## Other ways to start
 
 Run the program from a terminal in the game's folder (`eo-app.exe` on
