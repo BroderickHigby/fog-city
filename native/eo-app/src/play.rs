@@ -486,6 +486,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             }
             // canonical group 4: weather FX & rain (`--weather-fx` / `--no-weather-fx`)
             "--weather-fx" | "--no-weather-fx" => a.look.sky.weather_fx = s == "--weather-fx",
+            "--continuous-weather" | "--no-continuous-weather" => a.look.sky.continuous_weather = s == "--continuous-weather",
             "--fair-cumulus" => a.look.sky.fair_cumulus = true,
             "--no-fair-cumulus" => a.look.sky.fair_cumulus = false,
             "--sky-ground-light" => a.look.sky.sky_ground_light = true,
@@ -2067,7 +2068,8 @@ mod window {
                 }
                 input.vehicle_toggle |= std::mem::take(&mut self.vehicle_toggle_requested);
                 if self.gfx.as_ref().map_or(self.args.look.sky.weather_fx, |g| g.renderer.look.sky.options().weather_fx) {
-                    let wx = self.gfx.as_ref().map(|g| g.renderer.look.sky.weather())
+                    // the weather at the world clock's whole second, as eo-net and eo-server step it
+                    let wx = self.gfx.as_ref().map(|g| g.renderer.look.sky.weather_tick())
                         .unwrap_or_else(|| eo_render::sky::weather_of(&self.args.look.sky, self.args.look.sky.world_time_s.floor()));
                     self.player.set_weather(eo_net::weather::physical_conditions(&wx));
                 } else {
