@@ -1118,7 +1118,7 @@ fn w_cascade_curvature(xz: vec2<f32>, c: u32, texels: f32) -> vec4<f32> {
 // deeper. The sum does not repeat within any visible range. The Jacobian of
 // the refracted beam over the bed is I + depth (1 - 1/n) H. `keep` scales
 // each cascade's curvature (x the ripples, y the chop) for a blur of the focus.
-fn w_caustic_net(entry: vec2<f32>, depth: f32, keep: vec2<f32>) -> f32 {
+fn w_caustic_curvature_sum(entry: vec2<f32>, keep: vec2<f32>) -> vec4<f32> {
     let amp = wg_cascade_amp(entry.x);
     let c = 0.4540; // cos 63 deg
     let s = 0.8910;
@@ -1131,7 +1131,11 @@ fn w_caustic_net(entry: vec2<f32>, depth: f32, keep: vec2<f32>) -> f32 {
     let bxz = -s * c * b.x + c * c * b.z - s * s * b.y + s * c * b.w;
     let bzx = -s * c * b.x + c * c * b.y - s * s * b.z + s * c * b.w;
     let chop = w_cascade_curvature(entry, 2u, 3.0);
-    let h = (a + vec4<f32>(bxx, bzx, bxz, bzz)) * (0.7071 * amp.w * keep.x) + chop * (amp.z * keep.y);
+    return (a + vec4<f32>(bxx, bzx, bxz, bzz)) * (0.7071 * amp.w * keep.x) + chop * (amp.z * keep.y);
+}
+
+fn w_caustic_net(entry: vec2<f32>, depth: f32, keep: vec2<f32>) -> f32 {
+    let h = w_caustic_curvature_sum(entry, keep);
     let k = depth * (1.0 - 1.0 / WO_IOR);
     let area = (1.0 + k * h.x) * (1.0 + k * h.w) - k * k * h.y * h.z;
     return clamp(1.0 / max(abs(area), 0.3), 0.45, 2.5);
@@ -1158,7 +1162,12 @@ fn w_caustic_soft(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>, cove: f32,
         spread2 += g * g;
     }
     let b = vec2<f32>(wu.sizes.w, wu.sizes.z) * (3.0 / 256.0);
-    let focus = w_caustic_net(entry, depth, b * b / (b * b + spread2));
+    // To first order the beam's footprint grows by depth (1 - 1/n) times the
+    // curvature's trace, so the focus is 1 minus that: zero mean over the bed,
+    // as a blurred caustic keeps the light it moves. (1 / |J| read at each
+    // entry is not weighted by the area it lands on and brightens a deep bed.)
+    let h = w_caustic_curvature_sum(entry, b * b / (b * b + spread2));
+    let focus = clamp(1.0 - depth * (1.0 - 1.0 / WO_IOR) * (h.x + h.w), 0.45, 2.5);
     return mix(1.0, focus, exp(-cove * depth * 1.5));
 }
 
