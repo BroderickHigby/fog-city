@@ -5,6 +5,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Keep a main release and its public verification together. Older builds cannot
+# displace a newer pending production run. PRs use distinct groups.
+concurrency:
+  group: waterfront-release-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -24,7 +31,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build:waterfront "$RUNNER_TEMP/site"
       - name: Stamp revision
-        run: node -e 'require("node:fs").writeFileSync(process.env.RUNNER_TEMP + "/site/release.json", JSON.stringify({revision:process.env.GITHUB_SHA}))'
+        run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
       - run: pnpm exec playwright install --with-deps chromium
       - name: Boot the artifact and drive
         run: node scripts/qa/waterfront/portable-subpath.mjs "$RUNNER_TEMP/site"
@@ -42,9 +49,6 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    concurrency:
-      group: fogcity-fun-production
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: https://fogcity.fun
