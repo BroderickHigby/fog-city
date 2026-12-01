@@ -45,6 +45,7 @@ import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { createTaximeter, priceFare, scoreRide, dollars, signedDollars } from './taximeter.mjs';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
+import { attachProfile } from './profile/index.js';
 import { createKnocks } from './knockables/knocks.mjs';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
 import { createPassengerDoor } from './passenger-door.mjs';
@@ -1406,6 +1407,8 @@ async function start() {
       if (navigation !== course) changeLeg(course);
       recoverCab(p);
     } });
+  // Leaderboard and driver profile (waterfront/profile): off unless the URL has ?board=1.
+  if (params.get('board') === '1') attachProfile({ race });
   /** Why no race can start now, or null. */
   const raceBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'

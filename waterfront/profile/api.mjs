@@ -1,0 +1,114 @@
+// The leaderboard client: the player's identity on this device, the server calls, and the local
+// fallback. Any network failure (no server, timeout, 5xx) marks the client offline and the caller
+// gets { offline: true }; the game never waits on the board. No DOM here, so node tests run it.
+const KEY = 'fogcity.board.v1';
+const LOCAL_KEY = 'fogcity.board.local.v1';
+const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my data": no new player is made until the player joins again
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+export const DEFAULT_BOARD_URL = 'http://127.0.0.1:8788';
+
+/**
+ * Where the board is: a <meta name="fog-city-board" content="https://..."> in the page (set when
+ * hosting), else a ?boardUrl= on this machine (loopback only, so a shared link cannot send a
+ * player's name or email elsewhere), else the local default.
+ */
+export function boardUrl(search = '', meta = null) {
+  const clean = (raw, remote) => {
+    try {
+      const u = new URL(raw);
+      const local = LOOPBACK.has(u.hostname);
+      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return null;
+      if (!remote && !local) return null;
+      return u.origin;
+    } catch { return null; }
+  };
+  return (meta && clean(meta, true)) || clean(new URLSearchParams(search).get('boardUrl') ?? '', false) || DEFAULT_BOARD_URL;
+}
+
+function readJson(storage, key, fallback) {
+  try { return JSON.parse(storage?.getItem(key) ?? 'null') ?? fallback; } catch { return fallback; }
+}
+function writeJson(storage, key, value) {
+  try { value === null ? storage?.removeItem(key) : storage?.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+}
+
+/** The local record of bests by course, kept on this device whether or not the server answers. */
+export function recordLocal(storage, courseId, ms) {
+  const local = readJson(storage, LOCAL_KEY, { bests: {} });
+  const before = local.bests[courseId] ?? null;
+  const improved = before === null || ms < before;
+  if (improved) local.bests[courseId] = ms;
+  writeJson(storage, LOCAL_KEY, local);
+  return { best: local.bests[courseId], improved };
+}
+
+export function localName(storage) {
+  const local = readJson(storage, LOCAL_KEY, { bests: {} });
+  if (!local.name) { local.name = 'FogRunner-' + String(Math.floor(Math.random() * 10000)).padStart(4, '0'); writeJson(storage, LOCAL_KEY, local); }
+  return local.name;
+}
+
+export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000 } = {}) {
+  let identity = readJson(storage, KEY, null);
+  let online = null; // null: not tried yet
+
+  async function call(method, path, body, signed = true) {
+    if (!fetch) { online = false; return { offline: true }; }
+    const headers = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (signed && identity) headers.authorization = 'Bearer ' + identity.token;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl.signal });
+      const data = await res.json().catch(() => null);
+      // (a 5xx, or a body cut off by the timeout while the game was busy loading, counts as offline)
+      if (res.status >= 500 || data === null) { online = false; return { offline: true }; }
+      online = true;
+      if (res.status === 401 && signed) { identity = null; writeJson(storage, KEY, null); }
+      return res.ok ? { ok: true, data } : { ok: false, status: res.status, error: data.error, message: data.message ?? 'The board refused that.' };
+    } catch {
+      online = false;
+      return { offline: true };
+    } finally { clearTimeout(timer); }
+  }
+
+  /** Sign in (or create the player once). Returns the profile, or { offline } with a local name. */
+  async function ensurePlayer() {
+    if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
+    if (identity) {
+      const me = await call('GET', '/players/me');
+      if (me.ok) { identity = { ...identity, name: me.data.name }; writeJson(storage, KEY, identity); return me; }
+      if (me.offline) return { offline: true, data: { name: identity.name ?? localName(storage), email: null } };
+    }
+    const made = await call('POST', '/players', {}, false);
+    if (made.offline) return { offline: true, data: { name: localName(storage), email: null } };
+    if (!made.ok) return made;
+    identity = made.data;
+    writeJson(storage, KEY, identity);
+    return { ok: true, data: { id: identity.id, name: identity.name, email: null } };
+  }
+
+  return {
+    get online() { return online; },
+    get name() { return identity?.name ?? null; },
+    get off() { return readJson(storage, OFF_KEY, false); },
+    join() { writeJson(storage, OFF_KEY, null); },
+    ensurePlayer,
+    async rename(name) {
+      const r = await call('PATCH', '/players/me', { name });
+      if (r.ok) { identity = { ...identity, name: r.data.name }; writeJson(storage, KEY, identity); }
+      return r;
+    },
+    setEmail: (email, consentVersion, consentText) => call('PUT', '/players/me/email', { email, consent: true, consentVersion, consentText }),
+    removeEmail: () => call('DELETE', '/players/me/email'),
+    async deleteData() {
+      const r = identity ? await call('DELETE', '/players/me') : { ok: true, data: { deleted: true } };
+      if (r.ok) { identity = null; writeJson(storage, KEY, null); writeJson(storage, LOCAL_KEY, null); writeJson(storage, OFF_KEY, true); }
+      return r;
+    },
+    startRun: (courseId) => (identity ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
+    finishRun: (runToken, courseId, timeMs) => call('POST', '/runs/finish', { runToken, courseId, timeMs }),
+    top: (courseId) => call('GET', `/courses/${encodeURIComponent(courseId)}/top`, undefined, false),
+  };
+}

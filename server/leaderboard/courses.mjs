@@ -1,0 +1,13 @@
+// The race courses the board accepts, and the fastest time a person can drive each one.
+// Ids match waterfront/race/courses.mjs. A submitted time under the floor is refused.
+// The floors are set below any honest run (course length at about 70 m/s, boost included).
+// Tune them from real fastest runs once the board has data.
+export const COURSES = Object.freeze({
+  north: Object.freeze({ name: 'Ferry Building to the Marina', floorMs: 45_000 }),
+  wharf: Object.freeze({ name: "Fisherman's Wharf sprint", floorMs: 25_000 }),
+  ggp: Object.freeze({ name: 'Golden Gate Park loop', floorMs: 60_000 }),
+  alamo: Object.freeze({ name: 'Alamo Square and the Panhandle', floorMs: 25_000 }),
+});
+
+/** The longest time the board stores: 30 minutes. */
+export const MAX_TIME_MS = 30 * 60_000;
