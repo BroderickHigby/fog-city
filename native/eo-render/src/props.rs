@@ -1359,14 +1359,22 @@ impl PropsGpu {
             })
         };
         let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry);
+        let prop_t0 = std::time::Instant::now();
         let opaque = make("prop-opaque", "prop_fs");
+        if crate::perf_log::tag_on(crate::perf_log::Tag::Shader) {
+            crate::perf_log::log_shader("prop-opaque", &prop_draw_source(), prop_t0.elapsed().as_secs_f64() * 1e3);
+        }
         let cutout = make("prop-cutout", "prop_fs_cut");
         let opaque_fade = make("prop-opaque-fade", "prop_fs_fade");
         let cutout_fade = make("prop-cutout-fade", "prop_fs_cut_fade");
         // (`--leaf-pbr`) the leaf pipeline and its fade pair, in a module of their own
         let leaf_pbr = lp_first.map(|first| {
-            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(leaf_pbr_source().into()) });
-            LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") }
+            let lp_t0 = std::time::Instant::now();
+            let lp_src = leaf_pbr_source();
+            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(lp_src.as_str().into()) });
+            let lp = LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") };
+            crate::perf_log::log_shader("prop-leaf-pbr", &lp_src, lp_t0.elapsed().as_secs_f64() * 1e3);
+            lp
         });
 
         // Sun casters.
@@ -1846,6 +1854,11 @@ impl PropsGpu {
     /// parts of the camera (list 1) and of its cross-fade pair (9, 11).
     fn lp_list(list: u64) -> bool {
         list % 2 == 1 && matches!(list / 2, 0 | 4 | 5)
+    }
+
+    /// (`--leaf-pbr`) Number of uncompacted CPU indirect draws emitted per frame for routed leaf meshes (3 lists).
+    pub fn leaf_pbr_routed_draws(&self) -> u32 {
+        self.leaf_pbr.as_ref().map_or(0, |lp| 3 * self.mesh_count.saturating_sub(lp.first))
     }
 
     /// (`--leaf-pbr`) The routed meshes' commands of list `list` (one slot a mesh, past the

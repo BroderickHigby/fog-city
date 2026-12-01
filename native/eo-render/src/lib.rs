@@ -92,6 +92,7 @@ pub mod draw_ranges; // the fixed-slot lists drawn in conservative ranges
 pub mod water; // water
 pub mod surf; // the surf strip along the beaches
 pub mod farshore; // the far terrain
+pub mod perf_log; // structured, tagged performance debugging logs (`--perf-log` / `EO_PERF_LOG`)
 
 use anyhow::{Context, Result, anyhow};
 use authored::{GpuLodGroup, GpuMaterial};
@@ -1121,9 +1122,11 @@ impl Renderer {
             source: wgpu::ShaderSource::Wgsl(format!("{}\n{}{}{}{}", include_str!("cull.wgsl"), occlusion::OCCLUSION_WGSL, landmarks::cull_constants_wgsl(), hlod::cull_constants_wgsl(), CityClasses::cull_wgsl()).into()), // + the set's near rule // hlod: + the far layer's switch and band // + the city's classes
         });
         let occlusion_gpu = occlusion::OcclusionGpu::new(d, object_count, init.sample_count); // occlusion
+        let draw_src = look::city_shader_source();
+        let draw_t0 = std::time::Instant::now();
         let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("draw.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(look::city_shader_source().into()), // draw.wgsl + look_*.wgsl
+            source: wgpu::ShaderSource::Wgsl(draw_src.as_str().into()), // draw.wgsl + look_*.wgsl
         });
 
         let buf_entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
@@ -1372,20 +1375,33 @@ impl Renderer {
         };
         let make = |label: &str, blend: bool, rt: bool| make_with(&draw_module, label, blend, rt);
         let opaque_pipeline = make("draw-opaque", false, false);
+        perf_log::log_shader("draw-opaque", &draw_src, draw_t0.elapsed().as_secs_f64() * 1e3);
+        let blend_t0 = std::time::Instant::now();
+        let blend_src = look::city_shader_source_blend();
         let blend_module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("draw-blend"),
-            source: wgpu::ShaderSource::Wgsl(look::city_shader_source_blend().into()),
+            source: wgpu::ShaderSource::Wgsl(blend_src.as_str().into()),
         });
         let blend_pipeline = make_with(&blend_module, "draw-blend", true, false);
+        perf_log::log_shader("draw-blend", &blend_src, blend_t0.elapsed().as_secs_f64() * 1e3);
         // (`CityClasses`) one opaque pipeline a class, each with the others' surfaces compiled out.
         let class_pipelines = classes.then(|| {
             [(look::CITY_GENERAL, "draw-opaque-general"), (look::CITY_STREET, "draw-opaque-street"), (look::CITY_LANDMARK, "draw-opaque-landmark")].map(|(class, label)| {
-                let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(look::city_shader_source_class(class).into()) });
-                make_with(&module, label, false, false)
+                let ct0 = std::time::Instant::now();
+                let csrc = look::city_shader_source_class(class);
+                let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(csrc.as_str().into()) });
+                let pipe = make_with(&module, label, false, false);
+                perf_log::log_shader(label, &csrc, ct0.elapsed().as_secs_f64() * 1e3);
+                pipe
             })
         });
         // (`--rt-gi`, `--rt-reflect`) the opaque city with the traced passes' G-buffer, with a pass only.
-        let opaque_rt_pipeline = rt_live.then(|| make("draw-opaque-rt", false, true));
+        let opaque_rt_pipeline = rt_live.then(|| {
+            let rt0 = std::time::Instant::now();
+            let pipe = make("draw-opaque-rt", false, true);
+            perf_log::log_shader("draw-opaque-rt", &draw_src, rt0.elapsed().as_secs_f64() * 1e3);
+            pipe
+        });
         // the scene probe (its face pass draws with the city pipeline layout).
         let probe_gpu = probe::ProbeGpu::new(
             d,
@@ -1625,6 +1641,30 @@ impl Renderer {
     /// None to stop. With a set, every lighting hook writes its slots each frame.
     pub fn set_lighting_timestamps(&self, ts: Option<(wgpu::QuerySet, u32)>) {
         self.lighting_ts.set(ts);
+    }
+
+    /// Compact summary of indirect draw-call bounds for `[PERF:DRAWS]`.
+    pub fn perf_draw_bounds_summary(&self) -> String {
+        let routed = self.props.get().map_or(0, |p| p.leaf_pbr_routed_draws());
+        let classes = self.class_pipelines.is_some();
+        if let Some(c) = &self.counts {
+            let stats = c.stats();
+            let mut total_bounds: u64 = routed as u64;
+            let mut total_ovf: u64 = 0;
+            let mut parts = Vec::with_capacity(stats.len());
+            for s in &stats {
+                let sum: u64 = s.bounds.iter().map(|&b| b as u64).sum();
+                total_bounds += sum;
+                total_ovf += s.overflows;
+                parts.push(format!("{}={sum}({:?})", s.label, s.bounds));
+            }
+            format!(
+                "mode=count_emulation city_classes={classes} total_cpu_draws={total_bounds} leaf_pbr_routed={routed} overflows={total_ovf} {}",
+                parts.join(" ")
+            )
+        } else {
+            format!("mode={} city_classes={classes} leaf_pbr_routed={routed}", if self.compact { "indirect_count" } else { "fixed_slots" })
+        }
     }
 
     /// The far sun shadow maps (`--far-shadows`; far_shadow.rs): `rings`

@@ -645,8 +645,12 @@ impl Counts {
         let submitted = crate::pace::submit(queue, [enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |mapped| { let _ = tx.send(mapped); });
-        if self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None }).is_err()
-            || !matches!(rx.recv(), Ok(Ok(()))) {
+        let sync_t0 = crate::perf_log::tag_on(crate::perf_log::Tag::Sync).then(std::time::Instant::now);
+        let polled = self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None });
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("counted::recover", t0.elapsed().as_secs_f64() * 1e3, &format!("sources={} bytes={size}", sources.len()));
+        }
+        if polled.is_err() || !matches!(rx.recv(), Ok(Ok(()))) {
             return;
         }
         if let Ok(bytes) = buf.slice(..).get_mapped_range() {

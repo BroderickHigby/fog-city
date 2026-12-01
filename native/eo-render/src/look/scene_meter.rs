@@ -133,7 +133,11 @@ impl SceneMeter {
                 waiting = true;
             }
         }
+        let sync_t0 = (waiting && crate::perf_log::tag_on(crate::perf_log::Tag::Sync)).then(std::time::Instant::now);
         let _ = device.poll(if waiting { wgpu::PollType::wait_indefinitely() } else { wgpu::PollType::Poll });
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("scene_meter::poll", t0.elapsed().as_secs_f64() * 1e3, &format!("need_frame={need}"));
+        }
         self.collect(device);
     }
 
@@ -154,7 +158,11 @@ impl SceneMeter {
                 s.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| flag.store(if r.is_ok() { 3 } else { 4 }, Ordering::Release));
             }
         }
+        let sync_t0 = crate::perf_log::tag_on(crate::perf_log::Tag::Sync).then(std::time::Instant::now);
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("scene_meter::ensure_free", t0.elapsed().as_secs_f64() * 1e3, "reason=cut_or_snap_slots_full");
+        }
         self.collect(device);
     }
 

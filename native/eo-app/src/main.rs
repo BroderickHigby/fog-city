@@ -31,6 +31,7 @@ mod fade; // the landmark lift's fade and prompt
 mod models;
 mod net; // net
 mod photo; // photo mode (--play, --connect; `--no-photo-mode`, `--no-dof`)
+mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF_LOG`)
 mod quality; // `--quality` tiers and the lighting switches
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
@@ -465,6 +466,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
     while let Some(s) = it.next() {
         if let Some(n) = tier.take(s, it.as_slice().first().map(String::as_str))? {
             it.by_ref().take(n).for_each(drop); // the value it took, if any
+            continue;
+        }
+        if let Some(n) = perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+            it.by_ref().take(n).for_each(drop);
             continue;
         }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow::anyhow!("{s} needs a value"));
@@ -2164,6 +2169,7 @@ fn external_flag() {
 fn main() -> Result<()> {
     // SAFETY: the environment file is applied before startup reads settings or starts workers.
     unsafe { environment::load()? };
+    perf_log::init_from_cli_and_env();
     if std::env::args().nth(1).as_deref() == Some("--list-test-clips") {
         return test_characters::list();
     }

@@ -626,6 +626,10 @@ impl Flags {
                 it.by_ref().take(n).for_each(drop); // the value it took, if any
                 continue;
             }
+            if let Some(n) = crate::perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+                it.by_ref().take(n).for_each(drop);
+                continue;
+            }
             let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
             match s.as_str() {
                 "--ui" => {}
@@ -1721,6 +1725,7 @@ mod window {
         ui: Ui,
         props: crate::props::PropsRuntime,
         audio: crate::audio::AudioRuntime, // the menus' sounds and the city under the HUD
+        perf: crate::perf_log::LivePerfTracker,
     }
 
     struct App {
@@ -1823,6 +1828,9 @@ mod window {
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
             let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
+            crate::perf_log::log_config("ui", &ctx, &self.args, &renderer);
+            crate::perf_log::log_window("init", config.width, config.height, window.scale_factor(), 1, config.present_mode);
+            let perf = crate::perf_log::LivePerfTracker::new(&ctx);
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, self.cam.eye, self.process_start);
             let land = eo_data::LandCover::load(&self.world.paths).ok();
@@ -1839,7 +1847,7 @@ mod window {
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
             audio.set_volume(&ui.settings);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio, perf });
             Ok(())
         }
 
@@ -1898,6 +1906,8 @@ mod window {
                     g.ui.set_screen(Screen::Hud);
                 }
             }
+            let mut fg = g.perf.frame_begin(&g.ctx.device);
+            let t_acq = Instant::now();
             let frame = match g.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                 _ => {
@@ -1905,6 +1915,7 @@ mod window {
                     return;
                 }
             };
+            g.perf.note_present_wait(&mut fg, t_acq.elapsed().as_secs_f64() * 1e3);
             let view = frame.texture.create_view(&Default::default());
             let plain_format = g.config.format.remove_srgb_suffix();
             let ui_view = if g.config.view_formats.contains(&plain_format) {
@@ -1933,12 +1944,24 @@ mod window {
                     Some(self.cam.clone())
                 }
             };
+            let mut eye_for_perf = self.cam.eye;
             if let Some(rcam) = render_cam {
+                eye_for_perf = rcam.eye;
                 g.models.set_camera(rcam.eye);
                 let _ = g.models.pump(&g.ctx, &g.renderer, &self.world, rcam.eye);
-                g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, rcam.eye, None, dt as f64);
-                g.renderer.update(&g.ctx.queue, &rcam);
-                g.renderer.encode(&mut enc, &view, None, &g.targets.depth, None);
+                eo_render::hitch::timed(eo_render::hitch::Phase::PropsPump, || {
+                    g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, rcam.eye, None, dt as f64);
+                });
+                eo_render::hitch::timed(eo_render::hitch::Phase::CameraUpdate, || {
+                    g.renderer.update(&g.ctx.queue, &rcam);
+                });
+                {
+                    let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
+                    eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                        g.renderer.encode(&mut enc, &view, None, &g.targets.depth, ts);
+                    });
+                }
+                g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
             }
             g.ui.set_time(self.clock.elapsed().as_secs_f64());
             let input = std::mem::take(&mut self.input);
@@ -1963,9 +1986,13 @@ mod window {
             }
             let cues = g.ui.take_cues(); // audio
             g.audio.frame(crate::audio::FrameIn::interface(&self.cam, dt as f64, &g.renderer, &self.world.elevation, g.ui.screen, cues)); // audio
-            g.ctx.queue.submit([enc.finish()]);
+            let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+            eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
+                g.ctx.queue.submit([cb]);
+            });
             g.window.pre_present_notify();
             g.ctx.queue.present(frame);
+            g.perf.frame_end(&g.renderer, eye_for_perf, fg);
             self.input.mouse = input.mouse;
             match event {
                 Some(Event::StartGame { .. }) => self.loading_since = Some(Instant::now()),
@@ -2005,6 +2032,7 @@ mod window {
                             g.surface.configure(&g.ctx.device, &g.config);
                             g.targets = Targets::new(&g.ctx.device, s.width, s.height, g.config.format, 1);
                             self.cam.aspect = s.width as f32 / s.height as f32;
+                            crate::perf_log::log_window("resize", s.width, s.height, g.window.scale_factor(), 1, g.config.present_mode);
                         }
                     }
                 }
