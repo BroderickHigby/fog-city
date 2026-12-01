@@ -255,6 +255,18 @@ pub fn profile_k(slopes: &[crate::beaches::BeachSlope], x: f64, z: f64) -> f64 {
 /// `storm`: the weather's share of a storm (water.wgsl `w_storm`); `bay_swell`:
 /// the bay's surf amplitude (eo-render water.rs `BAY_SWELL`).
 pub fn at(field: &crate::field::ShoreField, x: f64, z: f64, time: f64, storm: f64, bay_swell: f64) -> Option<(SurfPoint, [f64; 2])> {
+    // where the measured bed's field is drawn (EO_SURVEY_ROOT, `--no-bathymetry` off: the Gate
+    // from Baker Beach east), the water draws its own surf (surf_at_bathy), which this twin is not
+    if crate::switches::is_on(crate::switches::BATHYMETRY)
+        && crate::switches::is_on(crate::switches::SURF_BREAK)
+        && let Some(f) = crate::extra::installed().filter(|f| f.width > 0 && f.height > 0)
+    {
+        let fr = f.frame();
+        let (u, v) = ((x - fr[0]) * fr[2], (z - fr[1]) * fr[3]);
+        if u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 {
+            return None;
+        }
+    }
     let signed = field.signed_at(x, z);
     let beach = field.beach_at(x, z);
     if !(beach > 0.01 && signed > -2.0 && signed < 420.0) {
