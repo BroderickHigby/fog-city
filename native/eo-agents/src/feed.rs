@@ -16,11 +16,21 @@ use crate::catalog::AgentsJs;
 use crate::library::Library;
 use crate::{AGENT_BLINK_ON, AGENT_STROBE_KIND_SHIFT, AGENT_STROBE_PHASE, CLIP_IDLE, CLIP_PHONE, CLIP_TALK, GpuAgent, hex_packed};
 use eo_sim::output::{FLAG_CROSSING, FLAG_EMERGENCY_STROBE, FLAG_LEVEL_MASK, FLAG_PARTY, FLAG_PARTY_SLOT_MASK, FLAG_PARTY_SLOT_SHIFT, FLAG_SURFACE_Y, FLAG_TURN_LEFT, FLAG_TURN_RIGHT, KIND_AMBULANCE, KIND_POLICE, KIND_TOW_TRUCK, KIND_WALKER_BASE, level_of_flags};
+use eo_sim::output::{AVATAR_DEFAULT, CarAccessPhase, FLAG_HAZARDS, HeldPropKind, ID_NONE, NpcActivityHint, NpcBodyKind, NpcRichState, SocialState, VehicleBodyHint, VehicleRichState};
 use eo_sim::world::Frame;
 use glam::Quat;
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
+
+/// (`--npc-life`) What the feed draws for the residents beyond their bodies
+/// (all off by default; the sim's side channels are empty without it anyway).
+/// The near-field hero renderer adds its own configuration beside this one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FeedLifeConfig {
+    /// Socketed handheld props in the residents' hands (`props::emit_handheld_prop`).
+    pub handheld_props: bool,
+}
 
 /// (`--crowd`) The paved plazas' outlines, gridded (32 m cells): a walker
 /// on one, off the street's own paving, stands on the plaza's paving, which
@@ -402,14 +412,20 @@ struct CrowdFrame {
     vehicles: Vec<VehicleFootprint>,
     heights: Vec<HeightSpan>,
     parties: Vec<u64>,
+    /// (`--npc-life`) The walkers inside a walkable interior, by index: kept
+    /// out of no building and not re-grounded. Empty without it.
+    interior: Vec<usize>,
 }
 
 impl CrowdFrame {
-    fn add_walker(&mut self, lib: &Library, walker: Walker, feet_y: f32, party: u64) {
+    fn add_walker(&mut self, lib: &Library, walker: Walker, feet_y: f32, party: u64, inside: bool) {
         let height = lib.meta.family_heights.get(walker.pool).copied()
             .unwrap_or(crate::gait::REFERENCE_HEIGHT_M as f32);
         self.heights.push(HeightSpan { bottom: feet_y, top: feet_y + height * walker.scale });
         self.parties.push(party);
+        if inside {
+            self.interior.push(self.heights.len() - 1);
+        }
     }
 }
 
@@ -790,6 +806,8 @@ pub fn pack_vehicle_gpu_flags(
 #[derive(Clone, Copy)]
 struct Car {
     kind: u16,
+    /// (`--npc-life`) a resident's car's body class; `Auto` for traffic.
+    body_hint: VehicleBodyHint,
     model: u32,
     color: u32,
     wheel_radius: f64,
@@ -859,6 +877,8 @@ pub struct Feeder {
     pub decks: Option<Arc<Decks>>,
     /// Elevated corridor paving, reachable from a known route height.
     pub bridge_walk: Option<Arc<Decks>>,
+    /// (`--npc-life`) What is drawn for the residents beyond their bodies.
+    pub life: FeedLifeConfig,
 }
 
 fn fract(x: f64) -> f64 {
@@ -868,7 +888,25 @@ fn fract(x: f64) -> f64 {
 impl Feeder {
     /// `structures`: the grade-separated roads beside `ground` (None without `--structures`).
     pub fn new(lib: Arc<Library>, ground: Ground, structures: Option<Arc<eo_structures::StructureWorld>>, seed_int: u32) -> anyhow::Result<Self> {
-        Ok(Self { walker_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None })
+        Ok(Self { walker_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default() })
+    }
+
+    /// (`--npc-life`) A resident's person model and pool index: its avatar override
+    /// when the sim sets one, else a keyed draw on its citizen id (stable across
+    /// walking, driving and venues). The hero renderer's close-up cast picks
+    /// among its own models before this.
+    fn citizen_person_model(&self, lib: &Library, citizen_id: u32, avatar_override: u16) -> Option<(u32, usize)> {
+        let fams = &lib.meta.people_models;
+        if fams.is_empty() {
+            return None;
+        }
+        if avatar_override != AVATAR_DEFAULT {
+            let pool = (avatar_override as usize) % fams.len();
+            return Some((fams[pool], pool));
+        }
+        let k = format!("citizen-{citizen_id}");
+        let pool = ((eo_sim::rng::keyed_random(&k, "civilian-family") * fams.len() as f64) as usize).min(fams.len() - 1);
+        Some((fams[pool], pool))
     }
 
     /// Where a walker stands at (x, z): the street's drawn surface, or on a
@@ -937,25 +975,55 @@ impl Feeder {
         let mut feet: Vec<_> = self.walker_slots.iter().map(|walker| out[walker.index].pos).collect();
         let mut pos: Vec<_> = feet.iter().map(|p| [f64::from(p[0]), f64::from(p[2])]).collect();
         let mut anchored = vec![false; feet.len()];
-        let CrowdFrame { heights, parties, vehicles } = crowd;
+        let CrowdFrame { heights, parties, vehicles, interior } = crowd;
         let buildings = match &self.ground {
             Ground::Street(sw) => Some(&sw.buildings),
             _ => None,
         };
+        // (`--npc-life`) the walkers inside a walkable interior; none without it.
+        let mut inside = vec![];
+        if !interior.is_empty() {
+            inside = vec![false; pos.len()];
+            for &i in interior.iter() {
+                if let Some(v) = inside.get_mut(i) {
+                    *v = true;
+                }
+            }
+        }
+        let is_inside = |i: usize| inside.get(i).copied().unwrap_or(false);
+        let keep_out = |pos: &mut [[f64; 2]], b: &eo_street::BuildingIndex| {
+            if inside.is_empty() {
+                keep_out_of_buildings(pos, b, WALL_CLEARANCE_M);
+            } else {
+                for (i, p) in pos.iter_mut().enumerate() {
+                    if is_inside(i) {
+                        continue;
+                    }
+                    if let Some(q) = b.push_outside(p[0], p[1], WALL_CLEARANCE_M) {
+                        *p = q;
+                    }
+                }
+            }
+        };
         let social = personal_space();
         for _ in 0..SEPARATE_ITERATIONS {
             if let Some(b) = buildings {
-                keep_out_of_buildings(&mut pos, b, WALL_CLEARANCE_M);
+                keep_out(&mut pos, b);
             }
             let contacts = CrowdContacts { heights, anchored: &anchored };
             if social { space_walkers(&mut pos, parties, &contacts); }
-            separate_bodies(&mut pos, vehicles, &contacts, |i, candidate| self.supported_adjustment(feet[i], candidate).1);
+            separate_bodies(&mut pos, vehicles, &contacts, |i, candidate| is_inside(i) || self.supported_adjustment(feet[i], candidate).1);
             if let Some(b) = buildings {
                 // Separation can press a walker back against a wall: keep clear of facades.
-                keep_out_of_buildings(&mut pos, b, WALL_CLEARANCE_M);
+                keep_out(&mut pos, b);
             }
             let mut blocked = false;
             for (i, target) in pos.iter_mut().enumerate() {
+                if is_inside(i) {
+                    // (`--npc-life`) inside an interior: on the venue's floor, as the sim puts it.
+                    feet[i] = [target[0] as f32, feet[i][1], target[1] as f32];
+                    continue;
+                }
                 let (supported, reached) = self.supported_adjustment(feet[i], *target);
                 feet[i] = supported.map(|v| v as f32);
                 heights[i].top += feet[i][1] - heights[i].bottom;
@@ -976,18 +1044,24 @@ impl Feeder {
         self.structures.as_ref()
     }
 
-    /// The car drawn for `key`: its body, paint and wheel, kept while its kind holds.
-    fn car_entry(&mut self, lib: &Library, key: (usize, u32), id: u32, kind: u16, heading: f32, time: f64) -> Option<Car> {
+    /// The car drawn for `key`: its body, paint and wheel, kept while its kind
+    /// and (`--npc-life`, a resident's car) its body class hold.
+    #[allow(clippy::too_many_arguments)]
+    fn car_entry(&mut self, lib: &Library, key: (usize, u32), id: u32, kind: u16, body_hint: VehicleBodyHint, heading: f32, time: f64) -> Option<Car> {
         if let Some(c) = self.cars.get(&key) {
-            if c.kind == kind {
+            if c.kind == kind && c.body_hint == body_hint {
                 return Some(*c);
             }
         }
-        let (body, model) = lib.traffic_model(&self.js, self.seed_int, id, kind)?;
+        let (body, model) = body_hint
+            .body_name()
+            .and_then(|name| lib.model(name).map(|m| (name, m)))
+            .or_else(|| lib.traffic_model(&self.js, self.seed_int, id, kind))?;
         let paint = self.js.pick_paint(self.seed_int, id, body);
         let m = &lib.models[model as usize];
         let c = Car {
             kind,
+            body_hint,
             model,
             color: hex_packed(&paint.hex),
             wheel_radius: (m.wheel_radius as f64).max(0.2),
@@ -1048,7 +1122,7 @@ impl Feeder {
             let key = (REGION, a.id);
             let (x, y, z) = (a.pos[0], a.pos[1], a.pos[2]);
             if a.kind < KIND_WALKER_BASE {
-                let Some(car) = self.car_entry(lib, key, a.id, a.kind, a.heading, frame.time) else { continue };
+                let Some(car) = self.car_entry(lib, key, a.id, a.kind, VehicleBodyHint::Auto, a.heading, frame.time) else { continue };
                 if let Some(cs) = self.cars.get_mut(&key) {
                     cs.heading = a.heading;
                     cs.time = frame.time;
@@ -1094,7 +1168,7 @@ impl Feeder {
                     }
                 }
                 if self.separate {
-                    crowd.add_walker(lib, w, y, 0);
+                    crowd.add_walker(lib, w, y, 0, false);
                 }
                 self.remember_walker(key, (1 << 63) | u64::from(a.id), out.len(), [x,y,z], a.speed, anim);
                 out.push(GpuAgent {
@@ -1130,11 +1204,23 @@ impl Feeder {
         self.on_decks = 0;
         self.in_bores = 0;
         let mut crowd = CrowdFrame::default();
+        // (`--npc-life`) the residents whose hands hold a prop: (agent index, prop, ground y).
+        let mut held: Vec<(usize, HeldPropKind, f32)> = vec![];
         for (ri, r) in frame.regions.iter().enumerate() {
             let [ox, oz] = r.origin;
+            // (`--npc-life`) the residents' side channels by id; empty without it.
+            let veh_rich: HashMap<u32, &VehicleRichState> =
+                if r.vehicle_rich.is_empty() { HashMap::new() } else { r.vehicle_rich.iter().map(|vr| (vr.vehicle_id, vr)).collect() };
+            let npc_rich: HashMap<u32, &NpcRichState> = if r.npc_rich.is_empty() {
+                HashMap::new()
+            } else {
+                r.npc_rich.iter().filter(|nr| nr.walker_id != ID_NONE).map(|nr| (nr.walker_id, nr)).collect()
+            };
             for (vi, a) in r.vehicles.iter().enumerate() {
                 let key = (ri, a.id);
-                let Some(car) = self.car_entry(&lib, key, a.id, a.kind, a.heading, frame.time) else { continue };
+                let vrich = if veh_rich.is_empty() { None } else { veh_rich.get(&a.id).copied() };
+                let hint = vrich.map_or(VehicleBodyHint::Auto, |vr| vr.body_hint);
+                let Some(car) = self.car_entry(&lib, key, a.id, a.kind, hint, a.heading, frame.time) else { continue };
                 let (x, z) = (ox + a.pos[0] as f64, oz + a.pos[2] as f64);
                 let (s, c) = (a.heading as f64).sin_cos();
                 let level = level_of_flags(a.flags);
@@ -1179,8 +1265,13 @@ impl Feeder {
                     crowd.vehicles.push(self.vehicle_footprint(&lib, car, pos, rotation, [s, c]));
                 }
                 let spin = (a.anim as f64 / car.wheel_radius).rem_euclid(std::f64::consts::TAU) as f32;
+                // (`--npc-life`) a resident's car: its keyfob flash on the hazards, its driver's door open.
+                let (sim_flags, door_open) = match vrich {
+                    Some(vr) => (if vr.lock_flash { a.flags | FLAG_HAZARDS } else { a.flags }, vr.driver_door_open.clamp(0.0, 1.0)),
+                    None => (a.flags, 0.0),
+                };
                 // (the level rides in the instance flags; the renderer gets the lamp, strobe & incident FX flags.)
-                let flags = pack_vehicle_gpu_flags(a.flags, a.kind, blink, strobe, bore, false, r.incident_fx_for(vi));
+                let flags = pack_vehicle_gpu_flags(sim_flags, a.kind, blink, strobe, bore, false, r.incident_fx_for(vi));
                 out.push(GpuAgent {
                     pos,
                     model: car.model,
@@ -1191,7 +1282,7 @@ impl Feeder {
                     steer,
                     speed,
                     scale: eo_data::groundscale::vehicles() as f32, // the trial's visual vehicle scale, 1.0 unless set
-                    clip_phase: 0.0,
+                    clip_phase: door_open,
                     clip: 0,
                 });
             }
@@ -1203,10 +1294,71 @@ impl Feeder {
                 let (sx, sz) = (ox + a.pos[0] as f64, oz + a.pos[2] as f64);
                 if !(sx.is_finite() && sz.is_finite()) {
                     // A walker the simulation has at NaN (a standing group's members whose leader's
-                    // heading is NaN) is not drawn this frame: the footing search below
-                    // (`supported_segment`) halves its segment until the halves meet, which with NaN
-                    // they never do, and the feed thread's stack overflowed.
+                    // heading is NaN; it happens on main too) is not drawn this frame: the footing
+                    // search below (`supported_segment`) halves its segment until the halves meet,
+                    // which with NaN they never do, and the feed thread's stack overflowed.
                     continue;
+                }
+                let rich = if npc_rich.is_empty() { None } else { npc_rich.get(&a.id).copied() };
+                if let Some(nr) = rich {
+                    // (`--npc-life`) a companion dog: its own procedural body, no human rig.
+                    if nr.body_kind == NpcBodyKind::CompanionDog {
+                        if let Some(dm) = lib.meta.dog_model {
+                            let y = self.walker_y(sx, sz, None) as f32;
+                            let bob = if a.speed > 0.1 { a.anim.sin().abs() * 0.032 } else { 0.0 };
+                            out.push(GpuAgent {
+                                pos: [sx as f32, y + bob, sz as f32],
+                                model: dm,
+                                rot: Quat::from_rotation_y(a.heading).to_array(),
+                                color: 0xffffffff,
+                                flags: 0,
+                                anim: 0.0,
+                                steer: 0.0,
+                                speed: a.speed,
+                                scale: eo_data::groundscale::people() as f32,
+                                clip_phase: 0.0,
+                                clip: 0,
+                            });
+                        }
+                        continue;
+                    }
+                    if !self.walkers.contains_key(&key) {
+                        // (`--npc-life`) a resident: its body keyed on its citizen id, a child's among the children.
+                        let cid = if nr.citizen_id != ID_NONE { nr.citizen_id } else { a.id };
+                        let k = format!("citizen-{cid}");
+                        let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
+                        let offset = eo_sim::rng::keyed_random(&k, "civilian-clip") as f32;
+                        let people = eo_data::groundscale::people();
+                        let (model, pool, scale) = if nr.body_kind == NpcBodyKind::Child {
+                            if lib.meta.child_models.is_empty() {
+                                let (m, pool) = self.citizen_person_model(&lib, cid, nr.avatar_override).unwrap_or((lib.meta.people_models[0], 0));
+                                (m, pool, ((0.68 + 0.03 * shape) * people) as f32)
+                            } else {
+                                let ci = (cid as usize) % lib.meta.child_models.len();
+                                (lib.meta.child_models[ci], lib.meta.child_pools.get(ci).copied().unwrap_or(0), ((1.0 + 0.03 * shape) * people) as f32)
+                            }
+                        } else {
+                            let (mut m, mut pool) = self.citizen_person_model(&lib, cid, nr.avatar_override).unwrap_or((lib.meta.people_models[0], 0));
+                            if nr.avatar_override == AVATAR_DEFAULT && self.separate && lib.meta.people_models.len() > 1 {
+                                // (`--crowd`) no twins in sight, as for the ambient walkers.
+                                let fams = &lib.meta.people_models;
+                                let near = |cand: u32| self.walkers.iter().any(|(kk, o)| kk.0 == ri && o.model == cand && (o.at[0] - sx).hypot(o.at[1] - sz) < TWIN_RADIUS_M);
+                                if near(m) {
+                                    for n in 1..TWIN_DRAWS {
+                                        let c = ((eo_sim::rng::keyed_random(&k, &format!("civilian-family-{n}")) * fams.len() as f64) as usize).min(fams.len() - 1);
+                                        if !near(fams[c]) {
+                                            m = fams[c];
+                                            pool = c;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            (m, pool, ((1.0 + 0.04 * shape) * people) as f32)
+                        };
+                        let w = Walker { model, scale, offset, pool, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time };
+                        self.walkers.insert(key, w);
+                    }
                 }
                 if !self.walkers.contains_key(&key) {
                     let k = format!("ambient-{}", a.id);
@@ -1238,28 +1390,36 @@ impl Feeder {
                     previous
                 };
                 let (mut x, mut z) = (sx, sz);
+                // (`--npc-life`) a resident inside a walkable interior, or getting into or out of its car.
+                let interior_y = rich.map(|nr| nr.interior_y).filter(|y| y.is_finite());
+                let in_car_access = rich.is_some_and(|nr| matches!(nr.car_access, CarAccessPhase::EnterCar | CarAccessPhase::ExitCar));
                 // The simulation's footways come from the class street model
                 // (eo-sim `native`), narrower than the surveyed street the
                 // renderer draws: a walker it puts on a drawn carriageway away
                 // from a crossing is drawn on the drawn footway beside it.
-                if a.flags & FLAG_CROSSING == 0 {
+                if a.flags & FLAG_CROSSING == 0 && interior_y.is_none() && !in_car_access {
                     if let Some(p) = self.carriageways.as_ref().and_then(|c| c.footway_beside(x, z)) {
                         x = p[0];
                         z = p[1];
                         self.moved_to_footway += 1;
                     }
                 }
-                let previous = w.support_y.filter(|_| (sx-w.at[0]).hypot(sz-w.at[1]) < 4.0).map(|h| (w.at,h));
-                let y = self.walker_y(x, z, previous);
+                let y = match interior_y {
+                    Some(iy) => f64::from(iy),
+                    None => {
+                        let previous = w.support_y.filter(|_| (sx-w.at[0]).hypot(sz-w.at[1]) < 4.0).map(|h| (w.at,h));
+                        self.walker_y(x, z, previous)
+                    }
+                };
                 if let Some(w) = self.walkers.get_mut(&key) { w.support_y = Some(y); }
-                if self.separate {
+                if self.separate && !in_car_access {
                     let party = if a.flags & FLAG_PARTY != 0 {
                         let slot = ((a.flags & FLAG_PARTY_SLOT_MASK) >> FLAG_PARTY_SLOT_SHIFT) as u32;
                         ((ri as u64) << 32 | a.id.wrapping_sub(slot) as u64) + 1
                     } else {
                         0
                     };
-                    crowd.add_walker(&lib, w, y as f32, party);
+                    crowd.add_walker(&lib, w, y as f32, party, interior_y.is_some());
                 }
                 let activity = a.kind.saturating_sub(KIND_WALKER_BASE);
                 let clip = match activity {
@@ -1276,16 +1436,43 @@ impl Feeder {
                 if mo.any() {
                     if let Some(ws) = self.walkers.get_mut(&key) {
                         if mo.styled() {
+                            // (`--npc-life`) an angry or rushed resident walks so, where the walk is cooked.
+                            if let Some(nr) = rich {
+                                let want = if nr.social_state == SocialState::StormOff || nr.activity_hint == NpcActivityHint::WalkAngry || nr.anger > 0.65 {
+                                    mo.style_index("Angry").or_else(|| mo.style_index("Rushed"))
+                                } else if nr.activity_hint == NpcActivityHint::WalkRushed {
+                                    mo.style_index("Rushed")
+                                } else {
+                                    None
+                                };
+                                if let Some(i) = want {
+                                    ws.motion.style = Some(i);
+                                    ws.motion.phone_style = false;
+                                }
+                            }
                             let gait = a.anim as f64 / std::f64::consts::TAU;
-                            anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, activity == 3);
+                            let on_phone = activity == 3 || rich.is_some_and(|nr| nr.held_prop == HeldPropKind::Phone);
+                            anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, on_phone);
                         }
-                        if let Some((slot, l)) = crate::motion::standing(mo, &mut ws.motion, activity, a.flags as u32, a.id) {
+                        // (`--npc-life`) a resident's standing loop from its social state and errand.
+                        let rich_loop = rich
+                            .and_then(crate::motion::MotionMeta::rich_standing_family)
+                            .and_then(|fam| crate::motion::standing_for_family(mo, &mut ws.motion, fam, a.id));
+                        if let Some((slot, l)) = rich_loop.or_else(|| crate::motion::standing(mo, &mut ws.motion, activity, a.flags as u32, a.id)) {
                             clip = slot as u32;
                             clip_phase = mo.clip_phase(slot, l, frame.time / mo.loop_seconds(slot, l).max(0.1) + w.offset as f64);
                         }
                     }
                 }
-                self.remember_walker(key, ((ri as u64) << 32) | u64::from(a.id), out.len(), [x as f32, y as f32, z as f32], a.speed, anim);
+                let agent_index = out.len();
+                if !in_car_access {
+                    self.remember_walker(key, ((ri as u64) << 32) | u64::from(a.id), agent_index, [x as f32, y as f32, z as f32], a.speed, anim);
+                }
+                if self.life.handheld_props {
+                    if let Some(nr) = rich.filter(|nr| nr.held_prop != HeldPropKind::None) {
+                        held.push((agent_index, nr.held_prop, y as f32));
+                    }
+                }
                 out.push(GpuAgent {
                     pos: [x as f32, y as f32, z as f32],
                     model: w.model,
@@ -1307,6 +1494,15 @@ impl Feeder {
         }
         if self.separate && !self.walker_slots.is_empty() {
             self.separate_crowd(out, &mut crowd);
+        }
+        // (`--npc-life`) the residents' handheld props, in the baked pose's hands.
+        if !held.is_empty() && !lib.meta.handheld_prop_models.is_empty() {
+            for (i, kind, ground_y) in held {
+                let npc = out[i];
+                if let Some(prop) = crate::props::emit_handheld_prop(&lib, &npc, kind, None, ground_y) {
+                    out.push(prop);
+                }
+            }
         }
         // Forget agents not seen for a while (ids are recycled).
         if self.cars.len() > 8 * out.len().max(64) {

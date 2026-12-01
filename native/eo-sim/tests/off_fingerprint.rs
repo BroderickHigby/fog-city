@@ -1,0 +1,121 @@
+//! With every opt-in life switch off (`--npc-life`, `--npc-interact`), the
+//! simulation steps exactly as origin/main 17d39008 did: the same random draws,
+//! spawns, routes and per-tick order. Each case runs a region headless for
+//! 3000 fixed steps from one seed round a moving focus and hashes every
+//! vehicle's and walker's record (position, heading, speed, gait or travel,
+//! kind, which carries the walker's activity and so its clip, flags, id) every
+//! 500 steps. The expected fingerprints were taken by this same file run
+//! against origin/main's tree.
+
+use eo_sim::consts::{CrowdDensity, DENSE_VEHICLE_POOL};
+use eo_sim::native::{self, NativeSource};
+use eo_sim::output::AgentInstance;
+use eo_sim::region::{Focus, Region, RegionConfig, TrafficDensity};
+use eo_sim::{Network, World};
+use std::hash::{Hash, Hasher};
+
+const STEPS: usize = 3000;
+const EVERY: usize = 500;
+/// eo-app's rendered seed (`agents::SEED_INT`).
+const SEED: u32 = eo_sim::vehicle_catalogue::RENDERED_SEED;
+
+fn source() -> &'static NativeSource {
+    static S: std::sync::OnceLock<NativeSource> = std::sync::OnceLock::new();
+    S.get_or_init(|| native::load(&eo_data::DataPaths::discover().unwrap()).unwrap())
+}
+
+fn hash_records(h: &mut impl Hasher, records: &[AgentInstance]) {
+    records.len().hash(h);
+    for a in records {
+        a.pos.map(f32::to_bits).hash(h);
+        (a.heading.to_bits(), a.speed.to_bits(), a.anim.to_bits(), a.kind, a.flags, a.id).hash(h);
+    }
+}
+
+/// The fingerprints of one run: (step, hash, vehicles, walkers) every `EVERY` steps.
+fn run(centre: [f64; 2], cfg: RegionConfig) -> Vec<(usize, u64, usize, usize)> {
+    let src = source();
+    let mut net = Network::new(src.timing.clone());
+    net.add(src.build(&native::tiles_around(centre[0], centre[1], 600.0)));
+    let mut world = World::new(net);
+    let focus = |t: f64| {
+        let a = t * 1.4 / 40.0;
+        Focus { x: centre[0] + 40.0 * a.cos(), z: centre[1] + 40.0 * a.sin(), yaw: a + std::f64::consts::FRAC_PI_2 }
+    };
+    world.regions.push(Region::new(&world.net, 0, cfg, focus(0.0)));
+    world.set_threads(0);
+    let mut out = vec![];
+    for s in 1..=STEPS {
+        world.set_focus(0, focus(s as f64 / 60.0));
+        world.step();
+        if s % EVERY == 0 {
+            let r = &world.regions[0];
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            world.time.to_bits().hash(&mut h);
+            r.out.origin.map(f64::to_bits).hash(&mut h);
+            hash_records(&mut h, &r.out.vehicles);
+            hash_records(&mut h, &r.out.walkers);
+            out.push((s, h.finish(), r.out.vehicles.len(), r.out.walkers.len()));
+        }
+    }
+    out
+}
+
+/// The game's defaults (42 cars, the People disc).
+fn default_cfg() -> RegionConfig {
+    RegionConfig::game_default(SEED)
+}
+
+/// The play look's population as eo-app builds it (`agents::region_config` with
+/// `--crowd` and `--car-density`): the crowd by place and hour, its groups,
+/// window stops and staggered lines, the traffic by street class and hour.
+fn play_look_cfg(hour: f64) -> RegionConfig {
+    let mut cfg = RegionConfig::game_default(SEED);
+    cfg.vehicle_pool = DENSE_VEHICLE_POOL;
+    cfg.traffic = Some(TrafficDensity::standard(hour));
+    cfg.hour = hour;
+    cfg.crowd = Some(CrowdDensity { evening: true, ..CrowdDensity::standard(1.0) });
+    cfg.groups = true;
+    cfg.windows = true;
+    cfg.stagger = true;
+    cfg
+}
+
+fn check(name: &str, got: &[(usize, u64, usize, usize)], want: &[(usize, u64)]) {
+    for (s, h, v, w) in got {
+        eprintln!("FP {name} step {s} {h:#018x} vehicles {v} walkers {w}");
+    }
+    let got: Vec<(usize, u64)> = got.iter().map(|&(s, h, _, _)| (s, h)).collect();
+    // (`EO_FINGERPRINT_PRINT=1` prints without checking: how the expected values are taken on main's tree.)
+    if std::env::var_os("EO_FINGERPRINT_PRINT").is_none() {
+        assert_eq!(got, want, "{name}: the simulation with the life switches off left main's sequence");
+    }
+}
+
+/// SoMa on the shipped (scaled) plan (tests/world.rs `SOMA`).
+fn soma() -> [f64; 2] {
+    eo_data::groundscale::plan([1539.0, -366.0])
+}
+
+/// The scene cards' wet-drizzle and night-street focus (eo-app `--scene-cards`).
+const CARD_FOCUS: [f64; 2] = [2829.5048828125, -2365.9111328125];
+
+#[test]
+fn defaults_at_soma_match_main() {
+    check("default-soma", &run(soma(), default_cfg()), &[
+        (500, 0xdbe70a9edad2b812), (1000, 0x1b23b07b49499d6e), (1500, 0x038ae6cf218e5b49),
+        (2000, 0xb39dccb28e382e3c), (2500, 0x5e124a00b2b49e05), (3000, 0x530dc1594ba03fc5),
+    ]);
+}
+
+#[test]
+fn play_look_population_at_the_cards_matches_main() {
+    check("play-look-card-noon", &run(CARD_FOCUS, play_look_cfg(12.0)), &[
+        (500, 0xee4f8474daf50d11), (1000, 0x0475f90d8d79b6eb), (1500, 0x1ef19a141ceefec0),
+        (2000, 0xeb1ecfa6c11f5b08), (2500, 0x0ba1b16a55087281), (3000, 0x78d9435b4e60a426),
+    ]);
+    check("play-look-card-night", &run(CARD_FOCUS, play_look_cfg(21.5)), &[
+        (500, 0x400567c60552dfdc), (1000, 0xd10fadf3e3472349), (1500, 0xbb92139a69915e90),
+        (2000, 0x07246eeab0db4582), (2500, 0x50eba7d373a1a11c), (3000, 0xd1b41fda999f45a9),
+    ]);
+}

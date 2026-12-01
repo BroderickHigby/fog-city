@@ -56,6 +56,10 @@ struct PlayOpts {
     vehicle: VehicleConfig,
     contact_physics: bool,
     pedestrian_physics: bool,
+    /// (`--npc-interact`; off by default, not in the play look) the on-foot player bumps
+    /// and shoves walkers (with the pedestrian physics it turns on) and takes a stopped
+    /// simulated car with F.
+    npc_interact: bool,
     physics_location: Option<std::path::PathBuf>,
     gate_drive: bool,
     record_physics: bool,
@@ -279,6 +283,9 @@ fn base_args() -> Args {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
+        npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
+        supermarket: false, // `--supermarket` (off, also in the play look)
+        audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
 }
 
@@ -304,7 +311,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2 };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2 };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -330,6 +337,13 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--physics-location" => o.physics_location = Some(val()?.into()),
             "--pedestrian-physics" => o.pedestrian_physics = true,
             "--no-pedestrian-physics" => o.pedestrian_physics = false,
+            // (`--npc-interact`; off by default) bumps, shoves and car theft; with the pedestrian
+            // physics (a later `--no-pedestrian-physics` still wins).
+            "--npc-interact" => {
+                o.npc_interact = true;
+                o.pedestrian_physics = true;
+            }
+            "--no-npc-interact" => o.npc_interact = false,
             "--contact-physics" => o.contact_physics = true,
             "--no-contact-physics" => o.contact_physics = false,
             "--record-physics" => o.record_physics = true,
@@ -604,6 +618,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-structure-weather" => a.look.structure_weather = false,
             "--car-signals" => a.look.car_signals = true,
             "--no-car-signals" => a.look.car_signals = false,
+            // the shop rooms' people by the hour: opt-in, not a play-look default until it passes its gate
+            "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
+            // the cinematic grade's retuned keys: opt-in, not a play-look default until it passes its gate
+            "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--injury-fx" => {
                 a.look.injury_fx = true;
                 g.injury_fx = Some(true);
@@ -653,6 +671,12 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
+            // (`--npc-life`; off by default, not part of the play look) resident NPC life.
+            "--npc-life" | "--no-npc-life" => a.npc = crate::quality::NpcLifeOptions::life(s == "--npc-life"),
+            // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
+            "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
+            // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.
+            "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
                 g.crowd = Some(on);
@@ -1090,6 +1114,13 @@ fn collision_world(
         for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
         decks.parts.push(house.collision.clone());
     }
+    if let Some(sm) = &world.supermarket {
+        // (`--supermarket`) the market's own floor, walls and fixtures in place of its footprint's box
+        if let Some(index) = world.city.buildings.iter().position(|b| crate::supermarket::owns(&b.id)) {
+            for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
+        }
+        decks.parts.push(sm.collision.clone());
+    }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
     let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
     let door = world.house.as_ref().map(|house| {
@@ -1524,6 +1555,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 if let (Some(p), Some(rt)) = (props_rt.as_mut(), agents_rt.as_mut()) {
                     // tiles, lamps on the simulation clock, parked cars to the agents.
                     p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), dt);
+                    p.set_occupied_stalls(rt.occupied_stalls()); // (`--npc-life`; empty without it)
                     rt.parked = p.parked_agents(rt.lib.as_deref(), cam.eye).to_vec();
                     if let Some(&(center, radius)) = rt.hide_near.first() {
                         rt.parked.retain(|a| (a.pos[0] - center[0]).hypot(a.pos[2] - center[2]) >= radius + 2.5);
@@ -1733,6 +1765,7 @@ mod window {
     struct App {
         contact_physics: bool,
         pedestrian_physics: bool,
+        npc_interact: bool,
         interior_eye: bool,
         car_door_animation: bool,
         car_access: crate::car_access::CarAccess,
@@ -1752,6 +1785,8 @@ mod window {
         traffic_bodies: eo_player::traffic::TrafficBodies,
         people_bodies: eo_player::people_contact::PeopleBodies,
         door: Option<crate::house::Door>,
+        /// (`--supermarket`) the market's sliding doors (they open for the player and the walkers near them).
+        supermarket_doors: Option<crate::supermarket::SlidingDoors>,
         player: Player,
         map: ActionMap,
         raw: RawInput,
@@ -1774,6 +1809,10 @@ mod window {
         let args = &resolved;
         let world = load_world(args)?;
         let (mut cw, door) = collision_world(&world, opts.collision_threads, args.landmark_access)?;
+        let supermarket_doors = match (&world.supermarket, world.supermarket_handles) {
+            (Some(sm), Some(handles)) => Some(crate::supermarket::SlidingDoors::new(sm, &world.scene, handles, &mut cw)?),
+            _ => None,
+        };
         let s = crate::bench::spawn(); // the spawn on the scaled plan
         let mut feet = DVec3::new(s[0] as f64, world.elevation.ground(s[0] as f64, s[1] as f64), s[1] as f64);
         let mut yaw = 0.0;
@@ -1820,6 +1859,7 @@ mod window {
         let mut app = App {
             contact_physics: opts.contact_physics,
             pedestrian_physics: opts.pedestrian_physics,
+            npc_interact: opts.npc_interact,
             interior_eye: args.house_finishes && args.house_furniture && opts.interior_eye,
             car_door_animation: opts.car_door_animation,
             car_access: Default::default(),
@@ -1838,6 +1878,7 @@ mod window {
             traffic_bodies: Default::default(),
             people_bodies: Default::default(),
             door,
+            supermarket_doors,
             player,
             map: ActionMap::default(),
             raw: RawInput::default(),
@@ -1882,10 +1923,12 @@ mod window {
             let targets = Targets::new(&ctx.device, config.width, config.height, format, self.args.msaa);
             let p = self.player.position(&self.cw);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, Vec3::new(p.x as f32, p.y as f32, p.z as f32), self.process_start);
-            let agents = crate::agents::AgentRuntime::start(&self.world, &self.args, [p.x, p.z, self.player.yaw]); // agents
+            let mut agents = crate::agents::AgentRuntime::start(&self.world, &self.args, [p.x, p.z, self.player.yaw]); // agents
+            agents.npc_interact = self.npc_interact; // (`--npc-interact`)
+            self.player.character.push_pedestrians = self.npc_interact;
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
-            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device); // audio
+            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
             if self.settings_apply {
                 if let Some(path) = eo_ui::settings::default_path() {
                     let s = eo_ui::settings::Settings::load(&path);
@@ -2000,6 +2043,19 @@ mod window {
                         door.upload(&g.renderer, &g.ctx.queue);
                     }
                 }
+                if let Some(doors) = &mut self.supermarket_doors {
+                    // (`--supermarket`) the sliding doors open for the player and the walkers within 6 m of them
+                    let feet = self.player.position(&self.cw);
+                    let walkers = self.gfx.as_ref().map(|g| g.agents.nearby_npc_positions(doors.world_center(), 6.0)).unwrap_or_default();
+                    if doors.advance(dt, Some(feet), &walkers, &mut self.cw)
+                        && let Some(g) = &mut self.gfx
+                    {
+                        if doors.just_started_moving() {
+                            g.audio.market_doors(doors.world_center()); // (`--audio-cues`) their motor and rail; nothing without it
+                        }
+                        doors.upload(&g.renderer, &g.ctx.queue);
+                    }
+                }
                 self.player.look(frame.look_yaw, frame.look_pitch);
                 // the interact tap (a quick one between redraws too) also rides a landmark lift from its stop
                 // (photo mode takes no input: no ride starts in it, and one under way waits).
@@ -2038,6 +2094,15 @@ mod window {
                 self.cw.stream_harbour(feet);
                 if let Some(g) = &mut self.gfx {
                     g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
+                    // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
+                    if self.npc_interact
+                        && input.vehicle_toggle
+                        && self.player.mode == Mode::OnFoot
+                        && self.player.nearby_vehicle(&self.cw).is_none()
+                        && g.agents.try_steal_nearby_vehicle(&mut self.player, &mut self.cw, &mut g.visual)
+                    {
+                        input.vehicle_toggle = false;
+                    }
                 }
                 if self.car_door_animation {
                     let library = self.gfx.as_ref().and_then(|g| g.agents.lib.as_deref());
@@ -2048,6 +2113,10 @@ mod window {
             }
             if let Some(g) = &mut self.gfx {
                 g.agents.publish_physical_poses(&self.cw);
+                if self.npc_interact {
+                    let p = self.player.position(&self.cw);
+                    g.agents.drain_player_bumps(&mut self.cw, p); // (`--npc-interact`) the walkers bumped, to the residents
+                }
             }
             let pos = self.player.position(&self.cw);
             self.cw.pump(pos);
@@ -2085,6 +2154,7 @@ mod window {
                 g.props.set_boat_physics(h.poses(&self.cw.physics));
             }
             g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, cam.eye, Some(g.agents.sim_time), wdt);
+            g.props.set_occupied_stalls(g.agents.occupied_stalls()); // (`--npc-life`; empty without it)
             g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
             let transfer = g.agents.lib.as_ref().and_then(|lib| lib.test_player.as_ref())
                 .and_then(|body| self.car_access.frame(&self.player, &self.cw, body));
@@ -3669,6 +3739,63 @@ mod play_defaults_tests {
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn npc_interact_is_off_in_play_until_asked_for() {
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--quality", "hyper"], &["--play", "--npc-life"]] {
+            assert!(!parse_full(&raw(line)).unwrap().1.npc_interact, "{line:?}");
+        }
+        let o = parse_full(&raw(&["--play", "--npc-interact"])).unwrap().1;
+        assert!(o.npc_interact && o.pedestrian_physics, "it brings the pedestrian physics");
+        let o = parse_full(&raw(&["--play", "--npc-interact", "--no-pedestrian-physics"])).unwrap().1;
+        assert!(o.npc_interact && !o.pedestrian_physics, "a later --no-pedestrian-physics wins");
+        assert!(!parse_full(&raw(&["--play", "--npc-interact", "--no-npc-interact"])).unwrap().1.npc_interact);
+        assert!(!play_look_switches().iter().any(|s| s.contains("npc-interact")), "not part of the play look");
+        assert!(crate::parse_args_from(&raw(&["--npc-interact"])).is_ok() && crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-interact"])).is_ok());
+    }
+
+    #[test]
+    fn the_market_and_its_shading_are_off_in_play_and_every_tier_until_asked_for() {
+        // (`--supermarket`, `--interior-pbr`, `--rt-refine`) off in plain play, the play look and every tier
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+            let a = parse_full(&raw(line)).unwrap().0;
+            assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+        }
+        let a = parse_full(&raw(&["--play", "--supermarket", "--interior-pbr", "--rt-gi", "--rt-refine"])).unwrap().0;
+        assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine && a.look.lighting.rt_gi);
+        let a = parse_full(&raw(&["--play", "--supermarket", "--interior-pbr", "--rt-refine", "--no-supermarket", "--no-interior-pbr", "--no-rt-refine"])).unwrap().0;
+        assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "the last word wins");
+        for s in ["supermarket", "interior-pbr", "rt-refine"] {
+            assert!(!play_look_switches().iter().any(|f| f.contains(s)), "--{s} is not part of the play look");
+        }
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--supermarket", "--interior-pbr", "--rt-refine"])).is_ok(), "--connect accepts them");
+    }
+
+    #[test]
+    fn audio_cues_are_off_in_play_and_every_tier_until_asked_for() {
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"], &["--play", "--npc-life", "--supermarket"]] {
+            assert!(!parse_full(&raw(line)).unwrap().0.audio_cues, "{line:?}");
+        }
+        assert!(parse_full(&raw(&["--play", "--audio-cues", "--quality", "hyper"])).unwrap().0.audio_cues, "a tier does not undo it");
+        assert!(!parse_full(&raw(&["--play", "--audio-cues", "--no-audio-cues"])).unwrap().0.audio_cues, "the last word wins");
+        assert!(!play_look_switches().iter().any(|s| s.contains("audio-cues")), "--audio-cues is not part of the play look");
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--audio-cues"])).is_ok(), "--connect accepts it");
+        assert!(crate::parse_args_from(&raw(&["--audio-cues"])).is_ok_and(|a| a.audio_cues));
+    }
+
+    #[test]
+    fn npc_life_is_off_in_play_and_every_tier_until_asked_for() {
+        use crate::quality::NpcLifeOptions;
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+            assert_eq!(parse_full(&raw(line)).unwrap().0.npc, NpcLifeOptions::OFF, "{line:?}");
+        }
+        let on = parse_full(&raw(&["--play", "--npc-life"])).unwrap().0.npc;
+        assert_eq!(on, NpcLifeOptions::life(true));
+        assert!(on.routines && on.vehicles && on.social && on.props && on.any_sim());
+        assert_eq!(parse_full(&raw(&["--play", "--npc-life", "--no-npc-life"])).unwrap().0.npc, NpcLifeOptions::OFF);
+        assert!(!play_look_switches().iter().any(|s| s.contains("npc-life")), "--npc-life is not part of the play look");
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-life"])).is_ok(), "--connect accepts it");
     }
 
     #[test]

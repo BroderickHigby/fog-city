@@ -138,6 +138,15 @@ pub const STYLES: [(&str, bool); 13] = [
     ("OnPhoneRight", true),
 ];
 
+/// (`CookOptions::rich_motions`) Emotional 100STYLE walk cycles appended after `STYLES`
+/// so default walk indices and cache keys never change when off.
+pub const RICH_STYLES: [(&str, bool); 1] = [("Angry", false)];
+
+/// Walk styles to cook: `STYLES`, plus `RICH_STYLES` when `rich` is true.
+pub fn styles(rich: bool) -> Vec<(&'static str, bool)> {
+    STYLES.iter().chain(RICH_STYLES.iter().filter(|_| rich)).copied().collect()
+}
+
 /// What a standing loop is for (the feed maps the sim's activities onto these).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Family {
@@ -159,10 +168,32 @@ pub enum Family {
     Sit,
     /// Holding a camera up to the eye.
     Photo,
+    // ---- Opt-in rich motion families (`CookOptions::rich_motions`, `--npc-life`) ----
+    AngryTalk,
+    AngryListen,
+    AngryIdle,
+    Deny,
+    Accept,
+    Laugh,
+    Shrug,
+    HoldBag,
+    Trolley,
+    Drink,
+    Documents,
+    SitChair,
+    SitTable,
+    Work,
+    Door,
+    Umbrella,
+    Nervous,
 }
 
-/// Families a walker's loop memory holds (`WalkerMotion::loops`).
+/// Families a walker's loop memory holds (`WalkerMotion::loops`): the base
+/// families only, so the per-walker state is as before. The rich families
+/// (`--npc-life`, from `AngryTalk` on) are drawn again each time from the
+/// walker's key, which gives the same loop.
 pub const FAMILIES: usize = 10;
+const _: () = assert!(Family::AngryTalk as usize == FAMILIES);
 
 /// One standing loop: its slot, the clip for women and for men, the window
 /// cut from it and the rate it is baked at.
@@ -297,11 +328,57 @@ pub const MORE_IDLES: [Role; 10] = [
     role("wait-fidget", 1, Family::Wait, "f-idle-nervous-03", "m-idle-nervous-03", 0.5, 0.5, 5.0, 12.0),
 ];
 
+/// (`CookOptions::rich_motions`) Curated MIT Rocketbox clips unlocked for NPC daily life,
+/// errands, dining/work, weather, and social/conflict encounters. Appended after `ROLES`
+/// (and `MORE_IDLES`) so default slot indices and cache keys are never disturbed.
+pub const RICH_ROLES: [Role; 24] = [
+    // Hostility & verbal conflict
+    role("angry-talk", 2, Family::AngryTalk, "f-gestic-talk-angry-01", "f-gestic-talk-angry-01", 2.0, 2.0, 10.0, 12.0),
+    role("angry-talk-b", 2, Family::AngryTalk, "f-gestic-talk-femalestressed-01", "m-gestic-talk-nervous-01", 2.0, 2.0, 10.0, 12.0),
+    role("angry-listen", 2, Family::AngryListen, "f-gestic-listen-angry-01", "m-gestic-listen-angry-01", 2.0, 2.0, 8.0, 12.0),
+    role("angry-idle", 1, Family::AngryIdle, "f-idle-angry-01", "m-idle-angry-02", 1.5, 1.5, 8.0, 10.0),
+    role("deny", 2, Family::Deny, "f-gestic-listen-deny-01", "m-gestic-listen-deny-01", 0.25, 0.25, 2.0, 30.0),
+    role("shrug", 2, Family::Shrug, "f-gestic-shrug-01", "m-gestic-shrug-01", 0.20, 0.20, 1.2, 50.0),
+    // Friendly social & bystander reactions
+    role("accept", 2, Family::Accept, "f-gestic-listen-accept-01", "m-gestic-listen-accept-01", 0.20, 0.20, 1.35, 45.0),
+    role("laugh-loud", 2, Family::Laugh, "f-gestic-laugh-loud", "m-gestic-laugh-loud", 1.0, 1.0, 6.0, 15.0),
+    role("laugh-low", 2, Family::Laugh, "f-gestic-laugh-low", "m-gestic-laugh-low", 1.0, 1.0, 6.0, 12.0),
+    role("nervous-idle", 1, Family::Nervous, "f-idle-nervous-01", "m-idle-nervous-01", 2.0, 2.0, 10.0, 10.0),
+    // Errands, shopping, props, dining, work, doors, rain
+    role("hold-bag-idle", 1, Family::HoldBag, "f-hold-bag-idle-01", "m-hold-bag-idle", 2.0, 2.0, 10.0, 10.0),
+    role("hold-bag-talk", 2, Family::HoldBag, "f-hold-bag-talk", "f-hold-bag-talk", 2.0, 2.0, 10.0, 10.0),
+    role("trolley-idle", 1, Family::Trolley, "f-trolley-idle", "m-trolley-idle", 2.0, 2.0, 10.0, 10.0),
+    role("drink-idle", 1, Family::Drink, "f-drink-idle", "m-drink-idle", 2.0, 2.0, 10.0, 10.0),
+    role("drink-sip", 1, Family::Drink, "f-drink-drinking", "m-drink-drinking", 1.0, 1.0, 8.0, 10.0),
+    role("documents", 1, Family::Documents, "f-documents-check", "m-documents-check", 1.0, 1.0, 8.0, 10.0),
+    role("sit-chair", 3, Family::SitChair, "f-sit-chair-idle-neutral-01", "m-sit-chair-idle-neutral-01", 2.0, 2.0, 10.0, 10.0),
+    role("sit-table", 3, Family::SitTable, "f-sit-table-idle-neutral-01", "m-sit-table-idle-neutral-01", 2.0, 2.0, 10.0, 10.0),
+    role("work-mid", 1, Family::Work, "f-work-mid", "m-work-mid", 1.0, 1.0, 8.0, 10.0),
+    role("work-table", 1, Family::Work, "f-work-table", "m-work-table", 1.0, 1.0, 8.0, 10.0),
+    role("try-door-out", 3, Family::Door, "f-try-door-outwards", "m-try-door-outwards", 0.5, 0.5, 4.0, 16.0),
+    role("try-door-in", 3, Family::Door, "f-try-door-inwards", "m-try-door-inwards", 0.5, 0.5, 4.0, 16.0),
+    role("knock-door", 3, Family::Door, "f-knock-door", "m-knock-door", 0.25, 0.25, 2.1, 30.0),
+    role("umbrella-idle", 1, Family::Umbrella, "f-umbrella-idle-01", "m-umbrella-idle-01", 2.0, 2.0, 10.0, 10.0),
+];
+
+/// Bump when `RICH_ROLES` or `RICH_STYLES` changes (part of cache key only when enabled).
+pub const RICH_MOTIONS_VERSION: u32 = 1;
+
 /// The standing loops a cook bakes, in order: `ROLES`, and with
 /// `--people-idles` (`more`) `MORE_IDLES` after them (so the loops of the
 /// cook without it keep their places and frames).
 pub fn roles(more: bool) -> Vec<Role> {
-    ROLES.iter().chain(MORE_IDLES.iter().filter(|_| more)).copied().collect()
+    roles_opts(more, false)
+}
+
+/// `roles` with optional `RICH_ROLES` appended when `rich` is true.
+pub fn roles_opts(more: bool, rich: bool) -> Vec<Role> {
+    ROLES
+        .iter()
+        .chain(MORE_IDLES.iter().filter(|_| more))
+        .chain(RICH_ROLES.iter().filter(|_| rich))
+        .copied()
+        .collect()
 }
 
 static MORE: AtomicBool = AtomicBool::new(false);
@@ -995,6 +1072,45 @@ impl MotionMeta {
         self.group_walk.get(g).and_then(|v| v.get(style)).copied().unwrap_or([1.4, 1.3])
     }
 
+    /// Look up a walk style index by name (e.g. `"Angry"`, `"Rushed"`, `"Neutral"`).
+    pub fn style_index(&self, name: &str) -> Option<usize> {
+        self.styles.iter().position(|s| s.name == name)
+    }
+
+    /// Look up the standing `Family` implied by an `NpcRichState`, falling back to `None`
+    /// when standard standing rules apply.
+    pub fn rich_standing_family(rich: &eo_sim::output::NpcRichState) -> Option<Family> {
+        use eo_sim::output::{HeldPropKind, NpcActivityHint, SocialState};
+        match rich.social_state {
+            SocialState::ArgueTalk => return Some(Family::AngryTalk),
+            SocialState::ArgueListen => return Some(Family::AngryListen),
+            SocialState::Glare => return Some(Family::AngryIdle),
+            SocialState::Laugh => return Some(Family::Laugh),
+            SocialState::Greeting => return Some(Family::Wave),
+            SocialState::ChatTalk => return Some(Family::Talk),
+            SocialState::ChatListen => return Some(Family::Listen),
+            SocialState::BystanderLook => return Some(Family::Nervous),
+            _ => {}
+        }
+        match rich.activity_hint {
+            NpcActivityHint::ShopPushCart => Some(Family::Trolley),
+            NpcActivityHint::ShopBrowseShelf | NpcActivityHint::ShopCheckout | NpcActivityHint::CashierScan => Some(Family::Work),
+            NpcActivityHint::SitCafe => Some(Family::SitTable),
+            NpcActivityHint::SitOffice => Some(Family::SitChair),
+            NpcActivityHint::DrinkCoffee => Some(Family::Drink),
+            NpcActivityHint::OpenDoor => Some(Family::Door),
+            NpcActivityHint::UmbrellaWalk => Some(Family::Umbrella),
+            NpcActivityHint::CarryBagWalk => Some(Family::HoldBag),
+            _ => match rich.held_prop {
+                HeldPropKind::Umbrella => Some(Family::Umbrella),
+                HeldPropKind::ShoppingCart => Some(Family::Trolley),
+                HeldPropKind::CoffeeCup => Some(Family::Drink),
+                HeldPropKind::GroceryBag | HeldPropKind::Briefcase => Some(Family::HoldBag),
+                _ => None,
+            },
+        }
+    }
+
     /// The walk style of a walker keyed `key` at `pace` m/s, drawn per walker
     /// among the styles whose natural pace on this body is close to it (the
     /// cadence then stays close to the style's own): within -22 / +32 %, else
@@ -1060,6 +1176,31 @@ pub fn standing_family(activity: u16, flags: u32, id: u32) -> Family {
         3 => Family::Text,
         _ => Family::Idle,
     }
+}
+
+/// Pick a standing loop for an explicit `Family`, caching per walker and falling
+/// back cleanly to a compatible base family when `rich_motions` is not cooked.
+pub fn standing_for_family(m: &MotionMeta, w: &mut WalkerMotion, fam: Family, id: u32) -> Option<(usize, usize)> {
+    let i = fam as usize;
+    if i < FAMILIES {
+        if let Some((s, l)) = w.loops[i] {
+            return Some((s as usize, l as usize));
+        }
+    }
+    let key = walker_key(id);
+    let fallback = match fam {
+        Family::AngryTalk | Family::Deny | Family::Shrug => Family::Talk,
+        Family::AngryListen | Family::Accept | Family::Laugh => Family::Listen,
+        _ => Family::Idle,
+    };
+    let (s, l) = m
+        .pick_loop(fam, &key)
+        .or_else(|| m.pick_loop(fallback, &key))
+        .or_else(|| m.pick_loop(Family::Idle, &key))?;
+    if i < FAMILIES {
+        w.loops[i] = Some((s as u8, l as u8));
+    }
+    Some((s, l))
 }
 
 /// The standing loop for this walker now (drawn once per family), or None

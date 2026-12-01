@@ -70,6 +70,11 @@ struct LtParams {
     // many, y units per candela (the lamps' scale times the rooms' dusk; 0 by
     // day or without them), z the drawn hour, w the eye distance they are gathered within.
     shops: vec4<f32>,
+// sf:SUPERMARKET+
+    // (`--supermarket`) the walkable market's practicals (open day and night): x units per
+    // candela (0 without them), y the eye distance they are gathered within.
+    interior: vec4<f32>,
+// sf:end
 };
 
 /// eo_render::props::GpuLampLight (64 bytes): a district street light's
@@ -647,9 +652,54 @@ fn lights_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
 /// window's lobe (sky_light.wgsl kinds 3 and up: full out along its axis, none
 /// behind its glass), `size` its glazed area (rooms.wgsl reads the window's
 /// luminance from it). No lens or pool is drawn for it (no sprite).
+// sf:SUPERMARKET+
+// (`--supermarket`) shop_lights.rs `INTERIOR_TUBE_*_KIND`: a market practical's tube axis.
+const SHOP_INT_TUBE_Z: u32 = 32769u;
+const SHOP_INT_TUBE_X: u32 = 32770u;
+const SHOP_INT_TUBE_Y: u32 = 32771u;
+
+/// (`--supermarket`) A market practical (a shop light open all day, aimed down): lit day and
+/// night at the indoor scale (`lt.interior.x`), its tube's axis carried by the cone's cosines
+/// (sky_light.wgsl `sky_sm_tube_axis`): a vertical cooler bar -1.10..-0.40, a troffer along
+/// the market's x -0.33..0.45, along its z (and the rest) -0.30..0.45.
+fn lt_interior_shop(p: ShopLamp) {
+    if (lt.interior.x <= 0.0 || distance(p.pos, skyu.eye.xyz) > lt.interior.y) {
+        return;
+    }
+    var l: SkyLight;
+    l.pos = p.pos;
+    l.intensity = p.candela * lt.interior.x;
+    l.color = p.colour;
+    l.range = p.range;
+    l.dir = p.dir;
+    if (p.kind == SHOP_INT_TUBE_Y) {
+        l.cos_outer = -1.10;
+        l.cos_inner = -0.40;
+    } else if (p.kind == SHOP_INT_TUBE_X) {
+        l.cos_outer = -0.33;
+        l.cos_inner = 0.45;
+    } else {
+        l.cos_outer = -0.30;
+        l.cos_inner = 0.45;
+    }
+    l.kind = SHOP_KIND;
+    l.size = p.area;
+    l.pad = 0.0;
+    if (lt_visible(l.pos, l.range)) {
+        lt_push(l);
+    }
+}
+
+// sf:end
 @compute @workgroup_size(64)
 fn lights_shops(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
+// sf:SUPERMARKET+
+    if (i < min(u32(lt.shops.x), arrayLength(&lt_shops)) && lt_shops[i].span >= 24.0 && lt_shops[i].dir.y < -0.5) {
+        lt_interior_shop(lt_shops[i]); // (`--supermarket`) the market's practicals: their own scale and reach
+        return;
+    }
+// sf:end
     if (i >= min(u32(lt.shops.x), arrayLength(&lt_shops)) || lt.shops.y <= 0.0) {
         return;
     }

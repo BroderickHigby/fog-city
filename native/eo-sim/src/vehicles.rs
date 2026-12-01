@@ -958,6 +958,13 @@ impl Fleet {
         Some(i)
     }
 
+    /// (`--npc-interact`) Remove a car by its simulation `id` (a player took it),
+    /// releasing its junction claims as a hand-off does. None when no car has the id.
+    pub fn remove_by_id(&mut self, id: u32) -> Option<CarHandoff> {
+        let i = self.cars.iter().position(|c| c.id == id)?;
+        Some(self.take(i))
+    }
+
     /// hand car `i` off (to another region): it leaves this fleet with its
     /// state and pose; its junction claim is released, and the last car takes
     /// its index (claims renumbered). Draws no random numbers.

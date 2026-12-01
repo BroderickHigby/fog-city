@@ -130,6 +130,12 @@ pub struct RtCompositeView {
     pub refl: [f32; 4],
     pub size: [f32; 4],
     pub misc: [f32; 4],
+    /// (`--interior-pbr`) the market's enclosure (rt_scene.rs `pack_interior_box`'s rows: xy origin,
+    /// zw extent; the inverse basis; floor, ceiling, 1 when set), zero without it. Written only
+    /// with its code compiled in (`RtComposite::view_len`): the uniform as before without it.
+    pub int_origin_extent: [f32; 4],
+    pub int_inv_basis: [f32; 4],
+    pub int_y_active: [f32; 4],
 }
 
 /// A traced result the composite adds: its half-resolution view and view
@@ -159,6 +165,9 @@ pub struct RtComposite {
     queue: wgpu::Queue,
     look_buf: wgpu::Buffer,
     view_buf: wgpu::Buffer,
+    /// The bytes of `RtCompositeView` written: all with the market's interior code compiled in,
+    /// else all but its enclosure rows (the write as before).
+    view_len: usize,
     bgl: wgpu::BindGroupLayout,
     add: wgpu::RenderPipeline,
     replace: wgpu::RenderPipeline,
@@ -169,12 +178,18 @@ pub struct RtComposite {
 
 /// The composite's shader source.
 pub fn shader_source() -> String {
-    format!("{}\n{}", crate::look::look_common_source(), include_str!("rt_composite.wgsl"))
+    // (`--interior-pbr`, `--rt-refine`) their blocks (`// sf:`) with their code compiled in.
+    format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(include_str!("rt_composite.wgsl")))
 }
 
 impl RtComposite {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, look_buf: &wgpu::Buffer, gi: bool, refl: bool) -> Self {
-        let view_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rt-composite-view"), size: std::mem::size_of::<RtCompositeView>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        // (`--interior-pbr`) the enclosure's rows only with its code compiled in: the uniform as before without it.
+        let view_len = {
+            let f = crate::look::shader_features();
+            if f.interior_pbr && f.supermarket { std::mem::size_of::<RtCompositeView>() } else { std::mem::offset_of!(RtCompositeView, int_origin_extent) }
+        };
+        let view_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rt-composite-view"), size: view_len as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let f = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
         let ubuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
@@ -220,6 +235,7 @@ impl RtComposite {
             queue: queue.clone(),
             look_buf: look_buf.clone(),
             view_buf,
+            view_len,
             bgl,
             add,
             replace,
@@ -278,7 +294,9 @@ impl RtComposite {
 
     /// The composite into `hdr` of what was traced this frame (nothing when
     /// neither result is given). Its timestamps are `lighting::Q_RT_COMPOSITE`.
-    pub fn encode(&self, enc: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView, hdr: &wgpu::TextureView, gi: Option<RtResult>, refl: Option<RtResult>, ts: lighting::Ts<'_>) {
+    /// `interior`: (`--interior-pbr`) the market's enclosure rows (rt_scene.rs `RtScene::interior_box_gpu`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode(&self, enc: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView, hdr: &wgpu::TextureView, gi: Option<RtResult>, refl: Option<RtResult>, interior: Option<[[f32; 4]; 3]>, ts: lighting::Ts<'_>) {
         if gi.is_none() && refl.is_none() {
             lighting::empty_span(enc, ts, lighting::Q_RT_COMPOSITE, "rt-composite (idle)");
             return;
@@ -323,8 +341,11 @@ impl RtComposite {
             refl: refl.as_ref().map(|r| [0.0, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             size: [half.0, half.1, size.0 as f32, size.1 as f32],
             misc: [gi.is_some() as u32 as f32, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
+            int_origin_extent: interior.map_or([0.0; 4], |b| b[0]),
+            int_inv_basis: interior.map_or([0.0; 4], |b| b[1]),
+            int_y_active: interior.map_or([0.0; 4], |b| b[2]),
         };
-        self.queue.write_buffer(&self.view_buf, 0, bytemuck::bytes_of(&v));
+        self.queue.write_buffer(&self.view_buf, 0, &bytemuck::bytes_of(&v)[..self.view_len]);
         let tw = ts.map(|(q, b)| wgpu::RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b + lighting::Q_RT_COMPOSITE), end_of_pass_write_index: Some(b + lighting::Q_RT_COMPOSITE + 1) });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rt-composite"),
@@ -377,7 +398,8 @@ mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&m).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
         let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("RtCompositeView")).expect("RtCompositeView");
         let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
-        assert_eq!(span as usize, std::mem::size_of::<RtCompositeView>());
+        // (without `--interior-pbr` compiled in: the view up to the enclosure's rows, the bytes written)
+        assert_eq!(span as usize, std::mem::offset_of!(RtCompositeView, int_origin_extent));
     }
 
     /// Every lit pipeline's shader as composed with the options off is, after
@@ -422,5 +444,20 @@ mod tests {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod market_view_tests {
+    /// (`--interior-pbr`) The composite's view with the enclosure's rows is the shader's; the rows last.
+    #[test]
+    fn the_view_is_the_shaders() {
+        let f = crate::look::ShaderFeatures { supermarket: true, interior_pbr: true, ..crate::look::ShaderFeatures::ALL };
+        let src = crate::look::with_shader_features(f, super::shader_source);
+        let m = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+        let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("RtCompositeView")).expect("RtCompositeView");
+        let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
+        assert_eq!(span as usize, std::mem::size_of::<super::RtCompositeView>());
+        assert_eq!(std::mem::offset_of!(super::RtCompositeView, int_origin_extent) + 48, std::mem::size_of::<super::RtCompositeView>());
     }
 }

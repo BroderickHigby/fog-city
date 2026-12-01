@@ -405,6 +405,74 @@ pub struct LookOptions {
     /// Optional severe-incident smoke/steam/debris FX when `--car-signals` is on
     /// (`--no-injury-fx` disables them while keeping turn/brake/reverse/strobe signals active).
     pub injury_fx: bool,
+    /// (`--shop-patrons` / `--no-shop-patrons`; with `--shop-light`) the people behind a lit
+    /// shop's window by the hour: each trade's opening hours and the shops' evening
+    /// occupancy (`rooms_env.z`) decide who is in, a third card (a second patron) in a
+    /// busy trade's room, and the cards' slow sway and stroll by the world clock
+    /// (shop_rooms.wgsl `sr_person_at`, its `// sf:SHOP_PATRONS` blocks). Off by default:
+    /// its code is compiled out, the frame as before (`ShaderFeatures::shop_patrons`).
+    pub shop_patrons: bool,
+    /// (`--grade-retune` / `--no-grade-retune`; under `--look cinematic`) the cinematic
+    /// grade's retuned day and golden-hour keys (eo-look `grade::RETUNE_GRADE_KEYS`, and
+    /// under the camera model cine_post.rs `CAM_GRADE_KEYS_RETUNE`, its white balance's
+    /// preset with them). Off by default: the grade's tables are baked from the keys as
+    /// before (`ShaderFeatures::grade_retune`; no shader code, the tables are baked at start).
+    pub grade_retune: bool,
+    /// (`--interior-pbr` / `--no-interior-pbr`; off by default, in no tier) the walkable
+    /// market's interior shading inside its enclosure (`LookGpu::interior_enclosure`): the
+    /// outdoor sky and rim sealed out, an indoor reflection environment, the practicals as
+    /// linear tubes with a contact shadow, a clearcoat on the glossy floor and goods, the
+    /// bottles' rim thickness, close contact occlusion. Compiled in only with the market
+    /// loaded (`ShaderFeatures::interior_pbr`, `// sf:INTERIOR_PBR`); off, the frame as before.
+    pub interior_pbr: bool,
+    /// (`--rt-refine` / `--no-rt-refine`; off by default, in no tier) the ray-traced light's
+    /// refinements with `--rt-gi` or `--rt-reflect`: near-camera ray offsets and history
+    /// tolerances that keep small things (shelves, kerbs, sills), emissive surfaces lighting
+    /// and reflecting, a normal-aware upsample, a softer firefly cap, mirror-sharp reflections
+    /// to roughness 0.11 and a sky floor in the traced shade. Compiled in only with it
+    /// (`ShaderFeatures::rt_refine`, `// sf:RT_REFINE`); off, the traced frame as before.
+    pub rt_refine: bool,
+}
+
+/// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
+/// world XZ to local `[0..24] x [0..24]` m by the inverse 2 x 2 basis
+/// (`inv_across_xz`, `inv_back_xz`), between `floor_y` and `ceiling_y`. Written into
+/// nine lanes of `LookUniform` no shader read before (`hemi_ground.w` the gate,
+/// `house_sky.yzw` origin x, z and the floor, `field.zw` the inverse across,
+/// `rim_dir.w`, `rim.w` the inverse back, `fog.w` the ceiling) only with the switch
+/// on and an enclosure set: otherwise they stay zero, the uniform as before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InteriorEnclosure {
+    pub origin_xz: [f32; 2],
+    pub inv_across_xz: [f32; 2],
+    pub inv_back_xz: [f32; 2],
+    pub floor_y: f32,
+    pub ceiling_y: f32,
+}
+
+impl InteriorEnclosure {
+    /// From an oriented ground-floor basis (`across_xz`, `back_xz`: world XZ per local
+    /// metre); None for a degenerate basis or `ceiling_y <= floor_y`.
+    pub fn from_basis(origin_xz: [f64; 2], across_xz: [f64; 2], back_xz: [f64; 2], floor_y: f64, ceiling_y: f64) -> Option<Self> {
+        let det = across_xz[0] * back_xz[1] - across_xz[1] * back_xz[0];
+        if det.abs() < 1e-9 || ceiling_y <= floor_y {
+            return None;
+        }
+        Some(Self {
+            origin_xz: [origin_xz[0] as f32, origin_xz[1] as f32],
+            inv_across_xz: [(back_xz[1] / det) as f32, (-back_xz[0] / det) as f32],
+            inv_back_xz: [(-across_xz[1] / det) as f32, (across_xz[0] / det) as f32],
+            floor_y: floor_y as f32,
+            ceiling_y: ceiling_y as f32,
+        })
+    }
+
+    /// World XZ to local `(x, z)` in metres (look_light.wgsl `lk_sm_enclosure`).
+    pub fn world_to_local(&self, world_xz: [f32; 2]) -> [f32; 2] {
+        let dx = world_xz[0] - self.origin_xz[0];
+        let dz = world_xz[1] - self.origin_xz[1];
+        [dx * self.inv_across_xz[0] + dz * self.inv_across_xz[1], dx * self.inv_back_xz[0] + dz * self.inv_back_xz[1]]
+    }
 }
 
 /// `--aaa-buildings` sub-feature bits (`LookOptions::aaa_buildings`, `ShaderFeatures::aaa_buildings`):
@@ -636,6 +704,10 @@ impl Default for LookOptions {
             structure_weather: false,
             car_signals: false,
             injury_fx: true,
+            shop_patrons: false,
+            grade_retune: false,
+            interior_pbr: false,
+            rt_refine: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -986,6 +1058,9 @@ pub(crate) fn far_map_stages() -> wgpu::ShaderStages {
 pub struct LookGpu {
     /// World-to-building transform used by the local daylight transfer.
     pub enclosure_frame: glam::Mat4,
+    /// (`--interior-pbr`) the walkable market's ground floor (eo-app sets it with the market
+    /// loaded); written into the uniform only with the option on.
+    pub interior_enclosure: Option<InteriorEnclosure>,
     /// World position and emitting radius of the furnished house pendant.
     pub dining_lamp: [f32; 4],
     pub table_light: [[f32; 4]; 3],
@@ -1374,6 +1449,26 @@ pub struct ShaderFeatures {
     /// Live traffic & emergency vehicle lighting (`--car-signals`; `SF_CAR_SIGNALS`,
     /// `// sf:CAR_SIGNALS`). Opt-in (`ALL` and `NONE` leave it false).
     pub car_signals: bool,
+    /// The shop rooms' people by the hour (`--shop-patrons`, with `--shop-light`;
+    /// `// sf:SHOP_PATRONS`, rooms.wgsl and shop_rooms.wgsl, the city's near pipelines
+    /// only). New code with no runtime test: opt-in (`ALL` and `NONE` leave it false).
+    pub shop_patrons: bool,
+    /// The cinematic grade's retuned keys (`--grade-retune`, under `--look cinematic`): no
+    /// shader code; cine_post.rs `CineGpu::new` bakes the grade's tables from them at start,
+    /// as it bakes the camera's bits' keys. Opt-in (`ALL` and `NONE` leave it false).
+    pub grade_retune: bool,
+    /// The walkable market's materials and lights (eo-app `--supermarket`; `// sf:SUPERMARKET`):
+    /// UV0-mapped PBR maps (`authored::F_UV0_MAPS`: draw.wgsl's vertex and fragment terms,
+    /// the traced scene's albedo), its practicals in the light gather, the roof terms it keeps
+    /// off its floor and its horizontal display glass. The world's: eo-app sets it with the
+    /// market loaded (`of` leaves it off; `ALL` and `NONE` too: new code, the shaders as before).
+    pub supermarket: bool,
+    /// The market's interior shading (`--interior-pbr` with `--supermarket`;
+    /// `// sf:INTERIOR_PBR`, `LK_INTERIOR_PBR`). The world's, as `supermarket`.
+    pub interior_pbr: bool,
+    /// The ray-traced light's refinements (`--rt-refine` with `--rt-gi` or `--rt-reflect`;
+    /// `// sf:RT_REFINE`, rt_*.wgsl). Opt-in (`ALL` and `NONE` leave it false).
+    pub rt_refine: bool,
 }
 
 impl ShaderFeatures {
@@ -1396,6 +1491,11 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        shop_patrons: false,
+        grade_retune: false,
+        supermarket: false,
+        interior_pbr: false,
+        rt_refine: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1414,6 +1514,11 @@ impl ShaderFeatures {
         aaa_buildings: 0,
         structure_weather: false,
         car_signals: false,
+        shop_patrons: false,
+        grade_retune: false,
+        supermarket: false,
+        interior_pbr: false,
+        rt_refine: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1484,6 +1589,11 @@ impl ShaderFeatures {
             aaa_buildings: o.aaa_buildings & AAA_ALL,
             structure_weather: structures && o.structure_weather,
             car_signals: o.car_signals,
+            shop_patrons: o.sky.shop_light > 0 && o.shop_patrons,
+            grade_retune: o.look.is_cinematic() && o.grade_retune,
+            supermarket: false,
+            interior_pbr: false,
+            rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect),
         }
     }
 
@@ -1589,6 +1699,10 @@ impl ShaderFeatures {
         l.sky.aaa_aerial &= (self.aaa_buildings & AAA_AERIAL) != 0;
         l.structure_weather &= self.structure_weather;
         l.car_signals &= self.car_signals;
+        l.shop_patrons &= self.shop_patrons;
+        l.grade_retune &= self.grade_retune;
+        l.interior_pbr &= self.interior_pbr;
+        l.rt_refine &= self.rt_refine;
         l
     }
 
@@ -1801,6 +1915,15 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "ASPHALT_CRACKS" => crate::cc0::set_a_uses() & crate::cc0::SET_A_ASPHALT_CRACKS != 0,
         "LEAF_LITTER" => crate::cc0::set_a_uses() & crate::cc0::SET_A_LEAF_LITTER != 0,
         "TRAIL_GROUND" => crate::cc0::set_a_uses() & crate::cc0::SET_A_TRAIL_GROUND != 0,
+        // (`--shop-patrons`) the shop rooms' people by the hour: the city's near pipelines only
+        // (the far layer, props and agents never draw a shop room: their shaders as before)
+        "SHOP_PATRONS" => f.shop_patrons && weather_fx_floor,
+        // (`--supermarket`, `--interior-pbr`) the market's code in the city's pipelines only (not the
+        // far layer's, the props' or the agents'), and in the traced scene's: the shaders as before without it
+        "SUPERMARKET" => f.supermarket && weather_fx_floor,
+        "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
+        // (`--rt-refine`) the traced light's refinements (rt_*.wgsl)
+        "RT_REFINE" => f.rt_refine,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -2001,6 +2124,8 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_AAA_DETAIL",
                 "SF_AAA_SKYLINE_FIELD",
                 "SF_CAR_SIGNALS",
+                // (`--interior-pbr`) the market's interior is drawn by the general class only
+                "LK_INTERIOR_PBR",
             ],
         ),
         CITY_LANDMARK => fold_const_false(
@@ -2029,6 +2154,7 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_STREETSCAPE_LOOK",
                 "SF_STRUCTURE_WEATHER",
                 "SF_CAR_SIGNALS",
+                "LK_INTERIOR_PBR",
             ],
         ),
         CITY_GENERAL => fold_const_false(
@@ -2529,7 +2655,8 @@ pub fn camera_wgsl_at(group: u32, lut: u32, sampler: u32) -> String {
 /// (surfaces_ao_sun.wgsl, eo-look `sun_bounce`'s constants); without it a
 /// stub that gathers nothing, compiled out with `SF_SUN_BOUNCE`.
 pub fn ao_shader_source() -> String {
-    let mut s = format!("{}\n{}", look_common_source(), include_str!("surfaces_ao.wgsl"));
+    // (`--interior-pbr`) the market's close contact occlusion (`// sf:INTERIOR_PBR`) with its code compiled in.
+    let mut s = format!("{}\n{}", look_common_source(), sf_select(include_str!("surfaces_ao.wgsl")));
     s.push_str(&crate::props::signal_light_ao_wgsl()); // (`--signal-light`) the marked pixels' bound
     if shader_features().sun_bounce {
         use eo_look::sun_bounce as sb;
@@ -3111,6 +3238,7 @@ impl LookGpu {
             lx: Mutex::new([[0.0; 4]; LX_LEN]),
             options,
             enclosure_frame: glam::Mat4::ZERO,
+            interior_enclosure: None,
             dining_lamp: [0.;4],
             table_light: [[0.;4];3],
             oak_finish: [[0.;4];3],
@@ -4127,14 +4255,18 @@ impl LookGpu {
         let atmo_ap = self.sky.options().atmosphere && terms.is_some();
         // the landmark decks: the player's room and body (deck_rooms.rs; none with `--no-landmark-access`).
         let deck = crate::deck_rooms::uniform([cam.eye.x as f64, cam.eye.y as f64, cam.eye.z as f64]);
+        // (`--interior-pbr`) the market's enclosure in nine lanes no shader read before; zero
+        // (the uniform as before) without the option or an enclosure.
+        let enc = self.options.interior_pbr.then_some(self.interior_enclosure).flatten();
+        let enc_lanes = enc.map_or([0.0f32; 9], |e| [1.0, e.origin_xz[0], e.origin_xz[1], e.floor_y, e.ceiling_y, e.inv_across_xz[0], e.inv_across_xz[1], e.inv_back_xz[0], e.inv_back_xz[1]]);
         let u = LookUniform {
             key_dir: v4(f.key_dir, if shadows_on { f.shadow_strength } else { 0.0 }),
             key: v4(f.key, exposure), // adapted (f.exposure with every sky stage off)
-            rim_dir: v4(f.rim_dir, 0.0),
-            rim: v4(f.rim, 0.0),
+            rim_dir: v4(f.rim_dir, enc_lanes[7] as f64), // w: (`--interior-pbr`) the enclosure's inverse back, x
+            rim: v4(f.rim, enc_lanes[8] as f64), // w: (`--interior-pbr`) its inverse back, z
             // w: the physical daylight's weight (look_light.wgsl: the environment at its own intensity)
             hemi_sky: v4(f.hemi_sky, terms.map(|t| t.daylight_weight).unwrap_or(0.0)),
-            hemi_ground: v4(f.hemi_ground, 0.0),
+            hemi_ground: v4(f.hemi_ground, enc_lanes[0] as f64), // w: (`--interior-pbr`) 1 with the enclosure set
             ambient: v4(f.ambient, f.rig.environment_intensity),
             env_class: [f.rig.env_painted as f32, f.rig.env_glass as f32, f.rig.env_asphalt as f32, f.rig.env_ground as f32],
             sh,
@@ -4142,7 +4274,8 @@ impl LookGpu {
             // perspective (sky_volume `vol_aerial`) for the city, the far land and
             // the sea: the range fog every pass applies is pushed out of reach.
             // z: (`--night-photometry`) the practicals' gain (eo-sky `night_photometry::practical_gain`; 0 without it).
-            fog: { let g = night_gain(self.sky.options().night_photometry && terms.is_some(), &f); if atmo_ap { [1.0e7, 2.0e7, g, 0.0] } else { [f.aerial.near as f32, f.aerial.far as f32, g, 0.0] } },
+            // w: (`--interior-pbr`) the enclosure's ceiling (m; 0 without it).
+            fog: { let g = night_gain(self.sky.options().night_photometry && terms.is_some(), &f); if atmo_ap { [1.0e7, 2.0e7, g, enc_lanes[4]] } else { [f.aerial.near as f32, f.aerial.far as f32, g, enc_lanes[4]] } },
             fog_color: v4(fog, 0.0),
             cam_pos: [cam.eye.x, cam.eye.y, cam.eye.z, 1.0],
             cam_fwd: [fwd.x, fwd.y, fwd.z, 0.0],
@@ -4218,7 +4351,8 @@ impl LookGpu {
                     Some(t) if self.cam_switches.photocell => t.lamps_on,
                     _ => 1.0 - ss(-3.0, 8.0, alt),
                 };
-                [(gf.lamp_pool * lamps) as f32, (gf.shop_spill * (1.0 - ss(2.0, 16.0, alt))) as f32, 0.0, 0.0]
+                // zw: (`--interior-pbr`) the enclosure's inverse across
+                [(gf.lamp_pool * lamps) as f32, (gf.shop_spill * (1.0 - ss(2.0, 16.0, alt))) as f32, enc_lanes[5], enc_lanes[6]]
             },
             dome_zenith: v4(m.zenith_radiance, 0.0),
             // (`--look cinematic`, stage L2: more lit homes, the screens' share and flicker; rooms.rs `drive_look`)
@@ -4255,7 +4389,8 @@ impl LookGpu {
             front_daylight: self.front_daylight.as_ref().map_or([[[0.; 4]; 9]; 6], |light| {
                 light.at(&f, (m.profile.overcast * wx_keep) as f32)
             }),
-            house_sky: [(f.sky_irradiance_up / std::f64::consts::PI) as f32, 0.0, 0.0, 0.0],
+            // yzw: (`--interior-pbr`) the enclosure's origin x, z and its floor
+            house_sky: [(f.sky_irradiance_up / std::f64::consts::PI) as f32, enc_lanes[1], enc_lanes[2], enc_lanes[3]],
             deck_room_min: deck.0,
             deck_room_max: deck.1,
             deck_player: deck.2,
@@ -4765,5 +4900,158 @@ mod dome_env_phys_tests {
         let down_dome = eo_look::sh_eval(&dome, [0.0, -1.0, 0.0]);
         assert!(down_phys[0] > down_phys[2], "physical ground bounce is warm: {down_phys:?}");
         assert!(down_phys[0] > down_dome[0], "physical ground bounce outshines legacy dome ground: {down_phys:?} vs {down_dome:?}");
+    }
+}
+
+#[cfg(test)]
+mod rt_refine_tests {
+    //! (`--rt-refine`) The traced light's refinements: out of the traced passes' sources without
+    //! the switch, in them (parsing and validating) with it, in no other source.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    #[test]
+    fn the_refinements_compile_in_only_with_the_switch() {
+        for rt_refine in [false, true] {
+            let f = ShaderFeatures { rt_refine, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                for (label, src) in [("rt-gi", crate::rt_gi::shader_source()), ("rt-reflect", crate::rt_reflect::shader_source()), ("rt-composite", crate::rt_composite::shader_source())] {
+                    validate(label, &src);
+                    assert_eq!(src.contains("// (`--rt-refine`)"), rt_refine, "{label}");
+                    assert!(!src.contains("// sf:RT_REFINE"), "{label}: a marker left");
+                }
+                assert!(!city_shader_source().contains("--rt-refine"), "the city's shaders hold none of it");
+            });
+        }
+        let o = LookOptions::default();
+        assert!(!o.rt_refine);
+        assert!(!ShaderFeatures::of(&LookOptions { rt_refine: true, ..o }, false, false, false).rt_refine, "no refinements without a traced pass");
+        let rt = LookOptions { rt_refine: true, lighting: LightingOptions { rt_gi: true, ..LightingOptions::OFF }, ..o };
+        assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
+        assert!(!ShaderFeatures::NONE.limit(&rt).rt_refine && !ShaderFeatures::ALL.rt_refine);
+    }
+}
+
+#[cfg(test)]
+mod market_shader_tests {
+    //! (`--supermarket`, `--interior-pbr`, `--rt-refine`) The market's and the traced light's
+    //! shader code: out of every source without the switches, and every source it reaches
+    //! parsing and validating with them, in the city's classes and passes only.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn gather() -> String {
+        format!(
+            "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
+            include_str!("sky_common.wgsl"),
+            crate::sky::sea_wgsl(),
+            crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(shader_features().cinematic) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(),
+            sf_select(include_str!("sky_lights.wgsl"))
+        )
+    }
+
+    /// Every source the switches touch, by name.
+    fn sources() -> Vec<(&'static str, String)> {
+        vec![
+            ("city", city_shader_source()),
+            ("city general", city_shader_source_class(CITY_GENERAL)),
+            ("city street", city_shader_source_class(CITY_STREET)),
+            ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("city blend", city_shader_source_blend()),
+            ("far", city_shader_source_far()),
+            ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+            ("occlusion", ao_shader_source()),
+            ("gather", gather()),
+            ("rt-gi", crate::rt_gi::shader_source()),
+            ("rt-reflect", crate::rt_reflect::shader_source()),
+            ("rt-composite", crate::rt_composite::shader_source()),
+        ]
+    }
+
+    const MARKERS: [&str; 7] = ["F_UV0_MAPS", "lk_sm_enclosure", "LK_INTERIOR_PBR", "lt_interior_shop", "ao_sm_inside", "rt_in_interior", "emissive_scale"];
+
+    #[test]
+    fn off_the_sources_hold_none_of_it() {
+        for aaa in [0, AAA_ALL] {
+            let f = ShaderFeatures { aaa_buildings: aaa, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                for (label, src) in sources() {
+                    for m in MARKERS {
+                        assert!(!src.contains(m), "{label} holds {m} with the switches off (aaa {aaa})");
+                    }
+                    assert!(!src.contains("// sf:SUPERMARKET") && !src.contains("// sf:INTERIOR_PBR") && !src.contains("// sf:RT_REFINE"), "{label}: a marker left");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn on_every_source_validates_and_the_market_stays_in_the_city() {
+        for (supermarket, interior_pbr, rt_refine) in [(true, false, false), (true, true, false), (false, false, true), (true, true, true), (false, true, false)] {
+            for aaa in [0, AAA_ALL] {
+                let f = ShaderFeatures { supermarket, interior_pbr, rt_refine, aaa_buildings: aaa, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
+                with_shader_features(f, || {
+                    for (label, src) in sources() {
+                        let what = format!("{label} (market {supermarket}, interior {interior_pbr}, refine {rt_refine}, aaa {aaa})");
+                        validate(&what, &src);
+                        let market_here = matches!(label, "city" | "city general" | "city street" | "city landmark" | "city blend" | "rt-gi" | "rt-reflect");
+                        assert_eq!(src.contains("F_UV0_MAPS"), supermarket && market_here, "{what}: the UV0 maps");
+                        assert_eq!(src.contains("fn lt_interior_shop"), supermarket && label == "gather", "{what}: the practicals' gather");
+                        let interior = supermarket && interior_pbr;
+                        let interior_here = matches!(label, "city" | "city general" | "city street" | "city landmark" | "city blend" | "occlusion" | "rt-gi" | "rt-reflect" | "rt-composite");
+                        assert_eq!(src.contains("ao_sm_inside") || src.contains("lk_sm_enclosure") || src.contains("rt_in_interior") || src.contains("rc_in_interior"), interior && interior_here, "{what}: the interior");
+                        let rt = label.starts_with("rt-");
+                        assert_eq!(src.contains("// (`--rt-refine`)"), rt_refine && rt, "{what}: the traced light's refinements");
+                    }
+                    if supermarket && interior_pbr {
+                        for (class, on) in [(CITY_GENERAL, true), (CITY_STREET, false), (CITY_LANDMARK, false)] {
+                            let src = city_shader_source_class(class);
+                            assert_eq!(src.contains("const LK_INTERIOR_PBR: bool = true;"), on, "class {class}");
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn interior_enclosure_maps_an_oriented_basis_and_refuses_a_degenerate_one() {
+        let theta = 37.0f64.to_radians();
+        let across = [theta.cos(), theta.sin()];
+        let back = [-theta.sin(), theta.cos()];
+        let origin = [142.5, -288.25];
+        let enc = InteriorEnclosure::from_basis(origin, across, back, 6.2, 10.7).expect("a valid basis");
+        let w = [(origin[0] + across[0] * 12.0 + back[0] * 7.5) as f32, (origin[1] + across[1] * 12.0 + back[1] * 7.5) as f32];
+        let [lx, lz] = enc.world_to_local(w);
+        assert!((lx - 12.0).abs() < 1e-4 && (lz - 7.5).abs() < 1e-4, "({lx}, {lz})");
+        assert!(InteriorEnclosure::from_basis(origin, [1.0, 0.0], [2.0, 0.0], 0.0, 4.5).is_none());
+        assert!(InteriorEnclosure::from_basis(origin, across, back, 5.0, 5.0).is_none());
+    }
+
+    #[test]
+    fn the_switches_are_off_by_default_and_compiled_only_with_their_world() {
+        let o = LookOptions::default();
+        assert!(!o.interior_pbr && !o.rt_refine);
+        let f = ShaderFeatures::of(&LookOptions { interior_pbr: true, rt_refine: true, ..o }, false, false, false);
+        assert!(!f.supermarket && !f.interior_pbr, "the market is the world's: `of` leaves it off");
+        assert!(!f.rt_refine, "no refinements without a traced pass");
+        let rt = LookOptions { rt_refine: true, lighting: LightingOptions { rt_gi: true, ..LightingOptions::OFF }, ..o };
+        assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
+        assert!(!ShaderFeatures::NONE.limit(&LookOptions { interior_pbr: true, rt_refine: true, ..o }).interior_pbr);
+        assert!(!ShaderFeatures::ALL.supermarket && !ShaderFeatures::ALL.interior_pbr && !ShaderFeatures::ALL.rt_refine);
     }
 }
