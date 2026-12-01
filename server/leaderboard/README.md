@@ -212,8 +212,8 @@ is in `test/units.spec-node.mjs`):
 - **Logs**: a normal session logs nothing. An unexpected error is logged as one line of text with
   email addresses and the secret replaced, never as the error object. The console mailer masks
   the address it prints. The secret, sign-in tokens and client addresses are never logged.
-- **Bad requests**: a request whose address is not a URL gets `400`. (Before, one such request
-  stopped the process.)
+- **Bad requests**: a request whose address is not a URL gets `400`. An error in the request
+  listener is logged; it cannot end the process.
 - **Delete**: `DELETE /players/me` leaves no row in any table, and SQLite overwrites the deleted
   content in the database file (`PRAGMA secure_delete`).
 
