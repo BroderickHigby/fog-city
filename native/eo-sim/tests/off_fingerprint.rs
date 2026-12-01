@@ -6,6 +6,12 @@
 //! kind, which carries the walker's activity and so its clip, flags, id) every
 //! 500 steps. The expected fingerprints were taken by this same file run
 //! against origin/main's tree.
+//!
+//! The car recycler's placement (`RegionConfig::recycle_spread`, on by
+//! default since it stopped every recycled car leaving the focus down one
+//! lane) is a deliberate change to the default traffic; these runs turn it off
+//! (eo-app `--no-traffic-recycle-spread`), so they also check that the kill
+//! switch restores main's sequence exactly. tests/recycle.rs covers the new rule.
 
 use eo_sim::consts::{CrowdDensity, DENSE_VEHICLE_POOL};
 use eo_sim::native::{self, NativeSource};
@@ -61,16 +67,16 @@ fn run(centre: [f64; 2], cfg: RegionConfig) -> Vec<(usize, u64, usize, usize)> {
     out
 }
 
-/// The game's defaults (42 cars, the People disc).
+/// The game's defaults (42 cars, the People disc), the recycler's JS rule.
 fn default_cfg() -> RegionConfig {
-    RegionConfig::game_default(SEED)
+    RegionConfig { recycle_spread: false, ..RegionConfig::game_default(SEED) }
 }
 
 /// The play look's population as eo-app builds it (`agents::region_config` with
 /// `--crowd` and `--car-density`): the crowd by place and hour, its groups,
 /// window stops and staggered lines, the traffic by street class and hour.
 fn play_look_cfg(hour: f64) -> RegionConfig {
-    let mut cfg = RegionConfig::game_default(SEED);
+    let mut cfg = default_cfg();
     cfg.vehicle_pool = DENSE_VEHICLE_POOL;
     cfg.traffic = Some(TrafficDensity::standard(hour));
     cfg.hour = hour;

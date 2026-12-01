@@ -29,6 +29,8 @@ struct ModelOptions<'a> {
     drive: bool,
     great_highway_pair: bool,
     incidents: eo_sim::incidents::IncidentConfig,
+    /// `--no-traffic-recycle-spread`: the recycler's JS placement rule (`RegionConfig::recycle_spread`).
+    no_recycle_spread: bool,
 }
 
 struct Scenario {
@@ -344,6 +346,7 @@ fn record_network(
     cfg.lod = false;
     cfg.incidents = models.incidents;
     cfg.incidents.seed = seed;
+    cfg.recycle_spread &= !models.no_recycle_spread;
     if models.great_highway_pair {
         cfg.vehicle_pool = 0;
         cfg.people = People::None;
@@ -908,7 +911,7 @@ fn replay(traces: &[Value], path: &std::path::Path) -> Result<String> {
 }
 
 fn main() -> Result<()> {
-    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx]";
+    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx] [--no-traffic-recycle-spread]";
     let mut args = std::env::args().skip(1);
     let path = std::path::PathBuf::from(args.next().context(usage)?);
     let paths = eo_data::DataPaths::discover()?;
@@ -933,6 +936,7 @@ fn main() -> Result<()> {
             let mut drawn_walk_gaps = true;
             let mut seed = 1;
             let mut incidents = eo_sim::incidents::IncidentConfig::default();
+            let mut no_recycle_spread = false;
             while let Some(arg) = args.next() {
                 match arg.as_str() {
                     "--street-plan" if street_plan.is_none() => street_plan = Some(args.next().context(usage)?),
@@ -952,6 +956,7 @@ fn main() -> Result<()> {
                     "--traffic-emergencies" => incidents.emergencies = true,
                     "--no-traffic-emergencies" => incidents.emergencies = false,
                     "--no-injury-fx" => incidents.injury_fx = false,
+                    "--no-traffic-recycle-spread" => no_recycle_spread = true,
                     "--seed" => seed = args.next().context(usage)?.parse().context("traffic seed")?,
                     _ => anyhow::bail!("{usage}"),
                 }
@@ -962,7 +967,7 @@ fn main() -> Result<()> {
                 driving_models: scale_report.as_ref().filter(|_| drive_models), passing, bend_braking, mapped_stops, drawn_walk_gaps, seed,
             };
             ensure!(!drive_models || scale_report.is_some(), "--drive-model-footprints needs --vehicle-scale-report");
-            let models = ModelOptions { report: scale_report.as_ref(), drive: drive_models, great_highway_pair: false, incidents };
+            let models = ModelOptions { report: scale_report.as_ref(), drive: drive_models, great_highway_pair: false, incidents, no_recycle_spread };
             if let Some(name) = name {
                 replay(&[city_replay(&paths, &name, &options, models)?], &path)?
             } else {

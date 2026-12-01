@@ -108,6 +108,14 @@ pub struct RegionConfig {
     pub supermarket: bool,
     /// Current precipitation intensity `[0, 1]` for umbrella deployment & indoor routine bias.
     pub rain_intensity: f32,
+    /// (eo-app `--no-traffic-recycle-spread` turns it off; on in
+    /// `game_default`) The car recycler puts each car down on the next lane
+    /// round the focus in turn, alternating lanes heading toward and away
+    /// from it, each at the nearest point that leaves room to stop before its
+    /// junction (`recycle_placements`). Off: the JS rule, the point of the
+    /// nearest lane closest to the focus on every refill, which drove every
+    /// recycled car down the same lane away from the focus.
+    pub recycle_spread: bool,
 }
 
 impl RegionConfig {
@@ -188,6 +196,7 @@ impl RegionConfig {
             npc_social: false,
             supermarket: false,
             rain_intensity: 0.0,
+            recycle_spread: true,
         }
     }
 
@@ -215,6 +224,7 @@ impl RegionConfig {
             npc_social: false,
             supermarket: false,
             rain_intensity: 0.0,
+            recycle_spread: false,
         }
     }
 }
@@ -308,6 +318,107 @@ fn traffic_protected(f: &Focus, horizon: f64, half: f64, x: f64, z: f64) -> bool
     (x - f.x).hypot(z - f.z) < POP_IN_GUARD_METRES || visible_from(f, horizon, half, x, z)
 }
 
+/// The speed the recycler checks a landing at (`Landing::unfit`).
+const RECYCLE_LANDING_SPEED: f64 = 4.5;
+
+/// The last arc on `lane` where any recycled car can stand and still stop
+/// before the junction at the recycler's landing speed (`Landing::unfit` for
+/// the longest hold of the four presented kinds; a mapped stop's line as
+/// well). Negative when no car fits.
+fn recycle_fit_limit(lane: &crate::network::Lane) -> f64 {
+    let longest = f64::from(PRESENTED_LENGTH.iter().copied().fold(0.0, f32::max));
+    let mut hold = lane.hold.iter().copied().fold(0.0, f64::max);
+    if let crate::network::ControlKind::MappedStop { stop_offset_m, .. } = lane.control {
+        hold = hold.max(stop_offset_m + longest / 2.0);
+    }
+    let brake = RECYCLE_LANDING_SPEED * RECYCLE_LANDING_SPEED / (2.0 * APPROACH_COMFORT_DECEL) + 1.0;
+    lane.length - hold - TURN_APPROACH_M / 2.0 - brake
+}
+
+/// The lanes of the ordinary street classes round `focus` the car recycler
+/// may put a car down on (`local_life`, `shared_life`): `(distance, lane,
+/// arc)` with the landing point within `max_d` of the focus.
+///
+/// Without `spread` (the JS rule) a lane offers its point nearest the focus
+/// and the list runs nearest first. A lane heading toward the focus is
+/// nearest at its end, inside the junction hold where no car may land, so
+/// on a two-way street only the lanes heading away took recycled cars.
+///
+/// A lane belongs to the tile of its end node, so the tiles near the focus
+/// miss a lane that passes the focus and ends further away; on a two-way
+/// street the two directions end at opposite nodes, and the tiles often held
+/// one direction only.
+///
+/// With `spread` every resident lane passing within `max_d` is a candidate,
+/// a lane offers its nearest point at or before `recycle_fit_limit`, and the
+/// list alternates lanes heading toward and away from the focus (each
+/// nearest first, the nearer head first), each lane once.
+fn recycle_placements(net: &Network, focus: [f64; 2], max_d: f64, spread: bool, out: &mut Vec<(f64, LaneId, f64)>) {
+    out.clear();
+    let candidates: Box<dyn Iterator<Item = LaneId> + '_> = if spread {
+        // Every point of a lane lies within its length of its first point.
+        Box::new(net.alive_lanes().filter(move |&l| {
+            let lane = &net.lanes[l as usize];
+            geom::hypot(lane.pts[0][0] - focus[0], lane.pts[0][1] - focus[1]) - lane.length <= max_d
+        }))
+    } else {
+        Box::new(net.tiles_near(focus[0], focus[1], max_d).flat_map(|t| t.lanes.iter().copied()))
+    };
+    for l in candidates {
+        let lane = &net.lanes[l as usize];
+        if !lane.alive
+            || !matches!(lane.highway.as_str(), "primary" | "secondary" | "tertiary" | "residential" | "unclassified" | "service")
+        {
+            continue;
+        }
+        let limit = if spread { recycle_fit_limit(lane) } else { f64::INFINITY };
+        if limit < 0.0 {
+            continue;
+        }
+        let (mut best_d, mut best_arc) = (f64::INFINITY, 0.0);
+        for k in 0..lane.pts.len() - 1 {
+            if lane.cum[k] > limit {
+                break;
+            }
+            let (a, b) = (lane.pts[k], lane.pts[k + 1]);
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = (dx * dx + dz * dz).max(1e-9);
+            let seg = lane.cum[k + 1] - lane.cum[k];
+            let t_max = if seg > 0.0 { ((limit - lane.cum[k]) / seg).min(1.0) } else { 1.0 };
+            let t = (((focus[0] - a[0]) * dx + (focus[1] - a[1]) * dz) / len2).clamp(0.0, t_max);
+            let d = geom::hypot(a[0] + dx * t - focus[0], a[1] + dz * t - focus[1]);
+            if d < best_d {
+                best_d = d;
+                best_arc = lane.cum[k] + t * seg;
+            }
+        }
+        if best_d <= max_d && !lane.terminus {
+            out.push((best_d, l, best_arc));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then(net.lanes[a.1 as usize].key.cmp(&net.lanes[b.1 as usize].key)));
+    if !spread {
+        return;
+    }
+    out.dedup_by_key(|p| p.1);
+    let (toward, away): (Vec<(f64, LaneId, f64)>, Vec<_>) = out.iter().partition(|&&(_, l, arc)| {
+        let lane = &net.lanes[l as usize];
+        let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, arc);
+        dx * (focus[0] - x) + dz * (focus[1] - z) > 0.0
+    });
+    out.clear();
+    let (mut a, mut b) = (toward.into_iter().peekable(), away.into_iter().peekable());
+    if b.peek().is_some_and(|q: &(f64, LaneId, f64)| a.peek().is_none_or(|p| q.0 < p.0)) {
+        std::mem::swap(&mut a, &mut b);
+    }
+    loop {
+        match (a.next(), b.next()) {
+            (None, None) => break,
+            (p, q) => out.extend(p.into_iter().chain(q)),
+        }
+    }
+}
+
 pub struct Region {
     pub traffic_obstacle: Option<crate::vehicles::TrafficObstacle>,
     pub on_foot_player: Option<crate::vehicles::TrafficObstacle>,
@@ -330,6 +441,9 @@ pub struct Region {
     following_gaps: Vec<crate::pedestrians::WalkClearance>,
     bands: Vec<Band>,
     placements: Vec<(f64, LaneId, f64)>,
+    /// Where the next recycled car's search starts in `placements`
+    /// (`RegionConfig::recycle_spread`): one past the last car put down.
+    recycle_cursor: usize,
     foot_scratch: Vec<(FootwayId, f64)>,
     donors: Vec<(f64, usize)>,
     pub step_index: u64,
@@ -384,6 +498,7 @@ impl Region {
             following_gaps: vec![],
             bands: vec![],
             placements: vec![],
+            recycle_cursor: 0,
             foot_scratch: vec![],
             donors: vec![],
             step_index: 0,
@@ -753,38 +868,12 @@ impl Region {
         if needed == 0 {
             return;
         }
-        // Placements: lanes of the ordinary classes whose nearest point is inside 112 m.
-        self.placements.clear();
-        let max_d = LOCAL_LIFE_RADIUS - 8.0;
-        for t in net.tiles_near(focus[0], focus[1], max_d) {
-            for &l in &t.lanes {
-                let lane = &net.lanes[l as usize];
-                if !lane.alive
-                    || !matches!(lane.highway.as_str(), "primary" | "secondary" | "tertiary" | "residential" | "unclassified" | "service")
-                {
-                    continue;
-                }
-                let (mut best_d, mut best_arc) = (f64::INFINITY, 0.0);
-                for k in 0..lane.pts.len() - 1 {
-                    let (a, b) = (lane.pts[k], lane.pts[k + 1]);
-                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                    let len2 = (dx * dx + dz * dz).max(1e-9);
-                    let t = (((focus[0] - a[0]) * dx + (focus[1] - a[1]) * dz) / len2).clamp(0.0, 1.0);
-                    let d = geom::hypot(a[0] + dx * t - focus[0], a[1] + dz * t - focus[1]);
-                    if d < best_d {
-                        best_d = d;
-                        best_arc = lane.cum[k] + t * (lane.cum[k + 1] - lane.cum[k]);
-                    }
-                }
-                if best_d <= max_d && !lane.terminus {
-                    self.placements.push((best_d, l, best_arc));
-                }
-            }
-        }
+        // Placements: lanes of the ordinary classes with a landing point inside 112 m.
+        let spread = self.cfg.recycle_spread;
+        recycle_placements(net, focus, LOCAL_LIFE_RADIUS - 8.0, spread, &mut self.placements);
         if self.placements.is_empty() {
             return;
         }
-        self.placements.sort_by(|a, b| a.0.total_cmp(&b.0).then(net.lanes[a.1 as usize].key.cmp(&net.lanes[b.1 as usize].key)));
         self.donors.clear();
         for i in 0..n {
             let (x, z) = (self.fleet.x[i], self.fleet.z[i]);
@@ -807,22 +896,28 @@ impl Region {
             };
             let landing = self.fleet.prepare_landing(net, car, (!grown).then_some(self.cfg.seed_int));
             let mut selected = None;
+            let start = if spread { self.recycle_cursor } else { placed * 7 };
             for attempt in 0..self.placements.len() {
-                let (_, lane_id, arc0) = self.placements[(placed * 7 + attempt) % self.placements.len()];
+                let at = (start + attempt) % self.placements.len();
+                let (_, lane_id, arc0) = self.placements[at];
                 let lane = &net.lanes[lane_id as usize];
                 let jitter = ((placed % 5) as f64 - 2.0) * 5.5;
-                let Some(arc) = landing.arc(lane, arc0 + jitter) else { continue };
+                let preferred = if spread { (arc0 + jitter).min(recycle_fit_limit(lane)) } else { arc0 + jitter };
+                let Some(arc) = landing.arc(lane, preferred) else { continue };
                 let (x, z, _, _, _) = geom::at_arc(&lane.pts, &lane.cum, arc);
                 if traffic_protected(&self.focus, self.cfg.draw_horizon, self.cfg.view_half_angle, x, z) {
                     continue;
                 }
-                if self.fleet.landing_blocked(net, lane_id, arc, landing) || landing.unfit(net, lane_id, arc, 4.5) {
+                if self.fleet.landing_blocked(net, lane_id, arc, landing) || landing.unfit(net, lane_id, arc, RECYCLE_LANDING_SPEED) {
                     continue;
                 }
                 if !self.crowd.traffic_landing_clear(landing.body(lane, arc), self.on_foot_player) {
                     continue;
                 }
                 selected = Some((lane_id, arc));
+                if spread {
+                    self.recycle_cursor = at + 1;
+                }
                 break;
             }
             let Some((lane, arc)) = selected else {
@@ -1153,37 +1248,11 @@ impl Region {
             if needed == 0 {
                 continue;
             }
-            self.placements.clear();
-            let max_d = LOCAL_LIFE_RADIUS - 8.0;
-            for t in net.tiles_near(focus[0], focus[1], max_d) {
-                for &l in &t.lanes {
-                    let lane = &net.lanes[l as usize];
-                    if !lane.alive
-                        || !matches!(lane.highway.as_str(), "primary" | "secondary" | "tertiary" | "residential" | "unclassified" | "service")
-                    {
-                        continue;
-                    }
-                    let (mut best_d, mut best_arc) = (f64::INFINITY, 0.0);
-                    for k in 0..lane.pts.len() - 1 {
-                        let (a, b) = (lane.pts[k], lane.pts[k + 1]);
-                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                        let len2 = (dx * dx + dz * dz).max(1e-9);
-                        let t = (((focus[0] - a[0]) * dx + (focus[1] - a[1]) * dz) / len2).clamp(0.0, 1.0);
-                        let d = geom::hypot(a[0] + dx * t - focus[0], a[1] + dz * t - focus[1]);
-                        if d < best_d {
-                            best_d = d;
-                            best_arc = lane.cum[k] + t * (lane.cum[k + 1] - lane.cum[k]);
-                        }
-                    }
-                    if best_d <= max_d && !lane.terminus {
-                        self.placements.push((best_d, l, best_arc));
-                    }
-                }
-            }
+            let spread = self.cfg.recycle_spread;
+            recycle_placements(net, focus, LOCAL_LIFE_RADIUS - 8.0, spread, &mut self.placements);
             if self.placements.is_empty() {
                 continue;
             }
-            self.placements.sort_by(|a, b| a.0.total_cmp(&b.0).then(net.lanes[a.1 as usize].key.cmp(&net.lanes[b.1 as usize].key)));
             self.placements.dedup_by_key(|p| p.1);
             let mut placed = 0usize;
             let mut tries = 0usize;
@@ -1204,11 +1273,14 @@ impl Region {
                 };
                 let landing = self.fleet.prepare_landing(net, car, (!grown).then_some(self.cfg.seed_int));
                 let mut selected = None;
+                let start = if spread { self.recycle_cursor } else { placed * 7 };
                 for attempt in 0..self.placements.len() {
-                    let (_, lane_id, arc0) = self.placements[(placed * 7 + attempt) % self.placements.len()];
+                    let at = (start + attempt) % self.placements.len();
+                    let (_, lane_id, arc0) = self.placements[at];
                     let lane = &net.lanes[lane_id as usize];
                     let jitter = ((placed % 5) as f64 - 2.0) * 5.5;
-                    let Some(arc) = landing.arc(lane, arc0 + jitter) else { continue };
+                    let preferred = if spread { (arc0 + jitter).min(recycle_fit_limit(lane)) } else { arc0 + jitter };
+                    let Some(arc) = landing.arc(lane, preferred) else { continue };
                     let (x, z, _, _, _) = geom::at_arc(&lane.pts, &lane.cum, arc);
                     if self.claim.is_some_and(|c| !c.contains(x, z)) {
                         continue;
@@ -1216,13 +1288,16 @@ impl Region {
                     if !(first && grown) && vs.iter().any(|u| traffic_protected(u, horizon, half, x, z)) {
                         continue;
                     }
-                    if self.fleet.landing_blocked(net, lane_id, arc, landing) || landing.unfit(net, lane_id, arc, 4.5) {
+                    if self.fleet.landing_blocked(net, lane_id, arc, landing) || landing.unfit(net, lane_id, arc, RECYCLE_LANDING_SPEED) {
                         continue;
                     }
                     if !self.crowd.traffic_landing_clear(landing.body(lane, arc), self.on_foot_player) {
                         continue;
                     }
                     selected = Some((lane_id, arc));
+                    if spread {
+                        self.recycle_cursor = at + 1;
+                    }
                     break;
                 }
                 match selected {
@@ -1747,5 +1822,83 @@ impl Region {
             life.write_output(out, origin);
         }
         let _ = net;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource};
+
+    fn road(id: &str, points: Vec<[f64; 2]>) -> SimRoad {
+        SimRoad {
+            id: id.into(), name: id.into(), highway: "residential".into(), oneway: Oneway::Both, lanes: None,
+            maxspeed: String::new(), sidewalk: "both".into(), bridge: false, tunnel: false, layer: 0, points,
+        }
+    }
+
+    /// A two-way street passing the focus whose lanes end two tiles away
+    /// either side, with a cross street at each end.
+    fn passing_street() -> Network {
+        let base = crate::native::load(&eo_data::DataPaths::discover().unwrap()).unwrap();
+        let roads = vec![
+            road("long", vec![[-400.0, 50.0], [400.0, 50.0]]),
+            road("west", vec![[-400.0, -50.0], [-400.0, 50.0], [-400.0, 150.0]]),
+            road("east", vec![[400.0, -50.0], [400.0, 50.0], [400.0, 150.0]]),
+        ];
+        let source = crate::native::NativeSource::new(SimSource { roads, signals: vec![] }, base.dims, base.timing);
+        let mut net = source.new_network();
+        net.add(source.build(&crate::native::tiles_around(0.0, 0.0, 600.0)));
+        net
+    }
+
+    #[test]
+    fn the_recycler_finds_both_directions_of_a_street_ending_far_away() {
+        let net = passing_street();
+        let mut js = vec![];
+        recycle_placements(&net, [0.0, 0.0], LOCAL_LIFE_RADIUS - 8.0, false, &mut js);
+        assert!(js.is_empty(), "the tiles round the focus hold neither lane: {js:?}");
+        let mut spread = vec![];
+        recycle_placements(&net, [0.0, 0.0], LOCAL_LIFE_RADIUS - 8.0, true, &mut spread);
+        let keys: Vec<_> = spread.iter().map(|p| net.lanes[p.1 as usize].key.as_str()).collect();
+        assert_eq!(keys.len(), 2, "{keys:?}");
+        assert!(keys.contains(&"nlong:0-forward-1") && keys.contains(&"nlong:0-reverse-1"), "{keys:?}");
+        for &(d, l, arc) in &spread {
+            let lane = &net.lanes[l as usize];
+            assert!((d - 50.0).abs() < lane.width, "landing beside the focus, {d} m off");
+            assert!(arc <= recycle_fit_limit(lane), "room to stop before the junction");
+        }
+    }
+
+    #[test]
+    fn a_lane_toward_the_focus_lands_short_of_its_junction() {
+        // The focus 30 m past the east junction: the long street's forward
+        // lane ends there (nearest at its end), the reverse lane starts there.
+        let net = passing_street();
+        let focus = [430.0, 50.0];
+        let mut js = vec![];
+        recycle_placements(&net, focus, LOCAL_LIFE_RADIUS - 8.0, false, &mut js);
+        let mut spread = vec![];
+        recycle_placements(&net, focus, LOCAL_LIFE_RADIUS - 8.0, true, &mut spread);
+        let find = |list: &[(f64, LaneId, f64)], key: &str| {
+            list.iter().find(|p| net.lanes[p.1 as usize].key == key).copied().unwrap()
+        };
+        let forward = net.lane_by_key("nlong:0-forward-1").unwrap();
+        let lane = &net.lanes[forward as usize];
+        // The JS rule offers the lane's very end, where no car may land.
+        let (_, _, js_arc) = find(&js, "nlong:0-forward-1");
+        assert!(js_arc > recycle_fit_limit(lane), "{js_arc} within {}", recycle_fit_limit(lane));
+        let (_, _, arc) = find(&spread, "nlong:0-forward-1");
+        assert!((arc - recycle_fit_limit(lane)).abs() < 1e-6, "the nearest fit point: {arc}");
+        // Heads alternate: the nearer head first.
+        let heads: Vec<bool> = spread.iter().map(|&(_, l, arc)| {
+            let lane = &net.lanes[l as usize];
+            let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, arc);
+            dx * (focus[0] - x) + dz * (focus[1] - z) > 0.0
+        }).collect();
+        let toward = heads.iter().filter(|&&h| h).count();
+        let away = heads.len() - toward;
+        let paired = 2 * toward.min(away);
+        assert!(heads[..paired].windows(2).all(|w| w[0] != w[1]), "{heads:?}");
     }
 }
