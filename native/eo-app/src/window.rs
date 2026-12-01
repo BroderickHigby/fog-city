@@ -302,6 +302,10 @@ impl ApplicationHandler for App {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     match event.state {
                         ElementState::Pressed => {
+                            let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
+                            if !event.repeat && crate::devlog::handle_hotkey(code, shift, None) {
+                                return;
+                            }
                             if code == KeyCode::Escape {
                                 if self.looking {
                                     self.set_looking(false);
@@ -311,6 +315,7 @@ impl ApplicationHandler for App {
                             }
                             if code == KeyCode::KeyF {
                                 println!("camera eye {:?} yaw {:.3} pitch {:.3}", self.cam.eye, self.cam.yaw, self.cam.pitch);
+                                eo_render::devlog_msg!(eo_render::devlog::Channel::App, eo_render::devlog::Level::Info, "camera eye={:?} yaw={:.3} pitch={:.3}", self.cam.eye, self.cam.yaw, self.cam.pitch);
                             }
                             self.keys.insert(code);
                         }
