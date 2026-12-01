@@ -41,7 +41,7 @@ const PLAYER_MEDIAN_BUDGET_MS: f64 = 0.5;
 const PLAYER_HITCH_BUDGET_MS: f64 = 2.0;
 
 mod trace;
-mod swim_bench; // the scripted swims (`--segments swim_cove,swim_kelp,swim_surf,swim_channel`)
+mod swim_bench; // the scripted swims (`--segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`)
 mod swim_surge; // (`--swim-surge`) the beach surf's push on a swimmer
 mod swim_water; // what the `--swim-*` switches read from the drawn world
 #[cfg(test)]

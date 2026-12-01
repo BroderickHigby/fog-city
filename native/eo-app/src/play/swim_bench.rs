@@ -9,6 +9,8 @@
 //!   a metre above the bed, turn, rise, float at the surface, dive again.
 //! - `swim_surf`: Ocean Beach (the `pacific` site's beach). Walk in, swim out
 //!   through the surf, float facing out and facing the beach, swim back in.
+//! - `swim_reef`: Mile Rocks (the `reef` site). Down to the bed and along it
+//!   a hand's breadth over it among the outcrops and back (rock clearance).
 //! - `swim_channel`: the Golden Gate (the `channel` site), at the surface.
 //!   Float (the current's drift), swim across the strait, swim against the
 //!   current, dive, look up, rise and float.
@@ -30,7 +32,7 @@ use glam::{DVec3, Vec2};
 use serde_json::json;
 use std::time::Instant;
 
-pub(super) const ROUTES: [&str; 4] = ["swim_cove", "swim_kelp", "swim_surf", "swim_channel"];
+pub(super) const ROUTES: [&str; 5] = ["swim_cove", "swim_kelp", "swim_surf", "swim_channel", "swim_reef"];
 
 #[derive(Clone, Copy)]
 enum Aim {
@@ -173,6 +175,20 @@ fn route(name: &str, world: &World) -> Result<Route> {
                     Leg::new("float facing the beach", Aim::Yaw(-west), Until::Time, 12.0).pitch(2.0),
                     Leg::new("swim in", Aim::Toward([b[0] + 10.0, b[1]]), Until::OnFoot, 60.0).pitch(3.0).swim(1.0).sprint(),
                     Leg::new("walk out", Aim::Toward([b[0] + 40.0, b[1]]), Until::Time, 5.0).pitch(5.0).swim(1.0),
+                ],
+            }
+        }
+        "swim_reef" => {
+            // Mile Rocks' reef start: down to a hand's breadth over the bed and along it among the outcrops
+            let (feet, yaw) = crate::ocean_habitat::start(sampler, "reef")?;
+            Route {
+                start: feet,
+                yaw,
+                pitch_deg: 20.0,
+                legs: vec![
+                    Leg::new("down to the bed", Aim::Keep, Until::NearBed(0.5), 15.0).pitch(40.0).swim(0.6),
+                    Leg::new("among the outcrops", Aim::Keep, Until::Time, 30.0).pitch(8.0).swim(1.0).bed(0.35),
+                    Leg::new("turn and back", Aim::Yaw(yaw + 2.6), Until::Time, 20.0).pitch(8.0).swim(1.0).bed(0.35),
                 ],
             }
         }
