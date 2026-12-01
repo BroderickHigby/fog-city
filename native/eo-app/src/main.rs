@@ -31,6 +31,7 @@ mod fade; // the landmark lift's fade and prompt
 mod models;
 mod net; // net
 mod photo; // photo mode (--play, --connect; `--no-photo-mode`, `--no-dof`)
+mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
