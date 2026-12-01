@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1384 720" width="1384" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Fog City hosting, stage 1</title>
+  <desc id="d">A player's browser loads the game from the CloudFront distribution fog-city-play, which reads the private S3 bucket fog-city-game. The browser sends times and names to the CloudFront distribution fog-city-board, which passes them over HTTP to the EC2 instance fog-city-board. The instance keeps a SQLite file on its EBS disk, uploads a daily copy to the S3 bucket fog-city-board-backup, and asks the mail sender (Resend or SES) to send the confirm mail to the player.</desc>
+  <style>
+    :root { --bg: #f6f7f9; --ink: #1c2230; --muted: #566074; --line: #3d4658; --group: #8c96a8;
+      --player: #e6efff; --edge: #eee8ff; --store: #e3f4e8; --compute: #fff1d9; --mail: #fde6ec; --box-line: #3d4658; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #14171d; --ink: #e8ebf1; --muted: #a3acbd; --line: #b6bfd0; --group: #6b7588;
+        --player: #1d2c47; --edge: #2b2447; --store: #17332a; --compute: #3a2d14; --mail: #40202b; --box-line: #b6bfd0; }
+    }
+    .bg { fill: var(--bg); }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: var(--ink); }
+    .title { font-size: 19px; font-weight: 700; }
+    .muted { fill: var(--muted); font-size: 12px; }
+    .kind { fill: var(--muted); font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; }
+    .name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; font-weight: 700; }
+    .label { font-size: 12px; fill: var(--muted); }
+    .box { stroke: var(--box-line); stroke-width: 1.5; }
+    .player { fill: var(--player); } .edge { fill: var(--edge); } .store { fill: var(--store); }
+    .compute { fill: var(--compute); } .mail { fill: var(--mail); }
+    .group { fill: none; stroke: var(--group); stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .flow { fill: none; stroke: var(--line); stroke-width: 1.75; }
+    .head { fill: var(--line); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="1384" height="720"/>
+  <text class="title" x="30" y="38">Fog City hosting, stage 1</text>
+  <text class="muted" x="30" y="58">Written, not applied: nothing in this picture exists yet.</text>
+
+  <!-- groups -->
+  <rect class="group" x="300" y="110" width="296" height="410" rx="10"/>
+  <text x="316" y="132" font-weight="700">CloudFront</text>
+  <text class="muted" x="396" y="132">HTTPS, one certificate</text>
+
+  <rect class="group" x="730" y="340" width="290" height="330" rx="10"/>
+  <text x="746" y="362" font-weight="700">fog-city-vpc</text>
+  <text class="muted" x="746" y="379">us-west-2 · in from CloudFront only, no SSH</text>
+
+  <!-- flows -->
+  <path class="flow" marker-end="url(#arrow)" d="M190,300 H245 V200 H317"/>
+  <text class="label" x="238" y="246" text-anchor="end">game files</text>
+
+  <path class="flow" marker-end="url(#arrow)" d="M190,340 H245 V440 H317"/>
+  <text class="label" x="238" y="398" text-anchor="end">times, names,</text>
+  <text class="label" x="238" y="414" text-anchor="end">email sign-up</text>
+
+  <path class="flow" marker-end="url(#arrow)" d="M578,200 H749"/>
+  <text class="label" x="664" y="191" text-anchor="middle">origin access</text>
+  <text class="label" x="664" y="217" text-anchor="middle">control</text>
+
+  <path class="flow" marker-end="url(#arrow)" d="M578,440 H749"/>
+  <text class="label" x="664" y="431" text-anchor="middle">HTTP, board port</text>
+  <text class="label" x="664" y="457" text-anchor="middle">CloudFront only</text>
+
+  <path class="flow" marker-start="url(#arrow)" marker-end="url(#arrow)" d="M875,492 V558"/>
+  <text class="label" x="886" y="529">SQLite file</text>
+
+  <path class="flow" marker-end="url(#arrow)" d="M1000,420 H1089"/>
+  <text class="label" x="1055" y="411" text-anchor="middle">HTTPS</text>
+
+  <path class="flow" marker-end="url(#arrow)" d="M1000,465 H1055 V605 H1089"/>
+  <text class="label" x="1062" y="531">daily copy</text>
+
+  <path class="flow" marker-end="url(#arrow)" d="M1222,390 V84 H110 V269"/>
+  <text class="label" x="664" y="76" text-anchor="middle">confirm mail, to the player's inbox</text>
+
+  <!-- player -->
+  <rect class="box player" x="30" y="270" width="160" height="100" rx="8"/>
+  <text class="kind" x="46" y="294">Player</text>
+  <text x="46" y="318" font-weight="700">Browser</text>
+  <text class="muted" x="46" y="338">plays the game,</text>
+  <text class="muted" x="46" y="354">reads their mail</text>
+
+  <!-- play distribution -->
+  <rect class="box edge" x="318" y="150" width="260" height="100" rx="8"/>
+  <text class="kind" x="334" y="174">Distribution</text>
+  <text class="name" x="334" y="196">fog-city-play</text>
+  <text x="334" y="216">play.&lt;domain&gt;</text>
+  <text class="muted" x="334" y="236">hashed files kept for a year</text>
+
+  <!-- board distribution -->
+  <rect class="box edge" x="318" y="390" width="260" height="100" rx="8"/>
+  <text class="kind" x="334" y="414">Distribution</text>
+  <text class="name" x="334" y="436">fog-city-board</text>
+  <text x="334" y="456">board.&lt;domain&gt;</text>
+  <text class="muted" x="334" y="476">no caching; top lists for 2 seconds</text>
+
+  <!-- game bucket -->
+  <rect class="box store" x="750" y="150" width="250" height="100" rx="8"/>
+  <text class="kind" x="766" y="174">S3 bucket</text>
+  <text class="name" x="766" y="196">fog-city-game-&lt;account&gt;</text>
+  <text x="766" y="216">the built game</text>
+  <text class="muted" x="766" y="236">private, versioned</text>
+
+  <!-- instance -->
+  <rect class="box compute" x="750" y="390" width="250" height="100" rx="8"/>
+  <text class="kind" x="766" y="414">EC2 instance</text>
+  <text class="name" x="766" y="436">fog-city-board</text>
+  <text x="766" y="456">leaderboard server</text>
+  <text class="muted" x="766" y="476">t4g.micro · Node 22 · one address</text>
+
+  <!-- disk -->
+  <rect class="box store" x="750" y="560" width="250" height="90" rx="8"/>
+  <text class="kind" x="766" y="584">EBS disk</text>
+  <text class="name" x="766" y="606">leaderboard.sqlite</text>
+  <text class="muted" x="766" y="628">8 GB gp3, encrypted</text>
+
+  <!-- mail sender -->
+  <rect class="box mail" x="1090" y="390" width="264" height="100" rx="8"/>
+  <text class="kind" x="1106" y="414">Mail sender</text>
+  <text x="1106" y="436" font-weight="700">Resend or SES</text>
+  <text class="muted" x="1106" y="456">a setting, not a resource;</text>
+  <text class="muted" x="1106" y="472">needs a verified mail domain</text>
+
+  <!-- backup bucket -->
+  <rect class="box store" x="1090" y="560" width="264" height="90" rx="8"/>
+  <text class="kind" x="1106" y="584">S3 bucket</text>
+  <text class="name" x="1106" y="606">fog-city-board-backup-&lt;account&gt;</text>
+  <text class="muted" x="1106" y="628">private; copies deleted after 30 days</text>
+
+  <text class="muted" x="30" y="700">Not drawn: the certificate (us-east-1), the two secrets in Parameter Store, the log group and its three alarms, the budget. The full list: server/leaderboard/README.md.</text>
+</svg>

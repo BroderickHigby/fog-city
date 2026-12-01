@@ -1,0 +1,12 @@
+# A backup of the leaderboard database once a day, about 02:15 Pacific standard time.
+
+[Unit]
+Description=Daily Fog City leaderboard backup
+
+[Timer]
+OnCalendar=*-*-* 10:15:00 UTC
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

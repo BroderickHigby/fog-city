@@ -1,0 +1,11 @@
+# Once a week, Sunday about 02:45 Pacific standard time, after that night's backup.
+
+[Unit]
+Description=Weekly check whether the Fog City board instance needs a restart
+
+[Timer]
+OnCalendar=Sun *-*-* 10:45:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

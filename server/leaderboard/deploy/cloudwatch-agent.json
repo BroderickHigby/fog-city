@@ -1,0 +1,44 @@
+{
+  "agent": {
+    "metrics_collection_interval": 60
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/fog-city/board.log",
+            "log_group_name": "/fog-city/board",
+            "log_stream_name": "{instance_id}",
+            "timezone": "UTC"
+          }
+        ]
+      }
+    }
+  },
+  "metrics": {
+    "namespace": "FogCity/Board",
+    "append_dimensions": {
+      "InstanceId": "${aws:InstanceId}"
+    },
+    "aggregation_dimensions": [
+      ["InstanceId"],
+      ["InstanceId", "path"]
+    ],
+    "metrics_collected": {
+      "disk": {
+        "measurement": ["used_percent"],
+        "resources": ["/", "/var/lib/fog-city"],
+        "drop_device": true,
+        "metrics_collection_interval": 300
+      },
+      "procstat": [
+        {
+          "pattern": "server/leaderboard/main.mjs",
+          "measurement": ["pid_count"],
+          "metrics_collection_interval": 60
+        }
+      ]
+    }
+  }
+}

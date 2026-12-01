@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { createApp } from './app.mjs';
 import { readConfig } from './config.mjs';
 import { consoleMailer } from './mailer.mjs';
+import { mailerFromEnv } from './mailer-env.mjs';
 import { openSqliteStore } from './store/sqlite.mjs';
 
 export function startServer({ config = readConfig(), store = openSqliteStore(config.dbFile), mailer = consoleMailer() } = {}) {
@@ -22,7 +23,9 @@ export function startServer({ config = readConfig(), store = openSqliteStore(con
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const running = await startServer();
-  console.log(`Fog City leaderboard on ${running.url} (mail goes to this console)`);
+  // MAIL_SENDER picks the mailer (mailer-env.mjs): the console by default, a provider when hosted.
+  const { mailer, label } = mailerFromEnv(process.env);
+  const running = await startServer({ mailer });
+  console.log(`Fog City leaderboard on ${running.url} (${label})`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => running.close().then(() => process.exit(0)));
 }
