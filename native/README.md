@@ -1281,7 +1281,9 @@ rain's drift, the crowns' and the props' sway rates, the puddles' ripples,
 the sea's plan) takes the sustained wind, the gust's mean (eo-render
 `sky::clock_wind`); the gust is left in the props' sway amplitude, the sound
 and the weather state. The player's physics keeps the whole second's
-weather (`SkyGpu::weather_tick`), as eo-net and eo-server step it.
+weather (`SkyGpu::weather_tick`), as eo-net and eo-server step it, and so
+does the look frame's grade (a regrade can build the physical daylight,
+about 6 ms, so through a change of rung it stays at most once a second).
 `--no-continuous-weather` takes the whole second's state and holds it for
 that second, as before. A preset's weather is the same either way.
 
