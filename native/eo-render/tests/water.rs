@@ -435,6 +435,65 @@ fn water_draws_where_the_field_says_water() {
     assert_eq!(c_up[0], 0, "a patch drawn while looking at the sky");
 }
 
+/// (dry hulls) A floating hull given to the water pass keeps the sea out of
+/// its waterplane below its deck line: the frame changes only over the hull's
+/// footprint (the seabed slab shows where the sea was), and no hull, or
+/// `--no-dry-hulls`, draws the sea there as before.
+#[test]
+fn a_hull_keeps_the_sea_out() {
+    let ctx = ctx();
+    let (r, _data) = setup(&ctx, false);
+    let w = r.water.get().expect("water attached");
+    w.set_always(true);
+    w.set_time(2.0);
+    let cam = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, -0.4, W as f32 / H as f32);
+    let (sea, _) = frame(&ctx, &r, &cam, 3);
+    // a 20 m x 8 m waterplane turned 30 degrees, its middle 120 m ahead on the still sea, a 1 m deck line
+    let (centre, yaw) = (Vec3::new(10.0, -0.55, 90.0), 0.5f32);
+    let q = glam::Quat::from_rotation_y(yaw);
+    let hull = eo_render::water::GpuHull {
+        pos: [centre.x, centre.y, centre.z, 1.0],
+        rot: q.to_array(),
+        ends: [-10.0, 10.0, 2.0, 12.0],
+        beam: [[4.0; 4], [4.0; 4], [4.0, 0.0, 0.0, 0.0]],
+    };
+    w.set_hulls(&ctx.queue, &[hull]);
+    let (dry, _) = frame(&ctx, &r, &cam, 3);
+    w.set_hulls(&ctx.queue, &[]);
+    let (again, _) = frame(&ctx, &r, &cam, 3);
+    // where the frame changed, and the hull's footprint on the screen (its waterplane's box at the deck line and the keel)
+    let vp = cam.view_proj();
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for (x, y, z) in [(-4.0, 1.0, -10.0), (4.0, 1.0, -10.0), (-4.0, 1.0, 10.0), (4.0, 1.0, 10.0), (-4.0, -2.0, -10.0), (4.0, -2.0, -10.0), (-4.0, -2.0, 10.0), (4.0, -2.0, 10.0)] {
+        let p = centre + q * Vec3::new(x, y, z);
+        let c = vp * p.extend(1.0);
+        let s = [(c.x / c.w * 0.5 + 0.5) * W as f32, (0.5 - c.y / c.w * 0.5) * H as f32];
+        for k in 0..2 {
+            lo[k] = lo[k].min(s[k]);
+            hi[k] = hi[k].max(s[k]);
+        }
+    }
+    let (mut inside, mut outside, mut max_out) = (0usize, 0usize, 0i32);
+    for y in 0..H as usize {
+        for x in 0..W as usize {
+            let i = (y * W as usize + x) * 4;
+            let d = (0..3).map(|k| (sea[i + k] as i32 - dry[i + k] as i32).abs()).max().unwrap();
+            let within = x as f32 >= lo[0] - 2.0 && x as f32 <= hi[0] + 2.0 && y as f32 >= lo[1] - 2.0 && y as f32 <= hi[1] + 2.0;
+            if d > 6 {
+                if within { inside += 1 } else { outside += 1 }
+            }
+            if !within {
+                max_out = max_out.max(d);
+            }
+        }
+    }
+    let back = sea.iter().zip(&again).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
+    eprintln!("dry hulls: {inside} pixels changed over the hull's footprint (box {lo:?} to {hi:?}), {outside} outside it (largest change there {max_out}); without the hull again the frame is back within {back}");
+    assert!(inside > 50, "the hull kept no sea out ({inside} pixels)");
+    assert!(outside < 20, "the sea changed away from the hull ({outside} pixels)");
+    assert!(back <= 2, "with no hull the sea is not drawn as before ({back})");
+}
+
 #[test]
 fn submerged_camera_obeys_depth_critical_angle_and_shore() {
     let ctx = ctx();

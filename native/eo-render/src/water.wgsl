@@ -44,6 +44,53 @@
 @group(0) @binding(15) var w_expo: texture_2d<f32>;
 // (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome (64^2 RGBA16F, hemi-octahedral)
 @group(0) @binding(21) var w_cloud_refl: texture_2d<f32>;
+// (dry hulls, `--no-dry-hulls`: water.rs FEAT_HULLS, `GpuHull`) the floating hulls near the
+// camera: the waterline's middle (world) and the deck line over it, the body's turn (body to
+// world), the waterline's ends and draft and a reach, its half-beam at 9 stations
+struct WHull {
+    pos: vec4<f32>,
+    rot: vec4<f32>,
+    ends: vec4<f32>,
+    beam: array<vec4<f32>, 3>,
+};
+struct WHulls {
+    n: vec4<u32>,
+    h: array<WHull, 16>,
+};
+@group(0) @binding(30) var<uniform> w_hulls: WHulls;
+
+// (dry hulls) the waterline's half-beam of hull k at body z (between its stations; none past its ends)
+fn w_hull_beam(k: u32, z: f32) -> f32 {
+    let e = w_hulls.h[k].ends;
+    let s = (z - e.x) / max(e.y - e.x, 1e-3) * 8.0;
+    if (s < 0.0 || s > 8.0) {
+        return 0.0;
+    }
+    let i = min(u32(floor(s)), 7u);
+    let a = w_hulls.h[k].beam[i / 4u][i % 4u];
+    let b = w_hulls.h[k].beam[(i + 1u) / 4u][(i + 1u) % 4u];
+    return mix(a, b, s - f32(i));
+}
+
+// (dry hulls) a world point inside one of the floating hulls (within its waterplane,
+// between its keel and its deck line): the sea is not drawn there (eo-props `HullForm::contains`)
+fn w_in_hull(p: vec3<f32>) -> bool {
+    for (var k = 0u; k < min(w_hulls.n.x, 16u); k = k + 1u) {
+        let h = w_hulls.h[k];
+        let d = p - h.pos.xyz;
+        if (dot(d.xz, d.xz) > h.ends.w * h.ends.w) {
+            continue;
+        }
+        // into the body's frame: d turned by the inverse of its turn
+        let q = vec4<f32>(-h.rot.xyz, h.rot.w);
+        let t = 2.0 * cross(q.xyz, d);
+        let l = d + q.w * t + cross(q.xyz, t);
+        if (l.y < h.pos.w && l.y > -h.ends.z && abs(l.x) < w_hull_beam(k, l.z)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// Seamless hemi-octahedral encode matching `sky_clouds.wgsl::vc_hemi_oct_decode`.
 fn w_hemi_oct_encode(d: vec3<f32>) -> vec2<f32> {
@@ -1676,6 +1723,10 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     let in_field = all(world.xz > wu.field.xy) && all(world.xz < wu.field.xy + wu.field.zw);
     let cut_land = (signed < mask && in_field) || world.x < reach.x || world.x > reach.z || world.z < reach.y || world.z > reach.w;
     if (cut_land) {
+        discard;
+    }
+    // (dry hulls) no sea inside a floating hull: a wave over its waterline stays out of its cockpit
+    if (wv_feat(4096u) && w_in_hull(world)) {
         discard;
     }
     let sf_hand = 1.0 - surf_cover(base, fs); // the surf strip draws here (water_surf.wgsl), the sea stands down
