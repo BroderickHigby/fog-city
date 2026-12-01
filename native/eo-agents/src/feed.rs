@@ -871,9 +871,27 @@ struct DogGait {
 }
 
 /// A dog breaks into its run above this speed and drops back to its walk
-/// below `DOG_WALK_BELOW` (m/s; the leash follow tops out at 3.2).
+/// below `DOG_WALK_BELOW` (m/s) when its clips give no speeds of their own
+/// (`dog_gait_speeds`).
 pub const DOG_RUN_ABOVE: f32 = 2.1;
 pub const DOG_WALK_BELOW: f32 = 1.9;
+
+/// The speeds (m/s) a dog breaks into its run above and drops back to its
+/// walk below: 10 % either side of the geometric mean of the two clips' own
+/// speeds (each loop's stride over its length, at the instance scale), so
+/// each clip plays near the pace it was made at (the bulldog's walk carries
+/// it 0.41 m/s, its run 1.43 m/s: it trots beside a walking owner). Without
+/// two distinct speeds, `DOG_RUN_ABOVE` and `DOG_WALK_BELOW`.
+pub fn dog_gait_speeds(walk: &crate::creatures::Loop, run: &crate::creatures::Loop, scale: f32) -> (f32, f32) {
+    let v = |l: &crate::creatures::Loop| l.stride_m * scale / l.seconds.max(1e-3);
+    let (vw, vr) = (v(walk), v(run));
+    if vw > 0.05 && vr > 1.2 * vw {
+        let mid = (vw * vr).sqrt();
+        (1.1 * mid, 0.9 * mid)
+    } else {
+        (DOG_RUN_ABOVE, DOG_WALK_BELOW)
+    }
+}
 /// The leash, hand to collar (m, real size; a common 6 ft lead), its
 /// segments and its webbing's half thickness.
 pub const LEASH_M: f32 = 1.8;
@@ -1637,6 +1655,7 @@ impl Feeder {
         let Some(walk_l) = dog.find("Walk") else { return };
         let run_l = dog.find("Run").unwrap_or(walk_l);
         let idle_l = dog.find("Idle").unwrap_or(walk_l);
+        let (run_above, walk_below) = dog_gait_speeds(&dog.loops[walk_l], &dog.loops[run_l], scale);
         for d in pending {
             let Some(&oi) = owners.get(&d.owner) else { continue };
             let k = format!("dog-{}-{}", d.key.0, d.key.1);
@@ -1644,9 +1663,9 @@ impl Feeder {
             let g = self.dogs.entry(d.key).or_insert(DogGait { time, phase: offset, running: false });
             let dt = (time - g.time).clamp(0.0, 0.25);
             g.time = time;
-            if g.running && d.speed < DOG_WALK_BELOW {
+            if g.running && d.speed < walk_below {
                 g.running = false;
-            } else if !g.running && d.speed > DOG_RUN_ABOVE {
+            } else if !g.running && d.speed > run_above {
                 g.running = true;
             }
             let l = if g.running { run_l } else { walk_l };
@@ -1876,6 +1895,16 @@ mod lamp_flag_tests {
             assert!(end.distance(p[k + 1]) < 1e-4, "segment {k} ends at the next point");
             assert!(a.flags & crate::AGENT_PLAYER != 0 && a.model == 7 && a.scale == 0.006);
         }
+    }
+
+    /// The bulldog's clips (walk 0.88 m over 2.13 s, run 3.14 m over 2.2 s)
+    /// switch about the geometric mean of their speeds, 0.77 m/s.
+    #[test]
+    fn a_dog_switches_gait_between_its_clips_own_speeds() {
+        let l = |stride_m: f32, seconds: f32| crate::creatures::Loop { stride_m, seconds, ..Default::default() };
+        let (up, down) = dog_gait_speeds(&l(0.882, 2.133), &l(3.141, 2.2), 1.0);
+        assert!((up - 0.845).abs() < 0.01 && (down - 0.691).abs() < 0.01, "{up} {down}");
+        assert_eq!(dog_gait_speeds(&l(0.5, 1.0), &l(0.5, 1.0), 1.0), (DOG_RUN_ABOVE, DOG_WALK_BELOW));
     }
 
     /// A dog is drawn only beside its drawn owner, walks or runs by its speed
