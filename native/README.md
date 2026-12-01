@@ -619,6 +619,7 @@ online, and crate-level kill switches.
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
+| The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before), `--no-boat-motion` (the boats at rest) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--no-weather-fx`, `--no-wet-surfaces`, `--no-night-photometry`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-shafts`, `--no-bloom`, `--no-fog`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -788,7 +789,7 @@ Experiments are not shipped defaults.
 
 ## Environment variables
 
-A regular launch uses built-in defaults. Only 32 `EO_*` environment variables
+A regular launch uses built-in defaults. Only 33 `EO_*` environment variables
 exist across the native workspace — strictly for paths, optional asset roots,
 build metadata, and capture/test harnesses (every visual feature toggle uses a
 CLI switch or the Settings menu).
@@ -824,6 +825,7 @@ take effect on the next launch. An absent file uses normal defaults.
 | `EO_CAPTURE_POSES` | Pose file for `--bench --capture` offscreen captures (used by Blender glazing bakes) |
 | `EO_BENCH_POSES` | Pose file (`EO_CAPTURE_POSES` format, or a `--shots` file such as the critic cards, its shots' hour and weather not applied): each pose runs as a held-camera bench path `pose-<name>` (`--segments pose-a,pose-b` runs only those) |
 | `EO_SIGNAL_CLOCK_S` | Deterministic signal-controller clock offset (seconds) for matched captures |
+| `EO_BOAT_TRACE` | A CSV file the moored boats write to (`eo-app/src/boats.rs` `Trace`): each sea plan's numbers, every boat's place (shore distance, shore gain, cascade amplitudes, the drawn sea's significant height there), then every frame each boat within 150 m of the camera's heave, roll and pitch and the time spent posing the floating boats |
 | `EO_GROUND_SCALE` | Ground-plan scale factor override (also settable via `--ground-scale`; read by `eo-data` tests) |
 | `EO_GOLDEN_GATE_SURFACES`, `EO_TEST_GOLDEN_GATE_LAMP_LAYOUT` | Golden Gate surface/lamp layout test harness overrides (`eo-landmarks/tests/bridges.rs`) |
 | `EO_AUDIT_ALL_STREET_TILES`, `EO_AUDIT_ALL_TUNNEL_GROUND`, `EO_FARSHORE_TEST_CACHE` | Integration test harness toggles (`eo-player`, `eo-app`, `eo-farshore`, `eo-render`) |
@@ -1219,7 +1221,28 @@ the beach sheet fades into the sand, a seawall sends the chop back
 severity 0.1; the sustained wind under the schedule, so a gust does not
 re-plan it) eases in over about 15 s, its spectrum and numbers a share of
 the way each frame (eo-render `water::SEA_EASE_TAU_S`); `--no-sea-ease` draws
-it from its first frame, as before. Stills take it outright. The shading
+it from its first frame, as before. Stills take it outright. Each place's
+chop under 7 m (cascades 2 and 3) runs up to a wall wherever the shore is
+not a beach, rising over the wall's first 6 m, while the swell and the
+longer sea keep the open sea's 50 m to 220 m hand-off: a harbour basin or a
+sheltered reach carries the chop the wind raises over its own water (the
+exposure field's fetch and wind), and a vertical wall reflects it rather
+than absorbing it, so the moored boats there ride it (eo-water
+`sea::shore_gains`, water.wgsl `w_cascade_ramp`); `--no-basin-chop` leaves
+every cascade on the hand-off, as before (no waves within 50 m of a shore).
+The sea is not drawn inside the floating hulls nearest the camera (the 16
+within 200 m: within each hull's waterplane, between its keel and its deck
+line, eo-props `boats::HullForm` from the body's own mesh), so a wave over a
+boat's waterline does not show in its cockpit or on its deck; `--no-dry-hulls`
+draws it there, as before. The moored boats float on the CPU twin of the
+drawn sea (eo-water `sea`, eo-player `harbour`), its height over each point
+found by inverting the choppy waves' horizontal displacement (up to four
+fixed-point steps, q = p - shift(q)): on the storm's open Pacific it keeps
+within 0.6 mm rms of the surface the GPU draws, where the earlier first-order
+reading missed it by 128 mm rms (eo-render `tests/water.rs`
+`the_physics_height_is_the_drawn_surface`; the renderer reads the boats past
+500 m of the camera to first order, a fifth of a pixel there);
+`--no-sea-exact-height` keeps the first-order reading. The shading
 features and the strait's parts in force (the `--no-water-*` switches,
 `--no-gg2-water`, `--no-gg3-water` and their members) are compiled into the
 sea's and the surf strip's shaders as constants (eo-render

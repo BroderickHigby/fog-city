@@ -23,8 +23,11 @@
 //! Heights are metres above the still sea (`SEA_LEVEL_Y`), slopes are
 //! dh/dx and dh/dz, and `shift` is the drawn surface's horizontal
 //! displacement (choppy waves gather toward their crests): a world point's
-//! height is the field's where the displacement came from, to first order
-//! h(p) - grad h . shift(p).
+//! height is the field's at the point q the displacement brought over it,
+//! q + shift(q) = p. [`surface_at`] finds q by fixed-point steps
+//! q <- p - shift(q) ([`Inverse::Steps`], as underwater.wgsl `uw_height`
+//! does once for the eye); `--no-sea-exact-height` keeps the earlier
+//! first-order reading h(p) - grad h . shift(p) ([`Inverse::FirstOrder`]).
 
 use crate::waves::{self, CASCADES, Plan, SIZES};
 
@@ -54,6 +57,69 @@ impl Sample {
     }
 }
 
+/// How the drawn surface's height over a world point is found from the
+/// field (each place's sea at its own, undisplaced points).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inverse {
+    /// h(p) - grad h(p) . shift(p): the displacement undone to first order
+    /// (`--no-sea-exact-height`; the reading before the exact one).
+    FirstOrder,
+    /// `n` fixed-point steps q <- p - shift(q) from q = p, then h(q): the
+    /// point the drawn sea's vertex came from. Each step shrinks the error by
+    /// the displacement's gradient (under 1 wherever the surface does not
+    /// fold), so it converges where the drawn surface is a surface.
+    Steps(usize),
+}
+
+/// The steps the physics takes. `tests/sea.rs` `the_exact_height_is_the_drawn_surface`
+/// measures the height error against a brute-force inverse on the storm's open
+/// Pacific (3.7 m of displacement): the first order leaves 122 mm rms (466 mm at
+/// most), 3 steps 1.2 mm, 4 steps 0.3 mm (1.6 mm at most), 5 steps 0.1 mm.
+pub const INVERSE_STEPS: usize = 4;
+
+/// The inverse stops early once a step moves its point by less than this (m).
+pub const INVERSE_TOL_M: f64 = 1e-4;
+
+/// The switch that keeps the first-order reading (eo-app accepts it, this crate reads it).
+pub const EXACT_HEIGHT_SWITCH: &str = "--no-sea-exact-height";
+
+/// This process's reading (its command line, read once): `INVERSE_STEPS`
+/// steps unless `--no-sea-exact-height`.
+pub fn inverse() -> Inverse {
+    static HOW: std::sync::OnceLock<Inverse> = std::sync::OnceLock::new();
+    *HOW.get_or_init(|| inverse_for(std::env::args()))
+}
+
+/// The reading for these arguments.
+pub fn inverse_for<I: IntoIterator<Item = S>, S: AsRef<str>>(args: I) -> Inverse {
+    if args.into_iter().any(|a| a.as_ref() == EXACT_HEIGHT_SWITCH) { Inverse::FirstOrder } else { Inverse::Steps(INVERSE_STEPS) }
+}
+
+/// The drawn surface over the world point (x, z), from `field`, a reader of
+/// the sea at its own points (`SeaGrid::sample_field_point`, or two grids'
+/// read and blended in time): the height and slope of the field point the
+/// displacement brought over (x, z), and that displacement. Plain f64 in a
+/// fixed order, so every machine finds the same point.
+pub fn surface_at(x: f64, z: f64, how: Inverse, field: impl Fn(f64, f64) -> Sample) -> Sample {
+    let mut s = field(x, z);
+    match how {
+        Inverse::FirstOrder => s.height -= s.slope[0] * s.shift[0] + s.slope[1] * s.shift[1],
+        Inverse::Steps(n) => {
+            let mut q = [x, z];
+            for _ in 0..n {
+                let next = [x - s.shift[0], z - s.shift[1]];
+                // converged: a step under INVERSE_TOL_M moves the height by less than that times the slope
+                if (next[0] - q[0]).abs().max((next[1] - q[1]).abs()) < INVERSE_TOL_M {
+                    break;
+                }
+                q = next;
+                s = field(q[0], q[1]);
+            }
+        }
+    }
+    s
+}
+
 /// The shore's hold on the waves at a point: the shore field's signed
 /// distance (m, positive over water) and beach weight (`ShoreField`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -68,15 +134,56 @@ impl Shore {
     }
 }
 
+fn smooth(e0: f64, e1: f64, x: f64) -> f64 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// How much of the sea's waves the shore lets reach a point (water.wgsl
 /// `w_wave_ramp`): none within 50 m of the shore, all past 220 m; at a
 /// beach a quarter comes ashore.
 pub fn shore_gain(s: Shore) -> f64 {
-    let smooth = |e0: f64, e1: f64, x: f64| {
-        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
     smooth(50.0, 220.0, s.signed_m) * (1.0 - 0.6 * s.beach) + 0.25 * s.beach * smooth(0.0, 60.0, s.signed_m)
+}
+
+/// (basin chop, `--no-basin-chop`) The first cascade whose waves run up to a
+/// wall: cascades 2 and 3, the chop under 7 m (`waves::CUT_M`).
+pub const BASIN_CASCADE: usize = 2;
+/// (basin chop) The band at a wall (m of the shore field's distance) over which
+/// that chop rises from none to the place's: only so the drawn mesh's choppy
+/// horizontal shift (about the chop's amplitude, a decimetre) keeps off the wall
+/// line, under the shore field's few-metre texels. INFERRED.
+pub const BASIN_WALL_M: f64 = 6.0;
+/// The switch that keeps every cascade on `shore_gain` (eo-app accepts it, this crate
+/// and eo-render's water pass, `FEAT_BASIN`, read it).
+pub const BASIN_CHOP_SWITCH: &str = "--no-basin-chop";
+
+/// Is the basin chop on for this process (its command line, read once)?
+pub fn basin_chop() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::args().any(|a| a == BASIN_CHOP_SWITCH))
+}
+
+/// Per cascade, how much of the sea's waves the shore lets reach a point
+/// (water.wgsl `w_cascade_ramp`). Without the basin chop every cascade's is
+/// [`shore_gain`]. With it the short chop (from [`BASIN_CASCADE`]) is the
+/// place's own wherever the shore is not a beach, up to [`BASIN_WALL_M`] of a
+/// wall: `shore_gain`'s 50 m to 220 m ramp is the open sea's hand-off to the
+/// shore (ocean-open-sea.js, where its beaches take the waves over), while the
+/// chop a harbour basin or a sheltered reach carries is raised by the wind over
+/// its own water (the exposure field's fetch and wind give each place's,
+/// `Places::amp`), and a vertical wall reflects such waves rather than
+/// absorbing them (U.S. Army Corps of Engineers, Shore Protection Manual, 1984,
+/// vol. 1, ch. 2, sec. VI "Wave reflection": a smooth impermeable vertical wall
+/// reflects nearly all of the incident wave). At a beach the waves break; the
+/// beach keeps `shore_gain`.
+pub fn shore_gains(s: Shore, basin: bool) -> [f64; crate::waves::CASCADES] {
+    let r = shore_gain(s);
+    if !basin {
+        return [r; crate::waves::CASCADES];
+    }
+    let wall = r.max((1.0 - s.beach) * smooth(0.0, BASIN_WALL_M, s.signed_m));
+    std::array::from_fn(|c| if c >= BASIN_CASCADE { wall } else { r })
 }
 
 /// Each place's amplitude of each cascade, as the drawn sea sets it
@@ -94,6 +201,8 @@ pub struct Places {
     expo_amp: [[[f64; CASCADES]; waves::EXPO_FETCH_NODES.len()]; waves::EXPO_WIND_NODES.len()],
     exposure: Option<&'static crate::exposure::Exposure>,
     bathymetry: Option<&'static crate::extra::ExtraField>,
+    /// (basin chop) the short chop runs up to the walls ([`shore_gains`]).
+    basin: bool,
 }
 
 impl Places {
@@ -102,12 +211,24 @@ impl Places {
     pub fn drawn(plan: &Plan) -> Self {
         let exposure = crate::exposure::installed().filter(|_| crate::switches::is_on(crate::switches::EXPOSURE));
         let bathymetry = crate::extra::installed().filter(|f| crate::switches::is_on(crate::switches::BATHYMETRY) && f.width > 0 && f.height > 0 && f.texels.len() == f.width * f.height);
-        Self::with(plan, exposure, bathymetry)
+        Self::with(plan, exposure, bathymetry).basin(basin_chop())
     }
 
     /// The plan's places over the given fields (None: as without them).
     pub fn with(plan: &Plan, exposure: Option<&'static crate::exposure::Exposure>, bathymetry: Option<&'static crate::extra::ExtraField>) -> Self {
-        Self { amp_bay: plan.amp_bay, amp_pac: plan.amp_pac, expo_amp: plan.expo_amp, exposure, bathymetry }
+        Self { amp_bay: plan.amp_bay, amp_pac: plan.amp_pac, expo_amp: plan.expo_amp, exposure, bathymetry, basin: false }
+    }
+
+    /// These places with the basin chop on or off (`with` leaves it off, `drawn` as the
+    /// command line says).
+    pub fn basin(mut self, on: bool) -> Self {
+        self.basin = on;
+        self
+    }
+
+    /// Per cascade, the shore's gain at a point ([`shore_gains`] with these places' basin chop).
+    pub fn shore_gains(&self, s: Shore) -> [f64; CASCADES] {
+        shore_gains(s, self.basin)
     }
 
     /// Per cascade, the drawn sea's amplitude at a point (before the shore's gain).
@@ -375,14 +496,25 @@ impl SeaGrid {
 
     /// The field at its own point (no displacement correction), with the place's and the shore's gains.
     pub fn sample_field_point(&self, x: f64, z: f64, shore: Shore) -> Sample {
-        let gain = shore_gain(shore);
-        let mut s = Sample::default();
-        if gain <= 0.0 {
-            return s;
+        self.field_at(x, z, &self.weights(x, z, shore))
+    }
+
+    /// Per hull cascade, the share of the field the drawn sea carries at a point:
+    /// the place's amplitude times the shore's gain (none at all where the shore holds every cascade back).
+    pub fn weights(&self, x: f64, z: f64, shore: Shore) -> [f64; HULL_CASCADES] {
+        let gain = self.places.shore_gains(shore);
+        if gain[..HULL_CASCADES].iter().all(|&g| g <= 0.0) {
+            return [0.0; HULL_CASCADES];
         }
         let amp = self.places.amp(x, z);
+        std::array::from_fn(|c| amp[c] * gain[c])
+    }
+
+    /// The field at a point with the given per-cascade weights ([`weights`](Self::weights)).
+    pub fn field_at(&self, x: f64, z: f64, w: &[f64; HULL_CASCADES]) -> Sample {
+        let mut s = Sample::default();
         for c in 0..HULL_CASCADES {
-            let g = amp[c] * gain;
+            let g = w[c];
             if g == 0.0 {
                 continue;
             }
@@ -397,10 +529,27 @@ impl SeaGrid {
     }
 
     /// The drawn surface at a world point: the field brought there by its
-    /// displacement, to first order (h - grad h . shift).
+    /// displacement ([`surface_at`] as this process reads it, [`inverse`]);
+    /// the shore's hold is `shore`'s, the place's amplitudes each point's own.
     pub fn sample(&self, x: f64, z: f64, shore: Shore) -> Sample {
-        let mut s = self.sample_field_point(x, z, shore);
-        s.height -= s.slope[0] * s.shift[0] + s.slope[1] * s.shift[1];
-        s
+        self.sample_with(x, z, shore, inverse())
+    }
+
+    /// `sample` by the given reading. (The place's amplitudes and the shore's gains are
+    /// (x, z)'s, read once: the inverse moves its point by the displacement, centimetres
+    /// to a few metres, over which the exposure's 100 m cells and the shore's 170 m ramp
+    /// barely change.)
+    pub fn sample_with(&self, x: f64, z: f64, shore: Shore, how: Inverse) -> Sample {
+        if how == Inverse::FirstOrder {
+            return surface_at(x, z, how, |qx, qz| self.sample_field_point(qx, qz, shore));
+        }
+        let w = self.weights(x, z, shore);
+        surface_at(x, z, how, |qx, qz| self.field_at(qx, qz, &w))
+    }
+
+    /// One cascade's five fields at texel (i, j) of its grid (height, dh/dx,
+    /// dh/dz, dx, dz; the GPU's at texel (i, j) of that cascade's layers), for the tests.
+    pub fn cell(&self, c: usize, i: usize, j: usize) -> [f64; 5] {
+        self.cells[c][j * GRIDS[c] + i]
     }
 }

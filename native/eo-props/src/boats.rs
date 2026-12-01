@@ -185,3 +185,153 @@ pub fn moor(berths: &[Berth], bodies: &[Body]) -> Vec<Moored> {
     }
     out
 }
+
+/// A hull's waterplane and deck line, for the water that must not show
+/// inside it (eo-render water.wgsl `w_in_hull`, eo-app `--no-dry-hulls`): in
+/// the body's frame (+z bow, +x port, y up from the design waterline), the
+/// waterline's ends and its half-beam at `HULL_STATIONS + 1` evenly spaced
+/// stations from the stern end (`z0`) to the bow end (`z1`), the lowest the
+/// hull's side stands over the waterline (`deck`), and the draft.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HullForm {
+    pub z0: f64,
+    pub z1: f64,
+    pub half_beam: [f64; HULL_STATIONS + 1],
+    pub deck: f64,
+    pub draft: f64,
+}
+
+/// The waterline's stations (`HullForm::half_beam` has one more: both ends).
+pub const HULL_STATIONS: usize = 8;
+/// What a vertex within this of the design waterline (m) is counted as the waterline.
+const WATERLINE_BAND_M: f64 = 0.12;
+/// The half-beam at a station is the widest waterline vertex within this of it (m)...
+const STATION_WINDOW_M: f64 = 0.06;
+/// At the waterline's ends, within this (m).
+const END_WINDOW_M: f64 = 0.02;
+/// ... taken in by this share, so the form stays inside the skin between stations. INFERRED.
+const HULL_FORM_SHRINK: f64 = 0.95;
+
+impl HullForm {
+    /// The half-beam at `z` (piecewise linear between the stations, none past the ends).
+    pub fn half_beam_at(&self, z: f64) -> f64 {
+        let s = (z - self.z0) / (self.z1 - self.z0) * HULL_STATIONS as f64;
+        if !(0.0..=HULL_STATIONS as f64).contains(&s) {
+            return 0.0;
+        }
+        let k = (s.floor() as usize).min(HULL_STATIONS - 1);
+        let f = s - k as f64;
+        self.half_beam[k] + (self.half_beam[k + 1] - self.half_beam[k]) * f
+    }
+
+    /// Is the body-frame point inside the hull (within its waterplane and between its keel and its deck line)?
+    pub fn contains(&self, p: [f64; 3]) -> bool {
+        p[1] < self.deck && p[1] > -self.draft && p[0].abs() < self.half_beam_at(p[2])
+    }
+}
+
+/// The hull form of a body from its full level's vertices (body frame, as
+/// drawn): the vertices within the hull's beam (`Body::beam`, so fenders, poles
+/// and outriggers stand outside it) and within `WATERLINE_BAND_M` of the waterline
+/// give the waterline's ends and, at each station, its half-beam (the widest
+/// within `STATION_WINDOW_M`, else the narrower of the two neighbouring bays'
+/// widest, taken in by `HULL_FORM_SHRINK`); per bay between stations the side's
+/// top (the highest vertex within 5 cm of the bay's widest point at any height)
+/// and the lowest of those is the deck line. None without a waterline.
+pub fn hull_form(positions: &[[f32; 3]], body: &Body) -> Option<HullForm> {
+    let half = body.beam / 2.0 + 0.02;
+    let pts: Vec<[f64; 3]> = positions.iter().map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).filter(|p| p[0].abs() <= half).collect();
+    let wl: Vec<&[f64; 3]> = pts.iter().filter(|p| p[1].abs() < WATERLINE_BAND_M).collect();
+    let z0 = wl.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    let z1 = wl.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+    if !(z1 - z0 > 0.5) {
+        return None;
+    }
+    let n = HULL_STATIONS;
+    let step = (z1 - z0) / n as f64;
+    let widest = |a: f64, b: f64, set: &mut dyn Iterator<Item = &[f64; 3]>| set.filter(|p| p[2] >= a && p[2] <= b).map(|p| p[0].abs()).fold(0.0f64, f64::max);
+    let bay: Vec<f64> = (0..n).map(|k| widest(z0 + k as f64 * step, z0 + (k + 1) as f64 * step, &mut wl.iter().copied())).collect();
+    let mut half_beam = [0.0; HULL_STATIONS + 1];
+    for (k, hb) in half_beam.iter_mut().enumerate() {
+        let z = z0 + k as f64 * step;
+        // (at an end only the vertices at the end itself: the outline narrows into a stem)
+        let end = k == 0 || k == n;
+        let (a, b) = match k {
+            0 => (z0, z0 + END_WINDOW_M),
+            k if k == n => (z1 - END_WINDOW_M, z1),
+            _ => (z - STATION_WINDOW_M, z + STATION_WINDOW_M),
+        };
+        let near = widest(a, b, &mut wl.iter().copied());
+        // (an end with no vertex at hand: none, the safe side)
+        let between = if end { 0.0 } else { bay[k - 1].min(bay[k]) };
+        *hb = HULL_FORM_SHRINK * if near > 0.0 && end { near } else if near > 0.0 { near.min(between) } else { between };
+    }
+    let mut deck = f64::INFINITY;
+    for k in 0..n {
+        let (a, b) = (z0 + k as f64 * step, z0 + (k + 1) as f64 * step);
+        let side: Vec<&[f64; 3]> = pts.iter().filter(|p| p[2] >= a && p[2] <= b && p[1] > 0.0).collect();
+        let out = side.iter().map(|p| p[0].abs()).fold(0.0f64, f64::max);
+        let top = side.iter().filter(|p| p[0].abs() >= out - 0.05).map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        if top.is_finite() {
+            deck = deck.min(top);
+        }
+    }
+    deck.is_finite().then_some(HullForm { z0, z1, half_beam, deck, draft: body.draft })
+}
+
+#[cfg(test)]
+mod hull_tests {
+    use super::*;
+
+    /// A hull drawn as rings of vertices: a waterplane with a transom stern (half
+    /// the beam) and a fine bow, the side flaring out by 10 % up to a deck at 1.2 m,
+    /// a 4 m mast amidships and fenders hanging outside the beam.
+    fn hull() -> (Vec<[f32; 3]>, Body) {
+        let (l, b) = (10.0f64, 3.6f64);
+        let outline = |z: f64| {
+            let u = z / (l / 2.0);
+            if u >= 0.0 { b / 2.0 * (1.0 - u * u).max(0.0).sqrt() } else { b / 2.0 * (1.0 - 0.5 * u * u) }
+        };
+        let mut p = vec![];
+        for i in 0..=200 {
+            let z = -l / 2.0 + l * i as f64 / 200.0;
+            for j in 0..=12 {
+                let y = -1.0 + 2.2 * j as f64 / 12.0;
+                let w = outline(z) * (1.0 + 0.1 * (y.max(0.0) / 1.2)).min(1.1);
+                if y <= 1.2 + 1e-9 {
+                    p.push([w as f32, y as f32, z as f32]);
+                    p.push([-w as f32, y as f32, z as f32]);
+                }
+            }
+        }
+        for j in 0..40 {
+            p.push([0.0, 1.2 + j as f32 * 0.1, 0.0]); // the mast
+        }
+        for z in [-3.0f32, 0.0, 3.0] {
+            p.push([2.2, 0.05, z]); // fenders, outside the beam
+            p.push([-2.2, 0.05, z]);
+        }
+        let lod = || StreetProp { path: String::new(), sha256: String::new(), bytes: 0, triangles: None, dimensions_m: None };
+        let body = Body { name: "test", kind: Kind::Sail, lods: [lod(), lod(), lod()], loa: l, beam: b * 1.1, height: 5.2, draft: 1.0, mass_kg: 5000.0 };
+        (p, body)
+    }
+
+    #[test]
+    fn the_hull_form_stays_inside_the_hull() {
+        let (p, body) = hull();
+        let f = hull_form(&p, &body).expect("a waterline");
+        println!("{f:?}");
+        assert!((f.z0 + 5.0).abs() < 0.06 && (f.z1 - 5.0).abs() < 0.06, "ends {} {}", f.z0, f.z1);
+        assert!((f.deck - 1.2).abs() < 0.01, "deck {}", f.deck);
+        // inside the waterline's outline everywhere, and close to it amidships
+        for i in 0..=100 {
+            let z = -5.0 + 10.0 * i as f64 / 100.0;
+            let u = z / 5.0;
+            let true_hb = if u >= 0.0 { 1.8 * (1.0 - u * u).max(0.0).sqrt() } else { 1.8 * (1.0 - 0.5 * u * u) };
+            assert!(f.half_beam_at(z) <= true_hb + 1e-9, "at z {z}: {} past the hull's {true_hb}", f.half_beam_at(z));
+        }
+        assert!(f.half_beam_at(0.0) > 0.9 * 1.8);
+        assert!(f.contains([0.0, 0.5, 0.0]) && f.contains([1.5, -0.2, -1.0]));
+        assert!(!f.contains([1.9, 0.0, 0.0]) && !f.contains([0.0, 1.3, 0.0]) && !f.contains([0.0, -1.1, 0.0]) && !f.contains([0.0, 0.0, 5.2]));
+    }
+}

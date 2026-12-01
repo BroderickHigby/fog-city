@@ -93,6 +93,12 @@ pub const GATE_NEAR_M: f32 = 1500.0;
 /// - `FEAT_GRAZE` (`--no-water-grazing`): the sky reflection integrated over
 ///   the unresolved facets the eye sees (each tilt's own Fresnel and sky), so
 ///   a grazing view's far water mirrors the bright low sky as it should.
+/// - `FEAT_BASIN` (`--no-basin-chop`): the chop under 7 m runs up to walls
+///   where the shore is not a beach (harbour basins, seawalls, piers), not
+///   only past the open sea's 50 m hand-off, so the moored boats there ride it.
+/// - `FEAT_HULLS` (`--no-dry-hulls`): the sea is not drawn inside the floating
+///   hulls near the camera (below their deck line, within their waterplane), so
+///   a wave over a boat's waterline does not show in its cockpit or on its deck.
 pub const FEAT_BRDF: u32 = 1;
 pub const FEAT_BODY: u32 = 2;
 pub const FEAT_FOAM: u32 = 4;
@@ -104,7 +110,41 @@ pub const FEAT_FOAM_LIT: u32 = 128;
 pub const FEAT_PPR: u32 = 256;
 pub const FEAT_WIND: u32 = 512;
 pub const FEAT_GRAZE: u32 = 1024;
-pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE;
+/// (basin chop, `--no-basin-chop`) the short chop (cascades 2 and 3) runs up to
+/// walls wherever the shore is not a beach (water.wgsl `w_cascade_ramp`; the
+/// physics' twin is eo-water `sea::shore_gains`, which reads the same switch).
+pub const FEAT_BASIN: u32 = 2048;
+/// (dry hulls, `--no-dry-hulls`) the sea is not drawn inside the floating hulls
+/// near the camera (water.wgsl `w_in_hull`, the hulls `WaterGpu::set_hulls` is given).
+pub const FEAT_HULLS: u32 = 4096;
+pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN | FEAT_HULLS;
+
+/// (dry hulls) The most floating hulls the sea knows each frame (the nearest the camera).
+pub const HULLS: usize = 16;
+
+/// (dry hulls) One floating hull as the sea's fragments test it (water.wgsl `WHull`):
+/// its waterline's middle in the world and its deck line, its turn, its
+/// waterline's ends and half-beams in its own frame (eo-props `boats::HullForm`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct GpuHull {
+    /// xyz the waterline's middle (world), w the deck line over the waterline (m).
+    pub pos: [f32; 4],
+    /// The body's turn, body to world (quaternion x, y, z, w).
+    pub rot: [f32; 4],
+    /// x, y the waterline's stern and bow ends (body z, m), z the draft (m), w a radius
+    /// (from `pos`, m) past which no point is inside.
+    pub ends: [f32; 4],
+    /// The waterline's half-beam at its 9 evenly spaced stations from `ends.x` to `ends.y`.
+    pub beam: [[f32; 4]; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct HullsUniform {
+    n: [u32; 4],
+    hulls: [GpuHull; HULLS],
+}
 
 /// The cull's counters: drawn, in the frustum, land, occluded, nearest drawn (m), pad.
 const COUNT_BYTES: u64 = 32;
@@ -461,6 +501,8 @@ pub struct WaterGpu {
     /// the spray pass (water_spray.wgsl).
     spray: wgpu::RenderPipeline,
     draw_bgl: wgpu::BindGroupLayout,
+    /// (dry hulls) the hulls the fragments test (`HullsUniform`; none until `set_hulls`).
+    hulls_buf: wgpu::Buffer,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     probe_sampler: wgpu::Sampler,
@@ -588,6 +630,9 @@ impl WaterGpu {
         let mut bytes = 0u64;
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16).next_multiple_of(16), usage, mapped_at_creation: false });
         let uniform_buf = buffer("water-uniform", std::mem::size_of::<WaterUniform>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        // (dry hulls) zeroed at creation: no hulls until `set_hulls`
+        let hulls_buf = buffer("water-hulls", std::mem::size_of::<HullsUniform>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        bytes += std::mem::size_of::<HullsUniform>() as u64;
         // one parameter slot per FFT step (dynamic offsets).
         let fft_buf = buffer("water-fft-params", STEP_STRIDE * MAX_STEPS as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let texels = (N * N * CASCADES) as u64;
@@ -883,6 +928,8 @@ impl WaterGpu {
                 entry(19, vf, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 // (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome
                 entry(21, fs, tex(filt, wgpu::TextureViewDimension::D2)),
+                // (dry hulls) the floating hulls near the camera (water.wgsl `w_hulls`)
+                entry(30, fs, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
         ];
         if look.options.water_optics {
             // (submerged camera) the camera look's table and sampler (look_camera.wgsl), so a
@@ -1049,6 +1096,7 @@ impl WaterGpu {
             fallback_dive: std::sync::atomic::AtomicBool::new(false),
             spray,
             draw_bgl,
+            hulls_buf,
             repeat: sampler("water-repeat", wgpu::AddressMode::Repeat),
             clamp: sampler("water-clamp", wgpu::AddressMode::ClampToEdge),
             probe_sampler: sampler("water-probe", wgpu::AddressMode::ClampToEdge),
@@ -1136,6 +1184,15 @@ impl WaterGpu {
     /// The water clock (seconds), the time the spectrum and the collar run on.
     pub fn set_time(&self, t: f64) {
         self.state.lock().unwrap().time = Some(t);
+    }
+
+    /// (dry hulls) The floating hulls the sea is not drawn inside from now on (the
+    /// first `HULLS`; eo-app's moored boats nearest the camera each frame). Drawn only
+    /// with `FEAT_HULLS` (`--no-dry-hulls` leaves the sea as before).
+    pub fn set_hulls(&self, queue: &wgpu::Queue, hulls: &[GpuHull]) {
+        let mut u = HullsUniform { n: [hulls.len().min(HULLS) as u32, 0, 0, 0], hulls: [GpuHull::default(); HULLS] };
+        u.hulls[..u.n[0] as usize].copy_from_slice(&hulls[..u.n[0] as usize]);
+        queue.write_buffer(&self.hulls_buf, 0, bytemuck::bytes_of(&u));
     }
 
     /// Run the FFT and take the copy every frame, whatever the gate says
@@ -1717,6 +1774,7 @@ impl WaterGpu {
                         wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(&self.extra_view) },
                         wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::Sampler(&self.clamp) },
                         wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(look.sky.cloud_refl_view()) },
+                        wgpu::BindGroupEntry { binding: 30, resource: self.hulls_buf.as_entire_binding() },
                     ];
                     if let Some(view) = &self.canopy_view {
                         entries.push(wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(view) });
