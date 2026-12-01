@@ -102,11 +102,17 @@ fn the_surface_kinds_keep_their_own_flag_bits() {
     use eo_render::landmarks::*;
     let others = F_LANDMARK | F_WET_GROUND | F_LM_FLOOD | eo_render::authored::F_VERTEX_COLOUR;
     let mut seen = std::collections::HashSet::new();
-    for k in 0..=SURFACE_FLOODLIT_FAR {
+    for k in 0..=SURFACE_LITTORAL {
         let f = surface_flags(k);
         assert_eq!(f & others, 0, "kind {k}");
         assert!(seen.insert(f), "kind {k} has its own bits");
     }
+    assert_eq!(surface_code(Some("inland-water")), SURFACE_LAKE);
+    assert_eq!(surface_code(Some("park-path")), SURFACE_PARK_PATH);
+    assert_eq!(surface_code(Some("park-trail")), SURFACE_PARK_TRAIL);
+    assert_eq!(surface_code(Some("lake-littoral")), SURFACE_LITTORAL);
+    assert_eq!(surface_code(Some("lake-stone")), SURFACE_LAKE_STONE);
+    assert_eq!(surface_code(Some("park-masonry")), SURFACE_PARK_STONE);
     assert_ne!(SURFACE_AUTHORED, SURFACE_FLOODLIT_FAR);
     // the decks' glazing (`DRAW_GLASS_PANE`): the glass and blend bits, none of the landmark words.
     let pane = eo_render::authored::F_GLASS | eo_render::authored::F_BLEND;

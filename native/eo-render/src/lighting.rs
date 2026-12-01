@@ -573,6 +573,24 @@ mod tests {
     }
 
     #[test]
+    fn park_ground_observation_bindings_follow_the_switch() {
+        for enabled in [false, true] {
+            let features = look::ShaderFeatures {
+                park_materials: true,
+                park_aerial_ground: enabled,
+                park_upper_track: enabled,
+                park_upper_wear: enabled,
+                park_turf_fibres: enabled,
+                ..look::ShaderFeatures::NONE
+            };
+            let src = look::with_shader_features(features, look::city_shader_source);
+            assert_eq!(src.contains("@binding(35) var park_surface_map"), enabled);
+            assert_eq!(src.contains("@binding(36) var<uniform> park_surface_transform"), enabled);
+            parse("park ground observations", &src);
+        }
+    }
+
+    #[test]
     fn shader_features_follow_the_options_and_limit_them() {
         let o = look::LookOptions::default();
         assert_eq!(look::ShaderFeatures::of(&o, false, false, false), look::ShaderFeatures::NONE, "the default options compile nothing in");
@@ -585,6 +603,8 @@ mod tests {
             ..o
         };
         let f = look::ShaderFeatures::of(&on, true, true, true);
+        assert!(f.wgsl().contains("const SF_PARK_MATERIALS: bool = false;"));
+        assert!(look::ShaderFeatures { park_materials: true, ..f }.wgsl().contains("const SF_PARK_MATERIALS: bool = true;"));
         // (the look profile is its own, below; the house and the landmark decks are the world's, set by eo-app;
         // the source camera its own; the players' contact the online session's; photo mode the app's;
         // the facades track's switches are read from the command line, `facade::glass_from_args` and `facade::far_from_args`,
@@ -596,6 +616,12 @@ mod tests {
                 lx_bits: 0xFF,
                 cinematic: false,
                 house: false,
+                park_materials: false,
+                park_margins: false,
+                park_aerial_ground: false,
+                park_upper_track: false,
+                park_upper_wear: false,
+                park_turf_fibres: false,
                 blender_camera: false,
                 player_contact: false,
                 photo_mode: false,

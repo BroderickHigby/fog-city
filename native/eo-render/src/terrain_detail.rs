@@ -107,6 +107,27 @@ impl Lattice {
     pub fn vz(&self, cz: i64) -> f64 {
         self.oz + (cz as f64 + 0.5) * self.cell
     }
+    /// Height on the fine rendered triangle, for objects in contact with the bank.
+    pub fn detail_height_at(&self, x: f64, z: f64, height: &dyn Fn(f64, f64) -> f64) -> f64 {
+        self.surface_height_at(x, z, self.cell / STEPS as f64, height)
+    }
+
+    /// Height on the original terrain mesh outside areas carrying finer relief.
+    pub fn base_height_at(&self, x: f64, z: f64, height: &dyn Fn(f64, f64) -> f64) -> f64 {
+        self.surface_height_at(x, z, self.cell, height)
+    }
+
+    fn surface_height_at(&self, x: f64, z: f64, step: f64, height: &dyn Fn(f64, f64) -> f64) -> f64 {
+        let grid_x = (x - self.vx(0)) / step;
+        let grid_z = (z - self.vz(0)) / step;
+        let x0 = self.vx(0) + grid_x.floor() * step;
+        let z0 = self.vz(0) + grid_z.floor() * step;
+        cell_tri(
+            height(x0, z0) as f32, height(x0 + step, z0) as f32,
+            height(x0, z0 + step) as f32, height(x0 + step, z0 + step) as f32,
+            (grid_x - grid_x.floor()) as f32, (grid_z - grid_z.floor()) as f32,
+        ) as f64
+    }
     /// The patch holding grid quad (cx, cz).
     pub fn patch_of_quad(cx: i64, cz: i64) -> (i64, i64) {
         (cx.div_euclid(PATCH_CELLS), cz.div_euclid(PATCH_CELLS))
@@ -275,6 +296,203 @@ pub fn release_sources() {
         d.forget_tiles();
     }
     *RELIEF.lock().unwrap() = None;
+}
+
+/// Patch-aligned areas and their transition back to the coarse terrain. Both
+/// mesh construction and contact placement use the same fine vertex heights.
+#[derive(Clone)]
+pub struct ParkPatches {
+    lattice: Lattice,
+    areas: Vec<PatchArea>,
+    pub has_banks: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PatchArea {
+    first: [i64; 2],
+    last: [i64; 2],
+    bounds: [f64; 4],
+}
+
+impl PatchArea {
+    fn keys(&self) -> impl Iterator<Item = (i64, i64)> {
+        let [x0, z0] = self.first;
+        let [x1, z1] = self.last;
+        (z0..=z1).flat_map(move |j| (x0..=x1).map(move |i| (i, j)))
+    }
+}
+
+impl ParkPatches {
+    pub fn new(
+        lattice: Lattice,
+        relief: [f64; 4],
+        banks: impl IntoIterator<Item = [f64; 4]>,
+    ) -> Self {
+        let mut result = Self {
+            lattice,
+            areas: Vec::new(),
+            has_banks: false,
+        };
+        result.insert(relief);
+        // Keep the bank and one full coarse triangle on its dry side inside
+        // the fully refined region. The outer cell stitches back to 8 m.
+        let pad = 2.0 * lattice.cell;
+        for [x0, z0, x1, z1] in banks {
+            result.has_banks = true;
+            result.insert([x0 - pad, z0 - pad, x1 + pad, z1 + pad]);
+        }
+        result
+    }
+
+    fn insert(&mut self, [x0, z0, x1, z1]: [f64; 4]) {
+        let l = self.lattice;
+        let span = l.cell * PATCH_CELLS as f64;
+        let ix = |x: f64| ((x - l.vx(0)) / span).floor() as i64;
+        let iz = |z: f64| ((z - l.vz(0)) / span).floor() as i64;
+        let first = [ix(x0).max(0), iz(z0).max(0)];
+        let last = [
+            ix(x1).min((l.width - 1) / PATCH_CELLS - 1),
+            iz(z1).min((l.height - 1) / PATCH_CELLS - 1),
+        ];
+        if (0..2).any(|k| first[k] > last[k])
+            || self
+                .areas
+                .iter()
+                .any(|a| (0..2).all(|k| a.first[k] <= first[k] && a.last[k] >= last[k]))
+        {
+            return;
+        }
+        let bounds = [
+            l.vx(first[0] * PATCH_CELLS),
+            l.vz(first[1] * PATCH_CELLS),
+            l.vx((last[0] + 1) * PATCH_CELLS),
+            l.vz((last[1] + 1) * PATCH_CELLS),
+        ];
+        self.areas.push(PatchArea {
+            first,
+            last,
+            bounds,
+        });
+    }
+
+    pub fn weight(&self, x: f64, z: f64) -> f64 {
+        let mut distance: f64 = 0.0;
+        for area in &self.areas {
+            let [x0, z0, x1, z1] = area.bounds;
+            distance = distance.max((x - x0).min(x1 - x).min(z - z0).min(z1 - z));
+            if distance >= self.lattice.cell {
+                return 1.0;
+            }
+        }
+        distance / self.lattice.cell
+    }
+
+    pub fn ground(&self, x: f64, z: f64, height: &dyn Fn(f64, f64) -> f64) -> f64 {
+        let l = self.lattice;
+        let w = self.weight(x, z);
+        if w == 0.0 {
+            return l.base_height_at(x, z, height);
+        }
+        // Even when this point is past the fade, a triangle corner may touch it.
+        l.detail_height_at(x, z, &|vx, vz| {
+            let blend = self.weight(vx, vz);
+            if blend == 1.0 {
+                return height(vx, vz);
+            }
+            let base = l.base_height_at(vx, vz, height);
+            base + (height(vx, vz) - base) * blend
+        })
+    }
+}
+
+/// Insert the park's surveyed relief using the same stitched patch topology
+/// and near/far index lists as the coastal relief. At the rectangle boundary
+/// the outer row follows the coarse cell's triangles, including at T-joints.
+pub(super) fn add_park_regions(
+    detail: &mut Option<Detail>,
+    plan: &ParkPatches,
+    height: &dyn Fn(f32, f32) -> f32,
+    coarse: &dyn Fn(i64, i64) -> f32,
+    colour: &dyn Fn(f32, f32) -> u32,
+) {
+    let start = std::time::Instant::now();
+    let l = plan.lattice;
+    let d = detail.get_or_insert_with(|| Detail {
+        patches: vec![],
+        keys: HashSet::new(),
+        lattice: l,
+        stats: DetailStats::default(),
+        index: HashMap::new(),
+    });
+    let step = l.cell / STEPS as f64;
+    for (i, j) in plan.areas.iter().flat_map(PatchArea::keys) {
+        let key = (i, j);
+        if !d.keys.insert(key) {
+            continue;
+        }
+        let mut p = Patch {
+            key,
+            verts: Vec::with_capacity(SIDE * SIDE),
+            relief: Vec::with_capacity(SIDE * SIDE),
+            relieved: 0,
+            max_relief_m: 0.0,
+            material: 0,
+        };
+        // Cache coarse samples for the patch and its one-sample normal halo.
+        let coarse_side = (PATCH_CELLS + 4) as usize;
+        let origin = (i * PATCH_CELLS - 1, j * PATCH_CELLS - 1);
+        let heights: Vec<_> = (0..coarse_side * coarse_side)
+            .map(|k| coarse(origin.0 + (k % coarse_side) as i64, origin.1 + (k / coarse_side) as i64))
+            .collect();
+        let base_height = |cx: i64, cz: i64| heights[(cz - origin.1) as usize * coarse_side + (cx - origin.0) as usize];
+        let sample = |u: i64, v: i64| {
+            let fx = i * PATCH_CELLS * STEPS + u;
+            let fz = j * PATCH_CELLS * STEPS + v;
+            let (cx, cz) = (fx.div_euclid(STEPS), fz.div_euclid(STEPS));
+            let (x, z) = (l.vx(0) + fx as f64 * step, l.vz(0) + fz as f64 * step);
+            let base = cell_tri(
+                base_height(cx, cz),
+                base_height(cx + 1, cz),
+                base_height(cx, cz + 1),
+                base_height(cx + 1, cz + 1),
+                fx.rem_euclid(STEPS) as f32 / STEPS as f32,
+                fz.rem_euclid(STEPS) as f32 / STEPS as f32,
+            );
+            let delta = (height(x as f32, z as f32) - base) * plan.weight(x, z) as f32;
+            ([x as f32, base + delta, z as f32], delta)
+        };
+        // One border of samples provides a common normal on adjacent patches.
+        let pitch = SIDE + 2;
+        let samples: Vec<_> = (0..pitch * pitch)
+            .map(|k| sample((k % pitch) as i64 - 1, (k / pitch) as i64 - 1))
+            .collect();
+        for v in 0..SIDE {
+            for u in 0..SIDE {
+                let k = (v + 1) * pitch + u + 1;
+                let (pos, delta) = samples[k];
+                let n = glam::Vec3::new(
+                    samples[k - 1].0[1] - samples[k + 1].0[1],
+                    (2.0 * step) as f32,
+                    samples[k - pitch].0[1] - samples[k + pitch].0[1],
+                );
+                p.verts.push(Vertex {
+                    pos,
+                    normal: eo_assets::glb::pack_normal(n),
+                    color: colour(pos[0], pos[2]),
+                });
+                p.relief.push(delta);
+                p.relieved += usize::from(delta.abs() >= RELIEF_EPS_M);
+                p.max_relief_m = p.max_relief_m.max(delta.abs());
+            }
+        }
+        d.stats.vertices += p.verts.len();
+        d.stats.relieved += p.relieved;
+        d.stats.max_relief_m = d.stats.max_relief_m.max(p.max_relief_m);
+        d.index.insert(key, d.patches.len());
+        d.patches.push(p);
+    }
+    d.stats.patches = d.patches.len();
+    d.stats.ms += start.elapsed().as_secs_f64() * 1000.0;
 }
 
 /// The survey's 1 m DEM, opened once (None: no survey root, or refused).
@@ -1131,6 +1349,51 @@ fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shore_patches_keep_the_drawn_floor_under_north_lake_and_join_the_coarse_mesh() {
+        use eo_data::{DataPaths, ElevationGrid, groundscale};
+        let paths = DataPaths::discover().unwrap();
+        let grid = ElevationGrid::load(&paths).unwrap();
+        let m = &grid.meta;
+        let l = Lattice { ox: m.origin_x, oz: m.origin_z, cell: m.cell_size, width: m.width as i64, height: m.height as i64 };
+        let park = eo_landmarks::park::Park::load(&paths.repo_root, &grid, vec![], vec![]).unwrap();
+        let [x,z] = groundscale::plan([-7265.76, 921.75]);
+        let level = park.lake_level_at(x,z).unwrap();
+        let north = park.bank_bounds().find(|b| x>b[0] && x<b[2] && z>b[1] && z<b[3]).unwrap();
+        let other = [north[0]-2.0*l.cell, north[1],north[0], north[3]];
+        let plan = ParkPatches::new(l, other, [north]);
+        let banks = park.bank_margins();
+        let lift = eo_street::StreetOptions::load().unwrap().open_ground_lift;
+        let terrain = |x,z| {
+            let capped = park.ground_under_water(x,z,grid.ground(x,z)+lift);
+            banks.bank_ground(x,z,capped,|| park.lake_level_at(x,z).is_some())
+        };
+        if (groundscale::scale()-1.0).abs()<1e-9 && (groundscale::height_scale()-1.0).abs()<1e-9 {
+            assert!(l.base_height_at(x,z,&terrain)>level-0.02,"the old coarse mesh no longer reaches the water here");
+        }
+        let coarse = |i,j| terrain(l.vx(i),l.vz(j)) as f32;
+        let mut d = None;
+        add_park_regions(&mut d,&plan,&|x,z| terrain(f64::from(x),f64::from(z)) as f32,&coarse,&|_,_|0);
+        let d = d.unwrap();
+        assert_eq!(d.keys.len(),d.patches.len(), "overlapping regions duplicated a terrain patch");
+        for p in [[-7265.76,921.75],[-7263.30,921.34],[-7265.77,920.02],[-7265.79,920.94]] {
+            let [x,z] = groundscale::plan(p);
+            let drawn = d.height(x,z).unwrap();
+            assert!(drawn < level-0.24, "turf entered the swimming area at {p:?}: {drawn} / {level}");
+            assert!((drawn-plan.ground(x,z,&terrain)).abs()<0.0001);
+        }
+        let rect = plan.areas.last().unwrap().bounds;
+        let z = (rect[1]+rect[3])*0.5;
+        for t in [0.,0.15,0.8,1.1] {
+            let x=rect[2]-l.cell*t;
+            if t==0.0 {
+                assert_eq!(plan.ground(x,z,&terrain),l.base_height_at(x,z,&terrain));
+            } else {
+                assert!((d.height(x,z).unwrap()-plan.ground(x,z,&terrain)).abs()<0.0001);
+            }
+        }
+    }
 
     #[test]
     fn the_cell_split_matches_the_tiles() {

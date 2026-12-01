@@ -58,6 +58,11 @@ fn pr_sphere(i: PrInstance, m: PrModel) -> PrSphere {
     let cy = (m.center * i.scale * v).y;
     s.c = s.c + vec3<f32>(lean.x * cy, 0.0, lean.y * cy);
     s.r = m.radius * max(max(i.scale.x, i.scale.y), i.scale.z) * v * (1.0 + length(pr_veg_grad(i)) + length(lean));
+    if (pr_shaped_crown(i)) {
+        let g = 4.0 * unpack2x16snorm(i.pad);
+        s.c = i.pos + pr_rot(i.yaw, pr_local(i, m.center));
+        s.r *= 1.0 + abs(g.x * g.y);
+    }
     if (pr_afloat_on(i)) {
         s.r = s.r * 1.12; // a boat's roll and pitch turn it about its waterline (`pr_afloat`)
     }

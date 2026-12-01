@@ -35,7 +35,7 @@ fn tree_cull_list(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_
     // Workgroup-cooperative coalesced burst writes into `tc_list`.
     let kept = atomicLoad(&tc_wg_kept);
     for (var q = 0u; q < kept; q = q + 1u) {
-        let first = tc_wg_first[q];
+        let first = tc_wg_first[q] & 0x7fffffffu;
         let count = tc_wg_count[q];
         let at = tc_wg_at[q];
         for (var k = lid; k < count; k = k + 64u) {

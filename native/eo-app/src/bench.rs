@@ -119,6 +119,12 @@ fn yaw_of(dir: Vec3) -> f32 {
     dir.x.atan2(-dir.z)
 }
 
+pub(crate) fn look_at(eye: Vec3, at: Vec3, far: f32, aspect: f32, fov: f32) -> Camera {
+    let d = at - eye;
+    let pitch = (d.y / Vec3::new(d.x, 0.0, d.z).length().max(1e-3)).atan();
+    Camera { far, fov_y_deg: fov, ..Camera::new(eye, yaw_of(d), pitch, aspect) }
+}
+
 mod fix3_shots;
 mod landmarks_bench; // landmarks
 mod light_shots; // bench JSON stats helpers for lighting passes
@@ -666,10 +672,54 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     }
     eprintln!("startup: segments {:.0} ms", t_s.elapsed().as_secs_f64() * 1e3);
     if let Some(only) = &args.segments {
+        let park_names = ["park_overview", "park_lake"];
+        if only.iter().any(|s| park_names.contains(&s.as_str())) {
+            for ((_, cam), name) in crate::park::cameras(&world, aspect, args.far).into_iter().zip(park_names) {
+                segs.push(Segment { name, description: "Fixed Golden Gate Park camera".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+            }
+        }
+        if only.iter().any(|s| s == "park_conservatory") {
+            let cam = crate::park::conservatory_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory", description: "Standing on the Conservatory Valley garden path".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        // Match the standing and aerial review cameras for the cycling oval.
+        for (name, description, eye, target, fov) in [
+            ("park_cycle_verge", "Standing at the mown edge of the cycle track",
+             [-6482.914, 41.49736, 1015.8105], [-6486.8613, 39.81027, 1018.1113], 58.0),
+            ("park_upper_wear", "At the observed mineral-to-grass transition on the upper track",
+             [-6463.79717, 43.89720, 990.67771], [-6465.15892, 42.62998, 988.85904], 57.0),
+            ("park_polo_hedge", "Looking across the track into the measured low canopy",
+             [-6408.26778, 44.65991, 960.04293], [-6411.83377, 45.18376, 950.48659], 58.0),
+            ("park_upper_track", "Running path above the cycling oval at standing eye height",
+             [-6491.39491, 44.531619, 991.50386], [-6500.34079, 43.366991, 997.56391], 58.0),
+            ("park_polo_aerial", "Looking down on both arcs of the cycle track",
+             [-6424.0, 390.0, 1180.0], [-6444.0, 37.0, 1047.0], 54.0),
+        ] {
+            if only.iter().any(|segment| segment == name) {
+                let position = |[x, y, z]: [f64; 3]| {
+                    let [x, z] = eo_data::groundscale::plan32([x as f32, z as f32]);
+                    glam::Vec3::new(x, eo_data::groundscale::lift(y) as f32, z)
+                };
+                let cam = look_at(position(eye), position(target), args.far, aspect, fov);
+                segs.push(Segment {
+                    name, description: description.into(), camera: Box::new(move |_, _| cam),
+                    frames: args.frames, paced: false, streams: false,
+                });
+            }
+        }
+        if only.iter().any(|s| s == "park_north_bank") {
+            let cam = crate::park::north_bank_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_north_bank", description: "Standing beside the swimming area at North Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_flowerbeds") {
+            let cam = crate::park::flowerbed_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_flowerbeds", description: "At the eastern Conservatory beds at player eye height".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
+    anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
-    let first_cam = shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames));
+    let first_cam = if args.capture_park { crate::park::cameras(&world, aspect, args.far)[0].1 } else { shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames)) };
     let mut models = ModelRuntime::start(&mut world, args, bases, first_cam.eye, process_start);
     // the simulation, feed and agent library, live while the paths run.
     let mut agents = crate::agents::AgentRuntime::start(&world, args, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()));
@@ -705,11 +755,18 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     if !agents.wait_ready(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()), 300.0) {
         eprintln!("agents: not ready after 300 s ({:?}); paths run without them", agents.errors); // agents
     }
-    // matched captures (`EO_CAPTURE_POSES=<file>` renders a pose file): each pose settled, then captured.
-    if let Ok(f) = std::env::var("EO_CAPTURE_POSES") {
+    // matched captures (`EO_CAPTURE_POSES=<file>` renders a pose file; `--capture-park` renders the park cameras): each pose settled, then captured.
+    let poses_env = std::env::var("EO_CAPTURE_POSES").ok();
+    if poses_env.is_some() || args.capture_park {
         let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
         std::fs::create_dir_all(&dir)?;
-        let poses = crate::props::read_poses(std::path::Path::new(&f))?;
+        let poses = match &poses_env {
+            Some(f) => crate::props::read_poses(std::path::Path::new(f))?,
+            None => crate::park::cameras(&world, aspect, args.far)
+                .into_iter()
+                .map(|(name, camera)| crate::props::CapturePose { name: name.into(), camera, player: None, vehicles: None })
+                .collect(),
+        };
         let label = args.label.as_deref().unwrap_or("props2");
         let mut previous_staged = false;
         for crate::props::CapturePose { name, camera: cam, player, vehicles } in poses {

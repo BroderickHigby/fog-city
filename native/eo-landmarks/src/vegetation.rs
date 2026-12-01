@@ -127,6 +127,11 @@ impl Site {
     }
 }
 
+/// Park bank and woodland forms in shared render-library order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BankForm { Cattail, Willow, Fern, Rush }
+
 /// What a plant is (the app maps it to a render model).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -141,10 +146,28 @@ pub enum Kind {
     Tuft,
     /// 0 yellow, 1 violet.
     Flower(u8),
+    /// A cultivated annual in the mapped Conservatory carpet beds.
+    Bedding(u8),
+    /// A strip of clipped turf along a maintained lawn edge.
+    CutTurf,
+    /// Small tillers on the eroded margins of the running track.
+    WornTurf(u8),
+    Verge(crate::park_verge_life::Form),
+    /// Inferred flowering colony beside North Lake.
+    SeepMonkeyflower(u8),
+    /// A measured portion of the low Polo Fields canopy.
+    TeaTree(u8),
+    /// A foraging Anna's hummingbird beside a patch of flowers.
+    Hummingbird,
+    /// Upright resting or swimming mallard, drake (0) or hen (1).
+    Mallard(u8),
     /// One of the rock shapes (0, 1 bedded).
     Rock(u8),
     /// A meadow patch (`--no-grass2` off): one of [`MEADOW_SWARD`] .. [`MEADOW_THATCH`].
     Meadow(u8),
+    Bank(BankForm),
+    /// A second branching specimen of the indicated coastal species.
+    ForkedTree(u8),
 }
 
 /// One placed plant or rock.

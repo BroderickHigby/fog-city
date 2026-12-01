@@ -1287,6 +1287,13 @@ pub struct ShaderFeatures {
     /// their terms in look_light.wgsl). The world's: eo-app sets it with the
     /// house loaded (`of` leaves it off).
     pub house: bool,
+    /// Locally tagged turf, footways, stone and freshwater in Golden Gate Park.
+    pub park_materials: bool,
+    pub park_margins: bool,
+    pub park_aerial_ground: bool,
+    pub park_upper_track: bool,
+    pub park_upper_wear: bool,
+    pub park_turf_fibres: bool,
     /// The calibrated source camera's display (`--blender-camera`;
     /// `SF_BLENDER_CAMERA`: look_finish.wgsl `finish_blender_camera`).
     pub blender_camera: bool,
@@ -1482,7 +1489,7 @@ impl ShaderFeatures {
     /// natural-detail bits (`nature`: new code with no runtime test).
     pub const ALL: Self = Self {
         lx_bits: u32::MAX, grime: true, street_life: true, structures: true, tunnels: true, shop_light: true, facade_clutter: true, cinematic: true,
-        rt_gi: false, rt_reflect: false, phys_sky: true, ap_lut: true, house: true, blender_camera: true, player_contact: true, photo_mode: true, landmark_access: true, far_facade: true, seabed: true, cove_sediment: true,
+        rt_gi: false, rt_reflect: false, phys_sky: true, ap_lut: true, house: true, park_materials: true, park_margins: true, park_aerial_ground: true, park_upper_track: true, park_upper_wear: true, park_turf_fibres: true, blender_camera: true, player_contact: true, photo_mode: true, landmark_access: true, far_facade: true, seabed: true, cove_sediment: true,
         facade_glass: true, far_facades: true, facade_weather: true, canyon_glass: true, far_relief: false, facade_patina: false, window_depth: false, // the facades track
         street_pbr: false, street: 0, // the street track
         sun_bounce: true, ao_albedo: true, soft_shadows: true, screen_gi: true, occluder_light: true, // the light track
@@ -1505,7 +1512,7 @@ impl ShaderFeatures {
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
     pub const NONE: Self = Self {
         lx_bits: 0, grime: false, street_life: false, structures: false, tunnels: false, shop_light: false, facade_clutter: false, cinematic: false,
-        rt_gi: false, rt_reflect: false, phys_sky: true, ap_lut: true, house: false, blender_camera: false, player_contact: false, photo_mode: false, landmark_access: false, far_facade: true, seabed: false, cove_sediment: false,
+        rt_gi: false, rt_reflect: false, phys_sky: true, ap_lut: true, house: false, park_materials: false, park_margins: false, park_aerial_ground: false, park_upper_track: false, park_upper_wear: false, park_turf_fibres: false, blender_camera: false, player_contact: false, photo_mode: false, landmark_access: false, far_facade: true, seabed: false, cove_sediment: false,
         facade_glass: false, far_facades: false, facade_weather: false, canyon_glass: false, far_relief: false, facade_patina: false, window_depth: false, // the facades track
         street_pbr: false, street: 0, // the street track
         sun_bounce: false, ao_albedo: false, soft_shadows: false, screen_gi: false, occluder_light: false, // the light track
@@ -1543,6 +1550,9 @@ impl ShaderFeatures {
             phys_sky: o.sky.phys_sky,
             ap_lut: o.sky.ap_lut,
             house: false,
+            park_materials: false,
+            park_margins: false,
+            park_aerial_ground: false, park_upper_track: false, park_upper_wear: false, park_turf_fibres: false,
             blender_camera: o.blender_camera,
             player_contact: false,
             photo_mode: false,
@@ -1733,6 +1743,12 @@ impl ShaderFeatures {
                 ("SF_FAR_FACADE", self.far_facade),
                 ("SF_SEABED", self.seabed),
                 ("SF_COVE_SEDIMENT", self.cove_sediment),
+                ("SF_PARK_MATERIALS", self.park_materials),
+                ("SF_PARK_MARGINS", self.park_margins),
+                ("SF_PARK_AERIAL_GROUND", self.park_aerial_ground),
+                ("SF_PARK_UPPER_TRACK", self.park_upper_track),
+                ("SF_PARK_UPPER_WEAR", self.park_upper_wear),
+                ("SF_PARK_TURF_FIBRES", self.park_turf_fibres),
                 // the facades track
                 ("SF_FACADE_GLASS", self.facade_glass),
                 ("SF_FAR_FACADES", self.far_facades),
@@ -2620,7 +2636,9 @@ fn city_shader_parts(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels
         + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
-        + "\n" + include_str!("fitted_finish.wgsl") + "\n" + include_str!("window_optics.wgsl") + "\n" + include_str!("porch_light.wgsl") // the playable house (`--house-*`; every term behind SF_HOUSE)
+        + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
+        + if shader_features().park_aerial_ground { include_str!("park_aerial.wgsl") } else { "\nfn park_observation(p:vec2<f32>, dx:vec2<f32>, dy:vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0); }\n" }
+        + "\n" + include_str!("park_materials.wgsl") + "\n" + include_str!("fitted_finish.wgsl") + "\n" + include_str!("window_optics.wgsl") + "\n" + include_str!("porch_light.wgsl") // the playable house (`--house-*`; every term behind SF_HOUSE)
         + "\n" + include_str!("weathering.wgsl") + &crate::weathering::wgsl() // the weathering level (`--grime`; every term behind it)
         + "\n" + include_str!("street_life.wgsl") + &crate::street_life::wgsl() // street life (`--street-life`; every term behind it)
         + "\n" + include_str!("street_pbr.wgsl") + &crate::street_pbr::wgsl() // the street's physically based surface (`--street-pbr`; every call behind SF_STREET_PBR)

@@ -58,8 +58,30 @@ pub struct FarTree {
 /// `FarTree::species`: the card's form's bits, the baked canopy's flag, the
 /// first bit of the canopy model (hlod_trees.wgsl `FT_FORM_MASK`, `FT_BAKED`,
 /// `FT_MODEL_SHIFT`).
+/// Form code for the surveyed park palms. The near model is palm-v2.
+pub const FORM_PALM: u32 = 4;
 pub const SPECIES_FORM_MASK: u32 = 15;
 pub const SPECIES_BAKED: u32 = 16;
+const SURVEY_CROWN: u32 = 1 << 28;
+const HABITAT_CROWN: u32 = 64;
+const FORKED_CROWN: u32 = 128;
+const BLOCK_SURVEY: u32 = 1 << 31;
+
+/// Preserve the measured ellipse with the existing 32-byte instance. Only the
+/// low ten seed bits are needed by the old silhouette. Yaw spans one full turn
+/// because opposite sides of the same tree have different branches.
+pub fn set_survey_axes(t: &mut FarTree, crown: &eo_landmarks::park_canopy::PlacedCrown) {
+    let [major, minor] = crown.radii();
+    let turns = crown.stem.yaw.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU;
+    let yaw = (turns * 4096.0).round() as u32 & 4095;
+    let ratio = ((minor / major).clamp(0.0, 1.0) * 1023.0).round() as u32;
+    t.crown = major;
+    let low=crown.lean.map_or(t.seed & 1023,|k|((k+0.51)*(1023.0/1.02)).round() as u32);
+    t.seed = low | (ratio << 10) | (yaw << 20);
+    t.tint = (t.tint & 0x00ff_ffff) | (((crown.form.tint * 127.5).round() as u32) << 24);
+    t.species |= SURVEY_CROWN;
+    if crown.forked { t.species |= FORKED_CROWN; }
+}
 pub const SPECIES_MODEL_SHIFT: u32 = 8;
 /// (`--tree-impostors`) the tree draws as its impostor (tree_impostors.rs), its form's layer
 /// from `IMPOSTOR_SHIFT` up (12 bits), its `seed` the yaw, tint jitter and depth over width
@@ -95,7 +117,7 @@ impl FarTree {
     /// from its seed (the near tier's own replaces it: `FarTrees::patch`); None for the other
     /// forms, the baked canopy and a tagged tree.
     pub fn park_impostor(&self, layout: crate::impostor_bake::Layout) -> Option<FarTree> {
-        if self.species & (SPECIES_FORM_MASK | SPECIES_BAKED | SPECIES_IMPOSTOR) != 0 {
+        if self.species & (SPECIES_FORM_MASK | SPECIES_BAKED | SPECIES_IMPOSTOR | SURVEY_CROWN) != 0 {
             return None;
         }
         let layer = layout.park(self.species >> SPECIES_MODEL_SHIFT)?;
@@ -173,7 +195,7 @@ pub fn street_trees_with(js: &eo_props::JsProps, ground: &dyn Fn(f64, f64) -> f6
     out
 }
 
-fn park_tree(t: eo_landmarks::ground_cover::ParkTree) -> FarTree {
+pub fn park_tree(t: eo_landmarks::ground_cover::ParkTree) -> FarTree {
     let (h, cr, tint) = match t.species {
         "park-pine" => (17.0, 3.6, rgb(44, 66, 44)),
         "park-oak" => (11.0, 5.0, rgb(62, 82, 46)),
@@ -182,6 +204,17 @@ fn park_tree(t: eo_landmarks::ground_cover::ParkTree) -> FarTree {
     let k = t.scale.clamp(0.4, 2.0) as f32;
     let seed = hash((t.x * 10.0) as i64 as u32 ^ ((t.z * 10.0) as i64 as u32).rotate_left(16));
     FarTree { pos: [t.x as f32, t.y as f32, t.z as f32], height: h * k, crown: cr * k, tint, seed, species: park_model(t.species) << SPECIES_MODEL_SHIFT }
+}
+
+/// Match the near mesh's crown and mature size on a Golden Gate Park card.
+pub fn apply_grove_form(t: &mut FarTree, form: eo_landmarks::park::GroveForm) {
+    use eo_landmarks::vegetation::{FAR_TREE_ALBEDO, FAR_TREE_SIZE};
+    let i = form.species as usize;
+    t.height = FAR_TREE_SIZE[i].0 * form.height;
+    t.crown = FAR_TREE_SIZE[i].1 * form.width;
+    let c = FAR_TREE_ALBEDO[i].map(|l| (255.0 * eo_data::roof_colours::linear_to_srgb(l * form.tint)).round() as u8);
+    t.tint = rgb(c[0],c[1],c[2]);
+    t.species = u32::from(form.species) + 1;
 }
 
 /// A park tree's model in `cove_canopy::SPECIES` (one-based).
@@ -393,12 +426,40 @@ pub struct FarTreeList {
 }
 
 impl FarTreeList {
+    pub fn bake_park_crowns(&mut self, root: &std::path::Path, js: &eo_props::JsProps, habitat: bool) {
+        let bake = if habitat { cove_canopy::bake_habitat } else { cove_canopy::bake_park };
+        match bake(root, &js.consts["vegetationAtlas"]) {
+            Ok(levels) => {
+                self.canopy.extend(levels);
+                let mut count = 0;
+                for tree in &mut self.trees {
+                    if tree.species & SURVEY_CROWN != 0 {
+                        tree.species |= SPECIES_BAKED;
+                        if habitat { tree.species |= HABITAT_CROWN; }
+                        count += 1;
+                    }
+                }
+                eprintln!("park canopy: {count} measured crowns use side, oblique and overhead mesh views");
+            }
+            Err(err) => {
+                for tree in &mut self.trees {
+                    if tree.species & SURVEY_CROWN != 0 {
+                        let ratio = ((tree.seed >> 10) & 1023) as f32 / 1023.0;
+                        tree.crown *= ratio.sqrt();
+                        tree.species &= !(SURVEY_CROWN | FORKED_CROWN | HABITAT_CROWN);
+                    }
+                }
+                eprintln!("park crown views unavailable ({err:#}); using distant silhouettes");
+            }
+        }
+    }
+
     pub fn bake_black_point_canopy(&mut self, root: &std::path::Path, js: &eo_props::JsProps) {
         let ([x0, z0], [x1, z1]) = black_point_bounds();
         match cove_canopy::bake(root, &js.consts["vegetationAtlas"]) {
             Ok(levels) => {
                 for t in &mut self.trees {
-                    if t.species >> SPECIES_MODEL_SHIFT != 0 && (t.species & SPECIES_FORM_MASK) != FAR_PALM && (x0..x1).contains(&(t.pos[0] as f64)) && (z0..z1).contains(&(t.pos[2] as f64)) {
+                    if t.species & SURVEY_CROWN == 0 && t.species >> SPECIES_MODEL_SHIFT != 0 && (t.species & SPECIES_FORM_MASK) != FAR_PALM && (x0..x1).contains(&(t.pos[0] as f64)) && (z0..z1).contains(&(t.pos[2] as f64)) {
                         t.species |= SPECIES_BAKED;
                     }
                 }
@@ -498,8 +559,10 @@ pub fn draw_shader_source_with(fallback: bool, late_discard: bool, impostors: bo
         "fn ft_index(ii: u32) -> u32 { return ii; }\n"
     };
     let wgsl = crate::props::marker_select(WGSL, "ti", impostors);
+    let size_count = eo_landmarks::vegetation::FAR_TREE_SIZE.len();
+    let sizes = eo_landmarks::vegetation::FAR_TREE_SIZE.map(|(h, r)| format!("vec2<f32>({h:.3}, {r:.3})")).join(", ");
     crate::look::sf_select(&format!(
-        "{}\nconst FT_VIEWS: u32 = {}u;\nconst FT_NORMALS: i32 = {};\nconst FT_FORM_MASK: u32 = {SPECIES_FORM_MASK}u;\nconst FT_BAKED: u32 = {SPECIES_BAKED}u;\nconst FT_MODEL_SHIFT: u32 = {SPECIES_MODEL_SHIFT}u;\nconst FT_LEAF_LUM: vec2<f32> = vec2<f32>({:?}, {:?});\nconst FT_LEAF_CHROMA: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});\nconst FT_LEAF_PULL: f32 = {:?};\n{ti}{wgsl}\n{index}const FT_LATE_DISCARD: bool = {late_discard};\n",
+        "{}\nconst FT_TREE_SIZE = array<vec2<f32>, {size_count}>({sizes});\nconst FT_VIEWS: u32 = {}u;\nconst FT_NORMALS: i32 = {};\nconst FT_FORM_MASK: u32 = {SPECIES_FORM_MASK}u;\nconst FT_PARK_PALM: u32 = {FORM_PALM}u;\nconst FT_BAKED: u32 = {SPECIES_BAKED}u;\nconst FT_MODEL_SHIFT: u32 = {SPECIES_MODEL_SHIFT}u;\nconst FT_SURVEY: u32 = {SURVEY_CROWN}u;\nconst FT_HABITAT: u32 = {HABITAT_CROWN}u;\nconst FT_FORKED: u32 = {FORKED_CROWN}u;\nconst FT_PARK_FIRST: u32 = {first}u;\nconst FT_PARK_NORMALS: i32 = {normal};\nconst FT_LEAF_LUM: vec2<f32> = vec2<f32>({:?}, {:?});\nconst FT_LEAF_CHROMA: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});\nconst FT_LEAF_PULL: f32 = {:?};\n{ti}{wgsl}\n{index}const FT_LATE_DISCARD: bool = {late_discard};\n",
         crate::look::city_shader_source_far(),
         cove_canopy::VIEWS,
         cove_canopy::LAYERS,
@@ -508,7 +571,9 @@ pub fn draw_shader_source_with(fallback: bool, late_discard: bool, impostors: bo
         LEAF_CHROMA[0],
         LEAF_CHROMA[1],
         LEAF_CHROMA[2],
-        LEAF_PULL
+        LEAF_PULL,
+        first = cove_canopy::PARK_FIRST,
+        normal = cove_canopy::PARK_LAYERS
     ))
 }
 
@@ -518,7 +583,9 @@ pub const CAPACITY: u32 = 262_144;
 pub const WRITE_BYTES_PER_FRAME: usize = 512 << 10;
 
 pub struct FarTrees {
-    cove_only: bool,
+    local_only: bool,
+    cove_detail: bool,
+    capacity: u32,
     /// `--tree-crowns`: the cards from the props' 3D hand-over, facing the eye.
     crowns: bool,
     canopy: wgpu::Texture,
@@ -583,7 +650,9 @@ impl PatchKey {
 }
 
 pub struct FarTreesInit<'a> {
-    pub cove_only: bool,
+    pub local_only: bool,
+    pub cove_detail: bool,
+    pub park_crowns: u32,
     pub canopy: bool,
     pub device: &'a wgpu::Device,
     pub draw_bgl: &'a wgpu::BindGroupLayout,
@@ -609,8 +678,8 @@ impl FarTrees {
         let buffer = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         // the Black Point grove alone, as one instanced draw, where the fallback's
         // list (which draws every tree without the count) is not built
-        let cove_only = i.cove_only && !i.fallback;
-        let capacity = if cove_only { COVE_TREE_CAPACITY } else { CAPACITY };
+        let local_only = i.local_only && !i.fallback;
+        let capacity = if local_only { (u32::from(i.cove_detail) * COVE_TREE_CAPACITY + i.park_crowns).max(1) } else { CAPACITY };
         let size = capacity as u64 * std::mem::size_of::<FarTree>() as u64;
         let buf = buffer("hlod-far-trees", size, U::STORAGE | U::COPY_DST);
         let params = buffer("hlod-far-tree-params", 16, U::UNIFORM | U::COPY_DST);
@@ -620,10 +689,11 @@ impl FarTrees {
         let cmd_buf = buffer("hlod-far-tree-draws", MAX_BLOCKS as u64 * 16, U::STORAGE | U::INDIRECT | U::COPY_DST); // COPY_DST: the count emulation and the bounded draws zero it
         // [0] commands, [1] trees, [2] blocks in the frustum, [3] occluded, [4] [5] the bounded list's guards.
         let count_buf = buffer("hlod-far-tree-counts", 32, U::STORAGE | U::INDIRECT | U::COPY_DST | U::COPY_SRC);
-        let side = if i.canopy { cove_canopy::SIDE } else { 1 };
+        let layers = if i.park_crowns > 0 { cove_canopy::PARK_FIRST + 2 * cove_canopy::PARK_LAYERS } else if i.canopy { 2 * cove_canopy::LAYERS } else { 1 };
+        let side = if layers > 1 { cove_canopy::SIDE } else { 1 };
         let canopy = d.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Black Point canopy"), size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: if i.canopy { cove_canopy::LAYERS * 2 } else { 1 } },
-            mip_level_count: if i.canopy { cove_canopy::LEVELS } else { 1 }, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            label: Some("Distant tree views"), size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: layers },
+            mip_level_count: if layers > 1 { cove_canopy::LEVELS } else { 1 }, sample_count: 1, dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
         });
         let canopy_view = canopy.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
@@ -650,7 +720,7 @@ impl FarTrees {
         }
         // (`--tree-impostors`) the impostors' pipeline (the whole list, not the grove alone), and the
         // card shader's flag that they draw
-        let impostors = (i.impostors && !cove_only)
+        let impostors = (i.impostors && !local_only)
             .then(|| {
                 crate::tree_impostors::TreeImpostors::new(&crate::tree_impostors::TreeImpostorsInit {
                     device: d,
@@ -722,7 +792,7 @@ impl FarTrees {
             let ph = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("hlod_tree_cull (list hzb)"), layout: Some(&lay_h), module: &lhm, entry_point: Some("tree_cull_list"), compilation_options: Default::default(), cache: None });
             (p, ph, dr)
         });
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("hlod_trees.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_shader_source_with(i.fallback, i.late_discard || cove_only, ti_flag.is_some()).into()) });
+        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("hlod_trees.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_shader_source_with(i.fallback, i.late_discard || local_only, ti_flag.is_some()).into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("hlod-far-trees-layout"), bind_group_layouts: &[Some(i.draw_bgl), Some(i.main_bgl), Some(&bgl)], immediate_size: 0 });
         let color = wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
         let ids = wgpu::ColorTargetState { format: crate::IDS_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
@@ -764,7 +834,9 @@ impl FarTrees {
             cull_plain,
             cull_hzb,
             cull_bg,
-            cove_only,
+            local_only,
+            cove_detail: i.cove_detail,
+            capacity,
             crowns: eo_props::eztree::tree_crowns_enabled(),
             canopy,
             pending_canopy: Default::default(),
@@ -772,7 +844,7 @@ impl FarTrees {
             count: std::sync::atomic::AtomicU32::new(0),
             blocks: std::sync::atomic::AtomicU32::new(0),
             pending: std::sync::Mutex::new(None),
-            bytes: bytes + if i.canopy { cove_canopy::BYTES } else { 4 } + impostors.as_ref().map_or(0, |t| t.bytes + 16),
+            bytes: bytes + if layers > 1 { cove_canopy::BYTES / (2 * cove_canopy::LAYERS as u64) * layers as u64 } else { 4 } + impostors.as_ref().map_or(0, |t| t.bytes + 16),
             frame: std::sync::atomic::AtomicU32::new(0),
             phase_frozen: std::sync::atomic::AtomicBool::new(false),
             impostors,
@@ -875,13 +947,12 @@ impl FarTrees {
     /// The tree list (gathered and ordered off the render thread, `into_blocks`); written by `pump`.
     pub fn supply(&self, mut list: FarTreeList) {
         *self.pending_canopy.lock().unwrap() = std::mem::take(&mut list.canopy);
-        let capacity = if self.cove_only {
+        if self.local_only {
             let ([x0, z0], [x1, z1]) = black_point_bounds();
-            list.trees.retain(|t| (x0..x1).contains(&(t.pos[0] as f64)) && (z0..z1).contains(&(t.pos[2] as f64)));
+            list.trees.retain(|t| t.species & SURVEY_CROWN != 0 || (self.cove_detail && (x0..x1).contains(&(t.pos[0] as f64)) && (z0..z1).contains(&(t.pos[2] as f64))));
             list.blocks.clear();
-            COVE_TREE_CAPACITY
-        } else { CAPACITY };
-        let n = list.trees.len().min(capacity as usize);
+        }
+        let n = list.trees.len().min(self.capacity as usize);
         let nb = list.blocks.iter().take_while(|b| (b.first + b.count) as usize <= n).count().min(MAX_BLOCKS as usize);
         if self.impostors.is_some() {
             // (`--tree-impostors`) each street list tree's slot, and each other tagged tree's by its place, for `patch`
@@ -907,6 +978,14 @@ impl FarTrees {
             // (`--tree-impostors`) the list as written, which `patch` edits and writes back in runs
             *self.mirror.lock().unwrap() = list.trees[..n].to_vec();
         }
+        // In an uploaded block the high bit marks a 3-D distance test. CPU
+        // slices and bounds continue to address the ordinary instance list.
+        for block in &mut list.blocks[..nb] {
+            let first = block.first as usize;
+            if list.trees[first..first + block.count as usize].iter().any(|t| t.species & SURVEY_CROWN != 0) {
+                block.first |= BLOCK_SURVEY;
+            }
+        }
         let mut data = bytemuck::cast_slice(&list.trees[..n]).to_vec();
         data.extend_from_slice(bytemuck::cast_slice(&list.blocks[..nb]));
         *self.pending.lock().unwrap() = Some((data, 0, n as u32, nb as u32));
@@ -924,7 +1003,7 @@ impl FarTrees {
             queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &self.canopy, mip_level: level.mip,
                 origin: wgpu::Origin3d { x: 0, y: 0, z: level.layer }, aspect: wgpu::TextureAspect::All },
                 &level.bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
-                wgpu::Extent3d { width: side, height: side, depth_or_array_layers: cove_canopy::VIEWS });
+                wgpu::Extent3d { width: side, height: side, depth_or_array_layers: (level.bytes.len() as u32) / (4 * side * side) });
             written += level.bytes.len();
         }
         drop(uploads);
@@ -1055,7 +1134,7 @@ impl FarTrees {
         if let Some((_, _, dr)) = &self.list {
             enc.clear_buffer(dr, 4, Some(4)); // the kept trees; the vertex count stays 6
         }
-        if let Some(b) = bound.filter(|_| self.list.is_none() && !self.cove_only) {
+        if let Some(b) = bound.filter(|_| self.list.is_none() && !self.local_only) {
             crate::clear_list(enc, &self.cmd_buf, 0, b, 16);
         }
     }
@@ -1098,7 +1177,7 @@ impl FarTrees {
     /// In the city pass with the opaque city (groups 0 and 1 bound): the blocks the cull kept
     /// (`bound`: the bounded draws' commands, bounds.rs; None: the count emulation's or the indirect count).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, bound: Option<u32>) {
-        if self.cove_only {
+        if self.local_only {
             let count = self.count();
             if count > 0 {
                 // The grove fits in a single ordinary instanced draw on adapters

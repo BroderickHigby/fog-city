@@ -165,8 +165,13 @@ struct PrFrame {
 }
 
 // Street props use the lean props base shader (ambient plane, near cascades, no unused city/house/room/landmark modules).
+#[cfg(test)]
 fn prop_draw_source() -> String {
-    format!("{}\n{}\n{}", crate::look::props_city_base_source(), pr_types_src(),
+    prop_draw_source_with(&pr_types_src())
+}
+
+fn prop_draw_source_with(prop_types: &str) -> String {
+    format!("{}\n{}\n{}", crate::look::props_city_base_source(), prop_types,
         signal_light_select(&crate::look::sf_select(&crate::props_yards::draw_wgsl())))
 }
 
@@ -366,9 +371,18 @@ fn tree_impostors_off_leaves_the_cull_as_it_was() {
 /// `--legacy-leaf-hue`'s block): every shader that composes props_types.wgsl
 /// takes it from here (light_shadow.rs's props variant too).
 pub(crate) fn pr_types_src() -> String {
+    pr_types_src_with(true, true, true)
+}
+
+pub(crate) fn pr_types_src_with(birds: bool, bank_flowers: bool, verge_life: bool) -> String {
     let boats = crate::props_lib2::BOAT_BASE..crate::props_lib2::SIGN_MODEL_BASE;
+    let verge_base = crate::props_lib2::VERGE_LIFE_BASE;
+    let blackbird_base = verge_base + eo_landmarks::park_verge_life::Form::Cock as u32;
     format!(
-        "{}\n{}\nconst PR_BOAT_START: u32 = {}u;\nconst PR_BOAT_END: u32 = {}u;\n// the rear-yard fence (props_lib2.rs `YARD_FENCE`, `--yard-detail`): sheared along its length (local +Z) by its grade.\nconst PR_YARD_FENCE: u32 = {}u;\n// the yards' objects and the houses' backs (props_lib2.rs `YARD_ITEM_BASE` .. the end of `YARD_BACK_BASE`'s).\nconst PR_YARD_ITEM_BASE: u32 = {}u;\nconst PR_YARD_ITEM_END: u32 = {}u;\n{}",
+        "const PR_VERGE_LIFE: bool = {verge_life};\nconst PR_VERGE_BASE: u32 = {verge_base}u;\nconst PR_BLACKBIRD: u32 = {blackbird_base}u;\nconst PR_BIRDS: bool = {birds};\nconst PR_BANK_FLOWERS: bool = {bank_flowers};\nconst PR_HUMMINGBIRD: u32 = {}u;\nconst PR_MONKEYFLOWER_BASE: u32 = {}u;\nconst PR_WORN_TURF_BASE: u32 = {}u;\n{}\n{}\nconst PR_BOAT_START: u32 = {}u;\nconst PR_BOAT_END: u32 = {}u;\n// the rear-yard fence (props_lib2.rs `YARD_FENCE`, `--yard-detail`): sheared along its length (local +Z) by its grade.\nconst PR_YARD_FENCE: u32 = {}u;\n// the yards' objects and the houses' backs (props_lib2.rs `YARD_ITEM_BASE` .. the end of `YARD_BACK_BASE`'s).\nconst PR_YARD_ITEM_BASE: u32 = {}u;\nconst PR_YARD_ITEM_END: u32 = {}u;\n{}",
+        crate::props_lib2::HUMMINGBIRD,
+        crate::props_lib2::MONKEYFLOWER_BASE,
+        crate::props_lib2::WORN_TURF_BASE,
         crate::props_lib2::vegetation_models::thin_wgsl(),
         signal_light_wgsl(),
         boats.start,
@@ -1066,12 +1080,16 @@ impl PropsGpu {
         let q = &pi.queue;
         let (sample_count, debug_ids, late_bgl) = (pi.sample_count, pi.debug_ids, &pi.late_bgl);
         let mesh_count = lib.meshes.len() as u32;
-        if mesh_count == 0 || mesh_count > PROP_MESH_MAX {
-            return Err(anyhow!("props library has {mesh_count} meshes (1..={PROP_MESH_MAX} supported)"));
+        // A cull record packs the mesh into its upper 12 bits and the instance slot into 20.
+        // INSTANCE_CAPACITY is below 2^20, so even the last mesh cannot collide with PR_NONE.
+        if mesh_count == 0 || mesh_count > 1 << 12 {
+            return Err(anyhow!("props library has {mesh_count} meshes (1..=4096 supported)"));
         }
-        let wg_bytes = PROP_CULL_WG_BYTES; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
-        if d.limits().max_compute_workgroup_storage_size < wg_bytes {
-            return Err(anyhow!("the props cull needs {wg_bytes} bytes of compute workgroup storage (props_cull.wgsl `offsets`); the device gives {}", d.limits().max_compute_workgroup_storage_size));
+        if mesh_count <= PROP_MESH_MAX {
+            let wg_bytes = PROP_CULL_WG_BYTES; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
+            if d.limits().max_compute_workgroup_storage_size < wg_bytes {
+                return Err(anyhow!("the props cull needs {wg_bytes} bytes of compute workgroup storage (props_cull.wgsl `offsets`); the device gives {}", d.limits().max_compute_workgroup_storage_size));
+            }
         }
         let indirect_count = d.features().contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
         use wgpu::BufferUsages as U;
@@ -1198,12 +1216,22 @@ impl PropsGpu {
         let lp_first = lib.arbor.as_ref().filter(|_| lib.leaf_pbr).map(|a| a.first_mesh).filter(|&f| f < mesh_count);
         // (`--tree-impostors`) the street trees' camera end, where their models carry one
         let ti = lib.models.iter().any(|m| m.cast[2] != 0);
-        let plain_src = format!("{}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), cull_source(lp_first, ti));
+        // Libraries that fit in the workgroup's scratch arrays keep the original fast path.
+        // Optional model combinations can exceed it. Their scan uses the per-view buffers.
+        let (offsets, large_scan) = if mesh_count > PROP_MESH_MAX {
+            ("offsets_large", marker_select(include_str!("props_offsets_large.wgsl"), "lp", lp_first.is_some()))
+        } else {
+            ("offsets", String::new())
+        };
+        let has_model = |id: u32| lib.models.get(id as usize).is_some_and(|model| model.meshes[0] != crate::props_lib::NONE);
+        let prop_types = pr_types_src_with(has_model(crate::props_lib2::HUMMINGBIRD), has_model(crate::props_lib2::MONKEYFLOWER_BASE), has_model(crate::props_lib2::VERGE_LIFE_BASE));
+        let cull_src = cull_source(lp_first, ti);
+        let plain_src = format!("{prop_types}\n{cull_src}{large_scan}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n");
         let hzb_tail = format!(
             "struct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, pr.view_proj, hzb_info.screen.xy); }}\n",
             crate::occlusion::OCCLUSION_WGSL
         );
-        let hzb_src = format!("{}\n{}\n{hzb_tail}", pr_types_src(), cull_source(lp_first, ti));
+        let hzb_src = format!("{prop_types}\n{cull_src}{large_scan}\n{hzb_tail}");
         let plain_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_cull.wgsl"), source: wgpu::ShaderSource::Wgsl(plain_src.into()) });
         let hzb_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_cull.wgsl (hzb)"), source: wgpu::ShaderSource::Wgsl(hzb_src.into()) });
         let lay_s = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("prop-cull-layout"), bind_group_layouts: &[Some(&cull_bgl)], immediate_size: 0 });
@@ -1211,8 +1239,8 @@ impl PropsGpu {
         let compute = |module: &wgpu::ShaderModule, layout: &wgpu::PipelineLayout, e: &str| {
             d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(layout), module, entry_point: Some(e), compilation_options: Default::default(), cache: None })
         };
-        let cull_s = [compute(&plain_mod, &lay_s, "classify"), compute(&plain_mod, &lay_s, "offsets"), compute(&plain_mod, &lay_s, "scatter")];
-        let cull_c = [compute(&hzb_mod, &lay_c, "classify"), compute(&hzb_mod, &lay_c, "offsets"), compute(&hzb_mod, &lay_c, "scatter")];
+        let cull_s = [compute(&plain_mod, &lay_s, "classify"), compute(&plain_mod, &lay_s, offsets), compute(&plain_mod, &lay_s, "scatter")];
+        let cull_c = [compute(&hzb_mod, &lay_c, "classify"), compute(&hzb_mod, &lay_c, offsets), compute(&hzb_mod, &lay_c, "scatter")];
 
         // Props data (group 2 of the colour and shadow pipelines).
         let data_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1308,7 +1336,7 @@ impl PropsGpu {
             cc0_layers: empty("prop-cc0-layers-stand-in", 64, U::STORAGE),
         };
         let draw_bg = draw_parts.bind(d, "prop-draw-bg", None);
-        let draw_src = prop_draw_source(); // (`--signal-light`: its blocks or the old ones, `signal_light_select`)
+        let draw_src = prop_draw_source_with(&prop_types); // (`--signal-light`: its blocks or the old ones, `signal_light_select`)
         let draw_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_draw.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_src.into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("prop-draw-layout"),
@@ -1382,7 +1410,7 @@ impl PropsGpu {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &pi.shadow_views, offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }),
             }],
         });
-        let shadow_src = format!("{}\n{}", pr_types_src(), include_str!("props_shadow.wgsl"));
+        let shadow_src = format!("{}\n{}", prop_types, include_str!("props_shadow.wgsl"));
         let shadow_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_shadow.wgsl"), source: wgpu::ShaderSource::Wgsl(shadow_src.into()) });
         let shadow_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("prop-shadow-layout"), bind_group_layouts: &[Some(&view_bgl), None, Some(&data_bgl)], immediate_size: 0 });
         let shadow_attrs = [attrs[0], attrs[2], attrs[4], attrs[5]];
@@ -1422,9 +1450,9 @@ impl PropsGpu {
             wsrc[a..b].to_string()
         };
         let head = wsrc.split("#ifdef_cull").next().unwrap_or("");
-        let wire_cull_plain = format!("{}\n{head}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), section("cull"));
-        let wire_cull_hzb = format!("{}\n{head}\n{}\n{hzb_tail}", pr_types_src(), section("cull"));
-        let wire_draw_src = format!("{}\n{}\n{head}\n{}\n{}", crate::look::look_common_source(), pr_types_src(), section("draw"), crate::look::LOOK_EXT_WGSL); // + group 1 bindings 12-18
+        let wire_cull_plain = format!("{}\n{head}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", prop_types, section("cull"));
+        let wire_cull_hzb = format!("{}\n{head}\n{}\n{hzb_tail}", prop_types, section("cull"));
+        let wire_draw_src = format!("{}\n{}\n{head}\n{}\n{}", crate::look::look_common_source(), prop_types, section("draw"), crate::look::LOOK_EXT_WGSL); // + group 1 bindings 12-18
         let wire_cull_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("prop-wire-cull-bgl"),
             entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, sbuf(false))],

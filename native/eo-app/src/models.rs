@@ -316,7 +316,18 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the opt-in features' shader code: what is off at start is compiled out of every pipeline (stage P1).
     let features = eo_render::look::ShaderFeatures::of(&args.look, crate::structures::drawn(world).is_some(), args.structures.as_ref().is_some_and(|s| s.tunnels), args.facade_clutter > 0);
     // the playable house's materials, lights and optics: with the house loaded (`--beaver-house`, `--house-*`).
-    let features = eo_render::look::ShaderFeatures { house: world.house.is_some(), ..features };
+    let park_surface = (world.park.is_some() && args.park_materials && args.park_aerial_ground)
+        .then(|| eo_landmarks::park_surface::SurfaceMap::load(&world.paths.repo_root)).transpose()?;
+    let features = eo_render::look::ShaderFeatures {
+        house: world.house.is_some(),
+        park_aerial_ground: park_surface.is_some(),
+        park_upper_track: world.park.as_ref().is_some_and(|p| p.upper_track.is_some()),
+        park_turf_fibres: args.park_turf_fibres && world.park.as_ref().is_some_and(|p| p.upper_wear.is_some() || args.park_cycle_verge && args.park_polo_track && p.margins.is_some()),
+        park_upper_wear: world.park.as_ref().is_some_and(|p| p.upper_wear.is_some()),
+        park_materials: world.park.is_some() && args.park_materials,
+        park_margins: world.park.as_ref().is_some_and(|p| p.margins.is_some()),
+        ..features
+    };
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
     let features = eo_render::look::ShaderFeatures { supermarket: world.supermarket.is_some(), interior_pbr: world.supermarket.is_some() && args.look.interior_pbr, ..features };
@@ -376,7 +387,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the CC0 arrays and the material table are made, which read them
     eo_render::cc0::set_set_a(eo_render::cc0::set_a_from_args(&std::env::args().collect::<Vec<_>>()));
     eo_render::look::set_shader_features(features);
-    let mut r = Renderer::from_init(
+    let mut r = Renderer::from_init_with_park_surfaces(
         ctx,
         &RendererInit {
             vertices: &world.scene.vertices,
@@ -404,6 +415,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
                 .map_or(models.object, |index| index as u32)
                 .min(world.landmarks.as_ref().and_then(|l| l.blend_first).unwrap_or(u32::MAX)),
         },
+        world.park.as_ref().and_then(|p| p.margins.as_ref()),
+        park_surface.as_ref(),
     )?;
     if streetscape_look && street.vertex_capacity > 0 {
         r.bytes.vertex += r.attach_street_semantics(ctx, street);
@@ -678,8 +691,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     // stage 4, the distant trees' pipeline and buffer; the list (gathered on
     // the load's own thread) is written in by `ModelRuntime::pump` when it is ready.
-    if (world.hlod.is_some() || args.cove_detail) && world.hlod_trees.is_some() {
-        r.bytes.draws += r.attach_far_trees(ctx);
+    let park_crowns = world.park.as_ref().filter(|p| args.park_crown_views && p.has_survey()).map_or(0, |p| p.survey_trees().count() as u32);
+    if (world.hlod.is_some() || args.cove_detail || park_crowns > 0) && world.hlod_trees.is_some() {
+        r.bytes.draws += r.attach_far_trees_for_park(ctx, park_crowns);
     }
     Ok((r, Bases { models, kit, street, model_arena, kit_near, far_layer, structures, structures_placement })) // + model_arena, kit_near, far_layer, structures
 }
@@ -978,7 +992,7 @@ impl ModelRuntime {
             streamer,
             street,
             structures,
-            hlod_trees: if world.hlod_trees.is_some() && (hlod.is_some() || args.cove_detail) { 1 } else { 0 }, // hlod
+            hlod_trees: if world.hlod_trees.is_some() && (hlod.is_some() || args.cove_detail || (args.park_crown_views && world.park.as_ref().is_some_and(|p| p.has_survey()))) { 1 } else { 0 }, // hlod
             hlod, // hlod
             hlod_drawn: true, // until a pump sees the renderer
             kit_rx: world.kit_rx.take(),
