@@ -5,13 +5,13 @@
 //! legacy `eo-street` stays 100% untouched.
 //!
 //! When `StreetOptions::streetscape == true`:
-//! - Lazily builds and caches 2x2-tile (`256 m x 256 m` + `160 m` halo) planar DCEL
-//!   `eo_streetscape::StreetscapeWorld` chunks so full urban city blocks close into
-//!   unbroken non-overlapping perimeter sidewalks and multi-way junctions solve as
-//!   single overlap-free polygons.
-//! - Directly emits `eo_streetscape::MeshWorld` triangles into `eo-street`'s 128 m
-//!   `TileMesh` via exact 2D Sutherland-Hodgman tile-boundary clipping (zero legacy
-//!   per-arm overlapping ribbons, zero cross-tile double-draw, zero boundary gaps).
+//! - Lazily builds and caches 2x2-tile (`256 m x 256 m` + `128 m` halo) planar DCEL
+//!   `eo_streetscape::StreetscapeWorld` chunks, standing their streets on the street
+//!   world's own datum (`StreetDatumSampler`).
+//! - Emits `eo_streetscape::MeshWorld` triangles into `eo-street`'s 128 m `TileMesh`,
+//!   clipped to the tile (2D Sutherland-Hodgman), so no triangle is drawn by two tiles.
+//! - Closes each tile against the plan's own surface where the solve leaves its paving
+//!   open, and draws the plan's verge banks cut at the paving (`streetscape_closure`).
 //! - Maps every `SurfaceKind` to `eo-street`'s `Layer`, `StreetMaterial` PBR tints,
 //!   `kerb` scoring coordinates, and exact 32-byte `VertexSemantics` for `eo-render`
 //!   (`--streetscape-look`).
@@ -22,7 +22,7 @@ use crate::material::StreetMaterial;
 use crate::{Layer, STREET_TILE_M, StreetWorld, TileMesh};
 use eo_streetscape::access::CorridorRoadsideBand;
 use eo_streetscape::geom2d::{P2, point_in_polygon};
-use eo_streetscape::heights::GridElevationSampler;
+use eo_streetscape::heights::ElevationSampler;
 use eo_streetscape::ingest::{GlobalFrame, ParkingSideHint, SourceNetwork, SourceOneway, SourceWay};
 use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags};
 use std::collections::{HashMap, HashSet};
@@ -215,18 +215,16 @@ impl StreetWorld {
         net.ways.sort_by(|a, b| a.id.cmp(&b.id));
         net.signals.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
         net.crossings.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-        let sampler = GridElevationSampler(&self.terrain.grid);
-        StreetscapeWorld::build(&net, &sampler).ok()
+        let rb = eo_data::standards::Rulebook::bundled(&net.rulebook_id).ok()?;
+        let sampler = StreetDatumSampler { w: self, lift: eo_streetscape::heights::road_lift_m(&rb).ok()? };
+        StreetscapeWorld::build_with_rulebook(&net, &rb, &sampler).ok()
     }
 
-    /// Build 128 m tile `key`'s `TileMesh` DIRECTLY from `eo-streetscape::MeshWorld`'s
-    /// planar DCEL triangles using exact 2D Sutherland-Hodgman tile-boundary clipping.
-    ///
-    /// Guarantees:
-    /// - 0 overlapping roads, 0 overlapping sidewalks, 0 sidewalk-in-lane intrusions
-    /// - 0 cross-tile duplicate triangles and 0 gaps along 128 m tile seams
-    /// - 100% per-vertex 32-byte `VertexSemantics` alignment with `eo-render` (`--streetscape-look`)
-    /// - True `StreetMaterial` PBR vertex tints & `kerb` scoring coordinates for crisp CC0 shading
+    /// Build 128 m tile `key`'s `TileMesh` from `eo-streetscape::MeshWorld`'s triangles,
+    /// clipped to the tile, then closed against the plan's own surface
+    /// (`close_streetscape_tile`). Every vertex carries `VertexSemantics` (the closure's
+    /// with its layer's kind), `StreetMaterial` tints and `kerb` coordinates.
+    /// `tests/surface.rs` measures what it holds: holes, fights, ground over the street.
     pub(crate) fn build_streetscape_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
         let mut out = TileMesh::default();
         let Some(sw) = self.streetscape_tile(key) else {
@@ -262,7 +260,8 @@ impl StreetWorld {
                 continue;
             }
             for (ti, &skind) in sm.surface_kinds.iter().enumerate() {
-                // Open grass/verge outside paving is drawn seamlessly by `ground_overlay` (`Layer::Ground`).
+                // The solve's grass/verge strips are not drawn: open ground is the street ground
+        // (`ground_overlay`) and the banks come from the plan (`close_streetscape_tile`).
                 if matches!(skind, SurfaceKind::Verge | SurfaceKind::Grass) {
                     continue;
                 }
@@ -391,7 +390,26 @@ impl StreetWorld {
             }
         }
 
+        // Close the tile against the plan's own surface where the solve leaves its paving
+        // open, and draw the plan's verge banks (`streetscape_closure`).
+        self.close_streetscape_tile(key, &sw, &mut out);
         out
+    }
+}
+
+/// The ground the chunk solve stands its streets on: the datum the street world draws
+/// its runs at (`StreetWorld::drawn_datum`) less the solve's road lift, so the solved
+/// profiles are the city's street datum and not bare terrain (on the bare-terrain
+/// sampler a tenth of carriageway probes stood more than 10 cm off the street's cross
+/// section, some 2 m below it and under the ground carpet).
+struct StreetDatumSampler<'a> {
+    w: &'a StreetWorld,
+    lift: f64,
+}
+
+impl ElevationSampler for StreetDatumSampler<'_> {
+    fn sample_ground(&self, x: f64, z: f64) -> f64 {
+        self.w.drawn_datum(x, z) - self.lift
     }
 }
 

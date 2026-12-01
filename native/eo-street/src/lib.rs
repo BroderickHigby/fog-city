@@ -38,6 +38,7 @@ mod continuous;
 pub mod seams;
 pub mod tile_cache;
 pub mod streetscape_adapter;
+mod streetscape_closure;
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;
@@ -82,6 +83,9 @@ const SURFACE_CACHE_BYTES: usize = 288 << 20;
 const PAVING_CACHE_BYTES: usize = 128 << 20;
 const DRAWN_CACHE_BYTES: usize = 256 << 20;
 const OVERLAY_CACHE_BYTES: usize = 352 << 20;
+/// (`--streetscape`) the street surface's near meshes that close the MeshWorld
+/// tiles (`street_mesh`; each tile reads its 3 x 3); empty without it.
+const STREET_MESH_CACHE_BYTES: usize = 320 << 20;
 
 pub fn tile_key(x: f64, z: f64) -> (i32, i32) {
     ((x / STREET_TILE_M).floor() as i32, (z / STREET_TILE_M).floor() as i32)
@@ -490,6 +494,8 @@ pub struct StreetWorld {
     pub bank_reach_m: f64,
     surface_cache: tile_cache::TileCache<Arc<SurfaceTile>>,
     mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
+    /// (`--streetscape`) `street_mesh`: the near meshes drawn without it.
+    street_mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
     road_openings: Arc<road_openings::RoadOpenings>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
@@ -750,6 +756,7 @@ impl StreetWorld {
             bank_reach_m,
             surface_cache: tile_cache::TileCache::new(SURFACE_CACHE_BYTES),
             mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
+            street_mesh_cache: tile_cache::TileCache::new(STREET_MESH_CACHE_BYTES),
             road_openings: Arc::default(),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
@@ -822,6 +829,7 @@ impl StreetWorld {
             w.tiles.entry(surface.owner).or_default();
             w.surveyed_junction = Some(surface);
             w.mesh_cache.clear();
+            w.street_mesh_cache.clear();
             w.surface_cache.clear();
             w.paving_cache.clear();
         }
@@ -868,6 +876,7 @@ impl StreetWorld {
         }
         self.surface_cache.clear();
         self.mesh_cache.clear();
+        self.street_mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
     }
@@ -1175,6 +1184,7 @@ impl StreetWorld {
             self.paving_cache.clear();
             self.surface_cache.clear();
             self.mesh_cache.clear();
+            self.street_mesh_cache.clear();
             self.drawn_cache.clear();
             self.overlay_cache.clear();
         }
@@ -1376,6 +1386,33 @@ impl StreetWorld {
             if d <= half && best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, self.run_ground(ei as usize, a, t, len2, px, pz) + self.o.road_lift));
             }
+        }
+        best.map_or_else(|| self.ground(x, z) + self.o.road_lift, |(_, y)| y)
+    }
+
+    /// (`--streetscape`) The datum the street surface is drawn at, at (x, z): the
+    /// drawn datum of the nearest run whose carriageway holds the point (its stations'
+    /// datums, as `draw_tile` lays the run), or the survey plus the road lift off the runs.
+    pub fn drawn_datum(&self, x: f64, z: f64) -> f64 {
+        let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
+        let mut best: Option<(f64, f64)> = None;
+        for &id in self.road_cells.get(&k).map(Vec::as_slice).unwrap_or(&[]) {
+            let (ei, a, b, half) = self.road_pieces[id as usize];
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dz * dz;
+            if len2 < 1e-12 {
+                continue;
+            }
+            let Some(t) = self.piece_t(ei as usize, a, ((x - a[0]) * dx + (z - a[1]) * dz) / len2) else { continue };
+            let (px, pz) = (a[0] + dx * t, a[1] + dz * t);
+            let d = (x - px).hypot(z - pz);
+            if d > half || best.is_some_and(|(bd, _)| d >= bd) {
+                continue;
+            }
+            let e = &self.plan.entries[ei as usize];
+            let s = e.cum[seg_index(e, a)] + t * len2.sqrt();
+            let y = self.geoms.get(ei as usize).and_then(|g| self.datum_at_station(g, s)).unwrap_or_else(|| self.run_ground(ei as usize, a, t, len2, px, pz) + self.o.road_lift);
+            best = Some((d, y));
         }
         best.map_or_else(|| self.ground(x, z) + self.o.road_lift, |(_, y)| y)
     }
@@ -1688,6 +1725,7 @@ impl StreetWorld {
         self.paving_cache.clear();
         self.surface_cache.clear();
         self.mesh_cache.clear();
+        self.street_mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
     }
@@ -1699,6 +1737,20 @@ impl StreetWorld {
             m.open_roadways(&self.road_openings);
             return m;
         }
+        self.street_tile_mesh(key)
+    }
+
+    /// (`--streetscape`) the near street surface drawn without it, shared: what closes a
+    /// MeshWorld tile (`streetscape_closure`).
+    pub(crate) fn street_mesh(&self, key: (i32, i32)) -> Arc<TileMesh> {
+        if let Some(m) = self.street_mesh_cache.get(key) {
+            return m;
+        }
+        self.street_mesh_cache.insert(key, Arc::new(self.street_tile_mesh(key)))
+    }
+
+    /// The near street surface of the plan (`tile_mesh` without `--streetscape`).
+    fn street_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
         let mut m = self.draw_tile(key, true);
         if self.o.pavement_repairs {
             self.finish_paving(key, &mut m);
