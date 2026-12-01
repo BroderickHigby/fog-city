@@ -93,6 +93,9 @@ pub const GATE_NEAR_M: f32 = 1500.0;
 /// - `FEAT_GRAZE` (`--no-water-grazing`): the sky reflection integrated over
 ///   the unresolved facets the eye sees (each tilt's own Fresnel and sky), so
 ///   a grazing view's far water mirrors the bright low sky as it should.
+/// - `FEAT_BASIN` (`--no-basin-chop`): the chop under 7 m runs up to walls
+///   where the shore is not a beach (harbour basins, seawalls, piers), not
+///   only past the open sea's 50 m hand-off, so the moored boats there ride it.
 pub const FEAT_BRDF: u32 = 1;
 pub const FEAT_BODY: u32 = 2;
 pub const FEAT_FOAM: u32 = 4;
@@ -104,7 +107,11 @@ pub const FEAT_FOAM_LIT: u32 = 128;
 pub const FEAT_PPR: u32 = 256;
 pub const FEAT_WIND: u32 = 512;
 pub const FEAT_GRAZE: u32 = 1024;
-pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE;
+/// (basin chop, `--no-basin-chop`) the short chop (cascades 2 and 3) runs up to
+/// walls wherever the shore is not a beach (water.wgsl `w_cascade_ramp`; the
+/// physics' twin is eo-water `sea::shore_gains`, which reads the same switch).
+pub const FEAT_BASIN: u32 = 2048;
+pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN;
 
 /// The cull's counters: drawn, in the frustum, land, occluded, nearest drawn (m), pad.
 const COUNT_BYTES: u64 = 32;

@@ -789,10 +789,33 @@ fn w_wave_ramp(f: vec2<f32>) -> f32 {
     return wg_smooth(50.0, 220.0, f.x) * (1.0 - 0.6 * f.y) + 0.25 * f.y * wg_smooth(0.0, 60.0, f.x);
 }
 
+// (basin chop, `--no-basin-chop`: eo-render water.rs FEAT_BASIN) per cascade,
+// the shore's gain: `w_wave_ramp` for the swell and the long sea, while the
+// chop under 7 m (cascades 2 and 3) is the place's own wherever the shore is
+// not a beach, up to a wall (rising over its first 6 m): the chop a harbour
+// basin raises over its own water and a wall reflects (eo-water sea.rs
+// `shore_gains`, the physics' twin, with the reasoning and the source).
+fn w_cascade_ramp(f: vec2<f32>) -> vec4<f32> {
+    let r = w_wave_ramp(f);
+    let wall = max(r, (1.0 - f.y) * wg_smooth(0.0, 6.0, f.x));
+    return vec4<f32>(r, r, wall, wall);
+}
+
 // The camera and the mesh sample the same swell, breakers and swash.
 fn w_displacement(base: vec2<f32>, spacing: f32, f: vec2<f32>) -> vec3<f32> {
     var disp = vec3<f32>(0.0);
-    if (wu.flags.w > 0.5) {
+    if (wu.flags.w > 0.5 && wv_feat(2048u)) {
+        // (basin chop) each cascade's own ramp: the short chop runs up to a wall
+        let ramp = w_cascade_ramp(f);
+        if (ramp.z > 0.0) {
+            let w = wg_band(spacing) * wg_cascade_amp(base.x) * ramp;
+            for (var c = 0u; c < 4u; c = c + 1u) {
+                if (w[c] > 0.0) {
+                    disp = disp + textureSampleLevel(w_disp, w_repeat, w_casc_uv(base, c), c, 0.0).xyz * w[c];
+                }
+            }
+        }
+    } else if (wu.flags.w > 0.5) {
         // ocean-open-sea.js: full spectrum offshore, ramped from zero at the
         // hand-off (50 m) to full at 220 m; at a beach a quarter of it comes ashore.
         // the beach share fades out toward the waterline, where the swash level takes over.

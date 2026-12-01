@@ -146,6 +146,46 @@ pub fn shore_gain(s: Shore) -> f64 {
     smooth(50.0, 220.0, s.signed_m) * (1.0 - 0.6 * s.beach) + 0.25 * s.beach * smooth(0.0, 60.0, s.signed_m)
 }
 
+/// (basin chop, `--no-basin-chop`) The first cascade whose waves run up to a
+/// wall: cascades 2 and 3, the chop under 7 m (`waves::CUT_M`).
+pub const BASIN_CASCADE: usize = 2;
+/// (basin chop) The band at a wall (m of the shore field's distance) over which
+/// that chop rises from none to the place's: only so the drawn mesh's choppy
+/// horizontal shift (about the chop's amplitude, a decimetre) keeps off the wall
+/// line, under the shore field's few-metre texels. INFERRED.
+pub const BASIN_WALL_M: f64 = 6.0;
+/// The switch that keeps every cascade on `shore_gain` (eo-app accepts it, this crate
+/// and eo-render's water pass, `FEAT_BASIN`, read it).
+pub const BASIN_CHOP_SWITCH: &str = "--no-basin-chop";
+
+/// Is the basin chop on for this process (its command line, read once)?
+pub fn basin_chop() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::args().any(|a| a == BASIN_CHOP_SWITCH))
+}
+
+/// Per cascade, how much of the sea's waves the shore lets reach a point
+/// (water.wgsl `w_cascade_ramp`). Without the basin chop every cascade's is
+/// [`shore_gain`]. With it the short chop (from [`BASIN_CASCADE`]) is the
+/// place's own wherever the shore is not a beach, up to [`BASIN_WALL_M`] of a
+/// wall: `shore_gain`'s 50 m to 220 m ramp is the open sea's hand-off to the
+/// shore (ocean-open-sea.js, where its beaches take the waves over), while the
+/// chop a harbour basin or a sheltered reach carries is raised by the wind over
+/// its own water (the exposure field's fetch and wind give each place's,
+/// `Places::amp`), and a vertical wall reflects such waves rather than
+/// absorbing them (U.S. Army Corps of Engineers, Shore Protection Manual, 1984,
+/// vol. 1, ch. 2, sec. VI "Wave reflection": a smooth impermeable vertical wall
+/// reflects nearly all of the incident wave). At a beach the waves break; the
+/// beach keeps `shore_gain`.
+pub fn shore_gains(s: Shore, basin: bool) -> [f64; crate::waves::CASCADES] {
+    let r = shore_gain(s);
+    if !basin {
+        return [r; crate::waves::CASCADES];
+    }
+    let wall = r.max((1.0 - s.beach) * smooth(0.0, BASIN_WALL_M, s.signed_m));
+    std::array::from_fn(|c| if c >= BASIN_CASCADE { wall } else { r })
+}
+
 /// Each place's amplitude of each cascade, as the drawn sea sets it
 /// (water.wgsl `w_expo_set`, water_common.wgsl `wg_cascade_amp`): where the
 /// exposure field is installed and on (`exposure`, `--no-water-exposure`)
@@ -161,6 +201,8 @@ pub struct Places {
     expo_amp: [[[f64; CASCADES]; waves::EXPO_FETCH_NODES.len()]; waves::EXPO_WIND_NODES.len()],
     exposure: Option<&'static crate::exposure::Exposure>,
     bathymetry: Option<&'static crate::extra::ExtraField>,
+    /// (basin chop) the short chop runs up to the walls ([`shore_gains`]).
+    basin: bool,
 }
 
 impl Places {
@@ -169,12 +211,24 @@ impl Places {
     pub fn drawn(plan: &Plan) -> Self {
         let exposure = crate::exposure::installed().filter(|_| crate::switches::is_on(crate::switches::EXPOSURE));
         let bathymetry = crate::extra::installed().filter(|f| crate::switches::is_on(crate::switches::BATHYMETRY) && f.width > 0 && f.height > 0 && f.texels.len() == f.width * f.height);
-        Self::with(plan, exposure, bathymetry)
+        Self::with(plan, exposure, bathymetry).basin(basin_chop())
     }
 
     /// The plan's places over the given fields (None: as without them).
     pub fn with(plan: &Plan, exposure: Option<&'static crate::exposure::Exposure>, bathymetry: Option<&'static crate::extra::ExtraField>) -> Self {
-        Self { amp_bay: plan.amp_bay, amp_pac: plan.amp_pac, expo_amp: plan.expo_amp, exposure, bathymetry }
+        Self { amp_bay: plan.amp_bay, amp_pac: plan.amp_pac, expo_amp: plan.expo_amp, exposure, bathymetry, basin: false }
+    }
+
+    /// These places with the basin chop on or off (`with` leaves it off, `drawn` as the
+    /// command line says).
+    pub fn basin(mut self, on: bool) -> Self {
+        self.basin = on;
+        self
+    }
+
+    /// Per cascade, the shore's gain at a point ([`shore_gains`] with these places' basin chop).
+    pub fn shore_gains(&self, s: Shore) -> [f64; CASCADES] {
+        shore_gains(s, self.basin)
     }
 
     /// Per cascade, the drawn sea's amplitude at a point (before the shore's gain).
@@ -446,14 +500,14 @@ impl SeaGrid {
     }
 
     /// Per hull cascade, the share of the field the drawn sea carries at a point:
-    /// the place's amplitude times the shore's gain (none at all where the shore holds the waves back).
+    /// the place's amplitude times the shore's gain (none at all where the shore holds every cascade back).
     pub fn weights(&self, x: f64, z: f64, shore: Shore) -> [f64; HULL_CASCADES] {
-        let gain = shore_gain(shore);
-        if gain <= 0.0 {
+        let gain = self.places.shore_gains(shore);
+        if gain[..HULL_CASCADES].iter().all(|&g| g <= 0.0) {
             return [0.0; HULL_CASCADES];
         }
         let amp = self.places.amp(x, z);
-        std::array::from_fn(|c| amp[c] * gain)
+        std::array::from_fn(|c| amp[c] * gain[c])
     }
 
     /// The field at a point with the given per-cascade weights ([`weights`](Self::weights)).

@@ -89,12 +89,61 @@ fn the_grid_is_the_drawn_sum() {
 #[test]
 fn no_wave_no_motion() {
     let plan = Plan::new(&waves::sea_state(16.0, [0.0, 0.0], 0.0));
-    let g = SeaField::new(&plan).grid(50.0);
-    // within 50 m of the shore (off a beach) the drawn sea has no waves: nothing moves.
+    let sp = waves::build(&plan, &waves::gaussians());
+    // without the basin chop (`--no-basin-chop`): within 50 m of the shore the drawn sea has no waves
+    let g = SeaField::from_spectrum(&plan, &sp, sea::Places::with(&plan, None, None).basin(false)).grid(50.0);
     for d in [-5.0, 0.0, 20.0, 49.0] {
         assert_eq!(g.sample(-2000.0, -4200.0, Shore { signed_m: d, beach: 0.0 }), sea::Sample::default(), "{d} m off the shore");
     }
     assert!(g.sample(-2000.0, -4200.0, OPEN).height.abs() > 0.0);
+    // with it: none on the land or at the wall's line; off a beach as without it
+    let b = SeaField::from_spectrum(&plan, &sp, sea::Places::with(&plan, None, None).basin(true)).grid(50.0);
+    for d in [-5.0, 0.0] {
+        assert_eq!(b.sample(-2000.0, -4200.0, Shore { signed_m: d, beach: 0.0 }), sea::Sample::default(), "{d} m off a wall");
+    }
+    for d in [0.0, 20.0, 49.0, 120.0] {
+        let beach = Shore { signed_m: d, beach: 1.0 };
+        assert_eq!(b.sample(-2000.0, -4200.0, beach), g.sample(-2000.0, -4200.0, beach), "{d} m off a beach");
+    }
+}
+
+#[test]
+fn the_short_chop_runs_up_to_a_wall() {
+    // With the basin chop, off a wall (not a beach) the drawn sea carries the place's chop under
+    // 7 m (cascades 2 and 3) and none of the longer sea inside the open sea's 50 m hand-off.
+    let plan = Plan::new(&waves::sea_state(16.0, [0.0, 0.0], 0.0));
+    let sp = waves::build(&plan, &waves::gaussians());
+    let basin = SeaField::from_spectrum(&plan, &sp, sea::Places::with(&plan, None, None).basin(true)).grid(50.0);
+    let mut chop = plan.clone();
+    for c in 0..sea::BASIN_CASCADE {
+        chop.amp_bay[c] = 0.0;
+        chop.amp_pac[c] = 0.0;
+    }
+    let only = SeaField::from_spectrum(&chop, &sp, sea::Places::with(&chop, None, None)).grid(50.0);
+    let (mut h2, mut n) = (0.0, 0.0);
+    for k in 0..40 {
+        let (x, z) = (-2000.0 + k as f64 * 7.3, -4200.0 + (k % 9) as f64 * 3.1);
+        for d in [sea::BASIN_WALL_M, 20.0, 49.0] {
+            let got = basin.sample_field_point(x, z, Shore { signed_m: d, beach: 0.0 });
+            assert_eq!(got, only.sample_field_point(x, z, OPEN), "{d} m off a wall");
+            h2 += got.height * got.height;
+            n += 1.0;
+        }
+        // half way up the wall's band: half of it
+        let half = basin.sample_field_point(x, z, Shore { signed_m: sea::BASIN_WALL_M / 2.0, beach: 0.0 }).height;
+        assert!((half - 0.5 * only.sample_field_point(x, z, OPEN).height).abs() < 1e-12);
+        // past 220 m every cascade, as before
+        assert_eq!(basin.sample_field_point(x, z, OPEN), SeaField::from_spectrum(&plan, &sp, sea::Places::with(&plan, None, None)).grid(50.0).sample_field_point(x, z, OPEN));
+    }
+    println!("off a wall, the basin's chop: {:.3} m rms (Hs {:.3} m)", (h2 / n).sqrt(), 4.0 * (h2 / n).sqrt());
+    assert!(h2 > 0.0);
+    // the switch's name and the gains: every cascade on the ramp without it
+    let s = Shore { signed_m: 30.0, beach: 0.25 };
+    assert_eq!(sea::shore_gains(s, false), [sea::shore_gain(s); waves::CASCADES]);
+    let on = sea::shore_gains(s, true);
+    assert_eq!(&on[..sea::BASIN_CASCADE], &[sea::shore_gain(s); sea::BASIN_CASCADE][..]);
+    assert!(on[sea::BASIN_CASCADE..].iter().all(|&g| (g - 0.75).abs() < 1e-12), "{on:?}");
+    assert_eq!(sea::BASIN_CHOP_SWITCH, "--no-basin-chop");
 }
 
 #[test]
