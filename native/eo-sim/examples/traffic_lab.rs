@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 #[path = "traffic_lab/audit.rs"]
 mod audit;
+#[path = "traffic_lab/network_audit.rs"]
+mod network_audit;
 #[path = "traffic_lab/vehicle_scale.rs"]
 mod vehicle_scale;
 
@@ -911,7 +913,7 @@ fn replay(traces: &[Value], path: &std::path::Path) -> Result<String> {
 }
 
 fn main() -> Result<()> {
-    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx] [--no-traffic-recycle-spread]";
+    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city or --audit-network] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx] [--no-traffic-recycle-spread]";
     let mut args = std::env::args().skip(1);
     let path = std::path::PathBuf::from(args.next().context(usage)?);
     let paths = eo_data::DataPaths::discover()?;
@@ -924,7 +926,7 @@ fn main() -> Result<()> {
             let traces = scenarios().into_iter().map(|s| record(s, &dims, &timing)).collect::<Result<Vec<_>>>()?;
             replay(&traces, &path)?
         }
-        Some("--map" | "--audit-city") => {
+        Some("--map" | "--audit-city" | "--audit-network") => {
             let name = if mode.as_deref() == Some("--map") { Some(args.next().context(usage)?) } else { None };
             let mut street_plan = None;
             let mut structure_levels = None;
@@ -970,6 +972,9 @@ fn main() -> Result<()> {
             let models = ModelOptions { report: scale_report.as_ref(), drive: drive_models, great_highway_pair: false, incidents, no_recycle_spread };
             if let Some(name) = name {
                 replay(&[city_replay(&paths, &name, &options, models)?], &path)?
+            } else if mode.as_deref() == Some("--audit-network") {
+                let (source, _) = city_source(&paths, &options, None)?;
+                network_audit::audit(&source, &SimSource::load(&paths)?.roads)?
             } else {
                 audit_city(&paths, &options, models)?
             }
