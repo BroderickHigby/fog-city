@@ -1691,9 +1691,13 @@ impl Renderer {
             let mut total_ovf: u64 = 0;
             let mut parts = Vec::with_capacity(stats.len());
             for s in &stats {
+                total_ovf += s.overflows;
+                if !s.active {
+                    parts.push(format!("{}=idle", s.label));
+                    continue;
+                }
                 let sum: u64 = s.bounds.iter().map(|&b| b as u64).sum();
                 total_bounds += sum;
-                total_ovf += s.overflows;
                 parts.push(format!("{}={sum}({:?})", s.label, s.bounds));
             }
             format!(

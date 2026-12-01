@@ -241,6 +241,8 @@ pub struct Stats {
     /// bound.
     pub steady_frames: u64,
     pub chained_frames: u64,
+    /// Whether this entry was active on the most recent frame.
+    pub active: bool,
 }
 
 // Read-back stages (as the water's read-back): free, copied in an encoder,
@@ -308,6 +310,10 @@ struct Entry {
     stale: bool,
     /// An overflow not yet taken by the owner (`take_overflow`).
     overflow_pending: bool,
+    /// Whether this entry encodes draws on the current frame (`CountedLists::set_active`).
+    /// Inactive entries (e.g. idle far-shadow rings) skip `encode_zero`, `encode_copies`,
+    /// and `prepare_recovery` so they neither clear buffers nor pollute readback history.
+    active: bool,
     stats: Stats,
 }
 
@@ -495,7 +501,8 @@ impl Counts {
             view_from: 0,
             stale: false,
             overflow_pending: false,
-            stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], ..Default::default() },
+            active: true,
+            stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], active: true, ..Default::default() },
         });
         CountedLists { counts: self.clone(), id: st.entries.len() - 1 }
     }
@@ -626,10 +633,10 @@ impl Counts {
         // unlocked throughout the submission, mapping and wait.
         let sources: Vec<_> = {
             let state = self.state.lock().unwrap();
-            if !state.entries.iter().any(|e| e.recover_sync && (e.history.is_empty() || e.full_left != 0)) {
+            if !state.entries.iter().any(|e| e.active && e.recover_sync && (e.history.is_empty() || e.full_left != 0)) {
                 return;
             }
-            state.entries.iter().enumerate().filter(|(_, e)| e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
+            state.entries.iter().enumerate().filter(|(_, e)| e.active && e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
         };
         let size: u64 = sources.iter().map(|(_, _, bytes)| bytes).sum();
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -695,7 +702,7 @@ impl Counts {
             }
         }
         for e in &st.entries {
-            if !e.zero_cmds {
+            if !e.zero_cmds || !e.active {
                 continue;
             }
             for (l, &b) in e.lists.iter().zip(&e.stats.bounds) {
@@ -714,6 +721,9 @@ impl Counts {
         let (seq, step) = (st.seq, st.step);
         st.seq += 1;
         for e in st.entries.iter_mut() {
+            if !e.active {
+                continue;
+            }
             // Record what was actually encoded, after any recovery cull.
             if e.lists.iter().zip(&e.stats.bounds).all(|(l, b)| l.max == *b) {
                 e.stats.full_frames += 1;
@@ -768,6 +778,16 @@ impl Counts {
 }
 
 impl CountedLists {
+    /// Mark whether this entry is active on the coming frame. Inactive entries
+    /// skip `encode_zero`, `encode_copies`, and `prepare_recovery` so idle passes
+    /// (such as un-redrawn far-shadow rings) do zero work and preserve history.
+    pub fn set_active(&self, active: bool) {
+        let mut st = self.counts.state.lock().unwrap();
+        let e = &mut st.entries[self.id];
+        e.active = active;
+        e.stats.active = active;
+    }
+
     /// This frame's bound of list `list` (in registration order).
     pub fn bound(&self, list: usize) -> u32 {
         self.counts.state.lock().unwrap().entries[self.id].stats.bounds[list]
