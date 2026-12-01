@@ -536,9 +536,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_manifest_lists_seven_rocks_and_five_plants() {
+    fn the_manifest_lists_eleven_rocks_and_five_plants() {
         let l = list();
-        assert_eq!(l.iter().filter(|s| s.0 == "S1").count(), 7);
+        // the seven rocks drawn by default, and the four CC0 set A scans `--rock-variety` adds
+        // (eo-landmarks `rocks::scan::KINDS`, `EXTRA_KINDS`)
+        assert_eq!(l.iter().filter(|s| s.0 == "S1").count(), 11);
+        for name in ["coast_rocks_03", "coast_land_rocks_04", "mountainside", "coastal_cliff_04"] {
+            assert!(l.contains(&("S1", name)), "{name}");
+        }
         assert_eq!(l.iter().filter(|s| s.0 == "S2").count(), 5);
         let rot = mul(&IDENTITY, &[[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [2.0, 0.0, 0.0, 1.0]]);
         assert_eq!(apply(&rot, [1.0, 0.0, 0.0]), [2.0, 1.0, 0.0]);

@@ -1034,10 +1034,12 @@ pub fn slopes(lib: &Library, w: &World, sv: &Survey, geology: bool, cliff_dressi
                                         if cliff && drawn < FACE_DRAWN_SLOPE {
                                             continue;
                                         }
+                                        // (`--rock-variety`) a share of the cliffs, faces and patches as the other scans
+                                        let (kind, s0) = scan::vary(lib, kind, s0, u(13));
                                         let s = [s0 * w.plan; 3];
                                         let k = &lib.kinds[kind as usize];
                                         let face_dir = if scan::role(kind) == Role::Face { dir } else { None };
-                                        let sink = if kind == FACE_1 || kind == FACE_2 { 0.03 * s[1] } else { 0.0 };
+                                        let sink = if scan::is_face_scan(kind) { 0.03 * s[1] } else { 0.0 };
                                         let twist = if face_dir.is_some() { [(2.0 * u(11) - 1.0) * FACE_YAW_JITTER_DEG.to_radians(), (2.0 * u(12) - 1.0) * FACE_ROLL_JITTER_DEG.to_radians()] } else { [0.0, 0.0] };
                                         if let Some((pos, rot, g)) = seat_twisted(lib, kind, w, x, z, s, face_dir, u(8) * std::f64::consts::TAU, lean, sink, twist) {
                                             v.push(Piece { kind, pos, rot, scale: s, tint: tint_to(k, tone, 0.85 + 0.3 * u(9)), wet: wetness(w, g), source });
@@ -1053,8 +1055,8 @@ pub fn slopes(lib: &Library, w: &World, sv: &Survey, geology: bool, cliff_dressi
             };
             for v in cells {
                 for p in v {
-                    if p.kind == CLIFF {
-                        let k = &lib.kinds[CLIFF as usize];
+                    if p.kind == CLIFF || p.kind == scan::CLIFF_B {
+                        let k = &lib.kinds[p.kind as usize];
                         let half = 0.4 * (k.max[0] - k.min[0]) as f64 * p.scale[0];
                         placed_cliffs.push((p.pos[0], p.pos[2], half));
                     }

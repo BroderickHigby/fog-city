@@ -4,7 +4,7 @@
  "licence": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
  "rootEnv": "EO_CC0_ROOT",
  "note": "Downloads stay outside the repository; paths are relative to the root. The renderer verifies every file it reads against sha256 here.",
- "downloadedBytes": 550280205,
+ "downloadedBytes": 624731342,
  "assets": [
   {
    "source": "polyhaven",
@@ -1705,6 +1705,431 @@
      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/seaside_rock/seaside_rock_disp_2k.jpg",
      "resolution": "2k",
      "md5": "fa1a33f9adda55d3cb96754c5ae5bf1d"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "asphalt_04",
+   "page": "https://polyhaven.com/a/asphalt_04",
+   "name": "Asphalt 04",
+   "authors": [
+    "Jenelle van Heerden",
+    "Sergej Majboroda"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    4.04,
+    4.04
+   ],
+   "use": "cracked carriageway patches, weathered (--asphalt-cracks)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/asphalt_04/asphalt_04_diff_2k.jpg",
+     "bytes": 3999385,
+     "sha256": "e02ac16d23ea97008c2507cf58bfad7c18a3b5933b5bdea14f7f90f33a784976",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "a9c6f84cfd568368607898351fce9b51"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/asphalt_04/asphalt_04_nor_gl_2k.jpg",
+     "bytes": 4581129,
+     "sha256": "16ab393a8e9135ff1f30545bc0bc46b7b7f79da8db881bcb0da22cd12d528257",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "7c908104ea09ed7749d287a85bdae485"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/asphalt_04/asphalt_04_arm_2k.jpg",
+     "bytes": 2548131,
+     "sha256": "c302965bb3c3efc151215a797b9996e941d68f1f167c514f15fb008bdcac2479",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "86aa0c868aa1a4c3a0bc0e96732b506a"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/asphalt_04/asphalt_04_disp_2k.jpg",
+     "bytes": 1812846,
+     "sha256": "8cd3db77f2d618cb0c6ed46f043355541cc9e2b725fa335d10e0d2b0511f0aea",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "b5eec308b9a246373c254037dc9f4ed5"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "aerial_asphalt_01",
+   "page": "https://polyhaven.com/a/aerial_asphalt_01",
+   "name": "Aerial Asphalt 01",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    30,
+    30
+   ],
+   "use": "carriageway seen from the air (fetched; not drawn: its tone varies 4-6 % at the 0.5-2 m a texel far streets read it, under what a frame shows)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/aerial_asphalt_01/aerial_asphalt_01_diff_2k.jpg",
+     "bytes": 2802005,
+     "sha256": "a85ce28b8e6ed90acb0234832969b27f5b73fe055a0d5b94f34fc2943d319fb5",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "4cb311fc7638c0b1d5e9641ca9c6ea78"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/aerial_asphalt_01/aerial_asphalt_01_nor_gl_2k.jpg",
+     "bytes": 2751902,
+     "sha256": "cb7e5b75ff47ad672ab820f71b77566419b612e52e7791c5ed90a7fa27b71807",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "2b2d543f7c6567030f11a6070f586e05"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/aerial_asphalt_01/aerial_asphalt_01_arm_2k.jpg",
+     "bytes": 806322,
+     "sha256": "ce664ad5621446bee3f02dadf4efdf016d0eecf67c45ab93a4fd54f35fd89283",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "2b02e8a625b029d537b7a0d319655272"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/aerial_asphalt_01/aerial_asphalt_01_disp_2k.jpg",
+     "bytes": 542594,
+     "sha256": "33b633f9325fd444f00caeaa8755873f7d0e1013f04b719e8b25f32c36749ea6",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "ca71ac35fa7452bce25041a7f9c18d63"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "bitumen",
+   "page": "https://polyhaven.com/a/bitumen",
+   "name": "Bitumen",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    20,
+    20
+   ],
+   "use": "flat bitumen roofs where the paint is fresh (--roof-bitumen)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/bitumen/bitumen_diff_2k.jpg",
+     "bytes": 2015524,
+     "sha256": "709bf2bd8753197f90c0ea1fc3a735c1e06ffd7cb4aabdb9bd9401f9df607e31",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "87c671fec1279f436ca9c1c40a157e1d"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/bitumen/bitumen_nor_gl_2k.jpg",
+     "bytes": 3380372,
+     "sha256": "9b7c1c1f5d1b99eadc652b4b1553305cff3285f4621aab23de3dff7357b7ecb6",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "c253c1a0580600fcba204eb3f85b6aaf"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/bitumen/bitumen_arm_2k.jpg",
+     "bytes": 1279604,
+     "sha256": "e231ad709b90ff3df25ab46ec4c6d1e6ddfcccaf62f2d6c19d868ba6755f5390",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "a90eda90b2697f854074fac8fda915e9"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/bitumen/bitumen_disp_2k.jpg",
+     "bytes": 174002,
+     "sha256": "cc998360206cd5c460fb14c77b91aad0b35975f5ecefd630c327e9fd02a8594f",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "c838f1da90584713bda425f1eab529c8"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "plastered_wall_02",
+   "page": "https://polyhaven.com/a/plastered_wall_02",
+   "name": "Plastered Wall 02",
+   "authors": [
+    "Charlotte Baglioni"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    2.23,
+    2.23
+   ],
+   "use": "stucco on worn buildings (--stucco-wear)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/plastered_wall_02/plastered_wall_02_diff_2k.jpg",
+     "bytes": 1713014,
+     "sha256": "caa72056d9157f08912a4c86c844296f93f323f8b30f418895625b052c837d0c",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plastered_wall_02/plastered_wall_02_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "927533b695ab50bbbdfeaf6f0519fa3f"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/plastered_wall_02/plastered_wall_02_nor_gl_2k.jpg",
+     "bytes": 3842550,
+     "sha256": "7667573e538a6116892a3139fbecf5acb85728bf10e715111b87080af756cd78",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plastered_wall_02/plastered_wall_02_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "86090c056cc823f6e0125be0e05add82"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/plastered_wall_02/plastered_wall_02_arm_2k.jpg",
+     "bytes": 2258378,
+     "sha256": "a110e1743704f636d3d4f80986c726310b304224d11429aa088e9c55f9c7e3ff",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plastered_wall_02/plastered_wall_02_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "53e0b772755cdcb493be7d302e1d435e"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/plastered_wall_02/plastered_wall_02_disp_2k.jpg",
+     "bytes": 1448092,
+     "sha256": "a91d5ff1d6c61f09c3e0ebd90e1477471fe23c54756e2f0957f0d963676d7037",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plastered_wall_02/plastered_wall_02_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "e6d9f4d2031d6a46d5916a24e6f38b89"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "black_painted_planks",
+   "page": "https://polyhaven.com/a/black_painted_planks",
+   "name": "Black Painted Planks",
+   "authors": [
+    "Dimitrios Savva"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    1.6,
+    1.6
+   ],
+   "use": "worn paint on wood siding (fetched; not drawn: its boards run vertically, the kit clapboard horizontally)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/black_painted_planks/black_painted_planks_diff_2k.jpg",
+     "bytes": 2463246,
+     "sha256": "36d7fa384d81d52da800d6dec9a0d992fe8444fee05a1e5cc692cf2b07947e83",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_painted_planks/black_painted_planks_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "7c671ba220ca4eb582c5f10811c7fac5"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/black_painted_planks/black_painted_planks_nor_gl_2k.jpg",
+     "bytes": 3130670,
+     "sha256": "b02246c35bb5ac4020afb57479469b8019dbf8c0419a8312c2df2c83438cb724",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_painted_planks/black_painted_planks_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "9cf8b6d388db8d92ab65b05280d7f422"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/black_painted_planks/black_painted_planks_arm_2k.jpg",
+     "bytes": 2134641,
+     "sha256": "b0e017f696235195b182f6a60c42e7d50c98ae98d053dae6c14418dfe2c7979d",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_painted_planks/black_painted_planks_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "36d6c4b3b7c53dbea6cfe891335438bf"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/black_painted_planks/black_painted_planks_disp_2k.jpg",
+     "bytes": 263279,
+     "sha256": "c806ad5ffdf770b50e9dfe31b5dae78eaf166c9080e91e5aef3f0b5fb581bfa8",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/black_painted_planks/black_painted_planks_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "6ed29a6a5b4894e072d2f4e74f9fd964"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "forest_leaves_04",
+   "page": "https://polyhaven.com/a/forest_leaves_04",
+   "name": "Forest Leaves 04",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    1.5,
+    1.5
+   ],
+   "use": "leaf litter under trees and scrub (--leaf-litter)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/forest_leaves_04/forest_leaves_04_diff_2k.jpg",
+     "bytes": 1539210,
+     "sha256": "a4f964eb32909ef9b41dbf4000bde142995711b7b755850f6523eb4d99c4a5d4",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_04/forest_leaves_04_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "a6cfde9e6846f5aa27bcbe0a58fe9907"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/forest_leaves_04/forest_leaves_04_nor_gl_2k.jpg",
+     "bytes": 2187173,
+     "sha256": "4870de640c043377b2f992337477cab9ff26f915b6cd5302cf2cb41d94b0c339",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_04/forest_leaves_04_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "556be132fa21f23036afc33cd12cd4d8"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/forest_leaves_04/forest_leaves_04_arm_2k.jpg",
+     "bytes": 1292204,
+     "sha256": "f8880113d1d3ae2dbb984813bb0559bf8aba0490e68d6bcb85e412965ef056b9",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_04/forest_leaves_04_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "5557c84b6b0ed29b934ddaf154bc8438"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/forest_leaves_04/forest_leaves_04_disp_2k.jpg",
+     "bytes": 416672,
+     "sha256": "cfca13ba1645f66ef675592bfad553330845d96d0ebbf634b689459f111b8216",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_04/forest_leaves_04_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "1777c60f9d0aa03c92929280b1bbee17"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "rocky_trail",
+   "page": "https://polyhaven.com/a/rocky_trail",
+   "name": "Rocky Trail",
+   "authors": [
+    "Amal Kumar"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    2,
+    2
+   ],
+   "use": "bare earth, stony trails (--trail-ground)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/rocky_trail/rocky_trail_diff_2k.jpg",
+     "bytes": 4208713,
+     "sha256": "5434c6377a0b74be356c6f1f0a13842a38111a3dcec9934bf74f7c6f6396c54b",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_trail/rocky_trail_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "7327bf7d48d33688fb12465222ee3f22"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/rocky_trail/rocky_trail_nor_gl_2k.jpg",
+     "bytes": 5525906,
+     "sha256": "c8783873d83d7a14cb339332ddf59ee7ee31c68c4cd72770e2f673402755c93c",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_trail/rocky_trail_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "4642b3c833d526b23c96baa84f5bf429"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/rocky_trail/rocky_trail_arm_2k.jpg",
+     "bytes": 3986946,
+     "sha256": "cb3ec682ee4fc1d95b6d0a05dadcb03a0438f73ed0d7bb55b205c2c84d29dbef",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_trail/rocky_trail_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "97daa9ca7cc355d7fe3389a1b555a407"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/rocky_trail/rocky_trail_disp_2k.jpg",
+     "bytes": 1244065,
+     "sha256": "965df3124aa534c25ea13d3e652e64c25897d13361e91914bddd845b0a768bcb",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_trail/rocky_trail_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "a284765925e99896b088b791e4b1b0ad"
+    }
+   ]
+  },
+  {
+   "source": "polyhaven",
+   "id": "rocky_terrain_02",
+   "page": "https://polyhaven.com/a/rocky_terrain_02",
+   "name": "Rocky Terrain 02",
+   "authors": [
+    "Amal Kumar"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [
+    90,
+    90
+   ],
+   "use": "far hillsides, 90 m macro tone (fetched; not drawn: its tone varies 4-6 % at the 1.4-5.6 m a texel far hills read it, under what a frame shows)",
+   "files": [
+    {
+     "role": "albedo",
+     "path": "polyhaven/rocky_terrain_02/rocky_terrain_02_diff_2k.jpg",
+     "bytes": 3232826,
+     "sha256": "9b042fe0618ffbc3650592456d7d8d265ba9a1cb5ce802f5f1d86b7ee79508a1",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain_02/rocky_terrain_02_diff_2k.jpg",
+     "resolution": "2k",
+     "md5": "68f9c94575ff3c3512be9b010eb03f0e"
+    },
+    {
+     "role": "normal",
+     "path": "polyhaven/rocky_terrain_02/rocky_terrain_02_nor_gl_2k.jpg",
+     "bytes": 4149208,
+     "sha256": "556ed903180a9431b253fc1c334c769dc4615c5c0f4ef1cedf20533ae8409ce8",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain_02/rocky_terrain_02_nor_gl_2k.jpg",
+     "resolution": "2k",
+     "md5": "672bfdf5e7835fa369da6a5d1209026a"
+    },
+    {
+     "role": "arm",
+     "path": "polyhaven/rocky_terrain_02/rocky_terrain_02_arm_2k.jpg",
+     "bytes": 1960945,
+     "sha256": "8d658c2836ca4b8e436b29cc4b909ac273289f689cd064c459d7e9ae0d554789",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain_02/rocky_terrain_02_arm_2k.jpg",
+     "resolution": "2k",
+     "md5": "d86dcfb1f4dcd8bc2c49f5cf28dd6cce"
+    },
+    {
+     "role": "height",
+     "path": "polyhaven/rocky_terrain_02/rocky_terrain_02_disp_2k.jpg",
+     "bytes": 759583,
+     "sha256": "84a544dad4d12da56962297dbc7c64813c918ca4942cc8b71b5a18799e454c24",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain_02/rocky_terrain_02_disp_2k.jpg",
+     "resolution": "2k",
+     "md5": "1965b895b166c1aa2c0a2628b8111ba8"
     }
    ]
   },

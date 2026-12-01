@@ -75,6 +75,15 @@ const POLYHAVEN = [
   ['coast_sand_04', 'dry beach sand'],
   ['damp_beach_sand', 'wet beach sand'],
   ['seaside_rock', 'shore rock; a reduced scan ships with the Black Point intertidal habitat'],
+  // cc0 set A (owner-approved 2026-11-30): loaded and drawn only with their switches (eo-render cc0.rs `SET_A_*`).
+  ['asphalt_04', 'cracked carriageway patches, weathered (--asphalt-cracks)'],
+  ['aerial_asphalt_01', 'carriageway seen from the air (fetched; not drawn: its tone varies 4-6 % at the 0.5-2 m a texel far streets read it, under what a frame shows)'],
+  ['bitumen', 'flat bitumen roofs where the paint is fresh (--roof-bitumen)'],
+  ['plastered_wall_02', 'stucco on worn buildings (--stucco-wear)'],
+  ['black_painted_planks', 'worn paint on wood siding (fetched; not drawn: its boards run vertically, the kit clapboard horizontally)'],
+  ['forest_leaves_04', 'leaf litter under trees and scrub (--leaf-litter)'],
+  ['rocky_trail', 'bare earth, stony trails (--trail-ground)'],
+  ['rocky_terrain_02', 'far hillsides, 90 m macro tone (fetched; not drawn: its tone varies 4-6 % at the 1.4-5.6 m a texel far hills read it, under what a frame shows)'],
 ];
 // [id, resolution, use]
 const AMBIENTCG = [

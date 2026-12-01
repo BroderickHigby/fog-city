@@ -290,7 +290,8 @@ read from the folder `EO_SURVEY_ROOT` names.
   [native/assets/AUDIO-CREDITS.md](native/assets/AUDIO-CREDITS.md).
   Manifest: `native/assets/audio-manifest.json`.
 - **Poly Haven and ambientCG scanned surface sets**: CC0 1.0. Per-file
-  source, authors, URL and digest in `native/assets/cc0-manifest.json`.
+  source, authors, URL and digest in `native/assets/cc0-manifest.json`
+  (written by `native/tools/fetch-cc0.mjs`, or `fetch_cc0.py` without Node).
 - **FHWA Standard Highway Signs 2024** (MUTCD 11th Edition) vector layouts:
   public domain, a work of the U.S. Government (17 U.S.C. 105).
 - **Caltrans California sign specification sheets**: used under the
@@ -317,7 +318,7 @@ read from the folder `EO_SURVEY_ROOT` names.
 - **The Golden Gate survey set** (`EO_SURVEY_ROOT`; read by the
   `eo_farshore::survey` readers). Manifest, with path, bytes and SHA-256 per
   file and each group's attribution: `native/assets/survey-manifest.json`
-  (written by `native/tools/survey-manifest.mjs`).
+  (written by `native/tools/survey-manifest.mjs`, or `survey_manifest.py` without Node).
   - **U.S. Geological Survey, 3D Elevation Program**, 1 m DEM GeoTIFFs
     (projects CA_SanFrancisco_B23 and CA_NoCal_Wildfires_B5b_QL1_2018):
     public domain (U.S. Government work). Credit: U.S. Geological Survey,

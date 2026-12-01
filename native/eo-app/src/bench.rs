@@ -1989,6 +1989,13 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["quay_fill"] = serde_json::json!(crate::quay_fill()); // the promenade paved on to the street's walk (`--quay-fill`)
     out["car_detail"] = crate::quality::car_detail_json(args); // far bodies and nearer full-detail cars (`--car-detail`)
     out["fleet_v4"] = serde_json::json!(args.fleet_v4); // the fleet-v4 car bodies (`--fleet-v4`)
+    // the CC0 set A uses on (`--roof-bitumen`, ..., eo-render cc0.rs `SET_A_SWITCHES`; `--rock-variety`, eo-landmarks)
+    let set_a = eo_render::cc0::set_a_uses();
+    let mut cc0_set_a: Vec<&str> = eo_render::cc0::SET_A_SWITCHES.iter().filter(|(_, b)| set_a & b != 0).map(|(n, _)| *n).collect();
+    if eo_landmarks::rocks::scan::switches().variety {
+        cc0_set_a.push("rock-variety");
+    }
+    out["cc0_set_a"] = serde_json::json!(cc0_set_a);
     out["photo_finish"] = crate::quality::photo_finish_json(args); // the camera, the air, the lens (`--photo-finish`)
     out["facade_clutter"] = crate::quality::facade_clutter_json(args); // fire escapes, awnings, signs (`--facade-clutter`)
     out["shop_light"] = crate::quality::shop_light_json(args, eo_render::shop_lights::census().as_ref()); // lit shop windows (`--shop-light`)

@@ -854,6 +854,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
+            // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
+            // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
+            // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
+            s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
             s if a.props2.parse_flag(s) => {}

@@ -308,11 +308,13 @@ pub fn outcrops(lib: &Library, w: &World, dem: &Dem, bedrock: &eo_data::litholog
                             } else {
                                 continue;
                             };
+                            // (`--rock-variety`) a share of the faces and patches as the other scans
+                            let (kind, s0) = scan::vary(lib, kind, s0, u(13));
                             let lean = if kind == BOULDER { 0.5 } else { 0.0 };
                             let s = [s0 * w.plan; 3];
                             let k = &lib.kinds[kind as usize];
                             let face_dir = if scan::role(kind) == Role::Face { Some([down[0], -down[1]]) } else { None }; // north is -z
-                            let sink = if kind == FACE_1 || kind == FACE_2 { FACE_SINK * s[1] } else { 0.0 };
+                            let sink = if scan::is_face_scan(kind) { FACE_SINK * s[1] } else { 0.0 };
                             // (half the bluffs' jitter: a face turned off its slope shows its edge)
                             let twist = if face_dir.is_some() { [(2.0 * u(11) - 1.0) * 0.5 * place::FACE_YAW_JITTER_DEG.to_radians(), (2.0 * u(12) - 1.0) * 0.5 * place::FACE_ROLL_JITTER_DEG.to_radians()] } else { [0.0, 0.0] };
                             let tone = rock_srgb(class).map(|c| eo_data::roof_colours::srgb_to_linear(c as f32 / 255.0) as f64);
