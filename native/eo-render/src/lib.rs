@@ -2528,7 +2528,12 @@ impl Renderer {
             // the grid, the clock, the gate, the uniforms (the probe as the mirror's fallback).
             let probe = (frame.probe_info[3] > 0.5).then(|| glam::Vec3::new(frame.probe_info[0], frame.probe_info[1], frame.probe_info[2]));
             let wx = self.look.sky.weather(); // the sea state follows the hour and the weather
-            w.set_sea(Some(water::SeaInput::Weather { hour: self.look.time_of_day(), wind: wx.wind, severity: wx.severity }));
+            // (continuous weather) the sea's plan on the sustained wind: a wind sea's spectrum is
+            // set by the mean wind U10 (JONSWAP, Hasselmann et al. 1973, Dtsch. Hydrogr. Z. A8(12);
+            // the mean over 10 min, the gust a 3 s peak: WMO-No. 8, 2018, vol. I ch. 5), not by
+            // the schedule's 11 and 30 s gust, which re-planned the sea every few seconds
+            let (wind, _) = crate::sky::clock_wind(&self.look.sky.options(), &wx);
+            w.set_sea(Some(water::SeaInput::Weather { hour: self.look.time_of_day(), wind, severity: wx.severity }));
             let clock = if self.look.options.water_optics { self.look.sky.world_time() } else { 0.0 };
             w.set_south_reach(if cine_world { water::CINEMATIC_SOUTH_REACH_M } else { 0.0 }); // stage L5
             let fog_far = if cine_world { cine_fog_far } else { self.look.frame().aerial.far as f32 };

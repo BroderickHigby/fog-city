@@ -371,6 +371,17 @@ pub struct SkyOptions {
     /// (`--no-weather-fx` restores).
     pub weather_fx: bool,
     pub weather: WeatherMode,
+    /// (`--no-continuous-weather` to disable) the weather schedule continuous in
+    /// the world clock (eo-sky `weather::ContinuousSchedule`): its severity,
+    /// gust and lightning at the instant, the ground water between the whole
+    /// seconds; the low cloud deck where the integral of its drift puts it
+    /// (eo-sky `clouds::schedule_low_offset`); and the sustained wind (the gust's
+    /// mean) for what runs on the clock: the GPU's rain drift, crown sway,
+    /// puddle ripples and cloud decks, the props' sway rate and the sea's plan.
+    /// Off, the schedule's state at the whole second, held for that second (every
+    /// term stepping once a second), as before. A preset's weather is the same
+    /// either way.
+    pub continuous_weather: bool,
     pub seed: u32,
     /// The world clock at the first frame (seconds since the world's epoch).
     pub world_time_s: f64,
@@ -519,6 +530,7 @@ impl Default for SkyOptions {
             volumetric_clouds: true,
             weather_fx: true,
             weather: WeatherMode::Preset(eo_sky::Kind::Clear),
+            continuous_weather: true,
             seed: eo_sky::world_seed(),
             world_time_s: 0.0,
             quality: 1,
@@ -882,6 +894,10 @@ struct State {
     /// The depth texture usable by the passes after the city (single-sample, bindable).
     depth_ok: bool,
     weather_cache: Option<(f64, eo_sky::WeatherState)>,
+    /// (continuous weather) The schedule's walk and ground water for the world
+    /// clock, and its state at the last clock asked (several readers a frame).
+    continuous: Option<eo_sky::weather::ContinuousSchedule>,
+    weather_now: Option<(f64, eo_sky::WeatherState)>,
     /// The props slice's lamp lights and their count (bound with the lights), and the light bind group without agents.
     props: Option<(wgpu::Buffer, wgpu::Buffer)>,
     lights_bg0: Option<wgpu::BindGroup>,
@@ -922,6 +938,45 @@ struct State {
     /// (`--supermarket`) `shops` holds the market's practicals (a light open all day aimed
     /// down: shop_lights.rs `is_interior`), lit and gathered without `--shop-light`.
     has_interior_shops: bool,
+}
+
+impl State {
+    /// (continuous weather) The schedule's walk and ground water for the seed in force.
+    fn continuous_schedule(&mut self) -> &mut eo_sky::weather::ContinuousSchedule {
+        let seed = self.opts.seed;
+        if self.continuous.as_ref().is_none_or(|c| c.seed != seed) {
+            self.continuous = Some(eo_sky::weather::ContinuousSchedule::new(seed));
+        }
+        self.continuous.as_mut().unwrap()
+    }
+
+    /// (continuous weather) The schedule's weather at the world clock (once per
+    /// clock value: the look, the water, the props and the frame's uniforms read it).
+    fn continuous_weather(&mut self) -> eo_sky::WeatherState {
+        let t = self.world_s;
+        if let Some((at, w)) = self.weather_now {
+            if at == t {
+                return w;
+            }
+        }
+        let w = self.continuous_schedule().state(t);
+        self.weather_now = Some((t, w));
+        w
+    }
+}
+
+/// The wind for what runs on the clock (a phase or an offset that is the wind
+/// times the clock: the rain's drift, the crowns' sway, the puddles' ripples,
+/// the cloud decks, the sea's plan) and the gust it is drawn with. With the
+/// continuous weather the sustained wind (the weather's wind over its gust)
+/// and a gust of 1: the schedule's gust is an 11.3 and 29.7 s oscillation of
+/// +-35 % (eo-sky weather `GUST_*`), and a change of a rate that multiplies a
+/// clock of hundreds of seconds moves its phase by the clock times the change
+/// (a gust's 0.04 in a second at 900 s: 160 m of rain drift, 55 rad of a
+/// crown's sway); stepped once a second it jumped them, continuous it would
+/// race them. A preset's gust is 1, so a preset's wind is the same either way.
+pub fn clock_wind(o: &SkyOptions, w: &eo_sky::WeatherState) -> ([f64; 2], f64) {
+    if o.continuous_weather { ([w.wind[0] / w.gust, w.wind[1] / w.gust], 1.0) } else { (w.wind, w.gust) }
 }
 
 pub struct SkyGpu {
@@ -1661,6 +1716,8 @@ impl SkyGpu {
                 agents_bg: None,
                 depth_ok: false,
                 weather_cache: None,
+                continuous: None,
+                weather_now: None,
                 props: None,
                 lights_bg0: None,
                 tiles: vec![0; TILE_WORDS],
@@ -1779,9 +1836,10 @@ impl SkyGpu {
 
     pub(crate) fn set_options(&self, o: SkyOptions) {
         let mut s = self.state.lock().unwrap();
-        if s.opts.weather != o.weather || s.opts.seed != o.seed {
+        if s.opts.weather != o.weather || s.opts.seed != o.seed || s.opts.continuous_weather != o.continuous_weather {
             s.terms = None;
             s.weather_cache = None;
+            s.weather_now = None;
         }
         if s.opts.world_time_s != o.world_time_s {
             s.world_s = o.world_time_s;
@@ -1855,15 +1913,19 @@ impl SkyGpu {
         self.state.lock().unwrap().dt
     }
 
-    /// The weather in force (preset, or the schedule at the world clock,
-    /// re-derived once a world second: the ground water's integration is a
-    /// few thousand steps).
+    /// The weather in force (preset, or the schedule at the world clock: with
+    /// the continuous weather at the instant, the ground water between the
+    /// whole seconds; without it re-derived once a world second, the ground
+    /// water's integration being a few thousand steps, and held for that second).
     pub fn weather(&self) -> eo_sky::WeatherState {
         let mut s = self.state.lock().unwrap();
         // the live calendar's date follows the world clock this sky draws (eo-look
         // `sun::set_calendar_clock`; eo-sky's weather functions stay pure)
         eo_look::sun::set_calendar_clock(s.world_s);
         if let WeatherMode::Schedule = s.opts.weather {
+            if s.opts.continuous_weather {
+                return s.continuous_weather();
+            }
             let sec = s.world_s.floor();
             if let Some((t, w)) = s.weather_cache {
                 if t == sec {
@@ -1875,6 +1937,28 @@ impl SkyGpu {
             return w;
         }
         weather_of(&s.opts, s.world_s)
+    }
+
+    /// The weather at the world clock's whole second (`weather_of` at
+    /// `floor(world_s)` under the schedule, a preset as `weather`): what eo-net
+    /// and eo-server sample for the road and the player's physics, once a world
+    /// second, so local play steps the player as online play predicts it. Without
+    /// the continuous weather it is `weather`.
+    pub fn weather_tick(&self) -> eo_sky::WeatherState {
+        {
+            let mut s = self.state.lock().unwrap();
+            if let (WeatherMode::Schedule, true) = (s.opts.weather, s.opts.continuous_weather) {
+                eo_look::sun::set_calendar_clock(s.world_s);
+                let sec = s.world_s.floor();
+                if let Some((_, w)) = s.weather_cache.filter(|c| c.0 == sec) {
+                    return w;
+                }
+                let w = s.continuous_schedule().whole_second(sec);
+                s.weather_cache = Some((sec, w));
+                return w;
+            }
+        }
+        self.weather()
     }
 
     pub fn terms(&self) -> Option<eo_sky::SkyTerms> {
@@ -2255,6 +2339,8 @@ impl SkyGpu {
         }
         // The weather of this instant (the frame's terms carry the one it was built for).
         let w_now = match o.weather {
+            // (continuous weather) the schedule at this frame's clock
+            WeatherMode::Schedule if o.continuous_weather => s.continuous_weather(),
             WeatherMode::Schedule => s.weather_cache.map(|c| c.1).unwrap_or(terms.weather),
             WeatherMode::Preset(_) => terms.weather,
         };
@@ -2273,7 +2359,13 @@ impl SkyGpu {
         let drift_s = world_s + f.hour * 3600.0;
         let low_wrap = if o.volumetric_clouds { eo_sky::clouds::VOL_WRAP_TILE_M } else { eo_sky::clouds::LOW_TILE_M };
         let high_wrap = if o.volumetric_clouds { eo_sky::clouds::VOL_WRAP_TILE_M } else { eo_sky::clouds::HIGH_TILE_M };
-        let low = eo_sky::clouds::drift_offset(decks.drift_low, drift_s, low_wrap);
+        let low = if o.continuous_weather && o.weather == WeatherMode::Schedule {
+            // (continuous weather) where the integral of the schedule's drift puts the low deck
+            let integral = s.continuous_schedule().sustained_integral(world_s);
+            eo_sky::clouds::schedule_low_offset(integral, world_s, f.hour, low_wrap)
+        } else {
+            eo_sky::clouds::drift_offset(decks.drift_low, drift_s, low_wrap)
+        };
         let high = eo_sky::clouds::drift_offset(decks.drift_high, drift_s, high_wrap);
         let marine = eo_sky::clouds::drift_offset(decks.marine_drift, drift_s, eo_sky::clouds::MARINE_TILE_M);
         let v4 = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
@@ -2509,7 +2601,11 @@ impl SkyGpu {
             amb_base: v4(amb_base, o.cloud_steps() as f64),
             wet: [if o.wet { w.wetness as f32 } else { 0.0 }, w.puddle_fill as f32, if o.rain || o.wet { rate as f32 } else { 0.0 }, (world_s % 3600.0) as f32],
             rain: [live_near as f32, live_far as f32, fall as f32, 0.3], // streak strength 0.62 -> 0.3 (opaque white rods)
-            wind: [w.wind[0] as f32, w.wind[1] as f32, w.gust as f32, w.flash as f32],
+            wind: {
+                // what runs on the clock takes the sustained wind (`clock_wind`)
+                let (wind, gust) = clock_wind(&o, w);
+                [wind[0] as f32, wind[1] as f32, gust as f32, w.flash as f32]
+            },
             lights: [if o.lights { FRAME_LIGHT_CAP } else { 0 }, CLUSTERS[0], CLUSTERS[1], CLUSTERS[2]],
             cluster: [CLUSTER_NEAR_M, CLUSTER_FAR_M, (0.5 * cam.fov_y_deg.to_radians()).tan(), cam.aspect],
             cam_fwd: fwd.extend(0.0).to_array(),
@@ -3347,6 +3443,43 @@ pub fn glare_params(out_h: u32) -> [f32; 4] {
 
 pub fn weather_key(w: &eo_sky::WeatherState) -> (i64, i64, i64) {
     ((w.severity * 50.0).round() as i64, (w.wetness * 50.0).round() as i64, w.kind as i64)
+}
+
+#[cfg(test)]
+mod continuous_weather_tests {
+    use super::*;
+
+    /// What runs on the clock takes the sustained wind with the continuous weather, the
+    /// gusting wind without it; a preset's is the same either way.
+    #[test]
+    fn the_clock_wind_is_the_sustained_wind() {
+        let on = SkyOptions { weather: WeatherMode::Schedule, ..SkyOptions::default() };
+        let off = SkyOptions { continuous_weather: false, ..on };
+        assert!(on.continuous_weather, "on by default");
+        let seed = eo_sky::world_seed();
+        let mut c = eo_sky::weather::ContinuousSchedule::new(seed);
+        let mut winds = vec![];
+        for i in 0..120 {
+            let w = c.state(8100.0 + i as f64 / 10.0);
+            assert_eq!(clock_wind(&off, &w), (w.wind, w.gust));
+            let (wind, gust) = clock_wind(&on, &w);
+            assert_eq!(gust, 1.0);
+            for k in 0..2 {
+                assert!((wind[k] * w.gust - w.wind[k]).abs() < 1e-12);
+            }
+            winds.push(wind);
+        }
+        // in a settled rung the sustained wind holds while the gust moves the wind in force
+        assert!(winds.windows(2).all(|p| (p[0][0] - p[1][0]).abs() < 1e-12), "{:?}", &winds[..3]);
+        for k in [eo_sky::Kind::Clear, eo_sky::Kind::Rain, eo_sky::Kind::Storm] {
+            let w = weather_of(&SkyOptions { weather: WeatherMode::Preset(k), ..on }, 8100.5);
+            assert_eq!(clock_wind(&on, &w), clock_wind(&off, &w), "{k:?}");
+        }
+        // the options' weather: the continuous state at the instant, the whole second's without it
+        let w = c.state(8100.5);
+        assert_eq!(weather_of(&off, 8100.0).gust, eo_sky::weather::state_at(seed, 8100.0).gust);
+        assert_ne!(w.gust, eo_sky::weather::state_at(seed, 8100.0).gust);
+    }
 }
 
 #[cfg(test)]
