@@ -913,7 +913,7 @@ fn replay(traces: &[Value], path: &std::path::Path) -> Result<String> {
 }
 
 fn main() -> Result<()> {
-    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city or --audit-network] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx] [--no-traffic-recycle-spread]";
+    let usage = "usage: traffic_lab <output> [--map soma|folsom-fourth|golden-gate|great-highway-clearance|tile:X,Z|stop:ID or --audit-city or --audit-network] [--street-plan <plan.json>] [--structure-levels <levels.json>] [--vehicle-scale-report <scale.json> [--drive-model-footprints]] [--seed <u32>] [--no-traffic-passing] [--traffic-bend-braking] [--no-mapped-stops] [--no-drawn-walk-gaps] [--traffic-incidents|--no-traffic-incidents] [--traffic-emergencies|--no-traffic-emergencies] [--no-injury-fx] [--no-traffic-recycle-spread] [--no-osm-way-tags]";
     let mut args = std::env::args().skip(1);
     let path = std::path::PathBuf::from(args.next().context(usage)?);
     let paths = eo_data::DataPaths::discover()?;
@@ -959,6 +959,7 @@ fn main() -> Result<()> {
                     "--no-traffic-emergencies" => incidents.emergencies = false,
                     "--no-injury-fx" => incidents.injury_fx = false,
                     "--no-traffic-recycle-spread" => no_recycle_spread = true,
+                    "--no-osm-way-tags" => eo_data::way_traffic::set_enabled(false),
                     "--seed" => seed = args.next().context(usage)?.parse().context("traffic seed")?,
                     _ => anyhow::bail!("{usage}"),
                 }

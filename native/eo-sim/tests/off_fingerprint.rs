@@ -12,6 +12,8 @@
 //! lane) is a deliberate change to the default traffic; these runs turn it off
 //! (eo-app `--no-traffic-recycle-spread`), so they also check that the kill
 //! switch restores main's sequence exactly. tests/recycle.rs covers the new rule.
+//! Likewise the road directions and lanes from the OSM table (eo-data
+//! `way_traffic`) are off here (eo-app `--no-osm-way-tags`).
 
 use eo_sim::consts::{CrowdDensity, DENSE_VEHICLE_POOL};
 use eo_sim::native::{self, NativeSource};
@@ -27,7 +29,10 @@ const SEED: u32 = eo_sim::vehicle_catalogue::RENDERED_SEED;
 
 fn source() -> &'static NativeSource {
     static S: std::sync::OnceLock<NativeSource> = std::sync::OnceLock::new();
-    S.get_or_init(|| native::load(&eo_data::DataPaths::discover().unwrap()).unwrap())
+    S.get_or_init(|| {
+        eo_data::way_traffic::set_enabled(false);
+        native::load(&eo_data::DataPaths::discover().unwrap()).unwrap()
+    })
 }
 
 fn hash_records(h: &mut impl Hasher, records: &[AgentInstance]) {

@@ -3,7 +3,7 @@
 //!
 //!   cargo run --release -p eo-sim --example sim_bench
 //!   cargo run --release -p eo-sim --example sim_bench -- --steps 3600 --warmup 600 --threads 8
-//!   cargo run --release -p eo-sim --example sim_bench -- --no-traffic-recycle-spread
+//!   cargo run --release -p eo-sim --example sim_bench -- --no-traffic-recycle-spread --no-osm-way-tags
 //!
 //! DEFAULT POPULATION (1x): one region around one player with the shipped
 //! defaults - 42 moving cars (`STREET_POPULATION.vehiclePool`, the High
@@ -62,6 +62,10 @@ fn focus_at(c: [f64; 2], t: f64) -> Focus {
 }
 
 fn main() -> anyhow::Result<()> {
+    // (`--no-osm-way-tags`) the packed road directions and lanes, not the OSM table's.
+    if std::env::args().any(|a| a == "--no-osm-way-tags") {
+        eo_data::way_traffic::set_enabled(false);
+    }
     let steps = arg("--steps", 3600);
     let warmup = arg("--warmup", 600);
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);

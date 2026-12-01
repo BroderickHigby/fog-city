@@ -1203,3 +1203,32 @@ fn a_taken_car_leaves_the_fleet_through_the_command_queue() {
     let mut fleet = eo_sim::vehicles::Fleet::default();
     assert!(fleet.remove_by_id(7).is_none(), "an unknown id removes nothing");
 }
+
+/// A two-way way's lanes per direction come from the OSM table's split
+/// (eo-data `way_traffic`, `NativeSource::with_lane_splits`): three tagged
+/// lanes, one along and two against, are not the (n + 1) / 2 rule's 2 + 1.
+#[test]
+fn a_two_way_way_takes_its_lane_split_from_the_table() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource};
+    let base = source();
+    let road = |id: &str, points: Vec<[f64; 2]>| SimRoad {
+        id: id.into(), name: "Street".into(), highway: "secondary".into(), oneway: Oneway::Both, lanes: Some(3),
+        maxspeed: String::new(), sidewalk: "both".into(), bridge: false, tunnel: false, layer: 0, points,
+    };
+    let roads = vec![
+        road("street", vec![[20.0, 100.0], [220.0, 100.0]]),
+        road("west", vec![[20.0, 0.0], [20.0, 100.0], [20.0, 200.0]]),
+        road("east", vec![[220.0, 0.0], [220.0, 100.0], [220.0, 200.0]]),
+    ];
+    let tiles = native::tiles_around(120.0, 100.0, 300.0);
+    let count = |source: &NativeSource| {
+        let build = source.build(&tiles);
+        let along = build.lanes.iter().filter(|l| l.key.starts_with("nstreet:0-forward-")).count();
+        let against = build.lanes.iter().filter(|l| l.key.starts_with("nstreet:0-reverse-")).count();
+        (along, against)
+    };
+    let make = || NativeSource::new(SimSource { roads: roads.clone(), signals: vec![] }, base.dims.clone(), base.timing.clone());
+    assert_eq!(count(&make()), (2, 1));
+    let split = std::collections::HashMap::from([("street".to_owned(), (1, 2))]);
+    assert_eq!(count(&make().with_lane_splits(split)), (1, 2));
+}
