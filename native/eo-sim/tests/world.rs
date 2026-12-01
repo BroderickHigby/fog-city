@@ -1232,3 +1232,38 @@ fn a_two_way_way_takes_its_lane_split_from_the_table() {
     let split = std::collections::HashMap::from([("street".to_owned(), (1, 2))]);
     assert_eq!(count(&make().with_lane_splits(split)), (1, 2));
 }
+
+/// One lane becoming two where one way meets the next: the added lane is
+/// entered from the single lane on a merge curve (`Network::open_added_lanes`),
+/// and without lane openings it is reachable only by spawning on it.
+#[test]
+fn a_lane_that_opens_beside_the_through_lane_is_entered() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource};
+    let base = source();
+    let road = |id: &str, lanes, points: Vec<[f64; 2]>| SimRoad {
+        id: id.into(), name: "Street".into(), highway: "secondary".into(), oneway: Oneway::Forward, lanes: Some(lanes),
+        maxspeed: String::new(), sidewalk: "both".into(), bridge: false, tunnel: false, layer: 0, points,
+    };
+    let roads = vec![road("a", 1, vec![[20.0, 100.0], [120.0, 100.0]]), road("b", 2, vec![[120.0, 100.0], [240.0, 100.0]])];
+    let tiles = native::tiles_around(120.0, 100.0, 300.0);
+    let entries = |open: bool| {
+        let source = NativeSource::new(SimSource { roads: roads.clone(), signals: vec![] }, base.dims.clone(), base.timing.clone())
+            .with_lane_openings(open);
+        let mut net = Network::new(base.timing.clone());
+        net.add(source.build(&tiles));
+        let a = net.lane_by_key("na:0-forward-1").unwrap();
+        let lane = &net.lanes[a as usize];
+        let mut out: Vec<(String, bool, bool, bool)> = lane.links.iter().enumerate().map(|(k, link)| {
+            (net.lanes[link.to as usize].key.clone(), link.drivable, link.opening, net.link_reachable(a, k, 0.0))
+        }).collect();
+        out.sort();
+        out
+    };
+    let closed = entries(false);
+    assert_eq!(closed.iter().filter(|e| e.1).count(), 1, "{closed:?}");
+    assert!(closed.iter().all(|e| !e.2));
+    let open = entries(true);
+    assert_eq!(open.len(), 2, "{open:?}");
+    assert!(open.iter().all(|e| e.1 && e.3), "both lanes of b are entered: {open:?}");
+    assert_eq!(open.iter().filter(|e| e.2).count(), 1, "one of them by the opening: {open:?}");
+}

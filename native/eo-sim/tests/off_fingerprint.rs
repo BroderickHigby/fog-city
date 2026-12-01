@@ -13,7 +13,8 @@
 //! (eo-app `--no-traffic-recycle-spread`), so they also check that the kill
 //! switch restores main's sequence exactly. tests/recycle.rs covers the new rule.
 //! Likewise the road directions and lanes from the OSM table (eo-data
-//! `way_traffic`) are off here (eo-app `--no-osm-way-tags`).
+//! `way_traffic`) are off here (eo-app `--no-osm-way-tags`), and so are the
+//! lane openings (`native::set_lane_openings`, `--no-traffic-lane-openings`).
 
 use eo_sim::consts::{CrowdDensity, DENSE_VEHICLE_POOL};
 use eo_sim::native::{self, NativeSource};
@@ -31,6 +32,7 @@ fn source() -> &'static NativeSource {
     static S: std::sync::OnceLock<NativeSource> = std::sync::OnceLock::new();
     S.get_or_init(|| {
         eo_data::way_traffic::set_enabled(false);
+        native::set_lane_openings(false);
         native::load(&eo_data::DataPaths::discover().unwrap()).unwrap()
     })
 }

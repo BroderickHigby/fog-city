@@ -119,6 +119,18 @@ pub struct NativeSource {
     /// OSM table (eo-data `way_traffic`, `with_lane_splits`). A way without
     /// one splits its lanes (n + 1) / 2 along, n / 2 (at least 1) against.
     lane_splits: HashMap<String, (u32, u32)>,
+    /// Enter a lane that opens beside a through lane (`NetworkBuild::open_lanes`);
+    /// `set_lane_openings` (eo-app `--no-traffic-lane-openings`) sets the default.
+    lane_openings: bool,
+}
+
+static LANE_OPENINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `--no-traffic-lane-openings` turns this off before the sources are made:
+/// every `NativeSource` made after it builds networks that leave a lane
+/// opening beside a through lane without a way in, as before.
+pub fn set_lane_openings(on: bool) {
+    LANE_OPENINGS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// One straight piece of a drawn carriageway's centreline (`--crowd`;
@@ -793,7 +805,13 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, lane_splits: HashMap::new() }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, lane_splits: HashMap::new(), lane_openings: LANE_OPENINGS.load(std::sync::atomic::Ordering::Relaxed) }
+    }
+
+    /// Enter (or not) the lanes that open beside a through lane.
+    pub fn with_lane_openings(mut self, on: bool) -> Self {
+        self.lane_openings = on;
+        self
     }
 
     /// Each two-way way's through lanes along and against its points (eo-data
@@ -1423,6 +1441,7 @@ impl NativeSource {
             following_time_gap_s: Some(self.dims.following_time_gap_s),
             continuous_lane_heading: true,
             bend_braking: self.bend_braking,
+            open_lanes: self.lane_openings,
             contain_walk_corners: !self.traffic_sections.is_empty(),
             driving_side: Some(self.driving_side),
             emergency_rule: Some(self.emergency_rule),
