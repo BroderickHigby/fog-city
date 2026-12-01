@@ -105,7 +105,7 @@ pub const SET_A_SWITCHES: [(&str, u32); 5] = [
 ];
 /// Every set A switch on a command line: `SET_A_SWITCHES`' `--<name>` and `--no-<name>`, and
 /// eo-landmarks `rocks::scan`'s `--rock-variety` (the four more rock scans). eo-app's parsers
-/// accept them in every mode; none is in a tier or the play look.
+/// accept them in every mode; none is in a tier, and only `SET_A_PLAY_LOOK`'s are in the play look.
 pub const SET_A_FLAGS: [&str; 12] = [
     "--roof-bitumen",
     "--no-roof-bitumen",
@@ -121,14 +121,23 @@ pub const SET_A_FLAGS: [&str; 12] = [
     "--no-rock-variety",
 ];
 
+/// The set A uses the play look draws (`--play`, `--play-look`) since the gated merge of
+/// 2026-11-30, each the blind A/B's pick over main in matched play-look captures: the leaf litter
+/// (preferred 3, the same 1) and the asphalt cracks (preferred 1, the same 2). Each `--no-` form
+/// still turns it off; plain runs and the tiers keep main's frame.
+pub const SET_A_PLAY_LOOK: u32 = SET_A_ASPHALT_CRACKS | SET_A_LEAF_LITTER;
+
 /// The set A uses a command line turns on (`SET_A_*` bits): each the last of its `--<name>` and
-/// `--no-<name>`, off when neither is there.
+/// `--no-<name>`; when neither is there, on in the play look for `SET_A_PLAY_LOOK`'s, else off.
 pub fn set_a_from_args(args: &[String]) -> u32 {
+    let play_look = args.iter().any(|a| a == "--play" || a == "--play-look");
     SET_A_SWITCHES.iter().fold(0, |bits, (name, bit)| {
         let (on, off) = (format!("--{name}"), format!("--no-{name}"));
         match args.iter().rev().find(|a| **a == on || **a == off) {
             Some(a) if *a == on => bits | bit,
-            _ => bits,
+            Some(_) => bits,
+            None if play_look && SET_A_PLAY_LOOK & bit != 0 => bits | bit,
+            None => bits,
         }
     })
 }
@@ -921,13 +930,18 @@ mod tests {
             .unwrap_or_else(|e| panic!("city shader: {}", e.emit_to_string(&src)));
     }
 
-    /// The set A switches: every one off unless its own `--<name>` comes last, and the flag list
-    /// is the five uses' and the rock scans' (eo-landmarks reads `--rock-variety` itself).
+    /// The set A switches: off in plain runs unless its own `--<name>` comes last; the play look
+    /// (`--play`, `--play-look`) draws `SET_A_PLAY_LOOK`'s unless their `--no-` form comes last;
+    /// the flag list is the five uses' and the rock scans' (eo-landmarks reads `--rock-variety`).
     #[test]
     fn set_a_switches_are_off_unless_asked() {
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(set_a_from_args(&a(&["eo-app", "--play"])), 0);
-        assert_eq!(set_a_from_args(&a(&["eo-app", "--play-look", "--quality", "hyper", "--street-pbr"])), 0);
+        assert_eq!(set_a_from_args(&a(&["eo-app"])), 0);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--quality", "hyper", "--street-pbr"])), 0);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--play"])), SET_A_PLAY_LOOK);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--play-look", "--quality", "hyper", "--street-pbr"])), SET_A_PLAY_LOOK);
+        assert_eq!(set_a_from_args(&a(&["eo-app", "--play-look", "--no-leaf-litter", "--no-asphalt-cracks"])), 0);
+        assert_eq!(SET_A_PLAY_LOOK, SET_A_LEAF_LITTER | SET_A_ASPHALT_CRACKS);
         assert_eq!(set_a_from_args(&a(&["x", "--roof-bitumen"])), SET_A_ROOF_BITUMEN);
         assert_eq!(set_a_from_args(&a(&["x", "--roof-bitumen", "--no-roof-bitumen"])), 0);
         assert_eq!(set_a_from_args(&a(&["x", "--no-leaf-litter", "--leaf-litter", "--trail-ground"])), SET_A_LEAF_LITTER | SET_A_TRAIL_GROUND);
