@@ -400,7 +400,36 @@ pub struct Schedule {
     pub start_rung: usize,
     cursor: Front,
     cursor_start: f64,
+    /// `sustained_integral` at `cursor_start`: the fronts before the cursor's,
+    /// summed from the epoch in order (so the same on every machine).
+    cursor_integral: [f64; 3],
     gust_phase: [f64; 2],
+}
+
+/// What the schedule's sustained terms are at a severity: the mean wind
+/// (m/s, x and z: `wind_for` without the gust) and the severity's excess
+/// over the heavy-drizzle rung (`max(s - 3, 0)`, which scales the storm's
+/// cloud drift, clouds.rs `raw_decks`). Each is linear in the severity
+/// between whole rungs.
+fn sustained(s: f64) -> [f64; 3] {
+    let s = s.clamp(0.0, 4.0);
+    [anchor_lerp(&WIND_X, s), anchor_lerp(&WIND_Z, s), (s - 3.0).max(0.0)]
+}
+
+/// The integral of `sustained` over the first `into` seconds of a front:
+/// exact, since a front moves between neighbouring rungs (where `sustained`
+/// is linear in the severity) along a smoothstep, whose integral is
+/// `p^3 - p^4 / 2` (so 1/2 over the whole transition).
+fn front_integral(f: &Front, into: f64) -> [f64; 3] {
+    let a = sustained(RUNGS[f.rung].severity);
+    let b = sustained(RUNGS[f.next].severity);
+    let into = into.max(0.0);
+    if into <= f.dwell {
+        return a.map(|v| v * into);
+    }
+    let p = ((into - f.dwell) / f.transition).min(1.0);
+    let sp = p * p * p - 0.5 * p * p * p * p;
+    [0, 1, 2].map(|i| a[i] * f.dwell + f.transition * (a[i] * p + (b[i] - a[i]) * sp))
 }
 
 impl Schedule {
@@ -412,22 +441,48 @@ impl Schedule {
             start_rung,
             cursor: front_plan(seed, 0, start_rung),
             cursor_start: 0.0,
+            cursor_integral: [0.0; 3],
             gust_phase: [hash01(seed, 0, SALT_GUST_A) * tau, hash01(seed, 0, SALT_GUST_B) * tau],
         }
     }
 
-    pub fn sample(&mut self, elapsed: f64) -> ScheduleSample {
-        let t = elapsed.max(0.0);
+    /// The cursor on the front in force at `t` (walked from the epoch, or on from
+    /// where it stands for a later `t`).
+    fn seek(&mut self, t: f64) {
         if t < self.cursor_start {
             self.cursor = front_plan(self.seed, 0, self.start_rung);
             self.cursor_start = 0.0;
+            self.cursor_integral = [0.0; 3];
         }
         let mut guard = 0;
         while t >= self.cursor_start + self.cursor.dwell + self.cursor.transition && guard < 10_000_000 {
+            let whole = front_integral(&self.cursor, self.cursor.dwell + self.cursor.transition);
+            for (acc, v) in self.cursor_integral.iter_mut().zip(whole) {
+                *acc += v;
+            }
             self.cursor_start += self.cursor.dwell + self.cursor.transition;
             self.cursor = front_plan(self.seed, self.cursor.index + 1, self.cursor.next);
             guard += 1;
         }
+    }
+
+    /// The integral from the epoch to `elapsed` of the schedule's sustained
+    /// terms (`sustained`): the mean wind's path (m, x and z) and the
+    /// severity's excess over the heavy-drizzle rung (s). Exact and
+    /// continuous in the clock; its derivative is the sustained wind. A deck
+    /// drifting with the weather's wind is where this integral puts it, not
+    /// at the wind in force times the clock (eo-sky clouds
+    /// `schedule_low_offset`).
+    pub fn sustained_integral(&mut self, elapsed: f64) -> [f64; 3] {
+        let t = elapsed.max(0.0);
+        self.seek(t);
+        let part = front_integral(&self.cursor, t - self.cursor_start);
+        [0, 1, 2].map(|i| self.cursor_integral[i] + part[i])
+    }
+
+    pub fn sample(&mut self, elapsed: f64) -> ScheduleSample {
+        let t = elapsed.max(0.0);
+        self.seek(t);
         let into = t - self.cursor_start;
         let from = RUNGS[self.cursor.rung].severity;
         let to = RUNGS[self.cursor.next].severity;
@@ -595,9 +650,10 @@ pub fn lightning(seed: u32, world_s: f64, rate_mm_h: f64) -> (f64, f64) {
 /// bounded by the 1.2 mm capacity).
 pub const GROUND_WINDOW_S: f64 = 3600.0;
 
-/// The scheduled weather at `world_s` (seconds since the world's epoch) for
-/// a world `seed`. Pure: the same inputs give the same state everywhere.
-pub fn state_at(seed: u32, world_s: f64) -> WeatherState {
+/// The ground water at `world_s` for a world `seed`: the film and puddles
+/// integrated in 1 s steps over the `GROUND_WINDOW_S` before it (the
+/// expensive part of `state_at`, a few thousand steps). Pure.
+pub fn ground_at(seed: u32, world_s: f64) -> Ground {
     let mut sch = Schedule::new(seed, 0);
     let mut g = Ground::default();
     let start = (world_s - GROUND_WINDOW_S).max(0.0);
@@ -609,7 +665,18 @@ pub fn state_at(seed: u32, world_s: f64) -> WeatherState {
         g.step(s.severity, w[0].hypot(w[1]), dt);
         t += dt;
     }
-    let s = sch.sample(world_s);
+    g
+}
+
+/// The scheduled weather at `world_s` (seconds since the world's epoch) for
+/// a world `seed`. Pure: the same inputs give the same state everywhere.
+pub fn state_at(seed: u32, world_s: f64) -> WeatherState {
+    let g = ground_at(seed, world_s);
+    state_from(seed, world_s, Schedule::new(seed, 0).sample(world_s), g)
+}
+
+/// The state at `world_s` from the schedule's sample there and the ground water.
+fn state_from(seed: u32, world_s: f64, s: ScheduleSample, g: Ground) -> WeatherState {
     let rate = rate_for_severity(s.severity);
     let (flash, flash_d) = lightning(seed, world_s, rate);
     let film = g.film_mm;
@@ -626,6 +693,77 @@ pub fn state_at(seed: u32, world_s: f64) -> WeatherState {
         flash_distance_m: flash_d,
         day: game_day(world_s),
         clock_s: world_s,
+    }
+}
+
+/// The scheduled weather continuous in the world clock (eo-render's, unless
+/// `--no-continuous-weather`, which takes `state_at` at the whole second as
+/// before: every term then held for a second and stepped, the gust by up to
+/// a tenth of the wind at once).
+///
+/// The schedule's own terms are taken at the instant: the severity (and with
+/// it the profile, the rain rate and the mean wind), the gust and the
+/// lightning; each is a few arithmetic operations. The ground water (film and
+/// puddles), whose integration over `GROUND_WINDOW_S` is the expensive part,
+/// is integrated to the whole seconds either side of the clock (`ground_at`)
+/// and taken linearly between them: one new integration per world second while
+/// the clock runs forward, as `state_at` once a second costs.
+///
+/// A pure function of (seed, world_s): the struct only caches the schedule's
+/// walk and the two integrations, so every machine derives the same state from
+/// the same clock whatever it asked before. At a whole second it is
+/// `state_at`'s state exactly.
+#[derive(Clone, Debug)]
+pub struct ContinuousSchedule {
+    pub seed: u32,
+    /// The walk for the instant's queries.
+    sch: Schedule,
+    /// The walk for `whole_second` (a second walk, so the two never send each
+    /// other back to the epoch across a front's start).
+    sch_tick: Schedule,
+    /// (second, the ground at it, the ground a second later).
+    ground: Option<(f64, Ground, Ground)>,
+}
+
+impl ContinuousSchedule {
+    pub fn new(seed: u32) -> Self {
+        Self { seed, sch: Schedule::new(seed, 0), sch_tick: Schedule::new(seed, 0), ground: None }
+    }
+
+    /// The ground water at the whole seconds either side of `world_s`.
+    fn grounds(&mut self, world_s: f64) -> (f64, Ground, Ground) {
+        let sec = world_s.floor();
+        let g = match self.ground {
+            Some(g) if g.0 == sec => g,
+            // the clock moved on a second: the later integration is kept
+            Some((s, _, next)) if s + 1.0 == sec => (sec, next, ground_at(self.seed, sec + 1.0)),
+            _ => (sec, ground_at(self.seed, sec), ground_at(self.seed, sec + 1.0)),
+        };
+        self.ground = Some(g);
+        g
+    }
+
+    /// The weather at `world_s`.
+    pub fn state(&mut self, world_s: f64) -> WeatherState {
+        let (sec, g0, g1) = self.grounds(world_s);
+        let f = world_s - sec;
+        let g = Ground { film_mm: lerp(g0.film_mm, g1.film_mm, f), puddle_mm: lerp(g0.puddle_mm, g1.puddle_mm, f) };
+        let s = self.sch.sample(world_s);
+        state_from(self.seed, world_s, s, g)
+    }
+
+    /// The weather at the whole second of `world_s` (`state_at(seed,
+    /// floor(world_s))`, from the cached integration): what eo-net and
+    /// eo-server sample for the road and the player's physics.
+    pub fn whole_second(&mut self, world_s: f64) -> WeatherState {
+        let (sec, g0, _) = self.grounds(world_s);
+        let s = self.sch_tick.sample(sec);
+        state_from(self.seed, sec, s, g0)
+    }
+
+    /// `Schedule::sustained_integral` at `world_s`.
+    pub fn sustained_integral(&mut self, world_s: f64) -> [f64; 3] {
+        self.sch.sustained_integral(world_s)
     }
 }
 
@@ -697,6 +835,143 @@ mod tests {
             t += 5.0;
         }
         assert!(seen.iter().all(|v| *v), "rungs visited {seen:?}");
+    }
+
+    /// The first transition after `from` (s): a span of the clock where the severity moves.
+    fn a_transition(seed: u32, from: f64) -> (f64, f64) {
+        let mut sch = Schedule::new(seed, 0);
+        let mut t = from;
+        while sch.sample(t).progress <= 0.0 {
+            t += 1.0;
+        }
+        let start = t - 1.0;
+        while sch.sample(t).progress > 0.0 {
+            t += 1.0;
+        }
+        (start, t)
+    }
+
+    fn fields(w: &WeatherState) -> Vec<u64> {
+        let p = &w.profile;
+        let mut v = vec![w.severity, w.rain_mm_h, w.wetness, w.puddle_fill, w.wind[0], w.wind[1], w.gust, w.flash, w.flash_distance_m, w.clock_s, p.overcast, p.brightness, p.beam, p.marine, p.atmos[0]];
+        v.extend(p.tint);
+        let mut bits: Vec<u64> = v.into_iter().map(f64::to_bits).collect();
+        bits.extend([w.kind as u64, w.day as u64]);
+        bits
+    }
+
+    #[test]
+    fn the_continuous_schedule_is_state_at_on_the_whole_seconds_and_pure() {
+        let seed = crate::world_seed();
+        let (t0, t1) = a_transition(seed, 7000.0);
+        let mut whole: Vec<f64> = vec![0.0, 1.0, 100.0, 8100.0, 8101.0, 86400.0 * 3.0 + 7.0];
+        whole.extend([t0, (t0 + t1) / 2.0, t1].map(f64::floor));
+        let mut c = ContinuousSchedule::new(seed);
+        for &t in &whole {
+            assert_eq!(fields(&c.state(t)), fields(&state_at(seed, t)), "the state at {t} s is state_at's");
+            assert_eq!(fields(&c.whole_second(t + 0.75)), fields(&state_at(seed, t)), "the whole second of {} s", t + 0.75);
+        }
+        // the same clock gives the same state whatever was asked before (forward, back,
+        // across a front's start), and the same as a fresh walk: a pure function
+        let mut clocks: Vec<f64> = (0..400).map(|i| t0 - 30.0 + i as f64 * 0.37).collect();
+        clocks.extend([8100.25, 5.5, t1 + 0.5, t0 + 0.01, 86400.0 * 2.0 + 0.5, t0 + 0.01]);
+        let mut walked = ContinuousSchedule::new(seed);
+        for &t in clocks.iter().rev().chain(clocks.iter()) {
+            let a = fields(&walked.state(t));
+            assert_eq!(a, fields(&ContinuousSchedule::new(seed).state(t)), "the state at {t} s depends on the queries before it");
+        }
+        let other = crate::hash::schedule_seed("sf-world", 0);
+        assert_ne!(fields(&ContinuousSchedule::new(other).state(8100.5)), fields(&ContinuousSchedule::new(seed).state(8100.5)));
+    }
+
+    /// The largest change of each term between frames 1/60 s apart, on the frames
+    /// that cross a whole second and on the others.
+    fn frame_steps(seed: u32, t0: f64, seconds: f64, at: &mut dyn FnMut(f64) -> WeatherState) -> ([f64; 5], [f64; 5]) {
+        let terms = |w: &WeatherState| [w.severity, w.gust, w.wind[0], w.wetness, w.puddle_fill];
+        let (mut cross, mut inside) = ([0f64; 5], [0f64; 5]);
+        let _ = seed;
+        let n = (seconds * 60.0) as usize;
+        let mut prev = terms(&at(t0));
+        for i in 1..=n {
+            let (a, b) = (t0 + (i - 1) as f64 / 60.0, t0 + i as f64 / 60.0);
+            let now = terms(&at(b));
+            let m = if b.floor() != a.floor() { &mut cross } else { &mut inside };
+            for k in 0..5 {
+                m[k] = m[k].max((now[k] - prev[k]).abs());
+            }
+            prev = now;
+        }
+        (cross, inside)
+    }
+
+    #[test]
+    fn the_continuous_schedule_has_no_step_at_a_whole_second() {
+        let seed = crate::world_seed();
+        let dt = 1.0 / 60.0;
+        // The bounds of each term's change in a frame: the gust's sines' slope
+        // (0.175 x 2 pi (1 / 11.3 + 1 / 29.7)), the smoothstep's 1.5 / 30 s over a
+        // rung, the wind's 11.5 m/s x the gust's 1.35 at that, and the film's
+        // storm rate of 22 mm/h through the wetness's 0.08 mm scale (and a
+        // second's lerp of it), each with a tenth to spare.
+        let gust_rate = GUST_SPREAD / 2.0 * std::f64::consts::TAU * (1.0 / GUST_PERIOD_A_S + 1.0 / GUST_PERIOD_B_S);
+        let sev_rate = 1.5 / TRANSITION_S[0];
+        let bound = [sev_rate, gust_rate, 11.5 * (gust_rate + 1.35 * sev_rate), STORM_RATE_MM_H / 3600.0 / WETNESS_FILM_MM + 1e-3, 0.01].map(|r| 1.1 * r * dt);
+        // the clip's span (rain, a settled rung, gusting) and a transition
+        let (tr0, _) = a_transition(seed, 7000.0);
+        for (t0, secs) in [(8100.0, 12.0), (tr0 - 5.0, 40.0)] {
+            let mut c = ContinuousSchedule::new(seed);
+            let (cross, inside) = frame_steps(seed, t0, secs, &mut |t| c.state(t));
+            for k in 0..5 {
+                assert!(cross[k] <= bound[k], "term {k} moved {} in a frame across a second from {t0} s (bound {})", cross[k], bound[k]);
+                assert!(inside[k] <= bound[k], "term {k} moved {} in a frame from {t0} s (bound {})", inside[k], bound[k]);
+            }
+            // the stepped weather (`--no-continuous-weather`) moves only across a second, by far more
+            let (cross, inside) = frame_steps(seed, t0, secs, &mut |t| state_at(seed, t.floor()));
+            assert!(inside.iter().all(|v| *v == 0.0), "held within a second: {inside:?}");
+            assert!(cross[1] > 20.0 * bound[1], "the stepped gust jumps {} at a second", cross[1]);
+        }
+        // across the transition the severity runs continuously from rung to rung
+        let mut c = ContinuousSchedule::new(seed);
+        let (a, b) = a_transition(seed, 7000.0);
+        assert_ne!(c.state(a).severity, c.state(b).severity);
+    }
+
+    #[test]
+    fn the_sustained_integral_is_the_mean_winds_path() {
+        let seed = crate::world_seed();
+        let (t0, t1) = a_transition(seed, 7000.0);
+        // against a midpoint sum of 0.01 s steps over fronts and transitions
+        let end = t1 + 200.0;
+        let mut sch = Schedule::new(seed, 0);
+        let mut num = [0.0f64; 3];
+        let h = 0.01;
+        let n = (end / h).round() as usize;
+        for i in 0..n {
+            let s = sch.sample((i as f64 + 0.5) * h).severity;
+            let v = sustained(s);
+            for k in 0..3 {
+                num[k] += v[k] * h;
+            }
+        }
+        let exact = Schedule::new(seed, 0).sustained_integral(end);
+        for k in 0..3 {
+            assert!((exact[k] - num[k]).abs() <= 1e-6 * num[k].abs().max(1.0), "term {k}: {} against {}", exact[k], num[k]);
+        }
+        assert!(exact[0] > 0.0, "the wind has blown east over {end} s");
+        // its rate is the sustained wind (the wind over the gust), through a transition too
+        let mut sch = Schedule::new(seed, 0);
+        for t in [8100.3, t0 + 0.5 * (t1 - t0), t0 + 3.7] {
+            let w = state_at(seed, t);
+            let e = 1e-3;
+            let d = [0, 1].map(|k| (sch.sustained_integral(t + e)[k] - sch.sustained_integral(t - e)[k]) / (2.0 * e));
+            for k in 0..2 {
+                assert!((d[k] - w.wind[k] / w.gust).abs() < 1e-5, "rate {} against the sustained wind {} at {t}", d[k], w.wind[k] / w.gust);
+            }
+        }
+        // the same whichever way the cursor came
+        let mut back = Schedule::new(seed, 0);
+        back.sustained_integral(end + 5000.0);
+        assert_eq!(back.sustained_integral(t0 + 1.25).map(f64::to_bits), Schedule::new(seed, 0).sustained_integral(t0 + 1.25).map(f64::to_bits));
     }
 
     #[test]
