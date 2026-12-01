@@ -5,9 +5,9 @@ Output (`native/eo-data/data/sf-way-traffic.json.gz`), embedded by eo-data (`way
 * `ways`: every drivable way of the packed city (`sf-city.json.gz`) found in
   the snapshot with matching end points, in the packed point order:
   `dir` (`along`, `against` or `both`), `lanes` (the OSM `lanes` tag),
-  `f` and `b` (through lanes along and against the points, when the tags give
-  them), `bw` (`lanes:both_ways`). The simulation takes its direction and
-  lanes from here in place of the packed file's.
+  `f` and `b` (the through lanes the simulation drives along and against the
+  points; null where unknown), `bw` (`lanes:both_ways`). The simulation takes
+  its direction from here, and its lanes where `f` and `b` are given.
 * `segments`: the drawn street segments (`street-city.json.gz`) of the ways
   whose direction the table changes: the corrected `ow` in the
   segment's own point order and each layout lane's `[dir, role]`, by the
@@ -19,9 +19,16 @@ Rules, from the OSM tags only (nothing city-specific):
   `no|false|0` both ways; no tag means both ways, except `junction=roundabout|
   circular` and `highway=motorway`, which imply `yes`. Other values
   (`reversible`, `alternating`) leave the way out.
-* A two-way way's through lanes per direction come from `lanes:forward` and
-  `lanes:backward`; failing those, from `lanes` less `lanes:both_ways` split
-  evenly when it divides by two; else unknown (null).
+* The simulation's through lanes per direction (`f`, `b`) are the drawn
+  layout's through lanes, after the direction corrections below, so traffic
+  drives the lanes the streets paint (the drawn layouts follow
+  `lanes:forward/backward` except on ways edited after the export; a lane
+  count taken from a later snapshot would leave a painted lane without
+  traffic or traffic without a painted lane). The length of road each count
+  covers decides between a way's segments. A way the drawn file gives no
+  through lane takes a two-way split from `lanes:forward` and
+  `lanes:backward`, failing those from `lanes` less `lanes:both_ways` split
+  evenly when it divides by two; else null (the packed value stands).
 * A drawn segment made one-way turns its motor lanes into through lanes of
   that direction; made two-way, a single lane becomes `shared-bidirectional`
   and several are split by lateral position, lanes along the segment on the
@@ -96,11 +103,7 @@ def way_rows(city, osm):
         tags = way["tags"]
         lanes, bw = count(tags.get("lanes")), count(tags.get("lanes:both_ways"))
         f = b = None
-        if direction == "along":
-            f, b = lanes, 0
-        elif direction == "against":
-            f, b = 0, lanes
-        else:
+        if direction == "both":
             fw, bk = count(tags.get("lanes:forward")), count(tags.get("lanes:backward"))
             if fw and bk:
                 f, b = (bk, fw) if reversed_ else (fw, bk)
@@ -172,6 +175,46 @@ def segment_rows(street, rows, geometry, packed):
     return out, counts
 
 
+def orientation(seg, pts, cum, packed_dir):
+    """Does a drawn segment run along its way's points? None if undetermined."""
+    sp = list(zip(seg["p"][::2], seg["p"][1::2]))
+    if len(sp) < 2:
+        return None
+    if seg["ow"] in ("increasing", "decreasing") and packed_dir in ("along", "against"):
+        return (packed_dir == "along") == (seg["ow"] == "increasing")
+    if math.dist(pts[0], pts[-1]) < 1.0 and cum[-1] > 2 * END_MATCH_M:
+        step = arc_of(pts, cum, sp[1]) - arc_of(pts, cum, sp[0])
+        step = -step if abs(step) > cum[-1] / 2 else step
+    else:
+        step = arc_of(pts, cum, sp[-1]) - arc_of(pts, cum, sp[0])
+    return None if abs(step) < MIN_SEGMENT_SPAN_M else step > 0
+
+
+def drawn_lanes(street, rows, geometry, packed, corrected):
+    """Each way's through lanes along and against its points, as drawn (after
+    the direction corrections): the count covering the most drawn length."""
+    tally = collections.defaultdict(collections.Counter)
+    for seg in street["segments"]:
+        sid = seg.get("sid", "")
+        wid = sid[len("sf-street-"):] if sid.startswith("sf-street-") else None
+        if wid not in rows or not seg.get("ll"):
+            continue
+        pts, cum = geometry[wid]
+        fix = corrected.get(seg["k"])
+        along = orientation(seg, pts, cum, packed[wid])
+        if along is None:
+            continue
+        layout = [(d, role, lane[4]) for lane, (d, role) in zip(seg["ll"], fix["ll"])] if fix else [(l[0], l[1], l[4]) for l in seg["ll"]]
+        through = [d for d, role, motor in layout if motor == 1 and role == "through" and d in (1, -1)]
+        if not through:
+            continue
+        inc, dec = through.count(1), through.count(-1)
+        sp = list(zip(seg["p"][::2], seg["p"][1::2]))
+        length = sum(math.dist(a, b) for a, b in zip(sp, sp[1:]))
+        tally[wid][(inc, dec) if along else (dec, inc)] += length
+    return {wid: max(c.items(), key=lambda kv: (kv[1], kv[0]))[0] for wid, c in tally.items()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("osm", type=Path)
@@ -189,6 +232,19 @@ def main():
     rows, geometry, skipped = way_rows(city, args.osm)
     packed = {str(r["id"]): {True: "along", -1: "against", False: "both"}.get(r["oneway"]) for r in city["roads"]}
     segments, changes = segment_rows(street, rows, geometry, packed)
+    drawn = drawn_lanes(street, rows, geometry, packed, {r["k"]: r for r in segments})
+    sources = collections.Counter()
+    for wid, row in rows.items():
+        f, b = drawn.get(wid, (None, None))
+        if f is not None and (row["dir"] != "along" or b == 0) and (row["dir"] != "against" or f == 0) \
+                and (row["dir"] != "both" or (f > 0 and b > 0)):
+            row["f"], row["b"] = f, b
+            sources["drawn layout"] += 1
+        elif row["f"] is not None:
+            sources["OSM per-direction tags"] += 1
+        else:
+            sources["none (packed value)"] += 1
+    print(f"lanes per direction from: {dict(sources)}")
     dirs = collections.Counter(r["dir"] for r in rows.values())
     split = sum(1 for r in rows.values() if r["dir"] == "both" and r["f"] is not None)
     print(f"{len(rows)} ways: {dict(dirs)}; {split} two-way ways with a per-direction split")

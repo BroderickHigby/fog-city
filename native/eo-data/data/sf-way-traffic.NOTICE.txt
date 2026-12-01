@@ -25,13 +25,16 @@ started with --no-osm-way-tags.
 
 The generator reads each way's oneway, junction, highway, lanes,
 lanes:forward, lanes:backward and lanes:both_ways tags and the positions of
-its end nodes (a closed way's second node), and states the direction and
-lanes in the packed file's point order. 22,201 ways are listed; 233 whose end
-points no longer match the snapshot and 44 missing from it are left out and
-keep the packed values. 292 ways change direction against both packed files;
-their 515 drawn segments are listed with the corrected direction and lane
-directions. The rules are in the generator's header.
+its end nodes (a closed way's second node), and states the direction in the
+packed file's point order. 22,201 ways are listed; 233 whose end points no
+longer match the snapshot and 44 missing from it are left out and keep the
+packed values. 292 ways change direction against both packed files; their
+515 drawn segments are listed with the corrected direction and lane
+directions. The simulation's through lanes per direction are the drawn
+layout's (15,076 ways), so traffic drives the painted lanes; one way the
+drawn file gives no through lane takes lanes:forward/backward, and 7,124 keep
+the packed lanes. The rules are in the generator's header.
 
 Output SHA-256:
-  0dc01283792ee1c2009df441379b762765c5daf0e4862c8479632e76c23a3a12  sf-way-traffic.json.gz
-  a5d00d9d67350b024db4b4ea29ccd8521d441003f0ddd781f9020d09309634cc  (its uncompressed JSON)
+  f981899a360ba07eef238e8f956224087fe66f5f2663a071c2d2609458bb69a5  sf-way-traffic.json.gz
+  1672538364f4d468798549d13b4f555f6fdb570cf7cb7ade275d954f12b2c363  (its uncompressed JSON)

@@ -42,9 +42,11 @@ pub struct WayRow {
     pub dir: String,
     /// The OSM `lanes` tag.
     pub lanes: Option<u32>,
-    /// Through lanes along the points, when the tags give them.
+    /// Through lanes along the points the simulation drives: the drawn
+    /// layout's (after the direction corrections), else `lanes:forward`; None
+    /// where neither says.
     pub f: Option<u32>,
-    /// Through lanes against the points, when the tags give them.
+    /// Through lanes against the points, likewise.
     pub b: Option<u32>,
     /// `lanes:both_ways` (a shared turn lane, not a through lane).
     pub bw: Option<u32>,
@@ -60,7 +62,7 @@ impl WayRow {
     }
 
     /// A two-way way's through lanes along and against the points, when the
-    /// tags give both (each at least one).
+    /// row gives both (each at least one).
     pub fn split(&self) -> Option<(u32, u32)> {
         match (self.oneway(), self.f, self.b) {
             (Oneway::Both, Some(f), Some(b)) if f > 0 && b > 0 => Some((f, b)),
@@ -69,13 +71,16 @@ impl WayRow {
     }
 
     /// The through lanes the simulation counts in place of the packed
-    /// `lanes`: the split's sum, else the tag less any both-ways lane; None
-    /// when the snapshot has no `lanes` tag (the packed value stands).
+    /// `lanes`: a one-way way's count in its direction or a two-way way's
+    /// split's sum; None (the packed value stands) when the row has neither.
+    /// Never the OSM `lanes` tag alone: the snapshot can postdate the drawn
+    /// streets, and traffic drives the lanes they paint.
     pub fn through_lanes(&self) -> Option<u32> {
-        if let Some((f, b)) = self.split() {
-            return Some(f + b);
+        match (self.oneway(), self.f, self.b) {
+            (Oneway::Forward, Some(f), _) if f > 0 => Some(f),
+            (Oneway::Reverse, _, Some(b)) if b > 0 => Some(b),
+            _ => self.split().map(|(f, b)| f + b),
         }
-        self.lanes.map(|n| n.saturating_sub(self.bw.unwrap_or(0))).filter(|&n| n > 0)
     }
 }
 
@@ -220,6 +225,10 @@ mod tests {
         assert_eq!(t.way("8914958").unwrap().oneway(), Oneway::Forward);
         // Appleton Street: no oneway tag (packed one-way along).
         assert_eq!(t.way("8916061").unwrap().oneway(), Oneway::Both);
+        // Folsom Street: lanes=2 in the 2026-11-29 snapshot, three lanes
+        // drawn; traffic keeps the drawn three.
+        let folsom = t.way("419633751").unwrap();
+        assert_eq!((folsom.lanes, folsom.through_lanes()), (Some(2), Some(3)));
     }
 
     #[test]
