@@ -258,6 +258,34 @@ pub(crate) fn audit(source: &NativeSource, roads: &[SimRoad]) -> Result<String> 
             (true, false) => "at a junction: other",
             _ => "dead-end street or map edge",
         }).or_default() += 1;
+        if added {
+            // Why no lane opening (`Network::open_added_lanes`) enters it.
+            let max_lateral = net.merge_max_lateral_m * eo_sim::network::OPENING_LATERAL_SLACK;
+            let reason = net.nodes[lane.start_node as usize].incoming.iter().filter(|&&k| {
+                net.lanes[k as usize].links.iter().any(|link| link.to == l && link.movement == eo_sim::geom::Movement::Through
+                    && link.plan.as_ref().is_some_and(|p| p.kind == eo_sim::geom::PlanKind::Line && p.lateral_step <= 1.25 * lane.width))
+            }).map(|&k| {
+                let from = &net.lanes[k as usize];
+                if !from.links.iter().any(|link| link.drivable && link.movement == eo_sim::geom::Movement::Through) {
+                    return 4;
+                }
+                if !(lane.length >= eo_sim::consts::TURN_SETBACK_MAX) {
+                    return 3;
+                }
+                match eo_sim::geom::corner_fillet(&from.pts, from.length, &lane.pts, lane.length, f64::INFINITY) {
+                    Some(p) if p.lateral_step.abs() > max_lateral => 2,
+                    Some(_) if eo_sim::geom::through_opening_plan(&from.pts, from.length, &lane.pts, lane.length, max_lateral, f64::INFINITY).is_none() => 1,
+                    _ => 0,
+                }
+            }).min().unwrap_or(0);
+            *entry_less_lanes.entry(match reason {
+                4 => "  not opened: the lane beside it has no through exit of its own",
+                3 => "  not opened: shorter than TURN_SETBACK_MAX",
+                2 => "  not opened: more than a lane and a quarter sideways",
+                1 => "  not opened: no room for the merge curve",
+                _ => "  not opened: openable, but lane openings are off",
+            }).or_default() += 1;
+        }
         entry_less.push(EntryLessLane {
             key: lane.key.clone(), highway: lane.highway.clone(), at_junction: others, lat_lon: lat_lon(lane.pts[0]),
         });

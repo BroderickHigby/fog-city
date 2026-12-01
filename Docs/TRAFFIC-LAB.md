@@ -336,7 +336,14 @@ each, and `nodePairs`: every pair of an incoming and an outgoing lane of
 different segments at a node, by whether the link builder joined them.
 `entryLessLanes` lists every lane no drivable link enters, with its
 class, first point and whether other segments' lanes reach its start node
-(`atJunction`); routing reaches such a lane only by spawning on it.
+(`atJunction`); routing reaches such a lane only by spawning on it. The
+summary's `entryLessLanes` counts them by kind: a dead-end street or the
+map edge, a lane added beside a through lane (one lane becoming two where
+one way meets the next), or another junction case; for an added lane that
+no lane opening enters (`--no-traffic-lane-openings` turns them all off),
+the reason: the lane beside it has no through exit of its own, it is
+shorter than `TURN_SETBACK_MAX`, it sits more than a lane and a quarter
+sideways, or there is no room for the merge curve.
 A city-scale window sweep (`--audit-city`) shows lanes missing at a window's
 edge, because each lane is delivered with the tile of its end node; this
 audit has no window edge.
