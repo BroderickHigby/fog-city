@@ -36,6 +36,9 @@ struct LtAgent {
     clip: u32,
 };
 
+// Mirrors agents_types.wgsl `AgModel` (eo-agents `GpuModel`, 144 bytes): it
+// reads the same buffer, so its stride must match field for field (agents.rs
+// test `every_model_mirror_is_the_agent_model`).
 struct LtModel {
     meshes: vec4<u32>,
     wheel: array<vec4<f32>, 4>,
@@ -45,6 +48,7 @@ struct LtModel {
     skeleton: u32,
     joints: u32,
     wheel_radius: f32,
+    driver_door: vec4<f32>,
     pad: vec4<u32>,
 };
 

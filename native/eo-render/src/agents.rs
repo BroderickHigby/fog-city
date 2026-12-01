@@ -1477,6 +1477,26 @@ impl AgentsGpu {
 
 #[cfg(test)]
 mod tests {
+    /// The fields of `struct <name> { ... };` in `src`, comments dropped.
+    fn wgsl_fields(src: &str, name: &str) -> Vec<String> {
+        let start = src.find(&format!("struct {name} {{")).unwrap_or_else(|| panic!("no struct {name}"));
+        let body = &src[start..];
+        let body = &body[body.find('{').unwrap() + 1..body.find("};").unwrap()];
+        body.lines().map(|l| l.split("//").next().unwrap().trim()).filter(|l| !l.is_empty()).map(|l| l.replace(' ', "")).collect()
+    }
+
+    /// Every shader that binds the agent model buffer reads it with
+    /// agents_types.wgsl's `AgModel` layout (eo-agents `GpuModel`): a mirror
+    /// that misses a field reads every model past the first at the wrong stride.
+    #[test]
+    fn every_model_mirror_is_the_agent_model() {
+        let ag = wgsl_fields(include_str!("agents_types.wgsl"), "AgModel");
+        assert_eq!(ag.len(), 10, "AgModel fields: {ag:?}");
+        assert_eq!(wgsl_fields(include_str!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
+        assert_eq!(wgsl_fields(include_str!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
+        assert_eq!(std::mem::size_of::<eo_agents::GpuModel>(), 144);
+    }
+
     /// agents_draw.wgsl's bore constants are eo-agents' (`AGENT_IN_BORE`, the depth's shift and steps).
     #[test]
     fn the_shaders_bore_flags_are_the_feeds() {
