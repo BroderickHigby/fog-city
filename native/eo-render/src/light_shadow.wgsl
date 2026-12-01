@@ -208,6 +208,7 @@ struct LsAgMesh {
 @group(1) @binding(0) var<storage, read_write> ls_args: array<u32>;
 
 const LS_NONE: u32 = 0xffffffffu;
+const LS_VEHICLE: u32 = 0u;
 const LS_PERSON: u32 = 1u;
 const LS_MODE_LAMP: u32 = 0u;
 const LS_MODE_MOVING: u32 = 1u;
@@ -429,7 +430,7 @@ fn ls_vehicles(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let m = ls_ag_models[a.model];
-    if (m.model_class == LS_PERSON || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0)) {
+    if (m.model_class != LS_VEHICLE || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0)) {
         return;
     }
     let d = distance(a.pos, skyu.eye.xyz);
@@ -865,7 +866,7 @@ fn ls_cull_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let m = ls_ag_models[a.model];
-    let lod = select(LS_VEHICLE_LOD, LS_PERSON_LOD, m.model_class == LS_PERSON);
+    let lod = select(LS_VEHICLE_LOD, LS_PERSON_LOD, m.model_class != LS_VEHICLE);
     let mesh = m.meshes[lod];
     if (mesh >= arrayLength(&ls_ag_meshes)) {
         return;

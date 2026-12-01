@@ -30,6 +30,11 @@ struct AgParams {
     misc: vec4<u32>,
     // the camera's view-projection (the pyramid test).
     view_proj: mat4x4<f32>,
+    // creatures (eo-agents CLASS_CREATURE): tier radii at the reference
+    // body radius `AG_CRE_REF_R` (a larger body keeps its tier further out)
+    // and the tiers' caps.
+    cre_radius: vec4<f32>,
+    cre_cap: vec4<u32>,
 };
 
 struct AgAgent {
@@ -71,7 +76,17 @@ struct AgMesh {
     live_palette: u32,
 };
 
+const AG_VEHICLE: u32 = 0u;
 const AG_PERSON: u32 = 1u;
+// eo-agents CLASS_CREATURE: an animal skinned from its own clip set (the
+// model's wheel[0] the frames of each slot, wheel[1] where each slot starts,
+// as whole numbers) with the instance's steer as its walk weight; with
+// `AG_CREATURE_STRETCH` in pad.w an unskinned part stretched along local z by
+// steer (a leash's segment).
+const AG_CREATURE: u32 = 2u;
+const AG_CREATURE_STRETCH: u32 = 1u;
+// The body radius (m) the creature tier radii are given at.
+const AG_CRE_REF_R: f32 = 0.2;
 const AG_FLAG_BRAKING: u32 = 1u;
 const AG_FLAG_STOPPED: u32 = 2u;
 const AG_FLAG_TURN_LEFT: u32 = 4u;

@@ -38,8 +38,15 @@ pub const VIEWS: u64 = 4;
 /// Command lists: camera opaque, camera transparent, cascades 0..2.
 pub const LISTS: u64 = 5;
 const BINS: u64 = 512;
+/// Creature tiers (`Tiers::cre_radius`, at the reference body radius 0.2 m):
+/// the finest within 8 m, then 25 m, 60 m, culled past 90 m; a dog of about
+/// twice the radius keeps them twice as far.
+pub const CREATURE_RADIUS: [f32; 4] = [8.0, 25.0, 60.0, 90.0];
+/// Creature caps per tier (the nearest first): a flock or two of pigeons and
+/// the dogs around the camera.
+pub const CREATURE_CAP: [u32; 4] = [8, 32, 96, 160];
 /// Counter words of the stats buffer: per view (instances, triangles), then
-/// agents submitted per class (vehicles, people), pad.
+/// agents submitted per class (vehicles, people, creatures), pad.
 pub const STATS_WORDS: usize = 12;
 /// Timestamps this module writes per frame: cull begin/end, casters begin/end.
 pub const QUERIES_PER_FRAME: u32 = 4;
@@ -451,6 +458,11 @@ pub struct Tiers {
     pub veh_cap: [u32; 4],
     pub ped_radius: [f32; 4],
     pub ped_cap: [u32; 4],
+    /// Creatures (eo-agents `CLASS_CREATURE`): the tiers' radii for a body of
+    /// the reference radius (agents_types.wgsl `AG_CRE_REF_R`, 0.2 m: a pigeon;
+    /// a larger body keeps each tier further out in proportion) and their caps.
+    pub cre_radius: [f32; 4],
+    pub cre_cap: [u32; 4],
 }
 
 impl Tiers {
@@ -469,6 +481,8 @@ impl Tiers {
             veh_cap: [h.near_max, h.max, u32::MAX / 2, u32::MAX / 2],
             ped_radius: [6.0, c.band_distances.skinned as f32, c.band_distances.instanced as f32, c.band_distances.far as f32],
             ped_cap: [c.budget.skinned, c.budget.skinned, c.budget.instanced, c.budget.far],
+            cre_radius: CREATURE_RADIUS,
+            cre_cap: CREATURE_CAP,
         }
     }
 
@@ -510,6 +524,8 @@ struct AgParams {
     misc: [u32; 4],
     /// the camera's view-projection (the pyramid test).
     view_proj: [[f32; 4]; 4],
+    cre_radius: [f32; 4],
+    cre_cap: [u32; 4],
 }
 
 /// draw.wgsl's `Frame`.
@@ -647,21 +663,29 @@ impl AgentPipes {
     }
 }
 
-/// (`--car-finish`) The first person mesh, where every vehicle's meshes lie
-/// before it and every person's from it (the library cooks the bodies before
-/// the people): the people's pipelines draw the command list from there. None
-/// when the library has no people or does not hold them apart.
+/// (`--car-finish`) The first person (or creature) mesh, where every
+/// vehicle's meshes lie before it and every person's and creature's from it
+/// (the library cooks the bodies before the people and appends the creatures
+/// after them): the people's pipelines, which sample the atlases, draw the
+/// command list from there. None when the library has neither or does not
+/// hold them apart.
 pub fn person_mesh_split(lib: &Library) -> Option<u32> {
-    let meshes = |class: u32| {
+    let meshes = |vehicles: bool| {
         lib.models
             .iter()
             .enumerate()
-            .filter(move |(i, m)| m.class == class && Some(*i as u32) != lib.meta.phone_model && Some(*i as u32) != lib.meta.contact_model)
+            .filter(move |(i, m)| (m.class == eo_agents::CLASS_VEHICLE) == vehicles && Some(*i as u32) != lib.meta.phone_model && Some(*i as u32) != lib.meta.contact_model)
             .flat_map(|(_, m)| m.meshes.iter().copied().filter(|&k| k != eo_agents::NO_MESH))
     };
-    let first_person = meshes(eo_agents::CLASS_PERSON).min()?;
-    let last_body = meshes(eo_agents::CLASS_VEHICLE).max().unwrap_or(0);
+    let first_person = meshes(false).min()?;
+    let last_body = meshes(true).max().unwrap_or(0);
     (last_body < first_person && first_person < lib.meshes.len() as u32).then_some(first_person)
+}
+
+/// Whether the library holds a model the people's pipelines must draw (a
+/// person or a creature: they sample the atlases).
+fn has_atlas_side(lib: &Library) -> bool {
+    !lib.meta.people_models.is_empty() || lib.models.iter().any(|m| m.class == eo_agents::CLASS_CREATURE)
 }
 
 impl AgentsGpu {
@@ -707,7 +731,7 @@ impl AgentsGpu {
         let records = empty("agent-records", n * VIEWS * 4, U::STORAGE);
         let visible = empty("agent-visible", n * VIEWS * 4, U::STORAGE);
         let counts = empty("agent-counts", m * VIEWS * 2 * 4, U::STORAGE | U::COPY_DST);
-        let hist = empty("agent-hist", (2 * BINS + 8) * 4, U::STORAGE | U::COPY_DST);
+        let hist = empty("agent-hist", (3 * BINS + 12) * 4, U::STORAGE | U::COPY_DST);
         let cmds = empty("agent-draws", m * LISTS * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
         let stats = empty("agent-stats", (STATS_WORDS * 4) as u64, U::STORAGE | U::COPY_DST | U::COPY_SRC);
 
@@ -953,7 +977,7 @@ impl AgentsGpu {
         let split_pipes = sf.car_finish || sf.car_signals;
         let split = if split_pipes { person_mesh_split(lib) } else { None };
         let fs = if debug_ids { "agent_fs_ids" } else { "agent_fs" };
-        let cars = if split_pipes && (split.is_some() || lib.meta.people_models.is_empty()) { 1u32 } else { 0u32 };
+        let cars = if split_pipes && (split.is_some() || !has_atlas_side(lib)) { 1u32 } else { 0u32 };
         let make_pipe_module = |pipe: u32| -> wgpu::ShaderModule {
             let src = draw_src.replacen("const AG_PIPE: u32 = 0u;", &format!("const AG_PIPE: u32 = {pipe}u;"), 1);
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.into()) })
@@ -1241,6 +1265,8 @@ impl AgentsGpu {
                 1,
             ],
             view_proj: vp.to_cols_array_2d(),
+            cre_radius: t.cre_radius,
+            cre_cap: t.cre_cap,
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         let pc = AgParams { misc: [0b0001, p.misc[1], p.misc[2], 1], ..p }; // after the pyramid, the camera (w: corridor boxes to the far plane)
@@ -1495,6 +1521,37 @@ mod tests {
         assert_eq!(wgsl_fields(include_str!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
         assert_eq!(wgsl_fields(include_str!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
         assert_eq!(std::mem::size_of::<eo_agents::GpuModel>(), 144);
+    }
+
+    /// The cull (with and without the pyramid) and the sun shadow pass
+    /// validate on the CPU, so the class tiers need no GPU to check; and the
+    /// shaders' class numbers and the creature tiers' uniform are eo-agents'
+    /// and `AgParams`'.
+    #[test]
+    fn the_cull_and_shadow_shaders_validate_with_three_classes() {
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        let types = include_str!("agents_types.wgsl");
+        let cull = include_str!("agents_cull.wgsl");
+        validate("cull", &format!("{types}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n"));
+        validate(
+            "cull (hzb)",
+            &format!(
+                "{types}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
+                crate::occlusion::OCCLUSION_WGSL
+            ),
+        );
+        validate("shadow", &format!("{types}\n{}\n{}", include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl")));
+        for (name, class) in [("AG_VEHICLE", eo_agents::CLASS_VEHICLE), ("AG_PERSON", eo_agents::CLASS_PERSON), ("AG_CREATURE", eo_agents::CLASS_CREATURE)] {
+            assert!(types.contains(&format!("const {name}: u32 = {class}u;")), "{name}");
+        }
+        assert!(types.contains(&format!("const AG_CREATURE_STRETCH: u32 = {}u;", eo_agents::CREATURE_STRETCH)), "AG_CREATURE_STRETCH");
+        // planes, twelve vec4 rows, the view-projection, the creature tiers' two rows.
+        assert_eq!(std::mem::size_of::<super::AgParams>(), 6 * 16 + 12 * 16 + 64 + 2 * 16, "AgParams = agents_types.wgsl's");
     }
 
     /// agents_draw.wgsl's bore constants are eo-agents' (`AGENT_IN_BORE`, the depth's shift and steps).
