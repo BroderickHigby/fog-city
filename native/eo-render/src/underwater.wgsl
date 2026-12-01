@@ -132,9 +132,11 @@ fn uw_air_light(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
 
 // Suspended grains advect with the water. Traverse only the nearby cells
 // that the ray actually enters. Turbidity hides distant grains naturally.
-fn uw_grains(origin: vec3<f32>, ray: vec3<f32>, path: f32, ext: f32, cove_silt: f32, pixel_cone: f32) -> f32 {
+// (`--no-silt-patches`: `silt` is (2, 2), every grain drawn) the share of
+// grains suspended near (x, 0.25 m) and far (y, 0.75 m) along the sightline.
+fn uw_grains(origin: vec3<f32>, ray: vec3<f32>, path: f32, ext: f32, cove_silt: f32, pixel_cone: f32, silt: vec2<f32>) -> f32 {
     let cell_m = 0.16;
-    let q = (origin - vec3<f32>(0.018, -0.006, 0.009) * wu.cam.w) / cell_m;
+    let q = (origin - UW_DRIFT * wu.cam.w) / cell_m;
     var cell = floor(q);
     let step = sign(ray);
     let stride = 1.0 / max(abs(ray), vec3<f32>(1e-6));
@@ -145,7 +147,12 @@ fn uw_grains(origin: vec3<f32>, ray: vec3<f32>, path: f32, ext: f32, cove_silt: 
         let offsets = vec3<f32>(seed, fract(seed * 83.31), fract(seed * 147.73));
         let v = (cell + 0.07 + 0.86 * offsets - q) * cell_m;
         let t = dot(v, ray);
-        if (t > 0.08 && t < path) {
+        var suspended = true;
+        if UW_SILT_PATCHES {
+            // A grain hangs where the drifting patch holds enough of them.
+            suspended = fract(seed * 211.37) < mix(silt.x, silt.y, clamp((t - 0.25) * 2.0, 0.0, 1.0));
+        }
+        if (t > 0.08 && t < path && suspended) {
             // Most cove sediment is unresolved and already contributes to volume
             // scattering. Filter the few visible aggregates over a pixel's cone
             // and conserve their projected area as they become subpixel.
@@ -167,6 +174,114 @@ fn uw_grains(origin: vec3<f32>, ray: vec3<f32>, path: f32, ext: f32, cove_silt: 
     return light;
 }
 
+// The water's drift (m/s), which carries the grains and the silt patches: a
+// slow residual flow and the settling of fine sand. INFERRED: Stokes settling
+// of 0.1 mm quartz grains in sea water is about 6-7 mm/s.
+const UW_DRIFT = vec3<f32>(0.018, -0.006, 0.009);
+
+// The light that reaches a submerged point entered the water where its
+// refracted beam meets the surface: (sun, sky) there, each 0..1.
+// (`--no-dive-cloud-shadow`: `cam.x`, the eye's entry) The cloud decks' shadow
+// map dims the sun at that entry.
+// (`--no-dive-shade`: `cam.y` and an open sky) Whatever stands in the air over
+// that entry (a pier deck and its piles, a moored hull, the city) shades the
+// sun in the cascaded sun shadow, and a deck or a hull low over it hides most
+// of the sky (`uw_cover_sky`).
+fn uw_entry_light(p: vec3<f32>, depth: f32, sun_up: vec3<f32>, cam: vec2<f32>) -> vec2<f32> {
+    let entry = p + sun_up * (depth / max(sun_up.y, 0.1));
+    var cloud = cam.x;
+    if UW_CLOUD_SHADOW { cloud = sky_cloud_transmittance(entry); }
+    var shadow = cam.y;
+    var sky = 1.0;
+    if UW_SHADE {
+        shadow = w_shadow(entry, vec3<f32>(0.0, 1.0, 0.0));
+        sky = uw_cover_sky(entry);
+    }
+    return vec2<f32>(cloud * shadow, sky);
+}
+
+// (`--no-dive-shade`) The share of the sky a point on the surface sees when
+// something stands low over it. Read the cascade's occluder depth at four
+// points 1.2 m about the entry: where three or four of them are shaded by a
+// surface under UW_COVER_M over the water (a deck, a hull, not a lone pile or
+// a building), the entry is under cover, with two partly. A horizontal receiver under the edge
+// of a slab at height h, x metres in, sees 0.5 h^2 / (h^2 + x^2) of the sky's
+// irradiance: 0.37 at h 2.5 m, x 1.5 m; 0.2 at x 3 m. INFERRED: UW_COVER_SKY
+// stands for the first metres under a deck, where the swimmer looks in.
+const UW_COVER_M: f32 = 6.0;
+const UW_COVER_SKY: f32 = 0.3;
+fn uw_cover_sky(e: vec3<f32>) -> f32 {
+    if (look.key_dir.w <= 0.0 || look.key_dir.y < 0.05) { return 1.0; }
+    let split = look.cascade_split;
+    let vd = dot(e - look.cam_pos.xyz, look.cam_fwd.xyz);
+    if (vd >= split.z) { return 1.0; }
+    var c = 0;
+    if (vd > split.x) { c = 1; }
+    if (vd > split.y) { c = 2; }
+    let m = look.cascade_vp[c];
+    let l = normalize(look.key_dir.xyz);
+    let size = vec2<f32>(textureDimensions(lk_shadow_map).xy);
+    var covered = 0.0;
+    for (var j = 0u; j < 4u; j++) {
+        let a = f32(j) * 1.5707963 + 0.7853982;
+        let q = e + vec3<f32>(cos(a), 0.0, sin(a)) * 1.2;
+        let here = m * vec4<f32>(q, 1.0);
+        let k = (m * vec4<f32>(q + l, 1.0)).z - here.z; // depth per metre toward the sun
+        let uv = vec2<f32>(here.x * 0.5 + 0.5, 0.5 - here.y * 0.5);
+        if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { continue; }
+        let occluder = textureLoad(lk_shadow_map, vec2<i32>(uv * size), c, 0);
+        let rise = (occluder - here.z) / select(k, -1e-9, abs(k) < 1e-9) * l.y;
+        covered += select(0.0, 1.0, rise > 0.15 && rise < UW_COVER_M);
+    }
+    return mix(1.0, UW_COVER_SKY, smoothstep(0.4, 0.7, covered * 0.25));
+}
+
+// The sightline's (sun, sky) at its entries, as the mean weighted by the sun
+// path's integrand (`uw_integral`) over the first three optical lengths, where
+// almost all of the in-scatter is gathered: the shafts between piles, the gloom
+// under a deck or a hull, the dimming under a passing cloud. A fixed per-pixel
+// offset spreads the taps (the pass has no temporal resolve).
+const UW_BEAM_TAPS: u32 = 6u;
+fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32, sun_up: vec3<f32>, jitter: f32, cam: vec2<f32>) -> vec2<f32> {
+    let mu = max(sun_up.y, 0.1);
+    let span = min(path, 3.0 / max(ext, 0.01));
+    var sum = vec2<f32>(0.0);
+    var weight = 0.0;
+    for (var k = 0u; k < UW_BEAM_TAPS; k++) {
+        let t = span * (f32(k) + jitter) / f32(UW_BEAM_TAPS);
+        let depth = max(d0 - ray.y * t, 0.0);
+        let w = exp(-ext * (t + (depth - d0) / mu));
+        sum += w * uw_entry_light(origin + ray * t, depth, sun_up, cam);
+        weight += w;
+    }
+    return sum / max(weight, 1e-6);
+}
+
+// A smooth value noise on the integer lattice, 0..1.
+fn uw_value_noise(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(w_hash(i.xz, i.y), w_hash(i.xz + vec2<f32>(1.0, 0.0), i.y), u.x);
+    let b = mix(w_hash(i.xz + vec2<f32>(0.0, 1.0), i.y), w_hash(i.xz + vec2<f32>(1.0, 1.0), i.y), u.x);
+    let c = mix(w_hash(i.xz, i.y + 1.0), w_hash(i.xz + vec2<f32>(1.0, 0.0), i.y + 1.0), u.x);
+    let d = mix(w_hash(i.xz + vec2<f32>(0.0, 1.0), i.y + 1.0), w_hash(i.xz + vec2<f32>(1.0, 1.0), i.y + 1.0), u.x);
+    return mix(mix(a, b, u.z), mix(c, d, u.z), u.y);
+}
+
+// (`--no-silt-patches`) Suspended sediment hangs in patches, not evenly: the
+// relative concentration at a point (mean about 1, from about 0.1 in clear
+// lenses to about 2 in a cloud), carried with the water's drift and slowly
+// reforming (the field's third axis advances 2.5 cm/s). Patch scales 3.4 m and
+// 1.3 m. INFERRED: the patch sizes, the contrast and the reforming rate are
+// set by eye against no measurement; resuspension plumes in shallow bays are
+// metres to tens of metres across.
+fn uw_silt(p: vec3<f32>) -> f32 {
+    let q = p - UW_DRIFT * wu.cam.w + vec3<f32>(0.0, 0.025 * wu.cam.w, 0.0);
+    let n = 0.68 * uw_value_noise(q / 3.4) + 0.32 * uw_value_noise(q / 1.3 + vec3<f32>(17.3, 5.1, 9.7));
+    return 0.1 + 1.9 * smoothstep(0.28, 0.72, n);
+}
+
 @fragment
 fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(textureDimensions(w_depth));
@@ -183,7 +298,29 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     // Rasterization clips the sea inside the near plane. Continue the
     // wave across that plane so a crossing can show both media in a frame.
     let dry = d0 <= 0.0 && d_near <= 0.0;
-    if !UW_DIVE_DAYLIGHT && dry { discard; }
+    // (`--no-waterline-meniscus`: a hard edge) Where the surface crosses the
+    // lens, water clings to it: a film thinning above the line and a meniscus
+    // whose curved face bends the light away (a dark band) and, at its foot,
+    // totally reflects the bright surface (a thin bright line). The band follows
+    // the drawn waterline, about 1 % of the frame's height, its thickness
+    // working along the line as the water sloshes. Dry pixels in the band are
+    // drawn darkened over the air's frame (premultiplied blend), the rest are
+    // left to it. INFERRED: the band's width and contrast are set by eye.
+    var film = 0.0;
+    var foot = 0.0;
+    var film_pixel = false;
+    if UW_MENISCUS {
+        let grad = length(vec2<f32>(dpdx(d_near), dpdy(d_near)));
+        let s = d_near / max(grad, 1e-9);
+        let along = i.clip.x / dims.y;
+        let wobble = 0.5 + 0.3 * sin(along * 7.3 + 0.9 * wu.cam.w) + 0.2 * sin(along * 17.9 - 1.7 * wu.cam.w);
+        let w = 0.009 * dims.y * (0.65 + 0.7 * wobble);
+        let x = s / w;
+        film = 0.55 * exp(-x * x / select(0.2025, 0.49, s < 0.0));
+        foot = 0.6 * exp(-(x - 0.85) * (x - 0.85) / 0.0484);
+        film_pixel = dry && s > -2.5 * w;
+    }
+    if !UW_DIVE_DAYLIGHT && dry && !film_pixel { discard; }
     let start = select(0.0, max(d0 / min(rise, -1e-5), 0.0), d0 < 0.0);
     let origin = wu.cam.xyz + ray * start;
     let hit = w_scene_depth(uv) / max(dot(ray, wu.fwd.xyz), 1e-4);
@@ -194,7 +331,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let face = cross(dpdx(receiver), dpdy(receiver));
         let oriented = face * select(-1., 1., dot(face, -ray) >= 0.);
         receiver_normal = oriented * inverseSqrt(max(dot(face,face), 1e-18));
-        if dry { discard; }
+        if dry && !film_pixel { discard; }
     }
     w_expo_set(origin.xz); // (iteration 2, exposure) the place's swell share and waves, as the surface's
     let ocean = wg_ocean(origin.x);
@@ -251,11 +388,23 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     let sun = normalize(look.key_dir.xyz);
     let sun_up = wo_refracted_sun_up(sun);
     let entry = origin + sun_up * (down0 / max(sun_up.y, 0.1));
-    let direct = look.key.xyz * sky_cloud_transmittance(entry) * w_shadow(entry, vec3<f32>(0.0, 1.0, 0.0))
-        * (1.0 - wo_fresnel(sun.y, WO_IOR)) * smoothstep(0.0, 0.08, sun.y);
+    let open_sun = look.key.xyz * (1.0 - wo_fresnel(sun.y, WO_IOR)) * smoothstep(0.0, 0.08, sun.y);
+    // the cloud decks' and the sun shadow's transmission at the eye's entry
+    let cam_light = vec2<f32>(sky_cloud_transmittance(entry), w_shadow(entry, vec3<f32>(0.0, 1.0, 0.0)));
+    var direct = open_sun * cam_light.x * cam_light.y;
+    // (`--no-dive-shade`: 1) the share of the sky the sightline's water sees
+    var beam_sky = 1.0;
+    if UW_SHADE || UW_CLOUD_SHADOW {
+        // Each lit point's own entry: the volume's along the sightline, the bed's and the surface's below.
+        let jitter = fract(52.9829189 * fract(dot(i.clip.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let beam = uw_beam_light(origin, ray, path, down0, lk_luma(ext), sun_up, jitter, cam_light);
+        direct = open_sun * beam.x;
+        beam_sky = beam.y;
+    }
     // The entry hemisphere illuminates the suspended volume even in
     // bridge shadow. The diffuse irradiance includes sky and ambient fill.
-    let ambient = w_sh(vec3<f32>(0.0, 1.0, 0.0)) * look.ambient.w * look.env_class.w + look.hemi_sky.xyz + look.ambient.xyz;
+    let ambient_open = w_sh(vec3<f32>(0.0, 1.0, 0.0)) * look.ambient.w * look.env_class.w + look.hemi_sky.xyz + look.ambient.xyz;
+    let ambient = ambient_open * beam_sky;
     let back = scatter * mix(mix(WO_BAY_BB, WO_COAST_BB, ocean), 0.045, cove);
     let multiple = 1.32 * back / (ext - scatter + back);
     // The same converging beam crosses the suspended material before it
@@ -366,11 +515,27 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             // can diffuse at most the remaining flux toward the swimmer.
             transmission = 1.-mix(0.4,0.58,smoothstep(0.3,0.9,cover));
         }
-        boundary = mix(boundary, transmission * (ambient + direct * max(sun.y, 0.0)) / WG_PI, cover);
+        var foam_sun = direct;
+        if UW_SHADE || UW_CLOUD_SHADOW { foam_sun = open_sun * uw_entry_light(end, 0.0, sun_up, cam_light).x; }
+        boundary = mix(boundary, transmission * (ambient + foam_sun * max(sun.y, 0.0)) / WG_PI, cover);
     } else if (hit - start < limit) {
         // Only the incident sunlight is focused. Keep ambient in open shade.
-        let direct_share = lk_luma(direct) / max(lk_luma(direct + ambient), 1e-5);
-        let focus = mix(1.0, w_caustic(end, down1, sun_up), w_focus_coherence(end.x, down1, sun_up.y, cove));
+        var direct_share = lk_luma(direct) / max(lk_luma(direct + ambient), 1e-5);
+        // (`--no-dive-shade`, `--no-dive-cloud-shadow`: the eye's) (sun, sky) at this point's own entry
+        var bed_entry = vec2<f32>(1.0);
+        if UW_SHADE || UW_CLOUD_SHADOW {
+            bed_entry = uw_entry_light(end, down1, sun_up, cam_light);
+            direct_share = lk_luma(open_sun * bed_entry.x) / max(lk_luma(open_sun * bed_entry.x + ambient_open), 1e-5);
+        }
+        var focus = 1.0;
+        if W_CAUSTIC_DETILE {
+            // (`--no-caustic-detile`: the ripples' focus, blurred as one below) each cascade blurred at its own scale
+            let metres = down1 / max(sun_up.y, 0.1);
+            let scattered = select(0., metres * sqrt(1. - exp(-lk_luma(scatter) * metres)) * (1. - WO_PHASE_G), UW_DIVE_DAYLIGHT);
+            focus = w_caustic_soft(end, down1, sun_up, cove, scattered);
+        } else {
+            focus = mix(1.0, w_caustic(end, down1, sun_up), w_focus_coherence(end.x, down1, sun_up.y, cove));
+        }
         var incident = mix(exp(-ext * mix(1.0, 0.63, cove) * down1 / 0.75),
             exp(-ext * down1 / max(sun_up.y, 0.1)) * focus, direct_share);
         if (daylight > 0.0) {
@@ -393,17 +558,43 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             let baseline = 3. * wu.sizes.w / 256.;
             let angular_spread = sqrt(1. - exp(-lk_luma(scatter)*metres)) * (1. - WO_PHASE_G);
             let blur = metres * angular_spread / baseline;
-            let focus_change = (focus - 1.) / (1. + blur*blur);
-            let sun_part = beam * (direct_share * incidence);
-            incident = (flux - sun_part) * bed_light.y + sun_part * bed_light.x * (1. + focus_change);
+            var focus_change = (focus - 1.) / (1. + blur*blur);
+            if W_CAUSTIC_DETILE { focus_change = focus - 1.; } // (the scatter's blur is in `w_caustic_soft`)
+            var sun_part = beam * (direct_share * incidence);
+            if UW_SHADE || UW_CLOUD_SHADOW {
+                // The drawn bed carries the open sun and sky (the marine beds are lit
+                // unshadowed), so, as under the kelp canopy, take out the share its entry does not get.
+                sun_part = beam * (lk_luma(open_sun) / max(lk_luma(open_sun + ambient_open), 1e-5) * incidence);
+                incident = (flux - sun_part) * bed_light.y * bed_entry.y + sun_part * bed_light.x * bed_entry.x * (1. + focus_change);
+            } else {
+                incident = (flux - sun_part) * bed_light.y + sun_part * bed_light.x * (1. + focus_change);
+            }
         }
         boundary = textureLoad(w_scene, vec2<i32>(i.clip.xy), 0).rgb * incident;
     }
-    let grains = uw_grains(origin, ray, path, lk_luma(ext), select(select(0.0, cove, look.cove.x > 0.0), 1., UW_DIVE_DAYLIGHT), pixel_cone);
+    var silt = vec2<f32>(2.0);
+    if UW_SILT_PATCHES {
+        silt = vec2<f32>(uw_silt(origin + ray * 0.25), uw_silt(origin + ray * 0.75));
+        // A cloud of silt within the first few metres scatters more light toward
+        // the eye than a clear lens: the share of the in-scatter gathered there
+        // follows the patch (about +-20 %), the rest is the far water's.
+        let near = 0.5 * (uw_silt(origin + ray * min(1.2, 0.5 * path)) + uw_silt(origin + ray * min(3.0, 0.8 * path)));
+        let near_share = 1.0 - exp(-lk_luma(ext) * min(path, 3.0));
+        vol *= 1.0 + near_share * 0.2 * (near - 1.0);
+    }
+    let grains = uw_grains(origin, ray, path, lk_luma(ext), select(select(0.0, cove, look.cove.x > 0.0), 1., UW_DIVE_DAYLIGHT), pixel_cone, silt);
     let radiance = boundary * exp(-ext * path) + vol
         + grains * scatter * (ambient + direct * 0.25) * exp(-ext * diffuse_depth * down0 / 0.75);
     // the dive exposure (`UW_DEPTH_EXPOSURE`; 1 without it), then the display transform
-    let shown = max(radiance, vec3<f32>(0.0)) * i.exposure;
+    var shown = max(radiance, vec3<f32>(0.0)) * i.exposure;
+    if UW_MENISCUS {
+        if film_pixel {
+            // the film over the air's frame (premultiplied: the frame times 1 - film)
+            return vec4<f32>(0.0, 0.0, 0.0, film);
+        }
+        // the meniscus' foot mirrors the surface's mean radiance (the sky's irradiance over pi)
+        shown = shown * (1.0 - film) + foot * (ambient + open_sun * max(sun.y, 0.0)) / WG_PI * i.exposure;
+    }
     if (look.tone2.z > 0.5 && !finish_blender_camera()) {
         // the camera look (look_camera.wgsl), as the post pass finishes the drawn frame
         return finish_camera(shown, i.clip);

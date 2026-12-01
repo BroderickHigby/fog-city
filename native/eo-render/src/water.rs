@@ -183,6 +183,42 @@ pub fn sea_ease_on() -> bool {
 pub fn set_sea_ease(on: bool) {
     SEA_EASE.store(on as u8, Ordering::Relaxed);
 }
+
+/// The underwater light-and-effects switches this crate reads from the command
+/// line (eo-app accepts them), one bit of `uw_fx_on` each, in this order:
+/// `--no-caustic-detile` (the bed's caustics from the ripple cascade alone,
+/// repeating every 9.7 m), `--no-dive-shade` (the sun's shadow and the sky
+/// under a deck or a hull taken where the light enters above the eye, not above
+/// each lit point), `--no-dive-cloud-shadow` (the cloud decks' shadow likewise),
+/// `--no-silt-patches` (suspended grains evenly spread), `--no-waterline-meniscus`
+/// (the waterline across the lens a hard edge).
+pub const UNDERWATER_FX_SWITCHES: &[&str] = &["--no-caustic-detile", "--no-dive-shade", "--no-dive-cloud-shadow", "--no-silt-patches", "--no-waterline-meniscus"];
+pub const UW_FX_CAUSTIC_DETILE: u8 = 1;
+pub const UW_FX_SHADE: u8 = 2;
+pub const UW_FX_CLOUD_SHADOW: u8 = 4;
+pub const UW_FX_SILT_PATCHES: u8 = 8;
+pub const UW_FX_MENISCUS: u8 = 16;
+/// The bits on; 0x80 until read from the command line.
+static UW_FX: AtomicU8 = AtomicU8::new(0x80);
+
+/// Whether an underwater effect (`UW_FX_*`) is on: all are unless its switch was given.
+pub fn uw_fx_on(bit: u8) -> bool {
+    let mut v = UW_FX.load(Ordering::Relaxed);
+    if v & 0x80 != 0 {
+        let args: Vec<String> = std::env::args().collect();
+        v = UNDERWATER_FX_SWITCHES.iter().enumerate()
+            .filter(|(_, s)| !args.iter().any(|a| a == *s))
+            .fold(0, |m, (i, _)| m | (1 << i));
+        UW_FX.store(v, Ordering::Relaxed);
+    }
+    v & bit != 0
+}
+
+/// Set an underwater effect on or off (tests and tools).
+pub fn set_uw_fx(bit: u8, on: bool) {
+    let v = if uw_fx_on(bit) == on { return } else { UW_FX.load(Ordering::Relaxed) };
+    UW_FX.store(v ^ bit, Ordering::Relaxed);
+}
 /// the spray's slots (quads) and the wind (m/s) it starts at.
 const SPRAY_SLOTS: u32 = 1536;
 const SPRAY_WIND_MS: f32 = 9.0;
@@ -525,6 +561,19 @@ pub(crate) struct ShaderBits {
     pub optics: bool,
 }
 
+/// The sea's draw shader (water.wgsl and what it composes), and with
+/// `--water-optics` the submerged camera's (underwater.wgsl) with its switches.
+pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String {
+    let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), include_str!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(include_str!("water.wgsl")), include_str!("water_surf.wgsl")) + include_str!("water_spray.wgsl") + "\n" + crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
+    if o.water_optics {
+        // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
+        draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", o.dive_exposure, o.dive_detail, o.coastal_habitat, o.dive_daylight)
+            + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS)) + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
+    } else {
+        draw_src
+    }
+}
+
 /// The water shaders' shared WGSL (constants generated from eo-water, the
 /// grid and the uniform), with `bits` compiled in (`W_FEAT`, `W_GG2`,
 /// `W_DEBUG`, `W_OPTICS`: water_common.wgsl `wv_feat`, `wg_gg2`, water.wgsl):
@@ -536,7 +585,7 @@ pub(crate) struct ShaderBits {
 /// with the features and parts as constants, the output unchanged).
 pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
     format!(
-        "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\n",
+        "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\nconst W_CAUSTIC_DETILE: bool = {};\n",
         eo_water::optics::wgsl_constants(),
         eo_water::surface::wgsl_constants(),
         include_str!("water_common.wgsl"),
@@ -545,7 +594,8 @@ pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
         bits.features,
         bits.parts,
         bits.debug,
-        bits.optics
+        bits.optics,
+        uw_fx_on(UW_FX_CAUSTIC_DETILE)
     )
 }
 
@@ -916,13 +966,7 @@ impl WaterGpu {
         let ppr_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_ppr.wgsl"), source: wgpu::ShaderSource::Wgsl(format!("{common}\n{}", include_str!("water_ppr.wgsl")).into()) });
         let ppr_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-ppr"), bind_group_layouts: &[Some(&ppr_bgl)], immediate_size: 0 });
         let ppr_pipe = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("ppr_project"), layout: Some(&ppr_layout), module: &ppr_module, entry_point: Some("ppr_project"), compilation_options: Default::default(), cache: None });
-        let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), include_str!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(include_str!("water.wgsl")), include_str!("water_surf.wgsl")) + include_str!("water_spray.wgsl") + "\n" + crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
-        let draw_src = if look.options.water_optics {
-            // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
-            draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", look.options.dive_exposure, look.options.dive_detail, look.options.coastal_habitat, look.options.dive_daylight) + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if look.options.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
-        } else {
-            draw_src
-        };
+        let draw_src = draw_source(&common, &look.options);
         let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_src.into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-draw"), bind_group_layouts: &[Some(&draw_bgl), Some(look.main_bind_group_layout())], immediate_size: 0 });
         let make = |entry: &str, blend: Option<wgpu::BlendState>| {
@@ -959,7 +1003,11 @@ impl WaterGpu {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &draw_module, entry_point: Some("uw_fs"), compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: look.output_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    // (`--no-waterline-meniscus`: no blend) the film's dry pixels darken the air's frame
+                    targets: &[Some(wgpu::ColorTargetState { format: look.output_format, blend: uw_fx_on(UW_FX_MENISCUS).then_some(wgpu::BlendState {
+                        color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+                        alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+                    }), write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -1797,6 +1845,36 @@ mod tests {
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+        }
+    }
+
+    /// (underwater light and effects) the submerged camera's shader validates
+    /// with each switch of `UNDERWATER_FX_SWITCHES` on and off, with the dive's
+    /// daylight and canopy light and without them.
+    #[test]
+    fn the_submerged_shader_validates_with_each_underwater_switch() {
+        use wgpu::naga;
+        let bits = [UW_FX_CAUSTIC_DETILE, UW_FX_SHADE, UW_FX_CLOUD_SHADOW, UW_FX_SILT_PATCHES, UW_FX_MENISCUS];
+        assert_eq!(bits.len(), UNDERWATER_FX_SWITCHES.len());
+        let before: Vec<bool> = bits.iter().map(|&b| uw_fx_on(b)).collect();
+        for mask in [0u8, 0x1f, 0x01, 0x02, 0x04, 0x06, 0x08, 0x10] {
+            for daylight in [false, true] {
+                for &b in &bits {
+                    set_uw_fx(b, mask & b != 0);
+                }
+                let o = look::LookOptions { water_optics: true, dive_exposure: true, dive_detail: true, coastal_habitat: daylight, dive_daylight: daylight, reef_canopy_light: daylight, ..Default::default() };
+                let common = common_source(false, ShaderBits { features: u32::MAX, parts: eo_water::switches::ALL, debug: 0.0, optics: true });
+                let src = draw_source(&common, &o);
+                assert_eq!(src.contains("const W_CAUSTIC_DETILE: bool = true"), mask & UW_FX_CAUSTIC_DETILE != 0);
+                let label = format!("mask {mask:#x} daylight {daylight}");
+                let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+            }
+        }
+        for (&b, on) in bits.iter().zip(before) {
+            set_uw_fx(b, on);
         }
     }
 
