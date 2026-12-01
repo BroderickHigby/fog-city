@@ -241,6 +241,8 @@ pub struct Stats {
     /// bound.
     pub steady_frames: u64,
     pub chained_frames: u64,
+    /// Synchronous recovery culls executed for this entry (`prepare_recovery`).
+    pub recovery_syncs: u64,
     /// Whether this entry was active on the most recent frame.
     pub active: bool,
 }
@@ -314,6 +316,11 @@ struct Entry {
     /// Inactive entries (e.g. idle far-shadow rings) skip `encode_zero`, `encode_copies`,
     /// and `prepare_recovery` so they neither clear buffers nor pollute readback history.
     active: bool,
+    /// Cached conservative bounds from a synchronous recovery cull while `full_left > 0`,
+    /// preventing repeated `device.poll(Wait)` stalls across settle ticks and recovery frames.
+    recovered_bounds: Option<Vec<u32>>,
+    /// Total `stream_added` headroom folded into `recovered_bounds` since the last recovery cull.
+    recovered_added: u32,
     stats: Stats,
 }
 
@@ -502,6 +509,8 @@ impl Counts {
             stale: false,
             overflow_pending: false,
             active: true,
+            recovered_bounds: None,
+            recovered_added: 0,
             stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], active: true, ..Default::default() },
         });
         CountedLists { counts: self.clone(), id: st.entries.len() - 1 }
@@ -544,6 +553,8 @@ impl Counts {
                             e.stats.overflows += 1;
                             e.overflow_pending = true;
                             e.full_left = e.full_left.max(FULL_FRAMES);
+                            e.recovered_bounds = None;
+                            e.recovered_added = 0;
                         }
                         for (p, c) in e.stats.peak_counts.iter_mut().zip(&counts) {
                             *p = (*p).max(*c);
@@ -575,6 +586,31 @@ impl Counts {
                 }
             }
             let full = e.history.is_empty() || e.full_left > 0;
+            if !full {
+                e.recovered_bounds = None;
+                e.recovered_added = 0;
+            } else if e.recovered_bounds.is_some()
+                && let Some(s) = step
+                && !s.quiet
+            {
+                match s.stream_added {
+                    Some(add) if e.recovered_added.saturating_add(add) <= e.margin => {
+                        if let Some(rb) = &mut e.recovered_bounds {
+                            for (b, l) in rb.iter_mut().zip(&e.lists) {
+                                *b = b.saturating_add(add).min(l.max);
+                            }
+                        }
+                        e.recovered_added += add;
+                    }
+                    _ => {
+                        // A large streaming burst (e.g. settle) or non-append write:
+                        // invalidate cached recovery bounds so prepare_recovery
+                        // re-measures once instead of accumulating unbounded bloat.
+                        e.recovered_bounds = None;
+                        e.recovered_added = 0;
+                    }
+                }
+            }
             let margin = e.margin;
             let mut bounds: Vec<u32> = e
                 .lists
@@ -582,7 +618,7 @@ impl Counts {
                 .enumerate()
                 .map(|(i, l)| {
                     if full {
-                        l.max
+                        e.recovered_bounds.as_ref().map_or(l.max, |rb| rb[i])
                     } else {
                         let peak = e.history.iter().map(|h| h[i]).max().unwrap_or(0);
                         draw_reserve_with(peak, l.max, margin)
@@ -633,7 +669,8 @@ impl Counts {
         // unlocked throughout the submission, mapping and wait.
         let sources: Vec<_> = {
             let state = self.state.lock().unwrap();
-            if !state.entries.iter().any(|e| e.active && e.recover_sync && (e.history.is_empty() || e.full_left != 0)) {
+            let needs = |e: &Entry| e.active && e.recover_sync && (e.history.is_empty() || (e.full_left != 0 && e.recovered_bounds.is_none()));
+            if !state.entries.iter().any(needs) {
                 return;
             }
             state.entries.iter().enumerate().filter(|(_, e)| e.active && e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
@@ -666,13 +703,21 @@ impl Counts {
             let mut state = self.state.lock().unwrap();
             for &(id, _, bytes) in &sources {
                 let e = &mut state.entries[id];
-                if e.history.is_empty() || e.full_left > 0 {
+                if e.history.is_empty() || (e.full_left > 0 && e.recovered_bounds.is_none()) {
                     let counts: Vec<u32> = e.lists.iter().map(|l| words[start + l.word as usize].min(l.max)).collect();
                     let margin = e.margin;
+                    let mut recovered = vec![0u32; e.lists.len()];
                     for (i, l) in e.lists.iter().enumerate() {
                         let upper = l.floor.map_or(counts[i], |early| counts[early].max(counts[i]));
-                        e.stats.bounds[i] = draw_reserve_with(upper, l.max, margin);
+                        recovered[i] = draw_reserve_with(upper, l.max, margin);
                     }
+                    e.stats.bounds.clone_from(&recovered);
+                    e.fallback.clone_from(&recovered);
+                    if e.full_left > 0 {
+                        e.recovered_bounds = Some(recovered);
+                        e.recovered_added = 0;
+                    }
+                    e.stats.recovery_syncs += 1;
                     if e.history.is_empty() {
                         e.history.push_back(counts);
                         e.turns.push_back(-1.0); // no frame's rotation: no motion-aware bound while it is in the window
@@ -764,6 +809,8 @@ impl Counts {
     fn cut(st: &mut State) {
         for e in st.entries.iter_mut() {
             e.full_left = e.full_left.max(FULL_FRAMES);
+            e.recovered_bounds = None;
+            e.recovered_added = 0;
             if st.cut_window {
                 e.view_from = st.seq + 1; // the next frame encoded is the cut's own
                 e.stale = !e.history.is_empty();
