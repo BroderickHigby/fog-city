@@ -1942,8 +1942,10 @@ impl SkyGpu {
     /// The weather at the world clock's whole second (`weather_of` at
     /// `floor(world_s)` under the schedule, a preset as `weather`): what eo-net
     /// and eo-server sample for the road and the player's physics, once a world
-    /// second, so local play steps the player as online play predicts it. Without
-    /// the continuous weather it is `weather`.
+    /// second, so local play steps the player as online play predicts it; and
+    /// what the look frame is graded with (look.rs `frame_built`: a regrade
+    /// can build the physical daylight, ~6 ms, so it stays at most once a world
+    /// second). Without the continuous weather it is `weather`.
     pub fn weather_tick(&self) -> eo_sky::WeatherState {
         {
             let mut s = self.state.lock().unwrap();
