@@ -191,8 +191,12 @@ pub fn set_sea_ease(on: bool) {
 /// under a deck or a hull taken where the light enters above the eye, not above
 /// each lit point), `--no-dive-cloud-shadow` (the cloud decks' shadow likewise),
 /// `--no-silt-patches` (suspended grains evenly spread), `--no-waterline-meniscus`
-/// (the waterline across the lens a hard edge).
+/// (the waterline across the lens a hard edge). The silt patches are opt-in
+/// (`UNDERWATER_FX_OPT_IN`): matched clips showed them as a haze level that
+/// changes with the place, not as patches, so they are not a default yet.
 pub const UNDERWATER_FX_SWITCHES: &[&str] = &["--no-caustic-detile", "--no-dive-shade", "--no-dive-cloud-shadow", "--no-silt-patches", "--no-waterline-meniscus"];
+/// The underwater effects that are off unless asked for: `--silt-patches`.
+pub const UNDERWATER_FX_OPT_IN: &[&str] = &["--silt-patches"];
 pub const UW_FX_CAUSTIC_DETILE: u8 = 1;
 pub const UW_FX_SHADE: u8 = 2;
 pub const UW_FX_CLOUD_SHADOW: u8 = 4;
@@ -201,7 +205,8 @@ pub const UW_FX_MENISCUS: u8 = 16;
 /// The bits on; 0x80 until read from the command line.
 static UW_FX: AtomicU8 = AtomicU8::new(0x80);
 
-/// Whether an underwater effect (`UW_FX_*`) is on: all are unless its switch was given.
+/// Whether an underwater effect (`UW_FX_*`) is on: each is unless its switch
+/// was given, but the silt patches only with `--silt-patches`.
 pub fn uw_fx_on(bit: u8) -> bool {
     let mut v = UW_FX.load(Ordering::Relaxed);
     if v & 0x80 != 0 {
@@ -209,6 +214,9 @@ pub fn uw_fx_on(bit: u8) -> bool {
         v = UNDERWATER_FX_SWITCHES.iter().enumerate()
             .filter(|(_, s)| !args.iter().any(|a| a == *s))
             .fold(0, |m, (i, _)| m | (1 << i));
+        if !args.iter().any(|a| a == UNDERWATER_FX_OPT_IN[0]) {
+            v &= !UW_FX_SILT_PATCHES;
+        }
         UW_FX.store(v, Ordering::Relaxed);
     }
     v & bit != 0
