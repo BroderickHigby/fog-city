@@ -276,6 +276,7 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
     if CANOPY_LIGHT { sun=-refract(-sun,vec3f(0.,1.,0.),1./1.333); }
     var sky_k=1.;
     var sun_k=1.;
+    var bed_crest=0.;
     if i.kind==255u {
         // Fine sediment and asymmetric crests use world metres. An irregular
         // phase and patches of quiet mud break up the wave trains.
@@ -290,10 +291,9 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
             var r=vec3f(0.);
             if deposit<.98 { r+=(1.-deposit)*ripple_train(p,D50_FINE,footprint); }
             if deposit>.02 { r+=deposit*ripple_train(p,D50_COARSE,footprint); }
-            // Troughs hold the coarse lag and detritus, crests the clean fine
-            // sand: the albedo follows the crest (INFERRED, about +-15 %).
             crest=r.x;
-            relief=.35;
+            relief=.15;
+            bed_crest=r.x;
             n=normalize(select(-up,up,up.y>=0.)-vec3f(r.y,0.,r.z));
         } else {
             let phase=dot(p,vec2f(13.,7.5))+1.13*sin(.86*p.y)+.56*sin(1.38*p.x-.52*p.y);
@@ -436,6 +436,11 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
     if REEF_MATERIALS && (mineral || i.kind==255u) {
         material=reef_material(i.kind,world,i.local,dpdx(i.world),dpdy(i.world),material,i.color.g);
         n=material.n; alb=material.colour;
+    }
+    if BED_RIPPLES && i.kind==255u {
+        // Troughs hold the coarse lag and detritus, crests the clean fine sand:
+        // the albedo follows the crest over the scans too (INFERRED, about +-15 %).
+        alb*=1.+.13*bed_crest;
     }
     if !front && i.kind!=255u {n=-n;}
     let lambert=max(dot(n,sun),0.)*sun_k;
