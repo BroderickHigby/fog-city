@@ -1067,6 +1067,110 @@ impl PileFeet {
     }
 }
 
+/// A pile under a pier deck, for the fouled piles the habitat draws from the
+/// deck down to the seabed (`--pier-piles`, eo-render `ocean_life::piles`).
+/// The renderer keeps only those whose bed lies under the sea.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PileSite {
+    pub x: f64,
+    pub z: f64,
+    /// The clean pile's radius (m).
+    pub radius: f64,
+    /// The deck's underside (game y).
+    pub soffit: f64,
+    /// Unit direction from the pile out to the nearest edge of its deck, and that distance (m).
+    pub out: [f64; 2],
+    pub edge_m: f64,
+}
+
+/// The piles under the Ferry Building's and The Embarcadero's piers and the
+/// decks over them (outline and underside), which shade the bed.
+#[derive(Clone, Debug, Default)]
+pub struct PierPiles {
+    pub sites: Vec<PileSite>,
+    pub decks: Vec<(Vec<[f64; 2]>, f64)>,
+}
+
+/// The piers whose piles the habitat draws: within this of the Ferry
+/// Building's tower (surveyed metres; the fender hardware's reach), Pier 39
+/// to the ballpark.
+pub const PILE_CORRIDOR_M: f64 = 2200.0;
+/// The round pile drawn round the waterfront's square pile box (half its
+/// diagonal, `PIER_PILE_SECTION_M`), and the interior rows' piles. INFERRED:
+/// 18-24 inch precast concrete piles, the common section under the
+/// Embarcadero's rebuilt concrete decks.
+pub const PILE_RADIUS_M: f64 = 0.34;
+/// The interior bents' spacing along and across a pier (m). INFERRED: the
+/// edge rows' pitch (`PIER_PILE_PITCH_M`) both ways, a pile per 18 m^2 of deck.
+pub const PILE_BENT_M: f64 = PIER_PILE_PITCH_M;
+/// Interior piles keep this far inside the outline, clear of the edge rows (m).
+pub const PILE_EDGE_CLEAR_M: f64 = 1.6;
+
+/// The piles of the corridor's piers: the edge rows the waterfront builds
+/// (`edge`, from `build_meshes`) and a grid of bents under each deck, aligned
+/// with the pier's longest side.
+pub fn pier_piles(piers: &[Pier], edge: &[PileSite]) -> PierPiles {
+    let fb = eo_data::groundscale::plan(crate::ferry_building::spec().tower.centre_surveyed);
+    let reach = PILE_CORRIDOR_M * eo_data::groundscale::scale();
+    let near = |x: f64, z: f64| (x - fb[0]).hypot(z - fb[1]) < reach;
+    let mut out = PierPiles { sites: edge.iter().copied().filter(|s| near(s.x, s.z)).collect(), decks: Vec::new() };
+    for p in piers {
+        let c = ring_centroid(&p.ring);
+        if !near(c[0], c[1]) || p.ring.len() < 3 {
+            continue;
+        }
+        let soffit = p.deck_y - PIER_FASCIA_M;
+        out.decks.push((p.ring.clone(), soffit));
+        // The longest side sets the bents' axis.
+        let mut axis = [1.0, 0.0];
+        let mut longest = 0.0;
+        for (a, b) in p.ring.iter().zip(p.ring.iter().cycle().skip(1)) {
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if l > longest {
+                longest = l;
+                axis = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            }
+        }
+        let across = [-axis[1], axis[0]];
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for v in &p.ring {
+            let (u, w) = (v[0] * axis[0] + v[1] * axis[1], v[0] * across[0] + v[1] * across[1]);
+            lo = [lo[0].min(u), lo[1].min(w)];
+            hi = [hi[0].max(u), hi[1].max(w)];
+        }
+        let mut u = lo[0] + PILE_BENT_M * 0.5;
+        while u < hi[0] {
+            let mut w = lo[1] + PILE_BENT_M * 0.5;
+            while w < hi[1] {
+                let (x, z) = (u * axis[0] + w * across[0], u * axis[1] + w * across[1]);
+                if point_in_ring(&p.ring, x, z) {
+                    let (edge_m, out_dir) = nearest_edge(&p.ring, x, z);
+                    if edge_m >= PILE_EDGE_CLEAR_M {
+                        out.sites.push(PileSite { x, z, radius: PILE_RADIUS_M, soffit, out: out_dir, edge_m });
+                    }
+                }
+                w += PILE_BENT_M;
+            }
+            u += PILE_BENT_M;
+        }
+    }
+    out
+}
+
+/// The distance from (x, z) to the ring's nearest side and the unit direction toward it.
+fn nearest_edge(ring: &[[f64; 2]], x: f64, z: f64) -> (f64, [f64; 2]) {
+    let mut best = (f64::INFINITY, [1.0, 0.0]);
+    for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        let (d, t) = seg_distance(x, z, *a, *b);
+        if d < best.0 {
+            let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            let l = (q[0] - x).hypot(q[1] - z).max(1e-9);
+            best = (d, [(q[0] - x) / l, (q[1] - z) / l]);
+        }
+    }
+    best
+}
+
 /// The meshes of the built waterfront.
 #[derive(Default)]
 pub struct WaterfrontMeshes {
@@ -1079,6 +1183,8 @@ pub struct WaterfrontMeshes {
     pub piles: usize,
     pub(crate) municipal_feet: PileFeet,
     pub decks: usize,
+    /// Where each edge-row pile stands (`PileSite`; the boxes are in `concrete`).
+    pub pile_sites: Vec<PileSite>,
 }
 
 /// The quay apron (a strip at the wall's crest, `CAP_W_M` landward of the
@@ -1121,6 +1227,7 @@ pub fn build_meshes_with(
     let mut piles = 0usize;
     let municipal = municipal_pier(piers).map(|(index, _)| index);
     let mut municipal_feet = PileFeet::default();
+    let mut pile_sites = Vec::new();
     // Joints: the strip's corner at each edge end, to fill the wedge between consecutive edges.
     let mut ends: HashMap<(i64, i64), Vec<([f64; 2], f64, f64, Rgb)>> = HashMap::new();
     let key = |p: [f64; 2]| ((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64);
@@ -1151,7 +1258,7 @@ pub fn build_meshes_with(
         if let Some(i) = e.pier {
             let deck = piers[i].deck_y;
             let is_municipal = municipal == Some(i);
-            pier_fascia(&mut conc, &mut under, a, b, n, deck, sea, concrete, dark, &mut piles, is_municipal.then_some(&mut municipal_feet));
+            pier_fascia(&mut conc, &mut under, a, b, n, deck, sea, concrete, dark, &mut piles, is_municipal.then_some(&mut municipal_feet), &mut pile_sites);
         }
     }
     // Joint fans: the strip's wedge between two edges meeting at a point.
@@ -1204,14 +1311,14 @@ pub fn build_meshes_with(
             }
             // The outline's interior side: a point a metre in must be inside.
             let n = if point_in_ring(&p.ring, mx + n[0], mz + n[1]) { n } else { [-n[0], -n[1]] };
-            pier_fascia(&mut conc, &mut under, a, b, n, p.deck_y, sea, concrete, dark, &mut piles, is_municipal.then_some(&mut municipal_feet));
+            pier_fascia(&mut conc, &mut under, a, b, n, p.deck_y, sea, concrete, dark, &mut piles, is_municipal.then_some(&mut municipal_feet), &mut pile_sites);
             let edge_fb = (mx - fb_c[0]).hypot(mz - fb_c[1]);
             if !is_municipal {
                 pier_edge_hardware(&mut conc, a, b, n, p.deck_y, sea, concrete, edge_fb < fender_reach, edge_fb < bollard_reach, is_prom_pier);
             }
         }
     }
-    WaterfrontMeshes { paving: paving.freeze(), concrete: conc.freeze(), under_deck: under.freeze(), piles, decks, municipal_feet }
+    WaterfrontMeshes { paving: paving.freeze(), concrete: conc.freeze(), under_deck: under.freeze(), piles, decks, municipal_feet, pile_sites }
 }
 
 /// The upward-facing pier slab shared by the waterfront mesh and the headless world.
@@ -1249,7 +1356,7 @@ pub fn harbour_floors(root: &std::path::Path, elevation: &eo_data::ElevationGrid
 /// its soffit back to the under-deck face, that dark face down into the
 /// water, and a pile row under the soffit.
 #[allow(clippy::too_many_arguments)]
-fn pier_fascia(conc: &mut MeshArrays, under: &mut MeshArrays, a: [f64; 2], b: [f64; 2], n: [f64; 2], deck: f64, sea: f64, concrete: Rgb, dark: Rgb, piles: &mut usize, mut feet: Option<&mut PileFeet>) {
+fn pier_fascia(conc: &mut MeshArrays, under: &mut MeshArrays, a: [f64; 2], b: [f64; 2], n: [f64; 2], deck: f64, sea: f64, concrete: Rgb, dark: Rgb, piles: &mut usize, mut feet: Option<&mut PileFeet>, sites: &mut Vec<PileSite>) {
     let l = (b[0] - a[0]).hypot(b[1] - a[1]);
     if l < 0.3 {
         return;
@@ -1281,6 +1388,7 @@ fn pier_fascia(conc: &mut MeshArrays, under: &mut MeshArrays, a: [f64; 2], b: [f
         if let Some(row) = feet.as_deref_mut() {
             row.boxes.push(start..conc.positions.len());
         }
+        sites.push(PileSite { x: c[0], z: c[1], radius: PILE_RADIUS_M, soffit, out: [-n[0], -n[1]], edge_m: PIER_VOID_SETBACK_M * 0.5 });
         *piles += 1;
     }
 }
@@ -1406,6 +1514,36 @@ fn pier_edge_hardware(
 #[cfg(test)]
 mod pile_tests {
     use super::*;
+
+    fn pier_at(c: [f64; 2], half: [f64; 2], deck_y: f64) -> Pier {
+        let ring = vec![[c[0] - half[0], c[1] - half[1]], [c[0] + half[0], c[1] - half[1]], [c[0] + half[0], c[1] + half[1]], [c[0] - half[0], c[1] + half[1]]];
+        Pier { ring, deck_y, area_m2: 4.0 * half[0] * half[1], lidar_share: 1.0, min: [c[0] - half[0], c[1] - half[1]], max: [c[0] + half[0], c[1] + half[1]] }
+    }
+
+    #[test]
+    fn the_corridor_s_piers_get_bents_clear_of_their_edge_rows() {
+        let fb = eo_data::groundscale::plan(crate::ferry_building::spec().tower.centre_surveyed);
+        let near = pier_at([fb[0] + 300.0, fb[1] + 200.0], [60.0, 8.0], 2.4);
+        let far = pier_at([fb[0] - 20_000.0, fb[1]], [60.0, 8.0], 2.4);
+        let edge = PileSite { x: near.ring[0][0] + 2.0, z: near.ring[0][1] + 0.5, radius: PILE_RADIUS_M, soffit: 1.5, out: [0.0, -1.0], edge_m: 0.5 };
+        let stray = PileSite { x: far.ring[0][0] + 2.0, ..edge };
+        let piles = pier_piles(&[near.clone(), far], &[edge, stray]);
+        assert_eq!(piles.decks.len(), 1);
+        assert_eq!(piles.sites[0], edge, "the corridor keeps its edge rows");
+        assert!(!piles.sites.contains(&stray));
+        let bents = &piles.sites[1..];
+        // Two rows of 28 bents across a 16 m by 120 m deck at 4.2 m.
+        assert!(bents.len() >= 40, "{}", bents.len());
+        for b in bents {
+            assert!(point_in_ring(&near.ring, b.x, b.z));
+            assert!(b.edge_m >= PILE_EDGE_CLEAR_M);
+            assert!((b.edge_m - ring_distance(&near.ring, b.x, b.z)).abs() < 1e-9);
+            assert!((b.soffit - (2.4 - PIER_FASCIA_M)).abs() < 1e-12);
+            // The out direction points at the nearest side.
+            let q = [b.x + b.out[0] * b.edge_m, b.z + b.out[1] * b.edge_m];
+            assert!(ring_distance(&near.ring, q[0], q[1]) < 1e-6);
+        }
+    }
 
     #[test]
     fn only_the_pile_feet_follow_the_deepest_corner_of_the_bed() {

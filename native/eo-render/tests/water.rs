@@ -10,6 +10,10 @@
 //! - `whitecaps_form_on_the_gpu` (waves): after a capture's warm-up the FFT's
 //!   foam layers cover about the fraction the plan aims for in the
 //!   afternoon westerly (within a factor of three), and none on a calm morning.
+//! - `a_new_sea_plan_eases_in`: in play (not a still) a new sea plan's
+//!   spectrum is drawn a share of the way each frame, 1 - exp(-dt / 3 s),
+//!   and outright after 15 s; the first plan and `--no-sea-ease` draw it at
+//!   once, as before.
 //! - `water_draws_where_the_field_says_water`: with the water pass on, the
 //!   flat sea quad stands down, patches over the water are drawn, the water
 //!   changes the frame over the sea and leaves the land block alone; a view
@@ -193,6 +197,158 @@ fn fft_matches_the_cpu_sum() {
     }
 }
 
+/// The surface the GPU's cascades 0-2 draw over a world point: their
+/// displacement layers read as the vertex shader reads them (bilinear, the
+/// tile wrapping, `w_casc_uv`) times each place's amplitude, the field point
+/// whose displaced position lands on (x, z) found by brute force (a 2 cm
+/// lattice, then Newton), its height. `layers[c][texel] = (dx, h, dz)`.
+fn gpu_surface(layers: &[Vec<[f64; 3]>], amp: [f64; 3], x: f64, z: f64, reach: f64) -> f64 {
+    let n = eo_water::spectrum::N;
+    let read = |qx: f64, qz: f64| -> [f64; 3] {
+        let mut o = [0.0; 3];
+        for c in 0..3 {
+            let s = eo_water::waves::SIZES[c];
+            let (u, v) = (qx / s * n as f64, qz / s * n as f64);
+            let (fu, fv) = (u.floor(), v.floor());
+            let (tu, tv) = (u - fu, v - fv);
+            let wrap = |i: f64| (i as i64).rem_euclid(n as i64) as usize;
+            let (i0, j0) = (wrap(fu), wrap(fv));
+            let (i1, j1) = ((i0 + 1) % n, (j0 + 1) % n);
+            let l = &layers[c];
+            for q in 0..3 {
+                let a = l[j0 * n + i0][q] * (1.0 - tu) + l[j0 * n + i1][q] * tu;
+                let b = l[j1 * n + i0][q] * (1.0 - tu) + l[j1 * n + i1][q] * tu;
+                o[q] += amp[c] * (a * (1.0 - tv) + b * tv);
+            }
+        }
+        o
+    };
+    let miss = |qx: f64, qz: f64| {
+        let d = read(qx, qz);
+        (qx + d[0] - x, qz + d[2] - z)
+    };
+    let step = 0.02;
+    let k = (reach / step).ceil() as i64;
+    let mut best = (f64::MAX, x, z);
+    for j in -k..=k {
+        for i in -k..=k {
+            let (qx, qz) = (x + i as f64 * step, z + j as f64 * step);
+            let (a, b) = miss(qx, qz);
+            if a.hypot(b) < best.0 {
+                best = (a.hypot(b), qx, qz);
+            }
+        }
+    }
+    let (mut qx, mut qz) = (best.1, best.2);
+    for _ in 0..60 {
+        let (ex, ez) = miss(qx, qz);
+        if ex.hypot(ez) < 1e-9 {
+            break;
+        }
+        let d = 1e-4;
+        let (ax, az) = miss(qx + d, qz);
+        let (bx, bz) = miss(qx - d, qz);
+        let (cx, cz) = miss(qx, qz + d);
+        let (dx, dz) = miss(qx, qz - d);
+        let (j11, j21, j12, j22) = ((ax - bx) / (2.0 * d), (az - bz) / (2.0 * d), (cx - dx) / (2.0 * d), (cz - dz) / (2.0 * d));
+        let det = j11 * j22 - j12 * j21;
+        if det.abs() < 1e-9 {
+            break;
+        }
+        let (sx, sz) = ((j22 * ex - j12 * ez) / det, (-j21 * ex + j11 * ez) / det);
+        let r = (0.05 / sx.hypot(sz)).min(1.0);
+        qx -= sx * r;
+        qz -= sz * r;
+    }
+    read(qx, qz)[1]
+}
+
+/// The physics' height over a point (eo-water `sea::SeaGrid::sample`, the
+/// exact inverse of the horizontal displacement) is the height of the
+/// surface the GPU draws there: the GPU's displacement layers are the CPU
+/// grid's fields (the choppiness's sign and size included), and over world
+/// points on a storm sea the CPU's exact reading lands on the GPU's surface
+/// (found by brute force on the GPU's own layers) within the layers' half-float
+/// precision, where the first-order reading misses it by centimetres.
+#[test]
+fn the_physics_height_is_the_drawn_surface() {
+    let ctx = ctx();
+    let (r, _data) = setup(&ctx, false);
+    let w = r.water.get().expect("water attached");
+    w.set_always(true);
+    let state = eo_water::waves::sea_state(15.0, [11.5, 4.2], 4.0);
+    w.set_sea(Some(eo_render::water::SeaInput::Fixed(state)));
+    let t = 41.3;
+    w.set_time(t);
+    let cam = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, -0.4, W as f32 / H as f32);
+    frame(&ctx, &r, &cam, 1);
+    let n = eo_water::spectrum::N as u32;
+    let tex = w.displacement_texture();
+    let row = n * 8;
+    let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * n * 4) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        tex.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(n) } },
+        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 4 },
+    );
+    ctx.queue.submit([enc.finish()]);
+    let b = read_mapped(&ctx, &buf).unwrap();
+    let half = |at: usize| eo_water::field::half_to_f32(u16::from_le_bytes([b[at], b[at + 1]])) as f64;
+    let layers: Vec<Vec<[f64; 3]>> = (0..3u32).map(|c| (0..n * n).map(|i| {
+        let at = ((c * n * n + i) * 8) as usize;
+        [half(at), half(at + 2), half(at + 4)]
+    }).collect()).collect();
+    let plan = w.plan().expect("waves: a plan");
+    let sp = eo_water::waves::build(&plan, &eo_water::waves::gaussians());
+    let field = eo_water::sea::SeaField::from_spectrum(&plan, &sp, eo_water::sea::Places::with(&plan, None, None));
+    let g = field.grid(t);
+    // the layers are the CPU grid's fields: height and the two displacements (the choppiness in them)
+    let mut worst = [0f64; 3];
+    let mut scale = [0f64; 3];
+    for c in 0..3usize {
+        for k in 0..64usize {
+            let (i, j) = ((k * 37 + 5) % n as usize, (k * 91 + 11) % n as usize);
+            let (gpu, cpu) = (layers[c][j * n as usize + i], g.cell(c, i, j));
+            for (q, cq) in [(0, 3), (1, 0), (2, 4)] {
+                worst[q] = worst[q].max((gpu[q] - cpu[cq]).abs());
+                scale[q] = scale[q].max(cpu[cq].abs());
+            }
+        }
+    }
+    eprintln!("sea: GPU layers against the CPU grid, worst |dx|, |h|, |dz| {worst:.4?} m (largest {scale:.3?} m)");
+    for q in 0..3 {
+        assert!(worst[q] <= 2e-3 * scale[q].max(0.01) + 3e-4, "the GPU's displacement layer {q} is not the CPU grid's ({} m)", worst[q]);
+    }
+    let open = eo_water::sea::Shore { signed_m: 1000.0, beach: 0.0 };
+    for (place, x0, z0) in [("storm, open Pacific", -14_000.0, -3_000.0), ("storm, the bay", 150.0, -120.0)] {
+        let amp = eo_water::sea::Places::with(&plan, None, None).amp(x0, z0);
+        let amp = [amp[0], amp[1], amp[2]];
+        let mut reach = 0f64;
+        for k in 0..400 {
+            let s = g.sample_field_point(x0 + (k % 20) as f64 * 9.1, z0 + (k / 20) as f64 * 8.3, open);
+            reach = reach.max(s.shift[0].hypot(s.shift[1]));
+        }
+        let (mut e_first, mut e_exact, mut rms) = (vec![], vec![], 0f64);
+        for k in 0..24 {
+            let (x, z) = (x0 + (k * 37 % 97) as f64 * 1.93, z0 + (k * 53 % 89) as f64 * 1.71);
+            let drawn = gpu_surface(&layers, amp, x, z, reach + 0.1);
+            rms += drawn * drawn;
+            e_first.push((g.sample_with(x, z, open, eo_water::sea::Inverse::FirstOrder).height - drawn).abs());
+            e_exact.push((g.sample_with(x, z, open, eo_water::sea::Inverse::Steps(eo_water::sea::INVERSE_STEPS)).height - drawn).abs());
+        }
+        let stat = |v: &[f64]| ((v.iter().map(|e| e * e).sum::<f64>() / v.len() as f64).sqrt(), v.iter().fold(0f64, |m, e| m.max(*e)));
+        let (f, e) = (stat(&e_first), stat(&e_exact));
+        eprintln!(
+            "sea: {place}: drawn surface rms {:.3} m, displacement up to {reach:.2} m; |physics - GPU surface| first order rms {:.1} mm (max {:.1}), exact ({} steps) rms {:.1} mm (max {:.1})",
+            (rms / 24.0).sqrt(), f.0 * 1e3, f.1 * 1e3, eo_water::sea::INVERSE_STEPS, e.0 * 1e3, e.1 * 1e3
+        );
+        // the half floats keep 11 bits: a few millimetres on metre-scale layers
+        assert!(e.1 < 0.006 + 2e-3 * reach, "{place}: the exact height misses the GPU's surface by {} m", e.1);
+        assert!(e.0 < 0.5 * f.0, "{place}: the exact height ({} m rms) is not closer than the first order ({} m)", e.0, f.0);
+    }
+}
+
 /// the fraction of cascade c's texels whose foam (z Pacific, w bay) is over 0.3.
 fn foam_cover(ctx: &GpuContext, tex: &wgpu::Texture, c: u32, ch: usize) -> f64 {
     let n = eo_water::spectrum::N as u32;
@@ -277,6 +433,65 @@ fn water_draws_where_the_field_says_water() {
     let up = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, 1.2, W as f32 / H as f32);
     let (_, c_up) = frame(&ctx, &r, &up, 2);
     assert_eq!(c_up[0], 0, "a patch drawn while looking at the sky");
+}
+
+/// (dry hulls) A floating hull given to the water pass keeps the sea out of
+/// its waterplane below its deck line: the frame changes only over the hull's
+/// footprint (the seabed slab shows where the sea was), and no hull, or
+/// `--no-dry-hulls`, draws the sea there as before.
+#[test]
+fn a_hull_keeps_the_sea_out() {
+    let ctx = ctx();
+    let (r, _data) = setup(&ctx, false);
+    let w = r.water.get().expect("water attached");
+    w.set_always(true);
+    w.set_time(2.0);
+    let cam = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, -0.4, W as f32 / H as f32);
+    let (sea, _) = frame(&ctx, &r, &cam, 3);
+    // a 20 m x 8 m waterplane turned 30 degrees, its middle 120 m ahead on the still sea, a 1 m deck line
+    let (centre, yaw) = (Vec3::new(10.0, -0.55, 90.0), 0.5f32);
+    let q = glam::Quat::from_rotation_y(yaw);
+    let hull = eo_render::water::GpuHull {
+        pos: [centre.x, centre.y, centre.z, 1.0],
+        rot: q.to_array(),
+        ends: [-10.0, 10.0, 2.0, 12.0],
+        beam: [[4.0; 4], [4.0; 4], [4.0, 0.0, 0.0, 0.0]],
+    };
+    w.set_hulls(&ctx.queue, &[hull]);
+    let (dry, _) = frame(&ctx, &r, &cam, 3);
+    w.set_hulls(&ctx.queue, &[]);
+    let (again, _) = frame(&ctx, &r, &cam, 3);
+    // where the frame changed, and the hull's footprint on the screen (its waterplane's box at the deck line and the keel)
+    let vp = cam.view_proj();
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for (x, y, z) in [(-4.0, 1.0, -10.0), (4.0, 1.0, -10.0), (-4.0, 1.0, 10.0), (4.0, 1.0, 10.0), (-4.0, -2.0, -10.0), (4.0, -2.0, -10.0), (-4.0, -2.0, 10.0), (4.0, -2.0, 10.0)] {
+        let p = centre + q * Vec3::new(x, y, z);
+        let c = vp * p.extend(1.0);
+        let s = [(c.x / c.w * 0.5 + 0.5) * W as f32, (0.5 - c.y / c.w * 0.5) * H as f32];
+        for k in 0..2 {
+            lo[k] = lo[k].min(s[k]);
+            hi[k] = hi[k].max(s[k]);
+        }
+    }
+    let (mut inside, mut outside, mut max_out) = (0usize, 0usize, 0i32);
+    for y in 0..H as usize {
+        for x in 0..W as usize {
+            let i = (y * W as usize + x) * 4;
+            let d = (0..3).map(|k| (sea[i + k] as i32 - dry[i + k] as i32).abs()).max().unwrap();
+            let within = x as f32 >= lo[0] - 2.0 && x as f32 <= hi[0] + 2.0 && y as f32 >= lo[1] - 2.0 && y as f32 <= hi[1] + 2.0;
+            if d > 6 {
+                if within { inside += 1 } else { outside += 1 }
+            }
+            if !within {
+                max_out = max_out.max(d);
+            }
+        }
+    }
+    let back = sea.iter().zip(&again).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
+    eprintln!("dry hulls: {inside} pixels changed over the hull's footprint (box {lo:?} to {hi:?}), {outside} outside it (largest change there {max_out}); without the hull again the frame is back within {back}");
+    assert!(inside > 50, "the hull kept no sea out ({inside} pixels)");
+    assert!(outside < 20, "the sea changed away from the hull ({outside} pixels)");
+    assert!(back <= 2, "with no hull the sea is not drawn as before ({back})");
 }
 
 #[test]
@@ -448,4 +663,72 @@ fn cove_bed_daylight_keeps_the_measured_vertical_loss_across_the_waterline() {
     assert!((value(4) - deep).abs() < 1e-5);
     assert!((value(8) - deep - 0.7 * (-1.2_f32 * 3.5 / 0.75).exp()).abs() < 1e-5);
     assert!(value(12) < near && value(13) > near && value(14) < near);
+}
+
+/// the drawn spectrum (h0 per texel) as the GPU holds it.
+fn drawn_h0(ctx: &GpuContext, w: &eo_render::water::WaterGpu, texels: usize) -> Vec<[f32; 4]> {
+    let h0b = w.h0_buffer();
+    let rb = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: h0b.size(), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(h0b, 0, &rb, 0, h0b.size());
+    ctx.queue.submit([enc.finish()]);
+    bytemuck::pod_collect_to_vec(&read_mapped(ctx, &rb).unwrap()[..texels * 16])
+}
+
+#[test]
+fn a_new_sea_plan_eases_in() {
+    use eo_render::water::SeaInput;
+    use eo_water::waves::{self, Plan, sea_state};
+    let ctx = ctx();
+    let (r, _data) = setup(&ctx, false);
+    let w = r.water.get().expect("water attached");
+    w.set_always(false); // as play runs it (a still takes a new plan outright)
+    let cam = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, -0.4, W as f32 / H as f32);
+    let g = waves::gaussians();
+    // a clear afternoon, then rain's wind (the CPU twins of the GPU's spectra)
+    let (a, b) = (sea_state(16.0, [0.0, 0.0], 0.0), sea_state(16.0, [9.0, 3.0], 3.0));
+    let (ha, hb) = (waves::build(&Plan::new(&a), &g).h0, waves::build(&Plan::new(&b), &g).h0);
+    // where the drawn spectrum is between `from` (1) and `to` (0): its distance from `to` over theirs
+    let dist = |h: &[[f32; 4]], from: &[[f32; 4]], to: &[[f32; 4]]| {
+        let (mut num, mut den) = (0f64, 0f64);
+        for ((h, f), t) in h.iter().zip(from).zip(to) {
+            for k in 0..4 {
+                num += (h[k] as f64 - t[k] as f64).powi(2);
+                den += (f[k] as f64 - t[k] as f64).powi(2);
+            }
+        }
+        (num / den).sqrt()
+    };
+    let mut t = 10.0;
+    let mut step = |n: usize| {
+        for _ in 0..n {
+            t += 0.1;
+            w.set_time(t);
+            frame(&ctx, &r, &cam, 1);
+        }
+    };
+    w.set_sea(Some(SeaInput::Fixed(a)));
+    step(2);
+    let d0 = dist(&drawn_h0(&ctx, w, ha.len()), &hb, &ha);
+    assert!(d0 < 1e-3, "the first plan is drawn outright ({d0})");
+    w.set_sea(Some(SeaInput::Fixed(b)));
+    step(1);
+    let d1 = dist(&drawn_h0(&ctx, w, ha.len()), &ha, &hb);
+    let want1 = (-0.1f64 / 3.0).exp();
+    step(29);
+    let d30 = dist(&drawn_h0(&ctx, w, ha.len()), &ha, &hb);
+    let want30 = (-3.0f64 / 3.0).exp();
+    step(125);
+    let d_end = dist(&drawn_h0(&ctx, w, ha.len()), &ha, &hb);
+    eprintln!("sea ease: from the old spectrum to the new, left after 0.1 s {d1:.4} (want {want1:.4}), 3 s {d30:.4} (want {want30:.4}), 15.5 s {d_end:.6}");
+    assert!((d1 - want1).abs() < 0.01, "after one frame of 0.1 s: {d1}, want {want1}");
+    assert!((d30 - want30).abs() < 0.02, "after 3 s: {d30}, want {want30}");
+    assert!(d_end < 1e-3, "after the 15 s span the new plan's spectrum is drawn outright ({d_end})");
+    // `--no-sea-ease`: a new plan drawn from its first frame, as before
+    eo_render::water::set_sea_ease(false);
+    w.set_sea(Some(SeaInput::Fixed(a)));
+    step(1);
+    let d_off = dist(&drawn_h0(&ctx, w, ha.len()), &hb, &ha);
+    eo_render::water::set_sea_ease(true);
+    assert!(d_off < 1e-3, "--no-sea-ease draws the new plan at once ({d_off})");
 }

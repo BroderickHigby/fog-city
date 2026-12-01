@@ -93,6 +93,12 @@ pub const GATE_NEAR_M: f32 = 1500.0;
 /// - `FEAT_GRAZE` (`--no-water-grazing`): the sky reflection integrated over
 ///   the unresolved facets the eye sees (each tilt's own Fresnel and sky), so
 ///   a grazing view's far water mirrors the bright low sky as it should.
+/// - `FEAT_BASIN` (`--no-basin-chop`): the chop under 7 m runs up to walls
+///   where the shore is not a beach (harbour basins, seawalls, piers), not
+///   only past the open sea's 50 m hand-off, so the moored boats there ride it.
+/// - `FEAT_HULLS` (`--no-dry-hulls`): the sea is not drawn inside the floating
+///   hulls near the camera (below their deck line, within their waterplane), so
+///   a wave over a boat's waterline does not show in its cockpit or on its deck.
 pub const FEAT_BRDF: u32 = 1;
 pub const FEAT_BODY: u32 = 2;
 pub const FEAT_FOAM: u32 = 4;
@@ -104,7 +110,41 @@ pub const FEAT_FOAM_LIT: u32 = 128;
 pub const FEAT_PPR: u32 = 256;
 pub const FEAT_WIND: u32 = 512;
 pub const FEAT_GRAZE: u32 = 1024;
-pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE;
+/// (basin chop, `--no-basin-chop`) the short chop (cascades 2 and 3) runs up to
+/// walls wherever the shore is not a beach (water.wgsl `w_cascade_ramp`; the
+/// physics' twin is eo-water `sea::shore_gains`, which reads the same switch).
+pub const FEAT_BASIN: u32 = 2048;
+/// (dry hulls, `--no-dry-hulls`) the sea is not drawn inside the floating hulls
+/// near the camera (water.wgsl `w_in_hull`, the hulls `WaterGpu::set_hulls` is given).
+pub const FEAT_HULLS: u32 = 4096;
+pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN | FEAT_HULLS;
+
+/// (dry hulls) The most floating hulls the sea knows each frame (the nearest the camera).
+pub const HULLS: usize = 16;
+
+/// (dry hulls) One floating hull as the sea's fragments test it (water.wgsl `WHull`):
+/// its waterline's middle in the world and its deck line, its turn, its
+/// waterline's ends and half-beams in its own frame (eo-props `boats::HullForm`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct GpuHull {
+    /// xyz the waterline's middle (world), w the deck line over the waterline (m).
+    pub pos: [f32; 4],
+    /// The body's turn, body to world (quaternion x, y, z, w).
+    pub rot: [f32; 4],
+    /// x, y the waterline's stern and bow ends (body z, m), z the draft (m), w a radius
+    /// (from `pos`, m) past which no point is inside.
+    pub ends: [f32; 4],
+    /// The waterline's half-beam at its 9 evenly spaced stations from `ends.x` to `ends.y`.
+    pub beam: [[f32; 4]; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct HullsUniform {
+    n: [u32; 4],
+    hulls: [GpuHull; HULLS],
+}
 
 /// The cull's counters: drawn, in the frustum, land, occluded, nearest drawn (m), pad.
 const COUNT_BYTES: u64 = 32;
@@ -151,6 +191,89 @@ const STEP_STRIDE: u64 = 256;
 /// built from nothing over this many seconds in `MAX_STEPS` steps, so a still
 /// frame is a function of its clock and sea alone.
 const WARM_S: f64 = 12.0;
+/// (sea ease) a new plan's sea settles in over seconds: each frame the drawn
+/// spectrum and the plan's numbers move 1 - exp(-dt / tau) of the way to the
+/// new plan's, and after `SEA_EASE_SPAN_S` (five tau: 0.7 % left) take them
+/// outright. Without it the sea jumped between two frames, up to a quarter of
+/// the bay's wave height on a 5-minute step of a clear afternoon and every
+/// second or two in gusty rain (the wind's 0.5 m/s steps). The span is far
+/// shorter than the plans' spacing (5 game minutes), so the sea is never far
+/// behind its plan. The boats' physics reads the plan itself (eo-app
+/// `boats.rs`), so for those seconds it floats them on the plan's sea, a few
+/// per cent off the drawn one.
+const SEA_EASE_TAU_S: f64 = 3.0;
+const SEA_EASE_SPAN_S: f64 = 5.0 * SEA_EASE_TAU_S;
+/// `--no-sea-ease`: a new plan's sea drawn from its first frame, as before.
+pub const SEA_EASE_SWITCH: &str = "--no-sea-ease";
+/// 0 off, 1 on, 2 not yet read from the command line.
+static SEA_EASE: AtomicU8 = AtomicU8::new(2);
+
+/// (sea ease) on unless `--no-sea-ease` was given (`set_sea_ease` overrides, for tests and tools).
+pub fn sea_ease_on() -> bool {
+    match SEA_EASE.load(Ordering::Relaxed) {
+        2 => {
+            let on = !std::env::args().any(|a| a == SEA_EASE_SWITCH);
+            SEA_EASE.store(on as u8, Ordering::Relaxed);
+            on
+        }
+        v => v == 1,
+    }
+}
+
+pub fn set_sea_ease(on: bool) {
+    SEA_EASE.store(on as u8, Ordering::Relaxed);
+}
+
+/// The underwater light-and-effects switches this crate reads from the command
+/// line (eo-app accepts them), one bit of `uw_fx_on` each, in this order:
+/// `--no-caustic-detile` (the bed's caustics from the ripple cascade alone,
+/// repeating every 9.7 m), `--no-dive-shade` (the sun's shadow and the sky
+/// under a deck or a hull taken where the light enters above the eye, not above
+/// each lit point), `--no-dive-cloud-shadow` (the cloud decks' shadow likewise),
+/// `--no-silt-patches` (suspended grains evenly spread), `--no-waterline-meniscus`
+/// (the waterline across the lens a hard edge). The silt patches are opt-in
+/// (`UNDERWATER_FX_OPT_IN`): matched clips showed them as a haze level that
+/// changes with the place, not as patches, so they are not a default yet.
+pub const UNDERWATER_FX_SWITCHES: &[&str] = &["--no-caustic-detile", "--no-dive-shade", "--no-dive-cloud-shadow", "--no-silt-patches", "--no-waterline-meniscus"];
+/// The underwater effects that are off unless asked for: `--silt-patches`.
+pub const UNDERWATER_FX_OPT_IN: &[&str] = &["--silt-patches"];
+pub const UW_FX_CAUSTIC_DETILE: u8 = 1;
+pub const UW_FX_SHADE: u8 = 2;
+pub const UW_FX_CLOUD_SHADOW: u8 = 4;
+pub const UW_FX_SILT_PATCHES: u8 = 8;
+pub const UW_FX_MENISCUS: u8 = 16;
+/// The bits on; 0x80 until read from the command line.
+static UW_FX: AtomicU8 = AtomicU8::new(0x80);
+
+/// Whether an underwater effect (`UW_FX_*`) is on: each is unless its switch
+/// was given, but the silt patches only with `--silt-patches`.
+pub fn uw_fx_on(bit: u8) -> bool {
+    let mut v = UW_FX.load(Ordering::Relaxed);
+    if v & 0x80 != 0 {
+        let args: Vec<String> = std::env::args().collect();
+        v = UNDERWATER_FX_SWITCHES.iter().enumerate()
+            .filter(|(_, s)| !args.iter().any(|a| a == *s))
+            .fold(0, |m, (i, _)| m | (1 << i));
+        if !args.iter().any(|a| a == UNDERWATER_FX_OPT_IN[0]) {
+            v &= !UW_FX_SILT_PATCHES;
+        }
+        UW_FX.store(v, Ordering::Relaxed);
+    }
+    v & bit != 0
+}
+
+/// `EO_UW_DEBUG` (0 off): the submerged camera draws a term instead of the
+/// frame. 1: the bed's caustic focus (grey, 0.4 x the factor, before any blur);
+/// 2: the light's entries (r the sightline's sun, g its sky, b the bed's sun).
+fn uw_debug() -> u32 {
+    std::env::var("EO_UW_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// Set an underwater effect on or off (tests and tools).
+pub fn set_uw_fx(bit: u8, on: bool) {
+    let v = if uw_fx_on(bit) == on { return } else { UW_FX.load(Ordering::Relaxed) };
+    UW_FX.store(v ^ bit, Ordering::Relaxed);
+}
 /// the spray's slots (quads) and the wind (m/s) it starts at.
 const SPRAY_SLOTS: u32 = 1536;
 const SPRAY_WIND_MS: f32 = 9.0;
@@ -323,6 +446,13 @@ struct State {
     /// work but the clock): the FFT step template, the uniform's four vec4, the
     /// spectrum parameters.
     plan_gpu: Option<PlanGpu>,
+    /// (sea ease) the plan's numbers as drawn this frame (`plan_gpu` once eased in),
+    /// the seconds of easing left, the drawn spectrum not yet the plan's, and
+    /// this frame's share for `spectrum_ease` (None: no dispatch).
+    shown_gpu: Option<PlanGpu>,
+    ease_left_s: f64,
+    h0_behind: bool,
+    ease_gpu: Option<f32>,
     /// the spray draws this frame (the wind over the water is over 9 m/s).
     spray: bool,
     /// a plan being built off the render thread (the hour or the
@@ -353,6 +483,34 @@ impl PlanGpu {
             xa: std::array::from_fn(|i| f4(plan.expo_amp[i / 8][i % 8])),
         }
     }
+
+    /// (sea ease) these numbers the share `a` of the way to `to`'s: the FFT
+    /// step's and the uniform's (amplitudes per place and cascade, whitecap
+    /// thresholds, foam, winds, coverage) and the exposure table, each wind
+    /// direction renormalised; the spectrum's parameters are `to`'s (the
+    /// spectrum itself is eased on the GPU, `spectrum_ease`).
+    fn eased(&self, to: &Self, a: f32) -> Self {
+        if a >= 1.0 {
+            return *to;
+        }
+        let lerp = |o: &mut [f32], from: &[f32]| {
+            for (o, f) in o.iter_mut().zip(from) {
+                *o = f + (*o - f) * a;
+            }
+        };
+        let mut out = *to;
+        lerp(bytemuck::cast_slice_mut(std::slice::from_mut(&mut out.step)), bytemuck::cast_slice(std::slice::from_ref(&self.step)));
+        lerp(out.wv.as_flattened_mut(), self.wv.as_flattened());
+        lerp(out.xa.as_flattened_mut(), self.xa.as_flattened());
+        for w in out.step.wind.chunks_exact_mut(2) {
+            let l = w[0].hypot(w[1]);
+            if l > 1e-6 {
+                w[0] /= l;
+                w[1] /= l;
+            }
+        }
+        out
+    }
 }
 
 pub struct WaterGpu {
@@ -369,6 +527,9 @@ pub struct WaterGpu {
     foam_bufs: [wgpu::Buffer; 2],
     spec_buf: wgpu::Buffer,
     spec_init: wgpu::ComputePipeline,
+    /// (sea ease) the drawn spectrum's step toward the plan's, and its share a frame.
+    spec_ease: wgpu::ComputePipeline,
+    ease_buf: wgpu::Buffer,
     spec_bg: wgpu::BindGroup,
     h0_buf: wgpu::Buffer,
     disp_view: wgpu::TextureView,
@@ -391,6 +552,8 @@ pub struct WaterGpu {
     /// the spray pass (water_spray.wgsl).
     spray: wgpu::RenderPipeline,
     draw_bgl: wgpu::BindGroupLayout,
+    /// (dry hulls) the hulls the fragments test (`HullsUniform`; none until `set_hulls`).
+    hulls_buf: wgpu::Buffer,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     probe_sampler: wgpu::Sampler,
@@ -455,6 +618,19 @@ pub(crate) struct ShaderBits {
     pub optics: bool,
 }
 
+/// The sea's draw shader (water.wgsl and what it composes), and with
+/// `--water-optics` the submerged camera's (underwater.wgsl) with its switches.
+pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String {
+    let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), include_str!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(include_str!("water.wgsl")), include_str!("water_surf.wgsl")) + include_str!("water_spray.wgsl") + "\n" + crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
+    if o.water_optics {
+        // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
+        draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", o.dive_exposure, o.dive_detail, o.coastal_habitat, o.dive_daylight)
+            + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\nconst UW_DEBUG: u32 = {}u;\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS), uw_debug()) + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
+    } else {
+        draw_src
+    }
+}
+
 /// The water shaders' shared WGSL (constants generated from eo-water, the
 /// grid and the uniform), with `bits` compiled in (`W_FEAT`, `W_GG2`,
 /// `W_DEBUG`, `W_OPTICS`: water_common.wgsl `wv_feat`, `wg_gg2`, water.wgsl):
@@ -466,7 +642,7 @@ pub(crate) struct ShaderBits {
 /// with the features and parts as constants, the output unchanged).
 pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
     format!(
-        "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\n",
+        "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\nconst W_CAUSTIC_DETILE: bool = {};\n",
         eo_water::optics::wgsl_constants(),
         eo_water::surface::wgsl_constants(),
         include_str!("water_common.wgsl"),
@@ -475,7 +651,8 @@ pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
         bits.features,
         bits.parts,
         bits.debug,
-        bits.optics
+        bits.optics,
+        uw_fx_on(UW_FX_CAUSTIC_DETILE)
     )
 }
 
@@ -518,11 +695,18 @@ impl WaterGpu {
         let mut bytes = 0u64;
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16).next_multiple_of(16), usage, mapped_at_creation: false });
         let uniform_buf = buffer("water-uniform", std::mem::size_of::<WaterUniform>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        // (dry hulls) zeroed at creation: no hulls until `set_hulls`
+        let hulls_buf = buffer("water-hulls", std::mem::size_of::<HullsUniform>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        bytes += std::mem::size_of::<HullsUniform>() as u64;
         // one parameter slot per FFT step (dynamic offsets).
         let fft_buf = buffer("water-fft-params", STEP_STRIDE * MAX_STEPS as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let texels = (N * N * CASCADES) as u64;
         // h0 is built on the GPU from the sea state's plan and these draws.
         let h0_buf = buffer("water-h0", texels * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
+        // (sea ease) the plan's spectrum, which the drawn one (`h0_buf`) eases toward, and the share a frame.
+        let h0_plan_buf = buffer("water-h0-plan", texels * 16, wgpu::BufferUsages::STORAGE);
+        let ease_buf = buffer("water-spectrum-ease", 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        bytes += texels * 16;
         let gauss_buf = buffer("water-gauss", texels * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         queue.write_buffer(&gauss_buf, 0, bytemuck::cast_slice(&eo_water::waves::gaussians()));
         let spec_buf_params = buffer("water-spectrum-params", std::mem::size_of::<SpecParams>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -585,18 +769,21 @@ impl WaterGpu {
         let fft_cols = compute(&fft_module, &fft_layout, "fft_cols");
         // the spectrum's build (when the sea's plan changes).
         let spec_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_spectrum.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("water_spectrum.wgsl").into()) });
-        let spec_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water-spectrum-bgl"), entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false))] });
+        let spec_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water-spectrum-bgl"), entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, ubuf), entry(4, cs, sbuf(false))] });
         let spec_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water-spectrum-bg"),
             layout: &spec_bgl,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: spec_buf_params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: gauss_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: h0_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: h0_plan_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: ease_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: h0_buf.as_entire_binding() },
             ],
         });
         let spec_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-spectrum"), bind_group_layouts: &[Some(&spec_bgl)], immediate_size: 0 });
         let spec_init = compute(&spec_module, &spec_layout, "spectrum_init");
+        let spec_ease = compute(&spec_module, &spec_layout, "spectrum_ease");
 
         // The shore field (RG16F, filtered) and its max pyramid (R32F mips, loaded).
         let field_tex = d.create_texture(&wgpu::TextureDescriptor {
@@ -806,6 +993,8 @@ impl WaterGpu {
                 entry(19, vf, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 // (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome
                 entry(21, fs, tex(filt, wgpu::TextureViewDimension::D2)),
+                // (dry hulls) the floating hulls near the camera (water.wgsl `w_hulls`)
+                entry(30, fs, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
         ];
         if look.options.water_optics {
             // (submerged camera) the camera look's table and sampler (look_camera.wgsl), so a
@@ -839,13 +1028,7 @@ impl WaterGpu {
         let ppr_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_ppr.wgsl"), source: wgpu::ShaderSource::Wgsl(format!("{common}\n{}", include_str!("water_ppr.wgsl")).into()) });
         let ppr_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-ppr"), bind_group_layouts: &[Some(&ppr_bgl)], immediate_size: 0 });
         let ppr_pipe = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("ppr_project"), layout: Some(&ppr_layout), module: &ppr_module, entry_point: Some("ppr_project"), compilation_options: Default::default(), cache: None });
-        let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), include_str!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(include_str!("water.wgsl")), include_str!("water_surf.wgsl")) + include_str!("water_spray.wgsl") + "\n" + crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
-        let draw_src = if look.options.water_optics {
-            // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
-            draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", look.options.dive_exposure, look.options.dive_detail, look.options.coastal_habitat, look.options.dive_daylight) + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if look.options.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
-        } else {
-            draw_src
-        };
+        let draw_src = draw_source(&common, &look.options);
         let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_src.into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-draw"), bind_group_layouts: &[Some(&draw_bgl), Some(look.main_bind_group_layout())], immediate_size: 0 });
         let make = |entry: &str, blend: Option<wgpu::BlendState>| {
@@ -882,7 +1065,11 @@ impl WaterGpu {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &draw_module, entry_point: Some("uw_fs"), compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: look.output_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    // (`--no-waterline-meniscus`: no blend) the film's dry pixels darken the air's frame
+                    targets: &[Some(wgpu::ColorTargetState { format: look.output_format, blend: uw_fx_on(UW_FX_MENISCUS).then_some(wgpu::BlendState {
+                        color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+                        alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+                    }), write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -950,6 +1137,8 @@ impl WaterGpu {
             foam_bufs,
             spec_buf: spec_buf_params,
             spec_init,
+            spec_ease,
+            ease_buf,
             spec_bg,
             h0_buf,
             disp_view,
@@ -970,6 +1159,7 @@ impl WaterGpu {
             fallback_dive: std::sync::atomic::AtomicBool::new(false),
             spray,
             draw_bgl,
+            hulls_buf,
             repeat: sampler("water-repeat", wgpu::AddressMode::Repeat),
             clamp: sampler("water-clamp", wgpu::AddressMode::ClampToEdge),
             probe_sampler: sampler("water-probe", wgpu::AddressMode::ClampToEdge),
@@ -1008,6 +1198,10 @@ impl WaterGpu {
                 plan_moved: false,
                 warm_pending: false,
                 plan_gpu: None,
+                shown_gpu: None,
+                ease_left_s: 0.0,
+                h0_behind: false,
+                ease_gpu: None,
                 plan_job: None,
                 spray: false,
                 foam_over: if look.options.water_features & FEAT_FOAM != 0 { eo_water::waves::FOAM_OVER_TOTAL } else { eo_water::waves::FOAM_OVER_ACTIVE },
@@ -1053,6 +1247,15 @@ impl WaterGpu {
     /// The water clock (seconds), the time the spectrum and the collar run on.
     pub fn set_time(&self, t: f64) {
         self.state.lock().unwrap().time = Some(t);
+    }
+
+    /// (dry hulls) The floating hulls the sea is not drawn inside from now on (the
+    /// first `HULLS`; eo-app's moored boats nearest the camera each frame). Drawn only
+    /// with `FEAT_HULLS` (`--no-dry-hulls` leaves the sea as before).
+    pub fn set_hulls(&self, queue: &wgpu::Queue, hulls: &[GpuHull]) {
+        let mut u = HullsUniform { n: [hulls.len().min(HULLS) as u32, 0, 0, 0], hulls: [GpuHull::default(); HULLS] };
+        u.hulls[..u.n[0] as usize].copy_from_slice(&hulls[..u.n[0] as usize]);
+        queue.write_buffer(&self.hulls_buf, 0, bytemuck::bytes_of(&u));
     }
 
     /// Run the FFT and take the copy every frame, whatever the gate says
@@ -1138,6 +1341,9 @@ impl WaterGpu {
     }
 
     fn install_plan(st: &mut State, key: [i64; 4], plan: eo_water::waves::Plan) {
+        // (sea ease) the first plan is drawn outright; a later one settles in
+        st.ease_left_s = if st.plan.is_some() { SEA_EASE_SPAN_S } else { 0.0 };
+        st.h0_behind = true;
         st.sea_key = Some(key);
         st.plan_gpu = Some(PlanGpu::of(&plan));
         st.plan = Some(plan);
@@ -1349,7 +1555,31 @@ impl WaterGpu {
         // vertex shader holds such points just inside the depth range.
         planes[4] = [0.0, 0.0, 0.0, 1.0];
         let s = &eo_water::waves::SIZES; // the sea state's cascades
-        let pg = st.plan_gpu.expect("waves: a plan");
+        // (sea ease) the plan's numbers and spectrum as drawn: a share of the
+        // way to a new plan each frame the FFT runs; outright for the first plan,
+        // a still (`always`), `--no-sea-ease`, the end of the span, or when
+        // the sea was not drawn meanwhile (nothing to see it jump).
+        let goal = st.plan_gpu.expect("waves: a plan");
+        let mut share = 1.0f32;
+        if st.ease_left_s > 0.0 && st.fft && !st.always && sea_ease_on() {
+            st.ease_left_s -= dt;
+            if st.ease_left_s > 0.0 {
+                share = (1.0 - (-dt / SEA_EASE_TAU_S).exp()) as f32;
+            }
+        } else {
+            st.ease_left_s = 0.0;
+        }
+        let pg = match st.shown_gpu {
+            Some(s) if share < 1.0 => s.eased(&goal, share),
+            _ => goal,
+        };
+        st.shown_gpu = Some(pg);
+        // (the spectrum's share is dispatched by `encode_compute`, which marks
+        // it caught up; a settle runs updates without encoding)
+        st.ease_gpu = (st.fft && st.h0_behind).then_some(share);
+        if st.ease_gpu.is_some() {
+            queue.write_buffer(&self.ease_buf, 0, bytemuck::bytes_of(&[share, 0.0, 0.0, 0.0]));
+        }
         // (iteration 2, current) the tidal current at the Gate for the sea's hour and the day
         let current = match st.sea_in {
             SeaInput::Weather { hour, .. } if self.gg2 & eo_water::switches::CURRENT != 0 => eo_water::climate::tidal_current(eo_look::sun::day_of_year(), hour),
@@ -1444,16 +1674,21 @@ impl WaterGpu {
     /// plain patch cull: one compute pass (timestamps `ts`).
     pub fn encode_compute(&self, enc: &mut wgpu::CommandEncoder, culled: bool, ts: Option<(&wgpu::QuerySet, u32)>) {
         // this frame's spectrum build, foam reset and FFT steps.
-        let (fft, init, reset, steps, mut side) = {
+        let (fft, init, ease, reset, steps, mut side) = {
             let mut st = self.state.lock().unwrap();
             let init = st.fft && st.init;
             if init {
                 st.init = false;
             }
+            // (sea ease) the drawn spectrum's step toward the plan's; caught up at a share of 1
+            let ease = if st.fft { st.ease_gpu.take() } else { None };
+            if ease.is_some_and(|a| a >= 1.0) {
+                st.h0_behind = false;
+            }
             let side = st.foam_flip;
             st.foam_flip = (side + st.steps) % 2;
             st.warm_pending = false;
-            (st.fft, init, st.reset_foam, st.steps, side)
+            (st.fft, init, ease, st.reset_foam, st.steps, side)
         };
         if reset {
             for b in &self.foam_bufs {
@@ -1465,6 +1700,11 @@ impl WaterGpu {
         if fft {
             if init {
                 pass.set_pipeline(&self.spec_init);
+                pass.set_bind_group(0, &self.spec_bg, &[]);
+                pass.dispatch_workgroups((N * N * CASCADES).div_ceil(64), 1, 1);
+            }
+            if ease.is_some() {
+                pass.set_pipeline(&self.spec_ease);
                 pass.set_bind_group(0, &self.spec_bg, &[]);
                 pass.dispatch_workgroups((N * N * CASCADES).div_ceil(64), 1, 1);
             }
@@ -1597,6 +1837,7 @@ impl WaterGpu {
                         wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(&self.extra_view) },
                         wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::Sampler(&self.clamp) },
                         wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(look.sky.cloud_refl_view()) },
+                        wgpu::BindGroupEntry { binding: 30, resource: self.hulls_buf.as_entire_binding() },
                     ];
                     if let Some(view) = &self.canopy_view {
                         entries.push(wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(view) });
@@ -1678,5 +1919,62 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
         }
+    }
+
+    /// (underwater light and effects) the submerged camera's shader validates
+    /// with each switch of `UNDERWATER_FX_SWITCHES` on and off, with the dive's
+    /// daylight and canopy light and without them.
+    #[test]
+    fn the_submerged_shader_validates_with_each_underwater_switch() {
+        use wgpu::naga;
+        let bits = [UW_FX_CAUSTIC_DETILE, UW_FX_SHADE, UW_FX_CLOUD_SHADOW, UW_FX_SILT_PATCHES, UW_FX_MENISCUS];
+        assert_eq!(bits.len(), UNDERWATER_FX_SWITCHES.len());
+        let before: Vec<bool> = bits.iter().map(|&b| uw_fx_on(b)).collect();
+        for mask in [0u8, 0x1f, 0x01, 0x02, 0x04, 0x06, 0x08, 0x10] {
+            for daylight in [false, true] {
+                for &b in &bits {
+                    set_uw_fx(b, mask & b != 0);
+                }
+                let o = look::LookOptions { water_optics: true, dive_exposure: true, dive_detail: true, coastal_habitat: daylight, dive_daylight: daylight, reef_canopy_light: daylight, ..Default::default() };
+                let common = common_source(false, ShaderBits { features: u32::MAX, parts: eo_water::switches::ALL, debug: 0.0, optics: true });
+                let src = draw_source(&common, &o);
+                assert_eq!(src.contains("const W_CAUSTIC_DETILE: bool = true"), mask & UW_FX_CAUSTIC_DETILE != 0);
+                let label = format!("mask {mask:#x} daylight {daylight}");
+                let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+            }
+        }
+        for (&b, on) in bits.iter().zip(before) {
+            set_uw_fx(b, on);
+        }
+    }
+
+    /// (sea ease) the plan's numbers move a share of the way: amplitudes,
+    /// thresholds and the exposure table in proportion, the winds stay unit
+    /// vectors, the spectrum's parameters are the new plan's at once, and a
+    /// share of 0 or 1 gives the old or the new numbers exactly.
+    #[test]
+    fn a_new_plans_numbers_ease_in() {
+        use eo_water::waves::{Plan, sea_state};
+        let from = PlanGpu::of(&Plan::new(&sea_state(16.0, [0.0, 0.0], 0.0)));
+        let to = PlanGpu::of(&Plan::new(&sea_state(16.0, [9.0, 3.0], 3.0)));
+        assert!(from.step.amp_bay != to.step.amp_bay && from.step.wind != to.step.wind && from.xa != to.xa, "the two plans differ");
+        let quarter = from.eased(&to, 0.25);
+        for c in 0..4 {
+            let want = from.step.amp_bay[c] + (to.step.amp_bay[c] - from.step.amp_bay[c]) * 0.25;
+            assert!((quarter.step.amp_bay[c] - want).abs() <= 1e-6 * want.abs().max(1.0), "amp_bay[{c}]");
+            let want = from.wv[1][c] + (to.wv[1][c] - from.wv[1][c]) * 0.25;
+            assert!((quarter.wv[1][c] - want).abs() <= 1e-6 * want.abs().max(1.0), "the uniform's amp_pac[{c}]");
+        }
+        for w in quarter.step.wind.chunks_exact(2) {
+            assert!((w[0].hypot(w[1]) - 1.0).abs() < 1e-5, "a wind direction is not a unit vector: {w:?}");
+        }
+        assert!(bytemuck::bytes_of(&quarter.spec) == bytemuck::bytes_of(&to.spec), "the spectrum's parameters are the new plan's");
+        let same = |a: &PlanGpu, b: &PlanGpu| bytemuck::bytes_of(&a.step) == bytemuck::bytes_of(&b.step) && a.wv == b.wv && a.xa == b.xa;
+        assert!(same(&from.eased(&to, 1.0), &to), "a share of 1 is the new plan's numbers");
+        let none = from.eased(&to, 0.0);
+        assert!(none.wv == from.wv && none.xa == from.xa && none.step.amp_pac == from.step.amp_pac && none.step.thr_bay == from.step.thr_bay, "a share of 0 keeps the old numbers");
     }
 }

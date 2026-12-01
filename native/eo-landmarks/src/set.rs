@@ -87,6 +87,9 @@ pub struct LandmarkSet {
     /// pier decks and piles built.
     pub piers_built: (usize, usize),
     municipal_feet: Vec<(usize, crate::waterfront::PileFeet)>,
+    /// The corridor's pier piles and decks for the habitat's fouled piles
+    /// (`waterfront::pier_piles`; empty with the waterfront off).
+    pub pier_piles: crate::waterfront::PierPiles,
     /// the harbours' floating docks (floating_docks.rs) as planned: where the
     /// boats tie up. Empty with `floating_docks` off.
     pub docks: Vec<crate::floating_docks::Dock>,
@@ -768,6 +771,7 @@ impl LandmarkSet {
         let mut railing_landmark: Option<Landmark> = None;
         let (mut press, mut census, mut piers_built) = (None, None, (0usize, 0usize));
         let (mut docks, mut docks_built, mut berths) = (Vec::new(), (0usize, 0usize, 0.0f64), Vec::new());
+        let mut pier_piles = crate::waterfront::PierPiles::default();
         let walls = if !opts.waterfront {
             let walls = crate::shore::city_walls(&sh.seawall, js.sea_level_y, &oracle, height_at, &top_at, js.sea_level_y - sh.bottom_below_sea_m, &rule, wall_colour);
             if let Some(deck) = crate::shore::ferry_pier_deck(&fp.outline, lift, thick, js.sea_level_y, &elev, &|x, z| oracle.is_water(x, z)) {
@@ -827,6 +831,7 @@ impl LandmarkSet {
                 structures.push(Structure { cast: true, footway: false, kit: None, name: "waterfront:municipal-pier-parapet".into(), material: plain_material(0.93, 0.0, "facade-masonry"), mesh });
             }
             piers_built = (m.decks, m.piles);
+            pier_piles = wf::pier_piles(&piers, &m.pile_sites);
             // their guard on the water edges (the decks the citywide map draws as lines)
             if !line_rings.is_empty() {
                 let mut g = crate::geometry::MeshArrays::new("waterfront:pier-guard");
@@ -952,6 +957,7 @@ impl LandmarkSet {
             census,
             piers_built,
             municipal_feet,
+            pier_piles,
             docks,
             docks_built,
             berths,

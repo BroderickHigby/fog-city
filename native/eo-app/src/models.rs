@@ -522,7 +522,10 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         let extent = [g.meta.origin_x as f32, g.meta.origin_z as f32, g.max_x() as f32, g.max_z() as f32];
         r.attach_water(ctx, &eo_render::water::WaterInit { data, extent });
         if let Some(sampler) = world.marine_floor.clone() {
-            let habitat = eo_render::ocean_life::OceanLife::new(ctx, &r.look, r.sample_count, &world.paths.repo_root, sampler)?;
+            let habitat = eo_render::ocean_life::OceanLife::new(ctx, &r.look, r.sample_count, &world.paths.repo_root, sampler, world.pier_piles.as_deref())?;
+            if args.look.habitat_env & eo_render::ocean_life::ENV_PIER_PILES != 0 {
+                eprintln!("pier piles: {} piles under {} decks in the Ferry Building corridor", habitat.pile_count(), world.pier_piles.as_ref().map_or(0, |p| p.decks.len()));
+            }
             r.bytes.textures += habitat.texture_bytes();
             let _ = r.ocean_life.set(habitat);
         }
