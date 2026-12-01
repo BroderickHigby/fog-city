@@ -151,6 +151,38 @@ const STEP_STRIDE: u64 = 256;
 /// built from nothing over this many seconds in `MAX_STEPS` steps, so a still
 /// frame is a function of its clock and sea alone.
 const WARM_S: f64 = 12.0;
+/// (sea ease) a new plan's sea settles in over seconds: each frame the drawn
+/// spectrum and the plan's numbers move 1 - exp(-dt / tau) of the way to the
+/// new plan's, and after `SEA_EASE_SPAN_S` (five tau: 0.7 % left) take them
+/// outright. Without it the sea jumped between two frames, up to a quarter of
+/// the bay's wave height on a 5-minute step of a clear afternoon and every
+/// second or two in gusty rain (the wind's 0.5 m/s steps). The span is far
+/// shorter than the plans' spacing (5 game minutes), so the sea is never far
+/// behind its plan. The boats' physics reads the plan itself (eo-app
+/// `boats.rs`), so for those seconds it floats them on the plan's sea, a few
+/// per cent off the drawn one.
+const SEA_EASE_TAU_S: f64 = 3.0;
+const SEA_EASE_SPAN_S: f64 = 5.0 * SEA_EASE_TAU_S;
+/// `--no-sea-ease`: a new plan's sea drawn from its first frame, as before.
+pub const SEA_EASE_SWITCH: &str = "--no-sea-ease";
+/// 0 off, 1 on, 2 not yet read from the command line.
+static SEA_EASE: AtomicU8 = AtomicU8::new(2);
+
+/// (sea ease) on unless `--no-sea-ease` was given (`set_sea_ease` overrides, for tests and tools).
+pub fn sea_ease_on() -> bool {
+    match SEA_EASE.load(Ordering::Relaxed) {
+        2 => {
+            let on = !std::env::args().any(|a| a == SEA_EASE_SWITCH);
+            SEA_EASE.store(on as u8, Ordering::Relaxed);
+            on
+        }
+        v => v == 1,
+    }
+}
+
+pub fn set_sea_ease(on: bool) {
+    SEA_EASE.store(on as u8, Ordering::Relaxed);
+}
 /// the spray's slots (quads) and the wind (m/s) it starts at.
 const SPRAY_SLOTS: u32 = 1536;
 const SPRAY_WIND_MS: f32 = 9.0;
@@ -323,6 +355,13 @@ struct State {
     /// work but the clock): the FFT step template, the uniform's four vec4, the
     /// spectrum parameters.
     plan_gpu: Option<PlanGpu>,
+    /// (sea ease) the plan's numbers as drawn this frame (`plan_gpu` once eased in),
+    /// the seconds of easing left, the drawn spectrum not yet the plan's, and
+    /// this frame's share for `spectrum_ease` (None: no dispatch).
+    shown_gpu: Option<PlanGpu>,
+    ease_left_s: f64,
+    h0_behind: bool,
+    ease_gpu: Option<f32>,
     /// the spray draws this frame (the wind over the water is over 9 m/s).
     spray: bool,
     /// a plan being built off the render thread (the hour or the
@@ -353,6 +392,34 @@ impl PlanGpu {
             xa: std::array::from_fn(|i| f4(plan.expo_amp[i / 8][i % 8])),
         }
     }
+
+    /// (sea ease) these numbers the share `a` of the way to `to`'s: the FFT
+    /// step's and the uniform's (amplitudes per place and cascade, whitecap
+    /// thresholds, foam, winds, coverage) and the exposure table, each wind
+    /// direction renormalised; the spectrum's parameters are `to`'s (the
+    /// spectrum itself is eased on the GPU, `spectrum_ease`).
+    fn eased(&self, to: &Self, a: f32) -> Self {
+        if a >= 1.0 {
+            return *to;
+        }
+        let lerp = |o: &mut [f32], from: &[f32]| {
+            for (o, f) in o.iter_mut().zip(from) {
+                *o = f + (*o - f) * a;
+            }
+        };
+        let mut out = *to;
+        lerp(bytemuck::cast_slice_mut(std::slice::from_mut(&mut out.step)), bytemuck::cast_slice(std::slice::from_ref(&self.step)));
+        lerp(out.wv.as_flattened_mut(), self.wv.as_flattened());
+        lerp(out.xa.as_flattened_mut(), self.xa.as_flattened());
+        for w in out.step.wind.chunks_exact_mut(2) {
+            let l = w[0].hypot(w[1]);
+            if l > 1e-6 {
+                w[0] /= l;
+                w[1] /= l;
+            }
+        }
+        out
+    }
 }
 
 pub struct WaterGpu {
@@ -369,6 +436,9 @@ pub struct WaterGpu {
     foam_bufs: [wgpu::Buffer; 2],
     spec_buf: wgpu::Buffer,
     spec_init: wgpu::ComputePipeline,
+    /// (sea ease) the drawn spectrum's step toward the plan's, and its share a frame.
+    spec_ease: wgpu::ComputePipeline,
+    ease_buf: wgpu::Buffer,
     spec_bg: wgpu::BindGroup,
     h0_buf: wgpu::Buffer,
     disp_view: wgpu::TextureView,
@@ -523,6 +593,10 @@ impl WaterGpu {
         let texels = (N * N * CASCADES) as u64;
         // h0 is built on the GPU from the sea state's plan and these draws.
         let h0_buf = buffer("water-h0", texels * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
+        // (sea ease) the plan's spectrum, which the drawn one (`h0_buf`) eases toward, and the share a frame.
+        let h0_plan_buf = buffer("water-h0-plan", texels * 16, wgpu::BufferUsages::STORAGE);
+        let ease_buf = buffer("water-spectrum-ease", 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        bytes += texels * 16;
         let gauss_buf = buffer("water-gauss", texels * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         queue.write_buffer(&gauss_buf, 0, bytemuck::cast_slice(&eo_water::waves::gaussians()));
         let spec_buf_params = buffer("water-spectrum-params", std::mem::size_of::<SpecParams>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -585,18 +659,21 @@ impl WaterGpu {
         let fft_cols = compute(&fft_module, &fft_layout, "fft_cols");
         // the spectrum's build (when the sea's plan changes).
         let spec_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_spectrum.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("water_spectrum.wgsl").into()) });
-        let spec_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water-spectrum-bgl"), entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false))] });
+        let spec_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water-spectrum-bgl"), entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, ubuf), entry(4, cs, sbuf(false))] });
         let spec_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water-spectrum-bg"),
             layout: &spec_bgl,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: spec_buf_params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: gauss_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: h0_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: h0_plan_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: ease_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: h0_buf.as_entire_binding() },
             ],
         });
         let spec_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-spectrum"), bind_group_layouts: &[Some(&spec_bgl)], immediate_size: 0 });
         let spec_init = compute(&spec_module, &spec_layout, "spectrum_init");
+        let spec_ease = compute(&spec_module, &spec_layout, "spectrum_ease");
 
         // The shore field (RG16F, filtered) and its max pyramid (R32F mips, loaded).
         let field_tex = d.create_texture(&wgpu::TextureDescriptor {
@@ -950,6 +1027,8 @@ impl WaterGpu {
             foam_bufs,
             spec_buf: spec_buf_params,
             spec_init,
+            spec_ease,
+            ease_buf,
             spec_bg,
             h0_buf,
             disp_view,
@@ -1008,6 +1087,10 @@ impl WaterGpu {
                 plan_moved: false,
                 warm_pending: false,
                 plan_gpu: None,
+                shown_gpu: None,
+                ease_left_s: 0.0,
+                h0_behind: false,
+                ease_gpu: None,
                 plan_job: None,
                 spray: false,
                 foam_over: if look.options.water_features & FEAT_FOAM != 0 { eo_water::waves::FOAM_OVER_TOTAL } else { eo_water::waves::FOAM_OVER_ACTIVE },
@@ -1138,6 +1221,9 @@ impl WaterGpu {
     }
 
     fn install_plan(st: &mut State, key: [i64; 4], plan: eo_water::waves::Plan) {
+        // (sea ease) the first plan is drawn outright; a later one settles in
+        st.ease_left_s = if st.plan.is_some() { SEA_EASE_SPAN_S } else { 0.0 };
+        st.h0_behind = true;
         st.sea_key = Some(key);
         st.plan_gpu = Some(PlanGpu::of(&plan));
         st.plan = Some(plan);
@@ -1349,7 +1435,31 @@ impl WaterGpu {
         // vertex shader holds such points just inside the depth range.
         planes[4] = [0.0, 0.0, 0.0, 1.0];
         let s = &eo_water::waves::SIZES; // the sea state's cascades
-        let pg = st.plan_gpu.expect("waves: a plan");
+        // (sea ease) the plan's numbers and spectrum as drawn: a share of the
+        // way to a new plan each frame the FFT runs; outright for the first plan,
+        // a still (`always`), `--no-sea-ease`, the end of the span, or when
+        // the sea was not drawn meanwhile (nothing to see it jump).
+        let goal = st.plan_gpu.expect("waves: a plan");
+        let mut share = 1.0f32;
+        if st.ease_left_s > 0.0 && st.fft && !st.always && sea_ease_on() {
+            st.ease_left_s -= dt;
+            if st.ease_left_s > 0.0 {
+                share = (1.0 - (-dt / SEA_EASE_TAU_S).exp()) as f32;
+            }
+        } else {
+            st.ease_left_s = 0.0;
+        }
+        let pg = match st.shown_gpu {
+            Some(s) if share < 1.0 => s.eased(&goal, share),
+            _ => goal,
+        };
+        st.shown_gpu = Some(pg);
+        // (the spectrum's share is dispatched by `encode_compute`, which marks
+        // it caught up; a settle runs updates without encoding)
+        st.ease_gpu = (st.fft && st.h0_behind).then_some(share);
+        if st.ease_gpu.is_some() {
+            queue.write_buffer(&self.ease_buf, 0, bytemuck::bytes_of(&[share, 0.0, 0.0, 0.0]));
+        }
         // (iteration 2, current) the tidal current at the Gate for the sea's hour and the day
         let current = match st.sea_in {
             SeaInput::Weather { hour, .. } if self.gg2 & eo_water::switches::CURRENT != 0 => eo_water::climate::tidal_current(eo_look::sun::day_of_year(), hour),
@@ -1444,16 +1554,21 @@ impl WaterGpu {
     /// plain patch cull: one compute pass (timestamps `ts`).
     pub fn encode_compute(&self, enc: &mut wgpu::CommandEncoder, culled: bool, ts: Option<(&wgpu::QuerySet, u32)>) {
         // this frame's spectrum build, foam reset and FFT steps.
-        let (fft, init, reset, steps, mut side) = {
+        let (fft, init, ease, reset, steps, mut side) = {
             let mut st = self.state.lock().unwrap();
             let init = st.fft && st.init;
             if init {
                 st.init = false;
             }
+            // (sea ease) the drawn spectrum's step toward the plan's; caught up at a share of 1
+            let ease = if st.fft { st.ease_gpu.take() } else { None };
+            if ease.is_some_and(|a| a >= 1.0) {
+                st.h0_behind = false;
+            }
             let side = st.foam_flip;
             st.foam_flip = (side + st.steps) % 2;
             st.warm_pending = false;
-            (st.fft, init, st.reset_foam, st.steps, side)
+            (st.fft, init, ease, st.reset_foam, st.steps, side)
         };
         if reset {
             for b in &self.foam_bufs {
@@ -1465,6 +1580,11 @@ impl WaterGpu {
         if fft {
             if init {
                 pass.set_pipeline(&self.spec_init);
+                pass.set_bind_group(0, &self.spec_bg, &[]);
+                pass.dispatch_workgroups((N * N * CASCADES).div_ceil(64), 1, 1);
+            }
+            if ease.is_some() {
+                pass.set_pipeline(&self.spec_ease);
                 pass.set_bind_group(0, &self.spec_bg, &[]);
                 pass.dispatch_workgroups((N * N * CASCADES).div_ceil(64), 1, 1);
             }
@@ -1678,5 +1798,32 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
         }
+    }
+
+    /// (sea ease) the plan's numbers move a share of the way: amplitudes,
+    /// thresholds and the exposure table in proportion, the winds stay unit
+    /// vectors, the spectrum's parameters are the new plan's at once, and a
+    /// share of 0 or 1 gives the old or the new numbers exactly.
+    #[test]
+    fn a_new_plans_numbers_ease_in() {
+        use eo_water::waves::{Plan, sea_state};
+        let from = PlanGpu::of(&Plan::new(&sea_state(16.0, [0.0, 0.0], 0.0)));
+        let to = PlanGpu::of(&Plan::new(&sea_state(16.0, [9.0, 3.0], 3.0)));
+        assert!(from.step.amp_bay != to.step.amp_bay && from.step.wind != to.step.wind && from.xa != to.xa, "the two plans differ");
+        let quarter = from.eased(&to, 0.25);
+        for c in 0..4 {
+            let want = from.step.amp_bay[c] + (to.step.amp_bay[c] - from.step.amp_bay[c]) * 0.25;
+            assert!((quarter.step.amp_bay[c] - want).abs() <= 1e-6 * want.abs().max(1.0), "amp_bay[{c}]");
+            let want = from.wv[1][c] + (to.wv[1][c] - from.wv[1][c]) * 0.25;
+            assert!((quarter.wv[1][c] - want).abs() <= 1e-6 * want.abs().max(1.0), "the uniform's amp_pac[{c}]");
+        }
+        for w in quarter.step.wind.chunks_exact(2) {
+            assert!((w[0].hypot(w[1]) - 1.0).abs() < 1e-5, "a wind direction is not a unit vector: {w:?}");
+        }
+        assert!(bytemuck::bytes_of(&quarter.spec) == bytemuck::bytes_of(&to.spec), "the spectrum's parameters are the new plan's");
+        let same = |a: &PlanGpu, b: &PlanGpu| bytemuck::bytes_of(&a.step) == bytemuck::bytes_of(&b.step) && a.wv == b.wv && a.xa == b.xa;
+        assert!(same(&from.eased(&to, 1.0), &to), "a share of 1 is the new plan's numbers");
+        let none = from.eased(&to, 0.0);
+        assert!(none.wv == from.wv && none.xa == from.xa && none.step.amp_pac == from.step.amp_pac && none.step.thr_bay == from.step.thr_bay, "a share of 0 keeps the old numbers");
     }
 }

@@ -10,6 +10,10 @@
 //! - `whitecaps_form_on_the_gpu` (waves): after a capture's warm-up the FFT's
 //!   foam layers cover about the fraction the plan aims for in the
 //!   afternoon westerly (within a factor of three), and none on a calm morning.
+//! - `a_new_sea_plan_eases_in`: in play (not a still) a new sea plan's
+//!   spectrum is drawn a share of the way each frame, 1 - exp(-dt / 3 s),
+//!   and outright after 15 s; the first plan and `--no-sea-ease` draw it at
+//!   once, as before.
 //! - `water_draws_where_the_field_says_water`: with the water pass on, the
 //!   flat sea quad stands down, patches over the water are drawn, the water
 //!   changes the frame over the sea and leaves the land block alone; a view
@@ -448,4 +452,72 @@ fn cove_bed_daylight_keeps_the_measured_vertical_loss_across_the_waterline() {
     assert!((value(4) - deep).abs() < 1e-5);
     assert!((value(8) - deep - 0.7 * (-1.2_f32 * 3.5 / 0.75).exp()).abs() < 1e-5);
     assert!(value(12) < near && value(13) > near && value(14) < near);
+}
+
+/// the drawn spectrum (h0 per texel) as the GPU holds it.
+fn drawn_h0(ctx: &GpuContext, w: &eo_render::water::WaterGpu, texels: usize) -> Vec<[f32; 4]> {
+    let h0b = w.h0_buffer();
+    let rb = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: h0b.size(), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(h0b, 0, &rb, 0, h0b.size());
+    ctx.queue.submit([enc.finish()]);
+    bytemuck::pod_collect_to_vec(&read_mapped(ctx, &rb).unwrap()[..texels * 16])
+}
+
+#[test]
+fn a_new_sea_plan_eases_in() {
+    use eo_render::water::SeaInput;
+    use eo_water::waves::{self, Plan, sea_state};
+    let ctx = ctx();
+    let (r, _data) = setup(&ctx, false);
+    let w = r.water.get().expect("water attached");
+    w.set_always(false); // as play runs it (a still takes a new plan outright)
+    let cam = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, -0.4, W as f32 / H as f32);
+    let g = waves::gaussians();
+    // a clear afternoon, then rain's wind (the CPU twins of the GPU's spectra)
+    let (a, b) = (sea_state(16.0, [0.0, 0.0], 0.0), sea_state(16.0, [9.0, 3.0], 3.0));
+    let (ha, hb) = (waves::build(&Plan::new(&a), &g).h0, waves::build(&Plan::new(&b), &g).h0);
+    // where the drawn spectrum is between `from` (1) and `to` (0): its distance from `to` over theirs
+    let dist = |h: &[[f32; 4]], from: &[[f32; 4]], to: &[[f32; 4]]| {
+        let (mut num, mut den) = (0f64, 0f64);
+        for ((h, f), t) in h.iter().zip(from).zip(to) {
+            for k in 0..4 {
+                num += (h[k] as f64 - t[k] as f64).powi(2);
+                den += (f[k] as f64 - t[k] as f64).powi(2);
+            }
+        }
+        (num / den).sqrt()
+    };
+    let mut t = 10.0;
+    let mut step = |n: usize| {
+        for _ in 0..n {
+            t += 0.1;
+            w.set_time(t);
+            frame(&ctx, &r, &cam, 1);
+        }
+    };
+    w.set_sea(Some(SeaInput::Fixed(a)));
+    step(2);
+    let d0 = dist(&drawn_h0(&ctx, w, ha.len()), &hb, &ha);
+    assert!(d0 < 1e-3, "the first plan is drawn outright ({d0})");
+    w.set_sea(Some(SeaInput::Fixed(b)));
+    step(1);
+    let d1 = dist(&drawn_h0(&ctx, w, ha.len()), &ha, &hb);
+    let want1 = (-0.1f64 / 3.0).exp();
+    step(29);
+    let d30 = dist(&drawn_h0(&ctx, w, ha.len()), &ha, &hb);
+    let want30 = (-3.0f64 / 3.0).exp();
+    step(125);
+    let d_end = dist(&drawn_h0(&ctx, w, ha.len()), &ha, &hb);
+    eprintln!("sea ease: from the old spectrum to the new, left after 0.1 s {d1:.4} (want {want1:.4}), 3 s {d30:.4} (want {want30:.4}), 15.5 s {d_end:.6}");
+    assert!((d1 - want1).abs() < 0.01, "after one frame of 0.1 s: {d1}, want {want1}");
+    assert!((d30 - want30).abs() < 0.02, "after 3 s: {d30}, want {want30}");
+    assert!(d_end < 1e-3, "after the 15 s span the new plan's spectrum is drawn outright ({d_end})");
+    // `--no-sea-ease`: a new plan drawn from its first frame, as before
+    eo_render::water::set_sea_ease(false);
+    w.set_sea(Some(SeaInput::Fixed(a)));
+    step(1);
+    let d_off = dist(&drawn_h0(&ctx, w, ha.len()), &hb, &ha);
+    eo_render::water::set_sea_ease(true);
+    assert!(d_off < 1e-3, "--no-sea-ease draws the new plan at once ({d_off})");
 }

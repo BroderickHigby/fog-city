@@ -617,6 +617,7 @@ online, and crate-level kill switches.
 | Area | Switches |
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
+| The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--no-weather-fx`, `--no-wet-surfaces`, `--no-night-photometry`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-shafts`, `--no-bloom`, `--no-fog`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -1212,7 +1213,11 @@ sees; the frame's own geometry is projected across the sea plane
 (pixel-projected reflection) for decks, cables and the skyline. At the shore
 the beach sheet fades into the sand, a seawall sends the chop back
 (clapotis), and piers on piles stand over the sea (`eo-water` `field`
-`PIERS_OVER_WATER`). `--no-water` draws a flat sea plane. The shading
+`PIERS_OVER_WATER`). `--no-water` draws a flat sea plane. A new sea plan
+(every 5 game minutes, and whenever the weather's wind moves 0.5 m/s or its
+severity 0.1) eases in over about 15 s, its spectrum and numbers a share of
+the way each frame (eo-render `water::SEA_EASE_TAU_S`); `--no-sea-ease` draws
+it from its first frame, as before. Stills take it outright. The shading
 features and the strait's parts in force (the `--no-water-*` switches,
 `--no-gg2-water`, `--no-gg3-water` and their members) are compiled into the
 sea's and the surf strip's shaders as constants (eo-render
