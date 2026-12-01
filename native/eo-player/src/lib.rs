@@ -16,6 +16,7 @@ pub mod momentum;
 pub mod player;
 pub mod routes;
 pub mod street_ground;
+pub mod swim; // the swimmer: floating on the drawn sea, the tidal current, the surf (`--swim-*`)
 pub mod traffic;
 pub mod traffic_contact;
 pub mod people_contact;

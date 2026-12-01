@@ -124,9 +124,9 @@ Include what the terminal printed and your operating system and GPU.
 
 ## Licences
 
-The game's code is MIT licensed. The map data is not: the OpenStreetMap-derived
+The game's code is Apache-2.0 licensed. The map data is not: the OpenStreetMap-derived
 files are © OpenStreetMap contributors under the Open Database License 1.0,
 and the other data, models, textures and fonts keep their own terms.
-`README.md`, `LICENSE`, `LICENSES/` and `THIRD_PARTY_NOTICES.md` in this
+`README.md`, `LICENSE`, `NOTICE`, `LICENSES/` and `THIRD_PARTY_NOTICES.md` in this
 folder list them, and each data file in `public/data/sf/` has a `NOTICE`
 beside it.

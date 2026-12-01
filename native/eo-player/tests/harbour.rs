@@ -41,6 +41,13 @@ fn sea() -> Arc<Sea> {
     Sea::new(Arc::new(eo_water::sea::SeaField::new(&plan)), shore() as Arc<dyn harbour::ShoreLookup>)
 }
 
+/// The same sea with the basin chop on or off (`--no-basin-chop`: no waves within 50 m of a shore).
+fn sea_with_basin(on: bool) -> Arc<Sea> {
+    let plan = waves::Plan::new(&waves::sea_state(16.0, [0.0, 0.0], 0.0));
+    let field = eo_water::sea::SeaField::from_spectrum(&plan, &waves::build(&plan, &waves::gaussians()), eo_water::sea::Places::drawn(&plan).basin(on));
+    Sea::new(Arc::new(field), shore() as Arc<dyn harbour::ShoreLookup>)
+}
+
 fn world(fleet: &Arc<Fleet>, sea: &Arc<Sea>, t: f64) -> CollisionWorld {
     let mut w = CollisionWorld::new(Arc::new(Seabed), Arc::new(BuildingSet::empty()), 1);
     w.set_harbour(fleet.clone(), sea.clone(), t);
@@ -84,8 +91,8 @@ fn a_walker_lands_on_the_moored_deck_and_can_walk_off_it() {
 
 #[test]
 fn no_wave_no_motion() {
-    // 20 m off the shore the drawn sea has no waves: the boat floats at rest.
-    let sea = sea();
+    // without the basin chop, 20 m off the shore the drawn sea has no waves: the boat floats at rest.
+    let sea = sea_with_basin(false);
     let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.3 }], sea_y: 0.0 });
     let mut w = world(&fleet, &sea, 100.0);
     w.stream_harbour(DVec3::new(20.0, 0.0, 0.0));
@@ -152,9 +159,43 @@ fn the_same_boat_in_every_world() {
     assert!(dp < 0.05 && dq < 0.01, "a later spawn rides differently ({dp} m, {dq} rad)");
 }
 
+/// With the basin chop a boat 20 m off a wall rides the chop under 7 m the
+/// place raises (eo-water `sea::shore_gains`): it rises and falls a little
+/// with the water under it and rolls, far less than in the open water's waves.
+#[test]
+fn off_a_wall_a_boat_rides_the_basins_chop() {
+    let sea = sea_with_basin(true);
+    let mut rows = vec![];
+    for (name, hull) in [("yacht", YACHT), ("jet ski", JET)] {
+        let berth = [20.0, 0.0];
+        let fleet = Arc::new(Fleet { boats: vec![Moored { hull, pos: berth, heading: 0.3 }], sea_y: 0.0 });
+        let t0 = 200.0;
+        let mut w = world(&fleet, &sea, t0);
+        w.stream_harbour(DVec3::new(berth[0], 0.0, berth[1]));
+        let poses = run(&mut w, 60 * 30);
+        let (mut syy, mut sxx, mut n, mut max_tilt) = (0.0, 0.0, 0.0, 0f64);
+        for (k, (p, q)) in poses.iter().enumerate().skip(600) {
+            let t = t0 + (k + 1) as f64 * eo_player::tuning::FIXED_STEP_S;
+            let s = sea.sample(p.x, p.z, t).height;
+            syy += p.y * p.y;
+            sxx += s * s;
+            n += 1.0;
+            max_tilt = max_tilt.max(tilt(*q));
+        }
+        let (heave, chop) = ((syy / n).sqrt(), (sxx / n).sqrt());
+        println!("{name} 20 m off a wall: heave rms {:.1} mm on the basin's {:.1} mm rms chop, largest tilt {:.2} deg", heave * 1e3, chop * 1e3, max_tilt.to_degrees());
+        rows.push((name, heave, chop, max_tilt));
+    }
+    for (name, heave, chop, max_tilt) in rows {
+        assert!(chop > 0.01, "{name}: no chop off the wall ({chop} m rms)");
+        assert!(heave > 1e-4 && heave < 1.5 * chop, "{name}: heave {heave} m on a {chop} m chop");
+        assert!(max_tilt > 1e-3 && max_tilt < 0.3, "{name}: tilt {max_tilt} rad");
+    }
+}
+
 #[test]
 fn float_pose_is_the_still_water_rest() {
-    let sea = sea();
+    let sea = sea_with_basin(false);
     let m = Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.0 };
     let (p, q) = harbour::float_pose(&sea, &m, 1.5, 42.0);
     assert_eq!(p, DVec3::new(20.0, 1.5, 0.0));

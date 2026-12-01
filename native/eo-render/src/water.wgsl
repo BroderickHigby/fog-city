@@ -44,6 +44,53 @@
 @group(0) @binding(15) var w_expo: texture_2d<f32>;
 // (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome (64^2 RGBA16F, hemi-octahedral)
 @group(0) @binding(21) var w_cloud_refl: texture_2d<f32>;
+// (dry hulls, `--no-dry-hulls`: water.rs FEAT_HULLS, `GpuHull`) the floating hulls near the
+// camera: the waterline's middle (world) and the deck line over it, the body's turn (body to
+// world), the waterline's ends and draft and a reach, its half-beam at 9 stations
+struct WHull {
+    pos: vec4<f32>,
+    rot: vec4<f32>,
+    ends: vec4<f32>,
+    beam: array<vec4<f32>, 3>,
+};
+struct WHulls {
+    n: vec4<u32>,
+    h: array<WHull, 16>,
+};
+@group(0) @binding(30) var<uniform> w_hulls: WHulls;
+
+// (dry hulls) the waterline's half-beam of hull k at body z (between its stations; none past its ends)
+fn w_hull_beam(k: u32, z: f32) -> f32 {
+    let e = w_hulls.h[k].ends;
+    let s = (z - e.x) / max(e.y - e.x, 1e-3) * 8.0;
+    if (s < 0.0 || s > 8.0) {
+        return 0.0;
+    }
+    let i = min(u32(floor(s)), 7u);
+    let a = w_hulls.h[k].beam[i / 4u][i % 4u];
+    let b = w_hulls.h[k].beam[(i + 1u) / 4u][(i + 1u) % 4u];
+    return mix(a, b, s - f32(i));
+}
+
+// (dry hulls) a world point inside one of the floating hulls (within its waterplane,
+// between its keel and its deck line): the sea is not drawn there (eo-props `HullForm::contains`)
+fn w_in_hull(p: vec3<f32>) -> bool {
+    for (var k = 0u; k < min(w_hulls.n.x, 16u); k = k + 1u) {
+        let h = w_hulls.h[k];
+        let d = p - h.pos.xyz;
+        if (dot(d.xz, d.xz) > h.ends.w * h.ends.w) {
+            continue;
+        }
+        // into the body's frame: d turned by the inverse of its turn
+        let q = vec4<f32>(-h.rot.xyz, h.rot.w);
+        let t = 2.0 * cross(q.xyz, d);
+        let l = d + q.w * t + cross(q.xyz, t);
+        if (l.y < h.pos.w && l.y > -h.ends.z && abs(l.x) < w_hull_beam(k, l.z)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// Seamless hemi-octahedral encode matching `sky_clouds.wgsl::vc_hemi_oct_decode`.
 fn w_hemi_oct_encode(d: vec3<f32>) -> vec2<f32> {
@@ -789,10 +836,33 @@ fn w_wave_ramp(f: vec2<f32>) -> f32 {
     return wg_smooth(50.0, 220.0, f.x) * (1.0 - 0.6 * f.y) + 0.25 * f.y * wg_smooth(0.0, 60.0, f.x);
 }
 
+// (basin chop, `--no-basin-chop`: eo-render water.rs FEAT_BASIN) per cascade,
+// the shore's gain: `w_wave_ramp` for the swell and the long sea, while the
+// chop under 7 m (cascades 2 and 3) is the place's own wherever the shore is
+// not a beach, up to a wall (rising over its first 6 m): the chop a harbour
+// basin raises over its own water and a wall reflects (eo-water sea.rs
+// `shore_gains`, the physics' twin, with the reasoning and the source).
+fn w_cascade_ramp(f: vec2<f32>) -> vec4<f32> {
+    let r = w_wave_ramp(f);
+    let wall = max(r, (1.0 - f.y) * wg_smooth(0.0, 6.0, f.x));
+    return vec4<f32>(r, r, wall, wall);
+}
+
 // The camera and the mesh sample the same swell, breakers and swash.
 fn w_displacement(base: vec2<f32>, spacing: f32, f: vec2<f32>) -> vec3<f32> {
     var disp = vec3<f32>(0.0);
-    if (wu.flags.w > 0.5) {
+    if (wu.flags.w > 0.5 && wv_feat(2048u)) {
+        // (basin chop) each cascade's own ramp: the short chop runs up to a wall
+        let ramp = w_cascade_ramp(f);
+        if (ramp.z > 0.0) {
+            let w = wg_band(spacing) * wg_cascade_amp(base.x) * ramp;
+            for (var c = 0u; c < 4u; c = c + 1u) {
+                if (w[c] > 0.0) {
+                    disp = disp + textureSampleLevel(w_disp, w_repeat, w_casc_uv(base, c), c, 0.0).xyz * w[c];
+                }
+            }
+        }
+    } else if (wu.flags.w > 0.5) {
         // ocean-open-sea.js: full spectrum offshore, ramped from zero at the
         // hand-off (50 m) to full at 220 m; at a beach a quarter of it comes ashore.
         // the beach share fades out toward the waterline, where the swash level takes over.
@@ -1085,6 +1155,9 @@ fn wo_underwater(depth: f32, l: vec3<f32>) -> vec3<f32> {
 // A finite aperture and a bounded gain soften the geometric focus at a fold.
 fn w_caustic(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>) -> f32 {
     let entry = receiver.xz + sun_up.xz * (depth / max(sun_up.y, 0.1));
+    if W_CAUSTIC_DETILE {
+        return w_caustic_detiled(entry, depth);
+    }
     let step = wu.sizes.w / 256.0 * 3.0;
     let uv = w_casc_uv(entry, 3u);
     let du = step / wu.sizes.w;
@@ -1094,6 +1167,78 @@ fn w_caustic(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>) -> f32 {
     let k = depth * (1.0 - 1.0 / WO_IOR) * wg_cascade_amp(entry.x).w / step;
     let area = (1.0 + k * dx.x) * (1.0 + k * dz.y) - k * k * dx.y * dz.x;
     return clamp(1.0 / max(abs(area), 0.3), 0.45, 2.5);
+}
+
+// One cascade's surface curvature at a point: the Hessian of its height per
+// metre, (d sx/dx, d sz/dx, d sx/dz, d sz/dz), differenced over `texels` of its grid.
+fn w_cascade_curvature(xz: vec2<f32>, c: u32, texels: f32) -> vec4<f32> {
+    let du = texels / 256.0;
+    let uv = w_casc_uv(xz, c);
+    let s = textureSampleLevel(w_deriv, w_repeat, uv, c, 0.0).xy;
+    let along_x = textureSampleLevel(w_deriv, w_repeat, uv + vec2<f32>(du, 0.0), c, 0.0).xy - s;
+    let along_z = textureSampleLevel(w_deriv, w_repeat, uv + vec2<f32>(0.0, du), c, 0.0).xy - s;
+    return vec4<f32>(along_x, along_z) / (du * wu.sizes[c]);
+}
+
+// (`--no-caustic-detile` restores the single ripple read above) The ripple
+// cascade alone repeats every 9.7 m, so its focus drew the same net of lines
+// across the bed at that pitch. Sum the curvature of two decorrelated reads
+// of the ripples (the second turned 63 degrees and offset; the pair scaled to
+// one read's variance) and of the chop cascade, whose longer waves focus
+// deeper. The sum does not repeat within any visible range. The Jacobian of
+// the refracted beam over the bed is I + depth (1 - 1/n) H. `keep` scales
+// each cascade's curvature (x the ripples, y the chop) for a blur of the focus.
+fn w_caustic_curvature_sum(entry: vec2<f32>, keep: vec2<f32>) -> vec4<f32> {
+    let amp = wg_cascade_amp(entry.x);
+    let c = 0.4540; // cos 63 deg
+    let s = 0.8910;
+    let turned = vec2<f32>(c * entry.x - s * entry.y, s * entry.x + c * entry.y) + vec2<f32>(3.7, 5.3);
+    let a = w_cascade_curvature(entry, 3u, 3.0);
+    let b = w_cascade_curvature(turned, 3u, 3.0);
+    // the second read's Hessian back in world axes: R^T B R
+    let bxx = c * c * b.x + s * c * (b.y + b.z) + s * s * b.w;
+    let bzz = s * s * b.x - s * c * (b.y + b.z) + c * c * b.w;
+    let bxz = -s * c * b.x + c * c * b.z - s * s * b.y + s * c * b.w;
+    let bzx = -s * c * b.x + c * c * b.y - s * s * b.z + s * c * b.w;
+    let chop = w_cascade_curvature(entry, 2u, 3.0);
+    return (a + vec4<f32>(bxx, bzx, bxz, bzz)) * (0.7071 * amp.w * keep.x) + chop * (amp.z * keep.y);
+}
+
+fn w_caustic_net(entry: vec2<f32>, depth: f32, keep: vec2<f32>) -> f32 {
+    let h = w_caustic_curvature_sum(entry, keep);
+    let k = depth * (1.0 - 1.0 / WO_IOR);
+    let area = (1.0 + k * h.x) * (1.0 + k * h.w) - k * k * h.y * h.z;
+    return clamp(1.0 / max(abs(area), 0.3), 0.45, 2.5);
+}
+
+fn w_caustic_detiled(entry: vec2<f32>, depth: f32) -> f32 {
+    return w_caustic_net(entry, depth, vec2<f32>(1.0));
+}
+
+// (`--no-caustic-detile`: the ripple read blurred as one, `w_focus_coherence`)
+// The focus on a submerged receiver, blurred per cascade: the sun's disc and
+// the unresolved slopes (as `w_focus_coherence`) and the small-angle scatter
+// along the beam (`scattered`, metres at the receiver) spread a focused spot,
+// which erases the ripples' fine net within a few metres of depth while the
+// chop's broader one, read over a 6x longer baseline, still breaks the light
+// on a bed 5 to 10 m down. Each cascade keeps b^2 / (b^2 + spread^2) of its
+// curvature, b its read's baseline.
+fn w_caustic_soft(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>, cove: f32, scattered: f32) -> f32 {
+    let entry = receiver.xz + sun_up.xz * (depth / max(sun_up.y, 0.1));
+    var spread2 = scattered * scattered;
+    if look.cove.w > 0.5 {
+        let slope_rms = sqrt(wu.wv_mss.w) * wg_cascade_amp(entry.x).w;
+        let g = depth / max(sun_up.y, 0.1) * (0.00465 + (1.0 - 1.0 / WO_IOR) * slope_rms);
+        spread2 += g * g;
+    }
+    let b = vec2<f32>(wu.sizes.w, wu.sizes.z) * (3.0 / 256.0);
+    // To first order the beam's footprint grows by depth (1 - 1/n) times the
+    // curvature's trace, so the focus is 1 minus that: zero mean over the bed,
+    // as a blurred caustic keeps the light it moves. (1 / |J| read at each
+    // entry is not weighted by the area it lands on and brightens a deep bed.)
+    let h = w_caustic_curvature_sum(entry, b * b / (b * b + spread2));
+    let focus = clamp(1.0 - depth * (1.0 - 1.0 / WO_IOR) * (h.x + h.w), 0.45, 2.5);
+    return mix(1.0, focus, exp(-cove * depth * 1.5));
 }
 
 // The finite sun and unresolved slopes spread a focused spot over its
@@ -1653,6 +1798,10 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     let in_field = all(world.xz > wu.field.xy) && all(world.xz < wu.field.xy + wu.field.zw);
     let cut_land = (signed < mask && in_field) || world.x < reach.x || world.x > reach.z || world.z < reach.y || world.z > reach.w;
     if (cut_land) {
+        discard;
+    }
+    // (dry hulls) no sea inside a floating hull: a wave over its waterline stays out of its cockpit
+    if (wv_feat(4096u) && w_in_hull(world)) {
         discard;
     }
     let sf_hand = 1.0 - surf_cover(base, fs); // the surf strip draws here (water_surf.wgsl), the sea stands down

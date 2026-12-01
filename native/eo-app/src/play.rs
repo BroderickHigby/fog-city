@@ -41,6 +41,9 @@ const PLAYER_MEDIAN_BUDGET_MS: f64 = 0.5;
 const PLAYER_HITCH_BUDGET_MS: f64 = 2.0;
 
 mod trace;
+mod swim_bench; // the scripted swims (`--segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`)
+mod swim_surge; // (`--swim-surge`) the beach surf's push on a swimmer
+mod swim_water; // what the `--swim-*` switches read from the drawn world
 #[cfg(test)]
 mod play_look_tests;
 #[cfg(test)]
@@ -74,6 +77,10 @@ struct PlayOpts {
     segments: Option<Vec<String>>,
     render: bool,
     collision_threads: usize,
+    /// The swimming switches (`--swim-waves`, `--swim-current`, `--swim-surge`, `--swim-entry`; eo-player swim.rs).
+    swim: eo_player::swim::SwimOptions,
+    /// (bench) Write every n-th frame of a scripted swim as a PNG (`--capture-every`, with `--capture`).
+    capture_every: usize,
 }
 
 /// The play look's process-wide switches (statics and the one environment
@@ -311,7 +318,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2 };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: 6 };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -469,6 +476,13 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--blender-camera" => a.look.blender_camera = true,
             "--no-blender-camera" => a.look.blender_camera = false,
             "--dive-site" => o.dive = Some(val()?.to_string()),
+            // the swimmer (eo-player swim.rs): each off by default, its `--no-` form wins when last
+            "--swim-waves" | "--no-swim-waves" => o.swim.waves = s == "--swim-waves",
+            "--swim-current" | "--no-swim-current" => o.swim.current = s == "--swim-current",
+            "--swim-surge" | "--no-swim-surge" => o.swim.surge = s == "--swim-surge",
+            "--swim-entry" | "--no-swim-entry" => o.swim.entry = s == "--swim-entry",
+            "--swim-rocks" | "--no-swim-rocks" => o.swim.rocks = s == "--swim-rocks",
+            "--capture-every" => o.capture_every = val()?.parse::<usize>()?.max(1),
             "--floating-docks" => a.floating_docks = true,
             "--no-floating-docks" => a.floating_docks = false,
             // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
@@ -486,6 +500,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             }
             // canonical group 4: weather FX & rain (`--weather-fx` / `--no-weather-fx`)
             "--weather-fx" | "--no-weather-fx" => a.look.sky.weather_fx = s == "--weather-fx",
+            "--continuous-weather" | "--no-continuous-weather" => a.look.sky.continuous_weather = s == "--continuous-weather",
             "--fair-cumulus" => a.look.sky.fair_cumulus = true,
             "--no-fair-cumulus" => a.look.sky.fair_cumulus = false,
             "--sky-ground-light" => a.look.sky.sky_ground_light = true,
@@ -756,6 +771,12 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
+            // eo-render water.rs reads `--no-sea-ease` from the command line itself
+            s if s == eo_render::water::SEA_EASE_SWITCH => {}
+            // the underwater environment's opt-in parts (read by apply_cove_look)
+            s if eo_render::ocean_life::is_env_switch(s) => {}
+            // the underwater light and effects (eo-render water.rs reads them)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
             // play_look_defaults reads it from `raw`.
             flag if play_look_switches().iter().any(|n| n == flag) => {}
@@ -1123,7 +1144,9 @@ fn collision_world(
     }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
     let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
-    let door = world.house.as_ref().map(|house| {
+    // (the door's leaf is cut from the scene's vertices: once the renderer has taken them, as
+    // in the play bench's routes, there is no door to open and the doorway keeps its collision)
+    let door = world.house.as_ref().filter(|_| !world.scene_released).map(|house| {
         crate::house::Door::new(house, &world.scene, world.house_vertex_base, &mut collision)
     }).transpose()?;
     Ok((collision, door))
@@ -1151,7 +1174,7 @@ fn to_camera(v: &CameraView, aspect: f32, far: f32) -> Camera {
     let f = v.forward.normalize_or(DVec3::Z);
     let yaw = f.x.atan2(-f.z) as f32;
     let pitch = f.y.clamp(-1.0, 1.0).asin() as f32;
-    Camera { fov_y_deg: v.fov_deg as f32, far, ..Camera::new(Vec3::new(v.eye.x as f32, v.eye.y as f32, v.eye.z as f32), yaw, pitch, aspect) }
+    Camera { fov_y_deg: v.fov_deg as f32, far, roll: v.roll as f32, ..Camera::new(Vec3::new(v.eye.x as f32, v.eye.y as f32, v.eye.z as f32), yaw, pitch, aspect) }
 }
 
 fn percentile(v: &[f64], p: f64) -> f64 {
@@ -1234,6 +1257,9 @@ struct Gpu<'a> {
     renderer: &'a Renderer,
 }
 
+/// The play bench's GPU: context, renderer, colour target and its view, targets, model streaming.
+type GpuState = (GpuContext, Renderer, wgpu::Texture, wgpu::TextureView, Targets, ModelRuntime);
+
 fn settle(g: &Gpu, world: &World, models: &mut ModelRuntime, cam: &Camera, timeout_s: f64) -> Result<f64> {
     let t = Instant::now();
     models.set_camera(cam.eye);
@@ -1265,7 +1291,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     let aspect = args.width as f32 / args.height as f32;
     // GPU (optional).
     let gpu_opts = GpuOptions { indirect_validation: args.indirect_validation, force_no_indirect_count: args.no_indirect_count, force_no_count_emulation: args.no_count_emulation, bounded_draws: args.bounded_draws, ..Default::default() };
-    let mut gpu_state = None;
+    let mut gpu_state: Option<GpuState> = None;
     if opts.render {
         let ctx = GpuContext::new(GpuContext::create_instance(&gpu_opts), None, gpu_opts)?;
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -1719,6 +1745,16 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             "thread_priority": eo_render::hitch::thread_priority(),
         }));
     }
+    // the scripted swims (swim_bench.rs), each only when `--segments` names it
+    for name in swim_bench::ROUTES {
+        if !opts.segments.as_ref().is_some_and(|only| only.iter().any(|s| s == name)) {
+            continue;
+        }
+        let capture_dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
+        let (report, ok) = swim_bench::run(name, args, opts, &world, &mut gpu_state, &mut agents_rt, &mut props_rt, &mut visual, &capture_dir)?;
+        verdicts.push((name, ok));
+        reports.push(report);
+    }
     let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
     std::fs::create_dir_all(&dir)?;
     let out = dir.join("play.json");
@@ -1800,6 +1836,8 @@ mod window {
         player_ms_max: f64,
         player_ms_sum: f64,
         process_start: Instant,
+        /// What the swimmer's `--swim-*` switches read from the drawn world (swim_water.rs).
+        swim_feed: swim_water::SwimWaterFeed,
     }
 
     pub fn run(args: &Args, opts: &PlayOpts, cli_raw: &[String], settings_apply: bool, process_start: Instant) -> Result<()> {
@@ -1846,6 +1884,7 @@ mod window {
             if opts.dive.is_none() && !opts.gate_drive { feet.y = cw.arrival_y(feet.x, feet.z); }
             let mut player = Player::new(feet, yaw);
             player.spawn_config = opts.vehicle;
+            player.swim_options = opts.swim;
             if opts.dive.as_deref() == Some("kelp") { player.pitch = -12_f64.to_radians(); }
             if opts.gate_drive {
                 let car = player.spawn_vehicle_below(&mut cw, feet, yaw);
@@ -1856,6 +1895,7 @@ mod window {
             player
         };
         let event_loop = EventLoop::new()?;
+        let swim_feed = swim_water::SwimWaterFeed::new(opts.swim, &world);
         let mut app = App {
             contact_physics: opts.contact_physics,
             pedestrian_physics: opts.pedestrian_physics,
@@ -1892,6 +1932,7 @@ mod window {
             player_ms_max: 0.0,
             player_ms_sum: 0.0,
             process_start,
+            swim_feed,
         };
         event_loop.run_app(&mut app)?;
         Ok(())
@@ -2067,7 +2108,8 @@ mod window {
                 }
                 input.vehicle_toggle |= std::mem::take(&mut self.vehicle_toggle_requested);
                 if self.gfx.as_ref().map_or(self.args.look.sky.weather_fx, |g| g.renderer.look.sky.options().weather_fx) {
-                    let wx = self.gfx.as_ref().map(|g| g.renderer.look.sky.weather())
+                    // the weather at the world clock's whole second, as eo-net and eo-server step it
+                    let wx = self.gfx.as_ref().map(|g| g.renderer.look.sky.weather_tick())
                         .unwrap_or_else(|| eo_render::sky::weather_of(&self.args.look.sky, self.args.look.sky.world_time_s.floor()));
                     self.player.set_weather(eo_net::weather::physical_conditions(&wx));
                 } else {
@@ -2092,6 +2134,11 @@ mod window {
                 }
                 let feet = self.player.position(&self.cw);
                 self.cw.stream_harbour(feet);
+                // (`--swim-*`) the swimmer's sea and clock, the surf, the tide
+                if let Some(g) = self.gfx.as_ref() {
+                    self.swim_feed.attach_rocks(&g.renderer, &self.world);
+                    self.swim_feed.feed(&mut self.player, &g.renderer, g.props.boat_sea());
+                }
                 if let Some(g) = &mut self.gfx {
                     g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
                     // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
@@ -2162,6 +2209,11 @@ mod window {
             g.agents.set_traffic_obstacle(&self.player, &self.cw);
             let direction = cam.forward();
             g.agents.pump(&g.ctx, &g.renderer, [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))], wdt);
+            if let Some(ocean) = g.renderer.ocean_life.get() {
+                // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
+                let feet = self.player.position(&self.cw);
+                ocean.set_body(self.player.is_swimming(&self.cw).then(|| glam::Vec3::new(feet.x as f32, feet.y as f32 + 0.9, feet.z as f32)));
+            }
             g.renderer.update(&g.ctx.queue, &cam);
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             let (attach, resolve) = match &g.targets.msaa {
@@ -2832,6 +2884,14 @@ mod house_tests {
     #[test]
     fn photo_terrace_keeps_the_door_bed_and_stairs_reachable() {
         check_beaver_walk(true, true, true, true, false);
+    }
+
+    /// `--play` accepts the underwater light-and-effects switches (eo-render reads them).
+    #[test]
+    fn play_accepts_the_underwater_effect_switches() {
+        for name in eo_render::water::UNDERWATER_FX_SWITCHES.iter().chain(eo_render::water::UNDERWATER_FX_OPT_IN) {
+            assert!(parse(&[name.to_string()]).is_ok(), "{name}");
+        }
     }
 
     #[test]
@@ -3799,6 +3859,16 @@ mod play_defaults_tests {
     }
 
     #[test]
+    fn the_underwater_environment_parts_are_opt_in_in_play() {
+        use eo_render::ocean_life::{ENV_BED_RIPPLES, ENV_PIER_PILES};
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().0.look.habitat_env, 0);
+        let (a, _, _) = parse_full(&raw(&["--play", "--dive-site", "kelp", "--pier-piles", "--bed-ripples"])).unwrap();
+        assert_eq!(a.look.habitat_env, ENV_PIER_PILES | ENV_BED_RIPPLES);
+        assert!(a.look.ocean_life, "the parts draw with the habitats");
+        assert!(!play_look_switches().iter().any(|s| s.contains("pier-piles")), "not part of the play look");
+    }
+
+    #[test]
     fn interactive_play_enables_full_metal_safe_aaa_stack() {
         let (a, o, g) = parse_full(&raw(&["--play"])).unwrap();
         assert_eq!(a.quality, crate::quality::Quality::High);
@@ -3882,6 +3952,7 @@ mod play_defaults_tests {
             "--quality", "medium",
             "--no-structures",
             "--no-weather-fx",
+            "--no-sea-ease",
             "--no-volumetric-clouds",
             "--no-beaver-house",
             "--no-crowd",

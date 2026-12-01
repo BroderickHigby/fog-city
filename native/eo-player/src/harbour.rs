@@ -23,7 +23,7 @@
 //! on the same sea for the renderer ([`float_pose`]).
 
 use crate::world::layer;
-use eo_water::sea::{Sample, SeaField, SeaGrid, Shore};
+use eo_water::sea::{Inverse, Sample, SeaField, SeaGrid, Shore};
 use glam::{DQuat, DVec3};
 use rapier3d::prelude::*;
 use std::collections::HashMap;
@@ -153,6 +153,13 @@ impl Sea {
     /// The drawn sea at a point and time if its grids are built (else starts them; the
     /// renderer's read, which never waits).
     pub fn try_sample(self: &Arc<Self>, x: f64, z: f64, t: f64) -> Option<Sample> {
+        self.try_at(t).map(|s| s.sample(x, z))
+    }
+
+    /// The drawn sea at time `t` if its grids are built (else starts them), for any
+    /// number of points: the grids looked up once (a frame's boats read it at each of
+    /// their six points; `try_sample` per point locked the grids five times).
+    pub fn try_at(self: &Arc<Self>, t: f64) -> Option<SeaAt> {
         let k = (t / SEA_STEP_S).floor();
         let f = t / SEA_STEP_S - k;
         let k = k as i64;
@@ -168,8 +175,26 @@ impl Sea {
         }
         let (a, b) = (g.get(&k)?.clone()?, g.get(&(k + 1))?.clone()?);
         drop(g);
-        let shore = self.shore(x, z);
-        Some(Sample::lerp(a.sample(x, z, shore), b.sample(x, z, shore), f))
+        Some(SeaAt { sea: self.clone(), a, b, f })
+    }
+
+    /// The drawn surface over (x, z) between two grids' times (`f` of the way
+    /// from `a` to `b`): the sea blended in time at each point the inverse
+    /// reads (eo-water `sea::surface_at`), with the shore's hold and the place's
+    /// amplitudes at (x, z).
+    /// (`--no-sea-exact-height`: each grid's first-order reading at (x, z), blended, as before.)
+    fn surface(&self, a: &SeaGrid, b: &SeaGrid, f: f64, x: f64, z: f64, how: Inverse) -> Sample {
+        match how {
+            Inverse::FirstOrder => {
+                let shore = self.shore(x, z);
+                Sample::lerp(a.sample_with(x, z, shore, Inverse::FirstOrder), b.sample_with(x, z, shore, Inverse::FirstOrder), f)
+            }
+            how => {
+                // the place's and the shore's weights at (x, z), read once (as `SeaGrid::sample_with`)
+                let w = a.weights(x, z, self.shore(x, z));
+                eo_water::sea::surface_at(x, z, how, |qx, qz| Sample::lerp(a.field_at(qx, qz, &w), b.field_at(qx, qz, &w), f))
+            }
+        }
     }
 
     /// Start the grid at lattice time `k` on a thread unless it is there or coming.
@@ -227,8 +252,28 @@ impl Sea {
         let k = (t / SEA_STEP_S).floor();
         let f = t / SEA_STEP_S - k;
         let (a, b) = (self.grid(k as i64), self.grid(k as i64 + 1));
-        let shore = self.shore(x, z);
-        Sample::lerp(a.sample(x, z, shore), b.sample(x, z, shore), f)
+        self.surface(&a, &b, f, x, z, eo_water::sea::inverse())
+    }
+}
+
+/// The drawn sea at one time, between its two grids (`Sea::try_at`).
+pub struct SeaAt {
+    sea: Arc<Sea>,
+    a: Arc<SeaGrid>,
+    b: Arc<SeaGrid>,
+    f: f64,
+}
+
+impl SeaAt {
+    /// The drawn sea over a point (`Sea::try_sample`'s).
+    pub fn sample(&self, x: f64, z: f64) -> Sample {
+        self.sample_with(x, z, eo_water::sea::inverse())
+    }
+
+    /// The drawn sea over a point by the given reading (the renderer reads the boats
+    /// far from the camera to first order: eo-app `boats::EXACT_RADIUS_M`).
+    pub fn sample_with(&self, x: f64, z: f64, how: Inverse) -> Sample {
+        self.sea.surface(&self.a, &self.b, self.f, x, z, how)
     }
 }
 
