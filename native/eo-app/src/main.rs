@@ -712,6 +712,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             // canonical group 4: weather FX & rain (`--weather-fx` / `--no-weather-fx`)
             "--weather-fx" | "--no-weather-fx" => a.look.sky.weather_fx = s == "--weather-fx",
+            "--continuous-weather" | "--no-continuous-weather" => a.look.sky.continuous_weather = s == "--continuous-weather",
             // canonical group 5: wet surfaces & reflections (`--wet-surfaces` / `--no-wet-surfaces`, expanded after tier.apply)
             "--wet-surfaces" | "--no-wet-surfaces" => wet_surfaces = Some(s == "--wet-surfaces"),
             // canonical group 23: vehicle detail & traffic finish (`--car-finish` / `--no-car-finish`)

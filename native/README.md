@@ -618,6 +618,7 @@ online, and crate-level kill switches.
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
+| The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--no-weather-fx`, `--no-wet-surfaces`, `--no-night-photometry`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-shafts`, `--no-bloom`, `--no-fog`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -1215,7 +1216,8 @@ the beach sheet fades into the sand, a seawall sends the chop back
 (clapotis), and piers on piles stand over the sea (`eo-water` `field`
 `PIERS_OVER_WATER`). `--no-water` draws a flat sea plane. A new sea plan
 (every 5 game minutes, and whenever the weather's wind moves 0.5 m/s or its
-severity 0.1) eases in over about 15 s, its spectrum and numbers a share of
+severity 0.1; the sustained wind under the schedule, so a gust does not
+re-plan it) eases in over about 15 s, its spectrum and numbers a share of
 the way each frame (eo-render `water::SEA_EASE_TAU_S`); `--no-sea-ease` draws
 it from its first frame, as before. Stills take it outright. The shading
 features and the strait's parts in force (the `--no-water-*` switches,
@@ -1265,6 +1267,25 @@ marine layer, a weather schedule (clear to storm) with rain, wet ground and
 drying, sun shadows in cascades, moon and stars, and night lighting: street
 lamps, vehicle lamps and lit windows. The camera finish is temporal
 anti-aliasing, bloom, exposure adaptation, tone mapping and a grade.
+
+The schedule's weather is continuous in the world clock (eo-sky
+`weather::ContinuousSchedule`): its severity, gust and lightning are taken at
+the instant, and the ground water, a 3600 s integration, at the whole
+seconds either side and linearly between them (one integration a world
+second, as before); at a whole second the state is `state_at`'s exactly, and
+it is a pure function of the seed and the clock on every machine. The low
+cloud deck stands where the integral of its drift along the schedule puts it
+(eo-sky `clouds::schedule_low_offset`), not at the drift in force times the
+clock, which moved it kilometres at each gust. What runs on the clock (the
+rain's drift, the crowns' and the props' sway rates, the puddles' ripples,
+the sea's plan) takes the sustained wind, the gust's mean (eo-render
+`sky::clock_wind`); the gust is left in the props' sway amplitude, the sound
+and the weather state. The player's physics keeps the whole second's
+weather (`SkyGpu::weather_tick`), as eo-net and eo-server step it, and so
+does the look frame's grade (a regrade can build the physical daylight,
+about 6 ms, so through a change of rung it stays at most once a second).
+`--no-continuous-weather` takes the whole second's state and holds it for
+that second, as before. A preset's weather is the same either way.
 
 **Landmarks.** The two bridges, the quay wall and piers, seawalls, plazas,
 landmark towers and the bridges' lights are generated by `eo-landmarks`. The

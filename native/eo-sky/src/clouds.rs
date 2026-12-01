@@ -262,6 +262,12 @@ const STRATUS_SIGMA: f64 = 0.025;
 /// The onshore drift: San Francisco's prevailing summer wind is from the
 /// west-northwest (290 deg); low cloud moves with the 850 hPa wind, 5-10 m/s.
 const DRIFT_LOW_MS: f64 = 7.0;
+/// The low deck's drift direction, toward ESE (from 290 deg): east 0.94, south 0.34.
+const LOW_DRIFT_DIR: [f64; 2] = [0.94, 0.34];
+/// The storm's faster low deck: x (1 + this x the severity's excess over heavy drizzle).
+const LOW_DRIFT_STORM: f64 = 0.6;
+/// The share of the weather's own wind the low deck drifts with, on top of the onshore drift.
+const LOW_DRIFT_WIND: f64 = 0.5;
 /// the share of the JS clear deck's cover kept on a clear day.
 pub const FAIR_WEATHER_COVER: f64 = 0.4;
 const DRIFT_HIGH_MS: f64 = 18.0;
@@ -615,9 +621,9 @@ fn raw_decks(w: &WeatherState, smooth: bool) -> Decks {
         h = [800.0, 2200.0];
     }
     // Toward ESE (from 290 deg): east 0.94, south 0.34; the weather's own wind adds.
-    let dir = [0.94, 0.34];
-    let storm = 1.0 + 0.6 * (s - 3.0).max(0.0);
-    let drift_low = [dir[0] * DRIFT_LOW_MS * storm + w.wind[0] * 0.5, dir[1] * DRIFT_LOW_MS * storm + w.wind[1] * 0.5];
+    let dir = LOW_DRIFT_DIR;
+    let storm = 1.0 + LOW_DRIFT_STORM * (s - 3.0).max(0.0);
+    let drift_low = [dir[0] * DRIFT_LOW_MS * storm + w.wind[0] * LOW_DRIFT_WIND, dir[1] * DRIFT_LOW_MS * storm + w.wind[1] * LOW_DRIFT_WIND];
     let drift_high = [DRIFT_HIGH_MS, 2.0];
     let stratus = (p.overcast - 0.5).max(0.0) * 2.0;
     let marine_top = match w.kind {
@@ -896,6 +902,26 @@ impl Decks {
 /// stretched and, in round 2, turned. (In f32 the offset keeps 1 cm.)
 pub const CIRRUS2_WRAP_M: f64 = 160_000.0;
 
+/// (continuous weather) Where the low deck has drifted at `world_s` under the
+/// weather schedule, wrapped to the tile: the integral of `raw_decks`'s
+/// `drift_low` along the schedule, with the sustained wind (the mean, without
+/// the gust: a deck at 0.4-2 km moves with the wind aloft, which does not gust
+/// at the 11 and 30 s of the schedule's surface gust), from `integral`
+/// (eo-sky weather `Schedule::sustained_integral` at `world_s`), plus the
+/// hour's shift of the field (`drift_offset`'s `world_s + hour x 3600`) at
+/// the clear air's drift.
+///
+/// `drift_offset` of the drift in force at `world_s + hour x 3600` moved the
+/// deck by the change of the drift times that clock whenever the drift changed:
+/// at 8100 s and 14 h a gust's 0.04 moved the rain deck 5 km in one second (a
+/// new cloud base in the sky and in the water each second); taken
+/// continuously it would race at kilometres a second. The integral moves the
+/// deck by the drift in force each second, whatever the weather does.
+pub fn schedule_low_offset(integral: [f64; 3], world_s: f64, hour: f64, tile_m: f64) -> [f64; 2] {
+    let along = world_s + LOW_DRIFT_STORM * integral[2] + hour * 3600.0;
+    [0, 1].map(|i| (LOW_DRIFT_DIR[i] * DRIFT_LOW_MS * along + LOW_DRIFT_WIND * integral[i]).rem_euclid(tile_m))
+}
+
 /// Where the drift has moved a deck at `world_s`, wrapped to the tile (so the
 /// GPU's f32 offset stays small); the high deck at `CIRRUS2_WRAP_M` with the
 /// second deck on.
@@ -1038,6 +1064,50 @@ mod tests {
         assert!(a[0] > CIRRUS2_WRAP_M - 10.0, "{a:?}");
         // the low deck keeps its own tile
         assert!(drift_offset([7.0, 0.0], 1000.0, LOW_TILE_M)[0] < LOW_TILE_M);
+    }
+
+    /// (continuous weather) Under the schedule the low deck moves a frame's drift each frame,
+    /// through gusts and a change of rung, where the drift in force times the clock jumped kilometres.
+    #[test]
+    fn the_scheduled_low_deck_moves_by_its_drift() {
+        use crate::weather::{ContinuousSchedule, Schedule};
+        let seed = crate::world_seed();
+        let tile = VOL_WRAP_TILE_M;
+        let hour = 14.0;
+        let wrapped = |a: f64, b: f64| (b - a + tile / 2.0).rem_euclid(tile) - tile / 2.0;
+        // a span through a transition (the severity moving), and the rain clip's (gusting)
+        let mut sch = Schedule::new(seed, 0);
+        let mut tr = 7000.0;
+        while sch.sample(tr).progress <= 0.0 {
+            tr += 1.0;
+        }
+        let (mut cont, mut weather) = (ContinuousSchedule::new(seed), ContinuousSchedule::new(seed));
+        for t0 in [8100.0, tr - 10.0] {
+            let mut prev = schedule_low_offset(cont.sustained_integral(t0), t0, hour, tile);
+            for i in 1..=60 * 40 {
+                let t = t0 + i as f64 / 60.0;
+                let now = schedule_low_offset(cont.sustained_integral(t), t, hour, tile);
+                // the frame's drift: the onshore drift (x the storm's) and half the sustained wind
+                let w = weather.state(t - 0.5 / 60.0);
+                let storm = 1.0 + LOW_DRIFT_STORM * (w.severity.clamp(0.0, 4.0) - 3.0).max(0.0);
+                for k in 0..2 {
+                    let drift = LOW_DRIFT_DIR[k] * DRIFT_LOW_MS * storm + LOW_DRIFT_WIND * w.wind[k] / w.gust;
+                    let moved = wrapped(prev[k], now[k]) * 60.0;
+                    assert!((moved - drift).abs() < 0.01, "the deck moved at {moved} m/s, its drift {drift} m/s, at {t} s");
+                }
+                prev = now;
+            }
+        }
+        // the drift in force times the clock (`--no-continuous-weather`) jumps at each second's gust
+        let step = |t: f64| {
+            let w = crate::weather::state_at(seed, t.floor());
+            drift_offset(decks(&w).drift_low, t + hour * 3600.0, tile)
+        };
+        let jump = wrapped(step(8100.99)[0], step(8101.0)[0]).abs();
+        assert!(jump > 1000.0, "the stepped deck jumped only {jump} m at 8101 s");
+        // a pure function of the clock
+        let a = schedule_low_offset(Schedule::new(seed, 0).sustained_integral(8100.5), 8100.5, hour, tile);
+        assert_eq!(a, schedule_low_offset(cont.sustained_integral(8100.5), 8100.5, hour, tile));
     }
 
     #[test]
