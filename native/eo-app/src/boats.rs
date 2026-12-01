@@ -16,6 +16,11 @@ use std::sync::Arc;
 
 /// Boats past this from the camera lie at rest (a 10 m hull is a few pixels there).
 pub const FLOAT_RADIUS_M: f64 = 2500.0;
+/// Boats within this of the camera float on the sea's exact height over each point
+/// (eo-water `sea::inverse`); past it to first order, a few centimetres off in a storm
+/// (eo-water `tests/sea.rs`: 122 mm rms on the storm's open Pacific, a fifth of a pixel
+/// at 500 m), for a fifth of the reads.
+pub const EXACT_RADIUS_M: f64 = 500.0;
 
 pub struct BoatMotion {
     fleet: Arc<Fleet>,
@@ -77,10 +82,16 @@ impl BoatMotion {
         }
         let t = renderer.water_clock();
         let sea_y = self.fleet.sea_y;
+        // the sea at this frame's time, its grids looked up once for every boat (None: not yet built)
+        let now = sea.try_at(t);
         for (i, m) in self.fleet.boats.iter().enumerate() {
+            let near = (m.pos[0] - eye.x as f64).hypot(m.pos[1] - eye.z as f64);
             let pose = match self.physics.get(&i) {
                 Some(p) => Some(*p),
-                None if (m.pos[0] - eye.x as f64).hypot(m.pos[1] - eye.z as f64) <= FLOAT_RADIUS_M => harbour::float_pose_with(m, sea_y, |x, z| sea.try_sample(x, z, t).map(|s| s.height)),
+                None if near <= FLOAT_RADIUS_M => {
+                    let how = if near <= EXACT_RADIUS_M { eo_water::sea::inverse() } else { eo_water::sea::Inverse::FirstOrder };
+                    harbour::float_pose_with(m, sea_y, |x, z| now.as_ref().map(|s| s.sample_with(x, z, how).height))
+                }
                 None => Some((DVec3::new(m.pos[0], sea_y, m.pos[1]), DQuat::from_rotation_y(m.yaw()))),
             };
             if let Some((p, q)) = pose {
