@@ -1,7 +1,8 @@
 # Fog City leaderboard
 
 A small race leaderboard for the waterfront game (`waterfront/`): players with friendly names,
-best times per course, an optional update email with double opt-in, and a delete-my-data path.
+best times per course, a daily board (each player's best shift total per San Francisco day), an
+optional update email with double opt-in, and a delete-my-data path.
 Plain Node (no framework, no new dependency), SQLite through Node's built-in `node:sqlite`.
 
 Nothing here is deployed. The game only talks to the board when the page URL has `?board=1`,
@@ -46,13 +47,14 @@ the server stores only a SHA-256 of the secret).
 | `POST /players` | | New player with a friendly name: `{ id, name, token }` |
 | `GET /players/me` | yes | Name and email status (address masked) |
 | `PATCH /players/me` `{ name }` | yes | Rename: 3 to 20 of `A-Z a-z 0-9 _ -`, profanity filter, unique ignoring case and `_ -` |
-| `DELETE /players/me` | yes | Deletes the player, their times, run tokens and email |
+| `DELETE /players/me` | yes | Deletes the player, their times, daily totals, run tokens and email |
 | `PUT /players/me/email` `{ email, consent: true, consentVersion, consentText }` | yes | Stores the address as pending with the consent time and text version, mails a confirm link |
 | `DELETE /players/me/email` | yes | Withdraws the email |
 | `POST /runs` `{ courseId }` | yes | At race start: a signed, single-use run token |
 | `POST /runs/finish` `{ runToken, courseId, timeMs }` | yes | Submits a time: best, rank, players on the course |
 | `GET /courses/:id/top` | | Top 20 (names and times only) |
 | `GET /courses/:id/me` | yes | This player's best and rank |
+| `GET /daily`, `POST /daily/runs`, `POST /daily/finish`, `GET /daily/:day/top`, `GET /daily/:day/me`, `GET /players/me/history` | | The daily board: see [Daily board](#daily-board) |
 | `GET /email/confirm?token=` | | Page with a Confirm button |
 | `POST /email/confirm` | | Confirms (a POST, so a mail scanner that opens links cannot opt someone in) |
 | `GET /email/unsubscribe?token=` | | One click: deletes the address |
@@ -79,8 +81,156 @@ would need the game's inputs and the deterministic sim, which this board does no
 | new player | IP | 10 an hour |
 | email sign-up | player | 5 an hour |
 | confirm and unsubscribe links | IP | 20 an hour |
+| daily shift start | player | 60 in 10 minutes |
 
-A refused request gets `429` with `Retry-After`.
+A refused request gets `429` with `Retry-After`. Every route counts against its address (the
+preflight too), and every signed-in route against its player. An IPv4 address is its own key. An
+IPv6 address counts by its /64, so a client cannot get a new limit from the next address in its
+own block.
+
+## Daily board
+
+Every player drives the same seeded shift each San Francisco calendar day. The board keeps each
+player's best total of the day and shows the day's top 20. The server names the day, takes
+totals and ranks them. It does not make the shift and it does not drive it, so it cannot check a
+total: it can only refuse one that no shift could reach. Like the rest of this server it runs on
+loopback only. The game side of the daily shift is not in this repository yet.
+
+| Method and path | Auth | What it does |
+|---|---|---|
+| `GET /daily` | | `{ day, dataVersion, endsAt }`: the server's day, the version of the city data the shift is seeded from, and when the day ends (epoch ms) |
+| `POST /daily/runs` `{ day }` | yes | At shift start: `{ runToken, issuedAt, day }`, a signed, single-use run token for that day. `day` must be the server's day |
+| `POST /daily/finish` `{ runToken, day, totalCents, parts }` | yes | Stores the player's best of the day. Answers `{ accepted, day, totalCents, improved, best, rank, players, top }` in one answer |
+| `GET /daily/:day/top` | | `{ day, entries }`: the top 20 of that day, each `{ rank, name, totalCents }`. Sent with `Cache-Control: public, max-age=2` |
+| `GET /daily/:day/me` | yes | `{ day, best, rank, players }`: this player's best and rank that day (`null` when they have none) |
+| `GET /players/me/history` | yes | `{ today, streak, days }`: the last 30 days this player drove, newest first, each `{ day, best, rank, players }` |
+
+`best` is `{ totalCents, parts, at }`. `parts` is `{ fares, race }` in whole cents: the fares of the
+shift and the race money. The parts must add up to `totalCents`. A page that reads the top list
+every 2 seconds uses 30 of its address's 120 requests a minute; after a finish it needs no second
+request, because the answer carries the rank and the top list. A finish:
+
+```json
+{ "runToken": "eyJy...", "day": "2026-12-01", "totalCents": 61250, "parts": { "fares": 11250, "race": 50000 } }
+```
+
+### The day
+
+The day is the calendar day in `America/Los_Angeles`, written `YYYY-MM-DD`, from
+`Intl.DateTimeFormat`. It turns at San Francisco midnight, whatever the player's own clock or
+time zone says. The day the clocks go forward is 23 hours long and the day they go back is 25;
+`endsAt` is right on both. A client should ask `GET /daily` for the day and never work it out
+itself.
+
+### Checks on a finish
+
+In this order (`daily.mjs` and `app.mjs`):
+
+1. The token's signature is good, it belongs to this player, and it is a daily token (a race
+   token does not work here, nor a daily token on a race). If not: `400 bad_token`. Nothing is
+   spent, because this player has no token of their own in the request.
+2. The token is 30 minutes old at most (`400 token_expired`). An expired token never works again.
+3. The token was not used before (`409 token_used`). **From here the token is spent, and every
+   refusal below costs it**, so a client cannot try other numbers on the same token.
+4. `day` is the token's day (`422 wrong_day`).
+5. The token's day is the server's day. A shift that started before midnight may finish up to
+   10 minutes after it and still counts for its own day (`422 wrong_day` after that).
+6. `totalCents` is whole cents from 0 up (`422 bad_total`); `parts` has exactly `fares` and
+   `race`, whole cents from 0 up, adding up to the total (`422 bad_parts`); neither part nor the
+   total is over its ceiling (`422 over_ceiling`).
+7. The wall clock since the token was issued is not shorter than the shortest possible shift
+   (`422 too_fast`).
+
+The same total again, or a lower one, changes nothing (`improved: false`). The board orders a day
+by the higher total; of equal totals the earlier finish ranks higher. A player's `rank` is their
+place in that list, so two players never share a rank.
+
+### The ceiling and the floor
+
+The numbers are named constants in `daily.mjs`. Change one there and the ceiling and the floor
+follow; `test/daily.spec-node.mjs` pins the results.
+
+| Constant | Value | Where it comes from |
+|---|---|---|
+| `FARE_BASE_CENTS`, `FARE_CENTS_PER_METRE` | 1,250 and 1.25 | `waterfront/taximeter.mjs` `quoteRide` |
+| `LONGEST_RIDE_M` | 3,000 m | above any ride `waterfront/city-dispatch.mjs` books |
+| `BEST_FARE_CENTS` | 5,000 | 1,250 + 3,000 x 1.25 |
+| `TOP_MULTIPLIER` | 4 | the top fare multiplier |
+| `MOST_FARES` | 12 | **assumed**: the most fares one shift can hold |
+| `FIRST_PLACE_CENTS` | 50,000 | `waterfront/race/field.mjs` `PURSE[0]` |
+| `PART_CEILINGS.fares` | 240,000 | 12 x 5,000 x 4 |
+| `PART_CEILINGS.race` | 50,000 | first place |
+| **`DAILY_CEILING_CENTS`** | **290,000 ($2,900.00)** | 240,000 + 50,000 |
+| `SHORTEST_FARE_MS` | 5,429 | 240 m (`waterfront/journey.mjs`) at 70 m/s, and a 1 s stop at each end |
+| `FEWEST_FARES` | 1 | **assumed**: the fewest fares in a shift that reaches its end |
+| `SHORTEST_RACE_MS` | 25,000 | the lowest course floor in `courses.mjs`; **assumed**: every finished shift has driven its race |
+| **`DAILY_MIN_SHIFT_MS`** | **30,429** | 1 x 5,429 + 25,000 |
+
+The three assumed numbers are this server's reading of the shift, because the game's daily shift
+is not on GitHub yet. Check them against the game before the board is public. Three choices of
+this server to check there too: the parts are named `fares` and `race`, the $1,000 stake against
+Dax is not counted in the race part, and totals below zero are refused.
+
+### History and the streak
+
+`GET /players/me/history` lists the days of the last 30 (today included) on which the player has
+a stored shift, with the rank they hold on each now. `streak` is the server's count of days in a
+row with a stored shift, counting back from today. A day not played yet does not break it: with
+nothing stored today the count starts at yesterday. The streak is counted over all stored days,
+not only the 30 listed.
+
+### What the checks do not stop
+
+- **A made-up total.** A modified client can start a shift, wait 31 seconds and send any total
+  up to $2,900.00. The server cannot tell it from a driven one. The ceiling is far above a normal
+  good shift, so a made-up total can top the board.
+- **A made-up split.** The parts only have to add up and stay under their own ceilings.
+- **Many players for one person.** There are no accounts. Each new player is a new name on the
+  board, and the only brake is 10 new players an hour for each address. A refused or deleted
+  player can come back as a new one.
+- **Practice and shared routes.** A player can drive the day's shift as often as they like and
+  send only the best one, and the shift is the same for everyone, so a good route can be passed
+  around. The board keeps the best total; it does not know how it was reached.
+- **Someone else driving.** A token is tied to a player, not to a person or a device.
+
+Stopping the first two needs the server to replay the shift from the day's seed and the player's
+inputs in the game's deterministic sim. This board has neither the seed nor the sim. Until then
+the top of the board needs a person to look at it before anything rides on it.
+
+## Security
+
+What the server holds to. Each has a test in `test/security.spec-node.mjs` (the console mailer's
+is in `test/units.spec-node.mjs`):
+
+- **Body size**: a body over 4 KB is refused with `413` on every route that reads one; a request
+  that declares a larger body is refused before it is read, and the connection closes.
+- **Rate limits**: the table above, on every route.
+- **Responses**: the public lists hold names and results only. No response holds an email
+  address, a location, a device id, another player's id or the secret. One exception by design:
+  `GET /players/me` and `PUT /players/me/email` show the signed-in player their own address
+  masked (`r***@example.com`).
+- **Logs**: a normal session logs nothing. An unexpected error is logged as one line of text with
+  email addresses and the secret replaced, never as the error object. The console mailer masks
+  the address it prints. The secret, sign-in tokens and client addresses are never logged.
+- **Bad requests**: a request whose address is not a URL gets `400`. (Before, one such request
+  stopped the process.)
+- **Delete**: `DELETE /players/me` leaves no row in any table, and SQLite overwrites the deleted
+  content in the database file (`PRAGMA secure_delete`).
+
+Left open, because each is more than a small fix:
+
+- Results are not verified (see "What the checks do not stop", and the same for race times).
+- Rate limits live in the memory of one process: a restart clears them and several processes do
+  not share them. There is no cap on connections or on the number of players in total.
+- Nothing is pruned but run tokens: players who never came back and old daily rows stay until
+  the player deletes their data. How long to keep them is an owner decision.
+- Names are unique ignoring case and `_ -`, but lookalikes (`O` and `0`, `l` and `1`) are
+  different names, so one player can imitate another's name.
+- The sign-in token is a bearer token: on anything but loopback it needs HTTPS.
+- Delete reaches the database file only. Copies outside it (backups, disk snapshots) are not
+  touched, and a database file made before `secure_delete` was set keeps its old free pages
+  until it is vacuumed.
+- The race top list shows when each best time was set (`at`); the daily top does not.
 
 ## Configuration (environment)
 
@@ -99,7 +249,8 @@ A refused request gets `429` with `Retry-After`.
 `store/interface.mjs` lists the methods; every one returns a Promise, so a managed database can
 stand behind it with no change to `app.mjs`. `store/sqlite.mjs` is the local implementation. The
 store contract test in `test/units.spec-node.mjs` shows what a new adapter must do. Stored data:
-player id, name, secret hash, creation time; best time per course; the email address, its status,
+player id, name, secret hash, creation time; best time per course; the best shift total per
+San Francisco day with its two parts and its finish time; the email address, its status,
 consent time and consent text version, and hashes of the mailed tokens. No IP addresses are
 stored. Unsubscribe and delete remove the rows; they are not soft-deleted.
 

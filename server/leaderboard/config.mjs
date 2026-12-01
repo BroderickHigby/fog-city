@@ -9,6 +9,7 @@ export const DEFAULT_RATES = Object.freeze({
   create: { limit: 10, windowMs: 60 * 60_000 },  // new players, per IP
   email: { limit: 5, windowMs: 60 * 60_000 },    // email sign-ups, per player
   emailLink: { limit: 20, windowMs: 60 * 60_000 }, // confirm and unsubscribe links, per IP
+  dailyRun: { limit: 60, windowMs: 10 * 60_000 }, // daily shift starts, per player
 });
 
 export function readConfig(env = process.env, warn = console.warn) {

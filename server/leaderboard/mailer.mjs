@@ -5,7 +5,8 @@
 export function consoleMailer(log = console.log) {
   return {
     async send({ to, subject, text, headers = {} }) {
-      log(['--- mail (console mailer: nothing was sent) ---', 'To: ' + to, 'Subject: ' + subject,
+      // (the address is masked: the console is a log, and no log line holds a whole address)
+      log(['--- mail (console mailer: nothing was sent) ---', 'To: ' + String(to).replace(/^(.)[^@]*/, '$1***'), 'Subject: ' + subject,
         ...Object.entries(headers).map(([k, v]) => k + ': ' + v), '', text, '---'].join('\n'));
     },
   };

@@ -6,13 +6,18 @@ import { DEFAULT_RATES } from '../config.mjs';
 import { memoryMailer } from '../mailer.mjs';
 import { openSqliteStore } from '../store/sqlite.mjs';
 
-export async function startBoard(overrides = {}) {
+/**
+ * `overrides` change the config. `parts` replace a piece of the board: { store, mailer, log } (log
+ * takes the app's error lines; the default keeps them in `logged`).
+ */
+export async function startBoard(overrides = {}, parts = {}) {
   const clock = { t: Date.UTC(2026, 10, 30, 12) };
-  const store = openSqliteStore(':memory:');
-  const mailer = memoryMailer();
+  const store = parts.store ?? openSqliteStore(':memory:');
+  const mailer = parts.mailer ?? memoryMailer();
+  const logged = [];
   const config = { secret: 'test-secret-'.padEnd(40, 'x'), origins: ['https://game.example'], publicUrl: 'http://board.test',
     clientIpHeader: null, rates: structuredClone(DEFAULT_RATES), runMaxAgeMs: 30 * 60_000, clockSlackMs: 3_000, ...overrides };
-  const app = createApp({ store, mailer, config, now: () => clock.t });
+  const app = createApp({ store, mailer, config, now: () => clock.t, log: parts.log ?? ((line) => logged.push(String(line))) });
   const server = http.createServer(app.handle);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -25,11 +30,11 @@ export async function startBoard(overrides = {}) {
     const text = await res.text();
     let data = null;
     try { data = JSON.parse(text); } catch { data = text; }
-    return { status: res.status, data, headers: res.headers };
+    return { status: res.status, data, text, headers: res.headers };
   }
 
   return {
-    base, store, mailer, clock, config, req,
+    base, port: server.address().port, store, mailer, clock, config, req, logged,
     advance(ms) { clock.t += ms; },
     async player() { const r = await req('POST', '/players'); return r.data; },
     close: async () => { if (!server.listening) return; server.closeAllConnections(); await new Promise((r) => server.close(r)); await store.close(); },
