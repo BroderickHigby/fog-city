@@ -9,7 +9,7 @@ fn reef_sky(n:vec3f)->vec3f {
         + 1.092548*(light.sh[4].xyz*x*y + light.sh[5].xyz*y*z + light.sh[7].xyz*x*z)
         + light.sh[6].xyz*(0.315392*(3.*z*z-1.)) + light.sh[8].xyz*(0.546274*(x*x-y*y)));
 }
-struct View { vp:mat4x4f, eye_time:vec4f };
+struct View { vp:mat4x4f, eye_time:vec4f, diver:vec4f, drift:vec4f, current:vec4f, ripple_origin:vec4f, ripples:array<vec4f,64> };
 @group(0) @binding(0) var<uniform> view:View;
 @group(1) @binding(0) var<uniform> light:Light;
 struct Out {
@@ -19,20 +19,114 @@ struct Out {
     @location(2) color:vec3f,
     @location(3) local:vec3f,
     @location(4) @interpolate(flat) kind:u32,
+    // A pile's deck (`--pier-piles`): out-edge direction, distance to it, underside, pigment.
+    @location(5) @interpolate(flat) pile:vec4f,
 };
 fn rotate_xz(p:vec3f,a:f32)->vec3f {
     let c=cos(a);let s=sin(a);
     return vec3f(c*p.x-s*p.z,p.y,s*p.x+c*p.z);
 }
+fn hash1(x:f32)->f32 { return fract(sin(x*12.9898+4.1414)*43758.5453); }
+// Turn angle `a` toward `b` by the share `k` along the shorter way.
+fn turn_toward(a:f32,b:f32,k:f32)->f32 { return a+k*atan2(sin(b-a),cos(b-a)); }
+// The tilt of a buoyant stipe in a steady current: drag (~u^2) against its
+// floats' lift, tan(lean) = u^2 / LEAN_U^2. INFERRED: 45 degrees at 0.6 m/s,
+// the speed at which a bull-kelp canopy starts to be pulled under.
+const LEAN_U2: f32 = 0.36;
+// The fouling on a pile at height y (the zonation in ocean_life/piles.rs):
+// barnacles, mussels, low-tide algae and the subtidal anemones, as weights.
+fn pile_zones(y:f32,jitter:f32)->vec4f {
+    let b_top=MHHW_Y+0.04+jitter; let mid=SEA_Y+0.22+jitter; let low=MLLW_Y-0.12+jitter;
+    let barnacle=smoothstep(mid-0.06,mid+0.08,y)*(1.-smoothstep(b_top-0.08,b_top+0.06,y));
+    let mussel=smoothstep(low-0.08,low+0.10,y)*(1.-smoothstep(mid-0.06,mid+0.10,y));
+    let algae=smoothstep(MLLW_Y-1.10+jitter,MLLW_Y-0.55+jitter,y)*(1.-smoothstep(low-0.05,low+0.15,y));
+    let anemone=1.-smoothstep(MLLW_Y-0.95+jitter,MLLW_Y-0.40+jitter,y);
+    return vec4f(barnacle,mussel,algae,anemone);
+}
 @vertex fn vs(@location(0) pos:vec3f,@location(1) normal:vec3f,@location(2) color:vec4f,
-              @location(3) at:vec4f,@location(4) size:vec4f,@location(5) traits:vec4f)->Out{
+              @location(3) at:vec4f,@location(4) size:vec4f,@location(5) traits:vec4f,@location(6) blade:vec4f)->Out{
     let kind=u32(traits.x+.5);
     var loc=pos;let t=view.eye_time.w;
     var root=at.xyz;
     var yaw=at.w;
     var norm=normal;
     var surface_coord=pos;
-    if kind<=2u || kind==12u || kind==20u {
+    var pile=vec4f(0.);
+    var dropped=false;
+    if PIER_PILES && kind==PILE_KIND {
+        // Fouling thickens the pile: thin barnacles, a lumpy mussel bed,
+        // clumped anemones below, silt and little growth at the foot.
+        yaw=0.;
+        let y=at.y+pos.y*size.y;
+        let q=vec3f(pos.x*size.x,y,pos.z*size.z);
+        let zone=pile_zones(y,0.10*(stone_noise(q*1.7+traits.z*9.)-0.5));
+        let lump=stone_noise(q*4.6+vec3f(traits.z*17.,0.,0.));
+        let clump=stone_noise(q*2.2+vec3f(0.,0.,traits.z*13.));
+        let foot=smoothstep(at.y+0.3,at.y+0.9,y);
+        let grow=(0.012*zone.x + (0.045+0.075*lump)*zone.y + 0.02*zone.z + (0.015+0.11*smoothstep(0.45,0.8,clump))*zone.w)*foot;
+        let r=size.x+grow;
+        loc=vec3f(pos.x*r/size.x,pos.y,pos.z*r/size.z);
+        surface_coord=vec3f(pos.x*r,y,pos.z*r);
+        pile=vec4f(at.w,size.w,traits.y,traits.z);
+    } else if FISH_FLIGHT && (kind<=2u || kind==12u || kind==20u) {
+        // Each school keeps its own pace and turning sense; every fish gives
+        // way to the diver, a school splitting either side of the diver's
+        // path and closing again behind (the fountain effect: Hall, Wardle
+        // and MacLennan 1986, Mar. Biol. 91, 143-148).
+        let bottom=kind==2u || kind==12u;
+        var fear=0.;
+        var pitch=0.;
+        if !bottom {
+            let school=hash1(traits.y*3.7+f32(kind));
+            let sense=select(1.,-1.,hash1(traits.y*5.3+1.7)>.5);
+            var lap=sense*.37*(.6+.8*school)*t+traits.y;
+            if DIVE_DETAIL {
+                lap += 0.24*sin(size.w) + 0.10*sin(0.71*t + size.w);
+                root.y += 0.075*sin(lap*1.8 + 0.55*size.w) + 0.027*sin(1.43*t + size.w);
+                pitch = sense*0.16*cos(lap*1.8 + 0.55*size.w);
+            }
+            root+=rotate_xz(vec3f(cos(lap)*traits.z,.04*sin(lap*2.+size.w),.62*sin(lap)*traits.z),at.w);
+            yaw+=atan2(.62*cos(lap)*sense,-sin(lap)*sense);
+            if view.diver.w>0. {
+                var away=root-view.diver.xyz;
+                away.y*=.45;
+                let dist=length(away);
+                let reach=view.diver.w*select(1.,.7,kind==0u);
+                fear=1.-smoothstep(.45*reach,1.35*reach,dist);
+                if fear>0. {
+                    var flee=away/max(dist,1e-3);
+                    let drift=view.drift.xz;
+                    let speed=length(drift);
+                    if speed>.05 {
+                        let side=vec2f(-drift.y,drift.x)/speed;
+                        let s=select(-1.,1.,dot(away.xz,side)>=0.);
+                        flee=normalize(mix(flee,vec3f(side.x*s,0.,side.y*s),.7*smoothstep(.05,.5,speed)));
+                    }
+                    flee.y*=.3;
+                    root+=flee*(fear*reach*(.75+.5*hash1(size.w*7.1)));
+                    root.y=min(root.y,SEA_Y-.15);
+                    yaw=turn_toward(yaw,atan2(flee.z,flee.x),fear);
+                }
+            }
+        } else if view.diver.w>0. {
+            // Flatfish and sculpins hold still until nearly touched, then dart off along the bed.
+            var away=root-view.diver.xyz;
+            fear=1.-smoothstep(.5,1.3,length(away));
+            away.y=0.;
+            let flee=away/max(length(away),1e-3);
+            root+=flee*fear*.7;
+            yaw=turn_toward(yaw,atan2(flee.z,flee.x),fear);
+        }
+        let tail=pow(clamp((.34-loc.x)/.84,0.,1.),2.);
+        let f=select(10.1,3.3,bottom);
+        let beat=mix(sin(t*f+size.w-5.7*loc.x),sin(t*f*2.4+size.w-5.7*loc.x),fear);
+        loc.z+=beat*tail*select(.083,.029,bottom)*(1.+.35*fear);
+        if !bottom && DIVE_DETAIL {
+            let c = cos(pitch); let s = sin(pitch);
+            loc = vec3f(c*loc.x - s*loc.y, s*loc.x + c*loc.y, loc.z);
+            norm = vec3f(c*norm.x - s*norm.y, s*norm.x + c*norm.y, norm.z);
+        }
+    } else if kind<=2u || kind==12u || kind==20u {
         let tail=pow(clamp((.34-loc.x)/.84,0.,1.),2.);
         let beat=sin(t*select(10.1,3.3,(kind==2u || kind==12u))+size.w-5.7*loc.x);
         loc.z+=beat*tail*select(.083,.029,(kind==2u || kind==12u));
@@ -54,6 +148,20 @@ fn rotate_xz(p:vec3f,a:f32)->vec3f {
             yaw+=atan2(.62*cos(lap),-sin(lap));
         }
     } else if (kind>=3u && kind<=6u) || kind==11u || kind==13u || kind==19u {
+        if KELP_VARIETY && (kind==11u || kind==19u) {
+            // Each plant carries its own share of the mesh's blades, each blade
+            // its own length; crowns turn their blades down the current.
+            let plant=hash1(size.w*1.618+at.w*.37);
+            if blade.w>.5 {
+                let b=hash1(blade.w*.6180339+plant*13.1);
+                dropped=b>.45+.5*plant;
+                loc=blade.xyz+(loc-blade.xyz)*(.62+.55*hash1(b*31.7+plant));
+            }
+            let speed=length(view.current.xz);
+            if kind==11u && speed>1e-3 {
+                yaw=turn_toward(yaw,atan2(view.current.z,view.current.x),.8*smoothstep(.05,.4,speed));
+            }
+        }
         let height=clamp(pos.y,0.,1.2);
         let p=at.xz;
         let surge=sin(t*1.16+.34*p.x+.19*p.y)+.32*sin(t*1.83-.15*p.x+.22*p.y+pos.y*1.7);
@@ -91,8 +199,19 @@ fn rotate_xz(p:vec3f,a:f32)->vec3f {
     if REEF_MATERIALS && ((kind>=7u && kind<=9u) || kind==14u || kind==15u || kind==24u || kind==25u) {
         surface_coord=pos*size.xyz;
     }
-    let world=rotate_xz(loc*size.xyz,yaw)+root;
+    var world=rotate_xz(loc*size.xyz,yaw)+root;
+    if KELP_VARIETY && (kind==11u || kind==19u) {
+        // The stipe bows down the tidal current from its holdfast.
+        let u=view.current.xz;
+        let speed=length(u);
+        let s=clamp(pos.y,0.,1.05);
+        let lean=atan(speed*speed/LEAN_U2)*(.65+.7*hash1(size.w*9.7+at.w));
+        let dir=u/max(speed,1e-4);
+        world+=vec3f(dir.x,0.,dir.y)*(size.y*sin(lean)*pow(s,1.5))-vec3f(0.,size.y*(1.-cos(lean))*s*s,0.);
+    }
     var out:Out;out.clip=view.vp*vec4f(world,1.);out.world=world;
+    if dropped { out.clip=vec4f(2.,2.,2.,1.); } // a blade this plant lacks: off screen, no area
+    out.pile=pile;
     if REEF_ROCKS || CANOPY_LIGHT || REEF_MATERIALS { out.world=world-view.eye_time.xyz; }
     out.normal=rotate_xz(norm/max(size.xyz,vec3f(.001)),yaw);out.color=color.rgb*traits.w;out.kind=kind;out.local=surface_coord;
     return out;
@@ -111,6 +230,37 @@ fn stone_noise(p:vec3f)->f32 {
     let e=mix(grain(cell+vec3f(0,1,1)),grain(cell+vec3f(1,1,1)),u.x);
     return mix(mix(a,b,u.y),mix(c,e,u.y),u.z);
 }
+// (`--bed-ripples`) The lattice node at index c (ocean_life/ripples.rs).
+fn ripple_node(c:vec2f)->vec4f {
+    let q=clamp(vec2i(c-view.ripple_origin.xy),vec2i(0),vec2i(RIPPLE_SIDE-1));
+    return view.ripples[q.y*RIPPLE_SIDE+q.x];
+}
+// One grain's ripples blended over the four nodes round p: each node a train
+// of constant wavenumber, so the phase holds where length or direction change.
+// Returns the crest (-1..1 scaled by the node's amplitude) and the height's
+// gradient. Height 0.15 of the length (orbital ripples' steepness; Wiberg
+// and Harris 1994); crests meander along their length. INFERRED meander.
+fn ripple_train(p:vec2f,d50:f32,footprint:f32)->vec3f {
+    let g=p/view.ripple_origin.z; let c=floor(g); let f=g-c; let w=f*f*(3.-2.*f);
+    var acc=vec3f(0.);
+    for (var k=0u; k<4u; k++) {
+        let o=vec2f(f32(k&1u),f32(k>>1u));
+        let wk=mix(1.-w.x,w.x,o.x)*mix(1.-w.y,w.y,o.y);
+        let node=ripple_node(c+o);
+        let lambda=clamp(min(ORBITAL_RATIO*node.y,ANORBITAL_D50*d50),0.04,1.5);
+        let amp=node.z*wk*(1.-smoothstep(.10*lambda,.35*lambda,footprint));
+        if amp<=0. { continue; }
+        let d=vec2f(cos(node.x),sin(node.x));
+        let x=p-(c+o)*view.ripple_origin.z;
+        let along=dot(x,vec2f(-d.y,d.x));
+        let kn=6.2831853/lambda;
+        let ph=kn*dot(x,d)+node.w+1.2*sin(.35*along+node.w)+.45*sin(.83*along+1.7*node.w);
+        let crest=sin(ph)+.22*sin(2.*ph+.8);
+        let slope=(cos(ph)+.44*cos(2.*ph+.8))*kn*0.061*lambda;
+        acc+=amp*vec3f(crest,d*slope);
+    }
+    return acc;
+}
 struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
 @fragment fn fs(i:Out,@builtin(front_facing) front:bool)->@location(0) vec4f {
     let eye=view.eye_time.xyz;
@@ -124,15 +274,36 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
     var n=normalize(i.normal+vec3f(0.,.000001,0.));var alb=i.color;
     let v=normalize(to_eye);var sun=light.dir.xyz;
     if CANOPY_LIGHT { sun=-refract(-sun,vec3f(0.,1.,0.),1./1.333); }
+    var sky_k=1.;
+    var sun_k=1.;
     if i.kind==255u {
         // Fine sediment and asymmetric crests use world metres. An irregular
         // phase and patches of quiet mud break up the wave trains.
         let p=world.xz;
         let mud=.5+.5*sin(.44*p.x+.25*p.y+.89*sin(.25*p.y));
-        let phase=dot(p,vec2f(13.,7.5))+1.13*sin(.86*p.y)+.56*sin(1.38*p.x-.52*p.y);
-        let crest=sin(phase)+.22*sin(2.*phase+.8);
-        let relief=(.038+.12*mud)*mix(.6,1.,i.color.g)*exp(-18.*footprint);
-        n=normalize(select(-up,up,up.y>=0.)+vec3f(-.89,0.,-.49)*crest*relief);
+        var crest=0.;
+        var relief=0.;
+        if BED_RIPPLES {
+            // Ripples sized and turned by the waves working the bed; coarse
+            // shell-sand deposits (as materials.wgsl lays them) carry longer ones.
+            let deposit=smoothstep(0.23,0.72,stone_noise(vec3f(p*0.43,1.8))+0.10*(1.-i.color.g));
+            var r=vec3f(0.);
+            if deposit<.98 { r+=(1.-deposit)*ripple_train(p,D50_FINE,footprint); }
+            if deposit>.02 { r+=deposit*ripple_train(p,D50_COARSE,footprint); }
+            crest=r.x;
+            relief=.15;
+            n=normalize(select(-up,up,up.y>=0.)-vec3f(r.y,0.,r.z));
+        } else {
+            let phase=dot(p,vec2f(13.,7.5))+1.13*sin(.86*p.y)+.56*sin(1.38*p.x-.52*p.y);
+            crest=sin(phase)+.22*sin(2.*phase+.8);
+            relief=(.038+.12*mud)*mix(.6,1.,i.color.g)*exp(-18.*footprint);
+            n=normalize(select(-up,up,up.y>=0.)+vec3f(-.89,0.,-.49)*crest*relief);
+        }
+        if PIER_PILES {
+            // A deck overhead takes the sun and most of the sky (piles.rs `shade_bed`).
+            sun_k=1.-i.normal.x;
+            sky_k=1.-i.normal.z;
+        }
         let sand=mix(vec3f(.16,.145,.098),vec3f(.34,.291,.183),clamp(i.color.g*.60+i.color.b*.29,0.,1.));
         let grain_band=exp(-78.*footprint);
         alb=sand*(.76+.22*mud+.10*crest*relief*4.+.36*grain_band*(grain(floor(world*290.))-.5));
@@ -214,6 +385,50 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
     if i.kind>=16u && i.kind<=18u {
         alb*=0.84+0.25*grain(floor(i.local*64.))*exp(-8.*footprint);
     }
+    var mussel=0.;
+    if PIER_PILES && i.kind==PILE_KIND {
+        // Concrete above the tide's reach, a dark splash band, then the
+        // fouling zones: pale barnacles, blue-black mussels, sea lettuce and
+        // red algae at the lowest tides, plumose anemones and sponges below.
+        let q=i.local; let y=q.y;
+        let zone=pile_zones(y,0.10*(stone_noise(q*1.7+i.pile.w*9.)-0.5));
+        let fade=exp(-60.*footprint);
+        let speck=stone_noise(q*38.+vec3f(i.pile.w*5.,0.,0.));
+        var c=vec3f(.40,.39,.36)*(.82+.25*stone_noise(q*vec3f(3.,.6,3.)));
+        let splash=smoothstep(MHHW_Y-.05,MHHW_Y+.15,y)*(1.-smoothstep(MHHW_Y+.35,MHHW_Y+.8,y))*smoothstep(.35,.6,stone_noise(q*vec3f(5.,1.5,5.)));
+        c=mix(c,vec3f(.07,.07,.065),.85*splash);
+        let cone=stone_noise(q*72.);
+        let barnacle=mix(vec3f(.50,.48,.43),mix(vec3f(.66,.64,.57),vec3f(.16,.15,.13),smoothstep(.62,.75,cone)),fade);
+        let shell=stone_noise(q*vec3f(26.,58.,26.)+vec3f(0.,i.pile.w*3.,0.));
+        let mussels=mix(vec3f(.05,.055,.068),mix(vec3f(.03,.035,.05),vec3f(.17,.13,.08),smoothstep(.55,.78,shell)),fade);
+        let weed=stone_noise(q*vec3f(6.,3.,6.)+11.);
+        let algae=mix(vec3f(.30,.075,.065),vec3f(.17,.38,.09),smoothstep(.4,.6,weed));
+        let clump=stone_noise(q*2.2+vec3f(0.,0.,i.pile.w*13.));
+        let polyp=stone_noise(q*9.+3.);
+        let anemone=mix(vec3f(.80,.75,.66),vec3f(.78,.44,.17),smoothstep(.45,.7,stone_noise(q*1.1+i.pile.w*21.)));
+        let crust=mix(vec3f(.21,.17,.12),vec3f(.52,.36,.14),smoothstep(.6,.8,speck)*fade);
+        let sub=mix(crust,anemone*(.80+.25*polyp*fade),smoothstep(.45,.8,clump));
+        c=mix(c,barnacle,zone.x);
+        c=mix(c,mussels,zone.y);
+        c=mix(c,algae,zone.z*smoothstep(.35,.55,weed));
+        c=mix(c,sub,zone.w);
+        alb=c*i.color;
+        mussel=zone.y;
+        // Shells, cones and polyps raise the surface at centimetres.
+        let relief=(.004*zone.x*cone+.010*zone.y*shell+.008*zone.w*polyp)*fade;
+        let px=dpdx(i.world); let py=dpdy(i.world);
+        let tx=cross(py,n); let ty=cross(n,px); let det=dot(px,tx);
+        n=normalize(n-sign(det)*(dpdx(relief)*tx+dpdy(relief)*ty)/max(abs(det),1e-8));
+        // The deck over the pile: its nearest edge as a straight line.
+        let out_dir=vec2f(cos(i.pile.x),sin(i.pile.x));
+        let e=i.pile.y-dot(q.xz,out_dir);
+        let rise=i.pile.z-y;
+        if rise>0. {
+            sky_k=max(UNDER_DECK_FLOOR,.5*(1.-e/max(sqrt(e*e+rise*rise),1e-3)));
+            let reach=rise/max(sun.y,.05);
+            sun_k=smoothstep(-.25,.25,dot(sun.xz*reach,out_dir)-e);
+        }
+    }
     var material=ReefSurface(alb,n,1.,1.);
     let mineral=(i.kind>=7u && i.kind<=9u) || i.kind==14u || i.kind==15u || i.kind==24u || i.kind==25u;
     if REEF_MATERIALS && (mineral || i.kind==255u) {
@@ -221,8 +436,8 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
         n=material.n; alb=material.colour;
     }
     if !front && i.kind!=255u {n=-n;}
-    let lambert=max(dot(n,sun),0.);
-    var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
+    let lambert=max(dot(n,sun),0.)*sun_k;
+    var ambient=(mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb)*sky_k;
     if CANOPY_LIGHT {
         ambient += reef_sky(n)*light.ambient.w*light.environment.w;
     }
@@ -240,6 +455,10 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
     }
     if i.kind<=1u || i.kind==20u {
         let h=normalize(sun+v);radiance+=light.key.rgb*.11*pow(max(dot(n,h),0.),24.)*(.32+.68*alb);
+    }
+    if PIER_PILES && i.kind==PILE_KIND {
+        // Wet mussel shells glint.
+        let h=normalize(sun+v);radiance+=light.key.rgb*sun_k*.06*mussel*pow(max(dot(n,h),0.),40.);
     }
     if (i.kind>=3u && i.kind<=6u) || i.kind==11u || i.kind==19u {
         radiance+=alb*light.key.rgb*.095*max(-dot(n,sun),0.);
