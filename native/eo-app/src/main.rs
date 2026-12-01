@@ -287,7 +287,10 @@ impl Default for PerfArgs {
     }
 }
 
-fn apply_cove_look(args: &mut Args, _raw: &[String]) {
+fn apply_cove_look(args: &mut Args, raw: &[String]) {
+    // The underwater environment's opt-in parts (`--pier-piles`, `--kelp-variety`,
+    // `--fish-flight`, `--bed-ripples`): drawn where the habitats are.
+    args.look.habitat_env = eo_render::ocean_life::env_from_args(raw);
     if args.underwater_habitats {
         args.look.ocean_life = true;
         args.look.ocean_reef = true;
@@ -830,6 +833,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
+            s if eo_render::ocean_life::is_env_switch(s) => {} // read by apply_cove_look
             "--no-water" => a.look.water = false, // the flat sea quad, as before
             "--no-water-glint" => a.look.water_features &= !eo_render::water::FEAT_GLINT, // quality::tests
             // agents
@@ -1234,6 +1238,8 @@ pub struct World {
     pub water: Option<Arc<eo_water::WaterData>>,
     pub dive_sites: Vec<dive_sites::Site>,
     pub marine_floor: Option<eo_render::ocean_life::field::Sampler>,
+    /// The corridor's pier piles and decks (eo-landmarks `waterfront::pier_piles`), for `--pier-piles`.
+    pub pier_piles: Option<Arc<eo_landmarks::waterfront::PierPiles>>,
     /// what the scene build added (LOD groups after the street's, the wire members).
     pub landmarks: Option<Arc<eo_render::landmarks::LandmarkStatic>>,
     /// the far layer's cells (every building drawn as a building, in one cell each).
@@ -1949,12 +1955,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // the bridges (eo-landmarks, the JS generators ported) on the
     // drawn ground, appended to the static table; their LOD groups follow the street's.
     let mut berths = Vec::new();
+    let mut pier_piles = None;
     let mut footway_decks = Vec::new();
     let mut bridge_walk = None;
     let mut promenades = Vec::new();
     let landmarks = if let Some(mut set) = landmark_set {
         let _ = landmark_wait_ms;
         berths = std::mem::take(&mut set.berths);
+        pier_piles = Some(Arc::new(std::mem::take(&mut set.pier_piles)));
         // The paved plazas and the promenade seawalls (built on their own thread
         // since the street world arrived; on the bare ground without one).
         let _pr = if let Some(job) = plaza_job {
@@ -2058,7 +2066,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -2230,6 +2238,26 @@ mod tests {
             assert!(seen.contains(name), "{name} is reserved");
         }
         assert!(super::parse_args_from(&["--no-such-switch".to_string()]).is_err());
+    }
+
+    /// The underwater environment's opt-in parts (eo-render `ocean_life::ENV_*`)
+    /// parse in every mode, stay off unless asked for, and the last form wins.
+    #[test]
+    fn the_underwater_environment_switches_parse_and_stay_opt_in() {
+        use eo_render::ocean_life::{ENV_FISH_FLIGHT, ENV_KELP_VARIETY, ENV_PIER_PILES, ENV_SWITCHES};
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::parse_args_from(&raw(&["--play-look"])).unwrap().look.habitat_env, 0);
+        assert_eq!(super::parse_args_from(&raw(&["--underwater-habitats"])).unwrap().look.habitat_env, 0);
+        for (bit, name) in ENV_SWITCHES.iter().enumerate() {
+            for form in [format!("--{name}"), format!("--no-{name}")] {
+                let a = super::parse_args_from(&[form.clone(), "--underwater-habitats".into()]).unwrap_or_else(|e| panic!("{form}: {e}"));
+                assert_eq!(a.look.habitat_env, if form.starts_with("--no-") { 0 } else { 1 << bit }, "{form}");
+                assert!(super::parse_args_from(&[form.clone(), "--play-look".into()]).is_ok(), "{form} with --play-look");
+            }
+        }
+        let a = super::parse_args_from(&raw(&["--play-look", "--pier-piles", "--fish-flight", "--kelp-variety", "--no-fish-flight"])).unwrap();
+        assert_eq!(a.look.habitat_env, ENV_PIER_PILES | ENV_KELP_VARIETY);
+        let _ = ENV_FISH_FLIGHT;
     }
 
     /// `--no-city-classes` (eo-render `CityClasses`, read by that crate) parses.
