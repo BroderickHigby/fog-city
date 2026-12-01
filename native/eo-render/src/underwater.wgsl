@@ -567,9 +567,13 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             var sun_part = beam * (direct_share * incidence);
             if UW_SHADE || UW_CLOUD_SHADOW {
                 // The drawn bed carries the open sun and sky (the marine beds are lit
-                // unshadowed), so, as under the kelp canopy, take out the share its entry does not get.
-                sun_part = beam * (lk_luma(open_sun) / max(lk_luma(open_sun + ambient_open), 1e-5) * incidence);
-                incident = (flux - sun_part) * bed_light.y * bed_entry.y + sun_part * bed_light.x * bed_entry.x * (1. + focus_change);
+                // unshadowed), so, as under the kelp canopy, take out the share its entry
+                // does not get. A term whose switch is off stays as before: the eye's,
+                // folded into the share, not taken out (both off: the earlier bed).
+                let kept = select(cam_light.x, 1., UW_CLOUD_SHADOW) * select(cam_light.y, 1., UW_SHADE);
+                let through = select(1., bed_entry.x / kept, kept > 1e-4);
+                sun_part = beam * (lk_luma(open_sun * kept) / max(lk_luma(open_sun * kept + ambient_open), 1e-5) * incidence);
+                incident = (flux - sun_part) * bed_light.y * bed_entry.y + sun_part * bed_light.x * through * (1. + focus_change);
             } else {
                 incident = (flux - sun_part) * bed_light.y + sun_part * bed_light.x * (1. + focus_change);
             }
