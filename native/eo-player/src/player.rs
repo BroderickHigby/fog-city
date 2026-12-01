@@ -224,7 +224,15 @@ impl Player {
                     w.time = clock;
                 }
             }
-            _ => self.swim_water = Some(crate::swim::SwimWater { sea, time: clock }),
+            // a new sea (a new plan) takes over once its grids about now are built (its
+            // read never waits then), the old one carrying the body meanwhile
+            Some(_) => {
+                let f = self.character.feet();
+                if sea.try_sample(f.x, f.z, clock).is_some() {
+                    self.swim_water = Some(crate::swim::SwimWater { sea, time: clock });
+                }
+            }
+            None => self.swim_water = Some(crate::swim::SwimWater { sea, time: clock }),
         }
     }
 
