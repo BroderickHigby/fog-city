@@ -1,0 +1,90 @@
+import { expect, test, type Locator } from "@playwright/test";
+
+test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+
+type SafeBounds = { left: number; right: number; top: number; bottom: number };
+
+async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
+  const box = await locator.boundingBox();
+  expect(box, locator.toString()).toBeTruthy();
+  expect(box!.x, locator.toString()).toBeGreaterThanOrEqual(bounds.left);
+  expect(box!.x + box!.width, locator.toString()).toBeLessThanOrEqual(bounds.right);
+  expect(box!.y, locator.toString()).toBeGreaterThanOrEqual(bounds.top);
+  expect(box!.y + box!.height, locator.toString()).toBeLessThanOrEqual(bounds.bottom);
+}
+
+test("phone menus and driving controls fit the screen and accept touch in both orientations", async ({ page }) => {
+  // Use the shipping page and its styles. Only the 3D bootstrap is replaced for this geometry check.
+  await page.route("**/waterfront/main.js*", route =>
+    route.fulfill({ contentType: "text/javascript", body: "" }));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, top, right, bottom, left] of [
+    [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
+    [568, 320, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47],
+  ] as const) {
+    await test.step(`${width} × ${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+      await page.goto("/waterfront/");
+      const safe = { left, right: width - right, top, bottom: height - bottom };
+      await expectInsideSafeArea(page.locator("#intro"), safe);
+      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+      // The shipping bootstrap enables these controls after loading finishes.
+      const fields = page.locator("#intro select, #intro .entry button");
+      await fields.evaluateAll(elements => elements.forEach(el => el.removeAttribute("disabled")));
+      for (const field of await fields.all()) {
+        await field.scrollIntoViewIfNeeded();
+        await expect(field).toBeInViewport({ ratio: 1 });
+        await expectInsideSafeArea(field, safe);
+        await field.tap({ trial: true });
+      }
+
+      await page.evaluate(() => {
+        document.getElementById("intro")!.hidden = true;
+        document.getElementById("hud")!.hidden = false;
+        document.body.classList.add("playing");
+      });
+      for (const selector of ["#hud header", "#hud nav", "#navcard", "#meter"]) {
+        await expectInsideSafeArea(page.locator(selector), safe);
+      }
+      const options = page.locator("#options");
+      await options.evaluate(el => el.removeAttribute("hidden"));
+      await expectInsideSafeArea(options, safe);
+      await options.evaluate(el => el.setAttribute("hidden", ""));
+      const controls = page.locator("#steering, #touch button:visible");
+      for (const name of ["Throttle", "Brake", "Reverse", "Boost", "Drift", "Horn"]) {
+        await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+      }
+      await expect(page.getByRole("slider", { name: "Steering" })).toBeVisible();
+      const problems = await controls.evaluateAll((elements, viewport) => {
+        const errors: string[] = [];
+        const bounds = elements.map(el => ({
+          el, label: el.getAttribute("aria-label") ?? el.id, rect: el.getBoundingClientRect(),
+        }));
+        for (const { el, label, rect } of bounds) {
+          // An overflowing mobile page can expand innerWidth beyond the physical device.
+          if (rect.left < viewport.left || rect.top < viewport.top || rect.right > viewport.right || rect.bottom > viewport.bottom) {
+            errors.push(`${label} extends outside the screen`);
+          }
+          if (rect.width < 44 || rect.height < 44) errors.push(`${label} has a touch target smaller than 44 px`);
+          if (!el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) {
+            errors.push(`${label} cannot be touched at its center`);
+          }
+        }
+        const instruments = [...document.querySelectorAll("#navcard, #meter")].map(el => ({
+          el, label: el.id, rect: el.getBoundingClientRect(),
+        }));
+        for (const [i, item] of bounds.entries()) {
+          for (const neighbor of [...bounds.slice(i + 1), ...instruments]) {
+            const a = item.rect, b = neighbor.rect;
+            const horizontalGap = Math.max(b.left - a.right, a.left - b.right);
+            const verticalGap = Math.max(b.top - a.bottom, a.top - b.bottom);
+            if (Math.max(horizontalGap, verticalGap) < 8) errors.push(`${item.label} is within 8 px of ${neighbor.label}`);
+          }
+        }
+        return errors;
+      }, safe);
+      expect(problems).toEqual([]);
+    });
+  }
+});

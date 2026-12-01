@@ -16,7 +16,7 @@ try {
   const origin = 'http://127.0.0.1:' + port;
   const launch = process.env.WATERFRONT_BROWSER_CHANNEL ? {channel: process.env.WATERFRONT_BROWSER_CHANNEL} : {};
   browser = await chromium.launch({...launch, args: ['--enable-unsafe-swiftshader']});
-  const page = await browser.newPage({viewport: {width: 480, height: 320}});
+  const page = await browser.newPage({viewport: {width: 480, height: 320}, isMobile: true, hasTouch: true, deviceScaleFactor: 1});
   const locations = new Set();
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
@@ -32,6 +32,15 @@ try {
   await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, {timeout: 180000});
   await page.getByRole('button', {name: 'Take the wheel'}).dispatchEvent('click', {detail: 1});
   await page.waitForFunction(() => window.__waterfront?.info().mode === 'driver', null, {timeout: 30000});
+  // A stale fixed-width game canvas used to scale down the whole phone HUD after rotation.
+  for (const viewport of [{width: 568, height: 320}, {width: 320, height: 568}]) {
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(({width, height}) => {
+      const canvas = document.querySelector('#world canvas');
+      return canvas.width === width && canvas.height === height && canvas.clientWidth === width
+        && Math.abs(window.visualViewport.scale - 1) < .01;
+    }, viewport, {timeout: 30000});
+  }
   assert(locations.has(base + 'city-assets/tiles/sf/world.colliders.bin'));
   assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
   const credits = await page.request.get(origin + base + 'north-beach/credits.html');

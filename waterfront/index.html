@@ -109,8 +109,10 @@
         <div class="speed-line"><span id="speed" aria-live="off">0</span><small>MPH</small></div>
         <div class="gear-line"><span id="trans">D1</span><span class="rpm"><i id="rev"></i></span></div>
       </div>
-      <div id="notice" role="status" hidden></div>
-      <div id="bayfm-line" role="status" aria-live="polite" hidden></div>
+      <div id="hud-messages">
+        <div id="notice" role="status" hidden></div>
+        <div id="bayfm-line" role="status" aria-live="polite" hidden></div>
+      </div>
       <div id="race-fade" aria-hidden="true"></div>
       <div id="race-status" hidden><b id="race-place">1st</b><span id="race-gap"></span><span id="race-clock"></span></div>
       <div id="race-count" aria-live="assertive" hidden></div>
@@ -122,20 +124,18 @@
       <div id="race-caption" role="status" aria-live="polite" hidden></div>
       <div id="touch">
         <label class="steer-control" title="Drag left or right to steer">
-          <b aria-hidden="true">‹</b
-          ><input
-            id="steering"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0"
-            aria-label="Steering"
-            aria-valuetext="Straight"
-          /><b aria-hidden="true">›</b> </label
-        ><span></span><button data-key="brake" aria-label="Brake">Brake</button
-        ><button data-key="w" aria-label="Throttle">Gas</button
-        ><button data-key="s" aria-label="Reverse">R</button><button data-key="shift" aria-label="Boost">Boost</button><button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button><button data-key="horn" aria-label="Horn" title="Horn: honk twice to race Dax (H)">Horn</button><button id="jump" hidden aria-label="Jump" title="Jump on a car or jump (Space or gamepad Y)">Jump</button><button id="grab" hidden aria-label="Grab" title="Grab a car's edge or let go (G or gamepad LB)">Grab</button>
+          <b aria-hidden="true">‹</b>
+          <input id="steering" type="range" min="-100" max="100" step="1" value="0" aria-label="Steering" aria-valuetext="Straight" />
+          <b aria-hidden="true">›</b>
+        </label>
+        <button data-key="brake" aria-label="Brake">Brake</button>
+        <button data-key="w" aria-label="Throttle">Gas</button>
+        <button data-key="s" aria-label="Reverse">Rev</button>
+        <button data-key="shift" aria-label="Boost">Boost</button>
+        <button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button>
+        <button data-key="horn" aria-label="Horn" title="Horn: honk twice to race Dax (H)">Horn</button>
+        <button id="jump" hidden aria-label="Jump" title="Jump on a car or jump (Space or gamepad Y)">Jump</button>
+        <button id="grab" hidden aria-label="Grab" title="Grab a car's edge or let go (G or gamepad LB)">Grab</button>
       </div>
     </section>
     <section id="flight" aria-label="Free flight" hidden>
