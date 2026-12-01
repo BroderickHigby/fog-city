@@ -2383,7 +2383,7 @@ fn draw(ctx: &GpuContext, renderer: &Renderer, attach: &wgpu::TextureView, resol
 }
 
 /// The offscreen colour target read back, tightly packed RGBA8 rows.
-fn read_color(ctx: &GpuContext, color: &wgpu::Texture) -> Result<Vec<u8>> {
+pub(crate) fn read_color(ctx: &GpuContext, color: &wgpu::Texture) -> Result<Vec<u8>> {
     let (w, h) = (color.width(), color.height());
     let row = (w * 4).div_ceil(256) * 256;
     let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
@@ -2408,7 +2408,7 @@ fn read_color(ctx: &GpuContext, color: &wgpu::Texture) -> Result<Vec<u8>> {
 }
 
 /// Write tightly packed RGBA8 rows as a PNG.
-fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+pub(crate) fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut enc = png::Encoder::new(file, w, h);
     enc.set_color(png::ColorType::Rgba);
