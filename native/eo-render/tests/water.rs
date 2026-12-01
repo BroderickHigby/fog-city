@@ -197,6 +197,158 @@ fn fft_matches_the_cpu_sum() {
     }
 }
 
+/// The surface the GPU's cascades 0-2 draw over a world point: their
+/// displacement layers read as the vertex shader reads them (bilinear, the
+/// tile wrapping, `w_casc_uv`) times each place's amplitude, the field point
+/// whose displaced position lands on (x, z) found by brute force (a 2 cm
+/// lattice, then Newton), its height. `layers[c][texel] = (dx, h, dz)`.
+fn gpu_surface(layers: &[Vec<[f64; 3]>], amp: [f64; 3], x: f64, z: f64, reach: f64) -> f64 {
+    let n = eo_water::spectrum::N;
+    let read = |qx: f64, qz: f64| -> [f64; 3] {
+        let mut o = [0.0; 3];
+        for c in 0..3 {
+            let s = eo_water::waves::SIZES[c];
+            let (u, v) = (qx / s * n as f64, qz / s * n as f64);
+            let (fu, fv) = (u.floor(), v.floor());
+            let (tu, tv) = (u - fu, v - fv);
+            let wrap = |i: f64| (i as i64).rem_euclid(n as i64) as usize;
+            let (i0, j0) = (wrap(fu), wrap(fv));
+            let (i1, j1) = ((i0 + 1) % n, (j0 + 1) % n);
+            let l = &layers[c];
+            for q in 0..3 {
+                let a = l[j0 * n + i0][q] * (1.0 - tu) + l[j0 * n + i1][q] * tu;
+                let b = l[j1 * n + i0][q] * (1.0 - tu) + l[j1 * n + i1][q] * tu;
+                o[q] += amp[c] * (a * (1.0 - tv) + b * tv);
+            }
+        }
+        o
+    };
+    let miss = |qx: f64, qz: f64| {
+        let d = read(qx, qz);
+        (qx + d[0] - x, qz + d[2] - z)
+    };
+    let step = 0.02;
+    let k = (reach / step).ceil() as i64;
+    let mut best = (f64::MAX, x, z);
+    for j in -k..=k {
+        for i in -k..=k {
+            let (qx, qz) = (x + i as f64 * step, z + j as f64 * step);
+            let (a, b) = miss(qx, qz);
+            if a.hypot(b) < best.0 {
+                best = (a.hypot(b), qx, qz);
+            }
+        }
+    }
+    let (mut qx, mut qz) = (best.1, best.2);
+    for _ in 0..60 {
+        let (ex, ez) = miss(qx, qz);
+        if ex.hypot(ez) < 1e-9 {
+            break;
+        }
+        let d = 1e-4;
+        let (ax, az) = miss(qx + d, qz);
+        let (bx, bz) = miss(qx - d, qz);
+        let (cx, cz) = miss(qx, qz + d);
+        let (dx, dz) = miss(qx, qz - d);
+        let (j11, j21, j12, j22) = ((ax - bx) / (2.0 * d), (az - bz) / (2.0 * d), (cx - dx) / (2.0 * d), (cz - dz) / (2.0 * d));
+        let det = j11 * j22 - j12 * j21;
+        if det.abs() < 1e-9 {
+            break;
+        }
+        let (sx, sz) = ((j22 * ex - j12 * ez) / det, (-j21 * ex + j11 * ez) / det);
+        let r = (0.05 / sx.hypot(sz)).min(1.0);
+        qx -= sx * r;
+        qz -= sz * r;
+    }
+    read(qx, qz)[1]
+}
+
+/// The physics' height over a point (eo-water `sea::SeaGrid::sample`, the
+/// exact inverse of the horizontal displacement) is the height of the
+/// surface the GPU draws there: the GPU's displacement layers are the CPU
+/// grid's fields (the choppiness's sign and size included), and over world
+/// points on a storm sea the CPU's exact reading lands on the GPU's surface
+/// (found by brute force on the GPU's own layers) within the layers' half-float
+/// precision, where the first-order reading misses it by centimetres.
+#[test]
+fn the_physics_height_is_the_drawn_surface() {
+    let ctx = ctx();
+    let (r, _data) = setup(&ctx, false);
+    let w = r.water.get().expect("water attached");
+    w.set_always(true);
+    let state = eo_water::waves::sea_state(15.0, [11.5, 4.2], 4.0);
+    w.set_sea(Some(eo_render::water::SeaInput::Fixed(state)));
+    let t = 41.3;
+    w.set_time(t);
+    let cam = Camera::new(Vec3::new(0.0, 30.0, 200.0), 0.0, -0.4, W as f32 / H as f32);
+    frame(&ctx, &r, &cam, 1);
+    let n = eo_water::spectrum::N as u32;
+    let tex = w.displacement_texture();
+    let row = n * 8;
+    let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * n * 4) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        tex.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(n) } },
+        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 4 },
+    );
+    ctx.queue.submit([enc.finish()]);
+    let b = read_mapped(&ctx, &buf).unwrap();
+    let half = |at: usize| eo_water::field::half_to_f32(u16::from_le_bytes([b[at], b[at + 1]])) as f64;
+    let layers: Vec<Vec<[f64; 3]>> = (0..3u32).map(|c| (0..n * n).map(|i| {
+        let at = ((c * n * n + i) * 8) as usize;
+        [half(at), half(at + 2), half(at + 4)]
+    }).collect()).collect();
+    let plan = w.plan().expect("waves: a plan");
+    let sp = eo_water::waves::build(&plan, &eo_water::waves::gaussians());
+    let field = eo_water::sea::SeaField::from_spectrum(&plan, &sp, eo_water::sea::Places::with(&plan, None, None));
+    let g = field.grid(t);
+    // the layers are the CPU grid's fields: height and the two displacements (the choppiness in them)
+    let mut worst = [0f64; 3];
+    let mut scale = [0f64; 3];
+    for c in 0..3usize {
+        for k in 0..64usize {
+            let (i, j) = ((k * 37 + 5) % n as usize, (k * 91 + 11) % n as usize);
+            let (gpu, cpu) = (layers[c][j * n as usize + i], g.cell(c, i, j));
+            for (q, cq) in [(0, 3), (1, 0), (2, 4)] {
+                worst[q] = worst[q].max((gpu[q] - cpu[cq]).abs());
+                scale[q] = scale[q].max(cpu[cq].abs());
+            }
+        }
+    }
+    eprintln!("sea: GPU layers against the CPU grid, worst |dx|, |h|, |dz| {worst:.4?} m (largest {scale:.3?} m)");
+    for q in 0..3 {
+        assert!(worst[q] <= 2e-3 * scale[q].max(0.01) + 3e-4, "the GPU's displacement layer {q} is not the CPU grid's ({} m)", worst[q]);
+    }
+    let open = eo_water::sea::Shore { signed_m: 1000.0, beach: 0.0 };
+    for (place, x0, z0) in [("storm, open Pacific", -14_000.0, -3_000.0), ("storm, the bay", 150.0, -120.0)] {
+        let amp = eo_water::sea::Places::with(&plan, None, None).amp(x0, z0);
+        let amp = [amp[0], amp[1], amp[2]];
+        let mut reach = 0f64;
+        for k in 0..400 {
+            let s = g.sample_field_point(x0 + (k % 20) as f64 * 9.1, z0 + (k / 20) as f64 * 8.3, open);
+            reach = reach.max(s.shift[0].hypot(s.shift[1]));
+        }
+        let (mut e_first, mut e_exact, mut rms) = (vec![], vec![], 0f64);
+        for k in 0..24 {
+            let (x, z) = (x0 + (k * 37 % 97) as f64 * 1.93, z0 + (k * 53 % 89) as f64 * 1.71);
+            let drawn = gpu_surface(&layers, amp, x, z, reach + 0.1);
+            rms += drawn * drawn;
+            e_first.push((g.sample_with(x, z, open, eo_water::sea::Inverse::FirstOrder).height - drawn).abs());
+            e_exact.push((g.sample_with(x, z, open, eo_water::sea::Inverse::Steps(eo_water::sea::INVERSE_STEPS)).height - drawn).abs());
+        }
+        let stat = |v: &[f64]| ((v.iter().map(|e| e * e).sum::<f64>() / v.len() as f64).sqrt(), v.iter().fold(0f64, |m, e| m.max(*e)));
+        let (f, e) = (stat(&e_first), stat(&e_exact));
+        eprintln!(
+            "sea: {place}: drawn surface rms {:.3} m, displacement up to {reach:.2} m; |physics - GPU surface| first order rms {:.1} mm (max {:.1}), exact ({} steps) rms {:.1} mm (max {:.1})",
+            (rms / 24.0).sqrt(), f.0 * 1e3, f.1 * 1e3, eo_water::sea::INVERSE_STEPS, e.0 * 1e3, e.1 * 1e3
+        );
+        // the half floats keep 11 bits: a few millimetres on metre-scale layers
+        assert!(e.1 < 0.006 + 2e-3 * reach, "{place}: the exact height misses the GPU's surface by {} m", e.1);
+        assert!(e.0 < 0.5 * f.0, "{place}: the exact height ({} m rms) is not closer than the first order ({} m)", e.0, f.0);
+    }
+}
+
 /// the fraction of cascade c's texels whose foam (z Pacific, w bay) is over 0.3.
 fn foam_cover(ctx: &GpuContext, tex: &wgpu::Texture, c: u32, ch: usize) -> f64 {
     let n = eo_water::spectrum::N as u32;
