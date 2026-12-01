@@ -393,7 +393,7 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
         let q=i.local; let y=q.y;
         let zone=pile_zones(y,0.10*(stone_noise(q*1.7+i.pile.w*9.)-0.5));
         let fade=exp(-60.*footprint);
-        let speck=stone_noise(q*38.+vec3f(i.pile.w*5.,0.,0.));
+        let speck=stone_noise(q*60.+vec3f(i.pile.w*5.,0.,0.));
         var c=vec3f(.40,.39,.36)*(.82+.25*stone_noise(q*vec3f(3.,.6,3.)));
         let splash=smoothstep(MHHW_Y-.05,MHHW_Y+.15,y)*(1.-smoothstep(MHHW_Y+.35,MHHW_Y+.8,y))*smoothstep(.35,.6,stone_noise(q*vec3f(5.,1.5,5.)));
         c=mix(c,vec3f(.07,.07,.065),.85*splash);
@@ -405,8 +405,8 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
         let algae=mix(vec3f(.30,.075,.065),vec3f(.17,.38,.09),smoothstep(.4,.6,weed));
         let clump=stone_noise(q*2.2+vec3f(0.,0.,i.pile.w*13.));
         let polyp=stone_noise(q*9.+3.);
-        let anemone=mix(vec3f(.80,.75,.66),vec3f(.78,.44,.17),smoothstep(.45,.7,stone_noise(q*1.1+i.pile.w*21.)));
-        let crust=mix(vec3f(.21,.17,.12),vec3f(.52,.36,.14),smoothstep(.6,.8,speck)*fade);
+        let anemone=mix(vec3f(.70,.66,.58),vec3f(.70,.40,.16),smoothstep(.45,.7,stone_noise(q*1.1+i.pile.w*21.)));
+        let crust=mix(vec3f(.21,.17,.12),vec3f(.38,.27,.12),smoothstep(.6,.8,speck)*fade);
         let sub=mix(crust,anemone*(.80+.25*polyp*fade),smoothstep(.45,.8,clump));
         c=mix(c,barnacle,zone.x);
         c=mix(c,mussels,zone.y);
@@ -439,7 +439,7 @@ struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
     let lambert=max(dot(n,sun),0.)*sun_k;
     var ambient=(mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb)*sky_k;
     if CANOPY_LIGHT {
-        ambient += reef_sky(n)*light.ambient.w*light.environment.w;
+        ambient += reef_sky(n)*light.ambient.w*light.environment.w*sky_k; // a deck overhead cuts this sky too (`--pier-piles`)
     }
     if COASTAL_HABITAT && i.kind==255u { ambient *= i.local.z; }
     var radiance=alb*(ambient*material.ao+light.key.rgb*lambert)/3.14159;
