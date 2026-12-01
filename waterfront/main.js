@@ -203,11 +203,21 @@ async function start() {
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
-  renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  $('world').append(renderer.domElement);
+  const viewport = $('world');
+  viewport.append(renderer.domElement);
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(56, innerWidth / innerHeight, 0.15, 14000);
+    camera = new T.PerspectiveCamera(56, 1, 0.15, 14000);
+  function resizeView() {
+    const width = viewport.clientWidth, height = viewport.clientHeight;
+    if (!width || !height) return;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    // CSS fits the canvas to the screen. A stale inline pixel width can zoom out the HUD on rotation.
+    renderer.setSize(width, height, false);
+  }
+  resizeView();
+  new ResizeObserver(resizeView).observe(viewport);
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env] =
     await Promise.all([
       low ? null : import('./atmosphere.js'),
@@ -881,14 +891,13 @@ async function start() {
   // One rule for in and out (waterfront/any-car): F (or E) gets the walker into the nearest
   // vehicle and the driver out of the current one. The prompt says what it does right now.
   let actTarget = null, actPrompt = { label: '', action: null }, tramRefused = 0, bellCount = 0, takenCount = 0;
-  const actMarker = createTargetMarker(scene), actPromptView = createPrompt();
+  const actMarker = createTargetMarker(scene), actPromptView = createPrompt($('hud-messages'));
   // The jump and grab keys' prompt, in the F prompt's style just above it.
   const movePromptView = document.createElement('div');
   movePromptView.id = 'move-prompt';
   movePromptView.setAttribute('role', 'status');
   movePromptView.hidden = true;
-  movePromptView.style.cssText = 'position:fixed;left:50%;bottom:160px;transform:translateX(-50%);z-index:30;padding:9px 16px;border-radius:999px;background:rgba(16,20,24,.72);color:#fff7e6;font:600 15px/1.2 system-ui,sans-serif;letter-spacing:.01em;pointer-events:none;white-space:pre;box-shadow:0 2px 10px rgba(0,0,0,.28)';
-  document.body.append(movePromptView);
+  $('hud-messages').append(movePromptView);
   let movePromptLabel = '';
   const walkOffs = createWalkOffs((x, z) => ground(x, z));
   const near = (v, p, r) => Math.abs(v.state.x - p.x) < r + 4 && Math.abs(v.state.z - p.z) < r + 4;
@@ -1002,7 +1011,7 @@ async function start() {
     $('jump').hidden = !outside;
     // (no grab step on foot any more: Space jumps on; item 9 of 2026-11-29)
     $('grab').hidden = true;
-    for (const [key, driving, onFoot] of [['w','Gas','Walk'],['s','R','Back'],['shift','Boost','Run']]) {
+    for (const [key, driving, onFoot] of [['w','Gas','Walk'],['s','Rev','Back'],['shift','Boost','Run']]) {
       const button = document.querySelector('#touch [data-key="'+key+'"]');
       button.textContent = outside ? onFoot : driving;
       button.setAttribute('aria-label', outside ? onFoot : {w:'Throttle',s:'Reverse',shift:'Boost'}[key]);
@@ -2314,11 +2323,6 @@ async function start() {
     previousSprings = suspension;
     intervals = [];
     lastStat = previous;
-  });
-  addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
   });
   if (perf)
     window.__waterfront = Object.freeze({

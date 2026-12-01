@@ -117,21 +117,13 @@ export function createTargetMarker(scene) {
 }
 
 /** The prompt near the bottom centre and the one-time hint. */
-export function createPrompt(doc = document) {
-  const style = doc.createElement('style');
-  style.textContent = `#act-prompt{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:30;
-    padding:9px 16px;border-radius:999px;background:rgba(16,20,24,.72);color:#fff7e6;font:600 15px/1.2 system-ui,sans-serif;
-    letter-spacing:.01em;pointer-events:none;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.28);transition:opacity .2s}
-    #act-prompt.idle{opacity:.62;font-weight:500}#act-prompt[hidden]{display:none}
-    #act-hint{position:fixed;left:50%;bottom:166px;transform:translateX(-50%);z-index:30;max-width:min(520px,88vw);
-    padding:10px 16px;border-radius:12px;background:rgba(16,20,24,.8);color:#fff;font:14px/1.35 system-ui,sans-serif;
-    text-align:center;pointer-events:none;transition:opacity .6s}#act-hint.gone{opacity:0}`;
-  doc.head.append(style);
+export function createPrompt(container) {
+  const doc = container.ownerDocument;
   const el = doc.createElement('div');
   el.id = 'act-prompt';
   el.setAttribute('role', 'status');
   el.hidden = true;
-  doc.body.append(el);
+  container.append(el);
   let hintShown = false;
   return {
     el,
@@ -148,8 +140,10 @@ export function createPrompt(doc = document) {
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = 'F gets you in and out of any vehicle: the taxi, any parked car, a slow car in traffic, a streetcar or a cable car. The gold ring marks the one F will use.';
-      doc.body.append(hint);
+      hint.textContent = doc.defaultView.matchMedia('(pointer: coarse)').matches
+        ? 'When stopped, open Menu to get in or out of a vehicle.'
+        : 'F gets you in and out of any vehicle: the taxi, any parked car, a slow car in traffic, a streetcar or a cable car. The gold ring marks the one F will use.';
+      container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);
       return true;

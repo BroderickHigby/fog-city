@@ -38,6 +38,8 @@ jobs:
       - name: Stamp revision
         run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Check touch controls in portrait and landscape
+        run: pnpm exec playwright test tests/e2e/waterfront-touch-layout.spec.ts --project=chromium --workers=1
       - name: Boot the artifact and drive
         run: node scripts/qa/waterfront/portable-subpath.mjs "$RUNNER_TEMP/site"
       - name: Exercise the production probe on the built game
