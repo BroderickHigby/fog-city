@@ -2121,8 +2121,15 @@ impl NativeSource {
     }
 }
 
-/// Load the extract and the standards, ready to build tiles.
+/// Load the extract and the standards, ready to build tiles, with the road
+/// directions and lanes from the OSM way table unless `--no-osm-way-tags`
+/// turned it off (eo-data `way_traffic`).
 pub fn load(paths: &eo_data::DataPaths) -> Result<NativeSource> {
+    load_with(paths, eo_data::way_traffic::WayTraffic::active())
+}
+
+/// `load` with the way table given (None: the packed directions and lanes).
+pub fn load_with(paths: &eo_data::DataPaths, table: Option<&eo_data::way_traffic::WayTraffic>) -> Result<NativeSource> {
     let standards = crate::standards::Standards::load(paths)?;
     let mut dims = StreetDims::from_standards(&standards)?;
     // groundscale (the street size, 1.25 by default): the class street model's lane and
@@ -2145,8 +2152,6 @@ pub fn load(paths: &eo_data::DataPaths) -> Result<NativeSource> {
             Vec::new()
         }
     };
-    // (`--no-osm-way-tags` turns the table off) direction and lanes per direction from OSM.
-    let table = eo_data::way_traffic::WayTraffic::active();
     let mut source = NativeSource::new(SimSource::load_with(paths, table)?, dims, timing).with_stops(stops)
         .with_lane_splits(table.map(|t| t.splits()).unwrap_or_default());
     source.turn_restrictions = TrafficTurn::load()?.into();
