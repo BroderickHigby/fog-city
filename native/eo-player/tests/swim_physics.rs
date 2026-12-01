@@ -337,3 +337,16 @@ fn a_drawn_stone_stops_the_swimmer_when_it_is_solid() {
     // the capsule (0.35 m) keeps the body's middle off the stone's hull: it slides round the stone
     assert!(clear > 1.0, "{stopped} {clear}");
 }
+
+#[test]
+fn a_swimmer_starting_deep_hangs_where_it_is() {
+    // a dive site's start, 6 m down: the entry fix floats a wader up, not a diver
+    let start = DVec3::new(0.0, SEA - 7.0, 0.0);
+    let mut w = world(Deep, start);
+    let mut p = Player::new(start, 0.0);
+    p.swim_options = SwimOptions { entry: true, waves: true, ..Default::default() };
+    p.set_swim_water(open_sea(), 10.0);
+    let f = step(&mut p, &mut w, StepInput::default(), 240);
+    assert!(p.is_swimming(&w) && !p.swim.floating);
+    assert!((f[f.len() - 1].y - start.y).abs() < 1e-9, "{}", f[f.len() - 1].y);
+}

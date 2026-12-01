@@ -219,6 +219,36 @@ pub fn push(p: &SurfPoint) -> f64 {
     p.bored * bore_water_speed(p.depth, p.bore_m) * pulse
 }
 
+/// (beach profiles) The surf model's compression of the offshore distance at a
+/// point (water.wgsl `w_surf_k`): the beach's measured slope over the drawn
+/// 1:55, as the water's exposure texture holds it in A (eo-render water.rs:
+/// per exposure cell, the ratio / 10 as a byte; sampled bilinearly between
+/// the cells' centres, clamped at the edges), at least 0.1.
+pub fn profile_k(slopes: &[crate::beaches::BeachSlope], x: f64, z: f64) -> f64 {
+    let fallback = crate::field::BEACH_FORESHORE_SLOPE;
+    let (origin, cell, w, h) = match crate::exposure::installed() {
+        Some(e) => (e.origin, e.cell_m, e.width, e.height),
+        None => {
+            let d = crate::exposure::DOMAIN;
+            let c = crate::exposure::CELL_M;
+            ([d[0], d[1]], c, ((d[2] - d[0]) / c).round() as usize, ((d[3] - d[1]) / c).round() as usize)
+        }
+    };
+    let a = |i: usize, j: usize| {
+        let (cx, cz) = (origin[0] + (i as f64 + 0.5) * cell, origin[1] + (j as f64 + 0.5) * cell);
+        let k = crate::beaches::slope_at(slopes, cx, cz, fallback) / fallback;
+        ((k / 10.0).clamp(0.0, 1.0) * 255.0).round() / 255.0
+    };
+    let fx = ((x - origin[0]) / cell - 0.5).clamp(0.0, (w - 1) as f64);
+    let fz = ((z - origin[1]) / cell - 0.5).clamp(0.0, (h - 1) as f64);
+    let (i0, j0) = (fx.floor() as usize, fz.floor() as usize);
+    let (i1, j1) = ((i0 + 1).min(w - 1), (j0 + 1).min(h - 1));
+    let (tx, tz) = (fx - i0 as f64, fz - j0 as f64);
+    let top = a(i0, j0) * (1.0 - tx) + a(i1, j0) * tx;
+    let bottom = a(i0, j1) * (1.0 - tx) + a(i1, j1) * tx;
+    ((top * (1.0 - tz) + bottom * tz) * 10.0).max(0.1)
+}
+
 /// The water's surf at a world point (water.wgsl `w_surf` with `w_shore_frame`
 /// and `sf_amp_scale`, without the measured bed's surf): the surf and the
 /// shoreward direction (x east, z south), None where the water draws none.
@@ -245,16 +275,15 @@ pub fn at(field: &crate::field::ShoreField, x: f64, z: f64, time: f64, storm: f6
         _ => ocean,
     };
     let amp = mix(bay_swell, PACIFIC_AMP, ocean) * (1.0 + 0.8 * storm);
-    let profiles = crate::exposure::installed().is_some() && crate::switches::is_on(crate::switches::BEACH_PROFILES);
-    let p = if profiles {
-        let k = crate::exposure::installed().map_or(1.0, |ex| (ex.at(x, z)[3] * 10.0).max(0.1));
-        let off = signed * k;
-        let a_top = AMPLITUDE * 1.15 * amp;
-        let db = (a_top * 3.556 / GAMMA).powf(0.8);
-        let zone = smooth(2.5 * db, 1.5 * db, model_depth(off));
-        surf_at(time, off, along, beach * zone, amp)
-    } else {
-        surf_at(time, signed, along, beach, amp)
+    let p = match crate::beaches::installed().filter(|_| crate::switches::is_on(crate::switches::BEACH_PROFILES)) {
+        Some(slopes) => {
+            let off = signed * profile_k(slopes, x, z);
+            let a_top = AMPLITUDE * 1.15 * amp;
+            let db = (a_top * 3.556 / GAMMA).powf(0.8);
+            let zone = smooth(2.5 * db, 1.5 * db, model_depth(off));
+            surf_at(time, off, along, beach * zone, amp)
+        }
+        None => surf_at(time, signed, along, beach, amp),
     };
     Some((p, shoreward))
 }

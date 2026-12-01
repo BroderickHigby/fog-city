@@ -76,6 +76,9 @@ pub const TILT_MAX_RAD: f64 = 0.14;
 pub const TILT_TAU_S: f64 = 0.3;
 /// (`--swim-entry`) The camera's blend between the walk's and the swimmer's (s).
 pub const CAMERA_BLEND_S: f64 = 0.6;
+/// (`--swim-entry`) A body that starts swimming with its feet within this under
+/// the float's level floats up to it (m): a wader's last steps.
+pub const FLOAT_REACH_M: f64 = 0.5;
 /// A swimmer whose feet come within this of the water's top is out of the water (m).
 pub const OUT_OF_WATER_M: f64 = 0.2;
 /// Over the bed, where the current is read: the body's middle over its feet (m).
@@ -174,14 +177,16 @@ fn surf(p: &Player, x: f64, z: f64) -> Option<SurfAt> {
 pub(crate) fn update_active(p: &mut Player, world: &CollisionWorld) {
     let feet = p.character.feet();
     let was = p.swim.active;
+    let mut near_surface = false;
     let active = match world.ground.water_column(feet.x, feet.z) {
         None => false,
         Some((floor, still)) => {
             let depth = still - floor;
+            let top = still + sample(p, feet.x, feet.z).map_or(0.0, |s| s.height) + surf(p, feet.x, feet.z).map_or(0.0, |s| s.height);
+            near_surface = feet.y >= top - DRAFT_M - FLOAT_REACH_M;
             if was {
                 // out where the still water is too shallow to float in, or the body is out of the water
                 let leave = if p.swim_options.entry { LEAVE_DEPTH_M } else { ENTER_DEPTH_M };
-                let top = still + sample(p, feet.x, feet.z).map_or(0.0, |s| s.height) + surf(p, feet.x, feet.z).map_or(0.0, |s| s.height);
                 // (the float's feet are its draft under the water; a lagging float in a falling
                 // trough comes nearer, so only feet within OUT_OF_WATER_M of the top are out of it)
                 depth > leave && feet.y >= floor - 0.35 && feet.y <= top - OUT_OF_WATER_M
@@ -192,8 +197,9 @@ pub(crate) fn update_active(p: &mut Player, world: &CollisionWorld) {
         }
     };
     if active != was {
-        // (--swim-entry) a body that starts swimming floats up to the surface
-        p.swim = SwimState { active, floating: active && p.swim_options.entry, ..Default::default() };
+        // (--swim-entry) a body that starts swimming near the surface (a wader) floats up to it;
+        // one that starts deeper (a dive site's start) hangs where it is, as before
+        p.swim = SwimState { active, floating: active && p.swim_options.entry && near_surface, ..Default::default() };
         p.swim_reading = Reading::default();
     }
 }
