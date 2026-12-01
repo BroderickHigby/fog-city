@@ -325,6 +325,7 @@ pub(super) fn run(
     // the drawn sea at the eye (the log's measure; with --capture only, so a timing run builds no extra sea)
     let mut probe = args.capture.then(|| SwimWaterFeed::new(eo_player::swim::SwimOptions { waves: true, ..Default::default() }, world));
     let mut probe_player = Player::new(start, 0.0);
+    let mut cpu_probe: Option<std::sync::Arc<eo_player::harbour::Sea>> = None;
     let first = to_camera(&player_view(&mut player, &cw, world, false, dt, aspect as f64), aspect, args.far);
     let world_t0 = args.look.sky.world_time_s;
     let mut rock_probe: Option<super::swim_water::HabitatRocks> = None;
@@ -457,6 +458,17 @@ pub(super) fn run(
                 let h = w.sea.sample(view.eye.x, view.eye.z, clock).height;
                 // and the beaches' drawn surf there (eo-water beach_surf, the water's analytic surf)
                 let surf = world.water.as_ref().and_then(|wd| eo_water::beach_surf::at(&wd.field, view.eye.x, view.eye.z, clock, super::swim_surge::storm(renderer), f64::from(eo_render::water::BAY_SWELL))).map_or(0.0, |(p, _)| p.height);
+                eye_over_water = Some(view.eye.y - (eo_water::SEA_LEVEL_Y + h + surf));
+            }
+        } else if args.capture && gpu_state.is_none() {
+            // (--no-render) the CPU sea of the run's hour at the route's clock (a clear day: no storm)
+            if cpu_probe.is_none() {
+                cpu_probe = cpu_sea(args, world);
+            }
+            if let Some(sea) = &cpu_probe {
+                let clock = world_t0 + i as f64 * dt;
+                let h = sea.sample(view.eye.x, view.eye.z, clock).height;
+                let surf = world.water.as_ref().and_then(|wd| eo_water::beach_surf::at(&wd.field, view.eye.x, view.eye.z, clock, 0.0, f64::from(eo_render::water::BAY_SWELL))).map_or(0.0, |(p, _)| p.height);
                 eye_over_water = Some(view.eye.y - (eo_water::SEA_LEVEL_Y + h + surf));
             }
         }
