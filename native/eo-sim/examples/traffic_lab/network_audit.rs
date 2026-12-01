@@ -58,6 +58,18 @@ struct Summary {
     entry_less_lanes: BTreeMap<&'static str, usize>,
 }
 
+/// A lane no drivable link enters: routing reaches it only by spawning there.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EntryLessLane {
+    key: String,
+    highway: String,
+    /// Other segments' lanes come into its start node (all undrivable).
+    at_junction: bool,
+    /// Latitude and longitude of its first point.
+    lat_lon: [f64; 2],
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WayProblem {
@@ -226,6 +238,7 @@ pub(crate) fn audit(source: &NativeSource, roads: &[SimRoad]) -> Result<String> 
         }
     }
     let mut entry_less_lanes: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut entry_less = Vec::new();
     for (i, &l) in lanes.iter().enumerate() {
         if !pred[i].is_empty() {
             continue;
@@ -234,6 +247,9 @@ pub(crate) fn audit(source: &NativeSource, roads: &[SimRoad]) -> Result<String> 
         let others = net.nodes[lane.start_node as usize].incoming.iter()
             .any(|&k| net.lanes[k as usize].alive && net.lanes[k as usize].segment != lane.segment);
         *entry_less_lanes.entry(if others { "at a junction" } else { "dead-end street or map edge" }).or_default() += 1;
+        entry_less.push(EntryLessLane {
+            key: lane.key.clone(), highway: lane.highway.clone(), at_junction: others, lat_lon: lat_lon(lane.pts[0]),
+        });
     }
     let mut summary = Summary { lanes: lanes.len(), largest_components, node_pairs, entry_less_lanes, ..Default::default() };
     for (i, &l) in lanes.iter().enumerate() {
@@ -331,8 +347,9 @@ pub(crate) fn audit(source: &NativeSource, roads: &[SimRoad]) -> Result<String> 
         summary: &'a Summary,
         ways_by_problem: &'a BTreeMap<String, usize>,
         ways: &'a [WayProblem],
+        entry_less_lanes: &'a [EntryLessLane],
     }
-    Ok(serde_json::to_string_pretty(&Report { summary: &summary, ways_by_problem: &by_kind, ways: &problems })?)
+    Ok(serde_json::to_string_pretty(&Report { summary: &summary, ways_by_problem: &by_kind, ways: &problems, entry_less_lanes: &entry_less })?)
 }
 
 #[cfg(test)]
