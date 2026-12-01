@@ -391,6 +391,8 @@ pub fn read_player_state(data: &[u8]) -> Result<PlayerState, Truncated> {
         ticks,
         vehicles,
         lift,
+        // (the swimmer's state is not on the wire: network play has no water column to swim in)
+        swim: Default::default(),
     })
 }
 

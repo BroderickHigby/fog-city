@@ -15,8 +15,10 @@
 //! (the earlier browser version's exporter -> `data/water-oracle.json.gz`).
 
 pub mod bathymetry; // the measured sea bed and the swell over it (iteration 3)
+pub mod beach_surf; // the beaches' drawn surf on the CPU, for what floats in it (`--swim-surge`)
 pub mod beaches; // each beach's measured foreshore slope (iteration 2)
 pub mod climate; // the Gate's measured wind and tidal current (iteration 2)
+pub mod current; // the Gate's tidal current where it carries a swimmer (`--swim-current`)
 pub mod exposure; // the sea's exposure to the swell and the wind (iteration 2)
 pub mod extra; // the water's extra field (iteration 3: the bathymetry)
 pub mod field;

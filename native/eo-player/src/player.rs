@@ -89,6 +89,8 @@ pub struct PlayerState {
     pub vehicles: Vec<crate::vehicle::VehicleState>,
     /// A landmark lift ride in progress.
     pub lift: Option<crate::lift::LiftRide>,
+    /// The swimmer (swim.rs; default unless a `--swim-*` switch is on).
+    pub swim: crate::swim::SwimState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +107,9 @@ pub struct CameraView {
     pub fov_deg: f64,
     /// False when the boom is crushed into the body (reads as first person).
     pub body_visible: bool,
+    /// Radians about the view axis (eo-render `Camera::roll`: right side down);
+    /// 0 but for a swimmer's head on the waves (`--swim-waves`).
+    pub roll: f64,
 }
 
 /// The camera probe against the collision world.
@@ -147,6 +152,22 @@ pub struct Player {
     pub lift: Option<crate::lift::LiftRide>,
     /// Active weather physics conditions (default dry & calm).
     pub weather: crate::weather::WeatherPhysics,
+    /// The swimming switches (`--swim-*`; all off: the swim as before) and
+    /// what they read: the drawn sea and its clock (`--swim-waves`,
+    /// `--swim-surge`), the surf's push (`--swim-surge`), the Golden Gate's
+    /// tidal current now (m/s, + flood; `--swim-current`), set by the app.
+    pub swim_options: crate::swim::SwimOptions,
+    pub swim_water: Option<crate::swim::SwimWater>,
+    pub swim_surge: Option<std::sync::Arc<dyn crate::swim::Surge>>,
+    pub tide_mps: f64,
+    /// The weather's share of a storm (0..1) for the surf's height (`--swim-surge`).
+    pub swim_storm: f64,
+    /// (`--swim-rocks`) the habitat's stones near the body as colliders.
+    pub swim_rocks: Option<crate::swim::SwimRocks>,
+    /// The swimmer between steps, and what its last step read of the water.
+    pub swim: crate::swim::SwimState,
+    pub swim_reading: crate::swim::Reading,
+    swim_cam: crate::swim::SwimCamera,
     accumulator: f64,
     pending_direction_shift: bool,
     last_camera_distance: f64,
@@ -171,6 +192,15 @@ impl Player {
             ticks: 0,
             lift: None,
             weather: crate::weather::WeatherPhysics::default(),
+            swim_options: Default::default(),
+            swim_water: None,
+            swim_surge: None,
+            tide_mps: 0.0,
+            swim_storm: 0.0,
+            swim_rocks: None,
+            swim: Default::default(),
+            swim_reading: Default::default(),
+            swim_cam: Default::default(),
             accumulator: 0.0,
             pending_direction_shift: false,
             last_camera_distance: camera::on_foot::walk_distance(), // walk_distance()
@@ -181,6 +211,29 @@ impl Player {
     /// standing puddles and wind forces).
     pub fn set_weather(&mut self, weather: crate::weather::WeatherPhysics) {
         self.weather = weather;
+    }
+
+    /// The drawn sea the swimmer floats on (`--swim-waves`, `--swim-surge`) at
+    /// the water's clock `clock` (s): a new sea starts at the clock; the same
+    /// sea keeps its own clock, advanced a fixed step each step, unless it is
+    /// more than 0.1 s from the water's (as the moored boats keep theirs).
+    pub fn set_swim_water(&mut self, sea: std::sync::Arc<crate::harbour::Sea>, clock: f64) {
+        match &mut self.swim_water {
+            Some(w) if std::sync::Arc::ptr_eq(&w.sea, &sea) => {
+                if (w.time - clock).abs() > 0.1 {
+                    w.time = clock;
+                }
+            }
+            // a new sea (a new plan) takes over once its grids about now are built (its
+            // read never waits then), the old one carrying the body meanwhile
+            Some(_) => {
+                let f = self.character.feet();
+                if sea.try_sample(f.x, f.z, clock).is_some() {
+                    self.swim_water = Some(crate::swim::SwimWater { sea, time: clock });
+                }
+            }
+            None => self.swim_water = Some(crate::swim::SwimWater { sea, time: clock }),
+        }
     }
 
     /// Park beside the walker, following the supporting floor to the requested spot.
@@ -208,6 +261,11 @@ impl Player {
         let v = Vehicle::spawn(world, config.spec(), datum, yaw);
         self.vehicles.push(v);
         self.vehicles.len() - 1
+    }
+
+    /// The feet (on foot, and the body in the seat when driving): what the app's feeds read.
+    pub fn position_now(&self) -> DVec3 {
+        self.character.feet()
     }
 
     /// Where the body is: the feet on foot, the road datum when driving.
@@ -251,6 +309,20 @@ impl Player {
     /// One 1/60 s step of the player and the physics world.
     pub fn fixed_step(&mut self, world: &mut CollisionWorld, input: &StepInput) {
         let dt = tuning::FIXED_STEP_S;
+        self.fixed_step_inner(world, input, dt);
+        // the swimmer's sea clock moves on with the step (swim.rs)
+        if let Some(w) = &mut self.swim_water {
+            w.time += dt;
+        }
+        // (`--swim-rocks`) the drawn stones near a body in the water, for the steps that follow
+        if let Some(rocks) = &mut self.swim_rocks {
+            let feet = self.character.feet();
+            let near = self.swim_options.rocks && self.mode == Mode::OnFoot && world.ground.water_column(feet.x, feet.z).is_some();
+            rocks.stream(&mut world.physics, feet, near);
+        }
+    }
+
+    fn fixed_step_inner(&mut self, world: &mut CollisionWorld, input: &StepInput, dt: f64) {
         if !world.lockstep {
             let start = self.position(world);
             let (end, radius) = match self.mode {
@@ -304,6 +376,9 @@ impl Player {
             }
         }
         let mut floor = None;
+        if self.swim_options.stateful() && self.mode == Mode::OnFoot {
+            crate::swim::update_active(self, world);
+        }
         match self.mode {
             Mode::OnFoot => {
                 if self.is_swimming(world) {
@@ -341,6 +416,10 @@ impl Player {
     }
 
     pub fn is_swimming(&self, world: &CollisionWorld) -> bool {
+        if self.swim_options.stateful() {
+            // (`--swim-*`) kept from step to step (swim.rs `update_active`)
+            return self.mode == Mode::OnFoot && self.lift.is_none() && self.swim.active;
+        }
         let feet = self.character.feet();
         self.mode == Mode::OnFoot && self.lift.is_none() && world.ground.water_column(feet.x, feet.z)
             .is_some_and(|(floor, surface)| surface - floor > 1.22 && feet.y <= surface - 1.09 && feet.y >= floor - 0.35)
@@ -348,6 +427,15 @@ impl Player {
 
     fn swim_step(&mut self, world: &CollisionWorld, input: &StepInput, dt: f64) {
         let feet = self.character.feet();
+        if self.swim_options.stateful() {
+            crate::swim::step(self, world, input, dt);
+            self.momentum.reset();
+            self.sprint_held_s = 0.;
+            self.sprint = 0.;
+            self.ground_speed = self.character.feet().distance(feet) / dt;
+            self.facing_yaw = self.yaw;
+            return;
+        }
         let (x, z) = momentum::stick_world(input.move_x, input.move_y * self.pitch.cos(), self.yaw);
         let vertical = f64::from(input.jump as u8) - f64::from(input.crouch as u8) - input.move_y * self.pitch.sin();
         let speed = if input.sprint { 2.3 } else { 1.35 };
@@ -432,6 +520,7 @@ impl Player {
             ticks: self.ticks,
             vehicles: self.vehicles.iter().map(|v| v.state(world)).collect(),
             lift: self.lift,
+            swim: self.swim,
         }
     }
 
@@ -460,6 +549,7 @@ impl Player {
         self.mode = mode;
         self.ticks = s.ticks;
         self.lift = s.lift;
+        self.swim = s.swim;
         for (v, vs) in self.vehicles.iter_mut().zip(&s.vehicles) {
             v.set_state(world, vs);
         }
@@ -603,12 +693,25 @@ impl Player {
 
     /// The camera for this drawn frame (advances the camera filters by `frame_dt`).
     pub fn camera(&mut self, world: &CollisionWorld, frame_dt: f64, aspect: f64) -> CameraView {
-        if self.is_swimming(world) {
-            return CameraView {
-                eye: self.character.feet() + DVec3::Y * 1.49,
-                forward: DVec3::new(self.yaw.sin() * self.pitch.cos(), -self.pitch.sin(), self.yaw.cos() * self.pitch.cos()),
-                fov_deg: 64., body_visible: false,
-            };
+        let swimming = self.is_swimming(world);
+        if !self.swim_options.entry {
+            return self.rig_camera(world, swimming, frame_dt, aspect);
+        }
+        // (`--swim-entry`) the walk's rig starts afresh at the feet when the body walks out of the
+        // water (its filters held the place it walked in at), and the views blend across the change
+        if !swimming && self.swim_cam.was_swimming() && self.mode == Mode::OnFoot {
+            self.on_foot_cam.seed(self.character.feet(), self.last_camera_distance);
+        }
+        let view = self.rig_camera(world, swimming, frame_dt, aspect);
+        let mut cam = std::mem::take(&mut self.swim_cam);
+        let out = cam.apply(swimming, view, frame_dt);
+        self.swim_cam = cam;
+        out
+    }
+
+    fn rig_camera(&mut self, world: &CollisionWorld, swimming: bool, frame_dt: f64, aspect: f64) -> CameraView {
+        if swimming {
+            return crate::swim::view(self);
         }
         match self.mode {
             Mode::OnFoot => {
@@ -630,7 +733,7 @@ impl Player {
                     &mut probe,
                 );
                 self.last_camera_distance = (pose.position - feet).length();
-                CameraView { eye: pose.position, forward: (pose.target - pose.position).normalize_or(DVec3::Z), fov_deg: pose.fov_deg, body_visible: pose.body_visible }
+                CameraView { eye: pose.position, forward: (pose.target - pose.position).normalize_or(DVec3::Z), fov_deg: pose.fov_deg, body_visible: pose.body_visible, roll: 0.0 }
             }
             Mode::Driving(i) => {
                 let v = &self.vehicles[i];
@@ -647,7 +750,7 @@ impl Player {
                     self.drive_cam.note_pull_in(lens.distance / full, frame_dt);
                 }
                 self.last_camera_distance = (lens.position - datum).length();
-                CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true }
+                CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true, roll: 0.0 }
             }
         }
     }

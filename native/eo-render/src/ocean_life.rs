@@ -123,10 +123,54 @@ pub(crate) struct HabitatView {
     pub canopy_bands: u8,
 }
 
+/// The stones the habitat draws, as a body meets them (eo-player's swimmer,
+/// `--swim-rocks`): each stone kind's mesh bounds (local, min and max; zero
+/// for a kind not drawn) and the switches that place them, so the stones of
+/// a tile are the window's (`stones`).
+#[derive(Clone, Copy, Debug)]
+pub struct StoneForms {
+    pub bounds: [(glam::Vec3, glam::Vec3); KINDS.len()],
+    reef: bool,
+    rock_aprons: bool,
+}
+
+/// One drawn stone: its kind, instance (place, yaw, scale) and mesh bounds (local).
+#[derive(Clone, Copy, Debug)]
+pub struct Stone {
+    pub kind: usize,
+    pub instance: Instance,
+    pub min: glam::Vec3,
+    pub max: glam::Vec3,
+}
+
+/// The stones (`materials::STONE_KINDS`) the window draws in tile (x, z):
+/// the same placement calls, in the same order, as `OceanLife::update`.
+pub fn stones(forms: &StoneForms, sampler: &Sampler, x: i32, z: i32) -> Vec<Stone> {
+    let mut groups: [Vec<Instance>; KINDS.len()] = Default::default();
+    field::populate(x, z, sampler, &mut groups);
+    if forms.reef {
+        field::reef(x, z, sampler, &mut groups);
+        if forms.rock_aprons {
+            field::rock_aprons(x, z, sampler, &mut groups);
+        }
+    }
+    let mut out = vec![];
+    for kind in materials::STONE_KINDS {
+        let (min, max) = forms.bounds[kind];
+        if min == max {
+            continue;
+        }
+        out.extend(groups[kind].iter().map(|&instance| Stone { kind, instance, min, max }));
+    }
+    out
+}
+
 pub struct OceanLife {
     reef: bool,
     materials: Option<materials::Materials>,
     rock_extent: [glam::Vec3; KINDS.len()],
+    /// (`--swim-rocks`) each stone kind's mesh bounds (`StoneForms`).
+    stone_bounds: [(glam::Vec3, glam::Vec3); KINDS.len()],
     coastal_habitat: bool,
     vary_kelp: bool,
     rock_aprons: bool,
@@ -178,6 +222,7 @@ impl OceanLife {
         let mut ranges = Vec::new();
         let mut leaf_area = std::array::from_fn(|_| Vec::new());
         let mut rock_extent = [glam::Vec3::ZERO; KINDS.len()];
+        let mut stone_bounds = [(glam::Vec3::ZERO, glam::Vec3::ZERO); KINDS.len()];
         for (kind, base_name) in KINDS.iter().copied().enumerate() {
             if ((21..field::LEDGE).contains(&kind) && !look.options.reef_kelp)
                 || (kind >= field::LEDGE && !look.options.reef_rocks)
@@ -236,6 +281,14 @@ impl OceanLife {
                         v.blade = b;
                     }
                 }
+            }
+            if materials::STONE_KINDS.contains(&kind) && indices.len() > start as usize {
+                let (mut lo, mut hi) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));
+                for &index in &indices[start as usize..] {
+                    let v = glam::Vec3::from(vertices[index as usize].pos);
+                    (lo, hi) = (lo.min(v), hi.max(v));
+                }
+                stone_bounds[kind] = (lo, hi);
             }
             if look.options.reef_materials && materials::STONE_KINDS.contains(&kind) {
                 for &index in &indices[start as usize..] {
@@ -335,6 +388,7 @@ impl OceanLife {
             reef: reef.is_some(),
             materials,
             rock_extent,
+            stone_bounds,
             coastal_habitat: look.options.coastal_habitat,
             vary_kelp: look.options.reef_kelp,
             rock_aprons: look.options.reef_rocks,
@@ -408,6 +462,11 @@ impl OceanLife {
     }
 
     pub fn texture_bytes(&self) -> u64 { self.materials.as_ref().map_or(0, |m| m.bytes) }
+
+    /// The stones' forms and placement switches (`stones`).
+    pub fn stone_forms(&self) -> StoneForms {
+        StoneForms { bounds: self.stone_bounds, reef: self.reef, rock_aprons: self.reef && self.coastal_habitat && self.rock_aprons }
+    }
 
     pub(crate) fn update(&self, q: &wgpu::Queue, cam: &Camera, clock: f64, canopy_map: Option<&wgpu::Texture>, look: &look::LookGpu) -> HabitatView {
         let mut w = self.window.lock().unwrap();

@@ -585,6 +585,75 @@ Other starts are `black-point`, `pacific` (Ocean Beach), `channel` (Golden Gate)
 Space to rise, C or Ctrl to descend, and Shift for a faster stroke. Shallow
 water returns to walking. The dive uses the single-player fixed physics step.
 
+Five switches change how the swimmer moves in the water (eo-player `swim.rs`;
+each off by default in every run, `--play` and the play look, its `--no-` form
+wins when given last; with none of them the swim is as before, step for step):
+
+- `--swim-entry`: whether the body swims is kept from step to step with
+  hysteresis (it starts swimming in still water deeper than 1.22 m, as before,
+  and stands up where it is shallower than 1.05 m, so a wader at the
+  threshold no longer flips between swimming and walking), a wader who starts
+  swimming floats up to the surface (a body that starts deeper, as at a dive
+  site, hangs where it is, as before), the walk's camera starts afresh at the
+  feet when the body walks out (it held the place it walked in at), and the
+  camera blends between the walk's and the swimmer's over 0.6 s instead of
+  cutting.
+- `--swim-waves`: the body floats on the drawn sea, the same deterministic CPU
+  twin of the water's wave cascades the moored boats float on (eo-player
+  `harbour::Sea`, eo-water `sea`), on the water's clock: at the surface its
+  feet follow the drawn height under it less the float's draft as a damped
+  spring (natural period 1.2 s, damping ratio 0.7: a prone swimmer's
+  waterplane, INFERRED), it rides the drawn surface's horizontal displacement
+  (an idle swimmer stays with its water), and its head pitches and rolls half
+  the surface's slope (at most 8 degrees). Looking down past 10 degrees while
+  swimming on dives; less keeps the body on the surface.
+- `--swim-current`: the Golden Gate's tidal current carries the body (eo-water
+  `current`): NOAA current station SFB1203's harmonic prediction on the game's
+  clock (eo-water `climate::tidal_current`: on the game's default day +1.53 m/s
+  at the flood's peak, -1.21 m/s at the ebb's; +1.68 and -1.74 m/s over the
+  year) along the station's axis (72.8 degrees, the flood into the bay), where
+  the water draws the current's jet (water.wgsl `w_tidal`'s mask, without its
+  wandering edge), with Soulsby's 1/7 power law of a tidal current over the
+  depth and, INFERRED, Manning's h^(2/3) under 10 m of water. Elsewhere the
+  water is still. The ordinary stroke (1.35 m/s) makes way against a weak
+  tide; against the peak flood only Shift's (2.3 m/s) does.
+- `--swim-surge`: in a beach's breaking surf a body at the surface rides the
+  drawn surf's height and is carried toward the beach by each broken wave's
+  bore (eo-water `beach_surf`: the CPU twin of the water's analytic surf,
+  water_surf.wgsl `surf_at` with the beach profiles' compression as the
+  water draws it, the surf drawn at Ocean Beach and the bay's beaches; the
+  water behind a bore of height H on depth d moves at
+  c H / (d + H), c the bore's speed; the push decays over 1.5 s after the
+  crest, INFERRED). Its timing is the drawn surf's; a wave's height may differ
+  from the drawn one by up to a tenth (the shader's per-wave hash in f32 on
+  the GPU). Where the measured bed's surf is drawn (with `EO_SURVEY_ROOT`) the
+  twin gives none. At the `swim_surf` route's stretch of Ocean Beach the drawn
+  surf breaks within about 130 m of the waterline, where the bed (collision and
+  drawn terrain) holds 0.17 m of water for about 180 m out: a player walks
+  there, so a swimmer rides the surf's height and is not pushed.
+- `--swim-rocks`: the habitat's drawn stones (the seabed stones, reef blocks
+  and outcrops, ledges and boulders that `ocean_life` places round the camera)
+  are solid for a body in the water: those of the 6 m tiles within 14 m of it
+  become static colliders, each an ellipsoid's hull round its stone's mesh
+  bounds at the drawn place, scale and yaw (eo-render
+  `ocean_life::stones`, eo-player `swim::SwimRocks`; INFERRED shape), so the
+  swimmer slides round a boulder instead of swimming through it and the eye
+  stays outside the stone. Stones under 0.25 m across are left out.
+
+`--play --bench --segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`
+(with `--dive-site` or `--underwater-habitats`) runs the scripted swims
+(eo-app `play/swim_bench.rs`): walk in at Aquatic Park, dive, swim along the
+bed, rise and walk out; hover, swim over the Mile Rocks reef and float; walk
+out through Ocean Beach's surf and swim back in; float, cross and swim against
+the tide in the Golden Gate; swim among the Mile Rocks outcrops a hand's
+breadth over the bed. The same inputs every run (lockstep collision
+streaming, the world clock held while the route settles), the player's
+camera; `--capture --capture-every N` writes every N-th frame
+(`<out>/<route>/NNNNN.png`) and every route writes a per-step log
+(`<out>/<route>.swim.json`: the mode, the feet, the eye, the water read, the
+eye's and the body's clearance from the drawn stones, the step's time); with
+`--no-render` the routes float on the sea the water would draw, on the CPU.
+
 The terrain uses the city's NOAA CUDEM soundings and NOAA ETOPO 2022 regional
 relief. Small-scale ridges, rock shapes, patches of eelgrass, macroalgae, fish
 schools and soft-bottom animals are procedural habitat suggestions. Outside
@@ -648,6 +717,7 @@ online, and crate-level kill switches.
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before), `--no-boat-motion` (the boats at rest) |
+| Swimming (opt-in) | `--swim-entry` / `--no-swim-entry`, `--swim-waves` / `--no-swim-waves`, `--swim-current` / `--no-swim-current`, `--swim-surge` / `--no-swim-surge`, `--swim-rocks` / `--no-swim-rocks` (see [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay); off: the swim as before) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--no-weather-fx`, `--no-wet-surfaces`, `--no-night-photometry`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-shafts`, `--no-bloom`, `--no-fog`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |

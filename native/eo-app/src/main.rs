@@ -829,6 +829,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                     other => anyhow::bail!("unknown dive site {other}; choose bay, bay-surface, black-point or pacific"),
                 });
             }
+            // the swimmer's switches act only in `--play` (play.rs); accepted here so a fly-camera
+            // bench (`bay_dive`) can be run with and without them
+            "--swim-waves" | "--no-swim-waves" | "--swim-current" | "--no-swim-current" | "--swim-surge" | "--no-swim-surge" | "--swim-entry" | "--no-swim-entry" | "--swim-rocks" | "--no-swim-rocks" => {}
             "--floating-docks" => a.floating_docks = true,
             "--no-floating-docks" => a.floating_docks = false,
             // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
