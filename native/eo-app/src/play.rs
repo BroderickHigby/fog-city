@@ -775,6 +775,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if s == eo_render::water::SEA_EASE_SWITCH => {}
             // the underwater environment's opt-in parts (read by apply_cove_look)
             s if eo_render::ocean_life::is_env_switch(s) => {}
+            // the underwater light and effects (eo-render water.rs reads them)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
             // play_look_defaults reads it from `raw`.
             flag if play_look_switches().iter().any(|n| n == flag) => {}
@@ -2882,6 +2884,14 @@ mod house_tests {
     #[test]
     fn photo_terrace_keeps_the_door_bed_and_stairs_reachable() {
         check_beaver_walk(true, true, true, true, false);
+    }
+
+    /// `--play` accepts the underwater light-and-effects switches (eo-render reads them).
+    #[test]
+    fn play_accepts_the_underwater_effect_switches() {
+        for name in eo_render::water::UNDERWATER_FX_SWITCHES.iter().chain(eo_render::water::UNDERWATER_FX_OPT_IN) {
+            assert!(parse(&[name.to_string()]).is_ok(), "{name}");
+        }
     }
 
     #[test]

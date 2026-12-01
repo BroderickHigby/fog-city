@@ -1155,6 +1155,9 @@ fn wo_underwater(depth: f32, l: vec3<f32>) -> vec3<f32> {
 // A finite aperture and a bounded gain soften the geometric focus at a fold.
 fn w_caustic(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>) -> f32 {
     let entry = receiver.xz + sun_up.xz * (depth / max(sun_up.y, 0.1));
+    if W_CAUSTIC_DETILE {
+        return w_caustic_detiled(entry, depth);
+    }
     let step = wu.sizes.w / 256.0 * 3.0;
     let uv = w_casc_uv(entry, 3u);
     let du = step / wu.sizes.w;
@@ -1164,6 +1167,78 @@ fn w_caustic(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>) -> f32 {
     let k = depth * (1.0 - 1.0 / WO_IOR) * wg_cascade_amp(entry.x).w / step;
     let area = (1.0 + k * dx.x) * (1.0 + k * dz.y) - k * k * dx.y * dz.x;
     return clamp(1.0 / max(abs(area), 0.3), 0.45, 2.5);
+}
+
+// One cascade's surface curvature at a point: the Hessian of its height per
+// metre, (d sx/dx, d sz/dx, d sx/dz, d sz/dz), differenced over `texels` of its grid.
+fn w_cascade_curvature(xz: vec2<f32>, c: u32, texels: f32) -> vec4<f32> {
+    let du = texels / 256.0;
+    let uv = w_casc_uv(xz, c);
+    let s = textureSampleLevel(w_deriv, w_repeat, uv, c, 0.0).xy;
+    let along_x = textureSampleLevel(w_deriv, w_repeat, uv + vec2<f32>(du, 0.0), c, 0.0).xy - s;
+    let along_z = textureSampleLevel(w_deriv, w_repeat, uv + vec2<f32>(0.0, du), c, 0.0).xy - s;
+    return vec4<f32>(along_x, along_z) / (du * wu.sizes[c]);
+}
+
+// (`--no-caustic-detile` restores the single ripple read above) The ripple
+// cascade alone repeats every 9.7 m, so its focus drew the same net of lines
+// across the bed at that pitch. Sum the curvature of two decorrelated reads
+// of the ripples (the second turned 63 degrees and offset; the pair scaled to
+// one read's variance) and of the chop cascade, whose longer waves focus
+// deeper. The sum does not repeat within any visible range. The Jacobian of
+// the refracted beam over the bed is I + depth (1 - 1/n) H. `keep` scales
+// each cascade's curvature (x the ripples, y the chop) for a blur of the focus.
+fn w_caustic_curvature_sum(entry: vec2<f32>, keep: vec2<f32>) -> vec4<f32> {
+    let amp = wg_cascade_amp(entry.x);
+    let c = 0.4540; // cos 63 deg
+    let s = 0.8910;
+    let turned = vec2<f32>(c * entry.x - s * entry.y, s * entry.x + c * entry.y) + vec2<f32>(3.7, 5.3);
+    let a = w_cascade_curvature(entry, 3u, 3.0);
+    let b = w_cascade_curvature(turned, 3u, 3.0);
+    // the second read's Hessian back in world axes: R^T B R
+    let bxx = c * c * b.x + s * c * (b.y + b.z) + s * s * b.w;
+    let bzz = s * s * b.x - s * c * (b.y + b.z) + c * c * b.w;
+    let bxz = -s * c * b.x + c * c * b.z - s * s * b.y + s * c * b.w;
+    let bzx = -s * c * b.x + c * c * b.y - s * s * b.z + s * c * b.w;
+    let chop = w_cascade_curvature(entry, 2u, 3.0);
+    return (a + vec4<f32>(bxx, bzx, bxz, bzz)) * (0.7071 * amp.w * keep.x) + chop * (amp.z * keep.y);
+}
+
+fn w_caustic_net(entry: vec2<f32>, depth: f32, keep: vec2<f32>) -> f32 {
+    let h = w_caustic_curvature_sum(entry, keep);
+    let k = depth * (1.0 - 1.0 / WO_IOR);
+    let area = (1.0 + k * h.x) * (1.0 + k * h.w) - k * k * h.y * h.z;
+    return clamp(1.0 / max(abs(area), 0.3), 0.45, 2.5);
+}
+
+fn w_caustic_detiled(entry: vec2<f32>, depth: f32) -> f32 {
+    return w_caustic_net(entry, depth, vec2<f32>(1.0));
+}
+
+// (`--no-caustic-detile`: the ripple read blurred as one, `w_focus_coherence`)
+// The focus on a submerged receiver, blurred per cascade: the sun's disc and
+// the unresolved slopes (as `w_focus_coherence`) and the small-angle scatter
+// along the beam (`scattered`, metres at the receiver) spread a focused spot,
+// which erases the ripples' fine net within a few metres of depth while the
+// chop's broader one, read over a 6x longer baseline, still breaks the light
+// on a bed 5 to 10 m down. Each cascade keeps b^2 / (b^2 + spread^2) of its
+// curvature, b its read's baseline.
+fn w_caustic_soft(receiver: vec3<f32>, depth: f32, sun_up: vec3<f32>, cove: f32, scattered: f32) -> f32 {
+    let entry = receiver.xz + sun_up.xz * (depth / max(sun_up.y, 0.1));
+    var spread2 = scattered * scattered;
+    if look.cove.w > 0.5 {
+        let slope_rms = sqrt(wu.wv_mss.w) * wg_cascade_amp(entry.x).w;
+        let g = depth / max(sun_up.y, 0.1) * (0.00465 + (1.0 - 1.0 / WO_IOR) * slope_rms);
+        spread2 += g * g;
+    }
+    let b = vec2<f32>(wu.sizes.w, wu.sizes.z) * (3.0 / 256.0);
+    // To first order the beam's footprint grows by depth (1 - 1/n) times the
+    // curvature's trace, so the focus is 1 minus that: zero mean over the bed,
+    // as a blurred caustic keeps the light it moves. (1 / |J| read at each
+    // entry is not weighted by the area it lands on and brightens a deep bed.)
+    let h = w_caustic_curvature_sum(entry, b * b / (b * b + spread2));
+    let focus = clamp(1.0 - depth * (1.0 - 1.0 / WO_IOR) * (h.x + h.w), 0.45, 2.5);
+    return mix(1.0, focus, exp(-cove * depth * 1.5));
 }
 
 // The finite sun and unresolved slopes spread a focused spot over its
