@@ -99,9 +99,14 @@ impl SwimWaterFeed {
             return;
         }
         let t = std::time::Instant::now();
-        while player.swim_water.is_none() && t.elapsed().as_secs_f64() < timeout_s {
+        // the sea, and its grids about now at the body (a start in the water steps at once)
+        let ready = |p: &Player| p.swim_water.as_ref().is_some_and(|w| {
+            let f = p.position_now();
+            w.sea.try_sample(f.x, f.z, renderer.water_clock()).is_some()
+        });
+        while !ready(player) && t.elapsed().as_secs_f64() < timeout_s {
             self.feed(player, renderer, boats());
-            if player.swim_water.is_none() {
+            if !ready(player) {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         }
