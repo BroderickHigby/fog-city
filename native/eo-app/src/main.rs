@@ -942,7 +942,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::hill_rock::SWITCHES.contains(&s) => {} // read by its crate (the scanned rock; --no-hill-rock)
             s if eo_water::switches::GG3_SWITCHES.contains(&s) => {} // read by its crate (the surf and bathymetry)
             s if s == eo_render::water::SEA_EASE_SWITCH => {} // read by its crate (a new sea plan eased in)
-            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) => {} // read by its crate (the underwater light and effects)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {} // read by its crate (the underwater light and effects)
             s if eo_landmarks::suspension::GG3_SWITCHES.contains(&s) => {} // read by its crate (the bridge finish)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
@@ -2254,6 +2254,9 @@ mod tests {
         for name in eo_render::water::UNDERWATER_FX_SWITCHES {
             assert!(name.starts_with("--no-"), "{name}");
             assert!(super::parse_args_from(&[name.to_string()]).is_ok(), "{name}");
+            assert!(super::parse_args_from(&[name.to_string(), "--play-look".into()]).is_ok(), "{name} with the play look");
+        }
+        for name in eo_render::water::UNDERWATER_FX_OPT_IN {
             assert!(super::parse_args_from(&[name.to_string(), "--play-look".into()]).is_ok(), "{name} with the play look");
         }
     }
