@@ -19,3 +19,22 @@ export function createRateLimiter(rules, now = Date.now) {
     size: () => windows.size,
   };
 }
+
+/**
+ * The rate-limit key of a client address. An IPv4 address is its own key (also when it arrives
+ * as ::ffff:1.2.3.4). An IPv6 address counts by its /64: one home or phone holds a whole /64, so
+ * a client cannot get a fresh limit by moving to the next address in it.
+ */
+export function addressKey(address) {
+  const a = String(address ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  if (!a) return 'unknown';
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+  if (mapped) return mapped[1];
+  if (!a.includes(':')) return a;
+  const [head, tail] = a.split('::');
+  const first = head ? head.split(':') : [], last = tail ? tail.split(':') : [];
+  // ("::" stands for the missing groups; a dotted IPv4 tail fills two)
+  const width = first.length + last.length + (/\./.test(last.at(-1) ?? first.at(-1) ?? '') ? 1 : 0);
+  const groups = tail === undefined ? first : [...first, ...Array(Math.max(0, 8 - width)).fill('0'), ...last];
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}

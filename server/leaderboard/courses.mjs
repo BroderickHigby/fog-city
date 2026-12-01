@@ -7,6 +7,8 @@ export const COURSES = Object.freeze({
   wharf: Object.freeze({ name: "Fisherman's Wharf sprint", floorMs: 25_000 }),
   ggp: Object.freeze({ name: 'Golden Gate Park loop', floorMs: 60_000 }),
   alamo: Object.freeze({ name: 'Alamo Square and the Panhandle', floorMs: 25_000 }),
+  // (2.22 km, 31.7 s at 70 m/s. The game's course of this id is not on GitHub yet: the length is the owner's figure)
+  opening: Object.freeze({ name: 'Opening race', floorMs: 30_000 }),
 });
 
 /** The longest time the board stores: 30 minutes. */

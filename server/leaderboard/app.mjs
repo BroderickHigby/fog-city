@@ -11,18 +11,29 @@
 //   POST   /runs/finish                auth: { runToken, courseId, timeMs } -> best and rank
 //   GET    /courses/:id/top            top 20
 //   GET    /courses/:id/me             auth: this player's best and rank
+//   GET    /daily                      { day, dataVersion, endsAt }: the server's San Francisco day
+//   POST   /daily/runs                 auth: { day } -> { runToken, issuedAt, day } at shift start
+//   POST   /daily/finish               auth: { runToken, day, totalCents, parts } -> best, rank, players, top
+//   GET    /daily/:day/top             top 20 of that day (names and totals only; cached for 2 s)
+//   GET    /daily/:day/me              auth: this player's best and rank that day
+//   GET    /players/me/history         auth: the last 30 days and the streak
 //   GET    /email/confirm?token=       HTML page with a Confirm button (POST does the confirming,
 //   POST   /email/confirm              so a mail scanner that opens links cannot opt someone in)
 //   GET    /email/unsubscribe?token=   HTML: one click unsubscribes
 //   POST   /email/unsubscribe?token=   RFC 8058 one-click (List-Unsubscribe-Post)
 import { COURSES, MAX_TIME_MS } from './courses.mjs';
 import { CONSENT_TEXTS } from './consent.mjs';
+import { DAILY_DATA_VERSION, DAILY_GRACE_MS, DAILY_MIN_SHIFT_MS, DAILY_TOP, HISTORY_DAYS, addDays, cleanParts, countStreak,
+  dailyRunKey, dayEnd, dayOf, isDay, totalProblem } from './daily.mjs';
 import { friendlyName, nameKey, nameProblem } from './names.mjs';
-import { createRateLimiter } from './rate-limit.mjs';
+import { addressKey, createRateLimiter } from './rate-limit.mjs';
 import { randomId, readRun, sameText, sha256, signRun } from './tokens.mjs';
 
 const MAX_BODY = 4096;
 const TOP = 20;
+const HISTORY_PAGE = 64; // rows per store call: more than HISTORY_DAYS, so one call covers the history
+const DAILY_RUN = dailyRunKey('');
+const EMAIL_IN_TEXT = /[^\s@<>()",;:]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
@@ -38,9 +49,16 @@ export function maskEmail(email) {
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function createApp({ store, mailer, config, now = Date.now }) {
+export function createApp({ store, mailer, config, now = Date.now, log = console.error }) {
   const limits = createRateLimiter(config.rates, now);
   const origins = new Set(config.origins);
+
+  /** One log line for an unexpected error: never the error object, and no address or secret in the text. */
+  function logError(error) {
+    let text = String(error?.stack ?? error).replace(EMAIL_IN_TEXT, '[email]');
+    if (config.secret) text = text.replaceAll(config.secret, '[secret]');
+    log('leaderboard: request failed: ' + text);
+  }
 
   function originAllowed(origin) {
     if (!origin) return true; // not a browser cross-origin request (curl, tests, mail links)
@@ -48,10 +66,11 @@ export function createApp({ store, mailer, config, now = Date.now }) {
     try { return LOOPBACK.has(new URL(origin).hostname); } catch { return false; }
   }
 
+  /** The rate-limit key of the client's address (rate-limit.mjs addressKey: an IPv6 address counts by its /64). */
   function clientIp(req) {
     const h = config.clientIpHeader && req.headers[config.clientIpHeader];
-    if (typeof h === 'string' && h) return h.split(',').at(-1).trim();
-    return req.socket.remoteAddress ?? 'unknown';
+    if (typeof h === 'string' && h) return addressKey(h.split(',').at(-1));
+    return addressKey(req.socket.remoteAddress);
   }
 
   function limit(bucket, key) {
@@ -61,6 +80,8 @@ export function createApp({ store, mailer, config, now = Date.now }) {
 
   async function readBody(req, kind = 'json') {
     const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    // (a body that says it is too large is refused before any of it is read)
+    if (Number(req.headers['content-length']) > MAX_BODY) fail(413, 'too_large', 'Request body is too large.');
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
@@ -88,6 +109,8 @@ export function createApp({ store, mailer, config, now = Date.now }) {
   }
 
   const course = (id) => (typeof id === 'string' && Object.hasOwn(COURSES, id) ? COURSES[id] : fail(404, 'unknown_course', 'Unknown course.'));
+  const dayParam = (day) => (isDay(day) ? day : fail(404, 'unknown_day', 'A day is written YYYY-MM-DD.'));
+  const dailyView = (best) => ({ totalCents: best.totalCents, parts: best.parts, at: best.at });
 
   async function sendConfirm(email, confirmToken, unsubscribeToken) {
     const confirm = `${config.publicUrl}/email/confirm?token=${confirmToken}`;
@@ -148,6 +171,21 @@ export function createApp({ store, mailer, config, now = Date.now }) {
       await store.deletePlayer(player.id);
       return { deleted: true };
     }
+    if (at('GET', 'players', 'me', 'history')) {
+      const player = await auth(req);
+      const today = dayOf(now()), first = addDays(today, 1 - HISTORY_DAYS);
+      const days = [];
+      let count = null, before = addDays(today, 1);
+      for (;;) {
+        const page = await store.dailyHistory(player.id, before, HISTORY_PAGE);
+        for (const best of page) if (best.day >= first) days.push({ day: best.day, best: dailyView(best), ...(await store.dailyRankOf(best)) });
+        count = countStreak(page.map((best) => best.day), today, count);
+        // (a streak longer than one page: read on until it breaks)
+        if (!count.open || page.length < HISTORY_PAGE) break;
+        before = page.at(-1).day;
+      }
+      return { today, streak: count.streak, days };
+    }
 
     if (at('PUT', 'players', 'me', 'email')) {
       const player = await auth(req);
@@ -205,6 +243,52 @@ export function createApp({ store, mailer, config, now = Date.now }) {
       return { courseId: parts[1], best: best && { ms: best.ms, at: best.at }, ...(best ? await store.rankOf(parts[1], best.ms) : { rank: null, of: null }) };
     }
 
+    if (at('GET', 'daily')) {
+      const day = dayOf(now());
+      return { day, dataVersion: DAILY_DATA_VERSION, endsAt: dayEnd(day) };
+    }
+    if (at('POST', 'daily', 'runs')) {
+      const player = await auth(req);
+      limit('dailyRun', player.id);
+      const { day } = await readBody(req);
+      const t = now();
+      if (day !== dayOf(t)) fail(422, 'wrong_day', 'That is not the day of the shift now. GET /daily names it.');
+      const run = { id: randomId(16), playerId: player.id, courseId: dailyRunKey(day), issuedAt: t };
+      await store.issueRun(run);
+      return [201, { runToken: signRun(config.secret, run), issuedAt: run.issuedAt, day }];
+    }
+    if (at('POST', 'daily', 'finish')) {
+      const player = await auth(req);
+      const { runToken, day, totalCents, parts: sent } = await readBody(req);
+      const run = readRun(config.secret, runToken);
+      // (forged, another player's, or a race token: this player has no token here to spend)
+      if (!run || run.playerId !== player.id || !run.courseId.startsWith(DAILY_RUN)) fail(400, 'bad_token', 'The run token is not valid for a daily shift.');
+      const t = now(), runDay = run.courseId.slice(DAILY_RUN.length);
+      // (an expired token is dead whether or not it is marked used)
+      if (t - run.issuedAt > config.runMaxAgeMs) fail(400, 'token_expired', 'The run token has expired.');
+      // The token is spent here. Every refusal below costs the token, so a client cannot try other numbers on it.
+      if (!(await store.claimRun(run.id, t))) fail(409, 'token_used', 'This shift was already submitted.');
+      if (day !== runDay) fail(422, 'wrong_day', 'The run token is for another day.');
+      // (the day is the server's day; a shift that started before midnight may finish within the grace after it)
+      if (runDay !== dayOf(t) && runDay !== dayOf(t - DAILY_GRACE_MS)) fail(422, 'wrong_day', 'That day is over.');
+      const problem = totalProblem(totalCents, sent);
+      if (problem) fail(422, problem[0], problem[1]);
+      if (t - run.issuedAt < DAILY_MIN_SHIFT_MS) fail(422, 'too_fast', 'That shift is shorter than a shift can be.');
+      const { improved, best } = await store.saveDailyBest({ playerId: player.id, day: runDay, totalCents, parts: cleanParts(sent), at: t });
+      return { accepted: true, day: runDay, totalCents, improved, best: dailyView(best), ...(await store.dailyRankOf(best)),
+        top: await store.dailyTop(runDay, DAILY_TOP) };
+    }
+    if (at('GET', 'daily', '*', 'top')) {
+      const day = dayParam(parts[1]);
+      return [200, { day, entries: await store.dailyTop(day, DAILY_TOP) }, { 'cache-control': 'public, max-age=2' }];
+    }
+    if (at('GET', 'daily', '*', 'me')) {
+      const player = await auth(req);
+      const day = dayParam(parts[1]);
+      const best = await store.getDailyBest(player.id, day);
+      return { day, best: best && dailyView(best), ...(best ? await store.dailyRankOf(best) : { rank: null, players: null }) };
+    }
+
     if (parts[0] === 'email' && parts.length === 2) {
       limit('emailLink', ip);
       if (parts[1] === 'confirm' && req.method === 'GET') {
@@ -229,39 +313,46 @@ export function createApp({ store, mailer, config, now = Date.now }) {
     return fail(404, 'not_found', 'No such route.');
   }
 
-  async function handle(req, res) {
-    const url = new URL(req.url ?? '/', 'http://board.local');
-    const origin = req.headers.origin;
-    const email = url.pathname.startsWith('/email/');
-    if (origin && !email && originAllowed(origin)) {
-      res.setHeader('access-control-allow-origin', origin);
-      res.setHeader('vary', 'Origin');
-    }
-    if (req.method === 'OPTIONS') {
-      if (!originAllowed(origin) || email) { res.writeHead(403).end(); return; }
-      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE',
-        'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' }).end();
-      return;
-    }
+  async function answer(req, res) {
+    // (every answer may differ by Origin, so a shared cache must key on it: the day's top list is cacheable)
+    res.setHeader('vary', 'Origin');
+    res.setHeader('x-content-type-options', 'nosniff');
     try {
-      if (!email && !originAllowed(origin)) fail(403, 'origin', 'This page may not use the leaderboard.');
+      // (inside the try: a request target that is not a URL gets a 400, not an unhandled rejection)
+      let url;
+      try { url = new URL(req.url ?? '/', 'http://board.local'); } catch { fail(400, 'bad_url', 'The request address is not valid.'); }
+      const origin = req.headers.origin;
+      const email = url.pathname.startsWith('/email/');
       const ip = clientIp(req);
       limit('ip', ip);
+      if (origin && !email && originAllowed(origin)) res.setHeader('access-control-allow-origin', origin);
+      if (req.method === 'OPTIONS') {
+        if (!originAllowed(origin) || email) { res.writeHead(403).end(); return; }
+        res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE',
+          'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' }).end();
+        return;
+      }
+      if (!email && !originAllowed(origin)) fail(403, 'origin', 'This page may not use the leaderboard.');
       const out = await route(req, res, url, ip);
       if (res.headersSent) return;
-      const [status, body] = Array.isArray(out) ? out : [200, out];
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      const [status, body, headers = {}] = Array.isArray(out) ? out : [200, out];
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
       res.end(JSON.stringify(body));
     } catch (error) {
       if (res.headersSent) { res.end(); return; }
       const known = error instanceof HttpError;
-      if (!known) console.error(error);
+      if (!known) logError(error);
       const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
       if (known && error.extra.retryAfter) headers['retry-after'] = String(error.extra.retryAfter);
+      // (an oversized body is not read to its end: the connection closes after the answer)
+      if (known && error.status === 413) headers.connection = 'close';
       res.writeHead(known ? error.status : 500, headers);
       res.end(JSON.stringify(known ? { error: error.code, message: error.message } : { error: 'server', message: 'Server error.' }));
     }
   }
+
+  /** The request listener. Nothing may reject out of it: an unhandled rejection would stop the process. */
+  const handle = (req, res) => answer(req, res).catch((error) => { logError(error); res.destroy(); });
 
   return { handle, limits };
 }
