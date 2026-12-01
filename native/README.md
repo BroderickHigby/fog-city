@@ -157,6 +157,7 @@ Fly-through (default):
 | `\` | Sync the clock to current San Francisco local time | Sync the clock to current San Francisco local time |
 | K | Cycle weather presets and the dynamic weather schedule | Cycle weather presets and the dynamic weather schedule |
 | P | Photo mode (below) | Photo mode |
+| O | Fly mode (below) | Fly mode |
 | Esc | Open Pause menu (Map, Settings, Resume, Quit) | Open Pause menu (Map, Settings, Resume, Quit) |
 
 Interactive `--play` enables the full Metal-safe game feature set by default:
@@ -213,6 +214,36 @@ are `eo-render/src/photo_mode.rs`; post's display (the filmic display or the
 camera look, `--blender-camera`, `--photo-finish`, `--look cinematic`) takes
 its output in place of the frame, as before, and the frame's bloom is added
 in photo mode's finish instead of in post.
+
+**Fly mode** (`--play`, O; `eo-app/src/fly.rs`). A free camera leaves the
+player where they stand and flies anywhere, through anything, as the
+windowed fly-through does. Unlike photo mode the world runs on: traffic,
+people, the clock and the weather keep moving, and the simulation's focus,
+the streamed models and the sound follow the camera, so the city is alive
+where it flies. The player holds still (a car is held on its brakes) and
+collision stays streamed around them. It starts at the game camera's view
+and lens: mouse look, W A S D fly along the view, E or Space up, Q down,
+Shift five times faster, Ctrl a fifth, the wheel the cruising speed (12 m/s
+at first, 1 to 400 m/s, 25 % a notch, kept for the next flight). `[` `]`, `\`
+and K step the clock and the weather as on foot; the game's other keys (E, R,
+V, F, P, F8) do nothing while it is on. O or Esc returns to the player's
+camera. The title bar shows "flying" and the speed. `--no-fly-mode` takes it
+away.
+
+**Teleport** (T in fly mode; `fly::landing`, `fly::teleport`). The player is
+stood on the first surface straight below the camera that a body can stand
+on (a roof, a deck, a street, the ground), facing the camera's heading, and
+fly mode ends there. Over water deeper than 1.22 m with nothing above it the
+player swims: at the surface, or at the camera's depth when the camera is
+underwater. With the camera under the ground the player stands on the
+surface a map arrival takes there. The arrival is the online fast travel's
+(eo-net `arrival_state`: still, on foot, off any lift), except that the cars
+stay where they were (a driven one held on its brakes) instead of being
+parked beside the player, where they could land in a wall. Refused, with the
+reason in the title bar: a slope over 45°, a spot inside or under a building
+(a building's collision within 80 m overhead), or no headroom for the body.
+The collision tiles there are made resident first, so the frame waits for any
+still being cooked. The title bar names the nearest street.
 
 ### Online
 
@@ -741,6 +772,7 @@ online, and crate-level kill switches.
 | Optional assets | `--no-external` (read each set only from its `EO_*_ROOT` env var, not `external/`) |
 | Online (`--connect`) | `--no-remote-bodies`, `--no-name-tags`, `--no-player-contact`, `--no-shared-sky` |
 | Photo mode | `--no-photo-mode`, `--no-dof` |
+| Fly mode (`--play`) | `--no-fly-mode` |
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
 | Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
