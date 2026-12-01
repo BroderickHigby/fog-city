@@ -205,20 +205,51 @@ pub fn teleport(player: &mut Player, cw: &mut CollisionWorld, feet: DVec3, yaw: 
 
 /// The named street nearest (x, z), for the teleport's notice.
 pub fn nearest_street(city: &eo_data::City, x: f64, z: f64) -> Option<&str> {
+    nearest_road(city, x, z, |r| !r.name.trim().is_empty()).map(|(r, _, _)| r.name.as_str())
+}
+
+/// The road nearest (x, z) of those `keep` takes: the road, the nearest point on it and the distance (m).
+pub fn nearest_road<'a>(city: &'a eo_data::City, x: f64, z: f64, keep: impl Fn(&eo_data::Road) -> bool) -> Option<(&'a eo_data::Road, glam::DVec2, f64)> {
     let here = glam::DVec2::new(x, z);
-    let mut best = (f64::INFINITY, None);
-    for road in city.roads.iter().filter(|r| !r.name.trim().is_empty()) {
+    let mut best: Option<(&eo_data::Road, glam::DVec2, f64)> = None;
+    for road in city.roads.iter().filter(|r| keep(r)) {
         for seg in road.points64.windows(2) {
             let a = glam::DVec2::from_array(seg[0]);
             let ab = glam::DVec2::from_array(seg[1]) - a;
             let t = ((here - a).dot(ab) / ab.length_squared().max(f64::EPSILON)).clamp(0.0, 1.0);
-            let d = here.distance_squared(a + t * ab);
-            if d < best.0 {
-                best = (d, Some(road.name.as_str()));
+            let p = a + t * ab;
+            let d = here.distance(p);
+            if best.is_none_or(|b| d < b.2) {
+                best = Some((road, p, d));
             }
         }
     }
-    best.1
+    best
+}
+
+/// The pause map's teleport snaps to a mapped street or path within this of the click (m).
+pub const MAP_SNAP_M: f64 = 40.0;
+/// A map teleport looks down from this far over the ground (m): over every roof and tower.
+pub const MAP_DROP_M: f64 = 1000.0;
+
+/// Where a teleport to the pause map's pin at (x, z) stands the player: on the
+/// mapped street or path nearest the pin within `MAP_SNAP_M` (not a freeway or
+/// its ramps, nor a road in a tunnel), else at the pin itself, landing as fly
+/// mode's teleport does from high over that point (`landing`: the street, or a
+/// deck over it; at the pin, the ground, a roof, or the sea to swim in).
+pub fn map_landing(cw: &mut CollisionWorld, city: &eo_data::City, x: f64, z: f64) -> Result<DVec3, &'static str> {
+    let walkable_road = |r: &eo_data::Road| !r.tunnel && !matches!(r.highway.as_str(), "motorway" | "motorway_link" | "trunk" | "trunk_link");
+    let (tx, tz) = match nearest_road(city, x, z, walkable_road) {
+        Some((_, p, d)) if d <= MAP_SNAP_M => (p.x, p.y),
+        _ => (x, z),
+    };
+    let top = cw.ground.ground_y(tx, tz).max(0.0) + MAP_DROP_M;
+    landing(cw, DVec3::new(tx, top, tz))
+}
+
+/// Whether the pause map teleports in this run (`--no-map-teleport`: the map as before).
+pub fn map_teleport_enabled() -> bool {
+    !std::env::args().any(|a| a == "--no-map-teleport")
 }
 
 #[cfg(test)]
