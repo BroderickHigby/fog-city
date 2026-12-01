@@ -259,6 +259,9 @@ pub struct LookOptions {
     /// Verified coastal material scans on the submerged bed and rock faces.
     pub reef_materials: bool,
     pub reef_rocks: bool,
+    /// The opt-in underwater environment additions (`ocean_life::ENV_*`:
+    /// `--pier-piles`, `--kelp-variety`, `--fish-flight`, `--bed-ripples`); 0 draws as before.
+    pub habitat_env: u32,
     /// Local water attenuation in the Aquatic Park Cove preview.
     pub cove_detail: bool,
     pub cove_canopy: bool,
@@ -673,6 +676,7 @@ impl Default for LookOptions {
             dive_daylight: false,
             reef_materials: false,
             reef_rocks: false,
+            habitat_env: 0,
             dive_exposure: false,
             cove_detail: false,
             cove_canopy: false,

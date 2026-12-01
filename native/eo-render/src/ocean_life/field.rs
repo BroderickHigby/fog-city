@@ -498,6 +498,26 @@ pub fn vary_crowns(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()]) {
         groups[kind].push(plant); // All four meshes share the bull-kelp shader.
     }
 }
+/// (`--kelp-variety`) Not every crown has reached the canopy: bull kelp is an
+/// annual whose stipes lengthen from spring and are broken back by storms
+/// (Springer et al. 2010, "Ecology and management of the bull kelp,
+/// Nereocystis luetkeana", Lenfest Ocean Program), so a stand holds crowns at
+/// many depths. Most stay near full height, a few at half (INFERRED spread);
+/// the crown's width follows its height. A separate stream keeps every
+/// other placement as it was.
+pub fn stagger_crowns(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()]) {
+    let mut rng = Rng(hash(x, z) ^ 0x3c6e_f372);
+    for kind in CROWN_KINDS {
+        for plant in &mut groups[kind] {
+            let u = rng.unit();
+            let height = 1. - 0.5 * u * u;
+            let width = height.sqrt() * rng.between(0.8, 1.25);
+            plant.shape[1] *= height;
+            plant.shape[0] *= width;
+            plant.shape[2] *= width * rng.between(0.85, 1.15);
+        }
+    }
+}
 /// Extend existing reef rock into low overlapping ledges. Smaller fragments
 /// sit in the sediment at the foot of each outcrop, with gaps between outcrops.
 pub fn rock_aprons(x: i32, z: i32, sample: &Sampler, groups: &mut [Vec<Instance>; KINDS.len()]) {

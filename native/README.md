@@ -432,7 +432,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | 17 | Nature & Yards | `--street-trees` / `--no-street-trees` | Expands to surveyed street tree placement, DBH allometry sizing, species forms, and SF Public Works basins (`--tree-keep`, `--tree-sizes`, `--tree-species`, `--tree-basins`; opt-in `--species-table`, `--allometry-fix`, `--young-trees`, `--species-lod`) |
 | 18 | Nature & Yards | `--yard-detail` / `--no-yard-detail` | Measured rear-yard fences, ground classes, garden trees/shrubs, yard items, and wooden back stairs (requires `EO_PARCELS_DIR`) |
 | 19 | Nature & Yards | `--water-detail` / `--no-water-detail` | Ocean cat's-paw wind texture, anisotropic cascade lean, and waterfront quay apron fill (`--water-wind-texture`, `--water-lean`, `--no-water-glint`, `--no-farshore`, `--no-floating-docks`) |
-| 20 | Nature & Yards | `--underwater-habitats` / `--no-underwater-habitats` | Coastal and Bay seabed habitats, kelp reefs, rocky reef materials, Aquatic Park Cove beach/canopy/sediment/daylight/pile contact, Black Point intertidal rockweed, water optics, and dive exposure (pairs with `--dive-site`, `--start-underwater`) |
+| 20 | Nature & Yards | `--underwater-habitats` / `--no-underwater-habitats` | Coastal and Bay seabed habitats, kelp reefs, rocky reef materials, Aquatic Park Cove beach/canopy/sediment/daylight/pile contact, Black Point intertidal rockweed, water optics, and dive exposure (pairs with `--dive-site`, `--start-underwater`; opt-in parts, off unless asked for: `--pier-piles`, `--kelp-variety`, `--fish-flight`, `--bed-ripples`) |
 | 21 | Nature & Yards | `--landmark-access` / `--no-landmark-access` | Walkable landmark decks, observation towers, and lifts |
 | 22 | Life & Camera | `--crowd` / `--no-crowd` | Place-and-hour crowd density, social groups, zebra crosswalks, shop window stops, staggered pairs, evening footfall, Fruin personal space, skin/cloth/hair shading, ground bounce, 13-capsule sky/lamp occlusion, steady heads, and standing idle repertoire (pairs with `--no-rocketbox`, `--no-rocketbox-motions`) |
 | 23 | Life & Camera | `--car-finish` / `--no-car-finish` | Vehicle clearcoat/glass/plate materials, body contact occlusion, far-light reflections, flake/grime/rain-bead finish, smoothed panels/badges, and street-class traffic density (pairs with `--car-detail [1\|2]`, `--car-door-animation`, `--contact-physics`, `--pedestrian-physics`, `--car-signals`, `--traffic-incidents`, `--traffic-emergencies`, `--injury-fx`, `--traffic-*`) |
@@ -591,6 +591,34 @@ schools and soft-bottom animals are procedural habitat suggestions. Outside
 the city, the relief represents a grid roughly 400 m across. The habitat window
 follows the diver. The start locations are bookmarks throughout the same sea.
 
+Four opt-in parts, each off unless its switch is given (`--no-<part>`
+turns it back off), add to the habitats while they await review:
+
+- `--pier-piles`: the piles under the piers within 2.2 km of the Ferry
+  Building (eo-landmarks `waterfront::pier_piles`: the waterfront's edge rows
+  and bents every 4.2 m under each deck) stand from the seabed to the deck,
+  wherever the drawn bed lies under the sea, with the fouling zones of Pacific
+  coast wharf piling against NOAA's tidal datums at San Francisco: pale
+  barnacles from mean higher high water to mid-tide, a lumpy band of mussels
+  to mean lower low water, sea lettuce and red algae at the lowest tides, and
+  plumose anemones and sponges below. The deck takes the sun and most of the
+  sky from the piles and the bed beneath it (eo-render `ocean_life::piles`).
+- `--kelp-variety`: each kelp plant carries its own share of its mesh's
+  blades, each blade its own length; crowns stand at their own heights below
+  the canopy; stipes lean down the tidal current (eo-water `climate`, half the
+  Gate's speed outside it) and crowns turn their blades down it.
+- `--fish-flight`: schools keep their own pace and turning sense, and every
+  fish gives way to the diver (the swimmer's body in play, the camera in the
+  benches and captures) within about 2.6 m, a school splitting either side of
+  the diver's path and closing behind; flatfish and sculpins dart off when
+  nearly touched.
+- `--bed-ripples`: the sediment's ripples take their length from the near-bed
+  orbital diameter of the formative swell and bay sea (0.62 d0, up to 535
+  median grain diameters; coarse shell-sand patches carry longer ripples),
+  their crests turned by refraction toward the shore and their troughs darker
+  with coarse lag, and fade where the waves no longer move the sand or wash
+  it flat (eo-render `ocean_life::ripples`).
+
 Run `./target/release/eo-app --play --dive-site kelp` to enter the
 Pacific kelp habitat. The additional rock outcrops, colonies and schooling fish
 use the licensed procedural mesh generators credited in the third-party notices.
@@ -644,6 +672,7 @@ online, and crate-level kill switches.
 | Photo mode | `--no-photo-mode`, `--no-dof` |
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
+| Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
 | Cinematic grade retune (opt-in, under review) | `--grade-retune` / `--no-grade-retune` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only under `--look cinematic`): the grade's day and golden-hour keys are replaced by retuned ones, the night, blue-hour and overcast keys kept. Without the camera model (eo-look `RETUNE_GRADE_KEYS`): day contrast 1.06 -> 1.12 about pivot 0.45 -> 0.42, saturation 1.0/1.03 -> 1.02/1.12 (shadows/highlights); evening golden hour contrast 1.08 -> 1.14 about 0.42 -> 0.40, saturation 0.96/1.10 -> 0.99/1.18, shadow balance [0.95, 1.0, 1.06] -> [0.92, 0.992, 1.095], highlight balance [1.05, 1.0, 0.92] -> [1.075, 1.004, 0.885]; morning golden hour contrast 1.08 -> 1.11 about 0.42 -> 0.41, saturation 0.97/1.07 -> 0.99/1.12, a wider warm/cool split: more contrast, saturation and split than main's. Under `--cine-camera` (cine_post.rs `CAM_GRADE_KEYS_RETUNE`, and the `--white-balance` preset taken from them): golden hours' contrast 1.14/1.16 -> 1.13/1.15 (am/pm), highlight saturation 1.15/1.20/1.12 -> 1.12/1.15/1.10 (am/pm/day), the golden hours' and the day's warm cast milder (the day's preset blue/red 0.953 -> 0.990, the evening's 0.875 -> 0.926): under the camera model, which the play look draws, the retune is gentler than main's, not stronger. The keys are chosen when the grade's tables are baked at start (`ShaderFeatures::grade_retune`); off, the tables are main's |
 
 A new visual feature should come with its own switch, defaulting to on only

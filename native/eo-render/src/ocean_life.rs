@@ -3,13 +3,63 @@
 pub mod field;
 mod materials;
 pub(crate) mod canopy;
+pub mod blades;
+pub mod piles;
+pub mod ripples;
 use crate::{GpuContext, camera::Camera, look};
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
 use field::{Instance, KINDS, RING, Sampler, TILE};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use std::{collections::HashMap, ops::Range, path::Path, sync::Mutex};
 use wgpu::util::DeviceExt;
+
+/// The underwater environment's opt-in parts (`LookOptions::habitat_env`),
+/// each off until reviewed under the visual gate: fouled piles under the
+/// waterfront's piers (`--pier-piles`), kelp that varies plant by plant and
+/// leans with the tide (`--kelp-variety`), fish that give way to the diver
+/// (`--fish-flight`), and ripples sized by the waves working the bed
+/// (`--bed-ripples`). With none of them the habitat draws as before.
+pub const ENV_PIER_PILES: u32 = 1;
+pub const ENV_KELP_VARIETY: u32 = 2;
+pub const ENV_FISH_FLIGHT: u32 = 4;
+pub const ENV_BED_RIPPLES: u32 = 8;
+/// The parts' switches in bit order: `--<name>` turns one on, `--no-<name>` off (the last wins).
+pub const ENV_SWITCHES: [&str; 4] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples"];
+
+/// Whether `arg` is one of the parts' switches (either form).
+pub fn is_env_switch(arg: &str) -> bool {
+    let name = arg.strip_prefix("--no-").or_else(|| arg.strip_prefix("--"));
+    name.is_some_and(|n| ENV_SWITCHES.contains(&n))
+}
+
+/// The parts a command line asks for.
+pub fn env_from_args(raw: &[String]) -> u32 {
+    let mut bits = 0;
+    for a in raw {
+        for (i, name) in ENV_SWITCHES.iter().enumerate() {
+            if a.strip_prefix("--no-") == Some(name) {
+                bits &= !(1 << i);
+            } else if a.strip_prefix("--") == Some(name) {
+                bits |= 1 << i;
+            }
+        }
+    }
+    bits
+}
+
+/// How far a school keeps from the diver before it gives way (m). INFERRED
+/// within the flight initiation distances measured for reef fishes
+/// approached by a diver, about 1 to 5 m (Januchowski-Hartley et al. 2011,
+/// "Fear of fishers: human predation explains behavioral changes in coral
+/// reef fishes", PLoS ONE 6(8), e22761).
+pub const FLIGHT_REACH_M: f32 = 2.6;
+/// The threat the fish read lags the diver by this time constant (s):
+/// a school reacts to the approach, not to each stroke. INFERRED.
+pub const FLIGHT_LAG_S: f32 = 0.45;
+/// The tidal current outside the Gate as a share of the Gate's own (the
+/// strait narrows the flow; NOAA SFB1203 sits inside it). INFERRED.
+pub const COAST_CURRENT_SHARE: f32 = 0.5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -17,12 +67,33 @@ struct Vertex {
     pos: [f32; 3],
     normal: [f32; 3],
     color: [u8; 4],
+    /// A kelp blade's attachment (mesh units) and its number in its mesh
+    /// counted from 1 (`blades::measure`, `--kelp-variety`); 0 elsewhere.
+    blade: [f32; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct View {
     vp: [[f32; 4]; 4],
     eye_time: [f32; 4],
+    /// The threat the fish read (`--fish-flight`): the diver's lagged
+    /// position, w the flight reach (0: none).
+    diver: [f32; 4],
+    /// The diver's smoothed velocity (m/s).
+    drift: [f32; 4],
+    /// The tidal current over the habitat (m/s, x and z; `--kelp-variety`).
+    current: [f32; 4],
+    /// The ripple lattice's first node (x, z) and its spacing (`--bed-ripples`).
+    ripple_origin: [f32; 4],
+    ripples: [[f32; 4]; ripples::SIDE * ripples::SIDE],
+}
+
+/// The diver as the fish see it: a lagged position and its velocity.
+#[derive(Clone, Copy)]
+struct Diver {
+    at: Vec3,
+    velocity: Vec3,
+    clock: f64,
 }
 
 struct Draw {
@@ -34,9 +105,17 @@ struct Window {
     canopy_bands: u8,
     visible: bool,
     groups: [Draw; KINDS.len()],
+    /// The fouled piles (`--pier-piles`) after every habitat kind.
+    piles: Draw,
     sediment_indices: u32,
     bed: Vec<Vertex>,
     tiles: HashMap<(i32, i32), [Vec<Instance>; KINDS.len()]>,
+    pile_tiles: HashMap<(i32, i32), Vec<Instance>>,
+    ripple_origin: [i32; 2],
+    ripples: Vec<[f32; 4]>,
+    /// Where the player's body is, when play gives it (else the camera is the diver).
+    body: Option<Vec3>,
+    diver: Option<Diver>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct HabitatView {
@@ -52,6 +131,9 @@ pub struct OceanLife {
     vary_kelp: bool,
     rock_aprons: bool,
     leaf_area: [Vec<canopy::LeafArea>; 4],
+    /// `LookOptions::habitat_env`: the opt-in parts drawn.
+    env: u32,
+    piles: Option<piles::Piles>,
     sampler: Sampler,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
@@ -74,7 +156,9 @@ impl OceanLife {
         samples: u32,
         root: &Path,
         sampler: Sampler,
+        pier_piles: Option<&eo_landmarks::waterfront::PierPiles>,
     ) -> Result<Self> {
+        let env = look.options.habitat_env;
         let dir = root.join("public/assets/ocean");
         let load = |stem: &str| -> Result<gltf::Gltf> {
             let source: eo_assets::AssetRef = serde_json::from_slice(&std::fs::read(
@@ -137,11 +221,20 @@ impl OceanLife {
                 vertices.extend(
                     pos.zip(norm)
                         .zip(rgba)
-                        .map(|((pos, normal), color)| Vertex { pos, normal, color }),
+                        .map(|((pos, normal), color)| Vertex { pos, normal, color, blade: [0.; 4] }),
                 );
-                for id in reader.read_indices().context("habitat indices")?.into_u32() {
+                let local: Vec<u32> = reader.read_indices().context("habitat indices")?.into_u32().collect();
+                for &id in &local {
                     ensure!(id < nv, "invalid habitat index");
                     indices.push(base + id);
+                }
+                if env & ENV_KELP_VARIETY != 0 && (field::CROWN_KINDS.contains(&kind) || kind == 19) {
+                    let mesh = &mut vertices[base as usize..];
+                    let positions: Vec<[f32; 3]> = mesh.iter().map(|v| v.pos).collect();
+                    let codes: Vec<u8> = mesh.iter().map(|v| v.color[3]).collect();
+                    for (v, b) in mesh.iter_mut().zip(blades::measure(&positions, &codes, &local)) {
+                        v.blade = b;
+                    }
                 }
             }
             if look.options.reef_materials && materials::STONE_KINDS.contains(&kind) {
@@ -156,6 +249,18 @@ impl OceanLife {
             }
             ranges.push(start..indices.len() as u32);
         }
+        // The unit pile (`--pier-piles`) after the Blender library.
+        let piles = (env & ENV_PIER_PILES != 0).then(|| pier_piles.map(piles::Piles::new)).flatten();
+        let pile_range = if piles.is_some() {
+            let (pos, nrm, idx) = piles::mesh();
+            let base = vertices.len() as u32;
+            let start = indices.len() as u32;
+            vertices.extend(pos.into_iter().zip(nrm).map(|(pos, normal)| Vertex { pos, normal, color: [255; 4], blade: [0.; 4] }));
+            indices.extend(idx.into_iter().map(|i| base + i));
+            start..indices.len() as u32
+        } else {
+            0..0
+        };
         let d = &ctx.device;
         let fixed = |name, contents, usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -208,18 +313,15 @@ impl OceanLife {
         });
         let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("marine life"),
-            source: wgpu::ShaderSource::Wgsl((format!(
-                "const REEF_MATERIALS: bool = {};\nconst DIVE_DETAIL: bool = {};\nconst COASTAL_HABITAT: bool = {};\nconst REEF_ROCKS: bool = {};\nconst CANOPY_LIGHT: bool = {};\nconst SWELL_DIR: f32 = {:.7};\nconst SWELL_OMEGA: f32 = {:.7};\n{}",
-                materials.is_some(), look.options.dive_detail, look.options.coastal_habitat, look.options.reef_rocks, look.options.reef_canopy_light, eo_water::waves::SWELL_DIR,
-                std::f64::consts::TAU / eo_water::waves::SWELL_TP[0], include_str!("ocean_life/habitat.wgsl"),
-            ) + materials.as_ref().map(|m|m.shader.as_str()).unwrap_or(
-                "fn reef_material(k:u32,p:vec3f,local:vec3f,dx:vec3f,dy:vec3f,s:ReefSurface,b:f32)->ReefSurface{return s;}")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some()).into(),
+            ),
         });
         let pipeline=d.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
             label:Some("marine life in the opaque underwater scene"),layout:Some(&pl),
             vertex:wgpu::VertexState{module:&shader,entry_point:Some("vs"),compilation_options:Default::default(),
                 buffers:&[
-                    Some(wgpu::VertexBufferLayout{array_stride:size_of::<Vertex>() as u64,step_mode:wgpu::VertexStepMode::Vertex,attributes:&wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Unorm8x4]}),
+                    Some(wgpu::VertexBufferLayout{array_stride:size_of::<Vertex>() as u64,step_mode:wgpu::VertexStepMode::Vertex,attributes:&wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Unorm8x4,6=>Float32x4]}),
                     Some(wgpu::VertexBufferLayout{array_stride:size_of::<Instance>() as u64,step_mode:wgpu::VertexStepMode::Instance,attributes:&wgpu::vertex_attr_array![3=>Float32x4,4=>Float32x4,5=>Float32x4]})]},
             fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some("fs"),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState{format:look::HDR_FORMAT,blend:None,write_mask:wgpu::ColorWrites::ALL})]}),
             primitive:wgpu::PrimitiveState::default(),depth_stencil:Some(wgpu::DepthStencilState{format:crate::DEPTH_FORMAT,depth_write_enabled:Some(true),depth_compare:Some(wgpu::CompareFunction::GreaterEqual),stencil:Default::default(),bias:Default::default()}),
@@ -237,6 +339,8 @@ impl OceanLife {
             vary_kelp: look.options.reef_kelp,
             rock_aprons: look.options.reef_rocks,
             leaf_area,
+            env,
+            piles,
             sampler,
             pipeline,
             group,
@@ -278,17 +382,34 @@ impl OceanLife {
                 sediment_indices: 0,
                 bed: Vec::new(),
                 tiles: HashMap::new(),
+                pile_tiles: HashMap::new(),
                 groups: std::array::from_fn(|i| Draw {
                     indices: ranges[i].clone(),
                     instances: 0..0,
                 }),
+                piles: Draw { indices: pile_range, instances: 0..0 },
+                ripple_origin: [0; 2],
+                ripples: vec![[0.; 4]; ripples::SIDE * ripples::SIDE],
+                body: None,
+                diver: None,
             }),
         })
     }
 
+    /// How many piles the corridor holds (`--pier-piles`; 0 without).
+    pub fn pile_count(&self) -> usize {
+        self.piles.as_ref().map_or(0, piles::Piles::count)
+    }
+
+    /// Where the player's body is (play), the diver the fish give way to;
+    /// None: the camera is the diver (the benches, captures and clips).
+    pub fn set_body(&self, at: Option<Vec3>) {
+        self.window.lock().unwrap().body = at;
+    }
+
     pub fn texture_bytes(&self) -> u64 { self.materials.as_ref().map_or(0, |m| m.bytes) }
 
-    pub(crate) fn update(&self, q: &wgpu::Queue, cam: &Camera, clock: f64, canopy_map: Option<&wgpu::Texture>) -> HabitatView {
+    pub(crate) fn update(&self, q: &wgpu::Queue, cam: &Camera, clock: f64, canopy_map: Option<&wgpu::Texture>, look: &look::LookGpu) -> HabitatView {
         let mut w = self.window.lock().unwrap();
         let p = Vec2::new(cam.eye.x, cam.eye.z);
         let column = (cam.eye.y < field::SEA + 4.)
@@ -297,21 +418,55 @@ impl OceanLife {
         let wet = column.is_some_and(|s| s.shore > 0. && cam.eye.y > s.floor - 1.);
         w.visible = column.is_some_and(|s| s.shore > -12. && cam.eye.y > s.floor - 1.);
         if !w.visible {
+            w.diver = None;
             return HabitatView { wet, canopy_bands: 0 };
         }
-        q.write_buffer(
-            &self.view,
-            0,
-            bytemuck::bytes_of(&View {
-                vp: cam.view_proj().to_cols_array_2d(),
-                eye_time: [cam.eye.x, cam.eye.y, cam.eye.z, (clock % 4096.) as f32],
-            }),
-        );
+        let diver = (self.env & ENV_FISH_FLIGHT != 0).then(|| {
+            let threat = w.body.unwrap_or(cam.eye);
+            let d = match w.diver {
+                Some(d) if clock >= d.clock && clock - d.clock < 1.0 && d.at.distance(threat) < 12. => {
+                    let dt = (clock - d.clock) as f32;
+                    let k = 1. - (-dt / FLIGHT_LAG_S).exp();
+                    let at = d.at + (threat - d.at) * k;
+                    let v = if dt > 1e-4 { (at - d.at) / dt } else { d.velocity };
+                    Diver { at, velocity: d.velocity + (v - d.velocity) * k, clock }
+                }
+                _ => Diver { at: threat, velocity: Vec3::ZERO, clock },
+            };
+            w.diver = Some(d);
+            d
+        });
+        let current = if self.env & ENV_KELP_VARIETY != 0 {
+            // The flood runs toward the station's axis (compass, toward); the ebb back.
+            let speed = eo_water::climate::tidal_current(eo_look::sun::day_of_year(), look.time_of_day()) as f32 * COAST_CURRENT_SHARE;
+            let toward = (eo_water::climate::current_axis_deg() as f32).to_radians();
+            [speed * toward.sin(), 0., -speed * toward.cos(), 0.]
+        } else {
+            [0.; 4]
+        };
         let cell = (p / TILE).floor().as_ivec2();
-        if w.cell == Some((cell.x, cell.y)) {
-            return HabitatView { wet, canopy_bands: w.canopy_bands };
+        if w.cell != Some((cell.x, cell.y)) {
+            self.rebuild(&mut w, q, cell, canopy_map, look);
         }
+        let mut view = View {
+            vp: cam.view_proj().to_cols_array_2d(),
+            eye_time: [cam.eye.x, cam.eye.y, cam.eye.z, (clock % 4096.) as f32],
+            diver: diver.map_or([0.; 4], |d| [d.at.x, d.at.y, d.at.z, FLIGHT_REACH_M]),
+            drift: diver.map_or([0.; 4], |d| [d.velocity.x, d.velocity.y, d.velocity.z, 0.]),
+            current,
+            ripple_origin: [w.ripple_origin[0] as f32, w.ripple_origin[1] as f32, ripples::NODE_M, 0.],
+            ripples: [[0.; 4]; ripples::SIDE * ripples::SIDE],
+        };
+        view.ripples.copy_from_slice(&w.ripples);
+        q.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+        HabitatView { wet, canopy_bands: w.canopy_bands }
+    }
+
+    /// A new tile under the eye: the window's placements, its bed and lattice.
+    fn rebuild(&self, w: &mut Window, q: &wgpu::Queue, cell: glam::IVec2, canopy_map: Option<&wgpu::Texture>, look: &look::LookGpu) {
         w.tiles
+            .retain(|&(x, z), _| (x - cell.x).abs() <= RING && (z - cell.y).abs() <= RING);
+        w.pile_tiles
             .retain(|&(x, z), _| (x - cell.x).abs() <= RING && (z - cell.y).abs() <= RING);
         for z in cell.y - RING..=cell.y + RING {
             for x in cell.x - RING..=cell.x + RING {
@@ -324,6 +479,9 @@ impl OceanLife {
                             field::coastal_canopy(&mut groups);
                             if self.vary_kelp {
                                 field::vary_crowns(x, z, &mut groups);
+                                if self.env & ENV_KELP_VARIETY != 0 {
+                                    field::stagger_crowns(x, z, &mut groups);
+                                }
                             }
                             if self.rock_aprons {
                                 field::rock_aprons(x, z, &self.sampler, &mut groups);
@@ -333,6 +491,9 @@ impl OceanLife {
                     }
                     groups
                 });
+                if let Some(piles) = &self.piles {
+                    w.pile_tiles.entry((x, z)).or_insert_with(|| piles.instances(x, z, &self.sampler));
+                }
             }
         }
         // Emit tiles in world order so a boundary crossing never reshuffles overlapping draws.
@@ -346,11 +507,21 @@ impl OceanLife {
             }
             w.groups[i].instances = start..all.len() as u32;
         }
+        let start = all.len() as u32;
+        if self.piles.is_some() {
+            for z in cell.y - RING..=cell.y + RING {
+                for x in cell.x - RING..=cell.x + RING {
+                    all.extend_from_slice(&w.pile_tiles[&(x, z)]);
+                }
+            }
+        }
+        w.piles.instances = start..all.len() as u32;
         assert!(all.len() <= MAX_INSTANCES);
         if !all.is_empty() {
             q.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
-        let (mut v, ix) = sediment((cell.as_vec2() + 0.5) * TILE, &self.sampler, &w.bed);
+        let centre = (cell.as_vec2() + 0.5) * TILE;
+        let (mut v, ix) = sediment(centre, &self.sampler, &w.bed);
         if self.coastal_habitat {
             let plants = |kind: usize| {
                 let r = &w.groups[kind].instances;
@@ -363,9 +534,22 @@ impl OceanLife {
                 }
             }
             if let Some(texture) = canopy_map {
-                w.canopy_bands = canopy::write(q, texture, (cell.as_vec2()+0.5)*TILE,
+                w.canopy_bands = canopy::write(q, texture, centre,
                     self.leaf_area.iter().zip(field::CROWN_KINDS.map(plants)).map(|(leaves, stands)| (leaves.as_slice(), stands)));
             }
+        }
+        if let Some(piles) = &self.piles {
+            // Toward the sun under the water: its slope cut by refraction (1.333).
+            let k = look.frame().key_dir;
+            let sun = Vec3::new(k[0] as f32, k[1] as f32, k[2] as f32).normalize_or(Vec3::Y);
+            let across = Vec2::new(sun.x, sun.z) / 1.333;
+            let sun = Vec3::new(across.x, (1. - across.length_squared()).max(0.).sqrt(), across.y);
+            piles.shade_bed(&mut v, sun);
+        }
+        if self.env & ENV_BED_RIPPLES != 0 {
+            let (origin, nodes) = ripples::lattice(centre, &self.sampler);
+            w.ripple_origin = origin;
+            w.ripples = nodes;
         }
         if !ix.is_empty() {
             q.write_buffer(&self.sediment, 0, bytemuck::cast_slice(&v));
@@ -374,7 +558,6 @@ impl OceanLife {
         w.bed = v;
         w.sediment_indices = ix.len() as u32;
         w.cell = Some((cell.x, cell.y));
-        HabitatView { wet, canopy_bands: w.canopy_bands }
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, look: &look::LookGpu) -> bool {
         let w = self.window.lock().unwrap();
@@ -394,7 +577,7 @@ impl OceanLife {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for g in &w.groups {
+        for g in w.groups.iter().chain([&w.piles]) {
             if !g.instances.is_empty() {
                 pass.draw_indexed(g.indices.clone(), 0, g.instances.clone());
             }
@@ -474,6 +657,7 @@ fn sediment(centre: Vec2, sample: &Sampler, previous: &[Vertex]) -> (Vec<Vertex>
                 pos: [q.x, s.map_or(0., |s| s.floor) + 0.012, q.y],
                 normal: [0., 1., 0.],
                 color: rgb,
+                blade: [0.; 4],
             });
         }
     }
@@ -494,6 +678,40 @@ fn sediment(centre: Vec2, sample: &Sampler, previous: &[Vertex]) -> (Vec<Vertex>
     (verts, ix)
 }
 
+/// The habitat shader for these options (`materials`: the reef scans' WGSL, if bound).
+fn shader_source(materials: Option<&str>, o: &look::LookOptions, piles: bool) -> String {
+    format!(
+        "const REEF_MATERIALS: bool = {};\nconst DIVE_DETAIL: bool = {};\nconst COASTAL_HABITAT: bool = {};\nconst REEF_ROCKS: bool = {};\nconst CANOPY_LIGHT: bool = {};\nconst SWELL_DIR: f32 = {:.7};\nconst SWELL_OMEGA: f32 = {:.7};\n{}{}",
+        materials.is_some(), o.dive_detail, o.coastal_habitat, o.reef_rocks, o.reef_canopy_light, eo_water::waves::SWELL_DIR,
+        std::f64::consts::TAU / eo_water::waves::SWELL_TP[0], env_constants(o.habitat_env, piles), include_str!("ocean_life/habitat.wgsl"),
+    ) + materials.unwrap_or(
+        "fn reef_material(k:u32,p:vec3f,local:vec3f,dx:vec3f,dy:vec3f,s:ReefSurface,b:f32)->ReefSurface{return s;}")
+}
+
+/// The opt-in parts' WGSL constants (`habitat.wgsl` reads them).
+fn env_constants(env: u32, piles: bool) -> String {
+    format!(
+        "const KELP_VARIETY: bool = {};\nconst FISH_FLIGHT: bool = {};\nconst BED_RIPPLES: bool = {};\nconst PIER_PILES: bool = {};\n\
+         const PILE_KIND: u32 = {}u;\nconst SEA_Y: f32 = {:.4};\nconst MHHW_Y: f32 = {:.4};\nconst MLLW_Y: f32 = {:.4};\n\
+         const RIPPLE_SIDE: i32 = {};\nconst ORBITAL_RATIO: f32 = {:.4};\nconst ANORBITAL_D50: f32 = {:.1};\nconst D50_FINE: f32 = {:.6};\nconst D50_COARSE: f32 = {:.6};\n\
+         const UNDER_DECK_FLOOR: f32 = {:.3};\n",
+        env & ENV_KELP_VARIETY != 0,
+        env & ENV_FISH_FLIGHT != 0,
+        env & ENV_BED_RIPPLES != 0,
+        env & ENV_PIER_PILES != 0 && piles,
+        piles::KIND,
+        field::SEA,
+        field::SEA as f64 + eo_water::beaches::MHHW_ABOVE_MSL_M,
+        field::SEA as f64 - eo_water::beaches::MLLW_BELOW_MSL_M,
+        ripples::SIDE,
+        ripples::ORBITAL_RATIO,
+        ripples::ANORBITAL_D50,
+        ripples::D50_FINE_M,
+        ripples::D50_COARSE_M,
+        piles::UNDER_DECK_FLOOR,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,6 +719,38 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+
+    #[test]
+    fn the_habitat_shader_validates_with_every_environment_part() {
+        let scans = format!("const SCAN_METRES: vec3f=vec3f(2.,3.94,2.);\n{}", include_str!("ocean_life/materials.wgsl"));
+        let main = crate::look::LookOptions::default();
+        for env in 0..16 {
+            for full in [false, true] {
+                let o = look::LookOptions {
+                    habitat_env: env,
+                    dive_detail: full,
+                    coastal_habitat: full,
+                    reef_rocks: full,
+                    reef_canopy_light: full,
+                    ..main.clone()
+                };
+                let src = shader_source(full.then_some(scans.as_str()), &o, env & ENV_PIER_PILES != 0);
+                let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("habitat {env} {full}: {}", e.emit_to_string(&src)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("habitat {env} {full}: {e:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn the_environment_switches_toggle_their_own_bits() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(env_from_args(&raw(&["--play"])), 0);
+        assert_eq!(env_from_args(&raw(&["--pier-piles", "--bed-ripples"])), ENV_PIER_PILES | ENV_BED_RIPPLES);
+        assert_eq!(env_from_args(&raw(&["--fish-flight", "--kelp-variety", "--no-fish-flight"])), ENV_KELP_VARIETY);
+        assert!(is_env_switch("--no-kelp-variety") && is_env_switch("--pier-piles") && !is_env_switch("--piles"));
+    }
 
     #[test]
     fn scrolling_the_bed_reuses_only_the_overlapping_world_samples() {

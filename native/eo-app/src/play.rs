@@ -759,6 +759,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
             s if s == eo_render::water::SEA_EASE_SWITCH => {}
+            // the underwater environment's opt-in parts (read by apply_cove_look)
+            s if eo_render::ocean_life::is_env_switch(s) => {}
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
             // play_look_defaults reads it from `raw`.
             flag if play_look_switches().iter().any(|n| n == flag) => {}
@@ -2166,6 +2168,11 @@ mod window {
             g.agents.set_traffic_obstacle(&self.player, &self.cw);
             let direction = cam.forward();
             g.agents.pump(&g.ctx, &g.renderer, [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))], wdt);
+            if let Some(ocean) = g.renderer.ocean_life.get() {
+                // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
+                let feet = self.player.position(&self.cw);
+                ocean.set_body(self.player.is_swimming(&self.cw).then(|| glam::Vec3::new(feet.x as f32, feet.y as f32 + 0.9, feet.z as f32)));
+            }
             g.renderer.update(&g.ctx.queue, &cam);
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             let (attach, resolve) = match &g.targets.msaa {
@@ -3800,6 +3807,16 @@ mod play_defaults_tests {
         assert_eq!(parse_full(&raw(&["--play", "--npc-life", "--no-npc-life"])).unwrap().0.npc, NpcLifeOptions::OFF);
         assert!(!play_look_switches().iter().any(|s| s.contains("npc-life")), "--npc-life is not part of the play look");
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-life"])).is_ok(), "--connect accepts it");
+    }
+
+    #[test]
+    fn the_underwater_environment_parts_are_opt_in_in_play() {
+        use eo_render::ocean_life::{ENV_BED_RIPPLES, ENV_PIER_PILES};
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().0.look.habitat_env, 0);
+        let (a, _, _) = parse_full(&raw(&["--play", "--dive-site", "kelp", "--pier-piles", "--bed-ripples"])).unwrap();
+        assert_eq!(a.look.habitat_env, ENV_PIER_PILES | ENV_BED_RIPPLES);
+        assert!(a.look.ocean_life, "the parts draw with the habitats");
+        assert!(!play_look_switches().iter().any(|s| s.contains("pier-piles")), "not part of the play look");
     }
 
     #[test]
