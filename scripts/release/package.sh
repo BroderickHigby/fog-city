@@ -45,7 +45,7 @@ git -C "$root" archive --format=tar HEAD -- \
   native/assets \
   ':(glob)native/*/data/**' \
   scripts/world-data/sources/california-street-standards.json \
-  LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md \
+  LICENSE NOTICE LICENSES THIRD_PARTY_NOTICES.md README.md \
   | tar -x -C "$dest"
 
 cp "$bin/eo-app$ext" "$bin/eo-server$ext" "$dest/"

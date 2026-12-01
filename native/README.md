@@ -1520,7 +1520,7 @@ path, from matched runs with and without it (use the kill switches).
 
 ## Licences
 
-The code is MIT licensed (see [LICENSE](../LICENSE)). The data and assets
+The code is Apache-2.0 licensed (see [LICENSE](../LICENSE)). The data and assets
 the program reads keep their own licences, and the Rust dependencies are
 permissively licensed; both are listed in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). OpenStreetMap-derived
