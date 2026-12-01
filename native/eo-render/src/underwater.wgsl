@@ -581,10 +581,12 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         silt = vec2<f32>(uw_silt(origin + ray * 0.25), uw_silt(origin + ray * 0.75));
         // A cloud of silt within the first few metres scatters more light toward
         // the eye than a clear lens: the share of the in-scatter gathered there
-        // follows the patch (about +-20 %), the rest is the far water's.
+        // follows half the patch's excess (x0.55 to x1.5), the rest is the far
+        // water's. INFERRED: half, as the patch's silt is part of the water's
+        // measured scattering, not added to it.
         let near = 0.5 * (uw_silt(origin + ray * min(1.2, 0.5 * path)) + uw_silt(origin + ray * min(3.0, 0.8 * path)));
         let near_share = 1.0 - exp(-lk_luma(ext) * min(path, 3.0));
-        vol *= 1.0 + near_share * 0.2 * (near - 1.0);
+        vol *= 1.0 + near_share * 0.5 * (near - 1.0);
     }
     let grains = uw_grains(origin, ray, path, lk_luma(ext), select(select(0.0, cove, look.cove.x > 0.0), 1., UW_DIVE_DAYLIGHT), pixel_cone, silt);
     let radiance = boundary * exp(-ext * path) + vol
