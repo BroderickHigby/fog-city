@@ -832,6 +832,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-underwater-habitats" => a.underwater_habitats = false,
             "--no-water" => a.look.water = false, // the flat sea quad, as before
             "--no-water-glint" => a.look.water_features &= !eo_render::water::FEAT_GLINT, // quality::tests
+            // the physics' first-order height over a point (read by eo-water `sea::inverse`)
+            s if s == eo_water::sea::EXACT_HEIGHT_SWITCH => {}
             // agents
             "--no-agents" => a.agents = false,
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
