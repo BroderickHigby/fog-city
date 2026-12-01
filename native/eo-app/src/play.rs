@@ -756,6 +756,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
+            // eo-render water.rs reads `--no-sea-ease` from the command line itself
+            s if s == eo_render::water::SEA_EASE_SWITCH => {}
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
             // play_look_defaults reads it from `raw`.
             flag if play_look_switches().iter().any(|n| n == flag) => {}
@@ -3882,6 +3884,7 @@ mod play_defaults_tests {
             "--quality", "medium",
             "--no-structures",
             "--no-weather-fx",
+            "--no-sea-ease",
             "--no-volumetric-clouds",
             "--no-beaver-house",
             "--no-crowd",
