@@ -942,6 +942,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::hill_rock::SWITCHES.contains(&s) => {} // read by its crate (the scanned rock; --no-hill-rock)
             s if eo_water::switches::GG3_SWITCHES.contains(&s) => {} // read by its crate (the surf and bathymetry)
             s if s == eo_render::water::SEA_EASE_SWITCH => {} // read by its crate (a new sea plan eased in)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) => {} // read by its crate (the underwater light and effects)
             s if eo_landmarks::suspension::GG3_SWITCHES.contains(&s) => {} // read by its crate (the bridge finish)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
@@ -2244,6 +2245,17 @@ mod tests {
     fn the_motion_bounds_switch_parses() {
         assert_eq!(eo_render::counted::MotionBounds::SWITCH, "--no-motion-bounds");
         assert!(super::parse_args_from(&[eo_render::counted::MotionBounds::SWITCH.to_string()]).is_ok());
+    }
+
+    /// The underwater light-and-effects switches (eo-render `water::UNDERWATER_FX_SWITCHES`,
+    /// read by that crate) parse, alone and with the play look.
+    #[test]
+    fn the_underwater_effect_switches_parse() {
+        for name in eo_render::water::UNDERWATER_FX_SWITCHES {
+            assert!(name.starts_with("--no-"), "{name}");
+            assert!(super::parse_args_from(&[name.to_string()]).is_ok(), "{name}");
+            assert!(super::parse_args_from(&[name.to_string(), "--play-look".into()]).is_ok(), "{name} with the play look");
+        }
     }
 
     /// `--no-probe-face-counts` (eo-render `probe::ProbeFaceCounts`, read by that crate) parses.
