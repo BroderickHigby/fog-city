@@ -537,6 +537,15 @@ impl Counts {
                             e.stats.overflows += 1;
                             e.overflow_pending = true;
                             e.full_left = e.full_left.max(FULL_FRAMES);
+                            if crate::devlog::channel_on(crate::devlog::Channel::Gpu) {
+                                crate::devlog::warn(
+                                    crate::devlog::Channel::Gpu,
+                                    &format!(
+                                        "count_emulation overflow list={} total_overflows={} counts={counts:?} bounds={drawn:?} recover_frames={FULL_FRAMES}",
+                                        e.stats.label, e.stats.overflows
+                                    ),
+                                );
+                            }
                         }
                         for (p, c) in e.stats.peak_counts.iter_mut().zip(&counts) {
                             *p = (*p).max(*c);
