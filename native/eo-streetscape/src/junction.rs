@@ -360,8 +360,11 @@ pub fn build_junctions_with_overlap_report(
                 let dir_b = normalize(sub(pb_e, pb_s));
 
                 // Parallel side-by-side corridors (e.g. unmerged divided avenues like Geary/Van Ness/Market):
-                // analytically clamp each facing half-width to its exact Voronoi bisector so BOTH
-                // carriageways remain 100% paved with zero overlap!
+                // clamp each facing half-width to its Voronoi bisector so both carriageways stay paved.
+                // A side already at its bisector is never narrowed further: an overlap left after that
+                // is end to end, not side by side, and the setback pull-back below resolves it (shrinking
+                // a met side by 0.72 per round took whole avenues down to 5 % of their width and
+                // opened the carriageway between them).
                 if dot(dir_a, dir_b).abs() > 0.72 {
                     let mid_a = tci.centerline[tci.centerline.len() / 2];
                     let mid_b = tcj.centerline[tcj.centerline.len() / 2];
@@ -379,12 +382,6 @@ pub fn build_junctions_with_overlap_report(
                         } else if signed_off < 0.0 && left_scale[ci] > target + 0.01 {
                             left_scale[ci] = target.min(left_scale[ci] * 0.78);
                             clamped = true;
-                        } else if signed_off >= 0.0 && right_scale[ci] > 0.05 {
-                            right_scale[ci] = (right_scale[ci] * 0.72).max(0.05);
-                            clamped = true;
-                        } else if signed_off < 0.0 && left_scale[ci] > 0.05 {
-                            left_scale[ci] = (left_scale[ci] * 0.72).max(0.05);
-                            clamped = true;
                         }
                     }
                     if let Some((_, signed_off, d_ba, _)) = crate::geom2d::project_point_to_polyline(mid_a, &tcj.centerline) {
@@ -399,12 +396,6 @@ pub fn build_junctions_with_overlap_report(
                             clamped = true;
                         } else if signed_off < 0.0 && left_scale[cj] > target + 0.01 {
                             left_scale[cj] = target.min(left_scale[cj] * 0.78);
-                            clamped = true;
-                        } else if signed_off >= 0.0 && right_scale[cj] > 0.05 {
-                            right_scale[cj] = (right_scale[cj] * 0.72).max(0.05);
-                            clamped = true;
-                        } else if signed_off < 0.0 && left_scale[cj] > 0.05 {
-                            left_scale[cj] = (left_scale[cj] * 0.72).max(0.05);
                             clamped = true;
                         }
                     }
