@@ -618,6 +618,7 @@ online, and crate-level kill switches.
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
+| Under water | `--no-dive-shade` (sun shadow and sky cover taken above the eye only), `--no-dive-cloud-shadow` (the cloud shadow likewise; the beds keep the open sun under an overcast deck), `--no-caustic-detile` (caustics from the ripple cascade alone, repeating every 9.7 m), `--no-silt-patches` (grains evenly spread), `--no-waterline-meniscus` (a hard waterline across the lens) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--no-weather-fx`, `--no-wet-surfaces`, `--no-night-photometry`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-shafts`, `--no-bloom`, `--no-fog`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -823,6 +824,7 @@ take effect on the next launch. An absent file uses normal defaults.
 | `EO_CAPTURE_POSES` | Pose file for `--bench --capture` offscreen captures (used by Blender glazing bakes) |
 | `EO_BENCH_POSES` | Pose file (`EO_CAPTURE_POSES` format, or a `--shots` file such as the critic cards, its shots' hour and weather not applied): each pose runs as a held-camera bench path `pose-<name>` (`--segments pose-a,pose-b` runs only those) |
 | `EO_SIGNAL_CLOCK_S` | Deterministic signal-controller clock offset (seconds) for matched captures |
+| `EO_UW_DEBUG` | The submerged camera draws one term instead of the frame: `1` the bed's caustic focus (grey, 0.4 x the factor, before blur), `2` the light's entries (r the sightline's sun, g its sky, b the bed's sun); unset or `0` the frame (eo-render `water.rs` `uw_debug`) |
 | `EO_GROUND_SCALE` | Ground-plan scale factor override (also settable via `--ground-scale`; read by `eo-data` tests) |
 | `EO_GOLDEN_GATE_SURFACES`, `EO_TEST_GOLDEN_GATE_LAMP_LAYOUT` | Golden Gate surface/lamp layout test harness overrides (`eo-landmarks/tests/bridges.rs`) |
 | `EO_AUDIT_ALL_STREET_TILES`, `EO_AUDIT_ALL_TUNNEL_GROUND`, `EO_FARSHORE_TEST_CACHE` | Integration test harness toggles (`eo-player`, `eo-app`, `eo-farshore`, `eo-render`) |
@@ -1232,6 +1234,24 @@ waterline, depth-dependent scattering and absorption, and moving light on
 shallow receivers. Visibility follows the Bay and Pacific water properties.
 Above the surface the preview integrates unresolved sun glitter over the
 pixel. The `bay_dive` bench path crosses the surface in both directions.
+
+Under water the light at each lit point is taken where its refracted sun
+beam entered the surface (eo-render `underwater.wgsl` `uw_entry_light`), not
+only above the eye. A pier deck, its piles or a moored hull over that entry
+shades the sun in the cascaded sun shadow, and a deck or hull low over it
+(the shadow map's occluder under 6 m above the water) hides most of the sky:
+the water and the bed under and beside a pier are muted, with shafts between
+the piles (`--no-dive-shade`). The cloud decks' shadow map dims the sun at the
+same entries, so a passing cumulus darkens the bed and the shafts it covers,
+and under an overcast deck the drawn beds and plants lose the direct sun they
+are lit with (`--no-dive-cloud-shadow`). The bed's caustics sum two
+decorrelated reads of the ripple cascade and the chop cascade, so the net of
+light does not repeat every 9.7 m (`--no-caustic-detile`, which also applies
+to the bed seen from above). Suspended grains hang in drifting patches about
+1 to 3 m across that reform over tens of seconds, and the near water's
+in-scatter follows them (`--no-silt-patches`). Where the surface crosses the
+lens a thin film darkens the frame above the waterline and a meniscus, dark
+with a bright foot, follows the line (`--no-waterline-meniscus`).
 
 Start beside swaying eelgrass in Aquatic Park Cove with
 `./target/release/eo-app --dive-site bay`, or above wave-rippled sand and
