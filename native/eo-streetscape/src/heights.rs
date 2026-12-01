@@ -73,6 +73,13 @@ impl<'a> ElevationSampler for GridElevationSampler<'a> {
     }
 }
 
+/// Road lift above the sampled ground: 3x curb height (standard pavement box thickness).
+/// A caller whose `ElevationSampler` returns its own street datum less this lift gets
+/// ground profiles that stand on that datum.
+pub fn road_lift_m(rb: &Rulebook) -> Result<f64> {
+    Ok(rb.curb_height()? * 3.0)
+}
+
 /// Solved longitudinal profile of one corridor (`stations_s` -> `datums_y`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CorridorProfile {
@@ -322,8 +329,7 @@ pub fn solve_heights(
     let max_grade_ramp = rb.max_grade_ramp()?;
     let bank_slope_max = rb.ramp_running_slope_max()?;
     let deck_clearance = headroom_fwy + rb.barrier_height()?;
-    // Road lift above bare terrain equals 3x curb height (matching standard pavement box thickness).
-    let road_lift_m = curb_height_m * 3.0;
+    let road_lift_m = road_lift_m(rb)?;
 
     // 1. Solve base cluster heights according to vertical level_id, pinning
     //    end-to-end regime transitions (bridge<->ground abutments, ground<->tunnel
