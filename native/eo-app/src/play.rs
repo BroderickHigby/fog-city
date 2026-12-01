@@ -1137,7 +1137,9 @@ fn collision_world(
     }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
     let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
-    let door = world.house.as_ref().map(|house| {
+    // (the door's leaf is cut from the scene's vertices: once the renderer has taken them, as
+    // in the play bench's routes, there is no door to open and the doorway keeps its collision)
+    let door = world.house.as_ref().filter(|_| !world.scene_released).map(|house| {
         crate::house::Door::new(house, &world.scene, world.house_vertex_base, &mut collision)
     }).transpose()?;
     Ok((collision, door))
