@@ -157,6 +157,7 @@ Fly-through (default):
 | `\` | Sync the clock to current San Francisco local time | Sync the clock to current San Francisco local time |
 | K | Cycle weather presets and the dynamic weather schedule | Cycle weather presets and the dynamic weather schedule |
 | P | Photo mode (below) | Photo mode |
+| O | Fly mode (below) | Fly mode |
 | Esc | Open Pause menu (Map, Settings, Resume, Quit) | Open Pause menu (Map, Settings, Resume, Quit) |
 
 Interactive `--play` enables the full Metal-safe game feature set by default:
@@ -213,6 +214,49 @@ are `eo-render/src/photo_mode.rs`; post's display (the filmic display or the
 camera look, `--blender-camera`, `--photo-finish`, `--look cinematic`) takes
 its output in place of the frame, as before, and the frame's bloom is added
 in photo mode's finish instead of in post.
+
+**Fly mode** (`--play`, O; `eo-app/src/fly.rs`). A free camera leaves the
+player where they stand and flies anywhere, through anything, as the
+windowed fly-through does. Unlike photo mode the world runs on: traffic,
+people, the clock and the weather keep moving, and the simulation's focus,
+the streamed models and the sound follow the camera, so the city is alive
+where it flies. The player holds still (a car is held on its brakes) and
+collision stays streamed around them. It starts at the game camera's view
+and lens: mouse look, W A S D fly along the view, E or Space up, Q down,
+Shift five times faster, Ctrl a fifth, the wheel the cruising speed (12 m/s
+at first, 1 to 400 m/s, 25 % a notch, kept for the next flight). `[` `]`, `\`
+and K step the clock and the weather as on foot; the game's other keys (E, R,
+V, F, P, F8) do nothing while it is on. O or Esc returns to the player's
+camera. The title bar shows "flying" and the speed. `--no-fly-mode` takes it
+away.
+
+**Teleport** (T in fly mode; `fly::landing`, `fly::teleport`). The player is
+stood on the first surface straight below the camera that a body can stand
+on (a roof, a deck, a street, the ground), facing the camera's heading, and
+fly mode ends there. Over water deeper than 1.22 m with nothing above it the
+player swims: at the surface, or at the camera's depth when the camera is
+underwater. With the camera under the ground the player stands on the
+surface a map arrival takes there. The arrival is the online fast travel's
+(eo-net `arrival_state`: still, on foot, off any lift), except that the cars
+stay where they were (a driven one held on its brakes) instead of being
+parked beside the player, where they could land in a wall. Refused, with the
+reason in the title bar: a slope over 45°, a spot inside or under a building
+(a building's collision within 80 m overhead), or no headroom for the body.
+The collision tiles there are made resident first, so the frame waits for any
+still being cooked. The title bar names the nearest street.
+
+**Map teleport** (`--play`, the pause menu's map; eo-ui `Ui::map_teleport`,
+`fly::map_landing`). A click on the map that moves no more than 6 px before
+its release marks a pin there (a drag still pans); the pin's card names the
+nearest street and has "Teleport here". A second click within 0.45 s and
+12 px of the first (a double-click) teleports at once. The player lands on the
+mapped street or path nearest the pin within 40 m (never a freeway, its ramps
+or a road in a tunnel), else at the pin itself, as fly mode's teleport lands
+from 1000 m over that point (on a street, or a deck over it; at the pin, the
+ground, a roof, or the sea to swim in), keeps their heading, and the game
+resumes there. When there is nowhere to land, the card says why and the map
+stays open. `--no-map-teleport` gives the map as before; `--capture-ui
+map-pin` draws a pin and its card.
 
 ### Online
 
@@ -354,7 +398,7 @@ switch it does not take.
 | `--traffic-bend-braking`, `--no-traffic-bend-braking` | Preview earlier braking for mapped lane bends in the game and server. Off by default while city flow is being verified. |
 | `--traffic-contact`, `--no-traffic-contact` | Opt-in preview for `eo-server` and `eo-app --connect local`. A collision moves both the player's vehicle and the fleet car. The server sends the resulting pose to every client. Off by default. |
 | `--pedestrian-physics`, `--no-pedestrian-physics` | In local play, allow nearby vehicles to displace a supported pedestrian and show the resulting fall and recovery. Requires contact physics. Off by default. The `pedestrian_crossing` play bench includes a repeatable car and pedestrian contact. |
-| `--capture-ui SCREEN` | Writes an offscreen PNG (at `--width`/`--height`, default 1920 x 1080) of one screen: `title`, `loading`, `settings`, `pause`, `map`, `hud`, `hud-drive` or `all`; also (not in `all`) `settings-hyper`, `settings-max`, `settings-lighting`, `settings-world`, `settings-nature`, `settings-life`, `settings-audio`, `settings-experimental`, `pause-settings`, `pause-settings-lighting`, `pause-settings-world`, `pause-settings-experimental`, `photo` (photo mode's Camera page with focus peaking on) and `photo-look` (Look page, monochrome) |
+| `--capture-ui SCREEN` | Writes an offscreen PNG (at `--width`/`--height`, default 1920 x 1080) of one screen: `title`, `loading`, `settings`, `pause`, `map`, `hud`, `hud-drive` or `all`; also (not in `all`) `settings-hyper`, `settings-max`, `settings-lighting`, `settings-world`, `settings-nature`, `settings-life`, `settings-audio`, `settings-experimental`, `pause-settings`, `pause-settings-lighting`, `pause-settings-world`, `pause-settings-experimental`, `photo` (photo mode's Camera page with focus peaking on), `photo-look` (Look page, monochrome) and `map-pin` (`--play`'s map with a pin marked and its teleport card) |
 | `--ui-bench` | Interface cost over the street walk and each full-screen menu |
 | `--audio-render all --out DIR` | Offline sound mixes; no GPU, no audio device |
 
@@ -435,7 +479,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | 17 | Nature & Yards | `--street-trees` / `--no-street-trees` | Expands to surveyed street tree placement, DBH allometry sizing, species forms, and SF Public Works basins (`--tree-keep`, `--tree-sizes`, `--tree-species`, `--tree-basins`; opt-in `--species-table`, `--allometry-fix`, `--young-trees`, `--species-lod`) |
 | 18 | Nature & Yards | `--yard-detail` / `--no-yard-detail` | Measured rear-yard fences, ground classes, garden trees/shrubs, yard items, and wooden back stairs (requires `EO_PARCELS_DIR`) |
 | 19 | Nature & Yards | `--water-detail` / `--no-water-detail` | Ocean cat's-paw wind texture, anisotropic cascade lean, and waterfront quay apron fill (`--water-wind-texture`, `--water-lean`, `--no-water-glint`, `--no-farshore`, `--no-floating-docks`) |
-| 20 | Nature & Yards | `--underwater-habitats` / `--no-underwater-habitats` | Coastal and Bay seabed habitats, kelp reefs, rocky reef materials, Aquatic Park Cove beach/canopy/sediment/daylight/pile contact, Black Point intertidal rockweed, water optics, and dive exposure (pairs with `--dive-site`, `--start-underwater`) |
+| 20 | Nature & Yards | `--underwater-habitats` / `--no-underwater-habitats` | Coastal and Bay seabed habitats, kelp reefs, rocky reef materials, Aquatic Park Cove beach/canopy/sediment/daylight/pile contact, Black Point intertidal rockweed, water optics, and dive exposure (pairs with `--dive-site`, `--start-underwater`; opt-in parts, off unless asked for: `--pier-piles`, `--kelp-variety`, `--fish-flight`, `--bed-ripples`) |
 | 21 | Nature & Yards | `--landmark-access` / `--no-landmark-access` | Walkable landmark decks, observation towers, and lifts |
 | 22 | Life & Camera | `--crowd` / `--no-crowd` | Place-and-hour crowd density, social groups, zebra crosswalks, shop window stops, staggered pairs, evening footfall, Fruin personal space, skin/cloth/hair shading, ground bounce, 13-capsule sky/lamp occlusion, steady heads, and standing idle repertoire (pairs with `--no-rocketbox`, `--no-rocketbox-motions`) |
 | 23 | Life & Camera | `--car-finish` / `--no-car-finish` | Vehicle clearcoat/glass/plate materials, body contact occlusion, far-light reflections, flake/grime/rain-bead finish, smoothed panels/badges, and street-class traffic density (pairs with `--car-detail [1\|2]`, `--car-door-animation`, `--contact-physics`, `--pedestrian-physics`, `--car-signals`, `--traffic-incidents`, `--traffic-emergencies`, `--injury-fx`, `--traffic-*`) |
@@ -458,7 +502,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--pace realtime\|60hz\|all-60hz\|none` | How the bench paces its frames |
 | `--shots FILE.json --out DIR` | Offscreen stills instead of the timing: one PNG per shot of the file, and `DIR/<name>.json` beside it (below) |
 | `--scene-cards --out DIR` | The eight scene cards of [the visual gate](../Docs/VISUAL_QUALITY_GATE.md) at the Ferry Building and The Embarcadero, 2560 x 1440 unless `--width`/`--height` are given (below) |
-| `--clip FILE.json --out DIR` | Moving clips along camera paths: every frame drawn at 60 Hz of wall time, every `60 / fps`-th written as `DIR/<name>/NNNN.png` with `DIR/<name>.json`; each clip is `{"name", "seconds", "fps", "time_of_day", "fov", "keys": [{"t", "eye", "look_at"}]}` in game metres (`bench/clip.rs`) |
+| `--clip FILE.json --out DIR` | Moving clips along camera paths: every frame drawn at 60 Hz of wall time, every `60 / fps`-th written as `DIR/<name>/NNNN.png` with `DIR/<name>.json`; each clip is `{"name", "seconds", "fps", "time_of_day", "fov", "keys": [{"t", "eye", "look_at"}]}` in game metres, with optional `"weather"` (a preset or `"schedule"`, clear without it) and `"world_time_s"` (the world clock at the first frame; it runs at 1 s a second, so a schedule's gusts move the sea as in play) (`bench/clip.rs`) |
 | `--shots-only a,b` | Only the shots or cards whose name contains `a` or `b` |
 | `--settle-timeout S` | The most a shot waits for streaming to settle (600 s) |
 | `--no-settle-pace` | A settle (shots and bench paths) pumps every millisecond throughout, as before; by default it pumps once a frame (60 Hz) while only worker threads are left to wait on, and every millisecond while it has uploads, evictions or the ambient volume to land |
@@ -588,11 +632,108 @@ Other starts are `black-point`, `pacific` (Ocean Beach), `channel` (Golden Gate)
 Space to rise, C or Ctrl to descend, and Shift for a faster stroke. Shallow
 water returns to walking. The dive uses the single-player fixed physics step.
 
+Five switches change how the swimmer moves in the water (eo-player `swim.rs`;
+each off by default in every run, `--play` and the play look, its `--no-` form
+wins when given last; with none of them the swim is as before, step for step):
+
+- `--swim-entry`: whether the body swims is kept from step to step with
+  hysteresis (it starts swimming in still water deeper than 1.22 m, as before,
+  and stands up where it is shallower than 1.05 m, so a wader at the
+  threshold no longer flips between swimming and walking), a wader who starts
+  swimming floats up to the surface (a body that starts deeper, as at a dive
+  site, hangs where it is, as before), the walk's camera starts afresh at the
+  feet when the body walks out (it held the place it walked in at), and the
+  camera blends between the walk's and the swimmer's over 0.6 s instead of
+  cutting.
+- `--swim-waves`: the body floats on the drawn sea, the same deterministic CPU
+  twin of the water's wave cascades the moored boats float on (eo-player
+  `harbour::Sea`, eo-water `sea`), on the water's clock: at the surface its
+  feet follow the drawn height under it less the float's draft as a damped
+  spring (natural period 1.2 s, damping ratio 0.7: a prone swimmer's
+  waterplane, INFERRED), it rides the drawn surface's horizontal displacement
+  (an idle swimmer stays with its water), and its head pitches and rolls half
+  the surface's slope (at most 8 degrees). Looking down past 10 degrees while
+  swimming on dives; less keeps the body on the surface.
+- `--swim-current`: the Golden Gate's tidal current carries the body (eo-water
+  `current`): NOAA current station SFB1203's harmonic prediction on the game's
+  clock (eo-water `climate::tidal_current`: on the game's default day +1.53 m/s
+  at the flood's peak, -1.21 m/s at the ebb's; +1.68 and -1.74 m/s over the
+  year) along the station's axis (72.8 degrees, the flood into the bay), where
+  the water draws the current's jet (water.wgsl `w_tidal`'s mask, without its
+  wandering edge), with Soulsby's 1/7 power law of a tidal current over the
+  depth and, INFERRED, Manning's h^(2/3) under 10 m of water. Elsewhere the
+  water is still. The ordinary stroke (1.35 m/s) makes way against a weak
+  tide; against the peak flood only Shift's (2.3 m/s) does.
+- `--swim-surge`: in a beach's breaking surf a body at the surface rides the
+  drawn surf's height and is carried toward the beach by each broken wave's
+  bore (eo-water `beach_surf`: the CPU twin of the water's analytic surf,
+  water_surf.wgsl `surf_at` with the beach profiles' compression as the
+  water draws it, the surf drawn at Ocean Beach and the bay's beaches; the
+  water behind a bore of height H on depth d moves at
+  c H / (d + H), c the bore's speed; the push decays over 1.5 s after the
+  crest, INFERRED). Its timing is the drawn surf's; a wave's height may differ
+  from the drawn one by up to a tenth (the shader's per-wave hash in f32 on
+  the GPU). Where the measured bed's surf is drawn (with `EO_SURVEY_ROOT`) the
+  twin gives none. At the `swim_surf` route's stretch of Ocean Beach the drawn
+  surf breaks within about 130 m of the waterline, where the bed (collision and
+  drawn terrain) holds 0.17 m of water for about 180 m out: a player walks
+  there, so a swimmer rides the surf's height and is not pushed.
+- `--swim-rocks`: the habitat's drawn stones (the seabed stones, reef blocks
+  and outcrops, ledges and boulders that `ocean_life` places round the camera)
+  are solid for a body in the water: those of the 6 m tiles within 14 m of it
+  become static colliders, each an ellipsoid's hull round its stone's mesh
+  bounds at the drawn place, scale and yaw (eo-render
+  `ocean_life::stones`, eo-player `swim::SwimRocks`; INFERRED shape), so the
+  swimmer slides round a boulder instead of swimming through it and the eye
+  stays outside the stone. Stones under 0.25 m across are left out.
+
+`--play --bench --segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`
+(with `--dive-site` or `--underwater-habitats`) runs the scripted swims
+(eo-app `play/swim_bench.rs`): walk in at Aquatic Park, dive, swim along the
+bed, rise and walk out; hover, swim over the Mile Rocks reef and float; walk
+out through Ocean Beach's surf and swim back in; float, cross and swim against
+the tide in the Golden Gate; swim among the Mile Rocks outcrops a hand's
+breadth over the bed. The same inputs every run (lockstep collision
+streaming, the world clock held while the route settles), the player's
+camera; `--capture --capture-every N` writes every N-th frame
+(`<out>/<route>/NNNNN.png`) and every route writes a per-step log
+(`<out>/<route>.swim.json`: the mode, the feet, the eye, the water read, the
+eye's and the body's clearance from the drawn stones, the step's time); with
+`--no-render` the routes float on the sea the water would draw, on the CPU.
+
 The terrain uses the city's NOAA CUDEM soundings and NOAA ETOPO 2022 regional
 relief. Small-scale ridges, rock shapes, patches of eelgrass, macroalgae, fish
 schools and soft-bottom animals are procedural habitat suggestions. Outside
 the city, the relief represents a grid roughly 400 m across. The habitat window
 follows the diver. The start locations are bookmarks throughout the same sea.
+
+Four opt-in parts, each off unless its switch is given (`--no-<part>`
+turns it back off), add to the habitats while they await review:
+
+- `--pier-piles`: the piles under the piers within 2.2 km of the Ferry
+  Building (eo-landmarks `waterfront::pier_piles`: the waterfront's edge rows
+  and bents every 4.2 m under each deck) stand from the seabed to the deck,
+  wherever the drawn bed lies under the sea, with the fouling zones of Pacific
+  coast wharf piling against NOAA's tidal datums at San Francisco: pale
+  barnacles from mean higher high water to mid-tide, a lumpy band of mussels
+  to mean lower low water, sea lettuce and red algae at the lowest tides, and
+  plumose anemones and sponges below. The deck takes the sun and most of the
+  sky from the piles and the bed beneath it (eo-render `ocean_life::piles`).
+- `--kelp-variety`: each kelp plant carries its own share of its mesh's
+  blades, each blade its own length; crowns stand at their own heights below
+  the canopy; stipes lean down the tidal current (eo-water `climate`, half the
+  Gate's speed outside it) and crowns turn their blades down it.
+- `--fish-flight`: schools keep their own pace and turning sense, and every
+  fish gives way to the diver (the swimmer's body in play, the camera in the
+  benches and captures) within about 2.6 m, a school splitting either side of
+  the diver's path and closing behind; flatfish and sculpins dart off when
+  nearly touched.
+- `--bed-ripples`: the sediment's ripples take their length from the near-bed
+  orbital diameter of the formative swell and bay sea (0.62 d0, up to 535
+  median grain diameters; coarse shell-sand patches carry longer ripples),
+  their crests turned by refraction toward the shore and their troughs darker
+  with coarse lag, and fade where the waves no longer move the sand or wash
+  it flat (eo-render `ocean_life::ripples`).
 
 Run `./target/release/eo-app --play --dive-site kelp` to enter the
 Pacific kelp habitat. The additional rock outcrops, colonies and schooling fish
@@ -620,6 +761,11 @@ online, and crate-level kill switches.
 | Area | Switches |
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
+| The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
+| The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
+| The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
+| Swimming (opt-in) | `--swim-entry` / `--no-swim-entry`, `--swim-waves` / `--no-swim-waves`, `--swim-current` / `--no-swim-current`, `--swim-surge` / `--no-swim-surge`, `--swim-rocks` / `--no-swim-rocks` (see [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay); off: the swim as before) |
+| Under water | `--no-dive-shade` (sun shadow and sky cover taken above the eye only), `--no-dive-cloud-shadow` (the cloud shadow likewise; the beds keep the open sun under an overcast deck), `--no-caustic-detile` (caustics from the ripple cascade alone, repeating every 9.7 m), `--no-waterline-meniscus` (a hard waterline across the lens); opt-in `--silt-patches` (grains and near haze in drifting patches) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--no-weather-fx`, `--no-wet-surfaces`, `--no-night-photometry`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-shafts`, `--no-bloom`, `--no-fog`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -642,8 +788,11 @@ online, and crate-level kill switches.
 | Optional assets | `--no-external` (read each set only from its `EO_*_ROOT` env var, not `external/`) |
 | Online (`--connect`) | `--no-remote-bodies`, `--no-name-tags`, `--no-player-contact`, `--no-shared-sky` |
 | Photo mode | `--no-photo-mode`, `--no-dof` |
+| Fly mode (`--play`) | `--no-fly-mode` |
+| Map teleport (`--play`) | `--no-map-teleport` |
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
+| Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
 | Cinematic grade retune (opt-in, under review) | `--grade-retune` / `--no-grade-retune` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only under `--look cinematic`): the grade's day and golden-hour keys are replaced by retuned ones, the night, blue-hour and overcast keys kept. Without the camera model (eo-look `RETUNE_GRADE_KEYS`): day contrast 1.06 -> 1.12 about pivot 0.45 -> 0.42, saturation 1.0/1.03 -> 1.02/1.12 (shadows/highlights); evening golden hour contrast 1.08 -> 1.14 about 0.42 -> 0.40, saturation 0.96/1.10 -> 0.99/1.18, shadow balance [0.95, 1.0, 1.06] -> [0.92, 0.992, 1.095], highlight balance [1.05, 1.0, 0.92] -> [1.075, 1.004, 0.885]; morning golden hour contrast 1.08 -> 1.11 about 0.42 -> 0.41, saturation 0.97/1.07 -> 0.99/1.12, a wider warm/cool split: more contrast, saturation and split than main's. Under `--cine-camera` (cine_post.rs `CAM_GRADE_KEYS_RETUNE`, and the `--white-balance` preset taken from them): golden hours' contrast 1.14/1.16 -> 1.13/1.15 (am/pm), highlight saturation 1.15/1.20/1.12 -> 1.12/1.15/1.10 (am/pm/day), the golden hours' and the day's warm cast milder (the day's preset blue/red 0.953 -> 0.990, the evening's 0.875 -> 0.926): under the camera model, which the play look draws, the retune is gentler than main's, not stronger. The keys are chosen when the grade's tables are baked at start (`ShaderFeatures::grade_retune`); off, the tables are main's |
 
 A new visual feature should come with its own switch, defaulting to on only
@@ -789,7 +938,7 @@ Experiments are not shipped defaults.
 
 ## Environment variables
 
-A regular launch uses built-in defaults. Only 32 `EO_*` environment variables
+A regular launch uses built-in defaults. Only 33 `EO_*` environment variables
 exist across the native workspace — strictly for paths, optional asset roots,
 build metadata, and capture/test harnesses (every visual feature toggle uses a
 CLI switch or the Settings menu).
@@ -825,6 +974,8 @@ take effect on the next launch. An absent file uses normal defaults.
 | `EO_CAPTURE_POSES` | Pose file for `--bench --capture` offscreen captures (used by Blender glazing bakes) |
 | `EO_BENCH_POSES` | Pose file (`EO_CAPTURE_POSES` format, or a `--shots` file such as the critic cards, its shots' hour and weather not applied): each pose runs as a held-camera bench path `pose-<name>` (`--segments pose-a,pose-b` runs only those) |
 | `EO_SIGNAL_CLOCK_S` | Deterministic signal-controller clock offset (seconds) for matched captures |
+| `EO_BOAT_TRACE` | A CSV file the moored boats write to (`eo-app/src/boats.rs` `Trace`): each sea plan's numbers, every boat's place (shore distance, shore gain, cascade amplitudes, the drawn sea's significant height there), then every frame each boat within 150 m of the camera's heave, roll and pitch and the time spent posing the floating boats |
+| `EO_UW_DEBUG` | The submerged camera draws one term instead of the frame: `1` the bed's caustic focus (grey, 0.4 x the factor, before blur), `2` the light's entries (r the sightline's sun, g its sky, b the bed's sun); unset or `0` the frame (eo-render `water.rs` `uw_debug`) |
 | `EO_GROUND_SCALE` | Ground-plan scale factor override (also settable via `--ground-scale`; read by `eo-data` tests) |
 | `EO_GOLDEN_GATE_SURFACES`, `EO_TEST_GOLDEN_GATE_LAMP_LAYOUT` | Golden Gate surface/lamp layout test harness overrides (`eo-landmarks/tests/bridges.rs`) |
 | `EO_AUDIT_ALL_STREET_TILES`, `EO_AUDIT_ALL_TUNNEL_GROUND`, `EO_FARSHORE_TEST_CACHE` | Integration test harness toggles (`eo-player`, `eo-app`, `eo-farshore`, `eo-render`) |
@@ -1215,7 +1366,33 @@ sees; the frame's own geometry is projected across the sea plane
 (pixel-projected reflection) for decks, cables and the skyline. At the shore
 the beach sheet fades into the sand, a seawall sends the chop back
 (clapotis), and piers on piles stand over the sea (`eo-water` `field`
-`PIERS_OVER_WATER`). `--no-water` draws a flat sea plane. The shading
+`PIERS_OVER_WATER`). `--no-water` draws a flat sea plane. A new sea plan
+(every 5 game minutes, and whenever the weather's wind moves 0.5 m/s or its
+severity 0.1; the sustained wind under the schedule, so a gust does not
+re-plan it) eases in over about 15 s, its spectrum and numbers a share of
+the way each frame (eo-render `water::SEA_EASE_TAU_S`); `--no-sea-ease` draws
+it from its first frame, as before. Stills take it outright. Each place's
+chop under 7 m (cascades 2 and 3) runs up to a wall wherever the shore is
+not a beach, rising over the wall's first 6 m, while the swell and the
+longer sea keep the open sea's 50 m to 220 m hand-off: a harbour basin or a
+sheltered reach carries the chop the wind raises over its own water (the
+exposure field's fetch and wind), and a vertical wall reflects it rather
+than absorbing it, so the moored boats there ride it (eo-water
+`sea::shore_gains`, water.wgsl `w_cascade_ramp`); `--no-basin-chop` leaves
+every cascade on the hand-off, as before (no waves within 50 m of a shore).
+The sea is not drawn inside the floating hulls nearest the camera (the 16
+within 200 m: within each hull's waterplane, between its keel and its deck
+line, eo-props `boats::HullForm` from the body's own mesh), so a wave over a
+boat's waterline does not show in its cockpit or on its deck; `--no-dry-hulls`
+draws it there, as before. The moored boats float on the CPU twin of the
+drawn sea (eo-water `sea`, eo-player `harbour`), its height over each point
+found by inverting the choppy waves' horizontal displacement (up to four
+fixed-point steps, q = p - shift(q)): on the storm's open Pacific it keeps
+within 0.6 mm rms of the surface the GPU draws, where the earlier first-order
+reading missed it by 128 mm rms (eo-render `tests/water.rs`
+`the_physics_height_is_the_drawn_surface`; the renderer reads the boats past
+500 m of the camera to first order, a fifth of a pixel there);
+`--no-sea-exact-height` keeps the first-order reading. The shading
 features and the strait's parts in force (the `--no-water-*` switches,
 `--no-gg2-water`, `--no-gg3-water` and their members) are compiled into the
 sea's and the surf strip's shaders as constants (eo-render
@@ -1230,6 +1407,25 @@ waterline, depth-dependent scattering and absorption, and moving light on
 shallow receivers. Visibility follows the Bay and Pacific water properties.
 Above the surface the preview integrates unresolved sun glitter over the
 pixel. The `bay_dive` bench path crosses the surface in both directions.
+
+Under water the light at each lit point is taken where its refracted sun
+beam entered the surface (eo-render `underwater.wgsl` `uw_entry_light`), not
+only above the eye. A pier deck, its piles or a moored hull over that entry
+shades the sun in the cascaded sun shadow, and a deck or hull low over it
+(the shadow map's occluder under 6 m above the water) hides most of the sky:
+the water and the bed under and beside a pier are muted, with shafts between
+the piles (`--no-dive-shade`). The cloud decks' shadow map dims the sun at the
+same entries, so a passing cumulus darkens the bed and the shafts it covers,
+and under an overcast deck the drawn beds and plants lose the direct sun they
+are lit with (`--no-dive-cloud-shadow`). The bed's caustics sum two
+decorrelated reads of the ripple cascade and the chop cascade, so the net of
+light does not repeat every 9.7 m (`--no-caustic-detile`, which also applies
+to the bed seen from above). With `--silt-patches` (opt-in: in matched clips
+it reads as a haze level that changes with the place, not yet as patches) the
+suspended grains hang in drifting patches about 1 to 3 m across that reform
+over tens of seconds, and the near water's in-scatter follows them. Where the surface crosses the
+lens a thin film darkens the frame above the waterline and a meniscus, dark
+with a bright foot, follows the line (`--no-waterline-meniscus`).
 
 Start beside swaying eelgrass in Aquatic Park Cove with
 `./target/release/eo-app --dive-site bay`, or above wave-rippled sand and
@@ -1263,6 +1459,25 @@ marine layer, a weather schedule (clear to storm) with rain, wet ground and
 drying, sun shadows in cascades, moon and stars, and night lighting: street
 lamps, vehicle lamps and lit windows. The camera finish is temporal
 anti-aliasing, bloom, exposure adaptation, tone mapping and a grade.
+
+The schedule's weather is continuous in the world clock (eo-sky
+`weather::ContinuousSchedule`): its severity, gust and lightning are taken at
+the instant, and the ground water, a 3600 s integration, at the whole
+seconds either side and linearly between them (one integration a world
+second, as before); at a whole second the state is `state_at`'s exactly, and
+it is a pure function of the seed and the clock on every machine. The low
+cloud deck stands where the integral of its drift along the schedule puts it
+(eo-sky `clouds::schedule_low_offset`), not at the drift in force times the
+clock, which moved it kilometres at each gust. What runs on the clock (the
+rain's drift, the crowns' and the props' sway rates, the puddles' ripples,
+the sea's plan) takes the sustained wind, the gust's mean (eo-render
+`sky::clock_wind`); the gust is left in the props' sway amplitude, the sound
+and the weather state. The player's physics keeps the whole second's
+weather (`SkyGpu::weather_tick`), as eo-net and eo-server step it, and so
+does the look frame's grade (a regrade can build the physical daylight,
+about 6 ms, so through a change of rung it stays at most once a second).
+`--no-continuous-weather` takes the whole second's state and holds it for
+that second, as before. A preset's weather is the same either way.
 
 **Landmarks.** The two bridges, the quay wall and piers, seawalls, plazas,
 landmark towers and the bridges' lights are generated by `eo-landmarks`. The
@@ -1523,7 +1738,7 @@ path, from matched runs with and without it (use the kill switches).
 
 ## Licences
 
-The code is MIT licensed (see [LICENSE](../LICENSE)). The data and assets
+The code is Apache-2.0 licensed (see [LICENSE](../LICENSE)). The data and assets
 the program reads keep their own licences, and the Rust dependencies are
 permissively licensed; both are listed in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). OpenStreetMap-derived

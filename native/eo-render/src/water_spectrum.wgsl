@@ -4,7 +4,9 @@
 // travel direction (cos-2s), give the energy travelling along +k (the second
 // draw; the first is 0, every direction is a texel of its own), so the sea
 // runs downwind. The lead swell texel of cascade 0 is set outright.
-// Run when the plan changes (water.rs), not every frame.
+// Run when the plan changes (water.rs), not every frame, into the plan's
+// spectrum (`h0_out`); `spectrum_ease` moves the spectrum the FFT reads
+// (`h0_drawn`) toward it.
 
 struct SpecParams {
     sizes: vec4<f32>,
@@ -20,9 +22,16 @@ struct SpecParams {
     misc: vec4<f32>,
 };
 
+// x the share of the way from the drawn spectrum to the plan's this frame (1: all of it)
+struct EaseParams {
+    f: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> spp: SpecParams;
 @group(0) @binding(1) var<storage, read> gauss: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> h0_out: array<vec4<f32>>;
+@group(0) @binding(3) var<uniform> ease: EaseParams;
+@group(0) @binding(4) var<storage, read_write> h0_drawn: array<vec4<f32>>;
 
 const SN: u32 = 256u;
 const SHALF: f32 = 128.0;
@@ -100,4 +109,24 @@ fn spectrum_init(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ab = sqrt(2.0 * eb * jac);
     let g = gauss[i];
     h0_out[i] = vec4<f32>(0.0, 0.0, g.z * ab, g.w * ab) * 0.70710678;
+}
+
+// (sea ease) the spectrum the FFT reads, a share of the way to the plan's: a
+// new plan (the hour or the weather moved the sea state) settles in over
+// seconds instead of between two frames. The draws are the same in both, so
+// each texel's phase stays and only its amplitude moves. A share of 1 or more
+// takes the plan's outright (the first plan, a still, `--no-sea-ease`).
+@compute @workgroup_size(64)
+fn spectrum_ease(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= SN * SN * 4u) {
+        return;
+    }
+    let goal = h0_out[i];
+    if (ease.f.x >= 1.0) {
+        h0_drawn[i] = goal;
+        return;
+    }
+    let now = h0_drawn[i];
+    h0_drawn[i] = now + (goal - now) * ease.f.x;
 }

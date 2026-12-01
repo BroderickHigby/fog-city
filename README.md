@@ -128,21 +128,14 @@ Earth Online.
 ## Licence
 
 The source code is licensed under the
-[Functional Source License, Version 1.1, ALv2 Future License](LICENSE)
-(FSL-1.1-ALv2). The LICENSE file is the binding text; in short:
+[Apache License, Version 2.0](LICENSE) (Apache-2.0); see [NOTICE](NOTICE)
+for copyright attribution. You may use, copy, modify and redistribute the
+code under the terms of that licence, including for commercial projects,
+subject to its attribution, change-notice and trademark terms.
 
-- You may use, copy, modify and redistribute the code for any purpose
-  except a competing use: making it available to others in a commercial
-  product or service that substitutes for Earth Online or offers the same
-  or substantially similar functionality. Internal use, non-commercial
-  education and non-commercial research are expressly permitted.
-- Each version also becomes available under the Apache License 2.0 two
-  years after it is published.
-- For a use the licence does not permit, ask the copyright holder for a
-  separate commercial licence.
-
-Earlier versions of this repository were published under the MIT licence,
-and copies of those versions stay under it.
+Earlier versions of this repository were published under the MIT licence
+and FSL-1.1-ALv2, and copies of those versions stay under their respective
+terms.
 
 Third-party work keeps its own terms, recorded in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Two points matter before

@@ -14,7 +14,13 @@
 //! in game metres (x east, y up, z south). `day_of_year` and `sky` are read
 //! and applied as a still's (shots.rs `day_and_sky`, `apply_day_and_sky`;
 //! `--no-photo-date` ignores the date); without them the clip is drawn on the
-//! game's date with the sky that date draws, as before. The eye and the target run
+//! game's date with the sky that date draws, as before. `weather` (a preset's
+//! name, as `--weather` takes it, or `"schedule"`) and `world_time_s` (the
+//! world clock at the first frame, else `--world-time`) set the weather; the
+//! clock runs at 1 s a second through the clip, so a schedule's gusts and
+//! fronts move as in play (the sea is re-planned when they move it, and the
+//! water then runs as play runs it: a new plan eased in, no still's foam
+//! warm-up). Without `weather` the clip is clear, as before. The eye and the target run
 //! through the keys on a Catmull-Rom spline (uniform in key index, timed by
 //! `t`), so the camera's speed is continuous through each key.
 
@@ -45,6 +51,10 @@ struct Clip {
     day: Option<f64>,
     /// A clear day's sky (`sky`).
     sky: Option<eo_sky::clouds::SkyState>,
+    /// The weather (`weather`; clear without it).
+    weather: WeatherMode,
+    /// The world clock at the first frame, s (`world_time_s`; `--world-time` without it).
+    world_time: Option<f64>,
     keys: Vec<Key>,
 }
 
@@ -77,7 +87,17 @@ fn parse(v: Value) -> Result<Vec<Clip>> {
         let f = |k: &str, d: f64| c.get(k).and_then(Value::as_f64).unwrap_or(d);
         let seconds = f("seconds", keys[keys.len() - 1].t);
         let (day, sky) = shots::day_and_sky(c.as_object().ok_or_else(|| anyhow!("clip {name} is not an object"))?, &format!("clip {name}"))?;
-        out.push(Clip { name, seconds: seconds.clamp(0.1, 600.0), fps: f("fps", 10.0).clamp(1.0, 60.0), hour: f("time_of_day", 13.0), fov: f("fov", eo_render::camera::GAME_FOV_Y_DEG as f64), day, sky, keys });
+        let weather = match c.get("weather") {
+            None | Some(Value::Null) => WeatherMode::Preset(Kind::Clear),
+            Some(Value::String(w)) if w == "schedule" => WeatherMode::Schedule,
+            Some(Value::String(w)) => WeatherMode::Preset(Kind::parse(w).ok_or_else(|| anyhow!("clip {name}: weather \"{w}\" is not a preset (clear, overcast, fog, drizzle, rain, storm, ...) or \"schedule\""))?),
+            Some(_) => bail!("clip {name}: weather is not a string"),
+        };
+        let world_time = match c.get("world_time_s") {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(t.as_f64().filter(|t| (0.0..=1.0e9).contains(t)).ok_or_else(|| anyhow!("clip {name}: world_time_s is not 0 to 1e9 s"))?),
+        };
+        out.push(Clip { name, seconds: seconds.clamp(0.1, 600.0), fps: f("fps", 10.0).clamp(1.0, 60.0), hour: f("time_of_day", 13.0), fov: f("fov", eo_render::camera::GAME_FOV_Y_DEG as f64), day, sky, weather, world_time, keys });
     }
     Ok(out)
 }
@@ -137,7 +157,9 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         // a new date or sky at the same hour: make the look frame again (`set_look` sets the hour back)
         io.renderer.look.set_time_of_day(c.hour + 1e-9);
     }
-    io.set_look(c.hour, WeatherMode::Preset(Kind::Clear));
+    io.set_look(c.hour, c.weather);
+    let base = c.world_time.unwrap_or(io.args.look.sky.world_time_s);
+    io.renderer.look.sky.set_clock(base, 0.0); // the clip's weather while it settles
     let focus = crate::agents::AgentRuntime::focus_of(cam0.eye, cam0.forward());
     let agents = io.place_agents(focus);
     let settle = io.settle(&cam0, timeout)?;
@@ -159,8 +181,15 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
             })
         })
         .collect();
-    let base = io.args.look.sky.world_time_s;
     io.renderer.look.sky.set_clock(base, 1.0 / 60.0);
+    // under a schedule the sea is re-planned as the weather moves: the water
+    // as play runs it then (a new plan eased in, no foam rebuilt from nothing;
+    // a still's `set_always`, put back after). A fixed weather's clip is never
+    // re-planned and runs as before.
+    let water = io.renderer.water.get().filter(|_| matches!(c.weather, WeatherMode::Schedule));
+    if let Some(w) = water {
+        w.set_always(false);
+    }
     let view_t0 = super::view_bench::clock();
     let t0 = Instant::now();
     let mut subs: Vec<eo_render::wgpu::SubmissionIndex> = Vec::with_capacity(frames + 1);
@@ -210,6 +239,9 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
     }
     super::view_bench::set_clock(view_t0 + frames as f64 / 60.0);
     io.renderer.look.sky.set_clock(base, 0.0);
+    if let Some(w) = water {
+        w.set_always(true);
+    }
     let achieved_fps = frames as f64 / t0.elapsed().as_secs_f64().max(1e-9);
     let mut m = shots::common_json(io, "clip");
     m.insert("name".into(), json!(c.name));
@@ -225,7 +257,14 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
     m.insert("time_of_day".into(), json!(c.hour));
     m.insert("day_of_year".into(), json!(eo_look::sun::day_of_year()));
     m.insert("sky_state_input".into(), json!(c.sky.map(|k| k.name())));
-    m.insert("weather".into(), json!("clear"));
+    m.insert(
+        "weather".into(),
+        json!(match c.weather {
+            WeatherMode::Preset(k) => k.name().to_string(),
+            WeatherMode::Schedule => "schedule".to_string(),
+        }),
+    );
+    m.insert("world_time_s".into(), json!(base));
     m.insert("sky".into(), super::sky_shots::describe(io.renderer));
     m.insert("agents".into(), agents);
     m.insert("settle_at_start".into(), settle);
@@ -249,7 +288,13 @@ mod tests {
         assert_eq!((c[0].day, c[0].sky), (Some(148.0), Some(eo_sky::clouds::SkyState::Cloudless)));
         // without the keys nothing is set: the clip is drawn as before
         assert_eq!((c[1].day, c[1].sky), (None, None));
-        for bad in [r#""day_of_year": 0"#, r#""day_of_year": "may""#, r#""sky": "storm""#, r#""sky": 3"#] {
+        // a clip is clear unless it names its weather
+        assert!(matches!(c[1].weather, WeatherMode::Preset(Kind::Clear)) && c[1].world_time.is_none());
+        let v: Value = serde_json::from_str(&format!(r#"[{{"name": "a", "weather": "schedule", "world_time_s": 8100, {KEYS}}}, {{"name": "b", "weather": "storm", {KEYS}}}]"#)).unwrap();
+        let c = parse(v).unwrap();
+        assert!(matches!(c[0].weather, WeatherMode::Schedule) && c[0].world_time == Some(8100.0));
+        assert!(matches!(c[1].weather, WeatherMode::Preset(Kind::Storm)));
+        for bad in [r#""day_of_year": 0"#, r#""day_of_year": "may""#, r#""sky": "storm""#, r#""sky": 3"#, r#""weather": "hail""#, r#""weather": 2"#, r#""world_time_s": -1"#] {
             let v: Value = serde_json::from_str(&format!(r#"{{"name": "a", {bad}, {KEYS}}}"#)).unwrap();
             assert!(parse(v).is_err(), "{bad}");
         }

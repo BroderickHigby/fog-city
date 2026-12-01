@@ -1687,7 +1687,13 @@ impl PropsGpu {
                 t = look.sky.world_time().rem_euclid(3600.0) as f32;
             }
             let wx = look.sky.weather();
-            let (d, a, sn) = weather_wind_params(&wx);
+            let (d, a, mut sn) = weather_wind_params(&wx);
+            // (continuous weather) the sway's rates (`pr.wire.w`, phases on the clock) from the
+            // sustained wind, the gust in its amplitude only (sky.rs `clock_wind`)
+            let (wind, gust) = crate::sky::clock_wind(&look.sky.options(), &wx);
+            if gust != wx.gust {
+                sn = weather_wind_params(&eo_sky::WeatherState { wind, gust, ..wx }).2;
+            }
             let rm = ((wx.rain_mm_h / 22.0).clamp(0.0, 1.0) * 1000.0).round() as u32;
             (d, a, sn, rm)
         } else {

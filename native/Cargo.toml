@@ -4,7 +4,7 @@ members = ["eo-data", "eo-assets", "eo-kit", "eo-street", "eo-streetscape", "eo-
 exclude = ["vendor"]
 
 [workspace.package]
-license = "FSL-1.1-ALv2"
+license = "Apache-2.0"
 
 # wgpu-hal with one change to the Metal backend: a shader module labelled
 # "[relaxed-math]" is compiled in Metal's relaxed math mode instead of fast

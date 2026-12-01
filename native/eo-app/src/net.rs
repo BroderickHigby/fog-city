@@ -323,6 +323,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
+            "--continuous-weather" => a.look.sky.continuous_weather = true,
+            "--no-continuous-weather" => a.look.sky.continuous_weather = false,
             "--no-weather-fx" => a.look.sky.weather_fx = false,
             // the shop rooms' people by the hour (render-only, opt-in; with `--shop-light`)
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",

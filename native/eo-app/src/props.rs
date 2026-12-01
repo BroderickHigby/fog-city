@@ -878,7 +878,8 @@ impl PropsRuntime {
         if let (Some(f), Some(w)) = (&world.fleet, &world.water) {
             if args.props2.boats && args.props2.features & eo_render::props::F_AFLOAT != 0 {
                 let models = world.fleet_bodies.iter().map(|&b| lib2::BOAT_BASE + b as u32).collect();
-                rt.boat_motion = Some(crate::boats::BoatMotion::new(f.clone(), models, w.clone()));
+                let dry_hulls = args.look.water_features & eo_render::water::FEAT_HULLS != 0;
+                rt.boat_motion = Some(crate::boats::BoatMotion::new(f.clone(), models, w.clone(), world.paths.repo_root.clone(), dry_hulls));
             }
         }
         let Some(street) = world.street.as_ref().map(|s| s.world.clone()) else {

@@ -259,6 +259,9 @@ pub struct LookOptions {
     /// Verified coastal material scans on the submerged bed and rock faces.
     pub reef_materials: bool,
     pub reef_rocks: bool,
+    /// The opt-in underwater environment additions (`ocean_life::ENV_*`:
+    /// `--pier-piles`, `--kelp-variety`, `--fish-flight`, `--bed-ripples`); 0 draws as before.
+    pub habitat_env: u32,
     /// Local water attenuation in the Aquatic Park Cove preview.
     pub cove_detail: bool,
     pub cove_canopy: bool,
@@ -673,6 +676,7 @@ impl Default for LookOptions {
             dive_daylight: false,
             reef_materials: false,
             reef_rocks: false,
+            habitat_env: 0,
             dive_exposure: false,
             cove_detail: false,
             cove_canopy: false,
@@ -3908,7 +3912,12 @@ impl LookGpu {
     fn frame_built(&self) -> LookFrame {
         let opts = self.sky.options(); // sky
         let legacy = opts == crate::sky::SkyOptions::off();
-        let w = if legacy { None } else { Some(self.sky.weather()) };
+        // the frame is graded with the weather of the world clock's whole second (`weather_tick`;
+        // `weather` without the continuous weather): a regrade builds the physical daylight (~6 ms
+        // a build, two on the soft path) when the weather's haze moved, so through a change of
+        // rung it stays at most once a world second as before; the frame's own uniforms take the
+        // weather at the instant (sky.rs `update`).
+        let w = if legacy { None } else { Some(self.sky.weather_tick()) };
         // the exposure the frame was drawn with (metered, adapted), for the frame's readers.
         let drawn = if legacy { None } else { self.sky.drawn_exposure() };
         let mut s = self.state.lock().unwrap();
