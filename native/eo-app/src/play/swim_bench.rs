@@ -487,6 +487,7 @@ pub(super) fn run(
             "wave": rd.wave_m, "level": rd.level_y, "drift": rd.drift, "surge": rd.surge,
             "eye_over_water": eye_over_water,
             "tide": player.tide_mps,
+            "step_ms": player_ms.last().copied(),
             "surf": rd.surf_m,
             "eye_rock_r": eye_rock.filter(|r| r.is_finite()),
             "body_rock_r": body_rock.filter(|r| r.is_finite()),

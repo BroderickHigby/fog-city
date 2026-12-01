@@ -69,7 +69,12 @@ impl SwimWaterFeed {
                 }
             };
             if let Some(sea) = sea {
-                player.set_swim_water(sea, renderer.water_clock());
+                let clock = renderer.water_clock();
+                // keep the sea's grids about now built ahead (on their threads) while the body is
+                // on foot too: its first swimming step then reads them without waiting for one
+                let p = player.position_now();
+                let _ = sea.try_sample(p.x, p.z, clock);
+                player.set_swim_water(sea, clock);
             }
             player.swim_surge = self.surge.clone();
             if self.options.surge {

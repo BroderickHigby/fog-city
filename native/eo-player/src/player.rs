@@ -255,6 +255,11 @@ impl Player {
         self.vehicles.len() - 1
     }
 
+    /// The feet (on foot, and the body in the seat when driving): what the app's feeds read.
+    pub fn position_now(&self) -> DVec3 {
+        self.character.feet()
+    }
+
     /// Where the body is: the feet on foot, the road datum when driving.
     pub fn position(&self, world: &CollisionWorld) -> DVec3 {
         match self.mode {

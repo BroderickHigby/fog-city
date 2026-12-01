@@ -380,6 +380,9 @@ pub const ROCK_MIN_M: f64 = 0.25;
 /// sweep reads the colliders the last physics step indexed, so they are made
 /// seconds of swimming ahead of it.
 pub const ROCK_RADIUS_M: f64 = 14.0;
+/// At most this many tiles' stones are made a step, the nearest first (a
+/// reef's start makes some fifty tiles: at once they cost a frame).
+pub const ROCK_TILES_PER_STEP: usize = 2;
 
 /// (`--swim-rocks`) The habitat's stones near the body as static colliders
 /// (the `WORLD` layer: the swimmer's and the walker's sweeps meet them).
@@ -388,13 +391,15 @@ pub struct SwimRocks {
     tiles: std::collections::BTreeMap<(i32, i32), Vec<rapier3d::prelude::ColliderHandle>>,
 }
 
-/// Unit directions over a sphere (poles and five rings of twelve) for an ellipsoid's hull.
+/// Unit directions over a sphere (the poles and three rings of eight, the
+/// middle one turned half a step) for an ellipsoid's hull: inside it by about a
+/// tenth at most (a 45 degree polygon), at under half a finer hull's cost.
 fn sphere_dirs() -> Vec<DVec3> {
     let mut out = vec![DVec3::Y, DVec3::NEG_Y];
-    for ring in [-60.0f64, -30.0, 0.0, 30.0, 60.0] {
+    for ring in [-45.0f64, 0.0, 45.0] {
         let (sl, cl) = ring.to_radians().sin_cos();
-        for k in 0..12 {
-            let (sa, ca) = (k as f64 * 30.0 + if ring.abs() == 30.0 { 15.0 } else { 0.0 }).to_radians().sin_cos();
+        for k in 0..8 {
+            let (sa, ca) = (k as f64 * 45.0 + if ring == 0.0 { 22.5 } else { 0.0 }).to_radians().sin_cos();
             out.push(DVec3::new(cl * ca, sl, cl * sa));
         }
     }
@@ -456,11 +461,19 @@ impl SwimRocks {
         }
         let r = (ROCK_RADIUS_M / t).ceil() as i32 + 1;
         let (cx, cz) = ((centre.x / t).floor() as i32, (centre.z / t).floor() as i32);
+        let mut wanted: Vec<(f64, (i32, i32))> = vec![];
         for z in cz - r..=cz + r {
             for x in cx - r..=cx + r {
-                if self.tiles.contains_key(&(x, z)) || reach((x, z)) > ROCK_RADIUS_M {
-                    continue;
+                let d = reach((x, z));
+                if !self.tiles.contains_key(&(x, z)) && d <= ROCK_RADIUS_M {
+                    wanted.push((d, (x, z)));
                 }
+            }
+        }
+        // the nearest first (ties in tile order): the same on every run
+        wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for &(_, (x, z)) in wanted.iter().take(ROCK_TILES_PER_STEP) {
+            {
                 let mut handles = vec![];
                 for rock in self.field.tile(x, z) {
                     if 2.0 * rock.half.max_element() < ROCK_MIN_M {
