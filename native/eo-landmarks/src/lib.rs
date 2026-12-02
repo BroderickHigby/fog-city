@@ -56,6 +56,7 @@ pub mod rocks; // the shore's boulders and the seawall's armour stone
 pub mod set;
 pub mod shore;
 pub mod skyline; // the named skyline towers
+pub mod subway; // the underground stations: plan (OSM indoor mapping) and cited dimensions
 pub mod suspension;
 pub mod towers;
 pub mod towers2; // the landmark buildings' second generators
