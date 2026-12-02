@@ -688,6 +688,35 @@ turns it back off), add to the habitats while they await review:
   with coarse lag, and fade where the waves no longer move the sand or wash
   it flat (eo-render `ocean_life::ripples`).
 
+Two more opt-in parts dress the rock and the bed (eo-render
+`ocean_life::reef_life` and `reef_life.wgsl`; the meshes in
+`public/assets/ocean/reef-life.glb`, built with its provenance by
+`blender -b --python-exit-code 1 --python scripts/blender-ocean/export_reef_life.py`),
+each off unless its switch is given (`--no-<part>` turns it back off):
+
+- `--reef-life`: on the Pacific side the habitat's stones keep their places,
+  sizes and collision but are drawn as Franciscan Complex rock families
+  (jointed greenstone blocks, pillow basalt, bedded and tilted greywacke with
+  recessed shale partings, ribbed chert, boulder piles, a slab over a hollow;
+  each with a coarse level for the window's outer ring), fitted to the
+  stone's footprint with its crown where the habitat's kelp and algae stand.
+  Where the bottom is rocky reef, outcrops 1.4-3.8 m across are added (solid
+  to `--swim-rocks` too) with cobble and broken-shell aprons at their feet.
+  The rock is covered by facing, shelter and depth: crustose coralline over
+  most faces, red algal turf and foliose reds on lit tops, strawberry anemone
+  carpets and encrusting sponges on walls and under ledges, sand on flat tops
+  and round the foot; urchin-barren patches (about a third) trade turf for
+  grazed crust and many more purple urchins. On it, as instances on the
+  surface sampled from each mesh: purple and red urchins (most in crevices),
+  bat and ochre stars, plumose anemones on walls below 6 m, strawberry
+  anemone clumps, sponge cushions, articulated coralline and red algal tufts,
+  and the understory kelps Pterygophora and Laminaria on lit tops (densities
+  from the north coast's surveys; see the module's comments). Small life
+  draws within the inner 3 x 3 tiles and fades out between 4.5 and 6 m.
+- `--bay-bed-life`: in the Bay the same stones carry acorn barnacles, bay
+  mussels near the surface and silt on their upper faces, and shell and the
+  odd cobble lie on the bed near the shore, within the murk's metre or so.
+
 Run `./target/release/eo-app --play --dive-site kelp` to enter the
 Pacific kelp habitat. The additional rock outcrops, colonies and schooling fish
 use the licensed procedural mesh generators credited in the third-party notices.
@@ -744,6 +773,7 @@ online, and crate-level kill switches.
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
 | Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
+| Reef rock and life (opt-in, under review) | `--reef-life` / `--no-reef-life`, `--bay-bed-life` / `--no-bay-bed-life` (eo-render `ocean_life::ENV_REEF_LIFE`, `ENV_BAY_BED_LIFE`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): the Pacific stones drawn as Franciscan rock families with outcrops, aprons and the life on the rock, and the Bay's stones and bed with barnacles, mussels, silt and shell; off, the habitat draws its stones as before. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
 | Cinematic grade retune (opt-in, under review) | `--grade-retune` / `--no-grade-retune` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only under `--look cinematic`): the grade's day and golden-hour keys are replaced by retuned ones, the night, blue-hour and overcast keys kept. Without the camera model (eo-look `RETUNE_GRADE_KEYS`): day contrast 1.06 -> 1.12 about pivot 0.45 -> 0.42, saturation 1.0/1.03 -> 1.02/1.12 (shadows/highlights); evening golden hour contrast 1.08 -> 1.14 about 0.42 -> 0.40, saturation 0.96/1.10 -> 0.99/1.18, shadow balance [0.95, 1.0, 1.06] -> [0.92, 0.992, 1.095], highlight balance [1.05, 1.0, 0.92] -> [1.075, 1.004, 0.885]; morning golden hour contrast 1.08 -> 1.11 about 0.42 -> 0.41, saturation 0.97/1.07 -> 0.99/1.12, a wider warm/cool split: more contrast, saturation and split than main's. Under `--cine-camera` (cine_post.rs `CAM_GRADE_KEYS_RETUNE`, and the `--white-balance` preset taken from them): golden hours' contrast 1.14/1.16 -> 1.13/1.15 (am/pm), highlight saturation 1.15/1.20/1.12 -> 1.12/1.15/1.10 (am/pm/day), the golden hours' and the day's warm cast milder (the day's preset blue/red 0.953 -> 0.990, the evening's 0.875 -> 0.926): under the camera model, which the play look draws, the retune is gentler than main's, not stronger. The keys are chosen when the grade's tables are baked at start (`ShaderFeatures::grade_retune`); off, the tables are main's |
 
 A new visual feature should come with its own switch, defaulting to on only
