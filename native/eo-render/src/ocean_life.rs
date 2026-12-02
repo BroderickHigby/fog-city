@@ -6,6 +6,7 @@ pub(crate) mod canopy;
 pub mod blades;
 pub mod piles;
 pub mod ripples;
+pub mod reef_life;
 use crate::{GpuContext, camera::Camera, look};
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
@@ -24,8 +25,17 @@ pub const ENV_PIER_PILES: u32 = 1;
 pub const ENV_KELP_VARIETY: u32 = 2;
 pub const ENV_FISH_FLIGHT: u32 = 4;
 pub const ENV_BED_RIPPLES: u32 = 8;
+/// (`--reef-life`) Pacific rock families with the life on them (`reef_life`).
+pub const ENV_REEF_LIFE: u32 = 16;
+/// (`--bay-bed-life`) The Bay's near-shore rock and bed dressed (`reef_life`).
+pub const ENV_BAY_BED_LIFE: u32 = 32;
 /// The parts' switches in bit order: `--<name>` turns one on, `--no-<name>` off (the last wins).
-pub const ENV_SWITCHES: [&str; 4] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples"];
+pub const ENV_SWITCHES: [&str; 6] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples", "reef-life", "bay-bed-life"];
+
+/// The `reef_life` regions these parts ask for.
+fn reef_life_regions(env: u32) -> u32 {
+    (if env & ENV_REEF_LIFE != 0 { reef_life::REGION_PACIFIC } else { 0 }) | (if env & ENV_BAY_BED_LIFE != 0 { reef_life::REGION_BAY } else { 0 })
+}
 
 /// Whether `arg` is one of the parts' switches (either form).
 pub fn is_env_switch(arg: &str) -> bool {
@@ -132,6 +142,8 @@ pub struct StoneForms {
     pub bounds: [(glam::Vec3, glam::Vec3); KINDS.len()],
     reef: bool,
     rock_aprons: bool,
+    /// (`--reef-life`) the reef's added outcrops are solid too.
+    reef_outcrops: bool,
 }
 
 /// One drawn stone: its kind, instance (place, yaw, scale) and mesh bounds (local).
@@ -162,6 +174,14 @@ pub fn stones(forms: &StoneForms, sampler: &Sampler, x: i32, z: i32) -> Vec<Ston
         }
         out.extend(groups[kind].iter().map(|&instance| Stone { kind, instance, min, max }));
     }
+    if forms.reef_outcrops {
+        let anchors: Vec<Instance> = groups[14].iter().chain(&groups[15]).copied().collect();
+        out.extend(
+            reef_life::outcrop_stones(x, z, sampler, &anchors)
+                .into_iter()
+                .map(|(instance, min, max)| Stone { kind: field::BOULDER, instance, min, max }),
+        );
+    }
     out
 }
 
@@ -178,6 +198,8 @@ pub struct OceanLife {
     /// `LookOptions::habitat_env`: the opt-in parts drawn.
     env: u32,
     piles: Option<piles::Piles>,
+    /// (`--reef-life`, `--bay-bed-life`) the rock families and attached life.
+    reef_life: Option<reef_life::ReefLife>,
     sampler: Sampler,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
@@ -364,10 +386,13 @@ impl OceanLife {
             bind_group_layouts: &layouts,
             immediate_size: 0,
         });
+        let regions = reef_life_regions(env);
         let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("marine life"),
             source: wgpu::ShaderSource::Wgsl(
-                shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some()).into(),
+                (shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some())
+                    + &if regions != 0 { reef_life::shader() } else { String::new() })
+                    .into(),
             ),
         });
         let pipeline=d.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
@@ -379,6 +404,11 @@ impl OceanLife {
             fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some("fs"),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState{format:look::HDR_FORMAT,blend:None,write_mask:wgpu::ColorWrites::ALL})]}),
             primitive:wgpu::PrimitiveState::default(),depth_stencil:Some(wgpu::DepthStencilState{format:crate::DEPTH_FORMAT,depth_write_enabled:Some(true),depth_compare:Some(wgpu::CompareFunction::GreaterEqual),stencil:Default::default(),bias:Default::default()}),
             multisample:wgpu::MultisampleState{count:samples,..Default::default()},multiview_mask:None,cache:None});
+        let reef_life = (regions != 0)
+            .then(|| -> Result<_> {
+                reef_life::ReefLife::new(ctx, &load("reef-life")?, &pl, &shader, samples, regions, stone_bounds)
+            })
+            .transpose()?;
         let bed_inst = Instance {
             at: [0.; 4],
             shape: [1., 1., 1., 0.],
@@ -395,6 +425,7 @@ impl OceanLife {
             leaf_area,
             env,
             piles,
+            reef_life,
             sampler,
             pipeline,
             group,
@@ -465,7 +496,12 @@ impl OceanLife {
 
     /// The stones' forms and placement switches (`stones`).
     pub fn stone_forms(&self) -> StoneForms {
-        StoneForms { bounds: self.stone_bounds, reef: self.reef, rock_aprons: self.reef && self.coastal_habitat && self.rock_aprons }
+        StoneForms {
+            bounds: self.stone_bounds,
+            reef: self.reef,
+            rock_aprons: self.reef && self.coastal_habitat && self.rock_aprons,
+            reef_outcrops: self.reef_life.as_ref().is_some_and(|l| l.forms.regions & reef_life::REGION_PACIFIC != 0),
+        }
     }
 
     pub(crate) fn update(&self, q: &wgpu::Queue, cam: &Camera, clock: f64, canopy_map: Option<&wgpu::Texture>, look: &look::LookGpu) -> HabitatView {
@@ -548,6 +584,9 @@ impl OceanLife {
                             field::coastal_grass(x, z, &self.sampler, &mut groups[3]);
                         }
                     }
+                    if let Some(life) = &self.reef_life {
+                        life.claim(x, z, &mut groups, &self.sampler);
+                    }
                     groups
                 });
                 if let Some(piles) = &self.piles {
@@ -579,6 +618,9 @@ impl OceanLife {
         if !all.is_empty() {
             q.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
+        if let Some(life) = &self.reef_life {
+            life.upload(q, cell);
+        }
         let centre = (cell.as_vec2() + 0.5) * TILE;
         let (mut v, ix) = sediment(centre, &self.sampler, &w.bed);
         if self.coastal_habitat {
@@ -590,6 +632,9 @@ impl OceanLife {
             if self.materials.is_some() {
                 for kind in materials::STONE_KINDS {
                     materials::bed_contact(&mut v, plants(kind), self.rock_extent[kind]);
+                    if let Some(life) = &self.reef_life {
+                        materials::bed_contact(&mut v, &life.claimed(kind), self.rock_extent[kind]);
+                    }
                 }
             }
             if let Some(texture) = canopy_map {
@@ -640,6 +685,9 @@ impl OceanLife {
             if !g.instances.is_empty() {
                 pass.draw_indexed(g.indices.clone(), 0, g.instances.clone());
             }
+        }
+        if let Some(life) = &self.reef_life {
+            life.draw(pass);
         }
         true
     }
@@ -793,7 +841,8 @@ mod tests {
                     reef_canopy_light: full,
                     ..main.clone()
                 };
-                let src = shader_source(full.then_some(scans.as_str()), &o, env & ENV_PIER_PILES != 0);
+                let src = shader_source(full.then_some(scans.as_str()), &o, env & ENV_PIER_PILES != 0)
+                    + &if env & 1 != 0 { reef_life::shader() } else { String::new() };
                 let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("habitat {env} {full}: {}", e.emit_to_string(&src)));
                 wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
                     .validate(&module)
@@ -809,6 +858,16 @@ mod tests {
         assert_eq!(env_from_args(&raw(&["--pier-piles", "--bed-ripples"])), ENV_PIER_PILES | ENV_BED_RIPPLES);
         assert_eq!(env_from_args(&raw(&["--fish-flight", "--kelp-variety", "--no-fish-flight"])), ENV_KELP_VARIETY);
         assert!(is_env_switch("--no-kelp-variety") && is_env_switch("--pier-piles") && !is_env_switch("--piles"));
+    }
+
+    #[test]
+    fn the_reef_lifes_outcrops_are_solid_only_with_its_switch() {
+        let sample: Sampler = Arc::new(|_| Some(field::Site { floor: field::SEA - 9., shore: 60., beach: 0., pacific: 0.9, offshore: false }));
+        let mut forms = StoneForms { bounds: [(glam::Vec3::ZERO, glam::Vec3::ZERO); KINDS.len()], reef: true, rock_aprons: true, reef_outcrops: false };
+        let count = |f: &StoneForms| (-8..8).flat_map(|x| (-8..8).map(move |z| (x, z))).map(|(x, z)| stones(f, &sample, x, z).len()).sum::<usize>();
+        assert_eq!(count(&forms), 0, "no stone kind has bounds here, so only outcrops can be solid");
+        forms.reef_outcrops = true;
+        assert!(count(&forms) > 0);
     }
 
     #[test]
