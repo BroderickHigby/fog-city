@@ -497,11 +497,10 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Sampler, rng: &mut Rng, out: &mut 
     let Some(site) = sample(centre) else {
         return;
     };
-    let mut region = region_of(&site);
-    let code = if region == REGION_BAY {
+    // 0: Pacific reef; 1: the Pacific's sand-scoured shallows; 2: the Bay.
+    let code = if region_of(&site) == REGION_BAY {
         2
     } else if site.beach > 0.4 || SEA - site.floor < 2.5 {
-        region = REGION_PACIFIC;
         1
     } else {
         0
@@ -554,7 +553,7 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Sampler, rng: &mut Rng, out: &mut 
         }
     }
     // The apron at the foot: cobbles, broken shell, a star or urchin on the sand.
-    if region == REGION_PACIFIC || code == 2 {
+    {
         let foot = half + 0.2;
         let cobbles = rng.count((half * 2.2).clamp(0.5, 7.));
         let shells = rng.count((half * 3.5).clamp(1., 9.));
@@ -646,9 +645,9 @@ pub fn tile(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()], sample: &
 /// on the Central Bay's sandy mud (Cohen and Carlton 1995). INFERRED counts.
 fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>) {
     let centre = (Vec2::new(x as f32, z as f32) + 0.5) * TILE;
-    let Some(site) = sample(centre).filter(|s| s.pacific < 0.5 && s.shore > 0.3 && s.shore < 900. && s.floor < SEA - 0.4) else {
+    if sample(centre).filter(|s| s.pacific < 0.5 && s.shore > 0.3 && s.shore < 900. && s.floor < SEA - 0.4).is_none() {
         return;
-    };
+    }
     // Patches of shell lag about 7 m across: 1-4 valves per square metre
     // in them, a few between (INFERRED).
     let patchy = stone_noise(Vec3::new(centre.x / 7., 2.1, centre.y / 7.));
@@ -675,7 +674,6 @@ fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>)
             attach(out, mesh, Vec3::new(q.x, bed.floor + BED_LIFT, q.y), tilt, 0., rng.between(0.7, 1.6), 2, 0., true, rng);
         }
     }
-    let _ = site;
 }
 
 /// Attachment sites over a mesh, area-weighted and stratified (deterministic).
