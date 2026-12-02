@@ -219,6 +219,10 @@ fn kf_fs(i:Out)->vec4f {
         let resolved=1.-smoothstep(0.4,1.6,fwidth(e*19.));
         alb*=(0.92+0.12*streak*resolved)*mix(1.,1.12,smoothstep(0.55,1.,abs(e)));
         thin=1.;
+    } else if role==1u || role==2u {
+        // The upper stipe is a hollow, thin-walled tube swelling into the float:
+        // it passes some light too (INFERRED: a third of a blade's, from half way up).
+        thin=0.35*smoothstep(0.5,1.,select(i.local.x,1.,role==2u));
     }
     let lambert=max(dot(n,sun),0.);
     var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
