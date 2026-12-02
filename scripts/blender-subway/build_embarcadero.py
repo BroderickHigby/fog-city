@@ -454,8 +454,9 @@ M = {
     # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
     # round 6: the texture over 2.8 m (at 1.2 m its veins repeated every other tile), each tile its own tone,
     # roughness 0.28 + 1.6 x map (about 0.39: the refs' floors carry soft, smeared reflections of the tubes)
-    # round 11's judge read the veins as too large for a floor: the texture over 0.8 m; joints a shade darker
-    "marble": material("marble", maps=MARBLE, scale=0.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.012, (0.36, 0.36, 0.35)), grime=[(GUM, 3.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
+    # round 11's judge read the veins as too large for a floor: the texture over 0.8 m; joints 16 mm and darker
+    # (round 14's critic: "no tile joints" at 1280 px)
+    "marble": material("marble", maps=MARBLE, scale=0.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.016, (0.32, 0.32, 0.31)), grime=[(GUM, 3.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5), tile_shift=(1.2, 0.6), flatten=0.3),
     # the concourse's beige concrete ceiling and coffers (ref 7)
     "concourse_ceiling": material("concourse_ceiling", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.46, 0.42, 0.35), sat=0.6),
@@ -578,7 +579,7 @@ for lv in L["levels"]:
             B.quad(M["concrete"], G(a[0], ty, a[1]), G(b[0], ty, b[1]), G(b[0], y, b[1]), G(a[0], y, a[1]))
             inset = lambda p, s: (p[0] + n.x * s, p[1] + n.y * s)
             if abs(d.x * fu[0] + d.y * fu[1]) > 0.9:
-                for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"])):
+                for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"]), (NOSING_W + WARN_W, NOSING_W + WARN_W + 0.04, M["nosing_strip"])):  # a dark border tile inside the strip (ref 2)
                     B.quad(mat, G(inset(a, s0)[0], y + 0.004, inset(a, s0)[1]), G(inset(b, s0)[0], y + 0.004, inset(b, s0)[1]), G(inset(b, s1)[0], y + 0.004, inset(b, s1)[1]), G(inset(a, s1)[0], y + 0.004, inset(a, s1)[1]))
             else:
                 pa, pb = inset(a, 0.3), inset(b, 0.3)
@@ -940,14 +941,14 @@ for lvl, a, b in tracks:
     if lvl != muni["level"]:
         continue
     wy = a[1] + WIRE_H
-    B.bar(M["rail"], (a[0], wy, a[2]), (b[0], wy, b[2]), 0.014, 0.014)
+    B.bar(M["rail"], (a[0], wy, a[2]), (b[0], wy, b[2]), 0.022, 0.022)
     d = Vector((b[0] - a[0], b[2] - a[2]))
     for s in range(int(d.length / HANGER)):
         t = (s + 0.5) * HANGER / d.length
         q = (a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t)
         quv = m_uv(q)
         if covered(m_ceil_r, quv[0], quv[1]):
-            B.box(M["steel"], q, (1.0, 0.0), (0.0, 1.0), 0.025, 0.025, wy, muni["ceiling_y"])
+            B.box(M["fastener"], q, (1.0, 0.0), (0.0, 1.0), 0.035, 0.035, wy, muni["ceiling_y"])  # round 14: the wire's supports did not read
             B.bar(M["fastener"], (q[0], wy + 0.05, q[1]), (q[0], wy + 0.3, q[1]), 0.05, 0.05)  # a dark insulator (round 9: pale arms read as glowing "+")
 
 # --------------------------------------------------------------- fare gates
@@ -965,11 +966,21 @@ for fg in PLAN.get("faregates", []):
         nn = (-dd.y, dd.x)
         for s in range(n_g + 1):
             p = (a[0] + dd.x * s * GATE_PITCH, a[1] + dd.y * s * GATE_PITCH)
-            B.box(M["steel"], p, (dd.x, dd.y), nn, GATE_W / 2, GATE_D, y, y + GATE_H)
-            B.box(M["rubber"], p, (dd.x, dd.y), nn, GATE_W / 2 + 0.01, GATE_D + 0.01, y + GATE_H, y + GATE_H + 0.03)
+            # round 15, modelled: a dark plinth, a brushed body with panel seams, a raised reader head at each end
+            # and a dark glass top between them (round 14: "plain grey slabs")
+            B.box(M["rubber"], p, (dd.x, dd.y), nn, GATE_W / 2 - 0.01, GATE_D - 0.02, y, y + 0.08)
+            B.box(M["steel"], p, (dd.x, dd.y), nn, GATE_W / 2, GATE_D, y + 0.08, y + GATE_H - 0.06)
             for e in (-1, 1):
-                q = (p[0] + nn[0] * e * (GATE_D - 0.08), p[1] + nn[1] * e * (GATE_D - 0.08))
-                B.box(M["indicator"], q, (dd.x, dd.y), nn, 0.05, 0.03, y + GATE_H + 0.03, y + GATE_H + 0.05)
+                hq = (p[0] + nn[0] * e * (GATE_D - 0.16), p[1] + nn[1] * e * (GATE_D - 0.16))
+                B.box(M["steel"], hq, (dd.x, dd.y), nn, GATE_W / 2 + 0.005, 0.16, y + GATE_H - 0.06, y + GATE_H + 0.12)
+                B.box(M["dark_glass"], hq, (dd.x, dd.y), nn, GATE_W / 2 - 0.02, 0.13, y + GATE_H + 0.12, y + GATE_H + 0.125)
+                for side in (-1, 1):  # a seam a third of the way along each side
+                    sq = (p[0] + dd.x * side * (GATE_W / 2 + 0.002) + nn[0] * e * GATE_D / 3, p[1] + dd.y * side * (GATE_W / 2 + 0.002) + nn[1] * e * GATE_D / 3)
+                    B.box(M["dark_panel"], sq, (dd.x, dd.y), nn, 0.002, 0.003, y + 0.1, y + GATE_H - 0.08)
+            B.box(M["dark_glass"], p, (dd.x, dd.y), nn, GATE_W / 2 - 0.015, GATE_D - 0.33, y + GATE_H - 0.06, y + GATE_H - 0.055)
+            for e in (-1, 1):
+                q = (p[0] + nn[0] * e * (GATE_D - 0.03), p[1] + nn[1] * e * (GATE_D - 0.03))
+                B.box(M["indicator"], q, (dd.x, dd.y), nn, 0.05, 0.015, y + GATE_H + 0.06, y + GATE_H + 0.1)
             if s < n_g:
                 # a paddle from each side into the aisle, at the cabinet's middle
                 for side, x0, x1 in ((1, GATE_W / 2, GATE_PITCH / 2 - 0.02), (-1, GATE_PITCH - GATE_W / 2, GATE_PITCH / 2 + 0.02)):
@@ -990,9 +1001,8 @@ for fg in PLAN.get("faregates", []):
             # a tap-here decal on the cabinet's entry end
             B.box(M["decal"], (p[0] + nn[0] * (GATE_D + 0.003), p[1] + nn[1] * (GATE_D + 0.003)), (dd.x, dd.y), nn, 0.08, 0.002, y + 0.62, y + 0.78)
             # the card reader on the cabinet's entry end: a dark sloped pad with a lit ring
-            q = (p[0] + nn[0] * (GATE_D - 0.25), p[1] + nn[1] * (GATE_D - 0.25))
-            B.box(M["dark_panel"], q, (dd.x, dd.y), nn, 0.09, 0.08, y + GATE_H + 0.03, y + GATE_H + 0.07)
-            B.box(M["indicator"], q, (dd.x, dd.y), nn, 0.05, 0.05, y + GATE_H + 0.07, y + GATE_H + 0.075)
+            q = (p[0] + nn[0] * (GATE_D - 0.16), p[1] + nn[1] * (GATE_D - 0.16))
+            B.box(M["indicator"], q, (dd.x, dd.y), nn, 0.05, 0.05, y + GATE_H + 0.125, y + GATE_H + 0.13)
     # a bank of three ticket machines before the line's first cabinet, 3 m off it, facing it (ref 6 shows
     # the machines in the unpaid area near the gates; generic: no agency marks). Sizes INFERRED.
     a0, a1 = pts[0], pts[1]
@@ -1000,19 +1010,27 @@ for fg in PLAN.get("faregates", []):
     n0 = (-d0.y, d0.x)
     for k in range(3):
         c = (a0[0] - d0.x * (2.0 + 1.0 * k) - n0[0] * 3.0, a0[1] - d0.y * (2.0 + 1.0 * k) - n0[1] * 3.0)
-        B.box(M["steel"], c, (d0.x, d0.y), n0, 0.45, 0.28, y, y + 1.85)
+        # round 15, modelled (round 14: "flat grey boxes with blank screens"): a dark plinth, a brushed body, a
+        # lit header, a screen recessed in a black bezel under a lip, a card slot with a lit surround, a coin slot,
+        # a dark dispensing bay and a printed instruction card
+        B.box(M["rubber"], c, (d0.x, d0.y), n0, 0.43, 0.26, y, y + 0.1)
+        B.box(M["steel"], c, (d0.x, d0.y), n0, 0.45, 0.28, y + 0.1, y + 1.85)
         face = (c[0] - n0[0] * 0.285, c[1] - n0[1] * 0.285)  # facing away from the gates, into the unpaid area
-        B.box(M["screen"], (face[0] - d0.x * 0.1, face[1] - d0.y * 0.1), (d0.x, d0.y), n0, 0.19, 0.006, y + 1.22, y + 1.52)
+        out = lambda q, dz: (q[0] - n0[0] * dz, q[1] - n0[1] * dz)
+        at = lambda du: (face[0] + d0.x * du, face[1] + d0.y * du)
         B.box(M["sign_face"], face, (d0.x, d0.y), n0, 0.42, 0.006, y + 1.66, y + 1.82)
-        texts.append(("Tickets", G(face[0] - n0[0] * 0.01, y + 1.74, face[1] - n0[1] * 0.01), Vector((-n0[0], n0[1], 0.0)), 0.09, M["sign"]))
-        B.box(M["dark_panel"], (face[0] + d0.x * 0.25, face[1] + d0.y * 0.25), (d0.x, d0.y), n0, 0.08, 0.012, y + 1.10, y + 1.40)
-        B.box(M["dark_panel"], face, (d0.x, d0.y), n0, 0.22, 0.03, y + 0.55, y + 0.75)
-        # a keypad beside the screen and a printed instruction panel under it
-        for kr in range(4):
+        texts.append(("Tickets", G(*[out(face, 0.01)[0]], y + 1.74, out(face, 0.01)[1]), Vector((-n0[0], n0[1], 0.0)), 0.09, M["sign"]))
+        B.box(M["dark_panel"], out(at(-0.08), 0.01), (d0.x, d0.y), n0, 0.26, 0.012, y + 1.12, y + 1.58)      # the bezel
+        B.box(M["screen"], out(at(-0.08), 0.015), (d0.x, d0.y), n0, 0.21, 0.004, y + 1.17, y + 1.53)        # the screen
+        B.box(M["steel"], out(at(-0.08), 0.05), (d0.x, d0.y), n0, 0.29, 0.05, y + 1.58, y + 1.61)           # the lip over it
+        B.box(M["dark_panel"], out(at(0.3), 0.01), (d0.x, d0.y), n0, 0.06, 0.012, y + 1.30, y + 1.42)       # card slot plate
+        B.box(M["indicator"], out(at(0.3), 0.017), (d0.x, d0.y), n0, 0.035, 0.003, y + 1.355, y + 1.365)    # its lit slit
+        B.box(M["dark_panel"], out(at(0.3), 0.01), (d0.x, d0.y), n0, 0.04, 0.012, y + 1.14, y + 1.22)       # coin slot plate
+        for kr in range(4):  # the keypad
             for kc in range(3):
-                kq = (face[0] + d0.x * (0.17 + kc * 0.045), face[1] + d0.y * (0.17 + kc * 0.045))
-                B.box(M["housing"], kq, (d0.x, d0.y), n0, 0.017, 0.012, y + 1.22 + kr * 0.045, y + 1.255 + kr * 0.045)
-        B.box(M["paper"], (face[0] - d0.x * 0.1, face[1] - d0.y * 0.1), (d0.x, d0.y), n0, 0.19, 0.004, y + 0.88, y + 1.12)
+                B.box(M["housing"], out(at(0.17 + kc * 0.04), 0.012), (d0.x, d0.y), n0, 0.015, 0.008, y + 1.0 + kr * 0.035, y + 1.028 + kr * 0.035)
+        B.box(M["dark_panel"], out(at(0.0), -0.04), (d0.x, d0.y), n0, 0.24, 0.05, y + 0.55, y + 0.78)       # the dispensing bay, recessed
+        B.box(M["paper"], out(at(-0.08), 0.006), (d0.x, d0.y), n0, 0.18, 0.003, y + 0.85, y + 1.05)        # instructions
     # a wayfinding sign hung over the line's middle, each face pointing its own way (generic wording)
     mid_i = len(pts) // 2
     ma, mb = pts[mid_i - 1], pts[mid_i]
@@ -1100,7 +1118,7 @@ for r in L["ramps"]:
     for e in (-1, 1):
         q = (c[0] - d.y * e * 0.4, c[1] + d.x * e * 0.4)
         B.box(M["steel"], q, (1.0, 0.0), (0.0, 1.0), 0.008, 0.008, hy + 0.28, lvl["ceiling_y"] - BEAM_DEPTH)
-    texts.append(("EXIT", G(c[0] + d.x * 0.04, hy + 0.14, c[1] + d.y * 0.04), Vector((d.x, -d.y, 0.0)), 0.19, M["exit"]))
+    texts.append(("EXIT  ->", G(c[0] + d.x * 0.04, hy + 0.14, c[1] + d.y * 0.04), Vector((d.x, -d.y, 0.0)), 0.19, M["exit"]))
 
 # --------------------------------------------------------------- signs
 # Hanging signs over each island's middle (refs 2, 7): a dark station-name sign and a red arrival board,
