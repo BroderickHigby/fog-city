@@ -434,11 +434,12 @@ pub use eo_structures::cut_ground::{CUT_REACH_CELLS, terrain_cut_floor};
 use eo_structures::cut_ground::GroundSection;
 
 /// Apply the excavation footprints to the high-resolution relief patches.
-/// A street-surface opening's ring (its entrance end's two corners, then the
-/// far end's: one side back, then the other, as a cut's footprint is) as a
-/// canopy cut: the terrain cells meeting it are left out, not lowered.
+/// A street-surface opening's ring (one side from its entrance end to its far
+/// end, then the other side back, as a cut's footprint is; a rounded far end
+/// adds corners) as a canopy cut: the terrain cells meeting it are left out,
+/// not lowered.
 fn opening_cut(chain: u32, ring: Vec<[f64; 2]>) -> Option<eo_structures::TerrainCut> {
-    if ring.len() != 4 {
+    if ring.len() < 4 {
         return None;
     }
     let min = [ring.iter().map(|p| p[0]).fold(f64::MAX, f64::min), ring.iter().map(|p| p[1]).fold(f64::MAX, f64::min)];
