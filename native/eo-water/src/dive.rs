@@ -135,15 +135,17 @@ fn channel_mean(f: impl Fn(f64) -> f64, w: impl Fn(f64) -> f64) -> [f64; 3] {
 /// INFERRED: the three-node shape. It meets the measured nadir and the field's
 /// energy balance. It stands for the broad field outside the sun's forward
 /// lobe, which the submerged camera adds as the sun's own single scatter
-/// (underwater.wgsl `uw_phase_forward`): its mean cosine is held to 0.5-0.75.
-/// In clear water the whole downwelling field's mean cosine reaches 0.8-0.9
-/// near the surface (Kirk 1994, "Light and Photosynthesis in Aquatic
-/// Ecosystems", 2nd ed., ch. 6), most of the excess in the sun's direction;
-/// away from it, Tyler's (1960, Bull. Scripps Inst. Oceanogr. 7, 363) clear-
-/// lake profiles have the horizontal radiance of the order of 1/30 of the
-/// zenith's, which a log-linear field gives at a mean cosine near 0.75 (one
-/// fitted to 0.82 puts the horizon at 1/200 and drew a near-black level view
-/// under a glowing band). Gershun's balance holds within the cap.
+/// (underwater.wgsl `uw_phase_forward`): its mean cosine is held to 0.5-0.7.
+/// The whole downwelling field's mean cosine reaches 0.8-0.9 near the surface
+/// in clear water, most of the excess in the sun's direction; Kirk's Monte
+/// Carlo fields (Kirk 1994, "Light and Photosynthesis in Aquatic Ecosystems",
+/// 2nd ed., ch. 6) fall toward 0.6-0.7 at depth for the scattering-to-
+/// absorption ratios of these waters (b/a 5 off the coast, 10 in the bay).
+/// A log-linear field fitted to 0.82 put the horizon at 1/200 of the zenith
+/// and drew a near-black level view under a glowing band; at 0.7 it is about
+/// 1/20 (Tyler 1960, Bull. Scripps Inst. Oceanogr. 7, 363, measured clear lake
+/// water's horizontal radiance at a few hundredths of the zenith's). Gershun's
+/// balance holds within the cap.
 pub fn radiance_nodes(a: f64, bb: f64, kd: f64) -> [f64; 3] {
     let m1 = |k: f64| if k.abs() < 1e-4 { 0.5 + k / 3.0 } else { (k.exp() * (k - 1.0) + 1.0) / (k * k) };
     let m0 = |k: f64| if k.abs() < 1e-4 { 1.0 + 0.5 * k } else { (k.exp() - 1.0) / k };
@@ -156,7 +158,7 @@ pub fn radiance_nodes(a: f64, bb: f64, kd: f64) -> [f64; 3] {
         let e0u = TAU * lh * m0(-lambda);
         let e0 = kd / a * (1.0 - eu);
         // E0d / Ed = 1 / mean cosine of the downwelling light
-        let target = (e0 - e0u).clamp(1.0 / 0.75, 1.0 / 0.5);
+        let target = (e0 - e0u).clamp(1.0 / 0.7, 1.0 / 0.5);
         let (mut lo, mut hi) = (0.0f64, 60.0f64);
         for _ in 0..60 {
             let k = 0.5 * (lo + hi);
