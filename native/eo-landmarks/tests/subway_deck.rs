@@ -115,4 +115,82 @@ fn the_walk_surface_carries_each_level() {
         assert!((y - b.level_y[&level]).abs() < 1e-6, "platform {level} walks at {y:.2}");
     }
     assert!(!b.deck.barrier.is_empty() && !b.deck.structures.is_empty() && !b.deck.lights.is_empty());
+    // each island keeps its track beds: boarding edges down both long sides (a platform's length each)
+    let layout = b.layout();
+    let platform = subway::dimensions().unwrap().get("platformLengthBart").unwrap();
+    for lv in layout["levels"].as_array().unwrap().iter().filter(|lv| lv["level"].as_i64().unwrap() < -1) {
+        let run: f64 = lv["track_edges"].as_array().unwrap().iter().map(|e| (e[2].as_f64().unwrap() - e[0].as_f64().unwrap()).hypot(e[3].as_f64().unwrap() - e[1].as_f64().unwrap())).sum();
+        assert!(run >= 2.0 * platform, "level {}: {run:.0} m of boarding edge", lv["level"]);
+        assert!(!lv["trackbed"].as_array().unwrap().is_empty());
+    }
+}
+
+/// Whether the segment p..q crosses a triangle (Möller-Trumbore on the segment).
+fn crosses(p: [f64; 3], q: [f64; 3], t: &[[f64; 3]; 3]) -> bool {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (d, e1, e2) = (sub(q, p), sub(t[1], t[0]), sub(t[2], t[0]));
+    let h = cross(d, e2);
+    let a = dot(e1, h);
+    if a.abs() < 1e-12 {
+        return false;
+    }
+    let s = sub(p, t[0]);
+    let u = dot(s, h) / a;
+    let qv = cross(s, e1);
+    let v = dot(d, qv) / a;
+    let w = dot(e2, qv) / a;
+    (0.0..=1.0).contains(&u) && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&w)
+}
+
+fn blocked(b: &StationBuild, p: [f64; 3], q: [f64; 3]) -> bool {
+    b.deck.barrier.iter().any(|t| crosses(p, q, t))
+}
+
+#[test]
+fn the_concourse_opens_over_the_muni_platform_and_guards_the_void() {
+    let (_, b) = build();
+    let stairs: Vec<&Ramp> = b.ramps.iter().filter(|r| r.kind == "steps" && r.upper == -1 && r.lower == -2).collect();
+    assert!(!stairs.is_empty());
+    let y = b.level_y[&-1];
+    for r in stairs {
+        let (a, z) = (r.line[0], r.line[r.line.len() - 1]);
+        let (dx, dz) = (z[0] - a[0], z[2] - a[2]);
+        let l = dx.hypot(dz);
+        let (mx, mz, nx, nz) = ((a[0] + z[0]) * 0.5, (a[2] + z[2]) * 0.5, -dz / l, dx / l);
+        for side in [1.0, -1.0] {
+            // beside the stair, over the platform: no concourse floor (the mapped void, not only the stair's well)
+            let p = [mx + nx * side * 3.0, mz + nz * side * 3.0];
+            assert!(b.component(-1, p[0], p[1]).is_none(), "ramp {}: concourse floor over the Muni platform at {p:?}", r.osm);
+            assert!(b.component(-2, p[0], p[1]).is_some(), "ramp {}: {p:?} is not over the Muni platform", r.osm);
+            // out across the void to its edge: a body walking off the edge meets the guard
+            let s = (12..120).map(|k| k as f64 * 0.25).find(|s| b.component(-1, mx + nx * side * s, mz + nz * side * s).is_some()).expect("the void has an edge");
+            let at = |d: f64| [mx + nx * side * (s + d), y + 0.5, mz + nz * side * (s + d)];
+            assert!(blocked(&b, at(0.6), at(-1.0)), "ramp {}: the void's edge {s:.2} m out is not guarded", r.osm);
+        }
+    }
+}
+
+#[test]
+fn ramp_mouths_are_open_where_floors_meet_them() {
+    let (_, b) = build();
+    let slope = 30f64.to_radians().tan();
+    for r in b.ramps.iter().filter(|r| r.upper < 0) {
+        let n = r.line.len();
+        let along = |p: [f64; 3], q: [f64; 3], d: f64| {
+            let l = (q[0] - p[0]).hypot(q[2] - p[2]);
+            [p[0] + (q[0] - p[0]) / l * d, p[2] + (q[2] - p[2]) / l * d]
+        };
+        // the top: from the floor 0.4 m short of the top end, 1.2 m down the run
+        let t = past(r, true, 0.4);
+        let d = along(r.line[0], r.line[1], 1.2);
+        let top = r.line[0][1];
+        assert!(!blocked(&b, [t[0], top + 0.5, t[1]], [d[0], top - 1.2 * slope + 0.5, d[1]]), "ramp {} ({}): its top is guarded shut", r.osm, r.kind);
+        // the bottom: from 1.2 m up the run onto the floor past the end
+        let t = past(r, false, 0.4);
+        let d = along(r.line[n - 1], r.line[n - 2], 1.2);
+        let bot = r.line[n - 1][1];
+        assert!(!blocked(&b, [d[0], bot + 1.2 * slope + 0.5, d[1]], [t[0], bot + 0.5, t[1]]), "ramp {} ({}): its bottom is guarded shut", r.osm, r.kind);
+    }
 }
