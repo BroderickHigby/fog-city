@@ -663,34 +663,78 @@ for lv in L["levels"]:
                 B.box(M["dark_panel"], (c[0] - n.x * 0.03, c[1] - n.y * 0.03), (d.x, d.y), (n.x, n.y), 0.7, 0.03, y + 0.95, y + 2.85)
                 B.quad(POSTERS[(k + j) % len(POSTERS)], G(pa[0], y + 1.05, pa[1]), G(pb[0], y + 1.05, pb[1]), G(pb[0], y + 2.75, pb[1]), G(pa[0], y + 2.75, pa[1]))
 
-# the lift core (the layout's: walled in the deck too) under the lobby that juts into the void, rising to the
-# concourse ceiling: black glass panels in a stainless frame, a sign band at the platform (ref 7)
+# the lift core (the layout's: walled in the deck too) under the lobby that juts into the void, from the lowest
+# platform up past the concourse: black glass panels in a stainless frame, a sign band at each platform (ref 7);
+# its lift's doorways on the lobby face (the layout's `door_face`, one a floor: ref 9's stainless doors in a
+# stainless frame, a call plate beside them; the game draws the doors and the car)
 for core in L.get("lift_cores", []):
     ring = core["ring"]
     y0 = core["y0"]
     y1 = min(core["y1"], levels[-1]["y"] + DROPPED_CONCOURSE)
+    door_face = core.get("door_face")
+    door_ys = core.get("door_ys", [])
+    dw, dh = core.get("door_w", 1.1), core.get("door_h", 2.13)
+    cx = (sum(q[0] for q in ring) / 4, sum(q[1] for q in ring) / 4)
     for k in range(4):
         a, b = ring[k], ring[(k + 1) % 4]
-        B.quad(M["dark_glass"], G(a[0], y0, a[1]), G(b[0], y0, b[1]), G(b[0], y1, b[1]), G(a[0], y1, a[1]))
         d = Vector((b[0] - a[0], b[1] - a[1]))
         length = d.length
         d.normalize()
         n = Vector((d.y, -d.x))  # out of the core (the ring runs anticlockwise in plan)
-        cx = (sum(q[0] for q in ring) / 4, sum(q[1] for q in ring) / 4)
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         if (mid[0] - cx[0]) * n.x + (mid[1] - cx[1]) * n.y < 0:
             n = -n
-        # mullions every 1.2 m and transoms every 2.4 m, standing 2 cm proud
+        at = lambda t: (a[0] + d.x * t, a[1] + d.y * t)
+        doored = k == door_face
+        t0, t1 = length / 2 - dw / 2, length / 2 + dw / 2
+        def glass(ta, tb, ya, yb):
+            pa, pb = at(ta), at(tb)
+            B.quad(M["dark_glass"], G(pa[0], ya, pa[1]), G(pb[0], ya, pb[1]), G(pb[0], yb, pb[1]), G(pa[0], yb, pa[1]))
+        if doored:
+            glass(0.0, t0, y0, y1)
+            glass(t1, length, y0, y1)
+            yy = y0
+            for dy in sorted(door_ys):
+                if dy > yy + 1e-6:
+                    glass(t0, t1, yy, dy)
+                yy = dy + dh
+            glass(t0, t1, yy, y1)
+        else:
+            glass(0.0, length, y0, y1)
+        # mullions every 1.2 m and transoms every 2.4 m, standing 2 cm proud (round the doorways)
         for j in range(int(length / 1.2) + 1):
-            q = (a[0] + d.x * min(j * 1.2, length) + n.x * 0.02, a[1] + d.y * min(j * 1.2, length) + n.y * 0.02)
+            t = min(j * 1.2, length)
+            if doored and t0 - 0.05 < t < t1 + 0.05:
+                continue
+            q = (at(t)[0] + n.x * 0.02, at(t)[1] + n.y * 0.02)
             B.box(M["steel"], q, (d.x, d.y), (n.x, n.y), 0.03, 0.02, y0, y1)
         for h in [y0 + 0.15] + [y0 + 2.4 * t for t in range(1, int((y1 - y0) / 2.4) + 1)]:
-            B.box(M["steel"], (mid[0] + n.x * 0.02, mid[1] + n.y * 0.02), (d.x, d.y), (n.x, n.y), length / 2, 0.02, h - 0.03, h + 0.03)
-        # the sign band over the platform, a direction sign on its long faces
-        B.box(M["sign"], (mid[0] + n.x * 0.05, mid[1] + n.y * 0.05), (d.x, d.y), (n.x, n.y), length / 2 - 0.1, 0.04, y0 + 2.5, y0 + 2.9)
-        if length > 3.0:
-            face = Vector((n.x, -n.y, 0.0))
-            texts.append(("<- Eastbound      Westbound ->", G(mid[0] + n.x * 0.095, y0 + 2.7, mid[1] + n.y * 0.095), face, 0.16, M["sign_face"]))
+            if doored and any(dy - 0.01 <= h <= dy + dh + 0.01 for dy in door_ys):
+                for ta, tb in ((0.0, t0), (t1, length)):
+                    c = at((ta + tb) / 2)
+                    B.box(M["steel"], (c[0] + n.x * 0.02, c[1] + n.y * 0.02), (d.x, d.y), (n.x, n.y), (tb - ta) / 2, 0.02, h - 0.03, h + 0.03)
+            else:
+                B.box(M["steel"], (mid[0] + n.x * 0.02, mid[1] + n.y * 0.02), (d.x, d.y), (n.x, n.y), length / 2, 0.02, h - 0.03, h + 0.03)
+        # each doorway's stainless frame (jambs and head, 12 cm, standing 4 cm proud) and its call plate
+        if doored:
+            for dy in door_ys:
+                for t in (t0 - 0.06, t1 + 0.06):
+                    q = (at(t)[0] + n.x * 0.03, at(t)[1] + n.y * 0.03)
+                    B.box(M["steel"], q, (d.x, d.y), (n.x, n.y), 0.06, 0.04, dy, dy + dh + 0.12)
+                c = at(length / 2)
+                B.box(M["steel"], (c[0] + n.x * 0.03, c[1] + n.y * 0.03), (d.x, d.y), (n.x, n.y), dw / 2 + 0.12, 0.04, dy + dh, dy + dh + 0.12)
+                q = at(t0 - 0.35)
+                B.box(M["steel"], (q[0] + n.x * 0.03, q[1] + n.y * 0.03), (d.x, d.y), (n.x, n.y), 0.07, 0.015, dy + 0.95, dy + 1.25)
+                B.box(M["sign"], (q[0] + n.x * 0.045, q[1] + n.y * 0.045), (d.x, d.y), (n.x, n.y), 0.025, 0.005, dy + 1.08, dy + 1.13)
+        # the sign band over each platform, a direction sign on the long faces
+        for l in levels:
+            if levels[l]["trackbed_y"] is None:
+                continue
+            yb = levels[l]["y"]
+            B.box(M["sign"], (mid[0] + n.x * 0.05, mid[1] + n.y * 0.05), (d.x, d.y), (n.x, n.y), length / 2 - 0.1, 0.04, yb + 2.5, yb + 2.9)
+            if length > 3.0 and not doored:
+                face = Vector((n.x, -n.y, 0.0))
+                texts.append(("<- Eastbound      Westbound ->", G(mid[0] + n.x * 0.095, yb + 2.7, mid[1] + n.y * 0.095), face, 0.16, M["sign_face"]))
 
 # -------------------------------------------------- walls, ceilings, fixtures
 order = sorted(levels)  # -3, -2, -1
