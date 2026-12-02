@@ -1098,10 +1098,10 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
     let minor_uv = min(length(gx0), length(gy0));
     // Effective anisotropic mip footprint (sampler clamps at 16x; conservative 8x guard).
     let eff_uv = max(minor_uv, major_uv * 0.125);
-    // Step to the next 3x octave once eff_uv passes 0.0095 (~12 m on 1.6 m Grass004),
-    // holding the active scan around mip 3.2..4.4 instead of mip 6..8 blur.
+    // Step to the next 3x octave once eff_uv passes 0.0075 (~9.5 m on 1.6 m Grass004),
+    // holding the active scan around mip 2.8..4.0 so blade fiber stays crisp across slopes.
     let log3 = 1.5849625;
-    let raw_band = max(0.0, log2(max(eff_uv / 0.0095, 1.0)) / log3);
+    let raw_band = max(0.0, log2(max(eff_uv / 0.0075, 1.0)) / log3);
     let band = min(raw_band, 2.999);
     let k = floor(band);
     let f = fract(band);
@@ -1113,13 +1113,13 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
     let off_b = vec2<f32>((k + 1.0) * 0.37 + off, (k + 1.0) * 0.71 + off * 0.53);
 
     var ta = cc0_grass_oct(world, dpx, dpy, l, sc_a, ang_a, off_a);
-    // Close range (0-12 m, octave 0): break the 1.6 m base repeat with a second rotated
+    // Close range (0-10 m, octave 0): break the 1.6 m base repeat with a second rotated
     // phase at near-1x scale, fading cleanly to 0 as octave 1 blends in.
     if (k < 0.5 && f < 0.35 && cc0_on(CC0_RUN_TILING)) {
         let t_anti = cc0_grass_oct(world, dpx, dpy, l, 1.08, ang_a + 0.62, off_a + vec2<f32>(0.37, 0.71));
         let aw = clamp((st_noise(world.xz / 7.3 + off * 13.0) - 0.5) * 3.0 + (t_anti.h - ta.h) * 1.6 + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.35, f));
         let anorm = inverseSqrt(max((1.0 - aw) * (1.0 - aw) + aw * aw, 0.5));
-        ta.alb = vec4<f32>(max(vec3<f32>(1.0) + (mix(ta.alb.rgb, t_anti.alb.rgb, aw) - vec3<f32>(1.0)) * anorm, vec3<f32>(0.15)), ta.alb.a);
+        ta.alb = vec4<f32>(max(vec3<f32>(1.0) + (mix(ta.alb.rgb, t_anti.alb.rgb, aw) - vec3<f32>(1.0)) * anorm, vec3<f32>(0.14)), ta.alb.a);
         ta.n = mix(ta.n, t_anti.n, aw) * anorm;
         ta.h = mix(ta.h, t_anti.h, aw);
     }
@@ -1132,18 +1132,19 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
         w = clamp(s_blend + jitter, 0.0, 1.0);
     }
     let inv_norm = inverseSqrt(max((1.0 - w) * (1.0 - w) + w * w, 0.5));
-    // Compensate slightly for mip 3.5-4.4 attenuation on mid/far octaves so grass
-    // keeps crisp tactile turf depth instead of softening across 40-250 m parks.
-    let detail_gain = mix(1.0, 1.24, smoothstep(0.2, 2.0, band));
+    // Preserve crisp blade-tip vs thatch-cavity contrast across mip 2.8-4.0 so parks and
+    // hillsides keep tactile fibrous depth from 1 m to 250 m without blurring into a flat sheet.
+    let detail_gain = mix(1.18, 1.50, smoothstep(0.15, 2.0, band));
     var out: Cc0Tap;
-    out.alb = vec4<f32>(max(vec3<f32>(1.0) + (mix(ta.alb.rgb, tb.alb.rgb, w) - vec3<f32>(1.0)) * (inv_norm * detail_gain), vec3<f32>(0.18)), ta.alb.a);
-    let n_gain = mix(1.20, 2.15, smoothstep(0.0, 2.2, band));
-    out.n = clamp(mix(ta.n, tb.n, w) * inv_norm * n_gain, vec2<f32>(-0.78), vec2<f32>(0.78));
+    let raw_alb = vec3<f32>(1.0) + (mix(ta.alb.rgb, tb.alb.rgb, w) - vec3<f32>(1.0)) * (inv_norm * detail_gain);
+    out.alb = vec4<f32>(clamp(raw_alb, vec3<f32>(0.14), vec3<f32>(1.72)), ta.alb.a);
+    let n_gain = mix(1.38, 2.35, smoothstep(0.0, 2.2, band));
+    out.n = clamp(mix(ta.n, tb.n, w) * inv_norm * n_gain, vec2<f32>(-0.82), vec2<f32>(0.82));
     let lum = dot(out.alb.rgb, CC0_LUMA);
     out.h = clamp(lum * 0.5, 0.0, 1.0);
-    // Blade-crevice micro-occlusion and matte turf roughness.
-    out.ao = clamp(0.64 + 0.38 * lum, 0.50, 1.0);
-    out.rough = clamp(0.96 - 0.08 * lum, 0.86, 0.98);
+    // Deep blade-crevice self-occlusion and sunlit waxy blade-tip vs matte thatch roughness.
+    out.ao = clamp(0.32 + 0.72 * smoothstep(0.26, 1.18, lum), 0.28, 1.0);
+    out.rough = clamp(0.95 - 0.28 * smoothstep(0.42, 1.24, lum), 0.66, 0.98);
     out.metal = 0.0;
     return out;
 }
@@ -1182,15 +1183,33 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         let n_hi = st_noise(world.xz * 2.6 + vec2<f32>(7.1, 13.7));
         let n_grit = st_noise(world.xz * 7.8 + vec2<f32>(19.3, 5.4));
         if (is_lawn) {
-            // Mown park and yard turf: keep healthy turf chroma intact and let the
-            // cascaded Grass004 scan carry blade/tuft structure, adding organic living
-            // sward vigor (deeper irrigated green vs sunlit warm-green swaths, never
-            // 9.5 m quilt squares, dark smears, or lumpy normals).
-            let sward = n_m * 0.62 + n_s * 0.38;
-            let vigor = (n_m - 0.5) * 0.18 + (n_s - 0.5) * 0.14;
-            let vigor_tint = mix(vec3<f32>(1.07, 1.02, 0.89), vec3<f32>(0.91, 1.04, 0.95), smoothstep(0.22, 0.78, sward));
-            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vigor_tint * (1.0 + vigor), 0.82 * mid_fade);
-            (*s).rough = max((*s).rough, 0.92);
+            // Mown park and yard turf: keep healthy warm-chlorophyll turf chroma intact,
+            // add organic living sward vigor and footprint-filtered directional brushed-blade
+            // tuft micro-grain (breaks flat isotropic look on 10-90 m hillsides).
+            let sward = n_m * 0.60 + n_s * 0.40;
+            let vigor = (n_m - 0.5) * 0.28 + (n_s - 0.5) * 0.22;
+            let vigor_tint = mix(vec3<f32>(1.10, 1.04, 0.78), vec3<f32>(0.76, 1.03, 0.88), smoothstep(0.20, 0.80, sward));
+            var lawn_mod = mix(vec3<f32>(1.0), vigor_tint * (1.0 + vigor), 0.88 * mid_fade);
+            // Wind-brushed anisotropic turf fiber ridges (26 cm and 9 cm, footprint-filtered).
+            let tuft_fade = (1.0 - smoothstep(0.09, 0.38, fw_g)) * mid_fade;
+            let blade_fade = (1.0 - smoothstep(0.025, 0.12, fw_g)) * mid_fade;
+            if (tuft_fade > 0.01) {
+                let flow_a = st_noise(world.xz / 5.2 + vec2<f32>(3.7, 9.1)) * 6.2831853;
+                let fp = cc0_rot(world.xz, flow_a);
+                let ridge_m = st_noise(vec2<f32>(fp.x * 2.1, fp.y * 5.8) + vec2<f32>(4.2, 11.7));
+                var fiber = (ridge_m - 0.5) * 0.36 * tuft_fade;
+                if (blade_fade > 0.01) {
+                    let ridge_f = st_noise(vec2<f32>(fp.x * 6.2, fp.y * 17.5) + vec2<f32>(13.1, 2.7));
+                    let gx_b = st_noise(vec2<f32>(fp.x * 6.2 + 0.18, fp.y * 17.5) + vec2<f32>(13.1, 2.7)) - ridge_f;
+                    let gy_b = st_noise(vec2<f32>(fp.x * 6.2, fp.y * 17.5 + 0.18) + vec2<f32>(13.1, 2.7)) - ridge_f;
+                    fiber = fiber + (ridge_f - 0.5) * 0.38 * blade_fade;
+                    aaa_tn = cc0_rot(vec2<f32>(gx_b, gy_b), -flow_a) * (0.60 * blade_fade);
+                }
+                lawn_mod = lawn_mod * (1.0 + fiber);
+                (*s).ao = (*s).ao * clamp(0.84 + 0.26 * ridge_m, 0.70, 1.0);
+            }
+            (*s).albedo = (*s).albedo * lawn_mod;
+            (*s).rough = max((*s).rough, 0.68);
         } else if (mid_fade > 0.01) {
             // Unmown hills, wild grass, earth & scrub: smooth continuous organic breakup
             // (no discontinuous 9.5 m lot_cell grid boundaries).
@@ -1215,7 +1234,7 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         }
         // Steep urban cut-banks & retaining slopes (`slope > 0.12`, e.g. `05b` raw grey hillside wedge;
         // raised threshold on mapped lawns so steep park slopes keep their turf).
-        let cut_min = select(0.12, 0.24, is_lawn);
+        let cut_min = select(0.12, 0.36, is_lawn);
         if (slope > cut_min && mid_fade > 0.01) {
             let cut_w = smoothstep(cut_min, cut_min + 0.16, slope) * mid_fade;
             let strata = st_noise(vec2<f32>(dot(world.xz, vec2<f32>(0.7, 0.7)) / 1.6, world.y * 3.4 + n_s * 1.2));
@@ -1316,10 +1335,10 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     }
     var rel = mix(ta.alb.rgb, tb.alb.rgb * shift, w);
     if (is_lawn) {
-        // Keep more of Grass004's natural blade-to-blade chromaticity (warm dry tips,
-        // deep shaded thatch) after cc0_ground_apply's 0.6 chroma blend.
+        // Keep Grass004's natural blade-to-blade chromaticity (warm sunlit tips,
+        // deep shaded thatch) vibrant after cc0_ground_apply's 0.6 chroma blend.
         let rl = dot(rel, CC0_LUMA);
-        rel = max(mix(vec3<f32>(rl), rel, 1.32), vec3<f32>(0.0));
+        rel = max(mix(vec3<f32>(rl), rel, 1.40), vec3<f32>(0.0));
     }
     if (cc0_on(CC0_RUN_TILING)) {
         rel = rel * select(0.9 + 0.2 * st_noise(world.xz / 17.0 + 1.9), 0.94 + 0.12 * st_noise(world.xz / 21.0 + 1.9), is_lawn);
