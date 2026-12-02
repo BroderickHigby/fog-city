@@ -1579,6 +1579,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let _build_guard = WORLD_BUILD.lock().unwrap_or_else(|error| error.into_inner());
     // street props v2 (`--no-street-props-v2`): before anything reads the props manifest.
     eo_props::props_v2::set_street_props_v2(args.props && args.props2.street_v2);
+    // wall-mounted electric utility meters (`--no-wall-meter-model`): before prop library & furniture build.
+    eo_props::wall_meter::set_enabled(args.props && args.props2.wall_meter_model);
+    eo_props::wall_meter::set_facade_clutter_active(args.facade_clutter > 0);
     // the modelled signal heads (`--no-signal-models`): before the props manifest is read, as v2.
     eo_props::signal_models::set_signal_models(args.props && args.props2.signal_models);
     // the signal lenses as lights (`--no-signal-light`): before the props draw module is built.
