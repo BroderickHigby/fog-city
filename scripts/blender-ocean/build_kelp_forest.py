@@ -35,8 +35,8 @@ Sizes (the shader scales them per plant within the cited ranges):
   four branches; strap-like and flat, as on wave-exposed coasts (Koehl and
   Alberte 1988, Marine Biology 99, 435-444); width up to 10 cm here (INFERRED,
   under the 15 cm often quoted).
-- Pigment: brown algae reflect little blue (fucoxanthin) and about a tenth of
-  green to red light; linear albedo about 0.1-0.2 (INFERRED).
+- Pigment: brown algae reflect little blue (fucoxanthin) and more green to
+  red light; linear albedo about 0.15-0.27, olive-brown to golden (INFERRED).
 """
 import hashlib
 import json
@@ -109,9 +109,9 @@ def holdfast(part, haptera, sides, rings):
     for h in range(haptera):
         az = h * golden
         tier = h % 3
-        reach = 0.09 + 0.05 * ((h * 7) % 5) / 4 + 0.02 * tier       # 9-16 cm out
-        top = 0.10 - 0.025 * tier                                    # leaves the stipe 5-10 cm up
-        r0, r1 = 0.011 - 0.002 * tier, 0.005
+        reach = 0.06 + 0.04 * ((h * 7) % 5) / 4 + 0.015 * tier      # 6-13 cm out
+        top = 0.12 - 0.03 * tier                                     # leaves the stipe 6-12 cm up
+        r0, r1 = 0.015 - 0.003 * tier, 0.007
         d = (math.cos(az), math.sin(az))
         start = len(coords)
         for j in range(rings):
@@ -150,7 +150,7 @@ def holdfast(part, haptera, sides, rings):
     normals = blender_normals(coords, faces)
     for p, n in zip(coords, normals):
         shade = 0.85 + 0.3 * (0.5 + 0.5 * math.sin(41 * p[0] + 37 * p[2]))
-        part.add(p, n, (0.085 * shade, 0.066 * shade, 0.034 * shade), 0, 0, 0, 0)
+        part.add(p, n, (0.13 * shade, 0.1 * shade, 0.05 * shade), 0, 0, 0, 0)
     for f in faces:
         a, b, c, d = (first + i for i in f)
         part.tris += [(a, c, b), (a, d, c)]
@@ -163,7 +163,7 @@ def stipe(part, sides, rings):
         u = j / (rings - 1)
         s = 1 - (1 - u) ** 1.45                                      # rings closer toward the float
         r = 0.006 + 0.011 * s ** 2.4 + 0.009 * max(0.0, (s - 0.9) / 0.1) ** 2
-        rgb = lerp((0.10, 0.076, 0.036), (0.17, 0.13, 0.055), s ** 1.3)
+        rgb = lerp((0.15, 0.11, 0.05), (0.25, 0.18, 0.075), s ** 1.3)
         for k in range(sides):
             a = 2 * math.pi * k / sides
             part.add((r * math.cos(a), 0, r * math.sin(a)), (math.cos(a), 0, math.sin(a)), rgb, 1, s, 0, 0)
@@ -195,7 +195,7 @@ def pneumatocyst(part, sides, keep):
     normals = blender_normals(coords, faces)
     for p, n in zip(coords, normals):
         t = p[1] / 0.24
-        part.add(p, n, lerp((0.15, 0.115, 0.05), (0.12, 0.09, 0.04), t), 2, t, 0, 0)
+        part.add(p, n, lerp((0.24, 0.175, 0.075), (0.2, 0.145, 0.06), t), 2, t, 0, 0)
     for f in faces:
         a, b, c, d = (first + i for i in f)
         part.quad(a, b, c, d)
@@ -215,9 +215,9 @@ def blades(part, count, rows, width_gain):
             w = 0.05 * width_gain * min(1.0, (a + 0.04) / 0.16) ** 0.8 * (1 - 0.3 * a)
             if a > 0.86:
                 w *= math.sqrt(max(0.0, 1 - ((a - 0.86) / 0.14) ** 2)) * 0.9 + 0.1
-            rgb = lerp((0.10, 0.072, 0.03), (0.17, 0.115, 0.04), min(1.0, a / 0.35))
+            rgb = lerp((0.14, 0.1, 0.042), (0.23, 0.155, 0.055), min(1.0, a / 0.35))
             if a > 0.7:
-                rgb = lerp(rgb, (0.2, 0.15, 0.07), (a - 0.7) / 0.3)    # eroded, paler tips
+                rgb = lerp(rgb, (0.27, 0.2, 0.09), (a - 0.7) / 0.3)    # eroded, paler tips
             for edge in (-1, 1):
                 part.add((length, azimuth, w), (0, 1, 0), rgb, 3, a, b, edge)
             if i:
@@ -243,22 +243,22 @@ def write(name, part):
 # Near: every part. Mid: no holdfast, fewer and wider blades (the canopy's
 # blade area kept). Far: a three-sided stipe, a small float and six blades.
 near = Part()
-holdfast(near, 12, 4, 5)
+holdfast(near, 16, 4, 5)
 stipe(near, 6, 30)
 pneumatocyst(near, 8, range(len(FLOAT_PROFILE)))
-blades(near, 48, 12, 1.0)
+blades(near, 48, 16, 1.0)
 write("nereo-near", near)
 
 mid = Part()
 stipe(mid, 4, 12)
 pneumatocyst(mid, 6, [0, 2, 4, 6, 8])
-blades(mid, 16, 6, 2.4)
+blades(mid, 16, 8, 1.7)
 write("nereo-mid", mid)
 
 far = Part()
 stipe(far, 3, 7)
 pneumatocyst(far, 4, [0, 4, 8])
-blades(far, 6, 4, 5.5)
+blades(far, 6, 4, 3.5)
 write("nereo-far", far)
 
 while len(blob) % 4:
