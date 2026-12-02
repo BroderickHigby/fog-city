@@ -21,3 +21,4 @@ __pycache__/
 
 # Local leaderboard database
 /server/leaderboard/data/
+.wrangler/
