@@ -274,7 +274,7 @@ fn hash_rich(h: &mut impl Hasher, rich: &[NpcRichState]) {
         e.stare_lock.hash(h);
         n.look_at.map(f32::to_bits).hash(h);
         (n.held_prop as u8, n.activity_hint as u8, n.social_state as u8, n.social_partner, n.car_access as u8).hash(h);
-        (n.vehicle_id, n.audio_events, n.body_kind as u8).hash(h);
+        (n.vehicle_id, n.audio_events, n.body_kind as u8, n.visibility.to_bits()).hash(h);
     }
 }
 
@@ -300,7 +300,7 @@ fn check(name: &str, got: &[(u64, u64)], want: &[(u64, u64)]) {
 }
 
 /// With the dogs off (the default), the synthetic dog walk steps exactly as main
-/// (ab669f4b) did: owners, dogs and every record main writes, ten minutes long.
+/// (0c7f4742) does: owners, dogs and every record main writes, ten minutes long.
 #[test]
 fn dogs_off_synthetic_walk_matches_main() {
     let mut s = Scene::new(11);
@@ -318,8 +318,8 @@ fn dogs_off_synthetic_walk_matches_main() {
         }
     }
     check("dogs-off-synthetic", &got, &[
-        (6000, 0x792f74d7043d0dce), (12000, 0x06277ec2f15b488e), (18000, 0x4d4abe69cfe964dc),
-        (24000, 0x443bad18e01b15a1), (30000, 0x35ccb8a21330a7f5), (36000, 0x1135058da74956a2),
+        (6000, 0x65955a52256b837a), (12000, 0xe75b48d4b338248a), (18000, 0x791b8a8c0aac547b),
+        (24000, 0x225ee07eedf9d87b), (30000, 0xb425d9d36f3c7315), (36000, 0x76ba310e4f9a3e46),
     ]);
 }
 
@@ -360,8 +360,8 @@ fn dogs_off_real_sf_morning_matches_main() {
     let dogs_out = region.out.npc_rich.iter().filter(|n| n.body_kind == NpcBodyKind::CompanionDog).count();
     eprintln!("real-sf: {} residents, {} with dogs, {dogs_out} dogs drawn", life.citizens.len(), life.citizens.iter().filter(|c| c.dog.is_some()).count());
     check("dogs-off-real-sf", &got, &[
-        (600, 0x419391f2a04375e0), (1200, 0x13e8f390b89de069), (1800, 0x61a35ecf7d62920c),
-        (2400, 0xbb035837986367fd), (3000, 0xf813f9b001c6985b), (3600, 0x492df70d9b4f34e6),
+        (600, 0x3b972b0ab756648e), (1200, 0x7cd3bea6a79a929e), (1800, 0x4378c196b1eece0b),
+        (2400, 0x1454dcb15a879e42), (3000, 0xe0864ba215afdc9d), (3600, 0xb4bda9f20b2a3434),
     ]);
 }
 
