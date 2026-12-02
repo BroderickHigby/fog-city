@@ -51,7 +51,9 @@ pub const V_GARDEN_TREE: u32 = V_GARDEN + V_GARDEN_SHRUBS;
 pub const V_GARDEN_TREES: u32 = eo_props::eztree::GARDEN_TREES.len() as u32;
 pub const V_LAWN: u32 = V_GARDEN_TREE + V_GARDEN_TREES;
 pub const V_GARDENS: u32 = V_GARDEN_SHRUBS + V_GARDEN_TREES + 1;
-pub const COUNT: u32 = (V_GARDEN - VEG_BASE) + V_GARDENS;
+pub const V_BANK: u32 = V_GARDEN + V_GARDENS;
+pub const V_FORK: u32 = V_BANK + 4;
+pub const COUNT: u32 = (V_FORK - VEG_BASE) + 3;
 
 /// The mown lawn patch's blades' green (linear): a well-watered cool-season
 /// turf (perennial rye and fescue) is darker and bluer than the headlands'
@@ -137,6 +139,14 @@ pub const THIN: [(f32, f32, f32); COUNT as usize] = [
     (0.0, 360.0, 1.0),
     (0.0, 360.0, 1.0),
     (12.0, 28.0, 1.15),
+    // Golden Gate Park bank plants and forked woodland trees.
+    (60.0, 190.0, 1.2),
+    (95.0, 270.0, 1.25),
+    (22.0, 95.0, 1.15),
+    (40.0, 145.0, 1.2),
+    (0.0, 360.0, 1.0),
+    (0.0, 360.0, 1.0),
+    (0.0, 360.0, 1.0),
 ];
 /// The share kept at the draw distance (thinned models).
 pub const THIN_FLOOR: f32 = 0.12;
@@ -152,8 +162,9 @@ pub const YARD_REACH: f32 = 0.75;
 /// (the same numbers as `THIN`, so the cull, colour and shadow passes agree).
 pub fn thin_wgsl() -> String {
     let mut s = format!("const PR_VEG_BASE: u32 = {VEG_BASE}u;\nconst PR_VEG_COUNT: u32 = {COUNT}u;\nconst PR_BOAT_COUNT: u32 = {}u;\nconst PR_VEG_TREES: u32 = {}u;\nconst PR_VEG_GRASS: u32 = {}u;\nconst PR_VEG_ROCK: u32 = {}u;\nconst PR_VEG_MEADOW: u32 = {}u;\n", eo_props::boats::BODIES.len(), V_SHRUB - V_TREE, V_GRASS - V_TREE, V_ROCK - V_TREE, V_MEADOW - V_TREE);
-    s += &format!("const PR_VEG_FLOOR: f32 = {THIN_FLOOR:?};\nconst PR_VEG_GRASS_CELL_MEAN: f32 = {GRASS_CELL_MEAN:?};\n");
+    s += &format!("const PR_VEG_FORK: u32 = {V_FORK}u;\nconst PR_VEG_FLOOR: f32 = {THIN_FLOOR:?};\nconst PR_VEG_GRASS_CELL_MEAN: f32 = {GRASS_CELL_MEAN:?};\n");
     s += &format!("const PR_YARD_PLANT: u32 = {YARD_PLANT_BIT}u;\nconst PR_YARD_REACH: f32 = {YARD_REACH:?};\n");
+    s += &format!("const PR_PARK_TREE_FORMS: bool = {};\n", crate::park_tree_mesh::wind_forms());
     // the third grass pass's break-up (`--no-meadow-breakup`): props_types.wgsl
     // `pr_lod_dist`, props_draw.wgsl's lobed mat rims.
     s += &format!("const PR_MEADOW_BREAKUP: bool = {};\n", eo_landmarks::vegetation::grass3().breakup);
@@ -223,6 +234,124 @@ fn fbm(p: [f32; 3], seed: u32, octaves: u32) -> f32 {
 }
 
 // ------------------------------------------------------------------ grass and flowers
+
+use eo_landmarks::vegetation::BankForm;
+
+/// Each instance is a colony or stool with a common root system. Keep the
+/// stems and leaf tips grouped at each LOD as individual leaves disappear.
+fn bank_plant(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mound: &MoundMats, sprigs: u32) {
+    use std::f32::consts::TAU;
+    let seed = 371 + 23 * form as u32;
+    let r = |i: u32, j: u32| hash3(i as i32, j as i32, 1, seed);
+    match form {
+        BankForm::Willow => {
+            // Build the leafy lobes entirely from overlapping sprays. Slender
+            // drooping shoots emerge through them and break the silhouette.
+            let willow = eo_landmarks::flora::Form {
+                h: 2.45,
+                r: 1.52,
+                clumps: 19,
+                upright: 0.97,
+                sprig: eo_landmarks::flora::Sprig::Oval,
+                card: 0.42,
+                aspect: 0.84,
+                cards: [1050, 420, 155],
+                reach: 0.82,
+            };
+            shrub_crown(b, mound, sprigs, willow, [0.072, 0.142, 0.044], lod as u32, seed, false, false);
+            let uv = sprig_cell(eo_landmarks::flora::Sprig::Oval);
+            for k in 0..[9, 7, 5][lod] {
+                let yaw = k as f32 * 2.40 + r(k, 1) * 0.85;
+                let (sz, cx) = yaw.sin_cos();
+                let spread = 0.59 + r(k, 2) * 0.94;
+                let h = 0.97 + r(k, 3) * 1.17;
+                let joint = [cx * spread * 0.49, h * 0.70, sz * spread * 0.49];
+                let tip = [cx * spread, h, sz * spread];
+                let bark = [92, 83, 59];
+                super::tube(b, mats.dead, [cx * 0.21, 0.0, sz * 0.21], joint, 0.023, 5, bark);
+                super::tube(b, mats.dead, joint, tip, 0.011, 4, bark);
+                for j in 0..[8, 6, 5][lod] {
+                    let f = 0.32 + 0.70 * r(k, j + 10);
+                    let y = h * (1.0 - (1.0 - f) * (1.0 - f));
+                    let a = yaw + 2.4 * j as f32;
+                    let (s, c) = a.sin_cos();
+                    let pos = [cx * spread * f, y, sz * spread * f];
+                    let drop = 0.32 + 0.46 * r(k, j + 41);
+                    let end = [pos[0] + c * 0.39, y - drop, pos[2] + s * 0.39];
+                    let color = vary([0.057, 0.121, 0.034], k * 25 + j, 319);
+                    if lod == 0 {
+                        super::tube(b, mats.dead, pos, end, 0.006, 3, [112, 114, 68]);
+                        for n in 0..9 {
+                            let t = (n as f32 + 0.5) / 9.0;
+                            let at = [0, 1, 2].map(|axis| pos[axis] + (end[axis] - pos[axis]) * t);
+                            let angle = a + if n % 2 == 0 { 1.15 } else { -1.15 };
+                            leaflet(b, mats.live, at, angle, 0.11 + 0.05 * (1.0 - t), 0.030, -0.40 - t * 0.36, color);
+                        }
+                    } else {
+                        let side = [-s, 0.0, c];
+                        sprig(b, sprigs, uv, pos, [c * 0.70, -0.72, s * 0.70], side, drop * 1.35, 0.70, [c * 0.42, 0.8, s * 0.42], color, 0.72);
+                    }
+                }
+            }
+        }
+        BankForm::Fern => {
+            for k in 0..[13, 9, 6][lod] {
+                let yaw = k as f32 * 2.4 + r(k, 1) * 0.50;
+                let (s, c) = yaw.sin_cos();
+                let reach = 0.38 + 0.53 * r(k, 2);
+                let h = 0.48 + 0.48 * r(k, 3);
+                let green = vary([0.054, 0.119, 0.031], k, seed);
+                blade(b, mats.live, [0.0; 3], yaw, h, 0.015, reach, 1.40, 4, green, green, 0.65);
+                let pairs = [11, 7, 4][lod];
+                for j in 0..pairs {
+                    let f = 0.16 + 0.81 * j as f32 / pairs as f32;
+                    let d = reach * f * f.sqrt();
+                    let at = [c * d, h * (f - 0.70 * f * f), s * d];
+                    let len = (0.035 + 0.22 * (std::f32::consts::PI * f).sin()) * [1.0, 1.10, 1.20][lod];
+                    for side in [-1.0, 1.0] {
+                        leaflet(b, mats.live, at, yaw + side * 1.05, len, len * [0.24, 0.33, 0.50][lod], 0.28 - f * 0.6, green);
+                    }
+                }
+            }
+        }
+        BankForm::Cattail | BankForm::Rush => {
+            let cattail = form == BankForm::Cattail;
+            for k in 0..[12, 8, 5][lod] {
+                let (x, z) = disc(k, if cattail { 0.86 } else { 0.55 }, seed);
+                let h = (0.9 + 0.64 * r(k, 1)) * if cattail { 1.18 } else { 0.72 };
+                let a = TAU * r(k, 2);
+                if cattail && k % 3 != 1 {
+                    let tip = [x + 0.11 * a.cos(), h + 0.08, z + 0.11 * a.sin()];
+                    let bottom = [tip[0] - 0.012 * a.cos(), h - 0.14, tip[2] - 0.012 * a.sin()];
+                    super::tube(b, mats.dead, [x, 0.0, z], tip, 0.009, 4, [111, 119, 58]);
+                    super::tube(b, mats.dead, bottom, tip, 0.020, 6, [87, 61, 39]);
+                }
+                for j in 0..[7, 5, 3][lod] {
+                    let yaw = a + 2.4 * j as f32;
+                    let length = h * (0.62 + 0.50 * r(k, 10 + j));
+                    let live = vary([0.111, 0.178, 0.058], k + j, seed);
+                    let aged = r(k, j + 31) < 0.18;
+                    let base = if aged { [0.12, 0.094, 0.041] } else { live.map(|v| v * 0.50) };
+                    let tip = if aged { [0.32, 0.244, 0.12] } else { live };
+                    blade(
+                        b,
+                        mats.live,
+                        [x, 0.0, z],
+                        yaw,
+                        length,
+                        if cattail { 0.032 } else { 0.013 },
+                        0.17 + 0.63 * r(k, j + 50),
+                        0.15 + 0.9 * r(k, j + 70),
+                        [5, 3, 2][lod],
+                        base,
+                        tip,
+                        0.85,
+                    );
+                }
+            }
+        }
+    }
+}
 
 /// The atlas grass cell's mean linear albedo over its texels with alpha over
 /// 0.5 (`ez-vegetation-atlas-v1.png`, measured; the cell is grey).
@@ -487,6 +616,23 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
         }
         out.sources.push(format!("coastal trees and scrub: {} ez-tree species (eo_props::eztree coastal.rs)", eo_props::eztree::COASTAL_TREES.len() + eo_props::eztree::COASTAL_SHRUBS.len()));
     }
+    if ez.is_some() {
+        for (k, species) in eo_props::eztree::COASTAL_TREES.iter().enumerate() {
+            let mut ids = [NONE; 3];
+            for (lod, tier) in ["near", "coarse", "distant"].into_iter().enumerate() {
+                match crate::park_tree_mesh::forked(species, tier) {
+                    Ok(tree) => {
+                        super::tree_mesh(&mut out.b, &tree, m_bark, m_leaf);
+                        ids[lod] = out.finish();
+                    }
+                    Err(e) => out.missing.push(format!("park tree {species} {tier}: {e}")),
+                }
+            }
+            if ids.iter().all(|i| *i != NONE) {
+                out.set(V_FORK + k as u32, ids, [70.0, 200.0, 0.0, 360.0], 3, 0.15);
+            }
+        }
+    }
     // --- grass: near (dense), mid, far.
     // a patch of sward about 1.3 m across (the layer sets one a square metre, so
     // they overlap). The mid and far levels are wider, lower cards, more of them
@@ -575,6 +721,23 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
     } else {
         NONE
     };
+    let bank_sprig = if m_sprig == NONE {
+        let m = push_mat(out.materials, [255; 3], 0.64, 0.0, P_TEX | P_CUT | P_BIG | P_LEAF, 0);
+        out.materials[m as usize].params[3] = 1.0 / SPRIG_LUMINANCE;
+        m
+    } else {
+        m_sprig
+    };
+    for (i, form) in [BankForm::Cattail, BankForm::Willow, BankForm::Fern, BankForm::Rush].into_iter().enumerate() {
+        let mut ids = [NONE; 3];
+        for (lod, id) in ids.iter_mut().enumerate() {
+            bank_plant(&mut out.b, form, lod, &mats, &mound_mats, bank_sprig);
+            *id = out.finish();
+        }
+        let model = V_BANK + i as u32;
+        let (z, w) = thin(model);
+        out.set(model, ids, [16.0, 54.0, z, w], if form == BankForm::Willow { 2 } else { 0 }, 0.10);
+    }
     for k in 0..V_MEADOWS {
         if k as u8 == eo_landmarks::vegetation::MEADOW_ANNUAL {
             // the city's annual grassland (`--no-city-grass`; drawn only where the app plants it).
@@ -866,7 +1029,7 @@ fn mound(b: &mut Builder, mats: &MoundMats, kind: u8, lod: u32, seed: u32) {
 /// The vegetation atlas's sprig cells in the builder's UVs (rows top first:
 /// u0, v top, u1, v bottom; `ez-vegetation-atlas-v1`, 768 px cells of the
 /// 2048 px atlas, each sprig's stem at its cell's bottom edge, measured).
-fn sprig_cell(s: eo_landmarks::flora::Sprig) -> [f32; 4] {
+pub(super) fn sprig_cell(s: eo_landmarks::flora::Sprig) -> [f32; 4] {
     use eo_landmarks::flora::Sprig;
     match s {
         Sprig::Round => [0.0, 0.0, 0.375, 0.375],
@@ -886,7 +1049,7 @@ pub const SPRIG_LUMINANCE: f32 = 0.18;
 /// shaded with `n` (the canopy's outward normal blended with the card's), the
 /// base `dark` x the tip's colour `c` (linear). The tip sways a little in the wind.
 #[allow(clippy::too_many_arguments)]
-fn sprig(b: &mut Builder, m: u32, uv: [f32; 4], p: [f32; 3], up: [f32; 3], side: [f32; 3], size: f32, aspect: f32, n: [f32; 3], c: [f32; 3], dark: f32) {
+pub(super) fn sprig(b: &mut Builder, m: u32, uv: [f32; 4], p: [f32; 3], up: [f32; 3], side: [f32; 3], size: f32, aspect: f32, n: [f32; 3], c: [f32; 3], dark: f32) {
     let w = size * aspect * 0.5;
     let base = b.v.len() as u32;
     let lo = lin3_to_srgb(c.map(|v| v * dark));
@@ -909,6 +1072,14 @@ fn sprig(b: &mut Builder, m: u32, uv: [f32; 4], p: [f32; 3], up: [f32; 3], side:
 /// masses' surfaces, lighter toward the top and outside, every sprig its own
 /// value. The far level keeps fewer, larger sprigs so the silhouette stays
 /// broken and the masses' grain (props_draw.wgsl) fills between them.
+pub(super) fn tea_tree_spray(b: &mut Builder, interior: u32, sprigs: u32, lod: u32, form: u32) {
+    use eo_landmarks::flora::{Form, Sprig};
+    let outline = Form { h: 0.54, r: 0.42, clumps: 7, upright: 0.83,
+        sprig: Sprig::Oval, card: 0.20, aspect: 0.78, cards: [78, 49, 24], reach: 0.92 };
+    let mats = MoundMats { leaf: interior, flower: interior };
+    shrub_crown(b, &mats, sprigs, outline, [0.112, 0.157, 0.095], lod, 761 + form * 889, lod == 2, false);
+}
+
 fn species_shrub(b: &mut Builder, mats: &MoundMats, m_sprig: u32, kind: u8, lod: u32, seed: u32) {
     use eo_landmarks::flora as fl;
     let sp = fl::species(kind).expect("a scrub species");
@@ -921,6 +1092,11 @@ fn species_shrub(b: &mut Builder, mats: &MoundMats, m_sprig: u32, kind: u8, lod:
 /// A shrub of growth form `f` and leaf `live` (linear) at level `lod`: the leaf
 /// masses and the sprig cards over them (`species_shrub`); the masses returned.
 fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::flora::Form, live: [f32; 3], lod: u32, seed: u32) -> Vec<([f32; 3], f32)> {
+    shrub_crown(b, mats, m_sprig, f, live, lod, seed, true, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shrub_crown(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::flora::Form, live: [f32; 3], lod: u32, seed: u32, solid_core: bool, flowers: bool) -> Vec<([f32; 3], f32)> {
     let (unit, faces) = icosphere([2u32, 1, 0][lod as usize]);
     let centre = [0.0f32, 0.35 * f.h, 0.0];
     let clumps = (f.clumps * [3u32, 2, 1][lod as usize] / 3).max(4);
@@ -936,6 +1112,9 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
         };
         let r = r * [0.8f32, 0.88, 1.05][lod as usize];
         balls.push((c, r));
+        // Willow shoots are open from below. Leaf sprays at different depths
+        // supply their volume, including at the lowest level of detail.
+        if !solid_core { continue; }
         let first = b.v.len() as u32;
         for p in &unit {
             let q = [p[0] * 2.2 + c[0] * 3.0, p[1] * 2.2 + c[1] * 3.0, p[2] * 2.2 + c[2] * 3.0];
@@ -1007,6 +1186,9 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
         let col = [live[0] * lift * (1.0 + young), live[1] * lift * (1.0 + 0.4 * young), live[2] * lift * (1.0 - 0.3 * young)];
         let s = size * (0.7 + 0.6 * hash3(k as i32, 21, 9, seed));
         sprig(b, m_sprig, uv, p, up, side, s, f.aspect, n, col, 0.62);
+    }
+    if flowers {
+        lupine_spikes(b, mats, &balls, lod, seed);
     }
     balls
 }
@@ -1889,7 +2071,9 @@ mod tests {
         assert!(THIN[(V_GRASS - VEG_BASE) as usize].2 <= 1.1);
         assert_eq!(V_ROCK + V_ROCKS, V_MEADOW);
         assert_eq!(V_MEADOW + V_MEADOWS, V_GARDEN);
-        assert_eq!(V_GARDEN + V_GARDENS, VEG_BASE + COUNT);
+        assert_eq!(V_GARDEN + V_GARDENS, V_BANK);
+        assert_eq!(V_BANK + 4, V_FORK);
+        assert_eq!(V_FORK + 3, VEG_BASE + COUNT);
     }
 
     /// The meadow patches' triangles per level (the cost the frame pays per

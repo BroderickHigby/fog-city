@@ -44,6 +44,8 @@ pub mod hlod_lights; // hlod
 mod cove_canopy;
 pub mod impostor_bake; // (`--tree-impostors`) the distant trees' octahedral impostors' bake
 pub mod tree_impostors; // (`--tree-impostors`) their draw
+mod park_aerial;
+pub mod park_tree_mesh;
 pub mod hlod_trees; // hlod
 pub mod kit;
 pub mod landmarks; // landmarks
@@ -751,6 +753,8 @@ pub struct Renderer {
     pub yards: yards::YardGroundGpu,
     /// Per-vertex streetscape layout semantics (`--streetscape-look`), group 0 binding 32.
     pub street_sem: street::StreetSemGpu,
+    park_margins: Option<(wgpu::TextureView, wgpu::Buffer)>,
+    park_aerial: Option<(wgpu::TextureView, wgpu::Buffer)>,
     /// runtime switches (facade::RUN_*), read by draw.wgsl from the frame uniform.
     pub facade_flags: std::sync::atomic::AtomicU32,
     pub bytes: GpuBytes,
@@ -903,15 +907,14 @@ fn make_draw_bg(
     rooms: &wgpu::TextureView, // 24-room interior parallax texture array (rooms.rs)
     yards: &wgpu::Buffer, // the rear yards' ground classes (`--yard-detail`)
     street_sem: &wgpu::Buffer, // per-vertex streetscape layout semantics (`--streetscape-look`)
+    margins: Option<&(wgpu::TextureView, wgpu::Buffer)>,
+    park_aerial: Option<&(wgpu::TextureView, wgpu::Buffer)>,
 ) -> wgpu::BindGroup {
     let (av, nv, mv) = (array_view(kit[0]), array_view(kit[1]), array_view(kit[2]));
     let cb = cc0.bind(); // cc0
     let (sa, sn) = (array_view(street[0]), array_view(street[1]));
     let fdv = facade.detail.lock().unwrap().create_view(&Default::default()); // facade
-    d.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("draw-bg"),
-        layout,
-        entries: &[
+    let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: frame_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: object_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: material_buf.as_entire_binding() },
@@ -952,8 +955,20 @@ fn make_draw_bg(
             wgpu::BindGroupEntry { binding: 31, resource: yards.as_entire_binding() },
             // per-vertex streetscape layout semantics (`--streetscape-look`, street.rs; 32B placeholder without it).
             wgpu::BindGroupEntry { binding: 32, resource: street_sem.as_entire_binding() },
-        ],
-    })
+    ];
+    if let Some((map, coordinates)) = margins {
+        entries.extend([
+            wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(map) },
+            wgpu::BindGroupEntry { binding: 34, resource: coordinates.as_entire_binding() },
+        ]);
+    }
+    if let Some((map, coordinates)) = park_aerial {
+        entries.extend([
+            wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(map) },
+            wgpu::BindGroupEntry { binding: 36, resource: coordinates.as_entire_binding() },
+        ]);
+    }
+    d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("draw-bg"), layout, entries: &entries })
 }
 
 fn write_array_layer(queue: &wgpu::Queue, tex: &wgpu::Texture, layer: u32, chain: &[Vec<u8>]) {
@@ -1040,6 +1055,16 @@ impl Renderer {
     }
 
     pub fn from_init(ctx: &GpuContext, init: &RendererInit) -> Result<Self> {
+        Self::from_init_with_margins(ctx, init, None)
+    }
+
+    pub fn from_init_with_margins(ctx: &GpuContext, init: &RendererInit, field: Option<&eo_landmarks::park_margins::Margins>) -> Result<Self> {
+        Self::from_init_with_park_surfaces(ctx, init, field, None)
+    }
+
+    pub fn from_init_with_park_surfaces(ctx: &GpuContext, init: &RendererInit,
+        field: Option<&eo_landmarks::park_margins::Margins>,
+        survey: Option<&eo_landmarks::park_surface::SurfaceMap>) -> Result<Self> {
         let d = &ctx.device;
         let limits = d.limits();
         let n = init.multiplier.max(1);
@@ -1262,9 +1287,7 @@ impl Renderer {
         };
         // (`--supermarket`) the vertex stage reads a model's material for its UV0 maps (draw.wgsl `vs`).
         let materials_vis = if look::shader_features().supermarket { vf } else { fs };
-        let draw_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("draw-bgl"),
-            entries: &[
+        let mut draw_entries = vec![
                 buf_entry(0, vf, wgpu::BufferBindingType::Uniform),
                 buf_entry(1, vf, storage(true)),
                 buf_entry(2, materials_vis, storage(true)),
@@ -1321,8 +1344,38 @@ impl Renderer {
                 buf_entry(31, fs, storage(true)),
                 // per-vertex streetscape layout semantics (`--streetscape-look`, street.rs; draw.wgsl `street_sem`).
                 buf_entry(32, wgpu::ShaderStages::VERTEX, storage(true)),
-            ],
-        });
+        ];
+        let park_margins = if look::shader_features().park_margins {
+            draw_entries.extend([
+                wgpu::BindGroupLayoutEntry { ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, ..tex_entry(33) },
+                buf_entry(34, fs, wgpu::BufferBindingType::Uniform),
+            ]);
+            let (width, height, pixels, transform) = field.map_or((1, 1, &[255u8; 4][..], [0.0; 4]),
+                |f| (f.width, f.height, f.rgba.as_slice(), f.transform()));
+            anyhow::ensure!(width.max(height) <= limits.max_texture_dimension_2d, "park margin map exceeds adapter texture size");
+            let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+            let tex = d.create_texture(&wgpu::TextureDescriptor { label: Some("park-soil-margins"),
+                size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+            ctx.queue.write_texture(tex.as_image_copy(), pixels, wgpu::TexelCopyBufferLayout {
+                offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) }, size);
+            let coordinates = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("park-margin-transform"), contents: bytemuck::bytes_of(&transform), usage: wgpu::BufferUsages::UNIFORM });
+            Some((tex.create_view(&Default::default()), coordinates))
+        } else { None };
+        let park_aerial = if look::shader_features().park_aerial_ground {
+            draw_entries.extend([
+                wgpu::BindGroupLayoutEntry { ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, ..tex_entry(35) },
+                buf_entry(36, fs, wgpu::BufferBindingType::Uniform),
+            ]);
+            Some(park_aerial::upload(ctx, survey)?)
+        } else { None };
+        let draw_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("draw-bgl"), entries: &draw_entries });
         // the JS street scans' sampler (`configureSurfaceTexture`: repeat, trilinear, anisotropy 8).
         let street_sampler = d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("street-sampler"),
@@ -1499,8 +1552,8 @@ impl Renderer {
         let rooms_gpu = rooms::RoomsGpu::new(d, &ctx.queue);
         let yard_gpu = yards::YardGroundGpu::new(d); // the rear yards' ground (`--yard-detail`)
         let street_sem_gpu = street::StreetSemGpu::new(d); // per-vertex streetscape semantics (`--streetscape-look`)
-        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf, street_sem_gpu.buffer()));
-        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf, street_sem_gpu.buffer()));
+        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref()));
+        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref()));
 
         let bytes = GpuBytes {
             vertex: vb_bytes,
@@ -1509,7 +1562,7 @@ impl Renderer {
             draws: draw_bytes + (COUNTER_WORDS * 4) as u64 + occlusion_gpu.vis_buf.size(), // + per-object flags
             materials: std::mem::size_of_val(init.materials) as u64,
             groups: std::mem::size_of_val(groups.as_slice()) as u64 + hlod_map_buf.size() + hlod_state_buf.size() + hlod_flags_buf.size(), // + the far layer's per-group words
-            textures: ab + nb + mb + look_gpu.bytes + facade_gpu.bytes + probe_gpu.bytes + sign_gpu.bytes + aerial_gpu.bytes + rooms_gpu.bytes, // shadow map, shadow lists, uniforms; ages, weather; signs, aerial ground & room atlas
+            textures: ab + nb + mb + look_gpu.bytes + facade_gpu.bytes + probe_gpu.bytes + sign_gpu.bytes + aerial_gpu.bytes + rooms_gpu.bytes + field.map_or(0, |f| f.rgba.len() as u64), // shadow map, shadow lists, uniforms; ages, weather; signs, aerial ground, room atlas & park margins
         };
         // (`--rt-gi`) the traced scene with its static cells, and the pass.
         let rt_scene = rt_live.then(|| {
@@ -1614,6 +1667,8 @@ impl Renderer {
             rooms: rooms_gpu,
             yards: yard_gpu,
             street_sem: street_sem_gpu,
+            park_margins,
+            park_aerial,
             facade_flags: std::sync::atomic::AtomicU32::new(facade::RUN_AGE | facade::RUN_DETAIL | facade::RUN_ATLAS2 | facade::RUN_PROBE | facade::RUN_ROOMS | facade::RUN_AGENT_HZB | facade::RUN_PROBE_DEFER), // + rooms, agent pyramid test, probe deferral
             bytes,
             multiplier: n,
@@ -1860,14 +1915,20 @@ impl Renderer {
     /// stage 4, the distant trees' pipeline and buffer (once; the list
     /// comes later: `hlod_trees.get()?.supply`). Returns the bytes allocated.
     pub fn attach_far_trees(&self, ctx: &GpuContext) -> u64 {
-        if self.hlod_trees.get().is_some() || !(self.compact || self.far_fallback || self.look.options.cove_detail) || !hlod::HlodOptions::from_env().on || !hlod::HlodOptions::from_env().trees {
+        self.attach_far_trees_for_park(ctx, 0)
+    }
+
+    pub fn attach_far_trees_for_park(&self, ctx: &GpuContext, park_crowns: u32) -> u64 {
+        if self.hlod_trees.get().is_some() || !(self.compact || self.far_fallback || self.look.options.cove_detail || park_crowns > 0) || !hlod::HlodOptions::from_env().on || !hlod::HlodOptions::from_env().trees {
             return 0;
         }
         let use_list = !ctx.indirect_count && !self.bounded && (self.compact || self.far_fallback);
         let t = hlod_trees::FarTrees::new(&hlod_trees::FarTreesInit {
             // without the compacted lists: every far tree from the fixed-size lists (`far_fallback`),
             // else the Black Point grove alone (`--cove-detail`)
-            cove_only: !self.compact && !self.far_fallback,
+            local_only: !self.compact && !self.far_fallback,
+            cove_detail: self.look.options.cove_detail,
+            park_crowns,
             canopy: self.look.options.cove_detail && self.look.options.cove_canopy,
             device: &ctx.device,
             draw_bgl: &self.draw_bgl,
@@ -2371,8 +2432,8 @@ impl Renderer {
         hitch::mark(hitch::Mark::BindGroupCreated, 4);
         let st = self.street_textures.lock().unwrap();
         let kit = [&self.kit_textures[0], &self.kit_textures[1], &self.kit_textures[2]];
-        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf, self.street_sem.buffer()));
-        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf, self.street_sem.buffer()));
+        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref()));
+        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref()));
         *self.draw_bg.lock().unwrap() = bg;
         *self.probe_draw_bg.lock().unwrap() = pbg;
     }

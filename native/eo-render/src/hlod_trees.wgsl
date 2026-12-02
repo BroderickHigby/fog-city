@@ -44,9 +44,14 @@ struct FtOut {
     @location(6) @interpolate(flat) view: vec3<f32>,
     // crown half width, height (m), form
     @location(7) @interpolate(flat) dims: vec3<f32>,
+    // Surveyed trees only: sine/cosine of the measured rotation, minor / major,
+    // and the relative vertical scale for the inverse-transpose normal.
+    @location(8) @interpolate(flat) axes: vec4<f32>,
+    // High elevation ring layer offset, interpolation and linear tint.
+    @location(9) @interpolate(flat) ring: vec3<f32>,
 // sf:CROWN|FAR_PALMS+
     // (`--crown-light`, `--far-palms`) the crown's half width and the tree's height (m), its species.
-    @location(8) @interpolate(flat) size: vec3<f32>,
+    @location(10) @interpolate(flat) size: vec3<f32>,
 // sf:end
 };
 
@@ -66,8 +71,9 @@ fn far_tree_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     let rel = t.pos - frame.cam_pos.xyz;
     // `--tree-crowns`: the hand-over at the props' own measure, the 3D distance to the crown.
     let crowns = ft.range.z > 1.5;
-    var d = length(rel.xz);
-    if (crowns) {
+    let survey = (t.species & FT_SURVEY) != 0u;
+    var d = select(length(rel.xz), length(rel), survey);
+    if (crowns && !survey) {
         d = ft_crown_distance(t);
     }
 // sf:FAR_PALMS-
@@ -87,6 +93,48 @@ fn far_tree_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
 // sf:end
     var k = array<vec2<f32>, 6>(vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
     let c = k[vi % 6u];
+    if (survey) {
+        // Place the same normalized mesh under the near instance's anisotropic
+        // scale. The sightline through that space selects its two neighbouring
+        // azimuths and elevations. This also gives a finite footprint at nadir.
+        let yaw = f32(t.seed >> 20u) * (6.283185307 / 4096.0);
+        let x_axis = vec2<f32>(cos(yaw), -sin(yaw));
+        let z_axis = vec2<f32>(-x_axis.y, x_axis.x);
+        let ratio = max(1.0 / 1023.0, f32((t.seed >> 10u) & 1023u) / 1023.0);
+        let scale = vec3<f32>(t.crown, 0.5 * t.height, t.crown * ratio);
+        let bend=select(0.0,f32(t.seed & 1023u)*(1.02/1023.0)-0.51,SF_PARK_MARGINS);
+        let shift=0.5*bend*scale.x*x_axis;
+        let centre = t.pos + vec3<f32>(shift.x, scale.y, shift.y);
+        let eye = frame.cam_pos.xyz - centre;
+        let v=vec3<f32>(dot(eye.xz,x_axis),eye.y,dot(eye.xz,z_axis))/scale;
+        let sight=normalize(vec3<f32>((v.x-0.5*bend*v.y)/(1.0-abs(bend)),v.y,v.z));
+        let az = atan2(sight.z, sight.x + 1e-8);
+        let right = vec3<f32>(-sin(az), 0.0, cos(az));
+        let up = normalize(cross(right, sight));
+        let billboard=right*c.x+up*((2.0*c.y-1.0)*(length(sight.xz)+abs(sight.y)));
+        let local=vec3<f32>((1.0-abs(bend))*billboard.x+0.5*bend*billboard.y,billboard.yz)*scale;
+        out.seed=bend;
+        let planar = local.x * x_axis + local.z * z_axis;
+        let world = centre + vec3<f32>(planar.x, local.y, planar.y);
+        let sp = t.species & FT_FORM_MASK;
+        let habitat = (t.species & FT_HABITAT) != 0u;
+        let views = select(FT_VIEWS, FT_VIEWS / 2u, habitat);
+        let slot = select(sp - 1u, 2u * (sp - 1u) + u32((t.species & FT_FORKED) != 0u), habitat);
+        let a = fract(az / 6.283185307 + 1.0) * f32(views);
+        let e = clamp(asin(clamp(sight.y, 0.0, 1.0)) / 0.7853981634, 0.0, 2.0);
+        let ring = min(u32(e), 1u);
+        let base = FT_PARK_FIRST + (slot * 3u + ring) * views;
+        out.clip = frame.view_proj * vec4<f32>(world, 1.0);
+        out.world = world;
+        out.uv = c;
+        out.fade = smoothstep(ft.range.x, ft.range.y, d);
+        out.dims = vec3<f32>(t.crown, t.height, f32(sp));
+        out.view = vec3<f32>(f32(base + u32(a)), f32(base + (u32(a) + 1u) % views), fract(a));
+        out.ring = vec3<f32>(f32(views), e - f32(ring), unpack4x8unorm(t.tint).a * 2.0);
+        let model = FT_TREE_SIZE[sp - 1u];
+        out.axes = vec4<f32>(x_axis, ratio, (t.height / model.x) / (t.crown / model.y));
+        return out;
+    }
     let to_cam = normalize(vec2<f32>(-rel.x, -rel.z) + vec2<f32>(1e-5, 0.0));
     let right = vec3<f32>(-to_cam.y, 0.0, to_cam.x);
     let raw_tint = unpack4x8unorm(t.tint).rgb;
@@ -443,6 +491,15 @@ fn ft_aaa_crown(uv: vec2<f32>, seed: f32) -> vec4<f32> {
     return vec4<f32>(best_n, best_open);
 }
 
+fn ft_park_tap(in: FtOut, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, offset: i32) -> vec4<f32> {
+    let a = i32(in.view.x) + offset;
+    let b = i32(in.view.y) + offset;
+    let step = i32(in.ring.x);
+    let low = mix(textureSampleGrad(ft_canopy, kit_sampler, uv, a, gx, gy), textureSampleGrad(ft_canopy, kit_sampler, uv, b, gx, gy), in.view.z);
+    let high = mix(textureSampleGrad(ft_canopy, kit_sampler, uv, a + step, gx, gy), textureSampleGrad(ft_canopy, kit_sampler, uv, b + step, gx, gy), in.view.z);
+    return mix(low, high, in.ring.y);
+}
+
 fn ft_shade(in: FtOut) -> vec4<f32> {
     let dpx = dpdx(in.world);
     let dpy = dpdy(in.world);
@@ -464,12 +521,30 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
     let toward_h = normalize(vec3<f32>(v.x, 0.0, v.z) + vec3<f32>(1e-5, 0.0, 0.0));
     let aaa_palm = ft_is_aaa_palm(in.tint, sp, baked);
     var aaa_ph: FtAaaPalm;
-    if (aaa_palm) {
+    let survey = in.axes.z > 0.0;
+    if (survey) {
+        crown = true; // Coverage and normal come from the mesh projection below.
+    } else if (aaa_palm) {
         aaa_ph = ft_aaa_palm(in.uv, in.dims.xy, in.seed, in.right, toward_h, max(length(dpx), length(dpy)));
         crown = aaa_ph.frond;
         trunk = aaa_ph.trunk;
         n = aaa_ph.n;
         aaa_open = aaa_ph.open;
+    } else if (sp == FT_PARK_PALM) {
+        // A high rosette of arching fronds above the bare bole, in card units.
+        let x = abs(in.uv.x);
+        let height = in.uv.y;
+        trunk = height < 0.79 && x < 0.055 + 0.020 * (1.0 - height);
+        for (var j = 0u; j < 4u; j++) {
+            let k = f32(j);
+            let reach = 1.0 - 0.16 * k;
+            let t = x / reach;
+            let arc = 0.76 + (0.09 + k * 0.028) * sin(3.14159 * t) + (k * 0.066 - 0.115) * t;
+            crown = crown || (t < 1.0 && abs(height - arc) < 0.026 + 0.038 * sin(3.14159 * t));
+        }
+        cy = (height - 0.78) * 3.0;
+        r = min(1.0, x);
+        n = normalize(in.right * in.uv.x + vec3<f32>(0.0, 0.7, 0.0) + v * 0.6);
     } else if (sp == 0u) {
         if (SF_AAA_DETAIL && !card) {
             let ac = ft_aaa_crown(in.uv, in.seed);
@@ -530,7 +605,10 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
     let view_b = max(i32(in.view.y), 0);
     let view_blend = smoothstep(0.0, 1.0, in.view.z);
     var covered = crown || trunk;
-    if (baked) {
+    if (survey) {
+        leaf = ft_park_tap(in, atlas_uv, gx, gy, 0);
+        covered = leaf.a >= 0.32;
+    } else if (baked) {
         leaf = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_a, gx, gy),
                    textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_b, gx, gy), view_blend);
         covered = leaf.a >= 0.34;
@@ -550,7 +628,16 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
         discard;
     }
     var albedo = in.tint;
-    if (baked) {
+    if (survey) {
+        let packed = ft_park_tap(in, atlas_uv, gx, gy, FT_PARK_NORMALS);
+        let raw=packed.xyz/max(packed.w,0.01)*2.0-1.0;
+        let nx=raw.x/(1.0-abs(in.seed));
+        let model=FT_TREE_SIZE[u32(in.dims.z)-1u];
+        let normal=vec3<f32>(nx,raw.y-in.seed*(model.y/model.x)*nx,raw.z)/vec3<f32>(1.0,in.axes.w,in.axes.z);
+        let planar = normal.x * in.axes.xy + normal.z * vec2<f32>(-in.axes.y, in.axes.x);
+        n = normalize(vec3<f32>(planar.x, normal.y + 1e-5, planar.y));
+        albedo = srgb_decode(leaf.rgb / max(leaf.a, 0.01)) * in.ring.z;
+    } else if (baked) {
         let surface = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_a + FT_NORMALS, gx, gy),
                           textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_b + FT_NORMALS, gx, gy), view_blend);
         let local = surface.xyz / max(surface.a, 0.01) * 2.0 - 1.0;

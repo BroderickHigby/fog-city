@@ -226,6 +226,34 @@ fn base_args() -> Args {
         house_dining_meter: false,
         house_glazing: true,
         beaver_house: false,
+        golden_gate_park: false,
+        capture_park: false,
+        park_materials: false,
+        park_trees: false,
+        park_canopy: false,
+        park_crown_views: false,
+        park_ground_cover: false,
+        park_habitat: false,
+        park_margins: false,
+        park_aerial_ground: false,
+        park_polo_track: false,
+        park_cycle_alignment: false,
+        park_cycle_grade: false,
+        park_cycle_verge: false,
+        park_upper_track: false,
+        park_upper_wear: false,
+        park_verge_life: false,
+        park_turf_fibres: false,
+        park_polo_hedge: false,
+        park_conservatory: false,
+        park_flower_detail: false,
+        park_bed_edges: false,
+        park_bank_relief: false,
+        park_bank_flowers: false,
+        park_birds: false,
+        park_trails: false,
+        park_lake_optics: false,
+        park_widths: false,
         bench: false,
         start_underwater: false,
         dive_site: None,
@@ -368,6 +396,60 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-car-door-animation" => o.car_door_animation = false,
             "--house-eye-camera" => o.interior_eye = true,
             "--no-house-eye-camera" => o.interior_eye = false,
+            "--golden-gate-park" => a.golden_gate_park = true,
+            "--no-golden-gate-park" => a.golden_gate_park = false,
+            "--park-widths" => a.park_widths = true,
+            "--no-park-widths" => a.park_widths = false,
+            "--park-lake-optics" => a.park_lake_optics = true,
+            "--no-park-lake-optics" => a.park_lake_optics = false,
+            "--park-trails" => a.park_trails = true,
+            "--no-park-trails" => a.park_trails = false,
+            "--park-bank-flowers" => a.park_bank_flowers = true,
+            "--no-park-bank-flowers" => a.park_bank_flowers = false,
+            "--park-bank-relief" => a.park_bank_relief = true,
+            "--no-park-bank-relief" => a.park_bank_relief = false,
+            "--park-bed-edges" => a.park_bed_edges = true,
+            "--no-park-bed-edges" => a.park_bed_edges = false,
+            "--park-flower-detail" => a.park_flower_detail = true,
+            "--no-park-flower-detail" => a.park_flower_detail = false,
+            "--park-birds" => a.park_birds = true,
+            "--no-park-birds" => a.park_birds = false,
+            "--park-conservatory" => a.park_conservatory = true,
+            "--no-park-conservatory" => a.park_conservatory = false,
+            "--park-margins" => a.park_margins = true,
+            "--no-park-margins" => a.park_margins = false,
+            "--park-aerial-ground" => a.park_aerial_ground = true,
+            "--no-park-aerial-ground" => a.park_aerial_ground = false,
+            "--park-polo-track" => a.park_polo_track = true,
+            "--park-cycle-alignment" => a.park_cycle_alignment = true,
+            "--park-cycle-grade" => a.park_cycle_grade = true,
+            "--no-park-cycle-grade" => a.park_cycle_grade = false,
+            "--no-park-cycle-alignment" => a.park_cycle_alignment = false,
+            "--no-park-polo-track" => a.park_polo_track = false,
+            "--park-cycle-verge" => a.park_cycle_verge = true,
+            "--park-upper-track" => a.park_upper_track = true,
+            "--park-verge-life" => a.park_verge_life = true,
+            "--park-turf-fibres" => a.park_turf_fibres = true,
+            "--no-park-verge-life" => a.park_verge_life = false,
+            "--no-park-turf-fibres" => a.park_turf_fibres = false,
+            "--park-upper-wear" => a.park_upper_wear = true,
+            "--park-polo-hedge" => a.park_polo_hedge = true,
+            "--no-park-polo-hedge" => a.park_polo_hedge = false,
+            "--no-park-cycle-verge" => a.park_cycle_verge = false,
+            "--no-park-upper-track" => a.park_upper_track = false,
+            "--no-park-upper-wear" => a.park_upper_wear = false,
+            "--park-habitat" => a.park_habitat = true,
+            "--no-park-habitat" => a.park_habitat = false,
+            "--park-ground-cover" => a.park_ground_cover = true,
+            "--no-park-ground-cover" => a.park_ground_cover = false,
+            "--park-crown-views" => a.park_crown_views = true,
+            "--no-park-crown-views" => a.park_crown_views = false,
+            "--park-canopy" => a.park_canopy = true,
+            "--no-park-canopy" => a.park_canopy = false,
+            "--park-trees" => a.park_trees = true,
+            "--no-park-trees" => a.park_trees = false,
+            "--park-materials" => a.park_materials = true,
+            "--no-park-materials" => a.park_materials = false,
             "--beaver-house" => {
                 a.beaver_house = true;
                 o.beaver_spawn = true;
@@ -1150,6 +1232,10 @@ fn collision_world(
         Some(s) => Arc::new(StreetGround::new(s.world.clone(), world.structures.clone())),
         None => Arc::new(ElevationGround(Arc::new(eo_data::ElevationGrid::load(&world.paths)?))),
     };
+    let ground: Arc<dyn GroundProvider> = match &world.park {
+        Some(park) => Arc::new(crate::park::ParkGround { base: ground, park: park.clone() }),
+        None => ground,
+    };
     if let Some(house) = &world.house {
         let index = world.city.buildings.iter().position(|b| crate::house::owns(&b.id)).unwrap();
         for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
@@ -1172,11 +1258,13 @@ fn collision_world(
     Ok((collision, door))
 }
 
-/// Inside the furnished house the lens follows the character's head and posture.
+/// The park walk and the house interior use the standing or crouching eye height.
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
     let view = player.camera(cw, dt, aspect);
     let feet = player.character.feet();
-    if eye_camera && player.mode == Mode::OnFoot && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) {
+    let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
+        || (eye_camera && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)));
+    if player.mode == Mode::OnFoot && at_eye {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
             eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
@@ -1878,6 +1966,7 @@ mod window {
         let s = crate::bench::spawn(); // the spawn on the scaled plan
         let mut feet = DVec3::new(s[0] as f64, world.elevation.ground(s[0] as f64, s[1] as f64), s[1] as f64);
         let mut yaw = 0.0;
+        if world.park.is_some() { (feet, yaw) = crate::park::lakeshore(&world); }
         if opts.beaver_spawn && let Some(h) = &world.house {
             feet = h.entry_position();
             yaw = h.entry_yaw();

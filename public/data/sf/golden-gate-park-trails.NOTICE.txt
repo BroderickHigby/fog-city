@@ -1,0 +1,22 @@
+Golden Gate Park trail surfaces
+© OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
+The geometry, park and lake boundaries, and surface tags use the shipped BBBike
+San Francisco extracts. See sf-city.NOTICE.txt and sf-lots-parks.NOTICE.txt.
+Widths come from the shipped native street plan. A plan width can be inferred.
+The terrain grid aligns with the public-domain USGS 3DEP city elevation inputs.
+Derived 2026-11-22, native/tools/build-park-trails.py. Sources and hashes:
+public/data/sf/sf-city.json.gz SHA-256 f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d
+public/data/sf/sf-lots-parks.json.gz SHA-256 c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69
+native/eo-street/data/street-city.json.gz SHA-256 968d5eeff9caa95be60cf9aeffdefd3132d83cb8f5bc5b80d9c5d070105ce4e0
+native/eo-street/data/street-options.json SHA-256 936ee4bd90459e2eebfa873355ffae71cd1fc25564bab420816b5c498e8ebcdb
+public/data/sf/sf-elevation.bin.gz SHA-256 0781798a1b3241ceba84664b53e348cac09ea578f25e48ddd5559d4258cae021
+public/data/sf/golden-gate-park-relief.bin.gz SHA-256 8ed08579599b8f3e3d54baf35555184097a93d1e30ccf66966ec827d35dce025
+1222 attributed ways, 95.40 km of selected centerlines before overlap clipping; 88370 distinct vertices, 102040 triangles.
+Classes by way count (asphalt, concrete, earth, gravel, mulch, unit paving):
+[723, 135, 258, 24, 27, 55]
+Union and clip known at-grade path surfaces to the park. Preserve the existing
+bridges, restoration paths, roads and walks. Split on terrain triangle edges.
+EOT1 contains origin in metres, size of 1 m planting mask, number of vertices
+and triangles, vertex x/z in cm relative to the origin, u32 triangle indices,
+one material byte per face, then a row-major little-bit-order planting mask.
+Output SHA-256 6bd40a7bc3c2b0b275ea2f0d152614eb3992b33236adb828142d5ce445221fe8

@@ -26,6 +26,7 @@ const ENV_WET_FILM: i32 = 4;
 const ENV_LOCAL_PROBE: i32 = 5;
 // The water pass accounts for air-interface reflection on submerged terrain.
 const ENV_SUBMERGED: i32 = 6;
+const ENV_PARK_LAKE: i32 = 8;
 // The house's waxed boards, reflecting their surveyed room (draw.wgsl `floor_reflected_room`).
 const ENV_INTERIOR_FLOOR: i32 = 7;
 // GLAZING_PROBE_ROUGHNESS_FLOOR (src/render/materials/glazing-environment.js:
@@ -747,6 +748,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_HOUSE && dielectric_scale > 0.0) {
         f0 = mix(vec3<f32>(0.04 * dielectric_scale), s.albedo, s.metal); // (the house's fitted cloth and oiled boards)
     }
+    let lake = SF_PARK_MATERIALS && s.env == ENV_PARK_LAKE;
+    if (lake) { f0 = vec3<f32>(0.0204); } // air / freshwater at normal incidence
     let glass = LK_GLASS_COAT && LK_GLASS && (m.flags & F_GLASS) != 0u;
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR && sm_enc > 0.05 && glass && (m.flags & F_BLEND) != 0u) {
@@ -852,7 +855,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     direct_d = direct_d + rim * diffuse / LK_PI;
 // sf:WEATHER_FX_FLOOR+
-    var rim_spec_w = select(1.0, 0.0, s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
+    var rim_spec_w = select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
     if (sky_weather_fx_on(skyu.cirrus) && skyu.wet.x > 0.05 && ng.y > 0.92) {
         // Suppress the rig's synthetic rim-light glare on glossy rain puddles so storm puddles reflect the sky instead of a false white sun.
         rim_spec_w = rim_spec_w * (1.0 - smoothstep(0.32, 0.06, rough) * skyu.wet.x);
@@ -860,7 +863,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
 // sf:end
 // sf:WEATHER_FX_FLOOR-
-    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * select(1.0, 0.0, s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
+    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
 // sf:end
 
     // Indirect diffuse.
@@ -1062,7 +1065,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var ssr = vec4<f32>(0.0);
     if (!kitchen) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
-        ssr = sky_ssr(world, select(n, ng, coat_on), v, select(rough, sky_coat_rough, coat_on));
+        ssr = sky_surface_reflection(world, select(n, ng, coat_on), v, select(rough, sky_coat_rough, coat_on), lake);
     }
     var rad_e = rad;
     if (!kitchen) {

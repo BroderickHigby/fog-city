@@ -81,8 +81,8 @@ fn lm_bump(n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, h: f32, hx: f32, hy: f3
 
 // The surface of a landmark material (`lm_kind`), then its floodlights at
 // night (LM_F_FLOOD).
-fn lm_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
-    lm_surface_kind(s, m, world, n, dpx, dpy);
+fn lm_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, bank_distance: f32) {
+    lm_surface_kind(s, m, world, n, dpx, dpy, bank_distance);
     if (LM_V3) {
         lm_flood3(s, m, world); // projector rigs (eo-landmarks towers3.rs)
     } else {
@@ -99,7 +99,7 @@ fn lm_kind(flags: u32) -> u32 {
 // The surface kinds: 1 painted steel, 2 cast concrete, 3 the seawall, 4-6
 // the landmark buildings' (below), 7 the authored facade (`lm_authored`), 8
 // the Golden Gate's far item. `n` faces the camera; `world` is the fragment.
-fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, bank_distance: f32) {
     let kind = lm_kind(m.flags);
     if (kind == 1u) {
         (*s).env = ENV_PAINTED_METAL;
@@ -118,6 +118,57 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
             lm_authored3(s, m, world, n, dpx, dpy); // the third pass (eo-app --no-towers3: the previous)
         } else {
             lm_authored(s, m, world, n, dpx, dpy);
+        }
+        return;
+    }
+    if (kind == LM_GARDEN_SOIL && SF_PARK_MATERIALS) {
+        park_garden_soil(s, world, dpx, dpy, bank_distance);
+        return;
+    }
+    if (kind >= LM_LAKE && kind <= LM_LITTORAL) {
+        if (SF_PARK_MATERIALS) {
+            if (kind == LM_LITTORAL) { park_littoral(s, world, dpx, dpy, bank_distance); }
+            if (kind == LM_LAKE) { park_lake(s, world, dpx, dpy); }
+            if (kind == LM_PARK_TRAIL) {
+                let canopy = (*s).albedo.b;
+                let edge = min(bank_distance, (*s).albedo.g) * (16.0/0.48);
+                if (m.thin_absorption > 0.5) { (*s).albedo = m.base.rgb; }
+                if (SF_PARK_MARGINS) {
+                    let mapped = park_margin_sample(world.xz);
+                    let distance = select(select(max(0.0,-mapped.x),3.0,mapped.x>2.94),edge*0.48,m.thin_absorption>0.5);
+                    park_tread(s,world,n,dpx,dpy,i32(m.rough_flatten),canopy,distance);
+                    if (SF_PARK_UPPER_TRACK && mapped.w < 0.0 && (i32(m.rough_flatten) == 2 || i32(m.rough_flatten) == 3)) {
+                        park_upper_track(s,world,n,dpx,dpy,mapped);
+                    }
+                } else {
+                    park_trail(s, world, n, dpx, dpy, i32(m.rough_flatten));
+                    if (SF_PARK_AERIAL_GROUND) { park_aerial_tread(s,world,dpx,dpy,i32(m.rough_flatten),canopy); }
+                }
+                if (!SF_PARK_MARGINS && m.thin_absorption > 0.5 && edge < 0.995) {
+                    park_verge(s, world, dpx, dpy, edge, canopy);
+                }
+            }
+            if (kind == LM_PARK_PATH) {
+                let finish = i32(m.rough_flatten);
+                if (SF_PARK_MARGINS) {
+                    let m = park_margin_sample(world.xz);
+                    if (finish == PARK_CYCLE_ASPHALT && m.w > 0.5) {
+                        park_path(s,world,n,dpx,dpy,finish);
+                        if (SF_PARK_AERIAL_GROUND) { park_aerial_tread(s,world,dpx,dpy,finish,0.2); }
+                        park_mown_contact(s,world,dpx,dpy,m.x,false);
+                    } else {
+                        park_tread(s,world,n,dpx,dpy,finish,0.2,select(max(-m.x,0.0),3.0,m.x>2.94));
+                    }
+                } else {
+                    park_path(s, world, n, dpx, dpy, finish);
+                    if (SF_PARK_AERIAL_GROUND) { park_aerial_tread(s,world,dpx,dpy,finish,0.2); }
+                }
+            }
+            if (kind == LM_LAKE_STONE && cc0_on(CC0_RUN_GROUND)) {
+                let mineral = gg3_rock_tap(world, n, dpx, dpy);
+                (*s).albedo *= clamp(mineral.alb.rgb, vec3<f32>(0.36), vec3<f32>(2.3));
+            }
+            if (kind == LM_PARK_STONE) { park_masonry(s, world, n, dpx, dpy); }
         }
         return;
     }

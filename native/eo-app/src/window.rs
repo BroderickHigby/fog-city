@@ -62,6 +62,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("the requested dive site requires water and a shallow, submerged bed"))?;
         if args.surface_start && site.beach.is_none() { anyhow::bail!("the cove beach waterline is unavailable"); }
         if args.surface_start { site.surface_camera(aspect, args.far) } else { site.camera(aspect, args.far) }
+    } else if world.park.is_some() {
+        crate::park::cameras(&world, aspect, args.far)[1].1
     } else if args.start_underwater {
         crate::bench::dive_camera(&world, aspect, args.far)
             .ok_or_else(|| anyhow::anyhow!("the underwater start requires an open-water point above the bay bed"))?

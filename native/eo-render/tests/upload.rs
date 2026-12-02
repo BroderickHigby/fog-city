@@ -99,6 +99,22 @@ fn read(ctx: &GpuContext, r: &Renderer, at: u32, words: usize) -> Vec<u32> {
 }
 
 #[test]
+fn empty_mesh_ranges_cannot_block_later_jobs_or_their_finish_writes() {
+    let ctx = ctx();
+    let renderer = renderer(&ctx);
+    for staged in [true, false] {
+        let mut q = UploadQueue::new(4096).with_ring(staged);
+        let word = |offset, values| Write { target: Target::Object, offset, data: Data::Words(values) };
+        q.push(Job::new(1, vec![word(80, vec![])], vec![word(80, vec![17])]));
+        q.push(Job::new(2, vec![word(84, vec![23]), word(88, vec![])], vec![]));
+        let mut done = vec![];
+        run(&ctx, &renderer, &mut q, 2, &mut done);
+        assert_eq!(done, [1, 2]);
+        assert_eq!(read(&ctx, &renderer, 20, 2), [17, 23]);
+    }
+}
+
+#[test]
 fn staged_uploads_equal_direct_writes_and_cancellation_never_lands() {
     let ctx = ctx();
     for staged in [true, false] {

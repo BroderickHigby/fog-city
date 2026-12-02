@@ -117,6 +117,15 @@ fn pr_vs_core(pos: vec3<f32>, normal: vec4<f32>, uv: vec2<f32>, color: vec4<f32>
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     var nw = pr_rot(inst.yaw, pr_local_dir(inst, normal.xyz / max(inst.scale, vec3<f32>(1e-3))));
+    if (PR_BIRDS && inst.model == PR_HUMMINGBIRD && sway > 0.5) {
+        nw = pr_rot(inst.yaw, pr_bird_stroke(inst, sign(pos.x), normal.xyz));
+    }
+    if (pr_blackbird(inst) && sway > 0.5) {
+        nw = pr_rot(inst.yaw, pr_blackbird_turn(inst,normal.xyz/max(inst.scale,vec3<f32>(1e-3))));
+    }
+    if (pr_mallard(inst)) {
+        nw = pr_rot(inst.yaw, pr_waterbird_turn(inst, pr_swim_phase(inst), normal.xyz, sway));
+    }
     // the slope shear's inverse transpose (pr_veg_grad).
     let g = pr_veg_grad(inst);
     nw = vec3<f32>(nw.x - g.x * nw.y, nw.y, nw.z - g.y * nw.y);

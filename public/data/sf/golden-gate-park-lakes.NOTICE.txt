@@ -1,0 +1,12 @@
+Golden Gate Park inland water surfaces
+© OpenStreetMap contributors, ODbL 1.0. https://www.openstreetmap.org/copyright
+BBBike SF extract and provenance as recorded in sf-lots-parks.NOTICE.txt.
+Source sf-lots-parks.json.gz SHA-256 c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69
+2026-11-22, native/tools/build-park-lakes.py, Shapely 2.1.2.
+Distance is horizontal distance to a mapped bank or island. This product
+contains no bathymetric observation. The bed appearance and shelter from
+short wind waves near the bank are rendering approximations.
+EOW1: lake count, per lake u16 name length, u32 vertex/index counts, name,
+then centimetre x/z (i32) and bank distance (u16) and u32 triangle indices.
+29 water surfaces and 20251 triangles.
+Output SHA-256 3b5488048abab2faefa47a43ff2905a446530758d7246a95433e66f150fda31e

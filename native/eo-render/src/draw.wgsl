@@ -1925,13 +1925,18 @@ fn shade(in: VOut) -> vec4<f32> {
     // the terrain surface pass's ground (its vertices' alpha GG3_MATERIAL_ALPHA): cc0.wgsl gg3_terrain
     let gg3_ground = GG3_MATERIALS && cc0_terrain && abs(in.aux.x - GG3_MATERIAL_ALPHA) < 0.5;
     let surveyed_landing = LM_GG_APPROACH && cc0_terrain && in.aux.y < -0.985 && in.aux.x > 254.5;
+    let park_ground = SF_PARK_MATERIALS && cc0_terrain && in.aux.x > 254.5 && in.aux.y > 0.001;
+    let surveyed_park_ground = SF_PARK_MATERIALS && cc0_terrain && !surveyed_landing && in.aux.x > 254.5 && in.aux.y < -0.003;
     // (`--yard-detail`) a rear yard's measured ground first (yards.wgsl; false off the yards or without the switch).
-    let cc0_plain = cc0_terrain && !cc0_sand && !gg3_ground && !surveyed_landing && !yd_ground(&s, in.world, n, dpx, dpy);
+    let cc0_plain = cc0_terrain && !cc0_sand && !gg3_ground && !surveyed_landing && !park_ground && !surveyed_park_ground && !yd_ground(&s, in.world, n, dpx, dpy);
     if (surveyed_landing) {
         s.albedo = in.color;
         s.rough = 0.9;
-    }
-    if (gg3_ground) {
+    } else if (surveyed_park_ground) {
+        park_observed_soil(&s, in.world, n, dpx, dpy, clamp((-127.0*in.aux.y - 1.0)/126.0,0.0,1.0));
+    } else if (park_ground) {
+        park_soil(&s, in.world, n, dpx, dpy, in.aux.y);
+    } else if (gg3_ground) {
         gg3_terrain(&s, in.world, n, dpx, dpy, in.aux.y);
     }
     // (`--no-aerial-ground`) the open ground's colour from the aerial survey, before the
@@ -2083,7 +2088,7 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_rim_vis = lm_bridge_rim();
             rm_emit += lm_bridge_bounce(in.world, n, s.albedo, s.ao);
         } else {
-            lm_surface(&s, m, in.world, n, dpx, dpy);
+            lm_surface(&s, m, in.world, n, dpx, dpy, in.color.r);
             if (gate_deck && distance(in.color, LM_GG_MEDIAN) < 0.0001) {
                 // Pinned units remain physically continuous. Fade the recessed
                 // joint before its repeating pitch is narrower than two pixels.
@@ -2109,6 +2114,19 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_beach(&s, in.world, in.aux.x / 1.5 - 64.0);
         } else {
             lm_wet_ground(&s, in.world); // the wet margin at the waterline (beach-surface.js)
+        }
+    }
+    if (SF_PARK_AERIAL_GROUND && (park_ground || surveyed_park_ground)) {
+        let cover = select(in.aux.y, clamp((-127.0*in.aux.y-1.0)/126.0,0.0,1.0), surveyed_park_ground);
+        park_aerial_soil(&s,in.world,n,dpx,dpy,cover);
+    }
+    if (SF_PARK_MARGINS && cc0_terrain && !cc0_sand) {
+        let margin = park_margin_sample(in.world.xz);
+        if (abs(margin.x)<2.25 || margin.y<6.75) {
+            park_grass_margin(&s,in.world,dpx,dpy,margin,clamp((-127.0*in.aux.y-1.0)/126.0,0.0,1.0));
+        }
+        if (SF_PARK_UPPER_TRACK && margin.w < 0.0) {
+            park_upper_track(&s,in.world,n,dpx,dpy,margin);
         }
     }
     if (cc0_sand) {

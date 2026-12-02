@@ -1,0 +1,23 @@
+Golden Gate Park ground-cover field, 4 m cells. The first byte measures smoothed overhead cover. The second stores the relative red/near-infrared vegetation index of visible open ground in May 2022 (0..254; 255 unobserved). Values are not species, soil moisture, or a photograph of the ground below trees.
+USDA FPAC-BC Geospatial Enterprise Operations, National Agriculture Imagery Program, California 2022, public domain.
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712212_se_10_060_20220519 SHA-256 6dd12a40976da65e27eeb59dc5b98628d652713dd47b93832a000f1e0fb184f2
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712213_sw_10_060_20220518 SHA-256 a3bb422c3d19065933df1220ef698bb5360fd6901f9599ec8a8f172ba48ff057
+Tree-cover input and LiDAR-derived surface height are the same pinned surveys credited in golden-gate-park-canopy.NOTICE.txt.
+Canopy polygons 03967062e32f74afa43b2030317c6256b16d8a45bbcfcfa9f970da064c24d003; surface height dcd75c27ee82c829ef162f502c3970867ecf04de7f95f1fe93901991d648c509.
+Park outline © OpenStreetMap contributors, ODbL 1.0. https://www.openstreetmap.org/copyright
+Local park geometry and projection from sf-lots-parks.json.gz (c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69) and sf-elevation.bin.gz (0781798a1b3241ceba84664b53e348cac09ea578f25e48ddd5559d4258cae021). See their notices.
+Built by native/tools/build-park-ground.py with 4 m area averages; observed-index p10/p90 0.1126/0.3497; 54694 supported cells. Output SHA-256 c8a9b0c7b94fd5ea79d659b91370b2d93555ddc4b2b142abe586373e0289ff90.
+
+Source credits and distribution terms
+Kyle Kristian Kabasares (2025), A 2-Meter Resolution Height Above Ground Map of San
+Francisco from USGS 3DEP Airborne LiDAR Data, v1, DOI 10.5281/zenodo.15443630.
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Original returns from USGS.
+City and County of San Francisco, Planning Department, Urban Tree Canopy (ni2e-vpbg),
+2013 Urban Forest Plan analysis, data revised 2016-07-12, Open Data Commons PDDL 1.0,
+https://opendatacommons.org/licenses/pddl/1-0/. Both inputs retrieved 2026-11-22.
+https://zenodo.org/api/records/15443630/files/CHM_SF_2m.tif/content
+CHM_SF_2m.tif SHA-256 dcd75c27ee82c829ef162f502c3970867ecf04de7f95f1fe93901991d648c509
+https://data.sfgov.org/resource/ni2e-vpbg.geojson?%24where=intersects%28the_geom%2C+%27POLYGON+%28%28-122.516+37.764%2C-122.451+37.764%2C-122.451+37.775%2C-122.516+37.775%2C-122.516+37.764%29%29%27%29&%24limit=50000&%24order=%3Aid
+urban-tree-canopy.geojson SHA-256 03967062e32f74afa43b2030317c6256b16d8a45bbcfcfa9f970da064c24d003
+
+The derived park ground field is distributed under ODbL 1.0 with the height dataset attribution above.

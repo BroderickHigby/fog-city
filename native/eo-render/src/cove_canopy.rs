@@ -20,6 +20,11 @@ pub const SPECIES: [&str; 6] = [
     "street-round",
 ];
 pub const LAYERS: u32 = VIEWS * SPECIES.len() as u32;
+/// Three elevation rings for the park's three coastal tree meshes. The old
+/// array layers keep their indices so the two sites can coexist.
+pub const PARK_FIRST: u32 = 2 * LAYERS;
+pub const PARK_RINGS: u32 = 3;
+pub const PARK_LAYERS: u32 = VIEWS * PARK_RINGS * eo_props::eztree::COASTAL_TREES.len() as u32;
 pub const LEVELS: u32 = SIDE.ilog2() + 1;
 pub const BYTES: u64 = (4 * SIDE as u64 * SIDE as u64 - 1) / 3 * 4 * LAYERS as u64 * 2;
 
@@ -63,7 +68,12 @@ impl Sprigs {
     }
 }
 
-fn project(tree: &EzMesh, sprigs: &Sprigs, angle: f32) -> [Vec<Texel>; 2] {
+fn project(
+    tree: &EzMesh,
+    sprigs: &Sprigs,
+    angle: f32,
+    park_view: Option<(f32, usize)>,
+) -> [Vec<Texel>; 2] {
     // Four source samples per output texel before the first mip level.
     let side = (2 * SIDE) as usize;
     let mut color = vec![[0; 4]; side * side];
@@ -71,13 +81,33 @@ fn project(tree: &EzMesh, sprigs: &Sprigs, angle: f32) -> [Vec<Texel>; 2] {
     let mut depth = vec![f32::NEG_INFINITY; side * side];
     let toward = Vec3::new(angle.cos(), 0.0, angle.sin());
     let right = Vec3::new(-toward.z, 0.0, toward.x);
-    let radius = tree.user.half_crown_m.max(0.01) as f32;
-    let height = tree.user.height_m.max(0.01) as f32;
+    let (elevation, (height, radius)) = park_view
+        .map(|(e, i)| (e, eo_landmarks::vegetation::FAR_TREE_SIZE[i]))
+        .unwrap_or((
+            0.0,
+            (
+                tree.user.height_m.max(0.01) as f32,
+                tree.user.half_crown_m.max(0.01) as f32,
+            ),
+        ));
+    let (sin_e, cos_e) = elevation.sin_cos();
+    let vertical = Vec3::Y * cos_e - toward * sin_e;
+    let camera = toward * cos_e + Vec3::Y * sin_e;
     let screen: Vec<_> = tree
         .positions
         .iter()
         .map(|&p| {
             let p = Vec3::from(p);
+            if park_view.is_some() {
+                // First map the measured ellipsoid into model space. The game
+                // applies the inverse mapping when it places the billboard.
+                let q = Vec3::new(p.x / radius, 2.0 * p.y / height - 1.0, p.z / radius);
+                return Vec3::new(
+                    (0.5 + 0.5 * q.dot(right)) * side as f32,
+                    (0.5 - 0.5 * q.dot(vertical) / (cos_e.abs() + sin_e.abs())) * side as f32,
+                    q.dot(camera),
+                );
+            }
             Vec3::new(
                 (0.5 + 0.48 * p.dot(right) / radius) * side as f32,
                 (0.99 - 0.98 * p.y / height) * side as f32,
@@ -120,7 +150,10 @@ fn project(tree: &EzMesh, sprigs: &Sprigs, angle: f32) -> [Vec<Texel>; 2] {
                     let [pa, pb, pc] = ids.map(|k| Vec3::from(values[k]));
                     u * pa + v * pb + w * pc
                 };
-                let tint = blend(&tree.colors);
+                let mut tint = blend(&tree.colors);
+                if leaf && let Some((_, species)) = park_view {
+                    tint *= Vec3::from(eo_landmarks::vegetation::TREE_LEAF_TINT[species]);
+                }
                 for ch in 0..3 {
                     let linear =
                         crate::props_lib::srgb_to_linear(texel[ch] as f32 / 255.0) * tint[ch];
@@ -128,7 +161,12 @@ fn project(tree: &EzMesh, sprigs: &Sprigs, angle: f32) -> [Vec<Texel>; 2] {
                 }
                 color[index][3] = 255;
                 let n = blend(&tree.normals).normalize_or(Vec3::Y);
-                let packed = (Vec3::new(n.dot(right), n.y, n.dot(toward)) * 0.5 + 0.5) * 255.0;
+                let stored = if park_view.is_some() {
+                    n
+                } else {
+                    Vec3::new(n.dot(right), n.y, n.dot(toward))
+                };
+                let packed = (stored * 0.5 + 0.5) * 255.0;
                 normal[index] = [packed.x as u8, packed.y as u8, packed.z as u8, 255];
             }
         }
@@ -137,6 +175,23 @@ fn project(tree: &EzMesh, sprigs: &Sprigs, angle: f32) -> [Vec<Texel>; 2] {
 }
 
 pub fn bake(repo: &Path, atlas: &serde_json::Value) -> Result<VecDeque<Level>> {
+    bake_views(repo, atlas, false, false)
+}
+
+pub fn bake_park(repo: &Path, atlas: &serde_json::Value) -> Result<VecDeque<Level>> {
+    bake_views(repo, atlas, true, false)
+}
+
+pub fn bake_habitat(repo: &Path, atlas: &serde_json::Value) -> Result<VecDeque<Level>> {
+    bake_views(repo, atlas, true, true)
+}
+
+fn bake_views(
+    repo: &Path,
+    atlas: &serde_json::Value,
+    park: bool,
+    habitat: bool,
+) -> Result<VecDeque<Level>> {
     let src = repo
         .join("public")
         .join(atlas["url"].as_str().context("vegetation atlas URL")?);
@@ -149,32 +204,53 @@ pub fn bake(repo: &Path, atlas: &serde_json::Value) -> Result<VecDeque<Level>> {
         cutoff: (255.0 * atlas["alphaTest"].as_f64().unwrap_or(0.42)) as u8,
     };
     let mut levels = VecDeque::new();
-    for (species_index, species) in SPECIES.into_iter().enumerate() {
-        let first_view = species_index as u32 * VIEWS;
-        let start = levels.len();
-        for mip in 0..LEVELS {
-            for layer in [first_view, first_view + LAYERS] {
-                levels.push_back(Level {
-                    mip,
-                    layer,
-                    bytes: Vec::with_capacity(((SIDE >> mip).pow(2) * VIEWS * 4) as usize),
-                });
+    let species: &[&str] = if park {
+        &eo_props::eztree::COASTAL_TREES
+    } else {
+        &SPECIES
+    };
+    let rings = if park { PARK_RINGS } else { 1 };
+    let normal_offset = if park { PARK_LAYERS } else { LAYERS };
+    // Use the same portable array budget for six specimens. Each retains all
+    // three elevations; four azimuths are interpolated per elevation.
+    let views = if habitat { VIEWS / 2 } else { VIEWS };
+    let variants = if habitat { 2 } else { 1 };
+    for slot in 0..species.len() * variants {
+        let species_index = slot / variants;
+        let id = species[species_index];
+        let tree = if habitat && slot % variants == 1 {
+            crate::park_tree_mesh::forked(id, "near")?
+        } else {
+            build_ez_tree(id, "near", 0)?
+        };
+        for ring in 0..rings {
+            let first_view =
+                if park { PARK_FIRST } else { 0 } + (slot as u32 * rings + ring) * views;
+            let start = levels.len();
+            for mip in 0..LEVELS {
+                for layer in [first_view, first_view + normal_offset] {
+                    levels.push_back(Level {
+                        mip,
+                        layer,
+                        bytes: Vec::with_capacity(((SIDE >> mip).pow(2) * views * 4) as usize),
+                    });
+                }
             }
-        }
-        let tree = build_ez_tree(species, "near", 0)?;
-        for i in 0..VIEWS {
-            let projected = project(
-                &tree,
-                &sprigs,
-                std::f32::consts::TAU * i as f32 / VIEWS as f32,
-            );
-            for (channel, mut pixels) in projected.into_iter().enumerate() {
-                for mip in 0..LEVELS as usize {
-                    levels[start + 2 * mip + channel]
-                        .bytes
-                        .extend_from_slice(bytemuck::cast_slice(&pixels));
-                    if mip + 1 < LEVELS as usize {
-                        pixels = half_size(&pixels, (SIDE as usize) >> mip);
+            for i in 0..views {
+                let projected = project(
+                    &tree,
+                    &sprigs,
+                    std::f32::consts::TAU * i as f32 / views as f32,
+                    park.then(|| (ring as f32 * std::f32::consts::FRAC_PI_4, species_index)),
+                );
+                for (channel, mut pixels) in projected.into_iter().enumerate() {
+                    for mip in 0..LEVELS as usize {
+                        levels[start + 2 * mip + channel]
+                            .bytes
+                            .extend_from_slice(bytemuck::cast_slice(&pixels));
+                        if mip + 1 < LEVELS as usize {
+                            pixels = half_size(&pixels, (SIDE as usize) >> mip);
+                        }
                     }
                 }
             }
@@ -187,6 +263,75 @@ pub fn bake(repo: &Path, atlas: &serde_json::Value) -> Result<VecDeque<Level>> {
 mod tests {
     use super::*;
     use crate::hlod_trees::WRITE_BYTES_PER_FRAME;
+
+    #[test]
+    fn park_projections_cover_each_species_from_the_side_and_above() {
+        let data = eo_data::DataPaths::discover().unwrap();
+        let props = eo_props::JsProps::load().unwrap();
+        let levels = bake_park(&data.repo_root, &props.consts["vegetationAtlas"]).unwrap();
+        for model in 0..3 {
+            let mut elevations = Vec::new();
+            for ring in 0..PARK_RINGS {
+                let first = PARK_FIRST + (model * PARK_RINGS + ring) * VIEWS;
+                let color = levels
+                    .iter()
+                    .find(|l| l.mip == 0 && l.layer == first)
+                    .unwrap();
+                let normals = levels
+                    .iter()
+                    .find(|l| l.mip == 0 && l.layer == first + PARK_LAYERS)
+                    .unwrap();
+                assert_eq!(color.bytes.len(), (VIEWS * SIDE * SIDE * 4) as usize);
+                for (c, n) in color
+                    .bytes
+                    .chunks_exact(4)
+                    .zip(normals.bytes.chunks_exact(4))
+                {
+                    assert_eq!(c[3], n[3]);
+                }
+                let alpha: Vec<_> = color.bytes.chunks_exact(4).map(|c| c[3]).collect();
+                assert!(
+                    alpha.chunks_exact((SIDE * SIDE) as usize).all(|view| view
+                        .iter()
+                        .filter(|&&a| a > 127)
+                        .count()
+                        > 40)
+                );
+                elevations.push(alpha);
+            }
+            assert_ne!(
+                elevations[0], elevations[2],
+                "the overhead silhouette should differ from its side view"
+            );
+        }
+    }
+
+    #[test]
+    fn habitat_specimens_have_distinct_top_views_in_the_existing_array() {
+        let data = eo_data::DataPaths::discover().unwrap();
+        let props = eo_props::JsProps::load().unwrap();
+        let levels = bake_habitat(&data.repo_root, &props.consts["vegetationAtlas"]).unwrap();
+        let views = VIEWS / 2;
+        let side = SIDE as usize;
+        for species in 0u32..3 {
+            let top = |variant: u32| {
+                let layer = PARK_FIRST + ((2 * species + variant) * PARK_RINGS + 2) * views;
+                let level = levels
+                    .iter()
+                    .find(|l| l.layer == layer && l.mip == 0)
+                    .unwrap();
+                assert!(layer + views + PARK_LAYERS <= PARK_FIRST + 2 * PARK_LAYERS);
+                assert_eq!(level.bytes.len(), side * side * 4 * views as usize);
+                level
+                    .bytes
+                    .chunks_exact(4)
+                    .map(|p| p[3] > 127)
+                    .collect::<Vec<_>>()
+            };
+            let (single, fork) = (top(0), top(1));
+            assert!(single.iter().zip(fork).filter(|(a, b)| **a != *b).count() > 100);
+        }
+    }
 
     #[test]
     fn views_preserve_coverage_and_branch_lighting_at_a_distance() {

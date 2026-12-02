@@ -8,7 +8,7 @@
 pub type V3 = [f64; 3];
 pub type Rgb = [f64; 3];
 
-fn sub(a: V3, b: V3) -> V3 {
+pub(crate) fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 fn add(a: V3, b: V3) -> V3 {
@@ -17,13 +17,13 @@ fn add(a: V3, b: V3) -> V3 {
 fn scale(a: V3, s: f64) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
-fn cross(a: V3, b: V3) -> V3 {
+pub(crate) fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 fn length(a: V3) -> f64 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
 }
-fn normalise(a: V3) -> V3 {
+pub(crate) fn normalise(a: V3) -> V3 {
     let l = length(a);
     let l = if l == 0.0 || l.is_nan() { 1.0 } else { l };
     [a[0] / l, a[1] / l, a[2] / l]
