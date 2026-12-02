@@ -497,7 +497,7 @@ fn index(value: &Value, name: &str) -> Result<usize> {
         .ok_or_else(|| anyhow!("character GLB missing {name}"))
 }
 
-fn skin(body: &Glb, node_count: usize) -> Result<Vec<(usize, Mat4)>> {
+pub(crate) fn skin(body: &Glb, node_count: usize) -> Result<Vec<(usize, Mat4)>> {
     let [skin] = body.skins() else {
         bail!("character GLB must have one skin")
     };
@@ -523,7 +523,7 @@ fn skin(body: &Glb, node_count: usize) -> Result<Vec<(usize, Mat4)>> {
         .collect()
 }
 
-fn mesh(body: &Glb, joint_count: usize) -> Result<(CookedTier, usize)> {
+pub(crate) fn mesh(body: &Glb, joint_count: usize) -> Result<(CookedTier, usize)> {
     let node = body
         .nodes()
         .iter()
@@ -600,7 +600,7 @@ fn mesh(body: &Glb, joint_count: usize) -> Result<(CookedTier, usize)> {
     Ok((tier, index(p, "material")?))
 }
 
-fn atlas(body: &Glb, material: usize) -> Result<(Atlas, f32)> {
+pub(crate) fn atlas(body: &Glb, material: usize) -> Result<(Atlas, f32)> {
     let material = body
         .materials()
         .get(material)
