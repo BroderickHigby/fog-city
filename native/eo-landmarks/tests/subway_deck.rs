@@ -246,3 +246,55 @@ fn a_lift_core_holds_up_the_lobby_over_the_muni_platform() {
         assert!(blocked(&b, out, inn), "side {k} of the core is open");
     }
 }
+
+#[test]
+fn the_track_levels_end_at_their_track_walls() {
+    let (_, b) = build();
+    let d = subway::dimensions().unwrap();
+    let wall = d.get("trackCentreToWall").unwrap();
+    for level in [-3, -2] {
+        let rails: Vec<_> = b.rails.iter().filter(|(l, _)| *l == level).map(|(_, r)| *r).collect();
+        assert!(!rails.is_empty());
+        let gauge = if level == -3 { d.get("bartGauge").unwrap() } else { d.get("muniGauge").unwrap() };
+        let ty = b.trackbed_y[&level];
+        // the platform's middle, then each rail's outward normal; the outermost rail on each side
+        let c = rails.iter().fold([0.0, 0.0], |a, r| [a[0] + (r[0][0] + r[1][0]) / 2.0 / rails.len() as f64, a[1] + (r[0][2] + r[1][2]) / 2.0 / rails.len() as f64]);
+        let mut checked = 0;
+        for r in &rails {
+            let (dx, dz) = (r[1][0] - r[0][0], r[1][2] - r[0][2]);
+            let l = dx.hypot(dz);
+            if l < 2.0 {
+                continue;
+            }
+            // the rail's point abreast of the platform's middle (a segment's own middle may lie past the box)
+            let t = (((c[0] - r[0][0]) * dx + (c[1] - r[0][2]) * dz) / (l * l)).clamp(0.0, 1.0);
+            let m = [r[0][0] + dx * t, r[0][2] + dz * t];
+            if t <= 0.0 || t >= 1.0 {
+                continue;
+            }
+            let mut n = [-dz / l, dx / l];
+            if (m[0] - c[0]) * n[0] + (m[1] - c[1]) * n[1] < 0.0 {
+                n = [-n[0], -n[1]];
+            }
+            // only an outer rail: nothing of this level's rails further out
+            let off = |p: [f64; 2]| (p[0] - m[0]) * n[0] + (p[1] - m[1]) * n[1];
+            let abreast = |q: &[[f64; 3]; 2]| {
+                let (qx, qz) = (q[1][0] - q[0][0], q[1][2] - q[0][2]);
+                let ql = (qx * qx + qz * qz).max(1e-9);
+                let s = (((c[0] - q[0][0]) * qx + (c[1] - q[0][2]) * qz) / ql).clamp(0.0, 1.0);
+                [q[0][0] + qx * s, q[0][2] + qz * s]
+            };
+            if rails.iter().any(|q| off(abreast(q)) > 0.5) {
+                continue;
+            }
+            let to_wall = wall - (gauge + 0.07) / 2.0; // the outer rail to the wall
+            let at = |s: f64| (m[0] + n[0] * s, m[1] + n[1] * s);
+            let (inx, inz) = at(to_wall - 0.6);
+            let (outx, outz) = at(to_wall + 0.6);
+            assert!(walk_height(&b.deck.walk, inx, inz, ty + 0.01).is_some_and(|h| (h - ty).abs() < 1e-6), "level {level}: no track bed inside its wall");
+            assert!(walk_height(&b.deck.walk, outx, outz, ty + 0.01).is_none_or(|h| h < ty - 1.0), "level {level}: track bed past its wall");
+            checked += 1;
+        }
+        assert!(checked >= 2, "level {level}: {checked} outer rails checked");
+    }
+}

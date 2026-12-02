@@ -11,7 +11,8 @@
 //!   on level -1 (the box less its mapped shafts and the voids its mapped
 //!   floor closes round, which open it to the level below), the island
 //!   platforms on -2 and -3, the
-//!   track beds round the platforms their railway's platform height
+//!   track beds round the platforms, out to the track walls
+//!   (`trackCentreToWall` past the outer tracks), their railway's platform height
 //!   (`muniPlatformAboveRail`, `bartPlatformAboveRail`, to the top of rail)
 //!   and the rail's own height (`railTopAboveBed`) below. Collision and drawing
 //!   come from the same cells, so they cannot drift apart.
@@ -141,6 +142,8 @@ pub struct StationBuild {
     well_edges: BTreeMap<i32, Vec<[f64; 4]>>,
     /// Each level's floor edges against a walled-off room, plan x z pairs.
     room_edges: BTreeMap<i32, Vec<[f64; 4]>>,
+    /// Each level's walls (the box's, or a platform level's track walls), plan x z pairs.
+    wall_edges: BTreeMap<i32, Vec<[f64; 4]>>,
     /// Each level's ceiling height.
     pub ceiling_y: BTreeMap<i32, f64>,
     /// The rails drawn, per level: each running head's top line (two ends, at the top of rail), game metres.
@@ -194,6 +197,7 @@ impl StationBuild {
                     "track_edges": self.track_edges.get(l).cloned().unwrap_or_default(),
                     "well_edges": self.well_edges.get(l).cloned().unwrap_or_default(),
                     "room_edges": self.room_edges.get(l).cloned().unwrap_or_default(),
+                    "wall_edges": self.wall_edges.get(l).cloned().unwrap_or_default(),
                 })
             })
             .collect();
@@ -671,10 +675,25 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let slab = dims.get("levelSlab")? * k;
     let levels: Vec<i32> = level_y.keys().rev().copied().collect(); // -1, -2, -3
     let (mut ceiling_y, mut beds, mut rails, mut lamps) = (BTreeMap::new(), BTreeMap::new(), vec![], vec![]);
-    let (mut ceilings, mut track_edges, mut well_edges, mut room_edges) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let (mut ceilings, mut track_edges, mut well_edges, mut room_edges, mut wall_edges) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    // A platform level runs out to its track walls only: trackCentreToWall past its outer tracks (across its
+    // own frame), not to the station's outline, which the wider concourse fills.
+    let mut track_walls: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
+    for &l in trackbed_y.keys() {
+        let g = &grids[&l];
+        let rail = station.railway_of(l);
+        let vs: Vec<f64> = station.tracks.iter().filter(|t| t.railway == rail && t.tunnel).flat_map(|t| t.points()).map(sc).filter(|p| inside(*p, &outline)).map(|p| g.f.to_uv(p)[1]).collect();
+        ensure!(!vs.is_empty(), "{}: level {l} has no track in the box", station.name);
+        let wall = dims.get("trackCentreToWall")?;
+        track_walls.insert(l, (vs.iter().cloned().fold(f64::MAX, f64::min) - wall, vs.iter().cloned().fold(f64::MIN, f64::max) + wall));
+    }
     for (idx, &l) in levels.iter().enumerate() {
         let g = &grids[&l];
-        let in_box = g.mask(|p| inside(p, &outline));
+        // the level's extent: the box, out to the track walls on a platform level
+        let in_box = match track_walls.get(&l) {
+            Some(&(v0, v1)) => g.mask(|p| inside(p, &outline) && (v0..=v1).contains(&g.f.to_uv(p)[1])),
+            None => g.mask(|p| inside(p, &outline)),
+        };
         let y = level_y[&l];
         let m = &floors[&l];
         walk(&mut b, g, m, y);
@@ -760,10 +779,13 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         };
         surface(&mut b, "interior", g, &over, ceiling, CEILING, false);
         ceiling_y.insert(l, ceiling);
+        let mut walls_here = vec![];
         for (a, c, _) in boundary(g, &in_box) {
             b.m("interior").quad([a[0], lowest, a[1]], [c[0], lowest, c[1]], [c[0], ceiling, c[1]], [a[0], ceiling, a[1]], WALL);
             b.wall(a, c, lowest - 0.2, ceiling);
+            walls_here.push([a[0], a[1], c[0], c[1]]);
         }
+        wall_edges.insert(l, walls_here);
         // the rooms' walls, floor to ceiling
         let mut walls = vec![];
         if let Some(r) = rooms.get(&l) {
@@ -890,7 +912,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, ceiling_y, rails, outline, lamps, lift_cores })
+    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores })
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.

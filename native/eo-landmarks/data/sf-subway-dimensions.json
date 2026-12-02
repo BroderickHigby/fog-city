@@ -33,6 +33,7 @@
     "muniPlatformAboveRail": { "value": 0.8636, "source": "wiki-muni-stations", "quote": "34-inch (860 mm) high ... high-level platforms", "caveat": "tagged citation needed; SFMTA's 2024 capacity memo uses 36 inches for high-floor platforms (sfmta-capacity-2024)" },
     "bartGauge": { "value": 1.6764, "source": "bart-facts", "quote": "5'6\" wide compared to 4'8.5\" for standard." },
     "muniGauge": { "value": 1.435, "source": "sfmta-gauge" },
+    "trackCentreToWall": { "value": 2.3, "source": "INFERRED", "why": "a platform level's track wall from the outer track's centre line: half a BART car (bartCarWidth / 2 = 1.6 m) and about 0.7 m of clearance and safety recess; the platform references show the wall a little over a metre past the far rail. With the cited 50 ft box (embarcaderoBoxWidth) the track levels are narrower than the concourse, which spans the street" },
     "railTopAboveBed": { "value": 0.20, "source": "INFERRED", "why": "top of rail over the track bed: the station tracks are direct fixation on the concrete invert (the platform references show rails on discrete fasteners, no ballast); a heavy rail is about 0.17 m tall (115-119 lb sections are 6-5/8 to 6-13/16 in) on a fastener and pad about 30 mm thick" },
     "bartThirdRailVolts": { "value": 1000, "unit": "V DC", "source": "bart-facts", "quote": "1000-volt DC" },
     "bartCarLength": { "value": 21.336, "source": "bart-facts", "quote": "length over coupler faces -70ft (Gen 2)" },
