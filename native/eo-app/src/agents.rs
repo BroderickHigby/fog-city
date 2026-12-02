@@ -247,6 +247,13 @@ pub fn traffic_passing_on() -> bool {
     !std::env::args().any(|arg| arg == "--no-traffic-passing")
 }
 
+/// `--no-traffic-recycle-spread`: the car recycler's JS placement rule
+/// (eo-sim `RegionConfig::recycle_spread`), which sent every recycled car
+/// down the lane nearest the player, away from them.
+pub fn traffic_recycle_spread_on() -> bool {
+    !std::env::args().any(|arg| arg == "--no-traffic-recycle-spread")
+}
+
 /// `--crowd`: the paved plazas the landmarks lay (eo-landmarks `plaza::plan`
 /// over sf-lots-parks, a footprint test from the drawn buildings): each
 /// one's id and outer ring. None when the plazas do not load.
@@ -708,6 +715,7 @@ pub struct AgentRuntime {
 /// People setting's disc, the clock starting at `hour` (else noon, as before).
 fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>, npc: crate::quality::NpcLifeOptions) -> RegionConfig {
     let mut cfg = RegionConfig::game_default(SEED_INT);
+    cfg.recycle_spread = traffic_recycle_spread_on();
     let n = density.max(1) as usize;
     if let Some(hour) = traffic {
         // (`--car-density`) the traffic by street class at the hour
@@ -1119,6 +1127,7 @@ impl AgentRuntime {
         feeder.decks = self.decks.clone();
         feeder.bridge_walk = self.bridge_walk.clone();
         feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
+        feeder.life.npc_fade = eo_render::agents::npc_fade(); // (`--npc-fade`)
         Ok(feeder)
     }
 
@@ -2463,6 +2472,10 @@ mod tests {
     /// ground, the bodies kept apart) with the play look's cooked library. Every 150
     /// steps the simulation's records and the feed's instances are hashed; the
     /// expected fingerprints were taken by this same test on origin/main's tree.
+    /// The traffic corrections are off here too, as with `--no-osm-way-tags`,
+    /// `--no-traffic-lane-openings` and `--no-traffic-recycle-spread`: they are
+    /// passed to the loaders and the region rather than set process-wide, so the
+    /// other tests in this binary keep the defaults.
     #[test]
     fn the_play_looks_population_runs_and_draws_as_on_main_with_the_switches_off() {
         use std::hash::{Hash, Hasher};
@@ -2475,14 +2488,14 @@ mod tests {
         let city = eo_data::City::load(&paths).unwrap();
         let elev = eo_data::ElevationGrid::load(&paths).unwrap();
         let o = eo_street::StreetOptions::load().unwrap();
-        let sc = eo_street::StreetCity::load().unwrap();
+        let sc = eo_street::StreetCity::load_with(None).unwrap();
         let plan = eo_street::plan::build_plan(&sc, &o);
         let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         let lift = o.open_ground_lift;
         let sw = Arc::new(eo_street::StreetWorld::from_plan(o, sc, plan, eo_street::Terrain { grid: Arc::new(elev), carpet_lift: lift }, eo_street::BuildingIndex::new(rings)));
         let prings = plaza_rings(&paths.repo_root, &sw);
         let mut walks = walk_paths(&paths, &city);
-        let base_src = eo_sim::native::load(&paths).unwrap();
+        let base_src = eo_sim::native::load_with(&paths, None).unwrap().with_lane_openings(false);
         let inset = base_src.dims.frontage_zone_m + 0.5 * base_src.dims.throughway_m;
         walks.extend(plaza_paths(&prings, inset));
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
@@ -2495,6 +2508,7 @@ mod tests {
         cfg.vehicle_pool = eo_sim::consts::DENSE_VEHICLE_POOL;
         cfg.traffic = Some(eo_sim::region::TrafficDensity::standard(12.0));
         cfg.hour = 12.0;
+        cfg.recycle_spread = false;
         cfg.crowd = Some(eo_sim::consts::CrowdDensity { evening: true, ..eo_sim::consts::CrowdDensity::standard(1.0) });
         (cfg.groups, cfg.windows, cfg.stagger) = (true, true, true);
         w.regions.push(Region::new(&w.net, 0, cfg, Focus { x: focus[0], z: focus[1], yaw: focus[2] }));

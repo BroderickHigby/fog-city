@@ -372,6 +372,43 @@ impl RelationshipGraph {
         }
     }
 
+    /// Deterministically seed sparse relationships among ambient street walkers so a realistic
+    /// fraction recognize each other without turning every sidewalk into a full clique of chats.
+    pub fn seed_ambient_sparse(&mut self, keys: &[u32], seed: u32) {
+        let n = keys.len();
+        if n < 2 {
+            return;
+        }
+        for (idx, &cid) in keys.iter().enumerate() {
+            let chance = Key::new().int(seed as u64).str("-amb-ch-").int(cid as u64).draw();
+            if chance >= 0.28 {
+                continue;
+            }
+            let h = Key::new().int(seed as u64).str("-amb-to-").int(cid as u64).draw();
+            let other = keys[((h * n as f64) as usize).min(n - 1)];
+            if other == cid || self.get(cid, other).is_some() {
+                continue;
+            }
+            let roll = Key::new().int(seed as u64).str("-amb-aff-").int(idx as u64).sep().int(cid as u64).draw() as f32;
+            let (kind, affinity) = if roll < 0.25 {
+                (RelationKind::Enemy, -0.50 - (roll / 0.25) * 0.42)
+            } else {
+                (RelationKind::Friend, 0.45 + ((roll - 0.25) / 0.75) * 0.45)
+            };
+            self.set_edge(
+                cid,
+                other,
+                RelationshipEdge {
+                    affinity: affinity.clamp(-1.0, 1.0),
+                    familiarity: 0.65,
+                    kind,
+                    grievance: 0.0,
+                    last_interaction_s: f64::NEG_INFINITY,
+                },
+            );
+        }
+    }
+
     /// Record a dynamic grievance between `victim` and `offender`.
     pub fn record_grievance(&mut self, victim: u32, offender: u32, kind: GrievanceKind) -> f32 {
         if victim == offender {
@@ -536,6 +573,8 @@ pub struct SocialEngine {
     storm_off_until: HashMap<u32, f64>,
     player_reactions: HashMap<u32, PlayerReaction>,
     encounters: Vec<ActiveEncounter>,
+    /// Last seen `(pos, time)` per actor to distinguish moving collisions from stationary queues.
+    prev_pos: HashMap<u32, (P2, f64)>,
     seed: u32,
 }
 
@@ -547,6 +586,7 @@ impl SocialEngine {
             storm_off_until: HashMap::new(),
             player_reactions: HashMap::new(),
             encounters: Vec::new(),
+            prev_pos: HashMap::new(),
             seed,
         }
     }
@@ -702,10 +742,20 @@ impl SocialEngine {
         sorted.sort_by_key(|a| a.citizen_id);
         let pos_map: HashMap<u32, SocialActorInput> = sorted.iter().map(|a| (a.citizen_id, *a)).collect();
 
-        // Decay emotions for present actors.
+        // Decay emotions for present actors and record whether each actor actually moved since the last step.
+        let mut is_moving: Vec<bool> = Vec::with_capacity(sorted.len());
         for a in &sorted {
             let em = self.emotions.entry(a.citizen_id).or_default();
             em.decay(dt, a.personality.patience);
+            let moved = self.prev_pos.get(&a.citizen_id).is_some_and(|&(p, pt)| {
+                let elapsed = (time - pt).max(dt).max(1e-4);
+                geom::hypot(a.pos[0] - p[0], a.pos[1] - p[1]) / elapsed >= 0.30
+            });
+            is_moving.push(moved);
+        }
+        self.prev_pos.clear();
+        for a in &sorted {
+            self.prev_pos.insert(a.citizen_id, (a.pos, time));
         }
 
         // Advance active encounters and retire completed or separated ones.
@@ -789,21 +839,24 @@ impl SocialEngine {
                 if dist > VISION_RANGE_M {
                     continue;
                 }
-                // Automatic close-contact sidewalk bump detection between non-friendly walkers:
-                // creates an organic grievance so dense crowds actually react to collisions.
-                if dist < 0.56 {
+                // Automatic close-contact sidewalk bump detection between non-friendly moving walkers:
+                // requires genuine close contact while at least one walker is moving (never stationary
+                // queues) and records one grievance per pair with full cooldown to avoid jam cascades.
+                if dist < 0.44 && (is_moving[i] || is_moving[j]) {
                     let existing_aff = self.graph.get(a.citizen_id, b.citizen_id).map(|e| e.effective_affinity());
                     let last_t = self
                         .graph
                         .get(a.citizen_id, b.citizen_id)
                         .map_or(f64::NEG_INFINITY, |e| e.last_interaction_s);
                     if existing_aff.is_none_or(|aff| aff < FRIENDLY_AFFINITY_THRESHOLD)
-                        && time - last_t >= PAIR_COOLDOWN_S * 0.5
+                        && time - last_t >= PAIR_COOLDOWN_S
                     {
                         self.trigger_grievance(a.citizen_id, b.citizen_id, GrievanceKind::SidewalkBump);
-                        self.trigger_grievance(b.citizen_id, a.citizen_id, GrievanceKind::SidewalkBump);
+                        let em_b = self.emotions.entry(b.citizen_id).or_default();
+                        em_b.anger = (em_b.anger + 0.25).min(1.0);
+                        em_b.arousal = (em_b.arousal + 0.25).min(1.0);
                         if let Some(e) = self.graph.edges.get_mut(&canonical_pair(a.citizen_id, b.citizen_id)) {
-                            e.last_interaction_s = time - PAIR_COOLDOWN_S * 0.65;
+                            e.last_interaction_s = time;
                         }
                     }
                 }
@@ -816,6 +869,14 @@ impl SocialEngine {
                 if !a_sees_b && !b_sees_a {
                     continue;
                 }
+
+                let mid = [(a.pos[0] + b.pos[0]) * 0.5, (a.pos[1] + b.pos[1]) * 0.5];
+                // Keep at most one stationary (hold_position) encounter within 6 m so chats and
+                // arguments never stack into a sidewalk-blocking wall.
+                let near_hold = self.encounters.iter().any(|e| {
+                    matches!(e.kind, EncounterKind::FriendlyChat | EncounterKind::HostileConfrontation)
+                        && geom::hypot(e.mid[0] - mid[0], e.mid[1] - mid[1]) < 6.0
+                });
 
                 let eff = edge.effective_affinity();
                 let roll = Key::new()
@@ -833,7 +894,7 @@ impl SocialEngine {
                     let combined_vol = 0.5 * (a.personality.volatility + b.personality.volatility);
                     let acute = edge.grievance >= 0.35;
                     let escalate = acute || eff <= -0.55 || combined_vol + (-eff) * 0.6 > 0.85;
-                    let (kind, dur) = if escalate && dist <= 4.2 {
+                    let (kind, dur) = if escalate && dist <= 4.2 && !near_hold {
                         (EncounterKind::HostileConfrontation, 12.0 + (roll as f64) * 8.0)
                     } else {
                         (EncounterKind::HostileColdAvoid, 4.5 + (roll as f64) * 3.0)
@@ -849,7 +910,8 @@ impl SocialEngine {
                     Some((kind, dur))
                 } else if eff >= FRIENDLY_AFFINITY_THRESHOLD {
                     let chat = 0.5 * (a.personality.sociability + b.personality.sociability) + eff * 0.4 > 0.65
-                        && dist <= 4.2;
+                        && dist <= 4.2
+                        && !near_hold;
                     let (kind, dur) = if chat {
                         (EncounterKind::FriendlyChat, 14.0 + (roll as f64) * 10.0)
                     } else {

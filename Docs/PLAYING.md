@@ -68,9 +68,29 @@ On foot and driving:
 | Space | Jump | Handbrake |
 | F | Get in a car within reach | Get out |
 | V | Place a new car ahead | |
+| O | Fly mode | Fly mode |
 | Esc | Release the mouse; press again to quit | |
 
 The window title shows the frame rate, the mode and the speed.
+
+**Fly mode** (O) lets you look around the city from anywhere. A free camera
+leaves your character where they stand and flies through anything while the
+city keeps moving around it. Mouse to look, W A S D to fly, E or Space up, Q
+down, Shift faster, Ctrl slower, the mouse wheel to set the cruising speed.
+`[` `]`, `\` and K still change the time and the weather. O or Esc brings you
+back to your character.
+
+**Teleport** (T, in fly mode) puts your character on whatever is straight
+below the camera (a street, a roof, a hill, or the sea, where you swim) and
+ends fly mode there. Your cars stay where you left them; press V for a new one.
+If there is nowhere to stand (inside a building, a steep roof), the window
+title says why and you keep flying.
+
+**Teleport from the map.** Press Esc for the pause menu; the map opens.
+Click a spot to drop a pin, then press **Teleport here** on its card, or
+double-click a spot to go at once. You arrive on the nearest street or path
+(within 40 m), or right at the pin on open ground or in the sea, and the game
+resumes. Dragging still moves the map and the wheel still zooms.
 
 ## Other ways to start
 

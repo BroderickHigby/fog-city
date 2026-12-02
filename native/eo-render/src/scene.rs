@@ -73,6 +73,10 @@ pub const LOD_LANDMARK_NEAR: u32 = 10;
 pub const LOD_LANDMARK_FAR: u32 = 11;
 /// The full material part within 120 m of its bounds, then the coarse mesh.
 pub const LOD_AUTHORED_DETAIL: u32 = 12;
+/// Batched 4x4 street super-tile far strips: selected while its super-group is at level 1.
+pub const LOD_STREET_SUPER_FAR: u32 = 13;
+/// Batched 4x4 street super-tile coarse strips: selected while its super-group is at level 2.
+pub const LOD_STREET_SUPER_COARSE: u32 = 14;
 pub const BLEND_BIT: u32 = 1 << 8;
 /// Model with per-board coordinates for the photographic floor scan.
 pub const FLOOR_SCAN_BIT: u32 = 1 << 9;
@@ -1026,8 +1030,10 @@ pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structu
             o.base_vertex += base_vertex;
             o.first_index += base_index;
             b.objects.push(o);
-            stats.road_objects += 1;
-            stats.road_triangles += (o.index_count / 3) as u64;
+            if o.lod_role != LOD_STREET_SUPER_FAR && o.lod_role != LOD_STREET_SUPER_COARSE {
+                stats.road_objects += 1;
+                stats.road_triangles += (o.index_count / 3) as u64;
+            }
         }
     }
 
@@ -1053,7 +1059,12 @@ pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structu
     stats.sea_triangles = 2;
 
     stats.objects = b.objects.len();
-    stats.triangles = b.objects.iter().map(|o| (o.index_count / 3) as u64).sum();
+    stats.triangles = b
+        .objects
+        .iter()
+        .filter(|o| o.lod_role != LOD_STREET_SUPER_FAR && o.lod_role != LOD_STREET_SUPER_COARSE)
+        .map(|o| (o.index_count / 3) as u64)
+        .sum();
     stats.vertices = b.vertices.len();
     stats.indices = b.indices.len();
     stats.city_tiles_with_content = tile_used.iter().filter(|u| **u).count();

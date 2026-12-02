@@ -450,6 +450,9 @@ pub fn emit_handheld_prop(
     };
     let yaw_rot = Quat::from_rotation_y(npc_fwd.x.atan2(npc_fwd.z));
 
+    // Inherit per-instance alpha fade (bits 24..31 of `npc.color`) so props fade in/out in lockstep with their carrier.
+    let prop_color = 0x00ff_ffff | (npc.color & 0xff00_0000);
+
     if kind == HeldPropKind::ShoppingCart {
         // Rolling cart sits directly on the floor ahead of the NPC's torso along walking heading.
         let pos = Vec3::new(npc.pos[0], ground_y, npc.pos[2]) + npc_fwd * (0.44 * npc.scale);
@@ -457,7 +460,7 @@ pub fn emit_handheld_prop(
             pos: pos.to_array(),
             model,
             rot: yaw_rot.to_array(),
-            color: 0xffffffff,
+            color: prop_color,
             flags: AGENT_PLAYER | (npc.flags & crate::AGENT_IN_BORE),
             anim: 0.0,
             steer: 0.0,
@@ -468,18 +471,46 @@ pub fn emit_handheld_prop(
         });
     }
 
-    let use_left = kind == HeldPropKind::ShoppingBasket;
-    let hand: HandSocketWorld = if let Some(hands) = live {
-        if use_left { hands.left } else { hands.right }
-    } else if use_left {
-        let (w, f, n, l) = crate::rig::left_hand(lib, npc)?;
-        HandSocketWorld { wrist: w, fingers: f, palm_normal: n, lateral: l }
-    } else {
-        let (w, f, n, l) = crate::rig::right_hand(lib, npc)?;
-        HandSocketWorld { wrist: w, fingers: f, palm_normal: n, lateral: l }
+    let left_socket = || -> Option<HandSocketWorld> {
+        if let Some(hands) = live {
+            Some(hands.left)
+        } else {
+            let (w, f, n, l) = crate::rig::left_hand(lib, npc)?;
+            Some(HandSocketWorld { wrist: w, fingers: f, palm_normal: n, lateral: l })
+        }
+    };
+    let right_socket = || -> Option<HandSocketWorld> {
+        if let Some(hands) = live {
+            Some(hands.right)
+        } else {
+            let (w, f, n, l) = crate::rig::right_hand(lib, npc)?;
+            Some(HandSocketWorld { wrist: w, fingers: f, palm_normal: n, lateral: l })
+        }
     };
 
     let s = npc.scale;
+    let hand: HandSocketWorld = if kind == HeldPropKind::ShoppingBasket {
+        left_socket()?
+    } else if kind == HeldPropKind::Phone {
+        // Phone animations vary by take: some raise the left hand to the left ear,
+        // others raise the right hand, and texting lifts both hands in front of the torso.
+        // Place the phone in whichever hand is clearly raised higher (defaulting to right).
+        match (left_socket(), right_socket()) {
+            (Some(l), Some(r)) => {
+                if l.wrist.y > r.wrist.y + 0.10 * s {
+                    l
+                } else {
+                    r
+                }
+            }
+            (None, Some(r)) => r,
+            (Some(l), None) => l,
+            (None, None) => return None,
+        }
+    } else {
+        right_socket()?
+    };
+
     let grip = hand.wrist + hand.fingers * (0.055 * s) + hand.palm_normal * (0.022 * s);
     let side_yaw = yaw_rot * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
     let hook_grip = hand.wrist + hand.fingers * (0.105 * s) + hand.palm_normal * (0.024 * s);
@@ -516,10 +547,32 @@ pub fn emit_handheld_prop(
             (grip, yaw_rot * Quat::from_rotation_x(0.08))
         }
         HeldPropKind::Phone => {
-            let (y, z) = (hand.lateral, hand.palm_normal);
+            // Seat the handset in portrait orientation against the palm with its
+            // screen (+Z) facing out of the palm (toward the ear on a call, or
+            // upward toward the eyes when texting). Ear-call and palm-up texting
+            // grips cradle the handset along `hand.fingers`; only a vertical
+            // horizontal-forearm grip (palm facing horizontally, thumb/index up)
+            // aligns the handset along `hand.lateral`.
+            let z = hand.palm_normal.normalize_or(Vec3::Z);
+            let horizontal_edge_grip =
+                z.y.abs() < 0.35 && hand.lateral.y.abs() > 0.75 && hand.fingers.y.abs() < 0.25;
+            let along_fingers = !horizontal_edge_grip;
+            let raw_y = if along_fingers { hand.fingers } else { hand.lateral };
+            let y_up = if raw_y.y < -0.35 { -raw_y } else { raw_y };
+            let y = (y_up - z * y_up.dot(z)).normalize_or(Vec3::Y);
             let x = y.cross(z).normalize_or(Vec3::X);
             let r = Quat::from_mat3(&Mat3::from_cols(x, y, z)).normalize();
-            (grip + hand.lateral * (0.02 * s), r)
+            let phone_pos = if along_fingers {
+                hand.wrist
+                    + hand.fingers * (0.076 * s)
+                    + z * (0.021 * s + crate::rig::PHONE_M[2] * 0.5)
+            } else {
+                hand.wrist
+                    + hand.fingers * (0.060 * s)
+                    + z * (0.021 * s + crate::rig::PHONE_M[2] * 0.5)
+                    + y * (0.024 * s)
+            };
+            (phone_pos, r)
         }
         HeldPropKind::None | HeldPropKind::ShoppingCart => unreachable!(),
     };
@@ -528,7 +581,7 @@ pub fn emit_handheld_prop(
         pos: pos.to_array(),
         model,
         rot: rot.to_array(),
-        color: 0xffffffff,
+        color: prop_color,
         flags: AGENT_PLAYER | (npc.flags & crate::AGENT_IN_BORE),
         anim: 0.0,
         steer: 0.0,
@@ -580,5 +633,71 @@ mod tests {
                 assert!(body.max[k] > body.min[k], "{kind:?} axis {k} degenerate");
             }
         }
+    }
+
+    #[test]
+    fn blender_smartphone_glb_is_detailed_and_tracks_raised_hand_and_fade() {
+        let root = eo_data::DataPaths::discover().expect("data paths").repo_root;
+        let path = root.join("public/assets/props/handheld/smartphone.glb");
+        let body = load_prop_glb(&path).expect("Blender smartphone GLB loads verified");
+        assert!(body.triangles >= 2000, "expected detailed Blender smartphone mesh, got {} tris", body.triangles);
+        assert!(body.materials.len() >= 8, "expected multi-material smartphone PBR setup, got {}", body.materials.len());
+
+        let mut lib = Library::default();
+        lib.meta.handheld_prop_models = vec![crate::NO_MESH; HANDHELD_PROP_COUNT];
+        lib.meta.handheld_prop_models[prop_slot(HeldPropKind::Phone).unwrap()] = 42;
+
+        let npc = GpuAgent {
+            pos: [0.0, 0.0, 0.0],
+            model: 0,
+            rot: Quat::IDENTITY.to_array(),
+            color: 0x80ff_ffff, // ~50% fade alpha
+            flags: 0,
+            anim: 0.0,
+            steer: 0.0,
+            speed: 0.0,
+            scale: 1.0,
+            clip_phase: 0.0,
+            clip: 0,
+        };
+        let hands_left_up = LiveHands {
+            left: HandSocketWorld { wrist: Vec3::new(-0.15, 1.55, 0.12), fingers: Vec3::Y, palm_normal: Vec3::X, lateral: Vec3::Z },
+            right: HandSocketWorld { wrist: Vec3::new(0.25, 0.85, 0.0), fingers: Vec3::NEG_Y, palm_normal: Vec3::NEG_X, lateral: Vec3::Z },
+        };
+        let p_left = emit_handheld_prop(&lib, &npc, HeldPropKind::Phone, Some(&hands_left_up), 0.0).unwrap();
+        assert!(p_left.pos[1] > 1.45, "phone must attach to raised left hand (y={})", p_left.pos[1]);
+        assert_eq!(p_left.color >> 24, 0x80, "phone prop must inherit carrier fade alpha");
+        let left_up = Quat::from_array(p_left.rot) * Vec3::Y;
+        let left_screen = Quat::from_array(p_left.rot) * Vec3::Z;
+        assert!(left_up.y > 0.9, "ear-call phone must stand upright along raised fingers (up={left_up:?})");
+        assert!(left_screen.x > 0.9, "ear-call screen must face palm normal toward ear (screen={left_screen:?})");
+
+        let hands_right_up = LiveHands {
+            left: HandSocketWorld { wrist: Vec3::new(-0.25, 0.85, 0.0), fingers: Vec3::NEG_Y, palm_normal: Vec3::X, lateral: Vec3::Z },
+            right: HandSocketWorld { wrist: Vec3::new(0.15, 1.55, 0.12), fingers: Vec3::Y, palm_normal: Vec3::NEG_X, lateral: Vec3::Z },
+        };
+        let p_right = emit_handheld_prop(&lib, &npc, HeldPropKind::Phone, Some(&hands_right_up), 0.0).unwrap();
+        assert!(p_right.pos[1] > 1.45 && p_right.pos[0] > 0.0, "phone must attach to raised right hand ({:?})", p_right.pos);
+        let right_up = Quat::from_array(p_right.rot) * Vec3::Y;
+        assert!(right_up.y > 0.9, "right-ear call phone must stand upright (up={right_up:?})");
+
+        let hands_texting = LiveHands {
+            left: HandSocketWorld { wrist: Vec3::new(-0.15, 1.05, 0.30), fingers: Vec3::X, palm_normal: Vec3::NEG_Z, lateral: Vec3::Y },
+            right: HandSocketWorld { wrist: Vec3::new(0.15, 1.08, 0.30), fingers: Vec3::NEG_X, palm_normal: Vec3::NEG_Z, lateral: Vec3::Y },
+        };
+        let p_text = emit_handheld_prop(&lib, &npc, HeldPropKind::Phone, Some(&hands_texting), 0.0).unwrap();
+        let text_up = Quat::from_array(p_text.rot) * Vec3::Y;
+        assert!(text_up.y > 0.9, "horizontal-grip texting phone must stand upright along lateral axis (up={text_up:?})");
+
+        // Real Rocketbox palm-up texting hand (fingers pointing forward +Z, palm facing up toward eyes).
+        let hands_palm_text = LiveHands {
+            left: HandSocketWorld { wrist: Vec3::new(0.20, 0.88, 0.02), fingers: Vec3::NEG_Y, palm_normal: Vec3::NEG_X, lateral: Vec3::Z },
+            right: HandSocketWorld { wrist: Vec3::new(-0.13, 1.27, 0.13), fingers: Vec3::new(0.27, 0.17, 0.95).normalize(), palm_normal: Vec3::new(0.32, 0.91, -0.25).normalize(), lateral: Vec3::new(-0.84, 0.39, 0.38).normalize() },
+        };
+        let p_palm = emit_handheld_prop(&lib, &npc, HeldPropKind::Phone, Some(&hands_palm_text), 0.0).unwrap();
+        let palm_long = Quat::from_array(p_palm.rot) * Vec3::Y;
+        let palm_screen = Quat::from_array(p_palm.rot) * Vec3::Z;
+        assert!(palm_long.z > 0.85, "palm-up texting phone must lie portrait along fingers (long={palm_long:?})");
+        assert!(palm_screen.y > 0.85, "palm-up texting screen must face upward toward eyes (screen={palm_screen:?})");
     }
 }

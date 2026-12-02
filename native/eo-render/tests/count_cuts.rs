@@ -167,6 +167,11 @@ fn a_cut_starts_the_read_back_window_afresh() {
             );
             assert!(at_a.peak_counts[0] > 1000 && at_a.bounds[0] > 1500, "A's boxes are in the window: {at_a:?}");
             assert_eq!(back.overflows, 0, "no city list went past its bound (motion bounds {motion}, cut window {on}): {back:?}");
+            assert!(
+                back.recovery_syncs <= 4,
+                "cached recovery bounds should avoid repeated sync waits across settle updates and recovery frames (got {}): {back:?}",
+                back.recovery_syncs
+            );
             match (motion, on) {
                 // `B` sees nothing: every list at the margin alone, `A`'s counts gone.
                 (false, true) => assert!(at_b.bounds.iter().all(|b| *b <= MARGIN), "after the cut the window holds B alone: {at_b:?}"),

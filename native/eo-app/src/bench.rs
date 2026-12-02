@@ -631,6 +631,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let t_r = Instant::now();
     // the check renders object ids (ground truth).
     let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
+    crate::perf_log::log_config("bench", &ctx, args, &renderer);
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
@@ -1209,7 +1210,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let stats: Vec<u32> = eo_render::scene::cast_u32(&stats_bytes);
         let word = |i: usize, k: usize| stats[i * COUNTER_WORDS + k] as f64;
         let range = args.warmup..total;
-        let drawn_objects: Vec<f64> = range.clone().map(|i| word(i, 0) + word(i, 1) + word(i, 10) + (0..4).map(|k| word(i, eo_render::CLASS_WORD as usize + k)).sum::<f64>()).collect(); // + late opaque, + the city's classes
+        let drawn_objects: Vec<f64> = range.clone().map(|i| word(i, 0) + word(i, 1) + word(i, 10) + (0..6).map(|k| word(i, eo_render::CLASS_WORD as usize + k)).sum::<f64>()).collect(); // + late opaque, + the city's classes
         // what the frustum + LOD pass would draw, and the early pass's share.
         let frustum_objects: Vec<f64> = range.clone().map(|i| word(i, 11)).collect();
         let frustum_tris: Vec<f64> = range.clone().map(|i| word(i, 12)).collect();
@@ -1830,6 +1831,86 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             }
             report["count_emulation_path"] = json!(per.iter().map(|(l, m, o, t)| json!({ "label": l, "mean_bounds": m, "overflows": o, "steady_frames": t[0], "chained_frames": t[1] })).collect::<Vec<_>>());
         }
+        if eo_render::perf_log::enabled() {
+            let finite_gpu: Vec<f64> = gpu_total_ms.iter().copied().filter(|g| g.is_finite()).collect();
+            let g_min = finite_gpu.iter().copied().fold(f64::INFINITY, f64::min);
+            let g_med = percentile(&finite_gpu, 50.0);
+            let g_max = finite_gpu.iter().copied().fold(0.0_f64, f64::max);
+            let e_min = early_draw.iter().copied().fold(f64::INFINITY, f64::min);
+            let e_med = percentile(&early_draw, 50.0);
+            let serial_top: String = SERIAL
+                .iter()
+                .zip(&serial)
+                .map(|((n, _), v)| (*n, percentile(v, 50.0)))
+                .filter(|(_, ms)| *ms >= 0.05)
+                .map(|(n, ms)| format!("{n}={ms:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let lighting_top: String = eo_render::lighting::PASSES
+                .iter()
+                .enumerate()
+                .filter_map(|(k, (n, _))| {
+                    let v = &li_passes[k];
+                    if v.is_empty() {
+                        return None;
+                    }
+                    let m = percentile(v, 50.0);
+                    (m >= 0.01).then(|| format!("{n}={m:.2}"))
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let props_s = if pr_cull.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " props_med=[cull={:.2} casters={:.2} wires={:.2}]",
+                    percentile(&pr_cull, 50.0),
+                    percentile(&pr_casters, 50.0),
+                    percentile(&pr_wires, 50.0),
+                )
+            };
+            let lighting_s = if lighting_top.is_empty() { String::new() } else { format!(" lighting_med=[{lighting_top}]") };
+            eo_render::perf_log::emit(
+                eo_render::perf_log::Tag::Gpu,
+                &format!(
+                    "segment={} frame_tot(med/p95/max)={tot_med:.2}/{tot_p95:.2}/{tot_max:.2} gpu_tot(min/med/max)={:.2}/{:.2}/{:.2} early(min/med)={:.2}/{:.2} sh_depth={:.2} pyr={:.2} late={:.2} water={:.2} ao={:.2} sky_vol={:.2} post={:.2} objs={:.0} tris={:.0} serial_med=[{serial_top}]{lighting_s}{props_s}",
+                    seg.name,
+                    if g_min.is_finite() { g_min } else { 0.0 },
+                    g_med,
+                    g_max,
+                    if e_min.is_finite() { e_min } else { 0.0 },
+                    e_med,
+                    percentile(&sh_draw, 50.0),
+                    percentile(&occ_ms, 50.0),
+                    percentile(&late_draw, 50.0),
+                    percentile(&water_pass, 50.0),
+                    percentile(&ao_pass, 50.0),
+                    percentile(&sky_passes[2], 50.0),
+                    percentile(&post, 50.0),
+                    percentile(&drawn_objects, 50.0),
+                    percentile(&drawn_tris, 50.0),
+                ),
+            );
+            eo_render::perf_log::emit(
+                eo_render::perf_log::Tag::Cpu,
+                &format!(
+                    "segment={} cpu_tot(min/med/p95/max)={:.2}/{:.2}/{:.2}/{:.2} pump={:.2} encode={:.2} submit={:.2} wall_med={:.2}ms",
+                    seg.name,
+                    cpu_ms[args.warmup..].iter().copied().fold(f64::INFINITY, f64::min),
+                    percentile(&cpu_ms[args.warmup..], 50.0),
+                    percentile(&cpu_ms[args.warmup..], 95.0),
+                    percentile(&cpu_ms[args.warmup..], 100.0),
+                    percentile(pump_m, 50.0),
+                    percentile(enc_m, 50.0),
+                    percentile(sub_m, 50.0),
+                    percentile(&interval_ms, 50.0),
+                ),
+            );
+            eo_render::perf_log::emit(
+                eo_render::perf_log::Tag::Draws,
+                &format!("segment={} {}", seg.name, renderer.perf_draw_bounds_summary()),
+            );
+        }
         // the far layer after the path, and its last frame's counters (entries drawn, triangles, entries in the frustum, entries occluded).
         report["fixed_slot_lists"] = fixed_slot_json;
         report["gpu_serial_ms"] = gpu_serial; // each pass's end minus the previous pass's end (frame order), median // without multi-draw-indirect-count: slots issued (draw_ranges) and held, per frame
@@ -2076,6 +2157,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         out["cine_camera"]["camera_hue"] = json!(bit(eo_render::cine_post::CAM_BIT_HUE));
         out["cine_camera"]["photo_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_METER));
         out["cine_camera"]["photo_meter_ev"] = json!(bit(eo_render::cine_post::CAM_BIT_METER).then(eo_render::cine_post::photo_meter_ev));
+        out["cine_camera"]["wb_luma_weight"] = json!(bit(eo_render::cine_post::CAM_BIT_WB_LUMA));
+        out["cine_camera"]["sunlit_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_SUNLIT));
+        out["cine_camera"]["shade_balance"] = json!(bit(eo_render::cine_post::CAM_BIT_SHADE_BAL));
     }
     if renderer.far_shadow.attached() {
         // the far sun shadow maps (`--far-shadows`): rings, bytes, what they drew over the run.

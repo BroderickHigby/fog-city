@@ -1155,11 +1155,15 @@ impl ModelRuntime {
                     }
                 }
                 if self.stats.failed.len() != s.failed.len() {
+                    let prev_n = self.stats.failed.len();
                     self.stats.failed = s
                         .failed
                         .iter()
                         .map(|(i, e)| (world.authored.buildings[i.parse::<usize>().unwrap_or(0)].id.clone(), e.clone()))
                         .collect();
+                    for (id, err) in self.stats.failed.iter().skip(prev_n) {
+                        eo_render::devlog_msg!(eo_render::devlog::Channel::Assets, eo_render::devlog::Level::Warn, "model load failed id={id}: {err}");
+                    }
                     // a model that failed is never asked for again (its footprint stays).
                     for (i, _) in &s.failed {
                         if let Some(st) = i.parse::<usize>().ok().and_then(|i| self.model_state.get_mut(i)) {
@@ -1276,10 +1280,29 @@ impl ModelRuntime {
             // gated, "every model" is every model the view wants.
             let models_done = if self.model_gated { self.models_wanted_resident() } else { self.streamer.as_ref().map(|s| s.received >= s.total && self.models_in_queue == 0).unwrap_or(true) };
             if models_done {
-                self.stats.all_resident_at_ms = Some(self.started.elapsed().as_secs_f64() * 1e3);
+                let at = self.started.elapsed().as_secs_f64() * 1e3;
+                self.stats.all_resident_at_ms = Some(at);
+                eo_render::devlog_msg!(
+                    eo_render::devlog::Channel::Stream,
+                    eo_render::devlog::Level::Info,
+                    "models resident at={at:.0}ms uploaded={:.1}MB cached={} cooked={} failed={}",
+                    self.stats.bytes_uploaded as f64 / 1e6,
+                    self.stats.from_cache,
+                    self.stats.cooked,
+                    self.stats.failed.len(),
+                );
             }
         }
         let ms = t.elapsed().as_secs_f64() * 1e3;
+        if ms >= 4.0 {
+            eo_render::devlog_msg!(
+                eo_render::devlog::Channel::Stream,
+                eo_render::devlog::Level::Warn,
+                "slow pump={ms:.2}ms bytes={bytes} pending={} total_up={:.1}MB",
+                self.uploads.pending(),
+                self.stats.bytes_uploaded as f64 / 1e6,
+            );
+        }
         self.stats.max_pump_ms = self.stats.max_pump_ms.max(ms);
         self.stats.max_pump_bytes = self.stats.max_pump_bytes.max(bytes);
         Ok(PumpFrame { bytes })

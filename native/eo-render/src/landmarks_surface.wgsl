@@ -2669,7 +2669,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     // building the grass takes the sky's ratio alone, not the hotspot's brightening)
     var key = dot(look.key.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)) * max(dot(n, l), 0.0);
     if (key > 0.0) {
-        key = key * lk_shadow(world, n) * sky_cloud_transmittance(world);
+        key = key * lk_shadow_tent(world, n) * sky_cloud_transmittance(world);
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, vec3<f32>(0.2126, 0.7152, 0.0722));
     let share = key / max(key + amb, 1e-6);
@@ -2943,7 +2943,7 @@ fn nt_cover(s: ptr<function, Surface>, wt: vec2<f32>, world: vec3<f32>, n: vec3<
     let nl_g = max(dot(n, l), 0.0);
     var key = dot(look.key.xyz, luma) * nl_g;
     if (key > 0.0) {
-        key = key * lk_shadow(world, n) * sky_cloud_transmittance(world);
+        key = key * lk_shadow_tent(world, n) * sky_cloud_transmittance(world);
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, luma);
     let share = key / max(key + amb, 1e-6);
@@ -3218,7 +3218,7 @@ fn nt_bare(s: ptr<function, Surface>, wt: vec3<f32>, world: vec3<f32>, n: vec3<f
     let l = look.key_dir.xyz;
     var key = dot(look.key.xyz, NB_LUMA) * max(dot(n, l), 0.0);
     if (key > 0.0 && fw < 0.52) {
-        key = key * lk_shadow(world, n) * sky_cloud_transmittance(world);
+        key = key * lk_shadow_tent(world, n) * sky_cloud_transmittance(world);
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, NB_LUMA);
     let share = key / max(key + amb, 1e-6);

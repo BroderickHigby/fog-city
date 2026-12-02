@@ -1043,11 +1043,34 @@ pub fn city_wgsl() -> String {
     landmarks_constants_wgsl() + &authored_constants_wgsl() + include_str!("landmarks_surface.wgsl") + include_str!("shore_surface.wgsl")
 }
 
+/// Contiguous index slice of wire members belonging to one bridge/landmark group,
+/// paired with a conservative world-space AABB for CPU frustum culling.
+#[derive(Clone, Copy, Debug)]
+struct WireRange {
+    first_index: u32,
+    index_count: u32,
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+fn wire_box_in_frustum(min: [f32; 3], max: [f32; 3], planes: &[[f32; 4]; 6]) -> bool {
+    for pl in planes {
+        let vx = if pl[0] >= 0.0 { max[0] } else { min[0] };
+        let vy = if pl[1] >= 0.0 { max[1] } else { min[1] };
+        let vz = if pl[2] >= 0.0 { max[2] } else { min[2] };
+        if pl[0] * vx + pl[1] * vy + pl[2] * vz + pl[3] < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
 /// The wire members on the GPU.
 pub struct LandmarksGpu {
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
     index_count: u32,
+    ranges: Vec<WireRange>,
     pipeline: wgpu::RenderPipeline,
     /// `BridgeFeatures::wires`: the members over the resolved frame (single
     /// sample, depth read only), instead of `pipeline` in the glass pass.
@@ -1125,7 +1148,7 @@ impl LandmarksGpu {
                 _ => {}
             }
         }
-        let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source(), include_str!("landmarks_wire.wgsl"));
+        let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source_wire(), include_str!("landmarks_wire.wgsl"));
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("landmarks_wire.wgsl"), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("landmark-wires-layout"), bind_group_layouts: &[Some(w.draw_bgl), Some(w.main_bgl), Some(&bgl)], immediate_size: 0 });
         let attrs = [
@@ -1194,8 +1217,42 @@ impl LandmarksGpu {
                 cache: None,
             })
         });
+        // Group contiguous index runs into spatial chunks (<= 512 triangles per chunk
+        // within each bridge LOD group) with conservative world-space AABBs so off-screen
+        // bridge spans are skipped on the CPU and the overlay pass is skipped altogether
+        // when no bridge span intersects the camera frustum.
+        const WIRE_CHUNK_INDICES: usize = 512 * 3;
+        let mut ranges: Vec<WireRange> = Vec::new();
+        let pad_margin = eo_landmarks::LandmarksJs::get().wire_drawn_radius_m.max(1.0) as f32 + 12.0;
+        let mut idx_pos = 0usize;
+        while idx_pos + 2 < w.indices.len() {
+            let start = idx_pos;
+            let grp = w.vertices[w.indices[idx_pos] as usize].group;
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            let mut max_r = 0.0f32;
+            while idx_pos + 2 < w.indices.len()
+                && idx_pos - start < WIRE_CHUNK_INDICES
+                && w.vertices[w.indices[idx_pos] as usize].group == grp
+            {
+                for k in 0..3 {
+                    let v = &w.vertices[w.indices[idx_pos + k] as usize];
+                    max_r = max_r.max(v.radius);
+                    for a in 0..3 {
+                        mn[a] = mn[a].min(v.pos[a]).min(v.axis[a]);
+                        mx[a] = mx[a].max(v.pos[a]).max(v.axis[a]);
+                    }
+                }
+                idx_pos += 3;
+            }
+            let pad = max_r.max(pad_margin);
+            for a in 0..3 {
+                mn[a] -= pad;
+                mx[a] += pad;
+            }
+            ranges.push(WireRange { first_index: start as u32, index_count: (idx_pos - start) as u32, min: mn, max: mx });
+        }
         let bytes = vbuf.size() + ibuf.size();
-        Some(Self { vbuf, ibuf, index_count: w.indices.len() as u32, pipeline, overlay, bg, bytes })
+        Some(Self { vbuf, ibuf, index_count: w.indices.len() as u32, ranges, pipeline, overlay, bg, bytes })
     }
 
     /// The members are drawn after the atmosphere (`draw_overlay`) rather than in the glass pass.
@@ -1203,15 +1260,41 @@ impl LandmarksGpu {
         self.overlay.is_some()
     }
 
+    /// Whether any bridge wire group intersects the given camera frustum planes.
+    pub fn any_overlay_visible(&self, planes: Option<&[[f32; 4]; 6]>) -> bool {
+        if self.overlay.is_none() {
+            return false;
+        }
+        match planes {
+            Some(pl) if !self.ranges.is_empty() => self.ranges.iter().any(|r| wire_box_in_frustum(r.min, r.max, pl)),
+            _ => self.index_count > 0,
+        }
+    }
+
     /// In a single-sample pass over the resolved frame whose groups 0 and 1
-    /// are the city's: the members at every distance (`lm_wire2_fs`).
-    pub fn draw_overlay(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// are the city's: only the wire groups whose AABB intersects `planes`.
+    pub fn draw_overlay_visible(&self, pass: &mut wgpu::RenderPass<'_>, planes: Option<&[[f32; 4]; 6]>) {
         let Some(p) = &self.overlay else { return };
         pass.set_pipeline(p);
         pass.set_bind_group(2, &self.bg, &[]);
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.index_count, 0, 0..1);
+        match planes {
+            Some(pl) if !self.ranges.is_empty() => {
+                for r in &self.ranges {
+                    if wire_box_in_frustum(r.min, r.max, pl) {
+                        pass.draw_indexed(r.first_index..r.first_index + r.index_count, 0, 0..1);
+                    }
+                }
+            }
+            _ => pass.draw_indexed(0..self.index_count, 0, 0..1),
+        }
+    }
+
+    /// In a single-sample pass over the resolved frame whose groups 0 and 1
+    /// are the city's: the members at every distance (`lm_wire2_fs`).
+    pub fn draw_overlay(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_overlay_visible(pass, None);
     }
 
     /// Inside a city or water pass whose groups 0 and 1 are the city's: the

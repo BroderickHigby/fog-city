@@ -1077,6 +1077,36 @@ impl MotionMeta {
         self.styles.iter().position(|s| s.name == name)
     }
 
+    /// True if `style` occupies the walker's hands (pockets, folded arms, or behind the back),
+    /// which would clip a carried handheld prop (`Briefcase`, `GroceryBag`, `CoffeeCup`, `Umbrella`).
+    pub fn is_hands_occupied_style(&self, style: usize) -> bool {
+        self.styles
+            .get(style)
+            .is_some_and(|s| matches!(s.name.as_str(), "HandsInPockets" | "ArmsBehindBack" | "ArmsFolded"))
+    }
+
+    /// Pick a deterministic non-phone walk style whose arms hang free for carrying a handheld prop.
+    pub fn pick_free_hands_style(&self, pool: usize, pace: f64, scale: f32, key: &str) -> Option<usize> {
+        let cands: Vec<usize> = (0..self.styles.len())
+            .filter(|&i| !self.styles[i].phone && !self.is_hands_occupied_style(i))
+            .collect();
+        if cands.is_empty() {
+            return None;
+        }
+        let ratio = |i: usize| pace / (self.walk_of(pool, i)[1] as f64 * scale as f64).max(0.1);
+        let need = 3.min(cands.len()).max(1);
+        let mut fits: Vec<usize> = vec![];
+        for widen in [1.0f64, 1.2, 1.5, 2.0, 100.0] {
+            fits = cands.iter().copied().filter(|&i| (0.78 / widen..=1.32 * widen).contains(&ratio(i))).collect();
+            if fits.len() >= need {
+                break;
+            }
+        }
+        let pool_pick = if fits.is_empty() { &cands } else { &fits };
+        let r = eo_sim::rng::keyed_random(key, "motion-walk-style-prop");
+        Some(pool_pick[((r * pool_pick.len() as f64) as usize).min(pool_pick.len() - 1)])
+    }
+
     /// Look up the standing `Family` implied by an `NpcRichState`, falling back to `None`
     /// when standard standing rules apply.
     pub fn rich_standing_family(rich: &eo_sim::output::NpcRichState) -> Option<Family> {
@@ -1206,8 +1236,15 @@ pub fn standing_for_family(m: &MotionMeta, w: &mut WalkerMotion, fam: Family, id
 /// The standing loop for this walker now (drawn once per family), or None
 /// when the slots hold no loops.
 pub fn standing(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32) -> Option<(usize, usize)> {
+    standing_with_props(m, w, activity, flags, id, false)
+}
+
+/// Standing loop selection with optional handheld-prop awareness: when a phone
+/// prop is actually drawn (`has_phone_prop`), keep the texting loop instead of
+/// falling back to a phone-call loop.
+pub fn standing_with_props(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32, has_phone_prop: bool) -> Option<(usize, usize)> {
     let mut fam = standing_family(activity, flags, id);
-    if m.steady && fam == Family::Text {
+    if m.steady && !has_phone_prop && fam == Family::Text {
         // (`--people-motion`) the texting clip looks down at a phone no one is drawn holding.
         fam = Family::Call;
     }
@@ -1355,5 +1392,24 @@ mod tests {
         }
         let cycles = (10.0f64 / 1.4).fract();
         assert!(((w.phase - p0).rem_euclid(1.0) - cycles).abs() < 1e-6, "phase moved {} cycles, want {cycles}", (w.phase - p0).rem_euclid(1.0));
+    }
+
+    #[test]
+    fn free_hands_style_excludes_occupied_arm_walks() {
+        let mut m = meta();
+        m.styles = vec![
+            StyleMeta { name: "Neutral".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "HandsInPockets".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "ArmsBehindBack".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "ArmsFolded".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "Rushed".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "OnPhoneLeft".into(), phone: true, ..Default::default() },
+        ];
+        m.group_walk = vec![vec![[1.4, 1.3]; m.styles.len()]];
+        for id in 0..200 {
+            let pick = m.pick_free_hands_style(0, 1.3, 1.0, &format!("citizen-{id}")).unwrap();
+            assert!(!m.is_hands_occupied_style(pick), "must never pick arms-occupied walk for carried prop: {}", m.styles[pick].name);
+            assert!(!m.styles[pick].phone, "must never pick phone walk for non-phone prop");
+        }
     }
 }

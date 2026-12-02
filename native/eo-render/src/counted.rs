@@ -241,6 +241,10 @@ pub struct Stats {
     /// bound.
     pub steady_frames: u64,
     pub chained_frames: u64,
+    /// Synchronous recovery culls executed for this entry (`prepare_recovery`).
+    pub recovery_syncs: u64,
+    /// Whether this entry was active on the most recent frame.
+    pub active: bool,
 }
 
 // Read-back stages (as the water's read-back): free, copied in an encoder,
@@ -308,6 +312,18 @@ struct Entry {
     stale: bool,
     /// An overflow not yet taken by the owner (`take_overflow`).
     overflow_pending: bool,
+    /// Whether this entry encodes draws on the current frame (`CountedLists::set_active`).
+    /// Inactive entries (e.g. idle far-shadow rings) skip `encode_zero`, `encode_copies`,
+    /// and `prepare_recovery` so they neither clear buffers nor pollute readback history.
+    active: bool,
+    /// Cached conservative bounds from a synchronous recovery cull while `full_left > 0`,
+    /// preventing repeated `device.poll(Wait)` stalls across settle ticks and recovery frames.
+    recovered_bounds: Option<Vec<u32>>,
+    /// Total `stream_added` headroom folded into `recovered_bounds` since the last recovery cull.
+    recovered_added: u32,
+    /// Per-list floor raised on this frame via `CountedLists::raise_bound` (cleared in
+    /// `begin_frame`); `prepare_recovery` never lowers a bound below this.
+    raised: Vec<u32>,
     stats: Stats,
 }
 
@@ -495,7 +511,11 @@ impl Counts {
             view_from: 0,
             stale: false,
             overflow_pending: false,
-            stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], ..Default::default() },
+            active: true,
+            recovered_bounds: None,
+            recovered_added: 0,
+            raised: vec![0; n],
+            stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], active: true, ..Default::default() },
         });
         CountedLists { counts: self.clone(), id: st.entries.len() - 1 }
     }
@@ -516,6 +536,7 @@ impl Counts {
         }
         let (seq, motion) = (st.seq, st.motion);
         for e in st.entries.iter_mut() {
+            e.raised.fill(0);
             for k in 0..e.readbacks.len() {
                 match e.readbacks[k].stage.load(Ordering::Acquire) {
                     COPIED => {
@@ -537,6 +558,17 @@ impl Counts {
                             e.stats.overflows += 1;
                             e.overflow_pending = true;
                             e.full_left = e.full_left.max(FULL_FRAMES);
+                            e.recovered_bounds = None;
+                            e.recovered_added = 0;
+                            if crate::devlog::channel_on(crate::devlog::Channel::Gpu) {
+                                crate::devlog::warn(
+                                    crate::devlog::Channel::Gpu,
+                                    &format!(
+                                        "count_emulation overflow list={} total_overflows={} counts={counts:?} bounds={drawn:?} recover_frames={FULL_FRAMES}",
+                                        e.stats.label, e.stats.overflows
+                                    ),
+                                );
+                            }
                         }
                         for (p, c) in e.stats.peak_counts.iter_mut().zip(&counts) {
                             *p = (*p).max(*c);
@@ -563,11 +595,47 @@ impl Counts {
                             e.turns.pop_front();
                             e.steps.pop_front();
                         }
+                        // If a large streaming transition (e.g. HLOD cells becoming resident
+                        // and replacing 140k+ footprint boxes) drops a list well below an
+                        // older window spike for `FULL_FRAMES` consecutive read-backs while
+                        // every unfloored (early/standalone) list is either stable/higher
+                        // or also dropped sharply, trim the stale pre-transition prefix
+                        // instead of holding massive empty Metal draw bounds for `WINDOW`
+                        // (64) frames. Floored late lists retain full headroom from their
+                        // early list floor (`bounds[i] >= bounds[f]`).
+                        if st.cut_window {
+                            trim_stale_spike(&mut e.history, &mut e.turns, &mut e.steps, &e.lists);
+                        }
                     }
                     _ => {}
                 }
             }
             let full = e.history.is_empty() || e.full_left > 0;
+            if !full {
+                e.recovered_bounds = None;
+                e.recovered_added = 0;
+            } else if e.recovered_bounds.is_some()
+                && let Some(s) = step
+                && !s.quiet
+            {
+                match s.stream_added {
+                    Some(add) if e.recovered_added.saturating_add(add) <= e.margin => {
+                        if let Some(rb) = &mut e.recovered_bounds {
+                            for (b, l) in rb.iter_mut().zip(&e.lists) {
+                                *b = b.saturating_add(add).min(l.max);
+                            }
+                        }
+                        e.recovered_added += add;
+                    }
+                    _ => {
+                        // A large streaming burst (e.g. settle) or non-append write:
+                        // invalidate cached recovery bounds so prepare_recovery
+                        // re-measures once instead of accumulating unbounded bloat.
+                        e.recovered_bounds = None;
+                        e.recovered_added = 0;
+                    }
+                }
+            }
             let margin = e.margin;
             let mut bounds: Vec<u32> = e
                 .lists
@@ -575,7 +643,7 @@ impl Counts {
                 .enumerate()
                 .map(|(i, l)| {
                     if full {
-                        l.max
+                        e.recovered_bounds.as_ref().map_or(l.max, |rb| rb[i])
                     } else {
                         let peak = e.history.iter().map(|h| h[i]).max().unwrap_or(0);
                         draw_reserve_with(peak, l.max, margin)
@@ -626,10 +694,11 @@ impl Counts {
         // unlocked throughout the submission, mapping and wait.
         let sources: Vec<_> = {
             let state = self.state.lock().unwrap();
-            if !state.entries.iter().any(|e| e.recover_sync && (e.history.is_empty() || e.full_left != 0)) {
+            let needs = |e: &Entry| e.active && e.recover_sync && (e.history.is_empty() || (e.full_left != 0 && e.recovered_bounds.is_none()));
+            if !state.entries.iter().any(needs) {
                 return;
             }
-            state.entries.iter().enumerate().filter(|(_, e)| e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
+            state.entries.iter().enumerate().filter(|(_, e)| e.active && e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
         };
         let size: u64 = sources.iter().map(|(_, _, bytes)| bytes).sum();
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -645,27 +714,49 @@ impl Counts {
         let submitted = crate::pace::submit(queue, [enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |mapped| { let _ = tx.send(mapped); });
-        if self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None }).is_err()
-            || !matches!(rx.recv(), Ok(Ok(()))) {
+        let sync_t0 = crate::perf_log::tag_on(crate::perf_log::Tag::Sync).then(std::time::Instant::now);
+        let polled = self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None });
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("counted::recover", t0.elapsed().as_secs_f64() * 1e3, &format!("sources={} bytes={size}", sources.len()));
+        }
+        if polled.is_err() || !matches!(rx.recv(), Ok(Ok(()))) {
             return;
         }
         if let Ok(bytes) = buf.slice(..).get_mapped_range() {
             let words: &[u32] = bytemuck::cast_slice(&bytes);
             let mut start = 0;
             let mut state = self.state.lock().unwrap();
+            let cut_window = state.cut_window;
+            let seq = state.seq;
             for &(id, _, bytes) in &sources {
                 let e = &mut state.entries[id];
-                if e.history.is_empty() || e.full_left > 0 {
+                if e.history.is_empty() || (e.full_left > 0 && e.recovered_bounds.is_none()) {
                     let counts: Vec<u32> = e.lists.iter().map(|l| words[start + l.word as usize].min(l.max)).collect();
                     let margin = e.margin;
+                    let mut recovered = vec![0u32; e.lists.len()];
                     for (i, l) in e.lists.iter().enumerate() {
                         let upper = l.floor.map_or(counts[i], |early| counts[early].max(counts[i]));
-                        e.stats.bounds[i] = draw_reserve_with(upper, l.max, margin);
+                        recovered[i] = draw_reserve_with(upper, l.max, margin).max(e.raised[i]);
                     }
+                    e.stats.bounds.clone_from(&recovered);
+                    e.fallback.clone_from(&recovered);
+                    if e.full_left > 0 {
+                        e.recovered_bounds = Some(recovered);
+                        e.recovered_added = 0;
+                    }
+                    e.stats.recovery_syncs += 1;
                     if e.history.is_empty() {
                         e.history.push_back(counts);
                         e.turns.push_back(-1.0); // no frame's rotation: no motion-aware bound while it is in the window
                         e.steps.push_back(-1.0);
+                        // Cold start has `visible_last == 0` (identical to a cut frame), so
+                        // frame `seq`'s late lists contain every visible object in view.
+                        // Exclude that cold-start frame from the window and replace this
+                        // synthetic recovery seed once frame `seq + 1` reads back.
+                        if cut_window {
+                            e.view_from = e.view_from.max(seq + 1);
+                            e.stale = true;
+                        }
                     }
                 }
                 start += bytes as usize / 4;
@@ -691,7 +782,7 @@ impl Counts {
             }
         }
         for e in &st.entries {
-            if !e.zero_cmds {
+            if !e.zero_cmds || !e.active {
                 continue;
             }
             for (l, &b) in e.lists.iter().zip(&e.stats.bounds) {
@@ -710,6 +801,9 @@ impl Counts {
         let (seq, step) = (st.seq, st.step);
         st.seq += 1;
         for e in st.entries.iter_mut() {
+            if !e.active {
+                continue;
+            }
             // Record what was actually encoded, after any recovery cull.
             if e.lists.iter().zip(&e.stats.bounds).all(|(l, b)| l.max == *b) {
                 e.stats.full_frames += 1;
@@ -750,6 +844,8 @@ impl Counts {
     fn cut(st: &mut State) {
         for e in st.entries.iter_mut() {
             e.full_left = e.full_left.max(FULL_FRAMES);
+            e.recovered_bounds = None;
+            e.recovered_added = 0;
             if st.cut_window {
                 e.view_from = st.seq + 1; // the next frame encoded is the cut's own
                 e.stale = !e.history.is_empty();
@@ -764,6 +860,26 @@ impl Counts {
 }
 
 impl CountedLists {
+    /// Mark whether this entry is active on the coming frame. Inactive entries
+    /// skip `encode_zero`, `encode_copies`, and `prepare_recovery` so idle passes
+    /// (such as un-redrawn far-shadow rings) do zero work and preserve history.
+    pub fn set_active(&self, active: bool) {
+        let mut st = self.counts.state.lock().unwrap();
+        let e = &mut st.entries[self.id];
+        e.active = active;
+        e.stats.active = active;
+    }
+
+    /// Invalidate cached synchronous recovery bounds for this entry when its
+    /// cull frustum jumps independently of the main camera (e.g. probe-grid
+    /// stepping to a new cube face during post-cut recovery).
+    pub fn invalidate_recovery(&self) {
+        let mut st = self.counts.state.lock().unwrap();
+        let e = &mut st.entries[self.id];
+        e.recovered_bounds = None;
+        e.recovered_added = 0;
+    }
+
     /// This frame's bound of list `list` (in registration order).
     pub fn bound(&self, list: usize) -> u32 {
         self.counts.state.lock().unwrap().entries[self.id].stats.bounds[list]
@@ -785,12 +901,52 @@ impl CountedLists {
         let mut st = self.counts.state.lock().unwrap();
         let e = &mut st.entries[self.id];
         let n = n.min(e.lists[list].max);
+        e.raised[list] = e.raised[list].max(n);
         e.stats.bounds[list] = e.stats.bounds[list].max(n);
         // (`relax` puts the fallback back: it keeps the raise too)
         if let Some(b) = e.fallback.get_mut(list) {
             *b = (*b).max(n);
         }
     }
+}
+
+/// Trim an older pre-transition prefix from the 64-frame history when at least
+/// one list has stayed >= 4x and >= 4096 draws below an older spike for
+/// `FULL_FRAMES` consecutive read-backs, and every unfloored (early/standalone)
+/// list either stayed within 2x / 256 draws of its older max (preserving turning
+/// headroom) or also dropped >= 4x and >= 4096. Floored late lists retain their
+/// early list's bound as a floor (`bounds[i] >= bounds[f]`).
+fn trim_stale_spike_floors(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, floors: &[Option<usize>]) -> bool {
+    if history.len() <= FULL_FRAMES as usize {
+        return false;
+    }
+    let split = history.len() - FULL_FRAMES as usize;
+    let mut huge_drop = false;
+    for (li, floor) in floors.iter().enumerate() {
+        let old_max = history.iter().take(split).map(|h| h[li]).max().unwrap_or(0);
+        let rec_max = history.iter().skip(split).map(|h| h[li]).max().unwrap_or(0);
+        let is_huge_drop = old_max >= rec_max.saturating_mul(4) && old_max.saturating_sub(rec_max) >= 4096;
+        if is_huge_drop {
+            huge_drop = true;
+        } else if floor.is_none() && old_max > rec_max.saturating_mul(2) && old_max.saturating_sub(rec_max) > 256 {
+            // Another early/standalone list had a moderate non-streaming drop: keep its 64-frame headroom.
+            return false;
+        }
+    }
+    if !huge_drop {
+        return false;
+    }
+    for _ in 0..split {
+        history.pop_front();
+        turns.pop_front();
+        steps.pop_front();
+    }
+    true
+}
+
+fn trim_stale_spike(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, lists: &[List]) -> bool {
+    let floors: Vec<Option<usize>> = lists.iter().map(|l| l.floor).collect();
+    trim_stale_spike_floors(history, turns, steps, &floors)
 }
 
 /// `multi_draw_indexed_indirect_count`, or with the emulation (`lists` set)
@@ -1020,5 +1176,48 @@ mod tests {
         // Huge streaming delta past the early floor falls back to today's bound.
         let (b_big, took_big) = run(&c, ViewStep { step: 18.0, quiet: false, stream_added: Some(today(6_000, 20)[1]), ..STILL }, 23);
         assert_eq!((b_big, took_big), (today(6_000, 20), (false, false)));
+    }
+
+    #[test]
+    fn post_streaming_spike_is_trimmed_after_full_frames() {
+        let mut history: VecDeque<Vec<u32>> = VecDeque::new();
+        let mut turns: VecDeque<f32> = VecDeque::new();
+        let mut steps: VecDeque<f32> = VecDeque::new();
+        // Lists: [early_gen, late_gen(floor 0), early_st, late_st(floor 2), early_lm]
+        let floors = [None, Some(0), None, Some(2), None];
+        // Pre-HLOD cold-start spike: 146k late_gen, 1422 late_st (visible_last == 0).
+        for _ in 0..3 {
+            history.push_back(vec![5_697, 146_466, 1_645, 1_422, 0]);
+            turns.push_back(-1.0);
+            steps.push_back(-1.0);
+        }
+        // First 7 steady frames after HLOD activates: not yet `FULL_FRAMES` (8), must NOT trim.
+        for _ in 0..(FULL_FRAMES - 1) {
+            history.push_back(vec![5_640, 200, 1_620, 200, 45]);
+            turns.push_back(0.01);
+            steps.push_back(0.0);
+            assert!(!trim_stale_spike_floors(&mut history, &mut turns, &mut steps, &floors));
+        }
+        // 8th consecutive post-HLOD frame: trims the 3-frame pre-HLOD spike even though
+        // floored `late_st` also dropped from 1422 to 200 (it keeps `early_st` as its floor).
+        history.push_back(vec![5_640, 200, 1_620, 200, 45]);
+        turns.push_back(0.01);
+        steps.push_back(0.0);
+        assert!(trim_stale_spike_floors(&mut history, &mut turns, &mut steps, &floors));
+        assert_eq!(history.len(), FULL_FRAMES as usize);
+        assert_eq!(history.iter().map(|h| h[1]).max(), Some(200));
+        assert!(turns.iter().all(|&t| t >= 0.0));
+
+        // Moderate drop on an unfloored early list prevents trimming so turning headroom is preserved.
+        let mut h2: VecDeque<Vec<u32>> = VecDeque::from(vec![vec![146_481, 2_000]]);
+        let mut t2: VecDeque<f32> = VecDeque::from(vec![0.01]);
+        let mut s2: VecDeque<f32> = VecDeque::from(vec![0.0]);
+        for _ in 0..FULL_FRAMES {
+            h2.push_back(vec![5_640, 600]);
+            t2.push_back(0.01);
+            s2.push_back(0.0);
+        }
+        assert!(!trim_stale_spike_floors(&mut h2, &mut t2, &mut s2, &[None, None]));
+        assert_eq!(h2.len(), FULL_FRAMES as usize + 1);
     }
 }

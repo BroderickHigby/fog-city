@@ -315,7 +315,7 @@ fn lk_soft_resolves(c: i32, vd: f32) -> bool {
 // (props_draw.wgsl `pr_far_sun`); 1 everywhere else, as before.
 var<private> lk_far_vertex: f32 = 1.0;
 // sf:end
-fn lk_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
+fn lk_shadow_ex(world: vec3<f32>, ng: vec3<f32>, soft: bool) -> f32 {
     var vd = dot(world - look.cam_pos.xyz, look.cam_fwd.xyz);
     let probe = frame.copy_step.z > 0.5;
     if (probe) {
@@ -347,7 +347,7 @@ fn lk_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
     var vis = 0.0;
     // (the agents' module, LK_SUN_PRE, keeps the penumbra's branch uniform: with the
     // resolve test in it Apple's compiler aborted their opaque pipeline again, r2i2)
-    if (SF_SOFT_SHADOWS && LK_SHADOW_SOFT && look.cascade_bias[0].w > 0.0 && !probe && (LK_SUN_PRE || lk_soft_resolves(c, vd))) {
+    if (soft && SF_SOFT_SHADOWS && LK_SHADOW_SOFT && look.cascade_bias[0].w > 0.0 && !probe && (LK_SUN_PRE || lk_soft_resolves(c, vd))) {
         vis = lk_cascades_soft(c, world, ng, vd); // (`--soft-shadows`) the penumbra, one cascade a pixel
     } else {
         vis = lk_cascade(c, world, ng, probe);
@@ -376,6 +376,17 @@ fn lk_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
 // sf:PROP_FAR+
     return mix(1.0, mix(vis, lk_far_vertex, fade), look.key_dir.w);
 // sf:end
+}
+
+fn lk_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
+    return lk_shadow_ex(world, ng, true);
+}
+
+// Cascade 3x3 tent + far shadow (no 28-tap soft penumbra): used by terrain canopy
+// estimators (`nt_turf`, `nt_cover`, `nt_bare`) so `draw-opaque-general` compiles
+// one copy of `lk_cascades_soft` instead of four while `look_light` keeps full soft shadows.
+fn lk_shadow_tent(world: vec3<f32>, ng: vec3<f32>) -> f32 {
+    return lk_shadow_ex(world, ng, false);
 }
 
 fn lk_ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -599,11 +610,14 @@ fn aaa_building_env(r: vec3<f32>, rough: f32, world: vec3<f32>, ng: vec3<f32>, a
 }
 // sf:end
 
-// Whether this pipeline can shade glass (`F_GLASS`) or clearcoat (`sky_coat`).
-// `look.rs` `props_city_source` folds this to `false` for street props (whose
-// material flags start at bit 8 and never set `F_GLASS` or `sky_coat`), dropping
-// two dead `pg_reflect` + `lk_sky_sample` clearcoat blocks from prop fragment IR.
+// Whether this pipeline can shade glass (`F_GLASS`), clearcoat (`sky_coat`), or
+// wet-street light streaks (`sky_streak_w` / `sky_cine_streaks`). `look.rs` folds
+// dead axes to `false` per specialized city class so Metal drops unreachable
+// `pg_reflect`, `fa_glazing`, `sky_cine_streaks`, and per-light clearcoat GGX code.
 const LK_GLASS_COAT: bool = true;
+const LK_GLASS: bool = true;
+const LK_COAT: bool = true;
+const LK_STREAKS: bool = true;
 // sf:INTERIOR_PBR+
 
 /// (`--interior-pbr`) The walkable market's enclosure weight (look.rs `InteriorEnclosure`, its
@@ -650,6 +664,13 @@ fn lk_sm_env_rad(r: vec3<f32>, sm_base: f32) -> vec3<f32> {
     return mix(mix(floor_col, wall_col, up), ceil_col, ceil_hi) * sm_base;
 }
 // sf:end
+
+fn lk_cloud_t(world: vec3<f32>, cached: ptr<function, f32>) -> f32 {
+    if (*cached < 0.0) {
+        *cached = sky_cloud_transmittance(world);
+    }
+    return *cached;
+}
 
 fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: vec3<f32>, object: u32) -> vec4<f32> {
     var s = s_in; // sky
@@ -729,7 +750,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     let lake = SF_PARK_MATERIALS && s.env == ENV_PARK_LAKE;
     if (lake) { f0 = vec3<f32>(0.0204); } // air / freshwater at normal incidence
-    let glass = LK_GLASS_COAT && (m.flags & F_GLASS) != 0u;
+    let glass = LK_GLASS_COAT && LK_GLASS && (m.flags & F_GLASS) != 0u;
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR && sm_enc > 0.05 && glass && (m.flags & F_BLEND) != 0u) {
         // (`--interior-pbr`) a PET or glass bottle's wall thickness: darker and more saturated
@@ -779,12 +800,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let nl = max(dot(n, l), 0.0);
     let ngl = dot(ng, l);
     var key = vec3<f32>(0.0);
+    // Cached cloud transmittance at `world` so key, ground bounce and skyline bounce
+    // never perform duplicate cloud-shadow map fetches for the same fragment.
+    var cloud_t = -1.0;
     if (nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
         var sun_vis = lk_sun_pre;
         if (!LK_SUN_PRE) {
             sun_vis = lk_shadow(world, ng);
         }
-        let kv = vec3<f32>(sun_vis, sky_cloud_transmittance(world), sky_contact_shadow(world, ng));
+        cloud_t = sky_cloud_transmittance(world);
+        let kv = vec3<f32>(sun_vis, cloud_t, sky_contact_shadow(world, ng));
         // Smooth geometric horizon terminator: prevents normal-mapped back-faces
         // and near-parallel grazing faces from flashing stretched shadow texels.
         var g_term = 1.0;
@@ -863,17 +888,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let amb = amb_on();
     var av = AMB_OPEN;
     if (amb) {
-        if (amb_ol_on() && AMB_OL_STREET) {
-            av = amb_sample_ground(world, ng, n); // (`--occluder-light`) and the street's own sky under the point
-        } else {
-            av = amb_sample(world, ng);
-        }
+        av = amb_sample_ground(world, ng, n);
         irr = amb_irradiance(av, n, env_e * env_i);
         // the ground bounce (`--ground-bounce`, ambient.wgsl): light from the
         // sunlit open ground below (look.lx[0].yzw, zero while off or at night).
         if (AMB_SHADER_LEVELS > 0u) {
-            if (any(look.lx[0].yzw > vec3<f32>(0.0))) {
-                irr = irr + amb_bounce(amb_ground(world, ng), n, sky_cloud_transmittance(world));
+            if (n.y < 0.9999 && any(look.lx[0].yzw > vec3<f32>(0.0))) {
+                let ag = amb_ground(world, ng);
+                if (ag.w > 0.0) { irr += amb_bounce(ag, n, lk_cloud_t(world, &cloud_t)); }
             }
         }
     }
@@ -1035,7 +1057,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
     // glossy (wet) ground reflects the previous frame where its ray finds it.
     // (`--look cinematic`, stage L3) on car paint the clearcoat's sharper reflection (below)
-    let coat_on = LK_GLASS_COAT && SKY_CINE_FULL && sky_coat > 0.0;
+    let coat_on = LK_GLASS_COAT && LK_COAT && SKY_CINE_FULL && sky_coat > 0.0;
     // the house's kitchen and its other local probes reflect their own captured room
     // (draw.wgsl `kitchen_reflection`, `floor_reflected_room`): no screen-space term,
     // ambient volume or environment intensity over it.
@@ -1190,7 +1212,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 let elev_fade = mix(1.0, 0.42, smoothstep(14.0, 210.0, world.y));
                 let f_dir = normalize(vec3<f32>(ng.x, 0.24, ng.z));
                 let face_sky = (lk_sh(f_dir) / LK_PI) * env_i;
-                let ghi = look.key.xyz * max(look.sun.y, 0.045) * sky_cloud_transmittance(world);
+                let ghi = look.key.xyz * max(look.sun.y, 0.045) * lk_cloud_t(world, &cloud_t);
                 let bounce_alb = mix(vec3<f32>(0.15, 0.13, 0.11), vec3<f32>(0.10, 0.16, 0.22), bay_face * 0.78);
                 let open_boost = mix(0.45, 1.40, sf_open);
                 let dir_bounce = ghi * bounce_alb * (0.30 + 0.70 * opp_sun) * elev_fade * open_boost;

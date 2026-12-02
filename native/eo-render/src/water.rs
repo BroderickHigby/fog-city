@@ -99,6 +99,11 @@ pub const GATE_NEAR_M: f32 = 1500.0;
 /// - `FEAT_HULLS` (`--no-dry-hulls`): the sea is not drawn inside the floating
 ///   hulls near the camera (below their deck line, within their waterplane), so
 ///   a wave over a boat's waterline does not show in its cockpit or on its deck.
+/// - `FEAT_FOAM_LACE` (`--no-water-foam-lace`): fluid-advected multi-scale
+///   reticulated ocean foam and surf lace (512² mipmapped procedural RGBA foam
+///   atlas), two-layer optical depth (subsurface cyan/turquoise aerated bubble
+///   plumes under bright 3D micro-relief surface foam), and clean separation of
+///   open-ocean whitecaps from beach surf bores.
 pub const FEAT_BRDF: u32 = 1;
 pub const FEAT_BODY: u32 = 2;
 pub const FEAT_FOAM: u32 = 4;
@@ -117,7 +122,11 @@ pub const FEAT_BASIN: u32 = 2048;
 /// (dry hulls, `--no-dry-hulls`) the sea is not drawn inside the floating hulls
 /// near the camera (water.wgsl `w_in_hull`, the hulls `WaterGpu::set_hulls` is given).
 pub const FEAT_HULLS: u32 = 4096;
-pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN | FEAT_HULLS;
+/// (photoreal foam lace, `--no-water-foam-lace`) fluid-advected multi-scale
+/// reticulated foam atlas, 2-layer subsurface turquoise aeration, 3D foam
+/// micro-relief lighting, and open-ocean whitecap separation from beach surf.
+pub const FEAT_FOAM_LACE: u32 = 8192;
+pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN | FEAT_HULLS | FEAT_FOAM_LACE;
 
 /// (dry hulls) The most floating hulls the sea knows each frame (the nearest the camera).
 pub const HULLS: usize = 16;
@@ -537,6 +546,7 @@ pub struct WaterGpu {
     disp_tex: wgpu::Texture,
     field_view: wgpu::TextureView,
     detail_view: wgpu::TextureView,
+    foam_view: wgpu::TextureView,
     index_buf: wgpu::Buffer,
     /// indices of one patch (16 x 16 quads).
     index_count: u32,
@@ -846,6 +856,55 @@ impl WaterGpu {
         );
         bytes += (detail_size * detail_size * 8) as u64;
         let detail_view = detail_tex.create_view(&Default::default());
+        // (`FEAT_FOAM_LACE`, `--no-water-foam-lace`) Deterministic seamless 512² mipmapped
+        // fluid-advected ocean foam atlas (RGBA8Unorm): R reticulated foam network & gossamer
+        // filaments, G 3D billowing cauliflower height, B diffused subsurface aerated bubble
+        // plume, A fine bubble fizz & micro-pinhole stipple. A 1x1 dummy when the feature is off.
+        let (foam_tex, foam_bytes) = if look.options.water_features & FEAT_FOAM_LACE != 0 {
+            let mips = foam_atlas_mips();
+            let base_side = mips[0].0;
+            let tex = d.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water-foam-atlas"),
+                size: wgpu::Extent3d { width: base_side, height: base_side, depth_or_array_layers: 1 },
+                mip_level_count: mips.len() as u32,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let mut tb = 0u64;
+            for (level, (side, data)) in mips.iter().enumerate() {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    bytemuck::cast_slice(data),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*side * 4), rows_per_image: Some(*side) },
+                    wgpu::Extent3d { width: *side, height: *side, depth_or_array_layers: 1 },
+                );
+                tb += (*side as u64) * (*side as u64) * 4;
+            }
+            (tex, tb)
+        } else {
+            let tex = d.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water-foam-atlas-off"),
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &[0u8; 4],
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+                wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            );
+            (tex, 4)
+        };
+        bytes += foam_bytes;
+        let foam_view = foam_tex.create_view(&Default::default());
         // (iteration 2, exposure) the sea's exposure (eo-water exposure.rs), RGBA8,
         // clamp-sampled; a 1 x 1 stand-in without one (the shader then keeps the ramp)
         // the parts the command line keeps, less those the quality tier leaves out (`LookOptions::water_parts_off`).
@@ -993,6 +1052,8 @@ impl WaterGpu {
                 entry(19, vf, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 // (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome
                 entry(21, fs, tex(filt, wgpu::TextureViewDimension::D2)),
+                // (`FEAT_FOAM_LACE`, `--no-water-foam-lace`) mipmapped procedural ocean foam atlas
+                entry(22, fs, tex(filt, wgpu::TextureViewDimension::D2)),
                 // (dry hulls) the floating hulls near the camera (water.wgsl `w_hulls`)
                 entry(30, fs, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
         ];
@@ -1146,6 +1207,7 @@ impl WaterGpu {
             disp_tex: disp,
             field_view,
             detail_view,
+            foam_view,
             index_buf,
             index_count,
             draw_buf,
@@ -1837,6 +1899,7 @@ impl WaterGpu {
                         wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(&self.extra_view) },
                         wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::Sampler(&self.clamp) },
                         wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(look.sky.cloud_refl_view()) },
+                        wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(&self.foam_view) },
                         wgpu::BindGroupEntry { binding: 30, resource: self.hulls_buf.as_entire_binding() },
                     ];
                     if let Some(view) = &self.canopy_view {
@@ -1894,6 +1957,455 @@ impl WaterGpu {
             }
         }
     }
+}
+
+/// (`FEAT_FOAM_LACE`, `--no-water-foam-lace`) Deterministic seamless 512² mipmapped
+/// fluid-advected ocean foam atlas, generated once per process and cached:
+/// - R: reticulated foam network (broad upwelling boils -> dark teal windows,
+///      curved perforated bridges, and delicate gossamer hairline filaments)
+/// - G: 3D billowing cauliflower foam mound height for sculpted micro-relief normals
+/// - B: diffused subsurface aerated bubble plume cloud beneath and around foam mats
+/// - A: fine bubbly stipple, micro-pinholes & frayed edge fizz
+fn foam_atlas_mips() -> &'static [(u32, Vec<[u8; 4]>)] {
+    static CACHE: std::sync::OnceLock<Vec<(u32, Vec<[u8; 4]>)>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        const N: usize = 512;
+        const VN: usize = 256;
+
+        struct Rng(u64);
+        impl Rng {
+            fn new(seed: u64) -> Self {
+                Self(seed ^ 0x9e3779b97f4a7c15)
+            }
+            fn next_u64(&mut self) -> u64 {
+                self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+                let mut z = self.0;
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+                z ^ (z >> 31)
+            }
+            fn f32(&mut self) -> f32 {
+                ((self.next_u64() >> 40) as f32) * (1.0 / 16_777_216.0)
+            }
+        }
+
+        #[inline]
+        fn fade(t: f32) -> f32 {
+            t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+        }
+        #[inline]
+        fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+            let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        }
+
+        struct GradGrid {
+            freq: usize,
+            gx: Vec<f32>,
+            gy: Vec<f32>,
+        }
+        impl GradGrid {
+            fn new(freq: usize, rng: &mut Rng) -> Self {
+                let len = freq * freq;
+                let (mut gx, mut gy) = (Vec::with_capacity(len), Vec::with_capacity(len));
+                for _ in 0..len {
+                    let a = rng.f32() * std::f32::consts::TAU;
+                    gx.push(a.cos());
+                    gy.push(a.sin());
+                }
+                Self { freq, gx, gy }
+            }
+            #[inline]
+            fn sample(&self, u: f32, v: f32) -> f32 {
+                let f = self.freq as f32;
+                let px = u.rem_euclid(1.0) * f;
+                let py = v.rem_euclid(1.0) * f;
+                let ix = px.floor() as usize % self.freq;
+                let iy = py.floor() as usize % self.freq;
+                let ix1 = (ix + 1) % self.freq;
+                let iy1 = (iy + 1) % self.freq;
+                let fx = px - px.floor();
+                let fy = py - py.floor();
+                let (sx, sy) = (fade(fx), fade(fy));
+                let (i00, i10, i01, i11) = (iy * self.freq + ix, iy * self.freq + ix1, iy1 * self.freq + ix, iy1 * self.freq + ix1);
+                let n00 = self.gx[i00] * fx + self.gy[i00] * fy;
+                let n10 = self.gx[i10] * (fx - 1.0) + self.gy[i10] * fy;
+                let n01 = self.gx[i01] * fx + self.gy[i01] * (fy - 1.0);
+                let n11 = self.gx[i11] * (fx - 1.0) + self.gy[i11] * (fy - 1.0);
+                let nx0 = n00 + (n10 - n00) * sx;
+                let nx1 = n01 + (n11 - n01) * sx;
+                (nx0 + (nx1 - nx0) * sy) * std::f32::consts::SQRT_2
+            }
+        }
+
+        #[inline]
+        fn sample_pow2(field: &[f32], side: usize, x: f32, y: f32) -> f32 {
+            let mask = side - 1;
+            let (fx, fy) = (x.floor(), y.floor());
+            let (tx, ty) = (x - fx, y - fy);
+            let x0 = (fx as i32 as usize) & mask;
+            let y0 = (fy as i32 as usize) & mask;
+            let (x1, y1) = ((x0 + 1) & mask, (y0 + 1) & mask);
+            let (r0, r1) = (y0 * side, y1 * side);
+            let a = field[r0 + x0] + (field[r0 + x1] - field[r0 + x0]) * tx;
+            let b = field[r1 + x0] + (field[r1 + x1] - field[r1 + x0]) * tx;
+            a + (b - a) * ty
+        }
+
+        fn periodic_blur(src: &[f32], radius: usize, passes: usize) -> Vec<f32> {
+            if radius == 0 || passes == 0 {
+                return src.to_vec();
+            }
+            let mut cur = src.to_vec();
+            let mut tmp = vec![0.0f32; N * N];
+            let inv = 1.0 / (2 * radius + 1) as f32;
+            for _ in 0..passes {
+                for y in 0..N {
+                    let row = y * N;
+                    let mut sum = 0.0f32;
+                    for k in -(radius as isize)..=(radius as isize) {
+                        sum += cur[row + (k.rem_euclid(N as isize) as usize)];
+                    }
+                    for x in 0..N {
+                        tmp[row + x] = sum * inv;
+                        sum += cur[row + ((x + radius + 1) & (N - 1))] - cur[row + ((x + N - radius) & (N - 1))];
+                    }
+                }
+                for x in 0..N {
+                    let mut sum = 0.0f32;
+                    for k in -(radius as isize)..=(radius as isize) {
+                        sum += tmp[(k.rem_euclid(N as isize) as usize) * N + x];
+                    }
+                    for y in 0..N {
+                        cur[y * N + x] = sum * inv;
+                        sum += tmp[((y + radius + 1) & (N - 1)) * N + x] - tmp[((y + N - radius) & (N - 1)) * N + x];
+                    }
+                }
+            }
+            cur
+        }
+
+        // Build 2D compressible + curl velocity field parameterized directly by target peak speed
+        // in pixels/step: u = +grad(phi) + curl(psi). Scaling each potential octave by
+        // `speed_px * N / (2*pi*freq)` ensures upwelling boils genuinely evacuate rounded dark
+        // basins across all three power-law scales into connected sweeping foam bridges & mats.
+        fn build_vel(div_octs: &[(usize, f32)], curl_octs: &[(usize, f32)], rng: &mut Rng) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+            let mut phi = vec![0.0f32; VN * VN];
+            let mut psi = vec![0.0f32; VN * VN];
+            let inv_vn = 1.0 / VN as f32;
+            for &(p, speed_px) in div_octs {
+                let g = GradGrid::new(p, rng);
+                let amp = speed_px * (N as f32) / (std::f32::consts::TAU * p as f32);
+                for y in 0..VN {
+                    let v = (y as f32 + 0.5) * inv_vn;
+                    for x in 0..VN {
+                        let u = (x as f32 + 0.5) * inv_vn;
+                        phi[y * VN + x] += g.sample(u, v) * amp;
+                    }
+                }
+            }
+            for &(p, speed_px) in curl_octs {
+                let g = GradGrid::new(p, rng);
+                let amp = speed_px * (N as f32) / (std::f32::consts::TAU * p as f32);
+                for y in 0..VN {
+                    let v = (y as f32 + 0.5) * inv_vn;
+                    for x in 0..VN {
+                        let u = (x as f32 + 0.5) * inv_vn;
+                        psi[y * VN + x] += g.sample(u, v) * amp;
+                    }
+                }
+            }
+            let (mut vx, mut vy, mut div) = (vec![0.0f32; VN * VN], vec![0.0f32; VN * VN], vec![0.0f32; VN * VN]);
+            let vm = VN - 1;
+            let inv_2h = 1.0 / (2.0 * (N / VN) as f32);
+            for y in 0..VN {
+                let (ym, yp) = ((y + VN - 1) & vm, (y + 1) & vm);
+                for x in 0..VN {
+                    let (xm, xp) = ((x + VN - 1) & vm, (x + 1) & vm);
+                    let dphi_dx = (phi[y * VN + xp] - phi[y * VN + xm]) * inv_2h;
+                    let dphi_dy = (phi[yp * VN + x] - phi[ym * VN + x]) * inv_2h;
+                    let dpsi_dx = (psi[y * VN + xp] - psi[y * VN + xm]) * inv_2h;
+                    let dpsi_dy = (psi[yp * VN + x] - psi[ym * VN + x]) * inv_2h;
+                    vx[y * VN + x] = dphi_dx + dpsi_dy;
+                    vy[y * VN + x] = dphi_dy - dpsi_dx;
+                }
+            }
+            for y in 0..VN {
+                let (ym, yp) = ((y + VN - 1) & vm, (y + 1) & vm);
+                for x in 0..VN {
+                    let (xm, xp) = ((x + VN - 1) & vm, (x + 1) & vm);
+                    div[y * VN + x] = (vx[y * VN + xp] - vx[y * VN + xm] + vy[yp * VN + x] - vy[ym * VN + x]) * inv_2h;
+                }
+            }
+            (vx, vy, div)
+        }
+
+        fn advect_mass(rho: &[f32], vx: &[f32], vy: &[f32], div: &[f32], dt: f32, max_rho: f32) -> Vec<f32> {
+            let mut next = vec![0.0f32; N * N];
+            let v_scale = (VN as f32) / (N as f32);
+            for y in 0..N {
+                let fy = y as f32;
+                let vy_c = fy * v_scale;
+                for x in 0..N {
+                    let fx = x as f32;
+                    let vx_c = fx * v_scale;
+                    let ux0 = sample_pow2(vx, VN, vx_c, vy_c);
+                    let uy0 = sample_pow2(vy, VN, vx_c, vy_c);
+                    let mx = fx - 0.5 * dt * ux0;
+                    let my = fy - 0.5 * dt * uy0;
+                    let (mxc, myc) = (mx * v_scale, my * v_scale);
+                    let uxm = sample_pow2(vx, VN, mxc, myc);
+                    let uym = sample_pow2(vy, VN, mxc, myc);
+                    let r_prev = sample_pow2(rho, N, fx - dt * uxm, fy - dt * uym);
+                    let d_mid = sample_pow2(div, VN, mxc, myc);
+                    let amp = (-d_mid * dt).clamp(-1.6, 1.6).exp();
+                    next[y * N + x] = (r_prev * amp).min(max_rho);
+                }
+            }
+            next
+        }
+
+        // Pure divergence-free passive scalar advection: stretches zero-contours into organic 1D
+        // curved gossamer hairline veins across evacuated dark water pools (zero point sinks).
+        fn advect_passive(f: &[f32], vx: &[f32], vy: &[f32], dt: f32) -> Vec<f32> {
+            let mut next = vec![0.0f32; N * N];
+            let v_scale = (VN as f32) / (N as f32);
+            for y in 0..N {
+                let fy = y as f32;
+                let vy_c = fy * v_scale;
+                for x in 0..N {
+                    let fx = x as f32;
+                    let vx_c = fx * v_scale;
+                    let ux0 = sample_pow2(vx, VN, vx_c, vy_c);
+                    let uy0 = sample_pow2(vy, VN, vx_c, vy_c);
+                    let mx = fx - 0.5 * dt * ux0;
+                    let my = fy - 0.5 * dt * uy0;
+                    let (mxc, myc) = (mx * v_scale, my * v_scale);
+                    let uxm = sample_pow2(vx, VN, mxc, myc);
+                    let uym = sample_pow2(vy, VN, mxc, myc);
+                    next[y * N + x] = sample_pow2(f, N, fx - dt * uxm, fy - dt * uym);
+                }
+            }
+            next
+        }
+
+        fn zero_contour_veins(f: &[f32], half_width_px: f32) -> Vec<f32> {
+            let mut out = vec![0.0f32; N * N];
+            let mask = N - 1;
+            for y in 0..N {
+                let (ym, yp) = ((y + N - 1) & mask, (y + 1) & mask);
+                for x in 0..N {
+                    let (xm, xp) = ((x + N - 1) & mask, (x + 1) & mask);
+                    let val = f[y * N + x];
+                    let gx = (f[y * N + xp] - f[y * N + xm]) * 0.5;
+                    let gy = (f[yp * N + x] - f[ym * N + x]) * 0.5;
+                    let dist_px = val.abs() / (gx * gx + gy * gy).sqrt().max(0.004);
+                    out[y * N + x] = 1.0 - smoothstep(half_width_px * 0.35, half_width_px * 1.45, dist_px);
+                }
+            }
+            out
+        }
+
+        let mut rng = Rng::new(0x5f_f0a5_2039_u64);
+        let inv_n = 1.0 / N as f32;
+
+        // Stage 1: Macro upwelling boils (p = 3, 5 -> ~170 & 102 px pools) + strong curl swirl.
+        // Starting from uniform mass rho = 1.0 guarantees displaced foam accumulates into a
+        // continuous curved network enclosing large rounded dark water windows.
+        let (vx1, vy1, div1) = build_vel(&[(3, 9.5), (5, 5.8)], &[(2, 11.0), (4, 7.2), (7, 3.8)], &mut rng);
+        let mut rho_macro = vec![1.0f32; N * N];
+        for step in 0..5 {
+            rho_macro = advect_mass(&rho_macro, &vx1, &vy1, &div1, 0.78, 7.0);
+            if step == 2 {
+                rho_macro = periodic_blur(&rho_macro, 1, 1);
+            }
+        }
+
+        // Stage 2: Medium boils (p = 7, 11 -> ~73 & 46 px curved teardrop windows) + curl eddies.
+        let (vx2, vy2, div2) = build_vel(&[(7, 6.8), (11, 4.4)], &[(6, 6.4), (10, 4.2)], &mut rng);
+        let mut rho_mid = rho_macro.clone();
+        for _ in 0..5 {
+            rho_mid = advect_mass(&rho_mid, &vx2, &vy2, &div2, 0.74, 8.5);
+        }
+
+        // Stage 3: Small boil windows & pinholes (p = 18, 30 -> ~28 & 17 px rounded holes in ridges).
+        let (vx3, vy3, div3) = build_vel(&[(18, 3.0), (30, 1.9)], &[(16, 3.2), (28, 2.0)], &mut rng);
+        let mut rho_fin = rho_mid.clone();
+        for _ in 0..4 {
+            rho_fin = advect_mass(&rho_fin, &vx3, &vy3, &div3, 0.70, 9.0);
+        }
+
+        // Stage 4: Delicate frothy nested sub-webs & incompressible curl-warped 1D silk veins
+        // spanning the evacuated dark emerald water basins.
+        let mut sub_web = vec![0.85f32; N * N];
+        for _ in 0..3 {
+            sub_web = advect_mass(&sub_web, &vx2, &vy2, &div2, 0.62, 5.5);
+        }
+        for _ in 0..3 {
+            sub_web = advect_mass(&sub_web, &vx3, &vy3, &div3, 0.62, 6.0);
+        }
+
+        let (vcx, vcy, _) = build_vel(&[], &[(4, 10.5), (9, 6.2), (17, 3.2), (30, 1.5)], &mut rng);
+        let (gva1, gva2) = (GradGrid::new(6, &mut rng), GradGrid::new(13, &mut rng));
+        let (gvb1, gvb2) = (GradGrid::new(9, &mut rng), GradGrid::new(21, &mut rng));
+        let (mut sf_a, mut sf_b) = (vec![0.0f32; N * N], vec![0.0f32; N * N]);
+        for y in 0..N {
+            let v = (y as f32 + 0.5) * inv_n;
+            for x in 0..N {
+                let u = (x as f32 + 0.5) * inv_n;
+                sf_a[y * N + x] = gva1.sample(u, v) * 0.64 + gva2.sample(u, v) * 0.36;
+                sf_b[y * N + x] = gvb1.sample(u, v) * 0.58 + gvb2.sample(u, v) * 0.42;
+            }
+        }
+        for _ in 0..4 {
+            sf_a = advect_passive(&sf_a, &vcx, &vcy, 0.78);
+            sf_b = advect_passive(&sf_b, &vcx, &vcy, 0.62);
+        }
+        let vein_primary = zero_contour_veins(&sf_a, 1.35);
+        let vein_fine = zero_contour_veins(&sf_b, 1.05);
+
+        let puff0 = GradGrid::new(6, &mut rng);
+        let puff1 = GradGrid::new(12, &mut rng);
+        let puff2 = GradGrid::new(24, &mut rng);
+        let puff3 = GradGrid::new(48, &mut rng);
+        let puff4 = GradGrid::new(96, &mut rng);
+        let puff5 = GradGrid::new(176, &mut rng);
+        let vein_mod1 = GradGrid::new(4, &mut rng);
+        let vein_mod2 = GradGrid::new(10, &mut rng);
+        let plume_mod1 = GradGrid::new(3, &mut rng);
+        let plume_mod2 = GradGrid::new(9, &mut rng);
+
+        let pillow_broad = periodic_blur(&rho_macro, 6, 2);
+        let pillow_mid = periodic_blur(&rho_fin, 2, 1);
+
+        let mut plume_src = vec![0.0f32; N * N];
+        for i in 0..N * N {
+            let p_main = 1.0 - (-rho_fin[i] * 0.55).exp();
+            let p_mac = 1.0 - (-rho_macro[i] * 0.52).exp();
+            plume_src[i] = smoothstep(0.16, 0.85, p_main * 0.62 + p_mac * 0.48);
+        }
+        let plume_wide = periodic_blur(&plume_src, 14, 2);
+        let plume_tight = periodic_blur(&plume_src, 4, 2);
+
+        let mut raw_net = vec![0.0f32; N * N];
+        let mut raw_h = vec![0.0f32; N * N];
+        let mut raw_b = vec![0.0f32; N * N];
+        let mut raw_a = vec![0.0f32; N * N];
+        let mut hist = [0u32; 512];
+
+        for y in 0..N {
+            let v = (y as f32 + 0.5) * inv_n;
+            for x in 0..N {
+                let u = (x as f32 + 0.5) * inv_n;
+                let i = y * N + x;
+
+                let n0 = 0.5 + 0.5 * puff0.sample(u, v);
+                let n1 = 0.5 + 0.5 * puff1.sample(u, v);
+                let n2 = 0.5 + 0.5 * puff2.sample(u, v);
+                let n3 = 0.5 + 0.5 * puff3.sample(u, v);
+                let n4 = 0.5 + 0.5 * puff4.sample(u, v);
+                let n5 = 0.5 + 0.5 * puff5.sample(u, v);
+                let billow_macro = (n0 * 0.36 + n1 * 0.38 + n2 * 0.26).clamp(0.0, 1.0);
+                let cauliflower = (n1 * 0.36 + n2 * 0.32 + n3 * 0.20 + n4 * 0.12).clamp(0.0, 1.0);
+                let micro_froth = (n3 * 0.24 + n4 * 0.40 + n5 * 0.36).clamp(0.0, 1.0);
+
+                let m_fin = 1.0 - (-rho_fin[i] * 0.64).exp();
+                let m_mid = 1.0 - (-rho_mid[i] * 0.52).exp();
+                let bridge = (m_fin * 0.76 + m_mid * 0.32) * (0.74 + 0.36 * cauliflower);
+
+                let vm = smoothstep(-0.35, 0.42, vein_mod1.sample(u, v) * 0.6 + vein_mod2.sample(u, v) * 0.4);
+                let in_pool = 1.0 - smoothstep(0.36, 0.74, bridge);
+                let near_mat = smoothstep(0.02, 0.55, plume_wide[i]);
+                let froth_fray = smoothstep(0.14, 0.74, micro_froth * 0.68 + cauliflower * 0.32);
+                let nested_lace = smoothstep(0.72, 2.25, sub_web[i]) * (0.55 + 0.45 * froth_fray) * (0.42 + 0.58 * near_mat);
+                let silk_a = vein_primary[i] * (0.45 + 0.55 * vm) * (0.62 + 0.38 * froth_fray) * (0.55 + 0.45 * near_mat);
+                let silk_b = vein_fine[i] * (0.42 + 0.58 * (1.0 - vm)) * (0.58 + 0.42 * froth_fray) * (0.48 + 0.52 * near_mat);
+                let gossamer = (nested_lace * 0.80).max(silk_a * 0.94).max(silk_b * 0.86) * in_pool;
+
+                let net_raw = bridge.max(gossamer * 0.86).clamp(0.0, 1.0);
+
+                let dome_mac = (1.0 - (-pillow_broad[i] * 0.56).exp()).powf(0.65);
+                let dome_mid = (1.0 - (-pillow_mid[i] * 0.85).exp()).powf(0.70);
+                let dome = smoothstep(0.08, 0.88, dome_mac * 0.42 + dome_mid * 0.58);
+                let crest_lump = smoothstep(0.10, 0.88, billow_macro * 0.58 + cauliflower * 0.30 + micro_froth * 0.12);
+                let h = (dome * (0.14 + 0.86 * crest_lump) + gossamer * 0.04).clamp(0.0, 1.0);
+
+                let pmod = 0.52 + 0.64 * (0.5 + 0.5 * (plume_mod1.sample(u, v) * 0.6 + plume_mod2.sample(u, v) * 0.4));
+                let oi = ((y + N - 4) & (N - 1)) * N + ((x + 5) & (N - 1));
+                let plume = smoothstep(0.14, 0.84, (plume_tight[i] * 0.58 + plume_wide[oi] * 0.52) * pmod);
+
+                let pores = smoothstep(0.06, 0.52, rho_fin[i] * 0.65 + gossamer * 0.35);
+                let fizz = smoothstep(0.18, 0.76, micro_froth * (0.48 + 0.52 * pores));
+
+                raw_net[i] = net_raw;
+                raw_h[i] = h;
+                raw_b[i] = plume;
+                raw_a[i] = fizz;
+                hist[((net_raw * 511.0) as usize).min(511)] += 1;
+            }
+        }
+
+        let mut cdf = [0.0f32; 512];
+        let mut acc = 0u32;
+        let inv_tot = 1.0 / (N * N) as f32;
+        let (mut q10, mut q90, mut got10, mut got90) = (0.05f32, 0.75f32, false, false);
+        for b in 0..512 {
+            acc += hist[b];
+            let c = acc as f32 * inv_tot;
+            cdf[b] = c;
+            if !got10 && c >= 0.10 {
+                q10 = b as f32 / 511.0;
+                got10 = true;
+            }
+            if !got90 && c >= 0.90 {
+                q90 = b as f32 / 511.0;
+                got90 = true;
+            }
+        }
+
+        let mut base = vec![[0u8; 4]; N * N];
+        for i in 0..N * N {
+            let v = raw_net[i];
+            let fb = v * 511.0;
+            let b0 = (fb.floor() as usize).min(511);
+            let b1 = (b0 + 1).min(511);
+            let rank = cdf[b0] + (cdf[b1] - cdf[b0]) * (fb - fb.floor());
+            let lin = ((v - q10) / (q90 - q10).max(0.05)).clamp(0.0, 1.0);
+            let net_final = (lin * 0.52 + rank * 0.48).clamp(0.0, 1.0);
+            base[i] = [
+                (net_final * 255.0 + 0.5) as u8,
+                (raw_h[i] * 255.0 + 0.5) as u8,
+                (raw_b[i] * 255.0 + 0.5) as u8,
+                (raw_a[i] * 255.0 + 0.5) as u8,
+            ];
+        }
+
+        // Full periodic 2x2 box-filtered mip chain (512 -> 1) for hardware trilinear anti-aliasing.
+        let mut mips = vec![(N as u32, base)];
+        while mips.last().unwrap().0 > 1 {
+            let (ps, prev) = mips.last().unwrap();
+            let ps = *ps as usize;
+            let ns = ps / 2;
+            let mut next = vec![[0u8; 4]; ns * ns];
+            for y in 0..ns {
+                let (y0, y1) = (y * 2, y * 2 + 1);
+                for x in 0..ns {
+                    let (x0, x1) = (x * 2, x * 2 + 1);
+                    let a = prev[y0 * ps + x0];
+                    let b = prev[y0 * ps + x1];
+                    let c = prev[y1 * ps + x0];
+                    let d = prev[y1 * ps + x1];
+                    let mut out = [0u8; 4];
+                    for ch in 0..4 {
+                        out[ch] = ((a[ch] as u16 + b[ch] as u16 + c[ch] as u16 + d[ch] as u16 + 2) / 4) as u8;
+                    }
+                    next[y * ns + x] = out;
+                }
+            }
+            mips.push((ns as u32, next));
+        }
+        mips
+    })
 }
 
 #[cfg(test)]
@@ -1976,5 +2488,50 @@ mod tests {
         assert!(same(&from.eased(&to, 1.0), &to), "a share of 1 is the new plan's numbers");
         let none = from.eased(&to, 0.0);
         assert!(none.wv == from.wv && none.xa == from.xa && none.step.amp_pac == from.step.amp_pac && none.step.thr_bay == from.step.thr_bay, "a share of 0 keeps the old numbers");
+    }
+
+    #[test]
+    fn foam_lace_shaders_and_atlas_validate_on_and_off() {
+        use wgpu::naga;
+        // Validate both water.wgsl and surf.wgsl with FEAT_FOAM_LACE on and off.
+        for (label, features) in [("foam_lace_on", FEAT_ALL), ("foam_lace_off", FEAT_ALL & !FEAT_FOAM_LACE)] {
+            let bits = ShaderBits { features, parts: eo_water::switches::ALL, debug: 0.0, optics: false };
+            let common = common_source(false, bits);
+            let water_src = draw_source(&common, &look::LookOptions::default());
+            let wm = naga::front::wgsl::parse_str(&water_src).unwrap_or_else(|e| panic!("water {label}: {}", e.emit_to_string(&water_src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&wm)
+                .unwrap_or_else(|e| panic!("water {label}: {}", e.emit_to_string(&water_src)));
+            let surf_src = format!(
+                "{common}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                look::look_common_source(),
+                include_str!("sky_light_core.wgsl"),
+                look::LOOK_EXT_WGSL,
+                look::sf_select(include_str!("water.wgsl")),
+                include_str!("water_surf.wgsl"),
+                include_str!("surf.wgsl"),
+                crate::far_shadow::WGSL,
+                crate::probe_grid::wgsl(true),
+            );
+            let sm = naga::front::wgsl::parse_str(&surf_src).unwrap_or_else(|e| panic!("surf {label}: {}", e.emit_to_string(&surf_src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&sm)
+                .unwrap_or_else(|e| panic!("surf {label}: {}", e.emit_to_string(&surf_src)));
+        }
+        // Validate deterministic seamless mipmapped 512^2 foam atlas.
+        let mips = foam_atlas_mips();
+        assert_eq!(mips.len(), 10, "512 -> 1 mip chain");
+        assert_eq!(mips[0].0, 512);
+        assert_eq!(mips.last().unwrap().0, 1);
+        let base = &mips[0].1;
+        assert_eq!(base.len(), 512 * 512);
+        for ch in 0..4 {
+            let mn = base.iter().map(|p| p[ch]).min().unwrap();
+            let mx = base.iter().map(|p| p[ch]).max().unwrap();
+            assert!(mx.saturating_sub(mn) > 150, "foam atlas channel {ch} dynamic range too narrow ({mn}..{mx})");
+        }
+        // Check seamless wrap across edges (mean adjacent wrap difference stays small).
+        let wrap_diff: f32 = (0..512).map(|y| (base[y * 512][0] as f32 - base[y * 512 + 511][0] as f32).abs()).sum::<f32>() / 512.0;
+        assert!(wrap_diff < 25.0, "foam atlas horizontal wrap seam too large ({wrap_diff:.2})");
     }
 }
