@@ -1235,6 +1235,8 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --tunnels            Tunnel bores & portals (requires --structures; client/server handshake switch)\n\
     --bridge-detail      Golden Gate & Bay Bridge architectural detail preview\n\
     --aaa-buildings      AAA building & skyline shaders, facade detail & glazing (--kit-detail, --facade-clutter)\n\
+    --stucco-variety     Stucco row houses vary their fronts within their style, house to house (off in all presets)\n\
+    --wall-palette-v2    The stucco wall palette measured from the street: fewer near-white rows (off in all presets)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
@@ -1284,6 +1286,12 @@ Display, world, capture, streaming & hardware:\n\
                 std::process::exit(0);
             }
             "--play-look" => {}
+            // kit look switches, off by default in every run and tier: set here, before any kit
+            // tile is cooked (their tags join the tile cache key; off, the tiles are as before).
+            // `--stucco-variety`: each stucco row varies its facade within its style;
+            // `--wall-palette-v2`: the stucco palette measured from the street.
+            "--stucco-variety" | "--no-stucco-variety" => eo_kit::archetypes::stucco_row::set_variety(s == "--stucco-variety"),
+            "--wall-palette-v2" | "--no-wall-palette-v2" => eo_kit::wall_paint::set_palette_v2(s == "--wall-palette-v2"),
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
             // play_look_defaults reads it from `raw` below.
             flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}

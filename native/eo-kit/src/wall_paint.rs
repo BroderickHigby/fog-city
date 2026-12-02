@@ -90,9 +90,10 @@ pub fn enabled() -> bool {
 pub fn cache_tag() -> String {
     if enabled() {
         format!(
-            "wall-paint-v{VERSION}{}{}{}",
+            "wall-paint-v{VERSION}{}{}{}{}",
             if period_primer() { "-period-primer" } else { "" },
             if chroma_cap() { format!("-chroma{WALL_CHROMA_MAX}") } else { String::new() },
+            if palette_v2() { "-palette-v2" } else { "" },
             crate::presidio::cache_tag()
         )
     } else {
@@ -259,6 +260,39 @@ pub enum Tone {
     Deep,
 }
 
+/// `--wall-palette-v2`: the stucco palette measured from the street. Wall colours in a
+/// CC0 photograph of Sunset District row houses (reference R2, overcast, scaled so the
+/// white trim reads ~0.75 albedo: blue-grey ~0.74, beige ~0.69, olive ~0.27 luminance)
+/// plus the district's common paints; neighbours read as different houses (with the old
+/// list most of a block came out near-white: pale tones were 55 % of its weight, here 15 %).
+const STUCCO_V2: [Entry; 13] = [
+    ([231, 231, 229], 10.0, Tone::Pale),   // white
+    ([210, 212, 210], 5.0, Tone::Pale),    // pale grey
+    ([186, 199, 210], 12.0, Tone::Pastel), // blue-grey (measured hue, a step deeper)
+    ([206, 193, 166], 12.0, Tone::Earth),  // beige (measured)
+    ([226, 205, 148], 10.0, Tone::Pastel), // yellow
+    ([134, 129, 93], 6.0, Tone::Deep),     // olive (measured)
+    ([214, 168, 148], 9.0, Tone::Pastel),  // salmon
+    ([178, 206, 186], 9.0, Tone::Pastel),  // mint
+    ([158, 175, 192], 8.0, Tone::Deep),    // slate blue
+    ([216, 208, 196], 6.0, Tone::Earth),   // warm stone
+    ([196, 156, 130], 5.0, Tone::Deep),    // terracotta
+    ([222, 182, 186], 5.0, Tone::Pastel),  // pink
+    ([176, 189, 158], 5.0, Tone::Pastel),  // sage
+];
+
+static PALETTE_V2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Use the measured stucco palette (`--wall-palette-v2`); off: the palette as before.
+pub fn set_palette_v2(on: bool) {
+    PALETTE_V2.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `--wall-palette-v2` is on.
+pub fn palette_v2() -> bool {
+    PALETTE_V2.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 const STUCCO: [Entry; 17] = [
     ([236, 237, 234], 5.0, Tone::Pale),   // cool white
     ([233, 230, 221], 2.0, Tone::Pale),   // warm white
@@ -336,7 +370,7 @@ fn tone_index(t: Tone) -> usize {
 pub fn palette_of(archetype: &str) -> Option<&'static [Entry]> {
     match archetype {
         "victorian-row" | "edwardian-flats" => None,
-        "stucco-row" | "cottage-garage" | "midcentury-stucco" => Some(&STUCCO),
+        "stucco-row" | "cottage-garage" | "midcentury-stucco" => Some(if palette_v2() { &STUCCO_V2 } else { &STUCCO }),
         "bay-window-apartment" => Some(&APARTMENT),
         _ => Some(&COMMERCIAL),
     }
