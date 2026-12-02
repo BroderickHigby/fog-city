@@ -63,6 +63,7 @@ COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
 # little more, 30 m deep, dark concrete with dim lamps on one side, fading to black (INFERRED from the refs'
 # dark tunnel ends; BART cars are 3.2 m wide and 3.86 m to the roof).
 TUN_HALF, TUN_H, TUN_LEN = 2.2, 4.8, 30.0
+TUBE_SPREAD_DEG = 130.0  # measured on the BART view against ref 2 (wall / floor / luminance sd): 180 gave 150 / 197 / 52, 110 gave 69 / 183 / 59, 130 gives 105 / 188 / 57; the photo 111 / 180 / 61
 UPLIGHT = 0.5  # round 9's pairwise judge read the evenly lit ceiling as flat; contrast over mean. Round 8 read 58; round 7 read the ceiling at 43 against 96; a bare tube's light up onto the ceiling, of its light down (INFERRED: round 3 read ref 2's ceiling at sRGB 96 against our 37)
 
 # ------------------------------------------------------------------ helpers
@@ -1305,6 +1306,9 @@ for i, (p, u, v, tube) in enumerate(lights):
     ld.shape = "RECTANGLE"
     ld.size, ld.size_y = 0.16, 1.2
     ld.energy = 190.0 * TUBES[tube][1]  # W (INFERRED, tuned to the refs' bright floors), each tube's own output
+    # a trough with a reflector throws a beam, not a hemisphere: pools on the floor and scallops on the walls
+    # (every critic since round 5: "flat, very even light"). INFERRED: about 110 degrees.
+    ld.spread = math.radians(TUBE_SPREAD_DEG)
     ld.color = TUBES[tube][0]  # about 4000 K, each tube a little apart
     lo = bpy.data.objects.new(f"fixture{i}", ld)
     lo.location = p
@@ -1336,7 +1340,7 @@ w, h = (int(x) for x in args.res.split("x"))
 scene.render.resolution_x, scene.render.resolution_y = w, h
 scene.view_settings.view_transform = "AgX"
 scene.view_settings.look = "AgX - Punchy"  # round 3: Base Contrast left ref 2's yellow strip at saturation 0.41 against 0.72
-scene.view_settings.exposure = -0.1  # the floor against ref 2's 180: round 3 213, round 6 180; round 7 at -0.3 read 166
+scene.view_settings.exposure = -0.2  # the floor against ref 2's 180: round 3 213, round 6 180; round 7 at -0.3 read 166; round 17's beams at -0.1 read 188
 world = bpy.data.worlds.new("underground")
 world.use_nodes = True
 next(n for n in world.node_tree.nodes if n.type == "BACKGROUND").inputs["Strength"].default_value = 0.0
