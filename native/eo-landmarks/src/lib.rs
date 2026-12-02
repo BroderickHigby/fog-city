@@ -58,6 +58,7 @@ pub mod shore;
 pub mod skyline; // the named skyline towers
 pub mod subway; // the underground stations: plan (OSM indoor mapping) and cited dimensions
 pub mod subway_deck; // their walkable blockout (stage 2)
+pub mod subway_well; // their street wells as built (stage 3)
 pub mod suspension;
 pub mod towers;
 pub mod towers2; // the landmark buildings' second generators

@@ -27,8 +27,12 @@ fn the_art_leaves_the_deck_its_entrances_and_its_collision() {
     assert_eq!(art.layout_json(), blockout.layout_json(), "the layout the art is built on");
     assert_eq!(art.deck.lights.len(), blockout.deck.lights.len(), "the lamps (the gather's)");
     let (all, kept) = (triangles(&blockout), triangles(&art));
-    // (the railings' 0.12 m bars are most of what is left)
-    assert!(kept > 0 && kept * 2 < all, "the entrances only: {kept} of {all} triangles drawn");
+    assert!(kept > 0 && kept < all, "the entrances only: {kept} of {all} triangles drawn");
+    // every part drawn a street well's (subway_well.rs finishes)
+    let wells = ["well-wall", "well-floor", "granite", "stainless", "aluminium", "bronze", "rubber", "paint"];
+    for s in &art.deck.structures {
+        assert!(wells.iter().any(|k| s.name.contains(&format!(":{k}"))), "{} drawn with the art", s.name);
+    }
     // every drawn vertex at the street's wells: within a stair's run of an opening, none on a platform level
     let deepest = art.level_y[&-2];
     for s in &art.deck.structures {

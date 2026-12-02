@@ -311,6 +311,23 @@ fn finish(key: &str) -> (Material, bool) {
         "mullion" => plain_material(0.38, 0.85, "facade-metal"),
         // Lit diffuser panels and signs (INFERRED).
         "fixtures" => plain_material(0.6, 0.0, "facade-masonry"),
+        // A station's street wells (subway_well.rs), as the street-entrance references show them:
+        // smooth cast concrete walls (each pour's tone and the grime along the steps the vertex colour's: the
+        // landmark surfaces lay their joints and blocks in plan, diagonal or as masonry on a well at 45 degrees);
+        "well-wall" => plain_material(0.9, 0.0, "facade-masonry"),
+        // the coping's pale granite (precast's trim grain: no panels);
+        "granite" => Material { surface: Some("precast".into()), surface_options: Some(serde_json::json!({ "bayM": 0.0, "storeyM": 0.0 })), ..plain_material(0.62, 0.0, "facade-masonry") },
+        // broom-finished concrete steps and landings (their pour mottle in the vertex colour, as the slab's);
+        "well-floor" => plain_material(0.82, 0.0, "facade-masonry"),
+        // brushed stainless balustrades, plates, posts and gates; the escalators' cast aluminium steps (INFERRED:
+        // a brushed panel's grain scatters as much as it mirrors, and the city's reflections down a well are the
+        // sky's, not the lit walls' the references show in them: partly metal, so they read silver, not black);
+        "stainless" => plain_material(0.4, 0.3, "facade-metal"),
+        "aluminium" => plain_material(0.5, 0.15, "facade-metal"),
+        // the street railing's dark bronze; the handrails' rubber; safety-yellow paint.
+        "bronze" => plain_material(0.45, 0.8, "facade-metal"),
+        "rubber" => plain_material(0.6, 0.0, "facade-masonry"),
+        "paint" => plain_material(0.55, 0.0, "facade-masonry"),
         // A glazed pane (eo-render landmarks.rs DRAW_GLASS_PANE): smooth float glass.
         "glass" => Material { draw: Some("glass-pane".into()), surface_options: Some(serde_json::json!({ "opacity": GLASS_OPACITY })), ..plain_material(0.06, 0.0, "facade-glass") },
         _ => plain_material(0.85, 0.0, "facade-masonry"),
@@ -344,8 +361,13 @@ impl B {
     }
 
     /// An interior surface in finish `key`: it takes the room's baked sky visibility.
-    fn mi(&mut self, key: &'static str) -> &mut MeshArrays {
+    pub(crate) fn mi(&mut self, key: &'static str) -> &mut MeshArrays {
         self.part(key, true)
+    }
+
+    /// The room whose openings light the interior surfaces (`mi`) (access_sky.rs).
+    pub(crate) fn set_room(&mut self, room: Room) {
+        self.room = Some(room);
     }
 
     pub(crate) fn walk_quad(&mut self, a: V3, b: V3, c: V3, d: V3) {
@@ -428,7 +450,7 @@ impl B {
         let (mut sky_sum, mut sky_n) = (0.0f64, 0usize);
         for p in self.parts {
             let mut mesh = if p.bake { subdivided(&p.mesh, BAKE_EDGE_M).freeze() } else { p.mesh.freeze() };
-            if p.key == "slab" {
+            if p.key == "slab" || p.key == "well-floor" {
                 mottled(&mut mesh);
             }
             if let (true, Some(room)) = (p.bake, room) {
@@ -941,7 +963,7 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
         (*q, c)
     }).collect();
     let fill = crate::access_sky::irc(window, total, r_mean, r_fw, r_cw) * t_mean / IRC_GLAZING_T + t_mean * crate::access_sky::irc_sun(&outward, total, r_mean, rf);
-    b.room = Some(Room { portals, transmit, occluders: vec![Prism::cylinder(cx, cz, r_core, floor - 0.5, bel1 + 0.5, 32)], fill });
+    b.room = Some(Room { portals, transmit, occluders: vec![Prism::cylinder(cx, cz, r_core, floor - 0.5, bel1 + 0.5, 32)], fill, open: vec![] });
     // the gallery for the camera meter: inside the arcade's outer face, floor to ceiling.
     b.bounds = Some(((0..48).map(|k| k as f64 / 48.0 * TAU).map(|a| [cx + a.cos() * (r1 + 0.1), cz - a.sin() * (r1 + 0.1)]).collect(), floor - 0.2, bel1));
     b.walk_annulus(cx, cz, r_core, r_in, floor, 48);
@@ -1112,7 +1134,7 @@ fn salesforce(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> 
         // the glass passes GLAZING_T of the sky and the beam.
         let fill = crate::access_sky::irc(window_m2, total, r_mean, r_fw, r_cw) * GLAZING_T / IRC_GLAZING_T + GLAZING_T * crate::access_sky::irc_sun(&outward, total, r_mean, rf) + crate::access_sky::ELECTRIC_SHARE;
         let transmit = vec![GLAZING_T; portals.len()];
-        b.room = Some(Room { portals, transmit, occluders: vec![Prism { ring: core.clone(), y0: floor - 0.5, y1: ceil + 0.5 }], fill });
+        b.room = Some(Room { portals, transmit, occluders: vec![Prism { ring: core.clone(), y0: floor - 0.5, y1: ceil + 0.5 }], fill, open: vec![] });
         // the floor for the camera meter: inside the curtain wall, floor to ceiling.
         b.bounds = Some((glass_lo.clone(), floor - 0.2, ceil + 0.3));
     }
@@ -1353,7 +1375,7 @@ fn transamerica(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -
             Prism { ring, y0: floor - 0.5, y1: base + yb + 0.5 }
         };
         let transmit = vec![GLAZING_T; portals.len()];
-        b.room = Some(Room { portals, transmit, occluders: vec![core(-1.0), core(1.0)], fill });
+        b.room = Some(Room { portals, transmit, occluders: vec![core(-1.0), core(1.0)], fill, open: vec![] });
         // the room for the camera meter: inside the precast's outer face, floor to ceiling.
         let ring: Vec<[f64; 2]> = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().map(|q| {
             let p = at(q[0] * half(ya), q[1] * half(ya), 0.0);

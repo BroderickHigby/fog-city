@@ -4,6 +4,7 @@
 
 use eo_landmarks::subway::{self, Station};
 use eo_landmarks::subway_deck::{self, Ramp, StationBuild, walk_height};
+use eo_landmarks::subway_well;
 use std::collections::BTreeSet;
 
 const STREET_Y: f64 = 3.0;
@@ -67,8 +68,12 @@ fn the_street_entrances_open_over_their_stairs() {
     let lettered: BTreeSet<&str> = s.entrances.iter().map(|e| e.reference.as_str()).filter(|r| !r.is_empty()).collect();
     let opened: BTreeSet<&str> = b.openings.iter().map(|o| o.entrance.as_str()).collect();
     assert_eq!(lettered, opened, "every lettered entrance has an opening");
-    for o in &b.openings {
-        assert_eq!(o.ring.len(), 4);
+    for (o, w) in b.openings.iter().zip(&b.wells) {
+        // a stadium: its cross-sections' ends in pairs (eo-street), the open end first, as wide as the well and its walls
+        let n = o.ring.len();
+        assert!(n >= 6 && n % 2 == 0, "{} corners", n);
+        let open_end = (o.ring[0][0] - o.ring[n - 1][0]).hypot(o.ring[0][1] - o.ring[n - 1][1]);
+        assert!((open_end - 2.0 * (w.half + subway_well::WALL_M)).abs() < 1e-6, "{} m across", open_end);
         assert!((o.top_y - STREET_Y).abs() < 1e-9 && (o.floor_y - b.level_y[&-1]).abs() < 1e-9);
     }
 }

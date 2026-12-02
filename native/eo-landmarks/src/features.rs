@@ -43,6 +43,18 @@ pub fn set_subway(on: bool) {
     SUBWAY.store(on, Ordering::Relaxed);
 }
 
+/// (`--subway`) The street wells lit by the sky they see through their openings (the deck's sky bake, subway_well.rs);
+/// off (`--no-well-daylight`): no bake, the wells' surfaces lit as open ground.
+static WELL_DAYLIGHT: AtomicBool = AtomicBool::new(true);
+
+pub fn well_daylight() -> bool {
+    WELL_DAYLIGHT.load(Ordering::Relaxed)
+}
+
+pub fn set_well_daylight(on: bool) {
+    WELL_DAYLIGHT.store(on, Ordering::Relaxed);
+}
+
 static SUBWAY_ART: AtomicBool = AtomicBool::new(false);
 
 /// The stations drawn as their baked art (eo-app `--subway-art`, with

@@ -29,9 +29,13 @@
 //!   into a void over a platform (a lift lobby), a walled lift core stands
 //!   under it on the platform and rises to the concourse ceiling.
 //! * **Street entrances.** A ramp whose top is the street (level 0) is an
-//!   entrance: its footprint is returned as an `Opening`, which the terrain
-//!   and the sidewalk are cut by (the player world's terrain cuts, the street
-//!   mesh), railed round above the street on its sides and far end.
+//!   entrance, built as its street well (subway_well.rs: an escalator and a
+//!   stair side by side at the cited slope from a landing at the street, the
+//!   well open over the mapped way's outdoor part and covered past it): its
+//!   stadium footprint is returned as an `Opening`, which the terrain and the
+//!   sidewalk are cut by (the player world's terrain cuts, the street mesh);
+//!   the concourse has no floor or ceiling over the flight, and the wells'
+//!   openings light the surfaces in them (the deck's sky bake).
 //! * **Platform edges** carry the detectable warning strip
 //!   (`platformEdgeWarningWidth`) and a collision guard: the blockout keeps
 //!   the player off the track beds (a gameplay guard, not a drawn barrier;
@@ -41,6 +45,8 @@
 //!   under the floor above.
 
 use crate::access::{B, Deck, GroundOpening, Stop, Tri, Underground};
+use crate::access_sky::Room;
+use crate::subway_well::Well;
 use crate::geometry::{Rgb, V3};
 use crate::subway::{Dimensions, Shape, Station};
 use anyhow::{Result, anyhow, ensure};
@@ -96,23 +102,15 @@ const CEILING: Rgb = [0.62, 0.62, 0.6];
 const RAIL: Rgb = [0.5, 0.5, 0.52];
 const WARNING: Rgb = [0.85, 0.68, 0.08];
 const LIFT: Rgb = [0.08, 0.08, 0.09];
-// The flights and the street entrances as built (the street-entrance references, 2026-12-02): stone treads with
-// dark nosings, escalators between stainless balustrades, beige concrete well walls, a pale granite curb carrying
-// a dark bronze railing of vertical bars, stainless posts at the open end.
+// The flights as built (the station references, 2026-12-02): stone treads with dark nosings and stainless handrails;
+// escalators between stainless balustrades under black handrails.
 const TREAD: Rgb = [0.62, 0.61, 0.58];
 const NOSING: Rgb = [0.07, 0.07, 0.07];
 const GRATE: Rgb = [0.46, 0.46, 0.47];
 const STEEL: Rgb = [0.70, 0.70, 0.72];
 const RUBBER: Rgb = [0.03, 0.03, 0.03];
-const WELL: Rgb = [0.66, 0.60, 0.50];
-const CURB: Rgb = [0.60, 0.58, 0.55];
-const BRONZE: Rgb = [0.16, 0.12, 0.09];
 /// A drawn stair's riser, m (INFERRED: a public stair's 6-7 in riser; the walk surface stays the smooth ramp).
 const RISER_M: f64 = 0.17;
-/// The street railing round an opening: its height and its bars' pitch, m (INFERRED from the street-entrance
-/// references: about waist-and-a-half high, bars about a hand apart).
-const RAIL_H: f64 = 1.1;
-const RAIL_BAR_M: f64 = 0.12;
 
 /// A stair or escalator as built: its levels, ends and width.
 #[derive(Clone, Debug)]
@@ -140,6 +138,8 @@ pub struct Opening {
 pub struct StationBuild {
     pub deck: Deck,
     pub openings: Vec<Opening>,
+    /// The street wells, one an opening, in order.
+    pub wells: Vec<Well>,
     pub ramps: Vec<Ramp>,
     /// Each level's walking height (platform tops on -2 and -3), game metres.
     pub level_y: BTreeMap<i32, f64>,
@@ -513,45 +513,6 @@ fn flight(b: &mut B, p: V3, q: V3, half: f64, escalator: bool, handrail: f64) {
     }
 }
 
-/// A street entrance as built round its opening `ring` (the open end ring[3]..ring[0], railed ring[0]..ring[3]
-/// the other way round): beige concrete well walls from the street down past the flight `line`, a granite curb
-/// along the railed sides carrying a dark bronze railing of vertical bars, and stainless posts at the open end.
-fn entrance(b: &mut B, ring: &[[f64; 2]], line: &[V3], off: f64, sy: &dyn Fn([f64; 2]) -> f64) {
-    // the well's side walls, segment by segment down the flight
-    for w in line.windows(2) {
-        let (p, q) = (w[0], w[1]);
-        let d = [q[0] - p[0], q[2] - p[2]];
-        let len = d[0].hypot(d[1]).max(1e-9);
-        let n = [-d[1] / len * off, d[0] / len * off];
-        for s in [1.0, -1.0] {
-            let (a, c) = ([p[0] + n[0] * s, p[2] + n[1] * s], [q[0] + n[0] * s, q[2] + n[1] * s]);
-            quad2(b.m("interior"), [a[0], p[1] - 0.3, a[1]], [c[0], q[1] - 0.3, c[1]], [c[0], sy(c), c[1]], [a[0], sy(a), a[1]], WELL);
-        }
-    }
-    // the far end's wall, from the landing below up to the street
-    let bottom = line[line.len() - 1][1];
-    quad2(b.m("interior"), [ring[1][0], bottom - 0.3, ring[1][1]], [ring[2][0], bottom - 0.3, ring[2][1]], [ring[2][0], sy(ring[2]), ring[2][1]], [ring[1][0], sy(ring[1]), ring[1][1]], WELL);
-    // the curb and the railing on it, round the sides and the far end
-    for (p, q) in [(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[3])] {
-        let (yp, yq) = (sy(p), sy(q));
-        b.m("slab").beam([p[0], yp + 0.15, p[1]], [q[0], yq + 0.15, q[1]], 0.3, 0.3, CURB);
-        b.m("doors").beam([p[0], yp + RAIL_H, p[1]], [q[0], yq + RAIL_H, q[1]], 0.05, 0.05, BRONZE);
-        b.m("doors").beam([p[0], yp + 0.42, p[1]], [q[0], yq + 0.42, q[1]], 0.03, 0.03, BRONZE);
-        let len = (q[0] - p[0]).hypot(q[1] - p[1]);
-        let bars = (len / RAIL_BAR_M).floor() as usize;
-        for k in 0..=bars {
-            let t = k as f64 / bars.max(1) as f64;
-            let x = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-            let y = yp + (yq - yp) * t;
-            b.m("doors").beam([x[0], y + 0.3, x[1]], [x[0], y + RAIL_H, x[1]], 0.018, 0.018, BRONZE);
-        }
-    }
-    // stainless posts either side of the open end
-    for c in [ring[0], ring[3]] {
-        b.m("doors").beam([c[0], sy(c), c[1]], [c[0], sy(c) + 1.25, c[1]], 0.14, 0.14, STEEL);
-    }
-}
-
 /// The holes a level's mapped floor closes round: 4-connected cells of the box the floor leaves out, none
 /// of them next to a cell outside the box, `min_cells` or more of them.
 fn enclosed_holes(g: &Grid, in_box: &[bool], mapped: &[bool], min_cells: usize) -> Vec<bool> {
@@ -676,6 +637,17 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         ramps.push(Ramp { osm: c.osm, kind: c.kind.clone(), upper, lower, line, width: if c.kind == "escalator" { esc_w } else { stair_w } });
     }
     ensure!(ramps.iter().any(|r| r.upper == 0), "{}: no stair or escalator reaches the street", station.name);
+    // Each street ramp as its well: the mapped way's outdoor part the open well, the flight at the cited slope from
+    // a landing at the street to a landing on the concourse, an escalator and a stair wide (subway_well.rs).
+    let roof = datum_y - dims.get("roofDepth")? * k;
+    let mut wells: Vec<Well> = vec![];
+    for r in ramps.iter_mut().filter(|r| r.upper == 0) {
+        let (p, q) = (r.line[0], r.line[r.line.len() - 1]);
+        let w = Well::new([p[0], p[2]], [q[0], q[2]], p[1], concourse, roof, dims)?;
+        r.line = w.line();
+        r.width = w.width();
+        wells.push(w);
+    }
 
     // Wells through the floor above each internal ramp; each level's open cells (its wells, and the
     // concourse's shafts and voids), where a floor's edge is guarded and the ceiling below stays open.
@@ -693,6 +665,12 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 o[c] = true;
             }
         }
+    }
+    // No concourse floor under a street flight's body (its well and its covered run to the foot): the flight
+    // stands on its own; its landing at the foot meets the floor. Not opened either (no void below).
+    let under_wells = grids[&-1].mask(|p| wells.iter().any(|w| w.over_flight(p)));
+    for (f, u) in floors.get_mut(&-1).unwrap().iter_mut().zip(&under_wells) {
+        *f = *f && !*u;
     }
     // Each ramp end below the street, with the way a body steps off it (out past a top, on past a bottom).
     struct End {
@@ -798,7 +776,6 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let art = crate::features::subway_art();
     let mut street = B::new("subway-embarcadero");
     // Floors and track beds (walkable and drawn), ceilings and walls (drawn and colliding).
-    let roof = datum_y - dims.get("roofDepth")? * k;
     let slab = dims.get("levelSlab")? * k;
     let levels: Vec<i32> = level_y.keys().rev().copied().collect(); // -1, -2, -3
     let (mut ceiling_y, mut beds, mut rails, mut lamps) = (BTreeMap::new(), BTreeMap::new(), vec![], vec![]);
@@ -919,7 +896,8 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         ensure!(ceiling >= y + dims.get("ceilingClearMin")? * 0.999, "{}: level {l} keeps {:.2} m clear, under ceilingClearMin", station.name, ceiling - y);
         // open under the level above's wells and voids
         let over: Vec<bool> = match idx {
-            0 => in_box.clone(),
+            // the roof: open over the street wells and their flights (the wells' own soffit covers the flights)
+            0 => (0..in_box.len()).map(|c| in_box[c] && !under_wells[c]).collect(),
             _ => {
                 let (ug, uo) = (&grids[&levels[idx - 1]], &opened[&levels[idx - 1]]);
                 (0..in_box.len()).map(|c| in_box[c] && !ug.cell_of(g.centre(c % g.nu, c / g.nu)).is_some_and(|(i, j)| uo[j * ug.nu + i])).collect()
@@ -1020,25 +998,25 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             b.walk_quad(pl, pr, qr, ql);
             b.wall_over(pl, ql, 0.2, GUARD_M);
             b.wall_over(pr, qr, 0.2, GUARD_M);
-            flight(&mut b, p, q, half, r.kind == "escalator", dims.get("stairHandrailHeight")?);
-        }
-        if r.upper == 0 {
-            // the street opening over the stair: its footprint, railed on the sides and the far end
-            let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
-            let (a, z) = (plan[0], plan[plan.len() - 1]);
-            let d = [z[0] - a[0], z[1] - a[1]];
-            let len = d[0].hypot(d[1]).max(1e-9);
-            let (u, n) = ([d[0] / len, d[1] / len], [-d[1] / len * (half + 0.15), d[0] / len * (half + 0.15)]);
-            let back = [z[0] + u[0] * 0.3, z[1] + u[1] * 0.3];
-            let ring = vec![[a[0] + n[0], a[1] + n[1]], [back[0] + n[0], back[1] + n[1]], [back[0] - n[0], back[1] - n[1]], [a[0] - n[0], a[1] - n[1]]];
-            let top_y = r.line[0][1];
-            let sy = |p: [f64; 2]| street_y(p[0], p[1]);
-            for (p, q) in [(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[3])] {
-                b.wall_over([p[0], sy(p), p[1]], [q[0], sy(q), q[1]], 0.2, GUARD_M);
+            if r.upper < 0 {
+                flight(&mut b, p, q, half, r.kind == "escalator", dims.get("stairHandrailHeight")?);
             }
-            entrance(if art { &mut street } else { &mut b }, &ring, &r.line, half + 0.15, &sy);
-            openings.push(Opening { entrance: station.entrances.iter().filter(|e| e.levels == vec![0.0]).min_by(|e1, e2| (e1.x * k - a[0]).hypot(e1.z * k - a[1]).total_cmp(&(e2.x * k - a[0]).hypot(e2.z * k - a[1]))).map(|e| e.reference.clone()).unwrap_or_default(), ring, top_y, floor_y: concourse });
         }
+    }
+    // The street wells (subway_well.rs): drawn (with `--subway-art`, as the street's part the art leaves out),
+    // guarded, opened in the street, and lit by the sky through their openings.
+    let sy = |p: [f64; 2]| street_y(p[0], p[1]);
+    for (w, r) in wells.iter().zip(ramps.iter().filter(|r| r.upper == 0)) {
+        w.draw(if art { &mut street } else { &mut b }, &sy);
+        w.guard(&mut b, &sy, GUARD_M);
+        let a = w.p;
+        let entrance = station.entrances.iter().filter(|e| e.levels == vec![0.0]).min_by(|e1, e2| (e1.x * k - a[0]).hypot(e1.z * k - a[1]).total_cmp(&(e2.x * k - a[0]).hypot(e2.z * k - a[1]))).map(|e| e.reference.clone()).unwrap_or_default();
+        debug_assert_eq!(r.line[0], w.line()[0]);
+        openings.push(Opening { entrance, ring: w.ring(), top_y: w.top_y, floor_y: concourse });
+    }
+    if crate::features::well_daylight() && !wells.is_empty() {
+        let fill = wells.iter().map(|w| w.fill()).sum::<f64>() / wells.len() as f64;
+        b.set_room(Room { portals: wells.iter().flat_map(|w| w.portals()).collect(), transmit: vec![], occluders: wells.iter().flat_map(|w| w.occluders()).collect(), fill, open: wells.iter().map(|w| (w.ring(), w.top_y)).collect() });
     }
 
     // The view: the BART platform's middle, looking down the box.
@@ -1056,11 +1034,13 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     // the stairwells open the ground over them; the box and the stairwells are under the ground
     let low = trackbed_y.values().cloned().fold(concourse, f64::min) - 1.0;
     deck.openings = openings.iter().map(|o| GroundOpening { ring: o.ring.clone(), floor_y: o.floor_y }).collect();
+    // (a well's covered run is under the street: up to its soffit only, so the sidewalk over it stays the street)
     deck.underground = std::iter::once(Underground { ring: outline.clone(), y0: low, y1: datum_y + UNDERGROUND_ABOVE_M })
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
+        .chain(wells.iter().map(|w| Underground { ring: w.covered_ring(), y0: w.floor_y - 1.0, y1: w.head_y }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores })
+    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores })
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.
