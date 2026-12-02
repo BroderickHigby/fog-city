@@ -79,9 +79,14 @@ const SAMPLE: [(i32, i32); 180] = [
     (34, -21), (36, -23), (36, 45), (39, -26), (40, -57), (42, -31), (42, 52), (45, 61), (46, -36), (48, -37),
     (49, -33)
 ];
-/// The sample's hash and item count before the stage (its first run, the
-/// code as it was).
-const BEFORE: (u64, usize) = (0x0935487a81bb41be, 26011);
+/// The sample's hash and item count without structures. First taken before the stage (its
+/// first run, the code as it was: 0x0935487a81bb41be, 26011 items). Re-taken 2026-12-01 at
+/// main ab669f4b: the street geometry of PR #16 (integrate/aaa-main, 2026-11-28, the first
+/// main commit that moves it) changed where kerb-bound items go. By kind over the sample:
+/// tactile pads 956 -> 934, overhead sign stacks 2079 -> 2062, overhead wires 4580 -> 4565,
+/// overhead poles 681 -> 678, ten other kinds by one or two; parked cars, trees and the other
+/// kinds as they were.
+const BEFORE: (u64, usize) = (0x1d6ff79a48317e04, 25962);
 
 fn hash_placement(t: &TilePlacement, h: &mut impl Hasher) {
     for p in &t.props {
