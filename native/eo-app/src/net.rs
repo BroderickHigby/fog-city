@@ -233,6 +233,7 @@ fn base_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
         pigeons: false,
+        animal_sounds: true,
         supermarket: false, // `--supermarket` (accepted, no effect online)
         audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
@@ -279,7 +280,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             // (`--npc-life`) accepted, no effect: the server runs the simulation, and it has no residents yet.
             "--npc-life" | "--no-npc-life" | "--npc-dogs" | "--no-npc-dogs" => {}
             // (`--pigeons`) accepted, no effect online: the server runs the simulation, and it has no flocks yet.
-            "--pigeons" | "--no-pigeons" => {}
+            "--pigeons" | "--no-pigeons" | "--animal-sounds" | "--no-animal-sounds" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.

@@ -635,6 +635,8 @@ pub struct AgentRuntime {
     structures: Option<Arc<eo_structures::StructureWorld>>,
     physical_traffic: eo_agents::feed::TrafficPoses,
     walker_slots: Vec<eo_agents::feed::WalkerSlot>,
+    /// (`--npc-life` dogs) the dogs the feed drew last, with their clips (audio.rs plays their sounds).
+    pub dog_sounds: Vec<eo_agents::feed::DogSound>,
     physical_walkers: std::collections::HashMap<u64, eo_player::people_contact::WalkerPose>,
     posed_agents: Vec<GpuAgent>,
     reset_walkers: bool,
@@ -846,6 +848,7 @@ impl AgentRuntime {
             physical_traffic: Default::default(),
             remote_traffic: Default::default(),
             walker_slots: Vec::new(),
+            dog_sounds: Vec::new(),
             physical_walkers: Default::default(),
             posed_agents: Vec::new(),
             reset_walkers: false,
@@ -1523,6 +1526,7 @@ impl AgentRuntime {
             let (out, ms) = feed.take_with_walkers();
             if let Some((o, seq)) = out {
                 self.walker_slots = o.walkers;
+                self.dog_sounds = o.dog_sounds;
                 self.last = Some(o.agents);
                 if self.cut_post.is_some_and(|p| p > 0 && seq >= p) {
                     self.physical_walkers.clear();
@@ -2289,6 +2293,7 @@ mod tests {
             physical_traffic: Default::default(),
             remote_traffic: Default::default(),
             walker_slots: Vec::new(),
+            dog_sounds: Vec::new(),
             physical_walkers: Default::default(),
             posed_agents: Vec::new(),
             reset_walkers: false,

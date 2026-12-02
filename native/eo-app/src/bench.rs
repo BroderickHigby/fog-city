@@ -674,7 +674,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the simulation, feed and agent library, live while the paths run.
     let mut agents = crate::agents::AgentRuntime::start(&world, args, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()));
     let mut props = crate::props::PropsRuntime::start(&world, args); // props
-    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args.audio_cues); // the null output (a bench never sounds); `--no-audio` for A/B
+    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
     {

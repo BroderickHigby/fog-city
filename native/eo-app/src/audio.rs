@@ -26,6 +26,7 @@
 use crate::World;
 use anyhow::{Result, anyhow};
 use eo_audio::city::{self, CityInput, Director, Menu, Place, PlayerAudio, Surface, Weather};
+use eo_audio::animals::{Animal, AnimalSounds, Kind};
 use eo_audio::{Engine, Listener, Output};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -354,6 +355,77 @@ pub struct AudioRuntime {
     pub commands: Vec<f64>,
     /// (`--audio-cues`) what feeds the director's world cues; None without it.
     cues: Option<CueFeed>,
+    /// (`--npc-life` dogs, `--pigeons`; `--no-animal-sounds` off) the animals'
+    /// sounds from their clips; None with no animal drawn.
+    animals: Option<AnimalSounds>,
+    /// The animals this frame (kept to reuse its memory).
+    animal_list: Vec<Animal>,
+}
+
+/// (`--npc-life` dogs, `--pigeons`) The shipped animal sounds' manifest
+/// (written by `scripts/assets/animals/build-animal-sounds-v1.py`): the clips
+/// under `public/assets/animals/sfx`, each checked against it as the bank's
+/// are and added to the bank only while an animal is drawn.
+const ANIMAL_SOUNDS_JSON: &str = include_str!("../../assets/animal-sounds.json");
+
+/// (`--npc-life` dogs) The owner's own dog sounds' manifest (the paw steps,
+/// landings, slide and claw scrapes): made with a sound generator whose terms
+/// forbid handing the clips out as loose files, so the clips are never in the
+/// public repository. They are read from eo-data `external::ANIMAL_SFX`
+/// (`external/animal-sfx`, filled from the private asset store by
+/// `build-animal-sounds-v1.py --fetch`) when that folder is here.
+const ANIMAL_SOUNDS_OWNER_JSON: &str = include_str!("../../assets/animal-sounds-owner.json");
+
+/// The animal sounds' folder under the repository.
+fn animal_sounds_dir(repo: &std::path::Path) -> std::path::PathBuf {
+    repo.join("public").join("assets").join("animals").join("sfx")
+}
+
+/// The animal sound sets to add to the bank: the shipped one, and the owner's
+/// when its folder is here (without it, one line: the dogs' steps tap with
+/// the shipped paws, their landings, slide and scrapes are silent).
+fn animal_manifests(repo: &std::path::Path) -> Vec<(eo_audio::bank::Manifest, std::path::PathBuf)> {
+    let read = |json: &str, what: &str| match serde_json::from_str::<eo_audio::bank::Manifest>(json) {
+        Ok(m) => Some(m),
+        Err(e) => {
+            eprintln!("audio: {what} manifest unreadable ({e})");
+            None
+        }
+    };
+    let mut v = vec![];
+    if let Some(m) = read(ANIMAL_SOUNDS_JSON, "animal sounds") {
+        v.push((m, animal_sounds_dir(repo)));
+    }
+    match eo_data::external::ANIMAL_SFX.root() {
+        Some(dir) if dir.is_dir() => {
+            if let Some(m) = read(ANIMAL_SOUNDS_OWNER_JSON, "owner's dog sounds") {
+                v.push((m, dir));
+            }
+        }
+        dir => eprintln!(
+            "audio: the owner's dog sounds are not at {} (set {} or run `scripts/assets/animals/build-animal-sounds-v1.py --fetch`); the dogs' steps tap with the shipped paws, their landings, slide and scrapes are silent",
+            dir.map_or("no folder".into(), |d| d.display().to_string()),
+            eo_data::external::ANIMAL_SFX.env
+        ),
+    }
+    v
+}
+
+/// (`--npc-life` dogs) The dogs the feed drew, as the animals' sounds take them.
+pub fn dog_animals(dogs: &[eo_agents::feed::DogSound], out: &mut Vec<Animal>) {
+    out.extend(dogs.iter().map(|d| Animal { key: d.key, kind: Kind::Dog, pos: d.pos, vel: d.vel, clip: d.clip, t: d.t, len: d.len, weight: d.weight, group: 0 }));
+}
+
+/// (`--pigeons`) The flocks' birds: on the ground at the sim's ground height,
+/// their clip, their flock (a flock's takeoff sounds as one).
+pub fn bird_animals(birds: &[eo_sim::fauna::BirdInstance], out: &mut Vec<Animal>) {
+    for b in birds {
+        let y = if b.on_ground() { b.ground_y } else { b.pos[1] };
+        if !(b.pos[0].is_finite() && b.pos[2].is_finite() && y.is_finite()) {
+            continue;
+        }
+        out.push(Animal { key: (1 << 63) | b.id as u64, kind: Kind::Pigeon, pos: [b.pos[0], y, b.pos[2]], vel: [0.0; 3], clip: b.clip, t: 0.0, len: 0.0, weight: 1.0, group: b.flock });
+    }
 }
 
 /// (`--audio-cues`) The source id of the market's sliding doors (a cue's cooldown is per source).
@@ -439,7 +511,8 @@ impl AudioRuntime {
     /// `default`: `Output::Device` for the windowed game, `Output::Null` for benches
     /// (`--no-audio` and `--audio-null` on the command line override it; a bench is
     /// never given the device). `audio_cues`: `--audio-cues`.
-    pub fn start(world: &World, default: Output, audio_cues: bool) -> AudioRuntime {
+    pub fn start(world: &World, default: Output, args: &crate::Args) -> AudioRuntime {
+        let audio_cues = args.audio_cues;
         let output = Output::from_args(default);
         // The audio's worker threads lower themselves as the streaming workers do (the device callback is left alone).
         let _ = eo_audio::WORKER_STARTED.set(eo_render::hitch::worker_started);
@@ -450,7 +523,10 @@ impl AudioRuntime {
         if let (true, Some(r)) = (output != Output::Off, &root) {
             eprintln!("audio: sound bank from {}", r.display());
         }
-        let engine = Engine::start_with(output, root, audio_cues); // (`--audio-cues`) the procedural cues' clips
+        // (`--npc-life` dogs, `--pigeons`) their sounds, while they are drawn: the shipped clips join the bank.
+        let animals_on = output != Output::Off && args.animal_sounds && (args.npc.dogs() || args.pigeons);
+        let extra = if animals_on { animal_manifests(&world.paths.repo_root) } else { vec![] };
+        let engine = Engine::start_with_extra(output, root, audio_cues, extra); // (`--audio-cues`) the procedural cues' clips
         let (tx, rx) = std::sync::mpsc::channel();
         if output != Output::Off {
             let (city, paths) = (world.city.clone(), world.paths.clone());
@@ -467,6 +543,12 @@ impl AudioRuntime {
         let settings = eo_ui::settings::default_path().map(|p| eo_ui::settings::Settings::load(&p)).unwrap_or_default();
         eprintln!("audio: output {}", output.name());
         let mut director = Director::new(0x5eed_a0d1);
+        if animals_on && args.pigeons {
+            director.pigeon_calls = 0.25; // (`--pigeons`) the flocks coo where they are; fewer unseen pigeons
+        }
+        if animals_on {
+            eprintln!("audio: animal sounds on (dogs {}, pigeons {}; --no-animal-sounds: off)", args.npc.dogs(), args.pigeons);
+        }
         // (`--audio-cues`) the world's cues; none without the switch (or with no output).
         let cues = (audio_cues && output != Output::Off).then(|| {
             director.enable_cues();
@@ -486,6 +568,8 @@ impl AudioRuntime {
             cpu_ms: vec![],
             commands: vec![],
             cues,
+            animals: animals_on.then(|| AnimalSounds::new(0xa71_5ead)),
+            animal_list: vec![],
         }
     }
 
@@ -515,20 +599,30 @@ impl AudioRuntime {
                 self.place_rx = None;
             }
         }
+        let want_animals = self.animals.is_some();
+        self.animal_list.clear();
         let walkers = match f.agents {
-            Some(a) => match a.sim.as_mut() {
-                Some(sim) => {
-                    let fr = sim.latest();
-                    if let (Some(feed), Some(c)) = (&mut self.cues, self.director.cues.as_deref_mut()) {
-                        feed.step(fr, f.elevation, c); // (`--audio-cues`)
+            Some(a) => {
+                if want_animals {
+                    dog_animals(&a.dog_sounds, &mut self.animal_list); // (`--npc-life` dogs)
+                }
+                match a.sim.as_mut() {
+                    Some(sim) => {
+                        let fr = sim.latest();
+                        if want_animals {
+                            bird_animals(&fr.fauna, &mut self.animal_list); // (`--pigeons`)
+                        }
+                        if let (Some(feed), Some(c)) = (&mut self.cues, self.director.cues.as_deref_mut()) {
+                            feed.step(fr, f.elevation, c); // (`--audio-cues`)
+                        }
+                        cars_near(fr.regions.iter(), f.eye, f.elevation, &mut self.cars)
                     }
-                    cars_near(fr.regions.iter(), f.eye, f.elevation, &mut self.cars)
+                    None => {
+                        self.cars.clear();
+                        0.0
+                    }
                 }
-                None => {
-                    self.cars.clear();
-                    0.0
-                }
-            },
+            }
             None => {
                 self.cars.clear();
                 0.0
@@ -572,7 +666,12 @@ impl AudioRuntime {
             menu: f.menu,
             volume: self.volume,
         };
-        let n = self.director.frame(&mut self.engine, &input);
+        let mut n = self.director.frame(&mut self.engine, &input);
+        if let (Some(an), Some(bank)) = (&mut self.animals, self.engine.bank().cloned()) {
+            let before = self.engine.pending();
+            an.frame(&mut self.engine, &bank, f.eye, f.dt as f32, &self.animal_list);
+            n += self.engine.pending().saturating_sub(before);
+        }
         self.cost_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         self.cpu_ms.push(eo_render::hitch::on_cpu_ms(c0, eo_render::hitch::thread_cycles()));
         self.commands.push(n as f64);
@@ -605,6 +704,13 @@ impl AudioRuntime {
             st.underruns.load(Ordering::Relaxed),
             st.refused_plays.load(Ordering::Relaxed),
         );
+        if let Some(a) = &self.animals {
+            let s = a.stats;
+            println!(
+                "    audio animals: one-shots {} (steps {}, barks {}, flock takeoffs {}, landings {}, coos {}); dogs breathing {}, flocks flying {}",
+                s.one_shots, s.steps, s.barks, s.takeoffs, s.landings, s.coos, s.breathing, s.flying
+            );
+        }
         let _ = name;
         self.cost_ms.clear();
         self.cpu_ms.clear();
@@ -644,6 +750,69 @@ fn on_cpu_summary(samples: impl Iterator<Item = f64>) -> String {
         return "unavailable".to_owned();
     }
     format!("{:.4} / {:.4} / {:.4} ms", pct(&values, 50.0), pct(&values, 95.0), pct(&values, 100.0))
+}
+
+#[cfg(test)]
+mod animal_tests {
+    use super::*;
+
+    /// The feed, the sim and the audio number the animals' clips alike.
+    #[test]
+    fn the_animals_clips_are_numbered_alike() {
+        assert_eq!(eo_agents::feed::DOG_SOUND_CLIPS, eo_audio::animals::DOG_CLIPS);
+        for (i, name) in eo_audio::animals::BIRD_CLIPS.iter().enumerate() {
+            assert_eq!(format!("{:?}", eo_sim::fauna::BirdClip::from_u8(i as u8).unwrap()), *name);
+        }
+        assert!(eo_sim::fauna::BirdClip::from_u8(eo_audio::animals::BIRD_CLIPS.len() as u8).is_none());
+    }
+
+    /// The shipped dog sounds and the owner's hold every clip the dogs' cue
+    /// sheets name between them, each once; only CC0 clips are shipped, and
+    /// the owner's are the paw steps, landings, slide and scrapes (the ones
+    /// a clone without them can do without: steps fall back to the shipped paws).
+    #[test]
+    fn the_dog_sounds_are_split_shipped_and_owner_held() {
+        let shipped: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_JSON).unwrap();
+        let owner: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_OWNER_JSON).unwrap();
+        for id in eo_audio::animals::dog_clip_ids() {
+            let n = shipped.clips.iter().chain(&owner.clips).filter(|c| c.id == id).count();
+            assert_eq!(n, 1, "{id}: in {n} of the two manifests");
+        }
+        for c in &shipped.clips {
+            assert_eq!(c.licence, "CC0-1.0", "{} is shipped in the public repository", c.id);
+        }
+        for c in &owner.clips {
+            assert!(["dog-step", "dog-land", "dog-slide", "dog-scrape"].iter().any(|p| c.id.starts_with(p)), "{} is owner-held", c.id);
+            assert_ne!(c.licence, "CC0-1.0", "{}: a CC0 clip belongs in the shipped set", c.id);
+        }
+        // nothing of the owner's under the public folder.
+        let repo = eo_data::DataPaths::discover().unwrap().repo_root;
+        for c in &owner.clips {
+            assert!(!animal_sounds_dir(&repo).join(&c.path).exists(), "{} is under public/", c.path);
+        }
+    }
+
+    /// The shipped dog sounds load (each file matches its size and digest);
+    /// the owner's too, when their folder is here.
+    #[test]
+    fn the_dog_sounds_load() {
+        let repo = eo_data::DataPaths::discover().unwrap().repo_root;
+        let shipped: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_JSON).unwrap();
+        let mut b = eo_audio::Bank::empty();
+        b.attach(&shipped, &animal_sounds_dir(&repo));
+        assert!(b.errors.is_empty(), "{:?}", b.errors);
+        assert_eq!(b.clips.len(), shipped.clips.len());
+        assert!(b.clips.iter().all(|c| c.data.is_some()), "every dog sound is decoded to memory");
+        match eo_data::external::ANIMAL_SFX.root().filter(|d| d.is_dir()) {
+            Some(dir) => {
+                let owner: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_OWNER_JSON).unwrap();
+                b.attach(&owner, &dir);
+                assert!(b.errors.is_empty(), "{:?}", b.errors);
+                assert_eq!(b.clips.len(), shipped.clips.len() + owner.clips.len());
+            }
+            None => eprintln!("(the owner's dog sounds are not here: only the shipped set checked)"),
+        }
+    }
 }
 
 #[cfg(test)]

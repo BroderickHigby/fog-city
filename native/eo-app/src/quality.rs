@@ -1024,6 +1024,10 @@ mod tests {
         }
         assert!(parse(&["--pigeons", "--quality", "hyper"]).pigeons, "a tier does not undo it");
         assert!(!parse(&["--pigeons", "--no-pigeons"]).pigeons);
+        // (`--no-animal-sounds`) the animals' sounds follow them (on) unless switched off; the last form wins.
+        assert!(parse(&[]).animal_sounds && parse(&["--quality", "low"]).animal_sounds);
+        assert!(!parse(&["--pigeons", "--no-animal-sounds"]).animal_sounds);
+        assert!(parse(&["--no-animal-sounds", "--animal-sounds"]).animal_sounds);
     }
 
     #[test]
