@@ -453,7 +453,7 @@ M = {
     # round 6: the texture over 2.8 m (at 1.2 m its veins repeated every other tile), each tile its own tone,
     # roughness 0.28 + 1.6 x map (about 0.39: the refs' floors carry soft, smeared reflections of the tubes)
     # round 11's judge read the veins as too large for a floor: the texture over 0.8 m; joints a shade darker
-    "marble": material("marble", maps=MARBLE, scale=0.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.012, (0.36, 0.36, 0.35)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
+    "marble": material("marble", maps=MARBLE, scale=0.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.012, (0.36, 0.36, 0.35)), grime=[(GUM, 1.2, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5), tile_shift=(1.2, 0.6), flatten=0.3),
     # the concourse's beige concrete ceiling and coffers (ref 7)
     "concourse_ceiling": material("concourse_ceiling", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.46, 0.42, 0.35), sat=0.6),
@@ -476,16 +476,18 @@ M = {
     "screen": material("screen", base=(0.02, 0.03, 0.05), rough=0.1, emission=((0.55, 0.7, 0.95), 1.5)),
     "exit": material("exit", base=(0.9, 0.75, 0.1), rough=0.5, emission=((1.0, 0.8, 0.15), 5.0)),
     "led": material("led", base=(0.05, 0.0, 0.0), rough=0.5, emission=((1.0, 0.08, 0.02), 6.0)),
-    "relief": material("relief", base=(0.40, 0.40, 0.41), rough=0.7),  # cast with the wall: it reads by its shading
+    "relief": material("relief", base=(0.16, 0.16, 0.17), rough=0.8),  # thin dark grooved rings (ref 2), not thick pale ones
     "bronze_tile": material("bronze_tile", rough=0.45, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, albedo=(0.10, 0.065, 0.045)),
     # brushed stainless: rough enough to carry the room's diffuse light (round 5: at 0.28 the machines and booth
     # mirrored the dark walls and read black)
     "steel": material("steel", base=(0.62, 0.62, 0.63), rough=0.30, metal=1.0),  # round 10: at 0.42 it read as matte white boxes
-    "rail": material("rail", base=(0.22, 0.17, 0.14), rough=0.65, metal=0.7),  # weathered web and foot
+    "rail": material("rail", base=(0.11, 0.10, 0.09), rough=0.7, metal=0.6),  # weathered web and foot: dark with brake dust (ref 2), not rust-red
     "railhead": material("railhead", base=(0.80, 0.80, 0.81), rough=0.32, metal=1.0),  # the wheel-polished running band, catching the tubes
     "fastener": material("fastener", base=(0.05, 0.05, 0.05), rough=0.55, metal=0.3),
-    "coverboard": material("coverboard", base=(0.50, 0.48, 0.42), rough=0.75),  # low on dark insulators it can be pale (ref 2), and must read  # the third rail's fibreglass cover, dusty grey (ref 2)
-    "drain": material("drain", base=(0.03, 0.03, 0.03), rough=0.15),  # a wet drainage channel down the track's middle
+    "coverboard": material("coverboard", base=(0.20, 0.20, 0.19), rough=0.7),  # dark grey, as in ref 2: it reads by standing on its posts, not by its tone
+    "brake_dust": material("brake_dust", rough=0.85, maps=(ph("dirty_concrete", "diff"), None, None), scale=1.5, albedo=(0.10, 0.095, 0.09), sat=0.3),
+    "brake_dust_light": material("brake_dust_light", rough=0.85, maps=(ph("dirty_concrete", "diff"), None, None), scale=1.5, albedo=(0.22, 0.21, 0.20), sat=0.3),
+    "drain": material("drain", base=(0.035, 0.035, 0.035), rough=0.6),  # the drainage channel down the track's middle (round 12: a glossy streak)
     "paper": material("paper", base=(0.80, 0.80, 0.76), rough=0.8),
     "decal": material("decal", base=(0.08, 0.28, 0.62), rough=0.4),
     "bin": material("bin", base=(0.10, 0.11, 0.12), rough=0.5, metal=0.6),
@@ -493,6 +495,8 @@ M = {
     "grate": material("grate", rough=0.4, metal=0.9, maps=(acg("Grate002", "Color"), acg("Grate002", "NormalGL"), acg("Grate002", "Roughness")), scale=0.4, tint=(0.7, 0.7, 0.7)),
     "glass": material("glass", base=(0.95, 0.97, 0.96), rough=0.02, glass=True),
     "smoked": material("smoked", base=(0.55, 0.58, 0.58), rough=0.05, glass=True),
+    "flap": material("flap", base=(0.30, 0.34, 0.36), rough=0.08, spec=1.0),  # tinted acrylic: reflective and nearly opaque, so it reads (round 12)
+    "arrow_go": material("arrow_go", base=(0.05, 0.6, 0.2), rough=0.4, emission=((0.1, 1.0, 0.3), 6.0)),
     "fixture": material("fixture", base=(0.9, 0.9, 0.9), rough=0.5, emission=((1.0, 0.98, 0.95), 30.0)),
     "housing": material("housing", base=(0.55, 0.55, 0.54), rough=0.45, metal=0.2),
     "sign": material("sign", base=(0.03, 0.03, 0.035), rough=0.5),
@@ -644,14 +648,25 @@ for l in order:
     y, top = lv["y"], lv["ceiling_y"]
     low = lv["trackbed_y"] if lv["trackbed_y"] is not None else y
     fr = lv["frame"]
-    u, v = fr["u"], fr["v"]
+    o, u, v = fr["origin"], fr["u"], fr["v"]
     is_concourse = lv["trackbed_y"] is None
     ceil = min(top, y + DROPPED_CONCOURSE) if is_concourse else top
     wall_mat = M["bronze_tile"] if is_concourse else M["trackwall"]
+    room = rects(lv["floor"] + lv["trackbed"], fr)  # the level's open space
     # the level's walls: the layout's (a platform level ends at its track walls, round 10)
     for a, b in merge_edges(lv["wall_edges"], fr):
         B.quad(wall_mat, G(a[0], low, a[1]), G(b[0], low, b[1]), G(b[0], ceil, b[1]), G(a[0], ceil, a[1]))
-    room = rects(lv["floor"] + lv["trackbed"], fr)  # the level's open space
+        if not is_concourse:
+            # brake dust darkens the foot of the track walls (ref 2): a dark band and a fainter one over it
+            dw = Vector((b[0] - a[0], b[1] - a[1]))
+            if dw.length > 0.3:
+                nw = Vector((-dw.y, dw.x)).normalized() * 0.006
+                mid_ = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                mq = ((mid_[0] - o[0]) * u[0] + (mid_[1] - o[1]) * u[1], (mid_[0] - o[0]) * v[0] + (mid_[1] - o[1]) * v[1])
+                if not covered(room, mq[0] + (nw.x * u[0] + nw.y * u[1]) * 40, mq[1] + (nw.x * v[0] + nw.y * v[1]) * 40):
+                    nw = -nw
+                for h0, h1, mat in ((0.0, 0.7, M["brake_dust"]), (0.7, 1.2, M["brake_dust_light"])):
+                    B.quad(mat, G(a[0] + nw.x, low + h0, a[1] + nw.y), G(b[0] + nw.x, low + h0, b[1] + nw.y), G(b[0] + nw.x, low + h1, b[1] + nw.y), G(a[0] + nw.x, low + h1, a[1] + nw.y))
     o = fr["origin"]
     uv = [((p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]) for p in outline]
     u0, u1 = min(q[0] for q in uv), max(q[0] for q in uv)
@@ -694,7 +709,7 @@ for l in order:
                         p1 = (c[0] + d.x * r * math.cos(t1), cy + r * math.sin(t1), c[1] + d.y * r * math.cos(t1))
                         if min(p0[1], p1[1]) < low + 0.35 or max(p0[1], p1[1]) > ceil - BEAM_DEPTH - 0.1:
                             continue
-                        B.bar(M["relief"], p0, p1, 0.09, 0.06)
+                        B.bar(M["relief"], p0, p1, 0.035, 0.02)
                 for k, uu in enumerate([g0 + gi * 1.6 for g0 in range(int(u0 + 12), int(u1 - 12), 18) for gi in range(3)]):
                     c = wall_at(uu)
                     if c is None:
@@ -882,7 +897,9 @@ for lvl, a, b in tracks:
 # BART: the third rail on each track's side away from the platform (ref 2: along the track wall), its
 # contact rail on insulator brackets every 3 m under a fibreglass cover board. Offsets INFERRED from ref 2:
 # the contact rail about 0.8 m outside the near running rail, its top 0.1 m over the running rails.
-THIRD_OUT, THIRD_UP = 0.80, 0.05  # round 8: higher and pale, it read as "a white fence on posts"
+# round 13, against ref 2 side by side: the contact rail stands by the track wall, about 0.45 m off it, on dark posts
+# every 2.5 m, under a dark grey board (pale and low it read as a curb, pale and high as a fence)
+THIRD_OUT, THIRD_UP = DIMS["trackCentreToWall"] - 0.45 - DIMS["bartGauge"] / 2 - 0.035, 0.10
 bart = levels[min(levels)]
 bfr = bart["frame"]
 b_uv = uv_of(bfr)
@@ -905,12 +922,12 @@ for lvl, a, b in tracks:
     top = a[1] + THIRD_UP
     B.bar(M["rail"], (pa[0], top - 0.05, pa[1]), (pb[0], top - 0.05, pb[1]), 0.09, 0.10)
     cov = (n.x * 0.04 * away, n.y * 0.04 * away)
-    B.bar(M["coverboard"], (pa[0] + cov[0], top + 0.07, pa[1] + cov[1]), (pb[0] + cov[0], top + 0.07, pb[1] + cov[1]), 0.22, 0.015)
-    for s in range(int(d.length / 3.0)):
-        t = (s + 0.5) * 3.0 / d.length
+    B.bar(M["coverboard"], (pa[0] + cov[0], top + 0.12, pa[1] + cov[1]), (pb[0] + cov[0], top + 0.12, pb[1] + cov[1]), 0.25, 0.02)
+    for s in range(int(d.length / 2.5)):
+        t = (s + 0.5) * 2.5 / d.length
         q = (pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t)
-        B.box(M["fastener"], q, (dd.x, dd.y), (n.x, n.y), 0.06, 0.08, a[1] - RAIL_H - 0.03, top - 0.10)
-        B.box(M["fastener"], (q[0] + cov[0], q[1] + cov[1]), (dd.x, dd.y), (n.x, n.y), 0.02, 0.12, top, top + 0.065)
+        B.box(M["fastener"], q, (dd.x, dd.y), (n.x, n.y), 0.05, 0.07, a[1] - RAIL_H - 0.03, top - 0.10)
+        B.box(M["fastener"], (q[0] + cov[0] * 2.5, q[1] + cov[1] * 2.5), (dd.x, dd.y), (n.x, n.y), 0.025, 0.025, a[1] - RAIL_H - 0.03, top + 0.11)
 # Muni: an overhead contact wire over each track's centre, hung from the slab every 6 m. Height INFERRED:
 # about 4.3 m over the rails, the usual light-rail wire height where a tunnel allows it.
 WIRE_H, HANGER = 4.3, 6.0
@@ -956,13 +973,18 @@ for fg in PLAN.get("faregates", []):
                 for side, x0, x1 in ((1, GATE_W / 2, GATE_PITCH / 2 - 0.02), (-1, GATE_PITCH - GATE_W / 2, GATE_PITCH / 2 + 0.02)):
                     pa = (p[0] + dd.x * x0, p[1] + dd.y * x0)
                     pb = (p[0] + dd.x * x1, p[1] + dd.y * x1)
-                    B.quad(M["smoked"], G(pa[0], y + 0.5, pa[1]), G(pb[0], y + 0.5, pb[1]), G(pb[0], y + 1.25, pb[1]), G(pa[0], y + 1.25, pa[1]))
+                    B.quad(M["flap"], G(pa[0], y + 0.5, pa[1]), G(pb[0], y + 0.5, pb[1]), G(pb[0], y + 1.25, pb[1]), G(pa[0], y + 1.25, pa[1]))
                     B.bar(M["steel"], (pa[0], y + 1.25, pa[1]), (pb[0], y + 1.25, pb[1]), 0.015, 0.02)
             # a lit bar down the cabinet's top edges and a colour band on its end
             for e in (-1, 1):
                 lb = (p[0] + dd.x * e * (GATE_W / 2 - 0.01), p[1] + dd.y * e * (GATE_W / 2 - 0.01))
                 B.box(M["lightbar"], lb, (dd.x, dd.y), nn, 0.006, GATE_D - 0.1, y + GATE_H - 0.02, y + GATE_H)
             B.box(M["decal"], (p[0] + nn[0] * (GATE_D + 0.004), p[1] + nn[1] * (GATE_D + 0.004)), (dd.x, dd.y), nn, GATE_W / 2, 0.002, y + 0.86, y + 0.94)
+            # a lit direction arrow on each entry end (green: open), as the gates in ref 6 show
+            for e in (-1, 1):
+                aq = (p[0] + nn[0] * e * (GATE_D + 0.004), p[1] + nn[1] * e * (GATE_D + 0.004))
+                B.box(M["dark_panel"], aq, (dd.x, dd.y), nn, 0.07, 0.003, y + 0.95, y + 0.99)
+                B.box(M["arrow_go"], aq, (dd.x, dd.y), nn, 0.035, 0.004, y + 0.955, y + 0.985)
             # a tap-here decal on the cabinet's entry end
             B.box(M["decal"], (p[0] + nn[0] * (GATE_D + 0.003), p[1] + nn[1] * (GATE_D + 0.003)), (dd.x, dd.y), nn, 0.08, 0.002, y + 0.62, y + 0.78)
             # the card reader on the cabinet's entry end: a dark sloped pad with a lit ring
@@ -980,6 +1002,7 @@ for fg in PLAN.get("faregates", []):
         face = (c[0] - n0[0] * 0.285, c[1] - n0[1] * 0.285)  # facing away from the gates, into the unpaid area
         B.box(M["screen"], (face[0] - d0.x * 0.1, face[1] - d0.y * 0.1), (d0.x, d0.y), n0, 0.19, 0.006, y + 1.22, y + 1.52)
         B.box(M["sign_face"], face, (d0.x, d0.y), n0, 0.42, 0.006, y + 1.66, y + 1.82)
+        texts.append(("Tickets", G(face[0] - n0[0] * 0.01, y + 1.74, face[1] - n0[1] * 0.01), Vector((-n0[0], n0[1], 0.0)), 0.09, M["sign"]))
         B.box(M["dark_panel"], (face[0] + d0.x * 0.25, face[1] + d0.y * 0.25), (d0.x, d0.y), n0, 0.08, 0.012, y + 1.10, y + 1.40)
         B.box(M["dark_panel"], face, (d0.x, d0.y), n0, 0.22, 0.03, y + 0.55, y + 0.75)
         # a keypad beside the screen and a printed instruction panel under it
@@ -1117,6 +1140,11 @@ for lv in L["levels"]:
                 B.box(M["steel"], rc, u_, v_, 0.01, 0.01, bottom + 0.5, lv["ceiling_y"] - BEAM_DEPTH)
             for side in (-1, 1):
                 texts.append(("Embarcadero", G(c[0] + u_[0] * side * 0.045, bottom + 0.25, c[1] + u_[1] * side * 0.045), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.3, M["sign_face"]))
+            # a red LED arrival board hung just beyond it (ref 2)
+            cb = (c[0] + u_[0] * 1.2, c[1] + u_[1] * 1.2)
+            B.box(M["sign"], cb, u_, v_, 0.05, 0.75, bottom - 0.1, bottom + 0.25)
+            for side in (-1, 1):
+                texts.append(("3 min", G(cb[0] + u_[0] * side * 0.055, bottom + 0.075, cb[1] + u_[1] * side * 0.055), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.2, M["led"]))
 
 B.emit()
 
@@ -1290,7 +1318,7 @@ try:
             setattr(bl, attr, val)
     ct.links.new(em.outputs[0], bl.inputs["Image"])
     mr = ct.nodes.new("CompositorNodeMapRange")
-    mr.inputs["To Min"].default_value = 0.88  # round 7: at 0.78 the vignette took the ceiling down a third
+    mr.inputs["To Min"].default_value = 0.84  # round 7: at 0.78 the vignette took the ceiling down a third; 0.88 read as none
     mr.inputs["To Max"].default_value = 1.0
     ct.links.new(bl.outputs[0], mr.inputs["Value"])
     gr_tex = bpy.data.textures.new("grain", "NOISE")
@@ -1300,7 +1328,7 @@ try:
         gt.inputs["Scale"].default_value = (0.6, 0.6, 0.6)
     gm = ct.nodes.new("CompositorNodeMixRGB")
     gm.blend_type = "OVERLAY"
-    gm.inputs[0].default_value = 0.06  # a phone camera's fine sensor grain (round 11: "no grain")
+    gm.inputs[0].default_value = 0.10  # a phone camera's fine sensor grain (round 11: "no grain"; 0.06 too faint)
     ct.links.new(gl.outputs["Image"], gm.inputs[1])
     ct.links.new(gt.outputs[0], gm.inputs[2])
     mx = ct.nodes.new("CompositorNodeMixRGB")
