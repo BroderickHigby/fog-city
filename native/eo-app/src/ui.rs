@@ -898,6 +898,7 @@ fn default_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
+        pigeons: false,
         supermarket: false,
         audio_cues: false, // `--audio-cues`
     }

@@ -211,6 +211,10 @@ pub struct Args {
     /// persistent residents with routines, cars, stalls, social encounters and
     /// handheld props (eo-sim `life`; quality.rs `NpcLifeOptions`).
     pub npc: quality::NpcLifeOptions,
+    /// (`--pigeons`; off by default: no tier, `--play` or `--play-look` turns it on) rock-pigeon
+    /// flocks where rock pigeons live (eo-sim `fauna`, eo-app `fauna.rs`): they walk and peck,
+    /// flush from the player on foot, perch and come back.
+    pub pigeons: bool,
     /// (`--supermarket`; off by default: no tier, `--play` or `--play-look` turns it on) the
     /// walkable Bay Market at 182 2nd Street (supermarket.rs): its shell, fixtures and goods
     /// with UV0-mapped maps, its practicals, sliding doors and collision, the street props
@@ -450,6 +454,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // `--play-look`, below
         npc: quality::NpcLifeOptions::OFF, // `--npc-life`
+        pigeons: false, // `--pigeons`
         supermarket: false, // `--supermarket`
         audio_cues: false, // `--audio-cues`
     };
@@ -886,6 +891,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
             // (`--npc-life`; on with it) the residents' dogs as the skinned bulldog on a leash; off: the box dog as before.
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
+            // (`--pigeons`; off by default) rock-pigeon flocks where rock pigeons live.
+            "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons",
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
@@ -1044,6 +1051,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props, leashed dogs (off in all presets)\n\
     --no-npc-dogs        With --npc-life: the residents' dogs as the old box dog, no leash (the skinned bulldog by default)\n\
+    --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
     --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
     --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
     --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\

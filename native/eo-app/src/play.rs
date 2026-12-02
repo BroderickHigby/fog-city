@@ -291,6 +291,7 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
         npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
+        pigeons: false, // `--pigeons` (off, also in the play look)
         supermarket: false, // `--supermarket` (off, also in the play look)
         audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
@@ -689,6 +690,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             // (`--npc-life`; off by default, not part of the play look) resident NPC life.
             "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
+            "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons", // (off by default, not in the play look)
             // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.

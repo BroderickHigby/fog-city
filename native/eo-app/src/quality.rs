@@ -1018,6 +1018,12 @@ mod tests {
         assert!(!parse(&["--no-npc-dogs", "--npc-life"]).npc.dogs());
         assert!(parse(&["--no-npc-dogs", "--npc-life", "--npc-dogs"]).npc.dogs());
         assert!(!parse(&["--npc-dogs"]).npc.dogs(), "no dogs without the residents");
+        // (`--pigeons`) off on every tier and in the play look; the last form wins.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            assert!(!parse(line).pigeons, "{line:?}");
+        }
+        assert!(parse(&["--pigeons", "--quality", "hyper"]).pigeons, "a tier does not undo it");
+        assert!(!parse(&["--pigeons", "--no-pigeons"]).pigeons);
     }
 
     #[test]
