@@ -855,10 +855,20 @@ for l in order:
             B.box(TUBE_MATS[tube], p, u, v, 0.09, 0.61, fy - 0.075, fy - 0.068)
             lights.append((G(p[0], fy - 0.08, p[1]), u, v, tube))
     if is_concourse:
-        # the concourse's coffers: beams along the box as well (refs 4, 6)
+        # the concourse's coffers: beams along the box as well (refs 4, 6), in pieces where the slab is over them
+        # (not across the street wells, which the game draws open to the sky)
         for vv in [v0 + k * BEAM_PITCH for k in range(int((v1 - v0) / BEAM_PITCH) + 1)]:
-            mid = to_xz(((u0 + u1) / 2, vv))
-            B.box(cmat, mid, u, v, (u1 - u0) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil)
+            us = [u0 + k * 0.5 for k in range(int((u1 - u0) / 0.5) + 1)]
+            run = None
+            for uu in us + [None]:
+                on = uu is not None and covered(crs, uu, vv) and inside(to_xz((uu, vv)), outline)
+                if on and run is None:
+                    run = uu
+                elif not on and run is not None:
+                    last = uu - 0.5 if uu is not None else us[-1]
+                    if last - run >= 0.5:
+                        B.box(cmat, to_xz(((run + last) / 2, vv)), u, v, (last - run) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil)
+                    run = None
     # services under the beams (round 6: the critic read bare ceilings as a render): conduits and a cable tray
     # along each long wall, and a camera dome every 18 m down the middle. Sizes INFERRED.
     sy = ceil - BEAM_DEPTH - 0.12
@@ -894,6 +904,8 @@ for l in order:
 
 # --------------------------------------------------------------- ramps
 for r in L["ramps"]:
+    if r["upper"] == 0:
+        continue  # a street entrance: the game draws its well under the daylight it sees (eo-landmarks subway_well.rs)
     line = r["line"]
     w = r["width"]
     for a, b in zip(line, line[1:]):
