@@ -2487,6 +2487,10 @@ impl Renderer {
         if let Some(s) = self.structures.get().filter(|s| s.has_bores()) {
             self.look.sky.set_bore(s.eye_bore_depth(cam.eye), true); // a tunnel's bore (`--tunnels`): its exposure and lamps
         }
+        if let Some(w) = self.water.get() {
+            // (water-look, `--dive-meter`) under the water the exposure is the dive's own meter's (sky.rs `set_dive`)
+            self.look.sky.set_dive(water::uw_fx_on(water::UW_FX_METER) && w.eye_submerged(cam, mapped_ocean.as_ref().map(|v| v.wet)));
+        }
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         self.photo_mode.update(queue, cam, self.look.out_size(), self.look.post_bloom(), self.look.sky.drawn_exposure().unwrap_or(1.0));
