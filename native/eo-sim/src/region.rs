@@ -108,6 +108,10 @@ pub struct RegionConfig {
     pub supermarket: bool,
     /// Current precipitation intensity `[0, 1]` for umbrella deployment & indoor routine bias.
     pub rain_intensity: f32,
+    /// (`--npc-life` dogs; false by default, eo-app's `--no-npc-dogs` clears it) The residents'
+    /// leashed dogs act (`LifeSim::enable_dogs`): pee, poop, bark, crouch, flip, slide, and their
+    /// owners wait for them. Off, the dogs only heel as before.
+    pub npc_dogs: bool,
     /// (eo-app `--no-traffic-recycle-spread` turns it off; on in
     /// `game_default`) The car recycler puts each car down on the next lane
     /// round the focus in turn, alternating lanes heading toward and away
@@ -196,6 +200,7 @@ impl RegionConfig {
             npc_social: false,
             supermarket: false,
             rain_intensity: 0.0,
+            npc_dogs: false,
             recycle_spread: true,
         }
     }
@@ -224,6 +229,7 @@ impl RegionConfig {
             npc_social: false,
             supermarket: false,
             rain_intensity: 0.0,
+            npc_dogs: false,
             recycle_spread: false,
         }
     }
@@ -537,6 +543,7 @@ impl Region {
         life.enable_social = self.cfg.npc_social;
         life.enable_supermarket = self.cfg.supermarket;
         life.enable_district_streaming = self.cfg.npc_routines;
+        life.enable_dogs = self.cfg.npc_dogs;
         life.rain_intensity = self.cfg.rain_intensity;
         if resident_count > 0 {
             life.populate_near(net, [self.focus.x, self.focus.z], 400.0, resident_count, self.cfg.hour);
@@ -1758,6 +1765,7 @@ impl Region {
                 self.cfg.npc_social,
                 self.cfg.supermarket,
             );
+            life.enable_dogs = self.cfg.npc_dogs;
             life.rain_intensity = self.cfg.rain_intensity;
             self.life = Some(life);
         }
@@ -2002,6 +2010,7 @@ impl Region {
                     vehicle_id: ID_NONE,
                     audio_events: dir.audio_events,
                     interior_y: f32::NAN,
+                    dog: None,
                     visibility: 1.0,
                 });
             }

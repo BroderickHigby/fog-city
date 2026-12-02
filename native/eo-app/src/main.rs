@@ -25,6 +25,7 @@ mod yards; // the measured rear-yard fences' block of the props arena (`--yard-d
 mod dive_sites;
 mod environment;
 mod ocean_habitat;
+mod fauna; // the rock pigeons' habitat grid (`--pigeons`, wired by the integration branch)
 mod cove_bed;
 mod cc0_runtime; // the CC0 scanned sets at run time
 mod farshore; // the far terrain's load and attach
@@ -243,6 +244,15 @@ pub struct Args {
     /// persistent residents with routines, cars, stalls, social encounters and
     /// handheld props (eo-sim `life`; quality.rs `NpcLifeOptions`).
     pub npc: quality::NpcLifeOptions,
+    /// (`--pigeons`; off by default: no tier, `--play` or `--play-look` turns it on) rock-pigeon
+    /// flocks where rock pigeons live (eo-sim `fauna`, eo-app `fauna.rs`): they walk and peck,
+    /// flush from the player on foot, perch and come back.
+    pub pigeons: bool,
+    /// (on; `--no-animal-sounds` off) the dogs' and pigeons' sounds, played from
+    /// their clips (eo-audio `animals`): paws, barks, breath, the Pee and Poop
+    /// sounds; wings, coos. Only with the animals drawn (`--npc-life` dogs,
+    /// `--pigeons`); without them the bank and the mix are as before.
+    pub animal_sounds: bool,
     /// (`--supermarket`; off by default: no tier, `--play` or `--play-look` turns it on) the
     /// walkable Bay Market at 182 2nd Street (supermarket.rs): its shell, fixtures and goods
     /// with UV0-mapped maps, its practicals, sliding doors and collision, the street props
@@ -577,6 +587,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // `--play-look`, below
         npc: quality::NpcLifeOptions::OFF, // `--npc-life`
+        pigeons: false, // `--pigeons`
+        animal_sounds: true, // `--no-animal-sounds`
         supermarket: false, // `--supermarket`
         audio_cues: false, // `--audio-cues`
     };
@@ -1090,7 +1102,13 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--npc-interact`; off by default) interactive play's bumps and car theft (play.rs); nothing here.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
-            "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
+            "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
+            // (`--npc-life`; on with it) the residents' dogs as the skinned bulldog on a leash; off: the box dog as before.
+            "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
+            // (`--pigeons`; off by default) rock-pigeon flocks where rock pigeons live.
+            "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons",
+            // (on with the animals) their sounds; off: silent animals, the bank as before.
+            "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds",
             // (`--npc-fade` / `--no-npc-fade`; on automatically with `--npc-life`, off otherwise)
             "--npc-fade" | "--no-npc-fade" => npc_fade = Some(s == "--npc-fade"),
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
@@ -1253,7 +1271,10 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --landmark-access    Walkable landmark decks, towers & lifts\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
-    --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props (off in all presets)\n\
+    --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props, leashed dogs (off in all presets)\n\
+    --no-npc-dogs        With --npc-life: the residents' dogs as the old box dog, no leash (the skinned bulldog by default)\n\
+    --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
+    --no-animal-sounds   Silent dogs and pigeons: no paws, barks, breath, wings or coos (on whenever they are drawn)\n\
     --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
     --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
     --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\

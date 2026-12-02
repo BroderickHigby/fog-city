@@ -464,6 +464,9 @@ pub struct Director {
     pub stats: DirectorStats,
     /// (`--audio-cues`) the world's cues (cues.rs); None without it.
     pub cues: Option<Box<crate::cues::WorldCues>>,
+    /// How often the unseen pigeons call, of the usual (1). `--pigeons` lowers it:
+    /// the flocks on the ground coo where they are (animals.rs).
+    pub pigeon_calls: f32,
 }
 
 impl Director {
@@ -498,6 +501,7 @@ impl Director {
             sent: (-1.0, -1.0),
             stats: DirectorStats::default(),
             cues: None,
+            pigeon_calls: 1.0,
         };
         d.siren_t = d.rng.wait(90.0);
         d.streetcar_t = d.rng.wait(40.0);
@@ -934,7 +938,7 @@ impl Director {
         // Birds: gulls by the water (and over downtown), pigeons in busy streets, songbirds in green and quiet streets.
         let rates = [
             (0.12 * p.water + 0.015 * p.density) * (0.25 + 0.75 * day) * (0.4 + 0.6 * dry),
-            0.05 * p.density * day * dry,
+            0.05 * p.density * day * dry * self.pigeon_calls,
             (0.05 * (1.0 - p.density) + 0.07 * p.green) * day * dry * (1.0 + smooth(5.0, 6.5, h) * (1.0 - smooth(7.5, 9.0, h))),
         ];
         let roles = [role::GULL, role::PIGEON, role::BIRD];

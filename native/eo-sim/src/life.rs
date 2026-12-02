@@ -122,6 +122,9 @@ pub struct CompanionDog {
     pub speed: f64,
     pub gait: f64,
     pub active: bool,
+    /// (`LifeSim::enable_dogs`) What the dog is doing and what it is due to do; left at
+    /// its default while the dogs are off.
+    pub mind: DogMind,
 }
 
 /// Moving pedestrian / player / cart disc passed into predictive local steering.
@@ -375,6 +378,8 @@ pub struct LifeStats {
     pub hostile_confrontations: u64,
     pub cars_stolen: u64,
     pub player_bumps: u64,
+    /// (`LifeSim::enable_dogs`) The companion dogs' actions begun, by `DogAction as usize`.
+    pub dog_actions: [u64; 9],
 }
 
 /// Complete citywide NPC daily life, routing, parking, venue, and social simulation.
@@ -391,6 +396,10 @@ pub struct LifeSim {
     pub enable_social: bool,
     pub enable_supermarket: bool,
     pub enable_district_streaming: bool,
+    /// (`--npc-life` dogs; false by default) The companion dogs act: pee at spots
+    /// (`set_dog_spots`), poop, bark, crouch, flip in parks, slide down steep park grass
+    /// (`set_dog_ground`), and their owners wait for them. Off, they only heel, as before.
+    pub enable_dogs: bool,
     pub rain_intensity: f32,
     pub player_pos: Option<[f64; 3]>,
     /// Camera / focus look yaw (radians; `NaN` when undirected) used to prevent runtime
@@ -401,6 +410,9 @@ pub struct LifeSim {
     prev_encounters: usize,
     pending_sounds: Vec<SoundImpulse>,
     populated_cells: HashSet<(i32, i32)>,
+    dog_spots: DogSpots,
+    dog_ground: Option<DogGroundFn>,
+    dog_bark_calls: Vec<P2>,
     /// Per-citizen walking/venue stuck timer (seconds with minimal progress toward target),
     /// driving smooth squeeze-over avoidance and doorway arrival without orbiting.
     walk_stuck_s: HashMap<CitizenId, f64>,
@@ -429,6 +441,7 @@ impl LifeSim {
             enable_social: true,
             enable_supermarket: true,
             enable_district_streaming: false,
+            enable_dogs: false,
             rain_intensity: 0.0,
             player_pos: None,
             focus_yaw: f64::NAN,
@@ -437,8 +450,37 @@ impl LifeSim {
             prev_encounters: 0,
             pending_sounds: Vec::new(),
             populated_cells: HashSet::new(),
+            dog_spots: DogSpots::default(),
+            dog_ground: None,
+            dog_bark_calls: Vec::new(),
             walk_stuck_s: HashMap::new(),
             drive_stall_s: HashMap::new(),
+        }
+    }
+
+    /// (`--npc-life` dogs) The places a dog may pee at: poles, bollards, trees, hydrants, in
+    /// the network's plan metres (the frame of `Citizen::pos`). Replaces the previous set.
+    pub fn set_dog_spots(&mut self, spots: Vec<[f64; 2]>) {
+        self.dog_spots = DogSpots::new(spots);
+    }
+
+    /// (`--npc-life` dogs) The number of pee spots set.
+    pub fn dog_spot_count(&self) -> usize {
+        self.dog_spots.count
+    }
+
+    /// (`--npc-life` dogs) The ground the dogs read for SlideDown: height and park grass at a
+    /// point in plan metres (`None` where unknown). Without one, no dog slides.
+    pub fn set_dog_ground(&mut self, ground: Option<DogGroundFn>) {
+        self.dog_ground = ground;
+    }
+
+    /// (`--npc-life` dogs) Something startling at `pos` (plan metres; a pigeon flush): every
+    /// dog within 6 m that is free to barks on the next step (its cooldown allowing).
+    /// Ignored while the dogs are off.
+    pub fn notify_bark(&mut self, pos: [f64; 2]) {
+        if self.enable_dogs && pos[0].is_finite() && pos[1].is_finite() && self.dog_bark_calls.len() < 64 {
+            self.dog_bark_calls.push(pos);
         }
     }
 
@@ -718,6 +760,7 @@ impl LifeSim {
                 speed: 0.0,
                 gait: draw("dgait") * std::f64::consts::TAU,
                 active: cur_block.is_dog_walk,
+                mind: DogMind::default(),
             });
 
             let mut citizen = Citizen {
@@ -1423,6 +1466,20 @@ impl LifeSim {
             }
         }
 
+        // (`--npc-life` dogs) where every walking dog is, the calls to bark, the player.
+        let (dog_snapshot, bark_calls) = if self.enable_dogs {
+            let dogs: Vec<(u32, P2)> = self
+                .citizens
+                .iter()
+                .filter(|c| c.materialized && dog_owner_on_foot(&c.leg))
+                .filter_map(|c| c.dog.as_ref().filter(|d| d.active).map(|d| (d.walker_id, d.pos)))
+                .collect();
+            (dogs, std::mem::take(&mut self.dog_bark_calls))
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let player_ground = self.player_pos.map(|p| [p[0], p[2]]);
+
         // 5. Step every citizen's current leg deterministically in index order.
         let n = self.citizens.len();
         for i in 0..n {
@@ -1431,7 +1488,20 @@ impl LifeSim {
             self.step_citizen(net, fleet, &other_cars, &all_peds, player_vehicle, i, time, dt);
             // Update companion dog smoothly alongside walking owner.
             if self.citizens[i].materialized {
-                update_companion_dog(&mut self.citizens[i], dt);
+                if self.enable_dogs {
+                    let world = DogWorld {
+                        seed: self.seed,
+                        places: &self.places,
+                        spots: &self.dog_spots,
+                        ground: self.dog_ground.as_ref(),
+                        dogs: &dog_snapshot,
+                        calls: &bark_calls,
+                        player: player_ground,
+                    };
+                    step_companion_dog(&mut self.citizens[i], &world, &mut self.stats.dog_actions, time, dt);
+                } else {
+                    update_companion_dog(&mut self.citizens[i], dt);
+                }
             }
             // Continuous-follow anti-teleport invariant check on materialized active legs.
             if was_materialized
@@ -2092,6 +2162,14 @@ impl LifeSim {
                     self.citizens[idx].yaw + js_clamp(diff, -PEDESTRIAN_TURN_RATE * dt, PEDESTRIAN_TURN_RATE * dt),
                 );
             }
+            self.citizens[idx].leg = CitizenLeg::Walking {
+                goal, purpose, route, step_idx, footway, arc, dir, kerb_wait, crossing_leg,
+            };
+            return;
+        }
+        // (`--npc-life` dogs) Wait while the dog pees, poops or slides, and at the park.
+        if self.enable_dogs && self.citizens[idx].dog.as_ref().is_some_and(|d| d.active && d.mind.owner_hold) {
+            self.citizens[idx].speed = (self.citizens[idx].speed - 5.5 * dt).max(0.0);
             self.citizens[idx].leg = CitizenLeg::Walking {
                 goal, purpose, route, step_idx, footway, arc, dir, kerb_wait, crossing_leg,
             };
@@ -3407,6 +3485,7 @@ impl LifeSim {
                 vehicle_id: c.owned_car.as_ref().map_or(ID_NONE, |v| v.vehicle_id),
                 audio_events: c.audio_events,
                 interior_y: if c.y.is_finite() { c.y as f32 } else { f32::NAN },
+                dog: None,
                 visibility,
             });
 
@@ -3434,6 +3513,8 @@ impl LifeSim {
                         body_kind: NpcBodyKind::CompanionDog,
                         hero_candidate: false,
                         activity_hint: NpcActivityHint::WalkDog,
+                        audio_events: if self.enable_dogs { d.mind.audio_events } else { AUDIO_EVENT_NONE },
+                        dog: self.enable_dogs.then(|| d.mind.state(d.yaw, origin)),
                         ..Default::default()
                     });
                 }
@@ -4135,6 +4216,709 @@ fn update_companion_dog(cit: &mut Citizen, dt: f64) {
         dog.speed = 0.0;
         let dyaw = normalize_angle(cit.yaw - dog.yaw);
         dog.yaw = normalize_angle(dog.yaw + js_clamp(dyaw, -4.0 * dt, 4.0 * dt));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// (`--npc-life` dogs, `LifeSim::enable_dogs`) The companion dogs' actions.
+// ---------------------------------------------------------------------------
+
+/// Leash length, owner's hand to the dog's collar, m.
+pub const DOG_LEASH_M: f64 = 1.8;
+/// The farthest the dog's body centre gets from its owner's, m, across the ground: the
+/// leash's 1.8 m less the hand's drop to the collar (about 0.55 m, leaving 1.71 m across
+/// the ground) and the hand's and the collar's offsets from the two bodies' centres.
+pub const DOG_REACH_M: f64 = 1.5;
+/// Run above this speed, m/s (the leash-follow speed caps at 3.2), back to Walk below the next.
+const DOG_RUN_ENTER_MPS: f64 = 2.1;
+const DOG_RUN_EXIT_MPS: f64 = 1.8;
+/// Walk above this speed, m/s, back to Idle below the next.
+const DOG_WALK_ENTER_MPS: f64 = 0.3;
+const DOG_WALK_EXIT_MPS: f64 = 0.12;
+/// A gait is kept at least this long before the next, s (no flicker at a threshold), and
+/// chosen on the dog's speed smoothed over this long, s (no Run for the swing of the heel
+/// point round a corner).
+const DOG_GAIT_DWELL_S: f64 = 0.35;
+const DOG_GAIT_SMOOTH_S: f64 = 0.25;
+/// The dog crouches once its owner has stood this long, s.
+const DOG_CROUCH_AFTER_S: f64 = 3.0;
+/// Walking time between two pees, s (3 to 8 min).
+const DOG_PEE_EVERY_S: [f64; 2] = [180.0, 480.0];
+/// A pee spot qualifies this far ahead on the owner's path, m, and this far to its side,
+/// so the owner stops beside it and the dog reaches it with the leash slack.
+const DOG_PEE_AHEAD_M: [f64; 2] = [1.0, 8.0];
+const DOG_PEE_SIDE_M: [f64; 2] = [0.75, 1.5];
+/// Wanting to pee with no spot ahead this long, the dog waits for the next time, s.
+const DOG_PEE_GIVE_UP_S: f64 = 90.0;
+/// Where the spot is from the dog's centre in the Pee clip, m: beside the lifted left hind
+/// leg (the dog model's `PEE_POST`), so `stance = spot - left * LEFT + forward * BACK`.
+const DOG_PEE_SPOT_LEFT_M: f64 = 0.21;
+const DOG_PEE_SPOT_BACK_M: f64 = 0.17;
+/// The stream starts this far into the Pee clip, s (the model's `pee_flow`).
+const DOG_PEE_STREAM_AT_S: f64 = 2.95;
+/// The walking time into a walk at which the dog poops, s: about once a walk.
+const DOG_POOP_AFTER_S: [f64; 2] = [45.0, 240.0];
+/// The first piece lands this far into the Poop clip, s, this far behind the dog's centre,
+/// m (the model's `POOP_PIECES` release, under its tail).
+const DOG_POOP_DROP_AT_S: f64 = 3.58;
+const DOG_POOP_DROP_BACK_M: f64 = 0.30;
+/// A dog barks at another dog within 6 m, the player within 3 m, a call within 6 m.
+const DOG_BARK_DOG_M: f64 = 6.0;
+const DOG_BARK_PLAYER_M: f64 = 3.0;
+const DOG_BARK_CALL_M: f64 = 6.0;
+/// A dog's quiet time after it starts to bark, s.
+const DOG_BARK_COOLDOWN_S: [f64; 2] = [20.0, 60.0];
+/// The mean idle time in a park between two flips, s, and the least.
+const DOG_FLIP_MEAN_S: f64 = 150.0;
+const DOG_FLIP_GAP_S: f64 = 30.0;
+/// An owner idles "in the park" within this distance of the park's place, m.
+const DOG_PARK_NEAR_M: f64 = 40.0;
+/// How long an owner stays with the dog at the park before going in, s, and how far short
+/// of the park's place they stop, m.
+const DOG_PARK_STAY_S: [f64; 2] = [120.0, 300.0];
+const DOG_PARK_STOP_M: f64 = 2.5;
+/// A dog slides down park grass falling more than this along the path, degrees, read this
+/// far ahead, m; the mean time on such a slope before a slide, s, and the least between two.
+const DOG_SLIDE_FALL_DEG: f64 = 12.0;
+const DOG_SLIDE_PROBE_M: f64 = 1.5;
+const DOG_SLIDE_MEAN_S: f64 = 90.0;
+const DOG_SLIDE_GAP_S: f64 = 120.0;
+/// The ground is read for a slope this often, s.
+const DOG_SLOPE_EVERY_S: f64 = 0.25;
+/// The pee spots' grid cell, m.
+const DOG_SPOT_CELL_M: f64 = 8.0;
+
+/// What a dog reads of the ground (`LifeSim::set_dog_ground`): its height, m, and whether
+/// it is park grass.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DogGround {
+    pub height: f64,
+    pub park_grass: bool,
+}
+
+/// The ground at a point in plan metres, `None` where unknown (`LifeSim::set_dog_ground`).
+pub type DogGroundFn = Arc<dyn Fn(P2) -> Option<DogGround> + Send + Sync>;
+
+/// A companion dog's action state (`LifeSim::enable_dogs`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DogMind {
+    action: DogAction,
+    elapsed_s: f64,
+    /// Since the last gait change, s (`DOG_GAIT_DWELL_S`), and the speed the gait reads, m/s.
+    gait_s: f64,
+    gait_speed: f64,
+    target: Option<P2>,
+    target_yaw: f64,
+    errand: DogErrand,
+    /// The owner stands and waits for the dog (`LifeSim::step_walking`), from the next step.
+    owner_hold: bool,
+    /// How long the owner has stood of their own accord, s.
+    owner_still_s: f64,
+    /// On a walk: active, the owner on foot.
+    on_walk: bool,
+    /// Walking time since the last pee, s, the walking time the next is due at, and how
+    /// long the dog has wanted it with no spot ahead.
+    walk_s: f64,
+    pee_due_s: f64,
+    pee_want_s: f64,
+    /// Walking time on this walk, s, the time the poop is due at, and whether it is done.
+    walk_this_s: f64,
+    poop_due_s: f64,
+    pooped: bool,
+    /// The park stay is done on this walk.
+    stayed: bool,
+    bark_ready_at: f64,
+    flip_ready_at: f64,
+    slide_ready_at: f64,
+    /// Since the ground was last read, s, and whether it fell steeply on park grass then.
+    slope_read_s: f64,
+    on_slope: bool,
+    /// This dog's keyed draws so far.
+    draws: u32,
+    audio_events: u32,
+    puddle: Option<(P2, f64)>,
+    droppings: Option<(P2, f64)>,
+}
+
+/// What a dog is about, beyond its next step.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum DogErrand {
+    #[default]
+    None,
+    /// A pee spot ahead: the owner walks on until level with it (`waiting` false), then waits
+    /// while the dog goes to `stance`, turns to `yaw` (the spot on its left) and pees.
+    Pee { spot: P2, stance: P2, yaw: f64, path: P2, waiting: bool, t: f64 },
+    /// The owner has stopped; the dog settles, then squats.
+    Poop { t: f64 },
+    /// The owner waits at the park `left_s` more; the dog poops there at `poop_at_s` left if
+    /// it has not on this walk.
+    Stay { left_s: f64, poop_at_s: f64 },
+    /// The owner waits while the dog slides from `from`, the clip's travel times `scale`.
+    Slide { from: P2, scale: f64 },
+}
+
+impl DogMind {
+    pub fn action(&self) -> DogAction {
+        self.action
+    }
+
+    /// Seconds since the action began.
+    pub fn elapsed_s(&self) -> f64 {
+        self.elapsed_s
+    }
+
+    /// Whether the owner waits for the dog: on the way to a pee spot, while it plays a one-shot
+    /// clip (Bark, Pee, Poop, Flip, SlideDown), at the park.
+    pub fn owner_waits(&self) -> bool {
+        self.owner_hold
+    }
+
+    /// What the action is aimed at, plan metres (`DogState::target`).
+    pub fn target(&self) -> Option<P2> {
+        self.target
+    }
+
+    /// The latest puddle and droppings: plan metres, sim time (`DogState`).
+    pub fn marks(&self) -> [Option<(P2, f64)>; 2] {
+        [self.puddle, self.droppings]
+    }
+
+    /// The bark and other sound flags of this step (`AUDIO_EVENT_DOG_BARK`).
+    pub fn audio_events(&self) -> u32 {
+        self.audio_events
+    }
+
+    /// The output record, positions relative to `origin`; `yaw` the dog's heading.
+    pub fn state(&self, yaw: f64, origin: [f64; 2]) -> DogState {
+        let rel = |p: P2| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
+        let mark = |m: Option<(P2, f64)>| m.map(|(p, time)| DogMark { pos: rel(p), time });
+        let aimed = !self.action.lasting() || self.target.is_some();
+        DogState {
+            action: self.action,
+            elapsed_s: self.elapsed_s as f32,
+            duration_s: self.action.clip_s(),
+            target: self.target.map(rel),
+            target_yaw: if aimed { self.target_yaw as f32 } else { yaw as f32 },
+            puddle: mark(self.puddle),
+            droppings: mark(self.droppings),
+        }
+    }
+
+    fn set_action(&mut self, action: DogAction) {
+        if action != self.action {
+            self.action = action;
+            self.elapsed_s = 0.0;
+            self.gait_s = 0.0;
+        }
+    }
+
+    fn draw(&mut self, seed: u32, walker: u32, salt: &str) -> f64 {
+        self.draws = self.draws.wrapping_add(1);
+        Key::new().int(u64::from(seed)).str("-dog-").int(u64::from(walker)).sep().str(salt).int(u64::from(self.draws)).draw()
+    }
+
+    /// The squat begins: the droppings fall behind the dog.
+    fn begin_poop(&mut self, pos: P2, yaw: f64, time: f64) {
+        let (fs, fc) = yaw.sin_cos();
+        let drop = [pos[0] - fs * DOG_POOP_DROP_BACK_M, pos[1] - fc * DOG_POOP_DROP_BACK_M];
+        self.set_action(DogAction::Poop);
+        self.target = Some(drop);
+        self.target_yaw = yaw;
+        self.droppings = Some((drop, time + DOG_POOP_DROP_AT_S));
+    }
+
+    /// The walk is over (the owner went in or drove off, or the dog stays at home).
+    fn end_walk(&mut self) {
+        self.on_walk = false;
+        self.errand = DogErrand::None;
+        self.owner_hold = false;
+        self.owner_still_s = 0.0;
+        self.target = None;
+        self.on_slope = false;
+        if self.action != DogAction::Idle {
+            self.action = DogAction::Idle;
+            self.elapsed_s = 0.0;
+        }
+    }
+}
+
+/// The pee spots on a grid.
+#[derive(Clone, Debug, Default)]
+struct DogSpots {
+    cells: HashMap<(i32, i32), Vec<P2>>,
+    count: usize,
+}
+
+impl DogSpots {
+    fn cell(p: P2) -> (i32, i32) {
+        ((p[0] / DOG_SPOT_CELL_M).floor() as i32, (p[1] / DOG_SPOT_CELL_M).floor() as i32)
+    }
+
+    fn new(spots: Vec<P2>) -> Self {
+        let mut s = DogSpots::default();
+        for p in spots.into_iter().filter(|p| p[0].is_finite() && p[1].is_finite()) {
+            s.cells.entry(Self::cell(p)).or_default().push(p);
+            s.count += 1;
+        }
+        s
+    }
+
+    /// The nearest spot ahead of `from` along the unit heading `path` that qualifies
+    /// (`DOG_PEE_AHEAD_M` ahead, `DOG_PEE_SIDE_M` to the side).
+    fn ahead(&self, from: P2, path: P2) -> Option<P2> {
+        let reach = DOG_PEE_AHEAD_M[1] + DOG_PEE_SIDE_M[1];
+        let c0 = Self::cell([from[0] - reach, from[1] - reach]);
+        let c1 = Self::cell([from[0] + reach, from[1] + reach]);
+        let mut best: Option<(P2, f64)> = None;
+        for cx in c0.0..=c1.0 {
+            for cz in c0.1..=c1.1 {
+                for &p in self.cells.get(&(cx, cz)).into_iter().flatten() {
+                    let rel = [p[0] - from[0], p[1] - from[1]];
+                    let along = rel[0] * path[0] + rel[1] * path[1];
+                    let side = (rel[0] * path[1] - rel[1] * path[0]).abs();
+                    if !(DOG_PEE_AHEAD_M[0]..=DOG_PEE_AHEAD_M[1]).contains(&along)
+                        || !(DOG_PEE_SIDE_M[0]..=DOG_PEE_SIDE_M[1]).contains(&side)
+                    {
+                        continue;
+                    }
+                    if best.is_none_or(|(b, ba)| along < ba || (along == ba && (p[0], p[1]) < (b[0], b[1]))) {
+                        best = Some((p, along));
+                    }
+                }
+            }
+        }
+        best.map(|(p, _)| p)
+    }
+}
+
+/// What a stepping dog reads of the world.
+struct DogWorld<'a> {
+    seed: u32,
+    places: &'a PlaceIndex,
+    spots: &'a DogSpots,
+    ground: Option<&'a DogGroundFn>,
+    /// Every walking dog: walker id, position at the start of the step.
+    dogs: &'a [(u32, P2)],
+    calls: &'a [P2],
+    player: Option<P2>,
+}
+
+/// Whether a dog walks with its owner on this leg (as `update_companion_dog`).
+fn dog_owner_on_foot(leg: &CitizenLeg) -> bool {
+    !matches!(
+        leg,
+        CitizenLeg::InsidePortal { .. }
+            | CitizenLeg::InVenue { .. }
+            | CitizenLeg::Driving { .. }
+            | CitizenLeg::PullOutCar { .. }
+            | CitizenLeg::ParkingCar { .. }
+    )
+}
+
+fn dog_range(r: [f64; 2], u: f64) -> f64 {
+    r[0] + (r[1] - r[0]) * u
+}
+
+/// A body's left as a unit vector (the dog model's +X), for heading `yaw` (`atan2(dx, dz)`).
+fn dog_left(yaw: f64) -> P2 {
+    let (s, c) = yaw.sin_cos();
+    [c, -s]
+}
+
+fn smootherstep(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+}
+
+/// The SlideDown clip's travel `t` s in, m, as the dog model's `slide_path`: it sits 0.95 s,
+/// shuffles 0.10 m to the edge in 0.30 s, slides 1 m down a 25 degree ramp from 0.25 m/s
+/// (friction 0.3), then runs out on the flat braking at 0.55 g: 1.29 m in all by 2.58 s.
+fn dog_slide_travel_m(t: f64) -> f64 {
+    let slope = 25f64.to_radians();
+    let (t_go, t_tip, mu, v_in, edge) = (0.95, 0.30, 0.30, 0.25, 0.10);
+    if t < t_go {
+        return 0.0;
+    }
+    if t < t_go + t_tip {
+        return edge * smootherstep((t - t_go) / t_tip);
+    }
+    let a = 9.81 * (slope.sin() - mu * slope.cos());
+    let tt = t - t_go - t_tip;
+    let s = v_in * tt + 0.5 * a * tt * tt;
+    if s < 1.0 {
+        return edge + s * slope.cos();
+    }
+    let t_end = (-v_in + (v_in * v_in + 2.0 * a).sqrt()) / a;
+    let v0 = v_in + a * t_end;
+    let dec = 9.81 * 0.55;
+    let t2 = (tt - t_end).min(v0 / dec);
+    edge + slope.cos() + v0 * t2 - 0.5 * dec * t2 * t2
+}
+
+/// (`LifeSim::enable_dogs`) Step a companion dog: its errand, a bark, poop, pee, park stay,
+/// slide or flip, then its move on the leash (never past `DOG_REACH_M` from its owner) and
+/// its gait. Off the walk it waits at its owner's side as `update_companion_dog` has it.
+fn step_companion_dog(cit: &mut Citizen, w: &DogWorld, counts: &mut [u64; 9], time: f64, dt: f64) {
+    let owner = cit.pos;
+    let owner_yaw = cit.yaw;
+    let owner_speed = cit.speed;
+    let max_dog_spd = (cit.cruise_speed * 1.45).clamp(1.6, 3.2);
+    let on_foot = dog_owner_on_foot(&cit.leg);
+    let (walking, kerb_or_crossing, crossing, goal, purpose) = match &cit.leg {
+        CitizenLeg::Walking { goal, purpose, kerb_wait, crossing_leg, .. } => {
+            (true, kerb_wait.is_some() || crossing_leg.is_some(), crossing_leg.is_some(), *goal, Some(*purpose))
+        }
+        _ => (false, false, false, owner, None),
+    };
+    let block = cit.schedule.get(cit.active_block).copied();
+    let Some(dog) = &mut cit.dog else {
+        return;
+    };
+    let walker = dog.walker_id;
+    let m = &mut dog.mind;
+    m.audio_events = AUDIO_EVENT_NONE;
+    if !dog.active || !on_foot {
+        dog.pos = [owner[0] + 0.55, owner[1] + 0.55];
+        dog.speed = 0.0;
+        m.end_walk();
+        return;
+    }
+    if !m.on_walk {
+        m.on_walk = true;
+        m.walk_this_s = 0.0;
+        m.pooped = false;
+        m.stayed = false;
+        m.poop_due_s = dog_range(DOG_POOP_AFTER_S, m.draw(w.seed, walker, "poop"));
+        if m.pee_due_s <= 0.0 {
+            m.pee_due_s = dog_range(DOG_PEE_EVERY_S, m.draw(w.seed, walker, "pee"));
+        }
+    }
+    m.elapsed_s += dt;
+    m.gait_s += dt;
+    let action_before = m.action;
+
+    // The owner's own stillness (not waiting on this dog's errand), and the walking time.
+    let waits_for_dog = matches!(m.errand, DogErrand::Pee { waiting: true, .. } | DogErrand::Poop { .. } | DogErrand::Slide { .. })
+        || !m.action.lasting();
+    if owner_speed <= 0.05 && !waits_for_dog {
+        m.owner_still_s += dt;
+    } else {
+        m.owner_still_s = 0.0;
+    }
+    let footway = walking && !kerb_or_crossing;
+    if footway && owner_speed > 0.3 && !m.owner_hold {
+        m.walk_s += dt;
+        m.walk_this_s += dt;
+    }
+
+    // 1. A one-shot that has played its clip ends.
+    if !m.action.lasting() && m.elapsed_s >= f64::from(m.action.clip_s()) {
+        match m.action {
+            DogAction::Pee => {
+                m.errand = DogErrand::None;
+                m.walk_s = 0.0;
+                m.pee_want_s = 0.0;
+                m.pee_due_s = dog_range(DOG_PEE_EVERY_S, m.draw(w.seed, walker, "pee"));
+            }
+            DogAction::Poop => {
+                m.pooped = true;
+                if matches!(m.errand, DogErrand::Poop { .. }) {
+                    m.errand = DogErrand::None;
+                }
+            }
+            DogAction::SlideDown => {
+                m.errand = DogErrand::None;
+                m.slide_ready_at = time + DOG_SLIDE_GAP_S;
+            }
+            DogAction::Flip => m.flip_ready_at = time + DOG_FLIP_GAP_S,
+            _ => {}
+        }
+        m.target = None;
+        m.set_action(DogAction::Idle);
+        m.gait_s = DOG_GAIT_DWELL_S;
+    }
+
+    // 2. An owner who left the walk (a door, a car, a fright) waits for nothing.
+    if !walking && m.errand != DogErrand::None {
+        m.errand = DogErrand::None;
+        if matches!(m.action, DogAction::Pee | DogAction::Poop | DogAction::SlideDown) {
+            m.set_action(DogAction::Idle);
+            m.gait_s = DOG_GAIT_DWELL_S;
+        }
+        if m.action.lasting() {
+            m.target = None;
+        }
+    }
+
+    let (ps, pc) = owner_yaw.sin_cos();
+    let path = [ps, pc];
+    let heel = [owner[0] + ps * 0.45 + pc * 0.85, owner[1] + pc * 0.45 - ps * 0.85];
+
+    // 3. The errand under way.
+    match m.errand {
+        DogErrand::Pee { spot, stance, yaw, path: pdir, waiting: false, t } => {
+            // The owner walks on until level with the spot, then stops beside it.
+            let rel = [spot[0] - owner[0], spot[1] - owner[1]];
+            let along = rel[0] * pdir[0] + rel[1] * pdir[1];
+            let side = (rel[0] * pdir[1] - rel[1] * pdir[0]).abs();
+            let t = t + dt;
+            if kerb_or_crossing || side > DOG_PEE_SIDE_M[1] + 0.5 || along < -1.0 || t > 15.0 {
+                m.errand = DogErrand::None;
+                m.target = None;
+            } else {
+                let waiting = along <= 0.15;
+                m.errand = DogErrand::Pee { spot, stance, yaw, path: pdir, waiting, t: if waiting { 0.0 } else { t } };
+            }
+        }
+        DogErrand::Pee { spot, stance, yaw, path: pdir, waiting: true, t } if m.action != DogAction::Pee => {
+            if t + dt > 8.0 {
+                m.errand = DogErrand::None;
+                m.target = None;
+            } else {
+                m.errand = DogErrand::Pee { spot, stance, yaw, path: pdir, waiting: true, t: t + dt };
+            }
+        }
+        DogErrand::Poop { t } if m.action != DogAction::Poop => {
+            let t = t + dt;
+            m.errand = DogErrand::Poop { t };
+            if (dog.speed < 0.05 && t > 0.5) || t > 4.0 {
+                m.begin_poop(dog.pos, dog.yaw, time);
+            }
+        }
+        DogErrand::Stay { left_s, poop_at_s } => {
+            let left_s = left_s - dt;
+            m.errand = DogErrand::Stay { left_s, poop_at_s };
+            if !m.pooped && left_s <= poop_at_s && m.action.lasting() {
+                m.begin_poop(dog.pos, dog.yaw, time);
+            } else if left_s <= 0.0 && m.action.lasting() {
+                m.errand = DogErrand::None;
+            }
+        }
+        _ => {}
+    }
+
+    // 4. A bark: at another dog, the player or a call, when free and quiet long enough, and
+    // not in the road (the owner stops while it barks).
+    let errand_busy =
+        matches!(m.errand, DogErrand::Pee { waiting: true, .. } | DogErrand::Poop { .. } | DogErrand::Slide { .. });
+    if m.action.lasting() && !errand_busy && !crossing && time >= m.bark_ready_at {
+        let at = dog.pos;
+        let mut source: Option<(f64, P2)> = None;
+        let mut consider = |p: P2, r: f64| {
+            let d = geom::hypot(p[0] - at[0], p[1] - at[1]);
+            if d <= r && source.is_none_or(|s| d < s.0) {
+                source = Some((d, p));
+            }
+        };
+        for &(id, p) in w.dogs {
+            if id != walker {
+                consider(p, DOG_BARK_DOG_M);
+            }
+        }
+        if let Some(p) = w.player {
+            consider(p, DOG_BARK_PLAYER_M);
+        }
+        for &p in w.calls {
+            consider(p, DOG_BARK_CALL_M);
+        }
+        if let Some((_, src)) = source {
+            m.set_action(DogAction::Bark);
+            m.target = Some(src);
+            m.target_yaw = (src[0] - at[0]).atan2(src[1] - at[1]);
+            m.audio_events |= AUDIO_EVENT_DOG_BARK;
+            m.bark_ready_at = time + dog_range(DOG_BARK_COOLDOWN_S, m.draw(w.seed, walker, "bark"));
+        }
+    }
+
+    // 5. A new errand or one-shot, when free.
+    if m.errand == DogErrand::None && m.action.lasting() {
+        let striding = footway && owner_speed > 0.5;
+        let park_goal = match purpose {
+            Some(WalkPurpose::ToPlace(pid)) => w.places.get(pid).is_some_and(|p| p.kind == PlaceKind::ParkPlaza),
+            _ => false,
+        };
+        if striding && !m.pooped && m.walk_this_s >= m.poop_due_s {
+            m.errand = DogErrand::Poop { t: 0.0 };
+        } else if striding && m.walk_s >= m.pee_due_s && w.spots.count > 0 {
+            m.pee_want_s += dt;
+            if let Some(spot) = w.spots.ahead(owner, path) {
+                // Side-on, the spot by the lifted left hind leg: face along the path with the
+                // spot on the left, or back along it with the spot on the right.
+                let l = dog_left(owner_yaw);
+                let on_left = (spot[0] - owner[0]) * l[0] + (spot[1] - owner[1]) * l[1] > 0.0;
+                let yaw = if on_left { owner_yaw } else { normalize_angle(owner_yaw + std::f64::consts::PI) };
+                let (fs, fc) = yaw.sin_cos();
+                let l = dog_left(yaw);
+                let stance = [
+                    spot[0] - l[0] * DOG_PEE_SPOT_LEFT_M + fs * DOG_PEE_SPOT_BACK_M,
+                    spot[1] - l[1] * DOG_PEE_SPOT_LEFT_M + fc * DOG_PEE_SPOT_BACK_M,
+                ];
+                m.errand = DogErrand::Pee { spot, stance, yaw, path, waiting: false, t: 0.0 };
+                m.target = Some(spot);
+                m.target_yaw = yaw;
+            } else if m.pee_want_s > DOG_PEE_GIVE_UP_S {
+                m.walk_s = 0.0;
+                m.pee_want_s = 0.0;
+                m.pee_due_s = dog_range(DOG_PEE_EVERY_S, m.draw(w.seed, walker, "pee"));
+            }
+        } else if walking && park_goal && !m.stayed && geom::hypot(goal[0] - owner[0], goal[1] - owner[1]) <= DOG_PARK_STOP_M {
+            let stay = dog_range(DOG_PARK_STAY_S, m.draw(w.seed, walker, "stay"));
+            let poop_at_s =
+                if m.pooped { f64::NEG_INFINITY } else { stay * dog_range([0.35, 0.8], m.draw(w.seed, walker, "stay-poop")) };
+            m.errand = DogErrand::Stay { left_s: stay, poop_at_s };
+            m.stayed = true;
+        } else if let Some(ground) = w.ground.filter(|_| footway && dog.speed > 0.5 && time >= m.slide_ready_at) {
+            m.slope_read_s += dt;
+            if m.slope_read_s >= DOG_SLOPE_EVERY_S {
+                m.slope_read_s = 0.0;
+                let ahead = [dog.pos[0] + ps * DOG_SLIDE_PROBE_M, dog.pos[1] + pc * DOG_SLIDE_PROBE_M];
+                m.on_slope = match (ground(dog.pos), ground(ahead)) {
+                    (Some(g0), Some(g1)) if g0.park_grass && g1.park_grass => {
+                        (g0.height - g1.height).atan2(DOG_SLIDE_PROBE_M).to_degrees() > DOG_SLIDE_FALL_DEG
+                    }
+                    _ => false,
+                };
+            }
+            if m.on_slope && m.draw(w.seed, walker, "slide") < dt / DOG_SLIDE_MEAN_S {
+                m.on_slope = false;
+                // Down the fall along the path, as far as the leash lets it from where it is.
+                let rel = [dog.pos[0] - owner[0], dog.pos[1] - owner[1]];
+                let b = rel[0] * ps + rel[1] * pc;
+                let room = (DOG_REACH_M - 0.05).powi(2) - (rel[0] * rel[0] + rel[1] * rel[1]);
+                let travel = if room > 0.0 { -b + (b * b + room).sqrt() } else { 0.0 };
+                let full = dog_slide_travel_m(f64::from(DogAction::SlideDown.clip_s()));
+                m.errand = DogErrand::Slide { from: dog.pos, scale: (travel / full).clamp(0.0, 1.0) };
+                m.set_action(DogAction::SlideDown);
+                m.target = None;
+                m.target_yaw = owner_yaw;
+            }
+        }
+    }
+
+    // 6. A flip, rarely, while the owner idles at the park.
+    let park_idle = m.owner_still_s > DOG_CROUCH_AFTER_S
+        && (matches!(m.errand, DogErrand::Stay { .. })
+            || block.is_some_and(|b| {
+                b.place_kind == PlaceKind::ParkPlaza
+                    && w.places.get(b.place_id).is_some_and(|p| {
+                        geom::hypot(p.door.pos[0] - owner[0], p.door.pos[1] - owner[1]) <= DOG_PARK_NEAR_M
+                    })
+            }));
+    if park_idle
+        && matches!(m.action, DogAction::Idle | DogAction::Crouch)
+        && time >= m.flip_ready_at
+        && m.draw(w.seed, walker, "flip") < dt / DOG_FLIP_MEAN_S
+    {
+        m.set_action(DogAction::Flip);
+        m.target = None;
+        m.target_yaw = dog.yaw;
+    }
+
+    // 7. The move.
+    let prev = dog.pos;
+    let to_spot = match m.errand {
+        DogErrand::Pee { spot, stance, yaw, waiting: true, .. } if m.action != DogAction::Pee => Some((spot, stance, yaw)),
+        _ => None,
+    };
+    if m.action == DogAction::SlideDown {
+        if let DogErrand::Slide { from, scale } = m.errand {
+            let (fs, fc) = m.target_yaw.sin_cos();
+            let x = dog_slide_travel_m(m.elapsed_s) * scale;
+            dog.pos = [from[0] + fs * x, from[1] + fc * x];
+            dog.yaw = m.target_yaw;
+        }
+    } else if !m.action.lasting() {
+        // Bark, Pee, Poop, Flip: in place, turning to the action's heading.
+        let dyaw = normalize_angle(m.target_yaw - dog.yaw);
+        dog.yaw = normalize_angle(dog.yaw + js_clamp(dyaw, -6.5 * dt, 6.5 * dt));
+    } else if let Some((spot, stance, yaw)) = to_spot {
+        // To the spot: walk up, then turn side-on and lift the leg.
+        let dx = stance[0] - dog.pos[0];
+        let dz = stance[1] - dog.pos[1];
+        let d = dx.hypot(dz);
+        if d > 0.04 {
+            let step = ((d * 3.0).min(1.2) * dt).min(d);
+            dog.pos = [dog.pos[0] + dx * step / d, dog.pos[1] + dz * step / d];
+            let dyaw = normalize_angle(dx.atan2(dz) - dog.yaw);
+            dog.yaw = normalize_angle(dog.yaw + js_clamp(dyaw, -6.5 * dt, 6.5 * dt));
+        } else {
+            dog.pos = stance;
+            let dyaw = normalize_angle(yaw - dog.yaw);
+            dog.yaw = normalize_angle(dog.yaw + js_clamp(dyaw, -4.0 * dt, 4.0 * dt));
+            if normalize_angle(yaw - dog.yaw).abs() < 0.08 {
+                dog.yaw = yaw;
+                m.set_action(DogAction::Pee);
+                m.target = Some(spot);
+                m.target_yaw = yaw;
+                let foot = [spot[0] + (stance[0] - spot[0]) * 0.25, spot[1] + (stance[1] - spot[1]) * 0.25];
+                m.puddle = Some((foot, time + DOG_PEE_STREAM_AT_S));
+            }
+        }
+    } else {
+        // Heel, a little ahead and beside the owner (as `update_companion_dog`).
+        let dx = heel[0] - dog.pos[0];
+        let dz = heel[1] - dog.pos[1];
+        let d = dx.hypot(dz);
+        if d > 8.0 {
+            dog.pos = heel;
+            dog.yaw = owner_yaw;
+        } else if d > 0.16 {
+            let spd = (d * 3.0).min(max_dog_spd);
+            let step = (spd * dt).min(d);
+            dog.pos = [dog.pos[0] + dx * step / d, dog.pos[1] + dz * step / d];
+            let dyaw = normalize_angle(dx.atan2(dz) - dog.yaw);
+            dog.yaw = normalize_angle(dog.yaw + js_clamp(dyaw, -6.5 * dt, 6.5 * dt));
+        } else {
+            let dyaw = normalize_angle(owner_yaw - dog.yaw);
+            dog.yaw = normalize_angle(dog.yaw + js_clamp(dyaw, -4.0 * dt, 4.0 * dt));
+        }
+    }
+
+    // 8. The leash: never past reach. A bark or flip the owner pulls the dog out of (they
+    // left the walk: a fright, a door) ends.
+    let rx = dog.pos[0] - owner[0];
+    let rz = dog.pos[1] - owner[1];
+    let r = rx.hypot(rz);
+    if r > DOG_REACH_M {
+        dog.pos = [owner[0] + rx / r * DOG_REACH_M, owner[1] + rz / r * DOG_REACH_M];
+        if matches!(m.action, DogAction::Bark | DogAction::Flip) {
+            m.target = None;
+            m.set_action(DogAction::Walk);
+        }
+    }
+    let moved = geom::hypot(dog.pos[0] - prev[0], dog.pos[1] - prev[1]);
+    dog.speed = moved / dt.max(1e-6);
+    if moved > 1e-6 {
+        dog.gait += std::f64::consts::PI * (dog.speed * 2.4).clamp(1.5, 6.0) * dt;
+    }
+    m.gait_speed += (dog.speed - m.gait_speed) * (1.0 - (-dt / DOG_GAIT_SMOOTH_S).exp());
+
+    // 9. The gait when no one-shot plays: by speed with hysteresis, Crouch while the owner stands.
+    if m.action.lasting() {
+        let spd = m.gait_speed;
+        let next = if spd > DOG_RUN_ENTER_MPS || (m.action == DogAction::Run && spd >= DOG_RUN_EXIT_MPS) {
+            DogAction::Run
+        } else if spd > DOG_WALK_ENTER_MPS || (matches!(m.action, DogAction::Walk | DogAction::Run) && spd >= DOG_WALK_EXIT_MPS) {
+            DogAction::Walk
+        } else if m.owner_still_s > DOG_CROUCH_AFTER_S {
+            DogAction::Crouch
+        } else {
+            DogAction::Idle
+        };
+        let dwell_ok = m.gait_s >= DOG_GAIT_DWELL_S || next == DogAction::Crouch || m.action == DogAction::Crouch;
+        if next != m.action && dwell_ok {
+            m.set_action(next);
+        }
+    }
+
+    // 10. Whether the owner waits for the dog (an errand, or any one-shot clip, so it plays
+    // whole); the action begun this step, counted.
+    m.owner_hold = matches!(
+        m.errand,
+        DogErrand::Pee { waiting: true, .. } | DogErrand::Poop { .. } | DogErrand::Stay { .. } | DogErrand::Slide { .. }
+    ) || !m.action.lasting();
+    if m.action != action_before {
+        counts[m.action as usize] += 1;
     }
 }
 

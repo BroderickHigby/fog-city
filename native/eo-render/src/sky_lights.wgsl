@@ -36,6 +36,9 @@ struct LtAgent {
     clip: u32,
 };
 
+// Mirrors agents_types.wgsl `AgModel` (eo-agents `GpuModel`, 144 bytes): it
+// reads the same buffer, so its stride must match field for field (agents.rs
+// test `every_model_mirror_is_the_agent_model`).
 struct LtModel {
     meshes: vec4<u32>,
     wheel: array<vec4<f32>, 4>,
@@ -45,6 +48,7 @@ struct LtModel {
     skeleton: u32,
     joints: u32,
     wheel_radius: f32,
+    driver_door: vec4<f32>,
     pad: vec4<u32>,
 };
 
@@ -138,6 +142,7 @@ const LT_SPRITE_REACH: f32 = 4000.0;
 const LT_SPRITE_CAP: u32 = 32768u;
 
 const LT_CAP: u32 = 32u;
+const LT_VEHICLE: u32 = 0u;
 const LT_PERSON: u32 = 1u;
 
 fn lt_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
@@ -561,7 +566,7 @@ fn lights_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let a = lt_agents[i];
     let m = lt_models[a.model];
-    if (m.model_class == LT_PERSON) {
+    if (m.model_class != LT_VEHICLE) {
         return;
     }
     // A parked car (explicit LT_FLAG_PARKED under `--car-signals`, or legacy stopped/zero-speed)

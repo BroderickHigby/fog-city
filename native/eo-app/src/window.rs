@@ -135,7 +135,7 @@ impl App {
         let agents = crate::agents::AgentRuntime::start(&self.world, &self.args, crate::agents::AgentRuntime::focus_of(self.cam.eye, self.cam.forward())); // agents
         crate::props::global_start(&self.world, &self.args); // props
         let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
-        let audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
+        let audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, &self.args); // audio
         self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, audio, pacer, perf });
         Ok(())
     }
