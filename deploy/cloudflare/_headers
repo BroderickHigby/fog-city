@@ -1,0 +1,10 @@
+# Copied into the built site before a Cloudflare deploy (Workers static assets read it; it is not served).
+# Files under /assets/ carry a content hash in the name, so a browser may keep them for a year.
+# Every other file keeps Cloudflare's default: the browser asks "still current?" on each visit.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*
+  X-Content-Type-Options: nosniff
+  # Preview only: remove the next line when fogcity.fun moves to this Worker.
+  X-Robots-Tag: noindex
