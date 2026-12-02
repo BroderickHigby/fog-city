@@ -201,6 +201,9 @@ fn kf_fs(i:Out)->vec4f {
     let dither=kf_dither(floor(i.clip.xy));
     if dither<i.fade.x || dither>=i.fade.y { discard; }
     let to_eye=-i.world;
+    // A blade or stipe the eye swims into thins out over its last 0.7 m
+    // instead of filling the lens (the diver would push it aside).
+    if dither<smoothstep(0.7,0.2,length(to_eye)) { discard; }
     let v=normalize(to_eye+vec3f(0.,1e-6,0.));
     var n=normalize(i.normal+vec3f(0.,1e-6,0.));
     n=faceForward(n,-v,n);
