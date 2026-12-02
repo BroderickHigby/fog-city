@@ -66,11 +66,13 @@ pub const CLUMP_RADIUS_M: f32 = 0.8;
 /// The longest blade (m): blades grow to 4 m (UNH PhycoKey, Nereocystis, after
 /// Abbott and Hollenberg 1976, Marine Algae of California).
 pub const BLADE_MAX_M: f32 = 4.0;
-/// The canopy's blades and floats lie this far under the mean surface (m),
-/// riding a swell of `CANOPY_BOB_M`: under the drawn sea's troughs at its
-/// usual heights. INFERRED.
-pub const CANOPY_DEPTH_M: f32 = 0.32;
-pub const CANOPY_BOB_M: f32 = 0.22;
+/// The canopy's blades and floats lie this far under the mean surface (m).
+/// A real canopy floats at the surface and rides the waves; the habitat
+/// cannot read the drawn sea's wave field, and the clear day's swell (Hs
+/// 1.8 m, eo-water `waves::SWELL_HS`: a surface elevation of 0.45 m rms)
+/// would lift a canopy at the mean surface into the air in every trough.
+/// INFERRED: under all but about one trough in twenty.
+pub const CANOPY_DEPTH_M: f32 = 0.8;
 /// Life stages of a late-summer bed (shares): plants in the canopy, plants
 /// below it (young, or broken back by storms; bull kelp is an annual whose
 /// stipes lengthen from spring: Springer et al. 2007, "Ecology and management
@@ -682,7 +684,7 @@ pub fn constants(on: bool) -> String {
     let hrms = eo_water::waves::SWELL_HS[0] / std::f64::consts::SQRT_2;
     format!(
         "const KELP_FOREST: bool = {on};\nconst KF_NEAR: u32 = {KIND_NEAR}u;\nconst KF_MID: u32 = {KIND_MID}u;\nconst KF_FAR: u32 = {KIND_FAR}u;\n\
-         const KF_BLADE_MAX: f32 = {BLADE_MAX_M:.3};\nconst KF_CANOPY_Y: f32 = {:.4};\nconst KF_BOB: f32 = {CANOPY_BOB_M:.3};\n\
+         const KF_BLADE_MAX: f32 = {BLADE_MAX_M:.3};\nconst KF_CANOPY_Y: f32 = {:.4};\n\
          const KF_HRMS: f32 = {hrms:.4};\nconst KF_FAR_FADE: vec2f = vec2f({:.2}, {:.2});\n",
         SEA - CANOPY_DEPTH_M,
         LOD_M[4],
@@ -810,7 +812,7 @@ mod tests {
 
     #[test]
     fn the_shader_constants_parse() {
-        let src = format!("{}fn f()->f32{{return KF_BLADE_MAX+KF_CANOPY_Y+KF_BOB+KF_HRMS+KF_FAR_FADE.x+f32(KF_NEAR+KF_MID+KF_FAR)+select(0.,1.,KELP_FOREST);}}", constants(true));
+        let src = format!("{}fn f()->f32{{return KF_BLADE_MAX+KF_CANOPY_Y+KF_HRMS+KF_FAR_FADE.x+f32(KF_NEAR+KF_MID+KF_FAR)+select(0.,1.,KELP_FOREST);}}", constants(true));
         wgpu::naga::front::wgsl::parse_str(&src).unwrap();
     }
 }

@@ -23,7 +23,7 @@ struct KfPlant {
     // (or to the float below it), its length, the drift of the slack stipe
     // across the surface, the fillet at the bend (share of the run).
     T:vec3f, l1:f32, tail:vec2f, kfil:f32,
-    bow:vec3f, canopy:f32, bob:f32, flex:vec2f,
+    bow:vec3f, canopy:f32, flex:vec2f,
     // The water's flow at the plant now (m/s) and the surge's terms for a lag.
     flow:vec2f, amp:f32, ph1:f32, ph2:f32, d1:vec2f, d2:vec2f,
 };
@@ -74,8 +74,6 @@ fn kf_plant(at:vec4f,size:vec4f)->KfPlant {
     let side=normalize(vec2f(-p.T.z,p.T.x)+rest*0.3+vec2f(1e-4,0.));
     p.bow=vec3f(side.x,0.,side.y)*p.l1*(0.02+0.03*r1)*sin(0.37*t+p.seed);
     p.flow=u+p.amp*SWELL_OMEGA*(p.d1*cos(p.ph1)+0.25*p.d2*cos(p.ph2));
-    // The canopy rides the swell (KF_BOB, under the drawn sea's troughs).
-    p.bob=KF_BOB*sin(t*SWELL_OMEGA-k*dot(at.xz+D,p.d1));
     return p;
 }
 // The stipe's centreline at share s of its length, from the holdfast.
@@ -88,7 +86,6 @@ fn kf_stipe(p:KfPlant,s:f32)->vec3f {
     c+=vec3f(-p.tail.y,0.,p.tail.x)*0.18*sin(1.6*lying+p.seed)*smoothstep(0.,1.5,lying);
     let mid=clamp(a,0.,1.);
     c+=p.bow*sin(3.14159*mid)+vec3f(p.flex.x,0.,p.flex.y)*(4.*mid*(1.-mid));
-    c.y+=p.bob*p.canopy*smoothstep(0.8,1.,a);
     return c;
 }
 // A blade's centreline at share a of its length from the float's top (m).
@@ -168,7 +165,7 @@ fn kf_vs(pos:vec3f,normal:vec3f,color:vec4f,at:vec4f,size:vec4f,traits:vec4f,bla
             // float and droop from the canopy's (INFERRED weights).
             let droop=mix(2.2,0.22,p.canopy);
             let base=top+tan*0.235*p.g;
-            let surface=KF_CANOPY_Y+p.bob-at.y-base.y;
+            let surface=KF_CANOPY_Y-at.y-base.y;
             let q=kf_blade(p,a,len,d0,droop,surface,id);
             let qt=kf_blade(p,min(a+0.03,1.),len,d0,droop,surface,id)-kf_blade(p,max(a-0.03,0.),len,d0,droop,surface,id);
             let tb=normalize(qt+vec3f(0.,1e-5,0.));
