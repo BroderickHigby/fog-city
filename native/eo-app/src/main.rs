@@ -1064,6 +1064,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-cc0" => a.look.cc0 = 0, // disable CC0 scanned texture sets
             "--no-landmarks2" => a.landmarks2 = false,
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
+            "--subway" | "--no-subway" => eo_landmarks::features::set_subway(s == "--subway"), // the underground stations (opt-in; a world switch)
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
             "--bridge-detail" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
@@ -2610,6 +2611,10 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // `--subway`: the street surface and the terrain opened over the stations' stairwells, before any street world draws.
+    if eo_landmarks::features::subway() {
+        eo_net::game::set_subway(true);
+    }
     // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
     props::ground_plants::apply(&args);
     // `--play-look`: the play look's statics, before the world loads or any worker starts.

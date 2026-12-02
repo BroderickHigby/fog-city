@@ -1311,8 +1311,9 @@ fn collision_world(
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
     let view = player.camera(cw, dt, aspect);
     let feet = player.character.feet();
+    // an interior: the park, the house, or a station under the ground (`--subway`), seen from the eye
     let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || (eye_camera && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)));
+        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || cw.is_underground(feet.x, feet.z, feet.y)));
     if player.mode == Mode::OnFoot && at_eye {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
