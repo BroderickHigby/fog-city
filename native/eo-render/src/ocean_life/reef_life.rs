@@ -32,7 +32,7 @@ pub const REGION_PACIFIC: u32 = 1;
 pub const REGION_BAY: u32 = 2;
 
 /// The library's meshes in the builder's order (export_reef_life.py).
-pub const MESHES: [&str; 34] = [
+pub const MESHES: [&str; 36] = [
     "greenstone-block",
     "greenstone-split",
     "pillow-mound",
@@ -67,6 +67,8 @@ pub const MESHES: [&str; 34] = [
     "barnacle-cluster",
     "shell-clam",
     "shell-mussel",
+    "urchin-purple-lod1",
+    "urchin-red-lod1",
 ];
 /// Rock families 0..8; each one's coarse level is `FAMILIES` further on.
 pub const FAMILIES: usize = 8;
@@ -86,6 +88,8 @@ pub const MUSSELS: usize = 30;
 pub const BARNACLES: usize = 31;
 pub const SHELL_CLAM: usize = 32;
 pub const SHELL_MUSSEL: usize = 33;
+/// The urchins' coarse levels (`URCHIN_PURPLE`, `URCHIN_RED` + `URCHIN_COARSE`).
+pub const URCHIN_COARSE: usize = 15;
 /// The rock families' highest point (normalised; export_reef_life.py writes
 /// each family's in the provenance, `rockTops`; a test holds the library to it).
 pub const ROCK_TOP: f32 = 1.3;
@@ -434,7 +438,7 @@ const PACIFIC: &[Rule] = &[
     Rule { mesh: URCHIN_RED, up: (-0.6, 0.7), depth: (3.0, 30.), kelp: 0.15, barren: 0.3, crevice: 0.8, size: (0.6, 1.25), lift: 0.0, small: true },
     Rule { mesh: BAT_STAR, up: (0.15, 1.0), depth: (1.0, 40.), kelp: 0.35, barren: 0.5, crevice: 0.0, size: (0.6, 1.3), lift: 0.0, small: true },
     Rule { mesh: OCHRE_STAR, up: (-0.4, 0.7), depth: (0.5, 20.), kelp: 0.05, barren: 0.05, crevice: 0.0, size: (0.7, 1.3), lift: 0.0, small: true },
-    Rule { mesh: METRIDIUM, up: (-1.0, 0.45), depth: (6.0, 40.), kelp: 0.35, barren: 0.35, crevice: 0.3, size: (0.14, 0.42), lift: 0.35, small: false },
+    Rule { mesh: METRIDIUM, up: (-1.0, 0.45), depth: (6.0, 40.), kelp: 0.35, barren: 0.35, crevice: 0.3, size: (0.14, 0.42), lift: 0.7, small: false },
     Rule { mesh: CORYNACTIS, up: (-1.0, 0.55), depth: (3.0, 40.), kelp: 1.2, barren: 1.2, crevice: 0.0, size: (0.8, 1.3), lift: 0.0, small: true },
     Rule { mesh: SPONGE, up: (-1.0, 0.5), depth: (3.0, 40.), kelp: 0.6, barren: 0.6, crevice: 0.6, size: (0.6, 1.5), lift: 0.0, small: true },
     Rule { mesh: CORALLINE, up: (0.35, 1.0), depth: (0.5, 25.), kelp: 1.6, barren: 0.2, crevice: 0.0, size: (0.7, 1.4), lift: 0.6, small: true },
@@ -743,7 +747,7 @@ pub fn shader() -> String {
         "const RL_FAMILIES: u32 = {FAMILIES}u;\nconst RL_COBBLE: u32 = {COBBLE}u;\nconst RL_URCHIN_PURPLE: u32 = {URCHIN_PURPLE}u;\nconst RL_URCHIN_RED: u32 = {URCHIN_RED}u;\n\
          const RL_BAT_STAR: u32 = {BAT_STAR}u;\nconst RL_OCHRE_STAR: u32 = {OCHRE_STAR}u;\nconst RL_METRIDIUM: u32 = {METRIDIUM}u;\nconst RL_CORYNACTIS: u32 = {CORYNACTIS}u;\n\
          const RL_SPONGE: u32 = {SPONGE}u;\nconst RL_CORALLINE: u32 = {CORALLINE}u;\nconst RL_RED_TUFT: u32 = {RED_TUFT}u;\nconst RL_PTERYGOPHORA: u32 = {PTERYGOPHORA}u;\n\
-         const RL_LAMINARIA: u32 = {LAMINARIA}u;\nconst RL_MUSSELS: u32 = {MUSSELS}u;\nconst RL_BARNACLES: u32 = {BARNACLES}u;\nconst RL_SHELL_CLAM: u32 = {SHELL_CLAM}u;\nconst RL_SHELL_MUSSEL: u32 = {SHELL_MUSSEL}u;\n{}",
+         const RL_URCHIN_COARSE: u32 = {URCHIN_COARSE}u;\nconst RL_LAMINARIA: u32 = {LAMINARIA}u;\nconst RL_MUSSELS: u32 = {MUSSELS}u;\nconst RL_BARNACLES: u32 = {BARNACLES}u;\nconst RL_SHELL_CLAM: u32 = {SHELL_CLAM}u;\nconst RL_SHELL_MUSSEL: u32 = {SHELL_MUSSEL}u;\n{}",
         include_str!("reef_life.wgsl")
     )
 }
@@ -877,6 +881,11 @@ impl ReefLife {
                     let mut l = *life;
                     l.traits[0] = mesh as f32;
                     by_mesh[mesh].push(l);
+                    if matches!(mesh, URCHIN_PURPLE | URCHIN_RED) {
+                        // Both levels: the vertex shader keeps each on its side of 2.5 m.
+                        l.traits[0] = (mesh + URCHIN_COARSE) as f32;
+                        by_mesh[mesh + URCHIN_COARSE].push(l);
+                    }
                 }
             }
         }

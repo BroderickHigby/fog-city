@@ -14,6 +14,16 @@ struct LifeOut {
 fn quat_rotate(q:vec4f,v:vec3f)->vec3f { let t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }
 fn rl_sways(m:u32)->bool { return m==RL_METRIDIUM || m==RL_CORALLINE || m==RL_RED_TUFT || m==RL_PTERYGOPHORA || m==RL_LAMINARIA; }
 fn rl_rock(m:u32)->bool { return m<RL_COBBLE+3u; }
+// Small life's fade by distance from the eye (m): (start, end). Past the end
+// the vertex shader drops the instance before it is rasterised, so a clump of
+// centimetre polyps or a far urchin never costs sub-pixel triangles.
+fn rl_fade(m:u32)->vec2f {
+    if m==RL_URCHIN_PURPLE || m==RL_URCHIN_RED { return vec2f(2.5,2.5); }   // its coarse level beyond (vs_life)
+    if m==RL_CORYNACTIS || m==RL_MUSSELS || m==RL_BARNACLES { return vec2f(2.5,3.5); }
+    if m==RL_SHELL_CLAM || m==RL_SHELL_MUSSEL { return vec2f(3.,4.5); }
+    if m==RL_CORALLINE || m==RL_RED_TUFT { return vec2f(3.5,5.); }
+    return vec2f(4.5,6.);
+}
 
 @vertex fn vs_life(@location(0) pos:vec3f,@location(1) normal:vec3f,@location(2) color:vec4f,
                    @location(3) at:vec4f,@location(4) rot:vec4f,@location(5) size:vec4f,@location(6) traits:vec4f)->LifeOut {
@@ -36,6 +46,15 @@ fn rl_rock(m:u32)->bool { return m<RL_COBBLE+3u; }
     }
     var out:LifeOut;
     out.clip=view.vp*vec4f(world,1.);
+    if (u32(traits.w+.5)&1u)!=0u {
+        let d=distance(at.xyz,view.eye_time.xyz);
+        let fade=rl_fade(mesh);
+        let coarse=mesh==RL_URCHIN_PURPLE+RL_URCHIN_COARSE || mesh==RL_URCHIN_RED+RL_URCHIN_COARSE;
+        let fine=mesh==RL_URCHIN_PURPLE || mesh==RL_URCHIN_RED;
+        // The fine urchin hands over to its coarse level at 2.5 m (one or the
+        // other, never both); everything small leaves at its fade's end.
+        if (coarse && d<2.5) || (fine && d>=2.5) || d>fade.y+.3 { out.clip=vec4f(2.,2.,2.,1.); }
+    }
     out.world=world-view.eye_time.xyz;
     out.normal=quat_rotate(rot,normal/size.xyz);
     out.color=color;
@@ -151,7 +170,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
             if fine>.02 { knob=stone_noise(p*48.)*fine; }
             var crust=mix(vec3f(.30,.15,.18),vec3f(.40,.24,.27),margin*.7)*(.86+.22*n2);
             if mid>.02 { crust*=1.+.22*mid*(stone_noise(p*11.+7.)-.5); }
-            crust=mix(crust,vec3f(.36,.26,.28),barren*.2);   // grazed crust bleaches
+            crust=mix(crust,vec3f(.30,.21,.23),barren*.2)*(1.-.18*barren);   // grazed crust, a little paler
             alb=mix(alb,crust,crust_w);
             h+=.0035*knob*crust_w*(1.-turf_w);
         }
@@ -196,7 +215,11 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         let flat_top=smoothstep(.86,.97,up);
         var dust=0.;
         if flat_top>.01 { dust=flat_top*smoothstep(.62,.8,stone_noise(p*4.3+5.)); }
-        alb=mix(alb,sand*(.8+.4*n2),max(dust*.5,foot*.45)+scoured*.25*top);
+        alb=mix(alb,sand*(.8+.4*n2),max(dust*.5,foot*.45)*(1.-.4*scoured));
+        if scoured>.5 {
+            // Ocean Beach's surf-scoured stone: dark, with an olive film of sand-tolerant algae.
+            alb=mix(alb*.7,vec3f(.06,.06,.03),.35*smoothstep(.4,.7,n2)*top);
+        }
     }
     n=rl_bump(n,h,i.world);
     return RockCover(rl_matte(alb,.2),n,mix(1.,ao,.75));
@@ -209,8 +232,8 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
     let p=i.local;
     let fine=exp(-180.*footprint);
     switch i.mesh {
-        case RL_URCHIN_PURPLE: { return i.color.rgb*mix(vec3f(.85,1.,.9),vec3f(1.1,.9,1.1),h); }
-        case RL_URCHIN_RED: { return i.color.rgb*(.8+.4*h); }
+        case RL_URCHIN_PURPLE, RL_URCHIN_PURPLE+RL_URCHIN_COARSE: { return i.color.rgb*mix(vec3f(.85,1.,.9),vec3f(1.1,.9,1.1),h); }
+        case RL_URCHIN_RED, RL_URCHIN_RED+RL_URCHIN_COARSE: { return i.color.rgb*(.8+.4*h); }
         case RL_BAT_STAR: {
             // Patiria miniata: red, orange, purple, yellow or mottled.
             var c=vec3f(.46,.09,.05);
@@ -268,7 +291,8 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
     // before the window's outer ring drops it (reef_life.rs `upload`).
     if d>10. && grain(floor(world*74.))<smoothstep(10.,15.,d) { discard; }
     let small=(u32(i.traits.z+.5)&1u)!=0u;
-    if small && grain(floor(world*97.)+3.)<smoothstep(4.5,6.,d) { discard; }
+    let fade=rl_fade(i.mesh);
+    if small && fade.y-fade.x>.2 && grain(floor(world*97.)+3.)<smoothstep(fade.x,fade.y,d) { discard; }
     let footprint=max(length(dpdx(i.world)),length(dpdy(i.world)));
     var n=normalize(i.normal+vec3f(0.,1e-6,0.));
     var alb:vec3f;
