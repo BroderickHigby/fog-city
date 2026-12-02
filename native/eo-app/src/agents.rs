@@ -1712,6 +1712,24 @@ impl AgentRuntime {
         })
     }
 
+    /// The bulldogs and pigeons drawn now: [dogs, dogs within `near_m` of `eye`,
+    /// pigeons, pigeons within `near_m`] (the bench's what-was-there line).
+    pub fn animals_drawn(&self, eye: Vec3, near_m: f32) -> [u32; 4] {
+        let (Some(lib), Some(list)) = (self.lib.as_deref(), self.last.as_deref()) else { return [0; 4] };
+        let model = |n: &str| lib.creature(n).map(|c| c.model);
+        let dog = model(eo_agents::creatures::BULLDOG.name);
+        let birds = [model(eo_agents::creatures::PIGEON_CLOSED.name), model(eo_agents::creatures::PIGEON_OPEN.name)];
+        let mut n = [0u32; 4];
+        for a in list {
+            let k = if Some(a.model) == dog { 0 } else if birds.contains(&Some(a.model)) { 2 } else { continue };
+            n[k] += 1;
+            if Vec3::from(a.pos).distance(eye) < near_m {
+                n[k + 1] += 1;
+            }
+        }
+        n
+    }
+
     /// `--smooth-time`: the drawn hour follows the simulation's clock (eo-sim's
     /// fixed-step `World::time`, the server's in an online client; nothing here
     /// keeps time): the hour the look held when the clock was first read, plus

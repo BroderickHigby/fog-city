@@ -14,6 +14,9 @@ use std::time::Instant;
 pub const SPAWN_SURVEYED: [f32; 2] = [1539.0, -366.0];
 /// Eye height above ground for the street walk.
 pub(crate) const EYE_HEIGHT_M: f32 = 1.7;
+/// The bench's animals line: sampled every this many frames, "near" within this of the eye.
+const ANIMALS_EVERY: usize = 10;
+const ANIMALS_NEAR_M: f32 = 30.0;
 /// Walking speed, metres per frame at a nominal 60 frames per second.
 const WALK_M_PER_FRAME: f32 = 1.4 / 60.0;
 /// Length of the authored-street walk over one segment.
@@ -959,6 +962,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut traces: Vec<FrameRecord> = Vec::with_capacity(total);
         let mut warmup = args.warmup;
         let mut cam_last = 0;
+        let mut animals: Vec<[u32; 4]> = vec![]; // the dogs and pigeons drawn, every `ANIMALS_EVERY`th frame after the warm-up
         let mut idle_ms = 0.0; // the last frame's wait for the GPU (prepay included)
         let bounds_before = renderer.bound_stats(); // (`--bounded-draws`) the bounded lists over this path (warm-up included)
         let counted_before = renderer.counts.as_ref().map(|c| c.stats()); // (the count emulation) its lists over this path, the same way
@@ -1025,6 +1029,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             }
             hitch::timed(hitch::Phase::Agents, || agents.pump(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), sim_dt)); // agents (counted in the pump)
             audio.frame(crate::audio::FrameIn::camera(&cam, sim_dt, &mut agents, &renderer, &world.elevation)); // audio (counted in the pump)
+            if cam_i >= args.warmup && i % ANIMALS_EVERY == 0 {
+                animals.push(agents.animals_drawn(cam.eye, ANIMALS_NEAR_M));
+            }
             let tp = Instant::now();
             if let Some(w) = renderer.water.get() {
                 w.set_time(cam_i as f64 * FRAME_PERIOD_S); // the sea's clock follows the path's
@@ -1355,6 +1362,14 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(pump_b, 100.0),
         );
         audio.segment_report(seg.name, warmup); // audio
+        if animals.iter().any(|n| n[0] + n[2] > 0) {
+            let most = |k: usize| animals.iter().map(|n| n[k]).max().unwrap_or(0);
+            let share = |k: usize| 100.0 * animals.iter().filter(|n| n[k] > 0).count() as f64 / animals.len().max(1) as f64;
+            println!(
+                "    animals drawn (every {ANIMALS_EVERY}th frame): dogs at most {} ({} within {ANIMALS_NEAR_M} m, one or more near in {:.0} % of frames); pigeons at most {} ({} within {ANIMALS_NEAR_M} m, {:.0} %)",
+                most(0), most(1), share(1), most(2), most(3), share(3)
+            );
+        }
         println!(
             "    look (median / p95 ms): shadow cull {:.3} / {:.3}, shadow depth (3 cascades) {:.3} / {:.3}, ao {:.3} / {:.3}, probe {:.3} / {:.3} max {:.3}, post {:.3} / {:.3}; shadow casters {:.0}, shadow triangles {:.2} M",
             percentile(&sh_cull, 50.0),
