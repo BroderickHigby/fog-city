@@ -282,6 +282,25 @@ pub struct Vehicle {
 /// Wheel roles in catalogue order: front-left, front-right, rear-left, rear-right.
 pub const DRIVEN: [bool; 4] = [false, false, true, true];
 
+/// Corner rounding radius (metres) for vehicle chassis colliders so tapered
+/// bumper corners do not catch on empty square brick corners.
+pub(crate) const CHASSIS_BORDER_RADIUS_M: f64 = 0.16;
+
+/// Rounded cuboid whose outer half-extents equal `half` (`inner + border == half`).
+pub(crate) fn chassis_round_cuboid(half: DVec3) -> RoundCuboid {
+    let min_half = half.x.min(half.y).min(half.z).max(0.0);
+    let border = CHASSIS_BORDER_RADIUS_M.min(0.25 * min_half);
+    let inner = (half - DVec3::splat(border)).max(DVec3::ZERO);
+    RoundCuboid {
+        inner_shape: Cuboid::new(Vector::new(inner.x as f32, inner.y as f32, inner.z as f32)),
+        border_radius: border as f32,
+    }
+}
+
+pub(crate) fn chassis_collider_builder(half: DVec3) -> ColliderBuilder {
+    ColliderBuilder::new(SharedShape::new(chassis_round_cuboid(half)))
+}
+
 impl Vehicle {
     /// Spawn with the road datum (bottom of the wheels) at `datum`, nose along `yaw`
     /// (forward = (sin yaw, 0, cos yaw)).
@@ -290,6 +309,84 @@ impl Vehicle {
         let offset = DVec3::Y * (spec.sill_y / 2.0);
         let half = DVec3::new(spec.width, spec.height - spec.sill_y, spec.length) / 2.0;
         Self::spawn_chassis(world, spec, pose, offset, half)
+    }
+
+    /// Spawn with the chassis collider sized to measured road-datum mesh bounds
+    /// `(min, max)` (in scaled metres) so the physical hitbox matches the drawn body.
+    pub fn spawn_with_bounds(
+        world: &mut CollisionWorld,
+        mut spec: VehicleSpec,
+        datum: DVec3,
+        yaw: f64,
+        min: glam::Vec3,
+        max: glam::Vec3,
+    ) -> Self {
+        let mut lo = min.as_dvec3();
+        let hi = max.as_dvec3();
+        let valid = lo.is_finite()
+            && hi.is_finite()
+            && hi.x > lo.x
+            && hi.y > lo.y.max(0.0)
+            && hi.z > lo.z;
+        if !valid {
+            return Self::spawn(world, spec, datum, yaw);
+        }
+        if lo.y <= 0.0 {
+            lo.y = spec.sill_y.min(hi.y / 2.0);
+        }
+        let road_center = (lo + hi) / 2.0;
+        let half = (hi - lo) / 2.0;
+        let height = hi.y;
+        spec.width = half.x * 2.0;
+        spec.length = half.z * 2.0;
+        spec.sill_y = lo.y;
+        if spec.height > 0.0 {
+            spec.com_offset_y *= height / spec.height;
+        }
+        spec.height = height;
+        let pose = spec.ground_pose(world, datum, yaw);
+        let offset = road_center - DVec3::Y * (spec.height / 2.0);
+        Self::spawn_chassis(world, spec, pose, offset, half)
+    }
+
+    /// Resize an already-spawned vehicle's chassis collider to measured road-datum
+    /// mesh bounds `(min, max)` without disturbing its rigid body pose or suspension.
+    pub fn fit_chassis_bounds(
+        &mut self,
+        world: &mut CollisionWorld,
+        min: glam::Vec3,
+        max: glam::Vec3,
+    ) -> bool {
+        let mut lo = min.as_dvec3();
+        let hi = max.as_dvec3();
+        let valid = lo.is_finite()
+            && hi.is_finite()
+            && hi.x > lo.x
+            && hi.y > lo.y.max(0.0)
+            && hi.z > lo.z;
+        if !valid {
+            return false;
+        }
+        if lo.y <= 0.0 {
+            lo.y = self.spec.sill_y.min(hi.y / 2.0);
+        }
+        let road_center = (lo + hi) / 2.0;
+        let half = (hi - lo) / 2.0;
+        let offset = road_center - DVec3::Y * (self.spec.height / 2.0);
+        self.spec.width = half.x * 2.0;
+        self.spec.length = half.z * 2.0;
+        self.spec.sill_y = lo.y;
+        if let Some(collider) = world.physics.colliders.get_mut(self.collider) {
+            collider.set_shape(SharedShape::new(chassis_round_cuboid(half)));
+            collider.set_position_wrt_parent(Pose::translation(
+                offset.x as f32,
+                offset.y as f32,
+                offset.z as f32,
+            ));
+            true
+        } else {
+            false
+        }
     }
 
     pub(crate) fn spawn_chassis(world: &mut CollisionWorld, spec: VehicleSpec, pose: (DVec3, DQuat), offset: DVec3, half: DVec3) -> Self {
@@ -304,7 +401,7 @@ impl Vehicle {
             ))
             .build();
         let body = world.physics.insert_body(body);
-        let collider = ColliderBuilder::cuboid(half.x as f32, half.y as f32, half.z as f32)
+        let collider = chassis_collider_builder(half)
             .translation(Vector::from_array(offset.as_vec3().to_array()))
             .density(0.0)
             .friction(0.4)
