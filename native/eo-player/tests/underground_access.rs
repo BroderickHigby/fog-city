@@ -98,3 +98,44 @@ fn a_walker_goes_down_the_stair_to_the_floor_below() {
     assert!((f.y + DEPTH).abs() < 0.1, "not standing on the station floor: {f:?}");
     assert!(lowest > -DEPTH - 0.3);
 }
+
+/// The stair as a running escalator, up toward the street at 0.5 m/s along the incline.
+fn escalator() -> eo_landmarks::access::Conveyor {
+    let r = run();
+    eo_landmarks::access::Conveyor { p: [0.0, 0.0], u: [0.0, 1.0], x: 0.0, half: 1.0, s0: 0.0, s1: r + 1.0, s_top: 0.0, s_foot: r, top_y: 0.0, floor_y: -DEPTH, tan: 30f64.to_radians().tan(), pitch: 0.4, speed: -0.5 }
+}
+
+#[test]
+fn a_body_standing_on_the_escalator_rides_it_up_to_the_street() {
+    let mut decks = station();
+    decks.conveyors = vec![escalator()];
+    let mut cw = CollisionWorld::new(Arc::new(Flat), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
+    cw.load_blocking(DVec3::new(0.0, 0.0, 5.0), 80.0);
+    let r = run();
+    // standing still on the belt's bottom landing, facing up the stair
+    let mut p = Player::new(DVec3::new(0.0, -DEPTH + 0.05, r + 0.6), std::f64::consts::PI);
+    for _ in 0..30 {
+        p.fixed_step(&mut cw, &StepInput::default());
+    }
+    let start = p.character.feet();
+    // ten seconds: 5 m along the incline, 4.3 m up the run and 2.5 m up
+    for _ in 0..600 {
+        p.fixed_step(&mut cw, &StepInput::default());
+    }
+    let f = p.character.feet();
+    assert!(start.z - f.z > 3.6 && start.z - f.z < 5.1, "carried {:.2} m up the run", start.z - f.z);
+    assert!(f.y - start.y > 2.0, "rose {:.2} m", f.y - start.y);
+    assert!(f.x.abs() < 0.05, "drifted across the belt {f:?}");
+    // to the end of the belt at the street, and no further
+    for _ in 0..1200 {
+        p.fixed_step(&mut cw, &StepInput::default());
+    }
+    let f = p.character.feet();
+    assert!(f.y.abs() < 0.1 && f.z > -0.6 && f.z < 0.3, "left at the street {f:?}");
+    // off the belt (the floor below) a body stands still
+    let mut q = Player::new(DVec3::new(3.0, -DEPTH + 0.05, r + 6.0), 0.0);
+    for _ in 0..120 {
+        q.fixed_step(&mut cw, &StepInput::default());
+    }
+    assert!((q.character.feet() - DVec3::new(3.0, -DEPTH, r + 6.0)).length() < 0.05);
+}

@@ -237,15 +237,22 @@ pub struct PrismCut {
     pub y1: f64,
 }
 
-/// A lift between a ground entrance and a deck: feet and the camera yaw
-/// (the player's convention, forward = (sin yaw, 0, cos yaw)) at each stop.
+/// A lift between two stops (a ground entrance and a deck, two floors of a
+/// station): feet and the camera yaw (the player's convention, forward =
+/// (sin yaw, 0, cos yaw), out of the car) at each stop; the floors' names
+/// (`name` the top's); the car's rated speed (m/s) and acceleration (m/s²).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiftDef {
+    /// Its id (eo-landmarks `Lift::id`: the host's drawn car is named for it).
+    pub id: String,
     pub name: String,
+    pub bottom_name: String,
     pub bottom: DVec3,
     pub bottom_yaw: f64,
     pub top: DVec3,
     pub top_yaw: f64,
+    pub speed: f64,
+    pub accel: f64,
 }
 
 /// Everything landmark access adds to the collision world (empty: none).
@@ -260,6 +267,15 @@ pub struct Decks {
     /// Where a body under the terrain stands on the deck floors: the floor
     /// clamp (`floor_under`) lets it be under the ground there, and only there.
     pub underground: Vec<UndergroundRegion>,
+    /// The running escalators (eo-landmarks `Conveyor`): a body standing on one is carried along it.
+    pub conveyors: Vec<eo_landmarks::access::Conveyor>,
+}
+
+impl Decks {
+    /// The velocity of the belt a body at `feet` stands on (zero off every belt).
+    pub fn belt_velocity(&self, feet: DVec3) -> DVec3 {
+        self.conveyors.iter().find_map(|c| c.velocity_at(feet.to_array())).map_or(DVec3::ZERO, DVec3::from_array)
+    }
 }
 
 /// An opening in the terrain and the street surface: its ring and the floor under it.
