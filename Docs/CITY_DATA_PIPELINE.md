@@ -219,6 +219,14 @@ from the shipped city pack and a pinned OpenStreetMap extract. The
 [provenance notice](../native/eo-data/data/sf-traffic-stops.NOTICE.txt) records
 the generator, source checksums and ODbL 1.0 attribution.
 
+It also embeds [each drivable way's direction and lanes per direction](../native/eo-data/data/sf-way-traffic.NOTICE.txt)
+(`sf-way-traffic.json.gz`), built by `scripts/world-data/build-sf-way-traffic.py`
+from the pinned BBBike extract of 2026-11-29. `sf-city.json.gz` and the drawn
+streets' `street-city.json.gz` carried 292 ways in the wrong direction against
+that extract (`scripts/world-data/compare-osm-way-tags.py` reports them); the
+simulation and the drawn streets read this table instead, unless the game is
+started with `--no-osm-way-tags`.
+
 Two measured tables derived from USDA NAIP aerial imagery (public domain)
 ship in `native/assets/`: `roof-colours-v1.bin.gz` and
 `ground-green-v1.bin.gz`. Beside them, `native/assets/sf-lithology-v1.json.gz` is the

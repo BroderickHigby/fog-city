@@ -72,6 +72,130 @@ const STAIR_DOOR: f64 = 2.05;
 pub const STUCCO_ROW_TRIANGLE_BUDGET: f64 = 2200.0;
 const ROOF_PLANT_RESERVE_TRI: f64 = 100.0;
 
+/// Look development only (the `kit_export_obj` example): a list of (style, pitched
+/// roof) that every stucco row takes in turn by its seed, so one street shows the
+/// archetype's whole range. The game never sets it: None leaves the style to the
+/// record's year and district and the roof to the survey, as before.
+static STYLE_OVERRIDE: std::sync::RwLock<Option<Vec<(String, bool)>>> = std::sync::RwLock::new(None);
+
+/// Set or clear the look-development style list (see `STYLE_OVERRIDE`).
+pub fn set_style_override(list: Option<Vec<(String, bool)>>) {
+    *STYLE_OVERRIDE.write().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+static VARIETY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--stucco-variety`: every stucco row varies its facade within its style, as the
+/// tract builders did on one block (one builder, one year, each front a little
+/// different): its style's own features on or off per house (arches, hoods, bands,
+/// glass block, eyebrows, veneer, balconettes), its parapet height and window reveal,
+/// replacement windows on some, and the moderne curved bay on about half of the
+/// moderne houses instead of all. Off: the style's features as before.
+pub fn set_variety(on: bool) {
+    VARIETY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `--stucco-variety` is on.
+pub fn variety() -> bool {
+    VARIETY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A tag for the kit tile cache key (empty when off).
+pub fn cache_tag() -> String {
+    if variety() { "stucco-variety-v1".to_string() } else { String::new() }
+}
+
+/// The style's own features a house may have or not, with each one's share of houses
+/// (`--stucco-variety`). INFERRED shares from the city's tract fronts (reference
+/// photos: arched or square picture windows and garages, hoods, speed-line bands, glass
+/// block, brick veneer, iron balconettes all come and go house to house).
+fn variety_features(style: &str) -> &'static [(&'static str, f64)] {
+    match style {
+        "tract-storybook" => &[("archedPicture", 0.75), ("archedGarage", 0.6), ("archedPorch", 0.7), ("entryHood", 0.55), ("pictureHood", 0.45), ("balconette", 0.2)],
+        "interwar" => &[("archedPicture", 0.6), ("archedGarage", 0.5), ("archedPorch", 0.75), ("entryHood", 0.6), ("eyebrows", 0.3), ("balconette", 0.2)],
+        "tract-moderne" => &[("bands", 0.7), ("glassBlock", 0.45), ("eyebrow", 0.25), ("balconette", 0.15)],
+        "tract-postwar" => &[("eyebrow", 0.6), ("veneer", 0.5), ("band", 0.3)],
+        "marina-mediterranean" => &[("eyebrows", 0.6), ("balconette", 0.5), ("archedTop", 0.7), ("archedPicture", 0.3), ("entryHood", 0.4)],
+        "richmond-row" => &[("band", 0.6), ("eyebrows", 0.35), ("entryHood", 0.4), ("balconette", 0.15)],
+        _ => &[],
+    }
+}
+
+/// Vary one house's treatment within its style (`--stucco-variety`), on its own random
+/// stream so every other draw of the house is unchanged.
+fn vary_treatment(style: &str, seed: u32, t: &mut J) {
+    let mut r = Rng::new(&format!("{seed}|stucco-row-variety"));
+    if !t.is_object() {
+        *t = json!({});
+    }
+    for (key, share) in variety_features(style) {
+        let on = r.next() < *share;
+        if t.at(key).is_none() {
+            set(t, key, json!(on));
+        }
+    }
+    let base = style_base(style);
+    let parapet = base.num("parapet") * (0.75 + 0.6 * r.next());
+    set(t, "parapet", json!(parapet));
+    let reveal = base.num("reveal") + (-0.03 + 0.07 * r.next());
+    set(t, "reveal", json!(reveal.max(0.06)));
+    // replacement windows: aluminium sliders in the older styles, white vinyl in the post-war
+    if r.next() < 0.3 {
+        set(t, "frame", json!(if style == "tract-postwar" { "painted-white" } else { "anodized-aluminium" }));
+    }
+}
+
+/// A Sunset tract lot's frontage (25 ft) on the true plan, in metres.
+const TRACT_LOT_FRONT_M: f64 = 7.62;
+
+/// The cell the lot count is measured in (drawn metres): neighbours share one but for
+/// the few that straddle its edge, and within it a front's few-tenths-of-a-degree turn
+/// from its neighbour's moves the count by well under a lot.
+const LOT_CELL_M: f64 = 160.0;
+
+/// The house's lot parity along its street (`--stucco-variety`): its front's midpoint
+/// measured along the street from the corner of its 160 m cell (not from the map's
+/// origin, kilometres away, where a neighbour's slightly turned front would land lots
+/// apart), the direction pointed along its dominant axis so neighbours agree, in tract
+/// lot widths. Neighbours differ by one lot, so alternate lots can take turns.
+fn lot_parity(frame: &Frame) -> u32 {
+    let Some(front) = frame.edge_for_role("front") else { return 0 };
+    let (mut ux, mut uz) = (front.u.x, front.u.z);
+    if (ux.abs() >= uz.abs() && ux < 0.0) || (uz.abs() > ux.abs() && uz < 0.0) {
+        ux = -ux;
+        uz = -uz;
+    }
+    let (mx, mz) = (front.midpoint.x, front.midpoint.z);
+    let (ax, az) = ((mx / LOT_CELL_M).floor() * LOT_CELL_M, (mz / LOT_CELL_M).floor() * LOT_CELL_M);
+    let lot_w = TRACT_LOT_FRONT_M * eo_data::groundscale::scale();
+    let along = (mx - ax) * ux + (mz - az) * uz;
+    ((along / lot_w).floor() as i64).rem_euclid(2) as u32
+}
+
+/// The share of houses of a style that draw a measured bay curved. With
+/// `--stucco-variety` the moderne share drops to about half, and alternate lots take
+/// turns (even lots 1.5 times the share, odd lots 0.3 times), so two curved bays side
+/// by side are rare (a pair about 0.14 of the time on a moderne block, 0.30 with
+/// independent draws, every pair without the switch).
+fn curved_share(style: &str, parity: u32) -> f64 {
+    let base = curved_bay_share(style).unwrap_or(0.0);
+    if !variety() {
+        return base;
+    }
+    let base = if style == "tract-moderne" { 0.55 } else { base };
+    if parity == 0 { (base * 1.5).min(1.0) } else { base * 0.3 }
+}
+
+fn style_override(seed: u32) -> Option<(&'static str, bool)> {
+    let g = STYLE_OVERRIDE.read().unwrap_or_else(|e| e.into_inner());
+    let list = g.as_ref().filter(|l| !l.is_empty())?;
+    let (name, pitched) = &list[seed as usize % list.len()];
+    let style = ["tract-storybook", "interwar", "tract-moderne", "tract-postwar", "marina-mediterranean", "richmond-row"]
+        .into_iter()
+        .find(|s| s == name)?;
+    Some((style, *pitched))
+}
+
 fn paint(name: &str) -> u32 {
     match name {
         "white" => 0xffffff,
@@ -478,13 +602,17 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
     let m_curved = more.next();
     let m_gate = more.next();
     let evidence = evidence_of(c);
-    let style = stucco_row_style(c, &evidence, r_style);
-    let treatment = stucco_row_front_treatment(style, r_front);
+    let forced = style_override(c.seed);
+    let style = forced.map(|f| f.0).unwrap_or_else(|| stucco_row_style(c, &evidence, r_style));
+    let mut treatment = stucco_row_front_treatment(style, r_front);
+    if variety() {
+        vary_treatment(style, c.seed, &mut treatment);
+    }
     let st = spread(Some(&style_base(style)), Some(&treatment));
     let retail = c.has_retail_ground;
     let height = if c.height == 0.0 || c.height.is_nan() { 6.5 } else { c.height };
 
-    let pitched = evidence.pitched == Some(true);
+    let pitched = forced.map(|f| f.1).unwrap_or(evidence.pitched == Some(true));
     let excess = evidence.peak.map(|p| p - height);
     let parapet_h = 0.15f64.max(st.num("parapet").min(height - 0.06 - 2.3));
     let reserve = if pitched { 0.45 } else { parapet_h + 0.06 };
@@ -720,7 +848,7 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         set(&mut t, "moderneBay", json!(false));
         t
     };
-    let curved = m_curved < curved_bay_share(style).unwrap_or(0.0);
+    let curved = m_curved < curved_share(style, if variety() { lot_parity(frame) } else { 0 });
     json!({
         "id": format!("sf-archetype-{}", c.seed),
         "seed": c.seed,
@@ -2842,17 +2970,6 @@ fn add_stucco_row_close_detail(
         let ui = (r_meter * usable.len() as f64).floor() as usize;
         let [a, b] = usable[ui % usable.len()];
         let c = if (spout_s - a).abs() < (spout_s - b).abs() { (b - 0.2).min(a + 0.35) } else { (a + 0.2).max(b - 0.35) };
-        cx.bx(plan, front, CK::FIXTURE, ms, "meter-box", [c - 0.14, c + 0.14, lift + 1.25, lift + 1.72, -0.005, fitf(0.11)], None);
-        cx.bx(plan, front, CK::FIXTURE, fs, "meter-dome", [c - 0.075, c + 0.075, lift + 1.4, lift + 1.58, fitf(0.1), fitf(0.17)], None);
-        cx.bx(plan, front, CK::FIXTURE, ms, "conduit", [c - 0.022, c + 0.022, lift + 0.02, lift + 1.25, -0.005, fitf(0.045)], None);
-        if b - a >= 0.62 {
-            let gs = if c < (a + b) / 2.0 { 1.0 } else { -1.0 };
-            let gx = c + gs * 0.18;
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-riser", [gx - 0.02, gx + 0.02, lift, lift + 0.82, 0.02, fitf(0.06)], None);
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-meter", [gx + gs * 0.03 - 0.12, gx + gs * 0.03 + 0.12, lift + 0.36, lift + 0.74, 0.03, fitf(0.24)], None);
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-manifold", [gx - 0.14, gx + 0.14, lift + 0.74, lift + 0.8, 0.04, fitf(0.09)], None);
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-regulator", [gx - gs * 0.1 - 0.05, gx - gs * 0.1 + 0.05, lift + 0.62, lift + 0.7, 0.04, fitf(0.14)], None);
-        }
         if r_dryer < 0.7 {
             let other = if usable.len() > 1 { Some(usable[(ui + 1) % usable.len()]) } else { None };
             let ds = match other {

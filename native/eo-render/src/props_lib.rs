@@ -117,6 +117,10 @@ pub const P_LEAF: u32 = 1 << 16;
 pub const P_LAMP_GLOW: u32 = 1 << 20;
 /// Bits 24..25: the lens index (0 red, 1 amber, 2 green); clear of draw.wgsl's and the facade's flag bits.
 pub const P_LENS_SHIFT: u32 = 24;
+/// Curated park botanical PBR material (`props_lib2/park_botanical_atlas.rs`: alpha-cutout
+/// foliage cards with `P_TEX | P_CUT | P_GLB_MAPS | P_PARK_BOTANICAL`, or seamless PBR bark
+/// with `P_TEX | P_GLB_MAPS | P_PARK_BOTANICAL`; omits `P_LEAF` to keep arbor counts intact).
+pub const P_PARK_BOTANICAL: u32 = 1 << 27;
 
 pub struct PropLibrary {
     pub vertices: Vec<PropVertex>,
@@ -604,10 +608,20 @@ impl PropLibrary {
         // the procedural furniture kinds (and whether they draw: `--no-furniture-models`).
         h.update(include_bytes!("props_lib2/furniture_models.rs"));
         h.update(include_bytes!("props_lib2/vegetation_models.rs"));
+        h.update(include_bytes!("props_lib2/park_botanical_atlas.rs"));
         // the vegetation atlas (big layer 0, cooked into the library): its provenance's digest
         // and the export's entry naming it, so a new atlas re-keys the library.
         h.update(VEGETATION_PROVENANCE.as_bytes());
         h.update(js.consts["vegetationAtlas"].to_string().as_bytes());
+        h.update(include_bytes!("props_lib2/conservatory_models.rs"));
+        if x.cycle_verge && !x.bed_edges { h.update(b"cycle clipped sod"); }
+        if x.polo_hedge { h.update(include_bytes!("props_lib2/tea_tree.rs")); }
+        if x.verge_life { h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs")); }
+        if x.turf_fibres { h.update(b"worn turf clusters"); }
+        if x.bank_flowers { h.update(include_bytes!("props_lib2/monkeyflower.rs")); }
+        h.update([x.bedding as u8, x.bed_edges as u8, x.park_birds as u8, x.bank_flowers as u8]);
+        h.update(include_bytes!("park_tree_mesh.rs"));
+        h.update([crate::park_tree_mesh::wind_forms() as u8]);
         h.update([crate::props_lib2::furniture_models::enabled() as u8]);
         // the meadow's materials follow `--no-blade-shading` (vegetation_models.rs).
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
@@ -676,8 +690,14 @@ impl PropLibrary {
             h.update(bytemuck::cast_slice(&s.faces.tiles));
             h.update(&s.printed.rgba);
         }
-        if x.overhead.is_some() {
+        if let Some(oh) = x.overhead {
             h.update(eo_props::overhead::OVERHEAD_JS_GZ);
+            // (sign legends, `--no-sign-legends` off) the stacks' faces, sizes and heights
+            // (off: the key as before).
+            if oh.sign_variants.iter().any(|v| v.plates.iter().any(|p| p.legend.is_some())) {
+                h.update(b"sign-legends");
+                h.update(format!("{:?}", oh.sign_variants).as_bytes());
+            }
         }
         // The stand-ins (`LibExtras::stand_ins`) only when on: off, the key is over the same
         // inputs as before the switch (its source bytes above changed with it anyway).

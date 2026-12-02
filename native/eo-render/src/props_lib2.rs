@@ -42,10 +42,15 @@ pub mod yard_items;
 pub mod yard_backs;
 /// The Golden Gate's coastal trees, scrub, grass, wildflowers and hill rock (render ids from `VEG_BASE`).
 pub mod vegetation_models;
+/// Procedural 512px alpha-cutout PBR botanical textures and seamless bark maps for curated park specimens.
+pub mod park_botanical_atlas;
 /// (`--arbor`) the arbor street trees (render ids from `ARBOR_BASE`, the library's last meshes).
 pub mod arbor_models;
 /// The street's ground plants (eo-props `ground_plants`; `--basin-plants` .. `--wall-ivy`), after the yards' models.
 pub mod ground_plant_models;
+mod conservatory_models;
+mod monkeyflower;
+mod tea_tree;
 
 /// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
 pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
@@ -87,8 +92,15 @@ pub const YARD_FENCE: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
 pub const YARD_ITEM_BASE: u32 = YARD_FENCE + 1;
 /// The backs of the yards' houses (`yard_backs.rs`; with the objects' switch's plants, off with `--no-yard-stairs`).
 pub const YARD_BACK_BASE: u32 = YARD_ITEM_BASE + yard_items::COUNT;
-/// (the ground plants' slots last: `ground_plant_models`, empty without their switches.)
-pub const RENDER_MODEL_COUNT: usize = (ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT) as usize;
+pub const BEDDING_BASE: u32 = ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT;
+pub const HUMMINGBIRD: u32 = BEDDING_BASE + 3;
+pub const MALLARD_BASE: u32 = HUMMINGBIRD + 1;
+pub const CUT_TURF: u32 = MALLARD_BASE + 2;
+pub const MONKEYFLOWER_BASE: u32 = CUT_TURF + 1;
+pub const TEA_TREE_BASE: u32 = MONKEYFLOWER_BASE + 3;
+pub const WORN_TURF_BASE: u32 = TEA_TREE_BASE + 5;
+pub const VERGE_LIFE_BASE: u32 = WORN_TURF_BASE + 5;
+pub const RENDER_MODEL_COUNT: usize = VERGE_LIFE_BASE as usize + eo_landmarks::park_verge_life::FORMS.len();
 /// A pole lamp leaves out the triangles of its light's mesh wholly below this (m over its foot):
 /// the district lights' base cover (`lampCobra-v2`, `lampBanner-v2`: 0.185 m round to 0.39 m
 /// up, wider than the mast pole). The post (one tube from 0.3 m inside the cover to its top)
@@ -156,6 +168,14 @@ pub struct LibExtras<'a> {
     /// cascades draw the window and far forms) was one tree. `key_with` hashes it
     /// only when on.
     pub species_lod: bool,
+    pub bedding: bool,
+    pub bed_edges: bool,
+    pub cycle_verge: bool,
+    pub bank_flowers: bool,
+    pub polo_hedge: bool,
+    pub verge_life: bool,
+    pub turf_fibres: bool,
+    pub park_birds: bool,
     /// The moored boats' bodies (`eo_props::boats`; eo-app `--no-boats` leaves them out):
     /// render models `BOAT_BASE + i`, the three levels from the body's three GLBs.
     pub boats: Option<&'a [eo_props::boats::Body]>,
@@ -1062,6 +1082,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         out.sources.push(format!("ez-tree street trees: {} species (eztree cook {})", info.tree_species.len(), if ez.from_cache { "from cache" } else { "baked" }));
     }
 
+    // The SFMTA sign plates' models, before the overhead: its sign stacks leave out the plates
+    // the app draws as these models (sign legends).
+    if let Some(signs) = x.sign_models {
+        cook_sign_models(out, repo, signs);
+    }
     // --- the overhead.
     if let Some(oh) = x.overhead {
         let h = |k: &str| oh.consts["streetOverhead"][k].as_f64().unwrap_or(0.1) as f32;
@@ -1138,6 +1163,32 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
             out.materials.push(m);
             out.materials.len() as u32 - 1
         };
+        // (eo-props `overhead::set_sign_legends`, `--no-sign-legends` off) a plate's inventory
+        // face: its tile in the sign face atlas (big layer 1) narrowed to the face's art (in an
+        // atlas of the official art; the drawn atlas's face fills its cell), as `quad_z` takes
+        // it (u left, texture v at the bottom, u right, texture v at the top). None without the
+        // atlas: the plate keeps its band and rules.
+        let legend_uv = |face: &str| -> Option<[f32; 4]> {
+            let s = x.signs?;
+            let t = *s.faces.tiles.get(js.signs.faces.iter().position(|f| f == face)?)?;
+            let a = if s.provenance.is_empty() { [0.0, 0.0, 1.0, 1.0] } else { eo_props::sign_atlas::face_plate(face)?.art_in_cell };
+            let top = t[1] + t[3] * (1.0 - a[1] as f32); // tile v up: the cell's top is v0 + dv
+            let (u0, u1, bottom) = (t[0] + a[0] as f32 * t[2], t[0] + (a[0] + a[2]) as f32 * t[2], top - a[3] as f32 * t[3]);
+            Some([u0, 1.0 - bottom, u1, 1.0 - top])
+        };
+        let legend_mat = oh.sign_variants.iter().flat_map(|v| v.plates.iter()).any(|p| p.legend.as_deref().and_then(legend_uv).is_some()).then(|| {
+            out.materials.push(PropMaterial { base: [1.0; 4], emissive: [0.0; 4], params: [0.55, 0.0, 1.0, 0.0], layer: 1, flags: P_TEX | P_BIG, rough_flatten: 0.0, thin_absorption: 0.0 });
+            out.materials.len() as u32 - 1
+        });
+        // (sign legends) the faces whose SignPlate model cooked above: eo-app draws those plates as
+        // the models (`overhead::PlacedPlate::legend`), so the stack leaves them out.
+        let modelled: std::collections::HashSet<&str> = oh
+            .sign_variants
+            .iter()
+            .flat_map(|v| v.plates.iter())
+            .filter_map(|p| p.legend.as_deref())
+            .filter(|f| js.signs.faces.iter().position(|g| g == f).is_some_and(|i| (i as u32) < MAX_SIGN_FACES && out.models[sign_model_id(i as u32, 0) as usize].meshes[0] != NONE))
+            .collect();
         for (vi, spec) in oh.sign_variants.iter().enumerate().take(MAX_SIGN_VARIANTS as usize) {
             for lvl in 0..2 {
                 let b = &mut out.b;
@@ -1157,6 +1208,9 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                     bx_rot(b, m_paint, 1.0, 1.9, 0.03, srgb_hex("#202224"), 0.0, 0.0, [0.0, 0.95, 0.0]);
                 }
                 for p in &spec.plates {
+                    if p.legend.as_deref().is_some_and(|f| modelled.contains(f)) {
+                        continue;
+                    }
                     let ps = PlateSpec { w: p.w as f32, h: p.h as f32, y: p.y as f32, x: p.x.unwrap_or(0.0) as f32, band: if lvl == 0 { p.band.clone() } else { None }, fill: p.fill.clone(), rules: if lvl == 0 { p.rules.unwrap_or(0) } else { 0 } };
                     if spec.printed {
                         // Body (plate back colour), then the printed front on the atlas.
@@ -1167,6 +1221,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                         let s = eo_props::sign_atlas::PRINTED_ATLAS_WIDTH as f32 / BIG_RES as f32;
                         let uv = [tile[0] * s, 1.0 - tile[1], (tile[0] + tile[2]) * s, 1.0 - (tile[1] + tile[3])];
                         b.quad_z([ps.x, ps.y, section / 2.0 + t + 0.001], ps.w, ps.h, uv, [255, 255, 255], printed_mat, false);
+                    } else if let (Some(uv), Some(m)) = (p.legend.as_deref().and_then(legend_uv), legend_mat) {
+                        // (sign legends) the bare blank, then its face from the face atlas, at both levels.
+                        let t = 0.012;
+                        bx_rot(b, m_paint, ps.w, ps.h, t, plate_back, 0.0, 0.0, [ps.x, ps.y, section / 2.0 + t / 2.0]);
+                        b.quad_z([ps.x, ps.y, section / 2.0 + t + 0.001], ps.w, ps.h, uv, [255, 255, 255], m, false);
                     } else {
                         sign_plate(b, m_paint, &ps, section / 2.0, plate, plate_back, rule, &band_col);
                     }
@@ -1180,11 +1239,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     }
     // --- the Golden Gate's vegetation and hill rock (nothing draws until the app plants it).
     vegetation_models::cook(out, x.ez, m_bark, m_leaf);
+    conservatory_models::cook(out, x, m_matte);
+    if x.bank_flowers { monkeyflower::cook(out, m_matte); }
+    if x.polo_hedge { tea_tree::cook(out, m_matte); }
     if let Some(bodies) = x.boats {
         cook_boats(out, repo, bodies);
-    }
-    if let Some(signs) = x.sign_models {
-        cook_sign_models(out, repo, signs);
     }
     if let Some(sp) = x.signal_poles {
         cook_signal_poles(out, repo, sp, x.rising_arm_far);

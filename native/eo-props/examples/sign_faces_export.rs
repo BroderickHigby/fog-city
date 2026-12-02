@@ -7,7 +7,7 @@
 //! `drawn` (no published layout) is the face the game draws itself
 //! (`sign_atlas::drawn_face`) filling its plate frame; other drawn faces are left out.
 //!
-//!   cargo run --release -p eo-props --example sign_faces_export -- --out DIR [--px 2048]
+//!   cargo run --release -p eo-props --example sign_faces_export -- --out DIR [--px 2048] [--no-even-sign-strokes]
 //!
 //! DIR gets `<table>-<face>.png` (sRGB, straight alpha: clear outside the
 //! sign) and `faces.json` ([{table, face, png, size_in: [w, h], spec}], an
@@ -21,6 +21,8 @@ fn main() -> anyhow::Result<()> {
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let out = std::path::PathBuf::from(arg("--out").ok_or_else(|| anyhow::anyhow!("--out DIR"))?);
     let px: u32 = arg("--px").and_then(|v| v.parse().ok()).unwrap_or(2048);
+    // `--no-even-sign-strokes`: the legends Bold squeezed, as the v1 plates were printed.
+    art::set_even_strokes(!args.iter().any(|a| a == "--no-even-sign-strokes"));
     let root = art::root().ok_or_else(|| anyhow::anyhow!("no sign art: {}", eo_data::external::SIGN_ART.looked_in()))?;
     let art = SignArt::load(&root)?;
     std::fs::create_dir_all(&out)?;

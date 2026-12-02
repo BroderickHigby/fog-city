@@ -615,7 +615,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 spec = min(spec, vec3<f32>(1.6));
             }
 // sf:end
-            if (SKY_CINE_FULL && sky_coat > 0.0) {
+            if (LK_GLASS_COAT && LK_COAT && SKY_CINE_FULL && sky_coat > 0.0) {
                 // (stage L3) the paint's clearcoat (look_light), its lobe widened by the
                 // source as above, bounded as a mirror (the lens's luminance x Fresnel)
                 // rather than by the spec cap: a sharp coat shows the lamp
@@ -623,7 +623,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 let bound = d2 / (LK_PI * SKY_CINE_SRC_STREET * SKY_CINE_SRC_STREET * max(nl, 1e-3));
                 sky_coat_lights = sky_coat_lights + li.color * e * min(lk_ggx(n, v, l, vec3<f32>(0.04), rc), vec3<f32>(bound));
             }
-            if (SKY_CINE_FULL && sky_streak_w > 0.0) {
+            if (LK_STREAKS && SKY_CINE_FULL && sky_streak_w > 0.0) {
                 // (stage L3) the wet film reflects the streak lights below; here the
                 // dry share's lobe only
                 spec = spec * (1.0 - sky_streak_w);
@@ -643,7 +643,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
     }
 // sf:end
-    if (SKY_CINE_FULL && cine && sky_streak_w > 0.0) {
+    if (LK_STREAKS && SKY_CINE_FULL && cine && sky_streak_w > 0.0) {
         out = out + sky_cine_streaks(world, n, v); // (stage L3) the lights' streaks on the wet street
     }
     return out;
@@ -1030,23 +1030,28 @@ fn sky_wet_generic(s: ptr<function, Surface>, ng: vec3<f32>) {
 /// 12 steps from 0.12 m, first 0.22 m, x1.7, scaled by range / 30 m, 6
 /// refinements, no ray above an elevation sine of 0.5). rgb radiance, a weight.
 fn sky_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32> {
-    if (sky_sr_on()) {
+    return sky_surface_reflection(world, n, v, rough, false);
+}
+
+fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, lake: bool) -> vec4<f32> {
+    if (!lake && sky_sr_on()) {
         return sky_sr_ssr(world, n, v, rough); // (`--screen-reflect`)
     }
-    if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+    if (!lake && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
         return sky_ssr_cine(world, n, v, rough); // (`--look cinematic`, stage L3)
     }
     if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > 0.36 || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);
-    if (r.y > 0.5 || n.y < 0.6) {
+    if ((lake && r.y <= 0.0) || r.y > 0.5 || n.y < 0.6) {
         return vec4<f32>(0.0);
     }
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     let range = length(world - skyu.eye.xyz);
     var step = 0.22 * max(range / 30.0, 1.0);
-    var t = 0.12;
+    // Start beyond the water plane’s own depth footprint at grazing angles.
+    var t = select(0.12, max(0.4, 0.12 / max(0.015, r.y)), lake);
     var t_prev = 0.0;
     var hit = -1.0;
     for (var i = 0; i < 12; i = i + 1) {
@@ -1061,7 +1066,12 @@ fn sky_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32
         }
         let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
         let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
-        if (z > 0.0 && zr > z + 0.05 && zr - z < 0.6 + 0.04 * z) {
+        // Reconstruct the height of the sampled depth along the camera ray.
+        // Reject the lake's own reflected image, including at shallow angles.
+        let above = !lake || look.ao_cam.y + (p.y - look.ao_cam.y) * z / max(0.001, zr) > world.y + 0.09;
+        // The opposite bank is much farther away than a road puddle’s reflector.
+        // Bracket its first crossing, then check thickness at the refined hit.
+        if (above && z > 0.0 && zr > z + 0.05 && (lake || zr - z < 0.6 + 0.04 * z)) {
             hit = t;
             break;
         }
@@ -1081,7 +1091,8 @@ fn sky_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32
         let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
         let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
         let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
-        if (z > 0.0 && zr > z) {
+        let above = !lake || look.ao_cam.y + (p.y - look.ao_cam.y) * z / max(0.001, zr) > world.y + 0.09;
+        if (above && z > 0.0 && zr > z) {
             hi = mid;
         } else {
             lo = mid;
@@ -1091,12 +1102,20 @@ fn sky_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32
     let clip = look.ao_vp * vec4<f32>(p, 1.0);
     let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
     var c = textureSampleLevel(sky_prev, lk_ao_samp, uv, 0.0).rgb;
+    var confidence = 1.0;
+    if (lake) {
+        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
+        let separation = abs(dot(p - look.ao_cam.xyz, look.ao_fwd.xyz) - z);
+        confidence = 1.0 - smoothstep(0.35, 1.7 + 0.015 * z, separation);
+        let blur = vec2<f32>(0.0, 1.8 / max(1.0, f32(dims.y)));
+        c = c * 0.5 + 0.25 * (textureSampleLevel(sky_prev, lk_ao_samp, uv - blur, 0.0).rgb + textureSampleLevel(sky_prev, lk_ao_samp, uv + blur, 0.0).rgb);
+    }
     // The JS ceiling on a hit's radiance (6 x the sky + 3, in exposure terms).
     let cap = 8.0 / max(look.key.w, 0.1);
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
     let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y));
-    return vec4<f32>(c, w);
+    return vec4<f32>(c, w * confidence);
 }
 
 // ---- (`--look cinematic`, stage L3) the reflection on glossy ground, longer
@@ -1128,7 +1147,7 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     }
     let r = reflect(-v, n);
     // (a car's clearcoat: its flanks too, the street and the fronts across it)
-    if (r.y > 0.6 || (n.y < 0.6 && sky_coat <= 0.0)) {
+    if (r.y > 0.6 || (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0))) {
         return vec4<f32>(0.0);
     }
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
@@ -2091,7 +2110,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         return vec4<f32>(0.0);
     }
     let glass = sky_sr_glass;
-    if (n.y < 0.6 && sky_coat <= 0.0 && !glass) {
+    if (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0) && !glass) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);

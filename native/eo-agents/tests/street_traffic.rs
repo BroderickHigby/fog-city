@@ -154,12 +154,16 @@ fn folsom_traffic_and_walks_follow_their_paved_cross_section() {
 
     // Brady and Stevenson are mapped as two lanes but each has one paved
     // through lane. The second fallback lane put cars on the Brady sidewalk.
+    // (The OSM way table gives the unpaved build the drawn street's one lane
+    // too; the packed extract alone still has the two.)
     let [x, z] = eo_data::groundscale::plan([-123.4, 533.9]);
     let tiles = source.resident_tiles(x, z, 600.0);
-    let plain = native::load(&paths).unwrap().build(&tiles);
+    let plain = native::load_with(&paths, None).unwrap().build(&tiles);
+    let tabled = native::load(&paths).unwrap().build(&tiles);
     let aligned = source.build(&tiles);
     for segment in ["n154647380:0", "n8917455:0"] {
         assert_eq!(plain.lanes.iter().filter(|lane| lane.segment == segment).count(), 2);
+        assert_eq!(tabled.lanes.iter().filter(|lane| lane.segment == segment).count(), 1, "{segment}");
         let lane: Vec<_> = aligned.lanes.iter().filter(|lane| lane.segment == segment).collect();
         assert_eq!(lane.len(), 1, "{segment}");
         assert_eq!(lane[0].key, format!("{segment}-forward-1"));

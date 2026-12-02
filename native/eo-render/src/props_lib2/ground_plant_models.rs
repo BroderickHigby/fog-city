@@ -170,7 +170,7 @@ mod tests {
         for sp in t {
             assert!(sp.variants <= GP_SLOTS, "{}: {} variants over {GP_SLOTS}", sp.id, sp.variants);
         }
-        assert_eq!((GROUND_PLANT_BASE + COUNT) as usize, RENDER_MODEL_COUNT, "the ground plants are the library's last models");
+        assert_eq!(GROUND_PLANT_BASE + COUNT, crate::props_lib2::BEDDING_BASE, "the ground plants end where the park models begin");
     }
 
     #[test]

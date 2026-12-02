@@ -102,11 +102,17 @@ fn the_surface_kinds_keep_their_own_flag_bits() {
     use eo_render::landmarks::*;
     let others = F_LANDMARK | F_WET_GROUND | F_LM_FLOOD | eo_render::authored::F_VERTEX_COLOUR;
     let mut seen = std::collections::HashSet::new();
-    for k in 0..=SURFACE_FLOODLIT_FAR {
+    for k in 0..=SURFACE_LITTORAL {
         let f = surface_flags(k);
         assert_eq!(f & others, 0, "kind {k}");
         assert!(seen.insert(f), "kind {k} has its own bits");
     }
+    assert_eq!(surface_code(Some("inland-water")), SURFACE_LAKE);
+    assert_eq!(surface_code(Some("park-path")), SURFACE_PARK_PATH);
+    assert_eq!(surface_code(Some("park-trail")), SURFACE_PARK_TRAIL);
+    assert_eq!(surface_code(Some("lake-littoral")), SURFACE_LITTORAL);
+    assert_eq!(surface_code(Some("lake-stone")), SURFACE_LAKE_STONE);
+    assert_eq!(surface_code(Some("park-masonry")), SURFACE_PARK_STONE);
     assert_ne!(SURFACE_AUTHORED, SURFACE_FLOODLIT_FAR);
     // the decks' glazing (`DRAW_GLASS_PANE`): the glass and blend bits, none of the landmark words.
     let pane = eo_render::authored::F_GLASS | eo_render::authored::F_BLEND;
@@ -160,10 +166,26 @@ fn landmark_lights_join_the_sky_gather() {
         assert!((l.candela - eo_landmarks::lights::AVIATION_RED_CD).abs() < 1e-3 * eo_landmarks::lights::AVIATION_RED_CD, "L-864: {} cd", l.candela);
         assert!(l.pos[1] > 150.0, "an aviation light stands on a tower top, not at {}", l.pos[1]);
     }
-    // A deck lamp every 50 m along both edges of both decks (2.7 + 2.9 km as
-    // surveyed; the decks span the scaled shores, s x as long).
-    let s = eo_data::groundscale::scale();
-    assert!(deck.len() as f64 > 200.0 * s && (deck.len() as f64) < 260.0 * s, "{} deck lamps (x{s} plan)", deck.len());
+    // A deck lamp on both edges at every lamp station of both decks, on the
+    // bridges' own plans (the decks span the scaled shores): the Golden Gate's
+    // at its lamp standards (`lamp_stations`: the published 150 ft on the ground
+    // plan, none by the tower legs), the Bay Bridge's upper deck every
+    // `DECK_PITCH_M` (`upper_lamp_stations`).
+    let js = eo_landmarks::LandmarksJs::get();
+    let height_at = |x: f64, z: f64| elevation.sample(x, z);
+    let (gg, bb) = (eo_landmarks::set::ground_of(js, "golden-gate-bridge", &height_at), eo_landmarks::set::ground_of(js, "bay-bridge-west", &height_at));
+    let g = eo_landmarks::golden_gate::data(js);
+    let site = eo_landmarks::golden_gate::Site::new(&g);
+    let gg_stations = eo_landmarks::golden_gate::lamp_stations(&g, &eo_landmarks::golden_gate::plan(js, &site, &|x, z| gg.at(x, z))).len();
+    let bb_stations = eo_landmarks::bay_bridge::upper_lamp_stations(&eo_landmarks::bay_bridge::plan(js, &|x, z| bb.at(x, z))).count();
+    println!("deck lamp stations: {gg_stations} Golden Gate, {bb_stations} Bay Bridge");
+    if eo_landmarks::golden_gate::surveyed_surfaces() {
+        // (EO_GOLDEN_GATE_SURFACES=on: the Golden Gate's luminaires are its
+        // surveyed lenses, which eo-landmarks bridges.rs matches one by one.)
+        assert!(deck.len() > 2 * bb_stations, "{} deck lamps, {bb_stations} Bay Bridge stations", deck.len());
+    } else {
+        assert_eq!(deck.len(), 2 * (gg_stations + bb_stations), "two deck lamps a station");
+    }
     let nadir = eo_sky::photometry::nadir_candela_for_pool(eo_landmarks::lights::DECK_HEAD_M);
     assert!(deck.iter().all(|l| (l.candela - nadir).abs() < 1e-3 * nadir && l.pos[1] > 10.0));
     assert!(necklace > 300, "{necklace} necklace lamps on the west span's main cables");

@@ -12,11 +12,11 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 /// The street plan needs only the street data: start it first thing.
-pub fn spawn_plan() -> JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan)>> {
-    std::thread::spawn(|| {
+pub fn spawn_plan(park_widths: bool) -> JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan)>> {
+    std::thread::spawn(move || {
         let t = std::time::Instant::now();
         let o = StreetOptions::load()?;
-        let sc = StreetCity::load()?;
+        let sc = StreetCity::load_with_park_widths(park_widths)?;
         let plan = eo_street::plan::build_plan(&sc, &o);
         eprintln!("startup: street plan {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
         Ok((o, sc, plan))

@@ -400,6 +400,18 @@ impl StallRegistry {
     /// Find the nearest free stall within `max_radius` metres of `pos` fitting `min_length`.
     /// Deterministic: ties break by ascending `StallId`.
     pub fn find_nearest_free(&self, pos: P2, max_radius: f64, min_length: f64) -> Option<StallId> {
+        self.find_nearest_free_where(pos, max_radius, min_length, |_| true)
+    }
+
+    /// Find the nearest free stall within `max_radius` metres of `pos` fitting `min_length`
+    /// that also satisfies `pred`. Deterministic: ties break by ascending `StallId`.
+    pub fn find_nearest_free_where<F: Fn(&ParkingStall) -> bool>(
+        &self,
+        pos: P2,
+        max_radius: f64,
+        min_length: f64,
+        pred: F,
+    ) -> Option<StallId> {
         let r2 = if max_radius.is_finite() { max_radius * max_radius } else { f64::INFINITY };
         let (gx0, gz0) = stall_cell(pos[0] - max_radius, pos[1] - max_radius);
         let (gx1, gz1) = stall_cell(pos[0] + max_radius, pos[1] + max_radius);
@@ -411,7 +423,7 @@ impl StallRegistry {
                     let Some(list) = self.cells.get(&(gx, gz)) else { continue };
                     for &idx in list {
                         let st = &self.stalls[idx];
-                        if !st.is_free() || st.length + 0.25 < min_length {
+                        if !st.is_free() || st.length + 0.25 < min_length || !pred(st) {
                             continue;
                         }
                         let d2 = (st.pos[0] - pos[0]).powi(2) + (st.pos[1] - pos[1]).powi(2);
@@ -423,7 +435,7 @@ impl StallRegistry {
             }
         } else {
             for st in &self.stalls {
-                if !st.is_free() || st.length + 0.25 < min_length {
+                if !st.is_free() || st.length + 0.25 < min_length || !pred(st) {
                     continue;
                 }
                 let d2 = (st.pos[0] - pos[0]).powi(2) + (st.pos[1] - pos[1]).powi(2);

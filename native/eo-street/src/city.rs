@@ -196,6 +196,42 @@ fn convert(r: RawSegment) -> Segment {
     }
 }
 
+#[derive(Deserialize)]
+struct ObservedWidth {
+    axis: Option<Vec<[f64; 2]>>,
+    w: f64,
+    base: f64,
+}
+
+#[derive(Deserialize)]
+struct ParkWidths {
+    version: u32,
+    motor: std::collections::HashMap<String, ObservedWidth>,
+}
+
+fn apply_park_widths(city: &mut StreetCity, path: &Path) -> Result<()> {
+    let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut survey: ParkWidths = serde_json::from_reader(GzDecoder::new(file).take(16 * 1024 * 1024))?;
+    anyhow::ensure!(survey.version == 1 && !survey.motor.is_empty(), "invalid park width survey");
+    for street in &mut city.segments {
+        if let Some(observed) = survey.motor.remove(street.seed()) {
+            anyhow::ensure!(observed.w.is_finite() && observed.w > 0.0 &&
+                (observed.base - street.width).abs() < 0.001, "park width disagrees with street plan at {}", street.seed());
+            if let Some(axis) = observed.axis {
+                anyhow::ensure!(
+                    axis.len() >= 2 && axis.iter().flatten().all(|q| q.is_finite())
+                        && axis.first() == street.points.first() && axis.last() == street.points.last(),
+                    "invalid surveyed axis at {}", street.seed()
+                );
+                street.points = axis;
+            }
+            street.width = observed.w;
+        }
+    }
+    anyhow::ensure!(survey.motor.is_empty(), "park survey refers to unknown street segments");
+    Ok(())
+}
+
 impl StreetCity {
     pub fn from_json(bytes: &[u8]) -> Result<Self> {
         let raw: RawCity = serde_json::from_slice(bytes)?;
@@ -215,9 +251,32 @@ impl StreetCity {
         Self::from_json(&out)
     }
 
-    /// The exported whole-city contract shipped beside this crate.
+    /// The exported whole-city contract shipped beside this crate, with the
+    /// road directions the OSM table corrects (`apply_way_traffic`) unless
+    /// `--no-osm-way-tags` turned it off.
     pub fn load() -> Result<Self> {
+        Self::load_with(eo_data::way_traffic::WayTraffic::active())
+    }
+
+    /// `load` with the way table given (None: the exporter's own directions),
+    /// for a caller that must not read or set the process-wide switch.
+    pub fn load_with(table: Option<&eo_data::way_traffic::WayTraffic>) -> Result<Self> {
+        Self::load_with_options(table, false)
+    }
+
+    /// `load`, installing the optional observed carriageway totals before the common plan scale.
+    /// Lane, parking and sidewalk designations remain those of the street contract.
+    pub fn load_with_park_widths(surveyed: bool) -> Result<Self> {
+        Self::load_with_options(eo_data::way_traffic::WayTraffic::active(), surveyed)
+    }
+
+    /// The way table (None: the exporter's own directions) and, if `surveyed`,
+    /// the park's observed carriageway totals.
+    fn load_with_options(table: Option<&eo_data::way_traffic::WayTraffic>, surveyed: bool) -> Result<Self> {
         let mut c = Self::load_gz(&eo_data::native_dir().join("eo-street/data/street-city.json.gz"))?;
+        if let Some(table) = table {
+            c.apply_way_traffic(table);
+        }
         // A leaf shares the fixed approach's cross-section and lane layout.
         // Its own way and centreline preserve the actual hinge-to-hinge run.
         for span in eo_data::movable_spans::spans() {
@@ -233,12 +292,44 @@ impl StreetCity {
             leaf.points = span.road.points.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
             c.segments.push(leaf);
         }
+        if surveyed {
+            let path = eo_data::DataPaths::discover()?.repo_root.join("public/data/sf/golden-gate-park-widths.json.gz");
+            apply_park_widths(&mut c, &path)?;
+        }
         c.apply_ground_scale();
         if crate::options::survey_parking() {
             let n = c.apply_parking_survey();
             eprintln!("survey parking: {n} kerbside bike lane sides given the parking lane the city's regulations and meters show");
         }
         Ok(c)
+    }
+
+    /// (eo-data `way_traffic`) The segments of the ways whose direction the
+    /// OSM table changes take its direction (`ow`, in the segment's own point
+    /// order) and each layout lane's direction and role. The exporter drew
+    /// 292 ways the wrong way round, as the packed city has them; the drawn
+    /// arrows, centre lines and paved traffic lanes follow `oneway` and the
+    /// lane directions. A row whose layout length differs from the segment's
+    /// is skipped and reported. Returns the segments changed.
+    pub fn apply_way_traffic(&mut self, table: &eo_data::way_traffic::WayTraffic) -> usize {
+        let (mut changed, mut skipped) = (0, 0);
+        for seg in &mut self.segments {
+            let Some(row) = seg.key.as_deref().and_then(|k| table.segment(k)) else { continue };
+            if seg.lane_layout.as_ref().map_or(0, Vec::len) != row.ll.len() {
+                skipped += 1;
+                continue;
+            }
+            seg.oneway = row.ow.clone();
+            for (lane, (dir, role)) in seg.lane_layout.iter_mut().flatten().zip(&row.ll) {
+                lane.dir = *dir;
+                lane.role = role.clone();
+            }
+            changed += 1;
+        }
+        if skipped > 0 {
+            eprintln!("way traffic: {skipped} drawn segment rows skipped (lane layout length differs)");
+        }
+        changed
     }
 
     /// (`--survey-parking`) Each kerbside bike lane's side drawn with no
@@ -390,3 +481,33 @@ pub const SURVEY_PARKING_ALLOWED: f64 = 0.35;
 pub const SURVEY_PARKING_METERED: f64 = 0.4;
 pub const SURVEY_PARKING_LAT_MIN: f64 = 0.4;
 pub const SURVEY_PARKING_REACH_M: f64 = 8.0;
+
+#[cfg(test)]
+mod park_width_tests {
+    use super::*;
+
+    #[test]
+    fn surveyed_mlk_carriageway_scales_with_the_shared_street_plan() {
+        let scale = eo_data::groundscale::scale();
+        let mut baseline = None;
+        for corrected in [false, true] {
+            let city = StreetCity::load_with_park_widths(corrected).unwrap();
+            let street = city.segments.iter().find(|s| s.seed() == "sf-street-137812985:1").unwrap();
+            let width = street.width / scale;
+            assert!((width - if corrected { 12.45 } else { 10.98 }).abs() < 0.10, "{width}");
+            if corrected {
+                let normal = [-0.18555070, 0.98263469];
+                let offset = ((street.points[1][0] - street.points[0][0]) * normal[0]
+                    + (street.points[1][1] - street.points[0][1]) * normal[1]) / scale;
+                assert!((offset + 0.805).abs() < 0.15, "{offset}");
+            }
+            let allocation = (street.parking, street.cycle, street.sidewalk_left, street.sidewalk_right,
+                street.lane_layout.as_ref().unwrap().iter().map(|l| (l.width, l.lateral, l.motor)).collect::<Vec<_>>());
+            if let Some(original) = &baseline {
+                assert_eq!(original, &allocation);
+            } else {
+                baseline = Some(allocation);
+            }
+        }
+    }
+}

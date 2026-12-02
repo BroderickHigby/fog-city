@@ -33,6 +33,7 @@ pub fn availability(ctx: &GpuContext) -> Result<(), String> {
 pub fn say_unavailable(e: &str) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        eo_render::devlog_msg!(eo_render::devlog::Channel::Assets, eo_render::devlog::Level::Warn, "cc0 unavailable: {e}");
         eprintln!("cc0: the CC0 texture sets are not used: {e}. The renderer keeps its own materials (fetch them with `python3 scripts/setup-assets.py --only cc0`, or point EO_CC0_ROOT at a copy).")
     });
 }
@@ -183,6 +184,17 @@ impl Cc0Runtime {
                 self.stats.materials_mapped = mapped;
                 self.stats.ready_at_ms = Some(self.at_ms());
                 self.finished = true;
+                eo_render::devlog_msg!(
+                    eo_render::devlog::Channel::Assets,
+                    eo_render::devlog::Level::Info,
+                    "cc0 ready sets={} cached={} cooked={} vram={:.1}MB mapped_mats={} at={:.0}ms",
+                    self.total,
+                    self.stats.from_cache,
+                    self.stats.cooked,
+                    self.stats.gpu_block_bytes as f64 / 1e6,
+                    mapped,
+                    self.at_ms(),
+                );
                 eprintln!(
                     "cc0: {} sets on the GPU ({} from the cache, {} cooked; {:.1} MB of BC blocks), {mapped} materials draw a scan; ready {:.0} ms after process start",
                     self.total,

@@ -49,8 +49,10 @@ pub struct Leg {
     pub next_end: u8,
     pub arc: f64,
     pub dir: i8,
-    /// Origin footway arc, lateral offset, and retreat direction, so a walker deadlocked
-    /// against a stopped vehicle mid-leg can step back onto its kerb cleanly with zero jump.
+    /// Origin footway, arc, lateral offset, and retreat direction, so a walker deadlocked
+    /// against a stopped vehicle mid-leg can reverse cleanly without ever teleporting.
+    origin_fw: FootwayId,
+    origin_end: u8,
     origin_arc: f64,
     origin_lateral: f64,
     origin_dir: i8,
@@ -72,6 +74,8 @@ impl Leg {
             next_end,
             arc,
             dir,
+            origin_fw: next,
+            origin_end: next_end,
             origin_arc: 0.0,
             origin_lateral: 0.0,
             origin_dir: -dir,
@@ -118,8 +122,14 @@ pub struct Party {
 pub struct Walker {
     /// Transient offset from the walking line while passing oncoming people.
     passing_offset: f64,
-    /// Seconds spent blocked at zero speed by a vehicle while walking a `Leg`.
+    /// Seconds spent blocked at zero speed by a vehicle while walking a `Leg` or waiting at a corner.
     leg_blocked: f64,
+    /// (`squeeze_deadlocks`) Seconds spent blocked at low speed by other pedestrians while trying to walk.
+    blocked_s: f64,
+    /// (`squeeze_deadlocks`) 0..=1 compression of a walking party from abreast into single file to squeeze past crowds.
+    party_squeeze: f64,
+    /// (`--npc-life`) True while held stationary by a social encounter so walking resumes cleanly on release.
+    social_held: bool,
     /// `ambient-<key>`: the walker's identity for every keyed draw.
     pub key: u32,
     pub footway: FootwayId,
@@ -181,10 +191,16 @@ pub struct Crowd {
 pub struct WalkClearance {
     gap: f64,
     passing_offset: f64,
+    /// (`squeeze_deadlocks`) True when nearby footway crowding calls for single-file group compression.
+    squeeze: bool,
+    /// (`squeeze_deadlocks`) True when pedestrians ahead constrain forward speed.
+    ped_blocked: bool,
 }
 
 impl Default for WalkClearance {
-    fn default() -> Self { Self { gap: f64::INFINITY, passing_offset: 0.0 } }
+    fn default() -> Self {
+        Self { gap: f64::INFINITY, passing_offset: 0.0, squeeze: false, ped_blocked: false }
+    }
 }
 
 /// What a walker's step reads from the world.
@@ -195,6 +211,7 @@ pub struct WalkCtx<'a> {
     pub fleet: &'a Fleet,
     pub(crate) obstacle_grid: Option<(&'a Grid, f64)>,
     pub vehicle: Option<TrafficObstacle>,
+    pub on_foot_player: Option<TrafficObstacle>,
     pub traffic_observations: &'a [TrafficObservation],
     /// (`--people-groups`, `RegionConfig::groups`; false as before) social
     /// groups keep together, and window-shopping stops only at shop fronts.
@@ -211,6 +228,9 @@ pub struct WalkCtx<'a> {
     /// (`--npc-life`; None by default) Per-walker social directives for chats,
     /// heated confrontations, cold avoidance, and bystander look-at.
     pub social: Option<&'a HashMap<u32, crate::social::SocialDirective>>,
+    /// (`--npc-life`; false when off) Multi-obstacle squeeze-over passing,
+    /// single-file group compression, and corner/vehicle deadlock recovery.
+    pub squeeze_deadlocks: bool,
 }
 
 /// `cadenceForSpeed(speed)` at the reference height, steps/s (gait-activity-contract.js).
@@ -229,6 +249,9 @@ impl Walker {
         Walker {
             passing_offset: 0.0,
             leg_blocked: 0.0,
+            blocked_s: 0.0,
+            party_squeeze: 0.0,
+            social_held: false,
             key,
             footway,
             leg: None,
@@ -497,6 +520,272 @@ impl Crowd {
         clearance
     }
 
+    /// Multi-obstacle lateral squeeze-over clearance (`--npc-life`).
+    /// Considers actual footway-frame positions of every nearby walker (ambient, player, and
+    /// resident), anchors party leaders at their path point to avoid talking-circle self-locks,
+    /// overtakes stopped/slow same-direction walkers, and smoothly compresses shoulders if a
+    /// narrow sidewalk chokepoint remains blocked so opposing streams never deadlock.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn following_gap_squeeze(
+        &self,
+        i: usize,
+        net: &Network,
+        grid: &crate::grid::Grid,
+        player: Option<crate::vehicles::TrafficObstacle>,
+        vehicle: Option<crate::vehicles::TrafficObstacle>,
+        extra_people: &[crate::vehicles::TrafficObstacle],
+        social_avoid_m: f64,
+    ) -> WalkClearance {
+        let w = &self.walkers[i];
+        if w.leg.is_some() || !net.footways[w.footway as usize].alive {
+            return WalkClearance::default();
+        }
+        let (cx, cz, tx, tz) = w.at(net, w.s);
+        let dir_f = f64::from(w.dir);
+        let (wx, wz, cur_lat) = if w.party.is_some_and(|p| p.slot == 0) {
+            let [ax, az] = position_at(net, w, w.s);
+            let lat = (w.lateral + w.passing_offset).clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
+            (ax, az, lat)
+        } else {
+            let (x, z) = (self.x[i], self.z[i]);
+            let lat = (z - cz) * tx - (x - cx) * tz;
+            (x, z, lat)
+        };
+        let reach = WALKER_LEN_M + WALKER_SLOW_GAP_M + WALKER_WIDTH_M + 0.6;
+
+        struct PedObs {
+            ahead: f64,
+            lat: f64,
+            half_w: f64,
+            half_len: f64,
+            same_dir: bool,
+            moving: bool,
+            is_ahead_block: bool,
+            is_player: bool,
+        }
+
+        let mut obs: Vec<PedObs> = Vec::with_capacity(12);
+        grid.query(wx - reach, wz - reach, wx + reach, wz + reach, |j| {
+            let other = &self.walkers[j as usize];
+            if other.key == w.key
+                || other.footway != w.footway
+                || other.leg.is_some()
+                || w.party.zip(other.party).is_some_and(|(a, b)| a.leader == b.leader)
+            {
+                return;
+            }
+            let (ox, oz) = (self.x[j as usize], self.z[j as usize]);
+            let ahead = ((ox - wx) * tx + (oz - wz) * tz) * dir_f;
+            if ahead < -WALKER_LEN_M || ahead > reach {
+                return;
+            }
+            let obs_lat = (oz - cz) * tx - (ox - cx) * tz;
+            let same_dir = w.dir == other.dir;
+            let moving = other.keeps_walking()
+                && other.ground_speed > 0.15
+                && !other.social_held
+                && other.kerb.is_none();
+            let is_ahead_block = if same_dir {
+                ahead > 0.0 || (ahead == 0.0 && other.key < w.key)
+            } else {
+                ahead >= 0.0
+            };
+            obs.push(PedObs {
+                ahead,
+                lat: obs_lat,
+                half_w: WALKER_WIDTH_M,
+                half_len: WALKER_LEN_M,
+                same_dir,
+                moving,
+                is_ahead_block,
+                is_player: false,
+            });
+        });
+
+        let mut push_person = |person: crate::vehicles::TrafficObstacle, is_player: bool| {
+            if person.level != 0 {
+                return;
+            }
+            let ahead = ((person.pos[0] - wx) * tx + (person.pos[1] - wz) * tz) * dir_f;
+            if ahead < -WALKER_LEN_M || ahead > reach {
+                return;
+            }
+            let obs_lat = (person.pos[1] - cz) * tx - (person.pos[0] - cx) * tz;
+            let half_w = 0.5 * (WALKER_WIDTH_M + person.width);
+            let half_len = 0.5 * (WALKER_LEN_M + person.length);
+            if obs_lat.abs() > WALKER_LATERAL_LIMIT_M + half_w + 0.6 {
+                return;
+            }
+            obs.push(PedObs {
+                ahead,
+                lat: obs_lat,
+                half_w,
+                half_len,
+                same_dir: false,
+                moving: false,
+                is_ahead_block: ahead >= 0.0,
+                is_player,
+            });
+        };
+        if let Some(p) = player {
+            push_person(p, true);
+        }
+        for &person in extra_people {
+            push_person(person, false);
+        }
+        // Treat a kerb-clipping vehicle obstacle in the footway frame as an impassable
+        // lateral barrier so all 17 squeeze slots steer cleanly into the clear sidewalk corridor.
+        if let Some(v) = vehicle.filter(|v| v.level == 0) {
+            let ahead = ((v.pos[0] - wx) * tx + (v.pos[1] - wz) * tz) * dir_f;
+            let (vs, vc) = v.yaw.sin_cos();
+            let along_cos = (vs * tx + vc * tz).abs();
+            let across_cos = (vc * tx - vs * tz).abs();
+            let v_half_len = 0.5 * (v.length * along_cos + v.width * across_cos) + PERSON_CAPSULE_R_M;
+            let v_half_w = 0.5 * (v.length * across_cos + v.width * along_cos) + PERSON_CAPSULE_R_M;
+            if ahead >= -v_half_len - 0.5 && ahead <= reach + v_half_len {
+                let obs_lat = (v.pos[1] - cz) * tx - (v.pos[0] - cx) * tz;
+                if obs_lat.abs() <= WALKER_LATERAL_LIMIT_M + v_half_w + 0.5 {
+                    obs.push(PedObs {
+                        ahead,
+                        lat: obs_lat,
+                        half_w: v_half_w,
+                        half_len: v_half_len,
+                        same_dir: false,
+                        moving: false,
+                        is_ahead_block: ahead + v_half_len >= 0.0,
+                        is_player: true,
+                    });
+                }
+            }
+        }
+
+        let want_lat = (w.lateral + social_avoid_m).clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
+        if obs.is_empty() {
+            return WalkClearance {
+                gap: f64::INFINITY,
+                passing_offset: want_lat - w.lateral,
+                squeeze: false,
+                ped_blocked: false,
+            };
+        }
+
+        // Progressive shoulder-squeeze width relaxation when blocked in a tight crowd.
+        let squeeze_t = ((w.blocked_s - 1.2) / 3.0).clamp(0.0, 1.0);
+        let width_scale = 1.0 - 0.34 * squeeze_t;
+
+        let gap_at = |cand_lat: f64, scale: f64| -> f64 {
+            let mut g = f64::INFINITY;
+            for o in &obs {
+                if !o.is_ahead_block {
+                    continue;
+                }
+                let eff_scale = if o.is_player { 1.0 } else { scale };
+                if (cand_lat - o.lat).abs() < o.half_w * eff_scale {
+                    let raw = (o.ahead - o.half_len).max(0.0);
+                    let d = if o.same_dir { raw } else { 0.5 * raw };
+                    g = g.min(d);
+                }
+            }
+            g
+        };
+
+        let mut cur_gap = gap_at(cur_lat, width_scale);
+        let need_pass = w.keeps_walking()
+            && obs.iter().any(|o| {
+                let near_lat = (want_lat - o.lat).abs() < o.half_w + 0.16
+                    || (cur_lat - o.lat).abs() < o.half_w + 0.16;
+                if !o.same_dir {
+                    near_lat
+                } else {
+                    o.is_ahead_block
+                        && near_lat
+                        && (!o.moving || w.blocked_s >= 1.0 || cur_gap < WALKER_SLOW_GAP_M * 0.75)
+                }
+            });
+
+        // If paused while mid-pass alongside an obstacle (especially the player), hold current lateral
+        // offset instead of sliding sideways back into whoever we were passing.
+        let blocked_at_want = obs.iter().any(|o| {
+            o.ahead >= -(o.half_len + 0.25)
+                && o.ahead <= o.half_len + 0.45
+                && (want_lat - o.lat).abs() < o.half_w + 0.14
+        });
+        let mut best_lat = if !w.keeps_walking() && blocked_at_want {
+            cur_lat.clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M)
+        } else {
+            want_lat
+        };
+        if need_pass {
+            let mut best_score = f64::NEG_INFINITY;
+            const SLOTS: usize = 17;
+            let mut candidates = [0.0_f64; SLOTS + 2];
+            for (k, slot) in candidates[..SLOTS].iter_mut().enumerate() {
+                let frac = (k as f64) / ((SLOTS - 1) as f64);
+                *slot = -WALKER_LATERAL_LIMIT_M + 2.0 * WALKER_LATERAL_LIMIT_M * frac;
+            }
+            candidates[SLOTS] = cur_lat.clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
+            candidates[SLOTS + 1] = want_lat;
+
+            for &cand in &candidates {
+                let fwd_clear = gap_at(cand, width_scale).min(reach);
+                let mut side_pen = 0.0;
+                let mut cross_pen = 0.0;
+                let lo = cur_lat.min(cand);
+                let hi = cur_lat.max(cand);
+                for o in &obs {
+                    let eff_scale = if o.is_player { 1.0 } else { width_scale };
+                    let weight = if o.is_player { 3.0 } else { 1.0 };
+                    if o.ahead >= -WALKER_LEN_M && o.ahead <= 0.75 {
+                        let req = o.half_w * eff_scale + if o.is_player { 0.16 } else { 0.08 };
+                        let sep = (cand - o.lat).abs();
+                        if sep < req {
+                            side_pen += (req - sep) * 4.2 * weight;
+                        }
+                    }
+                    if o.ahead >= -0.35 && o.ahead <= 0.65 && o.lat > lo + 0.04 && o.lat < hi - 0.04 {
+                        cross_pen += if o.is_player { 100.0 } else { 0.45 };
+                    }
+                }
+                let right_bonus = 0.34 * (cand * dir_f);
+                let move_cost = 0.08 * (cand - cur_lat).abs() + 0.06 * (cand - want_lat).abs();
+                let score = fwd_clear * 2.2 - side_pen - cross_pen + right_bonus - move_cost;
+                if score > best_score {
+                    best_score = score;
+                    best_lat = cand;
+                }
+            }
+        }
+
+        // Last-resort shoulder-creep when the entire sidewalk width is walled off for > 3.8 s
+        // (never creeps through the player).
+        let ped_blocked = cur_gap < 0.45;
+        if w.keeps_walking() && w.blocked_s >= 3.8 && cur_gap < 0.25 {
+            let player_blocking = obs.iter().any(|o| {
+                o.is_player
+                    && o.ahead >= -o.half_len
+                    && o.ahead < o.half_len + 0.60
+                    && ((cur_lat - o.lat).abs() < o.half_w + 0.22 || (best_lat - o.lat).abs() < o.half_w + 0.22)
+            });
+            let dead_center_npc = obs.iter().any(|o| {
+                !o.is_player
+                    && o.is_ahead_block
+                    && o.same_dir
+                    && (cur_lat - o.lat).abs() < 0.16
+                    && o.ahead < 0.32
+            });
+            if !player_blocking && !dead_center_npc {
+                cur_gap = cur_gap.max(0.28);
+            }
+        }
+
+        WalkClearance {
+            gap: cur_gap,
+            passing_offset: best_lat - w.lateral,
+            squeeze: need_pass || cur_gap < WALKER_SLOW_GAP_M,
+            ped_blocked,
+        }
+    }
+
     pub fn push(&mut self, w: Walker) {
         self.walkers.push(w);
         self.x.push(0.0);
@@ -597,26 +886,61 @@ impl Crowd {
             }
             let mut clearance = ctx.following_gaps.get(i).copied().unwrap_or_default();
             let social_dir = ctx.social.and_then(|m| m.get(&w.key).copied());
-            if let Some(dir) = social_dir {
-                if dir.avoidance_shift_m.abs() > 1e-4 {
-                    clearance.passing_offset = (clearance.passing_offset + dir.avoidance_shift_m)
-                        .clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
+            if !ctx.squeeze_deadlocks {
+                if let Some(dir) = social_dir {
+                    if dir.avoidance_shift_m.abs() > 1e-4 {
+                        clearance.passing_offset = (clearance.passing_offset + dir.avoidance_shift_m)
+                            .clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M);
+                    }
                 }
             }
-            let sidestep = GROUP_STEP_ASIDE_MPS * step_dt;
+            let sidestep_rate = if ctx.squeeze_deadlocks && (w.blocked_s > 0.4 || clearance.squeeze) {
+                GROUP_STEP_ASIDE_MPS * 1.75
+            } else {
+                GROUP_STEP_ASIDE_MPS
+            };
+            let sidestep = sidestep_rate * step_dt;
             let offset = w.passing_offset;
             let shift = (clearance.passing_offset - offset).clamp(-sidestep, sidestep);
             if shift != 0.0 {
                 let start = position_at(ctx.net, w, w.s);
                 w.passing_offset += shift;
                 let end = position_at(ctx.net, w, w.s);
-                let clear = vehicle_hit_fraction(ctx, start, end, PERSON_CAPSULE_R_M, true);
+                let mut clear = vehicle_hit_fraction(ctx, start, end, PERSON_CAPSULE_R_M, true);
+                if ctx.squeeze_deadlocks && clear > 0.0 {
+                    if let Some(pl) = ctx.on_foot_player.filter(|p| p.level == 0) {
+                        let min_r = 0.5 * (WALKER_WIDTH_M + pl.width) + 0.06;
+                        let d0 = (start[0] - pl.pos[0]).hypot(start[1] - pl.pos[1]);
+                        let d1 = (end[0] - pl.pos[0]).hypot(end[1] - pl.pos[1]);
+                        if d1 < min_r && d1 < d0 {
+                            clear = 0.0;
+                        }
+                    }
+                    // Don't let pedestrian-passing sidesteps drift into a kerb-clipping vehicle ahead
+                    // (only reject shifts that strictly worsen forward vehicle clearance).
+                    if clear > 0.0 && w.leg.is_none() && w.keeps_walking() {
+                        let look_s = (w.s + f64::from(w.dir) * 1.6).clamp(0.0, w.total(ctx.net));
+                        let end_ahead = position_at(ctx.net, w, look_s);
+                        let end_clear = vehicle_hit_fraction(ctx, end, end_ahead, PERSON_CAPSULE_R_M, false);
+                        if end_clear < 1.0 {
+                            w.passing_offset = offset;
+                            let start_ahead = position_at(ctx.net, w, look_s);
+                            let start_clear = vehicle_hit_fraction(ctx, start, start_ahead, PERSON_CAPSULE_R_M, false);
+                            w.passing_offset = offset + shift;
+                            if end_clear < start_clear - 1e-3 {
+                                clear = 0.0;
+                            }
+                        }
+                    }
+                }
                 w.passing_offset = offset + shift * clear.clamp(0.0, 1.0);
             }
             // (`--npc-life`) held in a chat or a confrontation: stand, turned to the other. A walker
             // whose heading is NaN (the crowd has standing walkers with one, as on main) is not held:
             // held, it keeps the NaN, and a group it leads then places its members at NaN.
             if let Some(dir) = social_dir.filter(|d| d.hold_position && w.leg.is_none() && w.kerb.is_none() && w.yaw.is_finite()) {
+                w.social_held = true;
+                w.blocked_s = 0.0;
                 w.ground_speed = 0.0;
                 w.activity = match dir.state {
                     crate::output::SocialState::ChatTalk
@@ -632,7 +956,25 @@ impl Crowd {
                     w.yaw = normalize_angle(w.yaw + js_clamp(diff, -step, step));
                 }
             } else {
+                if w.social_held {
+                    w.social_held = false;
+                    w.activity = w.ambulatory.unwrap_or(Activity::Walk);
+                    w.facing = Facing::Keep;
+                }
                 step_walker(ctx, w, step_dt, clearance.gap, &mut stats);
+                if ctx.squeeze_deadlocks {
+                    let trying_to_walk = w.leg.is_none() && w.kerb.is_none() && w.keeps_walking();
+                    if trying_to_walk && clearance.ped_blocked && w.ground_speed < 0.20 * w.speed {
+                        w.blocked_s = (w.blocked_s + step_dt).min(12.0);
+                    } else if !trying_to_walk || w.ground_speed >= 0.35 * w.speed {
+                        w.blocked_s = (w.blocked_s - 2.5 * step_dt).max(0.0);
+                    }
+                    if trying_to_walk && (clearance.squeeze || w.blocked_s > 0.25) {
+                        w.party_squeeze = (w.party_squeeze + 1.8 * step_dt).min(1.0);
+                    } else {
+                        w.party_squeeze = (w.party_squeeze - 0.8 * step_dt).max(0.0);
+                    }
+                }
             }
             let (x, z) = position(ctx.net, w);
             self.x[i] = x;
@@ -640,7 +982,7 @@ impl Crowd {
         }
         self.stats = stats;
         if ctx.groups {
-            self.keep_parties(ctx.net, dt, &leaders, ctx.stagger);
+            self.keep_parties(ctx.net, dt, &leaders, ctx.stagger, ctx.squeeze_deadlocks, ctx.on_foot_player);
         }
     }
 
@@ -668,12 +1010,22 @@ impl Crowd {
     /// the window while it waits or looks in, on a circle facing its middle
     /// while it stands talking; each place reached at a side step's pace and
     /// each heading at a walker's turning rate.
-    fn keep_parties(&mut self, net: &Network, dt: f64, leaders: &HashMap<u32, usize>, stagger: bool) {
+    fn keep_parties(
+        &mut self,
+        net: &Network,
+        dt: f64,
+        leaders: &HashMap<u32, usize>,
+        stagger: bool,
+        squeeze_deadlocks: bool,
+        player: Option<TrafficObstacle>,
+    ) {
         let n = self.walkers.len();
         // The leaders' frames: their heading while they walk, held while they stand.
         for &li in leaders.values() {
             let w = &mut self.walkers[li];
-            let moving = w.ground_speed > 0.0 || w.leg.is_some();
+            let moving = w.ground_speed > 0.0
+                || w.leg.is_some()
+                || (squeeze_deadlocks && w.keeps_walking() && w.kerb.is_none() && !w.social_held);
             if let Some(p) = w.party.as_mut() {
                 if moving || p.frame.is_nan() {
                     p.frame = w.yaw;
@@ -713,12 +1065,15 @@ impl Crowd {
             let frame = lead.party.map(|q| q.frame).filter(|f| f.is_finite()).unwrap_or(lead.yaw);
             let (ax, az) = position(net, lead);
             let moving = lead.ground_speed > 0.0 || lead.leg.is_some();
-            let line = !moving && (lead.kerb.is_some() || matches!(lead.facing, Facing::Across | Facing::Inward));
+            let walking_form = moving
+                || (squeeze_deadlocks && lead.keeps_walking() && lead.kerb.is_none() && !lead.social_held);
+            let line = !walking_form && (lead.kerb.is_some() || matches!(lead.facing, Facing::Across | Facing::Inward));
             let (k, size) = (p.slot as f64, p.size as f64);
             let mid = k - (size - 1.0) / 2.0;
-            let target = if moving {
+            let sq = if squeeze_deadlocks { lead.party_squeeze.clamp(0.0, 1.0) } else { 0.0 };
+            let target = if walking_form {
                 let back = if p.size == 3 && p.slot == 1 { -GROUP_V_BACK_M } else { 0.0 };
-                if stagger {
+                let abreast = if stagger {
                     // (`--people-stagger`) the abreast line turned by the group's
                     // own angle (keyed by its leader), the V's middle still back.
                     let turn = (2.0 * walker_draw_salt(p.leader, "stagger") - 1.0) * GROUP_STAGGER_RAD;
@@ -726,6 +1081,15 @@ impl Crowd {
                     [mid * GROUP_ABREAST_M * tc, mid * GROUP_ABREAST_M * ts + back]
                 } else {
                     [mid * GROUP_ABREAST_M, back]
+                };
+                if sq > 1e-4 {
+                    let single_file = [0.0, -k * (WALKER_LEN_M + 0.14)];
+                    [
+                        abreast[0] + (single_file[0] - abreast[0]) * sq,
+                        abreast[1] + (single_file[1] - abreast[1]) * sq,
+                    ]
+                } else {
+                    abreast
                 }
             } else if line && lead.kerb.is_some() {
                 // at the kerb the leader stands at the crossing's foot; the
@@ -743,7 +1107,8 @@ impl Crowd {
             } else {
                 let (dx, dz) = (target[0] - p.at[0], target[1] - p.at[1]);
                 let d = dx.hypot(dz);
-                let reach = GROUP_STEP_ASIDE_MPS * dt.max(0.0);
+                let step_rate = if sq > 0.1 { GROUP_STEP_ASIDE_MPS * 1.75 } else { GROUP_STEP_ASIDE_MPS };
+                let reach = step_rate * dt.max(0.0);
                 if d <= reach {
                     p.at = target;
                 } else {
@@ -752,8 +1117,20 @@ impl Crowd {
             }
             // forward (sin, cos) of the frame's heading, across (cos, -sin).
             let (fs, fc) = frame.sin_cos();
-            let (x, z) = (ax + fc * p.at[0] + fs * p.at[1], az - fs * p.at[0] + fc * p.at[1]);
-            let want = if moving || line { lead.yaw } else { (ax - x).atan2(az - z) };
+            let (mut x, mut z) = (ax + fc * p.at[0] + fs * p.at[1], az - fs * p.at[0] + fc * p.at[1]);
+            if squeeze_deadlocks {
+                if let Some(pl) = player {
+                    let min_r = 0.5 * (WALKER_WIDTH_M + pl.width) + 0.12;
+                    let (pdx, pdz) = (x - pl.pos[0], z - pl.pos[1]);
+                    let pd = pdx.hypot(pdz);
+                    if pd < min_r {
+                        let (ux, uz) = if pd > 1e-4 { (pdx / pd, pdz / pd) } else { (fc, -fs) };
+                        x = pl.pos[0] + ux * min_r;
+                        z = pl.pos[1] + uz * min_r;
+                    }
+                }
+            }
+            let want = if walking_form || line { lead.yaw } else { (ax - x).atan2(az - z) };
             let from = if p.yaw.is_nan() { lead.yaw } else { p.yaw };
             p.yaw = normalize_angle(from + js_clamp(normalize_angle(want - from), -turn, turn));
             let w = &mut self.walkers[i];
@@ -943,10 +1320,11 @@ fn begin_leg(net: &Network, w: &mut Walker, pts: &[P2], next: FootwayId, next_en
         adopt(net, w, next, next_end, arc, dir);
         return;
     }
+    let origin_fw = w.footway;
     let origin_arc = w.s;
     let origin_lateral = w.lateral;
     let origin_dir = if w.dir == 0 { 1 } else { -w.dir };
-    w.leg = Some(Leg { pts: leg_pts, n: n as u8, cum, total, kind, next, next_end, arc, dir, origin_arc, origin_lateral, origin_dir, retreating: false });
+    w.leg = Some(Leg { pts: leg_pts, n: n as u8, cum, total, kind, next, next_end, arc, dir, origin_fw, origin_end: 0, origin_arc, origin_lateral, origin_dir, retreating: false });
     w.s = 0.01;
     w.dir = 1;
     w.leg_blocked = 0.0;
@@ -1160,28 +1538,87 @@ fn continue_along(ctx: &WalkCtx, w: &mut Walker, node_id: u32, from_end: usize, 
             chosen = Some((fw, e));
         }
     }
-    let (to_fw, to_end) = chosen.or(last).unwrap();
+    let (mut to_fw, mut to_end) = chosen.or(last).unwrap();
     let f = &net.footways[from as usize];
     let from_arc = if from_end == 1 { f.length - foot_end_arc(net, from, 1) } else { foot_end_arc(net, from, 0) };
-    let (fx, fz, _, _, _) = geom::at_arc(&f.pts, &f.cum, from_arc);
-    let t = &net.footways[to_fw as usize];
-    let to_arc = if to_end == 1 { t.length - foot_end_arc(net, to_fw, 1) } else { foot_end_arc(net, to_fw, 0) };
-    let (tx, tz, _, _, _) = geom::at_arc(&t.pts, &t.cum, to_arc);
+    let (fx, fz, fdx, fdz, _) = geom::at_arc(&f.pts, &f.cum, from_arc);
+    let out_from = if from_end == 1 { [fdx, fdz] } else { [-fdx, -fdz] };
     let lateral = w.lateral;
-    let lateral_to = if w.road_side == t.road_side { lateral } else { -lateral };
-    let pts = [
-        [fx + f.normal[0] * lateral, fz + f.normal[1] * lateral],
-        [tx + t.normal[0] * lateral_to, tz + t.normal[1] * lateral_to],
-    ];
-    if vehicle_hit_fraction(ctx, pts[0], pts[1], PERSON_CAPSULE_R_M, false).is_finite() {
-        return PathEnd::Wait;
+    let build_corner = |cand_fw: FootwayId, cand_end: u8| -> (f64, [P2; 3], usize) {
+        let t = &net.footways[cand_fw as usize];
+        let to_arc = if cand_end == 1 { t.length - foot_end_arc(net, cand_fw, 1) } else { foot_end_arc(net, cand_fw, 0) };
+        let (tx, tz, tdx, tdz, _) = geom::at_arc(&t.pts, &t.cum, to_arc);
+        let lateral_to = if w.road_side == t.road_side { lateral } else { -lateral };
+        let p0 = [fx + f.normal[0] * lateral, fz + f.normal[1] * lateral];
+        let p1 = [tx + t.normal[0] * lateral_to, tz + t.normal[1] * lateral_to];
+        if ctx.squeeze_deadlocks {
+            // Smooth 3-point rounded corner fillet bent toward the sidewalk tangent apex so walkers
+            // arc naturally around street corners instead of cutting sharp straight diagonals.
+            let back_to = if cand_end == 0 { [-tdx, -tdz] } else { [tdx, tdz] };
+            let chord = geom::hypot(p1[0] - p0[0], p1[1] - p0[1]);
+            let turn_cos = out_from[0] * (-back_to[0]) + out_from[1] * (-back_to[1]);
+            if chord > 1.2 && chord < 14.0 && turn_cos > -0.75 && turn_cos < 0.85 {
+                let det = out_from[0] * (-back_to[1]) - out_from[1] * (-back_to[0]);
+                if det.abs() > 0.18 {
+                    let rx = p1[0] - p0[0];
+                    let rz = p1[1] - p0[1];
+                    let a = (rx * (-back_to[1]) - rz * (-back_to[0])) / det;
+                    let b = (out_from[0] * rz - out_from[1] * rx) / det;
+                    if a > 0.25 && b > 0.25 && a < chord * 0.90 && b < chord * 0.90 {
+                        let apex = [p0[0] + out_from[0] * a, p0[1] + out_from[1] * a];
+                        let mid = [
+                            0.25 * p0[0] + 0.50 * apex[0] + 0.25 * p1[0],
+                            0.25 * p0[1] + 0.50 * apex[1] + 0.25 * p1[1],
+                        ];
+                        let chord_mid = [0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])];
+                        if geom::hypot(mid[0] - chord_mid[0], mid[1] - chord_mid[1]) <= 2.4
+                            && !vehicle_hit_fraction(ctx, p0, mid, PERSON_CAPSULE_R_M, false).is_finite()
+                            && !vehicle_hit_fraction(ctx, mid, p1, PERSON_CAPSULE_R_M, false).is_finite()
+                        {
+                            return (lateral_to, [p0, mid, p1], 3);
+                        }
+                    }
+                }
+            }
+        }
+        (lateral_to, [p0, p1, [0.0; 2]], 2)
+    };
+    let corner_blocked = |pts: &[P2; 3], n: usize| {
+        pts[..n].windows(2).any(|e| vehicle_hit_fraction(ctx, e[0], e[1], PERSON_CAPSULE_R_M, false).is_finite())
+    };
+    let (mut lateral_to, mut pts, mut pts_n) = build_corner(to_fw, to_end);
+    if corner_blocked(&pts, pts_n) {
+        if !ctx.squeeze_deadlocks {
+            return PathEnd::Wait;
+        }
+        let mut found = None;
+        for &(fw, e) in &node.ends {
+            if fw == from || (fw == to_fw && e == to_end) || !net.footways[fw as usize].alive || !admitted(fw, e) {
+                continue;
+            }
+            let (lt, p, pn) = build_corner(fw, e);
+            if !corner_blocked(&p, pn) {
+                found = Some((fw, e, lt, p, pn));
+                break;
+            }
+        }
+        if let Some((fw, e, lt, p, pn)) = found {
+            to_fw = fw;
+            to_end = e;
+            lateral_to = lt;
+            pts = p;
+            pts_n = pn;
+        } else {
+            return PathEnd::Wait;
+        }
     }
     w.route_leg = next_leg;
     w.lateral_hold = Some(lateral_to);
     w.lateral = 0.0;
     w.cross_node = NONE;
+    w.leg_blocked = 0.0;
     stats.continuations += 1;
-    begin_leg(net, w, &pts, to_fw, to_end, LegKind::Corner, f64::NAN, 0);
+    begin_leg(net, w, &pts[..pts_n], to_fw, to_end, LegKind::Corner, f64::NAN, 0);
     PathEnd::Continued
 }
 
@@ -1222,9 +1659,9 @@ mod corner_tests {
 
     fn walk_context<'a>(net: &'a Network, fleet: &'a Fleet, vehicle: Option<TrafficObstacle>) -> WalkCtx<'a> {
         WalkCtx {
-            net, fleet, obstacle_grid: None, vehicle, time: 0.0, hour: 12.0,
+            net, fleet, obstacle_grid: None, vehicle, on_foot_player: None, time: 0.0, hour: 12.0,
             traffic_observations: &[], groups: false, windows: false, stagger: false, following_gaps: &[],
-            social: None,
+            social: None, squeeze_deadlocks: false,
         }
     }
 
@@ -1919,31 +2356,104 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
             // A vehicle may occupy the kerb side while leaving room farther
             // from the road. Only step sideways when that line is clear.
             let lateral = w.lateral;
-            let outward = -f64::from(w.road_side) * WALKER_LATERAL_LIMIT_M - w.passing_offset;
-            w.lateral = outward;
-            let outer_start = position_at(net, w, w.s);
-            let outer_end = position_at(net, w, next);
-            w.lateral = lateral;
-            if vehicle_hit_fraction(ctx, outer_start, outer_end, PERSON_CAPSULE_R_M, false) >= 1.0 {
-                let step = GROUP_STEP_ASIDE_MPS * dt;
-                let shift = (outward - lateral).clamp(-step, step);
-                w.lateral += shift;
-                let shifted = position_at(net, w, w.s);
-                let side = vehicle_hit_fraction(ctx, start, shifted, PERSON_CAPSULE_R_M, true);
-                w.lateral = lateral + shift * side.clamp(0.0, 1.0);
-                clear = vehicle_hit_fraction(ctx, position_at(net, w, w.s),
-                    position_at(net, w, next), PERSON_CAPSULE_R_M, true);
+            let raw_outward = -f64::from(w.road_side) * WALKER_LATERAL_LIMIT_M - w.passing_offset;
+            let raw_inward = f64::from(w.road_side) * WALKER_LATERAL_LIMIT_M - w.passing_offset;
+            let outward = if ctx.squeeze_deadlocks {
+                raw_outward.clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M)
+            } else {
+                raw_outward
+            };
+            let inward = if ctx.squeeze_deadlocks {
+                raw_inward.clamp(-WALKER_LATERAL_LIMIT_M, WALKER_LATERAL_LIMIT_M)
+            } else {
+                raw_inward
+            };
+            let try_side = |w: &mut Walker, target_lat: f64| -> Option<f64> {
+                w.lateral = target_lat;
+                let s0 = position_at(net, w, w.s);
+                let s1 = position_at(net, w, next);
+                w.lateral = lateral;
+                if vehicle_hit_fraction(ctx, s0, s1, PERSON_CAPSULE_R_M, false) >= 1.0 {
+                    let step = GROUP_STEP_ASIDE_MPS * dt;
+                    let shift = (target_lat - lateral).clamp(-step, step);
+                    w.lateral += shift;
+                    let shifted = position_at(net, w, w.s);
+                    let side = vehicle_hit_fraction(ctx, start, shifted, PERSON_CAPSULE_R_M, true);
+                    w.lateral = lateral + shift * side.clamp(0.0, 1.0);
+                    Some(vehicle_hit_fraction(ctx, position_at(net, w, w.s), position_at(net, w, next), PERSON_CAPSULE_R_M, true))
+                } else {
+                    None
+                }
+            };
+            if let Some(c) = try_side(w, outward) {
+                clear = c;
+            } else if ctx.squeeze_deadlocks {
+                if let Some(c) = try_side(w, inward) {
+                    clear = c;
+                }
+            }
+        } else if !routed && ctx.squeeze_deadlocks && clear < 1.0 {
+            // A stopped car nose may protrude into a crosswalk/corner leg while leaving clear room
+            // beside its bumper; only apply a sidestep if it materially clears forward progress so
+            // micro-creep cannot reset `leg_blocked` and block retreat.
+            let lateral = w.lateral;
+            let mut best_clear = clear;
+            let mut best_lat = lateral;
+            for delta in [0.65_f64, -0.65, 1.3, -1.3, 1.9, -1.9] {
+                let target_lat = (lateral + delta).clamp(-2.0, 2.0);
+                if (target_lat - lateral).abs() < 0.05 {
+                    continue;
+                }
+                w.lateral = target_lat;
+                let s0 = position_at(net, w, w.s);
+                let s1 = position_at(net, w, next);
+                w.lateral = lateral;
+                if vehicle_hit_fraction(ctx, s0, s1, PERSON_CAPSULE_R_M, false) >= 1.0 {
+                    let step = GROUP_STEP_ASIDE_MPS * 1.5 * dt;
+                    let shift = (target_lat - lateral).clamp(-step, step);
+                    w.lateral = lateral + shift;
+                    let shifted = position_at(net, w, w.s);
+                    let side = vehicle_hit_fraction(ctx, start, shifted, PERSON_CAPSULE_R_M, true);
+                    let applied = lateral + shift * side.clamp(0.0, 1.0);
+                    w.lateral = applied;
+                    let c = vehicle_hit_fraction(ctx, position_at(net, w, w.s), position_at(net, w, next), PERSON_CAPSULE_R_M, true);
+                    w.lateral = lateral;
+                    if c > best_clear {
+                        best_clear = c;
+                        best_lat = applied;
+                    }
+                    if best_clear >= 1.0 {
+                        break;
+                    }
+                }
+            }
+            if best_clear >= 0.5 && best_clear > clear {
+                w.lateral = best_lat;
+                clear = best_clear;
             }
         }
         pace *= clear.clamp(0.0, 1.0);
-        if !routed && pace <= 1e-6 && clear <= 1e-6 {
+        let stalled_on_vehicle = if ctx.squeeze_deadlocks {
+            pace < 0.15 * w.speed && clear < 0.5
+        } else {
+            pace <= 1e-6 && clear <= 1e-6
+        };
+        if routed && ctx.squeeze_deadlocks && stalled_on_vehicle {
+            w.leg_blocked += dt;
+            if w.leg_blocked >= 4.0 {
+                w.dir = -w.dir;
+                w.leg_blocked = 0.0;
+                stats.reversals += 1;
+            }
+        } else if !routed && stalled_on_vehicle {
             w.leg_blocked += dt;
             // A walker frozen mid-leg against a stopped car (which is also
             // yielding to the walker) retreats smoothly back to its origin kerb
             // when the retreat direction is clear, breaking mutual deadlocks
             // without ever clipping a vehicle.
-            if w.leg_blocked >= 5.0 {
-                if let Some(mut leg) = w.leg.filter(|l| !l.retreating) {
+            let retreat_wait = if ctx.squeeze_deadlocks { 4.0 } else { 5.0 };
+            if w.leg_blocked >= retreat_wait {
+                if let Some(mut leg) = w.leg.filter(|l| !l.retreating || ctx.squeeze_deadlocks) {
                     let n = leg.n as usize;
                     let mut rev_pts = leg.pts;
                     rev_pts[..n].reverse();
@@ -1955,10 +2465,11 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
                     let rev_next = (rev_s + w.speed * dt).min(leg.total);
                     leg.pts = rev_pts;
                     leg.cum = rev_cum;
-                    leg.retreating = true;
-                    leg.next = w.footway;
-                    leg.arc = leg.origin_arc;
-                    leg.dir = leg.origin_dir;
+                    std::mem::swap(&mut leg.next, &mut leg.origin_fw);
+                    std::mem::swap(&mut leg.next_end, &mut leg.origin_end);
+                    std::mem::swap(&mut leg.arc, &mut leg.origin_arc);
+                    std::mem::swap(&mut leg.dir, &mut leg.origin_dir);
+                    leg.retreating = !leg.retreating;
                     // Negate lateral & passing offsets when reversing the polyline
                     // normal so `position_at` stays on the exact same world point
                     // with zero sideways jump into an adjacent stopped vehicle.
@@ -1973,19 +2484,65 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
                     let p1 = position_at(net, &candidate, rev_next);
                     if vehicle_hit_fraction(ctx, p0, p1, PERSON_CAPSULE_R_M, true) > 0.0 {
                         *w = candidate;
+                    } else if ctx.squeeze_deadlocks {
+                        // Sandwiched between two stopped vehicles: sidestep perpendicularly
+                        // away from the vehicle envelope (`allow_escape = true`) to open an exit.
+                        let orig_lat = w.lateral;
+                        let step = GROUP_STEP_ASIDE_MPS * 1.5 * dt;
+                        for sign in [1.0_f64, -1.0] {
+                            let cand_lat = (orig_lat + sign * step).clamp(-2.5, 2.5);
+                            w.lateral = cand_lat;
+                            let shifted = position_at(net, w, w.s);
+                            let side = vehicle_hit_fraction(ctx, start, shifted, PERSON_CAPSULE_R_M, true);
+                            if side >= 0.99 {
+                                break;
+                            }
+                            w.lateral = orig_lat;
+                        }
                     }
                 }
             }
-        } else {
+        } else if !ctx.squeeze_deadlocks || pace >= 0.30 * w.speed {
             w.leg_blocked = 0.0;
         }
     } else if !routed {
         w.leg_blocked = 0.0;
     }
-    w.ground_speed = if moving { pace } else { 0.0 };
-    if moving {
-        w.s += w.dir as f64 * pace * dt;
-        if pace > 0.0 { w.gait += w.gait_freq * dt * (pace / w.speed); }
+    if ctx.squeeze_deadlocks && dt > 0.0 {
+        if moving {
+            // Subtle per-walker natural cadence breathing (<= 4.5 % below cruise, never exceeding safe `pace`)
+            // plus smooth acceleration ramp from standstill (~0.5 s to cruise).
+            let breath_phase = (w.key as f64) * 1.618_033_988_75;
+            let breath = 1.0 - 0.045 * (0.5 + 0.5 * (w.gait * 0.075 + breath_phase).sin());
+            let target_pace = (pace * breath).min(pace);
+            let ramped = target_pace.min(w.ground_speed + 2.6 * dt);
+            w.ground_speed = ramped;
+            w.s += w.dir as f64 * ramped * dt;
+            if ramped > 0.0 { w.gait += w.gait_freq * dt * (ramped / w.speed); }
+        } else if routed && w.kerb.is_none() && w.ground_speed > 0.02 {
+            // Gentle stop deceleration (~0.3 s glide) when entering a sidewalk pause, never stepping past kerb/gap/car.
+            let decel = (w.ground_speed - 4.2 * dt).max(0.0);
+            let step_dist = (decel * dt).min(end_gap.min(gap).max(0.0));
+            let start = position_at(net, w, w.s);
+            let next_s = w.s + f64::from(w.dir) * step_dist;
+            let end = position_at(net, w, next_s);
+            if step_dist > 1e-4 && vehicle_hit_fraction(ctx, start, end, PERSON_CAPSULE_R_M, true) >= 0.99 {
+                let eff = step_dist / dt;
+                w.ground_speed = eff;
+                w.s = next_s;
+                w.gait += w.gait_freq * dt * (eff / w.speed);
+            } else {
+                w.ground_speed = 0.0;
+            }
+        } else {
+            w.ground_speed = 0.0;
+        }
+    } else {
+        w.ground_speed = if moving { pace } else { 0.0 };
+        if moving {
+            w.s += w.dir as f64 * pace * dt;
+            if pace > 0.0 { w.gait += w.gait_freq * dt * (pace / w.speed); }
+        }
     }
     if moving && routed && w.kerb.is_none() {
         let toward = if w.dir > 0 { 1 } else { 0 };
@@ -1999,8 +2556,17 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
             || vehicle_hit_fraction(ctx, position_at(net, w, w.s), position_at(net, w, walk_end1), PERSON_CAPSULE_R_M, false) >= 1.0;
         if snap_ok {
             w.s = walk_end1;
-            if route_at_end(ctx, w, 1, stats) == PathEnd::Reverse {
-                w.dir = -1;
+            match route_at_end(ctx, w, 1, stats) {
+                PathEnd::Reverse => w.dir = -1,
+                PathEnd::Wait if ctx.squeeze_deadlocks && moving && w.kerb.is_none() => {
+                    w.leg_blocked += dt;
+                    if w.leg_blocked >= 3.5 {
+                        w.dir = -1;
+                        w.leg_blocked = 0.0;
+                        stats.reversals += 1;
+                    }
+                }
+                _ => {}
             }
         } else {
             w.dir = -1;
@@ -2010,8 +2576,17 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
             || vehicle_hit_fraction(ctx, position_at(net, w, w.s), position_at(net, w, walk_end0), PERSON_CAPSULE_R_M, false) >= 1.0;
         if snap_ok {
             w.s = walk_end0;
-            if route_at_end(ctx, w, 0, stats) == PathEnd::Reverse {
-                w.dir = 1;
+            match route_at_end(ctx, w, 0, stats) {
+                PathEnd::Reverse => w.dir = 1,
+                PathEnd::Wait if ctx.squeeze_deadlocks && moving && w.kerb.is_none() => {
+                    w.leg_blocked += dt;
+                    if w.leg_blocked >= 3.5 {
+                        w.dir = 1;
+                        w.leg_blocked = 0.0;
+                        stats.reversals += 1;
+                    }
+                }
+                _ => {}
             }
         } else {
             w.dir = 1;

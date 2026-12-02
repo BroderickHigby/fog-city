@@ -626,6 +626,14 @@ impl Flags {
                 it.by_ref().take(n).for_each(drop); // the value it took, if any
                 continue;
             }
+            if let Some(n) = crate::devlog::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+                it.by_ref().take(n).for_each(drop);
+                continue;
+            }
+            if let Some(n) = crate::perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+                it.by_ref().take(n).for_each(drop);
+                continue;
+            }
             let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
             match s.as_str() {
                 "--ui" => {}
@@ -749,6 +757,7 @@ impl Flags {
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
+                "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 other => anyhow::bail!("unknown argument {other} with --ui (see native/eo-app/src/ui.rs)"),
             }
         }
@@ -832,6 +841,34 @@ fn default_args() -> Args {
         house_dining_meter: false,
         house_glazing: true,
         beaver_house: false,
+        golden_gate_park: false,
+        capture_park: false,
+        park_materials: false,
+        park_trees: false,
+        park_canopy: false,
+        park_crown_views: false,
+        park_ground_cover: false,
+        park_habitat: false,
+        park_margins: false,
+        park_aerial_ground: false,
+        park_polo_track: false,
+        park_cycle_alignment: false,
+        park_cycle_grade: false,
+        park_cycle_verge: false,
+        park_upper_track: false,
+        park_upper_wear: false,
+        park_verge_life: false,
+        park_turf_fibres: false,
+        park_polo_hedge: false,
+        park_conservatory: false,
+        park_flower_detail: false,
+        park_bed_edges: false,
+        park_bank_relief: false,
+        park_bank_flowers: false,
+        park_birds: false,
+        park_trails: false,
+        park_lake_optics: false,
+        park_widths: false,
         bench: false,
         start_underwater: false,
         dive_site: None,
@@ -1177,7 +1214,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             || s.starts_with("hud")
             || s.starts_with("photo")
             || s.starts_with("pause")
-            || s == "map"
+            || s.starts_with("map")
     });
     // The world (for real 3D golden-hour Title skyline, Settings canyon preview, HUD, Photo, and frosted Pause).
     let mut street = if want_3d { Some(Street::new(&ctx, args, cw, ch, process_start)?) } else { None };
@@ -1328,7 +1365,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 cam_kind = Some("canyon");
                 cam_hour = 17.45;
             }
-            "map" => {
+            "map" | "map-pin" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
@@ -1336,9 +1373,15 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.hud.player = [px as f32, pz as f32];
                 ui.hud.heading = 0.65;
                 ui.set_pause_map_view(Some((px as f32, pz as f32, eo_ui::theme::pause::LOCATE_SCALE)));
+                if name == "map-pin" {
+                    // `--play`'s map: a pin marked at Kearny & Sutter, its card and the teleport hint.
+                    ui.map_teleport = true;
+                    let [kx, kz] = gf.plan_xz(37.7898, -122.4036);
+                    ui.set_map_pin(Some([kx as f32, kz as f32]));
+                }
                 ui.set_screen_age(1.0);
             }
-            "hud" | "hud-drive" | "hud-prompt" => {
+            "hud" | "hud-drive" | "hud-prompt" | "hud-devlogs" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 if name == "hud-drive" {
@@ -1354,6 +1397,12 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                     ui.hud.wanted = 2;
                     ui.hud.prompt = Some(("E".into(), "Enter vehicle".into()));
                     cam_kind = Some("street");
+                } else if name == "hud-devlogs" {
+                    ui.hud.mode = HudMode::OnFoot;
+                    ui.settings.player.devlogs = true;
+                    eo_render::devlog::set_enabled(true);
+                    crate::devlog::seed_capture_preview_if_empty();
+                    cam_kind = Some("street");
                 } else {
                     ui.hud.mode = HudMode::OnFoot;
                     cam_kind = Some("street");
@@ -1367,7 +1416,15 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
                 cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, map, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-devlogs, map, map-pin, photo, photo-look, all)"),
+        }
+        let mut capture_devlogs_seq = 0u64;
+        if eo_render::devlog::enabled() {
+            crate::devlog::seed_capture_preview_if_empty();
+            crate::devlog::sync_ui(&mut ui, &mut capture_devlogs_seq);
+        } else {
+            ui.devlogs.visible = false;
+            ui.devlogs.lines.clear();
         }
         let age_t0 = t0;
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -1721,6 +1778,8 @@ mod window {
         ui: Ui,
         props: crate::props::PropsRuntime,
         audio: crate::audio::AudioRuntime, // the menus' sounds and the city under the HUD
+        perf: crate::perf_log::LivePerfTracker,
+        devlogs_seq: u64,
     }
 
     struct App {
@@ -1823,6 +1882,9 @@ mod window {
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
             let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
+            crate::perf_log::log_config("ui", &ctx, &self.args, &renderer);
+            crate::perf_log::log_window("init", config.width, config.height, window.scale_factor(), 1, config.present_mode);
+            let perf = crate::perf_log::LivePerfTracker::new(&ctx);
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, self.cam.eye, self.process_start);
             let land = eo_data::LandCover::load(&self.world.paths).ok();
@@ -1834,12 +1896,14 @@ mod window {
                 Some(eo_ui::MapInputs { city: &self.world.city, tunnels: self.args.structures.is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: crate::bench::spawn() }),
             );
             ui.capture_startup();
+            crate::devlog::apply_stored_setting(&mut ui);
             self.last_time_pref = (ui.settings.features.time_of_day, ui.settings.features.live_sf_time);
             self.last_weather_pref = ui.settings.features.weather.clone();
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
             audio.set_volume(&ui.settings);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio, perf, devlogs_seq: 0 });
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "ui window ready screen=Title");
             Ok(())
         }
 
@@ -1898,6 +1962,8 @@ mod window {
                     g.ui.set_screen(Screen::Hud);
                 }
             }
+            let mut fg = g.perf.frame_begin(&g.ctx.device);
+            let t_acq = Instant::now();
             let frame = match g.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                 _ => {
@@ -1905,6 +1971,7 @@ mod window {
                     return;
                 }
             };
+            g.perf.note_present_wait(&mut fg, t_acq.elapsed().as_secs_f64() * 1e3);
             let view = frame.texture.create_view(&Default::default());
             let plain_format = g.config.format.remove_srgb_suffix();
             let ui_view = if g.config.view_formats.contains(&plain_format) {
@@ -1933,14 +2000,27 @@ mod window {
                     Some(self.cam.clone())
                 }
             };
+            let mut eye_for_perf = self.cam.eye;
             if let Some(rcam) = render_cam {
+                eye_for_perf = rcam.eye;
                 g.models.set_camera(rcam.eye);
                 let _ = g.models.pump(&g.ctx, &g.renderer, &self.world, rcam.eye);
-                g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, rcam.eye, None, dt as f64);
-                g.renderer.update(&g.ctx.queue, &rcam);
-                g.renderer.encode(&mut enc, &view, None, &g.targets.depth, None);
+                eo_render::hitch::timed(eo_render::hitch::Phase::PropsPump, || {
+                    g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, rcam.eye, None, dt as f64);
+                });
+                eo_render::hitch::timed(eo_render::hitch::Phase::CameraUpdate, || {
+                    g.renderer.update(&g.ctx.queue, &rcam);
+                });
+                {
+                    let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
+                    eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                        g.renderer.encode(&mut enc, &view, None, &g.targets.depth, ts);
+                    });
+                }
+                g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
             }
             g.ui.set_time(self.clock.elapsed().as_secs_f64());
+            crate::devlog::sync_ui(&mut g.ui, &mut g.devlogs_seq);
             let input = std::mem::take(&mut self.input);
             let event = g.ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
             if g.ui.needs_backdrop_blur() && !(g.ui.screen == Screen::Pause && g.ui.pause_tab == PauseTab::Map) {
@@ -1948,6 +2028,8 @@ mod window {
             }
             g.ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             if event == Some(Event::SettingsChanged) {
+                crate::devlog::sync_from_ui_setting(g.ui.settings.player.devlogs);
+                eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "settings changed devlogs={}", g.ui.settings.player.devlogs);
                 g.audio.set_volume(&g.ui.settings); // audio
                 if self.settings_apply {
                     apply_settings(
@@ -1963,19 +2045,28 @@ mod window {
             }
             let cues = g.ui.take_cues(); // audio
             g.audio.frame(crate::audio::FrameIn::interface(&self.cam, dt as f64, &g.renderer, &self.world.elevation, g.ui.screen, cues)); // audio
-            g.ctx.queue.submit([enc.finish()]);
+            let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+            eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
+                g.ctx.queue.submit([cb]);
+            });
             g.window.pre_present_notify();
             g.ctx.queue.present(frame);
+            g.perf.frame_end(&g.renderer, eye_for_perf, fg);
             self.input.mouse = input.mouse;
             match event {
-                Some(Event::StartGame { .. }) => self.loading_since = Some(Instant::now()),
+                Some(Event::StartGame { .. }) => {
+                    eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Loading");
+                    self.loading_since = Some(Instant::now());
+                }
                 Some(Event::Exit) => el.exit(),
                 Some(Event::Resume) => {
+                    eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Hud (resumed)");
                     g.ui.set_screen(Screen::Hud);
                     g.ui.release_pause_map();
                     self.grab(true);
                 }
                 Some(Event::QuitToTitle) => {
+                    eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Title");
                     g.ui.set_screen(Screen::Title);
                     g.ui.release_pause_map();
                 }
@@ -2005,6 +2096,7 @@ mod window {
                             g.surface.configure(&g.ctx.device, &g.config);
                             g.targets = Targets::new(&g.ctx.device, s.width, s.height, g.config.format, 1);
                             self.cam.aspect = s.width as f32 / s.height as f32;
+                            crate::perf_log::log_window("resize", s.width, s.height, g.window.scale_factor(), 1, g.config.present_mode);
                         }
                     }
                 }
@@ -2038,15 +2130,19 @@ mod window {
                         return;
                     }
                     self.keys.insert(code);
+                    let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
+                    if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().map(|g| &mut g.ui)) {
+                        return;
+                    }
                     let screen = self.gfx.as_ref().map(|g| g.ui.screen);
                     if code == KeyCode::Escape && screen == Some(Screen::Hud) {
                         if let Some(g) = self.gfx.as_mut() {
                             g.ui.set_screen(Screen::Pause);
+                            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Pause");
                         }
                         self.grab(false);
                         return;
                     }
-                    let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
                     self.input.keys |= match code {
                         KeyCode::ArrowUp => eo_ui::key::UP,
                         KeyCode::ArrowDown => eo_ui::key::DOWN,

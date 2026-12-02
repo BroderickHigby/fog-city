@@ -338,6 +338,58 @@ pub fn palettes(style: Style, s: f32) -> (PaletteU, PaletteU) {
     (main, under)
 }
 
+/// A press that moves no more than this before its release is a click, not a pan (px).
+pub const CLICK_SLOP_PX: f32 = 6.0;
+/// A second click within this of the first, in time (s) and place (px), is a double-click.
+pub const DOUBLE_CLICK_S: f64 = 0.45;
+pub const DOUBLE_CLICK_PX: f32 = 12.0;
+
+/// What a click on the pause map asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapClick {
+    /// Mark a pin there.
+    Mark,
+    /// The second click of a double-click: go there.
+    Go,
+}
+
+/// Tells the pause map's clicks from its pans and its double-clicks from
+/// two clicks (`Ui::map_teleport`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MapClicks {
+    /// The press: where (px) and how far the pointer has moved since (px).
+    press: Option<([f32; 2], f32)>,
+    /// The last click: when (s) and where (px).
+    last: Option<(f64, [f32; 2])>,
+}
+
+impl MapClicks {
+    /// The primary button went down on the map at `at`.
+    pub fn press(&mut self, at: [f32; 2]) {
+        self.press = Some((at, 0.0));
+    }
+
+    /// The pointer moved while held.
+    pub fn moved(&mut self, d: [f32; 2]) {
+        if let Some((_, travel)) = self.press.as_mut() {
+            *travel += d[0].hypot(d[1]);
+        }
+    }
+
+    /// The button went up at `now` (s): a click there (where it was pressed) and what it asks
+    /// for, or None (a pan, or no press on the map).
+    pub fn release(&mut self, now: f64) -> Option<([f32; 2], MapClick)> {
+        let (at, travel) = self.press.take()?;
+        if travel > CLICK_SLOP_PX {
+            return None;
+        }
+        let double = self.last.is_some_and(|(t, p)| now - t <= DOUBLE_CLICK_S && (at[0] - p[0]).hypot(at[1] - p[1]) <= DOUBLE_CLICK_PX);
+        // a double-click is spent: a third click starts again.
+        self.last = if double { None } else { Some((now, at)) };
+        Some((at, if double { MapClick::Go } else { MapClick::Mark }))
+    }
+}
+
 /// The view a target shows: centre (metres), scale (px per metre), size (px).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MapView {
@@ -628,6 +680,27 @@ impl MapGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn click(c: &mut MapClicks, at: [f32; 2], drag: [f32; 2], now: f64) -> Option<([f32; 2], MapClick)> {
+        c.press(at);
+        c.moved(drag);
+        c.release(now)
+    }
+
+    #[test]
+    fn a_still_click_marks_a_pan_does_not_and_a_quick_second_click_goes() {
+        let mut c = MapClicks::default();
+        assert_eq!(c.release(0.0), None, "no press on the map, no click");
+        assert_eq!(click(&mut c, [100.0, 80.0], [3.0, 4.0], 1.0), Some(([100.0, 80.0], MapClick::Mark)), "5 px of wobble is still a click, where it was pressed");
+        assert_eq!(click(&mut c, [300.0, 300.0], [40.0, 0.0], 5.0), None, "a drag pans");
+        // two clicks: the second soon and close by goes; a third starts again.
+        assert_eq!(click(&mut c, [200.0, 200.0], [0.0, 0.0], 10.0), Some(([200.0, 200.0], MapClick::Mark)));
+        assert_eq!(click(&mut c, [205.0, 203.0], [0.0, 0.0], 10.3), Some(([205.0, 203.0], MapClick::Go)));
+        assert_eq!(click(&mut c, [205.0, 203.0], [0.0, 0.0], 10.5), Some(([205.0, 203.0], MapClick::Mark)));
+        // too late, or too far, for a double-click: another mark.
+        assert_eq!(click(&mut c, [205.0, 203.0], [0.0, 0.0], 11.0), Some(([205.0, 203.0], MapClick::Mark)));
+        assert_eq!(click(&mut c, [260.0, 203.0], [0.0, 0.0], 11.1), Some(([260.0, 203.0], MapClick::Mark)));
+    }
 
     #[test]
     fn the_underground_map_layer_contains_every_vehicle_tunnel_span() {

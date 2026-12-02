@@ -1568,3 +1568,1128 @@ fn deep_citizen_profiles_wealth_schools_kids_and_companion_dogs() {
     );
     let _ = CompanionDog { walker_id: 0, pos: [0.0, 0.0], yaw: 0.0, speed: 0.0, gait: 0.0, active: false };
 }
+
+#[test]
+fn dense_head_on_residents_and_blocked_bay_market_door_squeeze_past_without_orbiting() {
+    let (standards, timing) = load_timing();
+    let mut snet = Network::new(timing);
+    snet.add(NetworkBuild {
+        footways: vec![FootwayBuild {
+            points: vec![[0.0, 0.0], [60.0, 0.0]],
+            highway: "secondary".into(),
+            segment: "corr".into(),
+            road_side: 1,
+            node_keys: None,
+            normal: [0.0, 1.0],
+            cross_index: [None, None],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+            ],
+            tile: None,
+        }],
+        ..Default::default()
+    });
+    let places = Arc::new(PlaceIndex::from_places(vec![
+        Place {
+            id: 0,
+            building_id: "w".into(),
+            name: "W".into(),
+            kind: PlaceKind::Home,
+            door: DoorAnchor { pos: [2.0, 0.0], normal: [1.0, 0.0] },
+            centroid: [0.0, 0.0],
+            residential_units: 10,
+            storeys: 2,
+            open_hours: [0.0, 24.0],
+        },
+        Place {
+            id: 1,
+            building_id: "e".into(),
+            name: "E".into(),
+            kind: PlaceKind::Supermarket,
+            door: DoorAnchor { pos: [58.0, 0.0], normal: [-1.0, 0.0] },
+            centroid: [60.0, 0.0],
+            residential_units: 0,
+            storeys: 1,
+            open_hours: [0.0, 24.0],
+        },
+    ]));
+
+    // 1. 20 residents (10 eastbound vs 10 westbound) on a single corridor with social interactions enabled.
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut life = LifeSim::new(42, Arc::clone(&places), StallRegistry::new(dims), VenueRegistry::new());
+    life.enable_vehicles = false;
+    life.enable_social = true;
+    for i in 0..20u32 {
+        let going_east = i < 10;
+        let start = if going_east {
+            [4.0 + (i as f64) * 1.1, ((i % 3) as f64 - 1.0) * 0.4]
+        } else {
+            [56.0 - ((i - 10) as f64) * 1.1, ((i % 3) as f64 - 1.0) * 0.4]
+        };
+        let home = if going_east { 0 } else { 1 };
+        life.add_citizen(Citizen {
+            id: i + 1,
+            walker_id: RESIDENT_WALKER_ID_BASE + i + 1,
+            home_place: home,
+            work_place: 1 - home,
+            favorite_supermarket: 1,
+            favorite_cafe: 1,
+            profile: CitizenProfile::default(),
+            dog: None,
+            avatar_override: AVATAR_DEFAULT,
+            hero_candidate: false,
+            personality: Personality::for_citizen(i + 1, 42),
+            cruise_speed: 1.35,
+            schedule: vec![ScheduleBlock {
+                start_hour: 0.0,
+                place_id: home,
+                place_kind: PlaceKind::Home,
+                is_cashier_shift: false,
+                is_dog_walk: false,
+            }],
+            active_block: 0,
+            owned_car: None,
+            leg: CitizenLeg::InsidePortal {
+                place_id: home,
+                place_kind: PlaceKind::Home,
+                macro_dest: None,
+                macro_progress: 0.0,
+            },
+            materialized: true,
+            pos: start,
+            y: f64::NAN,
+            yaw: 0.0,
+            speed: 0.0,
+            gait: 0.0,
+            held_prop: HeldPropKind::None,
+            last_social: Default::default(),
+            audio_events: AUDIO_EVENT_NONE,
+            car_audio_events: AUDIO_EVENT_NONE,
+        });
+        assert!(life.dispatch_citizen_to(&snet, i + 1, 1 - home));
+    }
+    let roster: Vec<_> = life.citizens.iter().map(|c| (c.id, c.home_place, c.work_place)).collect();
+    life.social.graph.seed_roster(&roster, 42);
+    let fleet = Fleet::default();
+    for step in 1..=(120 * 60) {
+        life.step(&snet, &fleet, [30.0, 0.0], 12.0, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[]);
+    }
+    assert_eq!(life.stats.trips_completed, 20, "all 20 opposing residents must pass and reach their doors");
+
+    // 2. 12 Bay Market shoppers converging on the entrance while a stationary pedestrian stands on the door.
+    let paths = DataPaths::discover().unwrap();
+    let sf_places = Arc::new(PlaceIndex::load_from_paths(&paths).unwrap());
+    let bm_pid = sf_places.by_building(BAY_MARKET_BUILDING_ID)[0];
+    let bm_pos = sf_places.get(bm_pid).unwrap().door.pos;
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut venues = VenueRegistry::new();
+    venues.register(bay_market_layout(eo_data::groundscale::scale(), 0.0));
+    let mut bm_life = LifeSim::new(99, Arc::clone(&sf_places), StallRegistry::new(dims), venues);
+    bm_life.enable_vehicles = false;
+    bm_life.enable_social = true;
+    for i in 0..12u32 {
+        bm_life.add_citizen(Citizen {
+            id: i + 1,
+            walker_id: RESIDENT_WALKER_ID_BASE + i + 1,
+            home_place: 0,
+            work_place: bm_pid,
+            favorite_supermarket: bm_pid,
+            favorite_cafe: bm_pid,
+            profile: CitizenProfile::default(),
+            dog: None,
+            avatar_override: AVATAR_DEFAULT,
+            hero_candidate: false,
+            personality: Personality::for_citizen(i + 1, 99),
+            cruise_speed: 1.35,
+            schedule: vec![ScheduleBlock {
+                start_hour: 0.0,
+                place_id: bm_pid,
+                place_kind: PlaceKind::Supermarket,
+                is_cashier_shift: false,
+                is_dog_walk: false,
+            }],
+            active_block: 0,
+            owned_car: None,
+            leg: CitizenLeg::InsidePortal {
+                place_id: 0,
+                place_kind: PlaceKind::Home,
+                macro_dest: None,
+                macro_progress: 0.0,
+            },
+            materialized: true,
+            pos: [bm_pos[0] + (i as f64 - 6.0) * 1.0, bm_pos[1] - 3.0],
+            y: f64::NAN,
+            yaw: 0.0,
+            speed: 0.0,
+            gait: 0.0,
+            held_prop: HeldPropKind::None,
+            last_social: Default::default(),
+            audio_events: AUDIO_EVENT_NONE,
+            car_audio_events: AUDIO_EVENT_NONE,
+        });
+        assert!(bm_life.dispatch_citizen_to(&snet, i + 1, bm_pid));
+    }
+    let door_blocker = vec![PedObstacle {
+        id: 9001,
+        pos: bm_pos,
+        vel: [0.0, 0.0],
+        radius: 0.36,
+        is_player: false,
+    }];
+    for step in 1..=(120 * 60) {
+        bm_life.step_with_world(&snet, &fleet, bm_pos, 12.0, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[], &door_blocker, None);
+    }
+    assert_eq!(bm_life.stats.trips_completed, 12, "all 12 shoppers must enter past a doorway blocker");
+    assert_eq!(bm_life.stats.supermarket_checkouts, 12, "all 12 shoppers must complete supermarket checkout");
+}
+
+#[test]
+fn ambient_social_hold_resumes_walking_and_opposing_groups_squeeze_past() {
+    let (_standards, timing) = load_timing();
+    let mut net = Network::new(timing);
+    net.add(NetworkBuild {
+        footways: vec![FootwayBuild {
+            points: vec![[0.0, 0.0], [50.0, 0.0]],
+            highway: "primary".into(),
+            segment: "busy-block".into(),
+            road_side: 1,
+            node_keys: None,
+            normal: [0.0, 1.0],
+            cross_index: [None, None],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+            ],
+            tile: None,
+        }],
+        ..Default::default()
+    });
+
+    let run_once = || {
+        let mut cfg = RegionConfig::game_default(777);
+        cfg.hour = 12.0;
+        cfg.people = People::Pool(24);
+        cfg.groups = true;
+        cfg.stagger = true;
+        cfg.npc_routines = true;
+        cfg.npc_social = true;
+        let mut region = Region::new(&net, 0, cfg, Focus { x: 25.0, z: 0.0, yaw: 0.0 });
+        // Force a friendly chat hold between two friends so we verify post-hold walking restoration too.
+        if let Some(life) = &mut region.life {
+            if region.crowd.walkers.len() >= 2 {
+                let a = region.crowd.walkers[0].key;
+                let b = region.crowd.walkers[1].key;
+                life.social.graph.set_edge(a, b, RelationshipEdge {
+                    kind: RelationKind::Friend,
+                    affinity: 0.9,
+                    familiarity: 0.9,
+                    grievance: 0.0,
+                    last_interaction_s: -999.0,
+                });
+            }
+        }
+        let mut last_pos: std::collections::HashMap<u32, [f64; 2]> = std::collections::HashMap::new();
+        let mut stuck_s: std::collections::HashMap<u32, f64> = std::collections::HashMap::new();
+        let mut max_stuck = 0.0_f64;
+        for sec in 1..=90 {
+            for sub in 0..60 {
+                let t = ((sec - 1) * 60 + sub + 1) as f64 * FIXED_STEP_S;
+                region.step(&net, t, FIXED_STEP_S);
+            }
+            for (wi, w) in region.crowd.walkers.iter().enumerate() {
+                let pos = [region.crowd.x[wi], region.crowd.z[wi]];
+                let prev = last_pos.insert(w.key, pos).unwrap_or(pos);
+                let moved = (pos[0] - prev[0]).hypot(pos[1] - prev[1]);
+                let wants_walk = w.activity == eo_sim::consts::Activity::Walk || w.ambulatory == Some(w.activity);
+                if wants_walk && moved < 0.20 {
+                    let s = stuck_s.entry(w.key).or_insert(0.0);
+                    *s += 1.0;
+                    max_stuck = max_stuck.max(*s);
+                } else {
+                    stuck_s.insert(w.key, 0.0);
+                }
+            }
+        }
+        (region, max_stuck)
+    };
+
+    let (r1, max_stuck) = run_once();
+    let (r2, _) = run_once();
+    assert!(
+        max_stuck < 20.0,
+        "opposing walkers and social groups on a busy 50 m sidewalk should squeeze past without deadlocking (max_stuck={max_stuck:.1}s)"
+    );
+    assert_eq!(r1.out.walkers, r2.out.walkers, "crowd squeeze simulation must be bit-for-bit deterministic");
+}
+
+#[test]
+fn real_sf_soma_npc_life_crowd_does_not_deadlock() {
+    let paths = DataPaths::discover().unwrap();
+    let soma = eo_data::groundscale::plan([1539.0, -366.0]);
+    let base = eo_sim::native::load(&paths).unwrap();
+    let tiles = eo_sim::native::tiles_around(soma[0], soma[1], 450.0);
+    let plain = base.build(&tiles);
+    let mut edges = Vec::new();
+    for f in &plain.footways {
+        let out = [f.normal[0] * f.road_side as f64 * 3.0, f.normal[1] * f.road_side as f64 * 3.0];
+        for w in f.points.windows(2) {
+            edges.push(eo_sim::native::FrontEdge {
+                a: [w[0][0] + out[0], w[0][1] + out[1]],
+                b: [w[1][0] + out[0], w[1][1] + out[1]],
+                storeys: 6.0,
+                shops: true,
+                night: false,
+            });
+        }
+    }
+    let src = eo_sim::native::load(&paths).unwrap().with_frontage(edges);
+    let mut net = Network::new(src.timing.clone());
+    net.add(src.build(&tiles));
+    let places = Arc::new(PlaceIndex::load_from_paths(&paths).unwrap());
+    let dims = ParkingDims::bundled().unwrap();
+
+    let run_once = |seconds: usize| {
+        let mut stalls = StallRegistry::new(dims);
+        stalls.synthesize_from_network(&net, &[]);
+        let mut cfg = RegionConfig::game_default(1337);
+        cfg.hour = 12.0;
+        cfg.crowd = Some(eo_sim::consts::CrowdDensity::standard(1.0));
+        cfg.groups = true;
+        cfg.stagger = true;
+        cfg.windows = true;
+        cfg.npc_routines = true;
+        cfg.npc_vehicles = true;
+        cfg.npc_social = true;
+        let mut region = Region::new(&net, 0, cfg, Focus { x: soma[0], z: soma[1], yaw: 0.0 });
+        region.enable_life(&net, Arc::clone(&places), stalls, VenueRegistry::new(), 36);
+
+        let mut last_pos: std::collections::HashMap<u32, [f64; 2]> = std::collections::HashMap::new();
+        let mut stuck_s: std::collections::HashMap<u32, f64> = std::collections::HashMap::new();
+        let mut deadlocked_walkers = 0usize;
+        let mut res_last_pos: std::collections::HashMap<u32, [f64; 2]> = std::collections::HashMap::new();
+        let mut res_stuck_s: std::collections::HashMap<u32, f64> = std::collections::HashMap::new();
+        let mut deadlocked_res_peds = 0usize;
+
+        for sec in 1..=seconds {
+            for sub in 0..60 {
+                let t = ((sec - 1) * 60 + sub + 1) as f64 * FIXED_STEP_S;
+                region.step(&net, t, FIXED_STEP_S);
+            }
+            for (wi, w) in region.crowd.walkers.iter().enumerate() {
+                let pos = [region.crowd.x[wi], region.crowd.z[wi]];
+                let prev = last_pos.insert(w.key, pos).unwrap_or(pos);
+                let moved = (pos[0] - prev[0]).hypot(pos[1] - prev[1]);
+                let waiting_signal = w.kerb.is_some_and(|k| k.signal != eo_sim::network::NONE);
+                let wants_walk = w.activity == eo_sim::consts::Activity::Walk || w.ambulatory == Some(w.activity);
+                if wants_walk && !waiting_signal && moved < 0.25 {
+                    let s = stuck_s.entry(w.key).or_insert(0.0);
+                    *s += 1.0;
+                    if (*s - 45.0).abs() < 0.5 {
+                        deadlocked_walkers += 1;
+                    }
+                } else {
+                    stuck_s.insert(w.key, 0.0);
+                }
+            }
+            if let Some(life) = &region.life {
+                for c in &life.citizens {
+                    if !c.materialized {
+                        continue;
+                    }
+                    let walking = matches!(&c.leg, CitizenLeg::Walking { kerb_wait: None, .. });
+                    let prev = res_last_pos.insert(c.id, c.pos).unwrap_or(c.pos);
+                    let moved = (c.pos[0] - prev[0]).hypot(c.pos[1] - prev[1]);
+                    if walking && moved < 0.25 {
+                        let s = res_stuck_s.entry(c.id).or_insert(0.0);
+                        *s += 1.0;
+                        if (*s - 45.0).abs() < 0.5 {
+                            deadlocked_res_peds += 1;
+                        }
+                    } else {
+                        res_stuck_s.insert(c.id, 0.0);
+                    }
+                }
+            }
+        }
+        (region, deadlocked_walkers, deadlocked_res_peds)
+    };
+
+    let (r1, deadlocked_walkers, deadlocked_res_peds) = run_once(120);
+    let life = r1.life.as_ref().expect("life enabled");
+    assert_eq!(deadlocked_walkers, 0, "ZERO ambient walkers may deadlock >= 45 s in SOMA under --npc-life");
+    assert_eq!(deadlocked_res_peds, 0, "ZERO resident pedestrians may deadlock >= 45 s in SOMA");
+    assert_eq!(life.stats.red_entries, 0, "ZERO red-light entries");
+    assert_eq!(life.stats.starts_outside_walk, 0, "ZERO starts outside WALK");
+    assert_eq!(life.stats.teleports_detected, 0, "ZERO teleports");
+
+    // Verify determinism on a shorter 10 s replay.
+    let (da, _, _) = run_once(10);
+    let (db, _, _) = run_once(10);
+    assert_eq!(da.out.walkers, db.out.walkers, "SOMA --npc-life crowd must be deterministic");
+    assert_eq!(format!("{:?}", da.out.npc_rich), format!("{:?}", db.out.npc_rich));
+}
+
+#[test]
+fn resident_driver_creeps_past_stalled_cross_traffic_while_obeying_signals() {
+    let (standards, timing) = load_timing();
+    let mut net = Network::new(timing);
+    let make_lane = |key: &str, pts: Vec<[f64; 2]>| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "residential".into(),
+        role: LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.1,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    net.add(NetworkBuild {
+        lanes: vec![
+            make_lane("east", vec![[0.0, 0.0], [60.0, 0.0]]),
+            make_lane("cross", vec![[24.0, -20.0], [24.0, 20.0]]),
+        ],
+        ..Default::default()
+    });
+    let places = Arc::new(PlaceIndex::from_places(vec![
+        Place {
+            id: 0,
+            building_id: "start".into(),
+            name: "Start".into(),
+            kind: PlaceKind::Home,
+            door: DoorAnchor { pos: [0.0, -4.0], normal: [0.0, 1.0] },
+            centroid: [0.0, -6.0],
+            residential_units: 1,
+            storeys: 1,
+            open_hours: [0.0, 24.0],
+        },
+        Place {
+            id: 1,
+            building_id: "dest".into(),
+            name: "Dest".into(),
+            kind: PlaceKind::Workplace,
+            door: DoorAnchor { pos: [55.0, -4.0], normal: [0.0, 1.0] },
+            centroid: [55.0, -6.0],
+            residential_units: 0,
+            storeys: 1,
+            open_hours: [0.0, 24.0],
+        },
+    ]));
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut life = LifeSim::new(55, places, StallRegistry::new(dims), VenueRegistry::new());
+    let route = find_lane_route(&net, 0, 5.0, 0, 55.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS).expect("east route");
+    let vid = RESIDENT_VEHICLE_ID_BASE + 1;
+    life.add_citizen(Citizen {
+        id: 1,
+        walker_id: RESIDENT_WALKER_ID_BASE + 1,
+        home_place: 0,
+        work_place: 1,
+        favorite_supermarket: 1,
+        favorite_cafe: 1,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: false,
+        personality: Personality::for_citizen(1, 55),
+        cruise_speed: 1.35,
+        schedule: vec![ScheduleBlock {
+            start_hour: 0.0,
+            place_id: 1,
+            place_kind: PlaceKind::Workplace,
+            is_cashier_shift: false,
+            is_dog_walk: false,
+        }],
+        active_block: 0,
+        owned_car: Some(OwnedVehicle {
+            vehicle_id: vid,
+            kind: 0,
+            body_hint: VehicleBodyHint::Sedan,
+            len: 4.6,
+            wid: 1.9,
+            home_stall: None,
+            current_stall: None,
+            pos: [5.0, 0.0],
+            heading: std::f64::consts::FRAC_PI_2,
+            speed: 0.0,
+            travelled: 0.0,
+            lane: 0,
+            arc: 5.0,
+            braking: false,
+            turn_side: 0,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: false,
+            stop_hold_s: 0.0,
+            stop_released: false,
+            horn_timer_s: 0.0,
+        }),
+        leg: CitizenLeg::Driving { dest_place: 1, dest_stall: None, route, step_idx: 0 },
+        materialized: true,
+        pos: [5.0, 0.0],
+        y: f64::NAN,
+        yaw: std::f64::consts::FRAC_PI_2,
+        speed: 0.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+
+    // Place a second parked/stopped resident car on the crossing lane (`lane = 1`) blocking the corridor at x=24.
+    let vid2 = RESIDENT_VEHICLE_ID_BASE + 2;
+    life.add_citizen(Citizen {
+        id: 2,
+        walker_id: RESIDENT_WALKER_ID_BASE + 2,
+        home_place: 0,
+        work_place: 0,
+        favorite_supermarket: 0,
+        favorite_cafe: 0,
+        profile: CitizenProfile::default(),
+        dog: None,
+        avatar_override: AVATAR_DEFAULT,
+        hero_candidate: false,
+        personality: Personality::for_citizen(2, 55),
+        cruise_speed: 1.35,
+        schedule: vec![ScheduleBlock {
+            start_hour: 0.0,
+            place_id: 0,
+            place_kind: PlaceKind::Home,
+            is_cashier_shift: false,
+            is_dog_walk: false,
+        }],
+        active_block: 0,
+        owned_car: Some(OwnedVehicle {
+            vehicle_id: vid2,
+            kind: 0,
+            body_hint: VehicleBodyHint::Sedan,
+            len: 4.6,
+            wid: 1.9,
+            home_stall: None,
+            current_stall: None,
+            pos: [24.0, 0.0],
+            heading: 0.0,
+            speed: 0.0,
+            travelled: 0.0,
+            lane: 1,
+            arc: 20.0,
+            braking: true,
+            turn_side: 0,
+            driver_door_open: 0.0,
+            passenger_door_open: 0.0,
+            lock_flash: false,
+            parked: false,
+            stop_hold_s: 0.0,
+            stop_released: false,
+            horn_timer_s: 0.0,
+        }),
+        leg: CitizenLeg::InsidePortal {
+            place_id: 0,
+            place_kind: PlaceKind::Home,
+            macro_dest: None,
+            macro_progress: 0.0,
+        },
+        materialized: true,
+        pos: [0.0, -4.0],
+        y: f64::NAN,
+        yaw: 0.0,
+        speed: 0.0,
+        gait: 0.0,
+        held_prop: HeldPropKind::None,
+        last_social: Default::default(),
+        audio_events: AUDIO_EVENT_NONE,
+        car_audio_events: AUDIO_EVENT_NONE,
+    });
+    let fleet = Fleet::default();
+
+    let mut saw_cross_stop = false;
+    for step in 1..=(30 * 60) {
+        life.step(&net, &fleet, [25.0, 0.0], 12.0, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[]);
+        if let Some(car) = &life.citizens[0].owned_car {
+            if car.arc > 14.0 && car.arc < 22.0 && car.speed < 0.05 {
+                saw_cross_stop = true;
+            }
+        }
+    }
+    assert!(saw_cross_stop, "resident car must initially yield and stop for the cross-lane blocker");
+    assert_eq!(life.stats.drive_legs_completed, 1, "resident car should resolve stalled cross-lane deadlock and complete drive leg");
+    assert_eq!(life.stats.red_entries, 0);
+}
+
+#[test]
+fn stress_extreme_corridor_60_walkers_enemies_player_and_kerb_car_never_deadlock() {
+    let (_standards, timing) = load_timing();
+    let mut net = Network::new(timing);
+    net.add(NetworkBuild {
+        footways: vec![FootwayBuild {
+            points: vec![[0.0, 0.0], [40.0, 0.0]],
+            highway: "primary".into(),
+            segment: "tight".into(),
+            road_side: 1,
+            node_keys: None,
+            normal: [0.0, 1.0],
+            cross_index: [None, None],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+            ],
+            tile: None,
+        }],
+        ..Default::default()
+    });
+
+    let measure_max_stuck = |region: &mut Region, seconds: usize| -> f64 {
+        let mut last_pos: std::collections::HashMap<u32, [f64; 2]> = std::collections::HashMap::new();
+        let mut stuck_s: std::collections::HashMap<u32, f64> = std::collections::HashMap::new();
+        let mut max_s = 0.0_f64;
+        for sec in 1..=seconds {
+            for sub in 0..60 {
+                let t = ((sec - 1) * 60 + sub + 1) as f64 * FIXED_STEP_S;
+                region.step(&net, t, FIXED_STEP_S);
+            }
+            for (wi, w) in region.crowd.walkers.iter().enumerate() {
+                let pos = [region.crowd.x[wi], region.crowd.z[wi]];
+                let prev = last_pos.insert(w.key, pos).unwrap_or(pos);
+                let moved = (pos[0] - prev[0]).hypot(pos[1] - prev[1]);
+                let wants_walk = w.activity == eo_sim::consts::Activity::Walk || w.ambulatory == Some(w.activity);
+                if wants_walk && moved < 0.20 {
+                    let s = stuck_s.entry(w.key).or_insert(0.0);
+                    *s += 1.0;
+                    max_s = max_s.max(*s);
+                } else {
+                    stuck_s.insert(w.key, 0.0);
+                }
+            }
+        }
+        max_s
+    };
+
+    // 1. 60 walkers + social groups + stationary player dead-center on a 40 m corridor.
+    {
+        let mut cfg = RegionConfig::game_default(101);
+        cfg.hour = 12.5;
+        cfg.people = People::Pool(60);
+        cfg.groups = true;
+        cfg.stagger = true;
+        cfg.npc_routines = true;
+        cfg.npc_social = true;
+        let mut region = Region::new(&net, 0, cfg, Focus { x: 20.0, z: 0.0, yaw: 0.0 });
+        region.on_foot_player = Some(eo_sim::vehicles::TrafficObstacle {
+            pos: [20.0, 0.0], yaw: 0.0, length: 0.6, width: 0.5, level: 0,
+        });
+        let max_s = measure_max_stuck(&mut region, 90);
+        let min_player_d = region
+            .crowd
+            .walkers
+            .iter()
+            .enumerate()
+            .map(|(i, _)| (region.crowd.x[i] - 20.0).hypot(region.crowd.z[i]))
+            .fold(f64::INFINITY, f64::min);
+        assert!(max_s < 15.0, "60-walker corridor with player dead-center must not deadlock (max_s={max_s:.1}s)");
+        assert!(min_player_d >= 0.35, "walkers must keep clear of stationary player (min_player_d={min_player_d:.2}m)");
+    }
+
+    // 2. 40 walkers ALL seeded as hostile enemies on a single 40 m block.
+    {
+        let mut cfg = RegionConfig::game_default(202);
+        cfg.hour = 12.5;
+        cfg.people = People::Pool(40);
+        cfg.groups = true;
+        cfg.stagger = true;
+        cfg.npc_routines = true;
+        cfg.npc_social = true;
+        let mut region = Region::new(&net, 0, cfg, Focus { x: 20.0, z: 0.0, yaw: 0.0 });
+        region.step(&net, FIXED_STEP_S, FIXED_STEP_S);
+        if let Some(life) = &mut region.life {
+            let keys: Vec<u32> = region.crowd.walkers.iter().map(|w| w.key).collect();
+            for i in 0..keys.len() {
+                for j in (i + 1)..keys.len() {
+                    life.social.graph.set_edge(
+                        keys[i],
+                        keys[j],
+                        RelationshipEdge {
+                            kind: RelationKind::Enemy,
+                            affinity: -0.95,
+                            familiarity: 0.9,
+                            grievance: 0.85,
+                            last_interaction_s: -999.0,
+                        },
+                    );
+                }
+            }
+        }
+        let max_s = measure_max_stuck(&mut region, 90);
+        assert!(max_s < 25.0, "all-enemy crowd must not lock up in confrontation cascade (max_s={max_s:.1}s)");
+    }
+
+    // 3. 35 walkers with a stopped vehicle clipping the kerb edge of the 40 m sidewalk.
+    {
+        let mut cfg = RegionConfig::game_default(303);
+        cfg.hour = 12.5;
+        cfg.people = People::Pool(35);
+        cfg.groups = true;
+        cfg.stagger = true;
+        cfg.npc_routines = true;
+        cfg.npc_social = true;
+        let mut region = Region::new(&net, 0, cfg, Focus { x: 20.0, z: 0.0, yaw: 0.0 });
+        region.traffic_obstacle = Some(eo_sim::vehicles::TrafficObstacle {
+            pos: [20.0, 1.45], yaw: std::f64::consts::FRAC_PI_2, length: 4.8, width: 2.0, level: 0,
+        });
+        let max_s = measure_max_stuck(&mut region, 90);
+        assert!(max_s < 15.0, "crowd must squeeze past a kerb-clipping vehicle without locking up (max_s={max_s:.1}s)");
+    }
+}
+
+#[test]
+fn stress_40_headon_residents_30_bay_market_shoppers_and_12_car_4way_intersection() {
+    let (standards, timing) = load_timing();
+    let paths = DataPaths::discover().unwrap();
+    let mut snet = Network::new(timing.clone());
+    snet.add(NetworkBuild {
+        footways: vec![FootwayBuild {
+            points: vec![[0.0, 0.0], [60.0, 0.0]],
+            highway: "secondary".into(),
+            segment: "corr".into(),
+            road_side: 1,
+            node_keys: None,
+            normal: [0.0, 1.0],
+            cross_index: [None, None],
+            original_arc_start: None,
+            ends: [
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+                FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false },
+            ],
+            tile: None,
+        }],
+        ..Default::default()
+    });
+    let places = Arc::new(PlaceIndex::from_places(vec![
+        Place {
+            id: 0, building_id: "w".into(), name: "W".into(), kind: PlaceKind::Home,
+            door: DoorAnchor { pos: [2.0, 0.0], normal: [1.0, 0.0] }, centroid: [0.0, 0.0],
+            residential_units: 25, storeys: 4, open_hours: [0.0, 24.0],
+        },
+        Place {
+            id: 1, building_id: "e".into(), name: "E".into(), kind: PlaceKind::Supermarket,
+            door: DoorAnchor { pos: [58.0, 0.0], normal: [-1.0, 0.0] }, centroid: [60.0, 0.0],
+            residential_units: 0, storeys: 2, open_hours: [0.0, 24.0],
+        },
+    ]));
+
+    // 1. 40 head-on residents + stationary player + blockers at both doors.
+    let dims = ParkingDims::from_standards(&standards).unwrap();
+    let mut life = LifeSim::new(77, Arc::clone(&places), StallRegistry::new(dims), VenueRegistry::new());
+    life.enable_vehicles = false;
+    life.enable_social = true;
+    for i in 0..40u32 {
+        let going_east = i < 20;
+        let k = if going_east { i } else { i - 20 };
+        let start = if going_east {
+            [3.0 + (k as f64) * 0.9, ((k % 3) as f64 - 1.0) * 0.45]
+        } else {
+            [57.0 - (k as f64) * 0.9, ((k % 3) as f64 - 1.0) * 0.45]
+        };
+        let home = if going_east { 0 } else { 1 };
+        life.add_citizen(Citizen {
+            id: i + 1,
+            walker_id: RESIDENT_WALKER_ID_BASE + i + 1,
+            home_place: home,
+            work_place: 1 - home,
+            favorite_supermarket: 1,
+            favorite_cafe: 1,
+            profile: CitizenProfile::default(),
+            dog: None,
+            avatar_override: AVATAR_DEFAULT,
+            hero_candidate: false,
+            personality: Personality::for_citizen(i + 1, 77),
+            cruise_speed: 1.35,
+            schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: home, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false }],
+            active_block: 0,
+            owned_car: None,
+            leg: CitizenLeg::InsidePortal { place_id: home, place_kind: PlaceKind::Home, macro_dest: None, macro_progress: 0.0 },
+            materialized: true,
+            pos: start,
+            y: f64::NAN,
+            yaw: 0.0,
+            speed: 0.0,
+            gait: 0.0,
+            held_prop: HeldPropKind::None,
+            last_social: Default::default(),
+            audio_events: AUDIO_EVENT_NONE,
+            car_audio_events: AUDIO_EVENT_NONE,
+        });
+        assert!(life.dispatch_citizen_to(&snet, i + 1, 1 - home));
+    }
+    let roster: Vec<_> = life.citizens.iter().map(|c| (c.id, c.home_place, c.work_place)).collect();
+    life.social.graph.seed_roster(&roster, 77);
+    let fleet = Fleet::default();
+    let blockers = vec![
+        PedObstacle { id: 8001, pos: [30.0, 0.0], vel: [0.0, 0.0], radius: 0.36, is_player: true },
+        PedObstacle { id: 8002, pos: [58.0, 0.0], vel: [0.0, 0.0], radius: 0.36, is_player: false },
+        PedObstacle { id: 8003, pos: [2.0, 0.0], vel: [0.0, 0.0], radius: 0.36, is_player: false },
+    ];
+    for step in 1..=(180 * 60) {
+        life.step_with_world(&snet, &fleet, [30.0, 0.0], 12.0, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[], &blockers, None);
+    }
+    assert_eq!(life.stats.trips_completed, 40, "all 40 opposing residents must pass player & door blockers");
+
+    // 2. 30 Bay Market shoppers with 3 stationary blockers (including player) across the doorway.
+    let sf_places = Arc::new(PlaceIndex::load_from_paths(&paths).unwrap());
+    let bm_pid = sf_places.by_building(BAY_MARKET_BUILDING_ID)[0];
+    let bm_pos = sf_places.get(bm_pid).unwrap().door.pos;
+    let mut venues = VenueRegistry::new();
+    venues.register(bay_market_layout(eo_data::groundscale::scale(), 0.0));
+    let mut bm = LifeSim::new(199, Arc::clone(&sf_places), StallRegistry::new(dims), venues);
+    bm.enable_vehicles = false;
+    bm.enable_social = true;
+    for i in 0..30u32 {
+        let row = (i / 10) as f64;
+        let col = (i % 10) as f64 - 4.5;
+        bm.add_citizen(Citizen {
+            id: i + 1,
+            walker_id: RESIDENT_WALKER_ID_BASE + i + 1,
+            home_place: 0,
+            work_place: bm_pid,
+            favorite_supermarket: bm_pid,
+            favorite_cafe: bm_pid,
+            profile: CitizenProfile::default(),
+            dog: None,
+            avatar_override: AVATAR_DEFAULT,
+            hero_candidate: false,
+            personality: Personality::for_citizen(i + 1, 199),
+            cruise_speed: 1.35,
+            schedule: vec![ScheduleBlock { start_hour: 0.0, place_id: bm_pid, place_kind: PlaceKind::Supermarket, is_cashier_shift: false, is_dog_walk: false }],
+            active_block: 0,
+            owned_car: None,
+            leg: CitizenLeg::InsidePortal { place_id: 0, place_kind: PlaceKind::Home, macro_dest: None, macro_progress: 0.0 },
+            materialized: true,
+            pos: [bm_pos[0] + col * 0.9, bm_pos[1] - 2.5 - row * 1.1],
+            y: f64::NAN,
+            yaw: 0.0,
+            speed: 0.0,
+            gait: 0.0,
+            held_prop: HeldPropKind::None,
+            last_social: Default::default(),
+            audio_events: AUDIO_EVENT_NONE,
+            car_audio_events: AUDIO_EVENT_NONE,
+        });
+        assert!(bm.dispatch_citizen_to(&snet, i + 1, bm_pid));
+    }
+    let bm_blockers = vec![
+        PedObstacle { id: 9001, pos: bm_pos, vel: [0.0, 0.0], radius: 0.36, is_player: true },
+        PedObstacle { id: 9002, pos: [bm_pos[0] + 0.65, bm_pos[1]], vel: [0.0, 0.0], radius: 0.36, is_player: false },
+        PedObstacle { id: 9003, pos: [bm_pos[0] - 0.65, bm_pos[1]], vel: [0.0, 0.0], radius: 0.36, is_player: false },
+    ];
+    for step in 1..=(240 * 60) {
+        bm.step_with_world(&snet, &fleet, bm_pos, 12.0, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[], &bm_blockers, None);
+    }
+    assert_eq!(bm.stats.trips_completed, 30, "all 30 shoppers must enter past 3 doorway blockers");
+    assert_eq!(bm.stats.supermarket_checkouts, 30, "all 30 shoppers must complete checkout and exit");
+
+    // 3. 12 resident cars colliding symmetrically at a 4-way intersection + schedule boundary mid-drive.
+    let mut dnet = Network::new(timing);
+    let mk = |key: &str, pts: Vec<[f64; 2]>| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "residential".into(),
+        role: LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.1,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    dnet.add(NetworkBuild {
+        lanes: vec![
+            mk("east", vec![[-50.0, 2.0], [50.0, 2.0]]),
+            mk("west", vec![[50.0, -2.0], [-50.0, -2.0]]),
+            mk("south", vec![[-2.0, -50.0], [-2.0, 50.0]]),
+            mk("north", vec![[2.0, 50.0], [2.0, -50.0]]),
+        ],
+        ..Default::default()
+    });
+    let dplaces = Arc::new(PlaceIndex::from_places(vec![
+        Place { id: 0, building_id: "p0".into(), name: "P0".into(), kind: PlaceKind::Home, door: DoorAnchor { pos: [48.0, 6.0], normal: [0.0, -1.0] }, centroid: [48.0, 8.0], residential_units: 5, storeys: 1, open_hours: [0.0, 24.0] },
+        Place { id: 1, building_id: "p1".into(), name: "P1".into(), kind: PlaceKind::Workplace, door: DoorAnchor { pos: [-48.0, -6.0], normal: [0.0, 1.0] }, centroid: [-48.0, -8.0], residential_units: 5, storeys: 1, open_hours: [0.0, 24.0] },
+        Place { id: 2, building_id: "p2".into(), name: "P2".into(), kind: PlaceKind::Cafe, door: DoorAnchor { pos: [-6.0, 48.0], normal: [1.0, 0.0] }, centroid: [-8.0, 48.0], residential_units: 5, storeys: 1, open_hours: [0.0, 24.0] },
+        Place { id: 3, building_id: "p3".into(), name: "P3".into(), kind: PlaceKind::Restaurant, door: DoorAnchor { pos: [6.0, -48.0], normal: [-1.0, 0.0] }, centroid: [8.0, -48.0], residential_units: 5, storeys: 1, open_hours: [0.0, 24.0] },
+    ]));
+    let mut dlife = LifeSim::new(555, dplaces, StallRegistry::new(dims), VenueRegistry::new());
+    for i in 0..12u32 {
+        let lane = i % 4;
+        let slot = i / 4;
+        let start_arc = 10.0 + (slot as f64) * 10.0;
+        let route = find_lane_route(&dnet, lane, start_arc, lane, 95.0, 4.6, 1.9, DEFAULT_MAX_EXPANSIONS).unwrap();
+        let lref = &dnet.lanes[lane as usize];
+        let (x, z, dx, dz, _) = eo_sim::geom::at_arc(&lref.pts, &lref.cum, start_arc);
+        let yaw = dx.atan2(dz);
+        dlife.add_citizen(Citizen {
+            id: i + 1,
+            walker_id: RESIDENT_WALKER_ID_BASE + i + 1,
+            home_place: lane,
+            work_place: (lane + 1) % 4,
+            favorite_supermarket: lane,
+            favorite_cafe: lane,
+            profile: CitizenProfile::default(),
+            dog: None,
+            avatar_override: AVATAR_DEFAULT,
+            hero_candidate: false,
+            personality: Personality::for_citizen(i + 1, 555),
+            cruise_speed: 1.35,
+            // Schedule transitions at hour 12.01 while cars are mid-drive — must NEVER abandon unparked cars!
+            schedule: vec![
+                ScheduleBlock { start_hour: 0.0, place_id: lane, place_kind: PlaceKind::Home, is_cashier_shift: false, is_dog_walk: false },
+                ScheduleBlock { start_hour: 12.01, place_id: (lane + 1) % 4, place_kind: PlaceKind::Workplace, is_cashier_shift: false, is_dog_walk: false },
+            ],
+            active_block: 0,
+            owned_car: Some(OwnedVehicle {
+                vehicle_id: RESIDENT_VEHICLE_ID_BASE + i + 1, kind: 0, body_hint: VehicleBodyHint::Sedan, len: 4.6, wid: 1.9,
+                home_stall: None, current_stall: None, pos: [x, z], heading: yaw, speed: 6.0,
+                travelled: 0.0, lane, arc: start_arc, braking: false, turn_side: 0,
+                driver_door_open: 0.0, passenger_door_open: 0.0, lock_flash: false, parked: false,
+                stop_hold_s: 0.0, stop_released: false, horn_timer_s: 0.0,
+            }),
+            leg: CitizenLeg::Driving { dest_place: lane, dest_stall: None, route, step_idx: 0 },
+            materialized: true,
+            pos: [x, z],
+            y: f64::NAN,
+            yaw,
+            speed: 6.0,
+            gait: 0.0,
+            held_prop: HeldPropKind::None,
+            last_social: Default::default(),
+            audio_events: AUDIO_EVENT_NONE,
+            car_audio_events: AUDIO_EVENT_NONE,
+        });
+    }
+    for step in 1..=(90 * 60) {
+        let hour = 12.0 + (step as f64) * FIXED_STEP_S / 3600.0;
+        dlife.step(&dnet, &fleet, [0.0, 0.0], hour, step as f64 * FIXED_STEP_S, FIXED_STEP_S, &[]);
+    }
+    assert_eq!(dlife.stats.drive_legs_completed, 12, "all 12 cars at 4-way intersection must clear without deadlock or abandonment");
+    assert_eq!(dlife.stats.red_entries, 0);
+    for c in &dlife.citizens {
+        if let Some(car) = &c.owned_car {
+            assert!(car.parked, "schedule transition mid-drive must never leave cit={} car abandoned unparked", c.id);
+        }
+    }
+}
+
+#[test]
+fn building_occluders_admit_around_corner_spawns_and_block_open_near_spawns() {
+    use eo_sim::consts::CrowdBubble;
+    use eo_sim::network::{FootEndBuild, FootNodeBuild, FootwayBuild, Network, NetworkBuild};
+    use eo_sim::region::{Focus, People, Region, RegionConfig};
+
+    let (_, timing) = load_timing();
+    let mut net = Network::new(timing);
+    let end = FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false };
+
+    // Footway 0: open sightline directly in front of camera (+Z, 30..80 m), NO wall in front.
+    // Footway 1: behind a building wall at z = 22 m (x = 18..48 m), at z = 30 m (occluded around corner!).
+    net.add(NetworkBuild {
+        footways: vec![
+            FootwayBuild {
+                points: vec![[-10.0, 35.0], [-10.0, 80.0]],
+                highway: "secondary".into(),
+                segment: "open-ave".into(),
+                road_side: 1,
+                node_keys: Some(["n0".into(), "n1".into()]),
+                normal: [1.0, 0.0],
+                cross_index: [None, None],
+                original_arc_start: None,
+                ends: [end.clone(), end.clone()],
+                tile: None,
+            },
+            FootwayBuild {
+                points: vec![[22.0, 32.0], [44.0, 32.0]],
+                highway: "secondary".into(),
+                segment: "hidden-side-st".into(),
+                road_side: 1,
+                node_keys: Some(["n2".into(), "n3".into()]),
+                normal: [0.0, 1.0],
+                cross_index: [None, None],
+                original_arc_start: None,
+                ends: [end.clone(), end],
+                tile: None,
+            },
+        ],
+        foot_nodes: vec![
+            FootNodeBuild { key: "n0".into(), pos: [-10.0, 35.0], signal: None },
+            FootNodeBuild { key: "n1".into(), pos: [-10.0, 80.0], signal: None },
+            FootNodeBuild { key: "n2".into(), pos: [22.0, 32.0], signal: None },
+            FootNodeBuild { key: "n3".into(), pos: [44.0, 32.0], signal: None },
+        ],
+        // Building facade blocking sightline from (0, 0) to hidden-side-st at z = 32 m.
+        occluders: vec![[[16.0, 22.0], [50.0, 22.0]]],
+        ..Default::default()
+    });
+
+    assert!(net.has_occluders());
+    assert!(!net.occluded_2d([0.0, 0.0], [-10.0, 50.0]), "open avenue sightline must not be occluded");
+    assert!(net.occluded_2d([0.0, 0.0], [32.0, 32.0]), "side street behind building wall must be occluded");
+
+    let mut cfg = RegionConfig::js_pool(101, 0);
+    cfg.vehicle_pool = 0;
+    cfg.npc_routines = true;
+    cfg.people = People::Bubble(CrowdBubble {
+        radius_m: 140.0,
+        keep_radius_m: 156.0,
+        pop_in_guard_m: 18.0,
+        in_shot_guard_m: 90.0,
+        max_bodies: 24,
+    });
+    // Camera at (0, 0) looking straight along +Z (yaw = 0).
+    let mut region = Region::new(&net, 0, cfg, Focus { x: 0.0, z: 0.0, yaw: 0.0 });
+    // Mark warm so pop-in & occlusion guards apply to live refills.
+    region.warm();
+    // Step past SCAN_INTERVAL_S so refill runs.
+    for s in 1..=20 {
+        region.step(&net, s as f64 * 0.25, 0.25);
+    }
+    assert!(!region.crowd.walkers.is_empty(), "live refill should populate hidden side street");
+    let open_spawns = region.crowd.walkers.iter().filter(|w| w.footway == 0).count();
+    let hidden_spawns = region.crowd.walkers.iter().filter(|w| w.footway == 1).count();
+    assert_eq!(open_spawns, 0, "open avenue < 115 m inside view cone must receive zero live pop-in spawns");
+    assert!(hidden_spawns > 0, "occluded side street behind building wall must receive around-the-corner spawns");
+}
+
+#[test]
+fn outer_ring_spawns_bias_inward_toward_focus_and_motion_is_smooth() {
+    use eo_sim::consts::CrowdBubble;
+    use eo_sim::network::{FootEndBuild, FootNodeBuild, FootwayBuild, Network, NetworkBuild};
+    use eo_sim::region::{Focus, People, Region, RegionConfig};
+
+    let (_, timing) = load_timing();
+    let mut net = Network::new(timing);
+    let end = FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false };
+
+    // A long straight sidewalk BEHIND the camera (z = -60..-130 m) so every refill spawn is outer-ring (> 60 m).
+    net.add(NetworkBuild {
+        footways: vec![FootwayBuild {
+            points: vec![[0.0, -135.0], [0.0, -55.0]],
+            highway: "secondary".into(),
+            segment: "south-approach".into(),
+            road_side: 1,
+            node_keys: Some(["s0".into(), "s1".into()]),
+            normal: [1.0, 0.0],
+            cross_index: [None, None],
+            original_arc_start: None,
+            ends: [end.clone(), end],
+            tile: None,
+        }],
+        foot_nodes: vec![
+            FootNodeBuild { key: "s0".into(), pos: [0.0, -135.0], signal: None },
+            FootNodeBuild { key: "s1".into(), pos: [0.0, -55.0], signal: None },
+        ],
+        ..Default::default()
+    });
+
+    let mut cfg = RegionConfig::js_pool(303, 0);
+    cfg.vehicle_pool = 0;
+    cfg.npc_routines = true;
+    cfg.people = People::Bubble(CrowdBubble {
+        radius_m: 150.0,
+        keep_radius_m: 166.0,
+        pop_in_guard_m: 18.0,
+        in_shot_guard_m: 90.0,
+        max_bodies: 80,
+    });
+    let mut region = Region::new(&net, 0, cfg, Focus { x: 0.0, z: 0.0, yaw: 0.0 });
+    region.warm();
+    // Run one refill tick (dt = 0.05 s) after scan interval triggers.
+    for s in 1..=10 {
+        region.step(&net, s as f64 * 0.1, 0.1);
+    }
+    let total = region.crowd.walkers.len();
+    assert!(total >= 30, "expected >= 30 outer-ring walkers, got {total}");
+    // Footway runs from z=-135 to z=-55, so dir == +1 walks INWARD toward focus (0, 0).
+    let inward = region.crowd.walkers.iter().filter(|w| w.dir > 0).count();
+    let frac = inward as f64 / total as f64;
+    assert!(
+        frac >= 0.65,
+        "outer-ring spawns should strongly bias inward toward focus (got {inward}/{total} = {:.1}%)",
+        frac * 100.0
+    );
+
+    // Also verify smooth acceleration ramp on a fresh L-corner network.
+    let (_, timing2) = load_timing();
+    let mut cnet = Network::new(timing2);
+    let cend = FootEndBuild { kerb_trim: 2.0, crossing_arc: 2.0, no_crossing: true, zebra_only: false };
+    cnet.add(NetworkBuild {
+        footways: vec![
+            FootwayBuild {
+                points: vec![[4.0, -20.0], [4.0, 0.0]],
+                highway: "secondary".into(),
+                segment: "leg-a".into(),
+                road_side: 1,
+                node_keys: Some(["a0".into(), "corner".into()]),
+                normal: [1.0, 0.0],
+                cross_index: [None, None],
+                original_arc_start: None,
+                ends: [cend.clone(), cend.clone()],
+                tile: None,
+            },
+            FootwayBuild {
+                points: vec![[0.0, 4.0], [-20.0, 4.0]],
+                highway: "secondary".into(),
+                segment: "leg-b".into(),
+                road_side: 1,
+                node_keys: Some(["corner".into(), "b1".into()]),
+                normal: [0.0, 1.0],
+                cross_index: [None, None],
+                original_arc_start: None,
+                ends: [cend.clone(), cend],
+                tile: None,
+            },
+        ],
+        foot_nodes: vec![
+            FootNodeBuild { key: "a0".into(), pos: [4.0, -20.0], signal: None },
+            FootNodeBuild { key: "corner".into(), pos: [0.0, 0.0], signal: None },
+            FootNodeBuild { key: "b1".into(), pos: [-20.0, 4.0], signal: None },
+        ],
+        ..Default::default()
+    });
+    let mut ccfg = RegionConfig::js_pool(77, 0);
+    ccfg.vehicle_pool = 0;
+    ccfg.people = People::None;
+    ccfg.npc_routines = true;
+    let mut creg = Region::new(&cnet, 0, ccfg, Focus { x: 0.0, z: 0.0, yaw: 0.0 });
+    creg.crowd.push(eo_sim::pedestrians::Walker::new(1, 0, 16.5, 1, 1.35, 0.0, 1, false, 0.0));
+    creg.crowd.refresh_positions(&cnet);
+    // Tick 1: smooth acceleration ramp should keep first-tick ground_speed far below full cruise.
+    creg.step(&cnet, FIXED_STEP_S, FIXED_STEP_S);
+    let spd1 = creg.crowd.walkers[0].ground_speed;
+    assert!(spd1 > 0.0 && spd1 < 0.25, "expected smooth accel ramp on first tick, got {spd1:.3} m/s");
+    // Step until entering the corner leg: curved corner fillet must produce a 3-point arc!
+    let mut saw_curved_corner = false;
+    for s in 2..=300 {
+        creg.step(&cnet, s as f64 * FIXED_STEP_S, FIXED_STEP_S);
+        if let Some(leg) = creg.crowd.walkers[0].leg {
+            if leg.kind == eo_sim::pedestrians::LegKind::Corner && leg.n == 3 {
+                saw_curved_corner = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_curved_corner, "expected 3-point curved corner fillet at 90-degree sidewalk turn");
+}

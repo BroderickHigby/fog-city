@@ -19,12 +19,15 @@ struct PrMaterial {
     thin_absorption: f32,
 };
 
+const PR_S_CUT: u32 = 512u;
 const PR_S_BIG: u32 = 32768u;
 const PR_LEAF: u32 = 65536u;
 // a tree's crown core (`--tree-crowns`, props_draw.wgsl `PR_CROWN`), and the
 // size of the sun's gaps through it.
 const PR_S_CROWN: u32 = 67108864u;
 const PR_S_CROWN_DAPPLE_M: f32 = 0.45;
+// curated park botanical PBR alpha-cutout cards (props_lib.rs `P_PARK_BOTANICAL`, bit 27).
+const PR_S_PARK_BOT: u32 = 134217728u;
 
 @group(0) @binding(0) var<uniform> pr_sv: PrShadowView;
 @group(2) @binding(0) var<uniform> pr: PrParams;
@@ -52,7 +55,8 @@ fn prop_shadow_vs(
     @builtin(instance_index) ii: u32,
 ) -> PrShadowOut {
     let inst = pr_instances[pr_visible[ii] & PR_INDEX_MASK];
-    let is_leaf = (pr_materials[material].flags & PR_LEAF) != 0u;
+    let mf = pr_materials[material].flags;
+    let is_leaf = (mf & PR_LEAF) != 0u || ((mf & (PR_S_PARK_BOT | PR_S_CUT)) == (PR_S_PARK_BOT | PR_S_CUT));
     let world = pr_world_leaf(inst, pos, uv, sway, is_leaf);
     var out: PrShadowOut;
     // A crown core casts only where its tree draws it: past the near ring
@@ -86,7 +90,9 @@ fn prop_shadow_cut_fs(in: PrShadowOut) {
     if ((m.flags & PR_S_BIG) != 0u) {
         a = textureSampleLevel(pr_big, pr_sampler, in.uv, m.layer, 1.0).a;
     } else if ((m.flags & 8192u) == 0u) {
-        a = textureSampleLevel(pr_albedo, pr_sampler, in.uv, m.layer, 1.0).a;
+        // Sample full 512px mip 0 on park botanical cutouts for razor-sharp lacy palm/shrub shadows.
+        let mip = select(1.0, 0.0, (m.flags & PR_S_PARK_BOT) != 0u);
+        a = textureSampleLevel(pr_albedo, pr_sampler, in.uv, m.layer, mip).a;
     }
     if (a < pr.lens.y) {
         discard;

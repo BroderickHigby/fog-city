@@ -1,0 +1,31 @@
+Golden Gate Park crown estimates
+
+Kyle Kristian Kabasares (2025), A 2-Meter Resolution Height Above Ground Map of San
+Francisco from USGS 3DEP Airborne LiDAR Data, v1, DOI 10.5281/zenodo.15443630.
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Original returns from USGS.
+City and County of San Francisco, Planning Department, Urban Tree Canopy (ni2e-vpbg),
+2013 Urban Forest Plan analysis, data revised 2016-07-12, Open Data Commons PDDL 1.0,
+https://opendatacommons.org/licenses/pddl/1-0/. Both inputs retrieved 2026-11-22.
+https://zenodo.org/api/records/15443630/files/CHM_SF_2m.tif/content
+CHM_SF_2m.tif SHA-256 dcd75c27ee82c829ef162f502c3970867ecf04de7f95f1fe93901991d648c509
+https://data.sfgov.org/resource/ni2e-vpbg.geojson?%24where=intersects%28the_geom%2C+%27POLYGON+%28%28-122.516+37.764%2C-122.451+37.764%2C-122.451+37.775%2C-122.516+37.775%2C-122.516+37.764%29%29%27%29&%24limit=50000&%24order=%3Aid
+urban-tree-canopy.geojson SHA-256 03967062e32f74afa43b2030317c6256b16d8a45bbcfcfa9f970da064c24d003
+
+Modified by filtering to mapped canopy within the park, masking roofs/open water,
+segmenting raised returns into crowns and excluding existing street tree sites.
+The local footprint and lake geometry includes © OpenStreetMap contributors,
+ODbL 1.0, https://www.openstreetmap.org/copyright. This derived database is distributed
+under ODbL 1.0 with the height dataset attribution above. See companion input notices.
+public/data/sf/sf-lots-parks.json.gz SHA-256 c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69
+public/data/sf/sf-elevation.bin.gz SHA-256 0781798a1b3241ceba84664b53e348cac09ea578f25e48ddd5559d4258cae021
+public/data/sf/sf-city.json.gz SHA-256 f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d
+native/eo-props/data/props-js.json.gz SHA-256 af3f8639c34314b6e4d3e34f582c6c1ed3f1583a1fb00a27ac2812463643619f
+
+Builder: native/tools/build-park-canopy.py. EOC2, u32 count, then sorted records
+(i16 east m, i16 south m, u16 height dm, u16 major radius dm, u16 minor radius dm, u16 major-axis heading from east toward south in tenths of a degree, u8 form source: 0 inferred, 1 OSM palm, 2 park stair palm), little endian.
+Crown maxima are inferred tree locations. Most species and stems remain inferred. Mapped palm stems use the BBBike extract
+locked by sf-city.NOTICE.txt, https://download.bbbike.org/osm/bbbike/SanFrancisco/
+OSM extract SHA-256 cfccab232942ae8bfea5933704361ea6011817b913a00f5c74294896791b22cd. The documented palms flanking the Conservatory stairs:
+https://sfrecpark.org/Facilities/Facility/Details/Conservatory-of-Flowers-226
+9 OSM-tagged palms and 4 park stair palms matched to crown segments.
+6651 crown candidates. Output SHA-256 9fadc371c803c8acf8d2ebcbd8b7021c82b61782bf1e03cbecafca171666a0c6

@@ -20,6 +20,7 @@
 const AT_R: f32 = 6360.0;
 const AT_TOP: f32 = 6460.0;
 const AT_RAY: vec3<f32> = vec3<f32>(5.802e-3, 13.558e-3, 33.1e-3);
+const AT_DAY_OPTICS: f32 = 0.0;
 const AT_MIE_S: f32 = 3.996e-3;
 const AT_MIE_A: f32 = 4.40e-3;
 // the red channel's ozone is the Chappuis band averaged over the
@@ -66,7 +67,21 @@ const AT_RGB_CHROMA: f32 = 0.8;
 
 fn at_spectral(c: vec3<f32>, w: f32) -> vec3<f32> {
     let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-    return mix(c, vec3<f32>(l) + (c - vec3<f32>(l)) * AT_RGB_CHROMA, w);
+    var out = mix(c, vec3<f32>(l) + (c - vec3<f32>(l)) * AT_RGB_CHROMA, w);
+    if (AT_DAY_OPTICS > 0.5 && w > 0.001) {
+        // (`--dolores-optics`) Crisp sunlit California sky & airy pale-cyan coastal horizon
+        // balance on daytime physical sky (`w = 1` by day, `0` at night/twilight). Kept
+        // luminance-conservative (<= 1.12x) so `vol_atmo_sky`'s 1.25x horizon cap stays
+        // seamless while `look.rs`'s `sun_toa` lift brings the full sky & horizon up together.
+        let ol = max(dot(out, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-5);
+        let blue_sky = smoothstep(1.04, 1.48, out.b / max(out.r, 1e-5));
+        let hor_w = smoothstep(2.75, 1.32, out.b / max(out.r, 1e-5)) * blue_sky;
+        let azure = out * mix(vec3<f32>(0.95, 1.06, 1.09), vec3<f32>(1.04, 1.09, 1.05), hor_w);
+        let cyan_veil = mix(vec3<f32>(0.80, 0.97, 1.19), vec3<f32>(0.94, 1.02, 1.10), hor_w);
+        let lifted = mix(azure, vec3<f32>(ol) * cyan_veil, 0.14 + 0.28 * hor_w);
+        out = mix(out, lifted * (1.0 + 0.14 * hor_w), w * blue_sky);
+    }
+    return out;
 }
 
 /// Distance along a ray from radius r (cosine mu to the zenith) to a sphere of radius rs; negative if missed.

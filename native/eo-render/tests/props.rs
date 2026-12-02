@@ -38,7 +38,7 @@ fn boxed(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, objects: &mut Vec<GpuObjec
     objects.push(GpuObject::new(ObjectKind::Terrain, min.to_array(), max.to_array(), first, 36, base));
 }
 
-fn setup(ctx: &GpuContext) -> Renderer {
+fn setup(ctx: &GpuContext, expand_mesh_table: bool) -> Renderer {
     let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
     boxed(&mut v, &mut i, &mut o, Vec3::new(-300.0, -1.0, -300.0), Vec3::new(300.0, 0.0, 300.0));
     // A wall 30 m north, 8 m high, 40 m wide.
@@ -48,7 +48,19 @@ fn setup(ctx: &GpuContext) -> Renderer {
     let js = eo_props::JsProps::load().unwrap();
     let ca = eo_data::CaStandards::load(&paths).unwrap();
     let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
-    let lib = PropLibrary::cook(&paths.repo_root, &js, lens).unwrap();
+    let mut lib = PropLibrary::cook(&paths.repo_root, &js, lens).unwrap();
+    if expand_mesh_table {
+        // Require an actual high-index draw, regardless of the installed GLBs.
+        // The lit lens pixel check below observes this particular model.
+        lib.meshes.resize(lib.meshes.len().max(256), Default::default());
+        for mesh_id in &mut lib.models[Model::SignalHead as usize].meshes[..3] {
+            if *mesh_id != eo_render::props_lib::NONE {
+                let mesh = lib.meshes[*mesh_id as usize];
+                *mesh_id = lib.meshes.len() as u32;
+                lib.meshes.push(mesh);
+            }
+        }
+    }
     r.attach_props(ctx, &lib).unwrap();
     r
 }
@@ -112,8 +124,17 @@ fn project(cam: &Camera, p: Vec3) -> (usize, usize) {
 
 #[test]
 fn props_cull_lod_occlusion_shadow_and_lamps() {
+    check_cull_shadow_and_lamps(false);
+}
+
+#[test]
+fn high_mesh_ids_draw_visible_lenses_and_preserve_cull_results() {
+    check_cull_shadow_and_lamps(true);
+}
+
+fn check_cull_shadow_and_lamps(expand_mesh_table: bool) {
     let ctx = ctx();
-    let r = setup(&ctx);
+    let r = setup(&ctx, expand_mesh_table);
     let p = r.props.get().unwrap();
     let cam = Camera::new(Vec3::new(0.0, 1.7, 0.0), 0.0, 0.0, W as f32 / H as f32);
     let list = vec![
@@ -212,7 +233,7 @@ fn setup2_with(ctx: &GpuContext, stand_ins: bool) -> (Renderer, eo_render::props
     let fonts = eo_props::sign_atlas::Fonts::system().unwrap();
     let (signs, _) = eo_props::sign_atlas::load_or_cook(&cache, &js, &fonts, &[], eo_props::sign_atlas::SIGN_FALLBACK_STREETS).unwrap();
     let oh = eo_props::overhead::OverheadJs::load().unwrap();
-    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, tree_crowns: false, species_lod: false, boats: None, luminaires: false, sign_models: None, signal_poles: None, name_signs: None, pole_lamps: false, rising_arm_far: false, arbor: None, leaf_pbr: false, tree_impostors: false };
+    let x = LibExtras { ez: Some(&ez), signs: Some(&signs), overhead: Some(&oh), stand_ins, ..Default::default() };
     let lib = eo_render::props_lib::PropLibrary::cook_full(&paths.repo_root, &js, lens, &x, lib2::dome_standards(&ca).unwrap()).unwrap();
     r.attach_props(ctx, &lib).unwrap();
     (r, lib)
@@ -237,6 +258,19 @@ fn props2_kinds_fade_wires_lights_with_stand_ins() {
     let ctx = ctx();
     let (r, lib) = setup2_with(&ctx, true);
     kinds_fade_wires_lights(&ctx, r, lib);
+}
+
+#[test]
+fn park_hedge_and_turf_have_independent_model_cache_keys() {
+    let js = eo_props::JsProps::load().unwrap();
+    let mut keys = std::collections::HashSet::new();
+    for polo_hedge in [false, true] {
+        for turf_fibres in [false, true] {
+            let extras = LibExtras { polo_hedge, turf_fibres, ..Default::default() };
+            let key = eo_render::props_lib::PropLibrary::key_with(&js, &extras, [0.; 4]);
+            assert!(keys.insert(key), "cached model library reused for different park assets");
+        }
+    }
 }
 
 /// The stand-ins switch: off, the library is the grey proxies' (no stand-in material

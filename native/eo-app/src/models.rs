@@ -316,7 +316,18 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the opt-in features' shader code: what is off at start is compiled out of every pipeline (stage P1).
     let features = eo_render::look::ShaderFeatures::of(&args.look, crate::structures::drawn(world).is_some(), args.structures.as_ref().is_some_and(|s| s.tunnels), args.facade_clutter > 0);
     // the playable house's materials, lights and optics: with the house loaded (`--beaver-house`, `--house-*`).
-    let features = eo_render::look::ShaderFeatures { house: world.house.is_some(), ..features };
+    let park_surface = (world.park.is_some() && args.park_materials && args.park_aerial_ground)
+        .then(|| eo_landmarks::park_surface::SurfaceMap::load(&world.paths.repo_root)).transpose()?;
+    let features = eo_render::look::ShaderFeatures {
+        house: world.house.is_some(),
+        park_aerial_ground: park_surface.is_some(),
+        park_upper_track: world.park.as_ref().is_some_and(|p| p.upper_track.is_some()),
+        park_turf_fibres: args.park_turf_fibres && world.park.as_ref().is_some_and(|p| p.upper_wear.is_some() || args.park_cycle_verge && args.park_polo_track && p.margins.is_some()),
+        park_upper_wear: world.park.as_ref().is_some_and(|p| p.upper_wear.is_some()),
+        park_materials: world.park.is_some() && args.park_materials,
+        park_margins: world.park.as_ref().is_some_and(|p| p.margins.is_some()),
+        ..features
+    };
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
     let features = eo_render::look::ShaderFeatures { supermarket: world.supermarket.is_some(), interior_pbr: world.supermarket.is_some() && args.look.interior_pbr, ..features };
@@ -376,7 +387,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the CC0 arrays and the material table are made, which read them
     eo_render::cc0::set_set_a(eo_render::cc0::set_a_from_args(&std::env::args().collect::<Vec<_>>()));
     eo_render::look::set_shader_features(features);
-    let mut r = Renderer::from_init(
+    let mut r = Renderer::from_init_with_park_surfaces(
         ctx,
         &RendererInit {
             vertices: &world.scene.vertices,
@@ -404,6 +415,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
                 .map_or(models.object, |index| index as u32)
                 .min(world.landmarks.as_ref().and_then(|l| l.blend_first).unwrap_or(u32::MAX)),
         },
+        world.park.as_ref().and_then(|p| p.margins.as_ref()),
+        park_surface.as_ref(),
     )?;
     if streetscape_look && street.vertex_capacity > 0 {
         r.bytes.vertex += r.attach_street_semantics(ctx, street);
@@ -678,8 +691,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     // stage 4, the distant trees' pipeline and buffer; the list (gathered on
     // the load's own thread) is written in by `ModelRuntime::pump` when it is ready.
-    if (world.hlod.is_some() || args.cove_detail) && world.hlod_trees.is_some() {
-        r.bytes.draws += r.attach_far_trees(ctx);
+    let park_crowns = world.park.as_ref().filter(|p| args.park_crown_views && p.has_survey()).map_or(0, |p| p.survey_trees().count() as u32);
+    if (world.hlod.is_some() || args.cove_detail || park_crowns > 0) && world.hlod_trees.is_some() {
+        r.bytes.draws += r.attach_far_trees_for_park(ctx, park_crowns);
     }
     Ok((r, Bases { models, kit, street, model_arena, kit_near, far_layer, structures, structures_placement })) // + model_arena, kit_near, far_layer, structures
 }
@@ -978,7 +992,7 @@ impl ModelRuntime {
             streamer,
             street,
             structures,
-            hlod_trees: if world.hlod_trees.is_some() && (hlod.is_some() || args.cove_detail) { 1 } else { 0 }, // hlod
+            hlod_trees: if world.hlod_trees.is_some() && (hlod.is_some() || args.cove_detail || (args.park_crown_views && world.park.as_ref().is_some_and(|p| p.has_survey()))) { 1 } else { 0 }, // hlod
             hlod, // hlod
             hlod_drawn: true, // until a pump sees the renderer
             kit_rx: world.kit_rx.take(),
@@ -1141,11 +1155,15 @@ impl ModelRuntime {
                     }
                 }
                 if self.stats.failed.len() != s.failed.len() {
+                    let prev_n = self.stats.failed.len();
                     self.stats.failed = s
                         .failed
                         .iter()
                         .map(|(i, e)| (world.authored.buildings[i.parse::<usize>().unwrap_or(0)].id.clone(), e.clone()))
                         .collect();
+                    for (id, err) in self.stats.failed.iter().skip(prev_n) {
+                        eo_render::devlog_msg!(eo_render::devlog::Channel::Assets, eo_render::devlog::Level::Warn, "model load failed id={id}: {err}");
+                    }
                     // a model that failed is never asked for again (its footprint stays).
                     for (i, _) in &s.failed {
                         if let Some(st) = i.parse::<usize>().ok().and_then(|i| self.model_state.get_mut(i)) {
@@ -1262,10 +1280,29 @@ impl ModelRuntime {
             // gated, "every model" is every model the view wants.
             let models_done = if self.model_gated { self.models_wanted_resident() } else { self.streamer.as_ref().map(|s| s.received >= s.total && self.models_in_queue == 0).unwrap_or(true) };
             if models_done {
-                self.stats.all_resident_at_ms = Some(self.started.elapsed().as_secs_f64() * 1e3);
+                let at = self.started.elapsed().as_secs_f64() * 1e3;
+                self.stats.all_resident_at_ms = Some(at);
+                eo_render::devlog_msg!(
+                    eo_render::devlog::Channel::Stream,
+                    eo_render::devlog::Level::Info,
+                    "models resident at={at:.0}ms uploaded={:.1}MB cached={} cooked={} failed={}",
+                    self.stats.bytes_uploaded as f64 / 1e6,
+                    self.stats.from_cache,
+                    self.stats.cooked,
+                    self.stats.failed.len(),
+                );
             }
         }
         let ms = t.elapsed().as_secs_f64() * 1e3;
+        if ms >= 4.0 {
+            eo_render::devlog_msg!(
+                eo_render::devlog::Channel::Stream,
+                eo_render::devlog::Level::Warn,
+                "slow pump={ms:.2}ms bytes={bytes} pending={} total_up={:.1}MB",
+                self.uploads.pending(),
+                self.stats.bytes_uploaded as f64 / 1e6,
+            );
+        }
         self.stats.max_pump_ms = self.stats.max_pump_ms.max(ms);
         self.stats.max_pump_bytes = self.stats.max_pump_bytes.max(bytes);
         Ok(PumpFrame { bytes })

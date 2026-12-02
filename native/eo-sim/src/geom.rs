@@ -602,6 +602,29 @@ fn smooth_through_merge(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, templ
     merge_curve(p0, p3, d_in, d_out, plan)
 }
 
+/// A lane that opens beside a through lane (one lane becoming two where one
+/// way meets the next): the straight continuation into it steps sideways by
+/// about a lane. `junction_plan` gives an incoming lane a merge only to its
+/// own nearest exit, the aligned lane, so the opening lane was left with an
+/// undrivable line and no way in. This is the merge curve a lane dropping
+/// into its neighbour takes (`smooth_through_merge`), used the other way
+/// round; None unless the continuation is a through line stepping sideways by
+/// more than `THROUGH_MOVE_MAX_LATERAL_M` and at most `max_lateral`, onto a
+/// lane long enough to finish the curve on (`TURN_SETBACK_MAX`).
+pub fn through_opening_plan(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, max_lateral: f64, tangent_cap: f64) -> Option<Plan> {
+    let ordinary = corner_fillet(inp, in_len, out, out_len, tangent_cap)?;
+    let step = ordinary.lateral_step.abs();
+    if ordinary.kind != PlanKind::Line
+        || classify_movement(inp, out) != Movement::Through
+        || ordinary.theta.abs() > TURN_MIN_ANGLE
+        || !(step > THROUGH_MOVE_MAX_LATERAL_M && step <= max_lateral)
+        || !(out_len >= TURN_SETBACK_MAX)
+    {
+        return None;
+    }
+    smooth_through_merge(inp, in_len, out, out_len, &ordinary, 8.0, tangent_cap).filter(Plan::drivable)
+}
+
 /// A through road keeps the steering tangent on both sides of a fitted fork.
 /// Spread the old fillet over its approach and receiving lane so earlier
 /// steering keeps long front overhangs inside the through kerb.

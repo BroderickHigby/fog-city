@@ -1,0 +1,66 @@
+// One lane owns each active view. For libraries larger than the shared-memory
+// scan, compute the same ordered list and prefix offsets directly in storage.
+@compute @workgroup_size(6)
+fn offsets_large(@builtin(local_invocation_index) view: u32) {
+    if ((pr.mode.y & (1u << view)) == 0u) {
+        return;
+    }
+    let meshes = pr.counts.y;
+    let visible_base = view * pr.counts.z;
+    var visible = 0u;
+    var triangles = 0u;
+    var draws = vec2<u32>(0u);
+    for (var j = 0u; j < meshes; j++) {
+        let n = atomicLoad(&pr_counts[view * meshes + j]);
+        atomicStore(&pr_counts[(PR_VIEWS + view) * meshes + j], visible);
+        let mesh = pr_meshes[j];
+// lp:on+
+        // (`--leaf-pbr`) a routed mesh's alpha-tested part in a camera view keeps the slot of
+        // its own index, past the compacted list's (props.rs draws that range in the leaf pipeline)
+        if (pr_lp_view(view) && j >= PR_LP_FIRST) {
+            if (n > 0u && mesh.cut_count > 0u) {
+                pr_write_cmd((view * 2u + 1u) * meshes + j, mesh.cut_count, n, mesh.cut_first,
+                             mesh.base_vertex, visible_base + visible);
+            } else {
+                pr_write_cmd((view * 2u + 1u) * meshes + j, 0u, 0u, 0u, 0, 0u);
+            }
+            if (n > 0u && mesh.count > 0u) {
+                pr_write_cmd((view * 2u) * meshes + draws[0], mesh.count, n, mesh.first,
+                             mesh.base_vertex, visible_base + visible);
+                draws[0] += 1u;
+            }
+            visible += n;
+            triangles += n * (mesh.count + mesh.cut_count) / 3u;
+            continue;
+        }
+// lp:end
+        if (n == 0u) {
+            continue;
+        }
+        for (var part = 0u; part < 2u; part++) {
+            let count = select(mesh.count, mesh.cut_count, part == 1u);
+            if (count > 0u) {
+                let first = select(mesh.first, mesh.cut_first, part == 1u);
+                pr_write_cmd((view * 2u + part) * meshes + draws[part], count, n, first,
+                             mesh.base_vertex, visible_base + visible);
+                draws[part] += 1u;
+            }
+        }
+        visible += n;
+        triangles += n * (mesh.count + mesh.cut_count) / 3u;
+    }
+    atomicStore(&pr_stats[view * 2u], visible);
+    atomicStore(&pr_stats[view * 2u + 1u], triangles);
+    for (var part = 0u; part < 2u; part++) {
+        let list = view * 2u + part;
+        pr_list_counts[list] = draws[part];
+// lp:off+
+        let end = meshes;
+// lp:on+
+        let end = select(meshes, PR_LP_FIRST, part == 1u && pr_lp_view(view));
+// lp:end
+        for (var j = draws[part]; j < end; j++) {
+            pr_write_cmd(list * meshes + j, 0u, 0u, 0u, 0, 0u);
+        }
+    }
+}
