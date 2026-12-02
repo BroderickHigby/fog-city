@@ -268,6 +268,8 @@ pub struct NetworkBuild {
     pub zipper_merges: Vec<ZipperMerge>,
     /// Verified paved emergency shoulders attached to lanes in this delivery.
     pub emergency_shoulders: Vec<(LaneId, RuntimeShoulder)>,
+    /// 2D building wall segments `[a, b]` for off-sight spawn occlusion checks (`--npc-life`).
+    pub occluders: Vec<[P2; 2]>,
 }
 
 // ---------------------------------------------------------------- runtime
@@ -624,6 +626,8 @@ pub struct TileContent {
     /// Street carriageways (centreline + half-width) centred in this tile.
     pub segments: Vec<SegmentBuild>,
     pub junctions: Vec<JunctionId>,
+    /// 2D building wall segments `[a, b]` overlapping this tile for spawn line-of-sight checks.
+    pub occluders: Vec<[P2; 2]>,
 }
 
 pub struct Network {
@@ -719,6 +723,59 @@ impl Network {
     pub fn with_emergency_rule(mut self, rule: EmergencyCorridorRule) -> Self {
         self.emergency_rule = rule;
         self
+    }
+
+    /// Whether any resident tile carries 2D building-wall occluders.
+    pub fn has_occluders(&self) -> bool {
+        self.tiles.values().any(|t| !t.occluders.is_empty())
+    }
+
+    /// True if any building wall segment lies strictly between `from` and `to` in 2D plan space.
+    /// Interior parameter bounds `(0.02, 0.98)` avoid false occlusion from a wall immediately behind
+    /// the camera or immediately behind a sidewalk spawn point.
+    pub fn occluded_2d(&self, from: P2, to: P2) -> bool {
+        let dx = to[0] - from[0];
+        let dz = to[1] - from[1];
+        if dx * dx + dz * dz < 1.0 {
+            return false;
+        }
+        let min_x = from[0].min(to[0]);
+        let max_x = from[0].max(to[0]);
+        let min_z = from[1].min(to[1]);
+        let max_z = from[1].max(to[1]);
+        let t0 = TileKey::of(min_x, min_z);
+        let t1 = TileKey::of(max_x, max_z);
+        for tx in t0.x..=t1.x {
+            for tz in t0.z..=t1.z {
+                let Some(tile) = self.tiles.get(&TileKey { x: tx, z: tz }) else { continue };
+                for &[a, b] in &tile.occluders {
+                    if a[0].max(b[0]) < min_x
+                        || a[0].min(b[0]) > max_x
+                        || a[1].max(b[1]) < min_z
+                        || a[1].min(b[1]) > max_z
+                    {
+                        continue;
+                    }
+                    let ex = b[0] - a[0];
+                    let ez = b[1] - a[1];
+                    let denom = dx * ez - dz * ex;
+                    if denom.abs() < 1e-9 {
+                        continue;
+                    }
+                    let qx = a[0] - from[0];
+                    let qz = a[1] - from[1];
+                    let t = (qx * ez - qz * ex) / denom;
+                    if t <= 0.02 || t >= 0.98 {
+                        continue;
+                    }
+                    let u = (qx * dz - qz * dx) / denom;
+                    if (0.0..=1.0).contains(&u) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     pub fn contract_lane(&self, contract_id: u64) -> Option<LaneId> {
@@ -1072,6 +1129,18 @@ impl Network {
         for seg in build.segments {
             let mid = seg.points[seg.points.len() / 2];
             self.tiles.entry(TileKey::of(mid[0], mid[1])).or_default().segments.push(seg);
+        }
+        for edge in build.occluders {
+            let ta = TileKey::of(edge[0][0], edge[0][1]);
+            let tb = TileKey::of(edge[1][0], edge[1][1]);
+            let tm = TileKey::of(0.5 * (edge[0][0] + edge[1][0]), 0.5 * (edge[0][1] + edge[1][1]));
+            self.tiles.entry(tm).or_default().occluders.push(edge);
+            if ta != tm {
+                self.tiles.entry(ta).or_default().occluders.push(edge);
+            }
+            if tb != tm && tb != ta {
+                self.tiles.entry(tb).or_default().occluders.push(edge);
+            }
         }
         touched.sort_unstable();
         touched.dedup();

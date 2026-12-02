@@ -1206,8 +1206,15 @@ pub fn standing_for_family(m: &MotionMeta, w: &mut WalkerMotion, fam: Family, id
 /// The standing loop for this walker now (drawn once per family), or None
 /// when the slots hold no loops.
 pub fn standing(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32) -> Option<(usize, usize)> {
+    standing_with_props(m, w, activity, flags, id, false)
+}
+
+/// Standing loop selection with optional handheld-prop awareness: when a phone
+/// prop is actually drawn (`has_phone_prop`), keep the texting loop instead of
+/// falling back to a phone-call loop.
+pub fn standing_with_props(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32, has_phone_prop: bool) -> Option<(usize, usize)> {
     let mut fam = standing_family(activity, flags, id);
-    if m.steady && fam == Family::Text {
+    if m.steady && !has_phone_prop && fam == Family::Text {
         // (`--people-motion`) the texting clip looks down at a phone no one is drawn holding.
         fam = Family::Call;
     }
