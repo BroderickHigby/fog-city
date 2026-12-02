@@ -523,6 +523,53 @@ mod tests {
         std::fs::remove_dir_all(dir2).ok();
     }
 
+    /// The shipped animals (`public/assets/animals/`, or the folder
+    /// `EO_ANIMALS_DIR` names) cook: every slot's clips found, the bulldog's
+    /// collar on its neck, the pigeon at its real size. Skipped, and said so,
+    /// where the files are absent.
+    #[test]
+    fn the_shipped_animals_cook() -> Result<()> {
+        let dir = std::env::var_os("EO_ANIMALS_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| {
+            eo_data::DataPaths::discover().map(|p| p.repo_root.join(DIR)).unwrap_or_default()
+        });
+        if !dir.join(BULLDOG.files[0]).is_file() {
+            eprintln!("the shipped animals are not at {}: skipped", dir.display());
+            return Ok(());
+        }
+        for spec in ALL {
+            let c = cook_in(&dir, spec)?;
+            let m = &c.meta;
+            let names: Vec<&str> = m.loops.iter().map(|l| l.name.as_str()).collect();
+            let want: Vec<&str> = spec.slots.iter().flat_map(|s| s.iter().copied()).collect();
+            assert_eq!(names, want, "{}", spec.name);
+            let tris: Vec<usize> = c.tiers.iter().map(|t| t.indices.len() / 3).collect();
+            let size = Vec3::from(m.max) - Vec3::from(m.min);
+            eprintln!(
+                "{}: joints {} frames {:?} bake {:.1} MB tris {tris:?} size {:.2} x {:.2} x {:.2} m scale {} radius {:.2} strides {:?}",
+                spec.name, c.joints, m.slot_frames, (c.bones.len() * 16) as f64 / 1e6, size.x, size.y, size.z, m.game_scale, c.radius,
+                m.loops.iter().map(|l| (l.name.clone(), (l.stride_m * 100.0).round() / 100.0)).collect::<Vec<_>>()
+            );
+            assert!(tris.windows(2).all(|w| w[0] >= w[1]), "{}: LODs get coarser", spec.name);
+            if spec.name == BULLDOG.name {
+                assert_eq!(c.joints, 95);
+                let collar = m.collar_at(0.0, 1, 0.0, 0.0).unwrap();
+                assert!(collar.y > 0.2 && collar.y < 0.45 && collar.z > 0.05, "the collar on the neck: {collar}");
+            } else {
+                assert_eq!(c.joints, 52);
+                if spec.name == PIGEON_CLOSED.name {
+                    // a rock pigeon is about a third of a metre beak to tail.
+                    let len = size.z * m.game_scale;
+                    assert!((0.28..0.42).contains(&len), "{}: {len} m long in the game", spec.name);
+                } else {
+                    // and spreads its wings about half to two-thirds of a metre.
+                    let span = size.x * m.game_scale;
+                    assert!((0.45..0.75).contains(&span), "{}: {span} m wingspan in the game", spec.name);
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn the_leash_segment_is_a_closed_unit_tube() {
         let b = leash_segment_body();
