@@ -31,12 +31,14 @@ against the deployed address. It uses the repository secrets `CLOUDFLARE_API_TOK
 `ALLOWED_ORIGINS` in `wrangler.jsonc`: `https://fogcity.fun` and the Cloudflare preview. Local
 pages (loopback) are always allowed.
 
-## Turn it on in the game (not done here)
+## How the game uses it
 
-1. Add `<meta name="fog-city-board" content="https://fog-city-board.<account>.workers.dev">` to
-   `waterfront/index.html` (or a `board.fogcity.fun` address once the domain is on this account).
-2. The game shows the leaderboard panel only with `?board=1`. Removing that switch makes it
-   public for everyone.
+`waterfront/index.html` names the board in `<meta name="fog-city-board" content="https://...">`.
+A hosted page that has the tag shows the leaderboard panel to every player; `?board=0` hides it.
+A page on this machine ignores the tag and needs `?board=1` with a local board (`pnpm board`),
+so development and tests never write to the public board. A player is made on the board only
+when someone opens the panel or starts a race. Set `data-email="on"` on the tag when a mail
+service is connected.
 
 ## Look at or fix the data
 

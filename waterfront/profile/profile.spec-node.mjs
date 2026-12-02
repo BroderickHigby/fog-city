@@ -3,7 +3,7 @@
 // against a real loopback board, and the local fallback when no board answers.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardUrl, createBoardClient, recordLocal, DEFAULT_BOARD_URL } from './api.mjs';
+import { boardSetup, boardUrl, createBoardClient, recordLocal, DEFAULT_BOARD_URL } from './api.mjs';
 import { createRaceWatch, formatTime } from './watch.mjs';
 import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
 import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
@@ -36,6 +36,35 @@ test('the race watch reports a start at the grid and one finish when the player 
   assert.deepEqual(w.update(null), []);
   assert.equal(formatTime(83457), '1:23.46');
   assert.equal(formatTime(5000), '0:05.00');
+});
+
+test('which pages use the board: a hosted page that names it, a local page only with ?board=1', () => {
+  const meta = { url: 'https://board.example', email: undefined };
+  assert.deepEqual(boardSetup('', meta, 'fogcity.fun'), { on: true, base: 'https://board.example', email: false });
+  assert.deepEqual(boardSetup('', { ...meta, email: 'on' }, 'fogcity.fun'), { on: true, base: 'https://board.example', email: true });
+  assert.equal(boardSetup('?board=0', meta, 'fogcity.fun').on, false, '?board=0 turns it off');
+  assert.equal(boardSetup('', null, 'fogcity.fun').on, false, 'a hosted page with no board named');
+  assert.equal(boardSetup('?board=1', null, 'fogcity.fun').on, false, 'a link cannot turn on a board the page does not name');
+  assert.equal(boardSetup('', meta, '127.0.0.1').on, false, 'a page on this machine does not use the board by itself');
+  assert.deepEqual(boardSetup('?board=1', meta, 'localhost'), { on: true, base: DEFAULT_BOARD_URL, email: true }, 'and never the public one');
+  assert.equal(boardSetup('?board=1&boardUrl=http://127.0.0.1:9999', meta, '127.0.0.1').base, 'http://127.0.0.1:9999');
+});
+
+test('loading the page makes no player: only opening the board or a race does', async () => {
+  const b = await startBoard();
+  const storage = memoryStorage();
+  const client = createBoardClient({ base: b.base, storage });
+  const first = await client.signIn();
+  assert.deepEqual([first.ok, first.fresh, first.data.name], [true, true, null]);
+  assert.equal(storage.map.has('fogcity.board.v1'), false);
+  assert.deepEqual(await client.startRun('north'), { offline: true }, 'no player, no run');
+  const me = await client.ensurePlayer();
+  assert.equal(me.ok, true);
+  const back = await createBoardClient({ base: b.base, storage }).signIn();
+  assert.deepEqual([back.ok, back.fresh, back.data.name], [true, undefined, me.data.name], 'a returning player is signed in');
+  await client.deleteData();
+  assert.equal((await client.signIn()).off, true);
+  await b.close();
 });
 
 test('local fallback: no board answering, the game keeps a local name and local bests', async () => {

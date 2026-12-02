@@ -1,7 +1,10 @@
-// The leaderboard hook for the waterfront game. main.js calls attachProfile({ race }) once, only
-// with ?board=1 in the page URL, so the board is off by default. With no server the game runs as
+// The leaderboard hook for the waterfront game. main.js calls attachProfile({ race }) once.
+// A hosted page that names its board (the fog-city-board meta tag) shows it to every player;
+// a page on this machine needs ?board=1 (api.mjs boardSetup). With no server the game runs as
 // before: the panel says "offline" and race times are kept on this device.
-import { boardUrl, createBoardClient, recordLocal } from './api.mjs';
+// A player is made on the server only when someone opens the panel or starts a race.
+import { boardSetup, createBoardClient, recordLocal } from './api.mjs';
+import { COURSES } from '../race/courses.mjs';
 import { createProfilePanel } from './panel.js';
 import { createResultsCard } from './results.js';
 import { createRaceWatch } from './watch.mjs';
@@ -9,9 +12,11 @@ import { createRaceWatch } from './watch.mjs';
 export function attachProfile({ race, pollMs = 250 }) {
   let storage = null;
   try { storage = localStorage; } catch { /* private mode: identity lasts this page only */ }
-  const meta = document.querySelector('meta[name="fog-city-board"]')?.getAttribute('content') ?? null;
-  const client = createBoardClient({ base: boardUrl(location.search, meta), storage });
-  const panel = createProfilePanel({ client });
+  const tag = document.querySelector('meta[name="fog-city-board"]');
+  const setup = boardSetup(location.search, tag && { url: tag.getAttribute('content'), email: tag.dataset.email }, location.hostname);
+  if (!setup.on) return null;
+  const client = createBoardClient({ base: setup.base, storage });
+  const panel = createProfilePanel({ client, email: setup.email, courses: COURSES.map(({ id, name }) => ({ id, name })) });
   const card = createResultsCard();
   const watch = createRaceWatch();
   const runs = new Map(); // raceId -> Promise of the start call
@@ -34,7 +39,8 @@ export function attachProfile({ race, pollMs = 250 }) {
     let info;
     try { info = race.info(); } catch { return; }
     for (const e of watch.update(info)) {
-      if (e.type === 'start') runs.set(e.raceId, client.startRun(e.courseId));
+      // (the first race on this device makes the player; "Delete my data" keeps it off until they join again)
+      if (e.type === 'start') runs.set(e.raceId, client.ensurePlayer().then(() => client.startRun(e.courseId)));
       else finish(e, info.course?.name).catch((error) => console.warn('leaderboard:', error));
     }
   }, pollMs);

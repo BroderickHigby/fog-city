@@ -5,8 +5,9 @@ best times per course, a daily board (each player's best shift total per San Fra
 optional update email with double opt-in, and a delete-my-data path.
 Plain Node (no framework, no new dependency), SQLite through Node's built-in `node:sqlite`.
 
-Nothing here is deployed. The game only talks to the board when the page URL has `?board=1`,
-and it runs as before when no board answers.
+The hosted board runs on Cloudflare ([`cloudflare/README.md`](cloudflare/README.md)). A hosted game page
+uses it when the page names it; a page on this machine talks to a board only with `?board=1`.
+The game runs as before when no board answers.
 
 ## Run it locally
 
@@ -32,7 +33,7 @@ email to someone else's server.
 - **No server**: the panel says the board is offline, times are kept on this device
   (`localStorage`), and the card says "Saved on this device".
 
-The hook in `waterfront/main.js` is one import and one call behind `?board=1`. The client reads
+The hook in `waterfront/main.js` is one import and one call (`boardSetup` in `waterfront/profile/api.mjs` decides if the page uses a board). The client reads
 the race through `race.info()` (phase, course id, the player's crossing time) and does not
 change the race code.
 

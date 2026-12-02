@@ -1419,8 +1419,9 @@ async function start() {
       if (navigation !== course) changeLeg(course);
       recoverCab(p);
     } });
-  // Leaderboard and driver profile (waterfront/profile): off unless the URL has ?board=1.
-  if (params.get('board') === '1') attachProfile({ race });
+  // Leaderboard and driver profile (waterfront/profile). On for a hosted page that names its board
+  // (the fog-city-board meta tag); a page on this machine needs ?board=1. ?board=0 turns it off.
+  attachProfile({ race });
   /** Why no race can start now, or null. */
   const raceBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
