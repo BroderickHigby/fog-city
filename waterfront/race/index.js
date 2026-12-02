@@ -729,7 +729,10 @@ export function createRace({ scene, route, ground, springs, createView, takeover
     if (!b.shown && menu.isOpen()) menu.close();
     if (btn.hidden === b.shown) btn.hidden = !b.shown;
     if (b.shown) {
-      if (btn.textContent !== b.label) btn.textContent = b.label;
+      const label = btn.ownerDocument?.defaultView?.matchMedia('(pointer: coarse)').matches
+        ? b.label.replace('Start race', 'Race').replace(' · T', '')
+        : b.label;
+      if (btn.textContent !== label) btn.textContent = label;
       if (btn.disabled === b.enabled) btn.disabled = !b.enabled;
     }
     lastButton = b;

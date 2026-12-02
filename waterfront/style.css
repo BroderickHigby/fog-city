@@ -467,9 +467,7 @@ body:has(#act-hint:not(.gone)) #move-prompt { bottom: 250px; }
 body:not(.playing) #perf {
   top: 22px;
 }
-#touch {
-  display: none;
-}
+#touch, #touch-interact, #caption-toggle { display: none; }
 button:active {
   filter: brightness(1.25);
 }
@@ -480,66 +478,6 @@ button:active {
     --pad-right: max(12px, env(safe-area-inset-right));
     --pad-bottom: max(12px, env(safe-area-inset-bottom));
   }
-  #hud {
-    --pad-height: 52px;
-    --instruments-bottom: calc(var(--pad-bottom) + var(--pad-height) + 10px);
-  }
-  #touch {
-    position: absolute;
-    bottom: var(--pad-bottom);
-    left: var(--pad-left);
-    right: var(--pad-right);
-    display: grid;
-    touch-action: none;
-    grid-template-columns: minmax(108px, 172px) 1fr repeat(6, minmax(48px, 68px));
-    grid-template-areas: "steer . reverse horn drift boost brake gas";
-    grid-template-rows: var(--pad-height);
-    gap: 8px;
-    pointer-events: none;
-  }
-  #touch .steer-control { grid-area: steer; width: auto; }
-  #touch [data-key="w"] { grid-area: gas; color: #17272a; background: var(--gold); border-color: #ffe1a4; }
-  #touch [data-key="brake"] { grid-area: brake; background: #59383b; border-color: #e9aba3; }
-  #touch [data-key="s"] { grid-area: reverse; }
-  #touch [data-key="shift"] { grid-area: boost; }
-  #touch [data-key="drift"], #touch #jump { grid-area: drift; }
-  #touch [data-key="horn"], #touch #grab { grid-area: horn; }
-  #touch button {
-    min-width: 0;
-    padding: 0 4px;
-    touch-action: none;
-    user-select: none;
-    font-weight: 650;
-    background: var(--panel);
-    border: 1px solid #eee8;
-    border-radius: 8px;
-  }
-  #hud #navcard { left: var(--pad-left); }
-  #hud #meter { right: var(--pad-right); }
-  #hud :is(#navcard, #meter) { bottom: var(--instruments-bottom); }
-  #hud-messages {
-    position: absolute;
-    left: max(calc(var(--pad-left) + 200px), 27%);
-    right: max(calc(var(--pad-right) + 138px), 20%);
-    bottom: var(--instruments-bottom);
-    display: grid;
-    justify-items: center;
-    align-content: end;
-    gap: 6px;
-    pointer-events: none;
-  }
-  #hud-messages > :is(#notice, #bayfm-line, #act-prompt, #act-hint, #move-prompt) {
-    position: static;
-    transform: none;
-    max-width: 100%;
-    width: fit-content;
-    margin: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    font-size: 12px;
-    line-height: 1.3;
-  }
-  #hud-messages #act-hint.gone, #hud:has(#options:not([hidden])) #hud-messages { display: none; }
   #hud nav { gap: 8px; }
   #hud nav button, #hail { min-height: 44px; min-width: 44px; }
   #hud header { left: var(--pad-left); top: var(--pad-top); }
@@ -632,68 +570,6 @@ button:active {
   }
 }
 
-@media (pointer: coarse) {
-  .steer-control {
-    pointer-events: auto;
-    touch-action: none;
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    background: var(--panel);
-    border: 1px solid #eee8;
-    border-radius: 7px;
-    padding: 0 7px;
-    color: #eee7d5;
-    width: clamp(96px, 29vw, 172px);
-  }
-  .steer-control b {
-    font:
-      normal 23px/1 Georgia,
-      serif;
-    pointer-events: none;
-  }
-  #steering {
-    appearance: none;
-    -webkit-appearance: none;
-    touch-action: none;
-    background: transparent;
-    min-width: 0;
-    flex: 1;
-    height: 44px;
-    margin: 0;
-  }
-  #steering::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 4px;
-    background: linear-gradient(90deg, #a3977829 48%, #ffe1a4 48% 52%, #a3977829 52%);
-  }
-  #steering::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 19px;
-    height: 27px;
-    margin-top: -10px;
-    border-radius: 5px;
-    background: #e3be7a;
-    border: 1px solid #ffedcc;
-    box-shadow: 0 1px 4px #0006;
-  }
-  #steering::-moz-range-track {
-    height: 6px;
-    border-radius: 4px;
-    background: #a3977860;
-  }
-  #steering::-moz-range-thumb {
-    width: 18px;
-    height: 26px;
-    border-radius: 5px;
-    background: #e3be7a;
-    border: 1px solid #ffedcc;
-  }
-  #steering:focus-visible {
-    outline: 2px solid #ffe1a4;
-    outline-offset: 1px;
-  }
-}
 
 #hail {
   display: block;
@@ -903,43 +779,183 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #hud #options { left: var(--pad-left); }
 }
 @media (pointer: coarse) and (max-width: 600px) {
-  #hud { --pad-height: 108px; }
-  #touch {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: 48px 52px;
-    grid-template-areas: "reverse horn drift boost" "steer steer brake gas";
-  }
-  #touch:has(#jump:not([hidden])) {
-    grid-template-areas: "reverse horn drift boost" "steer steer gas gas";
-  }
-  #hud-messages {
-    left: calc(var(--pad-left) + min(145px, 44vw) + 8px);
-    right: var(--pad-right);
-    bottom: calc(var(--instruments-bottom) + 80px);
-    justify-items: end;
-  }
   #intro .entry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #intro :is(#drive, #qa-ride-start) { grid-column: 1 / -1; }
   #intro #qa-ride-start { background: transparent; border-color: #78898555; }
   #intro .entry button { padding-inline: 10px; }
-  #hud nav button { font-size: 12px; }
 }
-@media (pointer: coarse) and (max-width: 460px) {
-  #hud-messages { left: calc(var(--pad-left) + 126px); }
-  #hud header { max-width: 42%; }
-  #race-start { max-width: 94px; line-height: 1.15; }
-}
-@media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
-  #hud { --pad-height: 48px; }
-  #touch, #touch:has(#jump:not([hidden])) {
-    grid-template-columns: minmax(100px, 152px) 1fr repeat(6, minmax(48px, 64px));
-    grid-template-rows: var(--pad-height);
-    grid-template-areas: "steer . reverse horn drift boost brake gas";
+
+@media (pointer: coarse) {
+  #hud {
+    --primary-height: clamp(76px, 13vh, 100px);
+    --utility-size: clamp(44px, 11.5vw, 54px);
+    --pedal-width: clamp(46px, 13vw, 62px);
+    --pad-gap: 8px;
+    --pad-height: calc(var(--primary-height) + var(--utility-size) + var(--pad-gap));
+    --map-width: clamp(110px, 30vw, 148px);
+    --glass: rgb(14 26 29 / .84);
+    --rim: rgb(233 226 205 / .45);
+  }
+  #touch {
+    position: absolute;
+    inset: auto var(--pad-right) var(--pad-bottom) var(--pad-left);
+    display: grid;
+    grid-template-columns: repeat(2, var(--utility-size)) 1fr repeat(2, var(--pedal-width));
+    grid-template-rows: var(--utility-size) var(--primary-height);
+    grid-template-areas: "reverse horn . drift boost" "wheel wheel . brake gas";
+    gap: var(--pad-gap);
+    align-items: end;
+    pointer-events: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #touch button, #hud #touch-interact, #hud #caption-toggle {
+    border: 1px solid var(--rim);
+    color: #fff5db;
+    background: var(--glass);
+    font: 650 12px/1 system-ui, sans-serif;
+    text-shadow: 0 1px 2px #0006;
+    box-shadow: 0 2px 5px #0004;
+  }
+  #touch button {
+    padding: 0 3px;
+    min-height: 44px;
+    height: 100%;
+    border-radius: 16px;
+    touch-action: none;
+  }
+  #touch button:active { transform: translateY(2px); filter: brightness(1.28); }
+  #touch [data-key="s"] { grid-area: reverse; }
+  #touch [data-key="horn"], #touch #grab { grid-area: horn; }
+  #touch [data-key="drift"], #touch #jump { grid-area: drift; }
+  #touch [data-key="shift"] { grid-area: boost; }
+  #touch [data-key="w"] { grid-area: gas; }
+  #touch [data-key="brake"] { grid-area: brake; }
+  #touch:not(:has(#jump:not([hidden]))) :is([data-key="w"], [data-key="brake"]) {
+    --tread: #33270f5c;
+    background: linear-gradient(140deg, #ffe3a2, #e9b45d);
+    color: #352811;
+    border-color: #ffdf9b;
+    border-radius: 16px 16px 12px 12px;
+    box-shadow: inset 0 -4px 0 #0002, 0 2px 5px #0004;
+    text-shadow: none;
+    font-size: 13px;
+  }
+  #touch:not(:has(#jump:not([hidden]))) [data-key="brake"] {
+    --tread: #eed0b896;
+    background: linear-gradient(145deg, #714c49, #44363a);
+    border-color: #bc9d90;
+    color: #fff1df;
+    height: 78%;
+  }
+  #touch:not(:has(#jump:not([hidden]))) :is([data-key="w"], [data-key="brake"])::before {
+    content: "";
+    display: block;
+    width: 55%;
+    height: 15px;
+    margin: 0 auto 7px;
+    background: repeating-linear-gradient(0deg, var(--tread) 0 2px, transparent 2px 6px);
+  }
+  .steer-control {
+    grid-area: wheel;
+    height: 100%;
+    position: relative;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .wheel-face { width: 100%; height: 100%; transform: rotate(var(--steer-angle, 0deg)); }
+  #steering { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: none; }
+  .steer-control:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
+  #touch:has(#jump:not([hidden])) { grid-template-areas: "reverse horn . drift boost" "wheel wheel . gas gas"; }
+  #touch:has(#jump:not([hidden])) .wheel-face { visibility: hidden; }
+  #touch:has(#jump:not([hidden])) .steer-control::before {
+    content: "‹     ›"; position: absolute; inset: 12% 0; display: grid; place-items: center;
+    border: 1px solid var(--rim); border-radius: 36px; background: var(--glass);
+    color: #ffdd9a; font: 600 24px/1 system-ui; white-space: pre;
+  }
+  #hud header { width: min(45%, 225px); }
+  #hud header > small, #hud .shift-label { display: none; }
+  #hud header > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; }
+  .shift-meter { margin-top: 2px; padding: 2px 6px; }
+  #hud nav button { min-height: 44px; padding: 5px 10px; font-size: 12px; line-height: 1.2; }
+  #hud #race-start { max-width: 103px; }
+  #hud #race-start:disabled { display: none; }
+  #hud #navcard {
+    display: grid; grid-template-columns: minmax(0, 1fr); width: var(--map-width); max-width: none; left: var(--pad-left);
+    top: calc(var(--pad-top) + 53px); bottom: auto;
+    border-radius: 12px; background: var(--glass);
+  }
+  #navcard #map { height: clamp(44px, 8dvh, 74px); }
+  #navcard .navtext { grid-row: 2; gap: 4px; padding: 4px 6px; }
+  #navcard .navtext > div { min-width: 0; }
+  #navcard .navtext strong { display: block; font-size: 11px; line-height: 1.16; overflow-wrap: anywhere; }
+  #navcard .navtext small { font-size: 8px; }
+  #turn { font-size: 17px; }
+  #hail { grid-row: 3; font-size: 12px; padding: 0 5px; }
+  #hud #meter {
+    bottom: var(--pad-bottom); left: 50%; right: auto; transform: translateX(-50%);
+    min-width: 0; padding: 4px 6px; border: 0; border-radius: 8px;
+    color: #fff5da; background: #192629bd; box-shadow: none; text-align: center;
+  }
+  #meter .speed-line { flex-direction: column; align-items: center; gap: 2px; }
+  #meter #speed { font-size: 25px; } #meter small { font-size: 9px; } #meter .gear-line { display: none; }
+  #hud #trip-meter, #hud #race-status {
+    left: auto; right: var(--pad-right); top: calc(var(--pad-top) + 53px); transform: none;
+    max-width: calc(100% - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px);
+  }
+  #hud #trip-meter { gap: 9px; padding: 6px 8px; }
+  #trip-meter small { font-size: 10px; } #trip-meter strong { font-size: 16px; }
+  #hud #touch-interact {
+    position: absolute; display: block; right: var(--pad-right);
+    bottom: calc(var(--pad-bottom) + var(--pad-height) + 10px);
+    min-height: 44px; min-width: 58px; max-width: 43%; padding: 6px 12px;
+    border-radius: 22px; border-color: #e6c98f; color: #ffe1a5;
   }
   #hud-messages {
-    left: calc(var(--pad-left) + 155px);
-    right: calc(var(--pad-right) + 138px);
-    bottom: var(--instruments-bottom);
-    justify-items: center;
+    position: absolute; top: calc(var(--pad-top) + 53px); left: calc(var(--pad-left) + var(--map-width) + 8px);
+    right: var(--pad-right); display: grid; gap: 4px; justify-items: end; pointer-events: none;
+  }
+  #hud:has(:is(#trip-meter,#race-status):not([hidden])) #hud-messages { top: calc(var(--pad-top) + var(--fare-message-offset, 124px)); }
+  #hud-messages :is(#act-prompt,#act-hint,#move-prompt) { display: none; }
+  #hud-messages :is(#notice,#bayfm-line) {
+    position: static; transform: none; width: fit-content; max-width: min(100%, 300px); margin: 0;
+    padding: 5px 8px; font-size: 12px; line-height: 1.35; border-radius: 4px;
+  }
+  #hud #caption-toggle { display: block; border-radius: 22px; min-height: 44px; padding: 4px 12px; }
+  #caption-toggle::after { content: " ⌄"; }
+  #caption-toggle[aria-expanded="true"]::after { content: " ⌃"; }
+  #caption-toggle[aria-expanded="false"] + #bayfm-line { display: none; }
+  #hud:has(#options:not([hidden])) :is(#touch,#touch-interact,#hud-messages) { visibility: hidden; }
+  body.playing #perf { top: auto; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 8px; pointer-events: none; }
+}
+@media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
+  #hud {
+    --primary-height: 65px; --pad-height: var(--primary-height); --utility-size: 44px; --pedal-width: 52px;
+    --status-width: clamp(144px, 28vw, 212px);
+    --fare-message-offset: 53px;
+  }
+  #touch {
+    grid-template-columns: 78px var(--utility-size) var(--utility-size) 1fr var(--utility-size) var(--utility-size) var(--pedal-width) var(--pedal-width);
+    grid-template-rows: var(--primary-height);
+    grid-template-areas: "wheel reverse horn . drift boost brake gas";
+  }
+  #touch button { height: 44px; }
+  #touch [data-key="w"] { height: 100%; }
+  #touch:has(#jump:not([hidden])) { grid-template-areas: "wheel reverse horn . drift boost gas gas"; }
+  #hud :is(#trip-meter, #race-status, #touch-interact) { max-width: var(--status-width); }
+  #hud #race-status { flex-wrap: wrap; white-space: normal; }
+  #hud-messages {
+    right: calc(var(--pad-right) + var(--status-width) + var(--pad-gap));
+    bottom: calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap));
+    display: flex; flex-direction: column; align-items: flex-end;
+  }
+  #hud-messages > :is(#notice, #caption-toggle) { flex: none; }
+  #hud-messages #bayfm-line {
+    min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    pointer-events: auto; touch-action: pan-y;
   }
 }

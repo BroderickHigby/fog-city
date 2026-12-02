@@ -34,7 +34,7 @@
           <span><kbd>W</kbd><kbd>↑</kbd> Gas</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span>
           <span><kbd>S</kbd> Brake / reverse</span><span><kbd>E</kbd> Fare</span>
         </div>
-        <p class="touch-guide">Drag to steer. Use the pedals to drive and the Menu to get out.</p>
+        <p class="touch-guide">Drag the wheel to steer. Hold Gas to drive. Tap Get out when stopped.</p>
         <details id="help"><summary>Controls guide</summary><div id="intro-keys" class="control-groups"></div></details>
       </div>
     </section>
@@ -111,6 +111,7 @@
       </div>
       <div id="hud-messages">
         <div id="notice" role="status" hidden></div>
+        <button id="caption-toggle" type="button" aria-expanded="false" aria-controls="bayfm-line" aria-label="Bay FM captions" hidden>Bay FM</button>
         <div id="bayfm-line" role="status" aria-live="polite" hidden></div>
       </div>
       <div id="race-fade" aria-hidden="true"></div>
@@ -122,11 +123,19 @@
         <i id="race-card-timer"></i>
       </div>
       <div id="race-caption" role="status" aria-live="polite" hidden></div>
+      <button id="touch-interact" type="button" hidden></button>
       <div id="touch">
         <label class="steer-control" title="Drag left or right to steer">
-          <b aria-hidden="true">‹</b>
+          <svg class="wheel-face" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+            <circle cx="50" cy="50" r="44" fill="#172326" fill-opacity=".7" stroke="#dfded3" stroke-opacity=".55" stroke-width="2"/>
+            <circle cx="50" cy="50" r="36" stroke="#10191c" stroke-width="11"/>
+            <circle cx="50" cy="50" r="38" stroke="#c6c6ba" stroke-opacity=".8" stroke-width="3"/>
+            <path d="M15 43 43 48M85 43 57 48M50 82V57" stroke="#afa99b" stroke-width="7" stroke-linecap="round"/>
+            <circle cx="50" cy="50" r="12" fill="#29383a" stroke="#b0a99a" stroke-width="2"/>
+            <path d="M46 13h8" stroke="#ffce76" stroke-width="5" stroke-linecap="round"/>
+          </svg>
           <input id="steering" type="range" min="-100" max="100" step="1" value="0" aria-label="Steering" aria-valuetext="Straight" />
-          <b aria-hidden="true">›</b>
+
         </label>
         <button data-key="brake" aria-label="Brake">Brake</button>
         <button data-key="w" aria-label="Throttle">Gas</button>

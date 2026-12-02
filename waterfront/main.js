@@ -619,6 +619,7 @@ async function start() {
     (mode === 'intro' ? $('fly-start') : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
+  const touchScreen = matchMedia('(pointer: coarse)');
   const steering = $('steering');
   let touchDriving = false,
     keySteer = 0,
@@ -629,7 +630,7 @@ async function start() {
     if (mode === 'tour') chooseMode('driver');
     touchDriving = true;
     gamepadDriving = false;
-  });
+  }, amount => steering.parentElement.style.setProperty('--steer-angle', (amount * 75) + 'deg'));
   function requestJump() {
     if (mode === 'driver' && walking.player && $('options').hidden) walking.jump();
   }
@@ -1146,6 +1147,7 @@ async function start() {
     syncWalkingControls(true, true);
   }
   $('walk').onclick = useKey;
+  $('touch-interact').onclick = () => { if (actPrompt.action) useKey(); };
   const perf = params.has('perf') ? $('perf') : null;
   if (perf) perf.hidden = false;
   function applyWeather(instant = false) {
@@ -1211,6 +1213,7 @@ async function start() {
         // The line on air, as a caption: the place first, then what the host says.
         const caption = $('bayfm-line');
         caption.hidden = !line;
+        $('caption-toggle').hidden = !line;
         if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
       }, () => muted, voiceBudget);
       audioContext.resume().catch(() => {});
@@ -1451,9 +1454,12 @@ async function start() {
     menu(false);
     lastHud = -1;
   }
+  function canRequestRider() {
+    return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
+  }
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
-    if (walking.player || riding || doorBusy() || fareTarget(fare) || lettingRiderOut()) return;
+    if (!canRequestRider()) return;
     acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
@@ -1571,6 +1577,10 @@ async function start() {
   $('race-back').onclick = () => race.stop(car);
   $('fare').onclick = toggleFare;
   $('hail').onclick = requestRider;
+  $('caption-toggle').onclick = event => {
+    const button = event.currentTarget;
+    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+  };
   function handleKey(key, pressed) {
     if (pressed) {
       gamepadDriving = false;
@@ -1739,7 +1749,7 @@ async function start() {
     const farePad = !!pad?.buttons[2]?.pressed;
     if (farePad && !farePadHeld) requestRider();
     farePadHeld = farePad;
-    if (mode === 'driver' && !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut()) {
+    if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
       const stop = nearbyHail?.stop;
       const close = stop && Math.hypot(car.x-stop.x, car.z-stop.z) < 5.4;
@@ -2056,13 +2066,19 @@ async function start() {
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
     actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
+    const action = $('touch-interact');
+    action.hidden = !actPrompt.action;
+    // On touch the action is a real button, so it needs only the verb and targeted vehicle.
+    const touchLabel = actPrompt.label.replace(/^F · /, '').split(' · ')[0];
+    if (actPrompt.action && action.textContent !== touchLabel) action.textContent = touchLabel;
     // What Space does on foot right now (jump on, jump down, climb up, let go), above the F prompt.
     const moves = walking.player && !busy ? walking.prompt() : { jump: '', grab: '' };
     movePromptLabel = [moves.jump, moves.grab].filter(Boolean).join('   ');
     movePromptView.hidden = !movePromptLabel;
     if (movePromptView.textContent !== movePromptLabel) movePromptView.textContent = movePromptLabel;
     const button = $('walk');
-    if (button.textContent !== (actPrompt.label || 'Get out · F')) button.textContent = actPrompt.label || 'Get out · F';
+    const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
+    if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
     actPromptView.hint();
   }
@@ -2211,13 +2227,15 @@ async function start() {
       lastHud = seconds;
     } else if (mode !== 'intro' && mode !== 'flight' && seconds - lastHud > 0.1) {
       if (!$('options').hidden) updateStreetView();
-      const canHail = mode === 'driver' && !walking.player && !riding && !fareTarget(fare) && !lettingRiderOut() && !race.locked();
+      const canHail = mode === 'driver' && !race.locked() && canRequestRider();
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
       const hailButton = $('hail');
       hailButton.hidden = !canHail;
-      hailButton.textContent = nearbyHail?.distance < 28 ? 'Hailing rider' : 'Find a fare';
-      if (!matchMedia('(pointer:coarse)').matches) hailButton.textContent += '  ·  E';
+      const nearby = nearbyHail?.distance < 28;
+      hailButton.textContent = touchScreen.matches
+        ? (nearby ? 'Pick up rider' : 'Find a fare')
+        : (nearby ? 'Hailing rider  ·  E' : 'Find a fare  ·  E');
       const nearRide = nearbyRide();
       // The ride view of a sports car the walker stands beside loads ahead of the E key.
       // On foot within 30 m of a free sports car its ride view loads and warms up too, and beside

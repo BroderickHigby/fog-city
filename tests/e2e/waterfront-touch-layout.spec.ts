@@ -51,6 +51,19 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await options.evaluate(el => el.removeAttribute("hidden"));
       await expectInsideSafeArea(options, safe);
       await options.evaluate(el => el.setAttribute("hidden", ""));
+      const wheel = page.getByRole("slider", { name: "Steering" });
+      const gas = page.getByRole("button", { name: "Throttle", exact: true });
+      const wheelBox = (await wheel.boundingBox())!;
+      const gasBox = (await gas.boundingBox())!;
+      expect(wheelBox.x + wheelBox.width).toBeLessThan(width / 2);
+      expect(gasBox.x).toBeGreaterThan(width / 2);
+      // Keep a clear view from the horizon down to the player's car.
+      const map = (await page.locator("#navcard").boundingBox())!;
+      expect(map.y + map.height).toBeLessThan(wheelBox.y);
+      const interact = page.locator("#touch-interact");
+      await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
+      await expectInsideSafeArea(interact, safe);
+      await interact.tap({ trial: true });
       const controls = page.locator("#steering, #touch button:visible");
       for (const name of ["Throttle", "Brake", "Reverse", "Boost", "Drift", "Horn"]) {
         await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
@@ -85,6 +98,41 @@ test("phone menus and driving controls fit the screen and accept touch in both o
         return errors;
       }, safe);
       expect(problems).toEqual([]);
+
+      if (width > height) {
+        // A stopped cab can show a fare notice, the fare meter, Get out and Bay FM together.
+        await page.evaluate(() => {
+          const text = (id: string, value: string) => {
+            const el = document.getElementById(id)!;
+            el.textContent = value;
+            el.hidden = false;
+          };
+          text("notice", "Pick up on North Point Street");
+          text("touch-interact", "Get out");
+          text("bayfm-line", "Bay FM. We're headed out to the waterfront. ".repeat(10));
+          document.getElementById("trip-meter")!.hidden = false;
+          document.getElementById("caption-toggle")!.hidden = false;
+        });
+        const toggle = page.locator("#caption-toggle");
+        const caption = page.locator("#bayfm-line");
+        await expect(caption).toBeHidden();
+        for (const expanded of [false, true]) {
+          await toggle.evaluate((el, state) => el.setAttribute("aria-expanded", String(state)), expanded);
+          if (expanded) await expect(caption).toBeVisible();
+          for (const target of [toggle, interact, wheel, gas]) await target.tap({ trial: true });
+          const panel = (await page.locator("#hud-messages").boundingBox())!;
+          const trip = (await page.locator("#trip-meter").boundingBox())!;
+          const action = (await interact.boundingBox())!;
+          expect(map.x + map.width + 8).toBeLessThanOrEqual(panel.x);
+          expect(panel.x + panel.width + 8).toBeLessThanOrEqual(Math.min(trip.x, action.x));
+          expect(panel.y + panel.height + 8).toBeLessThanOrEqual(wheelBox.y);
+        }
+        const box = (await caption.boundingBox())!;
+        // Long lines remain reachable inside the caption without spilling onto a pedal.
+        expect(box.height).toBeGreaterThan(32);
+        expect(box.y + box.height + 8).toBeLessThanOrEqual(wheelBox.y);
+        expect(await caption.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; })).toBeGreaterThan(0);
+      }
     });
   }
 });
