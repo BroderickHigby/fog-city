@@ -2002,6 +2002,16 @@ impl StreetWorld {
             .join(", ")
     }
 
+    /// The plan's near mesh of a tile, shared: `cached_mesh`, or with `--streetscape` the
+    /// plan's surface the drawn one is laid on (its kerb faces are the ones drawn, as the
+    /// plan builds them), without the solve the drawn tile needs.
+    pub fn plan_mesh(&self, key: (i32, i32)) -> Arc<TileMesh> {
+        if self.o.streetscape {
+            return self.street_mesh(key);
+        }
+        self.cached_mesh(key)
+    }
+
     /// The near mesh of a tile, shared (built once, kept while it is read; `MESH_CACHE_BYTES`).
     pub fn cached_mesh(&self, key: (i32, i32)) -> Arc<TileMesh> {
         if let Some(m) = self.mesh_cache.get(key) {
