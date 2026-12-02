@@ -145,6 +145,12 @@ pub struct Plant {
 }
 
 impl Plant {
+    /// The box the plant can sweep: its column, its sway and its blades' reach.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let spread = 1.5 + BLADE_MAX_M * self.blade + 0.5 * (self.length - self.column).max(0.);
+        let top = (self.root.y + self.length).min(SEA);
+        (Vec3::new(self.root.x - spread, self.root.y - 0.3, self.root.z - spread), Vec3::new(self.root.x + spread, top + 0.5, self.root.z + spread))
+    }
     /// Whether the stipe reaches the canopy (its float and blades at the surface).
     pub fn in_canopy(&self) -> bool {
         self.length >= self.column
@@ -274,10 +280,36 @@ pub fn plants(x: i32, z: i32, sample: &Sampler, rocks: &[Instance], bounds: &[(V
     out
 }
 
-/// A tile of the far ring: its plants and its reef rocks.
+/// A tile of the far ring: its plants and its reef rocks, the box round
+/// the plants (their sway and blades' reach) and their far instances, which
+/// a tile wholly inside the far band and the view hands over as they are.
 struct Tile {
     plants: Vec<Plant>,
     rocks: Vec<Instance>,
+    lo: Vec3,
+    hi: Vec3,
+    far: Vec<Instance>,
+}
+
+impl Tile {
+    fn new(plants: Vec<Plant>, rocks: Vec<Instance>) -> Self {
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for p in &plants {
+            let (a, b) = p.bounds();
+            (lo, hi) = (lo.min(a), hi.max(b));
+        }
+        let far = plants.iter().map(|p| p.instance(KIND_FAR, 0., 1.)).collect();
+        Self { plants, rocks, lo, hi, far }
+    }
+}
+
+/// Whether the box lies wholly inside every plane (`camera::frustum_planes`).
+fn inside_all(planes: &[glam::Vec4; 6], lo: Vec3, hi: Vec3) -> bool {
+    planes.iter().all(|pl| {
+        let n = pl.truncate();
+        let p = Vec3::new(if n.x >= 0. { lo.x } else { hi.x }, if n.y >= 0. { lo.y } else { hi.y }, if n.z >= 0. { lo.z } else { hi.z });
+        n.dot(p) + pl.w >= 0.
+    })
 }
 
 /// The draws of a frame: index ranges and instance ranges.
@@ -294,6 +326,9 @@ struct State {
     rocks: HashMap<(i32, i32), Vec<Instance>>,
     pending: Vec<(i32, i32)>,
     frame: Frame,
+    /// This frame's instance lists (near, mid, far, the two rock meshes), kept for their allocations.
+    lists: [Vec<(f32, Instance)>; 5],
+    all: Vec<Instance>,
 }
 
 pub struct KelpForest {
@@ -373,6 +408,8 @@ impl KelpForest {
                 rocks: HashMap::new(),
                 pending: Vec::new(),
                 frame: Frame::default(),
+                lists: Default::default(),
+                all: Vec::new(),
             }),
         })
     }
@@ -403,7 +440,7 @@ impl KelpForest {
         }
         let rocks = self.rocks_of(st, x, z, sample);
         let plants = plants(x, z, sample, &near_rocks, &self.rock_bounds);
-        st.tiles.insert((x, z), Tile { plants, rocks });
+        st.tiles.insert((x, z), Tile::new(plants, rocks));
     }
 
     /// A new window cell: keep the ring's tiles, make the window's own tiles
@@ -483,38 +520,44 @@ impl KelpForest {
             let dy = if eye.y < root.y { root.y - eye.y } else { (eye.y - SEA).max(0.) };
             (h * h + dy * dy).sqrt()
         };
-        let mut lists: [Vec<(f32, Instance)>; 5] = Default::default();
-        let reach = LOD_M[5] + 6.;
+        let mut lists = std::mem::take(&mut st.lists);
+        for l in &mut lists {
+            l.clear();
+        }
         for (&(tx, tz), tile) in &st.tiles {
-            let lo = Vec3::new(tx as f32 * TILE - 6., SEA - 25., tz as f32 * TILE - 6.);
-            let hi = Vec3::new((tx + 1) as f32 * TILE + 6., SEA + 0.5, (tz + 1) as f32 * TILE + 6.);
-            let closest = eye.clamp(lo, hi);
-            if closest.distance(eye) > reach || !camera::aabb_visible(&planes, lo, hi) {
-                continue;
-            }
-            for p in &tile.plants {
-                let d = column_distance(p.root);
-                if d > LOD_M[5] {
-                    continue;
-                }
-                // The plant's box: its column, its sway and its blades' reach.
-                let spread = 1.5 + BLADE_MAX_M * p.blade + 0.5 * (p.length - p.column).max(0.);
-                let top = (p.root.y + p.length).min(SEA);
-                if !camera::aabb_visible(&planes, Vec3::new(p.root.x - spread, p.root.y - 0.3, p.root.z - spread), Vec3::new(p.root.x + spread, top + 0.5, p.root.z + spread)) {
-                    continue;
-                }
-                let near_mid = smoothstep(LOD_M[0], LOD_M[1], d);
-                let mid_far = smoothstep(LOD_M[2], LOD_M[3], d);
-                let gone = smoothstep(LOD_M[4], LOD_M[5], d);
-                if near_mid < 1. {
-                    lists[0].push((d, p.instance(KIND_NEAR, near_mid, 1.)));
-                }
-                if near_mid > 0. && mid_far < 1. {
-                    let (lo, hi) = if near_mid < 1. { (0., near_mid) } else { (mid_far, 1.) };
-                    lists[1].push((d, p.instance(KIND_MID, lo, hi)));
-                }
-                if mid_far > 0. && gone < 1. {
-                    lists[2].push((d, p.instance(KIND_FAR, 0., mid_far.min(1. - gone))));
+            if !tile.plants.is_empty() {
+                // The box's nearest and farthest points bound every plant's column distance.
+                let near = tile.lo.max(eye.min(tile.hi)).distance(eye);
+                let far = (eye - tile.lo).abs().max((eye - tile.hi).abs()).length();
+                if near <= LOD_M[5] && camera::aabb_visible(&planes, tile.lo, tile.hi) {
+                    if near >= LOD_M[3] && far <= LOD_M[4] && inside_all(&planes, tile.lo, tile.hi) {
+                        // Wholly in the far band and in view: the tile's far instances as they are.
+                        lists[2].extend(tile.far.iter().map(|&i| (0., i)));
+                    } else {
+                        for p in &tile.plants {
+                            let d = column_distance(p.root);
+                            if d > LOD_M[5] {
+                                continue;
+                            }
+                            let (lo, hi) = p.bounds();
+                            if !camera::aabb_visible(&planes, lo, hi) {
+                                continue;
+                            }
+                            let near_mid = smoothstep(LOD_M[0], LOD_M[1], d);
+                            let mid_far = smoothstep(LOD_M[2], LOD_M[3], d);
+                            let gone = smoothstep(LOD_M[4], LOD_M[5], d);
+                            if near_mid < 1. {
+                                lists[0].push((d, p.instance(KIND_NEAR, near_mid, 1.)));
+                            }
+                            if near_mid > 0. && mid_far < 1. {
+                                let (lo, hi) = if near_mid < 1. { (0., near_mid) } else { (mid_far, 1.) };
+                                lists[1].push((d, p.instance(KIND_MID, lo, hi)));
+                            }
+                            if mid_far > 0. && gone < 1. {
+                                lists[2].push((d, p.instance(KIND_FAR, 0., mid_far.min(1. - gone))));
+                            }
+                        }
+                    }
                 }
             }
             // The far copies of the window's reef rocks (`fade.x` 1: none in the window, 2: the window's own dissolves 10-15 m).
@@ -533,11 +576,15 @@ impl KelpForest {
                 lists[3 + mesh].push((d, copy));
             }
         }
-        // Near first: the depth test then rejects what the near plants hide.
-        let mut all: Vec<Instance> = Vec::new();
+        // Near first, nearest first: the depth test then rejects what the near
+        // plants hide (the far ones are thin and left in tile order).
+        let mut all = std::mem::take(&mut st.all);
+        all.clear();
         let mut ranges: [Range<u32>; 5] = Default::default();
         for (i, list) in lists.iter_mut().enumerate() {
-            list.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if i < 2 {
+                list.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            }
             let start = all.len() as u32;
             let room = MAX_INSTANCES - all.len();
             all.extend(list.iter().take(room).map(|e| e.1));
@@ -546,6 +593,8 @@ impl KelpForest {
         if !all.is_empty() {
             q.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
+        st.lists = lists;
+        st.all = all;
         st.frame = Frame { plants: [ranges[0].clone(), ranges[1].clone(), ranges[2].clone()], rocks: [ranges[3].clone(), ranges[4].clone()] };
         // `EO_KELP_DEBUG=1`: every 240th frame, what the forest holds and draws.
         static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
