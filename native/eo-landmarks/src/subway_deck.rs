@@ -20,7 +20,8 @@
 //!   floor above is opened over each one (its well). Landings are added where
 //!   a ramp's end would meet no floor. A floor's edge over a well or a void
 //!   is guarded, but for the ramp mouths that cross it, and the ceiling below
-//!   is left open under it.
+//!   is left open under it. The concourse's mapped rooms (back-of-house) are
+//!   walled off from it, floor to ceiling.
 //! * **Street entrances.** A ramp whose top is the street (level 0) is an
 //!   entrance: its footprint is returned as an `Opening`, which the terrain
 //!   and the sidewalk are cut by (the player world's terrain cuts, the street
@@ -128,6 +129,8 @@ pub struct StationBuild {
     /// Each level's floor edges along a track bed (a boarding edge) and over a well or a void (guarded), plan x z pairs.
     track_edges: BTreeMap<i32, Vec<[f64; 4]>>,
     well_edges: BTreeMap<i32, Vec<[f64; 4]>>,
+    /// Each level's floor edges against a walled-off room, plan x z pairs.
+    room_edges: BTreeMap<i32, Vec<[f64; 4]>>,
     /// Each level's ceiling height.
     pub ceiling_y: BTreeMap<i32, f64>,
     /// The rails drawn, per level: each running head's centre line (two ends), game metres.
@@ -150,7 +153,7 @@ impl StationBuild {
     /// the box's frame and outline, each level's walking, track bed and
     /// ceiling heights, its floor, track bed and ceiling cells as quads (row
     /// runs of the grid, plan x z four corners), its floor's edges (all, along
-    /// a track, over a well or a void), the ramps, the
+    /// a track, over a well or a void, against a room), the ramps, the
     /// street openings, the rails and the lamps; game metres on the scaled
     /// plan, so the art stands on the collision it is drawn over.
     pub fn layout(&self) -> serde_json::Value {
@@ -178,6 +181,7 @@ impl StationBuild {
                     "floor": floor, "trackbed": bed, "ceiling": ceiling, "edges": edges,
                     "track_edges": self.track_edges.get(l).cloned().unwrap_or_default(),
                     "well_edges": self.well_edges.get(l).cloned().unwrap_or_default(),
+                    "room_edges": self.room_edges.get(l).cloned().unwrap_or_default(),
                 })
             })
             .collect();
@@ -480,7 +484,11 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let mapped = grids[&-1].mask(|p| concourse_polys.iter().any(|r| inside(p, r)));
     let voids = enclosed_holes(&grids[&-1], &box_cells, &mapped, (VOID_MIN_M2 / (CELL_M * CELL_M)).ceil() as usize);
     let shaft_free = grids[&-1].mask(|p| inside(p, &outline) && !shafts.iter().any(|r| inside(p, r)));
-    floors.insert(-1, shaft_free.iter().zip(&voids).map(|(f, v)| *f && !*v).collect());
+    // the mapped rooms: back-of-house behind walls, neither floor nor open to the level below
+    let room_polys = polys(&mut station.level(-1).map(|l| l.floors.iter().filter(|s| s.kind == "room")).into_iter().flatten());
+    let mut rooms: BTreeMap<i32, Vec<bool>> = BTreeMap::new();
+    rooms.insert(-1, grids[&-1].mask(|p| room_polys.iter().any(|r| inside(p, r))));
+    floors.insert(-1, (0..voids.len()).map(|c| shaft_free[c] && !voids[c] && !rooms[&-1][c]).collect());
     for &l in level_y.keys().filter(|l| **l < -1) {
         let ps = polys(&mut station.platforms_on(l));
         ensure!(!ps.is_empty(), "{}: level {l} has no platform", station.name);
@@ -532,7 +540,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     // Wells through the floor above each internal ramp; each level's open cells (its wells, and the
     // concourse's shafts and voids), where a floor's edge is guarded and the ceiling below stays open.
     let mut opened: BTreeMap<i32, Vec<bool>> = grids.iter().map(|(l, g)| (*l, vec![false; g.nu * g.nv])).collect();
-    opened.insert(-1, box_cells.iter().zip(&floors[&-1]).map(|(b, f)| *b && !*f).collect());
+    opened.insert(-1, (0..box_cells.len()).map(|c| box_cells[c] && !floors[&-1][c] && !rooms[&-1][c]).collect());
     for r in ramps.iter().filter(|r| r.upper < 0) {
         let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
         let g = &grids[&r.upper];
@@ -610,6 +618,12 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
     }
 
+    // a landing stops at a room's wall
+    for (l, r) in &rooms {
+        for (f, inside_room) in floors.get_mut(l).unwrap().iter_mut().zip(r) {
+            *f = *f && !*inside_room;
+        }
+    }
     for (l, o) in opened.iter_mut() {
         let (g, m) = (&grids[l], &floors[l]);
         let in_box = g.mask(|p| inside(p, &outline));
@@ -644,7 +658,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let slab = dims.get("levelSlab")? * k;
     let levels: Vec<i32> = level_y.keys().rev().copied().collect(); // -1, -2, -3
     let (mut ceiling_y, mut beds, mut rails, mut lamps) = (BTreeMap::new(), BTreeMap::new(), vec![], vec![]);
-    let (mut ceilings, mut track_edges, mut well_edges) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let (mut ceilings, mut track_edges, mut well_edges, mut room_edges) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     for (idx, &l) in levels.iter().enumerate() {
         let g = &grids[&l];
         let in_box = g.mask(|p| inside(p, &outline));
@@ -735,6 +749,18 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             b.m("interior").quad([a[0], lowest, a[1]], [c[0], lowest, c[1]], [c[0], ceiling, c[1]], [a[0], ceiling, a[1]], WALL);
             b.wall(a, c, lowest - 0.2, ceiling);
         }
+        // the rooms' walls, floor to ceiling
+        let mut walls = vec![];
+        if let Some(r) = rooms.get(&l) {
+            for (a, c, past) in boundary(g, m) {
+                if past.is_some_and(|o| r[o]) {
+                    b.m("interior").quad([a[0], y, a[1]], [c[0], y, c[1]], [c[0], ceiling, c[1]], [a[0], ceiling, a[1]], WALL);
+                    b.wall(a, c, y - 0.2, ceiling);
+                    walls.push([a[0], a[1], c[0], c[1]]);
+                }
+            }
+        }
+        room_edges.insert(l, walls);
         // lamps down the box's axis
         let bx = &grids[&-1];
         let n = ((bx.nu as f64 * CELL_M) / 12.0).floor() as usize;
@@ -803,7 +829,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, ceiling_y, rails, outline, lamps })
+    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, ceiling_y, rails, outline, lamps })
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.

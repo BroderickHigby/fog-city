@@ -194,3 +194,28 @@ fn ramp_mouths_are_open_where_floors_meet_them() {
         assert!(!blocked(&b, [d[0], bot + 1.2 * slope + 0.5, d[1]], [t[0], bot + 0.5, t[1]]), "ramp {} ({}): its bottom is guarded shut", r.osm, r.kind);
     }
 }
+
+#[test]
+fn the_concourse_rooms_are_walled_off() {
+    let (s, b) = build();
+    let k = eo_data::groundscale::scale();
+    let y = b.level_y[&-1];
+    let rooms: Vec<_> = s.level(-1).unwrap().floors.iter().filter(|f| f.kind == "room" && f.closed).collect();
+    assert!(!rooms.is_empty());
+    let mut walled = 0;
+    for r in rooms {
+        let p = r.points();
+        let c = p.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] * k, a[1] + q[1] * k]);
+        let c = [c[0] / p.len() as f64, c[1] / p.len() as f64];
+        assert!(b.component(-1, c[0], c[1]).is_none(), "room {} is walkable floor", r.osm);
+        // from the room's middle out each way to the concourse floor: walking back in meets its wall
+        for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            if let Some(s) = (1..80).map(|i| i as f64 * 0.25).find(|s| b.component(-1, c[0] + dx * s, c[1] + dz * s).is_some()) {
+                let at = |d: f64| [c[0] + dx * (s + d), y + 1.0, c[1] + dz * (s + d)];
+                assert!(blocked(&b, at(0.6), at(-0.8)), "room {}: open to the concourse {s:.2} m out along ({dx}, {dz})", r.osm);
+                walled += 1;
+            }
+        }
+    }
+    assert!(walled > 0);
+}
