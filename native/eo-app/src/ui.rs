@@ -935,6 +935,8 @@ fn default_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
+        pigeons: false,
+        animal_sounds: true,
         supermarket: false,
         audio_cues: false, // `--audio-cues`
     }
@@ -1900,7 +1902,7 @@ mod window {
             self.last_time_pref = (ui.settings.features.time_of_day, ui.settings.features.live_sf_time);
             self.last_weather_pref = ui.settings.features.weather.clone();
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
-            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
+            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, &self.args); // audio
             audio.set_volume(&ui.settings);
             self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio, perf, devlogs_seq: 0 });
             eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "ui window ready screen=Title");

@@ -87,3 +87,34 @@ only what a given task needs.
   `npm run assets:push`, then commit the lock change.
 - Provenance beside an asset stays accurate. Regenerate it with the asset's
   build script; never hand-edit a digest.
+
+## Owner-only sets (never public)
+
+Some built files may be used by the game but must never be published, in
+the repository or in a release. Today that is the bulldog's ten ElevenLabs
+sound clips (paw steps, landings, the ramp slide, claw scrapes): the
+ElevenLabs Sound Effects terms forbid making the output available as
+isolated audio files. Such a set:
+
+- is built into a git-ignored folder, never under `public/`: the folder
+  `EO_ANIMAL_SFX_ROOT` names, else `external/animal-sfx/`;
+- is pinned by a tracked manifest, `native/assets/animal-sounds-owner.json`
+  (bytes and SHA-256 per file, and a `store` field that says how to get
+  them); the game plays the clips only when that folder holds them;
+- is kept in the same private store as the pipeline sources, by SHA-256 at
+  `<remote>/sha256/<hash>`. Its originals are locked as usual (under
+  `artifacts/sfx/animals-v1/elevenlabs/`); the built files are not in the
+  lock, the manifest pins them.
+
+Move the built clips with the sound build script (rclone, `EO_ASSET_REMOTE`
+as above; run from the repository root):
+
+```bash
+python3 scripts/assets/animals/build-animal-sounds-v1.py --push    # upload the built owner clips
+python3 scripts/assets/animals/build-animal-sounds-v1.py --fetch   # download and check them (no Blender)
+```
+
+`--fetch` verifies each file's bytes and SHA-256 against the manifest and
+refuses a mismatch. Without the store, `--blender <Blender 5.3.0>` rebuilds
+them from the locked originals. The remote holding an owner-only set must
+stay private.
