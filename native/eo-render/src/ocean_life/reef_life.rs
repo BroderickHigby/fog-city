@@ -224,6 +224,43 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+/// The sampled sea floor memoised on the drawn bed's 1 m lattice (the
+/// sediment's vertices stand on whole metres, `ocean_life::sediment`): the
+/// floor between nodes bilinear, as drawn to within millimetres, the rest
+/// from the nearest node. One placement asks for the same few hundred
+/// points again and again, and in the city's grid each sample measures the
+/// exact distance to the shore.
+pub struct Bed<'a> {
+    sample: &'a Sampler,
+    nodes: std::cell::RefCell<HashMap<(i32, i32), Option<super::field::Site>>>,
+}
+impl<'a> Bed<'a> {
+    pub fn new(sample: &'a Sampler) -> Self {
+        Self { sample, nodes: Default::default() }
+    }
+    fn node(&self, x: i32, z: i32) -> Option<super::field::Site> {
+        *self.nodes.borrow_mut().entry((x, z)).or_insert_with(|| (self.sample)(Vec2::new(x as f32, z as f32)))
+    }
+    pub fn get(&self, p: Vec2) -> Option<super::field::Site> {
+        let f = p.floor();
+        let t = p - f;
+        let (x, z) = (f.x as i32, f.y as i32);
+        let [a, b, c, d] = [self.node(x, z)?, self.node(x + 1, z)?, self.node(x, z + 1)?, self.node(x + 1, z + 1)?];
+        let floor = (a.floor * (1. - t.x) + b.floor * t.x) * (1. - t.y) + (c.floor * (1. - t.x) + d.floor * t.x) * t.y;
+        let near = match (t.x > 0.5, t.y > 0.5) {
+            (false, false) => a,
+            (true, false) => b,
+            (false, true) => c,
+            (true, true) => d,
+        };
+        Some(super::field::Site { floor, ..near })
+    }
+    /// Nodes sampled so far (tests).
+    pub fn sampled(&self) -> usize {
+        self.nodes.borrow().len()
+    }
+}
+
 /// The habitat's rotation about y by its heading (`rotate_xz` in habitat.wgsl).
 fn heading(yaw: f32) -> Quat {
     Quat::from_rotation_y(-yaw)
@@ -279,13 +316,13 @@ fn region_of(site: &super::field::Site) -> u32 {
 }
 
 /// The lowest bed under a footprint (with its centre).
-fn lowest_bed(centre: Vec2, half: Vec2, yaw: f32, sample: &Sampler) -> Option<f32> {
+fn lowest_bed(centre: Vec2, half: Vec2, yaw: f32, sample: &Bed) -> Option<f32> {
     let (s, c) = yaw.sin_cos();
     let mut floor = f32::MAX;
     for (a, b) in [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.), (0.7, 0.7), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7)] {
         let (lx, lz) = (a * half.x, b * half.y);
         let q = centre + Vec2::new(c * lx - s * lz, s * lx + c * lz);
-        if let Some(site) = sample(q).filter(|s| s.shore > 0.) {
+        if let Some(site) = sample.get(q).filter(|s| s.shore > 0.) {
             floor = floor.min(site.floor);
         }
     }
@@ -294,7 +331,7 @@ fn lowest_bed(centre: Vec2, half: Vec2, yaw: f32, sample: &Sampler) -> Option<f3
 
 /// Fit a rock family into a habitat stone's footprint, its crown at the
 /// stone's (so the kelp and algae on it stay attached).
-fn fit(kind: usize, stone: &Instance, bounds: (Vec3, Vec3), sample: &Sampler) -> Option<(Vec3, Vec3)> {
+fn fit(kind: usize, stone: &Instance, bounds: (Vec3, Vec3), sample: &Bed) -> Option<(Vec3, Vec3)> {
     let (lo, hi) = bounds;
     if lo == hi {
         return None;
@@ -340,10 +377,12 @@ fn reef_patch(p: Vec2) -> f32 {
 /// The outcrops added where the Pacific bottom is rocky reef: stable per tile
 /// and the same for drawing and for the swimmer's collision.
 pub fn outcrops(x: i32, z: i32, sample: &Sampler, anchors: &[Instance]) -> Vec<Rock> {
+    let bed = Bed::new(sample);
+    let sample = &bed;
     let mut rng = Rng(hash(x, z, 0x51f1_c0de));
     let centre = (Vec2::new(x as f32, z as f32) + 0.5) * TILE;
     let mut out = Vec::new();
-    let Some(site) = sample(centre).filter(|s| s.shore > 1.5 && s.floor < SEA - 2.5) else {
+    let Some(site) = sample.get(centre).filter(|s| s.shore > 1.5 && s.floor < SEA - 2.5) else {
         return out;
     };
     let depth = SEA - site.floor;
@@ -352,7 +391,7 @@ pub fn outcrops(x: i32, z: i32, sample: &Sampler, anchors: &[Instance]) -> Vec<R
     }
     let relief = [Vec2::new(2.4, 0.), Vec2::new(0., 2.4)]
         .iter()
-        .map(|d| sample(centre + *d).map_or(0., |s| (s.floor - site.floor).abs()))
+        .map(|d| sample.get(centre + *d).map_or(0., |s| (s.floor - site.floor).abs()))
         .fold(0., f32::max);
     let patch = reef_patch(centre);
     let rocky = (patch > 0.34 && (site.shore < 400. || relief > 0.12)) || relief > 0.3;
@@ -492,9 +531,9 @@ fn rock_instance(rock: &Rock, region: u32, barren: f32, palette: f32) -> Life {
 }
 
 /// Dress one rock: its instance, the life on it and the apron round its foot.
-fn dress(rock: &Rock, forms: &Forms, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>) {
+fn dress(rock: &Rock, forms: &Forms, sample: &Bed, rng: &mut Rng, out: &mut Vec<Life>) {
     let centre = Vec2::new(rock.base.x, rock.base.z);
-    let Some(site) = sample(centre) else {
+    let Some(site) = sample.get(centre) else {
         return;
     };
     // 0: Pacific reef; 1: the Pacific's sand-scoured shallows; 2: the Bay.
@@ -561,7 +600,7 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Sampler, rng: &mut Rng, out: &mut 
             let a = rng.between(0., std::f32::consts::TAU);
             let r = foot * rng.between(0.95, 1.6) + rng.between(0., 0.5);
             let q = centre + Vec2::new(a.cos(), a.sin()) * r;
-            let Some(bed) = sample(q).filter(|s| s.shore > 0.05 && s.floor < SEA - 0.3) else {
+            let Some(bed) = sample.get(q).filter(|s| s.shore > 0.05 && s.floor < SEA - 0.3) else {
                 continue;
             };
             let yaw = rng.between(0., std::f32::consts::TAU);
@@ -587,7 +626,7 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Sampler, rng: &mut Rng, out: &mut 
                 for _ in 0..rng.count(mean * half.min(2.)) {
                     let a = rng.between(0., std::f32::consts::TAU);
                     let q = centre + Vec2::new(a.cos(), a.sin()) * (foot * rng.between(0.9, 1.25));
-                    if let Some(bed) = sample(q).filter(|s| s.floor < SEA - 1.) {
+                    if let Some(bed) = sample.get(q).filter(|s| s.floor < SEA - 1.) {
                         attach(out, mesh, Vec3::new(q.x, bed.floor + BED_LIFT, q.y), Vec3::Y, 0., rng.between(0.7, 1.2), code, barren, true, rng);
                     }
                 }
@@ -603,20 +642,22 @@ fn palette_offset(rock: &Rock) -> f32 {
 /// One tile's reef life: claim the stones of the enabled regions from the
 /// habitat's groups, fit a family to each, add the reef's outcrops and the
 /// Bay's bed scatter, and dress them.
-pub fn tile(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()], sample: &Sampler, forms: &Forms) -> TileLife {
+pub fn tile(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()], sampler: &Sampler, forms: &Forms) -> TileLife {
     let mut rng = Rng(hash(x, z, 0x7ee1_1fe5));
     let mut take = TileLife::default();
     let mut rocks = Vec::new();
     if forms.regions & REGION_PACIFIC != 0 {
         let anchors: Vec<Instance> = groups[14].iter().chain(&groups[15]).copied().collect();
-        rocks.extend(outcrops(x, z, sample, &anchors));
+        rocks.extend(outcrops(x, z, sampler, &anchors));
     }
+    let bed = Bed::new(sampler);
+    let sample = &bed;
     let mut previous = None;
     for kind in STONE_KINDS {
         let stones = std::mem::take(&mut groups[kind]);
         for stone in stones {
             let p = Vec2::new(stone.at[0], stone.at[2]);
-            let region = sample(p).map_or(0, |s| region_of(&s));
+            let region = sample.get(p).map_or(0, |s| region_of(&s));
             let fitted = (forms.regions & region != 0)
                 .then(|| fit(kind, &stone, forms.original[kind], sample))
                 .flatten();
@@ -643,9 +684,9 @@ pub fn tile(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()], sample: &
 /// the diver's light reaches (about 1.3 m of visibility, eo-water
 /// `optics::BAY`). Shell lag of bay mussel, clam and oyster valves is common
 /// on the Central Bay's sandy mud (Cohen and Carlton 1995). INFERRED counts.
-fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>) {
+fn bay_bed(x: i32, z: i32, sample: &Bed, rng: &mut Rng, out: &mut Vec<Life>) {
     let centre = (Vec2::new(x as f32, z as f32) + 0.5) * TILE;
-    if sample(centre).filter(|s| s.pacific < 0.5 && s.shore > 0.3 && s.shore < 900. && s.floor < SEA - 0.4).is_none() {
+    if sample.get(centre).filter(|s| s.pacific < 0.5 && s.shore > 0.3 && s.shore < 900. && s.floor < SEA - 0.4).is_none() {
         return;
     }
     // Patches of shell lag about 7 m across: 1-4 valves per square metre
@@ -654,7 +695,7 @@ fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>)
     let count = rng.count(40. + 180. * smoothstep(0.35, 0.75, patchy));
     for _ in 0..count {
         let q = centre + Vec2::new(rng.between(-3., 3.), rng.between(-3., 3.));
-        let Some(bed) = sample(q).filter(|s| s.shore > 0.1 && s.floor < SEA - 0.3) else {
+        let Some(bed) = sample.get(q).filter(|s| s.shore > 0.1 && s.floor < SEA - 0.3) else {
             continue;
         };
         let tilt = Vec3::new(rng.between(-0.3, 0.3), 1., rng.between(-0.3, 0.3)).normalize();
@@ -1108,6 +1149,34 @@ mod tests {
         }
         assert!(n > 20, "{n}");
         assert!(outcrops(0, 0, &reef(9., 0.1), &[]).is_empty(), "no Pacific outcrops in the Bay");
+    }
+
+    #[test]
+    fn a_tile_samples_the_floor_once_per_metre_node() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let sample: Sampler = Arc::new(move |p: Vec2| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Some(super::super::field::Site { floor: SEA - 9. + 0.1 * (p.x * 0.3).sin() + 0.05 * p.y, shore: 60., beach: 0., pacific: 0.9, offshore: false })
+        });
+        let bed = Bed::new(&sample);
+        // Whole metres give the sample; between them the floor is bilinear.
+        let s = bed.get(Vec2::new(3., -2.)).unwrap();
+        assert!((s.floor - (SEA - 9. + 0.1 * 0.9f32.sin() - 0.1)).abs() < 1e-5);
+        let mid = bed.get(Vec2::new(3.5, -2.)).unwrap().floor;
+        let ends = [bed.get(Vec2::new(3., -2.)).unwrap().floor, bed.get(Vec2::new(4., -2.)).unwrap().floor];
+        assert!((mid - 0.5 * (ends[0] + ends[1])).abs() < 1e-5);
+        let forms = library();
+        calls.store(0, Ordering::Relaxed);
+        let mut g: [Vec<Instance>; KINDS.len()] = Default::default();
+        for k in 0..12 {
+            g[8].push(Instance { at: [k as f32 * 0.5, SEA - 9., 2., 0.], shape: [0.5, 0.35, 0.45, 0.], traits: [8., 0., 0., 1.] });
+        }
+        let t = tile(0, 0, &mut g, &sample, &forms);
+        assert!(!t.life.is_empty());
+        // A dense tile's placement touches a few hundred nodes at most, not one sample per question.
+        assert!(calls.load(Ordering::Relaxed) < 500, "{}", calls.load(Ordering::Relaxed));
     }
 
     #[test]
