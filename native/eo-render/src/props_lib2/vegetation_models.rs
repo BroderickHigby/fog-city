@@ -601,7 +601,14 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
         for (model, id, edges, cast) in trees.chain(shrubs) {
             let mut ids = [NONE; 3];
             for (k, tier) in ["near", "coarse", "distant"].iter().enumerate() {
-                match ez.get(id, tier, 0) {
+                let sculpted = crate::park_tree_mesh::wind_forms()
+                    && crate::park_tree_mesh::is_park_woodland(id);
+                let built = if sculpted {
+                    crate::park_tree_mesh::single(id, tier).ok()
+                } else {
+                    None
+                };
+                match built.as_ref().or_else(|| ez.get(id, tier, 0).map(|v| &**v)) {
                     Some(m) => {
                         super::tree_mesh(&mut out.b, m, m_bark, m_leaf);
                         ids[k] = out.finish();
@@ -859,7 +866,540 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
     ids[2] = ids[1];
     let (z, w) = thin(V_LAWN);
     out.set(V_LAWN, ids, [5.0, 12.0, z, w], 0, 0.1);
+    upgrade_park_palm(out);
     out.sources.push("vegetation: grass, tufts, wildflowers, rock blocks, meadow patches, garden shrubs and lawn (props_lib2/vegetation_models.rs)".into());
+}
+
+// ------------------------------------------------------------------ Golden Gate Park Canary Island palms
+
+fn palm_lift_crown(p: glam::Vec3) -> glam::Vec3 {
+    let r = p.x.hypot(p.z);
+    let spread = 1.0 + 0.055 * ((r - 0.9) / 3.2).clamp(0.0, 1.0);
+    let mut x = (p.x * spread).clamp(-4.34, 4.34);
+    let mut z = (p.z * spread).clamp(-4.13, 4.13);
+    // Gather excessively low-hanging lower fronds upward into a graceful arching
+    // Conservatory palm silhouette so tall narrow survey scales never drag black
+    // fronds halfway down the trunk.
+    let mut y = p.y;
+    if y < 7.25 {
+        let drop = 7.25 - y;
+        let retain = 0.45 + 0.14 * (r / 3.0).clamp(0.0, 1.0);
+        y = 7.25 - drop * retain;
+    } else {
+        // Slight graceful crown-top arch lift within the 10 m model bound.
+        y = (7.25 + (y - 7.25) * 1.015).min(9.98);
+    }
+    // Keep inner frond bases clear of the pineapple core.
+    if r > 0.05 && r < 0.35 && y < 7.35 {
+        let push = 0.35 / r;
+        x *= push;
+        z *= push;
+    }
+    glam::Vec3::new(x, y, z)
+}
+
+fn palm_crown_dome_normal(p: glam::Vec3) -> glam::Vec3 {
+    let rel = p - glam::Vec3::new(0.0, 7.25, 0.0);
+    glam::Vec3::new(rel.x * 0.78, rel.y * 0.85 + 2.15, rel.z * 0.78).normalize_or(glam::Vec3::Y)
+}
+
+fn enrich_palm_layer(layer: &mut [Vec<u8>; 3]) {
+    let a_len = layer[0].len() / 4;
+    let a_res = (a_len as f64).sqrt().round() as usize;
+    if a_res * a_res == a_len && a_res >= 64 {
+        for py in 0..a_res {
+            let v = (py as f32 + 0.5) / a_res as f32;
+            for px in 0..a_res {
+                let u = (px as f32 + 0.5) / a_res as f32;
+                let idx = (py * a_res + px) * 4;
+                if u >= 0.5 && u < 0.75 && v < 0.5 {
+                    // Woven golden-brown fibrous crownshaft / petticoat texture.
+                    let fu = (u - 0.5) * 4.0;
+                    let fv = v * 2.0;
+                    let weave_a = ((fu * 28.0 + fv * 22.0) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let weave_b = ((fu * 26.0 - fv * 24.0) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let grain = hash3((px as i32) / 2, (py as i32) / 2, 13, 911);
+                    let strand = 0.55 + 0.28 * weave_a.max(weave_b) + 0.17 * grain;
+                    let r = (196.0 * strand).clamp(58.0, 238.0) as u8;
+                    let g = (146.0 * strand).clamp(42.0, 198.0) as u8;
+                    let b = (92.0 * strand).clamp(26.0, 140.0) as u8;
+                    layer[0][idx] = ((u16::from(layer[0][idx]) + u16::from(r) * 3) / 4) as u8;
+                    layer[0][idx + 1] = ((u16::from(layer[0][idx + 1]) + u16::from(g) * 3) / 4) as u8;
+                    layer[0][idx + 2] = ((u16::from(layer[0][idx + 2]) + u16::from(b) * 3) / 4) as u8;
+                } else if u >= 0.5 && v >= 0.5 {
+                    // Gently lift leaflet atlas luminance so `pr_palm` has full headroom
+                    // for warm sunlit translucent frond tips (`clamp(lum/band_lum, 0.5, 1.6)`).
+                    for (ch, gain) in [1.24f32, 1.30, 1.12].into_iter().enumerate() {
+                        let lin = crate::props_lib::srgb_to_linear(layer[0][idx + ch] as f32 / 255.0);
+                        layer[0][idx + ch] = to_srgb8((lin * gain).min(1.0));
+                    }
+                }
+            }
+        }
+    }
+    let n_len = layer[1].len() / 4;
+    let n_res = (n_len as f64).sqrt().round() as usize;
+    if n_res * n_res == n_len && n_res >= 32 {
+        for py in 0..n_res {
+            let v = (py as f32 + 0.5) / n_res as f32;
+            for px in 0..n_res {
+                let u = (px as f32 + 0.5) / n_res as f32;
+                let idx = (py * n_res + px) * 4;
+                if u < 0.5 {
+                    // Fine vertical fibrous bark strands & subtle horizontal leaf-scar grain.
+                    let fiber = ((u * 110.0) * std::f32::consts::TAU).sin() * 0.24
+                        + ((u * 47.0 + v * 6.0) * std::f32::consts::TAU).sin() * 0.14;
+                    let scar = ((v * 34.0 + (u * 20.0).sin() * 0.35) * std::f32::consts::TAU).cos() * 0.18;
+                    let nx = ((layer[1][idx] as f32 / 255.0 * 2.0 - 1.0) + fiber).clamp(-0.75, 0.75);
+                    let ny = ((layer[1][idx + 1] as f32 / 255.0 * 2.0 - 1.0) + scar).clamp(-0.75, 0.75);
+                    let nz = (1.0 - nx * nx - ny * ny).max(0.15).sqrt();
+                    layer[1][idx] = ((nx * 0.5 + 0.5) * 255.0).round() as u8;
+                    layer[1][idx + 1] = ((ny * 0.5 + 0.5) * 255.0).round() as u8;
+                    layer[1][idx + 2] = ((nz * 0.5 + 0.5) * 255.0).round() as u8;
+                } else if u < 0.75 && v < 0.5 {
+                    // Crisscrossing woven palm-fiber relief on crownshaft/petticoat.
+                    let fu = (u - 0.5) * 4.0;
+                    let fv = v * 2.0;
+                    let dx = ((fu * 28.0 + fv * 22.0) * std::f32::consts::TAU).cos() * 0.28
+                        + ((fu * 26.0 - fv * 24.0) * std::f32::consts::TAU).cos() * 0.24;
+                    let dy = ((fu * 28.0 + fv * 22.0) * std::f32::consts::TAU).cos() * 0.22
+                        - ((fu * 26.0 - fv * 24.0) * std::f32::consts::TAU).cos() * 0.22;
+                    let nx = dx.clamp(-0.7, 0.7);
+                    let ny = dy.clamp(-0.7, 0.7);
+                    let nz = (1.0 - nx * nx - ny * ny).max(0.2).sqrt();
+                    layer[1][idx] = ((nx * 0.5 + 0.5) * 255.0).round() as u8;
+                    layer[1][idx + 1] = ((ny * 0.5 + 0.5) * 255.0).round() as u8;
+                    layer[1][idx + 2] = ((nz * 0.5 + 0.5) * 255.0).round() as u8;
+                }
+            }
+        }
+    }
+}
+
+fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) {
+    use glam::Vec3;
+    use std::f32::consts::TAU;
+
+    // 1. Sculpted organic ringed trunk (`uv.x < 0.5`, shaded by `pr_palm`'s diamond lattice).
+    let radial = if high_detail { 24u32 } else { 14u32 };
+    let rings = if high_detail { 38u32 } else { 16u32 };
+    let y_min = -0.18f32;
+    let y_max = 6.45f32;
+    let t_base = b.v.len() as u32;
+    for ry in 0..=rings {
+        let ty = ry as f32 / rings as f32;
+        let y = y_min + (y_max - y_min) * ty;
+        let flare_foot = 0.13 * (-y.max(0.0) / 0.58).exp();
+        let flare_top = 0.08 * ((y - 5.25) / 1.2).clamp(0.0, 1.0).powi(2);
+        let r_base = 0.425 - 0.032 * ty + flare_foot + flare_top;
+        // Subtle natural trunk bow peaking mid-bole and returning to origin at foot & crown.
+        let bow = (std::f32::consts::PI * ty).sin();
+        let cx = 0.068 * bow;
+        let cz = 0.034 * (std::f32::consts::PI * ty * 1.15).sin() * bow;
+        let v_uv = (1.0 - y.max(0.0) * 0.148).clamp(0.01, 0.99);
+        let sway = (0.14 * (y.max(0.0) / 10.0).powi(2)).to_bits();
+        for rx in 0..=radial {
+            let u_frac = rx as f32 / radial as f32;
+            let ang = u_frac * TAU;
+            let (s, c) = ang.sin_cos();
+            let wobble = (value3([c * 2.2, y * 1.1, s * 2.2], 613) - 0.5) * 0.018;
+            let spiral = ((u_frac * 10.0 + y / 0.17) * TAU).cos() * ((u_frac * 10.0 - y / 0.17) * TAU).cos();
+            let relief = if high_detail { 0.008 * spiral + wobble } else { 0.0 };
+            let r = r_base + relief;
+            let p = [cx + c * r, y, cz + s * r];
+            let n = [c, 0.06 * spiral, s];
+            let id = b.vert(p, n, [u_frac * 0.496, v_uv], [255, 255, 255], mat);
+            b.v[id as usize].pad = sway;
+        }
+    }
+    let stride = radial + 1;
+    for ry in 0..rings {
+        for rx in 0..radial {
+            let a = t_base + ry * stride + rx;
+            let bb = a + 1;
+            let c = a + stride;
+            let d = c + 1;
+            b.tri(false, a, c, bb);
+            b.tri(false, bb, c, d);
+        }
+    }
+
+    // 2. Sculpted golden-brown fibrous "pineapple" crownshaft (`0.5 <= uv.x < 0.75 && uv.y < 0.5`).
+    let c_rad = if high_detail { 24u32 } else { 14u32 };
+    let c_rings = if high_detail { 12u32 } else { 7u32 };
+    let cy0 = 5.78f32;
+    let cy1 = 7.64f32;
+    let c_base = b.v.len() as u32;
+    for ry in 0..=c_rings {
+        let ty = ry as f32 / c_rings as f32;
+        let y = cy0 + (cy1 - cy0) * ty;
+        let bulb = (std::f32::consts::PI * ty.powf(0.85)).sin();
+        let r_core = 0.43 + 0.25 * bulb - 0.07 * ty;
+        let v_uv = 0.06 + 0.40 * (1.0 - ty);
+        let sway = (0.14 * (y / 10.0).powi(2)).to_bits();
+        for rx in 0..=c_rad {
+            let u_frac = rx as f32 / c_rad as f32;
+            let ang = u_frac * TAU;
+            let (s, c) = ang.sin_cos();
+            let boss = (((u_frac * 10.0 + ty * 4.5) * TAU).cos()
+                * ((u_frac * 10.0 - ty * 4.5) * TAU).cos())
+            .max(-0.4);
+            let r = r_core + if high_detail { 0.052 * boss * (0.35 + 0.65 * bulb) } else { 0.02 * boss };
+            // Warm golden-amber-brown fibrous pineapple shading: weathered grey-tan at
+            // trunk junction -> rich honey-cinnamon bosses & umber crevices.
+            let warm_join = ((ty - 0.08) / 0.34).clamp(0.0, 1.0);
+            let k = 0.66 + 0.34 * (boss * 0.5 + 0.5);
+            let col = [
+                ((128.0 + 78.0 * warm_join) * k).clamp(54.0, 236.0) as u8,
+                ((112.0 + 42.0 * warm_join) * k).clamp(44.0, 192.0) as u8,
+                ((92.0 - 4.0 * warm_join) * k).clamp(30.0, 134.0) as u8,
+            ];
+            let n = [c, 0.22 * (1.0 - 2.0 * ty) + 0.16 * boss, s];
+            let id = b.vert([c * r, y, s * r], n, [0.51 + 0.22 * u_frac, v_uv], col, mat);
+            b.v[id as usize].pad = sway;
+        }
+    }
+    let c_stride = c_rad + 1;
+    for ry in 0..c_rings {
+        for rx in 0..c_rad {
+            let a = c_base + ry * c_stride + rx;
+            let bb = a + 1;
+            let c = a + c_stride;
+            let d = c + 1;
+            b.tri(false, a, c, bb);
+            b.tri(false, bb, c, d);
+        }
+    }
+
+    // 3. Staggered imbricated golden-brown trimmed petiole-base scales & petticoat collar.
+    if high_detail {
+        for tier in 0..3u32 {
+            let y_ring = 6.12 + tier as f32 * 0.38;
+            let r_ring = 0.54 + 0.11 * (tier as f32 * 0.9).sin().abs();
+            let count = 12u32;
+            for k in 0..count {
+                let ang = (k as f32 + 0.5 * (tier % 2) as f32) / count as f32 * TAU;
+                let (s, c) = ang.sin_cos();
+                let rad = Vec3::new(c, 0.0, s);
+                let tan = Vec3::new(-s, 0.0, c);
+                let root = rad * r_ring + Vec3::Y * y_ring;
+                let flare = rad * 0.19 + Vec3::Y * 0.16;
+                let tip = root + flare;
+                let hw = 0.125;
+                let base_c = [124u8, 88, 54];
+                let cut_c = [206u8, 158, 98];
+                let n_out = (rad * 0.82 + Vec3::Y * 0.57).normalize().to_array();
+                let u0 = 0.52 + 0.18 * (k as f32 / count as f32);
+                let sway = (0.12f32).to_bits();
+                let v0 = b.vert((root - tan * hw).to_array(), n_out, [u0, 0.42], base_c, mat);
+                let v1 = b.vert((root + tan * hw).to_array(), n_out, [u0 + 0.03, 0.42], base_c, mat);
+                let v2 = b.vert((tip + tan * (hw * 0.72)).to_array(), n_out, [u0 + 0.03, 0.14], cut_c, mat);
+                let v3 = b.vert((tip - tan * (hw * 0.72)).to_array(), n_out, [u0, 0.14], cut_c, mat);
+                for vi in [v0, v1, v2, v3] {
+                    b.v[vi as usize].pad = sway;
+                }
+                b.tri(false, v0, v1, v2);
+                b.tri(false, v0, v2, v3);
+            }
+        }
+        // Soft drooping golden-brown fibrous petticoat skirt bridging crownshaft to lower fronds.
+        let skirt_n = 22u32;
+        for k in 0..skirt_n {
+            let h0 = hash3(k as i32, 7, 19, 431);
+            let h1 = hash3(k as i32, 13, 29, 431);
+            let ang = (k as f32 + 0.45 * (h0 - 0.5)) / skirt_n as f32 * TAU;
+            let (s, c) = ang.sin_cos();
+            let rad = Vec3::new(c, 0.0, s);
+            let tan = Vec3::new(-s, 0.0, c);
+            let y0 = 6.62 + 0.42 * h1;
+            let root = rad * 0.58 + Vec3::Y * y0;
+            let reach = 0.65 + 0.42 * h0;
+            let drop = 0.34 + 0.28 * h1;
+            let mid = root + rad * (reach * 0.52) - Vec3::Y * (drop * 0.28);
+            let tip = root + rad * reach - Vec3::Y * drop;
+            let hw = 0.095 + 0.035 * h1;
+            let n_top = (rad * 0.55 + Vec3::Y * 0.84).normalize().to_array();
+            let c_root = [148u8, 108, 66];
+            let c_mid = [184u8, 140, 84];
+            let c_tip = [204u8, 162, 98];
+            let u0 = 0.53 + 0.16 * h0;
+            let sw0 = (0.14f32).to_bits();
+            let sw1 = (0.24f32).to_bits();
+            let sw2 = (0.34f32).to_bits();
+            let a0 = b.vert((root - tan * hw).to_array(), n_top, [u0, 0.38], c_root, mat);
+            let a1 = b.vert((root + tan * hw).to_array(), n_top, [u0 + 0.02, 0.38], c_root, mat);
+            let m0 = b.vert((mid - tan * (hw * 0.72)).to_array(), n_top, [u0, 0.24], c_mid, mat);
+            let m1 = b.vert((mid + tan * (hw * 0.72)).to_array(), n_top, [u0 + 0.02, 0.24], c_mid, mat);
+            let tp = b.vert(tip.to_array(), n_top, [u0 + 0.01, 0.10], c_tip, mat);
+            b.v[a0 as usize].pad = sw0;
+            b.v[a1 as usize].pad = sw0;
+            b.v[m0 as usize].pad = sw1;
+            b.v[m1 as usize].pad = sw1;
+            b.v[tp as usize].pad = sw2;
+            b.tri(false, a0, a1, m1);
+            b.tri(false, a0, m1, m0);
+            b.tri(false, m0, m1, tp);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_curved_pinna(
+    b: &mut Builder,
+    mat: u32,
+    base_mid: glam::Vec3,
+    half_base: glam::Vec3,
+    axis: glam::Vec3,
+    uv_base: [f32; 2],
+    uv_tip: [f32; 2],
+    seed_h: f32,
+) {
+    use glam::Vec3;
+    let len = axis.length().max(0.05);
+    // Sweep leaflets gently forward along the frond's outward direction so
+    // they feather naturally toward the frond tip instead of jutting like comb teeth.
+    let rad_out = Vec3::new(base_mid.x, 0.0, base_mid.z).normalize_or(Vec3::X);
+    let swept_axis = axis + rad_out * (0.14 * len);
+    // Arch gently upward at mid-blade and nod delicately downward at the tip.
+    let mid = base_mid + swept_axis * 0.46 + Vec3::Y * (0.058 * len);
+    let tip = base_mid + swept_axis * 1.00 - Vec3::Y * (0.085 * len);
+    let hb0 = half_base * 0.62;
+    let hb1 = half_base * 0.68;
+
+    // Smooth normal blending geometric pinna face with upward-biased crown dome
+    // so leaflets never snap harsh black and transmit warm sunlit translucency.
+    let mut face_n = swept_axis.cross(half_base).normalize_or(Vec3::Y);
+    if face_n.y < 0.0 {
+        face_n = -face_n;
+    }
+    let n_base = (face_n * 0.42 + palm_crown_dome_normal(base_mid) * 0.58)
+        .normalize_or(Vec3::Y)
+        .to_array();
+    let n_mid = (face_n * 0.45 + palm_crown_dome_normal(mid) * 0.55)
+        .normalize_or(Vec3::Y)
+        .to_array();
+    let n_tip = (face_n * 0.36 + palm_crown_dome_normal(tip) * 0.64)
+        .normalize_or(Vec3::Y)
+        .to_array();
+
+    // Base-to-tip sunlit translucency gradient (feeds `pr_palm`'s `lum / band_lum`).
+    let outer = ((mid.x.hypot(mid.z) / 4.2) * 0.65 + ((mid.y - 5.5) / 4.5).clamp(0.0, 1.0) * 0.35)
+        .clamp(0.0, 1.0);
+    let c_base = [
+        (202.0 + 18.0 * outer) as u8,
+        (212.0 + 16.0 * outer) as u8,
+        (192.0 + 12.0 * outer) as u8,
+    ];
+    let c_mid = [
+        (236.0 + 18.0 * outer) as u8,
+        (244.0 + 11.0 * outer) as u8,
+        (214.0 + 10.0 * outer) as u8,
+    ];
+    let c_tip = [
+        255u8,
+        255u8,
+        (224.0 + 18.0 * seed_h).clamp(212.0, 245.0) as u8,
+    ];
+
+    // Gently route a small organic fraction of lowest outer fronds to warm
+    // yellowing/straw bands so the crown transitions naturally into the petticoat.
+    let mut v_b = uv_base[1];
+    let mut v_t = uv_tip[1];
+    let r_mid = mid.x.hypot(mid.z);
+    if mid.y < 6.00 && r_mid < 2.25 && seed_h > 0.42 {
+        v_b = 0.54 + 0.06 * seed_h;
+        v_t = v_b;
+    } else if mid.y < 6.38 && seed_h > 0.72 {
+        v_b = 0.65 + 0.07 * seed_h;
+        v_t = v_b;
+    }
+    let uv_m = [0.5 * (uv_base[0] + uv_tip[0]), 0.5 * (v_b + v_t)];
+
+    let r_frac = (r_mid / 4.4).clamp(0.0, 1.0);
+    let sw_b = (0.18 + 0.42 * r_frac).to_bits();
+    let sw_m = (0.24 + 0.52 * r_frac).to_bits();
+    let sw_t = (0.30 + 0.62 * r_frac).to_bits();
+
+    let v0 = b.vert((base_mid - hb0).to_array(), n_base, [uv_base[0], v_b], c_base, mat);
+    let v1 = b.vert((base_mid + hb0).to_array(), n_base, [uv_base[0], v_b], c_base, mat);
+    let v2 = b.vert((mid + hb1).to_array(), n_mid, uv_m, c_mid, mat);
+    let v3 = b.vert((mid - hb1).to_array(), n_mid, uv_m, c_mid, mat);
+    let v4 = b.vert(tip.to_array(), n_tip, [uv_tip[0], v_t], c_tip, mat);
+    b.v[v0 as usize].pad = sw_b;
+    b.v[v1 as usize].pad = sw_b;
+    b.v[v2 as usize].pad = sw_m;
+    b.v[v3 as usize].pad = sw_m;
+    b.v[v4 as usize].pad = sw_t;
+    b.tri(false, v0, v1, v2);
+    b.tri(false, v0, v2, v3);
+    b.tri(false, v3, v2, v4);
+}
+
+fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
+    use glam::Vec3;
+    let mesh = out.meshes[mesh_id as usize];
+    if mesh.count < 120 {
+        return;
+    }
+    let base_v = mesh.base_vertex;
+    let i_start = mesh.first as usize;
+    let i_end = i_start + mesh.count as usize;
+    let first_v = (base_v + out.i[i_start] as i32) as usize;
+    let mat = out.v[first_v].material;
+
+    let mut b = Builder::default();
+    push_palm_trunk_and_crownshaft(&mut b, mat, high_detail);
+
+    let read_uv = |v: &PropVertex| [v.uv[0] as f32 / 65535.0, v.uv[1] as f32 / 65535.0];
+    let read_n = |v: &PropVertex| {
+        Vec3::new(
+            v.normal[0] as f32 / 127.0,
+            v.normal[1] as f32 / 127.0,
+            v.normal[2] as f32 / 127.0,
+        )
+        .normalize_or(Vec3::Y)
+    };
+
+    for (ti, tri) in out.i[i_start..i_end].chunks_exact(3).enumerate() {
+        let vs = [tri[0], tri[1], tri[2]].map(|idx| out.v[(base_v + idx as i32) as usize]);
+        let uvs = vs.map(|v| read_uv(&v));
+        // Skip original coarse trunk & tiny crownshaft fibre (replaced above).
+        if uvs[0][0] < 0.5 && uvs[1][0] < 0.5 && uvs[2][0] < 0.5 {
+            continue;
+        }
+        if uvs[0][0] < 0.75 && uvs[0][1] < 0.5 && uvs[1][0] < 0.75 && uvs[1][1] < 0.5 {
+            continue;
+        }
+        let is_leaflet = uvs[0][0] >= 0.5 && uvs[0][1] >= 0.5
+            && uvs[1][0] >= 0.5 && uvs[1][1] >= 0.5
+            && uvs[2][0] >= 0.5 && uvs[2][1] >= 0.5;
+        if !is_leaflet {
+            // Rachis triangle: lift smoothly with crown and give warm olive-gold shading.
+            let mut ids = [0u32; 3];
+            for k in 0..3 {
+                let p = palm_lift_crown(Vec3::from(vs[k].pos));
+                let n = (read_n(&vs[k]) * 0.55 + palm_crown_dome_normal(p) * 0.45)
+                    .normalize_or(Vec3::Y)
+                    .to_array();
+                let r_t = (p.x.hypot(p.z) / 4.2).clamp(0.0, 1.0);
+                let col = [
+                    (216.0 + 30.0 * r_t) as u8,
+                    (206.0 + 36.0 * r_t) as u8,
+                    (164.0 + 44.0 * r_t) as u8,
+                ];
+                let id = b.vert(p.to_array(), n, uvs[k], col, mat);
+                b.v[id as usize].pad = (0.18 + 0.46 * r_t).to_bits();
+                ids[k] = id;
+            }
+            b.tri(false, ids[0], ids[1], ids[2]);
+            continue;
+        }
+
+        // Leaflet triangle: identify the short base edge on the rachis and the far tip.
+        let ps = vs.map(|v| palm_lift_crown(Vec3::from(v.pos)));
+        let e01 = ps[0].distance_squared(ps[1]);
+        let e12 = ps[1].distance_squared(ps[2]);
+        let e20 = ps[2].distance_squared(ps[0]);
+        let (ia, ib, it) = if e01 <= e12 && e01 <= e20 {
+            (0, 1, 2)
+        } else if e12 <= e20 {
+            (1, 2, 0)
+        } else {
+            (2, 0, 1)
+        };
+        let base_mid = (ps[ia] + ps[ib]) * 0.5;
+        let along = ps[ib] - ps[ia];
+        let half_base = along * 0.5;
+        let axis = ps[it] - base_mid;
+        let uv_b = [0.5 * (uvs[ia][0] + uvs[ib][0]), 0.5 * (uvs[ia][1] + uvs[ib][1])];
+        let uv_t = uvs[it];
+        let h0 = hash3(ti as i32, 3, 11, 709);
+        let h1 = hash3(ti as i32, 17, 23, 709);
+
+        // Primary curved slender feather pinna.
+        push_curved_pinna(&mut b, mat, base_mid, half_base, axis, uv_b, uv_t, h0);
+
+        if high_detail {
+            // Two interleaved sister pinnae bridging each coarse sawtooth notch,
+            // gently splayed in 3D multi-plane V-clusters like real Canary palm plumes.
+            let mut up_splay = axis.cross(along).normalize_or(Vec3::Y);
+            if up_splay.y < 0.0 {
+                up_splay = -up_splay;
+            }
+            let splay_dir = if ti % 2 == 0 { 1.0f32 } else { -1.0 };
+            let axis2 = axis * (0.90 + 0.14 * h1)
+                + up_splay * (splay_dir * 0.11 * axis.length())
+                + along * (0.10 * (h0 - 0.5));
+            push_curved_pinna(&mut b, mat, base_mid + along * 0.34, half_base * 0.92, axis2, uv_b, uv_t, h1);
+
+            let h2 = hash3(ti as i32, 31, 43, 709);
+            let axis3 = axis * (0.84 + 0.16 * h2)
+                - up_splay * (splay_dir * 0.09 * axis.length())
+                + along * (0.12 * (h2 - 0.5));
+            push_curved_pinna(&mut b, mat, base_mid + along * 0.68, half_base * 0.88, axis3, uv_b, uv_t, h2);
+        }
+    }
+
+    // Replace mesh data in-place (zero new entries in `out.meshes`).
+    let new_base = out.v.len() as i32;
+    out.v.append(&mut b.v);
+    let new_first = out.i.len() as u32;
+    let new_count = b.opaque.len() as u32;
+    out.i.append(&mut b.opaque);
+    let new_cut_first = out.i.len() as u32;
+    let new_cut_count = b.cut.len() as u32;
+    out.i.append(&mut b.cut);
+    out.meshes[mesh_id as usize] = GpuPropMesh {
+        first: new_first,
+        count: new_count,
+        cut_first: new_cut_first,
+        cut_count: new_cut_count,
+        base_vertex: new_base,
+        pad: [0; 3],
+    };
+}
+
+/// Upgrade `Model::Palm` for Golden Gate Park (`wind_forms()`): replaces coarse
+/// single-triangle sawtooth leaflets with gracefully arching overlapping curved
+/// feather pinnae, adds a sculpted golden-brown fibrous pineapple crownshaft
+/// and petticoat transition, and enriches fibrous bark/frond textures in place.
+fn upgrade_park_palm(out: &mut Out) {
+    if !crate::park_tree_mesh::wind_forms() {
+        return;
+    }
+    let palm_idx = eo_props::Model::Palm as usize;
+    if palm_idx >= out.models.len() {
+        return;
+    }
+    let m0 = out.models[palm_idx].meshes[0];
+    let m1 = out.models[palm_idx].meshes[1];
+    if m0 == NONE || (m0 as usize) >= out.meshes.len() || out.meshes[m0 as usize].count < 300 {
+        return;
+    }
+    let mut enriched_layers = Vec::new();
+    for mid in [m0, m1] {
+        if mid == NONE || (mid as usize) >= out.meshes.len() {
+            continue;
+        }
+        let mesh = out.meshes[mid as usize];
+        if mesh.count == 0 {
+            continue;
+        }
+        let vi = (mesh.base_vertex + out.i[mesh.first as usize] as i32) as usize;
+        let mat = out.v[vi].material as usize;
+        if let Some(m) = out.materials.get(mat) {
+            if m.layer >= 0 && !enriched_layers.contains(&m.layer) {
+                if let Some(layer) = out.layers.get_mut(m.layer as usize) {
+                    enrich_palm_layer(layer);
+                }
+                enriched_layers.push(m.layer);
+            }
+        }
+    }
+    rebuild_palm_mesh(out, m0, true);
+    if m1 != NONE && m1 != m0 && (m1 as usize) < out.meshes.len() {
+        rebuild_palm_mesh(out, m1, false);
+    }
 }
 
 // ------------------------------------------------------------------ scrub mounds (the third grass pass)

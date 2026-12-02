@@ -142,7 +142,12 @@ fn project(
                 }
                 let [ua, ub, uc] = ids.map(|k| Vec2::from(tree.uvs[k]));
                 let texel = sprigs.at(u * ua + v * ub + w * uc);
-                if leaf && texel[3] < sprigs.cutoff {
+                let cutoff = if park_view.is_some() {
+                    sprigs.cutoff.saturating_sub(15)
+                } else {
+                    sprigs.cutoff
+                };
+                if leaf && texel[3] < cutoff {
                     continue;
                 }
                 depth[index] = z;
@@ -162,7 +167,15 @@ fn project(
                 color[index][3] = 255;
                 let n = blend(&tree.normals).normalize_or(Vec3::Y);
                 let stored = if park_view.is_some() {
-                    n
+                    if leaf {
+                        let p = blend(&tree.positions);
+                        let q = Vec3::new(p.x / radius, 2.0 * p.y / height - 1.0, p.z / radius);
+                        let dome = Vec3::new(q.x * 0.90, q.y * 0.72 + 0.52, q.z * 0.90)
+                            .normalize_or(Vec3::Y);
+                        (n * 0.62 + dome * 0.38).normalize_or(dome)
+                    } else {
+                        n
+                    }
                 } else {
                     Vec3::new(n.dot(right), n.y, n.dot(toward))
                 };
@@ -220,6 +233,11 @@ fn bake_views(
         let id = species[species_index];
         let tree = if habitat && slot % variants == 1 {
             crate::park_tree_mesh::forked(id, "near")?
+        } else if habitat
+            && crate::park_tree_mesh::wind_forms()
+            && crate::park_tree_mesh::is_park_woodland(id)
+        {
+            crate::park_tree_mesh::single(id, "near")?
         } else {
             build_ez_tree(id, "near", 0)?
         };
