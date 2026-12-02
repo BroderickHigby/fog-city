@@ -468,6 +468,9 @@ body:not(.playing) #perf {
   top: 22px;
 }
 #touch, #touch-interact, #caption-toggle { display: none; }
+@media not (pointer: coarse) {
+  #hud :is(#race-start, #hail) { display: none; }
+}
 button:active {
   filter: brightness(1.25);
 }
