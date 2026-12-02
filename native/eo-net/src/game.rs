@@ -177,10 +177,11 @@ pub fn decks_of(set: &eo_landmarks::access::AccessSet) -> eo_player::Decks {
         cuts: set.decks.iter().flat_map(|d| d.cuts.iter()).map(|c| eo_player::PrismCut { centre: c.centre, radius_m: c.radius_m, y0: c.y0, y1: c.y1 }).collect(),
         lifts: set
             .lifts()
-            .map(|l| eo_player::LiftDef { name: l.name.clone(), bottom: DVec3::from_array(l.bottom.feet), bottom_yaw: yaw(l.bottom.heading_deg), top: DVec3::from_array(l.top.feet), top_yaw: yaw(l.top.heading_deg) })
+            .map(|l| eo_player::LiftDef { id: l.id.clone(), name: l.name.clone(), bottom_name: l.bottom_name.clone(), bottom: DVec3::from_array(l.bottom.feet), bottom_yaw: yaw(l.bottom.heading_deg), top: DVec3::from_array(l.top.feet), top_yaw: yaw(l.top.heading_deg), speed: l.speed, accel: l.accel })
             .collect(),
         openings: set.decks.iter().flat_map(|d| d.openings.iter()).map(|o| eo_player::DeckOpening { ring: o.ring.clone(), floor_y: o.floor_y }).collect(),
         underground: set.decks.iter().flat_map(|d| d.underground.iter()).map(|u| eo_player::UndergroundRegion { ring: u.ring.clone(), y0: u.y0, y1: u.y1 }).collect(),
+        conveyors: set.decks.iter().flat_map(|d| d.conveyors.iter().cloned()).collect(),
     }
 }
 
