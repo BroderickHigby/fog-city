@@ -23,6 +23,7 @@ mod yards; // the measured rear-yard fences' block of the props arena (`--yard-d
 mod dive_sites;
 mod environment;
 mod ocean_habitat;
+mod fauna; // the rock pigeons' habitat grid (`--pigeons`, wired by the integration branch)
 mod cove_bed;
 mod cc0_runtime; // the CC0 scanned sets at run time
 mod farshore; // the far terrain's load and attach
