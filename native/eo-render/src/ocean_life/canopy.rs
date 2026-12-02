@@ -16,6 +16,21 @@ pub struct LeafArea {
     area: f32,
 }
 
+/// (`--kelp-forest`) A plant's blade area spread over a disc: where it lies
+/// (x, z), its depth under the mean surface (m), the area (m2) and the
+/// radius it spreads over (m).
+#[derive(Clone, Copy, Debug)]
+pub struct Disc {
+    pub at: Vec2,
+    pub depth: f32,
+    pub area: f32,
+    pub radius: f32,
+}
+
+fn band(depth: f32) -> usize {
+    BANDS.windows(2).position(|w| depth < (w[0] + w[1]) * 0.5).unwrap_or(3)
+}
+
 pub(super) fn measure(vertices: &[Vertex], indices: &[u32]) -> Vec<LeafArea> {
     let mut bins = BTreeMap::new();
     for triangle in indices.chunks_exact(3) {
@@ -53,13 +68,14 @@ pub(super) fn write<'a>(
     texture: &wgpu::Texture,
     centre: Vec2,
     stands: impl Iterator<Item = (&'a [LeafArea], &'a [field::Instance])>,
+    discs: &[Disc],
 ) -> u8 {
     let mut stands = stands
         .filter(|(leaves, plants)| !leaves.is_empty() && !plants.is_empty())
         .peekable();
     // An empty stand cannot intercept light. No texture upload is needed:
     // the camera uniform makes the previous tile's map inaccessible.
-    if stands.peek().is_none() {
+    if stands.peek().is_none() && discs.is_empty() {
         return 0;
     }
     let mut occupied = 0;
@@ -77,10 +93,7 @@ pub(super) fn write<'a>(
                 );
                 let texel = (xz - origin) / METRES - 0.5;
                 let depth = field::SEA - plant.at[1] - p.y;
-                let band = BANDS
-                    .windows(2)
-                    .position(|w| depth < (w[0] + w[1]) * 0.5)
-                    .unwrap_or(3);
+                let band = band(depth);
                 // Spread the sub-cell projection over its footprint; the normalized
                 // tent carries the same blade area for a small shoot or a mature crown.
                 let radius = (0.075 * scale.x.max(scale.z) / METRES).max(1.);
@@ -100,6 +113,28 @@ pub(super) fn write<'a>(
                         density[z as usize * SIDE as usize + x as usize][band] +=
                             mass * weight_x * weight_z;
                     }
+                }
+            }
+        }
+    }
+    // (`--kelp-forest`) Each disc's area under a normalized cone over its radius.
+    for d in discs {
+        let texel = (d.at - origin) / METRES - 0.5;
+        let radius = (d.radius / METRES).max(1.);
+        let lo = (texel - radius).ceil().as_ivec2().max(glam::IVec2::ZERO);
+        let hi = (texel + radius).floor().as_ivec2().min(glam::IVec2::splat(SIDE as i32 - 1));
+        if lo.x > hi.x || lo.y > hi.y {
+            continue;
+        }
+        let band = band(d.depth);
+        occupied |= 1 << band;
+        // A cone's volume is pi r^2 h / 3: its height carries the area per texel.
+        let peak = d.area / (METRES * METRES) * 3. / (std::f32::consts::PI * radius * radius);
+        for z in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let r = Vec2::new(x as f32 - texel.x, z as f32 - texel.y).length() / radius;
+                if r < 1. {
+                    density[z as usize * SIDE as usize + x as usize][band] += peak * (1. - r);
                 }
             }
         }

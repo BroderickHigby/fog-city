@@ -6,6 +6,7 @@ pub(crate) mod canopy;
 pub mod blades;
 pub mod piles;
 pub mod ripples;
+pub mod kelp_forest;
 use crate::{GpuContext, camera::Camera, look};
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
@@ -19,13 +20,16 @@ use wgpu::util::DeviceExt;
 /// waterfront's piers (`--pier-piles`), kelp that varies plant by plant and
 /// leans with the tide (`--kelp-variety`), fish that give way to the diver
 /// (`--fish-flight`), and ripples sized by the waves working the bed
-/// (`--bed-ripples`). With none of them the habitat draws as before.
+/// (`--bed-ripples`), and a bull-kelp forest in place of the older kelp
+/// forms (`--kelp-forest`, `kelp_forest`). With none of them the habitat
+/// draws as before.
 pub const ENV_PIER_PILES: u32 = 1;
 pub const ENV_KELP_VARIETY: u32 = 2;
 pub const ENV_FISH_FLIGHT: u32 = 4;
 pub const ENV_BED_RIPPLES: u32 = 8;
+pub const ENV_KELP_FOREST: u32 = 16;
 /// The parts' switches in bit order: `--<name>` turns one on, `--no-<name>` off (the last wins).
-pub const ENV_SWITCHES: [&str; 4] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples"];
+pub const ENV_SWITCHES: [&str; 5] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples", "kelp-forest"];
 
 /// Whether `arg` is one of the parts' switches (either form).
 pub fn is_env_switch(arg: &str) -> bool {
@@ -178,6 +182,8 @@ pub struct OceanLife {
     /// `LookOptions::habitat_env`: the opt-in parts drawn.
     env: u32,
     piles: Option<piles::Piles>,
+    /// (`--kelp-forest`) the bull-kelp forest and its far layer.
+    kelp: Option<kelp_forest::KelpForest>,
     sampler: Sampler,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
@@ -314,6 +320,13 @@ impl OceanLife {
         } else {
             0..0
         };
+        // (`--kelp-forest`) where the reef's kelp is drawn; the window's two cheapest rock meshes for its far rocks.
+        let kelp = (env & ENV_KELP_FOREST != 0 && reef.is_some() && look.options.coastal_habitat && look.options.reef_kelp)
+            .then(|| {
+                let bounds = kelp_forest::ROCK_KINDS.map(|k| stone_bounds[k]);
+                kelp_forest::KelpForest::new(ctx, root, [ranges[14].clone(), ranges[15].clone()], bounds, true, look.options.reef_rocks)
+            })
+            .transpose()?;
         let d = &ctx.device;
         let fixed = |name, contents, usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -367,7 +380,7 @@ impl OceanLife {
         let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("marine life"),
             source: wgpu::ShaderSource::Wgsl(
-                shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some()).into(),
+                shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some(), kelp.is_some()).into(),
             ),
         });
         let pipeline=d.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
@@ -395,6 +408,7 @@ impl OceanLife {
             leaf_area,
             env,
             piles,
+            kelp,
             sampler,
             pipeline,
             group,
@@ -495,7 +509,7 @@ impl OceanLife {
             w.diver = Some(d);
             d
         });
-        let current = if self.env & ENV_KELP_VARIETY != 0 {
+        let current = if self.env & ENV_KELP_VARIETY != 0 || self.kelp.is_some() {
             // The flood runs toward the station's axis (compass, toward); the ebb back.
             let speed = eo_water::climate::tidal_current(eo_look::sun::day_of_year(), look.time_of_day()) as f32 * COAST_CURRENT_SHARE;
             let toward = (eo_water::climate::current_axis_deg() as f32).to_radians();
@@ -506,6 +520,9 @@ impl OceanLife {
         let cell = (p / TILE).floor().as_ivec2();
         if w.cell != Some((cell.x, cell.y)) {
             self.rebuild(&mut w, q, cell, canopy_map, look);
+        }
+        if let Some(kelp) = &self.kelp {
+            kelp.update(q, cam, &self.sampler);
         }
         let mut view = View {
             vp: cam.view_proj().to_cols_array_2d(),
@@ -540,6 +557,12 @@ impl OceanLife {
                                 field::vary_crowns(x, z, &mut groups);
                                 if self.env & ENV_KELP_VARIETY != 0 {
                                     field::stagger_crowns(x, z, &mut groups);
+                                }
+                            }
+                            if self.kelp.is_some() {
+                                // (`--kelp-forest`) the forest stands in for the older kelp forms.
+                                for kind in kelp_forest::REPLACED {
+                                    groups[kind].clear();
                                 }
                             }
                             if self.rock_aprons {
@@ -580,6 +603,9 @@ impl OceanLife {
             q.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
         let centre = (cell.as_vec2() + 0.5) * TILE;
+        if let Some(kelp) = &self.kelp {
+            kelp.enter(cell, &self.sampler);
+        }
         let (mut v, ix) = sediment(centre, &self.sampler, &w.bed);
         if self.coastal_habitat {
             let plants = |kind: usize| {
@@ -593,8 +619,9 @@ impl OceanLife {
                 }
             }
             if let Some(texture) = canopy_map {
+                let discs = self.kelp.as_ref().map(|k| k.canopy(centre)).unwrap_or_default();
                 w.canopy_bands = canopy::write(q, texture, centre,
-                    self.leaf_area.iter().zip(field::CROWN_KINDS.map(plants)).map(|(leaves, stands)| (leaves.as_slice(), stands)));
+                    self.leaf_area.iter().zip(field::CROWN_KINDS.map(plants)).map(|(leaves, stands)| (leaves.as_slice(), stands)), &discs);
             }
         }
         if let Some(piles) = &self.piles {
@@ -640,6 +667,9 @@ impl OceanLife {
             if !g.instances.is_empty() {
                 pass.draw_indexed(g.indices.clone(), 0, g.instances.clone());
             }
+        }
+        if let Some(kelp) = &self.kelp {
+            kelp.draw(pass, (&self.vertices, &self.indices));
         }
         true
     }
@@ -737,12 +767,14 @@ fn sediment(centre: Vec2, sample: &Sampler, previous: &[Vertex]) -> (Vec<Vertex>
     (verts, ix)
 }
 
-/// The habitat shader for these options (`materials`: the reef scans' WGSL, if bound).
-fn shader_source(materials: Option<&str>, o: &look::LookOptions, piles: bool) -> String {
+/// The habitat shader for these options (`materials`: the reef scans' WGSL, if
+/// bound; `kelp`: whether the kelp forest draws).
+fn shader_source(materials: Option<&str>, o: &look::LookOptions, piles: bool, kelp: bool) -> String {
     format!(
-        "const REEF_MATERIALS: bool = {};\nconst DIVE_DETAIL: bool = {};\nconst COASTAL_HABITAT: bool = {};\nconst REEF_ROCKS: bool = {};\nconst CANOPY_LIGHT: bool = {};\nconst SWELL_DIR: f32 = {:.7};\nconst SWELL_OMEGA: f32 = {:.7};\n{}{}",
+        "const REEF_MATERIALS: bool = {};\nconst DIVE_DETAIL: bool = {};\nconst COASTAL_HABITAT: bool = {};\nconst REEF_ROCKS: bool = {};\nconst CANOPY_LIGHT: bool = {};\nconst SWELL_DIR: f32 = {:.7};\nconst SWELL_OMEGA: f32 = {:.7};\n{}{}{}{}",
         materials.is_some(), o.dive_detail, o.coastal_habitat, o.reef_rocks, o.reef_canopy_light, eo_water::waves::SWELL_DIR,
-        std::f64::consts::TAU / eo_water::waves::SWELL_TP[0], env_constants(o.habitat_env, piles), include_str!("ocean_life/habitat.wgsl"),
+        std::f64::consts::TAU / eo_water::waves::SWELL_TP[0], env_constants(o.habitat_env, piles), kelp_forest::constants(kelp),
+        include_str!("ocean_life/habitat.wgsl"), include_str!("ocean_life/kelp_forest.wgsl"),
     ) + materials.unwrap_or(
         "fn reef_material(k:u32,p:vec3f,local:vec3f,dx:vec3f,dy:vec3f,s:ReefSurface,b:f32)->ReefSurface{return s;}")
 }
@@ -783,7 +815,7 @@ mod tests {
     fn the_habitat_shader_validates_with_every_environment_part() {
         let scans = format!("const SCAN_METRES: vec3f=vec3f(2.,3.94,2.);\n{}", include_str!("ocean_life/materials.wgsl"));
         let main = crate::look::LookOptions::default();
-        for env in 0..16 {
+        for env in 0..32 {
             for full in [false, true] {
                 let o = look::LookOptions {
                     habitat_env: env,
@@ -793,7 +825,7 @@ mod tests {
                     reef_canopy_light: full,
                     ..main.clone()
                 };
-                let src = shader_source(full.then_some(scans.as_str()), &o, env & ENV_PIER_PILES != 0);
+                let src = shader_source(full.then_some(scans.as_str()), &o, env & ENV_PIER_PILES != 0, env & ENV_KELP_FOREST != 0);
                 let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("habitat {env} {full}: {}", e.emit_to_string(&src)));
                 wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
                     .validate(&module)
