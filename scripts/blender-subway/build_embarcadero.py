@@ -40,7 +40,12 @@ ap.add_argument("--res", default="1920x1080")
 ap.add_argument("--only", default="")
 ap.add_argument("--save", default="")
 ap.add_argument("--people", default="", help="posed people GLB (pose_people.py): placed in each shot's view")
+ap.add_argument("--export", default="", help="write the station as a GLB with Cycles-baked vertex light (and a sidecar) instead of rendering")
+ap.add_argument("--vertex-grid", type=float, default=0.5, help="--export: the longest edge left before the bake, m")
+ap.add_argument("--bake-samples", type=int, default=128, help="--export: Cycles samples per baked vertex")
+ap.add_argument("--bake-smooth", type=int, default=3, help="--export: neighbour-averaging passes over the baked light")
 args = ap.parse_args(argv)
+EXPORTING = bool(args.export)  # the game's copy: lighter detail where the renders could afford more
 L = json.load(open(args.layout))
 PLAN = json.load(open(args.plan))["stations"][0]
 CC0 = Path(args.cc0)
@@ -96,6 +101,9 @@ def image(path, colour=True):
 
 
 _MEANS = {}
+# each material's mean albedo (linear) and roughness, for the game's copy (--export): it draws these factors
+# until the station's textures become kit materials
+MAT_FACTORS = {}
 
 
 def mean_linear(path):
@@ -123,6 +131,13 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
     `tile_shift`: (tile_u, tile_v) each tile shows its own patch of the maps; `flatten`: 0-1 pulls the colour map toward its mean."""
     if albedo and maps and maps[0]:
         tint = tuple(a / max(m_, 1e-4) for a, m_ in zip(albedo, mean_linear(maps[0])))
+    if maps and maps[0]:
+        mc = mean_linear(maps[0])
+        tt = tint or (1.0, 1.0, 1.0)
+        mean_colour = tuple(min(1.0, c * t) for c, t in zip(mc, tt))
+    else:
+        mean_colour = tuple(base)
+    MAT_FACTORS[name] = (mean_colour, (rough_remap[0] + rough_remap[1] * 0.066) if rough_remap else rough)
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -744,7 +759,7 @@ for l in order:
                     if c is None:
                         continue
                     c = (c[0] + n.x * 0.05, c[1] + n.y * 0.05)
-                    seg_n = 56
+                    seg_n = 28 if EXPORTING else 56
                     for q in range(seg_n):
                         t0, t1 = 2 * math.pi * q / seg_n, 2 * math.pi * (q + 1) / seg_n
                         p0 = (c[0] + d.x * r * math.cos(t0), cy + r * math.sin(t0), c[1] + d.y * r * math.cos(t0))
@@ -920,7 +935,7 @@ for rl in L["rails"]:
         t = (s + 0.5) * FASTENER / d.length
         p = (a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t)
         B.box(M["fastener"], p, (dd.x, dd.y), (-dd.y, dd.x), 0.10, 0.19, top - RAIL_H - 0.03, top - RAIL_H)
-        for e in (-1, 1):
+        for e in ((-1, 1) if not EXPORTING else ()):  # the clips: too small to read in the game, 2 x 12 triangles each
             q = (p[0] - dd.y * e * 0.10, p[1] + dd.x * e * 0.10)
             B.box(M["fastener"], q, (dd.x, dd.y), (-dd.y, dd.x), 0.035, 0.03, top - RAIL_H, top - RAIL_H + 0.045)
 
@@ -1212,6 +1227,8 @@ for i, (text, centre, face, size, mat) in enumerate(texts):
     cu.body = text
     cu.size = size
     cu.align_x, cu.align_y = "CENTER", "CENTER"
+    if EXPORTING:
+        cu.resolution_u = 2  # the glyphs' curves as few segments as read (round-curve text was 270k triangles)
     to = bpy.data.objects.new(f"sign_text{i}", cu)
     zx = face.normalized()
     xx = Vector((0.0, 0.0, 1.0)).cross(zx).normalized()  # reading to the right of one facing the sign
@@ -1402,6 +1419,171 @@ try:
     print("compositor: glare and vignette on", flush=True)
 except Exception as e:  # noqa: BLE001 - the frame still renders without them
     print(f"compositor skipped: {e}", flush=True)
+# The bake grid per material, m: fine where the eye is close and the light pools (floors), coarser up the walls,
+# coarsest on the ceilings and their beams (far from the eye, slowly varying light). Others keep their own edges.
+# x --vertex-grid: the floors finest (the tube rows' bands across them show on a matte floor), the walls next; the
+# ceilings, beams, tunnels and the dark track beds coarser (their light turns slowly; at the floors' grid they
+# were 0.4 of the station's million triangles)
+BAKE_GRID = {"marble": 1.0, "nosing": 1.0, "warning": 1.0, "marble_wall": 1.33, "concrete": 1.33,
+             "trackwall": 1.33, "bronze_tile": 1.33, "panel_wall": 1.33, "brake_dust": 1.33, "brake_dust_light": 1.33,
+             "trackbed": 2.0, "tunnel": 3.0, "ceiling": 3.0, "beam": 3.0, "concourse_ceiling": 3.0}
+
+
+def export_station(path):
+    """The station for the game: every mesh subdivided to --vertex-grid, Cycles' diffuse light (direct and
+    indirect, without the albedo) baked into a per-vertex colour, written as a GLB with its material names (the
+    game draws its own materials) and a sidecar that ties the file to its hash and to the layout it was built
+    from."""
+    import hashlib
+    for o in [o for o in bpy.data.objects if o.type == "FONT"]:
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.convert(target="MESH")
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    tris = 0
+    for o in meshes:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        # only the large surfaces need the bake's grid: light pools and falloff live on floors, walls and ceilings
+        mat = o.data.materials[0].name if o.data.materials and o.data.materials[0] else ""
+        grid = BAKE_GRID.get(mat, 0.0) * args.vertex_grid
+        if grid:
+            # cut on planes `grid` apart along each axis: the floors are large polygons round their holes, and
+            # halving their edges only split the outline, so the triangulation fanned them into slivers metres
+            # long that smeared the per-vertex light into streaks (the game's first capture); cells hold it
+            scale = o.matrix_world.to_scale()
+            for axis in range(3):
+                step = grid / max(abs(scale[axis]), 1e-6)
+                co = [v.co[axis] for v in bm.verts]
+                if not co:
+                    break
+                for k in range(math.floor(min(co) / step) + 1, math.ceil(max(co) / step)):
+                    no, pt = Vector((0.0, 0.0, 0.0)), Vector((0.0, 0.0, 0.0))
+                    no[axis], pt[axis] = 1.0, k * step
+                    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=pt, plane_no=no)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method="BEAUTY", ngon_method="BEAUTY")
+        tris += len(bm.faces)
+        bm.to_mesh(o.data)
+        bm.free()
+    # every face toward the open side: the script builds one-sided planes in either winding, which Cycles renders
+    # either way but a vertex bake (and the game's culling) reads by the normal. A face's open side is the one whose
+    # ray runs further before it meets the station (a ray that leaves the station meets nothing and counts 0).
+    from mathutils.bvhtree import BVHTree
+    verts, polys = [], []
+    for o in meshes:
+        mw = o.matrix_world
+        base = len(verts)
+        verts.extend(mw @ v.co for v in o.data.vertices)
+        polys.extend([base + i for i in poly.vertices] for poly in o.data.polygons)
+    tree = BVHTree.FromPolygons(verts, polys, all_triangles=True)
+    flipped = 0
+    for o in meshes:
+        mw = o.matrix_world
+        nm = mw.to_3x3().inverted().transposed()
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        for f in bm.faces:
+            c = mw @ f.calc_center_median()
+            n = (nm @ f.normal).normalized()
+            if n.length < 0.5:
+                continue
+            hp = tree.ray_cast(c + n * 0.002, n, 80.0)
+            hm = tree.ray_cast(c - n * 0.002, -n, 80.0)
+            dp = hp[3] if hp[0] is not None else 0.0
+            dm = hm[3] if hm[0] is not None else 0.0
+            if dm > dp + 1e-3:
+                f.normal_flip()
+                flipped += 1
+        bm.to_mesh(o.data)
+        bm.free()
+        attr = o.data.color_attributes.new("baked_light", "FLOAT_COLOR", "POINT")
+        o.data.color_attributes.active_color = attr
+    print(f"export: {len(meshes)} meshes, {tris} triangles, {flipped} faces turned to their open side", flush=True)
+    # the light arriving at every surface, whatever it is made of: metals and glass bake as diffuse for the bake
+    # (a metal's diffuse response is nothing), and are restored after it
+    kept = []
+    for m in bpy.data.materials:
+        if m.use_nodes:
+            for n_ in m.node_tree.nodes:
+                if n_.type == "BSDF_PRINCIPLED":
+                    kept.append((n_, n_.inputs["Metallic"].default_value, n_.inputs["Transmission Weight"].default_value))
+                    n_.inputs["Metallic"].default_value = 0.0
+                    n_.inputs["Transmission Weight"].default_value = 0.0
+    scene.cycles.samples = args.bake_samples
+    scene.render.bake.target = "VERTEX_COLORS"
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, margin=0)
+    print("export: baked", flush=True)
+    for n_, metal, trans in kept:
+        n_.inputs["Metallic"].default_value = metal
+        n_.inputs["Transmission Weight"].default_value = trans
+    # stored compressed, as the house's irradiance grid is: sqrt(L / (1 + L)) per channel keeps the tubes' bright
+    # pools (L far over 1) and the dim corners in the colour's 0-1 range; the game decodes L = E^2 / (1 - E^2)
+    import numpy as np
+    peak = 0.0
+    for o in meshes:
+        a = o.data.color_attributes["baked_light"]
+        c = np.empty(len(a.data) * 4, dtype=np.float32)
+        a.data.foreach_get("color", c)
+        c = c.reshape(-1, 4)
+        # passes of averaging with the neighbours along the mesh's edges: the per-vertex bake's sampling speckle
+        # goes, the pools (metres across) stay (two left 0.75 m blotches on the game's untextured floors)
+        e = np.empty(len(o.data.edges) * 2, dtype=np.int64)
+        o.data.edges.foreach_get("vertices", e)
+        e = e.reshape(-1, 2)
+        for _ in range(args.bake_smooth):
+            acc_ = c[:, :3].copy()
+            deg = np.ones(len(c))
+            np.add.at(acc_, e[:, 0], c[e[:, 1], :3])
+            np.add.at(acc_, e[:, 1], c[e[:, 0], :3])
+            np.add.at(deg, e[:, 0], 1.0)
+            np.add.at(deg, e[:, 1], 1.0)
+            c[:, :3] = acc_ / deg[:, None]
+        peak = max(peak, float(c[:, :3].max()) if len(c) else 0.0)
+        c[:, :3] = np.sqrt(np.clip(c[:, :3], 0.0, None) / (1.0 + np.clip(c[:, :3], 0.0, None)))
+        c[:, 3] = 1.0
+        a.data.foreach_set("color", c.ravel())
+    print(f"export: light encoded (peak L {peak:.2f})", flush=True)
+    for o in [o for o in bpy.data.objects if o.type == "LIGHT"]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    # the game's factors: each material's mean albedo and roughness as plain values (its texture links cut), and
+    # an emissive's own colour as its emission
+    for m in bpy.data.materials:
+        if not m.use_nodes or m.name not in MAT_FACTORS:
+            continue
+        bsdf = next((n_ for n_ in m.node_tree.nodes if n_.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        colour, rough = MAT_FACTORS[m.name]
+        for socket_name in ("Base Color", "Roughness", "Normal", "Emission Color"):
+            for link in list(bsdf.inputs[socket_name].links):
+                m.node_tree.links.remove(link)
+        bsdf.inputs["Base Color"].default_value = (*colour, 1.0)
+        bsdf.inputs["Roughness"].default_value = max(0.02, min(1.0, rough))
+        if bsdf.inputs["Emission Strength"].default_value > 0.0 and tuple(bsdf.inputs["Emission Color"].default_value)[:3] == (1.0, 1.0, 1.0):
+            bsdf.inputs["Emission Color"].default_value = (*colour, 1.0)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT", export_image_format="NONE", export_texcoords=False, export_normals=True, export_animations=False)
+    data = Path(path).read_bytes()
+    layout = Path(args.layout).read_bytes()
+    side = {
+        "url": str(path), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+        "layout_sha256": hashlib.sha256(layout).hexdigest(), "builder": "scripts/blender-subway/build_embarcadero.py",
+        "blender": bpy.app.version_string, "triangles": tris, "meshes": len(meshes),
+        "bake": {"engine": "Cycles", "type": "DIFFUSE (direct + indirect, no colour; metals and glass baked as diffuse)", "target": "per-vertex colour baked_light (COLOR_0)", "encoding": "E = sqrt(L / (1 + L)) per channel; L = E^2 / (1 - E^2)", "samples": args.bake_samples, "vertex_grid_m": args.vertex_grid, "smooth_passes": args.bake_smooth, "lights": len(lights), "tube_spread_deg": TUBE_SPREAD_DEG, "uplight": UPLIGHT},
+        "materials": sorted({m.name for o in meshes for m in o.data.materials if m}),
+        "sources": "CC0 textures from external/cc0 (Poly Haven, ambientCG: record in external/cc0/subway-2026-12-01.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)",
+    }
+    Path(path).with_suffix(".provenance.json").write_text(json.dumps(side, indent=1))
+    print(f"export: wrote {path} ({len(data) / 1e6:.1f} MB, sha256 {side['sha256'][:12]})", flush=True)
+
+
+if args.export:
+    export_station(args.export)
+    sys.exit(0)
 if args.save:
     bpy.ops.wm.save_as_mainfile(filepath=args.save)
 only = set(filter(None, args.only.split(",")))
