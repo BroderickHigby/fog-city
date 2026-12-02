@@ -335,6 +335,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             it.by_ref().take(n).for_each(drop); // the value it took, if any
             continue;
         }
+        if let Some(n) = crate::devlog::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+            it.by_ref().take(n).for_each(drop);
+            continue;
+        }
         if let Some(n) = crate::perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
             it.by_ref().take(n).for_each(drop);
             continue;
@@ -1813,6 +1817,7 @@ mod window {
         ui: Option<eo_ui::Ui>,
         fade: crate::fade::Fade, // the landmark lift's fade
         perf: crate::perf_log::LivePerfTracker,
+        devlogs_seq: u64,
     }
 
     struct App {
@@ -2005,10 +2010,21 @@ mod window {
                     };
                     self.last_time_pref = (s.features.time_of_day, s.features.live_sf_time);
                     self.last_weather_pref = s.features.weather.clone();
+                    crate::devlog::apply_stored_bool(s.player.devlogs);
                 }
             }
             let fade = crate::fade::Fade::new(&ctx.device, format);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade, perf });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade, perf, devlogs_seq: 0 });
+            eo_render::devlog_msg!(
+                eo_render::devlog::Channel::Sim,
+                eo_render::devlog::Level::Info,
+                "play ready spawn=({:.1},{:.1},{:.1}) quality={} vehicles={}",
+                p.x,
+                p.y,
+                p.z,
+                self.args.quality.name(),
+                self.player.vehicles.len(),
+            );
             Ok(())
         }
 
@@ -2046,6 +2062,7 @@ mod window {
                 .into();
             }
             u.capture_startup();
+            crate::devlog::apply_stored_setting(&mut u);
             self.last_time_pref = (u.settings.features.time_of_day, u.settings.features.live_sf_time);
             self.last_weather_pref = u.settings.features.weather.clone();
             u.set_screen(eo_ui::Screen::Hud);
@@ -2066,6 +2083,7 @@ mod window {
                 u.photo = None;
                 u.set_screen(eo_ui::Screen::Pause);
             }
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "pause opened");
         }
 
         fn set_looking(&mut self, on: bool) {
@@ -2081,6 +2099,9 @@ mod window {
         }
 
         fn redraw(&mut self, el: &ActiveEventLoop) {
+            if eo_render::devlog::enabled() && self.gfx.as_ref().is_some_and(|g| g.ui.is_none()) {
+                self.ensure_ui();
+            }
             let now = Instant::now();
             let dt = (now - self.last).as_secs_f64().min(0.1);
             self.last = now;
@@ -2296,9 +2317,11 @@ mod window {
                         surf.texture.create_view(&Default::default())
                     };
                     ui.photo = None;
+                    ui.hud_chrome = true;
                     ui.hud.player = [pos.x as f32, pos.z as f32];
                     ui.hud.heading = self.player.yaw as f32;
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
                     let input = std::mem::take(&mut self.ui_input);
                     ui.set_scene_preview(ui.pause_tab == eo_ui::PauseTab::Settings);
                     ui_event = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
@@ -2307,6 +2330,8 @@ mod window {
                     ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
                     ui_cues = ui.take_cues();
                     if ui_event == Some(eo_ui::Event::SettingsChanged) {
+                        crate::devlog::sync_from_ui_setting(ui.settings.player.devlogs);
+                        eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "settings changed (pause) devlogs={}", ui.settings.player.devlogs);
                         g.audio.set_volume(&ui.settings);
                         self.map.settings = eo_player::input::InputSettings {
                             look_x: ui.settings.input.look_x,
@@ -2346,6 +2371,22 @@ mod window {
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+            } else if eo_render::devlog::enabled() {
+                // Live DevLogs HUD drawer over gameplay (no other HUD chrome).
+                if let Some(ui) = g.ui.as_mut() {
+                    ui.set_screen(eo_ui::Screen::Hud);
+                    ui.photo = None;
+                    ui.hud_chrome = false;
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                }
             }
             // (fly mode) the city heard from the flying camera, as in the fly-through.
             let mut audio_in = if fly_on {
@@ -2405,9 +2446,9 @@ mod window {
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {
-                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 } else {
-                    "F: car, V: new car, E: lift, P: photo, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
@@ -2421,6 +2462,20 @@ mod window {
                     self.player_ms_sum / self.fps_frames.max(1) as f64,
                     self.player_ms_max
                 ));
+                if eo_render::devlog::channel_on(eo_render::devlog::Channel::Sim) {
+                    eo_render::devlog::debug(
+                        eo_render::devlog::Channel::Sim,
+                        &format!(
+                            "fps={:.1} mode={mode} speed={speed:.1}m/s pos=({:.1},{:.1},{:.1}) tod={hh:02}:{mm:02} wx={wx_label} player_ms={:.2}/{:.2}",
+                            self.fps_frames as f64 / el_s,
+                            pos.x,
+                            pos.y,
+                            pos.z,
+                            self.player_ms_sum / self.fps_frames.max(1) as f64,
+                            self.player_ms_max,
+                        ),
+                    );
+                }
                 self.fps_frames = 0;
                 self.player_ms_max = 0.0;
                 self.player_ms_sum = 0.0;
@@ -2677,6 +2732,9 @@ mod window {
                         if self.paused {
                             if event.state == ElementState::Pressed {
                                 let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                                if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
+                                    return;
+                                }
                                 self.ui_input.keys |= match code {
                                     KeyCode::ArrowUp => eo_ui::key::UP,
                                     KeyCode::ArrowDown => eo_ui::key::DOWN,
@@ -2697,6 +2755,10 @@ mod window {
                         }
                         match event.state {
                             ElementState::Pressed => {
+                                let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                                if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
+                                    return;
+                                }
                                 let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
                                 if self.fly.as_ref().is_some_and(|f| f.on) {
                                     // fly mode: O or Esc lands back on the player; the clock and weather keys

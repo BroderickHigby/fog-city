@@ -626,6 +626,10 @@ impl Flags {
                 it.by_ref().take(n).for_each(drop); // the value it took, if any
                 continue;
             }
+            if let Some(n) = crate::devlog::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+                it.by_ref().take(n).for_each(drop);
+                continue;
+            }
             if let Some(n) = crate::perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
                 it.by_ref().take(n).for_each(drop);
                 continue;
@@ -1348,7 +1352,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 }
                 ui.set_screen_age(1.0);
             }
-            "hud" | "hud-drive" | "hud-prompt" => {
+            "hud" | "hud-drive" | "hud-prompt" | "hud-devlogs" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 if name == "hud-drive" {
@@ -1364,6 +1368,12 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                     ui.hud.wanted = 2;
                     ui.hud.prompt = Some(("E".into(), "Enter vehicle".into()));
                     cam_kind = Some("street");
+                } else if name == "hud-devlogs" {
+                    ui.hud.mode = HudMode::OnFoot;
+                    ui.settings.player.devlogs = true;
+                    eo_render::devlog::set_enabled(true);
+                    crate::devlog::seed_capture_preview_if_empty();
+                    cam_kind = Some("street");
                 } else {
                     ui.hud.mode = HudMode::OnFoot;
                     cam_kind = Some("street");
@@ -1377,7 +1387,15 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
                 cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, map, map-pin, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-devlogs, map, map-pin, photo, photo-look, all)"),
+        }
+        let mut capture_devlogs_seq = 0u64;
+        if eo_render::devlog::enabled() {
+            crate::devlog::seed_capture_preview_if_empty();
+            crate::devlog::sync_ui(&mut ui, &mut capture_devlogs_seq);
+        } else {
+            ui.devlogs.visible = false;
+            ui.devlogs.lines.clear();
         }
         let age_t0 = t0;
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -1732,6 +1750,7 @@ mod window {
         props: crate::props::PropsRuntime,
         audio: crate::audio::AudioRuntime, // the menus' sounds and the city under the HUD
         perf: crate::perf_log::LivePerfTracker,
+        devlogs_seq: u64,
     }
 
     struct App {
@@ -1848,12 +1867,14 @@ mod window {
                 Some(eo_ui::MapInputs { city: &self.world.city, tunnels: self.args.structures.is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: crate::bench::spawn() }),
             );
             ui.capture_startup();
+            crate::devlog::apply_stored_setting(&mut ui);
             self.last_time_pref = (ui.settings.features.time_of_day, ui.settings.features.live_sf_time);
             self.last_weather_pref = ui.settings.features.weather.clone();
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
             audio.set_volume(&ui.settings);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio, perf });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, ui, props, audio, perf, devlogs_seq: 0 });
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "ui window ready screen=Title");
             Ok(())
         }
 
@@ -1970,6 +1991,7 @@ mod window {
                 g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
             }
             g.ui.set_time(self.clock.elapsed().as_secs_f64());
+            crate::devlog::sync_ui(&mut g.ui, &mut g.devlogs_seq);
             let input = std::mem::take(&mut self.input);
             let event = g.ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
             if g.ui.needs_backdrop_blur() && !(g.ui.screen == Screen::Pause && g.ui.pause_tab == PauseTab::Map) {
@@ -1977,6 +1999,8 @@ mod window {
             }
             g.ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             if event == Some(Event::SettingsChanged) {
+                crate::devlog::sync_from_ui_setting(g.ui.settings.player.devlogs);
+                eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "settings changed devlogs={}", g.ui.settings.player.devlogs);
                 g.audio.set_volume(&g.ui.settings); // audio
                 if self.settings_apply {
                     apply_settings(
@@ -2001,14 +2025,19 @@ mod window {
             g.perf.frame_end(&g.renderer, eye_for_perf, fg);
             self.input.mouse = input.mouse;
             match event {
-                Some(Event::StartGame { .. }) => self.loading_since = Some(Instant::now()),
+                Some(Event::StartGame { .. }) => {
+                    eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Loading");
+                    self.loading_since = Some(Instant::now());
+                }
                 Some(Event::Exit) => el.exit(),
                 Some(Event::Resume) => {
+                    eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Hud (resumed)");
                     g.ui.set_screen(Screen::Hud);
                     g.ui.release_pause_map();
                     self.grab(true);
                 }
                 Some(Event::QuitToTitle) => {
+                    eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Title");
                     g.ui.set_screen(Screen::Title);
                     g.ui.release_pause_map();
                 }
@@ -2072,15 +2101,19 @@ mod window {
                         return;
                     }
                     self.keys.insert(code);
+                    let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
+                    if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().map(|g| &mut g.ui)) {
+                        return;
+                    }
                     let screen = self.gfx.as_ref().map(|g| g.ui.screen);
                     if code == KeyCode::Escape && screen == Some(Screen::Hud) {
                         if let Some(g) = self.gfx.as_mut() {
                             g.ui.set_screen(Screen::Pause);
+                            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "screen -> Pause");
                         }
                         self.grab(false);
                         return;
                     }
-                    let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
                     self.input.keys |= match code {
                         KeyCode::ArrowUp => eo_ui::key::UP,
                         KeyCode::ArrowDown => eo_ui::key::DOWN,

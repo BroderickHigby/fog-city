@@ -204,7 +204,7 @@ pub fn emit(tag: Tag, msg: &str) {
     }
     let elapsed = start_time().elapsed().as_secs_f64();
     let line = format!("+{elapsed:8.3}s [PERF:{}] {msg}\n", tag.as_str());
-    if let Ok(mut s) = sink().lock() {
+    let perf_file_path = if let Ok(mut s) = sink().lock() {
         if s.also_stderr {
             let _ = std::io::stderr().write_all(line.as_bytes());
         }
@@ -212,6 +212,16 @@ pub fn emit(tag: Tag, msg: &str) {
             let _ = f.write_all(line.as_bytes());
             let _ = f.flush();
         }
+        s.path.clone()
+    } else {
+        None
+    };
+    if crate::devlog::enabled() {
+        let lvl = match tag {
+            Tag::Hitch | Tag::Sync => crate::devlog::Level::Warn,
+            _ => crate::devlog::Level::Info,
+        };
+        crate::devlog::record_perf_mirror(elapsed, tag.as_str(), lvl, msg, perf_file_path.as_deref());
     }
 }
 

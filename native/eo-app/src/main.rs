@@ -31,6 +31,7 @@ mod fade; // the landmark lift's fade and prompt
 mod models;
 mod net; // net
 mod photo; // photo mode (--play, --connect; `--no-photo-mode`, `--no-dof`)
+mod devlog; // unified runtime DevLogs mode (`--devlogs` / `EO_DEVLOGS` / F9 / UI toggle)
 mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF_LOG`)
 mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
@@ -468,6 +469,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
     while let Some(s) = it.next() {
         if let Some(n) = tier.take(s, it.as_slice().first().map(String::as_str))? {
             it.by_ref().take(n).for_each(drop); // the value it took, if any
+            continue;
+        }
+        if let Some(n) = devlog::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+            it.by_ref().take(n).for_each(drop);
             continue;
         }
         if let Some(n) = perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
@@ -1076,6 +1081,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --tree-crowns        Distant tree crown hulls past 70 m\n\
     --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\
     --car-wet            Wet street car reflection cuts (Metal shader compiler caution with --tunnels)\n\
+  Diagnostics & DevLogs:\n\
+    --devlogs [PATH]     Enable DevLogs mode (all debug channels + [PERF:*] + live F9 HUD drawer; optional log file)\n\
+    --no-devlogs         Disable DevLogs mode (overrides EO_DEVLOGS and saved settings)\n\
+    --devlogs-filter CSV Filter DevLogs channels (all, perf, gpu, stream, assets, world, sim, ui, audio, net, app; -name excludes)\n\
+    --perf-log [PATH]    Enable tagged [PERF:*] performance logs only (optional log file)\n\
+    --perf-tags CSV      Filter [PERF:*] tags (config, shader, window, gpu, cpu, draws, hitch, sync)\n\
 \n\
 Display, world, capture, streaming & hardware:\n\
   --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
@@ -2046,6 +2057,19 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         kit_prepare_ms,
         scene_build_ms: scene.stats.build_ms,
     };
+    if eo_render::devlog::channel_on(eo_render::devlog::Channel::World) {
+        eo_render::devlog::info(
+            eo_render::devlog::Channel::World,
+            &format!(
+                "world loaded quality={} objs={} tris={} authored={} city={city_ms:.0}ms elev={elevation_ms:.0}ms scene={:.0}ms",
+                args.quality.name(),
+                scene.stats.objects,
+                scene.stats.triangles,
+                authored.buildings.len(),
+                scene.stats.build_ms,
+            ),
+        );
+    }
     let street = street_parts.map(|p| Arc::new(p.0));
     let street_maps = match street_maps_job.map(|j| j.join()) {
         Some(Ok(Ok((m, cached)))) => Some((Arc::new(m), cached)),
@@ -2190,6 +2214,7 @@ fn main() -> Result<()> {
     // SAFETY: the environment file is applied before startup reads settings or starts workers.
     unsafe { environment::load()? };
     perf_log::init_from_cli_and_env();
+    devlog::init_from_cli_and_env();
     if std::env::args().nth(1).as_deref() == Some("--list-test-clips") {
         return test_characters::list();
     }

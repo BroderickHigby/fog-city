@@ -224,6 +224,34 @@ impl Default for Loading {
     }
 }
 
+/// Severity level for a line shown in the live DevLogs HUD overlay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DevLogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+/// One tagged line rendered inside the live DevLogs HUD overlay.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DevLogLine {
+    pub time_s: f64,
+    pub level: DevLogLevel,
+    pub tag: String,
+    pub message: String,
+}
+
+/// Live DevLogs HUD drawer state supplied by the host when DevLogs mode is active.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DevLogsHud {
+    pub visible: bool,
+    pub total: u64,
+    pub filter: String,
+    pub output: String,
+    pub lines: Vec<DevLogLine>,
+}
+
 /// What the city data gives the map (loaded by the host from `eo-data`).
 pub struct MapInputs<'a> {
     pub city: &'a eo_data::City,
@@ -396,6 +424,9 @@ pub struct Ui {
     /// photo mode's panel: while set, it is drawn in place of the HUD.
     pub photo: Option<photo::PhotoPanel>,
     last_photo: Option<photo::PhotoPanel>,
+    /// Live DevLogs drawer state supplied by the host (`--devlogs` / F9 / Settings).
+    pub devlogs: DevLogsHud,
+    last_devlogs: DevLogsHud,
     has_backdrop: bool,
     backdrop_from_scene: bool,
     title_blur_valid: bool,
@@ -480,6 +511,8 @@ impl Ui {
             cues: 0, // audio
             photo: None,
             last_photo: None,
+            devlogs: DevLogsHud::default(),
+            last_devlogs: DevLogsHud::default(),
             has_backdrop: false,
             backdrop_from_scene: false,
             title_blur_valid: false,
@@ -657,6 +690,10 @@ impl Ui {
         }
         if self.photo != self.last_photo {
             self.last_photo = self.photo.clone();
+            self.dirty = true;
+        }
+        if self.devlogs != self.last_devlogs {
+            self.last_devlogs = self.devlogs.clone();
             self.dirty = true;
         }
         self.update_maps(device, queue, enc);
@@ -950,6 +987,7 @@ impl Ui {
             tags: &self.tags,
             avoid: &self.tag_avoid,
             chrome: self.hud_chrome,
+            devlogs: &self.devlogs,
         };
         match (&self.photo, self.screen) {
             // photo mode hides the HUD.
@@ -957,7 +995,12 @@ impl Ui {
                 photo::draw(&mut p, self.vp, panel);
                 ctx.animating = false;
             }
-            _ => screens::build(&mut p, &mut ctx),
+            _ => {
+                screens::build(&mut p, &mut ctx);
+                if self.devlogs.visible {
+                    screens::devlogs_overlay(&mut p, &mut ctx);
+                }
+            }
         }
         self.animating = ctx.animating;
         self.pause_pane = ctx.pause_pane;
@@ -1342,6 +1385,7 @@ impl Ui {
             "showCompass" => pl.show_compass = !pl.show_compass,
             "speedMph" => pl.speed_mph = !pl.speed_mph,
             "showPrompts" => pl.show_prompts = !pl.show_prompts,
+            "devlogs" => pl.devlogs = !pl.devlogs,
             _ => {}
         }
     }

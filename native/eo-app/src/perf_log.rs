@@ -162,8 +162,13 @@ pub struct FrameGuard {
 }
 
 /// Live per-window performance logger (GPU timestamp ring + CPU phases + hitches + draws).
-/// Zero-cost when `--perf-log` / `EO_PERF_LOG` is disabled.
+/// Zero-cost when `--perf-log` / `EO_PERF_LOG` / `--devlogs` is disabled, and
+/// automatically activates/deactivates when DevLogs Mode is toggled live (`F9` / Settings).
 pub struct LivePerfTracker {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    timestamps: bool,
+    clear_lighting: bool,
     inner: Option<TrackerInner>,
 }
 
@@ -189,41 +194,57 @@ struct TrackerInner {
 }
 
 impl LivePerfTracker {
-    pub fn new(ctx: &GpuContext) -> Self {
-        if !perf_log::enabled() {
-            return Self { inner: None };
-        }
+    fn build_inner(device: &wgpu::Device, queue: &wgpu::Queue, timestamps: bool) -> TrackerInner {
         let _ = hitch::cycles_per_ms(); // calibrate once upfront
         let gpu_timer = if perf_log::tag_on(Tag::Gpu) || perf_log::tag_on(Tag::Hitch) {
-            LiveGpuTimer::new(&ctx.device, &ctx.queue, ctx.timestamps)
+            LiveGpuTimer::new(device, queue, timestamps)
         } else {
             None
         };
         let now = Instant::now();
+        TrackerInner {
+            gpu_timer,
+            frame_id: 0,
+            last_frame_start: None,
+            last_eye: None,
+            last_summary: now,
+            last_hitch_sec: now,
+            hitches_this_sec: 0,
+            last_gpu: None,
+            wall_ms: Vec::with_capacity(128),
+            present_ms: Vec::with_capacity(128),
+            cpu_ms: Vec::with_capacity(128),
+            off_cpu_ms: Vec::with_capacity(128),
+            phase_sum: [0.0; hitch::PHASES],
+            marks_sum: [0; hitch::MARKS],
+            write_bytes_sum: 0,
+            hitch_frames: 0,
+            gpu_samples: Vec::with_capacity(128),
+        }
+    }
+
+    pub fn new(ctx: &GpuContext) -> Self {
+        let inner = perf_log::enabled().then(|| Self::build_inner(&ctx.device, &ctx.queue, ctx.timestamps));
         Self {
-            inner: Some(TrackerInner {
-                gpu_timer,
-                frame_id: 0,
-                last_frame_start: None,
-                last_eye: None,
-                last_summary: now,
-                last_hitch_sec: now,
-                hitches_this_sec: 0,
-                last_gpu: None,
-                wall_ms: Vec::with_capacity(128),
-                present_ms: Vec::with_capacity(128),
-                cpu_ms: Vec::with_capacity(128),
-                off_cpu_ms: Vec::with_capacity(128),
-                phase_sum: [0.0; hitch::PHASES],
-                marks_sum: [0; hitch::MARKS],
-                write_bytes_sum: 0,
-                hitch_frames: 0,
-                gpu_samples: Vec::with_capacity(128),
-            }),
+            device: ctx.device.clone(),
+            queue: ctx.queue.clone(),
+            timestamps: ctx.timestamps,
+            clear_lighting: false,
+            inner,
         }
     }
 
     pub fn frame_begin(&mut self, device: &wgpu::Device) -> FrameGuard {
+        if !perf_log::enabled() {
+            if self.inner.take().is_some() {
+                self.clear_lighting = true;
+            }
+            return FrameGuard { active: false, frame_id: 0, start: Instant::now(), c0: 0, present_wait_ms: 0.0 };
+        }
+        if self.inner.is_none() {
+            self.inner = Some(Self::build_inner(&self.device, &self.queue, self.timestamps));
+            self.clear_lighting = false;
+        }
         let Some(t) = self.inner.as_mut() else {
             return FrameGuard { active: false, frame_id: 0, start: Instant::now(), c0: 0, present_wait_ms: 0.0 };
         };
@@ -252,6 +273,10 @@ impl LivePerfTracker {
 
     pub fn gpu_ts_begin(&mut self, renderer: &Renderer, fg: &FrameGuard) -> Option<(&wgpu::QuerySet, u32)> {
         if !fg.active {
+            if self.clear_lighting {
+                renderer.set_lighting_timestamps(None);
+                self.clear_lighting = false;
+            }
             return None;
         }
         let t = self.inner.as_mut()?;

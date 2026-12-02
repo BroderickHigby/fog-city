@@ -29,6 +29,7 @@ pub mod clouds; // the cloud noise, blue noise and cloud-shadow map
 pub mod counted; // the count-driven draws where MULTI_DRAW_INDIRECT_COUNT is missing (Metal)
 pub mod cc0; // the CC0 scanned sets
 pub mod cc0_decals; // street wear decals
+pub mod devlog; // unified runtime DevLogs mode (`--devlogs` / `EO_DEVLOGS` / F9 / UI toggle)
 pub mod facade; // facade
 pub mod far_box; // the far box's facade
 pub mod far_shadow; // the far sun shadow hook (lighting)
@@ -363,9 +364,16 @@ impl GpuContext {
         // after the loss are dropped, and submissions quietly do nothing), so
         // say it, with the driver's reason, instead of failing later on a wait.
         device.set_device_lost_callback(|reason, message| {
+            devlog::error(devlog::Channel::Gpu, &format!("device lost ({reason:?}): {message}"));
             eprintln!("gpu: device lost ({reason:?}): {message}");
         });
-        Ok(Self {
+        if devlog::enabled() {
+            device.on_uncaptured_error(std::sync::Arc::new(|err| {
+                devlog::error(devlog::Channel::Gpu, &format!("wgpu uncaptured error: {err}"));
+                eprintln!("gpu: uncaptured error: {err}");
+            }));
+        }
+        let ctx = Self {
             instance,
             adapter,
             device,
@@ -381,7 +389,24 @@ impl GpuContext {
             options,
             bc, // cc0
             ray_query,
-        })
+        };
+        if devlog::channel_on(devlog::Channel::Gpu) {
+            devlog::info(
+                devlog::Channel::Gpu,
+                &format!(
+                    "device ready adapter={:?} backend={:?} driver={:?} draw_lists={} timestamps={} bc={} ray_query={} max_tex2d={}",
+                    ctx.info.name,
+                    ctx.info.backend,
+                    ctx.info.driver_info,
+                    ctx.draw_lists(),
+                    ctx.timestamps,
+                    ctx.bc,
+                    ctx.ray_query,
+                    ctx.device.limits().max_texture_dimension_2d,
+                ),
+            );
+        }
+        Ok(ctx)
     }
 
     /// How the draw lists are drawn, in this precedence:
@@ -1509,6 +1534,21 @@ impl Renderer {
             eprintln!("rt-reflect: on ({:?})", r.config);
             r
         });
+        if devlog::channel_on(devlog::Channel::Gpu) {
+            let vram_mb = (bytes.vertex + bytes.index + bytes.objects + bytes.draws + bytes.materials + bytes.groups + bytes.textures) as f64 / 1e6;
+            devlog::info(
+                devlog::Channel::Gpu,
+                &format!(
+                    "renderer ready objects={} groups={} compact={} city_classes={} rt_gi={} rt_reflect={} base_vram={vram_mb:.1}MB",
+                    object_count,
+                    init.groups.len(),
+                    ctx.compaction(),
+                    class_pipelines.is_some(),
+                    rt_gi.is_some(),
+                    rt_reflect.is_some(),
+                ),
+            );
+        }
         Ok(Self {
             object_count,
             base_object_count: init.objects.len() as u32,
