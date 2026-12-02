@@ -52,6 +52,7 @@ pub mod veg_instance; // the vegetation programme's instance words and region-gr
 pub mod veg_region; // the place layer: regional look for every plant (R1; empty in the base)
 pub mod veg_traits; // the one trait database for every plant (T1; empty in the base)
 pub mod veg_wind; // one wind for every plant: pivots and sway (W2; empty in the base)
+pub mod wall_meter; // Blender PG&E wall-mounted electric meter models & realistic SF placement (`--no-wall-meter-model`)
 pub mod yards; // rear-yard fences and ground measured from parcels, lidar and aerial (eo-app `--yard-detail`)
 
 use anyhow::Result;
