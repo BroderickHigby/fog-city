@@ -132,7 +132,8 @@ pub struct CineUniform {
     /// hour's saturation in the scene (`wb_preset_sat`); zero without the feature.
     pub cam7: [f32; 4],
     /// (`--camera-print`) x the toe's slope in the deep shadows (`print_toe`), y its
-    /// curve's constant (`toe_offset_at`); zw unused. Zero without the feature.
+    /// curve's constant (`toe_offset_at`); z (`--sunlit-meter`) the hour's day share
+    /// the sunlit hold applies at; w unused. Zero without the features.
     pub cam8: [f32; 4],
 }
 
@@ -188,6 +189,9 @@ impl CineUniform {
             // the veiling glare's floor fades out by day with the print's toe (a coated prime's
             // veil is under the print's black by day; at night it keeps an unlit facade's trace).
             u.cam5[0] *= (1.0 - day) as f32;
+        }
+        if bits & CAM_BIT_SUNLIT != 0 {
+            u.cam8[2] = day_share(sun_alt_deg) as f32;
         }
         if bits & CAM_BIT_SHARPEN != 0 {
             u.cam5[1] = CAM_SHARPEN_DETAIL as f32;
@@ -341,7 +345,57 @@ pub const CAM_BIT_METER: u32 = 256;
 /// leaves' chroma under the hue curve read 0.051 (median of seven SF views) against
 /// 0.061 [0.050-0.088] in 32 SF photos. The hue stays the scene's. Off: chroma 1.
 pub const CAM_BIT_CHROMA: u32 = 512;
-pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA;
+/// `--wb-luma-weight` (with `--white-balance`): the balance's grey-world estimate
+/// weighs each surface block by the light it sends (its exposed luminance), not by
+/// its area: the mean colour of the light the surfaces reflect, so a frame's sunlit
+/// surfaces set the balance and a large shade only does where little is sunlit.
+/// Measured in openly licensed San Francisco photographs (2026-12-01, six Wikimedia
+/// Commons frames): a phone's balance leaves sunlit asphalt neutral in a frame half
+/// in shade (Valencia Street: B/R 0.97, its shaded sidewalk 1.38) and in a sunlit one
+/// (Mission and 30th: 0.96-1.00), and neutralises the shade only in a frame that is
+/// nearly all shade (Mission and 3rd: 1.04). The area-weighted estimate warmed the
+/// play look's shaded noon frames: the same sunlit asphalt read B/R 0.90 on Valencia
+/// Street and 0.69 (beige) on Hayes Street at 12:30. Off: every block counts by its
+/// area, as before.
+pub const CAM_BIT_WB_LUMA: u32 = 1024;
+/// `--sunlit-meter`: by day the meter never exposes a frame brighter than its sunlit
+/// surfaces call for. The meter (`cam_adapt`) also averages, in log, the surface blocks
+/// that are sunlit at the hour's exposure (no sky: within `CAM_SUNLIT_EV` of middle
+/// grey, by the meter's own weights), takes the correction that would put that average
+/// at the meter's key, and, as the sunlit share of the surfaces' weight rises through
+/// `CAM_SUNLIT_SHARE`, holds the frame's correction to at most it. A sunlit frame is
+/// metered as before (its sunlit and its whole average agree); a frame under a
+/// cumulus's shadow or down a shaded canyon has no sunlit share and keeps the whole
+/// lift; a street half in a tree's shade keeps its sunlit asphalt where a sunlit
+/// street's is, and the local exposure gives its shade back what the hold took
+/// (`CAM_SUNLIT_SHADE_EV`, `CamState::held`), so the shade stays where it was. Measured (2026-12-01, play
+/// look, 12:30, the sun at 52 degrees): sunlit asphalt drew sRGB 123-132 on the sunlit
+/// Valencia, Folsom and 38th Avenue frames and 178-203 on the half-shaded Hayes Street
+/// frame (the meter's lift on its shade), where it reads 114-154 in openly licensed San
+/// Francisco photographs; there the camera's shoulder took the asphalt against its
+/// sidewalk from 0.56 in the scene to 0.75 on the display (the photographs: 0.54).
+/// Off: the meter as before.
+pub const CAM_BIT_SUNLIT: u32 = 2048;
+/// (`--sunlit-meter`) a surface block counts as sunlit within these EV of middle grey at
+/// the hour's exposure (the play look at 12:30: sunlit asphalt -1.1, a sunlit walk -0.3,
+/// shaded asphalt -3.75, a shaded pale wall about -2.3; the top keeps a lamp or a glint out).
+pub const CAM_SUNLIT_EV: [f64; 2] = [-2.0, 2.5];
+/// (`--sunlit-meter`) the sunlit share of the surfaces' metered weight over which the
+/// hold comes in (none under the first, whole over the second). INFERRED: a frame with a
+/// tenth of its surfaces sunlit is a shaded frame with a sunlit patch; a third is a sunlit street.
+pub const CAM_SUNLIT_SHARE: [f64; 2] = [0.10, 0.30];
+/// (`--sunlit-meter`) the local exposure gives the shade back what the hold took off the
+/// frame: a base this many EV under middle grey (after the meter) or darker takes all of
+/// it, one at the second none (a sunlit surface keeps the held exposure), so a shaded
+/// stretch of the street stays where the meter put it before and only the sunlit ground
+/// comes down. INFERRED from the play look at 12:30 on Hayes Street: held, the sunlit
+/// asphalt's base sits about 0 EV and its leaf shade's about -2.5 EV.
+pub const CAM_SUNLIT_SHADE_EV: [f64; 2] = [-2.5, -0.5];
+/// (`--sunlit-meter`) the meter's histogram buffer's slots after the white balance's
+/// (cine_camera.wgsl `cam_build`): the surfaces' weight, the sunlit weight, and the
+/// sunlit blocks' EV over `CAM_SUNLIT_EV[0]` summed by weight (x 64).
+pub const CAM_SUNLIT_SLOTS: u64 = 3;
+pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA | CAM_BIT_WB_LUMA | CAM_BIT_SUNLIT;
 /// (`--camera-chroma`) the profile's chroma gain about luminance (INFERRED: 0.061 / 0.051,
 /// rounded down so the shaded leaves, 0.025 against 0.027, are not pushed past the photos).
 pub const CAM_HUE_CHROMA: f64 = 1.15;
@@ -1268,7 +1322,9 @@ struct CamState {
     focus: f32,
     // 1 once the frame has carried its distances (the resolve's alpha) and the focus is set
     focus_ok: f32,
-    pad0: f32,
+    // (`--sunlit-meter`) the EV the sunlit hold took off the meter's correction (smoothed as
+    // the exposure is): the local exposure gives it back to the shade
+    held: f32,
     pad1: f32,
     // (`--white-balance`) the balance's gains on the scene's red, green and blue (smoothed),
     // and 1 once an estimate has set them
@@ -1342,6 +1398,17 @@ fn later_wgsl() -> String {
         f(CAM_SHARPEN_OVERSHOOT),
         f(CAM_TONE_SHADE_EV[0]),
         f(CAM_TONE_SHADE_EV[1]),
+    );
+    o += &format!("const SF_CAM_WB_LUMA: bool = {};\n", bits & CAM_BIT_WB_LUMA != 0);
+    o += &format!(
+        "const SF_CAM_SUNLIT: bool = {};\nconst CAM_SUNLIT_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SUNLIT_SHARE: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SUNLIT_SHADE_EV: vec2<f32> = vec2<f32>({}, {});\n",
+        bits & CAM_BIT_SUNLIT != 0,
+        f(CAM_SUNLIT_EV[0]),
+        f(CAM_SUNLIT_EV[1]),
+        f(CAM_SUNLIT_SHARE[0]),
+        f(CAM_SUNLIT_SHARE[1]),
+        f(CAM_SUNLIT_SHADE_EV[0]),
+        f(CAM_SUNLIT_SHADE_EV[1]),
     );
     o += &format!(
         "const SF_CAM_HUE: bool = {};\nconst CAM_HUE_EV: vec2<f32> = vec2<f32>({}, {});\n",
@@ -1551,7 +1618,7 @@ impl CameraGpu {
             bgl,
             // the meter's histogram and the frame's plain one, then (`--white-balance`) the
             // balance's estimate (red, green, blue, weight).
-            hist: buffer("cine-camera-hist", (2 * CAM_HIST_BINS as u64 + 4) * 4),
+            hist: buffer("cine-camera-hist", (2 * CAM_HIST_BINS as u64 + 4 + CAM_SUNLIT_SLOTS) * 4),
             state: buffer("cine-camera-state", CAM_STATE_BYTES),
             stars: flare.then(|| buffer("cine-camera-stars", CAM_STARS_BYTES)),
             sized: Mutex::new(None),
@@ -1597,7 +1664,7 @@ impl CameraGpu {
             }
             device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("cine-camera-bg"), layout: &self.bgl, entries: &entries })
         });
-        let bytes = n * CAM_GRID_Z as u64 * (8 + 8) + n * 8 + (2 * CAM_HIST_BINS as u64 + 4) * 4 + CAM_STATE_BYTES + self.stars.as_ref().map_or(0, |b| b.size());
+        let bytes = n * CAM_GRID_Z as u64 * (8 + 8) + n * 8 + (2 * CAM_HIST_BINS as u64 + 4 + CAM_SUNLIT_SLOTS) * 4 + CAM_STATE_BYTES + self.stars.as_ref().map_or(0, |b| b.size());
         *g = Some(CameraSized { size, columns, binds, grid_view: grid_view.clone(), bytes });
         grid_view
     }
@@ -1853,6 +1920,27 @@ impl CineGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--sunlit-meter` hands the meter the hour's day share (none at night) and moves nothing
+    /// else in the uniform; its band holds a sunlit dark asphalt and keeps a shaded pale wall out.
+    #[test]
+    fn the_sunlit_meter_moves_only_its_day_share() {
+        let off = CineUniform::with_camera_bits(52.0, CAM_BIT_TONE | CAM_BIT_PRINT);
+        let day = CineUniform::with_camera_bits(52.0, CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_SUNLIT);
+        let night = CineUniform::with_camera_bits(-20.0, CAM_BIT_TONE | CAM_BIT_SUNLIT);
+        assert_eq!(day.cam8[2], day_share(52.0) as f32);
+        assert_eq!(day.cam8[2], 1.0, "a noon sun is full day");
+        assert_eq!(night.cam8[2], 0.0, "no hold at night");
+        assert_eq!(off.cam8[2], 0.0);
+        let mut back = day;
+        back.cam8[2] = 0.0;
+        assert_eq!(back, off, "only cam8.z moves");
+        // the play look at 12:30: sunlit asphalt -1.1 EV at the hour's exposure, a shaded pale wall about -2.3
+        assert!(CAM_SUNLIT_EV[0] < -1.1 && CAM_SUNLIT_EV[0] > -2.3);
+        assert!(CAM_SUNLIT_SHARE[0] < CAM_SUNLIT_SHARE[1]);
+        assert_ne!(CAM_BITS_ALL & CAM_BIT_SUNLIT, 0);
+        assert_eq!(CAM_BIT_SUNLIT & (CAM_BITS_ALL & !CAM_BIT_SUNLIT), 0, "its own bit");
+    }
 
     /// `--photo-meter` moves only the meter's key and lift, only by day, and draws the same shader text.
     #[test]

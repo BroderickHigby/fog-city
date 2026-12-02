@@ -165,14 +165,21 @@ fn cam_local(pos: vec2<f32>, lx: f32) -> f32 {
     let support = smoothstep(0.004, 0.06, g.y);
     let bn = mix(blur, bil, CAM_BILATERAL_SHARE * support);
     let base = CAM_GRID_LO + bn * span + log2(max(cam_state.gain, 1e-6));
-    let rb = base - log2(0.18);
+    var rb = base - log2(0.18);
     let knee = cine.cam3.w;
     var shift = 0.0;
+    if (SF_CAM_SUNLIT) {
+        // (`--sunlit-meter`) the shade given back what the sunlit hold took off the frame
+        // (all of it under `CAM_SUNLIT_SHADE_EV.x`, none from `.y`: the sunlit ground keeps the hold).
+        let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
+        rb = rb + give;
+        shift = give;
+    }
     if (rb < 0.0) {
-        shift = rb * (clamp(cam_state.k_shadow, 0.0, 1.0) - 1.0);
+        shift = shift + rb * (clamp(cam_state.k_shadow, 0.0, 1.0) - 1.0);
     } else if (rb > knee) {
         // (an expansion, over 1, is the pixel's own: `cam_push`)
-        shift = (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
+        shift = shift + (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
     }
     let d = (gz - bil) * span * support;
     let ds = d / sqrt(1.0 + (d / CAM_DETAIL_SPAN) * (d / CAM_DETAIL_SPAN));

@@ -60,6 +60,14 @@ var<workgroup> wg_cnt: array<atomic<u32>, CAM_GRID_Z>;
 var<workgroup> wg_wb: array<atomic<u32>, 4>;
 /// (`--white-balance`) the estimate's fixed point (a block of full weight adds this much).
 const CAM_WB_SCALE: f32 = 4096.0;
+// (`--sunlit-meter`) the workgroup's surface weight, sunlit weight and the sunlit blocks'
+// EV over `CAM_SUNLIT_EV.x` by weight (the histogram buffer's `CAM_SUNLIT_SLOT` ..).
+var<workgroup> wg_sunlit: array<atomic<u32>, 3>;
+const CAM_SUNLIT_SLOT: u32 = 2u * CAM_HIST_BINS + 4u;
+/// (`--sunlit-meter`) a block's weight in fixed point (the meter's weight is at most 1) and
+/// the EV sum's (1/64 EV): a 4K frame's sums stay inside a u32.
+const CAM_SUNLIT_W: f32 = 8.0;
+const CAM_SUNLIT_EV_SCALE: f32 = 64.0;
 // (`--lens-flare`) the cell's brightest block (its exposed luminance's bits) and the
 // first thread holding it.
 var<workgroup> wg_star: atomic<u32>;
@@ -88,6 +96,9 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
     }
     if (SF_CAM_WB && li < 4u) {
         atomicStore(&wg_wb[li], 0u);
+    }
+    if (SF_CAM_SUNLIT && li < 3u) {
+        atomicStore(&wg_sunlit[li], 0u);
     }
     if (SF_CAM_FLARE && li == 0u) {
         atomicStore(&wg_star, 0u);
@@ -125,14 +136,31 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
                 let mx = max(cs.r, max(cs.g, cs.b));
                 let chroma = (mx - min(cs.r, min(cs.g, cs.b))) / max(mx, 1e-12);
                 let u = l + log2(max(cam_state.gain, 1e-6)) - log2(0.18);
-                let w = cam_meter_weight(uv) * smoothstep(CAM_WB_EV.x - 1.0, CAM_WB_EV.x, u) * (1.0 - smoothstep(CAM_WB_EV.y, CAM_WB_EV.y + 1.0, u))
+                var w = cam_meter_weight(uv) * smoothstep(CAM_WB_EV.x - 1.0, CAM_WB_EV.x, u) * (1.0 - smoothstep(CAM_WB_EV.y, CAM_WB_EV.y + 1.0, u))
                     * (1.0 - smoothstep(CAM_WB_CHROMA.x, CAM_WB_CHROMA.y, chroma));
+                if (SF_CAM_WB_LUMA) {
+                    // (`--wb-luma-weight`) by the light the block sends, not its area: its
+                    // exposed luminance against the window's top (at most 2 inside the window,
+                    // so the sums stay well inside a u32).
+                    w = w * exp2(min(u, CAM_WB_EV.y + 1.0) - CAM_WB_EV.y);
+                }
                 if (w > 0.0 && sum > 1e-12) {
                     let q = cs / sum * (w * CAM_WB_SCALE);
                     atomicAdd(&wg_wb[0], u32(q.r + 0.5));
                     atomicAdd(&wg_wb[1], u32(q.g + 0.5));
                     atomicAdd(&wg_wb[2], u32(q.b + 0.5));
                     atomicAdd(&wg_wb[3], u32(w * CAM_WB_SCALE + 0.5));
+                }
+            }
+            if (SF_CAM_SUNLIT && !sky && am >= 2.0) {
+                // (`--sunlit-meter`) a surface, and whether it is sunlit at the hour's exposure
+                // (the histogram's own units: no feedback from the meter's last gain).
+                let mw = u32(cam_meter_weight(uv) * CAM_SUNLIT_W + 0.5);
+                atomicAdd(&wg_sunlit[0], mw);
+                let r = l - log2(0.18);
+                if (r >= CAM_SUNLIT_EV.x && r <= CAM_SUNLIT_EV.y) {
+                    atomicAdd(&wg_sunlit[1], mw);
+                    atomicAdd(&wg_sunlit[2], mw * u32((r - CAM_SUNLIT_EV.x) * CAM_SUNLIT_EV_SCALE + 0.5));
                 }
             }
             atomicAdd(&wg_hist[CAM_HIST_BINS + hb], 64u);
@@ -147,6 +175,12 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
         let v = atomicLoad(&wg_hist[i]);
         if (v > 0u) {
             atomicAdd(&cam_hist[i], v);
+        }
+    }
+    if (SF_CAM_SUNLIT && li < 3u) {
+        let v = atomicLoad(&wg_sunlit[li]);
+        if (v > 0u) {
+            atomicAdd(&cam_hist[CAM_SUNLIT_SLOT + li], v);
         }
     }
     if (SF_CAM_WB && li < 4u) {
@@ -391,10 +425,25 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
         let ev_hour = log2(max(look.key.w, 1e-12));
         var st = cam_state;
         var corr = 0.0;
+        var held_t = 0.0; // (`--sunlit-meter`) what the hold takes off the correction
         if (wa_den[0] > 0.5) {
             let mean = wa_num[0] / wa_den[0];
             st.mean = mean;
-            corr = clamp(log2(0.18) + cine.cam1.z - mean, -cine.cam1.w, cine.cam0.z);
+            let raw0 = log2(0.18) + cine.cam1.z - mean;
+            var raw = raw0;
+            if (SF_CAM_SUNLIT) {
+                // (`--sunlit-meter`) by day, never brighter than the sunlit surfaces call for,
+                // as far as the frame's surfaces are sunlit.
+                let tot = f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT]));
+                let sw = f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 1u]));
+                if (tot > 32.0 * CAM_SUNLIT_W && sw > 0.5) {
+                    let mean_sun = log2(0.18) + CAM_SUNLIT_EV.x + f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 2u])) / (sw * CAM_SUNLIT_EV_SCALE);
+                    let hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
+                    raw = mix(raw, min(raw, log2(0.18) + cine.cam1.z - mean_sun), hold);
+                }
+            }
+            corr = clamp(raw, -cine.cam1.w, cine.cam0.z);
+            held_t = max(clamp(raw0, -cine.cam1.w, cine.cam0.z) - corr, 0.0);
         }
         let target_ev = ev_hour + corr;
         // a cut (no history), the first frame, or a far jump snaps; else converge.
@@ -407,6 +456,17 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
         let rel = clamp(ev - ev_hour, -cine.cam1.w, cine.cam0.z);
         st.ev = ev_hour + rel;
         st.gain = exp2(rel);
+        if (SF_CAM_SUNLIT) {
+            // (`--sunlit-meter`) the hold's EV, converging as the exposure does (snapped on a cut).
+            var h = held_t;
+            if (!cut && st.held == st.held) {
+                let dt = clamp(skyu.taa.w, 1.0 / 240.0, 0.25);
+                h = st.held + (held_t - st.held) * (1.0 - exp(-dt * CAM_ADAPT_RATE));
+            }
+            st.held = max(h, 0.0);
+        } else {
+            st.held = 0.0;
+        }
         // the local exposure's compression: the range's ends about middle grey once the
         // meter has exposed the frame, brought inside the display's room (`cam3.xy`), each
         // side only as far as it needs and never past `cam0.xy` (the highlights above
@@ -414,7 +474,9 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
         // `cam4.y`, the highlights expanded over the knee toward it, never past `cam4.x`;
         // converging as the meter does.
         let mid = log2(0.18);
-        let lo = wa_range[0] + rel - mid;
+        // (`--sunlit-meter`: the dark end already given back what the hold took, as `cam_local` gives it)
+        let lo0 = wa_range[0] + rel - mid;
+        let lo = lo0 + st.held * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, lo0));
         let hi = wa_range[1] + rel - mid;
         let top = wa_range[2] + rel - mid;
         let knee = cine.cam3.w;
