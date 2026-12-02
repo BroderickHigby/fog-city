@@ -1,16 +1,18 @@
 //! (`--fish-life`) Fish for a Northern California rocky reef and bull-kelp bed
 //! at 5-15 m, and a few perch round the Bay's piles and rocks: blue and black
-//! rockfish schooling in mid-water, kelp and gopher rockfish by the rock,
-//! striped seaperch and pile perch, kelp greenling, lingcod and cabezon on the
-//! bottom, with the habitat's own small fish (shiner perch, topsmelt, sculpin,
-//! sanddab, baitfish) moved onto the same swimming.
+//! rockfish and the year's juveniles schooling in mid-water, kelp, gopher and
+//! black-and-yellow rockfish by and on the rock, striped seaperch and pile
+//! perch, kelp and painted greenling, lingcod and cabezon on the bottom, with
+//! the habitat's own small fish (shiner perch, topsmelt, sculpin, sanddab,
+//! baitfish) moved onto the same swimming; (`--harbor-seals`) now and then a
+//! harbor seal passing.
 //!
 //! Placement is per habitat tile, seeded by the tile, so a tile always holds
-//! the same fish; its own window (`RING`) reaches past the habitat's. Every
-//! fish's path is a function of the water's clock in `fish.wgsl`. Each frame
-//! the window's fish are culled to the view and sorted by level of detail
-//! (`Fish::prepare`), so only the fish in view are drawn, the far ones from
-//! meshes of about 110 triangles.
+//! the same fish; its own window (`RING`) reaches past the habitat's and fills
+//! a few tiles a frame, nearest first. Every fish's path is a function of the
+//! water's clock in `fish.wgsl`. Each frame the window's fish are culled to
+//! the view and sorted by level of detail (`FishLife::prepare`), so only the
+//! fish in view are drawn, the far ones from meshes of about 110 triangles.
 //!
 //! Densities are Bodkin's (1986, "Fish assemblages in Macrocystis and
 //! Nereocystis kelp forests off central California", Fishery Bulletin 84(4)
@@ -623,8 +625,11 @@ fn school(rng: &mut Rng, corner: Vec2, site: &TileSite, kind: usize, size: [usiz
         return;
     }
     // From just above the rock to well up the column (blue rockfish range from
-    // the bed to the surface: Love et al. 2002); most within 6 m of the reef.
-    let y = rng.between(low, high.min(low + 6.));
+    // the bed to the surface: Love et al. 2002); within 6 m of the reef, most
+    // within 2 m of it (INFERRED: Bodkin searched the midwater mainly 3 m
+    // over the bed, with ascents every 5 m).
+    let u = rng.unit();
+    let y = low + (high.min(low + 6.) - low) * u * u;
     let heading = rng.between(0., std::f32::consts::TAU);
     let seed = rng.unit();
     let mut placed: Vec<Vec3> = Vec::with_capacity(n);
