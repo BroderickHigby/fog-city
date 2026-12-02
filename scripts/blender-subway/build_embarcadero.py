@@ -44,6 +44,7 @@ ap.add_argument("--export", default="", help="write the station as a GLB with Cy
 ap.add_argument("--vertex-grid", type=float, default=0.5, help="--export: the longest edge left before the bake, m")
 ap.add_argument("--bake-samples", type=int, default=128, help="--export: Cycles samples per baked vertex")
 ap.add_argument("--bake-smooth", type=int, default=3, help="--export: neighbour-averaging passes over the baked light")
+ap.add_argument("--texture-spec", default="", help="write each textured material's recipe for the game (JSON) and stop")
 args = ap.parse_args(argv)
 EXPORTING = bool(args.export)  # the game's copy: lighter detail where the renders could afford more
 L = json.load(open(args.layout))
@@ -104,6 +105,9 @@ _MEANS = {}
 # each material's mean albedo (linear) and roughness, for the game's copy (--export): it draws these factors
 # until the station's textures become kit materials
 MAT_FACTORS = {}
+# each textured material's recipe for the game (`--texture-spec`): the scan, its repeat, the mean albedo, the
+# tile tone, shift and joints, the roughness and the normal, as material() draws them here
+MAT_TEX = {}
 
 
 def mean_linear(path):
@@ -138,6 +142,18 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
     else:
         mean_colour = tuple(base)
     MAT_FACTORS[name] = (mean_colour, (rough_remap[0] + rough_remap[1] * 0.066) if rough_remap else rough)
+    if maps and maps[0]:
+        parts = Path(maps[0]).parts
+        src = next(s_ for s_ in ("polyhaven", "ambientcg") if s_ in parts)
+        MAT_TEX[name] = {
+            "set": parts[parts.index(src) + 1], "repeat_m": scale, "albedo": [round(c, 5) for c in mean_colour],
+            "flatten": flatten, "saturation": 1.0 if sat is None else sat,
+            "tile_tone": list(tile_tone) if tile_tone else None, "tile_shift": list(tile_shift) if tile_shift else None,
+            # the brick texture's mortar is in its scaled units, a tile's width 1: metres = mortar x the tile's u
+            "joints": {"tile_m": [joints[0], joints[1]], "width_m": round(joints[2] * joints[0], 5), "colour": list(joints[3])} if joints else None,
+            "roughness": ({"base": rough_remap[0], "gain": rough_remap[1]} if rough_remap else {"base": 0.0, "gain": rough / 0.5}) if maps[2] else {"base": rough, "gain": 0.0},
+            "normal": 1.0 if maps[1] else 0.0,
+        }
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -528,6 +544,15 @@ M = {
     "sign": material("sign", base=(0.03, 0.03, 0.035), rough=0.5),
     "sign_face": material("sign_face", base=(0.9, 0.9, 0.9), rough=0.5, emission=((0.95, 0.95, 1.0), 6.0)),
 }
+if args.texture_spec:
+    # the game's copy draws these from its CC0 arrays (eo-app station.rs, draw.wgsl `st_textured`); nothing is built
+    Path(args.texture_spec).write_text(json.dumps({
+        "builder": "scripts/blender-subway/build_embarcadero.py --texture-spec",
+        "frame": "a material's textures run in the station's frame: along the box, across it and up (the game's)",
+        "materials": dict(sorted(MAT_TEX.items())),
+    }, indent=1) + "\n")
+    print(f"texture spec: {len(MAT_TEX)} materials -> {args.texture_spec}", flush=True)
+    raise SystemExit(0)
 AD_WORDS = ["SUMMER", "OCEAN", "READ MORE", "JAZZ", "FRESH", "CITY", "WEEKEND", "MUSEUM"]
 POSTER_TONES = [(0.75, 0.15, 0.12), (0.10, 0.35, 0.65), (0.85, 0.70, 0.20), (0.20, 0.55, 0.35), (0.80, 0.45, 0.65)]
 # Tubes age apart: four diffusers of slightly different white and output, and an occasional failing one

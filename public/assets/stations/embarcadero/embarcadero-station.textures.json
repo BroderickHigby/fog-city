@@ -1,0 +1,323 @@
+{
+ "builder": "scripts/blender-subway/build_embarcadero.py --texture-spec",
+ "frame": "a material's textures run in the station's frame: along the box, across it and up (the game's)",
+ "materials": {
+  "beam": {
+   "set": "wood_textured_concrete",
+   "repeat_m": 2.0,
+   "albedo": [
+    0.4,
+    0.39,
+    0.37
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.8
+   },
+   "normal": 1.0
+  },
+  "brake_dust": {
+   "set": "dirty_concrete",
+   "repeat_m": 1.5,
+   "albedo": [
+    0.1,
+    0.095,
+    0.09
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.85,
+    "gain": 0.0
+   },
+   "normal": 0.0
+  },
+  "brake_dust_light": {
+   "set": "dirty_concrete",
+   "repeat_m": 1.5,
+   "albedo": [
+    0.22,
+    0.21,
+    0.2
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.85,
+    "gain": 0.0
+   },
+   "normal": 0.0
+  },
+  "bronze_tile": {
+   "set": "rectangular_facade_tiles",
+   "repeat_m": 1.5,
+   "albedo": [
+    0.1,
+    0.065,
+    0.045
+   ],
+   "flatten": 0.0,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 0.9
+   },
+   "normal": 1.0
+  },
+  "ceiling": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.12,
+    0.12,
+    0.11
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.8
+   },
+   "normal": 1.0
+  },
+  "concourse_ceiling": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.46,
+    0.42,
+    0.35
+   ],
+   "flatten": 0.0,
+   "saturation": 0.6,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.7
+   },
+   "normal": 1.0
+  },
+  "concrete": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.32,
+    0.31,
+    0.3
+   ],
+   "flatten": 0.0,
+   "saturation": 0.35,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.7
+   },
+   "normal": 1.0
+  },
+  "grate": {
+   "set": "Grate002",
+   "repeat_m": 0.4,
+   "albedo": [
+    0.12881,
+    0.12008,
+    0.11734
+   ],
+   "flatten": 0.0,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 0.8
+   },
+   "normal": 1.0
+  },
+  "marble": {
+   "set": "Marble012",
+   "repeat_m": 0.8,
+   "albedo": [
+    0.4166,
+    0.42179,
+    0.46548
+   ],
+   "flatten": 0.35,
+   "saturation": 1.0,
+   "tile_tone": [
+    0.6,
+    0.6,
+    0.95
+   ],
+   "tile_shift": [
+    0.6,
+    0.6
+   ],
+   "joints": {
+    "tile_m": [
+     0.6,
+     0.6
+    ],
+    "width_m": 0.0096,
+    "colour": [
+     0.32,
+     0.32,
+     0.31
+    ]
+   },
+   "roughness": {
+    "base": 0.12,
+    "gain": 1.6
+   },
+   "normal": 1.0
+  },
+  "marble_wall": {
+   "set": "Marble012",
+   "repeat_m": 1.2,
+   "albedo": [
+    0.39577,
+    0.4007,
+    0.44197
+   ],
+   "flatten": 0.3,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": [
+    1.2,
+    0.6
+   ],
+   "joints": null,
+   "roughness": {
+    "base": 0.35,
+    "gain": 1.5
+   },
+   "normal": 1.0
+  },
+  "nosing": {
+   "set": "concrete_floor_worn_001",
+   "repeat_m": 0.8,
+   "albedo": [
+    0.42,
+    0.42,
+    0.41
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 0.9
+   },
+   "normal": 1.0
+  },
+  "panel_wall": {
+   "set": "plastered_wall_02",
+   "repeat_m": 4.0,
+   "albedo": [
+    0.20753,
+    0.29067,
+    0.22848
+   ],
+   "flatten": 0.0,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": {
+    "tile_m": [
+     1.5,
+     1.1
+    ],
+    "width_m": 0.018,
+    "colour": [
+     0.05,
+     0.06,
+     0.06
+    ]
+   },
+   "roughness": {
+    "base": 0.18,
+    "gain": 0.0
+   },
+   "normal": 0.0
+  },
+  "trackbed": {
+   "set": "dirty_concrete",
+   "repeat_m": 2.0,
+   "albedo": [
+    0.09,
+    0.09,
+    0.09
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.84
+   },
+   "normal": 1.0
+  },
+  "trackwall": {
+   "set": "plastered_wall_02",
+   "repeat_m": 3.0,
+   "albedo": [
+    0.42,
+    0.42,
+    0.43
+   ],
+   "flatten": 0.0,
+   "saturation": 0.25,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.2
+   },
+   "normal": 1.0
+  },
+  "tunnel": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.06,
+    0.06,
+    0.06
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.9,
+    "gain": 0.0
+   },
+   "normal": 1.0
+  }
+ }
+}
