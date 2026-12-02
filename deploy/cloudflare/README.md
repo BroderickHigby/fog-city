@@ -46,3 +46,9 @@ pnpm dlx wrangler@4.165.0 dev --config deploy/cloudflare/wrangler.jsonc
 
 The move of fogcity.fun (a route or custom domain on a production Worker), the removal of the
 `X-Robots-Tag: noindex` line, and one folder for each release. Each needs the owner's approval.
+
+## Test a change on Cloudflare before it reaches main
+
+Run the "Waterfront release" workflow by hand on a branch. It deploys that branch to a
+second Worker, `fog-city-preview-test`, and runs the same driving test against it.
+The main preview (`fog-city-preview`) and fogcity.fun do not change.
