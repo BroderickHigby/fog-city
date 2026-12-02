@@ -936,8 +936,13 @@ impl Fleet {
                 ControlKind::Stop { enforced: true, .. } => Some(net.stop_offset(cand)),
                 _ => None,
             };
-            if let Some(edge) = bar_edge && arc > (lane.length - edge - len / 2.0).max(0.0) - 0.25 {
-                continue;
+            if let Some(edge) = bar_edge {
+                let min_from_end = edge + len / 2.0;
+                let hold = min_from_end.max(lane.hold_for(kind));
+                let limit = if lane.length > hold + 0.5 { hold } else { min_from_end };
+                if arc > (lane.length - limit).max(0.0) - 0.25 {
+                    continue;
+                }
             }
             let clear = if near.is_some() {
                 // Start a live car wholly on the lane, behind the junction
@@ -3022,18 +3027,20 @@ impl Fleet {
 
     /// Signed carriageway lateral bounds `(max_left, max_right)` available for
     /// car `i`'s center on `lane` at `c.arc` while keeping the entire body inside
-    /// paved carriageway asphalt (same-segment lanes and verified paved shoulder).
+    /// contiguous paved carriageway asphalt (same-segment lanes and verified paved
+    /// shoulder connected to `lane` within 0.25 m — never bridging raised medians).
     fn carriageway_lateral_bounds(&self, net: &Network, i: usize) -> (f64, f64) {
+        const CONTIGUOUS_GAP_M: f64 = 0.25;
         let c = &self.cars[i];
         let lane = &net.lanes[c.lane as usize];
         let (px, pz, fx, fz, _) = geom::at_arc(&lane.pts, &lane.cum, c.arc.clamp(0.0, lane.length));
-        let mut max_left = lane.width * 0.5;
-        let mut max_right = lane.width * 0.5;
+        let mut intervals: Vec<(f64, f64)> = Vec::with_capacity(8);
+        intervals.push((-lane.width * 0.5, lane.width * 0.5));
         if let Some(sh) = lane.shoulder {
             if sh.curb_side < 0 {
-                max_left = max_left.max(sh.offset_m + sh.width_m * 0.5);
+                intervals.push((sh.offset_m - sh.width_m * 0.5, sh.offset_m + sh.width_m * 0.5));
             } else if sh.curb_side > 0 {
-                max_right = max_right.max(sh.offset_m + sh.width_m * 0.5);
+                intervals.push((-(sh.offset_m + sh.width_m * 0.5), -(sh.offset_m - sh.width_m * 0.5)));
             }
         }
         let mut check_lane = |other_id: LaneId| {
@@ -3046,10 +3053,13 @@ impl Fleet {
             }
             let (os, _) = geom::project_arc(&other.pts, &other.cum, [px, pz]);
             let (ox, oz, ..) = geom::at_arc(&other.pts, &other.cum, os);
+            let along = ((ox - px) * fx + (oz - pz) * fz).abs();
+            if along > other.width + 2.0 {
+                return;
+            }
             let lat = (ox - px) * fz - (oz - pz) * fx;
             if lat.abs() <= 14.0 {
-                max_left = max_left.max(lat + other.width * 0.5);
-                max_right = max_right.max(-lat + other.width * 0.5);
+                intervals.push((lat - other.width * 0.5, lat + other.width * 0.5));
             }
         };
         for &node_id in &[lane.start_node, lane.end_node] {
@@ -3074,6 +3084,21 @@ impl Fleet {
                 check_lane(id);
             }
         }
+        intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::with_capacity(intervals.len());
+        for (lo, hi) in intervals {
+            if let Some(last) = merged.last_mut() && lo <= last.1 + CONTIGUOUS_GAP_M {
+                last.1 = last.1.max(hi);
+            } else {
+                merged.push((lo, hi));
+            }
+        }
+        let (comp_lo, comp_hi) = merged
+            .into_iter()
+            .find(|&(lo, hi)| lo <= 0.0 && hi >= 0.0)
+            .unwrap_or((-lane.width * 0.5, lane.width * 0.5));
+        let max_left = comp_hi.max(lane.width * 0.5);
+        let max_right = (-comp_lo).max(lane.width * 0.5);
         let margin = c.wid * 0.5 + 0.15;
         ((max_left - margin).max(0.0), (max_right - margin).max(0.0))
     }
@@ -3802,19 +3827,6 @@ impl Fleet {
         if self.cars[i].yielding_to_siren {
             target = 0.0;
         }
-        let mut committed = false;
-        if !mapped_hold && hold_at_line {
-            let dist = remaining - line_stop_at;
-            let braking = speed * speed / (2.0 * DECEL);
-            if dist >= 0.0 {
-                if sig == Some(YELLOW) && speed > 1.0 && dist + bar_depth < braking {
-                    committed = true;
-                }
-            } else if -dist + braking > bar_depth || self.holds(i, lane.end_node) {
-                committed = true;
-            }
-        }
-
         // Junction claims: a stalled holder lets go (`CLAIM_STALL_S`).
         let end_node = lane.end_node;
         self.tick_claim_stall(i, dt);
@@ -3823,6 +3835,26 @@ impl Fleet {
         if owned && self.leader_gap[i].is_finite() && self.leader_gap[i] < remaining {
             self.release_claim(i);
             owned = false;
+        }
+        let mut committed = false;
+        if !mapped_hold && hold_at_line {
+            let dist = remaining - line_stop_at;
+            let bar_dist = remaining - stop_at;
+            let braking = speed * speed / (2.0 * DECEL);
+            if dist >= 0.0 {
+                if sig == Some(YELLOW) && speed > 1.0 && dist + bar_depth < braking {
+                    committed = true;
+                }
+            } else if owned {
+                // Already claimed the junction and crossed `line_stop_at` on green/yellow:
+                // finish clearing the box instead of stopping in cross traffic.
+                committed = true;
+            } else if bar_dist < 0.0 && -bar_dist + braking > bar_depth && (speed > 1.0 || -bar_dist > bar_depth) {
+                // Physically past the actual stop bar (`stop_at`) — never mark a stationary
+                // unclaiming vehicle behind `stop_at` (e.g. between `stop_at` and a larger
+                // `geometric_hold`/`entry_setback`) as committed on RED.
+                committed = true;
+            }
         }
         // Local junction deadlock-breaker: if stalled at a clear/green junction for
         // `DEADLOCK_BREAK_S`, switch to an unblocked legal non-terminus exit if one exists.
@@ -4043,8 +4075,10 @@ impl Fleet {
             // Hard clamp before the stop bar so stopping vehicles never overshoot red bars.
             let stop_limit = if remaining >= line_stop_at {
                 remaining - line_stop_at
+            } else if remaining >= stop_at {
+                0.0
             } else {
-                (remaining - (line_stop_at - bar_depth)).max(0.0)
+                (remaining - (stop_at - bar_depth)).max(0.0)
             };
             if advance >= stop_limit {
                 advance = stop_limit;
@@ -4716,6 +4750,12 @@ fn yields_to(c: &Car, o: &Car) -> bool {
 }
 
 fn priority_yields(c: &Car, o: &Car) -> bool {
+    if c.cornering() != o.cornering() {
+        // A vehicle already mid-corner inside the junction box clears first so
+        // non-cornering approaches yielding via `o_obstructing_box` never enter
+        // an asymmetric mutual deadlock with a cornering vehicle.
+        return o.cornering();
+    }
     let mine = (c.claim_node != NONE) as i32;
     let theirs = (o.claim_node != NONE) as i32;
     if mine != theirs {

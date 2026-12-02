@@ -3229,3 +3229,270 @@ fn async_sim_set_traffic_observations_streams_live_obstacles() {
     }
     assert!(resumed_past, "sim car must resume driving once traffic observations are cleared");
 }
+
+#[test]
+fn stopped_car_between_bar_and_larger_geometric_hold_stays_stopped_on_red() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let timing = SignalTiming::from_standards(&standards).unwrap();
+    let stop_offset = 4.0;
+    let bar_depth = 0.6;
+    let mut net = Network::new(timing);
+    let mk_lane = |key: &str, pts: Vec<P2>, start_node: P2, end_node: P2, control: ControlKind| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.6,
+        start_node,
+        end_node,
+        points: pts,
+        max_speed: 12.0,
+        control,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    let mk_member = |lane: u32| crate::signals::MemberInput {
+        lane,
+        highway: "secondary".into(),
+        posted_mps: 11.176,
+        recorded_mps: None,
+        stop_offset_m: stop_offset,
+        carriageway_half_m: Some(7.2),
+    };
+    // Wide 3-lane cross street + left-turn setback ensures `geometric_hold` / `entry_setback` > `bar_hold`.
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane(
+                "eb-in",
+                vec![[-100.0, 2.0], [0.0, 2.0]],
+                [-100.0, 0.0],
+                [0.0, 0.0],
+                ControlKind::Signal { junction: 0, axis: 0, stop_offset_m: stop_offset, bar_depth_m: bar_depth, drawn: true },
+            ),
+            mk_lane("eb-out", vec![[0.0, 2.0], [80.0, 2.0]], [0.0, 0.0], [80.0, 0.0], ControlKind::None),
+            mk_lane("nb-out", vec![[2.0, 0.0], [2.0, -80.0]], [0.0, 0.0], [0.0, -80.0], ControlKind::None),
+            mk_lane(
+                "sb-cross-1",
+                vec![[-5.4, -80.0], [-5.4, 0.0]],
+                [0.0, -80.0],
+                [0.0, 0.0],
+                ControlKind::Signal { junction: 0, axis: 1, stop_offset_m: 12.0, bar_depth_m: 0.6, drawn: true },
+            ),
+            mk_lane("sb-cross-out", vec![[-5.4, 0.0], [-5.4, 80.0]], [0.0, 0.0], [0.0, 80.0], ControlKind::None),
+            mk_lane(
+                "sb-cross-2",
+                vec![[-9.0, -80.0], [-9.0, 0.0]],
+                [0.0, -80.0],
+                [0.0, 0.0],
+                ControlKind::Signal { junction: 0, axis: 1, stop_offset_m: 12.0, bar_depth_m: 0.6, drawn: true },
+            ),
+            mk_lane("sb-cross-2-out", vec![[-9.0, 0.0], [-9.0, 80.0]], [0.0, 0.0], [0.0, 80.0], ControlKind::None),
+        ],
+        junctions: vec![crate::signals::JunctionInput {
+            signal_ids: vec!["s0".into()],
+            centre: [0.0, 0.0],
+            phase_offset: 0.0,
+            orphan: false,
+            axes: vec![
+                crate::signals::AxisInput { bearing: std::f64::consts::FRAC_PI_2, members: vec![mk_member(0)] },
+                crate::signals::AxisInput { bearing: 0.0, members: vec![mk_member(3), mk_member(5)] },
+            ],
+            crossing_m: vec![0.0, 0.0],
+            tile: None,
+        }],
+        ..Default::default()
+    });
+    let eb_in = net.lane_by_key("eb-in").unwrap();
+    let nb_out = net.lane_by_key("nb-out").unwrap();
+    let lane = &net.lanes[eb_in as usize];
+    let left_ix = lane.links.iter().position(|l| l.to == nb_out).unwrap();
+    let nose = presented(0).0 * 0.5;
+    let bar_hold = stop_offset + bar_depth * 0.5 + nose;
+    let geom_hold = lane.hold_for(0);
+    let setback = lane.links[left_ix].plan.as_ref().map_or(0.0, |p| p.entry_setback);
+    let outer_hold = geom_hold.max(setback);
+    assert!(
+        outer_hold > bar_hold + 1.0,
+        "fixture must have geometric_hold/entry_setback ({outer_hold:.2}) > bar_hold ({bar_hold:.2})"
+    );
+    let red_t = (0..1200)
+        .map(|k| k as f64 * 0.25)
+        .find(|&t| net.junctions[0].aspect_at(0, t) == RED)
+        .unwrap();
+
+    // Place stationary unclaiming car strictly behind `bar_hold` yet downstream of `outer_hold`.
+    let start_rem = (bar_hold + outer_hold) * 0.5;
+    let start_arc = lane.length - start_rem;
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(71);
+    put(&mut fleet, &net, &mut rng, eb_in, start_arc, 0.0);
+    fleet.cars[0].next = left_ix as u16;
+    let walkers = Grid::new(PERSON_CELL_M);
+    for step in 1..=240 {
+        let ctx = StepCtx { net: &net, time: red_t, seed_int: 71, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &walkers, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+        assert_eq!(fleet.cars[0].lane, eb_in, "stopped car behind red bar must not enter on step {step}");
+        assert_eq!(fleet.cars[0].claim_node, NONE, "stopped car behind red bar must not claim on RED");
+        assert!(fleet.cars[0].speed <= STALL_SPEED_MS, "stopped car behind red bar must stay stopped on RED");
+        assert!((fleet.cars[0].arc - start_arc).abs() < 1e-6, "stopped car behind red bar must not creep forward");
+    }
+    assert_eq!(fleet.stats.red_entries, 0);
+    assert_eq!(fleet.stats.committed_on_red, 0);
+}
+
+#[test]
+fn stopped_cornering_car_clears_over_stopped_non_cornering_car_without_deadlock() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let mut net = Network::new(SignalTiming::from_standards(&standards).unwrap());
+    let mk_lane = |key: &str, pts: Vec<P2>, start_node: P2, end_node: P2| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.6,
+        start_node,
+        end_node,
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("south-in", vec![[2.0, 60.0], [2.0, 0.0]], [0.0, 60.0], [0.0, 0.0]),
+            mk_lane("west-out", vec![[0.0, -2.0], [-60.0, -2.0]], [0.0, 0.0], [-60.0, 0.0]),
+            mk_lane("west-in", vec![[-60.0, 2.0], [0.0, 2.0]], [-60.0, 0.0], [0.0, 0.0]),
+            mk_lane("east-out", vec![[0.0, 2.0], [60.0, 2.0]], [0.0, 0.0], [60.0, 0.0]),
+        ],
+        ..Default::default()
+    });
+    let south_in = net.lane_by_key("south-in").unwrap();
+    let west_out = net.lane_by_key("west-out").unwrap();
+    let west_in = net.lane_by_key("west-in").unwrap();
+    let east_out = net.lane_by_key("east-out").unwrap();
+    let turn_ix = net.lanes[south_in as usize].links.iter().position(|l| l.to == west_out).unwrap();
+    let cross_ix = net.lanes[west_in as usize].links.iter().position(|l| l.to == east_out).unwrap();
+
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(72);
+    // Car 0 (`id = 1`, lower ID!) is non-cornering, stopped right before the box.
+    put(&mut fleet, &net, &mut rng, west_in, 54.0, 0.0);
+    fleet.cars[0].id = 1;
+    fleet.cars[0].next = cross_ix as u16;
+    // Car 1 (`id = 2`, higher ID, claim expired / NONE!) is stopped mid-corner inside the box.
+    put(&mut fleet, &net, &mut rng, south_in, 54.0, 0.0);
+    fleet.cars[1].id = 2;
+    fleet.cars[1].next = turn_ix as u16;
+    assert!(fleet.begin_corner(&net, 1, west_out, 0.0, 0.0, FIXED_STEP_S));
+    fleet.cars[1].speed = 0.0;
+    fleet.cars[1].claim_node = NONE;
+    fleet.write_pose(&net, 0);
+    fleet.write_pose(&net, 1);
+
+    // Cornering Car 1 (`id = 2`, no claim) must have priority over non-cornering Car 0 (`id = 1`).
+    assert!(yields_to(&fleet.cars[0], &fleet.cars[1]), "non-cornering car must yield to cornering car");
+    assert!(!yields_to(&fleet.cars[1], &fleet.cars[0]), "cornering car must not yield back to stopped non-cornering car");
+    // Even if Car 0 holds a claim while Car 1's claim expired mid-corner, priority stays antisymmetric.
+    fleet.cars[0].claim_node = net.lanes[west_in as usize].end_node;
+    assert!(yields_to(&fleet.cars[0], &fleet.cars[1]));
+    assert!(!yields_to(&fleet.cars[1], &fleet.cars[0]));
+    fleet.cars[0].claim_node = NONE;
+
+    let walkers = Grid::new(PERSON_CELL_M);
+    fleet.sense(&net, &[], &[], &walkers, &[]);
+    assert!(fleet.cross_gap[0].is_finite(), "non-cornering car holds for cornering car obstructing the box");
+    assert!(!fleet.cross_gap[1].is_finite(), "cornering car must not mutually yield to stopped non-cornering car");
+
+    for step in 1..=600 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 72, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &walkers, &[]);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        fleet.settle_claims(&net);
+    }
+    assert_eq!(fleet.cars[1].lane, west_out, "cornering car must clear onto its exit");
+    assert!(!fleet.cars[1].cornering(), "cornering car must complete its turn");
+    assert_eq!(fleet.cars[0].lane, east_out, "non-cornering car must proceed after cornering car clears");
+}
+
+#[test]
+fn single_lane_lateral_bypass_does_not_cross_raised_median() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let mut net = Network::new(SignalTiming::from_standards(&standards).unwrap());
+    let mk_lane = |key: &str, seg: &str, pts: Vec<P2>| LaneBuild {
+        key: key.into(),
+        segment: seg.into(),
+        street: "Divided Blvd".into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.6,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    // Opposite directions on the same segment separated by a 2.4 m raised center median (`z = -1.2..+1.2`).
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("eb", "boulevard", vec![[0.0, 3.0], [220.0, 3.0]]),
+            mk_lane("wb", "boulevard", vec![[220.0, -3.0], [0.0, -3.0]]),
+            mk_lane("eb-out", "out-e", vec![[220.0, 3.0], [320.0, 3.0]]),
+            mk_lane("wb-out", "out-w", vec![[0.0, -3.0], [-100.0, -3.0]]),
+        ],
+        ..Default::default()
+    });
+    let eb = net.lane_by_key("eb").unwrap();
+    let mut fleet = Fleet::default();
+    let mut rng = Mulberry32::new(73);
+    put(&mut fleet, &net, &mut rng, eb, 60.0, 0.0);
+
+    let (bound_left, bound_right) = fleet.carriageway_lateral_bounds(&net, 0);
+    assert!(
+        bound_left <= 1.8 - fleet.cars[0].wid * 0.5,
+        "raised median must cap left lateral bound inside own lane (got {bound_left:.2})"
+    );
+    assert!(
+        bound_right <= 1.8 - fleet.cars[0].wid * 0.5,
+        "right lateral bound must stay inside own lane (got {bound_right:.2})"
+    );
+
+    let obs = TrafficObstacle { pos: [70.0, 3.0], yaw: std::f64::consts::FRAC_PI_2, length: 4.8, width: 2.0, level: 0 };
+    let walkers = Grid::new(PERSON_CELL_M);
+    for step in 1..=(12 * 60) {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 73, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet.sense(&net, &[], &[], &walkers, &[]);
+        fleet.sense_obstacle(&net, obs);
+        fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+        assert!(
+            fleet.cars[0].lateral_offset.abs() < 0.05,
+            "car must not initiate lateral bypass over a raised median at {time:.2}s (lat={:.2})",
+            fleet.cars[0].lateral_offset
+        );
+        assert!(
+            fleet.z[0] - fleet.cars[0].wid * 0.5 >= 1.2 - 1e-3,
+            "car body must never mount the raised median at z <= 1.2 (left edge = {:.2})",
+            fleet.z[0] - fleet.cars[0].wid * 0.5
+        );
+    }
+}
