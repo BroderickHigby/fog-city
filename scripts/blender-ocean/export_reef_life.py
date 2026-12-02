@@ -902,7 +902,8 @@ def pterygophora(name, seed):
         kelp_blade(m, centre(s), d, side, rng.uniform(0.24, 0.36), rng.uniform(0.022, 0.034), rng.uniform(0.25, 0.5), 0.3, (1, 1, 1), 0.3)
     top = centre(1.0)
     d = Vector((bend.x * 3, 1, bend.z * 3)).normalized()
-    kelp_blade(m, top, d, Vector((1, 0, 0)), 0.45, 0.04, 0.6, 0.35, (1, 1, 1), 0.3)
+    # The terminal blade: long, narrow and limp (it read as a paddle).
+    kelp_blade(m, top, d, Vector((1, 0, 0)), 0.6, 0.026, 0.95, 0.35, (1, 1, 1), 0.3)
     m.emit(name)
 
 
