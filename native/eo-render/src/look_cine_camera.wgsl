@@ -467,6 +467,15 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     var x = c * (e0 * cam_state.gain);
     x = x * cam_local(pos, log2(max(dot(c * e0, CAM_LW), 1e-12)));
     x = cam_push(x);
+    if (SF_CAM_SHADE_BAL && cam_state.shade_k > 0.0) {
+        // (`--shade-balance`) the shade's cast taken off as far as the pixel lies in shade at the
+        // hour's exposure (its luminance kept): only the light's colour moves, not the surface's chroma.
+        let yb = dot(x, CAM_LW);
+        let w = 1.0 - smoothstep(CAM_SHADE_BAL_PX_EV.x, CAM_SHADE_BAL_PX_EV.y, log2(max(dot(c * e0, CAM_LW), 1e-12) / 0.18));
+        let k = cam_state.shade_k * w;
+        let xb = x * exp2(vec3<f32>(k, 0.0, -k));
+        x = xb * (yb / max(dot(xb, CAM_LW), 1e-12));
+    }
     if (SF_CAM_TONE) {
         // (`--camera-tone`) the shade's colour toward neutral (`cam5.z` of its chroma kept from
         // `CAM_TONE_SHADE_EV.x` EV about grey down, all of it from `.y` up): an open shade's sky

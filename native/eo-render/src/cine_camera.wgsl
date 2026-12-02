@@ -68,6 +68,10 @@ const CAM_SUNLIT_SLOT: u32 = 2u * CAM_HIST_BINS + 4u;
 /// the EV sum's (1/64 EV): a 4K frame's sums stay inside a u32.
 const CAM_SUNLIT_W: f32 = 8.0;
 const CAM_SUNLIT_EV_SCALE: f32 = 64.0;
+// (`--shade-balance`) the workgroup's shaded and sunlit blocks' chromaticity sums (red, green, blue
+// x weight) and weights (the histogram buffer's `CAM_SHADE_SLOT` ..).
+var<workgroup> wg_shade: array<atomic<u32>, 8>;
+const CAM_SHADE_SLOT: u32 = CAM_SUNLIT_SLOT + 3u;
 // (`--lens-flare`) the cell's brightest block (its exposed luminance's bits) and the
 // first thread holding it.
 var<workgroup> wg_star: atomic<u32>;
@@ -99,6 +103,9 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
     }
     if (SF_CAM_SUNLIT && li < 3u) {
         atomicStore(&wg_sunlit[li], 0u);
+    }
+    if (SF_CAM_SHADE_BAL && li < 8u) {
+        atomicStore(&wg_shade[li], 0u);
     }
     if (SF_CAM_FLARE && li == 0u) {
         atomicStore(&wg_star, 0u);
@@ -163,6 +170,29 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
                     atomicAdd(&wg_sunlit[2], mw * u32((r - CAM_SUNLIT_EV.x) * CAM_SUNLIT_EV_SCALE + 0.5));
                 }
             }
+            if (SF_CAM_SHADE_BAL && !sky && am >= 2.0) {
+                // (`--shade-balance`) the shaded and the sunlit surfaces' light at the hour's exposure,
+                // each a grey world (no strong colour), by the meter's weight.
+                let cs = max(c * 0.25, vec3<f32>(0.0));
+                let sum = cs.r + cs.g + cs.b;
+                let mx = max(cs.r, max(cs.g, cs.b));
+                let chroma = (mx - min(cs.r, min(cs.g, cs.b))) / max(mx, 1e-12);
+                let w = cam_meter_weight(uv) * (1.0 - smoothstep(CAM_WB_CHROMA.x, CAM_WB_CHROMA.y, chroma));
+                let r = l - log2(0.18);
+                var o = 8u;
+                if (r >= CAM_SHADE_BAL_EV.x && r <= CAM_SHADE_BAL_EV.y) {
+                    o = 0u;
+                } else if (r >= CAM_SUNLIT_EV.x && r <= CAM_SUNLIT_EV.y) {
+                    o = 4u;
+                }
+                if (o < 8u && w > 0.0 && sum > 1e-12) {
+                    let q = cs / sum * (w * CAM_WB_SCALE);
+                    atomicAdd(&wg_shade[o], u32(q.r + 0.5));
+                    atomicAdd(&wg_shade[o + 1u], u32(q.g + 0.5));
+                    atomicAdd(&wg_shade[o + 2u], u32(q.b + 0.5));
+                    atomicAdd(&wg_shade[o + 3u], u32(w * CAM_WB_SCALE + 0.5));
+                }
+            }
             atomicAdd(&wg_hist[CAM_HIST_BINS + hb], 64u);
             let gz = clamp((l - CAM_GRID_LO) / (CAM_GRID_HI - CAM_GRID_LO), 0.0, 1.0);
             let zb = min(u32(gz * f32(CAM_GRID_Z)), CAM_GRID_Z - 1u);
@@ -181,6 +211,12 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
         let v = atomicLoad(&wg_sunlit[li]);
         if (v > 0u) {
             atomicAdd(&cam_hist[CAM_SUNLIT_SLOT + li], v);
+        }
+    }
+    if (SF_CAM_SHADE_BAL && li < 8u) {
+        let v = atomicLoad(&wg_shade[li]);
+        if (v > 0u) {
+            atomicAdd(&cam_hist[CAM_SHADE_SLOT + li], v);
         }
     }
     if (SF_CAM_WB && li < 4u) {
@@ -466,6 +502,28 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
             st.held = max(h, 0.0);
         } else {
             st.held = 0.0;
+        }
+        if (SF_CAM_SHADE_BAL) {
+            // (`--shade-balance`) the shade's cast: half the log blue/red difference between the shaded
+            // and the sunlit surfaces' light, `CAM_SHADE_BAL_DEGREE` of it taken off (a bluer shade
+            // only, by day), converging as the exposure does (snapped on a cut).
+            var kt = 0.0;
+            let ws = f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 3u]));
+            let wl = f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 7u]));
+            if (ws > 32.0 * CAM_WB_SCALE && wl > 32.0 * CAM_WB_SCALE) {
+                let es = vec3<f32>(f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT])), f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 1u])), f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 2u]))) / ws;
+                let el = vec3<f32>(f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 4u])), f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 5u])), f32(atomicLoad(&cam_hist[CAM_SHADE_SLOT + 6u]))) / wl;
+                let shade_cast = 0.5 * (log2(max(es.b, 1e-4) / max(es.r, 1e-4)) - log2(max(el.b, 1e-4) / max(el.r, 1e-4)));
+                kt = clamp(shade_cast * CAM_SHADE_BAL_DEGREE, 0.0, CAM_SHADE_BAL_LIMIT) * clamp(cine.cam8.w, 0.0, 1.0);
+            }
+            var k = kt;
+            if (!cut && st.shade_k == st.shade_k) {
+                let dt = clamp(skyu.taa.w, 1.0 / 240.0, 0.25);
+                k = st.shade_k + (kt - st.shade_k) * (1.0 - exp(-dt * CAM_ADAPT_RATE));
+            }
+            st.shade_k = clamp(k, 0.0, CAM_SHADE_BAL_LIMIT);
+        } else {
+            st.shade_k = 0.0;
         }
         // the local exposure's compression: the range's ends about middle grey once the
         // meter has exposed the frame, brought inside the display's room (`cam3.xy`), each
