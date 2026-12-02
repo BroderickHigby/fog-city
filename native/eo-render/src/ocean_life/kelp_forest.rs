@@ -305,15 +305,6 @@ impl Tile {
     }
 }
 
-/// Whether the box lies wholly inside every plane (`camera::frustum_planes`).
-fn inside_all(planes: &[glam::Vec4; 6], lo: Vec3, hi: Vec3) -> bool {
-    planes.iter().all(|pl| {
-        let n = pl.truncate();
-        let p = Vec3::new(if n.x >= 0. { lo.x } else { hi.x }, if n.y >= 0. { lo.y } else { hi.y }, if n.z >= 0. { lo.z } else { hi.z });
-        n.dot(p) + pl.w >= 0.
-    })
-}
-
 /// The draws of a frame: index ranges and instance ranges.
 #[derive(Default, Clone)]
 struct Frame {
@@ -532,8 +523,9 @@ impl KelpForest {
                 let near = tile.lo.max(eye.min(tile.hi)).distance(eye);
                 let far = (eye - tile.lo).abs().max((eye - tile.hi).abs()).length();
                 if near <= LOD_M[5] && camera::aabb_visible(&planes, tile.lo, tile.hi) {
-                    if near >= LOD_M[3] && far <= LOD_M[4] && inside_all(&planes, tile.lo, tile.hi) {
-                        // Wholly in the far band and in view: the tile's far instances as they are.
+                    if near >= LOD_M[3] && far <= LOD_M[4] {
+                        // Wholly in the far band and at least partly in view: the tile's far
+                        // instances as they are (the few out of view cost only their vertices).
                         lists[2].extend(tile.far.iter().map(|&i| (0., i)));
                     } else {
                         for p in &tile.plants {

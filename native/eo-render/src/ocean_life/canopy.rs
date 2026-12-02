@@ -117,7 +117,7 @@ pub(super) fn write<'a>(
             }
         }
     }
-    // (`--kelp-forest`) Each disc's area under a normalized cone over its radius.
+    // (`--kelp-forest`) Each disc's area spread over its radius.
     for d in discs {
         let texel = (d.at - origin) / METRES - 0.5;
         let radius = (d.radius / METRES).max(1.);
@@ -128,13 +128,17 @@ pub(super) fn write<'a>(
         }
         let band = band(d.depth);
         occupied |= 1 << band;
-        // A cone's volume is pi r^2 h / 3: its height carries the area per texel.
-        let peak = d.area / (METRES * METRES) * 3. / (std::f32::consts::PI * radius * radius);
+        // Spread as 1 - r^2 over the disc (its volume pi R^2 / 2): no square root per texel.
+        let peak = d.area / (METRES * METRES) * 2. / (std::f32::consts::PI * radius * radius);
+        let inv = 1. / (radius * radius);
         for z in lo.y..=hi.y {
+            let dz = z as f32 - texel.y;
+            let row = &mut density[z as usize * SIDE as usize..][..SIDE as usize];
             for x in lo.x..=hi.x {
-                let r = Vec2::new(x as f32 - texel.x, z as f32 - texel.y).length() / radius;
-                if r < 1. {
-                    density[z as usize * SIDE as usize + x as usize][band] += peak * (1. - r);
+                let dx = x as f32 - texel.x;
+                let w = 1. - (dx * dx + dz * dz) * inv;
+                if w > 0. {
+                    row[x as usize][band] += peak * w;
                 }
             }
         }
