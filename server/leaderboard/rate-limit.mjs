@@ -1,5 +1,15 @@
 // Fixed-window rate limits in memory, keyed by bucket and key (an IP or a player id).
 // One process only; a hosted board with several instances moves this to a shared store.
+/** The limits of the board. The local server and the hosted Worker use the same table. */
+export const DEFAULT_RATES = Object.freeze({
+  ip: { limit: 120, windowMs: 60_000 },          // any request, per client IP
+  player: { limit: 60, windowMs: 60_000 },       // any signed-in request, per player
+  create: { limit: 10, windowMs: 60 * 60_000 },  // new players, per IP
+  email: { limit: 5, windowMs: 60 * 60_000 },    // email sign-ups, per player
+  emailLink: { limit: 20, windowMs: 60 * 60_000 }, // confirm and unsubscribe links, per IP
+  dailyRun: { limit: 60, windowMs: 10 * 60_000 }, // daily shift starts, per player
+});
+
 export function createRateLimiter(rules, now = Date.now) {
   const windows = new Map();
   let sweptAt = now();

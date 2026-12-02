@@ -49,8 +49,13 @@ export function maskEmail(email) {
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function createApp({ store, mailer, config, now = Date.now, log = console.error }) {
+/**
+ * `mailer` may be null: the board then refuses email sign-ups (503 email_off) and does the rest.
+ * `limiter` replaces the in-memory rate limiter: { hit(bucket, key) -> null | seconds to wait, or a Promise of it }.
+ */
+export function createApp({ store, mailer, config, now = Date.now, log = console.error, limiter = null }) {
   const limits = createRateLimiter(config.rates, now);
+  limiter ??= limits;
   const origins = new Set(config.origins);
 
   /** One log line for an unexpected error: never the error object, and no address or secret in the text. */
@@ -73,8 +78,9 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
     return addressKey(req.socket.remoteAddress);
   }
 
-  function limit(bucket, key) {
-    const wait = limits.hit(bucket, key);
+  // (a limiter may answer at once or with a Promise: the hosted board counts some buckets in its database)
+  async function limit(bucket, key) {
+    const wait = await limiter.hit(bucket, key);
     if (wait !== null) fail(429, 'rate_limited', 'Too many requests. Try again soon.', { retryAfter: wait });
   }
 
@@ -104,7 +110,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
     if (!m) fail(401, 'unauthorized', 'Sign-in token missing or malformed.');
     const player = await store.getPlayer(m[1]);
     if (!player || !sameText(player.secretHash, sha256(m[2]))) fail(401, 'unauthorized', 'Unknown player.');
-    limit('player', player.id);
+    await limit('player', player.id);
     return player;
   }
 
@@ -154,7 +160,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
 
     if (at('GET', 'health')) return { ok: true };
 
-    if (at('POST', 'players')) { limit('create', ip); return [201, await newPlayer()]; }
+    if (at('POST', 'players')) { await limit('create', ip); return [201, await newPlayer()]; }
     if (at('GET', 'players', 'me')) return profile(await auth(req));
     if (at('PATCH', 'players', 'me')) {
       const player = await auth(req);
@@ -189,7 +195,8 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
 
     if (at('PUT', 'players', 'me', 'email')) {
       const player = await auth(req);
-      limit('email', player.id);
+      if (!mailer) fail(503, 'email_off', 'Update emails are not available yet.');
+      await limit('email', player.id);
       const { email, consent, consentVersion, consentText } = await readBody(req);
       if (consent !== true) fail(422, 'no_consent', 'Tick the consent box to get update emails.');
       if (typeof consentVersion !== 'string' || !Object.hasOwn(CONSENT_TEXTS, consentVersion))
@@ -249,7 +256,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
     }
     if (at('POST', 'daily', 'runs')) {
       const player = await auth(req);
-      limit('dailyRun', player.id);
+      await limit('dailyRun', player.id);
       const { day } = await readBody(req);
       const t = now();
       if (day !== dayOf(t)) fail(422, 'wrong_day', 'That is not the day of the shift now. GET /daily names it.');
@@ -290,7 +297,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
     }
 
     if (parts[0] === 'email' && parts.length === 2) {
-      limit('emailLink', ip);
+      await limit('emailLink', ip);
       if (parts[1] === 'confirm' && req.method === 'GET') {
         const token = url.searchParams.get('token') ?? '';
         return page(res, 200, 'Confirm update emails', `<p>Press the button to get Fog City update emails.</p>`
@@ -324,7 +331,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
       const origin = req.headers.origin;
       const email = url.pathname.startsWith('/email/');
       const ip = clientIp(req);
-      limit('ip', ip);
+      await limit('ip', ip);
       if (origin && !email && originAllowed(origin)) res.setHeader('access-control-allow-origin', origin);
       if (req.method === 'OPTIONS') {
         if (!originAllowed(origin) || email) { res.writeHead(403).end(); return; }

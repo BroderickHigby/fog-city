@@ -4,7 +4,9 @@ import http from 'node:http';
 import { createApp } from '../app.mjs';
 import { DEFAULT_RATES } from '../config.mjs';
 import { memoryMailer } from '../mailer.mjs';
+import { openD1Store } from '../store/d1.mjs';
 import { openSqliteStore } from '../store/sqlite.mjs';
+import { fakeD1 } from './fake-d1.mjs';
 
 /**
  * `overrides` change the config. `parts` replace a piece of the board: { store, mailer, log } (log
@@ -12,7 +14,8 @@ import { openSqliteStore } from '../store/sqlite.mjs';
  */
 export async function startBoard(overrides = {}, parts = {}) {
   const clock = { t: Date.UTC(2026, 10, 30, 12) };
-  const store = parts.store ?? openSqliteStore(':memory:');
+  // (BOARD_STORE=d1 runs every board test on the D1 store: `pnpm test:leaderboard` does both)
+  const store = parts.store ?? (process.env.BOARD_STORE === 'd1' ? openD1Store(fakeD1()) : openSqliteStore(':memory:'));
   const mailer = parts.mailer ?? memoryMailer();
   const logged = [];
   const config = { secret: 'test-secret-'.padEnd(40, 'x'), origins: ['https://game.example'], publicUrl: 'http://board.test',

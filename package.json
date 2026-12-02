@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:waterfront": "node --test 'waterfront/**/*.spec-node.mjs' scripts/qa/road-audit.spec-node.mjs",
-    "test:leaderboard": "node --test 'server/leaderboard/test/*.spec-node.mjs'",
+    "test:leaderboard": "node --test 'server/leaderboard/test/*.spec-node.mjs' && BOARD_STORE=d1 node --test 'server/leaderboard/test/*.spec-node.mjs'",
     "e2e": "playwright test",
     "shots": "playwright test --config tests/e2e/shots.config.ts",
     "verify": "pnpm typecheck && pnpm test && pnpm test:waterfront && pnpm e2e",

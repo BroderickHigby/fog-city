@@ -1,0 +1,20 @@
+// The Fog City leaderboard on Cloudflare: one Worker and one D1 database. See README.md here.
+// The "Leaderboard on Cloudflare" workflow fills in database_id (it finds or creates the
+// database by name), so the checked-in value is a placeholder.
+{
+  "$schema": "https://unpkg.com/wrangler@4.165.0/config-schema.json",
+  "name": "fog-city-board",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "fog-city-board", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    // The pages that may use the board. Loopback pages (local development) are always allowed.
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev"
+  }
+}

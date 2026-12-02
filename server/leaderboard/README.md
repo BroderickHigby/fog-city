@@ -14,7 +14,7 @@ and it runs as before when no board answers.
 pnpm board                     # http://127.0.0.1:8788, data in server/leaderboard/data/ (gitignored)
 pnpm dev                       # in another terminal
 # open http://127.0.0.1:5173/waterfront/?board=1
-pnpm test:leaderboard          # server tests (loopback only)
+pnpm test:leaderboard          # server tests (loopback only), on the local store and on the D1 store
 node --test waterfront/profile/profile.spec-node.mjs   # client tests (also in pnpm test:waterfront)
 ```
 
@@ -254,7 +254,12 @@ San Francisco day with its two parts and its finish time; the email address, its
 consent time and consent text version, and hashes of the mailed tokens. No IP addresses are
 stored. Unsubscribe and delete remove the rows; they are not soft-deleted.
 
-## What hosting needs (not done)
+## Hosting
+
+The board runs on Cloudflare (a Worker and a D1 database): see [`cloudflare/README.md`](cloudflare/README.md).
+The list below is what a Node host would need; on Cloudflare, items 1 to 3 and 7 are covered.
+
+## What a Node host needs (not done)
 
 1. **A host for one Node 22.18+ process** with a persistent disk for the SQLite file, or a managed
    database behind a new store adapter. Several instances also need a shared rate limiter.
