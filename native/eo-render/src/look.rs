@@ -3517,6 +3517,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + "\n" + &crate::light_shadow::use_wgsl(shadow != ShadowLevels::Far && shader_features().light_shadows()) // lamp and headlight shadows; the far layer lies past the lights' clusters, and without the option the test is compiled out (lighting, stage P1)
         + &crate::landmarks::city_wgsl() // landmarks
         + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
+        + &crate::station::wgsl() // (`--subway-art`) the station's textured materials (`// sf:STATION`: out without it)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
         + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
@@ -6209,7 +6210,7 @@ mod station_shader_tests {
         for aaa in [0, AAA_ALL] {
             with_shader_features(ShaderFeatures { aaa_buildings: aaa, ..ShaderFeatures::ALL }, || {
                 for (label, src) in sources() {
-                    assert!(!src.contains("st_baked") && !src.contains("ST_BAKED_W"), "{label} holds the station without it (aaa {aaa})");
+                    assert!(!src.contains("st_baked") && !src.contains("ST_BAKED_W") && !src.contains("fn st_tex"), "{label} holds the station without it (aaa {aaa})");
                     assert!(!src.contains("// sf:STATION"), "{label}: a marker left");
                 }
             });
@@ -6218,6 +6219,23 @@ mod station_shader_tests {
 
     #[test]
     fn on_the_city_validates_and_the_far_layer_and_props_stay_without_it() {
+        // a textured material in the table (station.rs), as eo-app sets it with the art loaded
+        let marble = crate::station::StationTexture {
+            material: 3,
+            layer: 0,
+            repeat_m: 0.8,
+            albedo: [0.42, 0.42, 0.46],
+            flatten: 0.35,
+            saturation: 1.0,
+            tile_tone: [0.6, 0.6, 0.95],
+            tile_shift: [0.6, 0.6],
+            joints: [0.6, 0.6, 0.0096],
+            joint_colour: [0.32, 0.32, 0.31],
+            rough_base: 0.12,
+            rough_gain: 1.6,
+            normal: 1.0,
+        };
+        crate::station::set_textures([0.7071, -0.7071], vec![marble]);
         for aaa in [0, AAA_ALL] {
             for tunnels in [false, true] {
                 let f = ShaderFeatures { station: true, aaa_buildings: aaa, tunnels, structures: tunnels, ..ShaderFeatures::ALL };
@@ -6227,6 +6245,7 @@ mod station_shader_tests {
                         validate(&what, &src);
                         let here = label.starts_with("city");
                         assert_eq!(src.contains("fn st_baked_light"), here, "{what}: the station's light");
+                        assert_eq!(src.contains("fn st_textured") && src.contains("case 3u:"), here, "{what}: the station's textures");
                     }
                 });
             }

@@ -170,13 +170,40 @@ fn set_a_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
     SET_A_SETS.iter().filter(move |(b, _)| on & b != 0).map(|(_, d)| d)
 }
 
+/// (`--subway-art`, eo-app station.rs) The stations' sets, after set A's loaded ones: the marble
+/// of Embarcadero's floors and wall cladding (ambientCG gives no size: a nominal metre; the
+/// station's own table sets each material's repeat), and the plaster its track walls take
+/// (loaded here only when set A has not loaded it). Off: none loaded, the arrays as before.
+pub const STATION_SETS: [ac::SetDef; 2] = [
+    ac::SetDef { id: "Marble012", kind: ac::SetKind::Material, scale: ac::Scale::Metres([1.0, 1.0]), rough_default: 0.3 },
+    set_a("plastered_wall_02"),
+];
+
+static STATION_ON: AtomicBool = AtomicBool::new(false);
+
+/// The stations' sets on: set before the city's shaders and arrays are made.
+pub fn set_station_sets(on: bool) {
+    STATION_ON.store(on, Ordering::Relaxed);
+}
+
+pub fn station_sets_on() -> bool {
+    STATION_ON.load(Ordering::Relaxed)
+}
+
+/// The stations' loaded sets, in layer order (none already in set A's).
+fn station_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
+    let on = station_sets_on();
+    STATION_SETS.iter().filter(move |d| on && !set_a_loaded().any(|a| a.id == d.id))
+}
+
 fn terrain_layers() -> usize {
     if terrain_sets_on() { TERRAIN_SETS.len() } else { 0 }
 }
 
-/// Material array layers: the shared sets, then the terrain's when on, then set A's loaded ones.
+/// Material array layers: the shared sets, then the terrain's when on, then set A's loaded ones,
+/// then the stations'.
 pub fn material_layers() -> usize {
-    ac::MATERIAL_SETS.len() + terrain_layers() + set_a_loaded().count()
+    ac::MATERIAL_SETS.len() + terrain_layers() + set_a_loaded().count() + station_loaded().count()
 }
 
 /// Every set the runtime loads: eo-assets `all_sets`, then the terrain's, then set A's.
@@ -187,6 +214,8 @@ pub fn all_sets() -> Vec<(ac::SetKind, u32, ac::SetDef)> {
     }
     let base = ac::MATERIAL_SETS.len() + terrain_layers();
     v.extend(set_a_loaded().enumerate().map(|(k, d)| (ac::SetKind::Material, (base + k) as u32, *d)));
+    let base = base + set_a_loaded().count();
+    v.extend(station_loaded().enumerate().map(|(k, d)| (ac::SetKind::Material, (base + k) as u32, *d)));
     v
 }
 
@@ -197,7 +226,11 @@ pub fn layer_of(id: &str) -> Option<u32> {
         return Some(i as u32);
     }
     let base = ac::MATERIAL_SETS.len() + terrain_layers();
-    set_a_loaded().position(|d| d.id == id).map(|k| (base + k) as u32)
+    if let Some(k) = set_a_loaded().position(|d| d.id == id) {
+        return Some((base + k) as u32);
+    }
+    let base = base + set_a_loaded().count();
+    station_loaded().position(|d| d.id == id).map(|k| (base + k) as u32)
 }
 
 pub fn decal_layer_of(id: &str) -> Option<u32> {

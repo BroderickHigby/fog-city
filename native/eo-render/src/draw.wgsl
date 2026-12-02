@@ -1839,6 +1839,60 @@ fn st_baked_light(s: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, light
     lit = lit + m.emissive.rgb;
     return vec4<f32>(lit, s.alpha);
 }
+
+// A station surface from the CC0 sets (station.rs `st_tex`), as the look-dev's material draws it: the scan in the
+// station's frame (along the box, across it, up: tiles square to the walls), scaled to the material's mean albedo,
+// pulled toward it (`flatten`) and desaturated as there; each tile its own tone and its own patch of the scan; the
+// joints between tiles, filtered over the pixel's footprint; the scan's roughness and normal. An untextured
+// material, or the sets not resident (or not downloaded): the material's own factors, as before.
+fn st_textured(s: ptr<function, Surface>, mi: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    let t = st_tex(mi);
+    if (t.layer < 0 || !cc0_on(CC0_RUN_ON)) {
+        return;
+    }
+    let ua = vec3<f32>(ST_AXIS.x, 0.0, ST_AXIS.y);
+    let wa = vec3<f32>(-ST_AXIS.y, 0.0, ST_AXIS.x);
+    let an = vec3<f32>(abs(dot(n, ua)), abs(n.y), abs(dot(n, wa)));
+    var ta = ua;
+    var tb = wa;
+    if (an.y < max(an.x, an.z)) {
+        // a wall: along it and up
+        tb = vec3<f32>(0.0, 1.0, 0.0);
+        if (an.x > an.z) {
+            ta = wa;
+        }
+    }
+    let p = vec2<f32>(dot(world, ta), dot(world, tb));
+    let gp = vec2<f32>(dot(dpx, ta), dot(dpx, tb));
+    let gq = vec2<f32>(dot(dpy, ta), dot(dpy, tb));
+    var uv = p * t.inv_m;
+    if (t.shift.x > 0.0) {
+        let cell = floor(p / t.shift);
+        uv = uv + vec2<f32>(st_hash(cell), st_hash(cell + vec2<f32>(17.3, 5.1))) * vec2<f32>(13.7, 7.3);
+    }
+    let tap = cc0_tap(uv, gp * t.inv_m, gq * t.inv_m, t.layer);
+    var c = tap.alb.rgb * (t.albedo / max(cc0_lmean(t.layer).rgb, vec3<f32>(1e-3)));
+    c = mix(c, t.albedo, t.flatten);
+    c = mix(vec3<f32>(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722))), c, t.saturation);
+    if (t.tone.x > 0.0) {
+        c = c * mix(t.tone.z, 1.0, st_hash(floor(p / t.tone.xy) + vec2<f32>(3.1, 9.7)));
+    }
+    if (t.joints.z > 0.0) {
+        // the distance to the nearest joint's centre line (m) against its half width, over the pixel's footprint
+        let e = abs(fract(p / t.joints.xy + 0.5) - 0.5) * t.joints.xy;
+        let fw = max(abs(gp) + abs(gq), vec2<f32>(1e-4));
+        let k = vec2<f32>(1.0) - smoothstep(-fw, fw, e - vec2<f32>(t.joints.z * 0.5));
+        c = mix(c, t.joint_colour, max(k.x, k.y));
+    }
+    (*s).albedo = c;
+    if (t.rough.y > 0.0) {
+        (*s).rough = clamp(t.rough.x + t.rough.y * tap.rough, 0.02, 1.0);
+    }
+    if (t.normal > 0.0) {
+        (*s).n = normalize(n + (ta * tap.n.x + tb * tap.n.y) * t.normal);
+    }
+    (*s).ao = (*s).ao * mix(1.0, tap.ao, 0.5);
+}
 // sf:end
 
 fn shade(in: VOut) -> vec4<f32> {
@@ -3379,7 +3433,9 @@ fn shade(in: VOut) -> vec4<f32> {
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
 // sf:STATION+
         if (st_baked(in)) {
-            return st_baked_light(s, m, v, in.world, in.color); // (`--subway-art`) the station's bake
+            var st_s = s;
+            st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's CC0 textures
+            return st_baked_light(st_s, m, v, in.world, in.color); // its bake
         }
 // sf:end
         if (sx_in_bore(in.object)) {
