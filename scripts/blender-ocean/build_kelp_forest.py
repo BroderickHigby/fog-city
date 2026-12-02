@@ -241,7 +241,7 @@ def write(name, part):
 
 
 # Near: every part. Mid: no holdfast, fewer and wider blades (the canopy's
-# blade area kept). Far: a three-sided stipe, a small float and six blades.
+# blade area kept). Far: a three-sided stipe, a small float and eight blades.
 near = Part()
 holdfast(near, 16, 4, 5)
 stipe(near, 6, 30)
@@ -252,13 +252,13 @@ write("nereo-near", near)
 mid = Part()
 stipe(mid, 4, 12)
 pneumatocyst(mid, 6, [0, 2, 4, 6, 8])
-blades(mid, 16, 8, 1.7)
+blades(mid, 24, 8, 1.25)
 write("nereo-mid", mid)
 
 far = Part()
 stipe(far, 3, 7)
 pneumatocyst(far, 4, [0, 4, 8])
-blades(far, 6, 4, 3.5)
+blades(far, 8, 4, 2.5)
 write("nereo-far", far)
 
 while len(blob) % 4:
