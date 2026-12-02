@@ -690,8 +690,10 @@ turns it back off), add to the habitats while they await review:
   post-2014 decline; the sources are in `kelp_forest.rs`). Most stipes reach
   the canopy, where the slack stipe, the float and the blades lie 0.8 m under
   the mean surface (the habitat cannot follow the drawn waves; at the surface
-  the clear day's swell would lift them into the air in its troughs); some
-  plants stand below it and some are juveniles.
+  the clear day's swell would lift them into the air in its troughs; from
+  above the surface the canopy is not drawn, as the water paints contact foam
+  over anything within 2.5 m under it); some plants stand below it and some
+  are juveniles.
   Each plant leans down the tidal current until its slack is spent and sways
   with the swell's surge (linear-wave orbital excursion at its depth, each
   plant on its own phase and lag, the mid-stipe lagging its top), its blades
