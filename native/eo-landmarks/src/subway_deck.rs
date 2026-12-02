@@ -1,0 +1,592 @@
+//! The walkable blockout of an underground station (stage 2 of the subway
+//! plan): collision and a plain drawing built from the station's plan
+//! (`subway.rs`) and its cited dimensions, before any look work.
+//!
+//! * **Levels.** Each level's floor sits its derived depth below the street
+//!   datum (the drawn street at the station box's centre). Depths scale with
+//!   the ground plan (`groundscale::scale`), as the stairs and escalators that
+//!   join the levels keep their 30 degrees on the scaled plan.
+//! * **Floors** are occupancy grids in the station box's own frame (the box
+//!   runs diagonally under Market Street), `CELL_M` a cell: the concourse
+//!   (the box less its mapped shafts) on level -1, the island platforms on -2 and -3, the
+//!   track beds round the platforms their railway's platform height below
+//!   (`muniPlatformAboveRail`, `bartPlatformAboveRail`). Collision and drawing
+//!   come from the same cells, so they cannot drift apart.
+//! * **Stairs and escalators** are walkable 30-degree ramps from their mapped
+//!   top end (OSM `incline`) to their bottom end, real width
+//!   (`escalatorWidth`, `publicStairMinWidth`), guarded on both sides; the
+//!   floor above is opened over each one (its well). Landings are added where
+//!   a ramp's end would meet no floor.
+//! * **Street entrances.** A ramp whose top is the street (level 0) is an
+//!   entrance: its footprint is returned as an `Opening`, which the terrain
+//!   and the sidewalk are cut by (the player world's terrain cuts, the street
+//!   mesh), railed round above the street on its sides and far end.
+//! * **Platform edges** carry the detectable warning strip
+//!   (`platformEdgeWarningWidth`) and a collision guard: the blockout keeps
+//!   the player off the track beds (a gameplay guard, not a drawn barrier;
+//!   real platforms are open).
+//! * **Walls and ceilings** close the box on each level; the concourse's
+//!   ceiling is `roofDepth` under the street, a lower level's `levelSlab`
+//!   under the floor above.
+
+use crate::access::{B, Deck, Stop, Tri};
+use crate::geometry::{Rgb, V3};
+use crate::subway::{Dimensions, Shape, Station};
+use anyhow::{Result, anyhow, ensure};
+use std::collections::BTreeMap;
+
+/// The blockout's grid cell, game metres (a resolution, not a measured value).
+pub const CELL_M: f64 = 0.5;
+/// The collision guard along platform edges, open stairwells and ramp sides, m over the walking surface
+/// (the decks' `GUARD_COLLIDE_M`: more than a jump plus the auto-step).
+const GUARD_M: f64 = 1.6;
+/// A ramp's end landing when no floor meets it within `REACH_M`, m along the ramp's run.
+const LANDING_M: f64 = 1.5;
+/// How far a ramp end steps straight on to meet a floor (a passage), m: the
+/// mapped runs end at their comb plates, a few metres short of the floor
+/// areas the plan maps round them.
+const REACH_M: f64 = 12.0;
+/// Two flights in series: a flight's bottom and the next one's top within this on one level, m.
+const PAIR_M: f64 = 6.0;
+
+/// The plain blockout colours (linear-ish sRGB triples as the landmark meshes take them).
+const FLOOR: Rgb = [0.55, 0.54, 0.52];
+const TRACKBED: Rgb = [0.18, 0.17, 0.16];
+const WALL: Rgb = [0.72, 0.71, 0.68];
+const CEILING: Rgb = [0.62, 0.62, 0.6];
+const RAMP: Rgb = [0.45, 0.45, 0.46];
+const RAIL: Rgb = [0.5, 0.5, 0.52];
+const WARNING: Rgb = [0.85, 0.68, 0.08];
+
+/// A stair or escalator as built: its levels, ends and width.
+#[derive(Clone, Debug)]
+pub struct Ramp {
+    pub osm: u64,
+    pub kind: String,
+    pub upper: i32,
+    pub lower: i32,
+    /// From the top end to the bottom end, game metres.
+    pub line: Vec<V3>,
+    pub width: f64,
+}
+
+/// A street entrance's opening: the stair's footprint, where the terrain and the sidewalk are cut.
+#[derive(Clone, Debug)]
+pub struct Opening {
+    pub entrance: String,
+    pub ring: Vec<[f64; 2]>,
+    /// The street's height at the top of the stair.
+    pub top_y: f64,
+    /// The concourse floor it reaches.
+    pub floor_y: f64,
+}
+
+pub struct StationBuild {
+    pub deck: Deck,
+    pub openings: Vec<Opening>,
+    pub ramps: Vec<Ramp>,
+    /// Each level's walking height (platform tops on -2 and -3), game metres.
+    pub level_y: BTreeMap<i32, f64>,
+    /// Each platform level's track bed height.
+    pub trackbed_y: BTreeMap<i32, f64>,
+    /// The street datum: the drawn street at the box's centre.
+    pub datum_y: f64,
+    grid: Grid,
+    /// Each level's floor cells labelled by 4-connected component (0: no floor).
+    labels: BTreeMap<i32, Vec<u32>>,
+}
+
+impl StationBuild {
+    /// The connected piece of a level's floor holding (x, z), if any (game metres, scaled plan).
+    pub fn component(&self, level: i32, x: f64, z: f64) -> Option<u32> {
+        let (i, j) = self.grid.cell_of([x, z])?;
+        self.labels.get(&level).map(|l| l[j * self.grid.nu + i]).filter(|c| *c > 0)
+    }
+
+    /// Every level's floor pieces, by size in cells.
+    pub fn components(&self, level: i32) -> Vec<(u32, usize)> {
+        let mut n: BTreeMap<u32, usize> = BTreeMap::new();
+        for &c in self.labels.get(&level).into_iter().flatten() {
+            if c > 0 {
+                *n.entry(c).or_default() += 1;
+            }
+        }
+        n.into_iter().collect()
+    }
+}
+
+/// 4-connected labels of a mask (0: empty).
+fn label(g: &Grid, m: &[bool]) -> Vec<u32> {
+    let mut l = vec![0u32; m.len()];
+    let mut next = 0;
+    for s in 0..m.len() {
+        if !m[s] || l[s] > 0 {
+            continue;
+        }
+        next += 1;
+        let mut stack = vec![s];
+        l[s] = next;
+        while let Some(c) = stack.pop() {
+            let (i, j) = (c % g.nu, c / g.nu);
+            let mut push = |ii: usize, jj: usize| {
+                let n = jj * g.nu + ii;
+                if m[n] && l[n] == 0 {
+                    l[n] = next;
+                    stack.push(n);
+                }
+            };
+            if i > 0 { push(i - 1, j); }
+            if i + 1 < g.nu { push(i + 1, j); }
+            if j > 0 { push(i, j - 1); }
+            if j + 1 < g.nv { push(i, j + 1); }
+        }
+    }
+    l
+}
+
+/// The box's frame: an origin and its long axis (u) and cross axis (v), plan.
+#[derive(Clone, Copy)]
+struct Frame {
+    o: [f64; 2],
+    u: [f64; 2],
+    v: [f64; 2],
+}
+
+impl Frame {
+    fn to_uv(&self, p: [f64; 2]) -> [f64; 2] {
+        let d = [p[0] - self.o[0], p[1] - self.o[1]];
+        [d[0] * self.u[0] + d[1] * self.u[1], d[0] * self.v[0] + d[1] * self.v[1]]
+    }
+    fn to_xz(&self, q: [f64; 2]) -> [f64; 2] {
+        [self.o[0] + q[0] * self.u[0] + q[1] * self.v[0], self.o[1] + q[0] * self.u[1] + q[1] * self.v[1]]
+    }
+}
+
+/// A grid of cells over the box in its own frame.
+struct Grid {
+    f: Frame,
+    u0: f64,
+    v0: f64,
+    nu: usize,
+    nv: usize,
+}
+
+impl Grid {
+    fn centre(&self, i: usize, j: usize) -> [f64; 2] {
+        self.f.to_xz([self.u0 + (i as f64 + 0.5) * CELL_M, self.v0 + (j as f64 + 0.5) * CELL_M])
+    }
+    fn corner(&self, i: usize, j: usize) -> [f64; 2] {
+        self.f.to_xz([self.u0 + i as f64 * CELL_M, self.v0 + j as f64 * CELL_M])
+    }
+    fn cell_of(&self, p: [f64; 2]) -> Option<(usize, usize)> {
+        let q = self.f.to_uv(p);
+        let (i, j) = (((q[0] - self.u0) / CELL_M).floor(), ((q[1] - self.v0) / CELL_M).floor());
+        (i >= 0.0 && j >= 0.0 && (i as usize) < self.nu && (j as usize) < self.nv).then_some((i as usize, j as usize))
+    }
+    fn mask(&self, f: impl Fn([f64; 2]) -> bool) -> Vec<bool> {
+        let mut m = vec![false; self.nu * self.nv];
+        for j in 0..self.nv {
+            for i in 0..self.nu {
+                m[j * self.nu + i] = f(self.centre(i, j));
+            }
+        }
+        m
+    }
+    /// The occupied cells as row runs: (j, i0, i1) half-open.
+    fn runs(&self, m: &[bool]) -> Vec<(usize, usize, usize)> {
+        let mut out = vec![];
+        for j in 0..self.nv {
+            let mut i = 0;
+            while i < self.nu {
+                if m[j * self.nu + i] {
+                    let i0 = i;
+                    while i < self.nu && m[j * self.nu + i] {
+                        i += 1;
+                    }
+                    out.push((j, i0, i));
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        out
+    }
+}
+
+fn inside(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
+    let mut c = false;
+    let mut j = poly.len() - 1;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            c = !c;
+        }
+        j = i;
+    }
+    c
+}
+
+fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
+    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = (dx * dx + dz * dz).max(1e-12);
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2).clamp(0.0, 1.0);
+    ((a[0] + t * dx - p[0]).hypot(a[1] + t * dz - p[1]), t)
+}
+
+/// The box's long axis: the direction of its widest plan extent.
+fn principal_frame(ring: &[[f64; 2]]) -> Frame {
+    let c = ring.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+    let o = [c[0] / ring.len() as f64, c[1] / ring.len() as f64];
+    let best = (0..360)
+        .map(|k| (k as f64 * 0.5).to_radians())
+        .max_by(|a, b| {
+            let ext = |t: f64| {
+                let d = [t.cos(), t.sin()];
+                let p: Vec<f64> = ring.iter().map(|q| q[0] * d[0] + q[1] * d[1]).collect();
+                p.iter().cloned().fold(f64::MIN, f64::max) - p.iter().cloned().fold(f64::MAX, f64::min)
+            };
+            ext(*a).total_cmp(&ext(*b))
+        })
+        .unwrap();
+    let u = [best.cos(), best.sin()];
+    Frame { o, u, v: [-u[1], u[0]] }
+}
+
+/// Draw a grid's occupied runs as a horizontal surface at `y` (facing up, or down for a ceiling).
+fn surface(b: &mut B, key: &'static str, g: &Grid, m: &[bool], y: f64, colour: Rgb, up: bool) {
+    let mesh = b.m(key);
+    for (j, i0, i1) in g.runs(m) {
+        let (a, c) = (g.corner(i0, j), g.corner(i1, j + 1));
+        let (bb, d) = (g.corner(i1, j), g.corner(i0, j + 1));
+        let p = |q: [f64; 2]| [q[0], y, q[1]];
+        if up {
+            mesh.quad_n(p(a), p(d), p(c), p(bb), colour, [0.0, 1.0, 0.0]);
+        } else {
+            mesh.quad_n(p(a), p(bb), p(c), p(d), colour, [0.0, -1.0, 0.0]);
+        }
+    }
+}
+
+/// Walkable triangles of a grid's occupied runs at `y`.
+fn walk(b: &mut B, g: &Grid, m: &[bool], y: f64) {
+    for (j, i0, i1) in g.runs(m) {
+        let (a, c) = (g.corner(i0, j), g.corner(i1, j + 1));
+        let (bb, d) = (g.corner(i1, j), g.corner(i0, j + 1));
+        b.walk_quad([a[0], y, a[1]], [bb[0], y, bb[1]], [c[0], y, c[1]], [d[0], y, d[1]]);
+    }
+}
+
+/// The boundary edges of a mask where an occupied cell meets an empty one (or the grid's edge), as plan segments.
+fn boundary(g: &Grid, m: &[bool]) -> Vec<([f64; 2], [f64; 2])> {
+    let at = |i: isize, j: isize| i >= 0 && j >= 0 && (i as usize) < g.nu && (j as usize) < g.nv && m[j as usize * g.nu + i as usize];
+    let mut out = vec![];
+    for j in 0..g.nv as isize {
+        for i in 0..g.nu as isize {
+            if !at(i, j) {
+                continue;
+            }
+            let (iu, ju) = (i as usize, j as usize);
+            if !at(i, j - 1) {
+                out.push((g.corner(iu, ju), g.corner(iu + 1, ju)));
+            }
+            if !at(i, j + 1) {
+                out.push((g.corner(iu + 1, ju + 1), g.corner(iu, ju + 1)));
+            }
+            if !at(i - 1, j) {
+                out.push((g.corner(iu, ju + 1), g.corner(iu, ju)));
+            }
+            if !at(i + 1, j) {
+                out.push((g.corner(iu + 1, ju), g.corner(iu + 1, ju + 1)));
+            }
+        }
+    }
+    out
+}
+
+/// Clear the cells under a ramp's footprint beyond `keep` m from its top end (the well through the floor above).
+fn open_well(g: &Grid, m: &mut [bool], line: &[[f64; 2]], half: f64, keep: f64) {
+    let total: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    for j in 0..g.nv {
+        for i in 0..g.nu {
+            let p = g.centre(i, j);
+            let mut along = 0.0;
+            for w in line.windows(2) {
+                let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+                let (d, t) = seg_dist(p, w[0], w[1]);
+                if d <= half + CELL_M * 0.5 && along + t * l > keep && along + t * l <= total + CELL_M {
+                    m[j * g.nu + i] = false;
+                }
+                along += l;
+            }
+        }
+    }
+}
+
+/// Build the station's walkable blockout over the drawn street (`street_y(x, z)`, game metres, on the scaled plan).
+pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -> f64) -> Result<StationBuild> {
+    let k = eo_data::groundscale::scale();
+    let sc = |p: [f64; 2]| [p[0] * k, p[1] * k];
+    let outline: Vec<[f64; 2]> = station.outline_points().into_iter().map(sc).collect();
+    let f = principal_frame(&outline);
+    let datum_y = street_y(f.o[0], f.o[1]);
+    let depths = station.level_depths(dims.get("escalatorSlopeDeg")?)?;
+    let mut level_y = BTreeMap::new();
+    for (l, d) in &depths {
+        level_y.insert(*l, datum_y - d * k);
+    }
+    let concourse = *level_y.get(&-1).ok_or_else(|| anyhow!("{}: no level -1", station.name))?;
+    let deepest = *depths.keys().min().unwrap();
+    let mut trackbed_y = BTreeMap::new();
+    for (&l, &y) in level_y.iter().filter(|(l, _)| **l < -1) {
+        let above = if station.railway_of(l) == "subway" { dims.get("bartPlatformAboveRail")? } else { dims.get("muniPlatformAboveRail")? };
+        trackbed_y.insert(l, y - above);
+    }
+
+    // The grid over the box (plus a cell's margin), in the box's frame.
+    let uv: Vec<[f64; 2]> = outline.iter().map(|p| f.to_uv(*p)).collect();
+    let (u0, u1) = (uv.iter().map(|q| q[0]).fold(f64::MAX, f64::min) - CELL_M, uv.iter().map(|q| q[0]).fold(f64::MIN, f64::max) + CELL_M);
+    let (v0, v1) = (uv.iter().map(|q| q[1]).fold(f64::MAX, f64::min) - CELL_M, uv.iter().map(|q| q[1]).fold(f64::MIN, f64::max) + CELL_M);
+    let g = Grid { f, u0, v0, nu: ((u1 - u0) / CELL_M).ceil() as usize, nv: ((v1 - v0) / CELL_M).ceil() as usize };
+    let in_box = g.mask(|p| inside(p, &outline));
+
+    // Each level's floor. The concourse spans the box (OSM maps its floor
+    // areas but leaves the passages from the street stairs unmapped) less the
+    // mapped shafts that open it to the level below; the platforms below.
+    let polys = |shapes: &mut dyn Iterator<Item = &Shape>| -> Vec<Vec<[f64; 2]>> { shapes.filter(|s| s.closed).map(|s| s.points().into_iter().map(sc).collect()).collect() };
+    let mut floors: BTreeMap<i32, Vec<bool>> = BTreeMap::new();
+    let concourse_polys = polys(&mut station.level(-1).map(|l| l.floors.iter()).into_iter().flatten());
+    ensure!(!concourse_polys.is_empty(), "{}: the concourse has no mapped floor", station.name);
+    let shafts = polys(&mut station.connectors.iter().filter(|c| c.kind == "shaft" && c.levels.len() == 2 && c.levels[1] == -1.0));
+    floors.insert(-1, g.mask(|p| inside(p, &outline) && !shafts.iter().any(|r| inside(p, r))));
+    for &l in level_y.keys().filter(|l| **l < -1) {
+        let ps = polys(&mut station.platforms_on(l));
+        ensure!(!ps.is_empty(), "{}: level {l} has no platform", station.name);
+        floors.insert(l, g.mask(|p| ps.iter().any(|r| inside(p, r))));
+    }
+
+    // The ramps: two-level stairs and escalators from their top end.
+    let esc_w = dims.get("escalatorWidth")?;
+    let stair_w = dims.get("publicStairMinWidth")?;
+    let mut ramps = vec![];
+    for c in station.connectors.iter().filter(|c| !c.closed && c.levels.len() == 2 && (c.kind == "escalator" || c.kind == "steps")) {
+        let (lower, upper) = (c.levels[0] as i32, c.levels[1] as i32);
+        let mut pts: Vec<[f64; 2]> = c.points().into_iter().map(sc).collect();
+        match c.incline.as_str() {
+            "up" => pts.reverse(), // the way runs uphill: its last node is the top
+            "down" => {}
+            other => return Err(anyhow!("{}: way {} has incline {other:?}; the blockout needs up or down", station.name, c.osm)),
+        }
+        let top_y = if upper == 0 { street_y(pts[0][0], pts[0][1]) } else { level_y[&upper] };
+        let bottom_y = level_y[&lower];
+        let total: f64 = pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        let mut along = 0.0;
+        let mut line = vec![[pts[0][0], top_y, pts[0][1]]];
+        for w in pts.windows(2) {
+            along += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            line.push([w[1][0], top_y + (bottom_y - top_y) * along / total, w[1][1]]);
+        }
+        ramps.push(Ramp { osm: c.osm, kind: c.kind.clone(), upper, lower, line, width: if c.kind == "escalator" { esc_w } else { stair_w } });
+    }
+    ensure!(ramps.iter().any(|r| r.upper == 0), "{}: no stair or escalator reaches the street", station.name);
+
+    // Wells through the floor above each internal ramp.
+    for r in ramps.iter().filter(|r| r.upper < 0) {
+        let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
+        open_well(&g, floors.get_mut(&r.upper).unwrap(), &plan, r.width * 0.5, CELL_M);
+    }
+    // Each ramp end below the street, with the way a body steps off it (out past a top, on past a bottom).
+    struct End {
+        ramp: usize,
+        top: bool,
+        p: [f64; 2],
+        d: [f64; 2],
+        half: f64,
+    }
+    let dir = |a: [f64; 2], b: [f64; 2]| {
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+    };
+    let mut ends: BTreeMap<i32, Vec<End>> = BTreeMap::new();
+    for (ri, r) in ramps.iter().enumerate() {
+        let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
+        let n = plan.len();
+        let half = r.width * 0.5 + 0.5;
+        if r.upper < 0 {
+            ends.entry(r.upper).or_default().push(End { ramp: ri, top: true, p: plan[0], d: dir(plan[1], plan[0]), half });
+        }
+        ends.entry(r.lower).or_default().push(End { ramp: ri, top: false, p: plan[n - 1], d: dir(plan[n - 2], plan[n - 1]), half });
+    }
+    let fill = |m: &mut [bool], a: [f64; 2], b: [f64; 2], half: f64| {
+        for j in 0..g.nv {
+            for i in 0..g.nu {
+                if seg_dist(g.centre(i, j), a, b).0 <= half {
+                    m[j * g.nu + i] = true;
+                }
+            }
+        }
+    };
+    for (lvl, list) in &ends {
+        let m = floors.get_mut(lvl).unwrap();
+        // Flights in series: a flight's bottom and the next flight's top on one level are joined by a landing.
+        for a in list.iter().filter(|e| !e.top) {
+            for t in list.iter().filter(|e| e.top && e.ramp != a.ramp) {
+                if (a.p[0] - t.p[0]).hypot(a.p[1] - t.p[1]) <= PAIR_M {
+                    fill(m, a.p, t.p, a.half.max(t.half));
+                }
+            }
+        }
+        // An end meeting no floor steps straight on until it does (a passage), or onto a landing.
+        for e in list {
+            let floor_at = |m: &[bool], s: f64| g.cell_of([e.p[0] + e.d[0] * s, e.p[1] + e.d[1] * s]).is_some_and(|(i, j)| m[j * g.nu + i]);
+            if floor_at(m, CELL_M) {
+                continue;
+            }
+            let reach = (1..=(REACH_M / CELL_M) as usize).map(|s| s as f64 * CELL_M).find(|s| floor_at(m, *s)).unwrap_or(LANDING_M);
+            fill(m, e.p, [e.p[0] + e.d[0] * reach, e.p[1] + e.d[1] * reach], e.half);
+        }
+    }
+
+    let mut b = B::new("subway-embarcadero");
+    // Floors and track beds (walkable and drawn), ceilings and walls (drawn and colliding).
+    let roof = datum_y - dims.get("roofDepth")? * k;
+    let slab = dims.get("levelSlab")? * k;
+    let levels: Vec<i32> = level_y.keys().rev().copied().collect(); // -1, -2, -3
+    for (idx, &l) in levels.iter().enumerate() {
+        let y = level_y[&l];
+        let m = &floors[&l];
+        walk(&mut b, &g, m, y);
+        surface(&mut b, "slab", &g, m, y, FLOOR, true);
+        let lowest = trackbed_y.get(&l).copied().unwrap_or(y);
+        if let Some(&ty) = trackbed_y.get(&l) {
+            let bed: Vec<bool> = in_box.iter().zip(m.iter()).map(|(a, p)| *a && !*p).collect();
+            walk(&mut b, &g, &bed, ty);
+            surface(&mut b, "slab", &g, &bed, ty, TRACKBED, true);
+            // the platform's faces down to the bed, its edge strip and its guard
+            for (a, c) in boundary(&g, m) {
+                let mesh = b.m("interior");
+                mesh.quad([a[0], ty, a[1]], [c[0], ty, c[1]], [c[0], y, c[1]], [a[0], y, a[1]], WALL);
+                b.wall_over([a[0], y, a[1]], [c[0], y, c[1]], 0.2, GUARD_M);
+            }
+            let warn = dims.get("platformEdgeWarningWidth")?;
+            let strip: Vec<bool> = (0..m.len())
+                .map(|c| {
+                    let (i, j) = (c % g.nu, c / g.nu);
+                    let reach = (warn / CELL_M).ceil() as isize;
+                    m[c] && (-reach..=reach).any(|dj| {
+                        let jj = j as isize + dj;
+                        jj < 0 || jj >= g.nv as isize || !m[jj as usize * g.nu + i]
+                    })
+                })
+                .collect();
+            surface(&mut b, "fixtures", &g, &strip, y + 0.005, WARNING, true);
+            // the rails of this level's railway within the box
+            let rail = station.railway_of(l);
+            let gauge = if rail == "subway" { dims.get("bartGauge")? } else { dims.get("muniGauge")? };
+            for t in station.tracks.iter().filter(|t| t.railway == rail && t.tunnel) {
+                let pts: Vec<[f64; 2]> = t.points().into_iter().map(sc).collect();
+                for w in pts.windows(2) {
+                    if !(inside(w[0], &outline) || inside(w[1], &outline)) {
+                        continue;
+                    }
+                    let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+                    let len = d[0].hypot(d[1]).max(1e-9);
+                    let n = [-d[1] / len, d[0] / len];
+                    for s in [-0.5, 0.5] {
+                        let off = s * (gauge + 0.07);
+                        let a = [w[0][0] + n[0] * off, ty + 0.17, w[0][1] + n[1] * off];
+                        let c = [w[1][0] + n[0] * off, ty + 0.17, w[1][1] + n[1] * off];
+                        b.m("doors").beam(a, c, 0.07, 0.17, RAIL);
+                    }
+                }
+            }
+        }
+        // the ceiling: the roof over the concourse, the slab under the level above
+        // (the level above's lowest floor: its track bed where it has one)
+        let ceiling = if idx == 0 { roof } else { trackbed_y.get(&levels[idx - 1]).copied().unwrap_or(level_y[&levels[idx - 1]]) - slab };
+        ensure!(ceiling >= y + dims.get("ceilingClearMin")? * 0.999, "{}: level {l} keeps {:.2} m clear, under ceilingClearMin", station.name, ceiling - y);
+        surface(&mut b, "interior", &g, &in_box, ceiling, CEILING, false);
+        for (a, c) in boundary(&g, &in_box) {
+            b.m("interior").quad([a[0], lowest, a[1]], [c[0], lowest, c[1]], [c[0], ceiling, c[1]], [a[0], ceiling, a[1]], WALL);
+            b.wall(a, c, lowest - 0.2, ceiling);
+        }
+        // lamps down the box's axis
+        let n = ((u1 - u0) / 12.0).floor() as usize;
+        for s in 1..n {
+            let q = f.to_xz([u0 + s as f64 * 12.0, 0.0]);
+            b.lamp([q[0], ceiling - 0.3, q[1]], 600.0, 18.0);
+        }
+    }
+
+    // Ramps: walkable strips, side guards, drawn as plain runs.
+    let mut openings = vec![];
+    for r in &ramps {
+        let half = r.width * 0.5;
+        for w in r.line.windows(2) {
+            let (p, q) = (w[0], w[1]);
+            let d = [q[0] - p[0], q[2] - p[2]];
+            let len = d[0].hypot(d[1]).max(1e-9);
+            let n = [-d[1] / len * half, d[0] / len * half];
+            let (pl, pr) = ([p[0] + n[0], p[1], p[2] + n[1]], [p[0] - n[0], p[1], p[2] - n[1]]);
+            let (ql, qr) = ([q[0] + n[0], q[1], q[2] + n[1]], [q[0] - n[0], q[1], q[2] - n[1]]);
+            b.walk_quad(pl, pr, qr, ql);
+            let key = if r.kind == "escalator" { "grating" } else { "slab" };
+            b.m(key).quad(pl, ql, qr, pr, RAMP);
+            b.wall_over(pl, ql, 0.2, GUARD_M);
+            b.wall_over(pr, qr, 0.2, GUARD_M);
+            for (a, c) in [(pl, ql), (pr, qr)] {
+                b.m("mullion").quad(a, c, [c[0], c[1] + 1.0, c[2]], [a[0], a[1] + 1.0, a[2]], WALL);
+            }
+        }
+        if r.upper == 0 {
+            // the street opening over the stair: its footprint, railed on the sides and the far end
+            let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
+            let (a, z) = (plan[0], plan[plan.len() - 1]);
+            let d = [z[0] - a[0], z[1] - a[1]];
+            let len = d[0].hypot(d[1]).max(1e-9);
+            let (u, n) = ([d[0] / len, d[1] / len], [-d[1] / len * (half + 0.15), d[0] / len * (half + 0.15)]);
+            let back = [z[0] + u[0] * 0.3, z[1] + u[1] * 0.3];
+            let ring = vec![[a[0] + n[0], a[1] + n[1]], [back[0] + n[0], back[1] + n[1]], [back[0] - n[0], back[1] - n[1]], [a[0] - n[0], a[1] - n[1]]];
+            let top_y = r.line[0][1];
+            let sy = |p: [f64; 2]| street_y(p[0], p[1]);
+            for (p, q) in [(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[3])] {
+                b.wall_over([p[0], sy(p), p[1]], [q[0], sy(q), q[1]], 0.2, GUARD_M);
+                b.m("mullion").beam([p[0], sy(p) + 1.07, p[1]], [q[0], sy(q) + 1.07, q[1]], 0.05, 0.05, WALL);
+            }
+            openings.push(Opening { entrance: station.entrances.iter().filter(|e| e.levels == vec![0.0]).min_by(|e1, e2| (e1.x * k - a[0]).hypot(e1.z * k - a[1]).total_cmp(&(e2.x * k - a[0]).hypot(e2.z * k - a[1]))).map(|e| e.reference.clone()).unwrap_or_default(), ring, top_y, floor_y: concourse });
+        }
+    }
+
+    // The view: the BART platform's middle, looking down the box.
+    let mid = f.to_xz([0.0, 0.0]);
+    let py = level_y[&deepest];
+    let heading = crate::access::heading_of(f.u[0], f.u[1]);
+    let view = Stop { feet: [mid[0], py, mid[1]], heading_deg: heading };
+    let eye = [mid[0], py + 1.7, mid[1]];
+    let look = [mid[0] + f.u[0] * 20.0, py + 1.5, mid[1] + f.u[1] * 20.0];
+    let deck = b.finish(&format!("{} station", station.name), "subway", vec![], vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
+    let labels = floors.iter().map(|(l, m)| (*l, label(&g, m))).collect();
+    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grid: g, labels })
+}
+
+/// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.
+pub fn walk_height(walk: &[Tri], x: f64, z: f64, below: f64) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for t in walk {
+        let (a, b, c) = (t[0], t[1], t[2]);
+        let det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / det;
+        let l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det;
+        let l3 = 1.0 - l1 - l2;
+        if l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6 {
+            continue;
+        }
+        let y = l1 * a[1] + l2 * b[1] + l3 * c[1];
+        if y <= below + 1e-6 && best.is_none_or(|bst| y > bst) {
+            best = Some(y);
+        }
+    }
+    best
+}

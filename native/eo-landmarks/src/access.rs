@@ -200,7 +200,7 @@ struct Part {
     bake: bool,
 }
 
-struct B {
+pub(crate) struct B {
     id: &'static str,
     parts: Vec<Part>,
     walk: Vec<Tri>,
@@ -287,11 +287,11 @@ fn finish(key: &str) -> (Material, bool) {
 }
 
 impl B {
-    fn new(id: &'static str) -> Self {
+    pub(crate) fn new(id: &'static str) -> Self {
         Self { id, parts: vec![], walk: vec![], barrier: vec![], lights: vec![], room: None, vantage: None, bounds: None }
     }
 
-    fn part(&mut self, key: &'static str, bake: bool) -> &mut MeshArrays {
+    pub(crate) fn part(&mut self, key: &'static str, bake: bool) -> &mut MeshArrays {
         if let Some(i) = self.parts.iter().position(|p| p.key == key && p.bake == bake) {
             return &mut self.parts[i].mesh;
         }
@@ -302,7 +302,7 @@ impl B {
     }
 
     /// An outside (open-sky) surface in finish `key`.
-    fn m(&mut self, key: &'static str) -> &mut MeshArrays {
+    pub(crate) fn m(&mut self, key: &'static str) -> &mut MeshArrays {
         self.part(key, false)
     }
 
@@ -311,7 +311,7 @@ impl B {
         self.part(key, true)
     }
 
-    fn walk_quad(&mut self, a: V3, b: V3, c: V3, d: V3) {
+    pub(crate) fn walk_quad(&mut self, a: V3, b: V3, c: V3, d: V3) {
         self.walk.push([a, b, c]);
         self.walk.push([a, c, d]);
     }
@@ -333,13 +333,13 @@ impl B {
     }
 
     /// A vertical collision wall from a to b between y0 and y1.
-    fn wall(&mut self, a: [f64; 2], b: [f64; 2], y0: f64, y1: f64) {
+    pub(crate) fn wall(&mut self, a: [f64; 2], b: [f64; 2], y0: f64, y1: f64) {
         self.barrier.push([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]]]);
         self.barrier.push([[a[0], y0, a[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]]);
     }
 
     /// A collision wall over a sloping run: `lo` below and `hi` above each end's walking height.
-    fn wall_over(&mut self, a: V3, b: V3, lo: f64, hi: f64) {
+    pub(crate) fn wall_over(&mut self, a: V3, b: V3, lo: f64, hi: f64) {
         let (a0, a1, b0, b1) = ([a[0], a[1] - lo, a[2]], [a[0], a[1] + hi, a[2]], [b[0], b[1] - lo, b[2]], [b[0], b[1] + hi, b[2]]);
         self.barrier.push([a0, b0, b1]);
         self.barrier.push([a0, b1, a1]);
@@ -377,14 +377,14 @@ impl B {
     /// A warm-white lamp (3,000 K) at `pos`: `candela`, radiating as a point
     /// (the gather's point kind: a pendant or a wall lamp, INFERRED; a street
     /// lamp's cone is the street lamps' own photometry, which these are not).
-    fn lamp(&mut self, pos: V3, candela: f64, range: f64) {
+    pub(crate) fn lamp(&mut self, pos: V3, candela: f64, range: f64) {
         let base = [pos[0], pos[1] - 3.0, pos[2]];
         self.lights.push(crate::lights::light(pos, base, crate::lights::unit_luminance(crate::lights::WARM_WHITE_SRGB), candela, range, PI / 2.0, 0.0));
     }
 
     /// The deck, moved by `shift` (a landmark building's plan shift).
     #[allow(clippy::too_many_arguments)]
-    fn finish(self, name: &str, landmark: &str, lifts: Vec<Lift>, cuts: Vec<Cut>, view: Stop, view_pitch_deg: f64, deck_camera: (V3, V3), floor_y: f64, shift: [f64; 2]) -> Deck {
+    pub(crate) fn finish(self, name: &str, landmark: &str, lifts: Vec<Lift>, cuts: Vec<Cut>, view: Stop, view_pitch_deg: f64, deck_camera: (V3, V3), floor_y: f64, shift: [f64; 2]) -> Deck {
         let mv = |p: V3| [p[0] + shift[0], p[1], p[2] + shift[1]];
         let mut structures = Vec::new();
         let room = self.room.as_ref();

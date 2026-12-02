@@ -37,6 +37,8 @@
     "bartCarLength": { "value": 21.336, "source": "bart-facts", "quote": "length over coupler faces -70ft (Gen 2)" },
     "bartCarWidth": { "value": 3.2004, "source": "bart-facts", "quote": "126 in (130in) (Gen 2)" },
     "bartCarRoofAboveRail": { "value": 3.8640, "source": "bart-facts", "quote": "Nominal height from top of rail to rooftop 12ft 8-1/8 in. (Gen 2)" },
+    "roofDepth": { "value": 1.2, "source": "INFERRED", "why": "street surface to the concourse ceiling: the cut-and-cover roof slab of a 1960s-70s station box (about 0.9-1.0 m of reinforced concrete) under the street's pavement and base; the concourse then keeps more than ceilingClearMin" },
+    "levelSlab": { "value": 0.9, "source": "INFERRED", "why": "one level's floor to the ceiling of the level below: a reinforced concrete slab with its finishes and the ceiling's services zone; the mapped escalator rises (5.25-5.9 m) then leave each level 4.3 m or more clear, above ceilingClearMin" },
     "embarcaderoBoxWidth": { "value": 15.24, "source": "wiki-embarcadero", "quote": "The station is narrower than the other three - 50 feet (15 m) rather than 60 feet (18 m) - because of adjacent buildings and the high water table." },
     "checkBartPlatformBelowStreet": { "value": 16.4592, "source": "cbs-embarcadero", "quote": "Riders at the BART Embarcadero Station must descend 54 feet underground.", "use": "a test bound on the depth derived from the mapped escalator runs, not a build input" }
   }
