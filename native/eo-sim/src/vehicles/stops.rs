@@ -8,9 +8,9 @@ const STOP_POSITION_EPS_M: f64 = 0.001;
 
 pub(super) fn stop_station(net: &Network, car: &Car) -> Option<f64> {
     let lane = &net.lanes[car.lane as usize];
-    let ControlKind::MappedStop { stop_offset_m, .. } = lane.control else { return None };
+    let ControlKind::MappedStop { stop_offset_m, bar_depth_m, .. } = lane.control else { return None };
     let entry = lane.links.get(car.next as usize).and_then(|l| l.plan.as_ref()).map_or(0.0, |p| p.entry_setback);
-    Some((lane.length - (stop_offset_m + car.len / 2.0).max(entry)).max(0.0))
+    Some((lane.length - (stop_offset_m + bar_depth_m * 0.5 + car.len / 2.0).max(entry)).max(0.0))
 }
 
 /// Time to clear a movement at the fleet's acceleration and speed caps.
@@ -113,9 +113,15 @@ impl Fleet {
                 _ if conflicts(movement, other) => {
                     // A priority approach can enter before this vehicle has
                     // cleared, using the actual separation and driving caps.
+                    // Do not treat a priority car sitting stopped in a queue
+                    // upstream of the entry as about to accelerate immediately,
+                    // which otherwise starves stop-sign approaches indefinitely.
                     let entry = approach.links.get(other.next as usize).and_then(|link| link.plan.as_ref())
                         .map_or(0.0, |plan| plan.entry_setback);
                     let gap = (approach.length - other.arc - entry - other.len / 2.0).max(0.0);
+                    if other.speed <= STALL_SPEED_MS && gap > 0.0 && other.claim_node != node {
+                        continue;
+                    }
                     if travel_time(gap, other.speed, other.max_speed) <= clearance_time {
                         return false;
                     }

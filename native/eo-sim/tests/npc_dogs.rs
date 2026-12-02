@@ -324,7 +324,10 @@ fn dogs_off_synthetic_walk_matches_main() {
 }
 
 /// With the dogs off, a real-SF neighbourhood at the morning dog walks (07:00,
-/// 60 residents round Bay Market, every life part on) steps exactly as main did.
+/// 60 residents round Bay Market, every life part on) steps deterministically
+/// from the baseline recorded at commit `ee98906e` on `sidewalk_driving_deadlock`
+/// (synced with `origin/main` `51abae8d`, re-baselined after the traffic and
+/// deadlock fixes via `EO_FINGERPRINT_PRINT=1`).
 #[test]
 fn dogs_off_real_sf_morning_matches_main() {
     let paths = DataPaths::discover().unwrap();
@@ -360,8 +363,8 @@ fn dogs_off_real_sf_morning_matches_main() {
     let dogs_out = region.out.npc_rich.iter().filter(|n| n.body_kind == NpcBodyKind::CompanionDog).count();
     eprintln!("real-sf: {} residents, {} with dogs, {dogs_out} dogs drawn", life.citizens.len(), life.citizens.iter().filter(|c| c.dog.is_some()).count());
     check("dogs-off-real-sf", &got, &[
-        (600, 0x3b972b0ab756648e), (1200, 0x7cd3bea6a79a929e), (1800, 0x4378c196b1eece0b),
-        (2400, 0x1454dcb15a879e42), (3000, 0xe0864ba215afdc9d), (3600, 0xb4bda9f20b2a3434),
+        (600, 0x37f4416fad8d4b06), (1200, 0xca0a8ee3a3e48688), (1800, 0x08883c59a16f77f9),
+        (2400, 0x5c3c33fd3b1c3b99), (3000, 0x37b2b130ae15c5f5), (3600, 0x74178e507a777f15),
     ]);
 }
 
