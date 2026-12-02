@@ -1706,26 +1706,33 @@ fn hl_shade(in: HlOut) -> vec4<f32> {
             s.rough = wall_rough;
             s.metal = wall_metal;
             s.n = n_wall_hl;
-            // Distinct pane-by-pane fabrication bow/tilt faceting (`±1.4 deg`) + smooth structural
-            // curtain-wall wave + parallax interior floor slab shadow & blind stratification.
-            let bay_c = floor(vec2<f32>(along_m / grid.x, in.world.y / grid.y - grid.z));
-            let near_p = 1.0 - smoothstep(0.35, 1.25, max(fx_m / grid.x, fy_m / grid.y));
-            let pj_x = (hl_h3(gf, i32(bay_c.y) * 977 + i32(bay_c.x), 72u) - 0.5) * 0.044 * near_p;
-            let pj_y = (hl_h3(gf, i32(bay_c.y) * 977 + i32(bay_c.x), 73u) - 0.5) * 0.036 * near_p;
-            let wp_h = vec2<f32>(along_m * 0.085 + f32(in.group & 255u) * 0.71, in.world.y * 0.095);
-            let mjx = (st_noise(wp_h) - 0.5) * 0.022 + pj_x;
-            let mjy = (st_noise(wp_h + vec2<f32>(11.3, 4.7)) - 0.5) * 0.018 + pj_y + 0.044 * cw_t;
-            let gn_hl = normalize(n_pane + vec3<f32>(t_ax.x * mjx, mjy, t_ax.y * mjx));
-            let batch_h = (st_noise(wp_h * 1.4 + vec2<f32>(3.7, 8.9)) - 0.5) * 0.16;
-            let vn_hl = max(dot(v.xz, normalize(n.xz + vec2<f32>(1e-5, 0.0))), 0.14);
-            let vy_hl = fract(in.world.y / grid.y - grid.z + clamp(v.y / vn_hl * 0.20, -0.32, 0.32));
-            let slab_hl = 1.0 - 0.70 * (1.0 - smoothstep(0.06, 0.16, vy_hl) * smoothstep(0.94, 0.82, vy_hl)) * near_p;
             aaa_bldg_on = true;
             aaa_glass_cov = glass_cov;
-            aaa_glass_rough = mix(0.018, 0.044, smoothstep(0.45, 1.8, fy_m / grid.y));
-            aaa_glass_f0 = clamp(glass_f0 * (1.0 + batch_h), vec3<f32>(0.09), vec3<f32>(0.46));
-            aaa_glass_n = gn_hl;
-            aaa_glass_room = room_albedo * select(0.75, 0.28, is_tower && glass_cov > 0.36) * slab_hl;
+            if (glass_cov > 0.001) {
+                // Distinct pane-by-pane fabrication bow/tilt faceting (`±1.4 deg`) + smooth structural
+                // curtain-wall wave + parallax interior floor slab shadow & blind stratification.
+                let near_p = 1.0 - smoothstep(0.35, 1.25, max(fx_m / grid.x, fy_m / grid.y));
+                var pj_x = 0.0;
+                var pj_y = 0.0;
+                var slab_hl = 1.0;
+                if (near_p > 0.0) {
+                    let bay_c = floor(vec2<f32>(along_m / grid.x, in.world.y / grid.y - grid.z));
+                    pj_x = (hl_h3(gf, i32(bay_c.y) * 977 + i32(bay_c.x), 72u) - 0.5) * 0.044 * near_p;
+                    pj_y = (hl_h3(gf, i32(bay_c.y) * 977 + i32(bay_c.x), 73u) - 0.5) * 0.036 * near_p;
+                    let vn_hl = max(dot(v.xz, normalize(n.xz + vec2<f32>(1e-5, 0.0))), 0.14);
+                    let vy_hl = fract(in.world.y / grid.y - grid.z + clamp(v.y / vn_hl * 0.20, -0.32, 0.32));
+                    slab_hl = 1.0 - 0.70 * (1.0 - smoothstep(0.06, 0.16, vy_hl) * smoothstep(0.94, 0.82, vy_hl)) * near_p;
+                }
+                let wp_h = vec2<f32>(along_m * 0.085 + f32(in.group & 255u) * 0.71, in.world.y * 0.095);
+                let mjx = (st_noise(wp_h) - 0.5) * 0.022 + pj_x;
+                let mjy = (st_noise(wp_h + vec2<f32>(11.3, 4.7)) - 0.5) * 0.018 + pj_y + 0.044 * cw_t;
+                let gn_hl = normalize(n_pane + vec3<f32>(t_ax.x * mjx, mjy, t_ax.y * mjx));
+                let batch_h = (st_noise(wp_h * 1.4 + vec2<f32>(3.7, 8.9)) - 0.5) * 0.16;
+                aaa_glass_rough = mix(0.018, 0.044, smoothstep(0.45, 1.8, fy_m / grid.y));
+                aaa_glass_f0 = clamp(glass_f0 * (1.0 + batch_h), vec3<f32>(0.09), vec3<f32>(0.46));
+                aaa_glass_n = gn_hl;
+                aaa_glass_room = room_albedo * select(0.75, 0.28, is_tower && glass_cov > 0.36) * slab_hl;
+            }
         } else {
             aaa_bldg_on = true;
             aaa_glass_cov = 0.0;
