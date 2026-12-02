@@ -327,7 +327,7 @@ fn uw_motes(radiance: vec3<f32>, origin: vec3<f32>, ray: vec3<f32>, path: f32, d
     let opacity = mix(0.85, 0.6, ocean);
     var acc = vec4<f32>(0.0);
     acc = uw_mote_class(acc, origin, ray, min(path, 0.7), UW_MOTE_FINE_M, 0.0, mix(1.0, 0.3, ocean), vec2<f32>(0.0002, 0.0006), 10, pixel_cone, w, ed0, down0, albedo, opacity, sway);
-    acc = uw_mote_class(acc, origin, ray, min(path, min(4.0, 4.0 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.95, 0.25, ocean), vec2<f32>(0.00075, 0.003), 16, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, min(path, min(4.0, 4.0 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.95, 0.25, ocean), vec2<f32>(0.00075, 0.003), 12, pixel_cone, w, ed0, down0, albedo, opacity, sway);
     return acc.rgb + (1.0 - acc.a) * radiance;
 }
 
@@ -426,8 +426,11 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
     var sky_weight = 0.0;
     var shaft = 0.0;
     // where the beam is spent before the span's shallowest point (the bay's murk
-    // a metre down) there is no shaft to read: the taps skip the focus and canopy
-    let reads = UW_SHAFTS && exp(-ext * max(d0 - max(ray.y, 0.0) * span, 0.0) / mu) > 0.02;
+    // a metre down), or the sightline looks more than 100 degrees from the
+    // refracted sun (the forward lobe there is under 5 % of its value at 30
+    // degrees, `uw_phase_forward`), there is no shaft to read: the taps skip the
+    // focus and the canopy
+    let reads = UW_SHAFTS && dot(ray, sun_up) > -0.17 && exp(-ext * max(d0 - max(ray.y, 0.0) * span, 0.0) / mu) > 0.02;
     for (var k = 0u; k < taps; k++) {
         let t = span * (f32(k) + jitter) / f32(taps);
         let depth = max(d0 - ray.y * t, 0.0);
