@@ -1286,12 +1286,8 @@ Display, world, capture, streaming & hardware:\n\
                 std::process::exit(0);
             }
             "--play-look" => {}
-            // kit look switches, off by default in every run and tier: set here, before any kit
-            // tile is cooked (their tags join the tile cache key; off, the tiles are as before).
-            // `--stucco-variety`: each stucco row varies its facade within its style;
-            // `--wall-palette-v2`: the stucco palette measured from the street.
-            "--stucco-variety" | "--no-stucco-variety" => eo_kit::archetypes::stucco_row::set_variety(s == "--stucco-variety"),
-            "--wall-palette-v2" | "--no-wall-palette-v2" => eo_kit::wall_paint::set_palette_v2(s == "--wall-palette-v2"),
+            // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
+            flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
             // play_look_defaults reads it from `raw` below.
             flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}
@@ -1348,6 +1344,21 @@ Display, world, capture, streaming & hardware:\n\
 /// street_pbr.wgsl), off by default; the last of it and `--no-street-pbr` wins.
 pub fn street_pbr() -> bool {
     std::env::args().rev().find(|a| a == "--street-pbr" || a == "--no-street-pbr").is_some_and(|a| a == "--street-pbr")
+}
+
+/// The kit look switches, off by default in every run and tier: `--stucco-variety` (each
+/// stucco row varies its facade within its style) and `--wall-palette-v2` (the stucco palette
+/// measured from the street), with their `--no-` forms. Sets the switch when `flag` is one of
+/// them and says so. Every argument parser (this one, `--play`, `--ui`, `--connect`) passes its
+/// flags here before any kit tile is cooked; their tags join the tile cache key, so off, the
+/// tiles are as before.
+pub(crate) fn kit_look_switch(flag: &str) -> bool {
+    match flag {
+        "--stucco-variety" | "--no-stucco-variety" => eo_kit::archetypes::stucco_row::set_variety(flag == "--stucco-variety"),
+        "--wall-palette-v2" | "--no-wall-palette-v2" => eo_kit::wall_paint::set_palette_v2(flag == "--wall-palette-v2"),
+        _ => return false,
+    }
+    true
 }
 
 /// The last of `--<name>` and `--no-<name>` on the command line: on, off or not given.

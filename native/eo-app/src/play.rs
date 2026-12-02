@@ -876,6 +876,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             // a switch the play look reads with no arm above (`--reef-canopy-light` was refused):
             // play_look_defaults reads it from `raw`.
             flag if play_look_switches().iter().any(|n| n == flag) => {}
+            // `--stucco-variety`, `--wall-palette-v2` (main.rs `kit_look_switch`)
+            flag if crate::kit_look_switch(flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("--play: unknown argument {other} (see native/eo-app/src/play.rs)"),
         }
@@ -4283,6 +4285,20 @@ mod play_defaults_tests {
         assert!(!parse_full(&raw(&["--play", "--npc-interact", "--no-npc-interact"])).unwrap().1.npc_interact);
         assert!(!play_look_switches().iter().any(|s| s.contains("npc-interact")), "not part of the play look");
         assert!(crate::parse_args_from(&raw(&["--npc-interact"])).is_ok() && crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-interact"])).is_ok());
+    }
+
+    #[test]
+    fn the_kit_look_switches_parse_in_every_mode() {
+        // `--stucco-variety` and `--wall-palette-v2` were refused by --play and --connect. The
+        // `--no-` forms set the process-wide switches to their default (off), so the other tests
+        // in this binary are undisturbed; the `--` forms take the same arm (main.rs kit_look_switch).
+        for f in ["--no-stucco-variety", "--no-wall-palette-v2"] {
+            assert!(crate::parse_args_from(&raw(&[f])).is_ok(), "free camera {f}");
+            assert!(parse_full(&raw(&["--play", f])).is_ok(), "--play {f}");
+            assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");
+        }
+        assert!(crate::kit_look_switch("--stucco-variety") && crate::kit_look_switch("--no-stucco-variety"));
+        assert!(!eo_kit::archetypes::stucco_row::variety() && !crate::kit_look_switch("--stucco-varieties"));
     }
 
     #[test]

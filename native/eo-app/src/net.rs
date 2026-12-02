@@ -411,6 +411,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
+            // the kit look switches (main.rs `kit_look_switch`): the client plans the buildings it draws
+            flag if crate::kit_look_switch(flag) => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
