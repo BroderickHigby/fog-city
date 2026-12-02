@@ -889,6 +889,210 @@ fn lm_fin_integral(t: f32) -> f32 {
     return floor(t) * LM_FC_FIN_SHARE + max(fract(t) - (1.0 - LM_FC_FIN_SHARE), 0.0);
 }
 
+// Conservatory of Flowers glasshouse surface path (eo-landmarks conservatory.rs).
+// Dispatched via `precast` negative `bayM` sentinels (`m.rough_flatten < -0.5`):
+//   -1.0: curved dome / barrel / fanlight greenhouse glass with per-pane bow,
+//         lapped course seams, 3D-parallax tropical interior foliage & crisp Fresnel sky glints.
+//   -2.0: white-painted Victorian redwood sash, ribs, cornices, cupola & cresting.
+//   -3.0: coursed SF limestone/cast-stone foundation plinth with ground-contact patina.
+//   -4.0: terrace projection kiosks (glossy dark glass panes, white Victorian trim & metal roof).
+fn lm_conservatory_glass(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+    kiosk: bool,
+) {
+    let pane_sz = select(vec2<f32>(0.55, 0.44), vec2<f32>(0.78, 0.92), kiosk);
+    let pane_q = uv / pane_sz;
+    let pane_c = floor(pane_q);
+    let pane_f = fract(pane_q);
+    let fp = max(length(du), length(dv));
+    let near_w = 1.0 - lm_ss(0.05, 0.26, fp);
+    let h1 = lm_cell_hash(vec3<f32>(pane_c.x, pane_c.y, 17.0)) - 0.5;
+    let h2 = lm_cell_hash(vec3<f32>(pane_c.x, pane_c.y, 43.0)) - 0.5;
+    let pane_v = lm_cell_hash(vec3<f32>(pane_c.x, pane_c.y, 71.0));
+    let bow = (pane_f - vec2<f32>(0.5)) * 0.032;
+    let gn = normalize(n + ft * (h1 * 0.044 + bow.x) * near_w + fb * (h2 * 0.036 + bow.y) * near_w);
+
+    // Subtle horizontal lapped-glass course shadow on Victorian greenhouse glazing.
+    let lap_edge = min(pane_f.y, 1.0 - pane_f.y);
+    let lap = select((1.0 - lm_ss(0.0, 0.034, lap_edge)) * near_w, 0.0, kiosk);
+    let edge_dust = (1.0 - lm_ss(0.0, 0.16, lap_edge)) * near_w * select(0.016, 0.008, kiosk);
+
+    var room = vec3<f32>(0.012, 0.025, 0.024);
+    if (!kiosk) {
+        // Two 3D-parallax depth layers inside the dome and wings for lush tropical palm/fern
+        // silhouettes visible behind glossy greenhouse glass reflections.
+        let view_in = normalize(world - frame.cam_pos.xyz);
+        let p1 = world + view_in * 1.15;
+        let p2 = world + view_in * 2.75;
+        // Directional palm/banana frond waves + organic leaf clusters in world space.
+        let frond_ang = p1.x * 1.35 + p1.z * 1.15 + sin(p1.y * 1.4) * 1.1;
+        let frond_wave = 0.5 + 0.5 * sin(frond_ang * 2.2 + lm_noise(p1 * 0.72) * 3.4);
+        let c1 = lm_noise(p1 * vec3<f32>(0.52, 0.38, 0.52) + vec3<f32>(3.1, 1.7, 5.4));
+        let f1 = lm_noise(p1 * vec3<f32>(1.95, 1.05, 1.95) + vec3<f32>(11.3, 2.7, 7.9));
+        let l1 = lm_noise(p1 * vec3<f32>(4.4, 3.1, 4.4) + vec3<f32>(21.1, 6.3, 13.7));
+        let c2 = lm_noise(p2 * vec3<f32>(0.44, 0.34, 0.44) + vec3<f32>(7.4, 4.1, 9.2));
+        let f2 = lm_noise(p2 * vec3<f32>(1.45, 0.85, 1.45) + vec3<f32>(15.2, 3.8, 6.1));
+        let rel_h = clamp((world.y - floor_y) / 15.5, 0.0, 1.0);
+        // Lush dense palms fill the lower/mid dome and barrel wings, thinning near the high cupola crown.
+        let canopy_reach = 1.0 - lm_ss(0.58, 0.94, rel_h);
+        let crown_palms = (1.0 - lm_ss(0.84, 0.98, rel_h)) * lm_ss(-0.08, 0.52, c1 * 0.65 + frond_wave * 0.55 - 0.15);
+        let leaf1 = clamp(
+            lm_ss(-0.22, 0.46, c1 * 0.52 + f1 * 0.34 + (frond_wave - 0.42) * 0.44 + l1 * 0.18) * mix(0.24, 0.96, canopy_reach)
+                + crown_palms * 0.42,
+            0.0,
+            1.0,
+        );
+        let leaf2 = lm_ss(-0.14, 0.52, c2 * 0.65 + f2 * 0.35) * mix(0.22, 0.88, canopy_reach);
+        let cav = vec3<f32>(0.011, 0.025, 0.026);
+        let deep_leaf = vec3<f32>(0.020, 0.058, 0.024);
+        let mid_leaf = vec3<f32>(0.036, 0.098, 0.030);
+        let lit_leaf = vec3<f32>(0.082, 0.168, 0.044);
+        let near_leaf = mix(mid_leaf, lit_leaf, lm_ss(-0.18, 0.62, f1 * 0.65 + l1 * 0.35 + frond_wave * 0.32));
+        let sun_warm = max(dot(n, look.key_dir.xyz), 0.0);
+        let sun_leaf = near_leaf * (1.0 + vec3<f32>(0.42, 0.58, 0.14) * sun_warm * (0.40 + 0.60 * canopy_reach));
+        room = mix(cav, deep_leaf, leaf2);
+        room = mix(room, sun_leaf, leaf1 * 0.88);
+    } else {
+        // Recessed shadowed interior behind terrace kiosk windows with faint interior structure.
+        let shade_k = 0.80 + 0.34 * lm_noise(world * 1.6 + vec3<f32>(2.7, 5.1, 1.9));
+        let depth_k = mix(0.76, 1.15, lm_ss(0.9, 2.2, world.y - floor_y));
+        room = vec3<f32>(0.014, 0.028, 0.028) * shade_k * depth_k;
+    }
+    room = room * (1.0 - 0.34 * lap) + vec3<f32>(edge_dust * 0.85, edge_dust * 0.95, edge_dust * 0.92);
+
+    (*s).albedo = room;
+    (*s).n = gn;
+    (*s).rough = clamp(0.028 + 0.026 * pane_v + 0.020 * lap, 0.022, 0.085);
+    (*s).metal = 0.06;
+    lm_glaze = 1.0;
+// sf:AAA_BUILDINGS+
+    if (SF_AAA_BRDF) {
+        (*s).rough = 0.24;
+        (*s).metal = 0.0;
+        aaa_bldg_on = true;
+        aaa_glass_cov = select(0.96, 0.98, kiosk);
+        aaa_glass_rough = clamp(0.024 + 0.028 * pane_v + 0.022 * lap, 0.020, 0.078);
+        aaa_glass_f0 = clamp(
+            vec3<f32>(0.082, 0.102, 0.116) * (0.88 + 0.26 * pane_v),
+            vec3<f32>(0.058),
+            vec3<f32>(0.158),
+        );
+        aaa_glass_n = gn;
+        aaa_glass_room = room;
+    }
+// sf:end
+}
+
+fn lm_conservatory_surface(
+    s: ptr<function, Surface>,
+    m: Material,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let floor_y = m.thin_absorption;
+    if (m.rough_flatten > -1.5) {
+        lm_conservatory_glass(s, world, n, ft, fb, uv, du, dv, floor_y, false);
+        return;
+    }
+    let fp = max(length(du), length(dv));
+    if (m.rough_flatten > -2.5) {
+        // Crisp bright white-painted Victorian redwood sash & ornamentation.
+        let grain = lm_noise(world * vec3<f32>(4.2, 8.5, 4.2) + vec3<f32>(1.7, 3.3, 5.1));
+        let fine = lm_noise(world * 19.0) * (1.0 - lm_ss(0.015, 0.08, fp));
+        let under = mix(0.90, 1.0, lm_ss(-0.65, 0.25, n.y));
+        (*s).albedo = (*s).albedo * (1.0 + 0.032 * grain + 0.018 * fine) * under;
+        (*s).rough = clamp(0.41 + 0.07 * grain, 0.32, 0.56);
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (m.rough_flatten > -3.5) {
+        // Coursed weathered SF cast-stone / limestone plinth with deep mortar & ground-contact patina.
+        let course_h = 0.30;
+        let block_w = 0.82;
+        let row = floor((world.y - floor_y) / course_h);
+        let stagger = (row - floor(row * 0.5) * 2.0) * 0.5;
+        let col = floor(uv.x / block_w + stagger);
+        let fx = fract(uv.x / block_w + stagger);
+        let fy = fract((world.y - floor_y) / course_h);
+        let blk_v = lm_cell_hash(vec3<f32>(col, row, 29.0)) - 0.5;
+        let blk_warm = lm_cell_hash(vec3<f32>(col, row, 53.0)) - 0.5;
+        let mineral = lm_noise(world * 5.8 + vec3<f32>(4.1, 2.3, 8.7));
+        let near_s = 1.0 - lm_ss(0.03, 0.22, fp);
+        let jx = 1.0 - lm_ss(0.0, 0.028, min(fx, 1.0 - fx));
+        let jy = 1.0 - lm_ss(0.0, 0.056, min(fy, 1.0 - fy));
+        let mortar = clamp(jx + jy - jx * jy, 0.0, 1.0) * near_s * (1.0 - lm_ss(0.55, 0.85, abs(n.y)));
+        let damp = mix(0.64, 1.0, lm_ss(-0.12, 0.42, world.y - floor_y));
+        let tint_blk = vec3<f32>(1.0 + 0.04 * blk_warm, 1.0 + 0.01 * blk_warm, 1.0 - 0.04 * blk_warm);
+        let moss = (1.0 - lm_ss(-0.08, 0.28, world.y - floor_y)) * max(mineral, 0.0) * 0.16;
+        (*s).albedo = ((*s).albedo * tint_blk * (1.0 + 0.14 * blk_v + 0.075 * mineral) * (1.0 - 0.36 * mortar)
+            + vec3<f32>(-0.02, 0.02, -0.02) * moss) * damp;
+        (*s).rough = clamp(0.84 + 0.08 * mineral + 0.08 * mortar, 0.72, 0.96);
+        (*s).metal = 0.0;
+        let fj = lm_fade(fp, course_h);
+        if (fj > 0.0 && abs(n.y) < 0.7) {
+            let h0 = -0.011 * mortar * fj + 0.004 * mineral * near_s;
+            let fx_x = fract((uv.x + du.x) / block_w + stagger);
+            let fy_x = fract((world.y + dpx.y - floor_y) / course_h);
+            let mx = clamp((1.0 - lm_ss(0.0, 0.028, min(fx_x, 1.0 - fx_x))) + (1.0 - lm_ss(0.0, 0.056, min(fy_x, 1.0 - fy_x))), 0.0, 1.0) * near_s;
+            let fx_y = fract((uv.x + dv.x) / block_w + stagger);
+            let fy_y = fract((world.y + dpy.y - floor_y) / course_h);
+            let my = clamp((1.0 - lm_ss(0.0, 0.028, min(fx_y, 1.0 - fx_y))) + (1.0 - lm_ss(0.0, 0.056, min(fy_y, 1.0 - fy_y))), 0.0, 1.0) * near_s;
+            (*s).n = lm_bump(n, dpx, dpy, h0, -0.011 * mx * fj, -0.011 * my * fj);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    // Kiosk multi-material dispatch (-4.0): bright white woodwork, dark slate standing-seam roof, or glossy dark glass.
+    let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    if (lum > 0.35) {
+        let grain = lm_noise(world * 7.5 + vec3<f32>(2.1, 4.3, 6.5));
+        let damp = mix(0.76, 1.0, lm_ss(-0.05, 0.38, world.y - floor_y));
+        (*s).albedo = (*s).albedo * (1.0 + 0.032 * grain) * damp;
+        (*s).rough = clamp(0.46 + 0.08 * grain, 0.36, 0.62);
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+    } else if (abs(n.y) > 0.35) {
+        // Standing-seam dark weathered charcoal-slate sheet-metal canopy.
+        let seam = 1.0 - lm_ss(0.0, 0.032, lm_line(uv.x, 0.44));
+        let near_r = 1.0 - lm_ss(0.04, 0.22, fp);
+        let patina = lm_noise(world * 3.8);
+        (*s).albedo = (*s).albedo * (1.0 + 0.09 * patina - 0.16 * seam * near_r);
+        (*s).rough = clamp(0.50 + 0.09 * patina, 0.38, 0.68);
+        (*s).metal = 0.16;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+    } else {
+        lm_conservatory_glass(s, world, n, ft, fb, uv, du, dv, floor_y, true);
+    }
+}
+
 fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let local = world - vec3<f32>(m.params.z, 0.0, m.params.w);
     let fr = fa_frame(n);
@@ -897,6 +1101,10 @@ fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world:
     let dv = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
     let vertical = clamp(1.0 - abs(n.y), 0.0, 1.0);
     if (kind == 4u) {
+        if (m.rough_flatten < -0.5) {
+            lm_conservatory_surface(s, m, world, n, dpx, dpy, fr.t, fr.b, uv, du, dv);
+            return;
+        }
 // sf:AAA_BUILDINGS-
         if (m.rough_flatten < 0.05) {
             // Contract with skyline.rs: `precast` with `bayM=0, storeyM=0` denotes landmark masonry

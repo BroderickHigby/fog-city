@@ -1,6 +1,7 @@
 //! The Conservatory's public exterior. See SF Planning case 2014.0690A,
 //! appendices 1 and 3 (muntins and glazing), HABS CA-2227 and the shipped footprint.
-//! The three-dimensional sash profiles, whitewash distribution and plants are reconstructions.
+//! The three-dimensional sash profiles, glazing patina, Victorian trim and plants
+//! are reconstructions.
 
 use crate::geometry::{MeshArrays, Rgb, V3, shade, srgb_hex};
 use crate::ground_cover::tree_hash;
@@ -31,34 +32,100 @@ fn between(a: V3, b: V3, t: f64) -> V3 {
 }
 
 struct House {
+    plinth: MeshArrays,
     sash: MeshArrays,
     wash: MeshArrays,
     glass: MeshArrays,
     inside: MeshArrays,
     white: Rgb,
+    trim: Rgb,
 }
 
-// A band of glass with continuous structural rafters. Individual overlaps and
-// the mild variations in limewash remain inside the same material draw.
+const DOME_PROFILE: [(f64, f64); 13] = [
+    (8.65, 0.66),
+    (8.65, 5.8),
+    (8.50, 7.4),
+    (7.85, 9.1),
+    (6.8, 10.8),
+    (5.5, 12.25),
+    (5.50, 13.65),
+    (5.28, 14.12),
+    (4.89, 15.25),
+    (4.22, 16.28),
+    (3.24, 17.22),
+    (2.00, 18.03),
+    (0.96, 18.68),
+];
+
+/// Inscribed octagonal apothem of the central dome at height `y` above `site.floor`,
+/// inset by `margin` metres so interior palms never poke through the glazing.
+fn dome_inner_radius(y: f64, margin: f64) -> f64 {
+    let cos_oct = (PI / 8.0).cos();
+    let r = if y <= DOME_PROFILE[0].1 {
+        DOME_PROFILE[0].0
+    } else if y >= DOME_PROFILE[DOME_PROFILE.len() - 1].1 {
+        DOME_PROFILE[DOME_PROFILE.len() - 1].0
+    } else {
+        let mut out = DOME_PROFILE[0].0;
+        for w in DOME_PROFILE.windows(2) {
+            if y >= w[0].1 && y <= w[1].1 {
+                let t = (y - w[0].1) / (w[1].1 - w[0].1).max(1e-6);
+                out = w[0].0 + (w[1].0 - w[0].0) * t;
+                break;
+            }
+        }
+        out
+    };
+    (r * cos_oct - margin).max(0.25)
+}
+
+fn clamp_to_dome(p: [f64; 3], margin: f64) -> [f64; 3] {
+    let y = p[1].clamp(0.65, 13.15);
+    let max_r = dome_inner_radius(y, margin);
+    let r = p[0].hypot(p[2]);
+    if r > max_r && r > 1e-6 {
+        let s = max_r / r;
+        [p[0] * s, y, p[2] * s]
+    } else {
+        [p[0], y, p[2]]
+    }
+}
+
+fn barrel_vault_y(offset_from_axis: f64, half: f64, eave: f64, rise: f64, margin: f64) -> f64 {
+    let u = (offset_from_axis.abs() / (half - margin).max(0.5)).min(1.0);
+    eave + rise * (1.0 - u * u).max(0.0).sqrt() - margin
+}
+
+// A band of greenhouse glass with proud Victorian structural rafters and slender muntins.
+// Curved roofs and clerestory route through the glossy greenhouse shader (`wash`), while
+// lower walls, dome drum and vestibule use clear blended glazing (`glass`) over the
+// three-dimensional tropical interior (`inside`).
 impl House {
-    fn band(&mut self, corners: [V3; 4], bays: usize, rows: usize, washed: bool, salt: i64) {
+    fn band(
+        &mut self,
+        corners: [V3; 4],
+        bays: usize,
+        rows: usize,
+        curved_roof: bool,
+        salt: i64,
+    ) {
         let [a, b, c, d] = corners;
         let at = |u, v| between(between(a, b, u), between(d, c, u), v);
-        let surface = if washed {
+        let surface = if curved_roof {
             &mut self.wash
         } else {
             &mut self.glass
         };
-        let tone = if washed {
-            srgb_hex(0xe6e7dc)
+        let tone = if curved_roof {
+            srgb_hex(0x162928)
         } else {
-            srgb_hex(0xaabbaf)
+            srgb_hex(0x102422)
         };
         for j in 0..rows {
             let (v0, v1) = (j as f64 / rows as f64, (j + 1) as f64 / rows as f64);
             for i in 0..bays {
                 let (u0, u1) = (i as f64 / bays as f64, (i + 1) as f64 / bays as f64);
-                let k = 0.90 + 0.10 * tree_hash(i as i64, j as i64, salt);
+                let k = 0.84 + 0.30 * tree_hash(i as i64, j as i64, salt);
                 surface.quad(
                     at(u0, v0),
                     at(u1, v0),
@@ -68,22 +135,46 @@ impl House {
                 );
             }
             if j > 0 {
+                let purlin_w = if !curved_roof && j == rows / 2 {
+                    0.044
+                } else if curved_roof {
+                    0.022
+                } else {
+                    0.026
+                };
                 self.sash.beam(
                     at(0.0, v0),
                     at(1.0, v0),
-                    0.021,
-                    0.026,
-                    shade(self.white, 0.87),
+                    purlin_w,
+                    purlin_w * 1.32,
+                    self.trim,
                 );
             }
         }
-        for i in 0..bays {
+        for i in 0..=bays {
             let u = i as f64 / bays as f64;
-            let width = if i % 4 == 0 { 0.087 } else { 0.042 };
+            let structural = i == 0 || i == bays || i % 4 == 0;
+            let width = if structural {
+                0.088
+            } else if curved_roof {
+                0.025
+            } else {
+                0.032
+            };
+            let depth = if structural {
+                0.132
+            } else if curved_roof {
+                0.046
+            } else {
+                0.058
+            };
             self.sash
-                .beam(at(u, 0.0), at(u, 1.0), width, width * 1.18, self.white);
+                .beam(at(u, 0.0), at(u, 1.0), width, depth, self.white);
         }
-        self.sash.beam(a, b, 0.048, 0.070, self.white);
+        self.sash.beam(a, b, 0.052, 0.078, self.white);
+        if !curved_roof {
+            self.sash.beam(d, c, 0.074, 0.105, self.white);
+        }
     }
 
     fn barrel(
@@ -123,17 +214,67 @@ impl House {
                     p(end, w1, h1),
                 ],
                 n,
-                if upright { 4 } else { 1 },
+                if upright { 4 } else { 2 },
                 !upright,
                 40 + i as i64,
             );
         }
-        // Glazed semicircular gable and its vertical wall, with radial fanlight bars.
+
+        // Bold projecting white Victorian eave cornices and dado sills along both flanks.
+        for side in [-1.0_f64, 1.0] {
+            let w_eave = side * (half + 0.11);
+            self.sash.beam(
+                p(start, w_eave, eave + 0.05),
+                p(end, w_eave, eave + 0.05),
+                0.20,
+                0.22,
+                self.white,
+            );
+            self.sash.beam(
+                p(start, side * (half + 0.05), eave - 0.08),
+                p(end, side * (half + 0.05), eave - 0.08),
+                0.10,
+                0.11,
+                self.trim,
+            );
+            self.sash.beam(
+                p(start, side * (half + 0.04), 0.66),
+                p(end, side * (half + 0.04), 0.66),
+                0.13,
+                0.14,
+                self.white,
+            );
+        }
+
+        // Ornate Victorian roof ridge cresting running along the barrel apex.
+        let apex = eave + rise;
+        self.sash
+            .beam(p(start, 0.0, apex + 0.04), p(end, 0.0, apex + 0.04), 0.16, 0.20, self.white);
+        self.sash
+            .beam(p(start, 0.0, apex + 0.42), p(end, 0.0, apex + 0.42), 0.056, 0.068, self.white);
+        self.sash
+            .beam(p(start, 0.0, apex + 0.22), p(end, 0.0, apex + 0.22), 0.038, 0.048, self.trim);
+        let pickets = (length / 0.52).round() as usize;
+        for k in 0..=pickets {
+            let s = start + length * k as f64 / pickets as f64;
+            let tall = if k == 0 || k == pickets {
+                0.88
+            } else if k % 2 == 0 {
+                0.64
+            } else {
+                0.48
+            };
+            let w = if k == 0 || k == pickets { 0.072 } else { 0.038 };
+            self.sash
+                .beam(p(s, 0.0, apex + 0.04), p(s, 0.0, apex + tall), w, w, self.white);
+        }
+
+        // Glazed semicircular gable and its vertical wall, with concentric arch and radial fanlight bars.
         for (s, reverse) in [(start, false), (end, true)] {
             let end_face = |mut q: [V3; 4]| {
                 if reverse {
-                    q.reverse()
-                };
+                    q.reverse();
+                }
                 q
             };
             self.band(
@@ -148,74 +289,176 @@ impl House {
                 false,
                 92,
             );
+            // Molded springing transom beam and outer archivolt framing the semicircular fanlight.
+            self.sash.beam(
+                p(s, -half - 0.14, eave + 0.03),
+                p(s, half + 0.14, eave + 0.03),
+                0.20,
+                0.22,
+                self.white,
+            );
             let hub = p(s, 0.0, eave);
-            for pair in sections[1..sections.len() - 1].windows(2) {
+            let outer_pts: Vec<_> = sections[1..sections.len() - 1]
+                .iter()
+                .map(|&(w, h)| (w, h))
+                .collect();
+            for (idx, pair) in outer_pts.windows(2).enumerate() {
                 let a = p(s, pair[0].0, pair[0].1);
                 let b = p(s, pair[1].0, pair[1].1);
+                let tone = shade(
+                    srgb_hex(0x162a29),
+                    0.86 + 0.26 * tree_hash(idx as i64, i64::from(reverse), 113),
+                );
                 if reverse {
-                    self.wash.tri(hub, b, a, srgb_hex(0xe4e4d7));
+                    self.wash.tri(hub, b, a, tone);
                 } else {
-                    self.wash.tri(hub, a, b, srgb_hex(0xe4e4d7));
+                    self.wash.tri(hub, a, b, tone);
                 }
-                self.sash.beam(a, b, 0.112, 0.14, self.white);
-                self.sash.beam(hub, a, 0.046, 0.055, self.white);
+                // Heavy outer Victorian arch molding.
+                self.sash.beam(a, b, 0.18, 0.22, self.white);
+                // Concentric inner semicircular fanlight transom ring (r = 0.58) and rose hub ring (r = 0.18).
+                let mid_a = between(hub, a, 0.58);
+                let mid_b = between(hub, b, 0.58);
+                self.sash.beam(mid_a, mid_b, 0.068, 0.092, self.white);
+                let inner_a = between(hub, a, 0.18);
+                let inner_b = between(hub, b, 0.18);
+                self.sash.beam(inner_a, inner_b, 0.054, 0.078, self.white);
+                // Radial Victorian fanlight spokes.
+                let spoke_w = if idx % 2 == 0 { 0.066 } else { 0.044 };
+                self.sash.beam(hub, a, spoke_w, spoke_w * 1.35, self.white);
+            }
+            if let Some(&(w_last, h_last)) = outer_pts.last() {
+                self.sash
+                    .beam(hub, p(s, w_last, h_last), 0.066, 0.090, self.white);
             }
         }
     }
 
     fn dome(&mut self, site: &Site) {
-        // Octagonal pavilion, clerestory, bell roof and metal finial. Top height
-        // is the 67 ft extent in the city's Certificate of Appropriateness.
-        let profile = [
-            (8.65, 0.66),
-            (8.65, 5.8),
-            (8.50, 7.4),
-            (7.85, 9.1),
-            (6.8, 10.8),
-            (5.5, 12.25),
-            (5.50, 13.65),
-            (5.28, 14.12),
-            (4.89, 15.25),
-            (4.22, 16.28),
-            (3.24, 17.22),
-            (2.00, 18.03),
-            (0.85, 18.71),
-            (0.51, 19.16),
-        ];
-        for (j, pair) in profile.windows(2).enumerate() {
+        // Octagonal pavilion, colonnaded clerestory, bell roof, glazed cupola lantern & spire finial.
+        // Top height is the 67 ft extent in the city's Certificate of Appropriateness.
+        let oct = |k: usize, r: f64, y: f64| {
+            let theta = (k as f64 + 0.5) * TAU / 8.0;
+            site.point(r * theta.sin(), y, r * theta.cos())
+        };
+        for (j, pair) in DOME_PROFILE.windows(2).enumerate() {
             for i in 0..8 {
-                let at = |k: usize, s: (f64, f64)| {
-                    let theta = (k as f64 + 0.5) * TAU / 8.0;
-                    site.point(s.0 * theta.sin(), s.1, s.0 * theta.cos())
-                };
                 let [a, b, c, d] = [
-                    at(i, pair[0]),
-                    at(i + 1, pair[0]),
-                    at(i + 1, pair[1]),
-                    at(i, pair[1]),
+                    oct(i, pair[0].0, pair[0].1),
+                    oct(i + 1, pair[0].0, pair[0].1),
+                    oct(i + 1, pair[1].0, pair[1].1),
+                    oct(i, pair[1].0, pair[1].1),
                 ];
-                let bays = ((pair[0].0 * 0.765 / 0.55).round() as usize).max(1);
+                let bays = if j == 5 {
+                    6
+                } else {
+                    ((pair[0].0 * 0.765 / 0.55).round() as usize).max(2)
+                };
+                // Lower drum (j == 0) uses clear blended glass over 3D interior palms; clerestory (j == 5)
+                // and curved bell tiers use glossy dark reflective greenhouse glazing with tropical depth.
+                let clear = j == 0;
                 self.band(
                     [a, b, c, d],
                     bays,
-                    ((pair[1].1 - pair[0].1) / 0.62).ceil() as usize,
-                    j != 0 && j != 5,
+                    if j == 5 {
+                        2
+                    } else {
+                        ((pair[1].1 - pair[0].1) / 0.62).ceil() as usize
+                    },
+                    !clear,
                     121 + j as i64,
                 );
+                // Crisp Victorian pilasters dividing the clerestory gallery windows.
+                if j == 5 {
+                    for k in 1..bays {
+                        let t = k as f64 / bays as f64;
+                        self.sash.beam(
+                            between(a, b, t),
+                            between(d, c, t),
+                            0.068,
+                            0.095,
+                            self.white,
+                        );
+                    }
+                }
+                // Bold octagonal hip ribs along all 8 dome corners.
+                self.sash.beam(a, d, 0.165, 0.215, self.white);
                 if j == 1 || j == 5 || j == 6 {
-                    self.sash.beam(a, b, 0.15, 0.19, self.white);
+                    self.sash.beam(a, b, 0.18, 0.22, self.white);
                 }
             }
         }
+
+        // Three stepped Victorian octagonal belt cornices with brackets & clerestory cresting.
+        for (radius, y_cornice, width, depth, with_brackets) in [
+            (8.92, 5.84, 0.26, 0.30, true),
+            (5.82, 12.26, 0.24, 0.28, true),
+            (5.76, 13.68, 0.22, 0.26, false),
+        ] {
+            for i in 0..8 {
+                let p0 = oct(i, radius, y_cornice);
+                let p1 = oct(i + 1, radius, y_cornice);
+                self.sash.beam(p0, p1, width, depth, self.white);
+                let u0 = oct(i, radius - 0.14, y_cornice - 0.16);
+                let u1 = oct(i + 1, radius - 0.14, y_cornice - 0.16);
+                self.sash.beam(u0, u1, width * 0.55, depth * 0.55, self.trim);
+                if with_brackets {
+                    for k in 0..=4 {
+                        let t = k as f64 / 4.0;
+                        let top = between(p0, p1, t);
+                        let inner = between(
+                            oct(i, radius - 0.34, y_cornice - 0.42),
+                            oct(i + 1, radius - 0.34, y_cornice - 0.42),
+                            t,
+                        );
+                        self.sash.beam(inner, top, 0.068, 0.088, self.trim);
+                    }
+                }
+            }
+        }
+        // Iconic Victorian gallery cresting ringing the clerestory ledge (y = 12.25 m).
+        for i in 0..8 {
+            let r_rail = 5.74;
+            let lo0 = oct(i, r_rail, 12.36);
+            let lo1 = oct(i + 1, r_rail, 12.36);
+            let hi0 = oct(i, r_rail, 12.74);
+            let hi1 = oct(i + 1, r_rail, 12.74);
+            self.sash.beam(hi0, hi1, 0.054, 0.064, self.white);
+            for k in 0..=8 {
+                let t = k as f64 / 8.0;
+                let h_top = if k == 0 || k == 8 { 12.92 } else if k % 2 == 0 { 12.82 } else { 12.74 };
+                let bot = between(lo0, lo1, t);
+                let top = between(oct(i, r_rail, h_top), oct(i + 1, r_rail, h_top), t);
+                self.sash.beam(bot, top, 0.038, 0.044, self.white);
+            }
+        }
+
+        // Tall glazed octagonal cupola lantern drum (y = 18.66..19.50) with dark glass louvers & crisp pilasters.
+        for i in 0..8 {
+            let a = oct(i, 1.06, 18.66);
+            let b = oct(i + 1, 1.06, 18.66);
+            let c = oct(i + 1, 1.02, 19.50);
+            let d = oct(i, 1.02, 19.50);
+            self.wash.quad(a, b, c, d, srgb_hex(0x142525));
+            self.sash.beam(a, d, 0.095, 0.115, self.white);
+            self.sash.beam(a, b, 0.12, 0.14, self.white);
+            self.sash.beam(d, c, 0.14, 0.16, self.white);
+            let mid_b = between(a, b, 0.5);
+            let mid_t = between(d, c, 0.5);
+            self.sash.beam(mid_b, mid_t, 0.048, 0.062, self.white);
+        }
+
         let [cx, cz] = site.center;
         self.sash.lathe(
             cx,
             cz,
             &[
-                [0.55, site.floor + 19.1],
-                [0.38, site.floor + 19.5],
-                [0.19, site.floor + 19.57],
-                [0.22, site.floor + 19.72],
+                [1.14, site.floor + 19.48],
+                [0.86, site.floor + 19.72],
+                [0.48, site.floor + 19.90],
+                [0.22, site.floor + 20.02],
+                [0.25, site.floor + 20.12],
+                [0.09, site.floor + 20.22],
                 [0.0, site.floor + 67.0 * 0.3048],
             ],
             12,
@@ -229,12 +472,13 @@ impl House {
         let p = |u, h, v| site.point(u, h, v);
         let v = 15.05;
         let white = self.white;
+        let trim = self.trim;
         let bay = 3.52;
         for sign in [-1.0, 1.0] {
             let a = p(sign * bay, 0.48, v);
-            self.sash.beam(a, p(sign * bay, 3.4, v), 0.21, 0.23, white);
+            self.sash.beam(a, p(sign * bay, 3.4, v), 0.22, 0.24, white);
             self.sash
-                .beam(p(sign * bay, 3.4, v), p(0.0, 5.35, v), 0.20, 0.19, white);
+                .beam(p(sign * bay, 3.4, v), p(0.0, 5.35, v), 0.21, 0.21, white);
             self.band(
                 [
                     p(sign * bay, 3.4, v),
@@ -259,124 +503,472 @@ impl House {
                 false,
                 173,
             );
+            // Side eave cornice molding along the vestibule.
+            self.sash.beam(
+                p(sign * (bay + 0.10), 3.42, 7.2),
+                p(sign * (bay + 0.10), 3.42, v + 0.60),
+                0.17,
+                0.19,
+                white,
+            );
         }
+        // Vestibule roof ridge cresting and front gable finial spire.
+        self.sash
+            .beam(p(0.0, 5.38, 7.2), p(0.0, 5.38, v + 0.62), 0.16, 0.18, white);
+        self.sash
+            .beam(p(0.0, 5.68, 7.4), p(0.0, 5.68, v + 0.55), 0.048, 0.056, white);
+        for k in 0..=14 {
+            let vv = 7.4 + (v + 0.55 - 7.4) * k as f64 / 14.0;
+            let top_h = if k == 14 { 6.22 } else if k % 2 == 0 { 5.84 } else { 5.72 };
+            let w = if k == 14 { 0.068 } else { 0.034 };
+            self.sash.beam(p(0.0, 5.38, vv), p(0.0, top_h, vv), w, w, white);
+        }
+
+        // Front vestibule clear glazing and dark glossy gable tympanum.
         self.glass.quad(
             p(-bay, 0.50, v),
             p(bay, 0.50, v),
             p(bay, 3.4, v),
             p(-bay, 3.4, v),
-            srgb_hex(0x809d98),
+            srgb_hex(0x0f2020),
         );
         self.wash.tri(
             p(-bay, 3.4, v),
             p(bay, 3.4, v),
             p(0.0, 5.35, v),
-            srgb_hex(0xe4e4da),
+            srgb_hex(0x162828),
         );
-        for u in [-2.7, -1.8, -1.12, 0.0, 1.12, 1.8, 2.7] {
+        for u in [-2.7_f64, -1.8, -1.12, 0.0, 1.12, 1.8, 2.7] {
+            let w = if u.abs() < 1.2 { 0.088 } else { 0.076 };
             self.sash
-                .beam(p(u, 0.5, v + 0.04), p(u, 3.4, v + 0.04), 0.077, 0.10, white);
+                .beam(p(u, 0.5, v + 0.04), p(u, 3.4, v + 0.04), w, 0.11, white);
         }
-        for h in [0.6, 1.20, 2.68, 3.4] {
+        for h in [0.56, 1.20, 2.68, 3.40] {
+            let w = if h > 3.2 { 0.13 } else { 0.092 };
             self.sash.beam(
                 p(-bay, h, v + 0.045),
                 p(bay, h, v + 0.045),
-                0.092,
-                0.12,
+                w,
+                0.13,
                 white,
             );
         }
-        // Double-leaf entry with recessed glazing and a fanlight.
+        // Double-leaf entry with crisp lower kick panels, muntin stiles and brass pull handles.
         for u in [-0.56, 0.56] {
+            self.sash.quad(
+                p(u - 0.48, 0.54, v + 0.06),
+                p(u + 0.48, 0.54, v + 0.06),
+                p(u + 0.48, 1.16, v + 0.06),
+                p(u - 0.48, 1.16, v + 0.06),
+                trim,
+            );
+            // Recessed dark bronze/brass kickplate at bottom of entry door leaf.
             self.inside.quad(
-                p(u - 0.50, 0.50, v + 0.055),
-                p(u + 0.50, 0.50, v + 0.055),
-                p(u + 0.50, 1.17, v + 0.055),
-                p(u - 0.50, 1.17, v + 0.055),
-                shade(white, 0.87),
+                p(u - 0.44, 0.56, v + 0.075),
+                p(u + 0.44, 0.56, v + 0.075),
+                p(u + 0.44, 0.78, v + 0.075),
+                p(u - 0.44, 0.78, v + 0.075),
+                srgb_hex(0x4b3f2e),
             );
             self.sash.beam(
-                p(u * 0.26, 1.33, v + 0.10),
-                p(u * 0.26, 1.64, v + 0.10),
-                0.04,
-                0.045,
-                srgb_hex(0x997443),
+                p(u * 0.26, 1.32, v + 0.11),
+                p(u * 0.26, 1.66, v + 0.11),
+                0.042,
+                0.048,
+                srgb_hex(0xb88b4a),
             );
         }
+        // Spoked Victorian semicircular fanlight over the entry doors.
         for i in 0..=12 {
             let a = PI * i as f64 / 12.0;
             let b = PI * (i + 1) as f64 / 12.0;
-            let top = |t: f64| p(1.87 * t.cos(), 3.48 + 1.24 * t.sin(), v + 0.05);
+            let top = |t: f64| p(1.92 * t.cos(), 3.46 + 1.28 * t.sin(), v + 0.06);
+            let mid = |t: f64| p(1.05 * t.cos(), 3.46 + 0.70 * t.sin(), v + 0.06);
             if i < 12 {
-                self.sash.beam(top(a), top(b), 0.085, 0.105, white);
+                self.sash.beam(top(a), top(b), 0.095, 0.115, white);
+                self.sash.beam(mid(a), mid(b), 0.048, 0.064, white);
             }
             if i % 2 == 0 {
                 self.sash
-                    .beam(p(0.0, 3.48, v + 0.05), top(a), 0.04, 0.06, white);
+                    .beam(p(0.0, 3.46, v + 0.06), top(a), 0.046, 0.068, white);
             }
         }
-        // Paired bargeboards, turned posts and brackets stand proud of the wall.
+        // Paired bargeboards, turned posts, square bases, carved brackets & Victorian gable fretwork.
         for sign in [-1.0, 1.0] {
             let u = sign * 3.1;
             self.sash
-                .beam(p(u, 0.4, v + 0.56), p(u, 3.15, v + 0.56), 0.15, 0.16, white);
+                .beam(p(u, 0.48, v + 0.56), p(u, 3.18, v + 0.56), 0.17, 0.18, white);
+            // Molded column plinth base and capital collar.
+            self.sash
+                .beam(p(u, 0.48, v + 0.56), p(u, 0.92, v + 0.56), 0.25, 0.25, white);
+            self.sash
+                .beam(p(u, 3.04, v + 0.56), p(u, 3.24, v + 0.56), 0.24, 0.24, trim);
             self.sash.beam(
-                p(u, 2.55, v + 0.55),
-                p(u - sign * 0.63, 3.20, v + 0.55),
-                0.080,
-                0.080,
+                p(u, 2.52, v + 0.55),
+                p(u - sign * 0.66, 3.22, v + 0.55),
+                0.086,
+                0.092,
                 white,
             );
             self.sash.beam(
-                p(sign * 3.75, 3.02, v + 0.55),
-                p(0.0, 5.10, v + 0.55),
-                0.14,
+                p(sign * 3.78, 3.00, v + 0.55),
+                p(0.0, 5.12, v + 0.55),
+                0.16,
+                0.18,
+                white,
+            );
+            self.sash.beam(
+                p(sign * 3.78, 3.20, v + 0.57),
+                p(0.0, 5.34, v + 0.57),
+                0.13,
                 0.16,
                 white,
             );
+            // Delicate Victorian gable fretwork spindles tucked beneath the front bargeboards.
+            for k in 1..=6 {
+                let t = k as f64 / 7.0;
+                let top = between(p(sign * 3.55, 3.12, v + 0.55), p(0.0, 5.10, v + 0.55), t);
+                let bot = [top[0], top[1] - 0.30, top[2]];
+                self.sash.beam(bot, top, 0.036, 0.042, trim);
+            }
+        }
+        // Horizontal tie beam across the front portico opening.
+        self.sash
+            .beam(p(-3.20, 3.22, v + 0.55), p(3.20, 3.22, v + 0.55), 0.14, 0.16, white);
+    }
+
+    /// Add one arching tropical frond or broad leaf blade inside `self.inside`, clamping every
+    /// point through `bound` so foliage stays strictly inside the conservatory glass shell.
+    #[allow(clippy::too_many_arguments)]
+    fn frond(
+        &mut self,
+        site: &Site,
+        root: [f64; 3],
+        angle: f64,
+        length: f64,
+        arch: f64,
+        width: f64,
+        color: Rgb,
+        bound: &dyn Fn([f64; 3]) -> [f64; 3],
+    ) {
+        let (sn, cs) = angle.sin_cos();
+        let p = |t: f64, w: f64| {
+            let local = bound([
+                root[0] + cs * length * t - sn * w,
+                root[1] + length * (arch * t - (arch * 1.12) * t * t) - w.abs() * 0.34,
+                root[2] + sn * length * t + cs * w,
+            ]);
+            site.point(local[0], local[1], local[2])
+        };
+        let dark = shade(color, 0.74);
+        let tip_col = shade(color, 1.18);
+        for j in 0..5 {
+            let a = j as f64 / 5.0;
+            let b = (j + 1) as f64 / 5.0;
+            let span = |t: f64| 0.015 + width * (PI * t).sin();
+            let c_top = if j >= 3 { tip_col } else { color };
+            self.inside
+                .quad(p(a, -span(a)), p(b, -span(b)), p(b, 0.0), p(a, 0.0), c_top);
+            self.inside
+                .quad(p(a, 0.0), p(b, 0.0), p(b, span(b)), p(a, span(a)), dark);
         }
     }
 
     fn collection(&mut self, site: &Site) {
-        // Original layered lanceolate leaves behind the lower glazed bays.
-        // These reproduce depth and occlusion without claiming individual accessions.
-        for i in 0..40 {
-            let u = (tree_hash(i, 0, 12) - 0.5) * 68.0;
-            let v = (tree_hash(i, 0, 13) - 0.5) * 7.2;
-            let h = 1.1 + tree_hash(i, 0, 14) * 3.3;
-            let base = site.point(u, 0.48, v);
-            let crown = site.point(u + 0.12, h, v);
-            self.inside
-                .beam(base, crown, 0.075, 0.09, srgb_hex(0x526339));
-            for k in 0..9 {
-                let a = TAU * tree_hash(i, k, 22);
-                let (sn, cs) = a.sin_cos();
-                let l = 0.75 + 1.3 * tree_hash(i, k, 23);
-                let p = |t: f64, w: f64| {
-                    site.point(
-                        u + 0.12 + cs * l * t - sn * w,
-                        h + l * (1.65 * t - 1.84 * t * t) - w.abs() * 0.38,
-                        v + sn * l * t + cs * w,
-                    )
+        // 1. Shadowed dark greenhouse interior floor, raised planting loam beds and deep
+        // mossy-green botanical backdrop so clear lower glazing and vestibule doors always
+        // read with humid tropical interior depth rather than leaking open sky through the far side.
+        let floor_slate = srgb_hex(0x212925);
+        let bed_loam = srgb_hex(0x1b2619);
+        let shadow_baffle = srgb_hex(0x162a1d);
+        let inner_rib = srgb_hex(0x2b3932);
+
+        // Main greenhouse floor strictly inside wings, pavilions, central dome and vestibule.
+        for (u0, u1, v0, v1, y, col) in [
+            (-36.2, 36.2, -5.6, 3.8, 0.62, bed_loam),
+            (-36.5, -27.4, -7.0, 11.4, 0.62, bed_loam),
+            (27.4, 36.5, -7.0, 11.4, 0.62, bed_loam),
+            (-7.6, 7.6, -7.4, 7.4, 0.62, bed_loam),
+            (-3.3, 3.3, 7.3, 14.85, 0.56, floor_slate),
+        ] {
+            self.inside.quad(
+                site.point(u0, y, v1),
+                site.point(u1, y, v1),
+                site.point(u1, y, v0),
+                site.point(u0, y, v0),
+                col,
+            );
+        }
+
+        // Deep shaded botanical partition behind walkways so looking through the lower clear
+        // walls shows layered dark foliage shadow instead of sky bleed.
+        for (u0, u1, v_back, h_top) in [
+            (-26.4, -8.4, -2.4, 3.2),
+            (8.4, 26.4, -2.4, 3.2),
+            (-35.6, -28.4, 2.2, 3.6),
+            (28.4, 35.6, 2.2, 3.6),
+            (-5.8, 5.8, -3.4, 5.6),
+        ] {
+            self.inside.quad(
+                site.point(u0, 0.62, v_back),
+                site.point(u1, 0.62, v_back),
+                site.point(u1, h_top, v_back),
+                site.point(u0, h_top, v_back),
+                shadow_baffle,
+            );
+        }
+        // Shaded interior vestibule threshold arch backing behind the double doors.
+        self.inside.quad(
+            site.point(-3.2, 0.56, 8.8),
+            site.point(3.2, 0.56, 8.8),
+            site.point(3.2, 3.25, 8.8),
+            site.point(-3.2, 3.25, 8.8),
+            srgb_hex(0x182b1e),
+        );
+        // Shaded interior structural posts behind the lower dome drum glass.
+        for i in 0..8 {
+            let a0 = (i as f64 + 0.5) * TAU / 8.0;
+            self.inside.beam(
+                site.point(7.0 * a0.sin(), 0.62, 7.0 * a0.cos()),
+                site.point(7.0 * a0.sin(), 5.65, 7.0 * a0.cos()),
+                0.16,
+                0.16,
+                inner_rib,
+            );
+        }
+
+        // Strict containment bounds so ZERO leaves or palm tips ever clip outside the glass shell.
+        let dome_bound = |p: [f64; 3]| clamp_to_dome(p, 0.72);
+        let wing_bound = |p: [f64; 3]| {
+            let u = p[0].clamp(-26.8, 26.8);
+            let v = p[2].clamp(-5.2, 3.85);
+            let max_y = barrel_vault_y(v + 1.1, 5.5, 2.7, 4.8, 0.55);
+            [u, p[1].clamp(0.65, max_y), v]
+        };
+        let west_pav_bound = |p: [f64; 3]| {
+            let u = p[0].clamp(-36.6, -27.4);
+            let v = p[2].clamp(-6.8, 11.45);
+            let max_y = barrel_vault_y(u + 32.0, 5.35, 3.1, 5.30, 0.55);
+            [u, p[1].clamp(0.65, max_y), v]
+        };
+        let east_pav_bound = |p: [f64; 3]| {
+            let u = p[0].clamp(27.4, 36.6);
+            let v = p[2].clamp(-6.8, 11.45);
+            let max_y = barrel_vault_y(u - 32.0, 5.35, 3.1, 5.30, 0.55);
+            [u, p[1].clamp(0.65, max_y), v]
+        };
+        let porch_bound = |p: [f64; 3]| {
+            [
+                p[0].clamp(-3.12, 3.12),
+                p[1].clamp(0.58, 3.05),
+                p[2].clamp(7.5, 14.62),
+            ]
+        };
+
+        // 2. Hero Central Palm Dome tropical palms (12 multi-tier palms strictly inside the dome).
+        for i in 0..12 {
+            let tall = i < 4;
+            let ang = TAU * (i as f64 / if tall { 4.0 } else { 8.0 } + 0.08 * tree_hash(i, 1, 201));
+            let rad = if i == 0 {
+                0.35
+            } else if tall {
+                1.05 + 0.95 * tree_hash(i, 2, 202)
+            } else {
+                2.5 + 3.2 * tree_hash(i, 2, 202)
+            };
+            let h = if tall {
+                9.4 + 2.4 * tree_hash(i, 3, 203)
+            } else {
+                3.2 + 3.1 * tree_hash(i, 3, 204)
+            };
+            let lean_u = (tree_hash(i, 4, 205) - 0.5) * 0.7;
+            let lean_v = (tree_hash(i, 5, 206) - 0.5) * 0.7;
+            let u = rad * ang.cos();
+            let v = rad * ang.sin();
+            let crown_l = dome_bound([u + lean_u, h, v + lean_v]);
+            let mid_l = dome_bound([u + lean_u * 0.45, h * 0.52, v + lean_v * 0.45]);
+            let base = site.point(u, 0.58, v);
+            let mid = site.point(mid_l[0], mid_l[1], mid_l[2]);
+            let crown = site.point(crown_l[0], crown_l[1], crown_l[2]);
+            let trunk = shade(srgb_hex(0x3e392c), 0.80 + 0.35 * tree_hash(i, 6, 207));
+            self.inside.beam(base, mid, 0.22, 0.22, trunk);
+            self.inside.beam(mid, crown, 0.15, 0.15, trunk);
+
+            let fronds = if tall { 13 } else { 11 };
+            for k in 0..fronds {
+                let a = TAU * (k as f64 / fronds as f64 + 0.12 * tree_hash(i, k, 210));
+                let len = if tall {
+                    1.9 + 0.95 * tree_hash(i, k, 211)
+                } else {
+                    1.6 + 1.25 * tree_hash(i, k, 211)
                 };
-                let color = shade(srgb_hex(0x41603b), 0.65 + 0.65 * tree_hash(i, k, 24));
-                for j in 0..5 {
-                    let a = j as f64 / 5.0;
-                    let b = (j + 1) as f64 / 5.0;
-                    let span = |t: f64| 0.013 + 0.15 * l * (PI * t).sin();
-                    self.inside
-                        .quad(p(a, -span(a)), p(b, -span(b)), p(b, 0.0), p(a, 0.0), color);
-                    self.inside.quad(
-                        p(a, 0.0),
-                        p(b, 0.0),
-                        p(b, span(b)),
-                        p(a, span(a)),
-                        shade(color, 0.85),
-                    );
+                let arch = 0.78 + 0.55 * tree_hash(i, k, 212);
+                let col = shade(
+                    match k % 3 {
+                        0 => srgb_hex(0x477730),
+                        1 => srgb_hex(0x315c29),
+                        _ => srgb_hex(0x254a24),
+                    },
+                    0.76 + 0.48 * tree_hash(i, k, 213),
+                );
+                self.frond(
+                    site,
+                    crown_l,
+                    a,
+                    len,
+                    arch,
+                    0.26 + 0.11 * tree_hash(i, k, 214),
+                    col,
+                    &dome_bound,
+                );
+            }
+        }
+
+        // 3. Symmetrical lush tropical planters flanking BOTH sides of the entry vestibule and
+        // framing the doorway sightline behind the front glass.
+        for i in 0..16 {
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let (u, v, max_h) = if i < 12 {
+                (
+                    side * (1.35 + 1.45 * tree_hash(i, 0, 351)),
+                    9.4 + 4.75 * tree_hash(i, 1, 352),
+                    2.55,
+                )
+            } else {
+                // Lush tropical backdrop ferns/palms visible directly behind the glazed center doors.
+                (
+                    -1.4 + 2.8 * tree_hash(i, 0, 355),
+                    9.2 + 1.6 * tree_hash(i, 1, 356),
+                    2.75,
+                )
+            };
+            let h = 1.15 + tree_hash(i, 2, 357) * (max_h - 1.15);
+            let root = porch_bound([u, h, v]);
+            self.inside.beam(
+                site.point(root[0], 0.56, root[2]),
+                site.point(root[0], root[1], root[2]),
+                0.08,
+                0.095,
+                srgb_hex(0x3a4a2b),
+            );
+            for k in 0..9 {
+                let a = TAU * (k as f64 / 9.0 + 0.12 * tree_hash(i, k, 358));
+                let l = 0.72 + 0.92 * tree_hash(i, k, 359);
+                let col = shade(
+                    match (i + k) % 3 {
+                        0 => srgb_hex(0x2a5327),
+                        1 => srgb_hex(0x3e6f2e),
+                        _ => srgb_hex(0x528536),
+                    },
+                    0.78 + 0.44 * tree_hash(i, k, 360),
+                );
+                self.frond(
+                    site,
+                    root,
+                    a,
+                    l,
+                    1.15 + 0.45 * tree_hash(i, k, 361),
+                    0.18 + 0.12 * tree_hash(i, k, 362),
+                    col,
+                    &porch_bound,
+                );
+            }
+        }
+
+        // 4. Dense lush wing, end-pavilion and dome-drum tropical foliage pressing cleanly behind
+        // every lower glass bay (strictly clamped inside each glass envelope).
+        for i in 0..115 {
+            let zone = i % 5;
+            let (raw, bound): ([f64; 3], &dyn Fn([f64; 3]) -> [f64; 3]) = match zone {
+                // West connecting wing (skewed toward south-facing front glass at v = +4.4)
+                0 => (
+                    [
+                        -26.2 + 17.6 * tree_hash(i, 0, 301),
+                        1.15 + 2.15 * tree_hash(i, 2, 314),
+                        -0.8 + 4.35 * tree_hash(i, 1, 302),
+                    ],
+                    &wing_bound,
+                ),
+                // East connecting wing
+                1 => (
+                    [
+                        8.6 + 17.6 * tree_hash(i, 0, 303),
+                        1.15 + 2.15 * tree_hash(i, 2, 314),
+                        -0.8 + 4.35 * tree_hash(i, 1, 304),
+                    ],
+                    &wing_bound,
+                ),
+                // West crosswise end pavilion (dense toward the front semicircular window wall!)
+                2 => (
+                    [
+                        -36.0 + 8.0 * tree_hash(i, 0, 305),
+                        1.25 + 2.75 * tree_hash(i, 2, 314),
+                        1.2 + 9.85 * tree_hash(i, 1, 306),
+                    ],
+                    &west_pav_bound,
+                ),
+                // East crosswise end pavilion
+                3 => (
+                    [
+                        28.0 + 8.0 * tree_hash(i, 0, 307),
+                        1.25 + 2.75 * tree_hash(i, 2, 314),
+                        1.2 + 9.85 * tree_hash(i, 1, 308),
+                    ],
+                    &east_pav_bound,
+                ),
+                // Central dome lower understory pressing behind the drum glass
+                _ => {
+                    let a = TAU * tree_hash(i, 0, 309);
+                    let r = 3.2 + 3.8 * tree_hash(i, 1, 310);
+                    (
+                        [r * a.cos(), 1.35 + 3.05 * tree_hash(i, 2, 314), r * a.sin()],
+                        &dome_bound,
+                    )
                 }
+            };
+            let root = bound(raw);
+            self.inside.beam(
+                site.point(root[0], 0.60, root[2]),
+                site.point(root[0], root[1], root[2]),
+                0.088,
+                0.10,
+                srgb_hex(0x3a4a2b),
+            );
+            let blades = 9;
+            for k in 0..blades {
+                let a = TAU * (k as f64 / blades as f64 + 0.14 * tree_hash(i, k, 322));
+                let l = 0.80 + 1.25 * tree_hash(i, k, 323);
+                let col = shade(
+                    match (i + k) % 3 {
+                        0 => srgb_hex(0x285026),
+                        1 => srgb_hex(0x3d6c2d),
+                        _ => srgb_hex(0x528336),
+                    },
+                    0.74 + 0.50 * tree_hash(i, k, 324),
+                );
+                self.frond(
+                    site,
+                    root,
+                    a,
+                    l,
+                    1.18 + 0.48 * tree_hash(i, k, 325),
+                    0.18 + 0.13 * tree_hash(i, k, 326),
+                    col,
+                    bound,
+                );
             }
         }
     }
+}
+
+fn conservatory_precast(roughness: f64, bay_tag: f64, floor_y: f64) -> crate::data::Material {
+    let mut m = plain_material(roughness, 0.0, "facade-masonry");
+    m.surface = Some("precast".into());
+    m.surface_options = Some(serde_json::json!({
+        "bayM": bay_tag,
+        "storeyM": floor_y,
+    }));
+    m
 }
 
 pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structure> {
@@ -411,18 +1003,33 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
         floor,
     };
     let mut h = House {
+        plinth: MeshArrays::new("conservatory:stone-plinth"),
         sash: MeshArrays::new("conservatory:wood-sash"),
-        wash: MeshArrays::new("conservatory:whitewashed-roof"),
+        wash: MeshArrays::new("conservatory:roof-glazing"),
         glass: MeshArrays::new("conservatory:clear-glazing"),
         inside: MeshArrays::new("conservatory:collection"),
-        white: srgb_hex(0xf2f0e5),
+        white: srgb_hex(0xf5f3eb),
+        trim: srgb_hex(0xe8e4d8),
     };
-    // The foundation follows the recorded perimeter to meet the sloping site.
-    h.sash.prism(
+    // Weathered limestone / cast-stone foundation plinth following the sloping perimeter.
+    h.plinth.prism(
         ring,
         floor - 2.4,
         floor + 0.64,
-        srgb_hex(0xc7bca8),
+        srgb_hex(0xc4baa9),
+        true,
+        false,
+    );
+    // Projecting stone plinth water-table cap along the front terrace edge.
+    let cap_base = [(-3.82, 7.15), (-3.82, 15.84), (3.82, 15.84), (3.82, 7.15)].map(|(u, v)| {
+        let p = site.point(u, 0.0, v);
+        [p[0], p[2]]
+    });
+    h.plinth.prism(
+        &cap_base,
+        floor + 0.42,
+        floor + 0.52,
+        srgb_hex(0xcfc6b6),
         true,
         false,
     );
@@ -434,39 +1041,88 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
         let p = site.point(u, 0.0, v);
         [p[0], p[2]]
     });
-    h.sash.prism(
+    h.plinth.prism(
         &base,
         floor - 2.4,
         floor + 0.50,
-        srgb_hex(0xc7bca8),
+        srgb_hex(0xc4baa9),
+        true,
+        false,
+    );
+    // Low cast-stone entrance threshold step grounding the vestibule onto the approach walk.
+    let step = [(-3.25, 15.62), (-3.25, 16.22), (3.25, 16.22), (3.25, 15.62)].map(|(u, v)| {
+        let p = site.point(u, 0.0, v);
+        [p[0], p[2]]
+    });
+    h.plinth.prism(
+        &step,
+        floor - 1.2,
+        floor + 0.24,
+        srgb_hex(0xc7beae),
         true,
         false,
     );
     h.dome(&site);
     h.porch(&site);
     h.collection(&site);
-    let mut out = Vec::new();
-    for (mesh, rough, alpha) in [
-        (h.sash, 0.65, None),
-        (h.inside, 0.77, None),
-        (h.wash, 0.28, None),
-        (h.glass, 0.19, Some(0.47)),
-    ] {
-        let mut m = plain_material(rough, 0.0, "facade-masonry");
-        if let Some(opacity) = alpha {
-            m.draw = Some("glass-pane".into());
-            m.surface_options = Some(serde_json::json!({"opacity":opacity}));
-        }
-        out.push(Structure {
-            name: mesh.name.clone(),
-            cast: alpha.is_none(),
+
+    let mut glass_mat = plain_material(0.03, 0.0, "facade-masonry");
+    glass_mat.draw = Some("glass-pane".into());
+    glass_mat.surface_options = Some(serde_json::json!({"opacity": 0.28}));
+
+    vec![
+        Structure {
+            name: h.plinth.name.clone(),
+            cast: true,
             footway: false,
             kit: None,
-            material: m,
-            mesh: mesh.freeze(),
-        });
+            material: conservatory_precast(0.85, -3.0, floor),
+            mesh: h.plinth.freeze(),
+        },
+        Structure {
+            name: h.sash.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: conservatory_precast(0.42, -2.0, floor),
+            mesh: h.sash.freeze(),
+        },
+        Structure {
+            name: h.inside.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: plain_material(0.74, 0.0, "facade-masonry"),
+            mesh: h.inside.freeze(),
+        },
+        Structure {
+            name: h.wash.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: conservatory_precast(0.05, -1.0, floor),
+            mesh: h.wash.freeze(),
+        },
+        Structure {
+            name: h.glass.name.clone(),
+            cast: false,
+            footway: false,
+            kit: None,
+            material: glass_mat,
+            mesh: h.glass.freeze(),
+        },
+    ]
+}
+
+fn upward_quad(mesh: &mut MeshArrays, a: V3, b: V3, c: V3, d: V3, color: Rgb) {
+    let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let ny = e1[2] * e2[0] - e1[0] * e2[2];
+    if ny >= 0.0 {
+        mesh.quad(a, b, c, d, color);
+    } else {
+        mesh.quad(a, d, c, b, color);
     }
-    out
 }
 
 /// The two mapped projection kiosks on the terrace. Their plans come from
@@ -475,30 +1131,42 @@ pub fn kiosk(name: &str, ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) ->
     let [x, z] = crate::geometry::ring_centroid(ring);
     let floor = ground(x, z);
     let mut mesh = MeshArrays::new(name);
-    let white = srgb_hex(0xe8e8db);
-    let timber = srgb_hex(0xd0d3bc);
-    let dark = srgb_hex(0x455448);
+    let white = srgb_hex(0xf2f0e6);
+    let trim = srgb_hex(0xe4e0d2);
+    let base_stone = srgb_hex(0xbbb19f);
+    let roof_metal = srgb_hex(0x2c3433);
+    let plinth_h = 0.26;
     let lo = 0.84;
     let hi = 2.26;
-    mesh.prism(ring, floor - 0.6, floor + lo, white, true, false);
+    let transom = 1.88;
+    // Weathered stone footing below crisp white Victorian dado wainscoting.
+    mesh.prism(ring, floor - 0.6, floor + plinth_h, base_stone, true, false);
+    mesh.prism(ring, floor + plinth_h, floor + lo, white, true, false);
     let p = |i: usize, h: f64| [ring[i][0], floor + h, ring[i][1]];
     for i in 0..ring.len() {
         let j = (i + 1) % ring.len();
         let (a, b) = (p(i, hi), p(j, hi));
-        mesh.beam(p(i, lo), a, 0.13, 0.13, white);
-        mesh.beam(a, b, 0.15, 0.15, white);
-        let count = if (a[0] - b[0]).hypot(a[2] - b[2]) > 3.5 {
-            4
-        } else {
-            2
-        };
+        // Crisp corner pilasters, dado rail, sill rail, transom bar and eave fascia.
+        mesh.beam(p(i, plinth_h), a, 0.145, 0.145, white);
+        mesh.beam(p(i, plinth_h), p(j, plinth_h), 0.10, 0.11, trim);
+        mesh.beam(p(i, lo), p(j, lo), 0.115, 0.135, white);
+        mesh.beam(p(i, transom), p(j, transom), 0.062, 0.082, trim);
+        mesh.beam(a, b, 0.165, 0.175, white);
+        let span = (a[0] - b[0]).hypot(a[2] - b[2]);
+        let count = if span > 3.5 { 5 } else { 3 };
         for k in 0..count {
             let f = k as f64 / count as f64;
             let g = (k + 1) as f64 / count as f64;
             let v = |t, h| between(p(i, h), p(j, h), t);
-            mesh.beam(v(f, lo), v(f, hi), 0.05, 0.07, timber);
-            let inset = |q: V3| [q[0] * 0.98 + x * 0.02, q[1], q[2] * 0.98 + z * 0.02];
-            let glass = srgb_hex(if i % 2 == 0 { 0x586b69 } else { 0x698078 });
+            if k > 0 {
+                mesh.beam(v(f, lo), v(f, hi), 0.052, 0.072, white);
+            }
+            let inset = |q: V3| [q[0] * 0.975 + x * 0.025, q[1], q[2] * 0.975 + z * 0.025];
+            // Deep dark teal-charcoal reflective glass (shaded via bayM = -4.0).
+            let glass = shade(
+                srgb_hex(0x132324),
+                0.88 + 0.22 * tree_hash(i as i64, k as i64, 411),
+            );
             mesh.quad(
                 inset(v(f, lo)),
                 inset(v(f, hi)),
@@ -508,13 +1176,13 @@ pub fn kiosk(name: &str, ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) ->
             );
         }
     }
-    // A pitched sheet-metal canopy overhangs both long window walls.
+    // A pitched dark slate-pewter standing-seam sheet-metal canopy overhangs both long window walls.
     if ring.len() == 4 {
         let corners = std::array::from_fn::<_, 4, _>(|i| {
             [
-                x + (ring[i][0] - x) * 1.12,
-                floor + hi + 0.10,
-                z + (ring[i][1] - z) * 1.12,
+                x + (ring[i][0] - x) * 1.13,
+                floor + hi + 0.08,
+                z + (ring[i][1] - z) * 1.13,
             ]
         });
         let d = |i: usize, j: usize| {
@@ -524,17 +1192,21 @@ pub fn kiosk(name: &str, ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) ->
         let [a, b, c, d] = std::array::from_fn(|i| corners[(i + k) % 4]);
         let ridge = |a, b| {
             let mut q = between(a, b, 0.5);
-            q[1] += 0.47;
+            q[1] += 0.49;
             q
         };
         let r = ridge(a, b);
         let s = ridge(d, c);
-        mesh.quad(a, d, s, r, dark);
-        mesh.quad(r, s, c, b, dark);
+        upward_quad(&mut mesh, a, d, s, r, roof_metal);
+        upward_quad(&mut mesh, r, s, c, b, roof_metal);
         mesh.tri(a, r, b, white);
         mesh.tri(c, s, d, white);
-        for (a, b) in [(a, d), (b, c), (a, r), (b, r), (c, s), (d, s)] {
-            mesh.beam(a, b, 0.072, 0.09, timber);
+        for (u0, u1) in [(a, d), (b, c), (a, r), (b, r), (c, s), (d, s), (r, s)] {
+            mesh.beam(u0, u1, 0.078, 0.096, white);
+        }
+        // Small turned Victorian gable finials at both ridge ends.
+        for end in [r, s] {
+            mesh.beam(end, [end[0], end[1] + 0.28, end[2]], 0.044, 0.044, white);
         }
     }
     Structure {
@@ -542,7 +1214,109 @@ pub fn kiosk(name: &str, ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) ->
         cast: true,
         footway: false,
         kit: None,
-        material: plain_material(0.61, 0.0, "facade-masonry"),
+        material: conservatory_precast(0.46, -4.0, floor),
         mesh: mesh.freeze(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conservatory_glazing_woodwork_plinth_and_tropical_interior_have_photoreal_contrast() {
+        let ring = [
+            [-36.5, -6.0],
+            [36.5, -6.0],
+            [36.5, 11.5],
+            [4.0, 11.5],
+            [4.0, 16.0],
+            [-4.0, 16.0],
+            [-4.0, 11.5],
+            [-36.5, 11.5],
+        ];
+        let floor = |_: f64, _: f64| 72.0;
+        let parts = build(&ring, &floor);
+        assert_eq!(parts.len(), 5);
+
+        let by_name = |name: &str| {
+            parts
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap_or_else(|| panic!("missing structure {name}"))
+        };
+        let mean_luma = |s: &Structure| -> f64 {
+            let mut sum = 0.0;
+            let mut count = 0usize;
+            for c in s.mesh.colors.chunks_exact(3) {
+                sum += f64::from(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+                count += 1;
+            }
+            sum / count.max(1) as f64
+        };
+
+        let plinth = by_name("conservatory:stone-plinth");
+        let sash = by_name("conservatory:wood-sash");
+        let inside = by_name("conservatory:collection");
+        let roof = by_name("conservatory:roof-glazing");
+        let clear = by_name("conservatory:clear-glazing");
+
+        assert_eq!(plinth.material.surface.as_deref(), Some("precast"));
+        assert_eq!(sash.material.surface.as_deref(), Some("precast"));
+        assert_eq!(roof.material.surface.as_deref(), Some("precast"));
+        assert_eq!(clear.material.draw.as_deref(), Some("glass-pane"));
+        assert!(roof.material.roughness <= 0.08 && clear.material.roughness <= 0.08);
+
+        // White Victorian woodwork must strongly pop against dark reflective greenhouse glass.
+        let sash_l = mean_luma(sash);
+        let roof_l = mean_luma(roof);
+        let clear_l = mean_luma(clear);
+        assert!(
+            sash_l > 0.75 && roof_l < 0.05 && clear_l < 0.05,
+            "expected crisp white sash ({sash_l:.3}) vs dark greenhouse glass ({roof_l:.3}, {clear_l:.3})"
+        );
+        // Interior tropical palms must rise high into the central dome without clipping outside.
+        assert!(
+            inside.mesh.max_y - 72.0 > 9.0 && inside.mesh.max_y - 72.0 <= 13.3,
+            "expected tall tropical dome palms inside conservatory envelope, got max height {:.2} m",
+            inside.mesh.max_y - 72.0
+        );
+        let cv = 16.0 - 15.95 * eo_data::groundscale::scale();
+        let mut left_porch = 0usize;
+        let mut right_porch = 0usize;
+        for v in inside.mesh.positions.chunks_exact(3) {
+            let (u, y, vv) = (f64::from(v[0]), f64::from(v[1]) - 72.0, f64::from(v[2]) - cv);
+            // Every high vertex above the wing barrel roofs (y > 8.1 m) must sit strictly inside the dome.
+            if y > 8.1 {
+                let r = u.hypot(vv);
+                let max_r = dome_inner_radius(y, 0.55);
+                assert!(
+                    r <= max_r,
+                    "interior foliage vertex ({u:.2}, {y:.2}, {vv:.2}) clips outside dome (r={r:.2} > {max_r:.2})"
+                );
+            }
+            if vv > 9.0 && vv < 14.8 && y > 0.9 {
+                if u < -0.5 {
+                    left_porch += 1;
+                } else if u > 0.5 {
+                    right_porch += 1;
+                }
+            }
+        }
+        assert!(
+            left_porch > 100 && right_porch > 100,
+            "expected symmetrical tropical planting on both sides of vestibule (left={left_porch}, right={right_porch})"
+        );
+
+        let k_ring = [[-2.5, -1.5], [2.5, -1.5], [2.5, 1.5], [-2.5, 1.5]];
+        let k = kiosk("conservatory:projection-kiosk-test", &k_ring, &floor);
+        assert_eq!(k.material.surface.as_deref(), Some("precast"));
+        assert_eq!(
+            k.material
+                .surface_options
+                .as_ref()
+                .and_then(|o| o["bayM"].as_f64()),
+            Some(-4.0)
+        );
     }
 }
