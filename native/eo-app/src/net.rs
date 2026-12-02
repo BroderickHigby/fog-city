@@ -421,6 +421,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             flag if crate::kit_look_switch(flag) => {}
             // the underwater environment's opt-in parts (render-only; main's `apply_cove_look` reads them)
             s if eo_render::ocean_life::is_env_switch(s) => {}
+            // the underwater light and effects (render-only, eo-render `water::UNDERWATER_FX_*` reads them)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }

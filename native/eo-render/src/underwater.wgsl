@@ -8,6 +8,8 @@ struct UwView {
     @location(2) @interpolate(flat) atmo_gain: f32,
     @location(3) @interpolate(flat) exposure: vec3<f32>,
     @location(4) to_near: vec3<f32>,
+    // (`--dive-motes`) the swell's orbital sway of the water at the eye (m, x and z)
+    @location(5) @interpolate(flat) sway: vec2<f32>,
 };
 
 // Invert the horizontal choppiness for the point whose displaced position
@@ -85,8 +87,91 @@ fn uw_vs(@builtin(vertex_index) vi: u32) -> UwView {
             let adaptation = mix(0.82, 0.58, smoothstep(-0.5, 0.65, wu.fwd.y));
             out.exposure = mix(vec3f(1.), balance, adaptation) / pow(meter, adaptation);
         }
+        if UW_METER {
+            // (the depth a passing crest does not move, as the daylight's above)
+            out.exposure = uw_meter(wg_ocean(xz.x), mix(depth, max(wu.grid.z - wu.cam.y, 0.0), smoothstep(0.08, 1.5, depth)), wu.fwd.y);
+        }
+    }
+    out.sway = vec2f(0.);
+    if UW_MOTES {
+        // INFERRED: the water's sway at the eye is the surface's own horizontal
+        // displacement over it (the swell's orbit, a 12-14 s swell hardly decays
+        // over 5-15 m of water), its shorter waves' share falling with depth.
+        out.sway = w_displacement(xz, spacing, w_field_at(xz)).xz * exp(-0.08 * max(y - wu.cam.y, 0.0));
     }
     return out;
+}
+
+// ---- (water-look) the light a diver sees: eo-water `dive` ----
+
+// The water the eye is in: the bay's (eo-water `dive::BAY`, compiled in) to the
+// open Pacific's (the uniform's `dive` rows, `--sea-clarity` or the constant
+// coastal water) across the Gate. The radiance nodes blend geometrically.
+struct UwWater {
+    c: vec3<f32>,
+    b: vec3<f32>,
+    kd: vec3<f32>,
+    nadir: vec3<f32>,
+    horizon: vec3<f32>,
+    zenith: vec3<f32>,
+};
+
+fn uw_water(ocean: f32) -> UwWater {
+    var w: UwWater;
+    w.c = mix(UW_BAY_C, wu.dive[0].xyz, ocean);
+    w.b = mix(UW_BAY_B, wu.dive[1].xyz, ocean);
+    w.kd = mix(UW_BAY_KD, wu.dive[2].xyz, ocean);
+    let lo = vec3f(1e-6);
+    w.nadir = exp(mix(log(UW_BAY_LN), log(max(wu.dive[3].xyz, lo)), ocean));
+    w.horizon = exp(mix(log(UW_BAY_LH), log(max(wu.dive[4].xyz, lo)), ocean));
+    w.zenith = exp(mix(log(UW_BAY_LZ), log(max(wu.dive[5].xyz, lo)), ocean));
+    return w;
+}
+
+// The in-water radiance seen along a ray whose vertical cosine is `mu` (1
+// looking up), per unit downwelling irradiance (sr^-1): log-linear in mu
+// between the nadir, horizon and zenith nodes (eo-water `dive::radiance_nodes`).
+fn uw_field(w: UwWater, mu: f32) -> vec3<f32> {
+    if mu >= 0.0 {
+        return w.horizon * pow(w.zenith / w.horizon, vec3f(mu));
+    }
+    return w.horizon * pow(w.nadir / w.horizon, vec3f(-mu));
+}
+
+// (`--dive-meter`) The dive's exposure: what a camera's averaging meter reads
+// of the modelled water at the eye's depth, against the card the in-air
+// exposure is set for (0.18 / pi of the downwelling irradiance in the air, an
+// 18 % grey under the open daylight). The meter reads the view's middle and a
+// band above and below it, half toward a level view (INFERRED: a matrix
+// meter's centre weighting), and places that mean at 12 % (a reflected-light
+// meter's calibration puts a scene's mean at about 12-13 %, half a stop under
+// the 18 % card: ISO 2720, K = 12.5), opening by 0.85 of the stops the water
+// is darker than that (INFERRED: a dark scene stays a little darker, as a
+// camera's meter under-corrects it), never closing past the in-air exposure,
+// at most 5 stops. Its colour takes out half the downwelling light's cast in
+// log terms (INFERRED: the eye's and a camera's auto white balance take out
+// part of a cast; more turned the bright water overhead a neutral grey), each
+// channel at most 2x up, 0.6x down. The global
+// exposure is held at the in-air card's while the eye is under water (sky.rs
+// `set_dive`), so this is the whole meter.
+fn uw_meter(ocean: f32, depth: f32, fwd_y: f32) -> vec3<f32> {
+    let w = uw_water(ocean);
+    let light = exp(-w.kd * depth);
+    let at = 0.5 * fwd_y;
+    let seen = 0.25 * uw_field(w, clamp(at + 0.35, -1.0, 1.0)) + 0.5 * uw_field(w, at) + 0.25 * uw_field(w, clamp(at - 0.35, -1.0, 1.0));
+    let meter = max(lk_luma(seen * light), 1e-6);
+    let gain = clamp(pow(0.12 / WG_PI / meter, 0.85), 1.0, 32.0);
+    let level = lk_luma(light);
+    let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(0.5)), vec3f(0.6), vec3f(2.0));
+    return balance * gain;
+}
+
+// The sun's single scatter off the forward lobe alone (`wo_phase` without its
+// isotropic 30 %, which the diffuse field `uw_field` already carries).
+fn uw_phase_forward(cos_t: f32) -> f32 {
+    let g = WO_PHASE_G;
+    let g2 = g * g;
+    return 0.7 * ((1.0 - g2) / (4.0 * WG_PI)) / pow(max(1.0 + g2 - 2.0 * g * cos_t, 1e-4), 1.5);
 }
 
 // Integral along the sightline of attenuated downwelling light, with
@@ -174,6 +259,78 @@ fn uw_grains(origin: vec3<f32>, ray: vec3<f32>, path: f32, ext: f32, cove_silt: 
     return light;
 }
 
+// (`--dive-motes`) The particles a diver sees near the lens: the bay's silt
+// flocs and the open sea's marine snow (aggregates of 0.5 mm and more,
+// Alldredge and Silver 1988, Prog. Oceanogr. 20, 41), in two size classes, each
+// on its own lattice anchored to the water: a fine class (0.4-1.2 mm across)
+// within 0.7 m and a coarse class (1.5-6 mm) as far as the water lets one be
+// seen (4 / c, at most 4 m). The water carries them (`UW_DRIFT`, and the
+// swell's sway at the eye, `UwView.sway`), each wanders a centimetre or two
+// (INFERRED: turbulence a few mm/s), so they stream past with parallax as the
+// diver moves. A mote is lit by the downwelling light at its depth, a matte
+// grain whose lit top faces a view from above and whose shaded underside
+// faces a view from below: bright specks over the dark water below, dark
+// specks against the bright water overhead. Past the mote the water in front
+// veils it like anything else (its beam attenuation), and a mote under a pixel
+// covers its share of the pixel (area kept as it shrinks below one).
+// INFERRED: how many there are (the bay's flocs 1.4 per litre fine and 0.09
+// coarse, the sea's snow 0.4 and 0.025), set as what reads in daylight
+// without a strobe: measured counts include many too faint to see. Colours:
+// the bay's flocs a grey-brown silt, the sea's snow off-white.
+const UW_MOTE_FINE_M: f32 = 0.09;
+const UW_MOTE_COARSE_M: f32 = 0.22;
+
+fn uw_mote_class(acc: vec4<f32>, origin: vec3<f32>, ray: vec3<f32>, t_max: f32, cell_m: f32, salt: f32, occupancy: f32,
+                 radius: vec2<f32>, steps: i32, pixel_cone: f32, w: UwWater, ed0: vec3<f32>, down0: f32, albedo: vec3<f32>, opacity: f32, sway: vec3<f32>) -> vec4<f32> {
+    var out = acc;
+    let q = (origin - UW_DRIFT * wu.cam.w - sway) / cell_m + salt;
+    var cell = floor(q);
+    let step = sign(ray);
+    let stride = 1.0 / max(abs(ray), vec3<f32>(1e-6));
+    var next = (step * (cell - q) + step * 0.5 + 0.5) * stride;
+    // the water in front of a mote, by direction (the field the sightline sees)
+    let behind = uw_field(w, ray.y);
+    for (var k = 0; k < steps; k++) {
+        let seed = w_hash(cell.xz + salt, cell.y);
+        if (fract(seed * 13.71) < occupancy) {
+            let phase = 6.2832 * fract(seed * vec3<f32>(5.13, 7.37, 3.91));
+            let wander = 0.08 * sin(wu.cam.w * (0.6 + 0.5 * fract(seed * 29.3)) + phase);
+            let offsets = vec3<f32>(fract(seed * 83.31), fract(seed * 147.73), fract(seed * 61.17)) * 0.8 + 0.1 + wander;
+            let v = (cell + offsets - q) * cell_m;
+            let t = dot(v, ray);
+            if (t > 0.06 && t < t_max) {
+                let size = fract(seed * 91.37);
+                let r = mix(radius.x, radius.y, size * size);
+                let filtered = max(r, t * pixel_cone * 1.2);
+                let dist = length(v - ray * t);
+                let cover = opacity * (r / filtered) * (r / filtered) * (1.0 - smoothstep(0.5 * filtered, filtered, dist));
+                if (cover > 0.0) {
+                    let depth = max(down0 - ray.y * t, 0.0);
+                    let lit = albedo * ed0 * exp(-w.kd * depth) * ((0.6 - 0.4 * ray.y) / WG_PI);
+                    let through = exp(-w.c * t);
+                    let seen = lit * through + behind * ed0 * exp(-w.kd * down0) * (1.0 - through);
+                    out = vec4<f32>(out.rgb + (1.0 - out.a) * cover * seen, out.a + (1.0 - out.a) * cover);
+                }
+            }
+        }
+        let t_next = min(next.x, min(next.y, next.z));
+        if (t_next * cell_m >= t_max) { break; }
+        let axis = vec3<f32>(next <= vec3<f32>(t_next));
+        cell += axis * step;
+        next += axis * stride;
+    }
+    return out;
+}
+
+fn uw_motes(radiance: vec3<f32>, origin: vec3<f32>, ray: vec3<f32>, path: f32, down0: f32, w: UwWater, ed0: vec3<f32>, ocean: f32, pixel_cone: f32, sway: vec3<f32>) -> vec3<f32> {
+    let albedo = mix(vec3<f32>(0.32, 0.27, 0.19), vec3<f32>(0.55, 0.56, 0.52), ocean);
+    let opacity = mix(0.85, 0.6, ocean);
+    var acc = vec4<f32>(0.0);
+    acc = uw_mote_class(acc, origin, ray, min(path, 0.7), UW_MOTE_FINE_M, 0.0, mix(1.0, 0.3, ocean), vec2<f32>(0.0002, 0.0006), 10, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, min(path, min(4.0, 4.0 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.95, 0.25, ocean), vec2<f32>(0.00075, 0.003), 12, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    return acc.rgb + (1.0 - acc.a) * radiance;
+}
+
 // The water's drift (m/s), which carries the grains and the silt patches: a
 // slow residual flow and the settling of fine sand. INFERRED: Stokes settling
 // of 0.1 mm quartz grains in sea water is about 6-7 mm/s.
@@ -246,27 +403,74 @@ fn uw_cover_sky(e: vec3<f32>) -> f32 {
 // about 0.45 to 0.25 ms (post pass medians, ocean_coast and ocean_reef bench
 // paths, a shared machine).
 const UW_BEAM_TAPS: u32 = 6u;
-fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32, sun_up: vec3<f32>, jitter: f32, cam: vec2<f32>) -> vec2<f32> {
+// (`--dive-shafts`) the taps when they also read the wave focus and the canopy.
+const UW_SHAFT_TAPS: u32 = 8u;
+// (`--dive-shafts`: z, else z = x) z the sun's mean with each tap's wave focus
+// (`uw_shaft_focus`) and the kelp canopy over it (ocean_life canopy.wgsl
+// `reef_transmission`, the blade cover the kelp track keeps current): points
+// along one refracted sun ray share an entry, so the focus and a canopy gap
+// stand as rods down the sun's direction: the shafts.
+fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32, sun_up: vec3<f32>, jitter: f32, cam: vec2<f32>) -> vec3<f32> {
     let mu = max(sun_up.y, 0.1);
-    let span = min(path, 3.0 / max(ext, 0.01));
+    var span = min(path, 3.0 / max(ext, 0.01));
+    var taps = UW_BEAM_TAPS;
+    if UW_SHAFTS {
+        taps = UW_SHAFT_TAPS;
+        // INFERRED: the shafts read within two optical lengths, where the sun path's
+        // integrand is 0.86 of its whole; past it the taps only add noise.
+        span = min(path, 2.0 / max(ext, 0.01));
+    }
     var sun = 0.0;
     var weight = 0.0;
     var sky = 0.0;
     var sky_weight = 0.0;
-    for (var k = 0u; k < UW_BEAM_TAPS; k++) {
-        let t = span * (f32(k) + jitter) / f32(UW_BEAM_TAPS);
+    var shaft = 0.0;
+    // where the beam is spent before the span's shallowest point (the bay's murk
+    // a metre down), or the sightline looks more than 100 degrees from the
+    // refracted sun (the forward lobe there is under 5 % of its value at 30
+    // degrees, `uw_phase_forward`), there is no shaft to read: the taps skip the
+    // focus and the canopy
+    let reads = UW_SHAFTS && dot(ray, sun_up) > -0.17 && exp(-ext * max(d0 - max(ray.y, 0.0) * span, 0.0) / mu) > 0.02;
+    for (var k = 0u; k < taps; k++) {
+        let t = span * (f32(k) + jitter) / f32(taps);
         let depth = max(d0 - ray.y * t, 0.0);
         let w = exp(-ext * (t + (depth - d0) / mu));
         let cover = k == 1u || k == 4u;
-        let light = uw_entry_light(origin + ray * t, depth, sun_up, cam, cover);
+        let p = origin + ray * t;
+        let light = uw_entry_light(p, depth, sun_up, cam, cover);
         sun += w * light.x;
         weight += w;
+        if reads {
+            shaft += w * light.x * uw_shaft_focus(p, depth, sun_up, ext) * reef_transmission(p, sun_up).x;
+        } else if UW_SHAFTS {
+            shaft += w * light.x;
+        }
         if cover {
             sky += w * light.y;
             sky_weight += w;
         }
     }
-    return vec2<f32>(sun / max(weight, 1e-6), sky / max(sky_weight, 1e-6));
+    let mean = sun / max(weight, 1e-6);
+    return vec3<f32>(mean, sky / max(sky_weight, 1e-6), select(mean, shaft / max(weight, 1e-6), UW_SHAFTS));
+}
+
+// (`--dive-shafts`) The wave focus a point under the surface gets, from the
+// second cascade's curvature at its entry (waves of 1.2-5.7 m, eo-water
+// spectrum.rs `CASCADE_SIZES`, whose focus falls 5-15 m down: the long shafts
+// a diver sees in a kelp bed; the shorter chop and ripples focus within a
+// metre or two and blur, as on the bed, `w_caustic_soft`): to first order the
+// refracted beam's footprint grows by depth (1 - 1/n) times the curvature's
+// trace, so the focus is 1 minus that, zero mean. The beam's small-angle
+// scatter widens the focus with depth: the curvature keeps b^2 / (b^2 +
+// spread^2), b its read's baseline, spread the scattered beam's width
+// (metres travelled times sqrt(1 - e^(-c x)) times (1 - g), as the bed's).
+fn uw_shaft_focus(p: vec3<f32>, depth: f32, sun_up: vec3<f32>, ext: f32) -> f32 {
+    let metres = depth / max(sun_up.y, 0.1);
+    let entry = p.xz + sun_up.xz * metres;
+    let spread = metres * sqrt(1.0 - exp(-ext * metres)) * (1.0 - WO_PHASE_G);
+    let b = wu.sizes.y * (3.0 / 256.0);
+    let h = w_cascade_curvature(entry, 1u, 3.0) * (wg_cascade_amp(entry.x).y * b * b / (b * b + spread * spread));
+    return clamp(1.0 - depth * (1.0 - 1.0 / WO_IOR) * (h.x + h.w), 0.2, 4.0);
 }
 
 // A smooth value noise on the integer lattice, 0..1.
@@ -348,10 +552,20 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     w_expo_set(origin.xz); // (iteration 2, exposure) the place's swell share and waves, as the surface's
     let ocean = wg_ocean(origin.x);
     let cove = wo_cove(origin.xz);
-    let scatter = mix(mix(WO_BAY_S, WO_COAST_S, ocean), WO_COVE_S, cove);
+    var scatter = mix(mix(WO_BAY_S, WO_COAST_S, ocean), WO_COVE_S, cove);
     var ext = mix(mix(WO_BAY_A, WO_COAST_A, ocean), WO_COVE_A, cove) + scatter;
-    let kd = wo_marine_kd(ocean,cove);
+    var kd = wo_marine_kd(ocean,cove);
     if look.cove.z > 0.5 {ext = wo_marine_ext(ocean,cove,scatter);}
+    // (`--dive-radiance`) the water the eye is in (eo-water `dive`): its beam
+    // attenuation, scattering and Kd, the cove's the bay's (both by USGS station 20)
+    var water: UwWater;
+    let grain_scatter = scatter; // (the grains' as before)
+    if UW_RADIANCE {
+        water = uw_water(ocean);
+        ext = water.c;
+        scatter = water.b;
+        kd = water.kd;
+    }
     // Diffuse skylight penetrates suspended sediment farther than image contrast.
     var diffuse_depth = mix(1.0, 0.63, cove);
     let daylight = select(0.0, cove, look.cove.y > 0.0);
@@ -407,13 +621,16 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     // (`--no-dive-shade`: 1) the share of the sky the sightline's water sees
     var beam_sky = 1.0;
     var debug = vec3<f32>(cam_light.x * cam_light.y, 1.0, 0.0); // (`EO_UW_DEBUG`)
-    if UW_SHADE || UW_CLOUD_SHADOW {
+    // (`--dive-shafts`) the sun along the sightline with each tap's wave focus and canopy
+    var direct_shaft = direct;
+    if UW_SHADE || UW_CLOUD_SHADOW || UW_SHAFTS {
         // Each lit point's own entry: the volume's along the sightline, the bed's and the surface's below.
         let jitter = fract(52.9829189 * fract(dot(i.clip.xy, vec2<f32>(0.06711056, 0.00583715))));
         let beam = uw_beam_light(origin, ray, path, down0, lk_luma(ext), sun_up, jitter, cam_light);
         direct = open_sun * beam.x;
         beam_sky = beam.y;
-        debug = vec3<f32>(beam, 0.0);
+        debug = vec3<f32>(beam.xy, 0.0);
+        direct_shaft = open_sun * beam.z;
     }
     // The entry hemisphere illuminates the suspended volume even in
     // bridge shadow. The diffuse irradiance includes sky and ambient fill.
@@ -451,6 +668,25 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let sun_path = uw_integral(ext, path, down0, down1, max(sun_up.y, 0.1));
         vol = diffuse_source * scatter * sky_path
             + direct * scatter * wo_phase(dot(ray, sun_up)) * beam_focus * volume_light.x * sun_path;
+        if UW_SHAFTS {
+            vol = diffuse_source * scatter * sky_path + direct_shaft * scatter * wo_phase(dot(ray, sun_up)) * sun_path;
+        }
+    }
+    // (`--dive-radiance`) The diffuse light by direction: the asymptotic field's
+    // source along the sightline, J = L(mu) (c - Kd mu) Ed(depth), so an endless
+    // sightline at one depth sees L(mu) Ed there (eo-water `dive::radiance_nodes`):
+    // bright looking up, dim level, darkest looking down. Ed under the surface over
+    // the sightline is the sky's (the share a deck leaves it) and the sun's on a
+    // level plane, through the canopy. The sun's forward lobe adds its glow round
+    // the refracted sun (and the shafts, `--dive-shafts`).
+    if UW_RADIANCE {
+        let ed0 = ambient * volume_light.y + direct * max(sun.y, 0.0) * volume_light.x;
+        let source = uw_field(water, ray.y) * (ext - kd * ray.y);
+        let sun_path = uw_integral(ext, path, down0, down1, max(sun_up.y, 0.1));
+        var sun_lit = direct * beam_focus * volume_light.x;
+        if UW_SHAFTS { sun_lit = direct_shaft; }
+        vol = ed0 * source * uw_skylight_path(ext, kd, path, down0, down1)
+            + sun_lit * scatter * uw_phase_forward(dot(ray, sun_up)) * sun_path;
     }
     var boundary = vec3<f32>(0.0);
     if (surface) {
@@ -489,6 +725,10 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         if UW_DIVE_DAYLIGHT {
             // The water mirrored by a grazing facet sees the same diffuse sky as the dive.
             boundary = scatter / ext * ((ambient + direct * multiple) / WG_PI + direct * wo_phase(dot(mirror,sun_up)));
+        }
+        if UW_RADIANCE {
+            // (`--dive-radiance`) past the critical angle the underside mirrors the water below it
+            boundary = (ambient + direct * max(sun.y, 0.0)) * uw_field(water, mirror.y);
         }
         // A grazing facet can mirror a nearby submerged piling or seabed.
         // Use the opaque depth to reject samples in air and in front of the facet.
@@ -604,9 +844,18 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let near_share = 1.0 - exp(-lk_luma(ext) * min(path, 3.0));
         vol *= 1.0 + near_share * 0.5 * (near - 1.0);
     }
-    let grains = uw_grains(origin, ray, path, lk_luma(ext), select(select(0.0, cove, look.cove.x > 0.0), 1., UW_DIVE_DAYLIGHT), pixel_cone, silt);
-    let radiance = boundary * exp(-ext * path) + vol
-        + grains * scatter * (ambient + direct * 0.25) * exp(-ext * diffuse_depth * down0 / 0.75);
+    var grains = 0.0;
+    if !UW_MOTES {
+        grains = uw_grains(origin, ray, path, lk_luma(ext), select(select(0.0, cove, look.cove.x > 0.0), 1., UW_DIVE_DAYLIGHT), pixel_cone, silt);
+    }
+    var radiance = boundary * exp(-ext * path) + vol
+        + grains * grain_scatter * (ambient + direct * 0.25) * exp(-ext * diffuse_depth * down0 / 0.75);
+    if UW_MOTES {
+        // (`--dive-motes`, in place of the grains) the flocs and the marine snow near the eye
+        let mw = uw_water(ocean);
+        let ed0 = ambient + direct * max(sun.y, 0.0);
+        radiance = uw_motes(radiance, origin, ray, path, down0, mw, ed0, ocean, pixel_cone, vec3f(i.sway.x, 0.0, i.sway.y));
+    }
     // the dive exposure (`UW_DEPTH_EXPOSURE`; 1 without it), then the display transform
     if UW_DEBUG == 1u { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
     if UW_DEBUG == 2u { return vec4<f32>(debug, 1.0); }

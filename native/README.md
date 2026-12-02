@@ -900,6 +900,7 @@ online, and crate-level kill switches.
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-water-foam-lace` (previous ocean foam & surf lace, subsurface scatter and foam relief lighting), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
 | Swimming (opt-in) | `--swim-entry` / `--no-swim-entry`, `--swim-waves` / `--no-swim-waves`, `--swim-current` / `--no-swim-current`, `--swim-surge` / `--no-swim-surge`, `--swim-rocks` / `--no-swim-rocks` (see [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay); off: the swim as before) |
 | Under water | `--no-dive-shade` (sun shadow and sky cover taken above the eye only), `--no-dive-cloud-shadow` (the cloud shadow likewise; the beds keep the open sun under an overcast deck), `--no-caustic-detile` (caustics from the ripple cascade alone, repeating every 9.7 m), `--no-waterline-meniscus` (a hard waterline across the lens); opt-in `--silt-patches` (grains and near haze in drifting patches) |
+| Under water: the water's look (opt-in, under review) | `--dive-radiance` / `--no-dive-radiance` (the bay's measured murk and the light by view direction), `--dive-meter` / `--no-dive-meter` (the dive's exposure from the modelled light, not the scene meter's reading of the frame before the water), `--dive-motes` / `--no-dive-motes` (flocs and marine snow near the eye, in place of the grains), `--dive-shafts` / `--no-dive-shafts` (the sun's shafts from the wave focus and the canopy's gaps), `--sea-clarity` / `--no-sea-clarity` (the open Pacific's water by the season and the sea state); eo-water `dive`, eo-render underwater.wgsl `UW_RADIANCE`, `UW_METER`, `UW_MOTES`, `UW_SHAFTS`; each off unless given, its `--no-` form wins. See [What is drawn](#what-is-drawn), "The water's look under the surface" |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--god-rays` / `--no-god-rays`, `--marine-fog` / `--no-marine-fog`, `--fog` / `--no-fog`, `--shafts` / `--no-shafts`, `--no-weather-fx`, `--no-wet-surfaces`, `--wet [0..1]` / `--no-wet`, `--no-wet-relief`, `--no-screen-reflect`, `--no-lamp-streaks`, `--no-probe-sky`, `--no-night-photometry`, `--neon-lights` / `--no-neon-lights`, `--no-lit-rooms`, `--no-room-depth`, `--no-office-floors`, `--no-lamp-bounce`, `--no-lamp-units`, `--no-luminaires`, `--no-urban-sky`, `--no-wire-light`, `--no-rear-lamps`, `--no-signal-spill`, `--vehicle-signal-lights` / `--no-vehicle-signal-lights`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-bloom`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-stucco-variety`, `--no-wall-palette-v2`, `--no-stucco-storey-heights`, `--no-front-walk-floor`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--wall-meter-model` / `--no-wall-meter-model`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -1627,6 +1628,64 @@ suspended grains hang in drifting patches about 1 to 3 m across that reform
 over tens of seconds, and the near water's in-scatter follows them. Where the surface crosses the
 lens a thin film darkens the frame above the waterline and a meniscus, dark
 with a bright foot, follows the line (`--no-waterline-meniscus`).
+
+**The water's look under the surface.** Five opt-in switches (eo-water
+`dive`, eo-render underwater.wgsl; each off unless given, `--no-<name>` turns
+it back off) model the light a diver sees:
+
+- `--dive-radiance`: the water the eye is in is one body per side of the
+  Gate. The bay's (Aquatic Park, Black Point and the Ferry Building alike) is
+  fitted to the diffuse attenuation measured at USGS station 20 (PAR 0.80 / m,
+  the median of 102 profiles 2016-2021) and to `optics::BAY`'s ~3 / m beam
+  extinction: lumped CDOM and detritus a(440) 0.87 / m and mineral silt
+  b(550) 2.71 / m (bb / b 0.03), so c is 2.8 / 3.0 / 3.8 per metre in red,
+  green and blue, a black object is lost at 1.6 m (Zaneveld and Pegau 2003,
+  4.8 / c) and the water seen level 1.5 m down is a dark olive green (0.73 as
+  red as green, 0.06 as blue). The dive drew the bay with c about 0.6 / m
+  before (8 m) and the cove with another water. The volume's light comes from
+  the in-water radiance by view direction, per wavelength log-linear in the
+  view's cosine between a nadir (Gordon et al. 1988, rrs of a and bb), a
+  horizon and a zenith set by the downwelling irradiance and Gershun's law
+  (the broad field's mean cosine held to 0.5-0.7, the sun's forward lobe
+  added on its own): in the bay about 0.03, 0.14 and 0.46 of Ed per steradian
+  looking down, level and up, so the water is bright overhead, dim level and
+  dark below (it was a white card's radiance in every direction), the
+  underside of the surface past Snell's window mirrors the dark water below,
+  and the sun adds its forward lobe round its refracted direction.
+- `--dive-meter`: under the water (the eye 0.3 m under mean sea level, wet)
+  the exposure's target is the in-air card's, unmetered: the scene meter read
+  the opaque frame before the water, lit as in air, which the submerged pass
+  replaces (the drawn exposure ran 0.41-0.68 for a 0.35 target across the
+  dive poses, a first frame after a cut at the target). The submerged pass
+  meters its own modelled light instead: the field round the view's middle at
+  the eye's depth and places its mean at 12 % (a reflected-light meter's
+  calibration, ISO 2720), opening by 0.85 of the stops it is darker (never
+  past the in-air exposure, at most 5), half the light's colour cast taken
+  out in log terms. It meters `--dive-radiance`'s field: without that switch
+  the drawn volume is the older, brighter one and Aquatic Park comes out near
+  black, so give the two together.
+- `--dive-motes`: the bay's silt flocs and the sea's marine snow near the eye,
+  a fine class (0.4-1.2 mm) within 0.7 m and a coarse one (1.5-6 mm) as far as
+  the water shows it, on lattices anchored to the water (its drift and the
+  swell's sway at the eye), lit by the light at their depth: bright over the
+  dark water below, dark against the bright water overhead. In place of the
+  grains. Their numbers are INFERRED (what reads in daylight without a strobe:
+  the bay's 1.4 fine and 0.09 coarse per litre, the sea's 0.4 and 0.025).
+- `--dive-shafts`: the sun's in-scatter along the sightline reads, at each of
+  eight taps, the wave focus of the second cascade (waves of 1.2-5.7 m, which
+  focus 5-15 m down) at the tap's entry (blurred by the beam's small-angle
+  scatter with depth) and the kelp canopy over it
+  (ocean_life `canopy`), so the focus and the canopy's gaps stand as shafts
+  down the refracted sun; read only where the beam is (not in the bay's murk
+  a metre down) and within 100 degrees of the refracted sun.
+- `--sea-clarity`: the open Pacific's water by the day of the year and the sea
+  state, in place of the one coastal water (28 m to a black target): Case-1
+  water of a seasonal chlorophyll (INFERRED climatology, the upwelling bloom of
+  late spring to the clear autumn; Bricaud et al. 1998 absorption, Morel and
+  Maritorena 2001 scattering) plus the silt a storm stirs (INFERRED 3 mg/L at
+  a full storm). On the game's default day (265) on a calm sea a black object
+  is lost at 11.4 m (c 0.42 / m in the green); on day 150, 3.9 m; in a winter
+  storm, 2.4 m.
 
 Start beside swaying eelgrass in Aquatic Park Cove with
 `./target/release/eo-app --dive-site bay`, or above wave-rippled sand and
