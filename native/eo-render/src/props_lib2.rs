@@ -42,6 +42,8 @@ pub mod yard_items;
 pub mod yard_backs;
 /// The Golden Gate's coastal trees, scrub, grass, wildflowers and hill rock (render ids from `VEG_BASE`).
 pub mod vegetation_models;
+/// Procedural 512px alpha-cutout PBR botanical textures and seamless bark maps for curated park specimens.
+pub mod park_botanical_atlas;
 /// (`--arbor`) the arbor street trees (render ids from `ARBOR_BASE`, the library's last meshes).
 pub mod arbor_models;
 /// The street's ground plants (eo-props `ground_plants`; `--basin-plants` .. `--wall-ivy`), after the yards' models.

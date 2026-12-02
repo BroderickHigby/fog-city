@@ -117,6 +117,10 @@ pub const P_LEAF: u32 = 1 << 16;
 pub const P_LAMP_GLOW: u32 = 1 << 20;
 /// Bits 24..25: the lens index (0 red, 1 amber, 2 green); clear of draw.wgsl's and the facade's flag bits.
 pub const P_LENS_SHIFT: u32 = 24;
+/// Curated park botanical PBR material (`props_lib2/park_botanical_atlas.rs`: alpha-cutout
+/// foliage cards with `P_TEX | P_CUT | P_GLB_MAPS | P_PARK_BOTANICAL`, or seamless PBR bark
+/// with `P_TEX | P_GLB_MAPS | P_PARK_BOTANICAL`; omits `P_LEAF` to keep arbor counts intact).
+pub const P_PARK_BOTANICAL: u32 = 1 << 27;
 
 pub struct PropLibrary {
     pub vertices: Vec<PropVertex>,
@@ -604,6 +608,7 @@ impl PropLibrary {
         // the procedural furniture kinds (and whether they draw: `--no-furniture-models`).
         h.update(include_bytes!("props_lib2/furniture_models.rs"));
         h.update(include_bytes!("props_lib2/vegetation_models.rs"));
+        h.update(include_bytes!("props_lib2/park_botanical_atlas.rs"));
         // the vegetation atlas (big layer 0, cooked into the library): its provenance's digest
         // and the export's entry naming it, so a new atlas re-keys the library.
         h.update(VEGETATION_PROVENANCE.as_bytes());

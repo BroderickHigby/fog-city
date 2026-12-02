@@ -257,6 +257,29 @@ fn the_vegetation_seams_compose_and_validate() {
     assert!(include_str!("props_draw.wgsl").contains("if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {"), "the luminaire glass test leaves the leaves' card ids alone");
 }
 
+#[test]
+fn park_botanical_shader_flags_and_validation() {
+    use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_FOLIAGE, NATURE_LEAF_SHADE, NATURE_PROP_FAR};
+    let flag = crate::props_lib::P_PARK_BOTANICAL;
+    assert!(include_str!("props_draw.wgsl").contains(&format!("const PR_PARK_BOT: u32 = {flag}u;")));
+    assert!(include_str!("props_shadow.wgsl").contains(&format!("const PR_S_PARK_BOT: u32 = {flag}u;")));
+    let validate = |label: &str, source: &str| {
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+    };
+    let shadow_src = format!("{}\n{}", pr_types_src(), include_str!("props_shadow.wgsl"));
+    validate("props_shadow.wgsl", &shadow_src);
+    for nature in [0, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE | NATURE_PROP_FAR] {
+        for aaa_buildings in [0, AAA_DETAIL] {
+            let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
+            let src = crate::look::with_shader_features(features, prop_draw_source);
+            validate(&format!("props_draw nature={nature} detail={aaa_buildings}"), &src);
+        }
+    }
+}
+
 /// (`--leaf-pbr` off) the cull's text is the file's with the routing's blocks left out, the
 /// markers dropped and nothing added; the colour module has no leaf pipeline in it.
 #[test]
@@ -1113,9 +1136,22 @@ impl PropsGpu {
         let alb: Vec<&[u8]> = lib.layers.iter().map(|l| l[0].as_slice()).collect();
         let nor: Vec<&[u8]> = lib.layers.iter().map(|l| l[1].as_slice()).collect();
         let orm: Vec<&[u8]> = lib.layers.iter().map(|l| l[2].as_slice()).collect();
-        // (`--arbor`) the arbor leaf cards' layers keep their coverage at every mip, as the vegetation atlas
-        let arbor_layers: Vec<usize> = lib.arbor.as_ref().map(|a| a.layers.iter().map(|&l| l as usize).collect()).unwrap_or_default();
-        let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, (!arbor_layers.is_empty()).then_some((arbor_layers.as_slice(), lib.alpha_test)));
+        // (`--arbor` & park botanical cards) every alpha-cutout layer on the albedo array keeps
+        // its alpha coverage at every mip, surviving `.eopl` cache reload via `lib.materials`.
+        let mut cov_layers: Vec<usize> = lib.arbor.as_ref().map(|a| a.layers.iter().map(|&l| l as usize).collect()).unwrap_or_default();
+        for m in &lib.materials {
+            if (m.flags & (crate::props_lib::P_TEX | crate::props_lib::P_CUT)) == (crate::props_lib::P_TEX | crate::props_lib::P_CUT)
+                && (m.flags & crate::props_lib::P_BIG) == 0
+                && m.layer > 0
+                && (m.layer as usize) < alb.len()
+            {
+                let l = m.layer as usize;
+                if !cov_layers.contains(&l) {
+                    cov_layers.push(l);
+                }
+            }
+        }
+        let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, (!cov_layers.is_empty()).then_some((cov_layers.as_slice(), lib.alpha_test)));
         let (t_nor, b1) = texture_array(d, q, "prop-normal", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &nor, None);
         let (t_orm, b2) = texture_array(d, q, "prop-orm", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &orm, None);
         // the big array (vegetation atlas with coverage-preserving mips, sign faces, printed faces).

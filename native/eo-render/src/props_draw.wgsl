@@ -31,6 +31,8 @@ const PR_MEADOW_THICK: u32 = 4194304u;
 const PR_MEADOW_SOIL: u32 = 8388608u;
 // a tree's crown core (`--tree-crowns`): its leaves are drawn on it (`pr_crown_leaves`; props_lib2.rs `P_CROWN`, clear of the lens bits 24..25).
 const PR_CROWN: u32 = 67108864u;
+// curated park botanical PBR cards & bark (props_lib.rs `P_PARK_BOTANICAL`, bit 27).
+const PR_PARK_BOT: u32 = 134217728u;
 // (signal models) the lens and face images: a 2 x 2 grid, each lens or face inset by
 // PR_SIGNAL_INSET of the image in its cell (the provenance's `cellInset`, props_lib
 // SIGNAL_CELL_INSET); a cell spans PR_SIGNAL_CELL of the image.
@@ -111,7 +113,8 @@ fn pr_vs_core(pos: vec3<f32>, normal: vec4<f32>, uv: vec2<f32>, color: vec4<f32>
     let word = pr_visible[ii];
     let idx = word & PR_INDEX_MASK;
     let inst = pr_instances[idx];
-    let is_leaf = (pr_materials[material].flags & PR_LEAF) != 0u;
+    let mflags = pr_materials[material].flags;
+    let is_leaf = (mflags & PR_LEAF) != 0u || ((mflags & (PR_PARK_BOT | PR_CUT)) == (PR_PARK_BOT | PR_CUT));
     let world = pr_world_leaf(inst, pos, uv, sway, is_leaf);
     var out: PrOut;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
@@ -1417,12 +1420,30 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     let pr_dny = dpdy(in.normal);
     let pr_dn = dot(pr_dnx, pr_dnx) + dot(pr_dny, pr_dny);
 // sf:end
+    let is_park_bot = (m.flags & PR_PARK_BOT) != 0u;
+    let is_park_leaf = is_park_bot && (m.flags & PR_CUT) != 0u;
+    let is_park_bark = is_park_bot && !is_park_leaf;
+    var uv_s = in.uv;
+    var dux = duvx;
+    var duy = duvy;
+    if (is_park_bark && inst.model >= PR_VEG_BASE + PR_VEG_SPECIMEN && inst.model < PR_VEG_BASE + PR_VEG_SPECIMEN_END) {
+        let sp_b = inst.model - (PR_VEG_BASE + PR_VEG_SPECIMEN);
+        if (sp_b < 32u && ((PR_VEG_PALM_MASK >> sp_b) & 1u) != 0u) {
+            // Palm trunks span 4-29 m (`uv16` clamps to [0,1]); tile seamlessly from `in.local.y`
+            // negated so top-down texture row 0 faces +Y for raking overhead midday sun.
+            // Washingtonia (`0.65`) gives ~5.5 cm fine rings matching `bark_fan`; Phoenix (`0.60`) keeps bold diamonds.
+            let v_scale = select(0.65, 0.60, sp_b == PR_VEG_DATE_PALM);
+            uv_s = vec2<f32>(in.uv.x, -in.local.y * v_scale);
+            dux = vec2<f32>(duvx.x, -dlx.y * v_scale);
+            duy = vec2<f32>(duvy.x, -dly.y * v_scale);
+        }
+    }
     var albedo_tex = vec4<f32>(1.0);
     if ((m.flags & PR_TEX) != 0u) {
         if ((m.flags & PR_BIG) != 0u) {
-            albedo_tex = textureSampleGrad(pr_big, kit_sampler, in.uv, m.layer, duvx, duvy);
+            albedo_tex = textureSampleGrad(pr_big, kit_sampler, uv_s, m.layer, dux, duy);
         } else {
-            albedo_tex = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy);
+            albedo_tex = textureSampleGrad(kit_albedo, kit_sampler, uv_s, m.layer, dux, duy);
         }
     }
     if ((m.flags & PR_LEAF) != 0u && m.params.w > 0.0) {
@@ -1446,20 +1467,28 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     s.ao = 1.0;
     s.n = n;
     s.alpha = 1.0;
+    var bot_trans = 0.0;
     if ((m.flags & PR_GLB_MAPS) != 0u) {
-        // glTF metallic-roughness: G roughness, B metalness.
-        let orm = textureSampleGrad(kit_orm, kit_sampler, in.uv, m.layer, duvx, duvy);
+        // glTF metallic-roughness: G roughness, B metalness (+ park botanical R baked-AO, A translucency, normal.A micro-AO).
+        let orm = textureSampleGrad(kit_orm, kit_sampler, uv_s, m.layer, dux, duy);
         s.rough = orm.g;
         s.metal = orm.b;
-        let nt = textureSampleGrad(kit_normal, kit_sampler, in.uv, m.layer, duvx, duvy).xyz * 2.0 - 1.0;
+        let n_samp = textureSampleGrad(kit_normal, kit_sampler, uv_s, m.layer, dux, duy);
+        let nt = n_samp.xyz * 2.0 - 1.0;
         let r1 = cross(dpy, n);
         let r2 = cross(n, dpx);
-        let t = r1 * duvx.x + r2 * duvy.x;
-        let b = r1 * duvx.y + r2 * duvy.y;
+        let t = r1 * dux.x + r2 * duy.x;
+        let b = r1 * dux.y + r2 * duy.y;
         let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let nm = normalize(t * inv * nt.x - b * inv * nt.y + n * max(nt.z, 0.05));
+        let n_str = select(1.0, 0.62, is_park_bark);
+        let nm = normalize((t * inv * nt.x - b * inv * nt.y) * n_str + n * max(nt.z, 0.05));
         if (all(nm == nm)) {
             s.n = nm;
+        }
+        if (is_park_bot) {
+            let raw_ao = orm.r * n_samp.a;
+            s.ao = s.ao * select(raw_ao, mix(0.62, 1.0, raw_ao), is_park_bark);
+            bot_trans = orm.a;
         }
     }
     if ((m.flags & PR_PLATE) != 0u) {
@@ -1668,7 +1697,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let t = smoothstep(6.0, 25.0, distance(in.world, frame.cam_pos.xyz));
         s.albedo = in.color * m.base.rgb * mix(albedo_tex.rgb, vec3<f32>(PR_VEG_GRASS_CELL_MEAN), t);
     }
-    if (pr_is_veg(inst.model) && inst.lamp != 0u && (m.flags & (PR_LEAF | PR_ROCK)) != 0u) {
+    if (pr_is_veg(inst.model) && inst.lamp != 0u && ((m.flags & (PR_LEAF | PR_ROCK)) != 0u || is_park_leaf)) {
         // the vegetation's own colour on its leaves, blades and rock (the bark keeps its own): sRGB x 4 in the lamp word.
         s.albedo = s.albedo * srgb_decode(unpack4x8unorm(inst.lamp).rgb) * 4.0;
     }
@@ -2016,6 +2045,14 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         } else {
             s.albedo = s.albedo * mix(0.78, 1.0, root_f);
         }
+    } else if (SF_DOLORES_OPTICS && is_park_bark) {
+        // (`--dolores-optics`) Textured PBR park palm & hardwood bark: gentle grounded root-collar
+        // contact AO (`in.local.y` in 0..0.55 m) + weathered California silver-taupe sky-fill bounce.
+        let root_f = smoothstep(-0.06, 0.55, in.local.y);
+        let bseed = st_hash(inst.pos.xz * 0.41 + vec2<f32>(2.7, 8.3));
+        s.ao = s.ao * mix(0.72, 1.0, root_f);
+        s.albedo = s.albedo * mix(vec3<f32>(0.94, 0.96, 1.00), vec3<f32>(1.06, 1.02, 0.94), bseed) * mix(0.88, 1.0, root_f);
+        s.rough = clamp(s.rough, 0.78, 0.98);
     }
 // sf:FOLIAGE|PALM+
     var palm_leaf = -1.0;
@@ -2026,7 +2063,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     }
 // sf:end
 // sf:WEATHER_FX+
-    if ((m.flags & PR_LEAF) != 0u && sky_weather_fx_on(skyu.cirrus)) {
+    if (((m.flags & PR_LEAF) != 0u || is_park_leaf) && sky_weather_fx_on(skyu.cirrus)) {
         // Subtle normal shimmer in sync with leaf flutter so wet/sunlit leaves catch light as they wiggle.
         let ws = pr.wire.w;
         let lt = pr.lens.z * (6.5 + 8.5 * ws);
@@ -2245,7 +2282,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 // sf:FOLIAGE+
     // (`--foliage-light`) a leaf card, or a palm's frond (the palm's one
     // material: its green parts; with `--palm-detail` its leaflets by the atlas).
-    var leaf = select(0.0, 1.0, (m.flags & PR_LEAF) != 0u);
+    var leaf = select(0.0, 1.0, (m.flags & PR_LEAF) != 0u || is_park_leaf);
     if (inst.model == PR_PALM) {
         leaf = select(smoothstep(1.0, 1.3, s.albedo.g / max(s.albedo.r, 1e-4)), palm_leaf, palm_leaf >= 0.0);
     }
@@ -2280,13 +2317,29 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         // while keeping warm translucent scatter (`pr_foliage`) and wet cuticle sheen.
         let dry_w = 1.0 - select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
         let back_glare = smoothstep(0.15, 0.85, dot(-v, look.key_dir.xyz)) * (1.0 - smoothstep(0.18, 0.62, dot(s.n, v)));
+        let v_exp = smoothstep(0.18, 0.88, max(in.color.r, max(in.color.g, in.color.b)));
         if (SF_DOLORES_OPTICS) {
-            // (`--dolores-optics`) Restore Toksvig-filtered waxy leaf cuticle highlights on sunlit
-            // dry foliage (`0.48..0.68`) while keeping grazing backlit glare suppression (`0.94`),
-            // and deepen interior crown contrast so sunlit crowns never read flat chalk-matte.
-            let tok_lf = smoothstep(0.015, 0.14, max(length(dpx), length(dpy)));
-            s.rough = max(s.rough, mix(mix(0.48, 0.68, tok_lf), 0.94, back_glare) * dry_w * leaf);
-            s.ao = pow(clamp(s.ao, 0.05, 1.0), 1.16);
+            let tok_lf = smoothstep(0.010, 0.11, max(length(dpx), length(dpy)));
+            if (is_park_leaf) {
+                // (`--dolores-optics`) Photographic California midday botanical foliage:
+                // keep every dry leaf strictly above `SKY_CINE_SSR_ROUGH.y = 0.50` and `look_light`'s
+                // `sharp` 0.50 cutoff so sunlit Metrosideros/flax cards never fire white SSR sky
+                // mirrors or chalk-white GGX spikes, while preserving velvety waxy sheen (0.51..0.92),
+                // matte undersides, and deep ink-dark interior crown contrast via vertex exposure.
+                var r_bot = mix(0.51, 0.92, clamp((s.rough - 0.22) / 0.70, 0.0, 1.0));
+                if (!front) {
+                    r_bot = mix(r_bot, max(r_bot, 0.76), 0.60);
+                }
+                let a2_b = r_bot * r_bot;
+                let r_tok = sqrt(min(sqrt(a2_b * a2_b + 0.14 * tok_lf), 0.94));
+                s.rough = mix(max(s.rough, 0.51), mix(r_tok, max(r_tok, 0.90), back_glare * 0.78), dry_w);
+                s.ao = pow(clamp(s.ao, 0.04, 1.0), 1.34) * mix(0.54, 1.0, v_exp);
+            } else {
+                // Restore Toksvig-filtered waxy leaf cuticle highlights on sunlit dry street trees
+                // (`0.51..0.68`) while keeping grazing backlit glare suppression (`0.94`).
+                s.rough = max(s.rough, mix(mix(0.51, 0.68, tok_lf), 0.94, back_glare) * dry_w * leaf);
+                s.ao = pow(clamp(s.ao, 0.05, 1.0), 1.16);
+            }
         } else {
             s.rough = max(s.rough, mix(0.90, 0.98, back_glare) * dry_w * leaf);
         }
@@ -2301,7 +2354,13 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         // is carried over that gain, as the lenses' radiance is above)
         let leaf_g = leaf / lk_practical_gain();
         let leaf_tr = pr_foliage(s.albedo, n, v, in.world, leaf_sh) * leaf_g;
-        let leaf_tr_col = select(leaf_tr, leaf_tr * vec3<f32>(1.14, 1.18, 0.72) * mix(0.88, 1.46, smoothstep(0.28, 0.86, s.ao)), SF_DOLORES_OPTICS);
+        let tr_w = select(1.0, bot_trans, is_park_leaf);
+        let tr_boost = select(
+            vec3<f32>(1.14, 1.18, 0.72) * mix(0.88, 1.46, smoothstep(0.28, 0.86, s.ao)),
+            vec3<f32>(1.16, 1.14, 0.56) * mix(0.16, 1.30, smoothstep(0.24, 0.90, s.ao * v_exp)),
+            is_park_leaf
+        );
+        let leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS);
         m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);
         // The street's lamps light the leaves from every side: what falls on
         // the far face passes through as the sun's does (T = R x T/R), so a
@@ -2309,14 +2368,14 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         // loop on the far face (-n) with the leaf's transmittance as its
         // diffuse; no specular there (f0 0, the eye on that face's normal).
         if (skyu.lights.x != 0u) {
-            let tl = s.albedo * PR_LEAF_T_OVER_R;
+            let tl = s.albedo * PR_LEAF_T_OVER_R * tr_w;
             m.emissive = vec4<f32>(m.emissive.rgb + sky_local_lights_ao(in.world, -n, -n, tl, vec3<f32>(0.0), 1.0, 1.0) * leaf_g, m.emissive.w);
         }
     }
 // sf:end
     var c = look_light(s, m, v, in.world, n_light, 0u);
 // sf:FOLIAGE-
-    if ((m.flags & PR_LEAF) != 0u && (pr.mode.z & PR_F_LEAF) != 0u) {
+    if (((m.flags & PR_LEAF) != 0u || is_park_leaf) && (pr.mode.z & PR_F_LEAF) != 0u) {
         // back-lit leaves. A thin leaf passes part of the sun it does not
         // reflect: a diffuse transmission through the card (the sun behind the
         // leaf as seen from here) plus a forward-scattered lobe toward the sun,
@@ -2425,6 +2484,10 @@ fn pr_cut(in: PrOut) {
         } else {
             a = textureSampleGrad(pr_big, kit_sampler, in.uv, m.layer, duvx, duvy).a;
         }
+    } else if ((m.flags & PR_PARK_BOT) != 0u) {
+        // Sharpen alpha lookup by 1 mip (`0.5`, matching `props_leaf_pbr.wgsl`) alongside
+        // coverage-preserving mips so fine palm fingers & lance leaves stay crisp from 1 m to 250 m.
+        a = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx * 0.5, duvy * 0.5).a;
     } else {
         a = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy).a;
     }
