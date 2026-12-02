@@ -145,7 +145,20 @@ pub enum Kind {
     Rock(u8),
     /// A meadow patch (`--no-grass2` off): one of [`MEADOW_SWARD`] .. [`MEADOW_THATCH`].
     Meadow(u8),
+    /// Curated botanical park specimen (`--no-dolores-foliage` off): [`PARK_FAN_PALM_STOUT`] .. [`PARK_FLAX_AGAVE`].
+    ParkSpecimen(u8),
 }
+
+/// Curated park botanical specimen indices (`Kind::ParkSpecimen`, `vegetation_models::V_SPECIMEN`).
+pub const PARK_FAN_PALM_STOUT: u8 = 0;
+pub const PARK_FAN_PALM_TALL: u8 = 1;
+pub const PARK_DATE_PALM: u8 = 2;
+pub const PARK_BLOSSOM_TREE: u8 = 3;
+pub const PARK_SHRUB_HEDGE: u8 = 4;
+pub const PARK_FLAX_AGAVE: u8 = 5;
+pub const PARK_FAN_PALM_STOUT_B: u8 = 6;
+pub const PARK_FAN_PALM_MED: u8 = 7;
+pub const PARK_SPECIMENS: u8 = 8;
 
 /// One placed plant or rock.
 #[derive(Clone, Copy, Debug)]
@@ -294,7 +307,17 @@ pub fn grass2() -> Grass2 {
 /// them, [`Grass3::from_args`] reads them. `--no-grass3` restores the second
 /// pass's output. Every feature acts inside the second pass's meadow cover
 /// (`--no-meadow-cover` or `--no-grass2` leave nothing for it to change).
-pub const GRASS3_SWITCHES: &[&str] = &["--no-grass3", "--no-scrub-mounds", "--no-scrub-bloom", "--no-bare-ground", "--no-meadow-breakup", "--no-mat-free-meadow"];
+pub const GRASS3_SWITCHES: &[&str] = &["--no-grass3", "--no-scrub-mounds", "--no-scrub-bloom", "--no-bare-ground", "--no-meadow-breakup", "--no-mat-free-meadow", "--no-dolores-foliage"];
+
+/// Kill switch restoring Mission Dolores Park's legacy random tree lattice without curated
+/// OSM/DataSF palms, mature perimeter groves, or playground border plantings.
+pub const DOLORES_FOLIAGE_SWITCH: &str = "--no-dolores-foliage";
+
+/// Whether curated Mission Dolores Park foliage is active (`--no-dolores-foliage` not set).
+pub fn dolores_foliage() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| !std::env::args().any(|a| a == DOLORES_FOLIAGE_SWITCH))
+}
 
 /// The third grass pass's features, each with its `--no-` switch ([`GRASS3_SWITCHES`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -896,6 +919,9 @@ pub fn plant_coarse_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, 
             let v = 0.85 + 0.3 * hash(ix, iz, 6) as f32;
             out.push(Plant { kind: Kind::Tree(sp), pos: [x, s.y - 0.08, z], yaw: hash(ix, iz, 5) * std::f64::consts::TAU, scale: [sc, sc * hf, sc], rank: hash(ix, iz, 8) as f32, tint: TREE_LEAF_TINT[sp as usize].map(|c| c * v), grad: [0.0; 2], tip: TIP_NONE });
         });
+        if dolores_foliage() {
+            plant_dolores_park(x0, z0, x1, z1, site, out);
+        }
     }
     if sw.ground_cover {
         lattice(x0, z0, x1, z1, SHRUB_PITCH_M, 2, &mut |x, z, ix, iz| {
@@ -968,6 +994,381 @@ pub fn plant_coarse_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, 
     // rock outcrops (crate::hill_rock), after the trees and scrub as before.
     if sw.hill_rock {
         crate::hill_rock::plant(x0, z0, x1, z1, site, out);
+    }
+}
+
+/// Curated Mission Dolores Park trees, palms, spring blossom trees and playground-border
+/// shrubs (`--no-dolores-foliage` disables them and restores the random park-tree lattice).
+///
+/// Sources: OpenStreetMap `natural=tree` nodes inside Mission Dolores Park (`way/23871270`,
+/// ODbL) and SF DPW Street Tree Map (`sf-tree-sizes.json.gz`, PDDL) Dolores Street median &
+/// perimeter palms, supplemented with site-verified foreground playground-rim fan palms,
+/// Helen Diller Playground garden-bed shrubs/flax, SE spring ornamental cherry-plums and
+/// mature perimeter canopy.
+///
+/// Coordinates are 1:1 surveyed metres (`x` east, `z` south from 37.778 N, 122.4194 W),
+/// scaled onto the drawn ground plan via `eo_data::groundscale::scale()`.
+/// Kind code: `0..17` -> `Kind::Tree(code)`, `100..107` -> `Kind::ParkSpecimen(code - 100)`.
+#[rustfmt::skip]
+const DOLORES_PARK_PLANTS: &[(f64, f64, u8, f32, f32)] = &[
+    (-627.02, 1845.48,   7, 1.70, 1.34),
+    (-640.12, 1846.95,   7, 1.62, 1.27),
+    (-634.50, 1847.50,   8, 1.54, 1.30),
+    (-653.34, 1848.23,   8, 1.75, 1.37),
+    (-658.50, 1848.60,   7, 1.64, 1.38),
+    (-665.48, 1849.05,   8, 1.68, 1.32),
+    (-588.61, 1849.58,   7, 1.04, 1.04),
+    (-671.50, 1849.60,   8, 1.62, 1.36),
+    (-679.46, 1850.11,   8, 1.74, 1.37),
+    (-585.60, 1850.60, 102, 1.20, 1.20),
+    (-647.00, 1852.00,   8, 1.60, 1.34),
+    (-718.65, 1852.22,   8, 0.92, 0.68),
+    (-600.94, 1852.22,   8, 1.03, 1.03),
+    (-739.71, 1853.63, 102, 1.62, 1.48),
+    (-676.00, 1854.00,   8, 1.56, 1.30),
+    (-663.79, 1854.04,   8, 1.58, 1.32),
+    (-746.00, 1861.50, 102, 1.36, 1.28),
+    (-583.30, 1866.00, 101, 1.15, 1.18),
+    (-585.78, 1867.18,   8, 1.05, 1.05),
+    (-583.40, 1879.80, 102, 1.19, 1.19),
+    (-586.61, 1891.56,   8, 0.96, 0.96),
+    (-583.50, 1891.90, 101, 0.99, 1.01),
+    (-612.98, 1895.66,   8, 1.02, 1.02),
+    (-772.10, 1899.80, 101, 0.98, 1.00),
+    (-723.69, 1901.20,   7, 0.95, 0.95),
+    (-583.54, 1910.14, 101, 1.03, 1.03),
+    (-581.60, 1910.20, 101, 1.13, 1.16),
+    (-754.17, 1914.23,   7, 1.57, 1.31),
+    (-755.94, 1921.39,   4, 1.30, 1.31),
+    (-778.18, 1923.46,   8, 1.25, 1.34),
+    (-752.93, 1926.61,   8, 1.27, 1.20),
+    (-581.94, 1929.42, 101, 1.01, 1.01),
+    (-580.00, 1931.60, 102, 1.18, 1.18),
+    (-758.00, 1934.00,   4, 1.38, 1.30),
+    (-750.90, 1940.96,   8, 1.47, 1.20),
+    (-753.10, 1945.13,   8, 1.55, 1.28),
+    (-582.89, 1945.48, 102, 1.00, 1.00),
+    (-580.40, 1947.20, 102, 1.29, 1.29),
+    (-750.92, 1950.40,   4, 1.26, 1.20),
+    (-751.80, 1955.50,   4, 1.33, 1.22),
+    (-604.36, 1957.68,   8, 1.12, 1.12),
+    (-578.10, 1959.96, 102, 0.96, 0.96),
+    (-749.62, 1960.14,   4, 1.42, 1.36),
+    (-576.20, 1961.80, 102, 1.26, 1.26),
+    (-592.69, 1962.83,   8, 1.08, 1.08),
+    (-563.40, 1964.30, 102, 1.23, 1.23),
+    (-562.80, 1968.10, 102, 1.29, 1.29),
+    (-756.00, 1970.00,   0, 1.44, 1.42),
+    (-580.58, 1975.03, 101, 0.91, 0.91),
+    (-577.80, 1976.30, 102, 1.25, 1.25),
+    (-605.18, 1976.61,   8, 1.04, 1.04),
+    (-751.03, 1977.06,   8, 1.27, 1.12),
+    (-592.10, 1977.84,   7, 0.97, 0.97),
+    (-767.67, 1979.85,   4, 1.37, 1.36),
+    (-677.52, 1982.94, 102, 1.18, 1.18),
+    (-748.17, 1983.12,   7, 1.26, 1.33),
+    (-672.68, 1983.23, 102, 1.22, 1.22),
+    (-680.50, 1983.60, 102, 0.96, 0.96),
+    (-686.78, 1984.53, 100, 0.78, 0.74),
+    (-669.26, 1985.58, 102, 1.16, 1.16),
+    (-664.00, 1987.30, 101, 0.76, 0.76),
+    (-676.00, 1990.50, 102, 1.14, 1.14),
+    (-663.18, 1990.67, 102, 1.18, 1.18),
+    (-672.50, 1991.50, 102, 1.22, 1.22),
+    (-577.40, 1991.50, 102, 1.21, 1.21),
+    (-575.30, 1992.20, 102, 1.18, 1.18),
+    (-666.00, 1994.50, 102, 1.20, 1.20),
+    (-745.74, 1994.98,   8, 1.48, 1.18),
+    (-610.44, 1997.12,   5, 1.12, 1.12),
+    (-752.00, 1998.00,   7, 1.38, 1.24),
+    (-595.98, 1998.18, 102, 1.10, 1.10),
+    (-667.44, 1998.65, 101, 0.74, 0.76),
+    (-672.24, 1999.23, 102, 1.18, 1.18),
+    (-660.18, 1999.23, 101, 0.68, 0.70),
+    (-647.61, 1999.58, 102, 1.20, 1.20),
+    (-654.69, 2002.75, 102, 1.24, 1.24),
+    (-703.84, 2002.97,   8, 0.82, 0.78),
+    (-658.64, 2003.40, 101, 0.72, 0.74),
+    (-662.86, 2003.54, 101, 0.74, 0.76),
+    (-743.80, 2004.32,   7, 1.24, 1.27),
+    (-595.92, 2004.63, 102, 1.10, 1.10),
+    (-675.00, 2013.50, 104, 1.06, 0.93),
+    (-595.34, 2014.48, 102, 1.08, 1.08),
+    (-681.50, 2015.50, 104, 1.08, 0.95),
+    (-678.18, 2015.78, 100, 0.91, 0.91),
+    (-677.50, 2017.50, 105, 1.12, 0.99),
+    (-594.69, 2021.10, 102, 1.06, 1.06),
+    (-562.14, 2021.48,   8, 1.20, 1.12),
+    (-754.00, 2022.00,   4, 1.48, 1.34),
+    (-574.92, 2027.20, 102, 1.25, 1.25),
+    (-586.84, 2028.66,   7, 1.00, 0.94),
+    (-561.91, 2028.69,   7, 1.08, 1.01),
+    (-572.60, 2029.10, 101, 1.15, 1.18),
+    (-670.03, 2030.54, 100, 0.93, 0.93),
+    (-681.36, 2032.18, 100, 0.95, 0.95),
+    (-743.99, 2034.77,   7, 1.36, 1.32),
+    (-673.81, 2034.99, 107, 0.86, 0.86),
+    (-560.94, 2036.35,   8, 1.00, 0.94),
+    (-668.86, 2037.35, 107, 1.02, 1.02),
+    (-574.86, 2039.39, 102, 1.08, 1.08),
+    (-683.01, 2039.68, 100, 0.88, 0.88),
+    (-673.57, 2040.86, 100, 0.77, 0.77),
+    (-572.00, 2040.90, 101, 1.08, 1.11),
+    (-750.00, 2042.00,   8, 1.40, 1.22),
+    (-586.72, 2042.26, 107, 1.19, 1.19),
+    (-560.49, 2045.29, 107, 1.22, 1.22),
+    (-719.78, 2046.47,   4, 1.17, 1.17),
+    (-596.53, 2047.58,   8, 0.95, 0.95),
+    (-759.60, 2049.37,   0, 1.50, 1.31),
+    (-572.56, 2050.88, 107, 1.18, 1.18),
+    (-570.70, 2052.00, 101, 1.04, 1.06),
+    (-763.18, 2055.19,   7, 1.58, 1.26),
+    (-584.30, 2057.91, 101, 1.09, 1.11),
+    (-742.93, 2058.75,   8, 1.54, 1.26),
+    (-595.62, 2062.62,   8, 0.97, 0.97),
+    (-571.74, 2063.42, 107, 1.12, 1.12),
+    (-752.00, 2064.00,   5, 1.46, 1.38),
+    (-569.60, 2064.90, 101, 1.15, 1.18),
+    (-759.46, 2065.78,   0, 1.41, 1.64),
+    (-594.66, 2071.15,   8, 1.01, 1.01),
+    (-740.95, 2071.77,   8, 1.55, 1.46),
+    (-583.83, 2073.15, 101, 1.02, 1.04),
+    (-579.00, 2074.00, 101, 1.04, 1.08),
+    (-570.62, 2077.32, 101, 1.02, 1.04),
+    (-568.30, 2078.90, 101, 1.12, 1.14),
+    (-741.48, 2079.86,   0, 1.55, 1.38),
+    (-583.24, 2080.13, 101, 0.96, 0.98),
+    (-576.50, 2082.50, 101, 1.08, 1.16),
+    (-748.00, 2084.00,   4, 1.42, 1.28),
+    (-662.00, 2084.50, 107, 1.04, 1.10),
+    (-573.50, 2090.50, 101, 1.10, 1.20),
+    (-695.75, 2090.57, 100, 0.91, 0.85),
+    (-582.59, 2090.86, 101, 0.97, 0.99),
+    (-658.00, 2091.00, 104, 1.12, 0.99),
+    (-754.00, 2092.00,   0, 1.52, 1.46),
+    (-597.02, 2092.10,   8, 1.06, 0.95),
+    (-654.50, 2092.50, 105, 1.14, 1.00),
+    (-656.50, 2093.50, 106, 0.94, 0.96),
+    (-651.00, 2093.80, 104, 1.10, 0.97),
+    (-626.00, 2094.50, 107, 1.08, 1.14),
+    (-613.86, 2094.54, 107, 0.90, 0.90),
+    (-607.26, 2094.82,   7, 1.16, 1.04),
+    (-593.55, 2095.46, 107, 0.90, 0.90),
+    (-601.26, 2096.10, 106, 0.92, 0.92),
+    (-648.00, 2096.20, 100, 0.82, 0.78),
+    (-696.94, 2096.90, 106, 0.89, 0.79),
+    (-584.50, 2098.00, 101, 1.00, 1.05),
+    (-570.50, 2098.00, 101, 1.04, 1.12),
+    (-592.18, 2099.16, 106, 0.94, 0.94),
+    (-599.16, 2100.72,   7, 1.02, 0.91),
+    (-637.70, 2101.80, 106, 0.98, 1.02),
+    (-700.38, 2102.83, 106, 1.07, 1.04),
+    (-696.20, 2104.18, 100, 1.06, 1.06),
+    (-567.50, 2105.50, 101, 1.06, 1.14),
+    (-630.50, 2108.20, 100, 0.88, 0.82),
+    (-695.74, 2109.58, 106, 0.88, 0.79),
+    (-752.00, 2110.00,   8, 1.44, 1.24),
+    (-579.94, 2111.49,   4, 1.55, 1.32),
+    (-701.39, 2111.92, 106, 0.92, 0.88),
+    (-708.26, 2112.38, 100, 0.86, 0.92),
+    (-568.14, 2114.18,   4, 1.60, 1.32),
+    (-704.46, 2114.50, 106, 0.84, 0.82),
+    (-565.50, 2116.30, 102, 1.12, 1.12),
+    (-586.00, 2120.00,   4, 1.98, 1.36),
+    (-596.50, 2120.50,   4, 1.88, 1.34),
+    (-591.74, 2122.31,   0, 1.90, 1.16),
+    (-603.00, 2123.72,   7, 1.31, 1.18),
+    (-606.90, 2124.08,   8, 1.08, 1.06),
+    (-581.00, 2124.50,   4, 1.96, 1.34),
+    (-756.00, 2125.00,   4, 1.48, 1.32),
+    (-692.69, 2126.44, 100, 0.88, 0.92),
+    (-567.66, 2126.90,   8, 1.68, 1.32),
+    (-612.20, 2127.00, 102, 1.18, 1.14),
+    (-589.65, 2128.27,   8, 1.72, 1.18),
+    (-611.80, 2129.50,   8, 0.94, 0.74),
+    (-605.50, 2129.00,   7, 0.96, 0.84),
+    (-584.50, 2129.00,   8, 1.66, 1.18),
+    (-565.70, 2129.20, 102, 1.24, 1.24),
+    (-610.50, 2130.70,   8, 1.04, 0.82),
+    (-691.86, 2131.18, 106, 0.96, 0.94),
+    (-689.38, 2132.78, 100, 0.82, 0.86),
+    (-598.80, 2134.00, 103, 1.32, 1.24),
+    (-700.00, 2135.12, 100, 1.02, 0.94),
+    (-686.20, 2135.50, 106, 1.04, 1.06),
+    (-594.80, 2136.20, 103, 1.16, 1.08),
+    (-702.25, 2138.46, 106, 0.86, 0.90),
+    (-696.82, 2138.63, 100, 0.94, 0.98),
+    (-689.08, 2139.58, 100, 1.00, 0.95),
+    (-680.80, 2138.50, 106, 1.06, 1.08),
+    (-565.48, 2140.86,   8, 1.65, 1.32),
+    (-685.72, 2140.92, 100, 0.88, 0.86),
+    (-694.51, 2141.03, 106, 0.80, 0.78),
+    (-672.43, 2141.95, 105, 0.98, 0.86),
+    (-682.40, 2142.80, 100, 0.90, 0.82),
+    (-563.10, 2142.20, 102, 1.29, 1.29),
+    (-671.00, 2142.80, 104, 0.96, 0.84),
+    (-654.50, 2143.00,   8, 1.28, 0.98),
+    (-587.19, 2143.32,   7, 1.13, 1.03),
+    (-641.50, 2143.50,   7, 1.22, 0.98),
+    (-579.06, 2144.38,   7, 1.25, 1.13),
+    (-594.74, 2144.55,   7, 1.27, 1.16),
+    (-681.50, 2144.80, 104, 0.92, 0.81),
+    (-676.00, 2144.90, 104, 0.95, 0.84),
+    (-575.80, 2145.20, 102, 1.21, 1.21),
+    (-679.20, 2145.50, 104, 0.96, 0.84),
+    (-648.00, 2145.50,   8, 1.36, 1.04),
+    (-677.00, 2146.20, 105, 0.95, 0.84),
+    (-674.23, 2146.37, 100, 0.86, 0.74),
+    (-674.80, 2146.80, 104, 0.98, 0.86),
+    (-659.50, 2147.00, 104, 1.22, 1.07),
+    (-635.00, 2147.00,   8, 1.18, 0.92),
+    (-584.01, 2147.02,   8, 1.27, 1.16),
+    (-590.97, 2147.42,   8, 1.09, 0.99),
+    (-671.93, 2147.77, 104, 0.95, 0.84),
+    (-670.40, 2148.90, 104, 0.92, 0.81),
+    (-656.50, 2149.20, 104, 1.28, 1.13),
+    (-633.50, 2149.20, 104, 1.18, 1.04),
+    (-642.00, 2149.60, 104, 1.25, 1.10),
+    (-638.00, 2149.80, 104, 1.22, 1.07),
+    (-661.20, 2150.00, 105, 1.24, 1.09),
+    (-645.80, 2150.20, 104, 1.28, 1.13),
+    (-594.81, 2150.35,   4, 1.31, 1.19),
+    (-653.20, 2150.50, 104, 1.30, 1.14),
+    (-649.50, 2150.80, 104, 1.32, 1.16),
+    (-588.08, 2151.00,   7, 1.30, 1.19),
+    (-658.80, 2151.60, 105, 1.28, 1.13),
+    (-636.20, 2152.20, 105, 1.18, 1.04),
+    (-656.00, 2152.80, 105, 1.26, 1.11),
+    (-639.80, 2153.00, 105, 1.22, 1.07),
+    (-643.20, 2153.50, 105, 1.24, 1.09),
+    (-565.66, 2153.64,   8, 1.15, 1.04),
+    (-594.50, 2153.76,   7, 1.27, 1.16),
+    (-582.89, 2153.76,   7, 1.13, 1.03),
+    (-653.00, 2153.80, 105, 1.32, 1.16),
+    (-646.50, 2154.00, 105, 1.26, 1.11),
+    (-649.80, 2154.20, 105, 1.28, 1.13),
+    (-562.80, 2155.10, 102, 1.22, 1.22),
+    (-752.90, 2156.40, 101, 0.99, 1.01),
+    (-590.73, 2157.15,   4, 1.34, 1.22),
+    (-585.78, 2158.21,   8, 1.30, 1.18),
+    (-564.18, 2164.49,   7, 1.11, 1.01),
+    (-561.00, 2166.70, 102, 1.29, 1.29),
+    (-752.40, 2168.20, 101, 0.96, 0.98),
+    (-583.86, 2181.24,   7, 1.06, 0.96),
+    (-600.56, 2181.74,   7, 1.21, 1.10),
+    (-613.47, 2183.97,   4, 1.30, 1.18),
+    (-658.75, 2186.37,   7, 1.06, 0.96),
+    (-677.92, 2188.19,   7, 1.16, 1.06),
+    (-689.68, 2189.10,   4, 1.07, 0.97),
+    (-708.34, 2190.70,   4, 1.06, 0.97),
+    (-720.85, 2191.50,   7, 1.19, 1.08),
+];
+
+/// Places the curated Mission Dolores Park trees, palms, spring blossom trees and
+/// playground-border shrubs inside `[x0, x1) x [z0, z1)` using surveyed 1:1 coordinates
+/// scaled onto the runtime ground plan. Tile ownership is decided on the canonical scaled
+/// coordinate before any small curb/median unpaved nudge, preventing duplicates across
+/// 128 m tile boundaries.
+fn plant_dolores_park(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f64) -> Option<Site>, out: &mut Vec<Plant>) {
+    let scale = eo_data::groundscale::scale();
+    // Fast bbox reject in scaled world metres for tiles outside Mission Dolores Park + Dolores St median.
+    if x1 <= -790.0 * scale || x0 >= -555.0 * scale || z1 <= 1835.0 * scale || z0 >= 2205.0 * scale {
+        return;
+    }
+    const NUDGES: &[[f64; 2]] = &[
+        [0.0, 0.0],
+        [-1.6, 0.0],
+        [1.6, 0.0],
+        [0.0, -1.6],
+        [0.0, 1.6],
+        [-3.2, 0.0],
+        [3.2, 0.0],
+        [0.0, 3.2],
+        [0.0, -3.2],
+    ];
+    let check_hardscape = crate::dolores_park::enabled();
+    for (idx, &(px, pz, code, sc_xz, sc_y)) in DOLORES_PARK_PLANTS.iter().enumerate() {
+        let (wx0, wz0) = (px * scale, pz * scale);
+        if wx0 < x0 || wx0 >= x1 || wz0 < z0 || wz0 >= z1 {
+            continue;
+        }
+        let mut chosen: Option<(f64, f64, Site)> = None;
+        for &[dx, dz] in NUDGES {
+            let (wx, wz) = (wx0 + dx, wz0 + dz);
+            if check_hardscape && crate::dolores_park::is_hardscape(wx, wz) {
+                continue;
+            }
+            if let Some(s) = site(wx, wz) {
+                chosen = Some((wx, wz, s));
+                break;
+            }
+        }
+        let Some((wx, wz, s)) = chosen else { continue };
+        let h_yaw = hash(idx as i64, 71, 311);
+        let h_var = hash(idx as i64, 72, 311) as f32;
+        let h_warm = hash(idx as i64, 74, 311) as f32;
+        let h_rank = hash(idx as i64, 73, 311) as f32;
+        let yaw = h_yaw * std::f64::consts::TAU;
+        if code >= 100 {
+            let sp = (code - 100).min(PARK_SPECIMENS - 1);
+            let is_low = matches!(sp, PARK_SHRUB_HEDGE | PARK_FLAX_AGAVE);
+            let sink = if is_low { 0.15 } else { 0.16 };
+            let tint = match sp {
+                PARK_BLOSSOM_TREE => [0.88 + 0.10 * h_var, 0.85 + 0.10 * h_var, 0.90 + 0.10 * h_var],
+                PARK_FAN_PALM_TALL => {
+                    let v = 0.78 + 0.20 * h_var;
+                    [v * 0.96, v, v * 0.92]
+                }
+                PARK_FAN_PALM_STOUT | PARK_FAN_PALM_STOUT_B | PARK_FAN_PALM_MED => {
+                    let v = 0.84 + 0.24 * h_var;
+                    let w = 0.98 + 0.12 * h_warm;
+                    [v * w, v, v * (0.96 - 0.06 * h_warm)]
+                }
+                PARK_DATE_PALM => {
+                    let v = 0.82 + 0.22 * h_var;
+                    [v * 0.95, v, v * 0.94]
+                }
+                PARK_SHRUB_HEDGE => {
+                    let v = 0.84 + 0.22 * h_var;
+                    [v * 0.94, v * 1.02, v * 0.92]
+                }
+                _ => {
+                    let v = 0.92 + 0.24 * h_var;
+                    [v * 1.04, v, v * 0.94]
+                }
+            };
+            let grad = if is_low {
+                let g = s.grad();
+                [g[0] * 0.72, g[1] * 0.72]
+            } else {
+                [0.0, 0.0]
+            };
+            out.push(Plant {
+                kind: Kind::ParkSpecimen(sp),
+                pos: [wx, s.y - sink, wz],
+                yaw,
+                scale: [sc_xz, sc_y, sc_xz],
+                rank: h_rank,
+                tint,
+                grad,
+                tip: TIP_NONE,
+            });
+        } else {
+            let sp = (code as usize).min(TREE_SPECIES - 1);
+            let v = if matches!(sp, 7 | 8) { 0.76 + 0.22 * h_var } else { 0.84 + 0.24 * h_var };
+            let se_warm = if px > -602.0 && pz > 2110.0 && pz < 2138.0 { [1.16f32, 0.98, 0.74] } else { [1.0, 1.0, 1.0] };
+            let base = TREE_LEAF_TINT[sp];
+            out.push(Plant {
+                kind: Kind::Tree(sp as u8),
+                pos: [wx, s.y - 0.14, wz],
+                yaw,
+                scale: [sc_xz, sc_y, sc_xz],
+                rank: h_rank,
+                tint: [base[0] * v * se_warm[0], base[1] * v * se_warm[1], base[2] * v * se_warm[2]],
+                grad: [0.0, 0.0],
+                tip: TIP_NONE,
+            });
+        }
     }
 }
 
@@ -2196,6 +2597,53 @@ mod tests {
         // no mound on a face past 52 degrees, however scrubby.
         let cliff = site(55f64.to_radians().cos(), 0.0);
         assert_eq!(scrub_share(0.0, 0.0, &cliff, Cover::TallScrub, n(0.0, 0.0, 1.0), Grass3::ALL), 0.0);
+    }
+
+    #[test]
+    fn dolores_park_foliage_tiles_deterministically_without_duplicates() {
+        assert!(DOLORES_FOLIAGE_SWITCH.starts_with("--no-"));
+        assert!(GRASS3_SWITCHES.contains(&DOLORES_FOLIAGE_SWITCH));
+        let scale = eo_data::groundscale::scale();
+        let flat_lawn = |_x: f64, _z: f64| {
+            Some(Site { y: 35.0, normal: [0.0, 1.0, 0.0], ground: [0.06, 0.10, 0.04], cover: Some(Cover::Lawn), lithology: Lithology::Sandstone, shore_m: 1500.0, hollow_m: 0.0 })
+        };
+        // Partition Mission Dolores Park across 128 m tiles and verify exact count parity with one big box.
+        let mut whole = Vec::new();
+        plant_dolores_park(-1200.0, 2200.0, -600.0, 2900.0, &flat_lawn, &mut whole);
+        assert_eq!(whole.len(), DOLORES_PARK_PLANTS.len(), "every curated plant places on open ground");
+        let mut tiled = Vec::new();
+        for ix in -10..-4 {
+            for iz in 17..23 {
+                let (x0, z0) = (ix as f64 * 128.0, iz as f64 * 128.0);
+                plant_dolores_park(x0, z0, x0 + 128.0, z0 + 128.0, &flat_lawn, &mut tiled);
+            }
+        }
+        assert_eq!(tiled.len(), whole.len(), "tiling neither drops nor duplicates plants");
+        // Verify trees and palms stand plumb and all coordinates are finite.
+        let (mut palms, mut blossoms, mut shrubs) = (0usize, 0usize, 0usize);
+        for p in &whole {
+            assert!(p.pos.iter().all(|v| v.is_finite()) && p.scale.iter().all(|v| v.is_finite() && *v > 0.0));
+            match p.kind {
+                Kind::Tree(_) => assert_eq!(p.grad, [0.0, 0.0]),
+                Kind::ParkSpecimen(s) if !matches!(s, PARK_SHRUB_HEDGE | PARK_FLAX_AGAVE) => {
+                    assert_eq!(p.grad, [0.0, 0.0]);
+                    if s == PARK_BLOSSOM_TREE {
+                        blossoms += 1;
+                    } else {
+                        palms += 1;
+                    }
+                }
+                Kind::ParkSpecimen(_) => shrubs += 1,
+                _ => {}
+            }
+        }
+        assert!(palms >= 80, "expected >=80 palms, got {palms}");
+        assert!(blossoms >= 2, "expected >=2 spring blossom trees, got {blossoms}");
+        assert!(shrubs >= 20, "expected >=20 garden hedge/flax plantings, got {shrubs}");
+        // Far away tile emits nothing.
+        let mut far = Vec::new();
+        plant_dolores_park(0.0, 0.0, 128.0 * scale, 128.0 * scale, &flat_lawn, &mut far);
+        assert!(far.is_empty());
     }
 
 }

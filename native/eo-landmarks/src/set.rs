@@ -195,6 +195,10 @@ pub fn claimed_records() -> std::collections::HashSet<String> {
     if crate::features::ferry_building() {
         out.insert(crate::ferry_building::RECORD.to_string());
     }
+    if crate::dolores_park::enabled() {
+        out.extend(crate::dolores_park::CLAIMED_BUILDINGS.iter().map(|s| (*s).to_string()));
+    }
+    out.extend(crate::dolores_landmarks::claims().iter().map(|s| (*s).to_string()));
     out
 }
 
@@ -1323,6 +1327,44 @@ impl LandmarkSet {
         // the leaves' waxy cuticle: a dielectric of moderate gloss.
         self.structures.push(Structure { cast: true, footway: false, kit: None, name: "palms:leaves".into(), material: plain_material(0.55, 0.0, "facade-painted"), mesh: p.leaves });
         Some((p.count, tris))
+    }
+
+    /// Mission Dolores Park hardscape (dolores_park.rs) seated on the drawn
+    /// ground (`ground_at`): curving walkways, Helen Diller Playground, iconic
+    /// red steel truss footbridge, sports courts, staircases, restroom pavilions,
+    /// benches, park lamps, and night lights. Nothing when `--no-dolores-park`.
+    pub fn add_dolores_park(&mut self, ground_at: &dyn Fn(f64, f64) -> f64) -> Option<usize> {
+        if !crate::dolores_park::enabled() {
+            return None;
+        }
+        let dp = crate::dolores_park::build(ground_at);
+        let tris = dp.triangles;
+        self.structures.extend(dp.structures);
+        if let Some(lm) = dp.wire_landmark {
+            self.landmarks.push(lm);
+        }
+        self.lights.extend(dp.lights);
+        if !dp.walk_faces.is_empty() || !dp.barrier_faces.is_empty() {
+            self.promenade_surfaces.push(crate::promenade::Surfaces {
+                name: "Mission Dolores Park",
+                walk: dp.walk_faces,
+                barrier: dp.barrier_faces,
+            });
+        }
+        Some(tris)
+    }
+
+    /// Hero landmark buildings bordering Mission Dolores Park
+    /// (dolores_landmarks.rs: Mission High School, 601 Dolores St Gothic
+    /// brick church, 651 Dolores St domed church) on `level_at`. Nothing when
+    /// `--no-dolores-landmarks`.
+    pub fn add_dolores_landmarks(&mut self, level_at: &dyn Fn(f64, f64) -> f64) -> Option<crate::dolores_landmarks::Report> {
+        if !crate::dolores_landmarks::enabled() {
+            return None;
+        }
+        let (structs, report) = crate::dolores_landmarks::build_structures(level_at);
+        self.structures.extend(structs);
+        Some(report)
     }
 
     pub fn triangles(&self, role: Role) -> usize {
