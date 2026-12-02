@@ -15,6 +15,7 @@ from the layout; looks that are judgements say INFERRED and why. No agency
 logos or trademarks: signs and posters are generic.
 """
 import argparse
+import random
 import json
 import math
 import sys
@@ -36,6 +37,7 @@ ap.add_argument("--samples", type=int, default=64)
 ap.add_argument("--res", default="1280x720")
 ap.add_argument("--only", default="")
 ap.add_argument("--save", default="")
+ap.add_argument("--people", default="", help="posed people GLB (pose_people.py): placed in each shot's view")
 args = ap.parse_args(argv)
 L = json.load(open(args.layout))
 PLAN = json.load(open(args.plan))["stations"][0]
@@ -397,17 +399,18 @@ MARBLE = (marble_dir / "Marble012_2K-JPG_Color.jpg", marble_dir / "Marble012_2K-
 GUM = acg("ChewingGum001", "Opacity")
 STAIN = acg("Leaking003", "Opacity")
 IMPERF = acg("SurfaceImperfections008", "Opacity")
+OIL = acg("Leaking001", "Opacity")  # oil and brake dust down the track's middle
 M = {
     # floors: pale grey-veined marble in 0.6 m squares, dulled where walked (refs 2, 5, 6, 7)
     # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
     # round 6: the texture over 2.8 m (at 1.2 m its veins repeated every other tile), each tile its own tone,
     # roughness 0.28 + 1.6 x map (about 0.39: the refs' floors carry soft, smeared reflections of the tubes)
-    "marble": material("marble", maps=MARBLE, scale=2.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.88), joints=(0.6, 0.6, 0.01, (0.50, 0.50, 0.49)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), (IMPERF, 3.0, 0.35, (0.62, 0.61, 0.59))], rough_remap=(0.28, 1.6)),
+    "marble": material("marble", maps=MARBLE, scale=2.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.88), joints=(0.6, 0.6, 0.01, (0.50, 0.50, 0.49)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), (IMPERF, 3.0, 0.35, (0.62, 0.61, 0.59))], rough_remap=(0.20, 1.6)),
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5)),
     # a matte tactile tile: its sheen at grazing angles washed the yellow out (round 3: saturation 0.27 vs ref 2's 0.72)
     "warning": material("warning", base=(0.78, 0.48, 0.0), rough=0.75, domes=True, spec=0.15),
     "nosing": material("nosing", rough=0.45, maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.8, albedo=(0.42, 0.42, 0.41), sat=0.3),
-    "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, albedo=(0.09, 0.09, 0.09), grime=(STAIN, 4.0, 0.6, (0.12, 0.11, 0.1)), sat=0.3),
+    "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, albedo=(0.09, 0.09, 0.09), grime=[(STAIN, 4.0, 0.8, (0.10, 0.09, 0.08)), (OIL, 1.5, 0.7, (0.25, 0.22, 0.2))], sat=0.3),
     "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.32, 0.31, 0.30), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3)), sat=0.35),
     # the platforms' dark ceilings between lighter beams (refs 2, 5); the Muni level's board-formed beams (ref 7)
     "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.07, 0.07, 0.07), sat=0.3),
@@ -431,17 +434,23 @@ M = {
     "coverboard": material("coverboard", base=(0.17, 0.16, 0.13), rough=0.7),  # the third rail's fibreglass cover, brake-dust dark
     "drain": material("drain", base=(0.03, 0.03, 0.03), rough=0.15),  # a wet drainage channel down the track's middle
     "paper": material("paper", base=(0.80, 0.80, 0.76), rough=0.8),
+    "decal": material("decal", base=(0.08, 0.28, 0.62), rough=0.4),
     "bin": material("bin", base=(0.10, 0.11, 0.12), rough=0.5, metal=0.6),
     "rubber": material("rubber", base=(0.02, 0.02, 0.02), rough=0.6),
     "grate": material("grate", rough=0.4, metal=0.9, maps=(acg("Grate002", "Color"), acg("Grate002", "NormalGL"), acg("Grate002", "Roughness")), scale=0.4, tint=(0.7, 0.7, 0.7)),
     "glass": material("glass", base=(0.95, 0.97, 0.96), rough=0.02, glass=True),
     "smoked": material("smoked", base=(0.55, 0.58, 0.58), rough=0.05, glass=True),
     "fixture": material("fixture", base=(0.9, 0.9, 0.9), rough=0.5, emission=((1.0, 0.98, 0.95), 30.0)),
+    "housing": material("housing", base=(0.55, 0.55, 0.54), rough=0.45, metal=0.2),
     "sign": material("sign", base=(0.03, 0.03, 0.035), rough=0.5),
     "sign_face": material("sign_face", base=(0.9, 0.9, 0.9), rough=0.5, emission=((0.95, 0.95, 1.0), 6.0)),
 }
 AD_WORDS = ["SUMMER", "OCEAN", "READ MORE", "JAZZ", "FRESH", "CITY", "WEEKEND", "MUSEUM"]
 POSTER_TONES = [(0.75, 0.15, 0.12), (0.10, 0.35, 0.65), (0.85, 0.70, 0.20), (0.20, 0.55, 0.35), (0.80, 0.45, 0.65)]
+# Tubes age apart: four diffusers of slightly different white and output, and an occasional failing one
+# (round 6: the critic read identical bare bars as a render). INFERRED spread: about +-200 K and +-15 %.
+TUBES = [((1.0, 0.97, 0.92), 1.0), ((0.97, 0.98, 1.0), 0.88), ((1.0, 0.95, 0.88), 1.1), ((0.98, 1.0, 0.97), 0.45)]
+TUBE_MATS = [material(f"tube{i}", base=(0.9, 0.9, 0.9), rough=0.5, emission=(c, 9.0 * k)) for i, (c, k) in enumerate(TUBES)]
 POSTERS = [material(f"poster{i}", base=c, rough=0.3, emission=(c, 0.35)) for i, c in enumerate(POSTER_TONES)]
 M["indicator"] = material("indicator", base=(0.1, 0.8, 0.3), rough=0.4, emission=((0.1, 1.0, 0.35), 4.0))
 M["booth_light"] = material("booth_light", base=(1.0, 0.85, 0.65), rough=0.5, emission=((1.0, 0.82, 0.6), 8.0))
@@ -680,14 +689,32 @@ for l in order:
             if not inside(p, outline) or not covered(crs, uu + BEAM_PITCH / 2, vv):
                 continue
             fy = ceil - BEAM_DEPTH + 0.06  # at the beams' underside, where the refs show the tubes
-            B.box(M["fixture"], p, u, v, 0.09, 0.62, fy - 0.05, fy)
-            B.box(M["sign"], p, u, v, 0.09, 0.64, fy, fy + 0.04)
-            lights.append((G(p[0], fy - 0.07, p[1]), u, v))
+            # a trough: a painted housing, its diffuser recessed in the underside
+            ti = (len(lights) * 7 + int(uu * 3)) % 23
+            tube = 3 if ti == 0 else ti % 3
+            B.box(M["housing"], p, u, v, 0.13, 0.66, fy - 0.07, fy + 0.02)
+            B.box(TUBE_MATS[tube], p, u, v, 0.09, 0.61, fy - 0.075, fy - 0.068)
+            lights.append((G(p[0], fy - 0.08, p[1]), u, v, tube))
     if is_concourse:
         # the concourse's coffers: beams along the box as well (refs 4, 6)
         for vv in [v0 + k * BEAM_PITCH for k in range(int((v1 - v0) / BEAM_PITCH) + 1)]:
             mid = to_xz(((u0 + u1) / 2, vv))
             B.box(cmat, mid, u, v, (u1 - u0) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil)
+    # services under the beams (round 6: the critic read bare ceilings as a render): conduits and a cable tray
+    # along each long wall, and a camera dome every 18 m down the middle. Sizes INFERRED.
+    sy = ceil - BEAM_DEPTH - 0.12
+    for side, vv in ((1, v0 + 0.35), (-1, v1 - 0.35)):
+        for j, off in enumerate((0.0, 0.09, 0.18)):
+            a_, b_ = to_xz((u0 + 6.0, vv + side * off)), to_xz((u1 - 6.0, vv + side * off))
+            B.bar(M["steel"], (a_[0], sy - 0.03 * j, a_[1]), (b_[0], sy - 0.03 * j, b_[1]), 0.035, 0.035)
+        a_, b_ = to_xz((u0 + 6.0, vv + side * 0.55)), to_xz((u1 - 6.0, vv + side * 0.55))
+        B.bar(M["housing"], (a_[0], sy - 0.05, a_[1]), (b_[0], sy - 0.05, b_[1]), 0.30, 0.07)
+    vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
+    for k in range(int((u1 - u0 - 12.0) / 18.0)):
+        q = to_xz((u0 + 6.0 + 18.0 * (k + 0.5), vc))
+        if inside(q, outline) and covered(crs, u0 + 6.0 + 18.0 * (k + 0.5), vc):
+            B.box(M["housing"], q, u, v, 0.06, 0.06, sy - 0.02, ceil - BEAM_DEPTH)
+            B.box(M["dark_glass"], q, u, v, 0.09, 0.09, sy - 0.14, sy - 0.02)
 
 # --------------------------------------------------------------- ramps
 for r in L["ramps"]:
@@ -842,6 +869,8 @@ for fg in PLAN.get("faregates", []):
                     pb = (p[0] + dd.x * x1, p[1] + dd.y * x1)
                     B.quad(M["smoked"], G(pa[0], y + 0.55, pa[1]), G(pb[0], y + 0.55, pb[1]), G(pb[0], y + 1.0, pb[1]), G(pa[0], y + 1.0, pa[1]))
                     B.bar(M["steel"], (pa[0], y + 1.0, pa[1]), (pb[0], y + 1.0, pb[1]), 0.015, 0.02)
+            # a tap-here decal on the cabinet's entry end
+            B.box(M["decal"], (p[0] + nn[0] * (GATE_D + 0.003), p[1] + nn[1] * (GATE_D + 0.003)), (dd.x, dd.y), nn, 0.08, 0.002, y + 0.62, y + 0.78)
             # the card reader on the cabinet's entry end: a dark sloped pad with a lit ring
             q = (p[0] + nn[0] * (GATE_D - 0.25), p[1] + nn[1] * (GATE_D - 0.25))
             B.box(M["dark_panel"], q, (dd.x, dd.y), nn, 0.09, 0.08, y + GATE_H + 0.03, y + GATE_H + 0.07)
@@ -859,6 +888,12 @@ for fg in PLAN.get("faregates", []):
         B.box(M["sign_face"], face, (d0.x, d0.y), n0, 0.42, 0.006, y + 1.66, y + 1.82)
         B.box(M["dark_panel"], (face[0] + d0.x * 0.25, face[1] + d0.y * 0.25), (d0.x, d0.y), n0, 0.08, 0.012, y + 1.10, y + 1.40)
         B.box(M["dark_panel"], face, (d0.x, d0.y), n0, 0.22, 0.03, y + 0.55, y + 0.75)
+        # a keypad beside the screen and a printed instruction panel under it
+        for kr in range(4):
+            for kc in range(3):
+                kq = (face[0] + d0.x * (0.17 + kc * 0.045), face[1] + d0.y * (0.17 + kc * 0.045))
+                B.box(M["housing"], kq, (d0.x, d0.y), n0, 0.017, 0.012, y + 1.22 + kr * 0.045, y + 1.255 + kr * 0.045)
+        B.box(M["paper"], (face[0] - d0.x * 0.1, face[1] - d0.y * 0.1), (d0.x, d0.y), n0, 0.19, 0.004, y + 0.88, y + 1.12)
     # the booth past the line's last cabinet
     a, b = pts[-2], pts[-1]
     d = Vector((b[0] - a[0], b[1] - a[1])).normalized()
@@ -973,13 +1008,56 @@ for i, (text, centre, face, size, mat) in enumerate(texts):
     to.data.materials.append(mat)
     bpy.context.scene.collection.objects.link(to)
 
+# --------------------------------------------------------------- people
+# The game's own people (pose_people.py), standing where each shot looks: on the level its look-at point is
+# nearest, on that level's floor, off the warning strips and the lift core, a metre apart.
+PER_SHOT = {"embarcadero_bart_platform": 6, "embarcadero_muni_balcony": 5, "embarcadero_concourse_gates": 4}
+if args.people:
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=args.people)
+    cast = sorted([o for o in bpy.data.objects if o not in before and o.type == "MESH"], key=lambda o: o.name)
+    for o in [o for o in bpy.data.objects if o not in before]:
+        for coll in list(o.users_collection):
+            coll.objects.unlink(o)
+    prng = random.Random(11)
+    taken, used = [], 0
+    for shot in json.load(open(args.shots)):
+        want = PER_SHOT.get(shot["name"], 0)
+        if not want or "eye" not in shot:
+            continue
+        eye, at = shot["eye"], shot["look_at"]
+        lv = min(L["levels"], key=lambda l: abs(l["y"] - at[1]))
+        fl, to = rects(lv["floor"], lv["frame"]), uv_of(lv["frame"])
+        d = Vector((at[0] - eye[0], at[2] - eye[2])).normalized()
+        side = Vector((-d.y, d.x))
+        placed = tries = 0
+        while placed < want and tries < 600:
+            tries += 1
+            dist, lat = prng.uniform(5.0, 34.0), prng.uniform(-6.0, 6.0)
+            x, z = eye[0] + d.x * dist + side.x * lat, eye[2] + d.y * dist + side.y * lat
+            q = to((x, z))
+            if not all(covered(fl, q[0] + du, q[1] + dv) for du in (-0.45, 0.45) for dv in (-0.45, 0.45)):
+                continue
+            if lv["trackbed_y"] is not None and not all(covered(fl, q[0], q[1] + dv) for dv in (-1.4, 1.4)):
+                continue
+            if any(inside((x, z), core["ring"]) for core in L.get("lift_cores", [])) or any(math.hypot(x - px, z - pz) < 1.0 for px, pz in taken):
+                continue
+            o = cast[used % len(cast)].copy()
+            used += 1
+            bpy.context.scene.collection.objects.link(o)
+            o.location = G(x, lv["y"], z)
+            o.rotation_euler = (0.0, 0.0, prng.uniform(0.0, 2.0 * math.pi))
+            taken.append((x, z))
+            placed += 1
+        print(f"people: {placed} in {shot['name']}", flush=True)
+
 # --------------------------------------------------------------- lights
-for i, (p, u, v) in enumerate(lights):
+for i, (p, u, v, tube) in enumerate(lights):
     ld = bpy.data.lights.new(f"fixture{i}", "AREA")
     ld.shape = "RECTANGLE"
     ld.size, ld.size_y = 0.16, 1.2
-    ld.energy = 190.0  # W (INFERRED, tuned to the refs' bright floors)
-    ld.color = (1.0, 0.97, 0.93)  # a 4000 K cool white (look notes: neutral, not warm)
+    ld.energy = 190.0 * TUBES[tube][1]  # W (INFERRED, tuned to the refs' bright floors), each tube's own output
+    ld.color = TUBES[tube][0]  # about 4000 K, each tube a little apart
     lo = bpy.data.objects.new(f"fixture{i}", ld)
     lo.location = p
     vb = (v[0], -v[1])  # the fixture's long axis (the level's v) in Blender's plan
@@ -1008,7 +1086,7 @@ w, h = (int(x) for x in args.res.split("x"))
 scene.render.resolution_x, scene.render.resolution_y = w, h
 scene.view_settings.view_transform = "AgX"
 scene.view_settings.look = "AgX - Punchy"  # round 3: Base Contrast left ref 2's yellow strip at saturation 0.41 against 0.72
-scene.view_settings.exposure = -0.1  # round 3: the floor read sRGB 213, then 203, against ref 2's 180
+scene.view_settings.exposure = -0.3  # round 3: the floor read sRGB 213, then 203, against ref 2's 180; round 7: glossier floor
 world = bpy.data.worlds.new("underground")
 world.use_nodes = True
 next(n for n in world.node_tree.nodes if n.type == "BACKGROUND").inputs["Strength"].default_value = 0.0
