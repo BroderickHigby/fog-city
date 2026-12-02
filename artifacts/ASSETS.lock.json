@@ -8,6 +8,106 @@
       "bytes": 125032999
     },
     {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/land_1.mp3",
+      "sha256": "ed6c5ebfb3fc3a7ff1eb3866fe1903304ed2b96e6793abee6e3f66709617c0fd",
+      "bytes": 50187
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/land_2.mp3",
+      "sha256": "5932b38f88c7a762343335c611d25321acc142b9ad49b879efe21b0375581e6f",
+      "bytes": 50187
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/scrape_1.mp3",
+      "sha256": "28b0715766ea7bd008b240257e72c548d6739eae31ec272059b1a95104dea3ba",
+      "bytes": 34305
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/scrape_2.mp3",
+      "sha256": "72f8d3e9a4b36b80b32fad899255d960972a73f735a56a39bf34c34c47e3d6a8",
+      "bytes": 34305
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/scrape_3.mp3",
+      "sha256": "67272a019638f4a9986f5342711ee116ca8a5ec0e373ea9527d1c4169fe6e22d",
+      "bytes": 41828
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/scrape_4.mp3",
+      "sha256": "891a81ef847659c050e10b74824ce0e4346463cabad75fa6f489fc76b0fe5911",
+      "bytes": 50187
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/slide_2.mp3",
+      "sha256": "fae4a1c1cade5e1ea4f96dd199163d2d891ea042fde98acabb73c0d0e9dd48b5",
+      "bytes": 82370
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/step_2.mp3",
+      "sha256": "3a838d37b74f1a12e9b05df88f4ffa531543f58e8485e55ed26e1609dc7f6bb1",
+      "bytes": 34305
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/step_3.mp3",
+      "sha256": "83754c474b15ee26fe7cbcab7c66274fbedc11bbd0a97d844144a86c059095d9",
+      "bytes": 34305
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/elevenlabs/step_4.mp3",
+      "sha256": "8e4b119526189c75f68515948e452542e5f2c58baf905c43e29cb72a065e634a",
+      "bytes": 41828
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/134820__felixblume__a-dog-groaning-moaning-sniffing-panting-and-grunting.wav",
+      "sha256": "8acb2e4b5662680f597ea7b6c5d137d7696b6df0ecbbb62e844a60d7c88dec3c",
+      "bytes": 26024422
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/249926__launemax__urinating-on-a-wall.wav",
+      "sha256": "8d0fa6d85f9aaf62e616c9470f430fe35923ebd40c544afebbf5504079c73594",
+      "bytes": 12906248
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/398885__phetish__dog.wav",
+      "sha256": "b5f4bb9bb07b3cee3a0a0036c2be314e00cd9bb0a2ea2c54ee56bcad67255866",
+      "bytes": 3017658
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/435368__giddster__dog-shaking-himself-dry.wav",
+      "sha256": "46d20f11d1385727915d06ccbe4fae61344d83abb7593906fdf322a68cd5e299",
+      "bytes": 509340
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/445109__breviceps__mud-splat.wav",
+      "sha256": "4c8fe57a5f08ab985543c6d8dc8fd9393f570768cb5169f05df8129efa4f2d3b",
+      "bytes": 64120
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/461522__15gpanskabokstefflova_nicola__dog_running-on-stone-tiles-2.wav",
+      "sha256": "3fffcc812004d0f23e484c2b9c0db814258f062388ff9b1dfd59aa8867fdb792",
+      "bytes": 407596
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/495390__nox_sound__foley_clothes_jacket_whoosh_sequence_stereo.wav",
+      "sha256": "c434761090d0fa3c9863259fabf893536ceafca15abc2befccf973a47cc2dd50",
+      "bytes": 1997572
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/547563__td6d__dog-snif-sniffing-animal-breathing-search.wav",
+      "sha256": "edd2d8e9d0b9f77a3203657732d4fb899af4b1006da94f8bbd11a655b477a455",
+      "bytes": 4405842
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/696017__funky_audio__liqimpt_clay-gentle-drops-plops-and-slaps_funky-audio_fass.wav",
+      "sha256": "2202fb78432a27ddbfcfc082bc676ab8596c3b02bf551a804803b6925d7c87bc",
+      "bytes": 27155282
+    },
+    {
+      "path": "artifacts/sfx/animals-v1/freesound/700079__daddy_z__french-bulldog-breaths-heavy.wav",
+      "sha256": "fbc8d985b9d338a5777f15e0abf1619677feaae54806c54fbbcddc16b0b19457",
+      "bytes": 56934450
+    },
+    {
       "path": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
       "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
       "bytes": 48111640

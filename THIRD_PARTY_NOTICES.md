@@ -274,6 +274,46 @@ The demo's `characters/SOURCE.md` records the asset origins.
 - The robo-cab and urban-utility vehicles, whose source model's origin is
   not recorded.
 
+## Sounds (shipped)
+
+- **Animal sounds** (`public/assets/animals/sfx/`): the leashed bulldog's
+  23 clips (barks, breathing, sniffs, run taps, shaking, peeing, pooping,
+  straining), cut, filtered, faded and mixed to mono by
+  `scripts/assets/animals/build-animal-sounds-v1.py` from the originals
+  below (off-repository store, `artifacts/sfx/animals-v1/`). Per-clip
+  sources, cuts and digests are in
+  `public/assets/animals/sfx/animal-sounds-v1.provenance.json`; the game's
+  list of the clips is `native/assets/animal-sounds.json`.
+  - Freesound recordings, each dedicated to the public domain under
+    [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (licence
+    read on each sound's page, 2026-12-01; no attribution required, credited
+    here anyway):
+
+    | Author | Freesound ID | Title | Licence |
+    | --- | --: | --- | --- |
+    | PHetish | [398885](https://freesound.org/s/398885/) | dog.wav | CC0 1.0 |
+    | daddy\_z | [700079](https://freesound.org/s/700079/) | French Bulldog breaths heavy | CC0 1.0 |
+    | felix.blume | [134820](https://freesound.org/s/134820/) | A dog groaning, moaning, sniffing, panting and grunting | CC0 1.0 |
+    | td6d | [547563](https://freesound.org/s/547563/) | Dog - Snif - Sniffing - Animal - Breathing - Search.wav | CC0 1.0 |
+    | giddster | [435368](https://freesound.org/s/435368/) | Dog shaking himself dry | CC0 1.0 |
+    | launemax | [249926](https://freesound.org/s/249926/) | urinating on a wall | CC0 1.0 |
+    | Breviceps | [445109](https://freesound.org/s/445109/) | Mud Splat | CC0 1.0 |
+    | Funky\_Audio | [696017](https://freesound.org/s/696017/) | LIQImpt\_clay gentle drops plops and slaps\_Funky Audio\_FASS.wav | CC0 1.0 |
+    | 15GPanskaBokstefflova\_Nicola | [461522](https://freesound.org/s/461522/) | dog\_running on stone tiles 2.wav | CC0 1.0 |
+    | Nox\_Sound | [495390](https://freesound.org/s/495390/) | Foley\_Clothes\_Jacket\_Whoosh\_Sequence\_Stereo.wav | CC0 1.0 |
+
+  - Paw steps, landings, the ramp slide and the hind-paw scrapes (10
+    clips): generated with ElevenLabs Sound Effects on the owner's paid
+    plan; rights held by the owner. They are **not part of this repository
+    or its distribution**: the ElevenLabs Sound Effects terms
+    (https://elevenlabs.io/creative-terms, Exhibit 4 §2, updated
+    2026-10-09) forbid making the output available as isolated audio files.
+    They are kept in the owner's local copy (`external/animal-sfx`, or the
+    folder `EO_ANIMAL_SFX_ROOT` names) under those terms; the tracked
+    `native/assets/animal-sounds-owner.json` pins them by size and SHA-256.
+    A clone without them plays CC0 paw taps for the dog's steps; its
+    landings, slide and claw scrapes are silent.
+
 ## Read when present (not in the repository)
 
 These are downloaded from their source into `external/` by
