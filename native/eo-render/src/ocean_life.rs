@@ -8,6 +8,7 @@ pub mod piles;
 pub mod ripples;
 pub mod reef_life;
 pub mod kelp_forest;
+pub mod fish;
 use crate::{GpuContext, camera::Camera, look};
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
@@ -35,8 +36,15 @@ pub const ENV_REEF_LIFE: u32 = 16;
 pub const ENV_BAY_BED_LIFE: u32 = 32;
 /// (`--kelp-forest`) The bull-kelp forest in place of the older kelp forms (`kelp_forest`).
 pub const ENV_KELP_FOREST: u32 = 64;
+/// (`--fish-life`) Reef, kelp-bed and Bay fish species with their own swimming
+/// (`fish`): the habitat's fish kinds move to it.
+pub const ENV_FISH_LIFE: u32 = 128;
+/// (`--harbor-seals`, with `--fish-life`) now and then a harbor seal passes a
+/// diver at the Pacific sites (`fish::Pass`).
+pub const ENV_HARBOR_SEALS: u32 = 256;
 /// The parts' switches in bit order: `--<name>` turns one on, `--no-<name>` off (the last wins).
-pub const ENV_SWITCHES: [&str; 7] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples", "reef-life", "bay-bed-life", "kelp-forest"];
+pub const ENV_SWITCHES: [&str; 9] =
+    ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples", "reef-life", "bay-bed-life", "kelp-forest", "fish-life", "harbor-seals"];
 
 /// The `reef_life` regions these parts ask for.
 fn reef_life_regions(env: u32) -> u32 {
@@ -208,6 +216,8 @@ pub struct OceanLife {
     reef_life: Option<reef_life::ReefLife>,
     /// (`--kelp-forest`) the bull-kelp forest and its far layer.
     kelp: Option<kelp_forest::KelpForest>,
+    /// (`--fish-life`) the fish and their pipeline.
+    fish: Option<fish::FishLife>,
     sampler: Sampler,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
@@ -334,6 +344,25 @@ impl OceanLife {
         }
         // The unit pile (`--pier-piles`) after the Blender library.
         let piles = (env & ENV_PIER_PILES != 0).then(|| pier_piles.map(piles::Piles::new)).flatten();
+        // (`--fish-life`) the fish library after the habitat's meshes; the stones' triangles for resting fish.
+        let fish_meshes = if env & ENV_FISH_LIFE != 0 {
+            let meshes = fish::load_meshes(&load("fish-life")?, &ranges, &mut vertices, &mut indices)?;
+            let tris = (0..KINDS.len())
+                .map(|kind| {
+                    if !materials::STONE_KINDS.contains(&kind) {
+                        return vec![];
+                    }
+                    let corner = |i: u32| Vec3::from(vertices[i as usize].pos);
+                    indices[ranges[kind].start as usize..ranges[kind].end as usize]
+                        .chunks_exact(3)
+                        .map(|t| [corner(t[0]), corner(t[1]), corner(t[2])])
+                        .collect()
+                })
+                .collect();
+            Some((meshes, fish::StoneMeshes { tris }))
+        } else {
+            None
+        };
         let pile_range = if piles.is_some() {
             let (pos, nrm, idx) = piles::mesh();
             let base = vertices.len() as u32;
@@ -424,6 +453,7 @@ impl OceanLife {
                 reef_life::ReefLife::new(ctx, &load("reef-life")?, &pl, &shader, samples, regions, stone_bounds)
             })
             .transpose()?;
+        let fish = fish_meshes.map(|(meshes, stones)| fish::FishLife::new(ctx, look, samples, meshes, stones, env & ENV_HARBOR_SEALS != 0));
         let bed_inst = Instance {
             at: [0.; 4],
             shape: [1., 1., 1., 0.],
@@ -442,6 +472,7 @@ impl OceanLife {
             piles,
             reef_life,
             kelp,
+            fish,
             sampler,
             pipeline,
             group,
@@ -495,6 +526,11 @@ impl OceanLife {
                 diver: None,
             }),
         })
+    }
+
+    /// (`--fish-life`) how many fish the window holds, and per species how many the last frame drew.
+    pub fn fish_census(&self) -> Option<fish::Census> {
+        self.fish.as_ref().map(fish::FishLife::census)
     }
 
     /// How many piles the corridor holds (`--pier-piles`; 0 without).
@@ -561,6 +597,11 @@ impl OceanLife {
         }
         if let Some(kelp) = &self.kelp {
             kelp.update(q, cam, &self.sampler);
+        }
+        if let Some(f) = &self.fish {
+            let piles = |x, z| self.piles.as_ref().map_or_else(Vec::new, |p| p.instances(x, z, &self.sampler));
+            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles);
+            f.prepare(q, cam, clock, diver.map(|d| (d.at, d.velocity)), column);
         }
         let mut view = View {
             vp: cam.view_proj().to_cols_array_2d(),
@@ -710,7 +751,11 @@ impl OceanLife {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for g in w.groups.iter().chain([&w.piles]) {
+        for (kind, g) in w.groups.iter().enumerate().chain([(usize::MAX, &w.piles)]) {
+            // (`--fish-life`) the habitat's fish swim in the fish pipeline instead.
+            if self.fish.is_some() && fish::HABITAT_FISH.iter().any(|(k, _)| *k == kind) {
+                continue;
+            }
             if !g.instances.is_empty() {
                 pass.draw_indexed(g.indices.clone(), 0, g.instances.clone());
             }
@@ -720,6 +765,9 @@ impl OceanLife {
         }
         if let Some(life) = &self.reef_life {
             life.draw(pass);
+        }
+        if let Some(f) = &self.fish {
+            f.draw(pass, look, &self.vertices, &self.indices);
         }
         true
     }
