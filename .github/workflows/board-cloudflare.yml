@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # (the tests need no packages, so there is no pnpm here and nothing to cache)
+          package-manager-cache: false
       - name: Tests on the local store
         run: node --test 'server/leaderboard/test/*.spec-node.mjs'
       - name: The same tests on the D1 store
