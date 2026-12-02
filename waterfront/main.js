@@ -1454,9 +1454,12 @@ async function start() {
     menu(false);
     lastHud = -1;
   }
+  function canRequestRider() {
+    return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
+  }
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
-    if (walking.player || riding || doorBusy() || fareTarget(fare) || lettingRiderOut()) return;
+    if (!canRequestRider()) return;
     acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
@@ -1746,7 +1749,7 @@ async function start() {
     const farePad = !!pad?.buttons[2]?.pressed;
     if (farePad && !farePadHeld) requestRider();
     farePadHeld = farePad;
-    if (mode === 'driver' && !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut()) {
+    if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
       const stop = nearbyHail?.stop;
       const close = stop && Math.hypot(car.x-stop.x, car.z-stop.z) < 5.4;
@@ -2224,7 +2227,7 @@ async function start() {
       lastHud = seconds;
     } else if (mode !== 'intro' && mode !== 'flight' && seconds - lastHud > 0.1) {
       if (!$('options').hidden) updateStreetView();
-      const canHail = mode === 'driver' && !walking.player && !riding && !fareTarget(fare) && !lettingRiderOut() && !race.locked();
+      const canHail = mode === 'driver' && !race.locked() && canRequestRider();
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
       const hailButton = $('hail');
