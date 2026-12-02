@@ -38,7 +38,7 @@ fn kf_plant(at:vec4f,size:vec4f)->KfPlant {
     let x0=SWELL_OMEGA*SWELL_OMEGA*h/9.81;
     let kh=x0/sqrt(tanh(x0));
     let k=kh/h;
-    let excursion=min(KF_HRMS*0.5*cosh(0.5*kh)/sinh(kh),2.5);
+    let excursion=min(KF_HRMS*0.5*cosh(0.5*kh)/sinh(kh),1.8);
     let r1=hash1(p.seed*1.37);
     let r2=hash1(p.seed*2.11+0.3);
     // INFERRED: a tethered, buoyant stipe follows 70-95 % of the water's
@@ -58,7 +58,12 @@ fn kf_plant(at:vec4f,size:vec4f)->KfPlant {
     let lean=atan(speed*speed/LEAN_U2)*(0.45+0.7*r2);
     let turn=0.7*(hash1(p.seed*3.7+1.1)-0.5);
     let along=u/max(speed,1e-4);
-    D+=vec2f(along.x*cos(turn)-along.y*sin(turn),along.x*sin(turn)+along.y*cos(turn))*min(p.H,p.L)*tan(lean);
+    // A canopy plant leans until its slack is spent before the current pulls
+    // its float under (INFERRED: a tenth of the column past it); a plant
+    // below the canopy leans at most a third of its length.
+    let slack=sqrt(max(p.L*p.L-p.H*p.H,0.));
+    let reach=select(0.35*p.L,0.9*slack+0.1*p.H,p.L>=p.H);
+    D+=vec2f(along.x*cos(turn)-along.y*sin(turn),along.x*sin(turn)+along.y*cos(turn))*min(min(p.H,p.L)*tan(lean),reach);
     // The middle of the stipe lags its top through each surge, so it bows (INFERRED lag).
     p.flex=0.5*p.amp*(p.d1*(sin(p.ph1-0.9)-sin(p.ph1))+0.32*p.d2*(sin(p.ph2-0.9)-sin(p.ph2)));
     let Dl=length(D);
