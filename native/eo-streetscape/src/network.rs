@@ -77,6 +77,9 @@ pub struct Corridor {
     pub shared_plaza: bool,
     pub cul_de_sac: bool,
     pub taper_hint: crate::ingest::TaperHintKind,
+    /// The source way's authored cross-section, laid exactly (`ingest::AuthoredSection`).
+    #[serde(default)]
+    pub authored: Option<crate::ingest::AuthoredSection>,
     pub points: Vec<P2>,
     pub start_cluster: usize,
     pub end_cluster: usize,
@@ -274,7 +277,8 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         }
         let wi = &vehicle_ways[i];
         let mut paired: Option<(usize, f64)> = None;
-        if wi.oneway != SourceOneway::Both && !wi.roundabout && !wi.highway.ends_with("_link") {
+        // An authored way keeps its own section: it is never merged into a median corridor.
+        if wi.authored.is_none() && wi.oneway != SourceOneway::Both && !wi.roundabout && !wi.highway.ends_with("_link") {
             let ci = arc_lengths(&wi.points);
             let li = *ci.last().unwrap();
             let (mi, di) = sample_polyline(&wi.points, &ci, li * 0.5);
@@ -284,7 +288,8 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                     continue;
                 }
                 let wj = &vehicle_ways[j];
-                if wj.layer != wi.layer
+                if wj.authored.is_some()
+                    || wj.layer != wi.layer
                     || wj.bridge != wi.bridge
                     || wj.tunnel != wi.tunnel
                     || wj.highway != wi.highway
@@ -364,7 +369,10 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             ev.folded_footway_ids.extend(sidewalk_ev[j].folded_footway_ids.clone());
             merged_ways.push((comb, vec![wi.id.clone(), wj.id.clone()], median_w, ev));
         } else {
-            let median_w = wi.median_width_m.unwrap_or(0.0);
+            let median_w = match &wi.authored {
+                Some(a) => a.median_m,
+                None => wi.median_width_m.unwrap_or(0.0),
+            };
             merged_ways.push((wi.clone(), vec![wi.id.clone()], median_w, sidewalk_ev[i].clone()));
         }
     }
@@ -533,6 +541,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 shared_plaza: w.shared_plaza,
                 cul_de_sac: w.cul_de_sac,
                 taper_hint: w.taper_hint,
+                authored: w.authored.clone(),
                 points: pts,
                 start_cluster: 0,
                 end_cluster: 0,

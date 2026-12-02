@@ -640,9 +640,22 @@ pub fn build_street_contract(
                     u * (sec.carriageway_half_left_at(s0 + ds) * tc.left_scale / base_l)
                 }
             };
-            if c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05 {
+            // The double centre line runs between the two directions: on the centreline, or on
+            // an authored section at the boundary between its opposing lanes (none where a
+            // centre turn lane or no opposing pair parts them).
+            let centre_u = if c.authored.is_some() {
+                let mut lanes: Vec<_> = sec.strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).collect();
+                lanes.sort_by(|p, q| p.u_lo.total_cmp(&q.u_lo));
+                lanes
+                    .windows(2)
+                    .find(|w| w[0].direction * w[1].direction == -1 && (w[1].u_lo - w[0].u_hi).abs() < 0.05)
+                    .map(|w| 0.5 * (w[0].u_hi + w[1].u_lo))
+            } else {
+                Some(0.0)
+            };
+            if let Some(centre_u) = centre_u.filter(|_| c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05) {
                 let half_gap = 0.5 * (double_gap + line_w_max);
-                for (k, off) in [(-half_gap), half_gap].into_iter().enumerate() {
+                for (k, off) in [(centre_u - half_gap), centre_u + half_gap].into_iter().enumerate() {
                     markings.push(MarkingSpec {
                         id: stable_id("mark-cl", &format!("{}:{k}", c.id)),
                         kind: MarkingKind::CenterLineDouble,

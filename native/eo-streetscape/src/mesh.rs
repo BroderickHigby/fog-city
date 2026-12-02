@@ -1089,8 +1089,15 @@ pub fn build_meshes(
         let rgba = pack_rgba(m.color_rgb);
         let seed = (m.id & 0xFFFF_FFFF) as u32;
         let hw = (m.width_m * 0.5).max(0.05);
-        let is_cw = m.kind == MarkingKind::CrosswalkBar;
-        let flags = if is_cw { sem_flags::CROSSWALK } else { 0 };
+        let flags = match m.kind {
+            MarkingKind::CrosswalkBar => sem_flags::CROSSWALK,
+            MarkingKind::CenterLineDouble
+            | MarkingKind::CenterLineSingle
+            | MarkingKind::LaneDividerBroken
+            | MarkingKind::LaneDividerSolid
+            | MarkingKind::BikeLaneLine => sem_flags::LANE_LINE,
+            _ => 0,
+        };
         let sub_pts = subdivide_polyline(&m.points, 3.0);
         let mcum = arc_lengths(&sub_pts);
         let mut emit_mark_seg = |a: P2, b: P2| {

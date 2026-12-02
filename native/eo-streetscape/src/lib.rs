@@ -80,6 +80,9 @@ pub mod sem_flags {
     pub const TAPER: u32 = 1 << 5;
     pub const BUS_STOP: u32 = 1 << 6;
     pub const NO_PARK_ZONE: u32 = 1 << 7;
+    /// A line along the lanes: a centre line, lane divider or bike lane line (not a
+    /// crosswalk bar, stop bar, parking tick or lane-drop line).
+    pub const LANE_LINE: u32 = 1 << 8;
 }
 
 /// Exact 32-byte GPU-ready per-vertex layout semantics (zero padding, `std430`-aligned,
