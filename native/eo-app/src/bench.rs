@@ -2269,7 +2269,7 @@ fn capture_street(eye: Vec3) -> Option<&'static eo_street::StreetWorld> {
 }
 
 /// the footprint a street-level eye stands in, if any.
-fn eye_inside_building(eye: Vec3) -> Option<u32> {
+pub(crate) fn eye_inside_building(eye: Vec3) -> Option<u32> {
     capture_street(eye)?.buildings.at(eye.x as f64, eye.z as f64)
 }
 
@@ -2290,6 +2290,20 @@ fn wall_ahead(eye: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         d += 0.1;
     }
     None
+}
+
+/// whether the level line between two street-level points crosses no
+/// building footprint (every 0.1 m; true off the street or without the
+/// capture's buildings).
+pub(crate) fn ground_line_clear(a: Vec3, b: Vec3) -> bool {
+    let Some(w) = capture_street(a) else { return true };
+    let v = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+    let len = v.length();
+    let steps = (len / 0.1).ceil() as usize;
+    (0..=steps).all(|k| {
+        let p = a + v * (k as f32 / steps.max(1) as f32);
+        !w.buildings.contains(p.x as f64, p.z as f64)
+    })
 }
 
 /// why a camera would not show the street (inside a building, or a

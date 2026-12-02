@@ -1211,17 +1211,23 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
 /// `"frame": {"creature": "bulldog" | "pigeon", "distance_m", "height_m",
 /// "side_deg", "within_m"}`: once the simulation has placed its agents, the
 /// camera stands `distance_m` (default 2.4) from the creature nearest the
-/// shot's eye (within `within_m`, default 200), `height_m` (default 0.7)
-/// above its feet and `side_deg` (default 50) round from its nose toward its
-/// left, looking at it; for pigeons, at the middle of the birds within 6 m of
-/// the nearest. The shot keeps its lens. Nothing found: the pose as given.
+/// shot's eye (within `within_m`: 200 for pigeons, any drawn dog for the
+/// bulldog), `height_m` (default 0.7) above its feet and `side_deg` (default
+/// 50) round from its nose toward its left, looking at it; for pigeons, at the
+/// middle of the birds within 6 m of the nearest. Where that eye would stand
+/// in a building or look through one, it turns round the animal (30 degrees
+/// at a time, both ways) and then steps 1.6 times further back, taking the
+/// first clear eye (`clear_view`, `tried` in the manifest). The shot keeps its
+/// lens. Nothing found: the pose as given.
 fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let Some(lib) = io.agents.lib.clone() else { return json!({ "found": false, "why": "no agent library" }) };
     let which = spec.get("creature").and_then(Value::as_str).unwrap_or("bulldog");
     let names: &[&str] = if which == "pigeon" { &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name] } else { &[eo_agents::creatures::BULLDOG.name] };
     let models: Vec<u32> = names.iter().filter_map(|n| lib.creature(n)).map(|c| c.model).collect();
-    let num = |k: &str, d: f64| spec.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
-    let (dist, height, side, within) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians(), num("within_m", 200.0));
+    let num = |k: &str, d: f32| spec.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
+    // a dog anywhere the simulation drew one (few are out at a time); a flock near the eye.
+    let within = num("within_m", if which == "pigeon" { 200.0 } else { f32::INFINITY });
+    let (dist, height, side) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians());
     let snap = io.agents.snapshot();
     let flat = |p: Vec3| Vec3::new(p.x, 0.0, p.z);
     let near = snap.iter().filter(|a| models.contains(&a.model)).min_by(|a, b| {
@@ -1240,14 +1246,29 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     }
     let nose = glam::Quat::from_array(a.rot) * Vec3::Z;
     let nose = Vec3::new(nose.x, 0.0, nose.z).normalize_or(Vec3::Z);
-    let dir = glam::Quat::from_rotation_y(side) * nose;
     let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
-    let eye = Vec3::new(target.x, a.pos[1], target.z) + dir * dist + Vec3::Y * height;
+    let feet = Vec3::new(target.x, a.pos[1], target.z);
+    // the asked side first, then round both ways, then a step further back: the first
+    // eye that stands outside every building with no footprint between it and the animal.
+    let turns = [0.0f32, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0];
+    let tries = [1.0f32, 1.6].iter().flat_map(|&k| turns.iter().map(move |&t| (side + t.to_radians(), dist * k)));
+    let mut tried = 0;
+    let mut pick = None;
+    for (sd, ds) in tries {
+        tried += 1;
+        let eye = feet + glam::Quat::from_rotation_y(sd) * nose * ds + Vec3::Y * height;
+        if crate::bench::eye_inside_building(eye).is_none() && crate::bench::ground_line_clear(eye, feet) {
+            pick = Some((eye, sd, ds));
+            break;
+        }
+    }
+    let clear = pick.is_some();
+    let (eye, sd, ds) = pick.unwrap_or((feet + glam::Quat::from_rotation_y(side) * nose * dist + Vec3::Y * height, side, dist));
     let d = (aim - eye).normalize();
     cam.eye = eye;
     cam.yaw = d.x.atan2(-d.z);
     cam.pitch = d.y.clamp(-1.0, 1.0).asin();
-    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "target": [target.x, target.y, target.z], "distance_m": dist, "height_m": height, "side_deg": side.to_degrees() })
+    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "target": [target.x, target.y, target.z], "distance_m": ds, "height_m": height, "side_deg": sd.to_degrees(), "clear_view": clear, "tried": tried })
 }
 
 /// Take one still: look, traffic, settle, converge, PNG and manifest.
