@@ -84,16 +84,16 @@ fn amb_level(xz: vec2<f32>, h: f32, slab: u32, cell: f32, reach: f32) -> vec4<f3
     return mix(s, AMB_OPEN, lk_smooth(AMB_TOP_C, max(reach, AMB_TOP_C + AMB_OPEN_RISE_M), h));
 }
 
-// Sample one height `h` from the plane and active volume slabs, skipping the far slab
-// whenever the near slab has full weight (`wn >= 1.0`).
+// Sample one height `h` from the plane and active volume slabs, skipping the plane
+// and far slab whenever the near slab has full weight (`wn >= 1.0`).
 fn amb_sample_at(xz: vec2<f32>, h: f32, pl: vec4<f32>, wf: f32, wn: f32) -> vec4<f32> {
     let reach = max(pl.w, 1.0);
-    if (AMB_SHADER_LEVELS > 1u && wn >= 1.0) {
-        return amb_level(xz, h, 1u, AMB_NEAR_CELL_M, reach);
-    }
-    var v = mix(vec4<f32>(pl.x, 0.0, pl.y, 0.0), AMB_OPEN, lk_smooth(0.0, reach, h));
-    if (AMB_SHADER_LEVELS > 0u && wf > 0.0) {
-        v = mix(v, amb_level(xz, h, 0u, AMB_FAR_CELL_M, reach), wf);
+    var v = AMB_OPEN;
+    if (!(AMB_SHADER_LEVELS > 1u && wn >= 1.0)) {
+        v = mix(vec4<f32>(pl.x, 0.0, pl.y, 0.0), AMB_OPEN, lk_smooth(0.0, reach, h));
+        if (AMB_SHADER_LEVELS > 0u && wf > 0.0) {
+            v = mix(v, amb_level(xz, h, 0u, AMB_FAR_CELL_M, reach), wf);
+        }
     }
     if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
         v = mix(v, amb_level(xz, h, 1u, AMB_NEAR_CELL_M, reach), wn);

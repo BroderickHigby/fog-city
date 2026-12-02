@@ -615,7 +615,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 spec = min(spec, vec3<f32>(1.6));
             }
 // sf:end
-            if (SKY_CINE_FULL && sky_coat > 0.0) {
+            if (LK_GLASS_COAT && LK_COAT && SKY_CINE_FULL && sky_coat > 0.0) {
                 // (stage L3) the paint's clearcoat (look_light), its lobe widened by the
                 // source as above, bounded as a mirror (the lens's luminance x Fresnel)
                 // rather than by the spec cap: a sharp coat shows the lamp
@@ -623,7 +623,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 let bound = d2 / (LK_PI * SKY_CINE_SRC_STREET * SKY_CINE_SRC_STREET * max(nl, 1e-3));
                 sky_coat_lights = sky_coat_lights + li.color * e * min(lk_ggx(n, v, l, vec3<f32>(0.04), rc), vec3<f32>(bound));
             }
-            if (SKY_CINE_FULL && sky_streak_w > 0.0) {
+            if (LK_STREAKS && SKY_CINE_FULL && sky_streak_w > 0.0) {
                 // (stage L3) the wet film reflects the streak lights below; here the
                 // dry share's lobe only
                 spec = spec * (1.0 - sky_streak_w);
@@ -643,7 +643,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
     }
 // sf:end
-    if (SKY_CINE_FULL && cine && sky_streak_w > 0.0) {
+    if (LK_STREAKS && SKY_CINE_FULL && cine && sky_streak_w > 0.0) {
         out = out + sky_cine_streaks(world, n, v); // (stage L3) the lights' streaks on the wet street
     }
     return out;
@@ -1128,7 +1128,7 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     }
     let r = reflect(-v, n);
     // (a car's clearcoat: its flanks too, the street and the fronts across it)
-    if (r.y > 0.6 || (n.y < 0.6 && sky_coat <= 0.0)) {
+    if (r.y > 0.6 || (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0))) {
         return vec4<f32>(0.0);
     }
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
@@ -2091,7 +2091,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         return vec4<f32>(0.0);
     }
     let glass = sky_sr_glass;
-    if (n.y < 0.6 && sky_coat <= 0.0 && !glass) {
+    if (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0) && !glass) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);

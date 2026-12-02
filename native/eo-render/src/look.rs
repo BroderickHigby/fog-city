@@ -1249,6 +1249,7 @@ pub fn city_shader_source_far() -> String {
             "SF_SCREEN_REFLECT",
             "LK_INTERIOR_PBR",
             "LK_GLASS_COAT",
+            "LK_STREAKS",
         ],
     )
 }
@@ -1313,6 +1314,7 @@ pub fn city_shader_source_wire() -> String {
             "SF_LAMP_STREAKS",
             "LK_INTERIOR_PBR",
             "LK_GLASS_COAT",
+            "LK_STREAKS",
         ],
     )
 }
@@ -2263,9 +2265,8 @@ pub fn city_shader_source_class(class: u32) -> String {
     debug_assert_eq!(src.matches(CITY_CLASS_ALL_WGSL).count(), 1);
     let s = src.replacen(CITY_CLASS_ALL_WGSL, &format!("const CITY_CLASS: u32 = {class}u; // (look.rs city_shader_source_class)\n"), 1);
     match class {
-        CITY_STREET => fold_const_false(
-            s,
-            &[
+        CITY_STREET => {
+            let mut flags = vec![
                 // Streets, sidewalks, kerbs, street paint and structure decks return
                 // after `street_surface` / `street_paint_surface` (draw.wgsl); kit,
                 // landmark, house, concrete structure, seabed, glass and vehicle paths never run.
@@ -2295,7 +2296,6 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_AAA_LEAF_SKY_WRAP",
                 "SF_AAA_LEAF_PALETTE",
                 "SF_PALM",
-                "SF_CAR_MATERIALS",
                 "SF_CAR_REFLECTIONS",
                 "SF_CAR_LAMPS",
                 "SF_CAR_WET",
@@ -2305,9 +2305,15 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_WIRE_LIGHT",
                 // (`--interior-pbr`) the market's interior is drawn by the general class only
                 "LK_INTERIOR_PBR",
-                "LK_GLASS_COAT",
-            ],
-        ),
+                // Streets never carry `F_GLASS` materials; keep `LK_COAT` when `--street-glare` is active.
+                "LK_GLASS",
+            ];
+            if f.street & STREET_GLARE == 0 {
+                flags.push("LK_COAT");
+                flags.push("SF_CAR_MATERIALS");
+            }
+            fold_const_false(s, &flags)
+        }
         CITY_LANDMARK => fold_const_false(
             s,
             &[
@@ -2357,15 +2363,15 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_REAR_LAMPS",
                 "SF_WIRE_LIGHT",
                 "LK_INTERIOR_PBR",
+                "LK_COAT",
             ],
         ),
         CITY_GENERAL => fold_const_false(
             s,
             &[
                 // `CITY_GENERAL` draws buildings, kit, terrain and yards; `street_surface`,
-                // street paint, structure decks, playable house, structures, tunnels and seabed
-                // route to `CITY_STREET` or `CITY_SPECIAL`, eliminating streetscape varyings and
-                // street PBR/weathering code from all SF buildings and terrain.
+                // street paint, structure decks, playable house, structures, tunnels, seabed,
+                // clearcoat (`sky_coat`) and wet-street light streaks (`sky_streak_w`) never run.
                 "SF_STREET_PBR",
                 "SF_STREET_WEAR",
                 "SF_STREET_GLARE",
@@ -2394,6 +2400,10 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_TUNNELS",
                 "SF_STRUCTURE_WEATHER",
                 "SF_SEABED",
+                "SF_WET_RELIEF",
+                "SF_LAMP_STREAKS",
+                "LK_COAT",
+                "LK_STREAKS",
             ],
         ),
         CITY_SPECIAL => fold_const_false(
@@ -2443,7 +2453,11 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_CAR_SIGNALS",
                 "SF_REAR_LAMPS",
                 "SF_WIRE_LIGHT",
+                "SF_WET_RELIEF",
+                "SF_LAMP_STREAKS",
                 "LK_INTERIOR_PBR",
+                "LK_COAT",
+                "LK_STREAKS",
             ],
         ),
         _ => s,
@@ -2493,6 +2507,10 @@ pub fn city_shader_source_blend() -> String {
             "SF_AAA_BOUNCE",
             "SF_AAA_DETAIL",
             "SF_AAA_SKYLINE_FIELD",
+            "SF_WET_RELIEF",
+            "SF_LAMP_STREAKS",
+            "LK_COAT",
+            "LK_STREAKS",
         ],
     )
 }
@@ -2527,6 +2545,7 @@ pub fn city_shader_source_probe() -> String {
             "SF_AAA_DETAIL",
             "SF_AAA_SKYLINE_FIELD",
             "LK_INTERIOR_PBR",
+            "LK_STREAKS",
         ],
     )
 }
@@ -2603,6 +2622,7 @@ pub fn props_city_source(src: String) -> String {
             "SF_SCREEN_REFLECT",
             "SF_WET_RELIEF",
             "SF_LAMP_STREAKS",
+            "LK_STREAKS",
         ],
     )
 }
