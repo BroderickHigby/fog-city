@@ -42,6 +42,11 @@ use surface::LaneJunction;
 
 /// Tile edge, metres. Matches the renderer's 256 m terrain/road tiles.
 pub const TILE_M: f64 = 256.0;
+/// How far sideways, in `merge_max_lateral_m` (one lane change), a lane may
+/// open beside a through lane and still be entered from it (`open_added_lanes`):
+/// a lane and a quarter, so a neighbouring lane wider than the standard one
+/// still counts and a lane two over does not.
+pub const OPENING_LATERAL_SLACK: f64 = 1.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TileKey {
@@ -240,6 +245,10 @@ pub struct NetworkBuild {
     pub continuous_lane_heading: bool,
     /// Preview geometry-based braking in native lane bends.
     pub bend_braking: bool,
+    /// A lane that opens beside a through lane at a node is entered from it
+    /// (`Network::open_added_lanes`; eo-app `--no-traffic-lane-openings`).
+    /// False (the default, every raw fixture): no lane is opened, as before.
+    pub open_lanes: bool,
     /// The paved preview keeps corner continuations on their own corner.
     pub contain_walk_corners: bool,
     /// Lane index and its drawn carriageway heights [arc, y].
@@ -282,6 +291,9 @@ pub struct Link {
     pub weight: f64,
     pub drivable: bool,
     pub plan: Option<Plan>,
+    /// The way into a lane that opens beside this lane's through
+    /// continuation (`Network::open_added_lanes`); replanned as one.
+    pub opening: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -651,6 +663,8 @@ pub struct Network {
     pub merge_max_lateral_m: f64,
     pub following_time_gap_s: Option<f64>,
     pub(crate) bend_braking: bool,
+    /// (`NetworkBuild::open_lanes`) enter the lanes that open beside a through lane.
+    pub(crate) open_lanes: bool,
     pub(crate) contain_walk_corners: bool,
     pub surface_clearance_m: Option<f64>,
     pub(crate) model_footprints: Option<(Arc<crate::vehicle_catalogue::ScaleReport>, Option<u32>)>,
@@ -702,6 +716,7 @@ impl Network {
             merge_max_lateral_m: 0.0,
             following_time_gap_s: None,
             bend_braking: false,
+            open_lanes: false,
             contain_walk_corners: false,
             surface_clearance_m: None,
             model_footprints: None,
@@ -871,6 +886,7 @@ impl Network {
         }
         self.contain_walk_corners |= build.contain_walk_corners;
         self.bend_braking |= build.bend_braking;
+        self.open_lanes |= build.open_lanes;
         self.surface_clearance_m = build.surface_clearance_m.or(self.surface_clearance_m);
         if build.merge_max_lateral_m > 0.0 {
             self.merge_max_lateral_m = build.merge_max_lateral_m;
@@ -1467,8 +1483,57 @@ impl Network {
             for &lane in &incoming {
                 self.relink_lane(lane);
             }
+            if self.open_lanes {
+                self.open_added_lanes(n);
+            }
             self.rebuild_conflicts(n);
             self.rebuild_holds(&incoming);
+        }
+    }
+
+    /// (`open_lanes`) Each lane leaving node `n` that no lane enters by a
+    /// drivable link, where a through lane of another segment that keeps its
+    /// own drivable through continuation reaches it by a straight sideways
+    /// step of about a lane (at most `OPENING_LATERAL_SLACK` lane-change
+    /// widths, `merge_max_lateral_m`), is entered from the nearest such lane on
+    /// the merge curve (`geom::through_opening_plan`). One lane becoming two
+    /// where one way meets the next left the new lane reachable only by
+    /// spawning on it (1,251 lanes on the shipped map).
+    fn open_added_lanes(&mut self, n: NodeId) {
+        let incoming = self.nodes[n as usize].incoming.clone();
+        let outgoing = self.nodes[n as usize].outgoing.clone();
+        let max_lateral = self.merge_max_lateral_m * OPENING_LATERAL_SLACK;
+        for &o in &outgoing {
+            let out = &self.lanes[o as usize];
+            if !out.alive
+                || incoming.iter().any(|&i| self.lanes[i as usize].links.iter().any(|l| l.to == o && l.drivable))
+            {
+                continue;
+            }
+            let mut best: Option<(f64, &str, LaneId, usize, Plan)> = None;
+            for &i in &incoming {
+                let lane = &self.lanes[i as usize];
+                if !lane.alive || lane.segment == out.segment
+                    || !lane.links.iter().any(|l| l.drivable && l.movement == Movement::Through)
+                {
+                    continue;
+                }
+                let Some(k) = lane.links.iter().position(|l| l.to == o && l.movement == Movement::Through) else { continue };
+                let Some(plan) = geom::through_opening_plan(&lane.pts, lane.length, &out.pts, out.length, max_lateral, f64::INFINITY) else {
+                    continue;
+                };
+                let step = plan.lateral_step.abs();
+                let nearer = best.as_ref().is_none_or(|(s, key, ..)| step < *s - 1e-9 || ((step - *s).abs() <= 1e-9 && lane.key.as_str() < *key));
+                if nearer {
+                    best = Some((step, lane.key.as_str(), i, k, plan));
+                }
+            }
+            if let Some((_, _, i, k, plan)) = best {
+                let link = &mut self.lanes[i as usize].links[k];
+                link.plan = Some(plan);
+                link.drivable = true;
+                link.opening = true;
+            }
         }
     }
 
@@ -1580,7 +1645,7 @@ impl Network {
             let drivable = plan.as_ref().is_none_or(|p| p.drivable());
             let legal = legal.unwrap_or_else(|| signed_continuation || lane.role.allows(movement));
             let weight = if legal { lane.role.route_weight(movement) } else { 0.0 };
-            links.push(Link { to: *to, movement, legal, weight, drivable, plan });
+            links.push(Link { to: *to, movement, legal, weight, drivable, plan, opening: false });
         }
         // Multi-lane outer-lane discipline (CVC §22100 / worldwide equivalent):
         // on unpainted 3+ lane approaches, the far-median lane never crosses 2+
@@ -1846,8 +1911,11 @@ impl Network {
                 SiblingExit { points: &t.pts, length: t.length, allows_through: t.role.allows(Movement::Through) }
             })
             .collect();
-        let replan =
-            geom::junction_plan(&l.pts, l.length, &o.pts, o.length, &siblings, link, l.painted_through_mapped, self.merge_max_lateral_m, cap)?;
+        let replan = if k.opening {
+            geom::through_opening_plan(&l.pts, l.length, &o.pts, o.length, self.merge_max_lateral_m * OPENING_LATERAL_SLACK, cap)?
+        } else {
+            geom::junction_plan(&l.pts, l.length, &o.pts, o.length, &siblings, link, l.painted_through_mapped, self.merge_max_lateral_m, cap)?
+        };
         let steerable =
             matches!(replan.kind, geom::PlanKind::Arc | geom::PlanKind::Merge) && replan.radius >= crate::consts::TURN_RADIUS_MIN;
         (steerable && (replan.entry_setback - remaining).abs() <= 1e-6).then_some(replan)

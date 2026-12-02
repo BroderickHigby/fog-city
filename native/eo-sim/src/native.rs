@@ -115,6 +115,22 @@ pub struct NativeSource {
     emergency_rule: EmergencyCorridorRule,
     /// Sourced city bikeways (`sf-bikeways.json.gz`), emitting `LaneRole::BikeOnly` lanes.
     bikeways: Option<Arc<eo_data::bikeways::Bikeways>>,
+    /// A two-way way's through lanes along and against its points, from the
+    /// OSM table (eo-data `way_traffic`, `with_lane_splits`). A way without
+    /// one splits its lanes (n + 1) / 2 along, n / 2 (at least 1) against.
+    lane_splits: HashMap<String, (u32, u32)>,
+    /// Enter a lane that opens beside a through lane (`NetworkBuild::open_lanes`);
+    /// `set_lane_openings` (eo-app `--no-traffic-lane-openings`) sets the default.
+    lane_openings: bool,
+}
+
+static LANE_OPENINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `--no-traffic-lane-openings` turns this off before the sources are made:
+/// every `NativeSource` made after it builds networks that leave a lane
+/// opening beside a through lane without a way in, as before.
+pub fn set_lane_openings(on: bool) {
+    LANE_OPENINGS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// One straight piece of a drawn carriageway's centreline (`--crowd`;
@@ -816,7 +832,32 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, lane_splits: HashMap::new(), lane_openings: LANE_OPENINGS.load(std::sync::atomic::Ordering::Relaxed) }
+    }
+
+    /// Enter (or not) the lanes that open beside a through lane.
+    pub fn with_lane_openings(mut self, on: bool) -> Self {
+        self.lane_openings = on;
+        self
+    }
+
+    /// Each two-way way's through lanes along and against its points (eo-data
+    /// `WayTraffic::splits`), in place of the (n + 1) / 2 rule.
+    pub fn with_lane_splits(mut self, splits: HashMap<String, (u32, u32)>) -> Self {
+        self.lane_splits = splits;
+        self
+    }
+
+    /// The through lanes a road carries along and against its points.
+    fn lanes_each_way(&self, road: &SimRoad) -> (u32, u32) {
+        let n = road.lanes.unwrap_or(if road.oneway == Oneway::Both { 2 } else { 1 }).max(1);
+        match road.oneway {
+            Oneway::Forward => (n, 0),
+            Oneway::Reverse => (0, n),
+            Oneway::Both => self.lane_splits.get(&road.id).copied()
+                .filter(|&(f, b)| f > 0 && b > 0)
+                .unwrap_or(((n + 1) / 2, (n / 2).max(1))),
+        }
     }
 
     pub fn with_bikeways(mut self, bikeways: Arc<eo_data::bikeways::Bikeways>) -> Self {
@@ -1404,12 +1445,7 @@ impl NativeSource {
             let (points, nodes) = self.junctions.road(&road.id)
                 .map_or((&road.points, &road.points), |a| (&a.points, &a.nodes));
             let lane_w = self.lane_width(road);
-            let n = road.lanes.unwrap_or(if road.oneway == Oneway::Both { 2 } else { 1 }).max(1);
-            let (forward, backward) = match road.oneway {
-                Oneway::Forward => (n, 0),
-                Oneway::Reverse => (0, n),
-                Oneway::Both => ((n + 1) / 2, (n / 2).max(1)),
-            };
+            let (forward, backward) = self.lanes_each_way(road);
             let half = (forward + backward) as f64 * lane_w / 2.0;
             let mut start = 0;
             let mut k = 0;
@@ -1432,6 +1468,7 @@ impl NativeSource {
             following_time_gap_s: Some(self.dims.following_time_gap_s),
             continuous_lane_heading: true,
             bend_braking: self.bend_braking,
+            open_lanes: self.lane_openings,
             contain_walk_corners: !self.traffic_sections.is_empty(),
             driving_side: Some(self.driving_side),
             emergency_rule: Some(self.emergency_rule),
@@ -2131,8 +2168,15 @@ impl NativeSource {
     }
 }
 
-/// Load the extract and the standards, ready to build tiles.
+/// Load the extract and the standards, ready to build tiles, with the road
+/// directions and lanes from the OSM way table unless `--no-osm-way-tags`
+/// turned it off (eo-data `way_traffic`).
 pub fn load(paths: &eo_data::DataPaths) -> Result<NativeSource> {
+    load_with(paths, eo_data::way_traffic::WayTraffic::active())
+}
+
+/// `load` with the way table given (None: the packed directions and lanes).
+pub fn load_with(paths: &eo_data::DataPaths, table: Option<&eo_data::way_traffic::WayTraffic>) -> Result<NativeSource> {
     let standards = crate::standards::Standards::load(paths)?;
     let mut dims = StreetDims::from_standards(&standards)?;
     // groundscale (the street size, 1.25 by default): the class street model's lane and
@@ -2155,7 +2199,8 @@ pub fn load(paths: &eo_data::DataPaths) -> Result<NativeSource> {
             Vec::new()
         }
     };
-    let mut source = NativeSource::new(SimSource::load(paths)?, dims, timing).with_stops(stops);
+    let mut source = NativeSource::new(SimSource::load_with(paths, table)?, dims, timing).with_stops(stops)
+        .with_lane_splits(table.map(|t| t.splits()).unwrap_or_default());
     source.turn_restrictions = TrafficTurn::load()?.into();
     Ok(source)
 }
@@ -2245,12 +2290,7 @@ impl NativeSource {
             if !names.iter().any(|n| r.name == *n) || r.points.len() < 2 {
                 continue;
             }
-            let n = r.lanes.unwrap_or(if r.oneway == Oneway::Both { 2 } else { 1 }).max(1);
-            let (fwd, back) = match r.oneway {
-                Oneway::Forward => (n, 0),
-                Oneway::Reverse => (0, n),
-                Oneway::Both => ((n + 1) / 2, (n / 2).max(1)),
-            };
+            let (fwd, back) = self.lanes_each_way(r);
             if fwd > 0 {
                 edges.push(Edge { road: ri, pts: r.points.clone(), lanes: fwd });
             }

@@ -547,6 +547,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-models" => a.models = false,
             "--no-streets" => a.streets = false,
             "--no-pavement-repairs" => {} // main selects the geometry before loading the world
+            "--no-osm-way-tags" => {} // main turns the OSM road table off before loading the world
             "--no-agents" => a.agents = false, // agents
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
@@ -731,7 +732,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--streetscape-look" | "--no-streetscape-look" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
-            | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
+            | "--no-traffic-recycle-spread" | "--no-traffic-lane-openings" | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
             "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,

@@ -215,9 +215,20 @@ impl StreetCity {
         Self::from_json(&out)
     }
 
-    /// The exported whole-city contract shipped beside this crate.
+    /// The exported whole-city contract shipped beside this crate, with the
+    /// road directions the OSM table corrects (`apply_way_traffic`) unless
+    /// `--no-osm-way-tags` turned it off.
     pub fn load() -> Result<Self> {
+        Self::load_with(eo_data::way_traffic::WayTraffic::active())
+    }
+
+    /// `load` with the way table given (None: the exporter's own directions),
+    /// for a caller that must not read or set the process-wide switch.
+    pub fn load_with(table: Option<&eo_data::way_traffic::WayTraffic>) -> Result<Self> {
         let mut c = Self::load_gz(&eo_data::native_dir().join("eo-street/data/street-city.json.gz"))?;
+        if let Some(table) = table {
+            c.apply_way_traffic(table);
+        }
         // A leaf shares the fixed approach's cross-section and lane layout.
         // Its own way and centreline preserve the actual hinge-to-hinge run.
         for span in eo_data::movable_spans::spans() {
@@ -239,6 +250,34 @@ impl StreetCity {
             eprintln!("survey parking: {n} kerbside bike lane sides given the parking lane the city's regulations and meters show");
         }
         Ok(c)
+    }
+
+    /// (eo-data `way_traffic`) The segments of the ways whose direction the
+    /// OSM table changes take its direction (`ow`, in the segment's own point
+    /// order) and each layout lane's direction and role. The exporter drew
+    /// 292 ways the wrong way round, as the packed city has them; the drawn
+    /// arrows, centre lines and paved traffic lanes follow `oneway` and the
+    /// lane directions. A row whose layout length differs from the segment's
+    /// is skipped and reported. Returns the segments changed.
+    pub fn apply_way_traffic(&mut self, table: &eo_data::way_traffic::WayTraffic) -> usize {
+        let (mut changed, mut skipped) = (0, 0);
+        for seg in &mut self.segments {
+            let Some(row) = seg.key.as_deref().and_then(|k| table.segment(k)) else { continue };
+            if seg.lane_layout.as_ref().map_or(0, Vec::len) != row.ll.len() {
+                skipped += 1;
+                continue;
+            }
+            seg.oneway = row.ow.clone();
+            for (lane, (dir, role)) in seg.lane_layout.iter_mut().flatten().zip(&row.ll) {
+                lane.dir = *dir;
+                lane.role = role.clone();
+            }
+            changed += 1;
+        }
+        if skipped > 0 {
+            eprintln!("way traffic: {skipped} drawn segment rows skipped (lane layout length differs)");
+        }
+        changed
     }
 
     /// (`--survey-parking`) Each kerbside bike lane's side drawn with no

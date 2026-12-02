@@ -625,6 +625,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-terrain-lod" => a.terrain_lod = false,
             "--no-kit" => a.kit = false,
             "--no-pavement-repairs" => {}, // applied before the game or capture constructs its street world
+            "--no-osm-way-tags" => {}, // applied before the city's roads and streets load (eo-data `way_traffic`)
             "--no-surveyed-junction" => {}, // read by StreetOptions::load
             "--no-streets" => a.streets = false,
             "--cache" => a.cache_dir = Some(val()?.into()),
@@ -856,7 +857,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if s == eo_water::sea::EXACT_HEIGHT_SWITCH => {}
             // agents
             "--no-agents" => a.agents = false,
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
+            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" | "--no-traffic-recycle-spread"
+            | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
             "--no-landmarks" => a.landmarks = false, // landmarks
@@ -2187,6 +2189,19 @@ fn main() -> Result<()> {
             anyhow::bail!("multiplayer uses the standard pavement geometry on both peers");
         }
         eo_street::options::set_pavement_repairs(false);
+    }
+    // `--no-osm-way-tags`: the packed files' own road directions and lanes,
+    // not the OSM table's (eo-data `way_traffic`). The server always uses the table.
+    if std::env::args_os().any(|a| a == "--no-osm-way-tags") {
+        if std::env::args_os().any(|a| a == "--connect") {
+            anyhow::bail!("multiplayer uses the OSM road directions on both peers");
+        }
+        eo_data::way_traffic::set_enabled(false);
+    }
+    // `--no-traffic-lane-openings`: a lane opening beside a through lane gets no
+    // way in (eo-sim `native::set_lane_openings`), as before.
+    if std::env::args_os().any(|a| a == "--no-traffic-lane-openings") {
+        eo_sim::native::set_lane_openings(false);
     }
     // `--street-survey` expands to the 4 surveyed street switches (individual switches override).
     eo_street::options::set_tapers(street_tapers());
