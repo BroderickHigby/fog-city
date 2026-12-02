@@ -1,0 +1,80 @@
+{
+  "version": "wall-meter-recessed-v1",
+  "note": "San Francisco PG&E flush recessed stucco electric meter cabinet door modelled from parameters by scripts/assets/build-wall-meter-recessed-v1.py in Blender: no imported, generated or traced geometry and no downloaded imagery. Frame: glTF Y up, origin at sidewalk grade on the wall mounting plane (z = 0 flush on stucco wall), +X along the wall, -Z outward (max projection 23 mm).",
+  "assets": {
+    "wallMeterRecessed": {
+      "path": "public/assets/street-props/wallMeterRecessed-v1.glb",
+      "url": "/assets/street-props/wallMeterRecessed-v1.glb",
+      "sha256": "191da6e50e563fe7658e120a85836f40144c61fe32ff232cd1ba937b124b1178",
+      "bytes": 199028,
+      "triangles": 1114,
+      "dimensionsM": [
+        0.244,
+        0.492,
+        0.0363
+      ],
+      "boundsM": {
+        "min": [
+          -0.122,
+          1.14,
+          -0.0223
+        ],
+        "max": [
+          0.122,
+          1.632,
+          0.014
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "body"
+      ],
+      "atlasPx": 512,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "bytes": 17175,
+          "baseline": true
+        },
+        {
+          "mime": "image/jpeg",
+          "bytes": 53149,
+          "baseline": true
+        },
+        {
+          "mime": "image/jpeg",
+          "bytes": 67009,
+          "baseline": true
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-wall-meter-recessed-v1.py",
+        "scriptSha256": "4f92f9468e8ef8e321dfbfd0b19e009a096967d5d7040018f7460c3fc2d270bc",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "meterCenterHeightM": 1.465,
+      "flangeSizeM": [
+        0.24,
+        0.48,
+        0.022
+      ],
+      "wallProjectionM": 0.022
+    }
+  },
+  "dimensionSources": [
+    {
+      "id": "pge-greenbook-flush-meter-height",
+      "value": "flush/semi-flush meter socket centerline 48 in to 75 in (1.22 m to 1.90 m) above grade; stucco must not overhang panel rim",
+      "url": "https://www.pge.com/assets/pge/docs/account/service-requests/greenbook-manual-full.pdf",
+      "usedFor": "meter reading window center at y = 1.485 m, outer plaster-stop trim flush at z = 0"
+    },
+    {
+      "id": "euserc-301-302a-semi-flush",
+      "value": "semi-flush stucco-mount NEMA 3R 200A meter-main panel ~14 in wide x 23 in tall trim flange, flush cover doors",
+      "url": "https://www.euserc.com/",
+      "usedFor": "0.360 x 0.580 m outer flange, 0.023 m total outward projection, split utility/breaker doors"
+    }
+  ]
+}
