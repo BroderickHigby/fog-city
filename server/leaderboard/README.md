@@ -79,7 +79,7 @@ would need the game's inputs and the deterministic sim, which this board does no
 |---|---|---|
 | any request | IP | 120 a minute |
 | signed-in request | player | 60 a minute |
-| new player | IP | 10 an hour |
+| new player | IP | 60 an hour |
 | email sign-up | player | 5 an hour |
 | confirm and unsubscribe links | IP | 20 an hour |
 | daily shift start | player | 60 in 10 minutes |
@@ -187,7 +187,7 @@ not only the 30 listed.
   good shift, so a made-up total can top the board.
 - **A made-up split.** The parts only have to add up and stay under their own ceilings.
 - **Many players for one person.** There are no accounts. Each new player is a new name on the
-  board, and the only brake is 10 new players an hour for each address. A refused or deleted
+  board, and the only brake is 60 new players an hour for each address. A refused or deleted
   player can come back as a new one.
 - **Practice and shared routes.** A player can drive the day's shift as often as they like and
   send only the best one, and the shift is the same for everyone, so a good route can be passed
