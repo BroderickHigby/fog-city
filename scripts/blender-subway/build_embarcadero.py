@@ -59,6 +59,10 @@ BEAM_PITCH = 3.0  # ceiling beams along the box (INFERRED from refs 2, 5, 7: a b
 BEAM_DEPTH, BEAM_W = 0.55, 0.35  # INFERRED from the refs' deep beams
 DROPPED_CONCOURSE = 3.6  # the concourse's coffered ceiling over its floor (INFERRED from refs 4, 6, 9; >= ceilingClearMin)
 COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
+# Tunnel mouths at the box's ends (Stage 4 in brief, art only for now): a bore about the car's size and a
+# little more, 30 m deep, dark concrete with dim lamps on one side, fading to black (INFERRED from the refs'
+# dark tunnel ends; BART cars are 3.2 m wide and 3.86 m to the roof).
+TUN_HALF, TUN_H, TUN_LEN = 2.2, 4.8, 30.0
 UPLIGHT = 0.5  # round 9's pairwise judge read the evenly lit ceiling as flat; contrast over mean. Round 8 read 58; round 7 read the ceiling at 43 against 96; a bare tube's light up onto the ceiling, of its light down (INFERRED: round 3 read ref 2's ceiling at sRGB 96 against our 37)
 
 # ------------------------------------------------------------------ helpers
@@ -490,6 +494,9 @@ M = {
     "coverboard": material("coverboard", base=(0.20, 0.20, 0.19), rough=0.7),  # dark grey, as in ref 2: it reads by standing on its posts, not by its tone
     "brake_dust": material("brake_dust", rough=0.85, maps=(ph("dirty_concrete", "diff"), None, None), scale=1.5, albedo=(0.10, 0.095, 0.09), sat=0.3),
     "brake_dust_light": material("brake_dust_light", rough=0.85, maps=(ph("dirty_concrete", "diff"), None, None), scale=1.5, albedo=(0.22, 0.21, 0.20), sat=0.3),
+    "tunnel": material("tunnel", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), None), scale=2.5, albedo=(0.06, 0.06, 0.06), sat=0.3),
+    "black": material("black", base=(0.003, 0.003, 0.003), rough=1.0),
+    "tunnel_lamp": material("tunnel_lamp", base=(1.0, 0.85, 0.6), rough=0.5, emission=((1.0, 0.82, 0.55), 5.0)),
     "drain": material("drain", base=(0.035, 0.035, 0.035), rough=0.6),  # the drainage channel down the track's middle (round 12: a glossy streak)
     "paper": material("paper", base=(0.80, 0.80, 0.76), rough=0.8),
     "decal": material("decal", base=(0.08, 0.28, 0.62), rough=0.4),
@@ -656,8 +663,39 @@ for l in order:
     ceil = min(top, y + DROPPED_CONCOURSE) if is_concourse else top
     wall_mat = M["bronze_tile"] if is_concourse else M["trackwall"]
     room = rects(lv["floor"] + lv["trackbed"], fr)  # the level's open space
+    uvq = lambda p: ((p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1])
+    xz = lambda q: (o[0] + q[0] * u[0] + q[1] * v[0], o[1] + q[0] * u[1] + q[1] * v[1])
+    # each track's line across the level's frame (the layout lists each track's two rails in turn)
+    tvs = sorted({round(uvq(((ra["a"][0] + rb["a"][0]) / 2, (ra["a"][2] + rb["a"][2]) / 2))[1], 2) for ra, rb in zip(L["rails"][0::2], L["rails"][1::2]) if ra["level"] == l}) if not is_concourse else []
     # the level's walls: the layout's (a platform level ends at its track walls, round 10)
     for a, b in merge_edges(lv["wall_edges"], fr):
+        auv, buv = uvq(a), uvq(b)
+        if tvs and abs(auv[0] - buv[0]) < 0.3:
+            # an end wall: the tracks leave through dark tunnel mouths (round 15: "the tunnel ends should fall dark")
+            vlo, vhi = sorted((auv[1], buv[1]))
+            ue = (auv[0] + buv[0]) / 2
+            out = 1.0 if covered(room, ue - 0.5, (vlo + vhi) / 2) else -1.0
+            th = min(ceil - low, TUN_H)
+            cuts = sorted((tv - TUN_HALF, tv + TUN_HALF) for tv in tvs if vlo + TUN_HALF < tv < vhi - TUN_HALF)
+            stops = [vlo] + [x for c in cuts for x in c] + [vhi]
+            for i in range(0, len(stops) - 1, 2):
+                if stops[i + 1] - stops[i] > 0.01:
+                    p0, p1 = xz((ue, stops[i])), xz((ue, stops[i + 1]))
+                    B.quad(wall_mat, G(p0[0], low, p0[1]), G(p1[0], low, p1[1]), G(p1[0], ceil, p1[1]), G(p0[0], ceil, p0[1]))
+            for c0, c1 in cuts:
+                p0, p1 = xz((ue, c0)), xz((ue, c1))
+                B.quad(wall_mat, G(p0[0], low + th, p0[1]), G(p1[0], low + th, p1[1]), G(p1[0], ceil, p1[1]), G(p0[0], ceil, p0[1]))
+                u1 = ue + out * TUN_LEN
+                corners = [xz(q) for q in ((ue, c0), (u1, c0), (u1, c1), (ue, c1))]
+                B.quad(M["trackbed"], *[G(q[0], low, q[1]) for q in corners])
+                B.quad(M["tunnel"], *[G(q[0], low + th, q[1]) for q in reversed(corners)])
+                for (qa, qb) in ((corners[0], corners[1]), (corners[3], corners[2])):
+                    B.quad(M["tunnel"], G(qa[0], low, qa[1]), G(qb[0], low, qb[1]), G(qb[0], low + th, qb[1]), G(qa[0], low + th, qa[1]))
+                B.quad(M["black"], G(corners[1][0], low, corners[1][1]), G(corners[2][0], low, corners[2][1]), G(corners[2][0], low + th, corners[2][1]), G(corners[1][0], low + th, corners[1][1]))
+                for k in range(1, int(TUN_LEN / 7.0)):
+                    lq = xz((ue + out * 7.0 * k, c0 + 0.06))
+                    B.box(M["tunnel_lamp"], lq, u, v, 0.15, 0.03, low + 3.2, low + 3.3)
+            continue
         B.quad(wall_mat, G(a[0], low, a[1]), G(b[0], low, b[1]), G(b[0], ceil, b[1]), G(a[0], ceil, a[1]))
         if not is_concourse:
             # brake dust darkens the foot of the track walls (ref 2): a dark band and a fainter one over it
@@ -1164,7 +1202,7 @@ for lv in L["levels"]:
             cb = (c[0] + u_[0] * 1.2, c[1] + u_[1] * 1.2)
             B.box(M["sign"], cb, u_, v_, 0.05, 0.75, bottom - 0.1, bottom + 0.25)
             for side in (-1, 1):
-                texts.append(("3 min", G(cb[0] + u_[0] * side * 0.055, bottom + 0.075, cb[1] + u_[1] * side * 0.055), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.2, M["led"]))
+                texts.append(("Millbrae  3 min" if lv["level"] == min(levels) else "Inbound  3 min", G(cb[0] + u_[0] * side * 0.055, bottom + 0.075, cb[1] + u_[1] * side * 0.055), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.17, M["led"]))
 
 B.emit()
 
