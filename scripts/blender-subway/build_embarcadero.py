@@ -452,7 +452,7 @@ M = {
     # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
     # round 6: the texture over 2.8 m (at 1.2 m its veins repeated every other tile), each tile its own tone,
     # roughness 0.28 + 1.6 x map (about 0.39: the refs' floors carry soft, smeared reflections of the tubes)
-    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.15, joints=(0.6, 0.6, 0.012, (0.42, 0.42, 0.41)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.10, 1.6), rough_scuff=(IMPERF, 1.2, 0.45)),
+    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.012, (0.42, 0.42, 0.41)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5), tile_shift=(1.2, 0.6), flatten=0.3),
     # the concourse's beige concrete ceiling and coffers (ref 7)
     "concourse_ceiling": material("concourse_ceiling", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.46, 0.42, 0.35), sat=0.6),
@@ -479,11 +479,11 @@ M = {
     "bronze_tile": material("bronze_tile", rough=0.45, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, albedo=(0.10, 0.065, 0.045)),
     # brushed stainless: rough enough to carry the room's diffuse light (round 5: at 0.28 the machines and booth
     # mirrored the dark walls and read black)
-    "steel": material("steel", base=(0.62, 0.62, 0.63), rough=0.42, metal=1.0),
+    "steel": material("steel", base=(0.62, 0.62, 0.63), rough=0.30, metal=1.0),  # round 10: at 0.42 it read as matte white boxes
     "rail": material("rail", base=(0.22, 0.17, 0.14), rough=0.65, metal=0.7),  # weathered web and foot
     "railhead": material("railhead", base=(0.80, 0.80, 0.81), rough=0.32, metal=1.0),  # the wheel-polished running band, catching the tubes
     "fastener": material("fastener", base=(0.05, 0.05, 0.05), rough=0.55, metal=0.3),
-    "coverboard": material("coverboard", base=(0.36, 0.35, 0.31), rough=0.75),  # the third rail's fibreglass cover, dusty grey (ref 2)
+    "coverboard": material("coverboard", base=(0.50, 0.48, 0.42), rough=0.75),  # low on dark insulators it can be pale (ref 2), and must read  # the third rail's fibreglass cover, dusty grey (ref 2)
     "drain": material("drain", base=(0.03, 0.03, 0.03), rough=0.15),  # a wet drainage channel down the track's middle
     "paper": material("paper", base=(0.80, 0.80, 0.76), rough=0.8),
     "decal": material("decal", base=(0.08, 0.28, 0.62), rough=0.4),
@@ -987,13 +987,25 @@ for fg in PLAN.get("faregates", []):
                 kq = (face[0] + d0.x * (0.17 + kc * 0.045), face[1] + d0.y * (0.17 + kc * 0.045))
                 B.box(M["housing"], kq, (d0.x, d0.y), n0, 0.017, 0.012, y + 1.22 + kr * 0.045, y + 1.255 + kr * 0.045)
         B.box(M["paper"], (face[0] - d0.x * 0.1, face[1] - d0.y * 0.1), (d0.x, d0.y), n0, 0.19, 0.004, y + 0.88, y + 1.12)
+    # a wayfinding sign hung over the line's middle, each face pointing its own way (generic wording)
+    mid_i = len(pts) // 2
+    ma, mb = pts[mid_i - 1], pts[mid_i]
+    mc = ((ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2)
+    md = Vector((mb[0] - ma[0], mb[1] - ma[1])).normalized()
+    mn = (-md.y, md.x)
+    B.box(M["sign"], mc, (md.x, md.y), mn, 1.3, 0.04, y + 2.75, y + 3.05)
+    for e in (-1, 1):
+        rc = (mc[0] + md.x * e * 1.1, mc[1] + md.y * e * 1.1)
+        B.box(M["steel"], rc, (md.x, md.y), mn, 0.01, 0.01, y + 3.05, y + DROPPED_CONCOURSE - BEAM_DEPTH * 0.8)
+    for e, words in ((1, "To Trains  ->"), (-1, "<-  Exit to Street")):
+        texts.append((words, G(mc[0] + mn[0] * e * 0.045, y + 2.9, mc[1] + mn[1] * e * 0.045), Vector((mn[0] * e, -mn[1] * e, 0.0)), 0.17, M["sign_face"]))
     # the booth past the line's last cabinet
     a, b = pts[-2], pts[-1]
     d = Vector((b[0] - a[0], b[1] - a[1])).normalized()
     nn = (-d.y, d.x)
     c = (b[0] + d.x * 1.9, b[1] + d.y * 1.9)
     B.box(M["steel"], c, (d.x, d.y), nn, 1.2, 1.0, y, y + 1.05)
-    B.box(M["glass"], c, (d.x, d.y), nn, 1.18, 0.98, y + 1.05, y + 2.35)
+    B.box(M["smoked"], c, (d.x, d.y), nn, 1.18, 0.98, y + 1.05, y + 2.35)  # round 10: clear glass read as "no glass"
     for su in (-1, 1):
         for sv in (-1, 1):
             q = (c[0] + d.x * su * 1.17 + nn[0] * sv * 0.97, c[1] + d.y * su * 1.17 + nn[1] * sv * 0.97)
@@ -1093,6 +1105,17 @@ for lv in L["levels"]:
             face = Vector((u_[0] * side, -u_[1] * side, 0.0))  # the face's outward normal, Blender
             centre = G(c[0] + u_[0] * side * 0.045, bottom + h / 2, c[1] + u_[1] * side * 0.045)
             texts.append((text, centre, face, h * 0.62, M[colour]))
+        # a name sign near one platform edge halfway to the next pair (ref 2: hung by the tracks too)
+        half = (max(r[3] for r in fl) - min(r[2] for r in fl)) / 2
+        ue, ve = uu + SIGN_PITCH / 2, pv + (half - 1.8) * (1 if k % 2 else -1)
+        if covered(fl, ue, ve) and covered(rects(lv["ceiling"], fr), ue, ve):
+            c = (o_[0] + ue * u_[0] + ve * v_[0], o_[1] + ue * u_[1] + ve * v_[1])
+            B.box(M["sign"], c, u_, v_, 0.04, 1.4, bottom, bottom + 0.5)
+            for e in (-1, 1):
+                rc = (c[0] + v_[0] * e * 1.25, c[1] + v_[1] * e * 1.25)
+                B.box(M["steel"], rc, u_, v_, 0.01, 0.01, bottom + 0.5, lv["ceiling_y"] - BEAM_DEPTH)
+            for side in (-1, 1):
+                texts.append(("Embarcadero", G(c[0] + u_[0] * side * 0.045, bottom + 0.25, c[1] + u_[1] * side * 0.045), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.3, M["sign_face"]))
 
 B.emit()
 
