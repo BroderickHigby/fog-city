@@ -321,6 +321,9 @@ struct Entry {
     recovered_bounds: Option<Vec<u32>>,
     /// Total `stream_added` headroom folded into `recovered_bounds` since the last recovery cull.
     recovered_added: u32,
+    /// Per-list floor raised on this frame via `CountedLists::raise_bound` (cleared in
+    /// `begin_frame`); `prepare_recovery` never lowers a bound below this.
+    raised: Vec<u32>,
     stats: Stats,
 }
 
@@ -511,6 +514,7 @@ impl Counts {
             active: true,
             recovered_bounds: None,
             recovered_added: 0,
+            raised: vec![0; n],
             stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], active: true, ..Default::default() },
         });
         CountedLists { counts: self.clone(), id: st.entries.len() - 1 }
@@ -532,6 +536,7 @@ impl Counts {
         }
         let (seq, motion) = (st.seq, st.motion);
         for e in st.entries.iter_mut() {
+            e.raised.fill(0);
             for k in 0..e.readbacks.len() {
                 match e.readbacks[k].stage.load(Ordering::Acquire) {
                     COPIED => {
@@ -709,7 +714,7 @@ impl Counts {
                     let mut recovered = vec![0u32; e.lists.len()];
                     for (i, l) in e.lists.iter().enumerate() {
                         let upper = l.floor.map_or(counts[i], |early| counts[early].max(counts[i]));
-                        recovered[i] = draw_reserve_with(upper, l.max, margin);
+                        recovered[i] = draw_reserve_with(upper, l.max, margin).max(e.raised[i]);
                     }
                     e.stats.bounds.clone_from(&recovered);
                     e.fallback.clone_from(&recovered);
@@ -835,6 +840,16 @@ impl CountedLists {
         e.stats.active = active;
     }
 
+    /// Invalidate cached synchronous recovery bounds for this entry when its
+    /// cull frustum jumps independently of the main camera (e.g. probe-grid
+    /// stepping to a new cube face during post-cut recovery).
+    pub fn invalidate_recovery(&self) {
+        let mut st = self.counts.state.lock().unwrap();
+        let e = &mut st.entries[self.id];
+        e.recovered_bounds = None;
+        e.recovered_added = 0;
+    }
+
     /// This frame's bound of list `list` (in registration order).
     pub fn bound(&self, list: usize) -> u32 {
         self.counts.state.lock().unwrap().entries[self.id].stats.bounds[list]
@@ -856,6 +871,7 @@ impl CountedLists {
         let mut st = self.counts.state.lock().unwrap();
         let e = &mut st.entries[self.id];
         let n = n.min(e.lists[list].max);
+        e.raised[list] = e.raised[list].max(n);
         e.stats.bounds[list] = e.stats.bounds[list].max(n);
         // (`relax` puts the fallback back: it keeps the raise too)
         if let Some(b) = e.fallback.get_mut(list) {
