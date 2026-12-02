@@ -160,6 +160,160 @@ fn park_dirt_procedural(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, p
     }
 }
 
+// Rich San Francisco woodland floor (dark moist humus, reddish-brown eucalyptus
+// bark & needle duff, dappled coastal moss/ivy, and organic clod relief).
+// Returns the woodland blend factor in [0, 1] so callers can keep flat open
+// lawns crisp while transforming shaded stands and wooded hillsides.
+fn park_woodland_floor(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, px: f32, canopy: f32) -> f32 {
+    let slope = clamp(1.0 - n.y, 0.0, 1.0);
+    let warp = vec2<f32>(
+        st_noise(p.xz * 0.16 + vec2<f32>(4.2, 9.1)),
+        st_noise(p.xz * 0.16 + vec2<f32>(15.7, 2.8)),
+    ) - 0.5;
+    let wp = p.xz + warp * 2.8;
+    let q1 = vec2<f32>(p.x * 0.80 - p.z * 0.60, p.x * 0.60 + p.z * 0.80);
+    let q2 = vec2<f32>(p.x * 0.52 + p.z * 0.85, -p.x * 0.85 + p.z * 0.52);
+    let macro_wood = 0.55 * st_noise(wp * 0.24 + vec2<f32>(1.3, 6.4))
+                   + 0.45 * st_noise(wp * 0.78 + vec2<f32>(8.9, 3.7));
+    let fine_break = st_noise(q1 * 3.2 + warp * 1.8);
+    let micro_dapple = st_noise(q2 * 8.6 + vec2<f32>(5.4, 12.1)) * (1.0 - smoothstep(0.04, 0.24, px));
+    let canopy_wood = smoothstep(0.08, 0.52, canopy + 0.30 * (macro_wood - 0.5));
+    // Steep wooded slopes (e.g. Strawberry Hill) carry humus/duff/moss even in
+    // semi-open canopy gaps, while manicured open or gently terraced lawns stay clean.
+    let hill_wood = smoothstep(0.055, 0.16, slope)
+                  * smoothstep(0.08, 0.28, canopy + 0.08 * smoothstep(0.09, 0.22, slope));
+    let woodland = clamp(max(canopy_wood, hill_wood * 0.94), 0.0, 1.0);
+    if (woodland <= 0.002) { return 0.0; }
+
+    // Deep damp chocolate-umber humus and dark loamy forest soil.
+    let humus = mix(vec3<f32>(0.016, 0.011, 0.007), vec3<f32>(0.039, 0.026, 0.015), macro_wood);
+    // Warm reddish-brown eucalyptus bark strips and cypress/pine needle duff.
+    let duff_field = 0.46 * st_noise(wp * 0.38 + vec2<f32>(21.4, 5.1))
+                   + 0.34 * st_noise(q1 * 1.45 + vec2<f32>(3.2, 17.8))
+                   + 0.20 * fine_break;
+    let duff_patch = smoothstep(0.32, 0.68, duff_field);
+    let duff_tone = 0.55 * st_noise(q2 * 2.7 + vec2<f32>(11.0, 4.3)) + 0.45 * fine_break;
+    let duff_col = mix(vec3<f32>(0.046, 0.023, 0.010), vec3<f32>(0.088, 0.046, 0.020), duff_tone);
+    var floor_col = mix(humus, duff_col, duff_patch * 0.76);
+
+    // Dappled deep coastal forest moss and dark emerald ivy groundcover with
+    // broken organic tuft edges (avoiding smooth airbrushed blobs).
+    let moss_n = 0.44 * st_noise(wp * 0.48 + vec2<f32>(31.2, 14.6))
+               + 0.34 * st_noise(q2 * 1.95 + vec2<f32>(7.4, 23.1))
+               + 0.22 * fine_break;
+    let cool_bias = clamp(0.11 * max(-n.z, 0.0) + 0.12 * slope + 0.09 * canopy, 0.0, 0.22);
+    let moss_mask = smoothstep(0.50, 0.68, moss_n + cool_bias + 0.10 * (micro_dapple - 0.5))
+                  * smoothstep(0.16, 0.72, woodland);
+    let moss_tone = 0.60 * st_noise(q1 * 3.8 + vec2<f32>(5.1, 19.3)) + 0.40 * fine_break;
+    let moss_col = mix(vec3<f32>(0.013, 0.034, 0.010), vec3<f32>(0.031, 0.062, 0.015), moss_tone);
+    floor_col = mix(floor_col, moss_col, moss_mask * 0.84);
+
+    // Scattered fallen bark/leaf litter flecks breaking up both moss and humus.
+    let fleck_vis = 1.0 - smoothstep(0.05, 0.26, px);
+    if (fleck_vis > 0.0) {
+        let fleck_n = st_noise(q2 * 5.6 + warp * 2.2) * st_noise(q1 * 11.4 + vec2<f32>(2.9, 14.3));
+        let fleck = smoothstep(0.46, 0.74, fleck_n) * fleck_vis;
+        let bark_bit = mix(vec3<f32>(0.058, 0.032, 0.015), vec3<f32>(0.102, 0.062, 0.028), fine_break);
+        floor_col = mix(floor_col, bark_bit, fleck * 0.62);
+    }
+
+    // Footprint-filtered mid-slope earth swells, clod undulation, and litter relief.
+    let w_swell = (1.0 - smoothstep(0.14, 0.58, px)) * woodland;
+    let w_clod = (1.0 - smoothstep(0.055, 0.28, px)) * woodland;
+    let w_twig = (1.0 - smoothstep(0.012, 0.072, px)) * woodland;
+    var detail_mul = 1.0;
+    var grad = vec2<f32>(0.0);
+    var clod_ao = 1.0;
+    if (w_swell > 0.0) {
+        let gs = park_noise_vg(q2 * 0.92 + vec2<f32>(4.4, 18.2));
+        detail_mul *= 1.0 + (gs.x - 0.5) * 0.26 * w_swell;
+        clod_ao *= 0.84 + 0.16 * gs.x;
+        let gs_w = vec2<f32>(gs.y * 0.52 - gs.z * 0.85, gs.y * 0.85 + gs.z * 0.52);
+        grad += gs_w * (0.16 * w_swell);
+    }
+    if (w_clod > 0.0) {
+        let gc = park_noise_vg(q1 * 3.1 + vec2<f32>(13.1, 7.7));
+        detail_mul *= 1.0 + (gc.x - 0.5) * 0.34 * w_clod;
+        clod_ao *= 0.78 + 0.22 * gc.x;
+        let gc_w = vec2<f32>(gc.y * 0.80 + gc.z * 0.60, -gc.y * 0.60 + gc.z * 0.80);
+        grad += gc_w * (0.24 * w_clod);
+    }
+    if (w_twig > 0.0) {
+        let gt = park_noise_vg(p.xz * vec2<f32>(15.0, 24.0) + warp * 3.5);
+        detail_mul *= 1.0 + (gt.x - 0.5) * 0.28 * w_twig;
+        grad += gt.yz * (0.19 * w_twig);
+    }
+    // Deep damp crown shadows darken the soil naturally beneath dense stands.
+    let damp_shade = 1.0 - 0.28 * smoothstep(0.25, 0.88, canopy) * (1.0 - 0.40 * macro_wood);
+    (*s).albedo = mix((*s).albedo, floor_col * detail_mul * damp_shade, woodland * 0.94);
+    let target_rough = mix(mix(0.84, 0.97, duff_patch), 0.76, moss_mask);
+    (*s).rough = mix((*s).rough, target_rough, woodland * 0.88);
+    (*s).ao *= mix(1.0, clod_ao * (0.82 + 0.18 * (1.0 - canopy)), woodland * 0.84);
+    if (dot(grad, grad) > 1e-6) {
+        (*s).n = park_perturb_normal((*s).n, grad, 1.0);
+    }
+    return woodland;
+}
+
+// Velvety open-lawn realism: subtle sward species/chlorophyll breakup, soft
+// organic mowing-pass directionality, and grazing-angle sunlit blade-tip sheen.
+fn park_lawn_velvet(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, px: f32, woodland: f32, strength: f32) {
+    let slope = clamp(1.0 - n.y, 0.0, 1.0);
+    // Keep terraced manicured lawns (e.g. Conservatory slope) velvety while
+    // excluding steep unmown wooded hillsides.
+    let lawn_open = (1.0 - woodland) * (1.0 - smoothstep(0.08, 0.18, slope)) * strength;
+    if (lawn_open <= 0.002) { return; }
+
+    let lw_warp = vec2<f32>(
+        st_noise(p.xz * 0.085 + vec2<f32>(6.1, 2.3)),
+        st_noise(p.xz * 0.085 + vec2<f32>(14.4, 9.8)),
+    ) - 0.5;
+    let lp = p.xz + lw_warp * 4.2;
+    let sward_macro = 0.56 * st_noise(lp * 0.14 + vec2<f32>(3.4, 8.2))
+                    + 0.44 * st_noise(lp * 0.46 + vec2<f32>(11.7, 1.9));
+    let sward_mid = 0.60 * st_noise(p.xz * 1.75 + lw_warp * 1.4)
+                  + 0.40 * st_noise(p.xz * 4.8 + vec2<f32>(9.3, 4.1));
+    let sward_fade = 1.0 - smoothstep(0.24, 1.25, px);
+    let lush_tint = mix(vec3<f32>(0.83, 0.95, 0.79), vec3<f32>(1.16, 1.07, 0.84), sward_macro);
+    let mid_tint = mix(vec3<f32>(0.91, 0.97, 0.89), vec3<f32>(1.09, 1.04, 0.90), sward_mid);
+    (*s).albedo *= mix(vec3<f32>(1.0), lush_tint * mix(vec3<f32>(1.0), mid_tint, 0.68 * sward_fade), lawn_open * 0.78);
+
+    // Subtle organic gang-mower bands that shift gently with viewing azimuth
+    // and vanish cleanly in overhead aerial views.
+    let v = normalize(frame.cam_pos.xyz - p);
+    let stripe_axis = vec2<f32>(0.174, 0.985);
+    let stripe_coord = (dot(p.xz, stripe_axis) + lw_warp.x * 0.65) * (3.14159265 / 3.2);
+    let stripe_vis = (1.0 - smoothstep(0.30, 1.25, px)) * smoothstep(0.12, 0.48, 1.0 - abs(v.y));
+    let stripe_mod = 0.60 + 0.40 * st_noise(p.xz * 0.055 + vec2<f32>(2.7, 11.4));
+    let v_xz_len = length(v.xz);
+    let v_xz = select(stripe_axis, v.xz / v_xz_len, v_xz_len > 1e-4);
+    let align = dot(v_xz, stripe_axis);
+    let stripe_dir = select(-1.0, 1.0, align >= 0.0) * mix(0.45, 1.0, abs(align));
+    let stripe = sin(stripe_coord) * stripe_dir * stripe_mod * stripe_vis * lawn_open;
+    (*s).albedo *= vec3<f32>(1.0 + 0.082 * stripe, 1.0 + 0.092 * stripe, 1.0 + 0.048 * stripe);
+
+    // Grazing-angle sunlit blade-tip velvet sheen & backscatter; deeper root AO at nadir.
+    let nv = clamp(dot(n, v), 0.0, 1.0);
+    let sun_len = length(frame.sun_dir.xyz);
+    let sun_dir = select(vec3<f32>(0.0, 1.0, 0.0), frame.sun_dir.xyz / sun_len, sun_len > 1e-4);
+    let sun_up = smoothstep(0.05, 0.30, sun_dir.y);
+    let graze = pow(1.0 - nv, 2.15);
+    let back_scatter = smoothstep(-0.35, 0.90, dot(-v, sun_dir));
+    let velvet = graze * (0.46 + 0.54 * back_scatter) * sun_up * (0.72 + 0.56 * sward_mid) * lawn_open;
+    let tip_glow = (*s).albedo * vec3<f32>(1.28, 1.32, 0.85) + vec3<f32>(0.012, 0.016, 0.003);
+    (*s).albedo = mix((*s).albedo, tip_glow, clamp(velvet * 0.60, 0.0, 0.44));
+    (*s).ao *= 1.0 - 0.12 * smoothstep(0.42, 0.92, nv) * (1.0 - 0.45 * sward_mid) * lawn_open;
+
+    let w_sward_n = (1.0 - smoothstep(0.04, 0.48, px)) * lawn_open;
+    if (w_sward_n > 0.0) {
+        let gs = park_noise_vg(p.xz * 2.1 + vec2<f32>(7.2, 13.5));
+        let gt = park_noise_vg(p.xz * 6.4 + vec2<f32>(19.1, 3.7));
+        let w_fine = 1.0 - smoothstep(0.02, 0.16, px);
+        (*s).n = park_perturb_normal((*s).n, gs.yz * 0.11 + gt.yz * (0.09 * w_fine), w_sward_n);
+        (*s).rough = clamp((*s).rough + (0.5 - gs.x) * 0.08 * w_sward_n - velvet * 0.09, 0.76, 0.98);
+    }
+}
+
 // Survey-classified park turf, meadow and forest litter. The mask is carried
 // by ordinary inland terrain vertices only. Noise coordinates are game metres.
 fn park_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, cover: f32) {
@@ -174,17 +328,19 @@ fn park_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: vec3<f32
     let mask = smoothstep(0.0, 0.23, cover);
     (*s).albedo = mix((*s).albedo, mix(grass, floor, forest) * (0.77 + 0.46 * field), mask);
     (*s).rough = 0.94;
+    let px = max(length(park_smooth_deriv(p, n, dx)), length(park_smooth_deriv(p, n, dy)));
+    let woodland = park_woodland_floor(s, p, n, px, max(forest, cover * 0.75));
+    park_lawn_velvet(s, p, n, px, woodland, mask);
     let near = 1.0 - smoothstep(65.0, 165.0, distance(frame.cam_pos.xyz, p));
     if (near <= 0.0) { return; }
     if (!cc0_on(CC0_RUN_GROUND)) {
-        let px = max(length(park_smooth_deriv(p, n, dx)), length(park_smooth_deriv(p, n, dy)));
-        park_turf_procedural(s, p, n, px, near * mask, forest);
+        park_turf_procedural(s, p, (*s).n, px, near * mask, max(forest, woodland));
         return;
     }
     let turf = select(CC0_L_LEAFY_GRASS, CC0_L_WITHERED_GRASS, dry > 0.58);
-    let layer = select(turf, CC0_L_FOREST_FLOOR, forest > 0.5);
+    let layer = select(turf, CC0_L_FOREST_FLOOR, max(forest, woodland) > 0.45);
     let tap = cc0_ground_tap(p, dx, dy, layer, 0.27, true);
-    cc0_ground_apply(s, n, tap.alb.rgb, tap.rough, tap.ao, tap.n * near * mask, near * mask);
+    cc0_ground_apply(s, (*s).n, tap.alb.rgb, tap.rough, tap.ao, tap.n * near * mask, near * mask);
 }
 
 // Open-ground colour is derived from the local relative vegetation index.
@@ -195,36 +351,40 @@ fn park_observed_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx:
     let floor = mix(vec3<f32>(0.058, 0.042, 0.026), vec3<f32>(0.083, 0.099, 0.043),
                     smoothstep(0.33, 0.69, field));
     (*s).albedo = mix((*s).albedo, floor, 0.84 * litter) * (0.82 + 0.36 * field);
-    let near = 1.0 - smoothstep(65.0, 165.0, distance(frame.cam_pos.xyz,p));
     (*s).rough = 0.94;
+    let px = max(length(park_smooth_deriv(p, n, dx)), length(park_smooth_deriv(p, n, dy)));
+    let woodland = park_woodland_floor(s, p, n, px, canopy);
+    park_lawn_velvet(s, p, n, px, woodland, 1.0);
+    let near = 1.0 - smoothstep(65.0, 165.0, distance(frame.cam_pos.xyz, p));
     if (near <= 0.0) { return; }
+    let forest_mix = max(litter, woodland * 0.95);
     if (!cc0_on(CC0_RUN_GROUND)) {
-        let px = max(length(park_smooth_deriv(p, n, dx)), length(park_smooth_deriv(p, n, dy)));
-        park_turf_procedural(s, p, n, px, near, litter);
+        park_turf_procedural(s, p, (*s).n, px, near, forest_mix);
         return;
     }
-    let green = (*s).albedo.g / max((*s).albedo.r,0.001);
-    let live = smoothstep(0.84,1.44,green);
-    let ground_layer = select(CC0_L_WITHERED_GRASS,CC0_L_LEAFY_GRASS,live>=0.5);
+    let green = (*s).albedo.g / max((*s).albedo.r, 0.001);
+    let live = smoothstep(0.84, 1.44, green);
+    let ground_layer = select(CC0_L_WITHERED_GRASS, CC0_L_LEAFY_GRASS, live >= 0.5);
     // No extra scan in a closed stand. Two scans only where materials meet.
-    let first = select(ground_layer,CC0_L_FOREST_FLOOR,litter>0.98);
-    var tap = cc0_ground_tap(p,dx,dy,first,0.27,true);
-    if (litter>0.02 && litter<=0.98) {
-        let other=cc0_ground_tap(p,dx,dy,CC0_L_FOREST_FLOOR,0.27,true);
-        tap.alb=mix(tap.alb,other.alb,litter);
-        tap.n=mix(tap.n,other.n,litter);
-        tap.rough=mix(tap.rough,other.rough,litter);
-        tap.ao=mix(tap.ao,other.ao,litter);
-    } else if (litter<=0.02 && live>0.02 && live<0.98) {
-        let second=select(CC0_L_LEAFY_GRASS,CC0_L_WITHERED_GRASS,live>=0.5);
-        let other=cc0_ground_tap(p,dx,dy,second,0.27,true);
-        let blend=min(live,1.0-live);
-        tap.alb=mix(tap.alb,other.alb,blend);
-        tap.n=mix(tap.n,other.n,blend);
-        tap.rough=mix(tap.rough,other.rough,blend);
-        tap.ao=mix(tap.ao,other.ao,blend);
+    let first = select(ground_layer, CC0_L_FOREST_FLOOR, forest_mix > 0.96);
+    var tap = cc0_ground_tap(p, dx, dy, first, 0.27, true);
+    if (forest_mix > 0.02 && forest_mix <= 0.96) {
+        let other = cc0_ground_tap(p, dx, dy, CC0_L_FOREST_FLOOR, 0.27, true);
+        tap.alb = mix(tap.alb, other.alb, forest_mix);
+        tap.n = mix(tap.n, other.n, forest_mix);
+        tap.rough = mix(tap.rough, other.rough, forest_mix);
+        tap.ao = mix(tap.ao, other.ao, forest_mix);
+    } else if (forest_mix <= 0.02 && live > 0.02 && live < 0.98) {
+        let second = select(CC0_L_LEAFY_GRASS, CC0_L_WITHERED_GRASS, live >= 0.5);
+        let other = cc0_ground_tap(p, dx, dy, second, 0.27, true);
+        let blend = min(live, 1.0 - live);
+        tap.alb = mix(tap.alb, other.alb, blend);
+        tap.n = mix(tap.n, other.n, blend);
+        tap.rough = mix(tap.rough, other.rough, blend);
+        tap.ao = mix(tap.ao, other.ao, blend);
     }
-    cc0_ground_apply(s,n,tap.alb.rgb,tap.rough,tap.ao,tap.n*near,near);
+    let n_strength = mix(1.0, 1.38, woodland);
+    cc0_ground_apply(s, (*s).n, tap.alb.rgb, tap.rough, tap.ao, tap.n * near * n_strength, near);
 }
 
 // At aerial footprints a single pixel integrates many blades and stones.
@@ -236,14 +396,19 @@ fn park_aerial_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: v
     let sdy = park_smooth_deriv(p, n, dy);
     let px = max(length(sdx), length(sdy));
     let px_iso = park_iso_footprint(p, dx, dy);
-    let weight = smoothstep(0.034, 0.155, px);
+    let slope = clamp(1.0 - n.y, 0.0, 1.0);
+    // Preserve local woodland duff/moss floor on eye-level hillsides and under
+    // wooded tree stands until the camera pulls up to true aerial scale.
+    let wood_eye = max(smoothstep(0.055, 0.16, slope), smoothstep(0.22, 0.68, cover));
+    let eye_keep = 1.0 - 0.94 * wood_eye * (1.0 - smoothstep(0.11, 0.27, px_iso));
+    let weight = smoothstep(0.034, 0.155, px) * eye_keep;
     if (weight <= 0.0) { return; }
     let field = park_observation(p.xz, sdx, sdy);
     let interleave = (st_noise(vec2<f32>(p.x*0.29 + p.z*0.12, p.z*0.52 - p.x*0.21)) - 0.5)
                    * (1.0 - smoothstep(0.7, 2.3, px));
     let wood = smoothstep(0.24, 0.87, cover);
     let aspect = clamp(0.5 + 0.70*n.z - 0.45*n.x + interleave*0.18, 0.0, 1.0);
-    let floor = mix(vec3<f32>(0.065,0.048,0.031), vec3<f32>(0.074,0.092,0.045), aspect);
+    let floor = mix(vec3<f32>(0.052,0.038,0.024), vec3<f32>(0.064,0.082,0.036), aspect);
     let background = mix(mix((*s).albedo, vec3<f32>(0.115,0.147,0.075), 0.76), floor, wood);
     let live = smoothstep(-0.06, 0.88, field.r);
     let straw = vec3<f32>(0.211,0.207,0.127);
@@ -255,6 +420,11 @@ fn park_aerial_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: v
     // isotropic camera footprint reaches true aerial scale.
     let bg_blend = mix((*s).albedo, background, smoothstep(0.10, 0.28, px_iso));
     (*s).albedo = mix((*s).albedo, mix(bg_blend, turf*density, smoothstep(0.02,0.88,field.a)), weight);
+    // Keep mid-distance grazing lawns softly velvety where aerial turf blends in.
+    let aerial_velvet_w = weight * (1.0 - smoothstep(0.20, 0.40, px_iso));
+    if (aerial_velvet_w > 0.002) {
+        park_lawn_velvet(s, p, n, px, wood, aerial_velvet_w * 0.92);
+    }
 }
 
 fn park_aerial_tread(s: ptr<function, Surface>, p: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, finish: i32, canopy: f32) {
@@ -421,6 +591,42 @@ fn park_wave_band(p: vec2<f32>, dir: vec2<f32>, wavelength: f32, t: f32, px: f32
     return (dir * slope.x + across * (0.53 * slope.y)) * visible;
 }
 
+// Sparse, organically warped submerged river cobbles and gravel (returns
+// linear albedo in rgb and soft antialiased stone coverage in a).
+fn park_bed_stones(p: vec2<f32>, px: f32, spacing: f32, occupancy: f32, seed: f32) -> vec4<f32> {
+    let detail = 1.0 - smoothstep(spacing * 0.22, spacing * 0.95, px);
+    if (detail <= 0.0) { return vec4<f32>(0.0); }
+    let warp = vec2<f32>(
+        st_noise(p / (spacing * 1.7) + vec2<f32>(seed, 3.1)),
+        st_noise(p / (spacing * 1.7) + vec2<f32>(7.4, seed + 5.2)),
+    ) - 0.5;
+    let grid = (p + warp * (spacing * 0.24)) / spacing;
+    let cell = floor(grid);
+    if (st_hash(cell + vec2<f32>(seed, seed * 1.37)) > occupancy) {
+        return vec4<f32>(0.0);
+    }
+    let centre = vec2<f32>(st_hash(cell + vec2<f32>(seed + 1.9, 13.7)),
+                           st_hash(cell + vec2<f32>(29.3, seed + 4.1))) * 0.44 + 0.28;
+    let q = fract(grid) - centre;
+    let spin = 6.2831853 * st_hash(cell + vec2<f32>(5.3, seed + 9.2));
+    let cs = vec2<f32>(cos(spin), sin(spin));
+    let local = vec2<f32>(dot(q, cs), dot(q, vec2<f32>(-cs.y, cs.x)));
+    let aspect = mix(1.05, 1.55, st_hash(cell + vec2<f32>(19.1, seed)));
+    let radius = mix(0.14, 0.30, st_hash(cell + vec2<f32>(7.1, seed + 2.3)));
+    let d = length(local * vec2<f32>(1.0, aspect)) / radius;
+    let aa = clamp(px / (spacing * radius) + 0.14, 0.14, 0.65);
+    let mask = (1.0 - smoothstep(1.0 - aa, 1.0 + aa, d)) * detail;
+    if (mask <= 0.001) { return vec4<f32>(0.0); }
+    let hue = st_hash(cell + vec2<f32>(seed + 14.7, 2.9));
+    let shade = 0.72 + 0.52 * st_hash(cell + vec2<f32>(3.3, seed + 21.4));
+    let rock_a = vec3<f32>(0.036, 0.034, 0.028);
+    let rock_b = vec3<f32>(0.084, 0.070, 0.048);
+    let rock_c = vec3<f32>(0.045, 0.052, 0.030);
+    let col = mix(mix(rock_a, rock_b, smoothstep(0.15, 0.85, hue)), rock_c, smoothstep(0.65, 1.0, hue)) * shade;
+    let dome = clamp(1.0 - 0.35 * d * d + 0.14 * (-local.y / radius), 0.55, 1.15);
+    return vec4<f32>(col * dome, mask);
+}
+
 fn park_littoral(s: ptr<function, Surface>, world: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, bank_fraction: f32) {
     let p = world.xz;
     let wind = skyu.wind.xy;
@@ -436,18 +642,45 @@ fn park_littoral(s: ptr<function, Surface>, world: vec3<f32>, dx: vec3<f32>, dy:
           + 0.040 * park_wave_band(p, 0.67*along - 0.74236*side, 0.14, t, px, vec2<f32>(23.9, 5.6));
     let strength = shelter * gust * clamp(0.38 + 0.20 * length(wind), 0.38, 1.6);
     (*s).n = normalize(vec3<f32>(-h.x * strength, 1.0, -h.y * strength));
-    // Bank distance is surveyed. Effective optical depth and bottom colours
-    // are inferred. The transmitted bed contribution vanishes offshore.
-    var bottom = mix(vec3<f32>(0.053, 0.055, 0.024), vec3<f32>(0.137, 0.106, 0.061), st_noise(p * 1.1));
-    var wrack = 0.0;
-    if (SF_PARK_MARGINS && bank_m<9.0) {
-        let margin=park_margin_sample(p);
-        let silt=st_noise(p*0.72)*0.72+st_noise(p*4.9)*0.28;
-        wrack=(1.0-smoothstep(0.1,1.3+2.6*silt,margin.y))*(1.0-smoothstep(0.10,0.65,abs(world.y-margin.z)));
-        let grit=park_grit(p,px,0.095);
-        let bed=mix(vec3<f32>(0.039,0.031,0.021),vec3<f32>(0.112,0.084,0.047),silt);
-        bottom=mix(bottom,bed*(0.85+0.35*st_noise(p*8.8)+grit.x),wrack);
+    // Natural multi-scale freshwater lakebed: domain-warped silt bars, sunken
+    // organic detritus clouds, and sparse irregular cobbles/pebbles.
+    let bw = vec2<f32>(
+        st_noise(p * 0.37 + vec2<f32>(2.1, 8.4)),
+        st_noise(p * 0.37 + vec2<f32>(13.5, 4.9)),
+    ) - 0.5;
+    let bp = p + bw * 1.4;
+    let silt_macro = 0.62 * st_noise(bp * 0.65 + vec2<f32>(5.2, 1.7))
+                   + 0.38 * st_noise(bp * 2.4 + vec2<f32>(9.3, 6.1));
+    let silt_fine = 0.58 * st_noise(p * 7.5 + bw * 2.1)
+                  + 0.42 * st_noise(p * 21.0 + vec2<f32>(4.7, 12.8));
+    var bottom = mix(vec3<f32>(0.030, 0.032, 0.018), vec3<f32>(0.098, 0.082, 0.048), silt_macro)
+               * (0.78 + 0.42 * silt_fine);
+    var meniscus = 0.0;
+    if (SF_PARK_MARGINS && bank_m < 9.0) {
+        let margin = park_margin_sample(p);
+        let bank_d = margin.y;
+        let shallow = (1.0 - smoothstep(0.05, 1.6 + 2.4 * silt_macro, bank_d))
+                    * (1.0 - smoothstep(0.10, 0.65, abs(world.y - margin.z)));
+        meniscus = (1.0 - smoothstep(0.0, 0.35 + 0.45 * silt_macro, bank_d)) * shallow;
+        // Submerged dark peat/silt and sunken leaf detritus gathering near shore.
+        let detritus_n = 0.55 * st_noise(bp * 1.35 + vec2<f32>(17.2, 3.8))
+                       + 0.45 * st_noise(p * 5.8 + bw * 1.6);
+        let detritus_m = smoothstep(0.32, 0.74, detritus_n) * shallow;
+        let peat = mix(vec3<f32>(0.015, 0.013, 0.009), vec3<f32>(0.048, 0.036, 0.018), silt_fine);
+        bottom = mix(bottom, peat * (0.74 + 0.52 * silt_fine), detritus_m * 0.84);
+        // Sparse, organically shaped submerged cobbles and pebbles (non-periodic).
+        let cobble = park_bed_stones(p, px, 0.21, 0.26, 11.3);
+        let q_rot = vec2<f32>(p.x * 0.78 - p.y * 0.62, p.x * 0.62 + p.y * 0.78);
+        let pebble = park_bed_stones(q_rot + vec2<f32>(3.7, 9.1), px, 0.078, 0.32, 47.9);
+        let stone_vis = shallow * exp(-bank_d * 0.30);
+        bottom = mix(bottom, pebble.rgb, pebble.a * stone_vis * 0.72);
+        bottom = mix(bottom, cobble.rgb, cobble.a * stone_vis * 0.86);
+        // Darken very shallow submerged silt right against the wet shore edge.
+        let shore_ao = 1.0 - 0.38 * (1.0 - smoothstep(0.0, 0.62, bank_d)) * shallow;
+        bottom *= shore_ao;
     }
+    let caustic = clamp(1.0 + (h.x + h.y) * 2.6 * (1.0 - smoothstep(0.4, 3.2, bank_m)), 0.80, 1.22);
+    bottom *= caustic;
     let body = vec3<f32>(0.011, 0.032, 0.023);
     let cosine = max(0.0, normalize(frame.cam_pos.xyz-world).y);
     let transmitted_cosine = sqrt(1.0 - (1.0 - cosine*cosine)/(1.333*1.333));
@@ -456,7 +689,7 @@ fn park_littoral(s: ptr<function, Surface>, world: vec3<f32>, dx: vec3<f32>, dy:
     // Unresolved slope variance broadens the reflection without flicker.
     (*s).rough = sqrt(0.008 + strength*strength*(0.002*smoothstep(0.028,0.077,px)
                    + 0.005*smoothstep(0.076,0.209,px) + 0.009*smoothstep(0.192,0.528,px)));
-    (*s).rough=mix((*s).rough,0.22,wrack);
+    (*s).rough = mix((*s).rough, 0.115, meniscus * 0.75);
     (*s).metal = 0.0;
     (*s).env = ENV_PARK_LAKE;
 }
@@ -622,13 +855,39 @@ fn park_grass_margin(s: ptr<function, Surface>, p: vec3<f32>, dx: vec3<f32>, dy:
         (*s).rough=mix((*s).rough,0.90,influence);
     }
     // Elevation above the local lake limits saturation on steep banks.
-    if (margin.y<6.75) {
-        let wrack=0.72*st_noise(p.xz*0.72)+0.28*st_noise(p.xz*4.9);
-        let fringe=(1.0-smoothstep(0.12,1.15+2.1*wrack,margin.y))*
-                   (1.0-smoothstep(0.05,0.85+0.4*wrack,p.y-margin.z));
-        let silt=mix(vec3<f32>(0.039,0.031,0.021),vec3<f32>(0.112,0.084,0.047),wrack);
-        (*s).albedo=mix((*s).albedo,silt*(0.78+0.52*st_noise(p.xz*8.8)),fringe);
-        (*s).rough=mix((*s).rough,0.43+0.22*wrack,fringe);
+    if (margin.y < 6.75) {
+        let h_above = p.y - margin.z;
+        let wrack = 0.64 * st_noise(p.xz * 0.72 + vec2<f32>(1.4, 3.7))
+                  + 0.36 * st_noise(p.xz * 4.4 + vec2<f32>(6.2, 2.1));
+        let wick = st_noise(p.xz * 2.9 + vec2<f32>(11.3, 4.8));
+        let fine_mud = st_noise(p.xz * 12.5 + vec2<f32>(3.1, 8.7));
+        let shore_d = margin.y;
+        // Rich damp lakeside earth/silt margin transitioning cleanly into bank soil.
+        let fringe = (1.0 - smoothstep(0.15, 1.55 + 2.2 * wrack, shore_d))
+                   * (1.0 - smoothstep(0.06, 0.92 + 0.48 * wrack, h_above));
+        let silt = mix(vec3<f32>(0.024, 0.020, 0.013), vec3<f32>(0.068, 0.052, 0.030), wrack)
+                 * (1.0 - 0.22 * canopy);
+        (*s).albedo = mix((*s).albedo, silt * (0.72 + 0.50 * fine_mud), fringe);
+        (*s).rough = mix((*s).rough, 0.54 + 0.24 * wrack, fringe);
+        // Darkened glossy wet-shore capillary rim right above the waterline
+        // (bank profile crosses water level around shore_d ~= 0.29 m).
+        let cap_h = 0.24 + 0.22 * (0.60 * wrack + 0.40 * wick);
+        let wet_rim = (1.0 - smoothstep(0.20, 1.05 + 1.00 * wrack, shore_d))
+                    * (1.0 - smoothstep(-0.04, cap_h, h_above));
+        let wet_mud = mix(vec3<f32>(0.009, 0.008, 0.006), vec3<f32>(0.022, 0.017, 0.011), fine_mud);
+        (*s).albedo = mix((*s).albedo, wet_mud, wet_rim * 0.92);
+        (*s).rough = mix((*s).rough, 0.34 + 0.14 * fine_mud, wet_rim * 0.86);
+        // Damp earthy transition just above the wet capillary rim.
+        let damp_band = (1.0 - smoothstep(0.18, 2.25 + 1.35 * wrack, shore_d))
+                      * smoothstep(0.04, 0.24, h_above)
+                      * (1.0 - smoothstep(0.28, 0.80 + 0.32 * wrack, h_above));
+        (*s).albedo *= 1.0 - 0.36 * damp_band;
+        (*s).rough = mix((*s).rough, 0.54 + 0.18 * wrack, damp_band * 0.65);
+        let w_mud = (1.0 - smoothstep(0.02, 0.16, px)) * max(wet_rim, damp_band * 0.65);
+        if (w_mud > 0.0) {
+            let gm = park_noise_vg(p.xz * 7.8 + vec2<f32>(5.9, 13.2));
+            (*s).n = park_perturb_normal((*s).n, gm.yz, 0.14 * w_mud);
+        }
     }
 }
 
