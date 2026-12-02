@@ -88,6 +88,36 @@ fn play_look_draws_hue_and_photo_meter() {
     }
 }
 
+/// The play look balances on the light the surfaces send (`--wb-luma-weight`), with
+/// its kill switch; outside the play look it stays opt-in.
+#[test]
+fn play_look_weighs_the_white_balance_by_luminance() {
+    let luma = eo_render::cine_post::CAM_BIT_WB_LUMA;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_ne!(bits(&play(&[]).0) & luma, 0, "on in --play");
+    assert_ne!(bits(&main_parse(&["--play-look"])) & luma, 0, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-wb-luma-weight"])) & luma, 0, "--no-wb-luma-weight");
+    assert_eq!(bits(&play(&["--no-wb-luma-weight"]).0) & luma, 0, "--play --no-wb-luma-weight");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-wb-luma-weight"])), bits(&play(&[]).0) & !luma, "only its bit moves");
+    assert_eq!(bits(&main_parse(&[])) & luma, 0, "opt-in outside the play look");
+    assert_ne!(bits(&main_parse(&["--wb-luma-weight"])) & luma, 0, "--wb-luma-weight alone");
+}
+
+/// The play look meters a half-shaded street by its sunlit surfaces (`--sunlit-meter`),
+/// with its kill switch; outside the play look it stays opt-in.
+#[test]
+fn play_look_holds_the_meter_to_the_sunlit_surfaces() {
+    let sun = eo_render::cine_post::CAM_BIT_SUNLIT;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_ne!(bits(&play(&[]).0) & sun, 0, "on in --play");
+    assert_ne!(bits(&main_parse(&["--play-look"])) & sun, 0, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-sunlit-meter"])) & sun, 0, "--no-sunlit-meter");
+    assert_eq!(bits(&play(&["--no-sunlit-meter"]).0) & sun, 0, "--play --no-sunlit-meter");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-sunlit-meter"])), bits(&play(&[]).0) & !sun, "only its bit moves");
+    assert_eq!(bits(&main_parse(&[])) & sun, 0, "opt-in outside the play look");
+    assert_ne!(bits(&main_parse(&["--sunlit-meter"])) & sun, 0, "--sunlit-meter alone");
+}
+
 #[test]
 fn play_look_applies_to_play_bench() {
     let (p, g) = play(&[]);

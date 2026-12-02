@@ -805,6 +805,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
             "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
+            "--wb-luma-weight" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_WB_LUMA,
+            "--no-wb-luma-weight" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_WB_LUMA,
+            "--sunlit-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_SUNLIT,
+            "--no-sunlit-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_SUNLIT,
             "--no-contact-shadows" => a.look.sky.contact = false,
             // canonical group 7: physical atmosphere (`--phys-sky` / `--no-phys-sky`)
             "--phys-sky" | "--no-phys-sky" => {
