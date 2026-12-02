@@ -287,6 +287,18 @@ impl TrafficDriver {
         let blocked_contact = has_forward_block_contact(world, car.collider, car_fwd);
         let target_speed = f64::from(t.speed.max(0.0));
         let lagging_slow = speed < 0.8 && along > 1.5;
+        let hold_ff = |desired: f64, dv: f64| -> f64 {
+            if desired <= 0.2 || dv <= -0.2 {
+                return 0.0;
+            }
+            let drive_force = car.spec.tractive_force(speed, false);
+            if drive_force <= 1.0 {
+                return 0.0;
+            }
+            let resist = car.spec.resistance_force(speed.abs().max(0.5), 0.1);
+            let grade = car.spec.mass_kg * crate::tuning::GRAVITY_MPS2 * car_fwd.y.max(0.0);
+            ((resist + grade) / drive_force).clamp(0.0, 0.75)
+        };
 
         let (throttle, brake, park) = if blocked_contact {
             let brake = if speed > 0.2 { 1.0 } else { 0.0 };
@@ -294,7 +306,9 @@ impl TrafficDriver {
             (0.0, brake, park)
         } else if lagging_slow {
             // Lagging behind the route cursor at low speed: cap creep/recovery speed
-            // and throttle smoothly instead of flooring straight into a blocking car.
+            // and incremental throttle smoothly instead of flooring straight into a
+            // blocking car, while preserving resistance + uphill grade feedforward so
+            // heavy or uphill vehicles never stall or roll backwards on hills.
             let lag_blend = ((along - 1.5) / 2.5).clamp(0.0, 1.0);
             let creep_cap = if target_speed < 0.2 {
                 0.6
@@ -303,8 +317,19 @@ impl TrafficDriver {
             };
             let desired = (target_speed + 0.35 * along).clamp(0.0, creep_cap);
             let dv = desired - speed;
-            let max_throttle = 0.28 - 0.10 * lag_blend;
-            let throttle = (dv / 4.0).clamp(0.0, max_throttle);
+            let ff = hold_ff(desired, dv);
+            let drive_force = car.spec.tractive_force(speed, false);
+            let creep_accel = (0.75 - 0.20 * lag_blend) * dv.clamp(0.0, 1.0);
+            let creep_inc = if drive_force > 1.0 {
+                (car.spec.mass_kg * creep_accel / drive_force).clamp(0.0, 0.45)
+            } else {
+                (dv / 4.0).clamp(0.0, 0.22)
+            };
+            let throttle = if dv > -0.15 {
+                (ff + creep_inc).clamp(0.0, 0.95)
+            } else {
+                0.0
+            };
             // Brake demand at rest can select reverse under player controls.
             let brake = if speed > 0.4 { (-dv / 4.0).clamp(0.0, 1.0) } else { 0.0 };
             let park = desired < 0.2 && speed.abs() < 0.5;
@@ -313,16 +338,7 @@ impl TrafficDriver {
             let catchup_cap = if target_speed < 0.2 { 0.8 } else { target_speed + 2.0 };
             let desired = (target_speed + 0.65 * along).clamp(0.0, catchup_cap);
             let dv = desired - speed;
-            let ff = if desired > 0.2 && dv > -0.2 {
-                let drive_force = car.spec.tractive_force(speed, false);
-                if drive_force > 1.0 {
-                    (car.spec.resistance_force(speed, 0.1) / drive_force).clamp(0.0, 0.25)
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            };
+            let ff = hold_ff(desired, dv);
             let throttle = if dv > -0.15 {
                 (ff + dv / 3.0).clamp(0.0, 1.0)
             } else {
@@ -809,5 +825,69 @@ mod tests {
             "blocked traffic driver throttle should stay low/zero, got {}",
             driver.car.controls.throttle
         );
+    }
+
+    #[test]
+    fn lagging_slow_vehicles_climb_uphill_grade_without_stalling_or_rolling_back() {
+        struct Slope(f64);
+        impl GroundProvider for Slope {
+            fn ground_y(&self, _: f64, z: f64) -> f64 {
+                self.0 * z
+            }
+        }
+        let weather = WeatherPhysics::default();
+        for (model, length, width, grade) in [
+            (TrafficModel::Road(VehicleModel::Sedan), 4.85_f32, 1.84_f32, 0.10_f64),
+            (TrafficModel::CityBus, 12.2_f32, 2.58_f32, 0.05_f64),
+        ] {
+            let mut world = CollisionWorld::new(Arc::new(Slope(grade)), Arc::new(BuildingSet::empty()), 1);
+            world.load_blocking(DVec3::ZERO, crate::world::STEP_RADIUS_M);
+            let pitch = grade.atan() as f32;
+            let mut driver = TrafficDriver::spawn(
+                &mut world,
+                TrafficTarget {
+                    model,
+                    speed: 0.0,
+                    parked: false,
+                    pose: TrafficPose {
+                        id: 1,
+                        datum: [0.0, 0.0, 0.0],
+                        yaw: 0.0,
+                        pitch,
+                        chassis: TrafficChassis::Class { length, width },
+                    },
+                },
+            );
+            // Let the suspension settle on the slope before releasing the car to climb.
+            driver.target.parked = true;
+            for _ in 0..60 {
+                driver.drive(&mut world, &weather);
+                world.step_physics();
+            }
+            driver.target.parked = false;
+            let start_z = driver.car.datum(&world).z;
+            let mut min_z = start_z;
+            for step in 0..240 {
+                let gz = (start_z + 5.0 + step as f64 * 0.12) as f32;
+                driver.target.pose.datum = [0.0, (grade * f64::from(gz)) as f32, gz];
+                driver.target.speed = 8.0;
+                driver.drive(&mut world, &weather);
+                world.step_physics();
+                min_z = min_z.min(driver.car.datum(&world).z);
+            }
+            let climbed = driver.car.datum(&world).z - start_z;
+            let end_speed = driver.car.forward_speed(&world);
+            assert!(
+                min_z >= start_z - 0.15,
+                "{model:?} on {:.0}% grade rolled back by {:.3} m",
+                grade * 100.0,
+                start_z - min_z
+            );
+            assert!(
+                climbed > 1.5 && end_speed > 0.8,
+                "{model:?} on {:.0}% grade stalled: climbed {climbed:.3} m, speed {end_speed:.3} m/s",
+                grade * 100.0
+            );
+        }
     }
 }
