@@ -452,7 +452,8 @@ M = {
     # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
     # round 6: the texture over 2.8 m (at 1.2 m its veins repeated every other tile), each tile its own tone,
     # roughness 0.28 + 1.6 x map (about 0.39: the refs' floors carry soft, smeared reflections of the tubes)
-    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.012, (0.42, 0.42, 0.41)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
+    # round 11's judge read the veins as too large for a floor: the texture over 0.8 m; joints a shade darker
+    "marble": material("marble", maps=MARBLE, scale=0.8, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.012, (0.36, 0.36, 0.35)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44))], rough_remap=(0.12, 1.6), rough_scuff=(IMPERF, 0.4, 0.12)),  # round 10's coarse scuffs (1.2 m, +0.45) dulled it to a matte plane
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5), tile_shift=(1.2, 0.6), flatten=0.3),
     # the concourse's beige concrete ceiling and coffers (ref 7)
     "concourse_ceiling": material("concourse_ceiling", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.46, 0.42, 0.35), sat=0.6),
@@ -1147,7 +1148,8 @@ if args.people:
             coll.objects.unlink(o)
     prng = random.Random(11)
     taken, used = [], 0
-    for shot in json.load(open(args.shots)):
+    for si, shot in enumerate(json.load(open(args.shots))):
+        used = sum(v[0] for k_, v in PER_SHOT.items() if list(PER_SHOT).index(k_) < list(PER_SHOT).index(shot["name"])) if shot["name"] in PER_SHOT else used  # each view its own people (round 11: the same figures recurred)
         want, near, far = PER_SHOT.get(shot["name"], (0, 0.0, 0.0))
         if not want or "eye" not in shot:
             continue
@@ -1193,6 +1195,7 @@ if args.people:
         return (tx, ty), math.atan2(ky - ty, kx - tx)
     eyes = [s_["eye"] for s_ in json.load(open(args.shots)) if s_["name"] in PER_SHOT]
     sat = 0
+    sitters = sitters[::-1]
     for bi, (c, u_, v_, y) in enumerate(BENCHES):
         if not sitters or min(math.hypot(c[0] - e[0], c[1] - e[2]) for e in eyes) > 45.0:
             continue
@@ -1290,9 +1293,19 @@ try:
     mr.inputs["To Min"].default_value = 0.88  # round 7: at 0.78 the vignette took the ceiling down a third
     mr.inputs["To Max"].default_value = 1.0
     ct.links.new(bl.outputs[0], mr.inputs["Value"])
+    gr_tex = bpy.data.textures.new("grain", "NOISE")
+    gt = ct.nodes.new("CompositorNodeTexture")
+    gt.texture = gr_tex
+    if "Scale" in gt.inputs:
+        gt.inputs["Scale"].default_value = (0.6, 0.6, 0.6)
+    gm = ct.nodes.new("CompositorNodeMixRGB")
+    gm.blend_type = "OVERLAY"
+    gm.inputs[0].default_value = 0.06  # a phone camera's fine sensor grain (round 11: "no grain")
+    ct.links.new(gl.outputs["Image"], gm.inputs[1])
+    ct.links.new(gt.outputs[0], gm.inputs[2])
     mx = ct.nodes.new("CompositorNodeMixRGB")
     mx.blend_type = "MULTIPLY"
-    ct.links.new(gl.outputs["Image"], mx.inputs[1])
+    ct.links.new(gm.outputs["Image"], mx.inputs[1])
     ct.links.new(mr.outputs[0], mx.inputs[2])
     comp = ct.nodes.new("CompositorNodeComposite")
     ct.links.new(mx.outputs["Image"], comp.inputs["Image"])
