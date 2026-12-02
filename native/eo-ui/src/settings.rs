@@ -1295,6 +1295,7 @@ pub struct PlayerSettings {
     pub speed_mph: bool,
     pub show_prompts: bool,
     pub perf_readout: String,
+    pub devlogs: bool,
 }
 
 impl Default for PlayerSettings {
@@ -1319,6 +1320,7 @@ impl Default for PlayerSettings {
             speed_mph: true,
             show_prompts: true,
             perf_readout: "off".into(),
+            devlogs: false,
         }
     }
 }
@@ -2183,5 +2185,24 @@ mod tests {
         assert_eq!(s.features.weather.as_deref(), Some("schedule"));
         s.features.cycle_weather(-1);
         assert_eq!(s.features.weather, None);
+    }
+
+    #[test]
+    fn devlogs_setting_defaults_off_and_roundtrips() {
+        let path = temp_file("devlogs");
+        let legacy = serde_json::json!({
+            PLAYER_STORAGE_KEY: { "showMinimap": false }
+        });
+        write(&path, &legacy);
+        let loaded = Settings::load(&path);
+        assert!(!loaded.player.devlogs, "legacy settings without devlogs default off");
+        assert!(!loaded.player.show_minimap);
+
+        let mut updated = loaded;
+        updated.player.devlogs = true;
+        updated.save(&path).unwrap();
+        let reloaded = Settings::load(&path);
+        assert!(reloaded.player.devlogs);
+        done(&path);
     }
 }

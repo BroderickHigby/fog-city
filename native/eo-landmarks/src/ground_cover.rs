@@ -32,10 +32,15 @@ fn hex(h: &str) -> Linear {
 }
 
 /// The tone pairs (green-surface-tone.js `SURVEYED_SURFACE_TONES`, tile-ground-cover.js `DERIVED_TONES`).
+const LAWN_PAIR: (&str, &str) = ("#56763f", "#66814b");
+
+/// The two surveyed lawn tones blended by ground_mottle.
+pub fn lawn_palette() -> [Linear; 2] { [hex(LAWN_PAIR.0), hex(LAWN_PAIR.1)] }
+
 fn pair(name: &str) -> Option<(&'static str, &'static str)> {
     Some(match name {
         "lotAsphalt" => ("#565c64", "#636971"),
-        "grass" => ("#56763f", "#66814b"),
+        "grass" => LAWN_PAIR,
         "understory" => ("#46553a", "#556043"),
         "sand" => ("#978b72", "#8c8169"),
         "dryGrass" => ("#7a7868", "#878473"),

@@ -1060,8 +1060,16 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     var aaa_tn = vec2<f32>(0.0);
     let aaa_paved = SF_AAA_DETAIL && n.y > 0.97 && world.y < LM_SEA_LEVEL_Y + 6.5 && hm_ground_w < 0.05 && sets.x == CC0_L_CONCRETE_FLOOR_WORN_001;
     if (SF_AAA_DETAIL && !aaa_paved) {
-        let fw_g = max(length(dpx), length(dpy));
         let mid_fade = 1.0 - smoothstep(550.0, 1050.0, dist);
+        if (sets.x == CC0_L_GRASS004) {
+            // Pull overly vivid lime park/yard vertex tones into coastal SF olive-sage & sunlit dry turf.
+            let l_g = dot((*s).albedo, CC0_LUMA);
+            let olive = vec3<f32>(l_g * 0.90, l_g * 0.96, l_g * 0.62);
+            (*s).albedo = mix((*s).albedo, olive, 0.36);
+            (*s).rough = max((*s).rough, 0.93);
+        }
+        if (mid_fade > 0.001) {
+        let fw_g = max(length(dpx), length(dpy));
         let fine_fade = 1.0 - smoothstep(0.18, 0.95, fw_g);
         let micro_fade = 1.0 - smoothstep(0.03, 0.24, fw_g);
         // Domain-warped organic multi-scale noise (eliminates wavy ripples while keeping crisp hillside texture)
@@ -1070,14 +1078,14 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         let n_m = st_noise(p_org / 13.5 + vec2<f32>(4.1, 7.3));
         let n_s = st_noise(p_org / 3.8 + vec2<f32>(11.7, 2.9));
         let n_f = st_noise(p_org / 1.15 + vec2<f32>(3.3, 19.1));
-        let n_hi = st_noise(world.xz * 2.6 + vec2<f32>(7.1, 13.7));
-        let n_grit = st_noise(world.xz * 7.8 + vec2<f32>(19.3, 5.4));
+        var n_hi = 0.5;
+        var n_grit = 0.5;
+        if (micro_fade > 0.0 || slope > 0.12) {
+            n_hi = st_noise(world.xz * 2.6 + vec2<f32>(7.1, 13.7));
+            n_grit = st_noise(world.xz * 7.8 + vec2<f32>(19.3, 5.4));
+        }
         if (sets.x == CC0_L_GRASS004) {
-            // Pull overly vivid lime park/yard vertex tones into coastal SF olive-sage & sunlit dry turf,
-            // with organic garden-bed / shrubbery / mulch / soil breakup so hillside yards (`05a`) read natural.
-            let l_g = dot((*s).albedo, CC0_LUMA);
-            let olive = vec3<f32>(l_g * 0.90, l_g * 0.96, l_g * 0.62);
-            (*s).albedo = mix((*s).albedo, olive, 0.36);
+            // Organic garden-bed / shrubbery / mulch / soil breakup so hillside yards (`05a`) read natural.
             let yard_cell = floor((world.xz + w0 * 2.2) / 9.5);
             let yard_h = st_hash(yard_cell + vec2<f32>(6.1, 3.7));
             let shrub = smoothstep(0.54, 0.80, n_s * 0.58 + n_f * 0.42);
@@ -1091,7 +1099,6 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             let clump = 1.0 + ((n_s - 0.5) * 0.32 + (n_f - 0.5) * 0.24 * fine_fade + ((n_hi - 0.5) * 0.22 + (n_grit - 0.5) * 0.16) * micro_fade);
             (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), garden_tint * parcel_var * clump, 0.86 * mid_fade);
             (*s).ao = (*s).ao * (1.0 - 0.20 * shrub * (1.0 - n_f) * mid_fade);
-            (*s).rough = max((*s).rough, 0.93);
             if (fine_fade > 0.01) {
                 let gx_n = st_noise((p_org + vec2<f32>(0.25, 0.0)) / 1.15 + vec2<f32>(3.3, 19.1)) - n_f;
                 let gz_n = st_noise((p_org + vec2<f32>(0.0, 0.25)) / 1.15 + vec2<f32>(3.3, 19.1)) - n_f;
@@ -1135,6 +1142,7 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             (*s).ao = (*s).ao * (1.0 - 0.28 * cut_w * (1.0 - strata));
             (*s).rough = max((*s).rough, 0.93);
             aaa_tn = aaa_tn + vec2<f32>((pebble - 0.5) * 0.62, (strata - 0.5) * 0.58) * cut_w * (0.35 + 0.65 * micro_fade);
+        }
         }
     }
     // Macro variation at any distance: set B's hue (at set A's luminance) over

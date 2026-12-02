@@ -1,0 +1,1073 @@
+//! Golden Gate Park preview composition. The landscape meshes belong to
+//! eo-landmarks. The player uses the same deck and parapets for collision.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Context, Result, ensure};
+use eo_data::{City, ElevationGrid, LandCover, groundscale};
+use eo_landmarks::park::{BRIDGE_WAYS, BridgeSite, PAVEMENT_LIFT_M, PAVING_WAYS, Park, PathSite};
+use eo_landmarks::park_canopy::{Crown, PlacedCrown};
+use eo_landmarks::set::Structure;
+use eo_player::{GroundProvider, SurfaceMesh, TileKey};
+use eo_render::camera::{Camera, GAME_FOV_Y_DEG};
+use eo_street::StreetWorld;
+use glam::{DVec3, Vec3};
+
+const LAKESHORE_PATH: [f64; 2] = [-5053.0, 1124.34]; // sf-city way 1208196258
+const RUSTIC_BRIDGE: [f64; 2] = [-5019.0, 1112.35]; // midpoint of way 61154847
+
+pub struct SiteOptions {
+    pub water: bool,
+    pub ground_cover: bool,
+    pub habitat: bool,
+    pub margins: bool,
+    pub polo_track: bool,
+    pub cycle_alignment: bool,
+    pub cycle_grade: bool,
+    pub cycle_verge: bool,
+    pub upper_track: bool,
+    pub upper_wear: bool,
+    pub verge_life: bool,
+    pub turf_fibres: bool,
+    pub polo_hedge: bool,
+    pub canopy: bool,
+    pub conservatory: bool,
+    pub flower_detail: bool,
+    pub bed_edges: bool,
+    pub bank_relief: bool,
+    pub bank_flowers: bool,
+    pub birds: bool,
+    pub trails: bool,
+    pub widths: bool,
+    pub lake_optics: bool,
+}
+
+pub struct Preview {
+    site: Park,
+    pub terrain_patches: eo_render::scene::terrain_detail::ParkPatches,
+    pub margins: Option<eo_landmarks::park_margins::Margins>,
+    pub upper_track: Option<eo_landmarks::park_upper_track::UpperTrack>,
+    pub upper_wear: Option<eo_landmarks::park_upper_track::UpperTrack>,
+    cap_water: bool,
+    observed_ground: Option<eo_landmarks::park_ground_cover::GroundCoverField>,
+    trails: Option<eo_landmarks::park_trails::TrailMask>,
+    collision: HashMap<TileKey, SurfaceMesh>,
+    survey: Option<std::collections::BTreeMap<(i32, i32), Vec<PlacedCrown>>>,
+    woodland: HashMap<(i32, i32), Vec<eo_landmarks::ground_cover::ParkTree>>,
+    flowers: HashMap<(i32, i32), Vec<eo_landmarks::vegetation::Plant>>,
+}
+
+impl Preview {
+    pub fn build(
+        root: &Path,
+        city: &City,
+        elevation: &ElevationGrid,
+        land: Option<&LandCover>,
+        streets: Option<&StreetWorld>,
+        options: SiteOptions,
+    ) -> Result<(Self, Vec<Structure>)> {
+        let bridges = match streets {
+            Some(streets) => BRIDGE_WAYS
+                .into_iter()
+                .map(|(id, name)| {
+                    let way = streets
+                        .city
+                        .segments
+                        .iter()
+                        .find(|s| s.street_id.as_deref() == Some(id))
+                        .with_context(|| {
+                            format!("park footbridge {id} missing from the street plan")
+                        })?;
+                    let a = *way
+                        .points
+                        .first()
+                        .context("park footbridge has no starting point")?;
+                    let b = *way
+                        .points
+                        .last()
+                        .context("park footbridge has no ending point")?;
+                    ensure!(a != b && way.width > 0.0, "invalid park footbridge {id}");
+                    Ok(BridgeSite {
+                        name,
+                        ends: [a, b],
+                        clear_width: way.width,
+                    })
+                })
+                .collect::<Result<_>>()?,
+            None => Vec::new(),
+        };
+        let mut paths = match streets {
+            Some(streets) => PAVING_WAYS
+                .into_iter()
+                .chain(
+                    ["867911034", "906618460", "1168981589", "25176492"]
+                        .into_iter()
+                        .filter(|id| {
+                            (options.conservatory || options.trails)
+                                && !(options.conservatory
+                                    && matches!(*id, "867911034" | "1168981589"))
+                        }),
+                )
+                .chain(
+                    ["25176503", "444116279"]
+                        .into_iter()
+                        .filter(|_| options.conservatory && !options.trails),
+                )
+                .map(|id| {
+                    let street_id = format!("sf-street-{id}");
+                    let width = streets
+                        .city
+                        .segments
+                        .iter()
+                        .find(|s| s.street_id.as_deref() == Some(&street_id))
+                        .with_context(|| format!("park path {id} missing from the street plan"))?
+                        .width;
+                    let road = city
+                        .roads
+                        .iter()
+                        .find(|r| r.id == id)
+                        .with_context(|| format!("park path {id} missing from the city map"))?;
+                    Ok(PathSite {
+                        polo_track: options.polo_track && matches!(id, "476283407" | "476283408"),
+                        points: road.points64.clone(),
+                        width,
+                    })
+                })
+                .collect::<Result<_>>()?,
+            None => Vec::new(),
+        };
+        if streets.is_some() && options.polo_track && options.cycle_alignment {
+            PathSite::restore_cycle_oval(root, &mut paths)?;
+        }
+        let mut site = Park::load(root, elevation, bridges, paths)?;
+        if options.cycle_grade && options.cycle_verge && options.polo_track && options.margins
+            && let Some(w) = streets
+        {
+            site.cycle_grade = Some(eo_landmarks::park_relief::ParkRelief::load_cycle_grade(root, w.o.open_ground_lift)?);
+        }
+        if options.water && options.lake_optics {
+            site.load_littoral(root)?;
+        }
+        let ground = |x, z| {
+            streets.map_or_else(
+                || elevation.ground(x, z),
+                |w| w.surface_at(x, z, None).max(w.carpet_y(x, z)),
+            )
+        };
+        let blocked = |x, z| {
+            streets.is_some_and(|w| w.buildings.contains(x, z) || w.paved_at(x, z).is_some())
+        };
+        let m = &elevation.meta;
+        let grid = eo_render::scene::terrain_detail::Lattice {
+            ox: m.origin_x,
+            oz: m.origin_z,
+            cell: m.cell_size,
+            width: m.width as i64,
+            height: m.height as i64,
+        };
+        let mut margins = options.margins.then(|| site.bank_margins_with_track(options.cycle_verge));
+        let mut verge_only_margins = (options.verge_life && margins.is_none())
+            .then(|| site.bank_margins_with_track(options.polo_track));
+        // Trail rasterization writes a separate channel after placing the walkable mesh.
+        let banks = margins.as_ref().map(|m| m.clone());
+        let cap = |x, z, y| {
+            let capped = site.ground_under_water(x, z, y);
+            match &banks {
+                Some(m) if options.water => {
+                    m.bank_ground(x, z, capped, || site.lake_level_at(x, z).is_some())
+                }
+                _ => capped,
+            }
+        };
+        let shore_bed = |x, z| {
+            grid.detail_height_at(x, z, &|x, z| {
+                cap(x, z, site.surveyed_ground(x, z, ground(x, z)))
+            })
+        };
+        let bounds = site.relief.bounds();
+        let refine_banks = options.bank_relief && options.margins && options.water;
+        let terrain_patches = eo_render::scene::terrain_detail::ParkPatches::new(
+            grid, bounds, site.bank_bounds().filter(|_| refine_banks)
+                .chain(site.cycle_grade.iter().map(|grade| grade.bounds())),
+        );
+        let terrain = |x, z| {
+            let base = streets.map_or_else(
+                || elevation.ground(x, z),
+                |w| f64::from(w.carpet_vertex(x as f32, z as f32)),
+            );
+            cap(x, z, site.surveyed_ground(x, z, base))
+        };
+        let drawn_ground = |x, z| {
+            if terrain_patches.has_banks {
+                return terrain_patches.ground(x, z, &terrain);
+            }
+            let fine = x >= bounds[0] && x <= bounds[2] && z >= bounds[1] && z <= bounds[3];
+            if fine {
+                grid.detail_height_at(x, z, &terrain)
+            } else {
+                grid.base_height_at(x, z, &terrain)
+            }
+        };
+        let observed_ground = options
+            .ground_cover
+            .then(|| eo_landmarks::park_ground_cover::GroundCoverField::load(root))
+            .transpose()?;
+        let trails = if options.trails {
+            Some(eo_landmarks::park_trails::load_with_margins(
+                root,
+                &drawn_ground,
+                options.widths,
+                observed_ground.as_ref(),
+                margins.as_mut().or(verge_only_margins.as_mut()),
+            )?)
+        } else {
+            None
+        };
+        let upper_track = (options.upper_track && options.margins)
+            .then(|| eo_landmarks::park_upper_track::UpperTrack::load(root))
+            .transpose()?;
+        let upper_wear = (upper_track.is_some() && options.upper_wear)
+            .then(|| eo_landmarks::park_upper_track::UpperTrack::load_worn_surface(root))
+            .transpose()?;
+        if let (Some(surface), Some(map)) = (upper_wear.as_ref().or(upper_track.as_ref()), &mut margins) {
+            surface.write_to(map)?;
+        }
+        let circulation = |x, z| blocked(x, z) || trails.as_ref().is_some_and(|t| t.mask.contains(x, z));
+        let blocked = |x, z| circulation(x,z)
+            || upper_track.as_ref().is_some_and(|t| t.contains(x, z))
+            || upper_wear.as_ref().is_some_and(|t| t.contains(x, z));
+        let mut habitat = options
+            .habitat
+            .then(|| eo_landmarks::park_habitat::Habitat::load(root))
+            .transpose()?;
+        let survey = if options.canopy {
+            let mut tiles = std::collections::BTreeMap::<_, Vec<_>>::new();
+            let crowns = match habitat.as_mut() {
+                Some(h) => std::mem::take(&mut h.crowns),
+                None => Crown::load(root)?,
+            };
+            for mut crown in crowns {
+                if habitat.is_some() {
+                    let Some(root) = crown.dry_root(|x, z| {
+                        site.contains(x, z)
+                            && !blocked(x, z)
+                            && !site.blocks_planting(x, z)
+                            && site.lake_level_at(x, z).is_none()
+                    }) else {
+                        continue;
+                    };
+                    [crown.x, crown.z] = root;
+                }
+                let (x, z) = (crown.x, crown.z);
+                if blocked(x, z) || site.blocks_planting(x, z) || !site.contains(x, z) {
+                    continue;
+                }
+                let forked = habitat.is_some() && crown.habitat_form();
+                let mut placed = crown.place(drawn_ground(x, z));
+                placed.forked = forked;
+                if options.margins && placed.palm_scale.is_none() {
+                    let yaw = placed.stem.yaw;
+                    let offset = [
+                        yaw.cos() * f64::from(crown.major),
+                        -yaw.sin() * f64::from(crown.major),
+                    ];
+                    let cover = |sign: f64| {
+                        observed_ground
+                            .as_ref()
+                            .and_then(|field| {
+                                field.sample(x + sign * offset[0], z + sign * offset[1])
+                            })
+                            .map_or(0.0, |g| g.canopy)
+                    };
+                    let individual =
+                        eo_landmarks::vegetation::hash(x.floor() as i64, z.floor() as i64, 904)
+                            as f32
+                            - 0.5;
+                    placed.lean = Some(
+                        (0.47 * (cover(-1.0) - cover(1.0)) + 0.59 * individual).clamp(-0.51, 0.51),
+                    );
+                }
+                tiles
+                    .entry(eo_street::tile_key(x, z))
+                    .or_default()
+                    .push(placed);
+            }
+            eprintln!(
+                "park canopy: {} placed crowns",
+                tiles.values().map(Vec::len).sum::<usize>()
+            );
+            Some(tiles)
+        } else {
+            None
+        };
+        let cycle_verge = options.cycle_verge && options.polo_track && options.margins;
+        let (mut structures, mut bridge, trees) = site.build_with_track_ground(
+            land,
+            &ground,
+            &blocked,
+            options.water,
+            &shore_bed,
+            !options.canopy,
+            cycle_verge.then_some(&drawn_ground),
+        );
+        structures.extend(eo_landmarks::park_buildings::build_exteriors(
+            city,
+            &ground,
+            options.conservatory,
+        )?);
+        let mut flowers: HashMap<_, Vec<_>> = HashMap::new();
+        if options.verge_life {
+            use eo_landmarks::park_verge_life::{self, FORMS};
+            // Keep the shader's optional inputs independent of the placement masks.
+            let local_cover;
+            let map = margins.as_ref().or(verge_only_margins.as_ref()).expect("park verge margins");
+            let cover = match &observed_ground {
+                Some(c) => c,
+                None => {
+                    local_cover = eo_landmarks::park_ground_cover::GroundCoverField::load(root)?;
+                    &local_cover
+                }
+            };
+            let counts = park_verge_life::place(map, cover, &drawn_ground, &|x, z| {
+                site.contains(x,z) && !blocked(x,z) && !site.blocks_planting(x,z)
+                    && site.lake_level_at(x,z).is_none()
+            }, |p| {
+                flowers.entry(eo_street::tile_key(p.pos[0],p.pos[2])).or_default().push(p);
+            });
+            for (form, count) in FORMS.iter().zip(counts) {
+                eprintln!("park verge: {count} {}", form.name());
+            }
+        }
+        if options.polo_hedge {
+            let hedge = eo_landmarks::polo_hedge::load(root)?;
+            let (shoots, wood) = hedge.place(&drawn_ground, &|x,z|
+                blocked(x,z) || site.blocks_planting(x,z) || !site.contains(x,z));
+            eprintln!("Polo Fields hedge: {} supported foliage instances and {} woody mesh batches", shoots.len(), wood.len());
+            structures.extend(wood);
+            for plant in shoots {
+                flowers.entry(eo_street::tile_key(plant.pos[0],plant.pos[2])).or_default().push(plant);
+            }
+        }
+        if let (Some(surface), Some(mapped)) = (&upper_wear, &upper_track) {
+            let mut count = 0;
+            let mut plant = |plant: eo_landmarks::vegetation::Plant| {
+                count += 1;
+                flowers.entry(eo_street::tile_key(plant.pos[0],plant.pos[2])).or_default().push(plant);
+            };
+            if options.turf_fibres {
+                surface.worn_tillers(mapped,&drawn_ground,&circulation,&mut plant);
+                eprintln!("upper running track: {count} worn grass clusters at the mineral edge");
+            } else {
+                surface.turf_remnants(mapped,&drawn_ground,&blocked,&mut plant);
+                eprintln!("upper running track: {count} rooted patches of short turf in the worn verge");
+            }
+        }
+        if cycle_verge {
+            site.cycle_edge_blades(&drawn_ground, options.turf_fibres, |plant| {
+                flowers.entry(eo_street::tile_key(plant.pos[0], plant.pos[2])).or_default().push(plant);
+            });
+        }
+        if options.bank_flowers && options.water {
+            let shore = site.north_bank_plants(&drawn_ground,&blocked);
+            let flowers_count = shore.iter().filter(|p| matches!(p.kind, eo_landmarks::vegetation::Kind::SeepMonkeyflower(_))).count();
+            eprintln!("North Lake: {flowers_count} seep monkeyflower colonies and {} native rush stands",shore.len()-flowers_count);
+            for plant in shore {
+                flowers.entry(eo_street::tile_key(plant.pos[0], plant.pos[2])).or_default().push(plant);
+            }
+        }
+        if options.birds && options.water {
+            for bird in site.waterfowl() {
+                flowers.entry(eo_street::tile_key(bird.pos[0],bird.pos[2])).or_default().push(bird);
+            }
+        }
+        if let Some(m) = &margins
+            && options.ground_cover
+        {
+            use eo_landmarks::vegetation::{BankForm, Kind, Plant, TIP_NONE, hash};
+            let mut counts = [0usize; 2];
+            let headpond = site.headpond_bounds();
+            for (i, pixel) in m.rgba.chunks_exact(4).enumerate() {
+                if pixel[1..4] == [255, 0, 255] {
+                    continue; // Mown cycle-track turf has its own short blades.
+                }
+                let bank = options.water && pixel[1] < 68;
+                if !bank && !(133..=173).contains(&pixel[0]) {
+                    continue;
+                }
+                let (u, v) = ((i % m.width as usize) as i64, (i / m.width as usize) as i64);
+                let clump = hash(u / 5, v / 5, 1784);
+                if clump < 0.28 || hash(u, v, 1973) > (if bank { 0.53 } else { 0.37 }) * clump {
+                    continue;
+                }
+                let x = m.origin[0] + (u as f64 + 0.16 + 0.68 * hash(u, v, 678)) * m.cell;
+                let z = m.origin[1] + (v as f64 + 0.16 + 0.68 * hash(u, v, 943)) * m.cell;
+                if blocked(x, z) || site.blocks_planting(x, z) || !site.contains(x, z) {
+                    continue;
+                }
+                let y = drawn_ground(x, z);
+                let water = site.lake_level_at(x, z);
+                if water.is_some_and(|level| !bank || level - y > 0.44) {
+                    continue;
+                }
+                let managed = headpond.is_some_and(|b| {
+                    x >= b.min_x - 3.0
+                        && x <= b.max_x + 3.0
+                        && z >= b.min_z - 3.0
+                        && z <= b.max_z + 3.0
+                });
+                if managed && water.is_some() {
+                    continue;
+                }
+                let rush = bank
+                    && !managed
+                    && clump > 0.52
+                    && f64::from(u16::from_le_bytes([pixel[2], pixel[3]])) * 0.01 - 128.0
+                        > y - 0.48;
+                let size = (0.56 + 0.78 * hash(u, v, 632)) as f32;
+                let tone = (0.74 + 0.22 * hash(u, v, 267)) as f32;
+                let grad = [
+                    (drawn_ground(x + 0.35, z) - drawn_ground(x - 0.35, z)) / 0.70,
+                    (drawn_ground(x, z + 0.35) - drawn_ground(x, z - 0.35)) / 0.70,
+                ]
+                .map(|a| a.clamp(-1.4, 1.4) as f32);
+                let plant = Plant {
+                    kind: if rush {
+                        Kind::Bank(BankForm::Rush)
+                    } else {
+                        Kind::Tuft
+                    },
+                    pos: [x, y, z],
+                    yaw: hash(u, v, 145) * std::f64::consts::TAU,
+                    scale: if rush {
+                        [size * 0.65, size * 0.72, size * 0.65]
+                    } else {
+                        [size * 1.2, size * 1.41, size * 1.2]
+                    },
+                    rank: hash(u, v, 954) as f32,
+                    tint: [tone * 0.94, tone, tone * 0.77],
+                    grad,
+                    tip: TIP_NONE,
+                };
+                flowers
+                    .entry(eo_street::tile_key(x, z))
+                    .or_default()
+                    .push(plant);
+                counts[rush as usize] += 1;
+            }
+            eprintln!(
+                "park margins: {} tuft clumps, {} rush clumps",
+                counts[0], counts[1]
+            );
+        }
+        if let Some(habitat) = habitat {
+            let mut counts = [0u32; 5];
+            for site_plant in habitat.plants {
+                let (x, z) = site_plant.position();
+                if blocked(x, z) || site.blocks_planting(x, z) || !site.contains(x, z) {
+                    continue;
+                }
+                let ground = drawn_ground(x, z);
+                if let Some(level) = site.lake_level_at(x, z)
+                    && (!options.water || !site_plant.emergent() || level - ground > 0.85)
+                {
+                    continue;
+                }
+                counts[site_plant.form as usize] += 1;
+                flowers
+                    .entry(eo_street::tile_key(x, z))
+                    .or_default()
+                    .push(site_plant.plant(ground));
+            }
+            eprintln!(
+                "park habitat: {} cattail, {} thicket, {} fern, {} evergreen scrub, {} rush stands",
+                counts[0], counts[1], counts[2], counts[3], counts[4]
+            );
+        }
+        if options.conservatory {
+            let bed_ground = |x, z| {
+                grid.base_height_at(x, z, &|x, z| {
+                    streets.map_or_else(
+                        || elevation.ground(x, z),
+                        |w| f64::from(w.carpet_vertex(x as f32, z as f32)),
+                    )
+                })
+            };
+            let garden = eo_landmarks::conservatory_garden::build(root, &bed_ground, eo_landmarks::conservatory_garden::Bedding { detail: options.flower_detail, birds: options.birds, turf_ground: options.bed_edges.then_some(&drawn_ground) })?;
+            structures.extend(garden.surfaces);
+            bridge.deck.extend(garden.walkable);
+            bridge.parapets.extend(garden.rails);
+            for plant in garden.flowers {
+                flowers
+                    .entry(eo_street::tile_key(plant.pos[0], plant.pos[2]))
+                    .or_default()
+                    .push(plant);
+            }
+        }
+        let mut woodland: HashMap<_, Vec<_>> = HashMap::new();
+        for tree in trees {
+            woodland
+                .entry(eo_street::tile_key(tree.x, tree.z))
+                .or_default()
+                .push(tree);
+        }
+        let trail_mask = trails.map(|paths| {
+            structures.extend(paths.surfaces);
+            bridge.deck.extend(paths.walkable);
+            paths.mask
+        });
+        let mut collision: HashMap<TileKey, SurfaceMesh> = HashMap::new();
+        for (deck, triangles) in [(true, bridge.deck), (false, bridge.parapets)] {
+            for tri in triangles {
+                let [low_x, high_x, low_z, high_z] = [
+                    tri.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min),
+                    tri.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max),
+                    tri.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min),
+                    tri.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max),
+                ];
+                let low = TileKey::of(low_x, low_z);
+                let high = TileKey::of(high_x, high_z);
+                for x in low.x..=high.x {
+                    for z in low.z..=high.z {
+                        let tile = collision.entry(TileKey { x, z }).or_default();
+                        if deck {
+                            tile.street.push(tri);
+                        } else {
+                            tile.barrier.push(tri);
+                        }
+                    }
+                }
+            }
+        }
+        Ok((
+            Self {
+                site,
+                upper_track,
+                upper_wear,
+                cap_water: options.water,
+                terrain_patches,
+                margins,
+                observed_ground,
+                trails: trail_mask,
+                collision,
+                woodland,
+                flowers,
+                survey,
+            },
+            structures,
+        ))
+    }
+
+    pub fn flower_tile(&self, key: (i32, i32)) -> &[eo_landmarks::vegetation::Plant] {
+        self.flowers.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn has_survey(&self) -> bool {
+        self.survey.is_some()
+    }
+
+    pub fn survey_trees(&self) -> impl Iterator<Item = &PlacedCrown> {
+        self.survey
+            .iter()
+            .flat_map(|tiles| tiles.values().flatten())
+    }
+
+    pub fn survey_tile(&self, key: (i32, i32)) -> &[PlacedCrown] {
+        self.survey
+            .as_ref()
+            .and_then(|tiles| tiles.get(&key))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn woodland(&self, key: (i32, i32)) -> &[eo_landmarks::ground_cover::ParkTree] {
+        self.woodland.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn ground_sample(
+        &self,
+        x: f64,
+        z: f64,
+    ) -> Option<eo_landmarks::park_ground_cover::GroundSample> {
+        self.observed_ground.as_ref()?.sample(x, z)
+    }
+
+    pub fn is_grove(
+        &self,
+        cover: &eo_landmarks::ground_cover::GroundCover,
+        x: f64,
+        z: f64,
+    ) -> bool {
+        self.contains(x, z) && matches!(cover.tree_class_at(x, z), 1 | 2)
+    }
+
+    pub fn has_trails(&self) -> bool {
+        self.trails.is_some()
+    }
+
+    pub fn blocks_planting(&self, x: f64, z: f64) -> bool {
+        self.site.blocks_planting(x, z) || self.trails.as_ref().is_some_and(|t| t.contains(x, z))
+            || self.upper_track.as_ref().is_some_and(|t| t.contains(x, z))
+            || self.upper_wear.as_ref().is_some_and(|t| t.contains(x, z))
+    }
+
+    pub fn all_trees(&self) -> impl Iterator<Item = eo_landmarks::ground_cover::ParkTree> + '_ {
+        self.woodland.values().flatten().copied()
+    }
+
+    pub fn contains(&self, x: f64, z: f64) -> bool {
+        self.site.contains(x, z)
+    }
+
+    pub fn ground_y(&self, x: f64, z: f64, y: f64) -> f64 {
+        let y = self.site.surveyed_ground(x, z, y);
+        if self.cap_water {
+            let y = self.site.ground_under_water(x, z, y);
+            self.margins.as_ref().map_or(y, |m| {
+                m.bank_ground(x, z, y, || self.site.lake_level_at(x, z).is_some())
+            })
+        } else {
+            y
+        }
+    }
+
+    /// Terrain's normal.w is free on ordinary inland 8 m vertices. Preserve the
+    /// separate coastal and survey encodings (colour alpha below 255).
+    pub fn tag_terrain(
+        &self,
+        scene: &mut eo_render::scene::Scene,
+        cover: &eo_landmarks::ground_cover::GroundCover,
+        land: Option<&LandCover>,
+    ) {
+        let bounds = self.site.bounds();
+        for o in &scene.objects {
+            if o.kind != eo_render::scene::ObjectKind::Terrain as u32 {
+                continue;
+            }
+            if f64::from(o.max[0]) < bounds.min_x
+                || f64::from(o.min[0]) > bounds.max_x
+                || f64::from(o.max[2]) < bounds.min_z
+                || f64::from(o.min[2]) > bounds.max_z
+            {
+                continue;
+            }
+            let indices =
+                &scene.indices[o.first_index as usize..(o.first_index + o.index_count) as usize];
+            let Some(&last) = indices.iter().max() else {
+                continue;
+            };
+            let start = o.base_vertex as usize;
+            for v in &mut scene.vertices[start..=start + last as usize] {
+                let [x, _, z] = v.pos.map(f64::from);
+                if v.color >> 24 != 255 || !self.contains(x, z) {
+                    continue;
+                }
+                let class = land.map_or(0, |l| l.class_at(x, z));
+                let code = match cover.tone_name_at(x, z) {
+                    Some("understory") => 127,
+                    Some("grass") if class == 10 && cover.tree_class_at(x, z) == 2 => 122,
+                    Some("dryGrass" | "wildGrass" | "duneScrub") => 73,
+                    Some("grass") => 32,
+                    _ => continue,
+                };
+                if let Some(sample) = self.ground_sample(x, z) {
+                    // Canopy is measured from above. The surface beneath it comes from
+                    // the mapped land use: a tree can stand over a maintained lawn.
+                    let mapped_wood = matches!(code, 122 | 127);
+                    let canopy = sample.canopy;
+                    let forest = if mapped_wood {
+                        0.42 + 0.54 * canopy
+                    } else {
+                        canopy * if code == 73 { 0.52 } else { 0.24 }
+                    };
+                    if let Some(green) = sample.green {
+                        // Keep the site's existing colour and local variation. Only
+                        // open pixels with lower vegetation response shift toward straw.
+                        let bytes = v.color.to_le_bytes();
+                        let base =
+                            eo_data::roof_colours::rgb8_linear([bytes[0], bytes[1], bytes[2]]);
+                        let dry = (1.0 - green).powi(2) * if code == 73 { 0.54 } else { 0.26 };
+                        let straw = eo_data::roof_colours::rgb8_linear([146, 127, 79]);
+                        let rgb: [f32; 3] =
+                            std::array::from_fn(|k| base[k] + dry * (straw[k] - base[k]));
+                        v.color = eo_render::landmarks::pack_colour(&rgb);
+                    }
+                    // Negative values are reserved here for this site's ordinary
+                    // inland vertices; the coastal terrain keeps its alpha tag.
+                    let value = -(1_i32 + (forest * 126.0).round() as i32);
+                    v.normal = (v.normal & 0x00ff_ffff) | (u32::from(value as i8 as u8) << 24);
+                } else {
+                    v.normal = (v.normal & 0x00ff_ffff) | (code << 24);
+                }
+            }
+        }
+    }
+}
+
+pub struct ParkGround {
+    pub base: Arc<dyn GroundProvider>,
+    pub park: Arc<Preview>,
+}
+
+impl GroundProvider for ParkGround {
+    fn ground_y(&self, x: f64, z: f64) -> f64 {
+        if self.park.terrain_patches.has_banks && self.park.terrain_patches.weight(x, z) > 0.0
+            && let Some(y) = eo_data::detail_ground::height(x, z)
+        {
+            return y;
+        }
+        self.park.ground_y(x, z, self.base.ground_y(x, z))
+    }
+
+    fn multi_level(&self) -> bool {
+        self.base.multi_level()
+    }
+
+    fn terrain_cut(&self, x: f64, z: f64) -> Option<f64> {
+        self.base.terrain_cut(x, z)
+    }
+
+    fn surface_tile(&self, key: TileKey) -> Option<SurfaceMesh> {
+        let base = self.base.surface_tile(key);
+        let Some(bridge) = self.park.collision.get(&key) else {
+            return base;
+        };
+        let mut surface = base.unwrap_or_default();
+        surface.street.extend_from_slice(&bridge.street);
+        surface.barrier.extend_from_slice(&bridge.barrier);
+        Some(surface)
+    }
+}
+
+pub fn lakeshore(world: &crate::World) -> (DVec3, f64) {
+    let [x, z] = groundscale::plan(LAKESHORE_PATH);
+    let [tx, tz] = groundscale::plan(RUSTIC_BRIDGE);
+    let y = path_elevation(world, x, z);
+    // Player yaw zero looks south. The renderer uses zero for north.
+    (DVec3::new(x, y, z), (tx - x).atan2(tz - z))
+}
+
+fn path_elevation(world: &crate::World, x: f64, z: f64) -> f64 {
+    let coarse = world.street.as_ref().map_or_else(
+        || world.elevation.ground(x, z),
+        |s| s.world.surface_at(x, z, None),
+    );
+    world
+        .park
+        .as_ref()
+        .map_or(coarse, |site| site.ground_y(x, z, coarse))
+        + PAVEMENT_LIFT_M
+}
+
+/// Mapped western footway of the display beds, looking toward the Conservatory entrance.
+pub fn conservatory_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let [x, z] = groundscale::plan([-3589.0, 666.6]);
+    let [tx, tz] = groundscale::plan([-3592.1, 600.0]);
+    let y = path_elevation(world, x, z) + f64::from(crate::bench::EYE_HEIGHT_M);
+    let target = Vec3::new(
+        tx as f32,
+        (world.elevation.ground(tx, tz) + 6.5) as f32,
+        tz as f32,
+    );
+    crate::bench::look_at(
+        Vec3::new(x as f32, y as f32, z as f32),
+        target,
+        far,
+        aspect,
+        GAME_FOV_Y_DEG,
+    )
+}
+
+/// Standing on the south side of the eastern annual beds, looking across their blooms.
+pub fn flowerbed_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let [x,z] = groundscale::plan([-3550.38,675.38]);
+    let [tx,tz] = groundscale::plan([-3551.04,673.28]);
+    let eye = Vec3::new(x as f32,(path_elevation(world,x,z)+f64::from(crate::bench::EYE_HEIGHT_M)) as f32,z as f32);
+    let target = Vec3::new(tx as f32,(path_elevation(world,tx,tz)+0.44) as f32,tz as f32);
+    crate::bench::look_at(eye,target,far,aspect,GAME_FOV_Y_DEG)
+}
+
+/// The matched duck-view camera beside the east bank of North Lake.
+pub fn north_bank_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let [x,z] = groundscale::plan([-7261.56556215263,919.2475521067752]);
+    let [tx,tz] = groundscale::plan([-7265.35,924.3]);
+    let eye = Vec3::new(x as f32,groundscale::lift(18.600491513859115) as f32,z as f32);
+    let level = world.park.as_ref().and_then(|p| p.site.lake_level_at(tx,tz))
+        .unwrap_or_else(|| world.elevation.ground(tx,tz));
+    let target = Vec3::new(tx as f32,(level+0.15) as f32,tz as f32);
+    crate::bench::look_at(eye, target, far, aspect, GAME_FOV_Y_DEG)
+}
+
+pub fn cameras(world: &crate::World, aspect: f32, far: f32) -> [(&'static str, Camera); 2] {
+    // Span Ocean Beach to Stanyan Street with north at the top of the frame.
+    // The height follows the horizontal scale to keep the same framing at 1:1.
+    let [x, z] = groundscale::plan32([-5500.0, 900.0]);
+    let eye = Vec3::new(
+        x,
+        3200.0 * crate::bench::gsf(),
+        z + 620.0 * crate::bench::gsf(),
+    );
+    let overview =
+        crate::bench::look_at(eye, Vec3::new(x, 35.0, z), far.max(6500.0), aspect, 58.0);
+    let (feet, _) = lakeshore(world);
+    let [tx, tz] = groundscale::plan(RUSTIC_BRIDGE);
+    let target_ground = world.elevation.ground(tx, tz);
+    let eye = (feet + DVec3::Y * f64::from(crate::bench::EYE_HEIGHT_M)).as_vec3();
+    let target = Vec3::new(tx as f32, target_ground as f32 + 1.2, tz as f32);
+    let first_person = crate::bench::look_at(eye, target, far, aspect, GAME_FOV_Y_DEG);
+    [("birds-eye", overview), ("first-person", first_person)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eo_data::DataPaths;
+    use eo_player::street_ground::StreetGround;
+    use eo_player::world::layer;
+    use eo_player::{BuildingSet, CollisionWorld, Player, StepInput};
+
+    fn park_test_ground(options: SiteOptions) -> (Arc<ParkGround>, Arc<StreetGround>) {
+        let paths = DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        let elevation = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let streets = Arc::new(StreetGround::build(&city, elevation.clone()).unwrap());
+        let (park, _) = Preview::build(
+            &paths.repo_root,
+            &city,
+            &elevation,
+            None,
+            Some(&streets.world),
+            options,
+        )
+        .unwrap();
+        (
+            Arc::new(ParkGround {
+                base: streets.clone(),
+                park: Arc::new(park),
+            }),
+            streets,
+        )
+    }
+
+    #[test]
+    fn standing_player_crosses_both_mapped_edges_of_the_upper_track() {
+        let (ground, streets) = park_test_ground(SiteOptions {
+            water: true,
+            ground_cover: false,
+            habitat: false,
+            margins: true,
+            polo_track: true,
+            cycle_alignment: true,
+            cycle_grade: true,
+            cycle_verge: true,
+            upper_track: true,
+            upper_wear: true,
+            verge_life: false,
+            turf_fibres: true,
+            polo_hedge: false,
+            canopy: false,
+            conservatory: false,
+            flower_detail: false,
+            bed_edges: false,
+            bank_relief: true,
+            bank_flowers: false,
+            birds: false,
+            trails: true,
+            widths: true,
+            lake_optics: false,
+        });
+        let track = ground.park.upper_track.as_ref().unwrap();
+        // Across the measured north straight, from the playing-field bank to
+        // the outer turf. Use the same triangles sampled for terrain drawing.
+        let [cx, cz] = groundscale::plan([-6491.39491, 991.50386]);
+        let outward = DVec3::new(-0.350, 0.0, -0.937).normalize();
+        let centre = DVec3::new(cx, 0.0, cz);
+        let reach = 7.5 * groundscale::scale();
+        let start = centre - outward * reach;
+        let vertex = |x, z| {
+            let base = f64::from(streets.world.carpet_vertex(x as f32, z as f32));
+            ground.park.ground_y(x, z, base)
+        };
+        let drawn = |p: DVec3| ground.park.terrain_patches.ground(p.x, p.z, &vertex);
+        let mut world = CollisionWorld::new(ground.clone(), Arc::new(BuildingSet::new(vec![], 0.0)), 2);
+        world.load_blocking(centre, reach + 10.0);
+        let mut player = Player::new(start + DVec3::Y * world.surface_y(start.x, start.z), outward.x.atan2(outward.z));
+        assert!((player.character.half_extent_y() * 2.0 - 1.80).abs() < 1e-6);
+        let input = StepInput { move_y: 1.0, ..Default::default() };
+        let mut was_inside = track.contains(start.x, start.z);
+        assert!(!was_inside);
+        let mut changes = 0;
+        let mut max_error = 0.0_f64;
+        let mut distance = 0.0;
+        for _ in 0..900 {
+            player.fixed_step(&mut world, &input);
+            let feet = player.character.feet();
+            distance = (feet - start).dot(outward);
+            max_error = max_error.max((feet.y - drawn(feet)).abs());
+            let inside = track.contains(feet.x, feet.z);
+            if inside != was_inside {
+                changes += 1;
+                was_inside = inside;
+            }
+            if distance >= 2.0 * reach {
+                break;
+            }
+        }
+        assert!(distance >= 2.0 * reach && changes == 2 && !was_inside,
+                "walk travelled {distance:.3} m and crossed {changes} track edges");
+        assert!(max_error < 0.12, "feet diverged from the visible surface by {max_error:.3} m");
+        eprintln!("upper track crossing: {distance:.3} m on foot, {changes} mapped edges, greatest feet-to-drawn-ground difference {max_error:.3} m");
+    }
+
+    #[test]
+    fn standing_player_can_cross_the_rustic_stone_bridge() {
+        let (ground, streets) = park_test_ground(SiteOptions {
+            habitat: false,
+            margins: false,
+            polo_track: false,
+            cycle_alignment: false,
+            cycle_grade: false,
+            cycle_verge: false,
+            upper_track: false,
+            upper_wear: false,
+            verge_life: false,
+            turf_fibres: false,
+            polo_hedge: false,
+            flower_detail: false,
+            bed_edges: false,
+            bank_relief: false,
+            bank_flowers: false,
+            birds: false,
+            ground_cover: false,
+            water: true,
+            canopy: false,
+            conservatory: false,
+            trails: false,
+            widths: false,
+            lake_optics: false,
+        });
+        let way = streets
+            .world
+            .city
+            .segments
+            .iter()
+            .find(|s| s.street_id.as_deref() == Some(BRIDGE_WAYS[0].0))
+            .unwrap();
+        let at = |p: [f64; 2]| DVec3::new(p[0], 0.0, p[1]);
+        let a = at(way.points[0]);
+        let b = at(*way.points.last().unwrap());
+        let span = a.distance(b);
+        let direction = (b - a).normalize();
+        let mut world = CollisionWorld::new(ground, Arc::new(BuildingSet::new(vec![], 0.0)), 2);
+        world.load_blocking(a.lerp(b, 0.5), span + 8.0);
+        let walk_height = |world: &CollisionWorld, p: DVec3| {
+            let from = DVec3::new(p.x, world.floor_y(p.x, p.z) + 9.0, p.z);
+            world
+                .raycast(from, DVec3::NEG_Y, 12.0, layer::STREET, None)
+                .expect("continuous walkable bridge deck")
+                .point
+                .y
+        };
+        for t in [0.1, 0.3, 0.5, 0.7, 0.9] {
+            let point = a.lerp(b, t);
+            assert!(walk_height(&world, point) >= world.floor_y(point.x, point.z) - 0.02);
+        }
+        let mut start = a.lerp(b, 0.08);
+        start.y = walk_height(&world, start);
+        let mut player = Player::new(start, direction.x.atan2(direction.z));
+        assert!((player.character.half_extent_y() * 2.0 - 1.8).abs() < 1e-6);
+        let input = StepInput {
+            move_y: 1.0,
+            ..Default::default()
+        };
+        // Allow for acceleration and the arch at either supported map scale.
+        let budget =
+            span * 1.4 / (eo_player::tuning::speed::WALK_MPS * eo_player::tuning::FIXED_STEP_S);
+        for _ in 0..budget.ceil() as usize {
+            player.fixed_step(&mut world, &input);
+            let feet = player.character.feet();
+            if (feet - a).dot(direction) >= span * 0.91 {
+                assert!((feet.y - walk_height(&world, feet)).abs() < 0.15);
+                return;
+            }
+        }
+        let feet = player.character.feet();
+        let ahead = feet + direction * 0.5;
+        panic!(
+            "player stopped at {feet:?} crossing a {span:.2} m bridge: floor {:.3}, surface {:.3}, half a metre ahead floor {:.3}, surface {:.3}",
+            world.floor_y(feet.x, feet.z),
+            walk_height(&world, feet),
+            world.floor_y(ahead.x, ahead.z),
+            walk_height(&world, ahead),
+        );
+    }
+    #[test]
+    fn standing_player_can_climb_the_valley_steps_beside_the_handrail() {
+        let (ground, _) = park_test_ground(SiteOptions {
+            habitat: false,
+            margins: false,
+            polo_track: false,
+            cycle_alignment: false,
+            cycle_grade: false,
+            cycle_verge: false,
+            upper_track: false,
+            upper_wear: false,
+            verge_life: false,
+            turf_fibres: false,
+            polo_hedge: false,
+            flower_detail: false,
+            bed_edges: false,
+            bank_relief: false,
+            bank_flowers: false,
+            birds: false,
+            ground_cover: false,
+            water: true,
+            canopy: true,
+            conservatory: true,
+            trails: true,
+            widths: false,
+            lake_optics: true,
+        });
+        let map = |x, z| {
+            let [x, z] = groundscale::plan([x, z]);
+            DVec3::new(x, 0.0, z)
+        };
+        let a = map(-3588.72, 644.9);
+        let b = map(-3590.15, 634.0);
+        let direction = (b - a).normalize();
+        let mut world = CollisionWorld::new(ground, Arc::new(BuildingSet::new(vec![], 0.0)), 2);
+        world.load_blocking(a.lerp(b, 0.5), a.distance(b) + 8.0);
+        let floor = |world: &CollisionWorld, p: DVec3| {
+            let origin = DVec3::new(p.x, world.floor_y(p.x, p.z) + 5.0, p.z);
+            world
+                .raycast(origin, DVec3::NEG_Y, 8.0, layer::STREET, None)
+                .expect("walkable stairs and landings")
+                .point
+                .y
+        };
+        let start = DVec3::new(a.x, floor(&world, a), a.z);
+        let mut player = Player::new(start, direction.x.atan2(direction.z));
+        let input = StepInput {
+            move_y: 1.0,
+            ..Default::default()
+        };
+        let span = a.distance(b);
+        let budget = (span * 1.8
+            / (eo_player::tuning::speed::WALK_MPS * eo_player::tuning::FIXED_STEP_S))
+            .ceil();
+        for _ in 0..budget as usize {
+            player.fixed_step(&mut world, &input);
+            let feet = player.character.feet();
+            if (feet - a).dot(direction) >= span {
+                assert!(feet.y > start.y + 1.0);
+                assert!((feet.y - floor(&world, feet)).abs() < 0.17);
+                return;
+            }
+        }
+        let feet = player.character.feet();
+        panic!(
+            "the standing player stopped on the Valley steps at {feet:?}, floor {}",
+            floor(&world, feet)
+        );
+    }
+}

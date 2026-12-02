@@ -2124,7 +2124,7 @@ mod tests {
 
     #[test]
     fn structure_weather_constants_finish_and_shaders_validate() {
-        use crate::look::{CITY_GENERAL, CITY_LANDMARK, CITY_STREET, ShaderFeatures, city_shader_source_class, with_shader_features};
+        use crate::look::{CITY_GENERAL, CITY_LANDMARK, CITY_SPECIAL, CITY_STREET, ShaderFeatures, city_shader_source_class, with_shader_features};
         assert_eq!(finish_of([222, 208, 167]), FINISH_TILE, "warm tunnel tile tint maps to glazed tile");
         let src = wgsl();
         for k in ["SX_SW_EXP_PITCH", "SX_SW_SCUPPER_PITCH", "SX_SW_LIFT_M", "SX_SW_TIE_X", "fn sx_deck_weather"] {
@@ -2146,14 +2146,14 @@ mod tests {
             ShaderFeatures { structures: true, tunnels: true, grime: true, street_pbr: true, structure_weather: true, ..ShaderFeatures::NONE },
         ] {
             with_shader_features(f, || {
-                for (name, class) in [("street", CITY_STREET), ("general", CITY_GENERAL), ("landmark", CITY_LANDMARK)] {
+                for (name, class) in [("street", CITY_STREET), ("general", CITY_GENERAL), ("landmark", CITY_LANDMARK), ("special", CITY_SPECIAL)] {
                     let s = city_shader_source_class(class);
                     validate(&format!("sw-{name}"), &s);
-                    if class == CITY_LANDMARK {
-                        assert!(s.contains("const SF_STRUCTURE_WEATHER: bool = false;"));
+                    if class == CITY_LANDMARK || class == CITY_GENERAL {
+                        assert!(s.contains("const SF_STRUCTURE_WEATHER: bool = false;"), "{name} folded false");
                     } else {
-                        assert!(s.contains("const SF_STRUCTURE_WEATHER: bool = true;"));
-                        assert!(s.contains("fn sx_deck_weather"));
+                        assert!(s.contains("const SF_STRUCTURE_WEATHER: bool = true;"), "{name} kept true");
+                        assert!(s.contains("fn sx_deck_weather"), "{name}");
                     }
                 }
             });

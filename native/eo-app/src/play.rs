@@ -226,6 +226,34 @@ fn base_args() -> Args {
         house_dining_meter: false,
         house_glazing: true,
         beaver_house: false,
+        golden_gate_park: false,
+        capture_park: false,
+        park_materials: false,
+        park_trees: false,
+        park_canopy: false,
+        park_crown_views: false,
+        park_ground_cover: false,
+        park_habitat: false,
+        park_margins: false,
+        park_aerial_ground: false,
+        park_polo_track: false,
+        park_cycle_alignment: false,
+        park_cycle_grade: false,
+        park_cycle_verge: false,
+        park_upper_track: false,
+        park_upper_wear: false,
+        park_verge_life: false,
+        park_turf_fibres: false,
+        park_polo_hedge: false,
+        park_conservatory: false,
+        park_flower_detail: false,
+        park_bed_edges: false,
+        park_bank_relief: false,
+        park_bank_flowers: false,
+        park_birds: false,
+        park_trails: false,
+        park_lake_optics: false,
+        park_widths: false,
         bench: false,
         start_underwater: false,
         dive_site: None,
@@ -337,6 +365,14 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             it.by_ref().take(n).for_each(drop); // the value it took, if any
             continue;
         }
+        if let Some(n) = crate::devlog::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+            it.by_ref().take(n).for_each(drop);
+            continue;
+        }
+        if let Some(n) = crate::perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+            it.by_ref().take(n).for_each(drop);
+            continue;
+        }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--play" | "--play-look" | "--ui" | "--no-settings-apply" => {}
@@ -362,6 +398,62 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-car-door-animation" => o.car_door_animation = false,
             "--house-eye-camera" => o.interior_eye = true,
             "--no-house-eye-camera" => o.interior_eye = false,
+            "--golden-gate-park-all" => a.set_golden_gate_park_all(true),
+            "--no-golden-gate-park-all" => a.set_golden_gate_park_all(false),
+            "--golden-gate-park" => a.golden_gate_park = true,
+            "--no-golden-gate-park" => a.golden_gate_park = false,
+            "--park-widths" => a.park_widths = true,
+            "--no-park-widths" => a.park_widths = false,
+            "--park-lake-optics" => a.park_lake_optics = true,
+            "--no-park-lake-optics" => a.park_lake_optics = false,
+            "--park-trails" => a.park_trails = true,
+            "--no-park-trails" => a.park_trails = false,
+            "--park-bank-flowers" => a.park_bank_flowers = true,
+            "--no-park-bank-flowers" => a.park_bank_flowers = false,
+            "--park-bank-relief" => a.park_bank_relief = true,
+            "--no-park-bank-relief" => a.park_bank_relief = false,
+            "--park-bed-edges" => a.park_bed_edges = true,
+            "--no-park-bed-edges" => a.park_bed_edges = false,
+            "--park-flower-detail" => a.park_flower_detail = true,
+            "--no-park-flower-detail" => a.park_flower_detail = false,
+            "--park-birds" => a.park_birds = true,
+            "--no-park-birds" => a.park_birds = false,
+            "--park-conservatory" => a.park_conservatory = true,
+            "--no-park-conservatory" => a.park_conservatory = false,
+            "--park-margins" => a.park_margins = true,
+            "--no-park-margins" => a.park_margins = false,
+            "--park-aerial-ground" => a.park_aerial_ground = true,
+            "--no-park-aerial-ground" => a.park_aerial_ground = false,
+            "--park-polo-track" => a.park_polo_track = true,
+            "--park-cycle-alignment" => a.park_cycle_alignment = true,
+            "--park-cycle-grade" => a.park_cycle_grade = true,
+            "--no-park-cycle-grade" => a.park_cycle_grade = false,
+            "--no-park-cycle-alignment" => a.park_cycle_alignment = false,
+            "--no-park-polo-track" => a.park_polo_track = false,
+            "--park-cycle-verge" => a.park_cycle_verge = true,
+            "--park-upper-track" => a.park_upper_track = true,
+            "--park-verge-life" => a.park_verge_life = true,
+            "--park-turf-fibres" => a.park_turf_fibres = true,
+            "--no-park-verge-life" => a.park_verge_life = false,
+            "--no-park-turf-fibres" => a.park_turf_fibres = false,
+            "--park-upper-wear" => a.park_upper_wear = true,
+            "--park-polo-hedge" => a.park_polo_hedge = true,
+            "--no-park-polo-hedge" => a.park_polo_hedge = false,
+            "--no-park-cycle-verge" => a.park_cycle_verge = false,
+            "--no-park-upper-track" => a.park_upper_track = false,
+            "--no-park-upper-wear" => a.park_upper_wear = false,
+            "--park-habitat" => a.park_habitat = true,
+            "--no-park-habitat" => a.park_habitat = false,
+            "--park-ground-cover" => a.park_ground_cover = true,
+            "--no-park-ground-cover" => a.park_ground_cover = false,
+            "--park-crown-views" => a.park_crown_views = true,
+            "--no-park-crown-views" => a.park_crown_views = false,
+            "--park-canopy" => a.park_canopy = true,
+            "--no-park-canopy" => a.park_canopy = false,
+            "--park-trees" => a.park_trees = true,
+            "--no-park-trees" => a.park_trees = false,
+            "--park-materials" => a.park_materials = true,
+            "--no-park-materials" => a.park_materials = false,
             "--beaver-house" => {
                 a.beaver_house = true;
                 o.beaver_spawn = true;
@@ -934,6 +1026,7 @@ fn play_look_defaults_with(
                     a.house_furniture = true;
                     if query("--house-photo", "--no-house-photo", None) {
                         a.house_photo = true;
+                        a.house_photo_lod = query("--house-photo-lod", "--no-house-photo-lod", None);
                     }
                 }
             }
@@ -1146,6 +1239,10 @@ fn collision_world(
         Some(s) => Arc::new(StreetGround::new(s.world.clone(), world.structures.clone())),
         None => Arc::new(ElevationGround(Arc::new(eo_data::ElevationGrid::load(&world.paths)?))),
     };
+    let ground: Arc<dyn GroundProvider> = match &world.park {
+        Some(park) => Arc::new(crate::park::ParkGround { base: ground, park: park.clone() }),
+        None => ground,
+    };
     if let Some(house) = &world.house {
         let index = world.city.buildings.iter().position(|b| crate::house::owns(&b.id)).unwrap();
         for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
@@ -1168,11 +1265,13 @@ fn collision_world(
     Ok((collision, door))
 }
 
-/// Inside the furnished house the lens follows the character's head and posture.
+/// The park walk and the house interior use the standing or crouching eye height.
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
     let view = player.camera(cw, dt, aspect);
     let feet = player.character.feet();
-    if eye_camera && player.mode == Mode::OnFoot && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) {
+    let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
+        || (eye_camera && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)));
+    if player.mode == Mode::OnFoot && at_eye {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
             eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
@@ -1812,6 +1911,8 @@ mod window {
         /// the photo mode panel (made the first time photo mode opens).
         ui: Option<eo_ui::Ui>,
         fade: crate::fade::Fade, // the landmark lift's fade
+        perf: crate::perf_log::LivePerfTracker,
+        devlogs_seq: u64,
     }
 
     struct App {
@@ -1872,6 +1973,7 @@ mod window {
         let s = crate::bench::spawn(); // the spawn on the scaled plan
         let mut feet = DVec3::new(s[0] as f64, world.elevation.ground(s[0] as f64, s[1] as f64), s[1] as f64);
         let mut yaw = 0.0;
+        if world.park.is_some() { (feet, yaw) = crate::park::lakeshore(&world); }
         if opts.beaver_spawn && let Some(h) = &world.house {
             feet = h.entry_position();
             yaw = h.entry_yaw();
@@ -1980,6 +2082,9 @@ mod window {
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
             let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
+            crate::perf_log::log_config("play", &ctx, &self.args, &renderer);
+            crate::perf_log::log_window("init", config.width, config.height, window.scale_factor(), self.args.msaa, config.present_mode);
+            let perf = crate::perf_log::LivePerfTracker::new(&ctx);
             let targets = Targets::new(&ctx.device, config.width, config.height, format, self.args.msaa);
             let p = self.player.position(&self.cw);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, Vec3::new(p.x as f32, p.y as f32, p.z as f32), self.process_start);
@@ -2001,10 +2106,21 @@ mod window {
                     };
                     self.last_time_pref = (s.features.time_of_day, s.features.live_sf_time);
                     self.last_weather_pref = s.features.weather.clone();
+                    crate::devlog::apply_stored_bool(s.player.devlogs);
                 }
             }
             let fade = crate::fade::Fade::new(&ctx.device, format);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade, perf, devlogs_seq: 0 });
+            eo_render::devlog_msg!(
+                eo_render::devlog::Channel::Sim,
+                eo_render::devlog::Level::Info,
+                "play ready spawn=({:.1},{:.1},{:.1}) quality={} vehicles={}",
+                p.x,
+                p.y,
+                p.z,
+                self.args.quality.name(),
+                self.player.vehicles.len(),
+            );
             Ok(())
         }
 
@@ -2042,6 +2158,7 @@ mod window {
                 .into();
             }
             u.capture_startup();
+            crate::devlog::apply_stored_setting(&mut u);
             self.last_time_pref = (u.settings.features.time_of_day, u.settings.features.live_sf_time);
             self.last_weather_pref = u.settings.features.weather.clone();
             u.set_screen(eo_ui::Screen::Hud);
@@ -2062,6 +2179,7 @@ mod window {
                 u.photo = None;
                 u.set_screen(eo_ui::Screen::Pause);
             }
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "pause opened");
         }
 
         fn set_looking(&mut self, on: bool) {
@@ -2077,6 +2195,9 @@ mod window {
         }
 
         fn redraw(&mut self, el: &ActiveEventLoop) {
+            if eo_render::devlog::enabled() && self.gfx.as_ref().is_some_and(|g| g.ui.is_none()) {
+                self.ensure_ui();
+            }
             let now = Instant::now();
             let dt = (now - self.last).as_secs_f64().min(0.1);
             self.last = now;
@@ -2199,6 +2320,7 @@ mod window {
             self.player_ms_max = self.player_ms_max.max(ms);
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
+            let mut fg = g.perf.frame_begin(&g.ctx.device);
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
             if let (Some(ph), true) = (self.photo.as_mut(), photo_on) {
                 let mouse = [std::mem::take(&mut self.raw.mouse_dx), std::mem::take(&mut self.raw.mouse_dy)];
@@ -2219,7 +2341,9 @@ mod window {
                 view.body_visible = true; // the player is left standing in the world
             }
             crate::ocean_habitat::dive_lens(&self.world, &mut cam);
+            let t_acq = Instant::now();
             let (acquired, _) = g.pacer.around(&g.ctx.device, &g.ctx.queue, || g.surface.get_current_texture());
+            g.perf.note_present_wait(&mut fg, t_acq.elapsed().as_secs_f64() * 1e3);
             let surf = match acquired {
                 wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                 _ => {
@@ -2235,9 +2359,13 @@ mod window {
             if let Some(h) = self.cw.harbour.as_ref() {
                 g.props.set_boat_physics(h.poses(&self.cw.physics));
             }
-            g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, cam.eye, Some(g.agents.sim_time), wdt);
+            eo_render::hitch::timed(eo_render::hitch::Phase::PropsPump, || {
+                g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, cam.eye, Some(g.agents.sim_time), wdt);
+            });
             g.props.set_occupied_stalls(g.agents.occupied_stalls()); // (`--npc-life`; empty without it)
-            g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
+            g.agents.parked = eo_render::hitch::timed(eo_render::hitch::Phase::ParkedAgents, || {
+                g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec()
+            });
             let transfer = g.agents.lib.as_ref().and_then(|lib| lib.test_player.as_ref())
                 .and_then(|body| self.car_access.frame(&self.player, &self.cw, body));
             g.agents.set_player_with_car_access(&mut g.visual, &self.player, &self.cw, view.body_visible, wdt, transfer.as_ref()); // agents
@@ -2246,19 +2374,29 @@ mod window {
             // the simulation's focus: the player, or in fly mode the camera (as the fly-through's), so the
             // city is alive where the camera flies.
             let focus = if fly_on { crate::agents::AgentRuntime::focus_of(cam.eye, direction) } else { [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))] };
-            g.agents.pump(&g.ctx, &g.renderer, focus, wdt);
+            eo_render::hitch::timed(eo_render::hitch::Phase::Agents, || {
+                g.agents.pump(&g.ctx, &g.renderer, focus, wdt);
+            });
             if let Some(ocean) = g.renderer.ocean_life.get() {
                 // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
                 let feet = self.player.position(&self.cw);
                 ocean.set_body(self.player.is_swimming(&self.cw).then(|| glam::Vec3::new(feet.x as f32, feet.y as f32 + 0.9, feet.z as f32)));
             }
-            g.renderer.update(&g.ctx.queue, &cam);
+            eo_render::hitch::timed(eo_render::hitch::Phase::CameraUpdate, || {
+                g.renderer.update(&g.ctx.queue, &cam);
+            });
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             let (attach, resolve) = match &g.targets.msaa {
                 Some(m) => (m, Some(&tv)),
                 None => (&tv, None),
             };
-            g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, None);
+            {
+                let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
+                eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                    g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, ts);
+                });
+            }
+            g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
             if !photo_on && !fly_on && !self.paused {
                 g.fade.draw(&mut enc, &tv, self.player.lift_fade()); // a landmark lift ride (photo and fly mode's free cameras are not faded)
             }
@@ -2275,9 +2413,11 @@ mod window {
                         surf.texture.create_view(&Default::default())
                     };
                     ui.photo = None;
+                    ui.hud_chrome = true;
                     ui.hud.player = [pos.x as f32, pos.z as f32];
                     ui.hud.heading = self.player.yaw as f32;
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
                     let input = std::mem::take(&mut self.ui_input);
                     ui.set_scene_preview(ui.pause_tab == eo_ui::PauseTab::Settings);
                     ui_event = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
@@ -2286,6 +2426,8 @@ mod window {
                     ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
                     ui_cues = ui.take_cues();
                     if ui_event == Some(eo_ui::Event::SettingsChanged) {
+                        crate::devlog::sync_from_ui_setting(ui.settings.player.devlogs);
+                        eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "settings changed (pause) devlogs={}", ui.settings.player.devlogs);
                         g.audio.set_volume(&ui.settings);
                         self.map.settings = eo_player::input::InputSettings {
                             look_x: ui.settings.input.look_x,
@@ -2325,6 +2467,22 @@ mod window {
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+            } else if eo_render::devlog::enabled() {
+                // Live DevLogs HUD drawer over gameplay (no other HUD chrome).
+                if let Some(ui) = g.ui.as_mut() {
+                    ui.set_screen(eo_ui::Screen::Hud);
+                    ui.photo = None;
+                    ui.hud_chrome = false;
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                }
             }
             // (fly mode) the city heard from the flying camera, as in the fly-through.
             let mut audio_in = if fly_on {
@@ -2337,9 +2495,13 @@ mod window {
                 audio_in.ui = ui_cues;
             }
             g.audio.frame(audio_in); // audio
-            eo_render::pace::submit(&g.ctx.queue, [enc.finish()]); // counted
+            let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+            eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
+                eo_render::pace::submit(&g.ctx.queue, [cb]); // counted
+            });
             g.window.pre_present_notify();
             g.ctx.queue.present(surf);
+            g.perf.frame_end(&g.renderer, cam.eye, fg);
             if let Some(ph) = self.photo.as_mut() {
                 if let Some(scale) = ph.request.take() {
                     let r = crate::photo::capture(&g.ctx, &g.renderer, &cam, (g.config.width, g.config.height), g.config.format, scale, ph.describe(&cam));
@@ -2380,9 +2542,9 @@ mod window {
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {
-                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 } else {
-                    "F: car, V: new car, E: lift, P: photo, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
@@ -2396,6 +2558,20 @@ mod window {
                     self.player_ms_sum / self.fps_frames.max(1) as f64,
                     self.player_ms_max
                 ));
+                if eo_render::devlog::channel_on(eo_render::devlog::Channel::Sim) {
+                    eo_render::devlog::debug(
+                        eo_render::devlog::Channel::Sim,
+                        &format!(
+                            "fps={:.1} mode={mode} speed={speed:.1}m/s pos=({:.1},{:.1},{:.1}) tod={hh:02}:{mm:02} wx={wx_label} player_ms={:.2}/{:.2}",
+                            self.fps_frames as f64 / el_s,
+                            pos.x,
+                            pos.y,
+                            pos.z,
+                            self.player_ms_sum / self.fps_frames.max(1) as f64,
+                            self.player_ms_max,
+                        ),
+                    );
+                }
                 self.fps_frames = 0;
                 self.player_ms_max = 0.0;
                 self.player_ms_sum = 0.0;
@@ -2597,6 +2773,7 @@ mod window {
                             g.config.height = s.height;
                             g.surface.configure(&g.ctx.device, &g.config);
                             g.targets = Targets::new(&g.ctx.device, s.width, s.height, g.config.format, self.args.msaa);
+                            crate::perf_log::log_window("resize", s.width, s.height, g.window.scale_factor(), self.args.msaa, g.config.present_mode);
                         }
                     }
                 }
@@ -2651,6 +2828,9 @@ mod window {
                         if self.paused {
                             if event.state == ElementState::Pressed {
                                 let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                                if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
+                                    return;
+                                }
                                 self.ui_input.keys |= match code {
                                     KeyCode::ArrowUp => eo_ui::key::UP,
                                     KeyCode::ArrowDown => eo_ui::key::DOWN,
@@ -2671,6 +2851,10 @@ mod window {
                         }
                         match event.state {
                             ElementState::Pressed => {
+                                let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                                if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
+                                    return;
+                                }
                                 let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
                                 if self.fly.as_ref().is_some_and(|f| f.on) {
                                     // fly mode: O or Esc lands back on the player; the clock and weather keys
@@ -4415,5 +4599,63 @@ mod play_defaults_tests {
             m = window::next_weather(m);
         }
         assert_eq!(m, window::WEATHER_CYCLE[0]);
+    }
+
+    #[test]
+    fn golden_gate_park_all_play_look_and_overrides() {
+        // Default `--play`, `--play --bench`, and `--play-look` stay 100% unchanged (all 27 park switches off).
+        for line in [
+            &["--play"][..],
+            &["--play", "--bench"][..],
+            &["--play", "--bench", "--play-look"][..],
+            &["--play", "--quality", "hyper"][..],
+        ] {
+            let (a, _, _) = parse_full(&raw(line)).unwrap();
+            assert!(!a.capture_park, "{line:?}");
+            assert!(
+                a.park_layer_flags().iter().all(|(_, on)| !*on),
+                "park layers must remain off by default in {line:?}"
+            );
+        }
+        assert!(
+            !play_look_switches()
+                .iter()
+                .any(|s| s.contains("golden-gate-park") || s.starts_with("--park-") || s.starts_with("--no-park-")),
+            "Golden Gate Park switches must stay opt-in outside play_look_switches"
+        );
+
+        // `--play --golden-gate-park-all` turns on all 27 park layers while keeping the play look intact.
+        let (base_a, _, base_g) = parse_full(&raw(&["--play"])).unwrap();
+        let (all_a, _, all_g) = parse_full(&raw(&["--play", "--golden-gate-park-all"])).unwrap();
+        assert!(!all_a.capture_park);
+        assert!(all_a.park_layer_flags().iter().all(|(_, on)| *on));
+        assert_eq!(format!("{:?}", all_a.look), format!("{:?}", base_a.look));
+        assert_eq!(format!("{:?}", all_a.props2), format!("{:?}", base_a.props2));
+        assert_eq!(all_g, base_g);
+
+        // Parity between `--play --golden-gate-park-all` and `--play-look --golden-gate-park-all`.
+        let main_all = crate::parse_args_from(&raw(&["--play-look", "--golden-gate-park-all"])).unwrap();
+        assert_eq!(all_a.park_layer_flags(), main_all.park_layer_flags());
+        assert_eq!(
+            crate::bench::shots::look_digest(&all_a),
+            crate::bench::shots::look_digest(&main_all)
+        );
+
+        // Any later `--no-park-*` or `--no-golden-gate-park` override clears only that layer.
+        for (i, (off_flag, _)) in all_a.park_layer_flags().iter().enumerate() {
+            let (overridden, _, _) = parse_full(&raw(&["--play", "--golden-gate-park-all", off_flag])).unwrap();
+            for (j, (name, on)) in overridden.park_layer_flags().iter().enumerate() {
+                assert_eq!(*on, i != j, "--play --golden-gate-park-all {off_flag}: expected {name} = {}", i != j);
+            }
+        }
+
+        // `--no-golden-gate-park-all` restores plain `--play` completely.
+        let (cleared, _, cleared_g) = parse_full(&raw(&["--play", "--golden-gate-park-all", "--no-golden-gate-park-all"])).unwrap();
+        assert!(cleared.park_layer_flags().iter().all(|(_, on)| !*on));
+        assert_eq!(cleared_g, base_g);
+        assert_eq!(
+            crate::bench::shots::look_digest(&cleared),
+            crate::bench::shots::look_digest(&base_a)
+        );
     }
 }

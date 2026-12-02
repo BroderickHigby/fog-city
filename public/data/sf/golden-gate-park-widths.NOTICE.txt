@@ -1,0 +1,30 @@
+Golden Gate Park pavement cross-sections, 2026-11-23.
+Numerical curb spacings measured from the public SFMTA Right of Way curb service.
+Credit: Steph A. Nelson, Manzell Blakeley, Public Works, SFGIS, San Francisco Municipal
+Transportation Agency. Public city open-data policy (default PDDL 1.0):
+https://media.api.sf.gov/documents/Data_Management_Policy_--_COIT_October_2025.pdf
+Source snapshot: https://services.sfmta.com/arcgis/rest/services/ROW/rightofway/MapServer/1/query?geometry=%7B%22xmin%22%3A-122.516%2C%22xmax%22%3A-122.449%2C%22ymin%22%3A37.763%2C%22ymax%22%3A37.775%2C%22spatialReference%22%3A%7B%22wkid%22%3A4326%7D%7D&geometryType=esriGeometryEnvelope&spatialRel=esriSpatialRelIntersects&inSR=4326&outSR=4326&outFields=OBJECTID%2CCURB2_TYPE%2CBLOCKFACE_NAME&returnGeometry=true&orderByFields=OBJECTID&f=geojson
+City and County of San Francisco, SFMTA Digital Curb, Curb Zones and Primary Policy Category, ODC PDDL 1.0.
+https://data.sf.gov/d/atn5-adnf · https://opendatacommons.org/licenses/pddl/1-0/
+Pinned geographic query: https://data.sf.gov/resource/atn5-adnf.geojson?%24select=shape%2Cobjectid%2Cstreet_name&%24where=intersects%28shape%2C+%27POLYGON+%28%28-122.516+37.763%2C-122.449+37.763%2C-122.449+37.775%2C-122.516+37.775%2C-122.516+37.763%29%29%27%29&%24limit=50000&%24order=objectid
+USDA NAIP California 2022, 60 cm public-domain RGB/NIR, May 18–19. Tile sources:
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712212_se_10_060_20220519
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712213_sw_10_060_20220518
+© OpenStreetMap contributors, ODbL 1.0. https://www.openstreetmap.org/copyright
+BBBike San Francisco extract from sf-city.NOTICE.txt. OSM PBF SHA-256 cfccab232942ae8bfea5933704361ea6011817b913a00f5c74294896791b22cd
+digital-curb-20261123.geojson SHA-256 a5e381e53807c93256d97e566ebc20518809c1820e3657de6cc08f72f675fe72
+m_3712212_se_10_060_20220519.tif SHA-256 6dd12a40976da65e27eeb59dc5b98628d652713dd47b93832a000f1e0fb184f2
+m_3712213_sw_10_060_20220518.tif SHA-256 a3bb422c3d19065933df1220ef698bb5360fd6901f9599ec8a8f172ba48ff057
+ggp-mta-curbs-20261123.geojson SHA-256 628479ca6733d16567f02ec17925adf2ec5855b4115eacb3bed6ffe8a85ca21d
+native/eo-street/data/street-city.json.gz SHA-256 968d5eeff9caa95be60cf9aeffdefd3132d83cb8f5bc5b80d9c5d070105ce4e0
+public/data/sf/sf-city.json.gz SHA-256 f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d
+public/data/sf/sf-lots-parks.json.gz SHA-256 c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69
+native/tools/build-park-widths.py. City curb lines are mapped curb-zone geometry.
+Motor widths are midblock medians. Stable offset curb pairs also shift the interior road axis.
+Junction nodes stay at their source positions. Path stations use paired curb edges, explicit OSM widths,
+or a neutral paved band between two vegetated verges in the orthoimage. Ambiguous sections
+retain the source plan. Imagery limits precision to at least one source pixel.
+Lengths/offsets are local ground metres before scaling. Negative/positive offsets use
+the left-hand normal (-dz, dx) of the directed street segment. base is the original full width.
+{'eligible': 3288, 'motor_curbs': 71, 'paths': 145, 'station_curbs': 516, 'station_ortho': 464, 'station_osm': 142}
+Output SHA-256 e892f2f94495f25a0ac27d1c0df08d8b13a83858ad1ed3949de9c8f48a3f92df
