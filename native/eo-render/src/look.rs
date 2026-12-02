@@ -1837,6 +1837,11 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// The subway station's baked light (eo-app `--subway-art`; `// sf:STATION`, draw.wgsl
+    /// `st_baked_light`): a model vertex with normal w byte 24 carries its Cycles light pass
+    /// in its colour and is lit by it alone. The world's, as `supermarket` (`of`, `ALL` and
+    /// `NONE` leave it off: the shaders as before).
+    pub station: bool,
 }
 
 impl ShaderFeatures {
@@ -1876,6 +1881,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        station: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1911,6 +1917,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        station: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2001,6 +2008,7 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            station: false,
         }
     }
 
@@ -2390,6 +2398,9 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "DOF" => f.dof,
         "MOTION_BLUR" => f.motion_blur,
         "BLOOM_KARIS" => f.bloom_karis,
+        // (`--subway-art`) the station's baked light: the city's near pipelines only (the far
+        // layer, props and agents never draw the station: their shaders as before)
+        "STATION" => f.station && weather_fx_floor,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -6164,6 +6175,69 @@ mod rt_refine_tests {
         let rt = LookOptions { rt_refine: true, lighting: LightingOptions { rt_gi: true, ..LightingOptions::OFF }, ..o };
         assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
         assert!(!ShaderFeatures::NONE.limit(&rt).rt_refine && !ShaderFeatures::ALL.rt_refine);
+    }
+}
+
+#[cfg(test)]
+mod station_shader_tests {
+    //! (`--subway-art`) The station's baked light: out of every source without the station,
+    //! and in the city's near pipelines only (validating there) with it.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn sources() -> Vec<(&'static str, String)> {
+        vec![
+            ("city", city_shader_source()),
+            ("city general", city_shader_source_class(CITY_GENERAL)),
+            ("city street", city_shader_source_class(CITY_STREET)),
+            ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("city blend", city_shader_source_blend()),
+            ("far", city_shader_source_far()),
+            ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+        ]
+    }
+
+    #[test]
+    fn off_the_sources_hold_none_of_it() {
+        for aaa in [0, AAA_ALL] {
+            with_shader_features(ShaderFeatures { aaa_buildings: aaa, ..ShaderFeatures::ALL }, || {
+                for (label, src) in sources() {
+                    assert!(!src.contains("st_baked") && !src.contains("ST_BAKED_W"), "{label} holds the station without it (aaa {aaa})");
+                    assert!(!src.contains("// sf:STATION"), "{label}: a marker left");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn on_the_city_validates_and_the_far_layer_and_props_stay_without_it() {
+        for aaa in [0, AAA_ALL] {
+            for tunnels in [false, true] {
+                let f = ShaderFeatures { station: true, aaa_buildings: aaa, tunnels, structures: tunnels, ..ShaderFeatures::ALL };
+                with_shader_features(f, || {
+                    for (label, src) in sources() {
+                        let what = format!("{label} (aaa {aaa}, tunnels {tunnels})");
+                        validate(&what, &src);
+                        let here = label.starts_with("city");
+                        assert_eq!(src.contains("fn st_baked_light"), here, "{what}: the station's light");
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_station_is_the_worlds() {
+        let o = LookOptions::default();
+        assert!(!ShaderFeatures::of(&o, true, true, true).station, "`of` leaves it off: eo-app sets it with the station loaded");
+        assert!(!ShaderFeatures::ALL.station && !ShaderFeatures::NONE.station);
     }
 }
 

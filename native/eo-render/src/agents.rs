@@ -427,6 +427,7 @@ fn agents_city_source() -> String {
     ag_f.house = false;
     ag_f.seabed = false;
     ag_f.cove_sediment = false;
+    ag_f.station = false;
     let metal_ir_guard = (f.car_finish || f.car_signals) && f.tunnels;
     let ambient = if f.car_finish && f.car_signals && f.tunnels {
         crate::ambient::ShaderLevels::Plane

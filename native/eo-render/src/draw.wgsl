@@ -257,6 +257,14 @@ fn vs(
         out.color = vec3<f32>(1.0);
     }
 // sf:end
+// sf:STATION+
+    // (`--subway-art`, eo-app station.rs) the station's Cycles light pass, encoded E = sqrt(L / (1 + L))
+    // per channel: decoded per vertex, so the light (not its code) interpolates across the triangle.
+    if (kind == 4u && abs(normal.w * 127.0 - ST_BAKED_W) < 0.5) {
+        let e = min(color.rgb, vec3<f32>(0.998));
+        out.color = e * e / (vec3<f32>(1.0) - e * e);
+    }
+// sf:end
     if (kind == 5u) {
         // Kit building: the vertex alpha byte is the kit palette index (the
         // object's material is the palette's first entry); rgb is the paint.
@@ -1798,6 +1806,41 @@ fn measured_wall_light(chart: vec3<f32>) -> vec3<f32> {
     return mix(clear,overcast,look.wall_sample.z)+wall_light_row(chart,7.);
 }
 
+// sf:STATION+
+// (`--subway-art`, eo-app station.rs) The station model's baked light: a model vertex whose normal w
+// byte is `ST_BAKED_W` carries the Cycles diffuse light pass (direct + indirect, its 743 tube lamps;
+// scripts/blender-subway/build_embarcadero.py `export_station`) in its colour, decoded in `vs`.
+const ST_BAKED_W: f32 = 24.0;
+// The surroundings a glossy station surface mirrors where the screen trace finds nothing, as a share
+// of the light it receives: about the mean albedo round it in the bake (marble 0.42, track wall 0.42,
+// ceilings 0.12-0.46, track bed 0.09). INFERRED.
+const ST_ENV_SHARE: f32 = 0.35;
+
+fn st_baked(in: VOut) -> bool {
+    return (objects[in.object].kind & 255u) == 4u && abs(in.aux.y * 127.0 - ST_BAKED_W) < 0.5;
+}
+
+// A station surface lit by its bake alone, as a bore by its lamps (structures.wgsl `sx_bore_light_at`):
+// no sun, sky, probes or screen GI reach it underground. `light` is the pass in the rig's units (the
+// house's bakes' too): Cycles' diffuse pass is the light a white diffuser sends, so albedo x light.
+fn st_baked_light(s: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, light: vec3<f32>) -> vec4<f32> {
+    let n = s.n;
+    let rough = clamp(s.rough, 0.03, 1.0);
+    let diffuse = s.albedo * (1.0 - s.metal);
+    let f0 = mix(vec3<f32>(0.04), s.albedo, s.metal);
+    let nv = max(dot(n, v), 1e-4);
+    let dfg = lk_dfg(nv, rough);
+    let fss = f0 * dfg.x + vec3<f32>(dfg.y);
+    var lit = diffuse * light * (vec3<f32>(1.0) - fss) * s.ao;
+    // the station mirrored: the screen trace's hit where it finds one, the baked surroundings where not.
+    let ssr = sky_ssr(world, n, v, rough);
+    lit = lit + sky_sr_spec(light * ST_ENV_SHARE, ssr, fss, s.ao);
+    // the tubes, signs and screens (the glTF's emission x strength, the bake's units).
+    lit = lit + m.emissive.rgb;
+    return vec4<f32>(lit, s.alpha);
+}
+// sf:end
+
 fn shade(in: VOut) -> vec4<f32> {
     var m = materials[in.material];
     let ft_du = vec2<f32>(dpdx(in.ft.x), dpdy(in.ft.x));
@@ -1926,6 +1969,11 @@ fn shade(in: VOut) -> vec4<f32> {
     let house_finish = SF_HOUSE && (objects[in.object].kind & 255u) == 4u && in.aux.y > 0.49;
     let interior_transfer = house_finish && in.aux.y > 64.5 / 127.0;
     var vcol = select(in.color, vec3<f32>(1.0), house_finish);
+// sf:STATION+
+    if (st_baked(in)) {
+        vcol = vec3<f32>(1.0); // (`--subway-art`) the colour is the station's light, not a tint
+    }
+// sf:end
     if (LM_GG_NET && (m.flags & F_BLEND) != 0u && m.thin_absorption == -5.) {
         let tangent = normalize(in.color.rg * 2. - 1.);
         let across = vec2<f32>(-tangent.y, tangent.x);
@@ -3329,6 +3377,11 @@ fn shade(in: VOut) -> vec4<f32> {
         }
 
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
+// sf:STATION+
+        if (st_baked(in)) {
+            return st_baked_light(s, m, v, in.world, in.color); // (`--subway-art`) the station's bake
+        }
+// sf:end
         if (sx_in_bore(in.object)) {
             n_light = n;
             use_bore = true; // a tunnel bore's paint and luminaire (structures.wgsl)
