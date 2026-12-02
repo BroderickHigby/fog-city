@@ -1494,7 +1494,7 @@ impl PropsGpu {
         let prop_t0 = std::time::Instant::now();
         let opaque = make("prop-opaque", "prop_fs");
         if crate::perf_log::tag_on(crate::perf_log::Tag::Shader) {
-            crate::perf_log::log_shader("prop-opaque", &prop_draw_source(), prop_t0.elapsed().as_secs_f64() * 1e3);
+            crate::perf_log::log_shader("prop-opaque", &prop_draw_source_with(&prop_types), prop_t0.elapsed().as_secs_f64() * 1e3);
         }
         let cutout = make("prop-cutout", "prop_fs_cut");
         let opaque_fade = make("prop-opaque-fade", "prop_fs_fade");
