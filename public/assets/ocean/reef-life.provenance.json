@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 864860,
-  "sha256": "a5eee28fd17d32c00120bdf43c33e0c406ee6fe7bd0c30e49b3066159551fd1a",
+  "bytes": 851084,
+  "sha256": "f499741adcbda7139d142114d1708bf29d3fcc407723d8d22935f90f07f81ff6",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "9073455d33b0f5ae0a15ee8401f93fff7c8cfd95b4f627abd6370b4c3125c68a",
+  "builderSha256": "4d903c55e8e82801d9abb98bf24a8d4416a2b11d949c188ef8ded09df18f4850",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -117,13 +117,13 @@
     },
     {
       "name": "urchin-purple",
-      "vertices": 844,
-      "triangles": 378
+      "vertices": 601,
+      "triangles": 297
     },
     {
       "name": "urchin-red",
-      "vertices": 880,
-      "triangles": 390
+      "vertices": 664,
+      "triangles": 318
     },
     {
       "name": "bat-star",

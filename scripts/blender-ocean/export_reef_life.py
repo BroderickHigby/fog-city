@@ -1018,8 +1018,8 @@ for name, fam, seed in [("cobble-round", fam_cobble_round, 5), ("cobble-angular"
     build_rock(name, fam, seed, 0.05, (150,), crease=55.0)
 
 # Linear vertex pigments; the shader multiplies by each species' palette.
-urchin("urchin-purple", 0.065, 0.026, 90, (0.05, 0.02, 0.06), (0.13, 0.045, 0.16), (0.24, 0.13, 0.27), 3)
-urchin("urchin-red", 0.12, 0.06, 90, (0.07, 0.015, 0.02), (0.20, 0.03, 0.035), (0.28, 0.07, 0.07), 4)
+urchin("urchin-purple", 0.065, 0.026, 62, (0.05, 0.02, 0.06), (0.13, 0.045, 0.16), (0.24, 0.13, 0.27), 3)
+urchin("urchin-red", 0.12, 0.06, 66, (0.07, 0.015, 0.02), (0.20, 0.03, 0.035), (0.28, 0.07, 0.07), 4)
 star("bat-star", 0.085, 0.05, 0.015, 1.4, 5)
 star("ochre-star", 0.13, 0.03, 0.03, 2.4, 6, arm_lift=0.012)
 metridium("plumose-anemone", 1.0, 7)
