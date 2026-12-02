@@ -283,6 +283,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--supermarket" | "--no-supermarket" => {}
             // (`--audio-cues`) accepted, no effect online: the client plays no sound, and the server has no residents.
             "--audio-cues" | "--no-audio-cues" => {}
+            // (`--kelp-forest`) the bull-kelp forest where the habitats draw: read by `apply_cove_look` below.
+            "--kelp-forest" | "--no-kelp-forest" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
             "--net-shots" => {
                 o.mode = Mode2::Shots;
