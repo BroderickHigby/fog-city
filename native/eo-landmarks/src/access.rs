@@ -126,6 +126,30 @@ pub struct Deck {
     /// An enclosed deck's room for the camera meter (eo-render
     /// deck_rooms.rs); None for an open-air deck.
     pub interior: Option<Interior>,
+    /// Where the ground and the street surface are opened over the deck (a
+    /// station's stairwells down from the sidewalk).
+    pub openings: Vec<GroundOpening>,
+    /// Where the deck runs under the ground (`Underground`).
+    pub underground: Vec<Underground>,
+}
+
+/// An opening in the ground and the street surface over a deck: its plan
+/// ring (game metres) and the floor under it (what the ground's height
+/// queries answer inside it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroundOpening {
+    pub ring: Vec<[f64; 2]>,
+    pub floor_y: f64,
+}
+
+/// A region where a deck runs under the ground: a body in it under the
+/// terrain stands on the deck's floors (eo-player's floor clamp lets it be
+/// under the ground there, and only there).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Underground {
+    pub ring: Vec<[f64; 2]>,
+    pub y0: f64,
+    pub y1: f64,
 }
 
 /// An enclosed deck's room as the camera meter sees it: the plan ring and
@@ -154,7 +178,15 @@ impl AccessSet {
     /// the same decks bit for bit (a server and its clients build it apart).
     pub fn build(height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Self {
         let js = LandmarksJs::get();
-        let decks = vec![coit(js, height_at), salesforce(js, height_at), transamerica(js, height_at), golden_gate_sidewalk(js, height_at), golden_gate_tower(js, height_at), bay_bridge_tower(js, height_at), sutro(js, height_at), city_hall(js, height_at)];
+        let mut decks = vec![coit(js, height_at), salesforce(js, height_at), transamerica(js, height_at), golden_gate_sidewalk(js, height_at), golden_gate_tower(js, height_at), bay_bridge_tower(js, height_at), sutro(js, height_at), city_hall(js, height_at)];
+        // the underground stations (`--subway`, opt-in: subway_deck.rs), on the same ground
+        if crate::features::subway() {
+            let built = crate::subway::station("Embarcadero").and_then(|s| crate::subway_deck::build(s, crate::subway::dimensions()?, &|x, z| height_at(x, z).unwrap_or(0.0)));
+            match built {
+                Ok(b) => decks.push(b.deck),
+                Err(e) => eprintln!("subway: Embarcadero station not built ({e:#})"),
+            }
+        }
         Self { decks }
     }
 
@@ -443,6 +475,8 @@ impl B {
                 }),
                 _ => None,
             },
+            openings: vec![],
+            underground: vec![],
         }
     }
 }

@@ -29,7 +29,7 @@
 //!   ceiling is `roofDepth` under the street, a lower level's `levelSlab`
 //!   under the floor above.
 
-use crate::access::{B, Deck, Stop, Tri};
+use crate::access::{B, Deck, GroundOpening, Stop, Tri, Underground};
 use crate::geometry::{Rgb, V3};
 use crate::subway::{Dimensions, Shape, Station};
 use anyhow::{Result, anyhow, ensure};
@@ -48,6 +48,24 @@ const LANDING_M: f64 = 1.5;
 const REACH_M: f64 = 12.0;
 /// Two flights in series: a flight's bottom and the next one's top within this on one level, m.
 const PAIR_M: f64 = 6.0;
+/// The underground regions reach this far over the street, m (a body at the top of a stairwell is in it).
+const UNDERGROUND_ABOVE_M: f64 = 2.0;
+
+/// Every station's street openings (`opening_rings`), for `eo_street::set_ground_openings` at start-up (`--subway`).
+pub fn all_opening_rings() -> Result<Vec<Vec<[f64; 2]>>> {
+    let dims = crate::subway::dimensions()?;
+    let mut out = vec![];
+    for s in crate::subway::stations()? {
+        out.extend(opening_rings(s, dims)?);
+    }
+    Ok(out)
+}
+
+/// The street openings' rings alone (game metres; they do not depend on the ground's heights):
+/// what the street mesh and the terrain are cut by before the ground is known.
+pub fn opening_rings(station: &Station, dims: &Dimensions) -> Result<Vec<Vec<[f64; 2]>>> {
+    Ok(build(station, dims, &|_, _| 0.0)?.openings.into_iter().map(|o| o.ring).collect())
+}
 
 /// The plain blockout colours (linear-ish sRGB triples as the landmark meshes take them).
 const FLOOR: Rgb = [0.55, 0.54, 0.52];
@@ -563,7 +581,13 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let view = Stop { feet: [mid[0], py, mid[1]], heading_deg: heading };
     let eye = [mid[0], py + 1.7, mid[1]];
     let look = [mid[0] + f.u[0] * 20.0, py + 1.5, mid[1] + f.u[1] * 20.0];
-    let deck = b.finish(&format!("{} station", station.name), "subway", vec![], vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
+    let mut deck = b.finish(&format!("{} station", station.name), "subway", vec![], vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
+    // the stairwells open the ground over them; the box and the stairwells are under the ground
+    let low = trackbed_y.values().cloned().fold(concourse, f64::min) - 1.0;
+    deck.openings = openings.iter().map(|o| GroundOpening { ring: o.ring.clone(), floor_y: o.floor_y }).collect();
+    deck.underground = std::iter::once(Underground { ring: outline.clone(), y0: low, y1: datum_y + UNDERGROUND_ABOVE_M })
+        .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
+        .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&g, m))).collect();
     Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grid: g, labels })
 }

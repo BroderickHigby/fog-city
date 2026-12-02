@@ -29,6 +29,19 @@ pub fn set_tram_tracks(on: bool) {
 }
 
 static RAIL_TUNNEL_FILTER: AtomicBool = AtomicBool::new(true);
+static SUBWAY: AtomicBool = AtomicBool::new(false);
+
+/// The underground stations (subway_deck.rs: Embarcadero's walkable
+/// blockout, its stairwells opened in the sidewalk; `--subway`, opt-in until
+/// matched captures and the visual gate pass; off: no station, as before).
+/// A world switch: the client and the server must agree.
+pub fn subway() -> bool {
+    SUBWAY.load(Ordering::Relaxed)
+}
+
+pub fn set_subway(on: bool) {
+    SUBWAY.store(on, Ordering::Relaxed);
+}
 
 /// The corridor's street rails leave out the rail ways that run underground
 /// (tram.rs, data/sf-rail-tunnels.json: the Central Subway under
