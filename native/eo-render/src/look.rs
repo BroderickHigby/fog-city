@@ -1991,6 +1991,72 @@ pub fn with_shader_features<R>(f: ShaderFeatures, body: impl FnOnce() -> R) -> R
     body()
 }
 
+/// Process override for Mission Dolores Park hyper-real optics (`--dolores-optics` /
+/// `--no-dolores-optics`): -1 = read CLI args (ON with `--play` or `--play-look` unless
+/// `--no-dolores-optics` follows; OFF on plain `medium` runs and unit tests), 0 = off, 1 = on.
+static DOLORES_OPTICS_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+
+thread_local! {
+    static SCOPED_DOLORES_OPTICS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Evaluates `--dolores-optics` / `--no-dolores-optics` against CLI arguments:
+/// enabled automatically under `--play` / `--play-look` unless disabled afterward,
+/// and strictly off on default `medium` runs.
+pub fn dolores_optics_in_args(args: &[String]) -> bool {
+    let mut on = false;
+    for a in args {
+        match a.as_str() {
+            "--play" | "--play-look" | "--dolores-optics" => on = true,
+            "--no-dolores-optics" => on = false,
+            _ => {}
+        }
+    }
+    on
+}
+
+/// Whether Mission Dolores Park hyper-real optics (`--dolores-optics` / `--no-dolores-optics`)
+/// are enabled for shaders and lighting uniforms.
+pub fn dolores_optics_enabled() -> bool {
+    if let Some(v) = SCOPED_DOLORES_OPTICS.with(|s| s.get()) {
+        return v;
+    }
+    match DOLORES_OPTICS_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => {
+            static FROM_ARGS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *FROM_ARGS.get_or_init(|| {
+                let args: Vec<String> = std::env::args().collect();
+                dolores_optics_in_args(&args)
+            })
+        }
+    }
+}
+
+/// Process-wide override for `dolores_optics_enabled()` (`None` restores CLI args).
+pub fn set_dolores_optics(override_on: Option<bool>) {
+    let v = match override_on {
+        None => -1,
+        Some(false) => 0,
+        Some(true) => 1,
+    };
+    DOLORES_OPTICS_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Runs `body` on this thread with `dolores_optics_enabled()` set to `on`.
+pub fn with_dolores_optics<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = SCOPED_DOLORES_OPTICS.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCOPED_DOLORES_OPTICS.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
 /// Where draw.wgsl's `VOut` takes the playable house's varyings.
 const HOUSE_VARYINGS_MARK: &str = "    // HOUSE_VARYINGS";
 /// Where draw.wgsl's `VOut` takes the streetscape layout semantics varyings (`--streetscape-look`).
@@ -2744,9 +2810,24 @@ pub fn look_common_source() -> String {
         s.push_str(&format!("const {n}: {t} = {v};\n"));
     }
     s.push_str(include_str!("sky_common.wgsl")); // sky
-    s.push_str(include_str!("sky_atmo.wgsl")); // the atmosphere tables' sampling helpers
+    let dolores_optics = dolores_optics_enabled();
+    if dolores_optics {
+        // (`--dolores-optics`) luminous daytime California sky & coastal 2-4 km aerial perspective
+        // haze (`AT_RAY` feeds `vol_aerial`/cloud/wire haze only; LUT passes read raw `sky_atmo.wgsl`).
+        let atmo = include_str!("sky_atmo.wgsl")
+            .replacen("const AT_DAY_OPTICS: f32 = 0.0;", "const AT_DAY_OPTICS: f32 = 1.0;", 1)
+            .replacen(
+                "const AT_RAY: vec3<f32> = vec3<f32>(5.802e-3, 13.558e-3, 33.1e-3);",
+                "const AT_RAY: vec3<f32> = vec3<f32>(22.0e-3, 46.0e-3, 92.0e-3);",
+                1,
+            );
+        s.push_str(&atmo);
+    } else {
+        s.push_str(include_str!("sky_atmo.wgsl")); // the atmosphere tables' sampling helpers
+    }
     s.push_str(&crate::sky::sea_wgsl()); // sky
     s.push_str(&shader_features().wgsl()); // the features compiled in (stage P1)
+    s.push_str(&format!("const SF_DOLORES_OPTICS: bool = {dolores_optics};\n"));
     s.push_str(include_str!("landmarks_deck.wgsl")); // the landmark decks' room and the player's contact occlusion (`SF_LANDMARK_ACCESS`)
     s
 }
@@ -4219,7 +4300,29 @@ impl LookGpu {
                 let sample = self.sky.jitter();
                 let unjittered = Camera { jitter: [cam.jitter[0] - sample[0], cam.jitter[1] - sample[1]], ..*cam };
                 let source_lens = self.options.blender_camera && self.kitchen_frame[2][1] > 0.;
-                let e = self.sky.update(queue, &unjittered, &f, &t, out_size, self.sky_depth_ok.load(std::sync::atomic::Ordering::Relaxed), daylight.as_deref(), scene, source_lens);
+                // (`--dolores-optics`) lift daytime California sky & horizon luminance together via
+                // `sun_toa` (which scales both `vol_atmo_sky` and its 4-deg horizon cap identically,
+                // preventing any low-horizon clamp band while lifting the aerial-haze veil too).
+                let sky_daylight = if dolores_optics_enabled() {
+                    daylight.as_deref().map(|d| {
+                        let clear_day = eo_look::math::smoothstep(10.0, 28.0, f.model.sun.altitude_deg)
+                            * (1.0 - 0.85 * t.weather.profile.overcast.clamp(0.0, 1.0))
+                            * d.weight.clamp(0.0, 1.0);
+                        if clear_day > 1e-4 {
+                            let mut d2 = d.clone();
+                            let gain = [1.82, 2.02, 2.16];
+                            for k in 0..3 {
+                                d2.sun_toa[k] *= 1.0 + (gain[k] - 1.0) * clear_day;
+                            }
+                            std::borrow::Cow::Owned(d2)
+                        } else {
+                            std::borrow::Cow::Borrowed(d)
+                        }
+                    })
+                } else {
+                    daylight.as_deref().map(std::borrow::Cow::Borrowed)
+                };
+                let e = self.sky.update(queue, &unjittered, &f, &t, out_size, self.sky_depth_ok.load(std::sync::atomic::Ordering::Relaxed), sky_daylight.as_deref(), scene, source_lens);
                 if self.scene_meter_active() {
                     // the first frame of a new view must be metered (a free readback slot)
                     self.meter.ensure_free(&self.device, self.sky.meter_snap_pending().is_some());
@@ -4241,6 +4344,19 @@ impl LookGpu {
         let mut sh = [[0f32; 4]; 9];
         for (k, c) in f.env_sh.iter().enumerate() {
             sh[k] = v4(*c, 0.0);
+        }
+        if dolores_optics_enabled() {
+            // (`--dolores-optics`) gentle sunlit California sky/turf indirect bounce fill in
+            // isotropic SH band 0 during clear daytime so shaded facades & alcoves stay open.
+            let dw = terms.map(|t| t.daylight_weight).unwrap_or(0.0).clamp(0.0, 1.0);
+            let clear_day = (eo_look::math::smoothstep(10.0, 26.0, m.sun.altitude_deg)
+                * (1.0 - 0.75 * m.profile.overcast.clamp(0.0, 1.0))
+                * dw) as f32;
+            if clear_day > 1e-4 {
+                sh[0][0] *= 1.0 + 0.09 * clear_day;
+                sh[0][1] *= 1.0 + 0.14 * clear_day;
+                sh[0][2] *= 1.0 + 0.18 * clear_day;
+            }
         }
         let split_far = [fitted[0].split_far, fitted[1].split_far, fitted[2].split_far];
         let fade_start = split_far[2] * 0.75;
@@ -5062,5 +5178,30 @@ mod market_shader_tests {
         assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
         assert!(!ShaderFeatures::NONE.limit(&LookOptions { interior_pbr: true, rt_refine: true, ..o }).interior_pbr);
         assert!(!ShaderFeatures::ALL.supermarket && !ShaderFeatures::ALL.interior_pbr && !ShaderFeatures::ALL.rt_refine);
+    }
+
+    #[test]
+    fn dolores_optics_switch_and_shaders_validate() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!dolores_optics_in_args(&a(&["eo-app"])));
+        assert!(!dolores_optics_in_args(&a(&["eo-app", "--quality", "medium"])));
+        assert!(dolores_optics_in_args(&a(&["eo-app", "--play"])));
+        assert!(dolores_optics_in_args(&a(&["eo-app", "--play-look"])));
+        assert!(!dolores_optics_in_args(&a(&["eo-app", "--play-look", "--no-dolores-optics"])));
+        assert!(dolores_optics_in_args(&a(&["eo-app", "--no-dolores-optics", "--dolores-optics"])));
+        with_dolores_optics(true, || {
+            let f = ShaderFeatures { aaa_buildings: AAA_ALL, nature: NATURE_ALL, cinematic: true, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                for (label, src) in sources() {
+                    validate(&format!("{label} (dolores_optics)"), &src);
+                }
+                assert!(look_common_source().contains("const SF_DOLORES_OPTICS: bool = true;"));
+                assert!(look_common_source().contains("const AT_DAY_OPTICS: f32 = 1.0;"));
+            });
+        });
+        with_dolores_optics(false, || {
+            assert!(look_common_source().contains("const SF_DOLORES_OPTICS: bool = false;"));
+            assert!(look_common_source().contains("const AT_DAY_OPTICS: f32 = 0.0;"));
+        });
     }
 }

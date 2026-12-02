@@ -1,23 +1,25 @@
 // GPU-driven dual-ring near-field manicured lawn tuft placement & culling.
 //
 // World-snapped dual-ring grid around the camera:
-//   - Ring 0 (0..18.0 m): dense 0.13 m pitch (~236 3D arched blades/m^2) for
-//     unmistakably tactile, furry foreground turf
-//   - Ring 1 (14.5..44.0 m): 0.28 m pitch smoothly crossfading from Ring 0 and
+//   - Ring 0 (0..18.2 m): dense 0.105 m pitch (~363 curved 3-segment blades/m^2)
+//     for lush, touchable foreground grass cushions
+//   - Ring 1 (14.5..44.0 m): 0.26 m pitch smoothly crossfading from Ring 0 and
 //     dissolving seamlessly into the terrain's multi-octave grass cascade
 //
-// Triple-lock hardscape clearance:
+// Triple-lock hardscape clearance + botanical collars:
 //   1. Exact terrain chunk lookup (dynamic chunk_m / step_m supporting both
 //      1.0x 64 m / 2 m and 1.25x 80 m / 2.5 m scales) + (1,0)-(0,1) triangle
-//      interpolation requiring lawn weight >= 0.38 and slope normal.y >= 0.68.
-//   2. Per-chunk 128 x 128 static hardscape exclusion bitmask (walkways, courts,
-//      playgrounds, buildings, retaining walls, benches).
-//   3. Optional HZB level-0 root occlusion test (streamed streets, sidewalks,
-//      curbs, and occluded ground behind hills or buildings).
+//      interpolation requiring lawn weight >= 0.36 and slope normal.y >= 0.68.
+//   2. Per-chunk 256 x 256 hardscape exclusion bitmask (walkways, curbs, courts,
+//      playgrounds, buildings, draped picnic blankets) with 4-neighbor edge
+//      detection so lush border grass softly frames walkways & blankets.
+//   3. Curated park tree/palm moisture & trunk-base collar field (keeps blades
+//      out of solid trunks while darkening & lifting the collar hugging each trunk).
+//   4. Optional HZB level-0 root occlusion test for mid-range tufts (>= 18 m).
 
 struct LbParams {
     planes: array<vec4<f32>, 6>,
-    // xyz = camera eye, w = unused
+    // xyz = camera eye, w = curated tree/palm ring count
     cam: vec4<f32>,
     view_proj: mat4x4<f32>,
     // xy = chunk grid world origin (x0, z0), z = chunk size (m), w = vertex step (m)
@@ -34,24 +36,32 @@ struct LbParams {
 
 struct LbVert {
     y: f32,
-    // bits 0..7 nx (snorm8), 8..15 ny (snorm8), 16..23 nz (snorm8), 24..31 lawn_w (unorm8)
+    // bits 0..7 nx (snorm8), 8..15 canopy_moist (unorm8), 16..23 nz (snorm8), 24..31 lawn_w (unorm8)
     packed: u32,
 };
 
 struct LbTuft {
     // xyz = root world position, w = tuft blade height (m)
     pos_h: vec4<f32>,
-    // x = terrain n.x, y = terrain n.z, z = width scale, w = deterministic seed in [0, 1)
-    norm_meta: vec4<f32>,
+    // pack2x16snorm(vec2(n.x, n.z))
+    norm_xz: u32,
+    // 0..1 lush tree/canopy moisture & walkway-border richness
+    lush_ring: f32,
+    // anti-aliased distance width scale
+    w_scale: f32,
+    // deterministic tuft seed in [0, 1)
+    seed: f32,
 };
 
 @group(0) @binding(0) var<uniform> lb: LbParams;
 @group(0) @binding(1) var<storage, read> lb_grid: array<u32>;
 @group(0) @binding(2) var<storage, read> lb_verts: array<LbVert>;
 @group(0) @binding(3) var<storage, read> lb_mask: array<u32>;
-// DrawIndirectArgs: [vertex_count (36), instance_count, first_vertex (0), first_instance (0)]
+// DrawIndirectArgs: [vertex_count (60), instance_count, first_vertex (0), first_instance (0)]
 @group(0) @binding(4) var<storage, read_write> lb_args: array<atomic<u32>, 4>;
 @group(0) @binding(5) var<storage, read_write> lb_tufts: array<LbTuft>;
+// Park tree/palm positions: (wx, wz, trunk_r, canopy_r)
+@group(0) @binding(6) var<storage, read> lb_trees: array<vec4<f32>>;
 
 fn lb_pcg(v: u32) -> u32 {
     let state = v * 747796405u + 2891336453u;
@@ -73,10 +83,18 @@ fn lb_unpack_snorm8(b: u32) -> f32 {
 
 fn lb_unpack_vert(v: LbVert) -> vec4<f32> {
     let nx = lb_unpack_snorm8(v.packed);
-    let ny = lb_unpack_snorm8(v.packed >> 8u);
+    let moist = f32((v.packed >> 8u) & 0xffu) * (1.0 / 255.0);
     let nz = lb_unpack_snorm8(v.packed >> 16u);
     let lw = f32((v.packed >> 24u) & 0xffu) * (1.0 / 255.0);
-    return vec4<f32>(nx, ny, nz, lw);
+    return vec4<f32>(nx, moist, nz, lw);
+}
+
+fn lb_mask_bit(chunk: u32, ix: i32, iz: i32) -> bool {
+    if (ix < 0 || iz < 0 || ix >= 256 || iz >= 256) {
+        return false;
+    }
+    let bit = u32(iz) * 256u + u32(ix);
+    return (lb_mask[chunk * 2048u + (bit >> 5u)] & (1u << (bit & 31u))) != 0u;
 }
 
 fn lb_in_frustum(c: vec3<f32>, r: f32) -> bool {
@@ -158,13 +176,12 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
 
-    // Lock 2: 128 x 128 static hardscape exclusion bitmask (512 u32 per chunk).
+    // Lock 2: 256 x 256 hardscape & picnic-blanket exclusion bitmask (2048 u32 per chunk).
     let local = rel - vec2<f32>(f32(cx_i), f32(cz_i)) * chunk_m;
-    let mask_scale = 128.0 / chunk_m;
-    let mx = min(u32(max(local.x, 0.0) * mask_scale), 127u);
-    let mz = min(u32(max(local.y, 0.0) * mask_scale), 127u);
-    let bit = mz * 128u + mx;
-    if ((lb_mask[chunk * 512u + (bit >> 5u)] & (1u << (bit & 31u))) != 0u) {
+    let mask_scale = 256.0 / chunk_m;
+    let mx = min(u32(max(local.x, 0.0) * mask_scale), 255u);
+    let mz = min(u32(max(local.y, 0.0) * mask_scale), 255u);
+    if (lb_mask_bit(chunk, i32(mx), i32(mz))) {
         return;
     }
 
@@ -205,11 +222,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     if (lawn_w < 0.36) {
         return;
     }
-    let n_len = length(nv.xyz);
-    let n = select(vec3<f32>(0.0, 1.0, 0.0), nv.xyz / n_len, n_len > 1e-4);
-    if (n.y < 0.68) {
+    let ny2 = 1.0 - nv.x * nv.x - nv.z * nv.z;
+    if (ny2 < 0.4624) {
         return;
     }
+    let n = normalize(vec3<f32>(nv.x, sqrt(ny2), nv.z));
 
     let root = vec3<f32>(wx, y, wz);
     let dist = distance(root, lb.cam.xyz);
@@ -225,7 +242,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         if (dist < lb.radii.x || dist > lb.radii.w) {
             return;
         }
-        let keep_prob = mix(1.0, 0.30, smoothstep(26.0, lb.radii.w, dist));
+        let keep_prob = mix(1.0, 0.32, smoothstep(26.0, lb.radii.w, dist));
         if (h2 > keep_prob) {
             return;
         }
@@ -238,21 +255,53 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     // Frustum culling with conservative tuft radius.
-    if (!lb_in_frustum(root + vec3<f32>(0.0, 0.11, 0.0), 0.34)) {
+    if (!lb_in_frustum(root + vec3<f32>(0.0, 0.12, 0.0), 0.36)) {
         return;
     }
 
-    // Lock 3: HZB level-0 root occlusion test for mid-range tufts (>= 18 m).
+    // Lock 4: HZB level-0 root occlusion test for mid-range tufts (>= 18 m).
     // Near tufts (< 18 m) rely on the exact static + streamed street hardscape bitmask
     // so convex foreground hills never clip against half-res HZB depth.
     if (dist >= 18.0 && lb_hzb_blocked(root, dist)) {
         return;
     }
 
-    // Velvety manicured park lawn height (0.072..0.126 m drawn = 5.8..10.1 cm surveyed at 1.25x),
+    // Lock 3: Darker lush moisture rings around palm/tree trunks & under canopies.
+    let canopy_moist = clamp(nv.y, 0.0, 1.0);
+    var lush_ring = canopy_moist * 0.46;
+    var h_boost = 1.0 + canopy_moist * 0.14;
+    let tree_count = u32(max(lb.cam.w, 0.0));
+    if (canopy_moist > 0.01 && tree_count > 0u) {
+        let n_trees = min(tree_count, arrayLength(&lb_trees));
+        for (var ti = 0u; ti < n_trees; ti = ti + 1u) {
+            let tr = lb_trees[ti];
+            let d = length(vec2<f32>(wx - tr.x, wz - tr.y));
+            if (d < tr.z * 0.88) {
+                return;
+            }
+            if (d < tr.w + 1.8) {
+                let collar = 1.0 - smoothstep(tr.z * 0.90, tr.z + 1.45, d);
+                let drip = 1.0 - smoothstep(tr.z + 0.5, tr.w + 1.8, d);
+                lush_ring = max(lush_ring, max(0.50 + 0.50 * collar, 0.52 * drip));
+                h_boost = max(h_boost, 1.0 + 0.28 * collar);
+            }
+        }
+    }
+
+    // Organic feathered border grass softly kissing concrete walkways & draped picnic blankets.
+    let near_edge = lb_mask_bit(chunk, i32(mx) - 1, i32(mz))
+        || lb_mask_bit(chunk, i32(mx) + 1, i32(mz))
+        || lb_mask_bit(chunk, i32(mx), i32(mz) - 1)
+        || lb_mask_bit(chunk, i32(mx), i32(mz) + 1);
+    if (near_edge) {
+        h_boost = max(h_boost, mix(1.08, 1.26, h3));
+        lush_ring = max(lush_ring, 0.26);
+    }
+
+    // Living manicured park grass height (6..16 cm across open/trampled/lush/border zones),
     // tapering smoothly at lawn margins and across ring crossfades.
     let edge_k = smoothstep(0.36, 0.72, lawn_w);
-    let base_h = mix(0.072, 0.126, h3);
+    let base_h = mix(0.068, 0.132, h3) * h_boost;
     let h = base_h * edge_k * ring_fade;
     if (h < 0.015) {
         return;
@@ -260,8 +309,8 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
 
     // Anti-aliased width compensation with distance to prevent sub-pixel TAA shimmer.
     let w_scale = select(
-        1.0 + 0.048 * max(dist - 5.0, 0.0),
-        1.32 + 0.052 * max(dist - 14.0, 0.0),
+        1.0 + 0.044 * max(dist - 5.0, 0.0),
+        1.28 + 0.048 * max(dist - 14.0, 0.0),
         !is_ring0,
     );
 
@@ -275,6 +324,9 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     lb_tufts[slot] = LbTuft(
         vec4<f32>(root, h),
-        vec4<f32>(n.x, n.z, w_scale, h2),
+        pack2x16snorm(vec2<f32>(n.x, n.z)),
+        lush_ring,
+        w_scale,
+        h2,
     );
 }

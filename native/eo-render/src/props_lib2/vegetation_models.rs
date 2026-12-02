@@ -52,10 +52,11 @@ pub const V_GARDEN_TREES: u32 = eo_props::eztree::GARDEN_TREES.len() as u32;
 pub const V_LAWN: u32 = V_GARDEN_TREE + V_GARDEN_TREES;
 pub const V_GARDENS: u32 = V_GARDEN_SHRUBS + V_GARDEN_TREES + 1;
 /// Curated park botanical specimens (`eo_landmarks::vegetation::Kind::ParkSpecimen`):
-/// 0 compact California/Mexican fan palm A, 1 towering Dolores St Mexican fan palm (~24 m),
+/// 0 compact California/Mexican fan palm A, 1 towering Dolores St Mexican fan palm (~29 m),
 /// 2 Canary Island date palm, 3 airy blooming spring pink plum tree,
 /// 4 grounded leafy manicured park hedge shrub, 5 spiky New Zealand flax / agave,
-/// 6 fuller curved California fan palm B, 7 medium-tall mid-park fan palm (~14 m).
+/// 6 fuller curved California fan palm B, 7 medium-tall mid-park fan palm (~14.8 m),
+/// 8 shaggy weeping California eucalyptus/cypress hero tree, 9 stout leaning fan palm C.
 pub const V_SPECIMEN: u32 = V_GARDEN + V_GARDENS;
 pub const V_SPECIMENS: u32 = eo_landmarks::vegetation::PARK_SPECIMENS as u32;
 pub const COUNT: u32 = (V_SPECIMEN - VEG_BASE) + V_SPECIMENS;
@@ -144,7 +145,7 @@ pub const THIN: [(f32, f32, f32); COUNT as usize] = [
     (0.0, 360.0, 1.0),
     (0.0, 360.0, 1.0),
     (12.0, 28.0, 1.15),
-    // curated park specimens: palms & blossom tree never thinned (560-620 m across park);
+    // curated park specimens: palms, weeping eucalyptus & blossom tree never thinned (460-620 m);
     // landscaped shrubs & flax/agave held full through mid-park distances.
     (0.0, 520.0, 1.0),
     (0.0, 620.0, 1.0),
@@ -154,6 +155,8 @@ pub const THIN: [(f32, f32, f32); COUNT as usize] = [
     (130.0, 320.0, 1.15),
     (0.0, 520.0, 1.0),
     (0.0, 560.0, 1.0),
+    (0.0, 560.0, 1.0),
+    (0.0, 520.0, 1.0),
 ];
 /// The share kept at the draw distance (thinned models).
 pub const THIN_FLOOR: f32 = 0.12;
@@ -190,6 +193,21 @@ pub fn thin_wgsl() -> String {
     // and its straw's transmission and the sky's light down in it (`ANNUAL_STRAW_T`, `ANNUAL_SKY_K`).
     s += &format!("const PR_ANNUAL_T: f32 = {ANNUAL_STRAW_T:?};\nfn pr_annual_sky(y: f32) -> f32 {{\n    let u = 1.0 - clamp((y - {:?}) / {ANNUAL_TOP_M:?}, 0.0, 1.0);\n    return exp(-{:?} * u * u);\n}}\n", MEADOW_GROUND - 0.01, ANNUAL_SKY_K * ANNUAL_PAI);
     s += &format!("const PR_VEG_MOUND: u32 = {mound}u;\nconst PR_VEG_MOUND_END: u32 = {}u;\nconst PR_VEG_SPECIES: u32 = {species}u;\nconst PR_VEG_SPECIES_END: u32 = {}u;\n", mound + 3, species + 4);
+    // Curated park specimens (palms, eucalyptus, blossom, shrubs & flax): exported so
+    // `props_draw.wgsl` can apply fibrous palm bark relief, diamond pineapple scales,
+    // grounded root-collar contact AO, and extended backlit palm-frond PBR.
+    let spec = V_SPECIMEN - V_TREE;
+    let palm_mask: u32 = (1 << eo_landmarks::vegetation::PARK_FAN_PALM_STOUT)
+        | (1 << eo_landmarks::vegetation::PARK_FAN_PALM_TALL)
+        | (1 << eo_landmarks::vegetation::PARK_DATE_PALM)
+        | (1 << eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_B)
+        | (1 << eo_landmarks::vegetation::PARK_FAN_PALM_MED)
+        | (1 << eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_C);
+    s += &format!(
+        "const PR_VEG_SPECIMEN: u32 = {spec}u;\nconst PR_VEG_SPECIMEN_END: u32 = {}u;\nconst PR_VEG_PALM_MASK: u32 = {palm_mask}u;\nconst PR_VEG_DATE_PALM: u32 = {}u;\n",
+        spec + V_SPECIMENS,
+        eo_landmarks::vegetation::PARK_DATE_PALM,
+    );
     s += "fn pr_veg_thin(model: u32) -> vec3<f32> {\n    switch (model - PR_VEG_BASE) {\n";
     for (k, (a, b, g)) in THIN.iter().enumerate() {
         if *a > 0.0 {
@@ -731,12 +749,15 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
         let model = V_SPECIMEN + k;
         let (z, w) = thin(model);
         let (edges, cast, pad) = match k as u8 {
-            eo_landmarks::vegetation::PARK_FAN_PALM_STOUT | eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_B => ([75.0, 190.0], 3u32, 0.70),
-            eo_landmarks::vegetation::PARK_FAN_PALM_MED => ([85.0, 210.0], 3u32, 0.85),
-            eo_landmarks::vegetation::PARK_FAN_PALM_TALL => ([105.0, 260.0], 3u32, 1.15),
-            eo_landmarks::vegetation::PARK_DATE_PALM => ([90.0, 220.0], 3u32, 0.90),
-            eo_landmarks::vegetation::PARK_BLOSSOM_TREE => ([70.0, 180.0], 3u32, 0.45),
-            _ => ([40.0, 120.0], 2u32, 0.25),
+            eo_landmarks::vegetation::PARK_FAN_PALM_STOUT
+            | eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_B
+            | eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_C => ([95.0, 280.0], 3u32, 0.75),
+            eo_landmarks::vegetation::PARK_FAN_PALM_MED => ([125.0, 340.0], 3u32, 0.90),
+            eo_landmarks::vegetation::PARK_FAN_PALM_TALL => ([145.0, 420.0], 3u32, 1.25),
+            eo_landmarks::vegetation::PARK_DATE_PALM => ([140.0, 340.0], 3u32, 0.95),
+            eo_landmarks::vegetation::PARK_EUCALYPTUS_WEEPING => ([155.0, 320.0], 3u32, 0.90),
+            eo_landmarks::vegetation::PARK_BLOSSOM_TREE => ([95.0, 240.0], 3u32, 0.50),
+            _ => ([50.0, 135.0], 2u32, 0.30),
         };
         out.set(model, ids, [edges[0], edges[1], z, w], cast, pad);
     }
@@ -1917,9 +1938,12 @@ fn meadow(b: &mut Builder, mats: &MeadowMats, kind: u8, lod: u32, seed: u32) {
 
 // ------------------------------------------------------------------ curated park botanical specimens
 
-/// Ringed, subtly curving trunk tube from `y = -0.15` to `trunk_h` with optional pineapple
-/// boss (Canary Island date palm) and layered shaggy petiole skirt (California/Mexican fan palm).
-/// Returns the crown hub `[x, y, z]` and trunk-tip wind weight.
+/// Ringed, organically curving fibrous palm trunk from `y = -0.35` to `trunk_h` with flared
+/// buttressed root collar, optional 3D diamond-patterned pineapple boss (Canary Island date palm),
+/// and layered shaggy dried-frond petticoat collar (California/Mexican fan palm).
+///
+/// UV contract for `props_draw.wgsl`: `uv.x = azimuth 0..1` (seam-free `sides + 1` vertices per
+/// ring), `uv.y = true height in metres` (`-0.35..trunk_h`). Returns `(crown_hub, sway_top)`.
 #[allow(clippy::too_many_arguments)]
 fn palm_trunk(
     b: &mut Builder,
@@ -1935,117 +1959,178 @@ fn palm_trunk(
     lod: u32,
     seed: u32,
 ) -> ([f32; 3], f32) {
-    let sides = [10u32, 7, 5][lod as usize];
-    let segs = if lod == 0 { ((trunk_h * 2.2).round() as u32).clamp(12, 36) } else if lod == 1 { 10 } else { 5 };
-    // Weathered silver-grey / warm tan California palm bark (matching 01-view-ne-2026.jpg).
-    let bark_lo = [0.095f32, 0.088, 0.076];
-    let bark_hi = [0.198, 0.180, 0.148];
-    let boss_col = [0.175f32, 0.138, 0.088];
+    let sides = [12u32, 8, 5][lod as usize];
+    let segs = if lod == 0 {
+        ((trunk_h * 2.8).round() as u32).clamp(16, 42)
+    } else if lod == 1 {
+        12
+    } else {
+        5
+    };
+    // Weathered silver-brown California Washingtonia fibrous bark & warm cinnamon-brown
+    // Canary Island date palm diamond boots (matching 01-view-ne-2026.jpg & 14-dolores-palms-slope-2017.jpg).
+    let bark_lo = if has_pineapple { [0.038f32, 0.029, 0.020] } else { [0.052f32, 0.044, 0.036] };
+    let bark_hi = if has_pineapple { [0.142f32, 0.104, 0.062] } else { [0.132f32, 0.114, 0.090] };
+    let upper_fib = [0.145f32, 0.112, 0.072];
+    let boss_col = [0.144f32, 0.104, 0.060];
     let sway_top = (trunk_h / 26.0).clamp(0.10, 0.44);
     let centre_at = |t: f32| -> [f32; 3] {
-        let s = t * t * (1.25 - 0.25 * t);
-        let wave = (t * std::f32::consts::PI).sin() * 0.14;
+        let s = t * t * (1.28 - 0.28 * t);
+        let wave = (t * std::f32::consts::PI).sin() * 0.26;
         [bend[0] * s - bend[1] * wave, -0.35 + (trunk_h + 0.35) * t, bend[1] * s + bend[0] * wave]
     };
     let mut rings: Vec<u32> = Vec::with_capacity((segs + 1) as usize);
     for k in 0..=segs {
         let t = k as f32 / segs as f32;
         let c = centre_at(t);
-        // Flared root collar, slight mid-trunk taper, horizontal ring-scar steps in LOD 0.
-        let root_flare = (1.0 - (t / 0.10).clamp(0.0, 1.0)).powi(2) * (r_base - r_mid) * 1.25;
-        let taper = if t < 0.5 {
-            r_base + (r_mid - r_base) * (t * 2.0)
+        let c_prev = centre_at((t - 0.02).max(0.0));
+        let c_next = centre_at((t + 0.02).min(1.0));
+        let tdir = norm3([c_next[0] - c_prev[0], c_next[1] - c_prev[1], c_next[2] - c_prev[2]]);
+        let tx = norm3(cross3(tdir, [0.0, 0.0, 1.0]));
+        let tz = norm3(cross3(tx, tdir));
+        // Flared organic root collar, subtle mid-trunk taper, ringed leaf-scar steps.
+        let root_w = (1.0 - (t / 0.13).clamp(0.0, 1.0)).powi(2);
+        let root_flare = root_w * (r_base - r_mid).max(0.06) * 1.48;
+        let taper = if t < 0.45 {
+            r_base + (r_mid - r_base) * (t / 0.45)
         } else {
-            r_mid + (r_top - r_mid) * ((t - 0.5) * 2.0)
+            r_mid + (r_top - r_mid) * ((t - 0.45) / 0.55)
         };
-        let ridge = if lod == 0 && k > 1 && k < segs {
-            if k % 2 == 0 { 1.06 } else { 0.955 }
+        let is_lip = k % 2 == 0;
+        let ring_ridge = if lod == 0 && !has_pineapple && k > 1 && k < segs {
+            if is_lip { 1.055 } else { 0.948 }
         } else {
             1.0
         };
-        let r = (taper + root_flare) * ridge;
-        let ring_shade = (0.64 + 0.36 * (t / 0.16).clamp(0.0, 1.0)) * if k % 2 == 0 { 1.02 } else { 0.80 };
-        let col = mix3(bark_lo, bark_hi, 0.40 + 0.45 * hash3(k as i32, 3, 5, seed)).map(|v| v * ring_shade);
-        let col8 = lin3_to_srgb(col);
+        // Damp grass-base darkening (y = 0..0.9 m) + upper collar fibrous warmth under petticoat.
+        let base_ao = 0.52 + 0.48 * ((c[1].max(0.0)) / 0.95).clamp(0.0, 1.0);
+        let upper_w = ((t - 0.66) / 0.34).clamp(0.0, 1.0);
+        let ring_shade = base_ao * if has_pineapple { 1.0 } else if is_lip { 1.06 } else { 0.70 };
+        let base_bark = mix3(
+            mix3(bark_lo, bark_hi, 0.36 + 0.46 * hash3(k as i32, 3, 5, seed)),
+            upper_fib,
+            upper_w * if has_pineapple { 0.35 } else { 0.48 },
+        );
         let sway = (sway_top * t * t).to_bits();
         let first = b.v.len() as u32;
         rings.push(first);
-        for s in 0..sides {
-            let a = s as f32 / sides as f32 * std::f32::consts::TAU;
+        let ny_lip = if lod == 0 && !has_pineapple && k > 1 && k < segs {
+            if is_lip { 0.26 } else { -0.16 }
+        } else {
+            0.08
+        };
+        for s in 0..=sides {
+            let swrap = s % sides;
+            let a = swrap as f32 / sides as f32 * std::f32::consts::TAU;
             let (sa, ca) = a.sin_cos();
-            let jitter = 1.0 + 0.045 * (hash3(k as i32, s as i32, 7, seed) - 0.5);
-            let p = [c[0] + ca * r * jitter, c[1], c[2] + sa * r * jitter];
-            let id = b.vert(p, [ca, 0.08, sa], [s as f32 / sides as f32, t * 4.0], col8, m_trunk);
+            let buttress = 1.0 + 0.11 * (a * 5.0 + seed as f32 * 0.7).sin() * root_w;
+            let jitter = 1.0 + 0.055 * (hash3(k as i32, swrap as i32, 7, seed) - 0.5);
+            let (rad_mod, v_shade, ny_mod) = if has_pineapple && lod == 0 && k > 0 && k < segs {
+                // 3D diamond pineapple leaf-base bosses alternating along crossing spirals.
+                let boss = ((k + swrap) % 2) == 0;
+                if boss { (1.065, 1.18, 0.24) } else { (0.935, 0.56, -0.18) }
+            } else {
+                let f_var = 0.88 + 0.24 * hash3(k as i32, swrap as i32, 11, seed);
+                (1.0, f_var, 0.0)
+            };
+            let r = (taper + root_flare) * buttress * ring_ridge * rad_mod * jitter;
+            let rad_dir = [tx[0] * ca + tz[0] * sa, tx[1] * ca + tz[1] * sa, tx[2] * ca + tz[2] * sa];
+            let p = [c[0] + rad_dir[0] * r, c[1] + rad_dir[1] * r, c[2] + rad_dir[2] * r];
+            let n = norm3([rad_dir[0], rad_dir[1] + ny_lip + ny_mod, rad_dir[2]]);
+            let col8 = lin3_to_srgb(base_bark.map(|v| v * ring_shade * v_shade));
+            let id = b.vert(p, n, [s as f32 / sides as f32, c[1]], col8, m_trunk);
             b.v[id as usize].pad = sway;
         }
     }
     for k in 0..segs as usize {
         let (r0, r1) = (rings[k], rings[k + 1]);
         for s in 0..sides {
-            let s1 = (s + 1) % sides;
-            b.tri(false, r0 + s, r0 + s1, r1 + s1);
-            b.tri(false, r0 + s, r1 + s1, r1 + s);
+            b.tri(false, r0 + s, r0 + s + 1, r1 + s + 1);
+            b.tri(false, r0 + s, r1 + s + 1, r1 + s);
         }
     }
     let top = centre_at(1.0);
-    // Optional swollen diamond-scarred pineapple boss under Canary Island date palm crown.
+    // Optional swollen diamond-scarred pineapple crownshaft boss under Canary Island date palm crown.
     if has_pineapple {
-        let prof = [(-0.45f32, r_top * 0.96, 0.80f32), (-0.05, r_top * 1.38, 1.0), (0.38, r_top * 1.26, 0.94), (0.72, r_top * 0.68, 0.78)];
-        let bsides = [12u32, 8, 6][lod as usize];
+        let prof = [
+            (-0.52f32, r_top * 0.96, 0.72f32),
+            (-0.10, r_top * 1.44, 1.04),
+            (0.36, r_top * 1.32, 0.92),
+            (0.76, r_top * 0.68, 0.64),
+        ];
+        let bsides = [14u32, 9, 6][lod as usize];
         let mut br = Vec::with_capacity(prof.len());
         let sway = sway_top.to_bits();
         for (pi, &(dy, rad, sh)) in prof.iter().enumerate() {
             let first = b.v.len() as u32;
             br.push(first);
-            let col8 = lin3_to_srgb(boss_col.map(|v| v * sh));
-            for s in 0..bsides {
-                let a = s as f32 / bsides as f32 * std::f32::consts::TAU;
+            for s in 0..=bsides {
+                let swrap = s % bsides;
+                let a = swrap as f32 / bsides as f32 * std::f32::consts::TAU;
                 let (sa, ca) = a.sin_cos();
-                let flute = if lod == 0 && (pi == 1 || pi == 2) { 1.0 + 0.09 * (a * 6.0).sin() } else { 1.0 };
+                let boss = ((pi as u32 + swrap) % 2) == 0;
+                let flute = if lod == 0 && (pi == 1 || pi == 2) {
+                    if boss { 1.10 } else { 0.92 }
+                } else {
+                    1.0
+                };
+                let bshade = if lod == 0 && (pi == 1 || pi == 2) {
+                    if boss { 1.15 } else { 0.58 }
+                } else {
+                    1.0
+                };
+                let col8 = lin3_to_srgb(boss_col.map(|v| v * sh * bshade));
                 let p = [top[0] + ca * rad * flute, top[1] + dy, top[2] + sa * rad * flute];
-                let id = b.vert(p, [ca, 0.25 * (pi as f32 - 1.5), sa], [0.5, 0.5], col8, m_trunk);
+                let id = b.vert(p, norm3([ca, 0.25 * (pi as f32 - 1.5), sa]), [s as f32 / bsides as f32, top[1] + dy], col8, m_trunk);
                 b.v[id as usize].pad = sway;
             }
         }
         for k in 0..prof.len() - 1 {
             let (r0, r1) = (br[k], br[k + 1]);
             for s in 0..bsides {
-                let s1 = (s + 1) % bsides;
-                b.tri(false, r0 + s, r0 + s1, r1 + s1);
-                b.tri(false, r0 + s, r1 + s1, r1 + s);
+                b.tri(false, r0 + s, r0 + s + 1, r1 + s + 1);
+                b.tri(false, r0 + s, r1 + s + 1, r1 + s);
             }
         }
     }
-    // Optional shaggy dried-petiole thatch skirt directly beneath Washingtonia fan palm crown.
+    // Optional shaggy golden-tan dried-frond petticoat collar directly beneath Washingtonia crown.
     if skirt_h > 0.0 {
-        let tiers = [7u32, 4, 2][lod as usize];
-        let per_tier = [14u32, 9, 5][lod as usize];
-        let thatch_a = [0.228f32, 0.178, 0.104];
-        let thatch_b = [0.132f32, 0.104, 0.066];
+        let tiers = [8u32, 4, 2][lod as usize];
+        let per_tier = [16u32, 10, 5][lod as usize];
+        let thatch_sun = [0.235f32, 0.180, 0.098];
+        let thatch_mid = [0.152f32, 0.116, 0.066];
+        let thatch_dark = [0.072f32, 0.056, 0.036];
         for ti in 0..tiers {
             let f = ti as f32 / tiers.max(1) as f32;
-            let y = top[1] - skirt_h * (0.08 + 0.90 * f);
-            let r_skirt = r_top * (1.42 + 0.36 * (1.0 - f));
-            let len = (skirt_h / tiers as f32) * (1.75 + 0.55 * hash3(ti as i32, 9, 13, seed));
-            let w = r_skirt * std::f32::consts::TAU / per_tier as f32 * 0.96;
-            let sway = (sway_top * (0.88 + 0.12 * (1.0 - f))).to_bits();
+            let y = top[1] - skirt_h * (0.04 + 0.92 * f);
+            // Upper skirt swells outward under the live crown, tapering cleanly ragged toward lower trunk.
+            let r_skirt = r_top * (1.35 + 0.52 * (1.0 - f * 0.72));
+            let tier_h = skirt_h / tiers as f32;
+            let sway = (sway_top * (0.86 + 0.14 * (1.0 - f))).to_bits();
             for j in 0..per_tier {
-                let a = (j as f32 + 0.5 * (ti % 2) as f32 + 0.28 * (hash3(ti as i32, j as i32, 14, seed) - 0.5)) / per_tier as f32 * std::f32::consts::TAU;
+                let a = (j as f32 + 0.5 * (ti % 2) as f32 + 0.34 * (hash3(ti as i32, j as i32, 14, seed) - 0.5)) / per_tier as f32 * std::f32::consts::TAU;
                 let (sa, ca) = a.sin_cos();
                 let side = [-sa, 0.0, ca];
-                let out_r = r_skirt * (0.94 + 0.24 * hash3(ti as i32, j as i32, 15, seed));
-                let root = [top[0] + ca * r_top * 0.88, y + 0.22, top[2] + sa * r_top * 0.88];
-                let tip = [top[0] + ca * (out_r + 0.24), y - len, top[2] + sa * (out_r + 0.24)];
-                let col = vary_dry(mix3(thatch_b, thatch_a, hash3(ti as i32, j as i32, 16, seed)), ti * 32 + j, seed);
-                let c0 = lin3_to_srgb(col.map(|v| v * 0.72));
-                let c1 = lin3_to_srgb(col);
-                let n = norm3([ca, -0.10, sa]);
+                let r_j = hash3(ti as i32, j as i32, 15, seed);
+                let out_r = r_skirt * (0.88 + 0.38 * r_j);
+                let len = tier_h * (1.55 + 0.95 * hash3(ti as i32, j as i32, 13, seed));
+                let w = r_skirt * std::f32::consts::TAU / per_tier as f32 * (0.82 + 0.38 * hash3(ti as i32, j as i32, 17, seed));
+                let root = [top[0] + ca * r_top * 0.86, y + 0.24, top[2] + sa * r_top * 0.86];
+                let tip = [top[0] + ca * (out_r + 0.22), y - len, top[2] + sa * (out_r + 0.22)];
+                // Darker deeply tucked upper/inner roots, warmer weathered straw/tan frayed outer tips.
+                let base_col = mix3(thatch_dark, thatch_mid, 0.35 + 0.65 * f);
+                let tip_col = vary_dry(mix3(thatch_mid, thatch_sun, 0.25 + 0.75 * hash3(ti as i32, j as i32, 16, seed)), ti * 32 + j, seed);
+                let c0 = lin3_to_srgb(base_col.map(|v| v * (0.48 + 0.28 * f)));
+                let c1 = lin3_to_srgb(tip_col);
+                let n = norm3([ca, -0.14 + 0.12 * (1.0 - f), sa]);
                 let base = b.v.len() as u32;
+                let v_lo = 0.14 + 0.18 * f;
+                let v_hi = 0.42 + 0.28 * r_j;
                 for (p, uv, c) in [
-                    ([root[0] - side[0] * w * 0.45, root[1], root[2] - side[2] * w * 0.45], [0.0, 0.0], c0),
-                    ([root[0] + side[0] * w * 0.45, root[1], root[2] + side[2] * w * 0.45], [1.0, 0.0], c0),
-                    ([tip[0] + side[0] * w * 0.24, tip[1], tip[2] + side[2] * w * 0.24], [0.85, 1.0], c1),
-                    ([tip[0] - side[0] * w * 0.24, tip[1], tip[2] - side[2] * w * 0.24], [0.15, 1.0], c1),
+                    ([root[0] - side[0] * w * 0.46, root[1], root[2] - side[2] * w * 0.46], [0.0, v_lo], c0),
+                    ([root[0] + side[0] * w * 0.46, root[1], root[2] + side[2] * w * 0.46], [1.0, v_lo], c0),
+                    ([tip[0] + side[0] * w * 0.20, tip[1], tip[2] + side[2] * w * 0.20], [0.85, v_hi], c1),
+                    ([tip[0] - side[0] * w * 0.20, tip[1], tip[2] - side[2] * w * 0.20], [0.15, v_hi], c1),
                 ] {
                     let id = b.vert(p, n, uv, c, mats.dead);
                     b.v[id as usize].pad = sway;
@@ -2058,14 +2143,17 @@ fn palm_trunk(
     (top, sway_top)
 }
 
-/// One true costapalmate fan frond (`Washingtonia`): curved petiole + radiating pleated
-/// linear-lanceolate leaf segments with gracefully drooping split tips.
+/// One true costapalmate fan frond (`Washingtonia`): curved woody-olive petiole + radiating
+/// V-pleated linear-lanceolate leaf segments with deep crown-heart AO (`uv.y = exposure`) and
+/// ragged gracefully drooping split tips.
 #[allow(clippy::too_many_arguments)]
 fn fan_frond(
     b: &mut Builder,
     m: u32,
     hub: [f32; 3],
     crown_c: [f32; 3],
+    crown_r: f32,
+    crown_ao: f32,
     phi: f32,
     elev: f32,
     petiole_len: f32,
@@ -2082,9 +2170,9 @@ fn fan_frond(
     let fwd = norm3([ce * cp, se, ce * sp]);
     let right = norm3([-sp, 0.0, cp]);
     let up = norm3(cross3(right, fwd));
-    // Petiole: curved woody-olive stalk out from crown heart to fan hastula.
+    // Petiole: curved woody-olive stalk out from deep shadowed crown heart to fan hastula.
     let p_segs = if lod == 0 { 2u32 } else { 1 };
-    let pet_col = mix3(col_base, [0.14, 0.13, 0.06], 0.35);
+    let pet_col = mix3(col_base, [0.12, 0.11, 0.045], 0.42);
     let base_v = b.v.len() as u32;
     let pet_at = |t: f32| -> [f32; 3] {
         let d = petiole_len * t;
@@ -2094,12 +2182,14 @@ fn fan_frond(
     for i in 0..=p_segs {
         let t = i as f32 / p_segs as f32;
         let p = pet_at(t);
-        let hw = (0.042 - 0.014 * t) * [1.0f32, 1.35, 1.7][lod as usize];
-        let c8 = lin3_to_srgb(pet_col.map(|v| v * (0.65 + 0.35 * t)));
+        let hw = (0.044 - 0.014 * t) * [1.0f32, 1.35, 1.7][lod as usize];
+        let ao_p = (0.30 + 0.45 * t) * crown_ao;
+        let c8 = lin3_to_srgb(pet_col.map(|v| v * ao_p));
         let sw = (sway_base + 0.14 * t).to_bits();
+        let v_exp = (0.08 + 0.24 * t * crown_ao).clamp(0.05, 0.45);
         for sgn in [-1.0f32, 1.0] {
             let q = [p[0] + right[0] * hw * sgn, p[1] + right[1] * hw * sgn, p[2] + right[2] * hw * sgn];
-            let id = b.vert(q, up, [0.5 + 0.5 * sgn, t * 0.32], c8, m);
+            let id = b.vert(q, up, [0.5 + 0.5 * sgn, v_exp], c8, m);
             b.v[id as usize].pad = sw;
         }
     }
@@ -2114,14 +2204,14 @@ fn fan_frond(
     let fan_up = norm3(cross3(right, end_tan));
     let rays = [11u32, 7, 5][lod as usize];
     let ray_segs = if lod == 0 { 3u32 } else if lod == 1 { 2 } else { 1 };
-    let ray_w_base = [0.168f32, 0.26, 0.38][lod as usize] * (fan_r / 1.05);
-    let fan_arc = 1.12 * std::f32::consts::PI; // ~200 deg lush full costapalmate fan
+    let ray_w_base = [0.162f32, 0.255, 0.54][lod as usize] * (fan_r / 1.05);
+    let fan_arc = 1.16 * std::f32::consts::PI; // lush ~209 deg deeply incised costapalmate fan
     for ri in 0..rays {
         let u = if rays > 1 { ri as f32 / (rays - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
         let ang = u * (fan_arc * 0.5);
         let (sa, ca) = ang.sin_cos();
-        // Pleat tilt: alternating rays V-pleated for crisp 3D light/shadow ridges across the fan.
-        let pleat = if ri % 2 == 0 { 0.16f32 } else { -0.14 };
+        // Crisp V-pleat alternation: alternating segments lift/dip for unmistakable 3D pleated fan ridges.
+        let pleat = if ri % 2 == 0 { 0.22f32 } else { -0.19 };
         let dir = norm3([
             end_tan[0] * ca + right[0] * sa + fan_up[0] * pleat,
             end_tan[1] * ca + right[1] * sa + fan_up[1] * pleat,
@@ -2129,29 +2219,37 @@ fn fan_frond(
         ]);
         let r_side = norm3(cross3(fan_up, dir));
         let r_face = norm3(cross3(dir, r_side));
-        // Rounded palmate silhouette: center rays longest, side rays shorter.
-        let len = fan_r * (0.72 + 0.30 * (1.0 - u * u).max(0.0).sqrt()) * (0.90 + 0.20 * hash3(ri as i32, 4, 19, seed));
-        let tip_droop = droop * (0.48 + 0.35 * hash3(ri as i32, 5, 19, seed));
+        // Organic ragged fan silhouette: deeper ray-to-ray length & tip-droop variation.
+        let len = fan_r * (0.64 + 0.36 * (1.0 - u * u).max(0.0).sqrt()) * (0.80 + 0.38 * hash3(ri as i32, 4, 19, seed));
+        let tip_droop = droop * (0.50 + 0.48 * hash3(ri as i32, 5, 19, seed));
+        let pleat_shade = if ri % 2 == 0 { 1.08f32 } else { 0.84 };
         let rv = vary(col_base, ri, seed);
         let rt = vary(col_tip, ri + 31, seed);
         let rfirst = b.v.len() as u32;
         for si in 0..=ray_segs {
             let t = si as f32 / ray_segs as f32;
-            let drop = tip_droop * len * t * t;
+            // Outer split tips droop crisply like real Washingtonia filifera/robusta leaf points.
+            let drop = tip_droop * len * (0.55 * t * t + 0.45 * t.powf(2.6));
             let p = [hastula[0] + dir[0] * len * t, hastula[1] + dir[1] * len * t - drop, hastula[2] + dir[2] * len * t];
-            let out_c = norm3([p[0] - crown_c[0], p[1] - crown_c[1], p[2] - crown_c[2]]);
-            let n = norm3([0.55 * r_face[0] + 0.45 * out_c[0], 0.55 * r_face[1] + 0.45 * out_c[1] + 0.22, 0.55 * r_face[2] + 0.45 * out_c[2]]);
-            let c8 = lin3_to_srgb(mix3(rv, rt, t));
-            let sw = (sway_base + 0.14 + 0.34 * t * t).to_bits();
-            let v_along = 0.32 + 0.68 * t;
+            let dv = [p[0] - crown_c[0], p[1] - crown_c[1], p[2] - crown_c[2]];
+            let rad = (dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]).sqrt();
+            let out_c = norm3(dv);
+            // Radial + upper-hemisphere crown exposure encoded into both vertex shade & `uv.y`.
+            let shell = (rad / crown_r.max(0.5)).clamp(0.15, 1.15).min(1.0);
+            let hemi = (out_c[1] * 0.5 + 0.5).clamp(0.0, 1.0);
+            let expo = (0.10 + 0.90 * crown_ao * (0.58 * shell + 0.42 * hemi) * (0.38 + 0.62 * t)).clamp(0.06, 1.0);
+            let n = norm3([0.58 * r_face[0] + 0.42 * out_c[0], 0.58 * r_face[1] + 0.42 * out_c[1] + 0.18, 0.58 * r_face[2] + 0.42 * out_c[2]]);
+            let shade = (0.34 + 0.78 * expo) * pleat_shade;
+            let c8 = lin3_to_srgb(mix3(rv, rt, t).map(|v| v * shade));
+            let sw = (sway_base + 0.14 + 0.36 * t * t).to_bits();
             if si < ray_segs {
-                let hw = 0.5 * ray_w_base * (0.42 + 0.72 * (t * std::f32::consts::PI * 0.85).sin().max(0.15)) * (1.0 - 0.35 * t * t);
-                let a = b.vert([p[0] - r_side[0] * hw, p[1] - r_side[1] * hw, p[2] - r_side[2] * hw], n, [0.0, v_along], c8, m);
-                let bb = b.vert([p[0] + r_side[0] * hw, p[1] + r_side[1] * hw, p[2] + r_side[2] * hw], n, [1.0, v_along], c8, m);
+                let hw = 0.5 * ray_w_base * (0.38 + 0.74 * (t * std::f32::consts::PI * 0.84).sin().max(0.14)) * (1.0 - 0.42 * t * t);
+                let a = b.vert([p[0] - r_side[0] * hw, p[1] - r_side[1] * hw, p[2] - r_side[2] * hw], n, [0.0, expo], c8, m);
+                let bb = b.vert([p[0] + r_side[0] * hw, p[1] + r_side[1] * hw, p[2] + r_side[2] * hw], n, [1.0, expo], c8, m);
                 b.v[a as usize].pad = sw;
                 b.v[bb as usize].pad = sw;
             } else {
-                let tip = b.vert(p, n, [0.5, 1.0], c8, m);
+                let tip = b.vert(p, n, [0.5, (expo + 0.12).min(1.0)], c8, m);
                 b.v[tip as usize].pad = sw;
             }
         }
@@ -2168,93 +2266,103 @@ fn fan_frond(
 }
 
 /// California / Mexican fan palm (`Washingtonia`):
-/// `style 0` compact stout park fan palm A (~8.8 m: ~5.0 m clear bare grey-tan trunk + tidy rounded head),
-/// `style 1` taller curved park fan palm B (~10.4 m: ~5.9 m clear trunk + fuller rounded head & collar),
-/// `style 2` medium-tall mid-park fan palm (~14.5 m),
-/// `style 3` towering slender Dolores Street `Washingtonia robusta` (~30.8 m, skyline-piercing).
+/// `style 0` compact leaning park fan palm A (~9.0 m: weathered ringed trunk + golden-tan petticoat + backlit fan crown),
+/// `style 1` taller bowing park fan palm B (~10.8 m: fuller shaggy collar & lush golden-olive crown),
+/// `style 2` medium-tall mid-park fan palm (~15.0 m),
+/// `style 3` towering slender Dolores Street `Washingtonia robusta` (~31.5 m, bold tufted skyline crown + long shaggy skirt),
+/// `style 4` sturdy compact leaning park fan palm C (~8.1 m: distinct lean & silhouette so foreground palms never look cloned).
 fn fan_palm(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, style: u8, lod: u32, seed: u32) {
     let (trunk_h, r_base, r_mid, r_top, bend, skirt_h, fan_scale, n_fronds) = match style {
-        0 => (6.4f32, 0.33f32, 0.23f32, 0.26f32, [0.24f32, 0.12f32], 0.85f32, 0.94f32, [54u32, 30, 16][lod as usize]),
-        1 => (7.6f32, 0.36f32, 0.25f32, 0.29f32, [-0.30f32, 0.16f32], 1.05f32, 1.04f32, [58u32, 32, 17][lod as usize]),
-        2 => (11.8f32, 0.35f32, 0.22f32, 0.21f32, [0.36f32, -0.20f32], 1.35f32, 1.02f32, [50u32, 28, 15][lod as usize]),
-        _ => (27.6f32, 0.36f32, 0.21f32, 0.18f32, [0.72f32, -0.34f32], 2.10f32, 1.18f32, [48u32, 28, 15][lod as usize]),
+        0 => (6.2f32, 0.40f32, 0.25f32, 0.29f32, [0.42f32, 0.18f32], 1.45f32, 1.06f32, [52u32, 30, 20][lod as usize]),
+        1 => (7.4f32, 0.42f32, 0.26f32, 0.30f32, [-0.48f32, 0.24f32], 1.75f32, 1.14f32, [54u32, 30, 20][lod as usize]),
+        2 => (12.0f32, 0.38f32, 0.23f32, 0.22f32, [0.76f32, -0.42f32], 2.15f32, 1.18f32, [52u32, 30, 20][lod as usize]),
+        3 => (27.6f32, 0.38f32, 0.22f32, 0.20f32, [1.85f32, -1.05f32], 3.45f32, 1.60f32, [54u32, 32, 22][lod as usize]),
+        _ => (5.4f32, 0.39f32, 0.25f32, 0.28f32, [0.34f32, -0.30f32], 1.30f32, 1.02f32, [50u32, 28, 19][lod as usize]),
     };
     let (top, sway_top) = palm_trunk(b, m_trunk, mats, trunk_h, r_base, r_mid, r_top, bend, false, skirt_h, lod, seed);
-    let crown_c = [top[0], top[1] + 0.52 * fan_scale, top[2]];
+    let crown_c = [top[0], top[1] + 0.56 * fan_scale, top[2]];
+    let crown_r = 2.35 * fan_scale;
     let golden = std::f32::consts::PI * (3.0 - 5.0f32.sqrt());
-    // Deep rich olive-emerald California Washingtonia palette with warm sunlit golden-olive
-    // lower fans and a tidy tan dead-frond collar (exposing 4.5-6 m bare ringed trunk below).
-    let g_young = [0.046f32, 0.094, 0.018];
-    let g_mid = [0.028f32, 0.066, 0.014];
-    let g_old = [0.124f32, 0.132, 0.024];
-    let d_straw = [0.238f32, 0.182, 0.090];
-    let d_tan = [0.148f32, 0.112, 0.064];
+    // Deep forest-olive crown interior contrasting with vibrant sunlit golden-chartreuse outer fans
+    // and authentic golden-yellow aging lower fronds above the shaggy tan petticoat (`01-view-ne-2026.jpg`).
+    let g_young = [0.052f32, 0.106, 0.018];
+    let g_mid = [0.030f32, 0.070, 0.013];
+    let g_gold = [0.168f32, 0.162, 0.026];
+    let d_straw = [0.245f32, 0.184, 0.088];
+    let d_tan = [0.140f32, 0.104, 0.058];
     for i in 0..n_fronds {
         let f = i as f32 / n_fronds as f32;
-        let phi = i as f32 * golden + 0.24 * (hash3(i as i32, 1, 21, seed) - 0.5);
-        let (elev, pet_len, fan_r, droop, mat_id, c_base, c_tip) = if f < 0.16 {
-            // Soft arched crown-apex fans forming a compact rounded dome
-            let e = 1.08 - f * 2.0;
-            (e, 0.88 * fan_scale, 0.96 * fan_scale, 0.34, mats.live, g_young, [0.074, 0.128, 0.024])
-        } else if f < 0.68 {
-            // Full lush rounded olive-green mid-crown fans
-            let u = (f - 0.16) / 0.52;
-            let e = 0.76 - u * 0.96;
-            let cb = mix3(g_young, g_mid, 0.35 + 0.65 * u);
-            (e, (1.06 - 0.16 * u) * fan_scale, (1.12 - 0.08 * u) * fan_scale, 0.44 + 0.26 * u, mats.live, cb, [cb[0] * 1.28, cb[1] * 1.20, cb[2] * 1.02])
+        let phi = i as f32 * golden + 0.28 * (hash3(i as i32, 1, 21, seed) - 0.5);
+        // Interspersed golden-yellow aging fronds in the lower-mid crown for realistic organic color splash.
+        let gold_splash = hash3(i as i32, 9, 21, seed) < 0.22;
+        let (elev, pet_len, fan_r, droop, mat_id, c_base, c_tip, crown_ao) = if f < 0.18 {
+            // Sunlit arched crown-apex fans forming a windswept natural top
+            let e = 1.12 - f * 2.0;
+            (e, 0.90 * fan_scale, 0.98 * fan_scale, 0.36, mats.live, g_young, [0.095, 0.152, 0.026], 0.95)
+        } else if f < 0.66 {
+            // Lush multi-layered rounded olive-green mid-crown fans with interior depth
+            let u = (f - 0.18) / 0.48;
+            let e = 0.76 - u * 0.98;
+            let cb = if gold_splash && u > 0.55 { g_gold } else { mix3(g_young, g_mid, 0.30 + 0.70 * u) };
+            let ct = if gold_splash && u > 0.55 {
+                [0.245, 0.215, 0.040]
+            } else {
+                [cb[0] * 1.42, cb[1] * 1.30, cb[2] * 1.02]
+            };
+            (e, (1.08 - 0.14 * u) * fan_scale, (1.14 - 0.06 * u) * fan_scale, 0.46 + 0.28 * u, mats.live, cb, ct, 0.88 - 0.24 * u)
         } else if f < 0.82 {
-            // Warm sunlit golden-olive lower fans hugging the crown base
-            let u = (f - 0.68) / 0.14;
-            let e = -0.20 - u * 0.32;
-            (e, 0.94 * fan_scale, 1.02 * fan_scale, 0.62, mats.live, g_old, [0.190, 0.172, 0.042])
+            // Warm sunlit golden-olive & yellow aging lower fans hugging the crown underside
+            let u = (f - 0.66) / 0.16;
+            let e = -0.22 - u * 0.36;
+            (e, 0.96 * fan_scale, 1.04 * fan_scale, 0.66, mats.live, g_gold, [0.240, 0.205, 0.042], 0.62 - 0.14 * u)
         } else {
-            // Tidy compact golden-tan dead-frond collar (doesn't droop down to the lawn!)
+            // Shaggy golden-tan dead-frond petticoat transition right into the skirt
             let u = (f - 0.82) / 0.18;
-            let e = -0.58 - u * 0.48;
-            (e, 0.66 * fan_scale, 0.82 * fan_scale, 0.38, mats.dead, d_tan, d_straw)
+            let e = -0.60 - u * 0.52;
+            (e, 0.68 * fan_scale, 0.86 * fan_scale, 0.42, mats.dead, d_tan, d_straw, 0.46)
         };
-        let hub = [top[0] + phi.cos() * (r_top * 0.44), top[1] + (0.36 - f * 0.62) * fan_scale, top[2] + phi.sin() * (r_top * 0.44)];
-        let j = 0.86 + 0.30 * hash3(i as i32, 2, 21, seed);
-        let dj = 0.88 + 0.26 * hash3(i as i32, 3, 21, seed);
-        fan_frond(b, mat_id, hub, crown_c, phi, elev, pet_len * j, fan_r * j, droop * dj, c_base, c_tip, sway_top, lod, seed + i * 17);
+        let hub = [top[0] + phi.cos() * (r_top * 0.44), top[1] + (0.38 - f * 0.68) * fan_scale, top[2] + phi.sin() * (r_top * 0.44)];
+        let j = 0.82 + 0.36 * hash3(i as i32, 2, 21, seed);
+        let dj = 0.84 + 0.32 * hash3(i as i32, 3, 21, seed);
+        fan_frond(b, mat_id, hub, crown_c, crown_r, crown_ao, phi, elev, pet_len * j, fan_r * j, droop * dj, c_base, c_tip, sway_top, lod, seed + i * 17);
     }
 }
 
-/// Massive spreading Canary Island date palm (`Phoenix canariensis` / `Jubaea chilensis`,
-/// ~12.6 m tall, ~10.4 m spread): thick ringed trunk, sculpted pineapple crown boss, and
-/// 56 gracefully arched pinnate fronds with continuous indexed rachis ribbons (zero detached
-/// leaflets!) and feathery pinnate leaflet blades at BOTH LOD 0 (close-up `dolores-overview-sw`)
-/// and LOD 1 (mid-distance `dolores-mission-high`).
+/// Massive spreading Canary Island date palm (`Phoenix canariensis`, ~13.0 m tall, ~11.0 m spread):
+/// thick 3D diamond-patterned pineapple trunk, sculpted fluted crownshaft boss, and 60 gracefully
+/// arched feathery pinnate fronds with glowing golden-amber midribs, deep crown-heart AO, and dense
+/// feathery pinnate leaflets at BOTH LOD 0 (`dolores-overview-sw`) and LOD 1 (`dolores-mission-high`).
 fn date_palm(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, lod: u32, seed: u32) {
-    let trunk_h = 7.8f32;
-    let (top, sway_top) = palm_trunk(b, m_trunk, mats, trunk_h, 0.62, 0.48, 0.54, [0.16, 0.10], true, 0.0, lod, seed);
-    let crown_c = [top[0], top[1] + 1.15, top[2]];
-    let n_fronds = [56u32, 32, 16][lod as usize];
+    let trunk_h = 7.4f32;
+    let (top, sway_top) = palm_trunk(b, m_trunk, mats, trunk_h, 0.68, 0.52, 0.60, [0.22, 0.14], true, 0.0, lod, seed);
+    let crown_c = [top[0], top[1] + 1.25, top[2]];
+    let n_fronds = [60u32, 40, 18][lod as usize];
     let golden = std::f32::consts::PI * (3.0 - 5.0f32.sqrt());
-    let g_deep = [0.028f32, 0.070, 0.018];
-    let g_fresh = [0.044f32, 0.098, 0.024];
-    let g_old = [0.112f32, 0.128, 0.030];
-    let d_dead = [0.195f32, 0.152, 0.082];
+    let g_deep = [0.026f32, 0.068, 0.016];
+    let g_fresh = [0.048f32, 0.106, 0.022];
+    let g_old = [0.128f32, 0.142, 0.028];
+    let d_dead = [0.198f32, 0.150, 0.078];
+    let amber_rib = [0.245f32, 0.188, 0.056];
     for i in 0..n_fronds {
         let f = i as f32 / n_fronds as f32;
         let phi = i as f32 * golden + 0.14 * (hash3(i as i32, 1, 27, seed) - 0.5);
-        let (elev, len, droop, mat_id, col) = if f < 0.22 {
-            (1.24 - f * 1.9, 4.25, 0.26, mats.live, g_fresh)
-        } else if f < 0.82 {
-            let u = (f - 0.22) / 0.60;
-            (0.82 - u * 1.15, 5.20 - 0.35 * u, 0.44 + 0.24 * u, mats.live, mix3(g_fresh, g_deep, u))
+        let (elev, len, droop, mat_id, col, crown_ao) = if f < 0.22 {
+            (1.26 - f * 1.85, 4.45, 0.26, mats.live, g_fresh, 0.96)
+        } else if f < 0.80 {
+            let u = (f - 0.22) / 0.58;
+            (0.85 - u * 1.18, 5.45 - 0.35 * u, 0.44 + 0.26 * u, mats.live, mix3(g_fresh, g_deep, u), 0.90 - 0.28 * u)
         } else if f < 0.91 {
-            (-0.32, 4.55, 0.50, mats.live, g_old)
+            (-0.34, 4.75, 0.52, mats.live, g_old, 0.58)
         } else {
-            (-0.96, 3.15, 0.26, mats.dead, d_dead)
+            (-0.96, 3.25, 0.28, mats.dead, d_dead, 0.42)
         };
         let len = len * (0.88 + 0.24 * hash3(i as i32, 2, 27, seed));
         let (sp, cp) = phi.sin_cos();
         let (se, ce) = elev.sin_cos();
         let d0 = [ce * cp, se, ce * sp];
-        let root = [top[0] + cp * 0.44, top[1] + 0.72 - f * 0.96, top[2] + sp * 0.44];
-        let segs = [14u32, 10, 5][lod as usize];
-        let fold = 0.44f32;
+        let root = [top[0] + cp * 0.48, top[1] + 0.78 - f * 1.02, top[2] + sp * 0.48];
+        let segs = [13u32, 10, 5][lod as usize];
+        let fold = 0.46f32;
         let c_var = vary(col, i, seed);
         // Track each rachis ring's true vertex index (never assume contiguous stride when leaflets
         // are appended in the same loop — prevents any broken rachis or detached floating leaflets!).
@@ -2265,54 +2373,59 @@ fn date_palm(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, lod: u32, seed: u
             let tan = norm3([d0[0] * len, d0[1] * len - 2.0 * droop * len * t, d0[2] * len]);
             let side = norm3(cross3(tan, [0.0, 1.0, 0.0]));
             let up = norm3(cross3(side, tan));
-            // Solid continuous central rachis spine; LOD 2 adds subtle serrated plume taper.
-            let ribbon_w = [0.28f32, 0.30, 0.92][lod as usize];
+            // Sleek central golden-amber rachis spine; LOD 2 adds serrated feather plume taper.
+            let ribbon_w = [0.22f32, 0.25, 0.96][lod as usize];
             let mut w = ribbon_w * (std::f32::consts::PI * (t * 1.02).min(1.0)).sin().max(0.0).powf(0.55) * (1.0 - 0.25 * t);
             if t < 0.12 {
                 w *= t / 0.12;
             } else if t < 0.96 {
-                w = w.max(0.075);
+                w = w.max(0.068);
             }
             if lod == 2 && k % 2 == 1 {
-                w *= 0.72;
+                w *= 0.70;
             }
             let out_c = norm3([p[0] - crown_c[0], p[1] - crown_c[1], p[2] - crown_c[2]]);
             let nl = norm3([0.6 * (up[0] * fold.cos() - side[0] * fold.sin()) + 0.4 * out_c[0], 0.6 * (up[1] * fold.cos() - side[1] * fold.sin()) + 0.4 * out_c[1] + 0.18, 0.6 * (up[2] * fold.cos() - side[2] * fold.sin()) + 0.4 * out_c[2]]);
             let nr = norm3([0.6 * (up[0] * fold.cos() + side[0] * fold.sin()) + 0.4 * out_c[0], 0.6 * (up[1] * fold.cos() + side[1] * fold.sin()) + 0.4 * out_c[1] + 0.18, 0.6 * (up[2] * fold.cos() + side[2] * fold.sin()) + 0.4 * out_c[2]]);
             let nm = norm3([0.55 * up[0] + 0.45 * out_c[0], 0.55 * up[1] + 0.45 * out_c[1] + 0.2, 0.55 * up[2] + 0.45 * out_c[2]]);
-            let c_mid = lin3_to_srgb(c_var.map(|v| v * (0.72 + 0.34 * t)));
-            let c_edge = lin3_to_srgb([c_var[0] * (0.86 + 0.40 * t), c_var[1] * (0.90 + 0.36 * t), c_var[2] * (0.80 + 0.24 * t)]);
-            let sw = (sway_top + 0.42 * t * t).to_bits();
+            let expo = (0.08 + 0.92 * crown_ao * (0.22 + 0.78 * t)).clamp(0.06, 1.0);
+            let shade = 0.34 + 0.76 * expo;
+            // Golden-amber central rachis midrib transitioning into glossy emerald-olive leaflet bases.
+            let rib_mix = (0.62 * (1.0 - 0.55 * t)).clamp(0.18, 0.65);
+            let c_mid = lin3_to_srgb(mix3(c_var, amber_rib, rib_mix).map(|v| v * shade));
+            let c_edge = lin3_to_srgb([c_var[0] * (0.84 + 0.44 * t) * shade, c_var[1] * (0.90 + 0.40 * t) * shade, c_var[2] * (0.76 + 0.24 * t) * shade]);
+            let sw = (sway_top + 0.44 * t * t).to_bits();
             let pl = [p[0] + side[0] * (w * fold.cos()) + up[0] * (w * fold.sin()), p[1] + side[1] * (w * fold.cos()) + up[1] * (w * fold.sin()), p[2] + side[2] * (w * fold.cos()) + up[2] * (w * fold.sin())];
             let pr = [p[0] - side[0] * (w * fold.cos()) + up[0] * (w * fold.sin()), p[1] - side[1] * (w * fold.cos()) + up[1] * (w * fold.sin()), p[2] - side[2] * (w * fold.cos()) + up[2] * (w * fold.sin())];
             r_ring[k as usize] = b.v.len() as u32;
             for (pos, nrm, u, col8) in [(p, nm, 0.5f32, c_mid), (pl, nl, 0.0, c_edge), (pr, nr, 1.0, c_edge)] {
-                let id = b.vert(pos, nrm, [u, t], col8, mat_id);
+                let id = b.vert(pos, nrm, [u, expo], col8, mat_id);
                 b.v[id as usize].pad = sw;
             }
-            // Feathery pinnate leaflets firmly rooted on the rachis at BOTH LOD 0 and LOD 1
-            // (eliminates solid banana-leaf ribbons in mid-distance `dolores-mission-high`!).
-            if lod < 2 && k >= 2 && k <= segs - 2 {
-                let env = (std::f32::consts::PI * t).sin().max(0.18) * (1.0 - t).powf(0.45);
-                let lf_len = if lod == 0 { 0.80 * env } else { 0.94 * env };
-                if lf_len > 0.16 {
-                    let lw0 = if lod == 0 { 0.068 } else { 0.115 };
+            // Dense V-angled feathery pinnate leaflets firmly rooted on the rachis at BOTH LOD 0 and LOD 1
+            // (lush feathery fountain silhouette in both `dolores-overview-sw` & `dolores-mission-high`!).
+            if lod < 2 && k >= 1 && k <= segs - 1 {
+                let env = (std::f32::consts::PI * (t * 0.96 + 0.02)).sin().max(0.20) * (1.0 - 0.85 * t).powf(0.36);
+                let lf_len = if lod == 0 { 0.88 * env } else { 1.04 * env };
+                if lf_len > 0.14 {
+                    let lw0 = if lod == 0 { 0.064 } else { 0.125 };
                     for sgn in [-1.0f32, 1.0] {
-                        let lift = if k % 2 == 0 { 0.34f32 } else { 0.12 };
+                        let lift = if k % 2 == 0 { 0.38f32 } else { 0.10 };
                         let ldir = norm3([side[0] * sgn * 0.82 + tan[0] * 0.42 + up[0] * lift, side[1] * sgn * 0.82 + tan[1] * 0.42 + up[1] * lift, side[2] * sgn * 0.82 + tan[2] * 0.42 + up[2] * lift]);
-                        let ltip = [p[0] + ldir[0] * lf_len, p[1] + ldir[1] * lf_len - 0.22 * lf_len, p[2] + ldir[2] * lf_len];
+                        let ltip = [p[0] + ldir[0] * lf_len, p[1] + ldir[1] * lf_len - 0.24 * lf_len, p[2] + ldir[2] * lf_len];
                         let nlf = if sgn > 0.0 { nl } else { nr };
-                        // Tilt leaflet base width partially along `up` so it never vanishes edge-on!
-                        let wdir = norm3([tan[0] * 0.85 + up[0] * 0.52, tan[1] * 0.85 + up[1] * 0.52, tan[2] * 0.85 + up[2] * 0.52]);
+                        let wdir = norm3([tan[0] * 0.84 + up[0] * 0.54, tan[1] * 0.84 + up[1] * 0.54, tan[2] * 0.84 + up[2] * 0.54]);
+                        let c_lbase = lin3_to_srgb(c_var.map(|v| v * shade * 0.86));
+                        let c_ltip = lin3_to_srgb([c_var[0] * 1.24 * shade, c_var[1] * 1.22 * shade, c_var[2] * 0.96 * shade]);
                         let lfirst = b.v.len() as u32;
                         if lod == 0 {
-                            let lw1 = 0.038;
+                            let lw1 = 0.036;
                             let lmid = [p[0] + ldir[0] * lf_len * 0.52, p[1] + ldir[1] * lf_len * 0.52 - 0.06 * lf_len, p[2] + ldir[2] * lf_len * 0.52];
-                            let a0 = b.vert([p[0] - wdir[0] * lw0, p[1] - wdir[1] * lw0, p[2] - wdir[2] * lw0], nm, [0.0, t], c_mid, mat_id);
-                            let a1 = b.vert([p[0] + wdir[0] * lw0, p[1] + wdir[1] * lw0, p[2] + wdir[2] * lw0], nm, [1.0, t], c_mid, mat_id);
-                            let m0 = b.vert([lmid[0] - wdir[0] * lw1, lmid[1] - wdir[1] * lw1, lmid[2] - wdir[2] * lw1], nlf, [0.15, (t + 0.06).min(1.0)], c_edge, mat_id);
-                            let m1 = b.vert([lmid[0] + wdir[0] * lw1, lmid[1] + wdir[1] * lw1, lmid[2] + wdir[2] * lw1], nlf, [0.85, (t + 0.06).min(1.0)], c_edge, mat_id);
-                            let tip = b.vert(ltip, nlf, [0.5, (t + 0.12).min(1.0)], c_edge, mat_id);
+                            let a0 = b.vert([p[0] - wdir[0] * lw0, p[1] - wdir[1] * lw0, p[2] - wdir[2] * lw0], nm, [0.0, expo], c_lbase, mat_id);
+                            let a1 = b.vert([p[0] + wdir[0] * lw0, p[1] + wdir[1] * lw0, p[2] + wdir[2] * lw0], nm, [1.0, expo], c_lbase, mat_id);
+                            let m0 = b.vert([lmid[0] - wdir[0] * lw1, lmid[1] - wdir[1] * lw1, lmid[2] - wdir[2] * lw1], nlf, [0.15, (expo + 0.08).min(1.0)], c_edge, mat_id);
+                            let m1 = b.vert([lmid[0] + wdir[0] * lw1, lmid[1] + wdir[1] * lw1, lmid[2] + wdir[2] * lw1], nlf, [0.85, (expo + 0.08).min(1.0)], c_edge, mat_id);
+                            let tip = b.vert(ltip, nlf, [0.5, (expo + 0.16).min(1.0)], c_ltip, mat_id);
                             for id in [a0, a1, m0, m1, tip] {
                                 b.v[id as usize].pad = sw;
                             }
@@ -2320,9 +2433,9 @@ fn date_palm(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, lod: u32, seed: u
                             b.tri(false, lfirst, lfirst + 3, lfirst + 2);
                             b.tri(false, lfirst + 2, lfirst + 3, lfirst + 4);
                         } else {
-                            let a0 = b.vert([p[0] - wdir[0] * lw0, p[1] - wdir[1] * lw0, p[2] - wdir[2] * lw0], nm, [0.0, t], c_mid, mat_id);
-                            let a1 = b.vert([p[0] + wdir[0] * lw0, p[1] + wdir[1] * lw0, p[2] + wdir[2] * lw0], nm, [1.0, t], c_mid, mat_id);
-                            let tip = b.vert(ltip, nlf, [0.5, (t + 0.14).min(1.0)], c_edge, mat_id);
+                            let a0 = b.vert([p[0] - wdir[0] * lw0, p[1] - wdir[1] * lw0, p[2] - wdir[2] * lw0], nm, [0.0, expo], c_lbase, mat_id);
+                            let a1 = b.vert([p[0] + wdir[0] * lw0, p[1] + wdir[1] * lw0, p[2] + wdir[2] * lw0], nm, [1.0, expo], c_lbase, mat_id);
+                            let tip = b.vert(ltip, nlf, [0.5, (expo + 0.18).min(1.0)], c_ltip, mat_id);
                             for id in [a0, a1, tip] {
                                 b.v[id as usize].pad = sw;
                             }
@@ -2339,6 +2452,103 @@ fn date_palm(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, lod: u32, seed: u
             b.tri(false, a, c + 2, a + 2);
             b.tri(false, a, c, c + 2);
         }
+    }
+}
+
+/// Massive, shaggy, weeping warm-olive-tan California eucalyptus / cypress hero tree
+/// (`~19.5 m` tall, `~16.2 m` wide, matching `01-view-ne-2026.jpg` far right `x=86..100%, y=42..68%`):
+/// gnarled multi-stem peeling bark trunk & dark structural spreading limbs visible inside crown
+/// gaps, draped in dense billowing drooping sun-bleached olive-tan lance-leaf curtains + fine twigs.
+fn eucalyptus_weeping(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, m_sprig: u32, lod: u32, seed: u32) {
+    let bark_lo = [0.056f32, 0.048, 0.038];
+    let bark_hi = [0.132f32, 0.116, 0.094];
+    let sides = [8u32, 6, 4][lod as usize];
+    // Flared gnarled base splitting into tall ascending picturesque limbs (each segment < 4.5 m).
+    branch_tube(b, m_trunk, [0.0, -0.35, 0.0], [0.20, 3.00, -0.10], 0.64, 0.45, sides, bark_lo, 0.0, 0.03);
+    branch_tube(b, m_trunk, [0.20, 2.90, -0.10], [0.30, 6.60, 0.05], 0.44, 0.30, sides.max(4) - 1, bark_hi, 0.03, 0.08);
+    branch_tube(b, m_trunk, [0.30, 6.50, 0.05], [0.18, 10.40, 0.12], 0.29, 0.18, 5, bark_hi, 0.08, 0.14);
+    let mut clusters: Vec<([f32; 3], f32, f32)> = Vec::new();
+    let boughs = 6u32;
+    for i in 0..boughs {
+        let a = i as f32 / boughs as f32 * std::f32::consts::TAU + 0.32 * hash3(i as i32, 1, 71, seed);
+        let root_y = 3.4 + 3.0 * hash3(i as i32, 2, 71, seed);
+        let r1 = 2.7 + 1.3 * hash3(i as i32, 3, 71, seed);
+        let y1 = root_y + 3.1 + 1.3 * hash3(i as i32, 4, 71, seed);
+        let p0 = [0.24, root_y, 0.0];
+        let p1 = [p0[0] + a.cos() * r1, y1, p0[2] + a.sin() * r1];
+        let r2 = r1 + 2.5 + 1.5 * hash3(i as i32, 5, 71, seed);
+        let y2 = y1 + 2.8 + 1.8 * hash3(i as i32, 6, 71, seed);
+        let a2 = a + 0.25 * (hash3(i as i32, 7, 71, seed) - 0.5);
+        let p2 = [a2.cos() * r2, y2, a2.sin() * r2];
+        branch_tube(b, m_trunk, p0, p1, 0.24, 0.14, sides.max(4) - 2, bark_lo, 0.04, 0.12);
+        branch_tube(b, m_trunk, p1, p2, 0.14, 0.065, 4, bark_hi, 0.12, 0.20);
+        clusters.push((p1, 2.65, 0.60));
+        clusters.push((p2, 3.10, 0.88));
+        for j in 0..3u32 {
+            let ja = a2 + (j as f32 - 1.0) * 0.72 + 0.20 * (hash3((i * 5 + j) as i32, 8, 71, seed) - 0.5);
+            let jr = 1.8 + 1.6 * hash3((i * 5 + j) as i32, 9, 71, seed);
+            let base = if j == 0 { p1 } else { p2 };
+            let sub = [base[0] + ja.cos() * jr, base[1] + 1.6 + 1.8 * hash3((i * 5 + j) as i32, 10, 71, seed), base[2] + ja.sin() * jr];
+            if lod < 2 {
+                branch_tube(b, m_trunk, base, sub, 0.08, 0.03, 4, bark_lo, 0.14, 0.26);
+            }
+            let h_frac = ((sub[1] - 5.5) / 12.5).clamp(0.25, 1.0);
+            clusters.push((sub, 2.55 + 0.75 * hash3((i * 5 + j) as i32, 11, 71, seed), 0.56 + 0.44 * h_frac));
+        }
+    }
+    // Tall billowing rounded upper crown apex plumes (reaches ~19.0-19.8 m total height).
+    for k in 0..5u32 {
+        let a = k as f32 / 5.0 * std::f32::consts::TAU + 0.4;
+        let rr = if k == 0 { 0.4 } else { 2.7 + 1.2 * hash3(k as i32, 12, 71, seed) };
+        let cy = if k == 0 { 17.8 } else { 15.6 + 1.6 * hash3(k as i32, 13, 71, seed) };
+        let c = [a.cos() * rr, cy, a.sin() * rr];
+        let mid = [c[0] * 0.55, (10.3 + cy) * 0.5, c[2] * 0.55];
+        branch_tube(b, m_trunk, [0.18, 10.2, 0.12], mid, 0.15, 0.09, 4, bark_lo, 0.14, 0.22);
+        branch_tube(b, m_trunk, mid, c, 0.09, 0.04, 4, bark_hi, 0.22, 0.28);
+        clusters.push((c, 3.25, 0.98));
+    }
+    // Shaggy weeping sun-bleached warm olive-tan / bronze eucalyptus lance-leaf curtains.
+    let crown_c = [0.0f32, 11.4, 0.0];
+    let col_dark = [0.024f32, 0.030, 0.014];
+    let col_olive = [0.088f32, 0.094, 0.042];
+    let col_tan = [0.168f32, 0.148, 0.068];
+    let per_cluster = [32u32, 16, 7][lod as usize];
+    let segs = [2u32, 2, 1][lod as usize];
+    let w_scale = [1.0f32, 1.55, 2.45][lod as usize];
+    for (ci, &(c, rad, exp_base)) in clusters.iter().enumerate() {
+        for k in 0..per_cluster {
+            let ks = (ci * 64 + k as usize) as u32;
+            let phi = hash3(ks as i32, 1, 73, seed) * std::f32::consts::TAU;
+            let u = hash3(ks as i32, 2, 73, seed).sqrt();
+            let v = hash3(ks as i32, 3, 73, seed) * 2.0 - 0.80;
+            let root = [c[0] + phi.cos() * rad * u, c[1] + rad * 0.54 * v, c[2] + phi.sin() * rad * u];
+            let dv = [root[0] - crown_c[0], root[1] - crown_c[1], root[2] - crown_c[2]];
+            let out_d = norm3(dv);
+            let shell = ((dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]).sqrt() / 8.2).clamp(0.24, 1.0);
+            let hemi = (out_d[1] * 0.5 + 0.5).clamp(0.0, 1.0);
+            let expo = (0.16 + 0.84 * exp_base * (0.52 * shell + 0.48 * hemi)).clamp(0.10, 1.0);
+            let len = (1.55 + 1.65 * hash3(ks as i32, 4, 73, seed)) * (0.85 + 0.30 * u);
+            let reach = (0.48 + 0.68 * hash3(ks as i32, 5, 73, seed)) * len;
+            let bw = (0.34 + 0.16 * hash3(ks as i32, 6, 73, seed)) * w_scale;
+            let warm = hash3(ks as i32, 7, 73, seed);
+            let c0 = vary(mix3(col_dark, col_olive, expo * 0.76), ks, seed).map(|x| x * (0.58 + 0.46 * expo));
+            let c1 = vary(mix3(col_olive, col_tan, (0.40 + 0.60 * warm) * expo), ks + 91, seed).map(|x| x * (0.72 + 0.46 * expo));
+            let yaw = phi + 0.65 * (hash3(ks as i32, 8, 73, seed) - 0.5);
+            blade(b, mats.live, root, yaw, len * 0.42, bw, reach, 2.85 + 0.85 * hash3(ks as i32, 9, 73, seed), segs, c0, c1, 0.34);
+        }
+    }
+    // Lacy outer feathery eucalyptus sprigs breaking the sky silhouette cleanly.
+    let uv = sprig_cell(eo_landmarks::flora::Sprig::Fine);
+    let n_sprigs = [250u32, 110, 38][lod as usize];
+    let sp_sz = [1.22f32, 1.78, 2.55][lod as usize];
+    for k in 0..n_sprigs {
+        let (c, rad, exp_base) = clusters[(hash3(k as i32, 21, 75, seed) * clusters.len() as f32) as usize % clusters.len()];
+        let d = norm3([hash3(k as i32, 22, 75, seed) * 2.0 - 1.0, hash3(k as i32, 23, 75, seed) * 2.0 - 0.65, hash3(k as i32, 24, 75, seed) * 2.0 - 1.0]);
+        let pos = [c[0] + d[0] * rad * 0.96, c[1] + d[1] * rad * 0.65, c[2] + d[2] * rad * 0.96];
+        let up = norm3([d[0] * 0.6, -0.50 + 0.45 * d[1], d[2] * 0.6]);
+        let side = norm3(cross3(up, if up[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }));
+        let col = vary(mix3(col_olive, col_tan, 0.42 + 0.58 * hash3(k as i32, 25, 75, seed)), k + 19, seed).map(|x| x * (0.72 + 0.44 * exp_base));
+        sprig(b, m_sprig, uv, pos, up, side, sp_sz * (0.78 + 0.48 * hash3(k as i32, 26, 75, seed)), 0.80, norm3([d[0], d[1] + 0.35, d[2]]), col, 0.58);
     }
 }
 
@@ -2375,68 +2585,70 @@ fn branch_tube(b: &mut Builder, m: u32, a: [f32; 3], c: [f32; 3], ra: f32, rc: f
 }
 
 /// Airy, lacy blooming spring pink/lavender ornamental cherry plum (`Prunus cerasifera`,
-/// ~6.8 m tall, ~3.8 m spread): dark branching limbs + fine twig network + delicate scattered
-/// rose-lavender blossom petals with sky breathing through (no opaque cotton-candy blobs).
+/// ~6.6 m tall, ~7.8 m wide spread): dark gnarled branching limbs + fine twig network + luminous
+/// dusty rose-lavender blossom sprays with open sky & dark interior limbs breathing through.
 fn blossom_tree(b: &mut Builder, m_trunk: u32, mound_mats: &MoundMats, m_sprig: u32, lod: u32, seed: u32) {
-    let bark = [0.056f32, 0.040, 0.034];
+    let bark = [0.044f32, 0.032, 0.026];
     let sides = [7u32, 5, 4][lod as usize];
-    branch_tube(b, m_trunk, [0.0, -0.30, 0.0], [0.10, 1.85, -0.06], 0.23, 0.15, sides, bark, 0.0, 0.04);
+    branch_tube(b, m_trunk, [0.0, -0.35, 0.0], [0.12, 1.75, -0.06], 0.25, 0.16, sides, bark, 0.0, 0.04);
     let mut twigs: Vec<([f32; 3], [f32; 3])> = Vec::new();
-    let limbs = 6u32;
+    let limbs = 7u32;
     for i in 0..limbs {
         let a = i as f32 / limbs as f32 * std::f32::consts::TAU + 0.35 * hash3(i as i32, 1, 31, seed);
-        let reach = 1.95 + 0.75 * hash3(i as i32, 2, 31, seed);
-        let top_y = 4.05 + 1.10 * hash3(i as i32, 3, 31, seed);
-        let mid = [0.10 + a.cos() * reach * 0.50, 2.95 + 0.35 * hash3(i as i32, 4, 31, seed), -0.06 + a.sin() * reach * 0.50];
-        let end = [0.10 + a.cos() * reach, top_y, -0.06 + a.sin() * reach];
-        branch_tube(b, m_trunk, [0.10, 1.78, -0.06], mid, 0.10, 0.065, sides.max(4) - 1, bark, 0.04, 0.10);
-        branch_tube(b, m_trunk, mid, end, 0.065, 0.028, 4, bark, 0.10, 0.18);
+        let reach = 2.25 + 0.90 * hash3(i as i32, 2, 31, seed);
+        let top_y = 3.95 + 1.15 * hash3(i as i32, 3, 31, seed);
+        let mid = [0.12 + a.cos() * reach * 0.50, 2.85 + 0.35 * hash3(i as i32, 4, 31, seed), -0.06 + a.sin() * reach * 0.50];
+        let end = [0.12 + a.cos() * reach, top_y, -0.06 + a.sin() * reach];
+        branch_tube(b, m_trunk, [0.12, 1.68, -0.06], mid, 0.11, 0.068, sides.max(4) - 1, bark, 0.04, 0.10);
+        branch_tube(b, m_trunk, mid, end, 0.068, 0.028, 4, bark, 0.10, 0.18);
         twigs.push((mid, end));
         for j in 0..3u32 {
-            let ja = a + (j as f32 - 1.0) * 0.62 + 0.18 * (hash3((i * 5 + j) as i32, 5, 31, seed) - 0.5);
-            let jr = 1.05 + 0.65 * hash3((i * 5 + j) as i32, 6, 31, seed);
+            let ja = a + (j as f32 - 1.0) * 0.65 + 0.18 * (hash3((i * 5 + j) as i32, 5, 31, seed) - 0.5);
+            let jr = 1.15 + 0.72 * hash3((i * 5 + j) as i32, 6, 31, seed);
             let base_p = if j == 1 { [0.5 * (mid[0] + end[0]), 0.5 * (mid[1] + end[1]), 0.5 * (mid[2] + end[2])] } else { mid };
-            let sub = [base_p[0] + ja.cos() * jr, base_p[1] + 0.85 + 0.95 * hash3((i * 5 + j) as i32, 7, 31, seed), base_p[2] + ja.sin() * jr];
+            let sub = [base_p[0] + ja.cos() * jr, base_p[1] + 0.80 + 0.92 * hash3((i * 5 + j) as i32, 7, 31, seed), base_p[2] + ja.sin() * jr];
             if lod < 2 {
                 branch_tube(b, m_trunk, base_p, sub, 0.042, 0.016, 4, bark, 0.10, 0.22);
             }
             twigs.push((base_p, sub));
-            // Fine tertiary outer flowering twigs in LOD 0 for authentic lacy silhouette.
             if lod == 0 {
-                let ta = ja + if j % 2 == 0 { 0.45 } else { -0.45 };
-                let tip = [sub[0] + ta.cos() * 0.72, sub[1] + 0.52, sub[2] + ta.sin() * 0.72];
+                let ta = ja + if j % 2 == 0 { 0.48 } else { -0.48 };
+                let tip = [sub[0] + ta.cos() * 0.78, sub[1] + 0.48, sub[2] + ta.sin() * 0.78];
                 branch_tube(b, m_trunk, sub, tip, 0.018, 0.008, 3, bark, 0.18, 0.26);
                 twigs.push((sub, tip));
             }
         }
     }
-    // Delicate dusty rose-lavender blossom clusters distributed along the actual twigs (airy gaps!).
-    let centre = [0.05f32, 4.1, 0.0];
-    let pink_deep = [0.34f32, 0.14, 0.26];
-    let pink_mid = [0.48f32, 0.25, 0.39];
-    let pink_pale = [0.64f32, 0.44, 0.54];
-    let leaf_bronze = [0.052f32, 0.070, 0.032];
-    let petals = [1050u32, 360, 120][lod as usize];
-    let psize = [0.115f32, 0.21, 0.38][lod as usize];
+    // Luminous dusty rose-lavender blossom sprays with shadowed interior depth (matching `01-view-ne-2026.jpg`).
+    let centre = [0.05f32, 3.8, 0.0];
+    let pink_deep = [0.28f32, 0.11, 0.22];
+    let pink_mid = [0.52f32, 0.28, 0.44];
+    let pink_pale = [0.74f32, 0.52, 0.64];
+    let leaf_bronze = [0.048f32, 0.062, 0.028];
+    let petals = [1250u32, 440, 150][lod as usize];
+    let psize = [0.125f32, 0.22, 0.40][lod as usize];
     for k in 0..petals {
         let (a, c) = twigs[(hash3(k as i32, 11, 33, seed) * twigs.len() as f32) as usize % twigs.len()];
-        let along = 0.18 + 0.90 * hash3(k as i32, 12, 33, seed);
-        let spread = 0.22 + 0.48 * hash3(k as i32, 13, 33, seed);
+        let along = 0.18 + 0.92 * hash3(k as i32, 12, 33, seed);
+        let spread = 0.24 + 0.54 * hash3(k as i32, 13, 33, seed);
         let d = norm3([hash3(k as i32, 14, 33, seed) * 2.0 - 1.0, hash3(k as i32, 15, 33, seed) * 2.0 - 0.9, hash3(k as i32, 16, 33, seed) * 2.0 - 1.0]);
-        let pos = [a[0] + (c[0] - a[0]) * along + d[0] * spread, a[1] + (c[1] - a[1]) * along + d[1] * spread * 0.75, a[2] + (c[2] - a[2]) * along + d[2] * spread];
-        let out_d = norm3([pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]]);
+        let pos = [a[0] + (c[0] - a[0]) * along + d[0] * spread, a[1] + (c[1] - a[1]) * along + d[1] * spread * 0.72, a[2] + (c[2] - a[2]) * along + d[2] * spread];
+        let dv = [pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]];
+        let rad = (dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]).sqrt();
+        let out_d = norm3(dv);
         let n = norm3([0.55 * d[0] + 0.45 * out_d[0], 0.55 * d[1] + 0.45 * out_d[1] + 0.25, 0.55 * d[2] + 0.45 * out_d[2]]);
         let hcol = hash3(k as i32, 17, 33, seed);
-        let lift = 0.72 + 0.34 * ((pos[1] - 2.4) / 3.6).clamp(0.0, 1.0);
-        let col = if hcol < 0.42 {
+        let shell = (rad / 3.4).clamp(0.32, 1.0);
+        let lift = (0.56 + 0.52 * ((pos[1] - 2.2) / 3.6).clamp(0.0, 1.0)) * (0.65 + 0.40 * shell);
+        let col = if hcol < 0.34 {
             pink_deep
-        } else if hcol < 0.80 {
+        } else if hcol < 0.74 {
             pink_mid
         } else {
             pink_pale
         }
         .map(|v| v * lift);
-        let s = psize * (0.68 + 0.62 * hash3(k as i32, 18, 33, seed));
+        let s = psize * (0.68 + 0.66 * hash3(k as i32, 18, 33, seed));
         let before = b.v.len();
         mound_leaf(b, mound_mats.flower, pos, n, hash3(k as i32, 19, 33, seed) * std::f32::consts::TAU, s, s * 0.78, col);
         for vtx in &mut b.v[before..] {
@@ -2445,7 +2657,7 @@ fn blossom_tree(b: &mut Builder, m_trunk: u32, mound_mats: &MoundMats, m_sprig: 
     }
     // Delicate bronze-green spring foliage sprigs tucked along inner limbs.
     let uv = sprig_cell(eo_landmarks::flora::Sprig::Oval);
-    let n_sprigs = [72u32, 26, 0][lod as usize];
+    let n_sprigs = [80u32, 28, 0][lod as usize];
     for k in 0..n_sprigs {
         let (a, c) = twigs[(hash3(k as i32, 21, 35, seed) * twigs.len() as f32) as usize % twigs.len()];
         let along = 0.25 + 0.65 * hash3(k as i32, 22, 35, seed);
@@ -2453,99 +2665,125 @@ fn blossom_tree(b: &mut Builder, m_trunk: u32, mound_mats: &MoundMats, m_sprig: 
         let pos = [a[0] + (c[0] - a[0]) * along + d[0] * 0.28, a[1] + (c[1] - a[1]) * along + d[1] * 0.22, a[2] + (c[2] - a[2]) * along + d[2] * 0.28];
         let up = norm3([d[0], d[1] + 0.45, d[2]]);
         let side = norm3(cross3(up, if up[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }));
-        sprig(b, m_sprig, uv, pos, up, side, 0.28 * [1.0f32, 1.45, 1.0][lod as usize], 0.85, up, leaf_bronze, 0.65);
+        sprig(b, m_sprig, uv, pos, up, side, 0.30 * [1.0f32, 1.45, 1.0][lod as usize], 0.85, up, leaf_bronze, 0.62);
     }
 }
 
-/// Grounded, lush, sunlit glossy-evergreen park hedge shrub (`Pittosporum` / `Escallonia` /
-/// `Ceanothus`, ~1.25 m tall, ~2.2 m wide): rooted down to `y = -0.38 m` so steep park slopes
-/// never expose an air gap, built from leafy sunlit evergreen shoots and sprig clusters (never
-/// dark floating spheres).
-fn park_hedge_shrub(b: &mut Builder, mats: &MeadowMats, m_sprig: u32, lod: u32, seed: u32) {
-    let base_col = [0.038f32, 0.082, 0.022];
-    let mid_col = [0.062f32, 0.128, 0.034];
-    let tip_col = [0.108f32, 0.186, 0.048];
-    // 1. Grounded leafy cushion core rooted deep into the bank (y = -0.38..0.82) so no slope floats.
-    let (unit, faces) = icosphere([1u32, 1, 0][lod as usize]);
-    let lobes: &[(f32, f32, f32, f32, f32)] = &[
-        (0.0, 0.28, 0.0, 0.88, 0.62),
-        (0.55, 0.16, 0.25, 0.62, 0.50),
-        (-0.52, 0.14, 0.32, 0.60, 0.48),
-        (0.18, 0.15, -0.56, 0.62, 0.50),
-        (-0.40, 0.12, -0.42, 0.56, 0.46),
-    ];
-    for (li, &(cx, cy, cz, rx, ry)) in lobes.iter().enumerate() {
-        let first = b.v.len() as u32;
-        for p in &unit {
-            let n_fbm = 1.0 + 0.18 * fbm([p[0] * 2.5 + cx, p[1] * 2.5 + cy, p[2] * 2.5 + cz], seed + li as u32, 2);
-            let mut y = cy + p[1] * ry * n_fbm;
-            // Stretch bottom vertices down to -0.38 m so sloped turf always buries the root skirt!
-            if p[1] < -0.15 {
-                y = y.min(-0.38);
-            }
-            let pos = [cx + p[0] * rx * n_fbm, y, cz + p[2] * rx * n_fbm];
-            let n = norm3([p[0], p[1].max(0.12) + 0.25, p[2]]);
-            let lift = 0.55 + 0.45 * ((pos[1] + 0.2) / 1.1).clamp(0.0, 1.0);
-            let col = mix3(base_col, mid_col, lift);
-            let id = b.vert(pos, n, [0.5, (0.35 + 0.65 * lift).clamp(0.0, 1.0)], lin3_to_srgb(col), mats.live);
-            b.v[id as usize].pad = (0.04 * lift.max(0.0)).to_bits();
+/// Grounded, lush Mediterranean park border hedge shrub (`Pittosporum` / `Escallonia` / `Callistemon`,
+/// ~1.30 m tall, ~2.30 m wide): built 100% from rooted dark woody stems, multi-layered branching
+/// twigs, dense crossed evergreen leaf-sprig cards (`m_sprig`), and arching leafy shoots with sparse
+/// crimson blossom tips — ZERO smooth inflatable dome hull so close-up macro shots (`dolores-macro-detail`)
+/// read as thousands of crisp individual Mediterranean leaves rooted down to `-0.42 m` on slopes.
+fn park_hedge_shrub(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, m_sprig: u32, lod: u32, seed: u32) {
+    let dark_core = [0.016f32, 0.038, 0.010];
+    let mid_col = [0.056f32, 0.114, 0.026];
+    let tip_col = [0.114f32, 0.174, 0.040];
+    let red_bloom = [0.30f32, 0.052, 0.030];
+    let bark = [0.048f32, 0.036, 0.028];
+    // 1. Multi-stemmed dark woody interior branches rooted deep into sloped banks (y = -0.42..0.86).
+    let mut twigs: Vec<([f32; 3], [f32; 3])> = Vec::new();
+    let stems = [10u32, 6, 4][lod as usize];
+    for s in 0..stems {
+        let a = s as f32 / stems as f32 * std::f32::consts::TAU + 0.35 * hash3(s as i32, 1, 51, seed);
+        let r0 = 0.06 + 0.22 * hash3(s as i32, 2, 51, seed);
+        let r1 = 0.42 + 0.46 * hash3(s as i32, 3, 51, seed);
+        let y1 = 0.46 + 0.42 * hash3(s as i32, 4, 51, seed);
+        let p0 = [a.cos() * r0, -0.42, a.sin() * r0];
+        let p1 = [a.cos() * r1, y1, a.sin() * r1];
+        if lod < 2 {
+            branch_tube(b, m_trunk, p0, p1, 0.046, 0.020, 4, bark, 0.0, 0.06);
         }
-        for f in &faces {
-            b.tri(false, first + f[0], first + f[1], first + f[2]);
+        twigs.push((p0, p1));
+        for j in 0..2u32 {
+            let ja = a + if j == 0 { 0.48 } else { -0.48 };
+            let jr = 0.34 + 0.30 * hash3((s * 3 + j) as i32, 5, 51, seed);
+            let p2 = [p1[0] + ja.cos() * jr, (p1[1] + 0.26 + 0.24 * hash3((s * 3 + j) as i32, 6, 51, seed)).min(1.18), p1[2] + ja.sin() * jr];
+            if lod == 0 {
+                branch_tube(b, m_trunk, p1, p2, 0.020, 0.009, 3, bark, 0.06, 0.12);
+            }
+            twigs.push((p1, p2));
         }
     }
-    // 2. Dense outward-radiating broad sunlit leafy evergreen shoots enveloping the cushion.
-    let n_shoots = [190u32, 82, 30][lod as usize];
+    // 2. Dense layered arching leafy evergreen shoots + sparse crimson blossom accents (no dome hull!).
+    let n_shoots = [270u32, 120, 44][lod as usize];
     let wide = [1.0f32, 1.55, 2.35][lod as usize];
     let segs = [2u32, 2, 1][lod as usize];
     for k in 0..n_shoots {
-        let (x, z) = disc(k, 0.92, seed + 41);
-        let r_frac = (x.hypot(z) / 0.92).clamp(0.0, 1.0);
-        let yaw = z.atan2(x) + 0.65 * (hash3(k as i32, 1, 41, seed) - 0.5);
-        let y0 = -0.14 + 0.72 * (1.0 - r_frac * r_frac) * (0.45 + 0.55 * hash3(k as i32, 2, 41, seed));
-        let h = (0.38 + 0.42 * (1.0 - 0.45 * r_frac)) * (0.80 + 0.40 * hash3(k as i32, 3, 41, seed));
-        let reach = (0.24 + 0.34 * r_frac) * (0.80 + 0.40 * hash3(k as i32, 4, 41, seed));
-        let w = (0.095 + 0.045 * hash3(k as i32, 5, 41, seed)) * wide;
-        let c0 = vary(mix3(base_col, mid_col, 0.35 + 0.35 * (1.0 - r_frac)), k, seed);
-        let c1 = vary(mix3(mid_col, tip_col, 0.35 + 0.65 * hash3(k as i32, 6, 41, seed)), k + 91, seed);
-        blade(b, mats.live, [x, y0, z], yaw, h, w, reach, 0.38 + 0.28 * r_frac, segs, c0, c1, 0.14);
+        let (x, z) = disc(k, 1.02, seed + 41);
+        let r_frac = (x.hypot(z) / 1.02).clamp(0.0, 1.0);
+        let yaw = z.atan2(x) + 0.95 * (hash3(k as i32, 1, 41, seed) - 0.5);
+        // Low perimeter shoots root down to -0.32 m so steep slopes never show an air gap beneath foliage!
+        let y0 = if k % 5 == 0 {
+            -0.32 + 0.24 * hash3(k as i32, 2, 41, seed)
+        } else {
+            -0.08 + 0.72 * (1.0 - r_frac * r_frac * 0.75) * (0.35 + 0.65 * hash3(k as i32, 2, 41, seed))
+        };
+        let h = (0.34 + 0.42 * (1.0 - 0.38 * r_frac)) * (0.78 + 0.44 * hash3(k as i32, 3, 41, seed));
+        let reach = (0.24 + 0.36 * r_frac) * (0.78 + 0.44 * hash3(k as i32, 4, 41, seed));
+        let w = (0.062 + 0.036 * hash3(k as i32, 5, 41, seed)) * wide;
+        let is_bloom = hash3(k as i32, 8, 41, seed) < 0.09 && y0 > 0.20;
+        let depth = (0.32 + 0.68 * ((y0 + 0.25) / 1.05).clamp(0.0, 1.0)) * (0.55 + 0.45 * r_frac);
+        let c0 = vary(mix3(dark_core, mid_col, depth * 0.78), k, seed);
+        let c1 = if is_bloom {
+            vary(red_bloom, k + 91, seed)
+        } else {
+            vary(mix3(mid_col, tip_col, 0.25 + 0.75 * hash3(k as i32, 6, 41, seed)), k + 91, seed)
+        };
+        blade(b, mats.live, [x, y0, z], yaw, h, w, reach, 0.45 + 0.35 * r_frac, segs, c0, c1, 0.14);
     }
-    // 3. Glossy evergreen oval leaf sprigs breaking the outer silhouette.
-    let uv = sprig_cell(eo_landmarks::flora::Sprig::Oval);
-    let n_sprigs = [96u32, 36, 0][lod as usize];
+    // 3. Dense multi-layered crossed evergreen leaf-sprig cards (`Oval` + `Round`) forming the
+    //    entire shadowed interior + ruffled outer silhouette with zero smooth geometric blobs.
+    let uv_oval = sprig_cell(eo_landmarks::flora::Sprig::Oval);
+    let uv_round = sprig_cell(eo_landmarks::flora::Sprig::Round);
+    let n_sprigs = [260u32, 115, 45][lod as usize];
+    let sp_scale = [1.0f32, 1.48, 2.20][lod as usize];
     for k in 0..n_sprigs {
-        let (x, z) = disc(k, 0.98, seed + 53);
-        let r_frac = (x.hypot(z) / 0.98).clamp(0.0, 1.0);
-        let y = 0.10 + 0.85 * (1.0 - r_frac * r_frac * 0.75) * (0.55 + 0.45 * hash3(k as i32, 1, 53, seed));
-        let up = norm3([x * 0.7, 0.75 + 0.4 * (1.0 - r_frac), z * 0.7]);
-        let side = norm3(cross3(up, if up[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }));
-        let col = vary(mix3(mid_col, tip_col, 0.30 + 0.70 * hash3(k as i32, 2, 53, seed)), k + 17, seed);
-        sprig(b, m_sprig, uv, [x, y, z], up, side, 0.30 * [1.0f32, 1.5, 1.0][lod as usize], 0.90, up, col, 0.60);
+        let (a, c) = twigs[(hash3(k as i32, 11, 53, seed) * twigs.len() as f32) as usize % twigs.len()];
+        let along = 0.22 + 0.85 * hash3(k as i32, 12, 53, seed);
+        let sp = 0.18 + 0.42 * hash3(k as i32, 13, 53, seed);
+        let d = norm3([hash3(k as i32, 14, 53, seed) * 2.0 - 1.0, hash3(k as i32, 15, 53, seed) * 2.0 - 0.8, hash3(k as i32, 16, 53, seed) * 2.0 - 1.0]);
+        let pos = [a[0] + (c[0] - a[0]) * along + d[0] * sp, (a[1] + (c[1] - a[1]) * along + d[1] * sp * 0.65).max(-0.24), a[2] + (c[2] - a[2]) * along + d[2] * sp];
+        let r_frac = (pos[0].hypot(pos[2]) / 1.15).clamp(0.0, 1.0);
+        let h_frac = ((pos[1] + 0.15) / 1.25).clamp(0.0, 1.0);
+        let up = norm3([pos[0] * 0.70 + d[0] * 0.45, 0.52 + 0.55 * (1.0 - r_frac * 0.5) + d[1] * 0.30, pos[2] * 0.70 + d[2] * 0.45]);
+        let spin = hash3(k as i32, 17, 53, seed) * std::f32::consts::TAU;
+        let any = if up[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+        let t0 = norm3(cross3(up, any));
+        let t1 = cross3(up, t0);
+        let side = [0, 1, 2].map(|i| t0[i] * spin.cos() + t1[i] * spin.sin());
+        let out_n = norm3([pos[0] * 0.55 + d[0] * 0.45, 0.45 + 0.35 * h_frac, pos[2] * 0.55 + d[2] * 0.45]);
+        let shade = 0.42 + 0.68 * (0.55 * h_frac + 0.45 * r_frac);
+        let col = vary(mix3(dark_core, mix3(mid_col, tip_col, hash3(k as i32, 18, 53, seed)), 0.35 + 0.65 * shade), k + 17, seed).map(|v| v * shade);
+        let uv = if k % 3 == 0 { uv_round } else { uv_oval };
+        let sz = (0.30 + 0.18 * hash3(k as i32, 19, 53, seed)) * sp_scale;
+        sprig(b, m_sprig, uv, pos, up, side, sz, 0.92, out_n, col, 0.48);
     }
 }
 
-/// Spiky architectural New Zealand flax / agave fountain (`Phormium tenax` / `Agave`,
-/// ~1.60 m tall, ~2.3 m wide — rooted deep at `-0.22 m` for sloped banks, matching the bright
-/// sunlit chartreuse-olive sword-blade clumps flanking the red footbridge in `01-view-ne-2026.jpg`).
+/// Lush spiky architectural New Zealand flax / agave fountain (`Phormium tenax` / `Agave`,
+/// ~1.75 m tall, ~2.6 m wide — rooted deep at `-0.26 m` for sloped banks, matching the massive
+/// sunlit chartreuse-olive sword-blade beds flanking the red bridge in `14-dolores-palms-slope-2017.jpg`).
 fn flax_agave(b: &mut Builder, mats: &MeadowMats, lod: u32, seed: u32) {
-    let n = [64u32, 30, 14][lod as usize];
+    let n = [76u32, 36, 16][lod as usize];
     let wide = [1.0f32, 1.48, 2.25][lod as usize];
     let segs = [3u32, 2, 1][lod as usize];
-    let base_col = [0.048f32, 0.084, 0.022];
-    let live_col = [0.110f32, 0.172, 0.038];
-    let tip_col = [0.175f32, 0.215, 0.056];
+    let base_col = [0.030f32, 0.062, 0.014];
+    let live_col = [0.118f32, 0.184, 0.034];
+    let tip_col = [0.195f32, 0.228, 0.052];
+    let bronze_tip = [0.185f32, 0.145, 0.044];
     for k in 0..n {
         let f = k as f32 / n as f32;
         let yaw = k as f32 * 2.3999632 + 0.22 * (hash3(k as i32, 1, 39, seed) - 0.5);
-        let (x, z) = disc(k, 0.34, seed + 5);
+        let (x, z) = disc(k, 0.38, seed + 5);
         let inner = 1.0 - f;
-        let h = 0.80 + 0.88 * inner + 0.22 * hash3(k as i32, 2, 39, seed);
-        let reach = 0.40 + 0.96 * f + 0.22 * hash3(k as i32, 3, 39, seed);
-        let droop = 0.52 + 0.68 * f;
-        let w = (0.074 + 0.028 * hash3(k as i32, 4, 39, seed)) * wide;
+        let h = 0.88 + 0.94 * inner + 0.24 * hash3(k as i32, 2, 39, seed);
+        let reach = 0.44 + 1.08 * f + 0.24 * hash3(k as i32, 3, 39, seed);
+        let droop = 0.52 + 0.72 * f;
+        let w = (0.076 + 0.030 * hash3(k as i32, 4, 39, seed)) * wide;
         let c0 = vary(base_col, k, seed);
-        let c1 = vary(mix3(live_col, tip_col, 0.35 + 0.65 * hash3(k as i32, 5, 39, seed)), k + 64, seed);
-        blade(b, mats.flesh, [x, -0.22, z], yaw, h, w, reach, droop, segs, c0, c1, 0.22);
+        let tip_src = if hash3(k as i32, 6, 39, seed) < 0.18 { bronze_tip } else { tip_col };
+        let c1 = vary(mix3(live_col, tip_src, 0.35 + 0.65 * hash3(k as i32, 5, 39, seed)), k + 64, seed);
+        blade(b, mats.flesh, [x, -0.26, z], yaw, h, w, reach, droop, segs, c0, c1, 0.22);
     }
 }
 
@@ -2557,9 +2795,11 @@ fn park_specimen(b: &mut Builder, m_trunk: u32, mats: &MeadowMats, mound_mats: &
         v::PARK_FAN_PALM_STOUT_B => fan_palm(b, m_trunk, mats, 1, lod, seed + 97),
         v::PARK_FAN_PALM_MED => fan_palm(b, m_trunk, mats, 2, lod, seed + 193),
         v::PARK_FAN_PALM_TALL => fan_palm(b, m_trunk, mats, 3, lod, seed + 281),
+        v::PARK_FAN_PALM_STOUT_C => fan_palm(b, m_trunk, mats, 4, lod, seed + 373),
         v::PARK_DATE_PALM => date_palm(b, m_trunk, mats, lod, seed),
         v::PARK_BLOSSOM_TREE => blossom_tree(b, m_trunk, mound_mats, m_sprig, lod, seed),
-        v::PARK_SHRUB_HEDGE => park_hedge_shrub(b, mats, m_sprig, lod, seed),
+        v::PARK_SHRUB_HEDGE => park_hedge_shrub(b, m_trunk, mats, m_sprig, lod, seed),
+        v::PARK_EUCALYPTUS_WEEPING => eucalyptus_weeping(b, m_trunk, mats, m_sprig, lod, seed + 449),
         _ => flax_agave(b, mats, lod, seed),
     }
 }
@@ -2572,6 +2812,9 @@ mod tests {
     fn thin_table_matches_the_wgsl() {
         let w = thin_wgsl();
         assert!(w.contains(&format!("const PR_VEG_BASE: u32 = {VEG_BASE}u;")));
+        assert!(w.contains(&format!("const PR_VEG_SPECIMEN: u32 = {}u;", V_SPECIMEN - V_TREE)));
+        assert!(w.contains("const PR_VEG_PALM_MASK: u32 ="));
+        assert!(w.contains("const PR_VEG_DATE_PALM: u32 = 2u;"));
         for (k, (a, b, g)) in THIN.iter().enumerate() {
             if *a > 0.0 {
                 assert!(w.contains(&format!("case {k}u: {{ return vec3<f32>({a:?}, {b:?}, {g:?}); }}")), "{k}");
@@ -2617,17 +2860,21 @@ mod tests {
             assert!(tris[0] > tris[1] && tris[1] > tris[2] && tris[2] > 0, "specimen {k}: tris {tris:?}");
             assert!(tris[0] < 9500, "specimen {k} near lod too heavy: {}", tris[0]);
             if k as u8 == eo_landmarks::vegetation::PARK_FAN_PALM_TALL {
-                assert!(max_y > 28.0 && max_y < 34.5, "tall fan palm height {max_y}");
+                assert!(max_y > 29.0 && max_y < 36.0, "tall fan palm height {max_y}");
             } else if k as u8 == eo_landmarks::vegetation::PARK_FAN_PALM_STOUT {
-                assert!(max_y > 7.8 && max_y < 11.2, "stout fan palm height {max_y}");
+                assert!(max_y > 7.8 && max_y < 11.6, "stout fan palm height {max_y}");
             } else if k as u8 == eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_B {
-                assert!(max_y > 9.0 && max_y < 13.0, "stout fan palm b height {max_y}");
+                assert!(max_y > 9.0 && max_y < 13.5, "stout fan palm b height {max_y}");
+            } else if k as u8 == eo_landmarks::vegetation::PARK_FAN_PALM_STOUT_C {
+                assert!(max_y > 6.8 && max_y < 10.6, "stout fan palm c height {max_y}");
             } else if k as u8 == eo_landmarks::vegetation::PARK_FAN_PALM_MED {
-                assert!(max_y > 12.5 && max_y < 17.0, "medium fan palm height {max_y}");
+                assert!(max_y > 13.0 && max_y < 18.0, "medium fan palm height {max_y}");
             } else if k as u8 == eo_landmarks::vegetation::PARK_DATE_PALM {
-                assert!(max_y > 10.0 && max_y < 15.0, "date palm height {max_y}");
+                assert!(max_y > 10.0 && max_y < 15.5, "date palm height {max_y}");
+            } else if k as u8 == eo_landmarks::vegetation::PARK_EUCALYPTUS_WEEPING {
+                assert!(max_y > 17.0 && max_y < 23.5, "weeping eucalyptus height {max_y}");
             } else if k as u8 == eo_landmarks::vegetation::PARK_SHRUB_HEDGE {
-                assert!(min_y <= -0.25, "hedge shrub must extend below ground for steep slopes: min_y={min_y}");
+                assert!(min_y <= -0.35, "hedge shrub must extend below ground for steep slopes: min_y={min_y}");
             }
         }
     }

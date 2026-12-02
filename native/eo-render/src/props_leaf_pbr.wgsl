@@ -186,13 +186,18 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     s.albedo = albedo;
     s.rough = clamp(rough, 0.03, 1.0);
     s.metal = 0.0;
-    s.ao = nt.a * tone;
+    s.ao = nt.a * select(tone, pow(tone, 1.22), SF_DOLORES_OPTICS);
     s.n = sn;
     s.alpha = 1.0;
     s.env = 0;
     // light through the leaf
     let thick = orm.a * LP_THICK_FULL_MM;
-    let t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
+    var t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
+    if (SF_DOLORES_OPTICS) {
+        // (`--dolores-optics`) Warm golden-green backlit subsurface scatter on thin sunlit outer
+        // crown shells while deeper shadowed crown cores stay rich cool dark-olive.
+        t = t * mix(vec3<f32>(0.90, 0.95, 0.95), vec3<f32>(1.24, 1.28, 0.78), smoothstep(0.55, 0.95, tone));
+    }
     let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {

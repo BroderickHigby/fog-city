@@ -2632,7 +2632,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, vec3<f32>(0.2126, 0.7152, 0.0722));
     let share = key / max(key + amb, 1e-6);
-    let canopy = clamp(mix(sky, sun, share), 0.50, 1.46);
+    let canopy = clamp(mix(sky, sun, share), 0.68, 1.46);
     var alb = (*s).albedo;
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
@@ -2676,16 +2676,31 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     alb = nt_lawn_pattern(alb, w, p, v, fw); // (`--lawn-pattern`) in place of the tones and stripes above
 // sf:end
 // sf:TURF+
-    // Spectral chlorophyll canopy optics: sunlit upright blades transmit warm golden-green
-    // chlorophyll light (richer at grazing and forward-scattered angles), while shadowed turf
-    // lit only by the sky dome deepens into cool forest-emerald for crisp slope & tree contrast.
+    // Spectral chlorophyll canopy optics: dual-lobe sunlit golden-green transmission + grazing
+    // waxy satin blade sheen on sunlit hillsides, keeping shaded slopes & wall shadows luminous
+    // cool forest-emerald (never crushed coal black) via sky/grass indirect bounce lift.
     let graz = 1.0 - mv;
     let fwd = smoothstep(-0.2, 0.85, dot(-v, l));
+    let half_v = normalize(l + v);
+    let ndh = max(dot((*s).n, half_v), 0.0);
+    let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
-    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0));
-    let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.78, 0.96, 1.08) * 0.80, (1.0 - share) * w.x);
-    let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint, w.x);
+    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    var moist_k = 0.0;
+    var wall_lift = 1.0;
+    if (amb_on()) {
+        let sky_v = amb_vis(amb_sample(world, n), n);
+        // Only apply canopy moisture darkening on sunlit/dappled ground; in deep wall shadow,
+        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce.
+        moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
+        let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x;
+    }
+    let canopy_tint = mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.90, 0.80), moist_k * 0.55);
+    let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 1.05, 1.14), (1.0 - share) * w.x);
+    let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
+    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
 }
 // sf:end
 // sf:COVER+

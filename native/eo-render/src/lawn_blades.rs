@@ -13,22 +13,24 @@
 //!   exact quarter-cell resolution (`33 x 33` vertices matching both base tiles
 //!   and relief patches without elevation error), and rasterizes overlapping
 //!   static hardscape objects (buildings, walkways, playgrounds, courts,
-//!   retaining walls, benches) into per-chunk `128 x 128` bitmasks.
+//!   retaining walls, benches, draped picnic blankets) into per-chunk
+//!   `256 x 256` bitmasks, and extracts curated park palm/tree trunk rings.
 //! - Live street streaming sync (`apply_street_pack`): whenever an `eo-street`
 //!   near pack arrives overlapping an active park lawn chunk, its raised 2 m
 //!   `ground_overlay` terrain triangles lift overlapping chunk vertices to the
 //!   exact drawn ground height, and its `Street` paving triangles (sidewalks,
-//!   curbs, carriageways) update the chunk's `128 x 128` hardscape bitmask.
+//!   curbs, carriageways) update the chunk's `256 x 256` hardscape bitmask.
 //! - Per frame: if no lawn chunk intersects `cam.xz +/- 44 m`, the pass skips
 //!   both compute and draw completely (0.00 ms GPU cost on non-lawn frames).
 //! - When near a lawn: a dual-ring world-snapped compute pass (`lawn_blades_cull.wgsl`)
 //!   places tufts locked to world cells (zero TAA/camera swim), enforces
 //!   hardscape clearance (exact terrain lawn weight + static/streamed hardscape
-//!   bitmask + HZB occlusion past 18 m), and fills `DrawIndirectArgs`
-//!   (`[36, count, 0, 0]`) capped at `MAX_VISIBLE`.
+//!   bitmask + tree trunk exclusion + HZB occlusion past 18 m), and fills
+//!   `DrawIndirectArgs` (`[60, count, 0, 0]`) capped at `MAX_VISIBLE`.
 //! - The city pass draws all surviving tufts in one `draw_indirect` call via
-//!   `lawn_blades_draw.wgsl` (procedural 36-vertex / 4-blade vertex pulling,
-//!   zero vertex buffer, lit by `look_light` with sunlit chlorophyll translucency).
+//!   `lawn_blades_draw.wgsl` (procedural 60-vertex / 4 curved 3-segment blade
+//!   vertex pulling, zero vertex buffer, lit by `look_light` with dual-lobe
+//!   sunlit chlorophyll translucency & grazing satin sheen).
 //!
 //! Kill switch: `--no-lawn-blades` (or `--no-turf`) disables the pass cleanly
 //! and restores the previous output; default `medium` tier has `NATURE_TURF == 0`
@@ -47,25 +49,25 @@ use wgpu::util::DeviceExt;
 
 const CHUNK_SIDE: usize = 33; // 32 fine cells per chunk (8 coarse terrain cells)
 const CHUNK_VERTS: usize = CHUNK_SIDE * CHUNK_SIDE; // 1089
-const MASK_SIDE: usize = 128; // 128 x 128 bits per chunk (0.5 m at 64 m; 0.625 m at 80 m)
-const MASK_WORDS: usize = (MASK_SIDE * MASK_SIDE) / 32; // 512
+const MASK_SIDE: usize = 256; // 256 x 256 bits per chunk (0.25 m at 64 m; 0.3125 m at 80 m)
+const MASK_WORDS: usize = (MASK_SIDE * MASK_SIDE) / 32; // 2048
 
-const VERTS_PER_TUFT: u32 = 36; // 4 curved blades x 3 triangles x 3 vertices
+const VERTS_PER_TUFT: u32 = 60; // 4 curved 3-segment blades x 5 triangles x 3 vertices
 const MAX_VISIBLE: u32 = 114_688;
 
 // Dual-ring world-snapped candidate grids around the camera.
-const RING0_PITCH_M: f32 = 0.12;
-const RING0_HALF_CELLS: i32 = 148; // 296 x 296 = 87,616 candidates (covers +/- 17.76 m)
+const RING0_PITCH_M: f32 = 0.105;
+const RING0_HALF_CELLS: i32 = 176; // 352 x 352 = 123,904 candidates (covers +/- 18.48 m)
 const RING0_SIDE: u32 = (RING0_HALF_CELLS * 2) as u32;
 
-const RING1_PITCH_M: f32 = 0.27;
-const RING1_HALF_CELLS: i32 = 164; // 328 x 328 = 107,584 candidates (covers +/- 44.28 m)
+const RING1_PITCH_M: f32 = 0.26;
+const RING1_HALF_CELLS: i32 = 170; // 340 x 340 = 115,600 candidates (covers +/- 44.20 m)
 const RING1_SIDE: u32 = (RING1_HALF_CELLS * 2) as u32;
 
 const TOTAL_CANDIDATES: u32 = RING0_SIDE * RING0_SIDE + RING1_SIDE * RING1_SIDE;
 
-const R0_FADE_START_M: f32 = 14.0;
-const R0_MAX_M: f32 = 17.5;
+const R0_FADE_START_M: f32 = 14.5;
+const R0_MAX_M: f32 = 18.2;
 const R1_FADE_START_M: f32 = 30.0;
 const R1_MAX_M: f32 = 44.0;
 
@@ -73,7 +75,7 @@ const R1_MAX_M: f32 = 44.0;
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct LbVert {
     pub y: f32,
-    /// bits 0..23: snorm8x3 normal, bits 24..31: unorm8 lawn_w
+    /// bits 0..7: snorm8 nx, 8..15: unorm8 canopy_moist, 16..23: snorm8 nz, 24..31: unorm8 lawn_w
     pub packed: u32,
 }
 const _: () = assert!(std::mem::size_of::<LbVert>() == 8);
@@ -147,11 +149,23 @@ fn unpack_normal(packed: u32) -> Option<[f32; 3]> {
     Some([nx / len, ny / len, nz / len])
 }
 
-fn pack_vert(y: f32, n: [f32; 3], lawn_w: f32) -> LbVert {
+fn pack_vert(y: f32, n: [f32; 3], lawn_w: f32, moist: f32) -> LbVert {
     let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-5);
+    let ny = n[1] / len;
+    let eff_lw = if ny < 0.65 { 0.0 } else { lawn_w };
     let sn = |v: f32| -> u32 { ((v / len).clamp(-1.0, 1.0) * 127.0).round() as i8 as u8 as u32 };
-    let lw = (lawn_w.clamp(0.0, 1.0) * 255.0).round() as u32;
-    LbVert { y, packed: sn(n[0]) | (sn(n[1]) << 8) | (sn(n[2]) << 16) | (lw << 24) }
+    let mo = (moist.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let lw = (eff_lw.clamp(0.0, 1.0) * 255.0).round() as u32;
+    LbVert { y, packed: sn(n[0]) | (mo << 8) | (sn(n[2]) << 16) | (lw << 24) }
+}
+
+#[inline]
+fn stamp_vert_moist(v: &mut LbVert, moist: f32) {
+    let old = (v.packed >> 8) & 0xff;
+    let add = (moist.clamp(0.0, 1.0) * 255.0).round() as u32;
+    if add > old {
+        v.packed = (v.packed & !(0xffu32 << 8)) | (add << 8);
+    }
 }
 
 /// Exact `(1, 0) - (0, 1)` cell triangle interpolation matching `scene.rs` and `terrain_detail::cell_tri`.
@@ -164,7 +178,7 @@ fn cell_tri(v00: f32, v10: f32, v01: f32, v11: f32, u: f32, v: f32) -> f32 {
     }
 }
 
-/// CPU-extracted sparse lawn terrain chunks + static hardscape exclusion masks.
+/// CPU-extracted sparse lawn terrain chunks + static hardscape exclusion masks + park tree rings.
 pub struct LawnBladesData {
     pub origin_x: f32,
     pub origin_z: f32,
@@ -176,8 +190,10 @@ pub struct LawnBladesData {
     pub grid: Vec<u32>,
     /// `chunk_count * CHUNK_VERTS` packed quarter-cell terrain vertices.
     pub verts: Vec<LbVert>,
-    /// `chunk_count * MASK_WORDS` bitmask (1 bit per `chunk_m / 128` cell = blocked).
+    /// `chunk_count * MASK_WORDS` bitmask (1 bit per `chunk_m / 256` cell = blocked).
     pub mask: Vec<u32>,
+    /// Curated park trees/palms `[wx, wz, trunk_r, canopy_r]` for lush base/drip moisture rings.
+    pub trees: Vec<[f32; 4]>,
     pub chunk_count: u32,
 }
 
@@ -363,12 +379,13 @@ fn apply_street_pack_into(
                         let cur = chunk_verts[idx];
                         if tri_y > cur.y + 0.002 {
                             let old_lw = ((cur.packed >> 24) & 0xff) as f32 / 255.0;
+                            let old_moist = ((cur.packed >> 8) & 0xff) as f32 / 255.0;
                             let tn = [
                                 bw0 * na[0] + bw1 * nb[0] + bw2 * nc[0],
                                 (bw0 * na[1] + bw1 * nb[1] + bw2 * nc[1]).max(0.05),
                                 bw0 * na[2] + bw1 * nb[2] + bw2 * nc[2],
                             ];
-                            chunk_verts[idx] = pack_vert(tri_y, tn, old_lw);
+                            chunk_verts[idx] = pack_vert(tri_y, tn, old_lw, old_moist);
                             dirty_verts.insert(ci);
                         }
                     }
@@ -379,7 +396,7 @@ fn apply_street_pack_into(
 
     // 2. Rasterize streamed street paving (sidewalks, curbs, carriageways) into the chunk masks.
     let mask_step = chunk_m / MASK_SIDE as f32;
-    let margin = 0.35f32;
+    let margin = 0.08f32;
     let margin_sq = margin * margin;
     for tri in street_indices.chunks_exact(3) {
         let (ia, ib, ic) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
@@ -421,7 +438,7 @@ fn apply_street_pack_into(
 
                 for mz in mz0..=mz1 {
                     let pz = cz_world + (mz as f32 + 0.5) * mask_step;
-                    let vz = (mz / 4).min(CHUNK_SIDE - 1);
+                    let vz = (mz / 8).min(CHUNK_SIDE - 1);
                     for mx in mx0..=mx1 {
                         let bit = mz * MASK_SIDE + mx;
                         let word_idx = m_base + (bit >> 5);
@@ -429,7 +446,7 @@ fn apply_street_pack_into(
                         if (chunk_mask[word_idx] & bit_mask) != 0 {
                             continue;
                         }
-                        let vx = (mx / 4).min(CHUNK_SIDE - 1);
+                        let vx = (mx / 8).min(CHUNK_SIDE - 1);
                         let ty = chunk_verts[v_base + vz * CHUNK_SIDE + vx].y;
                         if tmin_y > ty + 1.8 || tmax_y < ty - 1.2 {
                             continue;
@@ -614,7 +631,7 @@ impl LawnBladesData {
                             let nx = cell_tri(c_n[cz][cx][0], c_n[cz][cx + 1][0], c_n[cz + 1][cx][0], c_n[cz + 1][cx + 1][0], fu, fv);
                             let ny = cell_tri(c_n[cz][cx][1], c_n[cz][cx + 1][1], c_n[cz + 1][cx][1], c_n[cz + 1][cx + 1][1], fu, fv);
                             let nz = cell_tri(c_n[cz][cx][2], c_n[cz][cx + 1][2], c_n[cz + 1][cx][2], c_n[cz + 1][cx + 1][2], fu, fv);
-                            out.push(pack_vert(y, [nx, ny, nz], lw));
+                            out.push(pack_vert(y, [nx, ny, nz], lw, 0.0));
                         }
                     }
                     chunks_map.insert((tx0 + sx as i32, tz0 + sz as i32), out);
@@ -645,7 +662,7 @@ impl LawnBladesData {
                 raw[k] = RawVert { y: v.pos[1], n: n_opt.unwrap_or([0.0, 1.0, 0.0]), has_n: n_opt.is_some(), lw };
             }
             fill_missing_normals(&mut raw, patch_step);
-            let out: Vec<LbVert> = raw.iter().map(|r| pack_vert(r.y, r.n, r.lw)).collect();
+            let out: Vec<LbVert> = raw.iter().map(|r| pack_vert(r.y, r.n, r.lw, 0.0)).collect();
             chunks_map.insert((cx, cz), out);
         }
 
@@ -722,7 +739,7 @@ impl LawnBladesData {
                 continue;
             }
             let is_building = k == bldg_kind || k == model_kind || k == kit_kind || k == skirt_kind;
-            let margin = if is_building { 0.40f32 } else { 0.35f32 };
+            let margin = if is_building { 0.28f32 } else { 0.06f32 };
             let margin_sq = margin * margin;
 
             let omin_x = o.min[0] - margin;
@@ -796,7 +813,7 @@ impl LawnBladesData {
                         let m_base = ci as usize * MASK_WORDS;
                         for mz in mz0..=mz1 {
                             let pz = cz_world + (mz as f32 + 0.5) * mask_step;
-                            let vz = (mz / 4).min(CHUNK_SIDE - 1);
+                            let vz = (mz / 8).min(CHUNK_SIDE - 1);
                             for mx in mx0..=mx1 {
                                 let bit = mz * MASK_SIDE + mx;
                                 let word_idx = m_base + (bit >> 5);
@@ -804,7 +821,7 @@ impl LawnBladesData {
                                 if (mask[word_idx] & bit_mask) != 0 {
                                     continue;
                                 }
-                                let vx = (mx / 4).min(CHUNK_SIDE - 1);
+                                let vx = (mx / 8).min(CHUNK_SIDE - 1);
                                 let ty = verts[v_base + vz * CHUNK_SIDE + vx].y;
                                 if is_building {
                                     if tmax_y < ty - 2.0 || tmin_y > ty + 250.0 {
@@ -824,18 +841,105 @@ impl LawnBladesData {
             }
         }
 
+        // Pass D: extract curated park palms/trees/shrubs for darker lush trunk-base & canopy moisture rings.
+        let mut trees: Vec<[f32; 4]> = Vec::new();
+        if eo_landmarks::vegetation::switches().coastal_trees && eo_landmarks::vegetation::dolores_foliage() {
+            let sc = eo_data::groundscale::scale();
+            let bx0 = (-790.0 * sc).max(origin_x as f64);
+            let bx1 = (-555.0 * sc).min(grid_max_x as f64);
+            let bz0 = (1835.0 * sc).max(origin_z as f64);
+            let bz1 = (2205.0 * sc).min(grid_max_z as f64);
+            if bx0 < bx1 && bz0 < bz1 {
+                let mut plants = Vec::new();
+                let site_fn = |x: f64, z: f64| -> Option<eo_landmarks::vegetation::Site> {
+                    let gx_i = ((x as f32 - origin_x) / chunk_m).floor() as i32;
+                    let gz_i = ((z as f32 - origin_z) / chunk_m).floor() as i32;
+                    if gx_i < 0 || gz_i < 0 || gx_i as u32 >= grid_w || gz_i as u32 >= grid_h {
+                        return None;
+                    }
+                    if grid[(gz_i as u32 * grid_w + gx_i as u32) as usize] == u32::MAX {
+                        return None;
+                    }
+                    Some(eo_landmarks::vegetation::Site {
+                        y: 30.0,
+                        normal: [0.0, 1.0, 0.0],
+                        ground: [0.036, 0.057, 0.011],
+                        cover: Some(eo_landmarks::vegetation::Cover::Lawn),
+                        lithology: eo_landmarks::vegetation::Lithology::Sandstone,
+                        shore_m: 1500.0,
+                        hollow_m: 0.0,
+                    })
+                };
+                let sw = eo_landmarks::vegetation::Switches { coastal_trees: true, ground_cover: false, hill_rock: false };
+                eo_landmarks::vegetation::plant_coarse(bx0, bz0, bx1, bz1, &site_fn, sw, &mut plants);
+                for pl in &plants {
+                    use eo_landmarks::vegetation::{Kind, PARK_BLOSSOM_TREE, PARK_DATE_PALM, PARK_FLAX_AGAVE, PARK_SHRUB_HEDGE};
+                    let s = pl.scale[0].clamp(0.4, 2.5);
+                    let (trunk_r, canopy_r) = match pl.kind {
+                        Kind::Tree(_) => (0.42 * s, 5.4 * s),
+                        Kind::ParkSpecimen(sp) => match sp {
+                            PARK_SHRUB_HEDGE | PARK_FLAX_AGAVE => (0.28 * s, 1.75 * s),
+                            PARK_DATE_PALM => (0.55 * s, 4.6 * s),
+                            PARK_BLOSSOM_TREE | 8 => (0.38 * s, 4.8 * s),
+                            _ => (0.36 * s, 3.3 * s),
+                        },
+                        _ => continue,
+                    };
+                    if trees.len() >= 1024 {
+                        break;
+                    }
+                    let (tx, tz) = (pl.pos[0] as f32, pl.pos[2] as f32);
+                    trees.push([tx, tz, trunk_r, canopy_r]);
+                    let rad = canopy_r + 2.6;
+                    let tcx0 = (((tx - rad - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
+                    let tcx1 = (((tx + rad - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
+                    let tcz0 = (((tz - rad - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
+                    let tcz1 = (((tz + rad - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
+                    for gz in tcz0..=tcz1 {
+                        let cz_world = origin_z + gz as f32 * chunk_m;
+                        for gx in tcx0..=tcx1 {
+                            let ci = grid[(gz * grid_w + gx) as usize];
+                            if ci == u32::MAX {
+                                continue;
+                            }
+                            let cx_world = origin_x + gx as f32 * chunk_m;
+                            let lx0 = (((tx - rad - cx_world) / patch_step).floor() as i32).clamp(0, CHUNK_SIDE as i32 - 1) as usize;
+                            let lx1 = (((tx + rad - cx_world) / patch_step).ceil() as i32).clamp(0, CHUNK_SIDE as i32 - 1) as usize;
+                            let lz0 = (((tz - rad - cz_world) / patch_step).floor() as i32).clamp(0, CHUNK_SIDE as i32 - 1) as usize;
+                            let lz1 = (((tz + rad - cz_world) / patch_step).ceil() as i32).clamp(0, CHUNK_SIDE as i32 - 1) as usize;
+                            let v_base = ci as usize * CHUNK_VERTS;
+                            for lz in lz0..=lz1 {
+                                let vz = cz_world + lz as f32 * patch_step;
+                                let dz = vz - tz;
+                                for lx in lx0..=lx1 {
+                                    let vx = cx_world + lx as f32 * patch_step;
+                                    let dx = vx - tx;
+                                    let d = (dx * dx + dz * dz).sqrt();
+                                    if d < rad {
+                                        let m = 1.0 - smoothstep(trunk_r, rad, d);
+                                        stamp_vert_moist(&mut verts[v_base + lz * CHUNK_SIDE + lx], m);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         eprintln!(
-            "lawn blades: {} park lawn chunks ({}x{} grid, {:.1} m chunks / {:.2} m step, {:.1} MB), built in {:.1} ms",
+            "lawn blades: {} park lawn chunks ({}x{} grid, {:.1} m chunks / {:.2} m step, {} tree rings, {:.1} MB), built in {:.1} ms",
             chunk_count,
             grid_w,
             grid_h,
             chunk_m,
             patch_step,
-            (grid.len() * 4 + verts.len() * 8 + mask.len() * 4) as f64 / 1_048_576.0,
+            trees.len(),
+            (grid.len() * 4 + verts.len() * 8 + mask.len() * 4 + trees.len() * 16) as f64 / 1_048_576.0,
             ms,
         );
-        Some(Self { origin_x, origin_z, chunk_m, step_m: patch_step, grid_w, grid_h, grid, verts, mask, chunk_count })
+        Some(Self { origin_x, origin_z, chunk_m, step_m: patch_step, grid_w, grid_h, grid, verts, mask, trees, chunk_count })
     }
 
     /// Apply a streamed street pack (`ground_overlay` terrain + `Street` paving) to the CPU arrays.
@@ -948,6 +1052,7 @@ pub struct LawnBladesGpu {
     step_m: f32,
     grid_w: u32,
     grid_h: u32,
+    tree_count: u32,
     grid_cpu: Vec<u32>,
     state: Mutex<LawnMutableState>,
     verts_buf: wgpu::Buffer,
@@ -1001,6 +1106,9 @@ impl LawnBladesGpu {
         let grid_buf = init("lb-grid", bytemuck::cast_slice(&data.grid), U::STORAGE);
         let verts_buf = init("lb-verts", bytemuck::cast_slice(&data.verts), U::STORAGE | U::COPY_DST);
         let mask_buf = init("lb-mask", bytemuck::cast_slice(&data.mask), U::STORAGE | U::COPY_DST);
+        let tree_count = data.trees.len() as u32;
+        let tree_slice: &[[f32; 4]] = if data.trees.is_empty() { &[[0.0; 4]] } else { &data.trees };
+        let trees_buf = init("lb-trees", bytemuck::cast_slice(tree_slice), U::STORAGE);
         let tufts_buf = empty("lb-tufts", MAX_VISIBLE as u64 * 32, U::STORAGE);
         let template_words: [u32; 4] = [VERTS_PER_TUFT, 0, 0, 0];
         let args_template = init("lb-args-template", bytemuck::cast_slice(&template_words), U::COPY_SRC);
@@ -1053,6 +1161,7 @@ impl LawnBladesGpu {
                 entry(3, cs, sbuf(true)),
                 entry(4, cs, sbuf(false)),
                 entry(5, cs, sbuf(false)),
+                entry(6, cs, sbuf(true)),
             ],
         });
         let hzb_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1072,6 +1181,7 @@ impl LawnBladesGpu {
                 bge(3, &mask_buf),
                 bge(4, &args),
                 bge(5, &tufts_buf),
+                bge(6, &trees_buf),
             ],
         });
         let plain_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1191,7 +1301,7 @@ impl LawnBladesGpu {
             cache: None,
         });
 
-        let bytes = [&grid_buf, &verts_buf, &mask_buf, &tufts_buf, &args_template, &args, &params, &frame, &objects_buf, &materials_buf, &probe_sh]
+        let bytes = [&grid_buf, &verts_buf, &mask_buf, &trees_buf, &tufts_buf, &args_template, &args, &params, &frame, &objects_buf, &materials_buf, &probe_sh]
             .iter()
             .map(|b| b.size())
             .sum::<u64>();
@@ -1204,6 +1314,7 @@ impl LawnBladesGpu {
             step_m: data.step_m,
             grid_w: data.grid_w,
             grid_h: data.grid_h,
+            tree_count,
             grid_cpu: data.grid,
             state: Mutex::new(LawnMutableState { verts: data.verts, mask: data.mask }),
             verts_buf,
@@ -1339,7 +1450,7 @@ impl LawnBladesGpu {
 
         let p = LbParams {
             planes: frustum_planes(vp).map(|v| v.to_array()),
-            cam: [cam.eye.x, cam.eye.y, cam.eye.z, 0.0],
+            cam: [cam.eye.x, cam.eye.y, cam.eye.z, self.tree_count as f32],
             view_proj: vp.to_cols_array_2d(),
             grid_origin: [self.origin_x, self.origin_z, self.chunk_m, self.step_m],
             grid_dims: [self.grid_w, self.grid_h, MAX_VISIBLE, TOTAL_CANDIDATES],
@@ -1562,6 +1673,53 @@ mod tests {
         let empty = GpuObject::new(ObjectKind::Street, [f32::MAX; 3], [f32::MIN; 3], 0, 6, 0);
         let data = LawnBladesData::from_scene(&[tile, streamed_kit, empty], &verts, &[0, 1, 2, 0, 2, 3]).expect("lawn data");
         assert_eq!(data.chunk_count, 16);
+    }
+
+    #[test]
+    fn masks_picnic_blanket_tightly_and_stamps_tree_moisture_rings() {
+        let grass_col = pack_rgba(84, 120, 62, 255);
+        // Cover Dolores Park scaled bbox so Pass D picks up curated palms/trees.
+        let sc = eo_data::groundscale::scale() as f32;
+        let x0 = (-780.0 * sc / 80.0).floor() * 80.0;
+        let z0 = (2000.0 * sc / 80.0).floor() * 80.0;
+        let mut verts = make_grid(x0, z0, 10.0, |_, _| 40.0, grass_col);
+        let tile = GpuObject::new(ObjectKind::Terrain, [x0, 40.0, z0], [x0 + 320.0, 40.0, z0 + 320.0], 0, 0, 0);
+
+        // Draped 2.2 x 1.8 m picnic blanket at (bx, bz) slightly above terrain (+0.03 m).
+        let bx = x0 + 20.0;
+        let bz = z0 + 20.0;
+        let bbase = verts.len() as i32;
+        let bcol = pack_rgba(140, 60, 55, 255);
+        verts.push(Vertex { pos: [bx - 1.1, 40.03, bz - 0.9], normal: 0, color: bcol });
+        verts.push(Vertex { pos: [bx + 1.1, 40.03, bz - 0.9], normal: 0, color: bcol });
+        verts.push(Vertex { pos: [bx + 1.1, 40.03, bz + 0.9], normal: 0, color: bcol });
+        verts.push(Vertex { pos: [bx - 1.1, 40.03, bz + 0.9], normal: 0, color: bcol });
+        let blanket = GpuObject::new(
+            ObjectKind::Landmark,
+            [bx - 1.1, 40.0, bz - 0.9],
+            [bx + 1.1, 40.06, bz + 0.9],
+            0,
+            6,
+            bbase,
+        );
+        let idx = [0u32, 1, 2, 0, 2, 3];
+        let data = LawnBladesData::from_scene(&[tile, blanket], &verts, &idx).expect("lawn data");
+        assert!(!data.trees.is_empty(), "expected curated Dolores Park tree/palm rings");
+        assert!(
+            data.verts.iter().any(|v| ((v.packed >> 8) & 0xff) > 0),
+            "expected non-zero canopy_moist stamped into vertex bits 8..15"
+        );
+
+        let c0 = data.grid[0] as usize;
+        let mask_scale = MASK_SIDE as f32 / data.chunk_m;
+        let is_masked = |wx: f32, wz: f32| -> bool {
+            let mx = ((wx - x0) * mask_scale).floor() as usize;
+            let mz = ((wz - z0) * mask_scale).floor() as usize;
+            let bit = mz * MASK_SIDE + mx;
+            (data.mask[c0 * MASK_WORDS + (bit >> 5)] & (1u32 << (bit & 31))) != 0
+        };
+        assert!(is_masked(bx, bz), "picnic blanket center must be masked");
+        assert!(!is_masked(bx + 1.55, bz), "lawn 0.45 m outside blanket edge must remain open for border grass");
     }
 
     #[test]

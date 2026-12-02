@@ -1143,8 +1143,8 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
     let lum = dot(out.alb.rgb, CC0_LUMA);
     out.h = clamp(lum * 0.5, 0.0, 1.0);
     // Deep blade-crevice self-occlusion and sunlit waxy blade-tip vs matte thatch roughness.
-    out.ao = clamp(0.32 + 0.72 * smoothstep(0.26, 1.18, lum), 0.28, 1.0);
-    out.rough = clamp(0.95 - 0.28 * smoothstep(0.42, 1.24, lum), 0.66, 0.98);
+    out.ao = clamp(0.36 + 0.68 * smoothstep(0.26, 1.18, lum), 0.34, 1.0);
+    out.rough = clamp(0.94 - 0.32 * smoothstep(0.42, 1.24, lum), 0.60, 0.98);
     out.metal = 0.0;
     return out;
 }
@@ -1209,7 +1209,7 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
                 (*s).ao = (*s).ao * clamp(0.84 + 0.26 * ridge_m, 0.70, 1.0);
             }
             (*s).albedo = (*s).albedo * lawn_mod;
-            (*s).rough = max((*s).rough, 0.68);
+            (*s).rough = max((*s).rough, 0.62);
         } else if (mid_fade > 0.01) {
             // Unmown hills, wild grass, earth & scrub: smooth continuous organic breakup
             // (no discontinuous 9.5 m lot_cell grid boundaries).
