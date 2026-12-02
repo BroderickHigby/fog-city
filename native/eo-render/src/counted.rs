@@ -589,11 +589,13 @@ impl Counts {
                         // If a large streaming transition (e.g. HLOD cells becoming resident
                         // and replacing 140k+ footprint boxes) drops a list well below an
                         // older window spike for `FULL_FRAMES` consecutive read-backs while
-                        // every other list is either stable/higher or also dropped sharply,
-                        // trim the stale pre-transition prefix instead of holding massive
-                        // empty Metal draw bounds for `WINDOW` (64) frames.
+                        // every unfloored (early/standalone) list is either stable/higher
+                        // or also dropped sharply, trim the stale pre-transition prefix
+                        // instead of holding massive empty Metal draw bounds for `WINDOW`
+                        // (64) frames. Floored late lists retain full headroom from their
+                        // early list floor (`bounds[i] >= bounds[f]`).
                         if st.cut_window {
-                            trim_stale_spike(&mut e.history, &mut e.turns, &mut e.steps, e.lists.len());
+                            trim_stale_spike(&mut e.history, &mut e.turns, &mut e.steps, &e.lists);
                         }
                     }
                     _ => {}
@@ -716,6 +718,7 @@ impl Counts {
             let mut start = 0;
             let mut state = self.state.lock().unwrap();
             let cut_window = state.cut_window;
+            let seq = state.seq;
             for &(id, _, bytes) in &sources {
                 let e = &mut state.entries[id];
                 if e.history.is_empty() || (e.full_left > 0 && e.recovered_bounds.is_none()) {
@@ -737,10 +740,12 @@ impl Counts {
                         e.history.push_back(counts);
                         e.turns.push_back(-1.0); // no frame's rotation: no motion-aware bound while it is in the window
                         e.steps.push_back(-1.0);
-                        // Replace this synthetic cold-start recovery seed as soon as the first
-                        // real post-cut/post-init read-back lands (otherwise pre-HLOD counts
-                        // and `-1.0` turns stay pinned in the 64-frame window).
+                        // Cold start has `visible_last == 0` (identical to a cut frame), so
+                        // frame `seq`'s late lists contain every visible object in view.
+                        // Exclude that cold-start frame from the window and replace this
+                        // synthetic recovery seed once frame `seq + 1` reads back.
                         if cut_window {
+                            e.view_from = e.view_from.max(seq + 1);
                             e.stale = true;
                         }
                     }
@@ -898,23 +903,24 @@ impl CountedLists {
 
 /// Trim an older pre-transition prefix from the 64-frame history when at least
 /// one list has stayed >= 4x and >= 4096 draws below an older spike for
-/// `FULL_FRAMES` consecutive read-backs, and every other list either stayed
-/// within 2x / 256 draws of its older max (so suffix headroom is preserved) or
-/// also dropped >= 4x and >= 4096.
-fn trim_stale_spike(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, n_lists: usize) -> bool {
+/// `FULL_FRAMES` consecutive read-backs, and every unfloored (early/standalone)
+/// list either stayed within 2x / 256 draws of its older max (preserving turning
+/// headroom) or also dropped >= 4x and >= 4096. Floored late lists retain their
+/// early list's bound as a floor (`bounds[i] >= bounds[f]`).
+fn trim_stale_spike_floors(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, floors: &[Option<usize>]) -> bool {
     if history.len() <= FULL_FRAMES as usize {
         return false;
     }
     let split = history.len() - FULL_FRAMES as usize;
     let mut huge_drop = false;
-    for li in 0..n_lists {
+    for (li, floor) in floors.iter().enumerate() {
         let old_max = history.iter().take(split).map(|h| h[li]).max().unwrap_or(0);
         let rec_max = history.iter().skip(split).map(|h| h[li]).max().unwrap_or(0);
         let is_huge_drop = old_max >= rec_max.saturating_mul(4) && old_max.saturating_sub(rec_max) >= 4096;
         if is_huge_drop {
             huge_drop = true;
-        } else if old_max > rec_max.saturating_mul(2) && old_max.saturating_sub(rec_max) > 256 {
-            // Another list had a moderate non-streaming drop: keep its full 64-frame headroom.
+        } else if floor.is_none() && old_max > rec_max.saturating_mul(2) && old_max.saturating_sub(rec_max) > 256 {
+            // Another early/standalone list had a moderate non-streaming drop: keep its 64-frame headroom.
             return false;
         }
     }
@@ -927,6 +933,11 @@ fn trim_stale_spike(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>,
         steps.pop_front();
     }
     true
+}
+
+fn trim_stale_spike(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, lists: &[List]) -> bool {
+    let floors: Vec<Option<usize>> = lists.iter().map(|l| l.floor).collect();
+    trim_stale_spike_floors(history, turns, steps, &floors)
 }
 
 /// `multi_draw_indexed_indirect_count`, or with the emulation (`lists` set)
@@ -1163,29 +1174,32 @@ mod tests {
         let mut history: VecDeque<Vec<u32>> = VecDeque::new();
         let mut turns: VecDeque<f32> = VecDeque::new();
         let mut steps: VecDeque<f32> = VecDeque::new();
-        // Pre-HLOD cold-start spike: 146k general footprints, 0 landmarks, 500 street tiles.
+        // Lists: [early_gen, late_gen(floor 0), early_st, late_st(floor 2), early_lm]
+        let floors = [None, Some(0), None, Some(2), None];
+        // Pre-HLOD cold-start spike: 146k late_gen, 1422 late_st (visible_last == 0).
         for _ in 0..3 {
-            history.push_back(vec![146_481, 500, 0]);
+            history.push_back(vec![5_697, 146_466, 1_645, 1_422, 0]);
             turns.push_back(-1.0);
             steps.push_back(-1.0);
         }
         // First 7 steady frames after HLOD activates: not yet `FULL_FRAMES` (8), must NOT trim.
         for _ in 0..(FULL_FRAMES - 1) {
-            history.push_back(vec![5_640, 520, 45]);
+            history.push_back(vec![5_640, 200, 1_620, 200, 45]);
             turns.push_back(0.01);
             steps.push_back(0.0);
-            assert!(!trim_stale_spike(&mut history, &mut turns, &mut steps, 3));
+            assert!(!trim_stale_spike_floors(&mut history, &mut turns, &mut steps, &floors));
         }
-        // 8th consecutive post-HLOD frame: trims the 3-frame pre-HLOD spike while keeping 8 steady frames.
-        history.push_back(vec![5_640, 520, 45]);
+        // 8th consecutive post-HLOD frame: trims the 3-frame pre-HLOD spike even though
+        // floored `late_st` also dropped from 1422 to 200 (it keeps `early_st` as its floor).
+        history.push_back(vec![5_640, 200, 1_620, 200, 45]);
         turns.push_back(0.01);
         steps.push_back(0.0);
-        assert!(trim_stale_spike(&mut history, &mut turns, &mut steps, 3));
+        assert!(trim_stale_spike_floors(&mut history, &mut turns, &mut steps, &floors));
         assert_eq!(history.len(), FULL_FRAMES as usize);
-        assert_eq!(history.iter().map(|h| h[0]).max(), Some(5_640));
+        assert_eq!(history.iter().map(|h| h[1]).max(), Some(200));
         assert!(turns.iter().all(|&t| t >= 0.0));
 
-        // Moderate drop on another list prevents trimming so turning headroom is preserved.
+        // Moderate drop on an unfloored early list prevents trimming so turning headroom is preserved.
         let mut h2: VecDeque<Vec<u32>> = VecDeque::from(vec![vec![146_481, 2_000]]);
         let mut t2: VecDeque<f32> = VecDeque::from(vec![0.01]);
         let mut s2: VecDeque<f32> = VecDeque::from(vec![0.0]);
@@ -1194,7 +1208,7 @@ mod tests {
             t2.push_back(0.01);
             s2.push_back(0.0);
         }
-        assert!(!trim_stale_spike(&mut h2, &mut t2, &mut s2, 2));
+        assert!(!trim_stale_spike_floors(&mut h2, &mut t2, &mut s2, &[None, None]));
         assert_eq!(h2.len(), FULL_FRAMES as usize + 1);
     }
 }
