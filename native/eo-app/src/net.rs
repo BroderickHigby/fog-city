@@ -381,6 +381,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
+            // the underwater environment's opt-in parts (render-only; main's `apply_cove_look` reads them)
+            s if eo_render::ocean_life::is_env_switch(s) => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
