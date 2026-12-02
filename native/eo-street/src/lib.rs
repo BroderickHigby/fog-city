@@ -986,7 +986,8 @@ impl StreetWorld {
     /// round this world's ground: each ring (its entrance end, then its far
     /// end: two cross-sections) from `GROUND_OPENING_DEPTH_M` under the ground
     /// to as far over it, so the sidewalk, kerb and verge faces inside are left
-    /// out (`TileMesh::open_roadways`: every layer but the carriageway's and the markings').
+    /// out (`TileMesh::open_roadways`: every layer but the carriageway's and the markings'),
+    /// and the street ground's (`ground_overlay`).
     fn build_ground_openings(&self) -> road_openings::RoadOpenings {
         let mut out = road_openings::RoadOpenings::default();
         for (k, ring) in ground_openings().iter().enumerate() {

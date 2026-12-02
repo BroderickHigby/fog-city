@@ -1,6 +1,7 @@
 //! The street surface's openings over underground decks (`set_ground_openings`:
 //! a subway station's stairwells, `--subway`): a sidewalk opening leaves the
-//! sidewalk faces inside it out of the drawn tile, and only those.
+//! sidewalk faces inside it out of the drawn tile, and only those, and the
+//! street ground (`--street-ground`) does not fill the hole they leave.
 //! (Its own test binary: the openings are process-wide.)
 
 use eo_data::{City, DataPaths, ElevationGrid};
@@ -30,9 +31,9 @@ fn inside(p: [f64; 2], ring: &[[f64; 2]]) -> bool {
     c
 }
 
-/// Each face's centroid (plan) and layer.
+/// Each face's centroid (plan) and layer, as the tile is drawn and collided with (the paving and its street ground).
 fn faces(w: &StreetWorld, key: (i32, i32)) -> Vec<([f64; 2], Layer)> {
-    let m = w.tile_mesh(key);
+    let m = w.drawn_mesh(key);
     m.indices
         .chunks_exact(3)
         .zip(m.layers.iter())
@@ -61,6 +62,8 @@ fn a_sidewalk_opening_leaves_out_the_faces_inside_it_only() {
     // (the clip leaves f32 slivers along the cut line: count what is inside the ring shrunk by 5 cm)
     let shrunk = vec![[walk[0] - 0.95, walk[1] - 2.95], [walk[0] - 0.95, walk[1] + 2.95], [walk[0] + 0.95, walk[1] + 2.95], [walk[0] + 0.95, walk[1] - 2.95]];
     let left = now.iter().filter(|(p, l)| *l != Layer::Carriageway && *l != Layer::Marking && inside(*p, &shrunk)).count();
+    let ground = now.iter().filter(|(p, l)| *l == Layer::Ground && inside(*p, &shrunk)).count();
+    assert_eq!(ground, 0, "{ground} street ground faces fill the opening");
     assert_eq!(left, 0, "{left} sidewalk faces left inside the opening");
     // the rest of the tile keeps its sidewalk
     let outside = |v: &[([f64; 2], Layer)]| v.iter().filter(|(p, l)| *l == Layer::Sidewalk && !inside(*p, &ring) && (p[0] - walk[0]).hypot(p[1] - walk[1]) > 8.0).count();
