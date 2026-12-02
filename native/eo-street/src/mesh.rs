@@ -2076,22 +2076,45 @@ impl StreetWorld {
         if !self.o.pavement_repairs {
             return Some(stations.map(|s| offsets.map(|u| e.frame(s, false).at(u))));
         }
-        // Repaired paint follows the interpolated road ribbon. A stripe cut
-        // by a break in that ribbon does not provide a full-width stop line.
+        // Match `marking::paint`: export the drawn stop bar whenever at least
+        // one kept ribbon span draws a positive-depth stripe, trimming to the
+        // actually painted longitudinal extent across minor repair breaks.
         let g = &self.geoms[app.entry];
         let lo = stations[0].min(stations[1]);
         let hi = stations[0].max(stations[1]);
-        if lo < g.stations.first()?.s || hi > g.stations.last()?.s {
+        let start = g.stations.partition_point(|f| f.s <= lo).saturating_sub(1);
+        let mut first: Option<(usize, f64)> = None;
+        let mut last: Option<(usize, f64)> = None;
+        for i in start..g.keep.len() {
+            let a = g.stations[i];
+            let b = g.stations[i + 1];
+            if a.s >= hi {
+                break;
+            }
+            if !g.keep[i] || b.s <= lo || b.s <= a.s {
+                continue;
+            }
+            let near = lo.max(a.s);
+            let far = hi.min(b.s);
+            if far > near {
+                if first.is_none() {
+                    first = Some((i, near));
+                }
+                last = Some((i, far));
+            }
+        }
+        let (Some((i_lo, s_lo)), Some((i_hi, s_hi))) = (first, last) else {
+            return None;
+        };
+        if !(s_hi - s_lo > 1e-4) {
             return None;
         }
-        let span = |s: f64| g.stations.partition_point(|f| f.s <= s).saturating_sub(1);
-        let end = g.stations.partition_point(|f| f.s < hi);
-        let covered = g.keep.get(span(lo)..end)?;
-        if covered.is_empty() || covered.iter().any(|&keep| !keep) {
-            return None;
-        }
-        Some(stations.map(|s| {
-            let i = span(s).min(end - 1);
+        let pair = if app.at_start {
+            [(i_lo, s_lo), (i_hi, s_hi)]
+        } else {
+            [(i_hi, s_hi), (i_lo, s_lo)]
+        };
+        Some(pair.map(|(i, s)| {
             let frame = g.stations[i].split(g.stations[i + 1], s);
             offsets.map(|u| frame.at(u))
         }))
@@ -2268,5 +2291,150 @@ impl StreetWorld {
             m.tri(Layer::Carriageway, [apex, p3(q, qy), p3(p, py)], [PAD(); 3]);
         }
         let _ = (o, PI);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::city::{Intersection, Lane, Segment};
+    use crate::{BuildingIndex, StreetCity, StreetOptions, StreetWorld, Terrain};
+    use eo_data::{DataPaths, ElevationGrid};
+    use std::sync::Arc;
+
+    fn seg(id: &str, name: &str, points: Vec<[f64; 2]>, lw: f64) -> Segment {
+        Segment {
+            key: None,
+            id: id.into(),
+            street_name: name.into(),
+            street_id: Some(format!("sf-street-{id}")),
+            highway: "secondary".into(),
+            width: 2.0 * lw,
+            lanes: Some(2.0),
+            oneway: "both".into(),
+            sidewalk_w: None,
+            sidewalk_left: None,
+            sidewalk_right: None,
+            points,
+            separated: false,
+            lane_layout: Some(vec![
+                Lane { dir: 1, role: "through".into(), width: lw, lateral: -0.5 * lw, motor: true },
+                Lane { dir: -1, role: "through".into(), width: lw, lateral: 0.5 * lw, motor: true },
+            ]),
+            parking: [0.0; 2],
+            cycle: [0.0; 2],
+            cycle_kerbside: [false; 2],
+            cycle_buffer: [0.0; 2],
+            shoulder: [0.0; 2],
+            median: 0.0,
+            street_type: None,
+            maxspeed_kmh: None,
+            maxspeed: String::new(),
+            right_of_way: None,
+            pedestrian_eligible: true,
+        }
+    }
+
+    #[test]
+    fn traffic_limit_line_edges_survives_minor_pavement_repair_break() {
+        let paths = DataPaths::discover().unwrap();
+        let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let mut o = StreetOptions::load().unwrap();
+        o.pavement_repairs = true;
+        let lw = o.parking_moving_lane_min;
+        let lift = o.open_ground_lift;
+        let city = StreetCity {
+            segments: vec![
+                seg("101", "Main St", vec![[-60.0, 0.0], [0.0, 0.0]], lw),
+                seg("102", "Main St", vec![[0.0, 0.0], [60.0, 0.0]], lw),
+                seg("103", "Cross St", vec![[0.0, -60.0], [0.0, 0.0]], lw),
+                seg("104", "Cross St", vec![[0.0, 0.0], [0.0, 60.0]], lw),
+            ],
+            intersections: vec![Intersection {
+                id: "ix-0".into(),
+                k: None,
+                x: 0.0,
+                z: 0.0,
+                sig: Some("traffic_signals".into()),
+            }],
+            crossings: vec![],
+            crossing_nodes: vec![],
+            continental: vec![],
+        };
+        let mut w = StreetWorld::build(
+            o,
+            city,
+            Terrain { grid: elev, carpet_lift: lift },
+            BuildingIndex::new(vec![]),
+        );
+        let (ni, ai) = w
+            .plan
+            .nodes
+            .iter()
+            .enumerate()
+            .find_map(|(ni, node)| {
+                node.approaches
+                    .iter()
+                    .enumerate()
+                    .find(|(_, app)| w.traffic_limit_line_edges(node, app).is_some())
+                    .map(|(ai, _)| (ni, ai))
+            })
+            .expect("4-way signalised intersection has at least one painted stop bar");
+        let node = w.plan.nodes[ni].clone();
+        let app = node.approaches[ai].clone();
+        let (along, _) = w.approach_limit_line(&node, &app).unwrap();
+        let e_len = w.plan.entries[app.entry].length;
+        let stations = along.map(|d| if app.at_start { d } else { e_len - d });
+        let lo = stations[0].min(stations[1]);
+        let hi = stations[0].max(stations[1]);
+        let mid = lo.midpoint(hi);
+
+        // Insert a station right at `mid` inside the stop bar so the bar spans
+        // two consecutive `g.keep` intervals.
+        {
+            let g = &mut w.geoms[app.entry];
+            let idx = g.stations.partition_point(|f| f.s < mid);
+            assert!(idx > 0 && idx < g.stations.len());
+            if (g.stations[idx].s - mid).abs() > 1e-6 {
+                let f = g.stations[idx - 1].split(g.stations[idx], mid);
+                let d0 = g.datums[idx - 1];
+                let d1 = g.datums[idx];
+                let t = (mid - g.stations[idx - 1].s) / (g.stations[idx].s - g.stations[idx - 1].s);
+                g.stations.insert(idx, f);
+                g.datums.insert(idx, d0 + (d1 - d0) * t);
+                let keep = g.keep[idx - 1];
+                g.keep.insert(idx, keep);
+                for side in 0..2 {
+                    let dep = g.dep[side][idx - 1];
+                    g.dep[side].insert(idx, dep);
+                }
+            }
+            let split = g.stations.partition_point(|f| f.s < mid);
+            // Drop only the first sub-span overlapping [lo, mid]; keep [mid, hi].
+            g.keep[split - 1] = false;
+            g.keep[split] = true;
+        }
+        let partial = w
+            .traffic_limit_line_edges(&node, &app)
+            .expect("minor repair break over part of stop bar must still export drawn portion");
+        let depth = (partial[1][0][0] - partial[0][0][0]).hypot(partial[1][0][1] - partial[0][0][1]);
+        assert!(
+            (depth - (hi - mid)).abs() < 1e-3,
+            "exported stop bar depth {depth} should match kept overlap {}",
+            hi - mid
+        );
+
+        // Dropping every overlapping sub-span yields None.
+        {
+            let g = &mut w.geoms[app.entry];
+            for i in 0..g.keep.len() {
+                if g.stations[i + 1].s > lo && g.stations[i].s < hi {
+                    g.keep[i] = false;
+                }
+            }
+        }
+        assert!(
+            w.traffic_limit_line_edges(&node, &app).is_none(),
+            "fully unkept stop bar must not export"
+        );
     }
 }
