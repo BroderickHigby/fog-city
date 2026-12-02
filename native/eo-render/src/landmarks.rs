@@ -1178,10 +1178,11 @@ impl LandmarksGpu {
                 cache: None,
             })
         });
-        // Group contiguous index runs by bridge LOD group and compute a conservative
-        // world-space AABB per run (padded for screen-space wire widening) so off-screen
-        // bridges are skipped on the CPU and the overlay pass is skipped altogether when
-        // no bridge intersects the camera frustum.
+        // Group contiguous index runs into spatial chunks (<= 512 triangles per chunk
+        // within each bridge LOD group) with conservative world-space AABBs so off-screen
+        // bridge spans are skipped on the CPU and the overlay pass is skipped altogether
+        // when no bridge span intersects the camera frustum.
+        const WIRE_CHUNK_INDICES: usize = 512 * 3;
         let mut ranges: Vec<WireRange> = Vec::new();
         let pad_margin = eo_landmarks::LandmarksJs::get().wire_drawn_radius_m.max(1.0) as f32 + 12.0;
         let mut idx_pos = 0usize;
@@ -1190,7 +1191,10 @@ impl LandmarksGpu {
             let grp = w.vertices[w.indices[idx_pos] as usize].group;
             let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
             let mut max_r = 0.0f32;
-            while idx_pos + 2 < w.indices.len() && w.vertices[w.indices[idx_pos] as usize].group == grp {
+            while idx_pos + 2 < w.indices.len()
+                && idx_pos - start < WIRE_CHUNK_INDICES
+                && w.vertices[w.indices[idx_pos] as usize].group == grp
+            {
                 for k in 0..3 {
                     let v = &w.vertices[w.indices[idx_pos + k] as usize];
                     max_r = max_r.max(v.radius);
