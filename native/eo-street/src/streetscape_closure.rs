@@ -56,6 +56,9 @@ const NEAR_EDGE: f64 = 1e-6;
 const BANK_PROBES: [(f64, f64); 4] = [(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)];
 /// Paint stands this far (m) above the paving it is drawn on, at most.
 const PAINT_LIFT_MAX_M: f64 = 0.05;
+/// A neighbour's paving this far (m, plan) past the bounds of a tile's own paving and
+/// banks touches none of them: the sheet does not index it (well past `NEAR_EDGE`).
+const REACH_M: f64 = 1.0;
 
 #[derive(Clone, Copy)]
 struct V {
@@ -233,6 +236,15 @@ impl Cutter {
     /// triangle's (`[below, above]`, m; linear over the overlap, so the region it bounds is
     /// cut exactly).
     fn split_wide(&self, piece: &[V], levels: [f64; 2], min_m: f64) -> Option<Vec<Vec<V>>> {
+        // a piece wholly outside one of the triangle's edges meets it nowhere: what the
+        // clipping below finds, without building the pieces (most pieces only share an edge
+        // or a box with the triangle)
+        for e in 0..3 {
+            let (a, b) = (self.xz[e], self.xz[(e + 1) % 3]);
+            if piece.iter().all(|v| side(a, b, &v.p) <= 0.0) {
+                return None;
+            }
+        }
         let dy = |v: &V| v.p[1] - self.y_at(v.p[0], v.p[2]);
         let edge = |e: usize| {
             let (a, b) = (self.xz[e], self.xz[(e + 1) % 3]);
@@ -298,6 +310,13 @@ impl Index {
     /// The cutters whose cells meet `bb`, in the order they were pushed.
     fn near(&self, bb: &[f64; 4]) -> Vec<u32> {
         let mut ids = vec![];
+        self.near_into(bb, &mut ids);
+        ids
+    }
+
+    /// `near` into `ids` (cleared first).
+    fn near_into(&self, bb: &[f64; 4], ids: &mut Vec<u32>) {
+        ids.clear();
         for j in self.range(bb[2], bb[3], self.z0) {
             for i in self.range(bb[0], bb[1], self.x0) {
                 ids.extend_from_slice(&self.cells[(j * self.n + i) as usize]);
@@ -305,7 +324,12 @@ impl Index {
         }
         ids.sort_unstable();
         ids.dedup();
-        ids
+    }
+
+    /// The cutters whose cell holds the plan point (x, z), in the order they were pushed.
+    fn at(&self, x: f64, z: f64) -> &[u32] {
+        let (i, j) = (*self.range(x, x, self.x0).start(), *self.range(z, z, self.z0).start());
+        &self.cells[(j * self.n + i) as usize]
     }
 }
 
@@ -330,6 +354,11 @@ fn is_paving(layer: Layer) -> bool {
 }
 
 fn semantics(layer: Layer, v: &V) -> VertexSemantics {
+    derived(layer, v.kerb)
+}
+
+/// What a plan vertex's semantics are, from its triangle's layer and its kerb distance.
+fn derived(layer: Layer, kerb: f32) -> VertexSemantics {
     let kind = match layer {
         Layer::Carriageway => SurfaceKind::Asphalt,
         Layer::CurbFace => SurfaceKind::CurbFace,
@@ -341,7 +370,7 @@ fn semantics(layer: Layer, v: &V) -> VertexSemantics {
     };
     VertexSemantics {
         surface_kind: kind as u8,
-        gutter_dist_m: if layer == Layer::Carriageway && v.kerb >= 0.0 { v.kerb } else { -1.0 },
+        gutter_dist_m: if layer == Layer::Carriageway && kerb >= 0.0 { kerb } else { -1.0 },
         ..Default::default()
     }
 }
@@ -372,28 +401,28 @@ fn emit(out: &mut TileMesh, poly: &[V], layer: Layer, vertical: bool) -> std::op
 /// drawn with a vertex per corner).
 fn share_vertices(m: &mut TileMesh) {
     let old = std::mem::take(m);
-    let mut at: std::collections::HashMap<Vec<u8>, u32> = std::collections::HashMap::with_capacity(old.positions.len());
-    let mut key = Vec::with_capacity(64);
+    let mut at: std::collections::HashMap<[u32; 17], u32, std::hash::BuildHasherDefault<Mix>> =
+        std::collections::HashMap::with_capacity_and_hasher(old.positions.len(), Default::default());
     for (t, chunk) in old.indices.chunks_exact(3).enumerate() {
         for &i in chunk {
             let i = i as usize;
-            key.clear();
-            for q in old.positions[i].iter().chain(old.normals[i].iter()) {
-                key.extend_from_slice(&q.to_bits().to_le_bytes());
+            let mut key = [0u32; 17];
+            for (k, q) in old.positions[i].iter().chain(old.normals[i].iter()).enumerate() {
+                key[k] = q.to_bits();
             }
-            key.extend_from_slice(&old.colors[i].to_le_bytes());
-            key.extend_from_slice(&old.kerb[i].to_bits().to_le_bytes());
+            key[6] = old.colors[i];
+            key[7] = old.kerb[i].to_bits();
             if let Some(v) = old.semantics.get(i) {
-                key.extend_from_slice(&[v.surface_kind, v.material_id]);
-                key.extend_from_slice(&v.lane_id.to_le_bytes());
-                for q in [v.uv[0], v.uv[1], v.wheel_path_coord, v.stop_line_dist_m, v.gutter_dist_m] {
-                    key.extend_from_slice(&q.to_bits().to_le_bytes());
+                key[8] = 1 << 31 | u32::from(v.surface_kind) | u32::from(v.material_id) << 8;
+                key[9] = u32::from(v.lane_id);
+                for (k, q) in [v.uv[0], v.uv[1], v.wheel_path_coord, v.stop_line_dist_m, v.gutter_dist_m].into_iter().enumerate() {
+                    key[10 + k] = q.to_bits();
                 }
-                key.extend_from_slice(&v.wear_seed.to_le_bytes());
-                key.extend_from_slice(&v.flags.to_le_bytes());
+                key[15] = v.wear_seed;
+                key[16] = v.flags;
             }
             let next = m.positions.len() as u32;
-            let id = *at.entry(key.clone()).or_insert_with(|| {
+            let id = *at.entry(key).or_insert_with(|| {
                 m.positions.push(old.positions[i]);
                 m.normals.push(old.normals[i]);
                 m.colors.push(old.colors[i]);
@@ -406,6 +435,62 @@ fn share_vertices(m: &mut TileMesh) {
             m.indices.push(id);
         }
         m.layers.push(old.layers[t]);
+    }
+}
+
+/// Whether a plan triangle of this layer is cut by the paving round it (paving, banks): a
+/// tile without any reads no neighbour.
+pub(crate) fn cut_or_cover(l: Layer) -> bool {
+    is_paving(l) || l == Layer::Verge
+}
+
+/// A sheet as drawn: with its vertices' semantics (`derived`) where the cache keeps it
+/// without them.
+pub(crate) fn with_semantics(sheet: &TileMesh) -> TileMesh {
+    let mut out = sheet.clone();
+    if out.semantics.is_empty() {
+        out.semantics = vec![VertexSemantics::default(); out.positions.len()];
+        for (t, ids) in out.indices.chunks_exact(3).enumerate() {
+            for &i in ids {
+                out.semantics[i as usize] = derived(out.layers[t], out.kerb[i as usize]);
+            }
+        }
+    }
+    out
+}
+
+/// Give back a cached mesh's spare capacity (the tile caches weigh capacity).
+pub(crate) fn shrink(m: &mut TileMesh) {
+    m.positions.shrink_to_fit();
+    m.normals.shrink_to_fit();
+    m.colors.shrink_to_fit();
+    m.indices.shrink_to_fit();
+    m.layers.shrink_to_fit();
+    m.kerb.shrink_to_fit();
+    m.semantics.shrink_to_fit();
+    m.edge_paving.shrink_to_fit();
+}
+
+/// A quick hash for `share_vertices`' keys (which vertex comes first decides the order, not
+/// the hash).
+#[derive(Default)]
+struct Mix(u64);
+
+impl std::hash::Hasher for Mix {
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            self.write_u64(u64::from_le_bytes(w));
+        }
+    }
+
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
     }
 }
 
@@ -549,6 +634,7 @@ impl StreetWorld {
         let mut out = TileMesh::default();
         let (x0, z0) = (key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M);
         let own = self.street_mesh(key);
+        let mut ids = vec![];
 
         // 1. paving: the plan's, one sheet: each of the tile's triangles less every higher
         //    paving triangle round it at its level (the tile's or a neighbour's: higher by
@@ -558,15 +644,33 @@ impl StreetWorld {
         let centre_y = |m: &TileMesh, t: usize| (0..3).map(|k| f64::from(m.positions[m.indices[3 * t + k] as usize][1])).sum::<f64>() / 3.0;
         let mut others = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
         let mut rank: Vec<(f64, (i32, i32), usize)> = vec![];
-        let around: Vec<((i32, i32), std::sync::Arc<TileMesh>)> =
-            (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| (k, self.street_mesh(k))).collect();
+        // only paving that reaches the tile's own paving and banks can cut them (or cover a
+        // bank), so a tile without either reads no neighbour, and the rest is not indexed
+        let reach = (0..own.layers.len()).filter(|&t| cut_or_cover(own.layers[t])).flat_map(|t| (0..3).map(move |k| t * 3 + k)).fold(
+            [f64::MAX, f64::MIN, f64::MAX, f64::MIN],
+            |b, i| {
+                let p = own.positions[own.indices[i] as usize].map(f64::from);
+                [b[0].min(p[0] - REACH_M), b[1].max(p[0] + REACH_M), b[2].min(p[2] - REACH_M), b[3].max(p[2] + REACH_M)]
+            },
+        );
+        let around: Vec<((i32, i32), std::sync::Arc<TileMesh>)> = if reach[0] < reach[1] {
+            (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| (k, self.street_mesh(k))).collect()
+        } else {
+            vec![]
+        };
         for (k, m) in &around {
             for t in 0..m.layers.len() {
                 if !is_paving(m.layers[t]) {
                     continue;
                 }
+                // outside the reach (its corners' box, as `Cutter::new` makes it): not indexed
+                let p = [0, 1, 2].map(|q| m.positions[m.indices[3 * t + q] as usize]);
+                let bb = [0, 2].map(|a| p.iter().fold([f64::MAX, f64::MIN], |b, v| [b[0].min(f64::from(v[a])), b[1].max(f64::from(v[a]))]));
+                if !overlaps(&[bb[0][0], bb[0][1], bb[1][0], bb[1][1]], &reach) {
+                    continue;
+                }
                 if let Some(c) = Cutter::of(m, t) {
-                    if c.bb[1] >= x0 - STREET_TILE_M && c.bb[0] <= x0 + 2.0 * STREET_TILE_M && c.bb[3] >= z0 - STREET_TILE_M && c.bb[2] <= z0 + 2.0 * STREET_TILE_M {
+                    if overlaps(&c.bb, &reach) && c.bb[1] >= x0 - STREET_TILE_M && c.bb[0] <= x0 + 2.0 * STREET_TILE_M && c.bb[3] >= z0 - STREET_TILE_M && c.bb[2] <= z0 + 2.0 * STREET_TILE_M {
                         others.push(c);
                         rank.push((centre_y(m, t), *k, t));
                     }
@@ -586,7 +690,8 @@ impl StreetWorld {
             let me = (centre_y(&own, t), key, t);
             let mut pieces = vec![tv.to_vec()];
             let mut cut = false;
-            for id in others.near(&tc.bb) {
+            others.near_into(&tc.bb, &mut ids);
+            for &id in &ids {
                 if !above(&rank[id as usize], &me) {
                     continue;
                 }
@@ -659,7 +764,8 @@ impl StreetWorld {
             let poly: Vec<V> = (0..3).map(|k| V::of(&own, own.indices[3 * t + k])).collect();
             let mut pieces = vec![poly];
             let mut cut = false;
-            for id in cover.near(&bounds(&pieces[0])) {
+            cover.near_into(&bounds(&pieces[0]), &mut ids);
+            for &id in &ids {
                 let c = &cover.cutters[id as usize];
                 // a bank is cut by the paving exactly, and by an earlier bank where they overlap
                 // (not along a shared edge)
@@ -705,7 +811,7 @@ impl StreetWorld {
                         let over = BANK_PROBES.iter().any(|&(wa, wb)| {
                             let wc = 1.0 - wa - wb;
                             let q = [0, 1, 2].map(|k| drawn[0][k] * wa + drawn[1][k] * wb + drawn[2][k] * wc);
-                            cover.near(&[q[0], q[0], q[2], q[2]]).into_iter().any(|id| {
+                            cover.at(q[0], q[2]).iter().any(|&id| {
                                 let p = &cover.cutters[id as usize];
                                 id < banks_from && p.covers_near(q[0], q[2]) && q[1] - p.y_at(q[0], q[2]) >= UNDER_BANK[0]
                             })
@@ -715,7 +821,7 @@ impl StreetWorld {
                         }
                     }
                     for f in emit(&mut out, &tri, Layer::Verge, false) {
-                                                for k in 0..3 {
+                        for k in 0..3 {
                             corners.add(out.positions[out.indices[3 * f + k] as usize]);
                         }
                         if let Some(c) = Cutter::of(&out, f) {
@@ -726,6 +832,12 @@ impl StreetWorld {
             }
         }
         share_vertices(&mut out);
+        // the plan's vertices carry no semantics, so the sheet's are its layers' (`derived`):
+        // the cache keeps the sheet without them and the drawn tile puts them back
+        if own.semantics.is_empty() {
+            out.semantics = vec![];
+        }
+        shrink(&mut out);
         out
     }
 
@@ -735,7 +847,7 @@ impl StreetWorld {
     /// tile, unclipped, as `eo-street` layers (none where the solve has no street).
     pub(crate) fn close_streetscape_tile(&self, key: (i32, i32), solved: &TileMesh) -> (TileMesh, ClosureStats) {
         let mut stats = ClosureStats::default();
-        let mut out = (*self.streetscape_sheet(key)).clone();
+        let mut out = with_semantics(&self.streetscape_sheet(key));
         let (x0, z0) = (key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M);
         let own = self.street_mesh(key);
 

@@ -84,11 +84,17 @@ const PAVING_CACHE_BYTES: usize = 128 << 20;
 const DRAWN_CACHE_BYTES: usize = 256 << 20;
 const OVERLAY_CACHE_BYTES: usize = 352 << 20;
 /// (`--streetscape`) the plan's near meshes the one-sheet surface is built from
-/// (`street_mesh`; each tile reads its 3 x 3); empty without it.
+/// (`street_mesh`; each tile reads its 3 x 3; ~190 KB a tile, kept without spare
+/// capacity); empty without it.
 const STREET_MESH_CACHE_BYTES: usize = 320 << 20;
 /// (`--streetscape`) the one-sheet street surfaces (`streetscape_sheet`): what the walking
-/// surface and the drawn tiles stand on; empty without it.
+/// surface and the drawn tiles stand on (~205 KB a tile, kept without the semantics its
+/// layers give); empty without it. With these two at 640 MB and a 120 s idle the load's
+/// joins took 10 % less time for 0.95 GB more (2026-12-02); not taken.
 const SHEET_CACHE_BYTES: usize = 320 << 20;
+/// (`--streetscape`) at most this many threads build a walking surface's missing sheets
+/// and plan meshes side by side (`StreetWorld::sheets`).
+const BUILD_THREADS: usize = 8;
 
 pub fn tile_key(x: f64, z: f64) -> (i32, i32) {
     ((x / STREET_TILE_M).floor() as i32, (z / STREET_TILE_M).floor() as i32)
@@ -1755,7 +1761,9 @@ impl StreetWorld {
         if let Some(m) = self.street_mesh_cache.get(key) {
             return m;
         }
-        self.street_mesh_cache.insert(key, Arc::new(self.street_tile_mesh(key)))
+        let mut m = self.street_tile_mesh(key);
+        streetscape_closure::shrink(&mut m);
+        self.street_mesh_cache.insert(key, Arc::new(m))
     }
 
     /// (`--streetscape`) the plan's near surface as one sheet with its banks cut at it,
@@ -1766,6 +1774,55 @@ impl StreetWorld {
             return m;
         }
         self.sheet_cache.insert(key, Arc::new(self.streetscape_sheet_mesh(key)))
+    }
+
+    /// (`--streetscape`) the sheets at `keys`, the missing ones and the plan meshes they are
+    /// cut from built side by side (`build_each`): a walking surface reads 3 x 3 sheets and a
+    /// sheet 3 x 3 plan meshes, and built one after another they held the load's street
+    /// joins up (round 4: the load 3.4 times main's).
+    fn sheets(&self, keys: &[(i32, i32)]) -> Vec<Arc<TileMesh>> {
+        let missing: Vec<(i32, i32)> = keys.iter().copied().filter(|&k| !self.sheet_cache.holds(k)).collect();
+        if missing.len() > 1 {
+            // their own plan meshes, then the neighbours' of those with paving or banks
+            self.build_each(&missing, |k| {
+                self.street_mesh(k);
+            });
+            let mut around: Vec<(i32, i32)> = missing
+                .iter()
+                .filter(|&&k| self.street_mesh(k).layers.iter().any(|&l| streetscape_closure::cut_or_cover(l)))
+                .flat_map(|k| (-1..=1).flat_map(move |j| (-1..=1).map(move |i| (k.0 + i, k.1 + j))))
+                .filter(|&k| !self.street_mesh_cache.holds(k))
+                .collect();
+            around.sort_unstable();
+            around.dedup();
+            self.build_each(&around, |k| {
+                self.street_mesh(k);
+            });
+            self.build_each(&missing, |k| {
+                self.streetscape_sheet(k);
+            });
+        }
+        keys.iter().map(|&k| self.streetscape_sheet(k)).collect()
+    }
+
+    /// Run `f` on every key, on up to `BUILD_THREADS` threads (the tile caches take
+    /// what each builds; a tile built twice at once is the same tile).
+    fn build_each(&self, keys: &[(i32, i32)], f: impl Fn((i32, i32)) + Sync) {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(BUILD_THREADS).min(keys.len());
+        if threads < 2 {
+            keys.iter().for_each(|&k| f(k));
+            return;
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| {
+                    while let Some(&k) = keys.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        f(k);
+                    }
+                });
+            }
+        });
     }
 
     /// The near street surface of the plan (`tile_mesh` without `--streetscape`).
@@ -1919,15 +1976,21 @@ impl StreetWorld {
 
     /// What the tile caches hold now and how their reads went: the near
     /// meshes, the walking surfaces, the paving, the drawn meshes and the
-    /// ground overlays.
-    pub fn tile_caches_held(&self) -> [(&'static str, tile_cache::Held); 5] {
-        [
+    /// ground overlays; with `--streetscape`, the plan's near meshes and the
+    /// one-sheet surfaces too.
+    pub fn tile_caches_held(&self) -> Vec<(&'static str, tile_cache::Held)> {
+        let mut held = vec![
             ("mesh", self.mesh_cache.held()),
             ("surface", self.surface_cache.held()),
             ("paving", self.paving_cache.held()),
             ("drawn", self.drawn_cache.held()),
             ("overlay", self.overlay_cache.held()),
-        ]
+        ];
+        if self.o.streetscape {
+            held.push(("plan mesh", self.street_mesh_cache.held()));
+            held.push(("sheet", self.sheet_cache.held()));
+        }
+        held
     }
 
     /// `tile_caches_held` as one log line.
@@ -1954,7 +2017,7 @@ impl StreetWorld {
         // (`--streetscape`) the walking surface is the sheet the paint is laid on: no solve
         let around = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j)));
         let meshes: Vec<Arc<TileMesh>> =
-            if self.o.streetscape { around.map(|k| self.streetscape_sheet(k)).collect() } else { around.map(|k| self.cached_mesh(k)).collect() };
+            if self.o.streetscape { self.sheets(&around.collect::<Vec<_>>()) } else { around.map(|k| self.cached_mesh(k)).collect() };
         let refs: Vec<&TileMesh> = meshes.iter().map(|m| m.as_ref()).collect();
         self.surface_cache.insert(key, Arc::new(SurfaceTile::build(&refs, key)))
     }
