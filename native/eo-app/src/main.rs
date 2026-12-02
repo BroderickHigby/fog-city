@@ -502,6 +502,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-count-emulation" => a.no_count_emulation = true,
             // the agents' draw shader with Metal's fast math, as before (eo-render agents.rs DRAW_MODULE_LABEL)
             "--no-agents-relaxed-math" => eo_render::agents::set_relaxed_math(false),
+            // the kerbside parking stacks as the JS drew them: a coloured band over grey rules (eo-props overhead `set_sign_legends`)
+            "--no-sign-legends" | "--sign-legends" => eo_props::overhead::set_sign_legends(s == "--sign-legends"),
+            // the sign legends' type squeezed to the FHWA series widths as before, uprights thin (eo-props sign_art `set_even_strokes`)
+            "--no-even-sign-strokes" | "--even-sign-strokes" => eo_props::sign_atlas::art::set_even_strokes(s == "--even-sign-strokes"),
             "--bounded-draws" => a.bounded_draws = true,
             "--no-bounded-draws" => {} // read after the loop: it wins over `--bounded-draws`
             "--no-vsync" => a.vsync = false,

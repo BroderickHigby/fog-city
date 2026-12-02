@@ -1,0 +1,546 @@
+{
+ "version": "street-signs-v2",
+ "builder": "scripts/assets/build-street-signs-v1.py",
+ "print": "eo-props sign_faces_export with even sign strokes (eo-props sign_art::set_even_strokes on): the layouts' legends in Overpass Regular at Bold's calibrated widths, uprights evened; only the faces whose print differs from v1",
+ "note": "SFMTA inventory sign plates (eo-props Model::SignPlate faces) modelled in Blender from the official sign art; nothing imported, generated or traced. Frame: glTF Y up, the face toward +Z, the post axis at x = z = 0, the plate frame (the face's most common inventory plate size, frameM) from y = 0 to y = frameM[1]; the art fitted into it uniformly (fit) and centred, as the game's sign atlas fits it. One material on one atlas: the face above a strip of metal swatches (aluminium back, stainless bolts and bands, cast saddles, nylon washers); albedo 512 px, ORM (R 1, G roughness, B metal) and normal 256 px, JPEG. lods: the plates with their hardware; the plates; the plates' outlines simplified, unchamfered. variants: the same face worn otherwise (rusty: rust bled from the steel bolts, bands and saddles, edges corroded; battered: a corner creased, the plate knocked crooked on its pole, sheeting peeled to the aluminium, dents, marker scribbles), each with its own first two levels and the aged far level.",
+ "seed": 7,
+ "postRadiusM": 0.0302,
+ "postRadiusSource": "signPostRadiusM (native/eo-props/data/props-js.json.gz)",
+ "sheetIn": 0.08,
+ "sheetSource": "modelling value: common 0.080 in aluminium blank; no primary source read in this pass",
+ "art": {
+  "manifest": "native/eo-props/data/sign-art-manifest.json",
+  "sha256": "accd79e3b8021b77da575efe186d9c795f2dcbe0aef050c4866a96504e93c1a4",
+  "licence": "FHWA Standard Highway Signs and Caltrans sheets: public domain (see the manifest per file)"
+ },
+ "faces": {
+  "disabledParking": {
+   "faceIndex": 22,
+   "lods": [
+    {
+     "path": "public/assets/street-signs/disabledParking-v2.glb",
+     "sha256": "e453dee180c73421e5d8f9ef21a9ef6a813211b67d935749849a45457a2da43f",
+     "bytes": 85228,
+     "triangles": 980
+    },
+    {
+     "path": "public/assets/street-signs/disabledParking-v2-lod1.glb",
+     "sha256": "b79b69463f7ae12f528912d6d408643c4eb6331384658a7bf9402085b3db1e9c",
+     "bytes": 11328,
+     "triangles": 140
+    },
+    {
+     "path": "public/assets/street-signs/disabledParking-v2-lod2.glb",
+     "sha256": "d8e8be3757ecc5c624f8e23ecbe8297ca6b3a54187f95005bbc7e31d6e327af2",
+     "bytes": 3576,
+     "triangles": 44
+    }
+   ],
+   "variants": [
+    {
+     "name": "rusty",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/disabledParking-v2-rusty.glb",
+       "sha256": "6b98a7f2edbc229ca76eda5f39ed69d84ccc050cb6bdfb7eae92ea5d0a1e10ab",
+       "bytes": 83664,
+       "triangles": 980
+      },
+      {
+       "path": "public/assets/street-signs/disabledParking-v2-rusty-lod1.glb",
+       "sha256": "c7d928b4ff4af98011c974f084a5f5140bf32b2009939e73d41b47b53adf26c7",
+       "bytes": 11348,
+       "triangles": 140
+      },
+      {
+       "path": "public/assets/street-signs/disabledParking-v2-lod2.glb",
+       "sha256": "d8e8be3757ecc5c624f8e23ecbe8297ca6b3a54187f95005bbc7e31d6e327af2",
+       "bytes": 3576,
+       "triangles": 44
+      }
+     ]
+    },
+    {
+     "name": "battered",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/disabledParking-v2-battered.glb",
+       "sha256": "8a4dfc1230d02c263afbc3da1992b32c91cbaf83f347fef3e7753a7d8851bb5d",
+       "bytes": 91644,
+       "triangles": 1040
+      },
+      {
+       "path": "public/assets/street-signs/disabledParking-v2-battered-lod1.glb",
+       "sha256": "d21131d5de2785f773940807c84e77615305b7af303488f3f02d83a3368c722c",
+       "bytes": 15592,
+       "triangles": 200
+      },
+      {
+       "path": "public/assets/street-signs/disabledParking-v2-lod2.glb",
+       "sha256": "d8e8be3757ecc5c624f8e23ecbe8297ca6b3a54187f95005bbc7e31d6e327af2",
+       "bytes": 3576,
+       "triangles": 44
+      }
+     ]
+    }
+   ],
+   "artIn": [
+    12.0,
+    18.0
+   ],
+   "frameIn": [
+    12.0,
+    24.0
+   ],
+   "frameM": [
+    0.3048,
+    0.6096
+   ],
+   "fit": 1.0,
+   "plates": 1,
+   "spec": {
+    "layout": "R99(CA)"
+   }
+  },
+  "noDoubleParking": {
+   "faceIndex": 23,
+   "lods": [
+    {
+     "path": "public/assets/street-signs/noDoubleParking-v2.glb",
+     "sha256": "581f32f45177d7686c3f16e4b9c2a1690a8a52b380573daccdac10bdf3d7842d",
+     "bytes": 105916,
+     "triangles": 980
+    },
+    {
+     "path": "public/assets/street-signs/noDoubleParking-v2-lod1.glb",
+     "sha256": "b7694799ddb6d2e0bd40bae4b0c09613ab1fa71a091c7312a2848adbfc888e1e",
+     "bytes": 11308,
+     "triangles": 140
+    },
+    {
+     "path": "public/assets/street-signs/noDoubleParking-v2-lod2.glb",
+     "sha256": "e2cda3fc64fc5f803344a4adecc63777f2637e0cf1ac7130481efa74fb9964f4",
+     "bytes": 3556,
+     "triangles": 44
+    }
+   ],
+   "variants": [
+    {
+     "name": "rusty",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/noDoubleParking-v2-rusty.glb",
+       "sha256": "ff183aabcadb25e91aa4c605c031c9c1634da4ad3f2611cd912d43f816d85a57",
+       "bytes": 98600,
+       "triangles": 980
+      },
+      {
+       "path": "public/assets/street-signs/noDoubleParking-v2-rusty-lod1.glb",
+       "sha256": "374c91e8ab6f1a70fde9979e1ef3324634f3685bf48b499cba20ae2b3298806a",
+       "bytes": 11328,
+       "triangles": 140
+      },
+      {
+       "path": "public/assets/street-signs/noDoubleParking-v2-lod2.glb",
+       "sha256": "e2cda3fc64fc5f803344a4adecc63777f2637e0cf1ac7130481efa74fb9964f4",
+       "bytes": 3556,
+       "triangles": 44
+      }
+     ]
+    },
+    {
+     "name": "battered",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/noDoubleParking-v2-battered.glb",
+       "sha256": "c2eb5d58d7c06994f1dbeec6f88aa6e87320bdf3b4187b4ffa9399091a93faef",
+       "bytes": 109560,
+       "triangles": 1044
+      },
+      {
+       "path": "public/assets/street-signs/noDoubleParking-v2-battered-lod1.glb",
+       "sha256": "54853b247b99fe65b89c6e8bee72baa782f05baf1074ca6b3acc4eb7f0604a9a",
+       "bytes": 15744,
+       "triangles": 204
+      },
+      {
+       "path": "public/assets/street-signs/noDoubleParking-v2-lod2.glb",
+       "sha256": "e2cda3fc64fc5f803344a4adecc63777f2637e0cf1ac7130481efa74fb9964f4",
+       "bytes": 3556,
+       "triangles": 44
+      }
+     ]
+    }
+   ],
+   "artIn": [
+    12.0,
+    18.0
+   ],
+   "frameIn": [
+    18.0,
+    21.0
+   ],
+   "frameM": [
+    0.4572,
+    0.5334
+   ],
+   "fit": 1.16667,
+   "plates": 1,
+   "spec": {
+    "layout": "R39-1(CA)"
+   }
+  },
+  "noParking": {
+   "faceIndex": 5,
+   "lods": [
+    {
+     "path": "public/assets/street-signs/noParking-v2.glb",
+     "sha256": "270717a2800eb33b31ea2520f8bec45b498bb510a2cc8682d98a4d967497567e",
+     "bytes": 97556,
+     "triangles": 980
+    },
+    {
+     "path": "public/assets/street-signs/noParking-v2-lod1.glb",
+     "sha256": "5b76d0206721aa31b3f69967ab01d7fe718438e8069ba8c718f4692a28b21599",
+     "bytes": 11292,
+     "triangles": 140
+    },
+    {
+     "path": "public/assets/street-signs/noParking-v2-lod2.glb",
+     "sha256": "82181f69f20d4c8d337e074d2cc0ec20bc4ed4f9331ad02eafd336f5ee325be7",
+     "bytes": 3540,
+     "triangles": 44
+    }
+   ],
+   "variants": [
+    {
+     "name": "rusty",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/noParking-v2-rusty.glb",
+       "sha256": "0e13a69c60ed017526fba1a676a97a4bdf742bda103a96d0761ef541b4f82455",
+       "bytes": 94384,
+       "triangles": 980
+      },
+      {
+       "path": "public/assets/street-signs/noParking-v2-rusty-lod1.glb",
+       "sha256": "ff33ce7f6f72d138adbda1ee05e1dedb646c4169b21668909a07ada0edbf6912",
+       "bytes": 11312,
+       "triangles": 140
+      },
+      {
+       "path": "public/assets/street-signs/noParking-v2-lod2.glb",
+       "sha256": "82181f69f20d4c8d337e074d2cc0ec20bc4ed4f9331ad02eafd336f5ee325be7",
+       "bytes": 3540,
+       "triangles": 44
+      }
+     ]
+    },
+    {
+     "name": "battered",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/noParking-v2-battered.glb",
+       "sha256": "292342129eda78962543a5b7116d28f3fbd2862510c9c887bdfee5f026aa43fa",
+       "bytes": 100924,
+       "triangles": 1040
+      },
+      {
+       "path": "public/assets/street-signs/noParking-v2-battered-lod1.glb",
+       "sha256": "a53d080f9e6a8ff10258664f1d5bb7bff5f3218d2da2b72fe89d8672afeb6c53",
+       "bytes": 15124,
+       "triangles": 200
+      },
+      {
+       "path": "public/assets/street-signs/noParking-v2-lod2.glb",
+       "sha256": "82181f69f20d4c8d337e074d2cc0ec20bc4ed4f9331ad02eafd336f5ee325be7",
+       "bytes": 3540,
+       "triangles": 44
+      }
+     ]
+    }
+   ],
+   "artIn": [
+    12.0,
+    18.0
+   ],
+   "frameIn": [
+    18.0,
+    18.0
+   ],
+   "frameM": [
+    0.4572,
+    0.4572
+   ],
+   "fit": 1.0,
+   "plates": 1,
+   "spec": {
+    "layout": "R26(CA)"
+   }
+  },
+  "permitParking": {
+   "faceIndex": 3,
+   "lods": [
+    {
+     "path": "public/assets/street-signs/permitParking-v2.glb",
+     "sha256": "3b4368a3b99935238ad7a86ff4c19e2fa8623bca8f8fc5aa781efb78d19e9324",
+     "bytes": 102172,
+     "triangles": 980
+    },
+    {
+     "path": "public/assets/street-signs/permitParking-v2-lod1.glb",
+     "sha256": "1be75955f5b58b77b27d10793bb62cba526a135be13e0c501f362307a88d2489",
+     "bytes": 11304,
+     "triangles": 140
+    },
+    {
+     "path": "public/assets/street-signs/permitParking-v2-lod2.glb",
+     "sha256": "adc656980f23f57c83aaed99def5ab77e65449dee3bbfcf7f3ad06230df31751",
+     "bytes": 3548,
+     "triangles": 44
+    }
+   ],
+   "variants": [
+    {
+     "name": "rusty",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/permitParking-v2-rusty.glb",
+       "sha256": "dc4ff3ca48ecf8da7d092c3f65af2def47eff4e734d273186c8ae45bb16bbe36",
+       "bytes": 97512,
+       "triangles": 980
+      },
+      {
+       "path": "public/assets/street-signs/permitParking-v2-rusty-lod1.glb",
+       "sha256": "034afdac404412cf11560884a8981b396870a04469bea1c8eaf5138438bf4a9e",
+       "bytes": 11320,
+       "triangles": 140
+      },
+      {
+       "path": "public/assets/street-signs/permitParking-v2-lod2.glb",
+       "sha256": "adc656980f23f57c83aaed99def5ab77e65449dee3bbfcf7f3ad06230df31751",
+       "bytes": 3548,
+       "triangles": 44
+      }
+     ]
+    },
+    {
+     "name": "battered",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/permitParking-v2-battered.glb",
+       "sha256": "08ec40c9ad7d4618572d57e6939a8108a07d6ba41efa08caf5d2a65c61d7d432",
+       "bytes": 103316,
+       "triangles": 1044
+      },
+      {
+       "path": "public/assets/street-signs/permitParking-v2-battered-lod1.glb",
+       "sha256": "5d9c6cec865f00fbe0cf9376714878b949d0737ab0e394a73c838a094f371f83",
+       "bytes": 15612,
+       "triangles": 204
+      },
+      {
+       "path": "public/assets/street-signs/permitParking-v2-lod2.glb",
+       "sha256": "adc656980f23f57c83aaed99def5ab77e65449dee3bbfcf7f3ad06230df31751",
+       "bytes": 3548,
+       "triangles": 44
+      }
+     ]
+    }
+   ],
+   "artIn": [
+    12.0,
+    18.0
+   ],
+   "frameIn": [
+    18.0,
+    21.0
+   ],
+   "frameM": [
+    0.4572,
+    0.5334
+   ],
+   "fit": 1.16667,
+   "plates": 1,
+   "spec": {
+    "layout": "R32C(CA)"
+   }
+  },
+  "streetCleaning": {
+   "faceIndex": 2,
+   "lods": [
+    {
+     "path": "public/assets/street-signs/streetCleaning-v2.glb",
+     "sha256": "b4806705de633cf3b6e4a3119dd13a2d9e5de033f6100e7aae7f879018443e87",
+     "bytes": 96400,
+     "triangles": 1052
+    },
+    {
+     "path": "public/assets/street-signs/streetCleaning-v2-lod1.glb",
+     "sha256": "88b37bc1b17eaec23c176664ad5063e4dcc8bf88c5fa682cd74cb1902cea17e3",
+     "bytes": 16352,
+     "triangles": 212
+    },
+    {
+     "path": "public/assets/street-signs/streetCleaning-v2-lod2.glb",
+     "sha256": "fb6a896e0126cb27ba7d5b018d8525d3905209e452852b99556cd9a8b3d1563a",
+     "bytes": 3552,
+     "triangles": 44
+    }
+   ],
+   "variants": [
+    {
+     "name": "rusty",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/streetCleaning-v2-rusty.glb",
+       "sha256": "cbd2e7d4ad31e74134939c822fbcdd339338366bbf4dadbb5d6dc2e8151221c7",
+       "bytes": 94124,
+       "triangles": 1052
+      },
+      {
+       "path": "public/assets/street-signs/streetCleaning-v2-rusty-lod1.glb",
+       "sha256": "f5bfdd02c2c610b96cb72f579b711b138025f614ca213e82ff5e2b922cdd6de0",
+       "bytes": 16368,
+       "triangles": 212
+      },
+      {
+       "path": "public/assets/street-signs/streetCleaning-v2-lod2.glb",
+       "sha256": "fb6a896e0126cb27ba7d5b018d8525d3905209e452852b99556cd9a8b3d1563a",
+       "bytes": 3552,
+       "triangles": 44
+      }
+     ]
+    },
+    {
+     "name": "battered",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/streetCleaning-v2-battered.glb",
+       "sha256": "fd38398958859b4e325c2a73dfdb593e27f0b489237ed5806886a6aa75ed9f18",
+       "bytes": 102340,
+       "triangles": 1140
+      },
+      {
+       "path": "public/assets/street-signs/streetCleaning-v2-battered-lod1.glb",
+       "sha256": "034be06e64c0e91c5ed90959f9b9127645feb1c4a9a76caab005e0b5da5f69c5",
+       "bytes": 22560,
+       "triangles": 300
+      },
+      {
+       "path": "public/assets/street-signs/streetCleaning-v2-lod2.glb",
+       "sha256": "fb6a896e0126cb27ba7d5b018d8525d3905209e452852b99556cd9a8b3d1563a",
+       "bytes": 3552,
+       "triangles": 44
+      }
+     ]
+    }
+   ],
+   "artIn": [
+    18.0,
+    24.0
+   ],
+   "frameIn": [
+    18.0,
+    18.0
+   ],
+   "frameM": [
+    0.4572,
+    0.4572
+   ],
+   "fit": 0.75,
+   "plates": 1,
+   "spec": {
+    "layout": "R30B(CA)"
+   }
+  },
+  "timeParking": {
+   "faceIndex": 4,
+   "lods": [
+    {
+     "path": "public/assets/street-signs/timeParking-v2.glb",
+     "sha256": "ec0f98f4d192109dbda613b547808a0d9b05169ca156dfef7bdef51936968914",
+     "bytes": 95388,
+     "triangles": 980
+    },
+    {
+     "path": "public/assets/street-signs/timeParking-v2-lod1.glb",
+     "sha256": "2c75da64bdea770d6d75f542b1a034c87b1682a2c4e3baef70f17cb9d0226877",
+     "bytes": 11300,
+     "triangles": 140
+    },
+    {
+     "path": "public/assets/street-signs/timeParking-v2-lod2.glb",
+     "sha256": "eb768a637d47b4ac938c67b0d6e8e0e2d0673bfaa28d1d598717eea09c636d43",
+     "bytes": 3544,
+     "triangles": 44
+    }
+   ],
+   "variants": [
+    {
+     "name": "rusty",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/timeParking-v2-rusty.glb",
+       "sha256": "5958496d4e4f60fcb1a1b05d8c697d9662d43422f8caa5c4350594445c60cd11",
+       "bytes": 93492,
+       "triangles": 980
+      },
+      {
+       "path": "public/assets/street-signs/timeParking-v2-rusty-lod1.glb",
+       "sha256": "a159885ff10f8435d0fcfdf64ec28dca7e917ce879d95db16e28194693442800",
+       "bytes": 11316,
+       "triangles": 140
+      },
+      {
+       "path": "public/assets/street-signs/timeParking-v2-lod2.glb",
+       "sha256": "eb768a637d47b4ac938c67b0d6e8e0e2d0673bfaa28d1d598717eea09c636d43",
+       "bytes": 3544,
+       "triangles": 44
+      }
+     ]
+    },
+    {
+     "name": "battered",
+     "lods": [
+      {
+       "path": "public/assets/street-signs/timeParking-v2-battered.glb",
+       "sha256": "63c59d9d61fb290ff66d686985180b2865dff6e5493dda1ce5e5eb513f7c6bdd",
+       "bytes": 98584,
+       "triangles": 1044
+      },
+      {
+       "path": "public/assets/street-signs/timeParking-v2-battered-lod1.glb",
+       "sha256": "1aa8beb7b94816d935f9fa3bf544f7c2bf0587bdc3b45faea9375fa437038e73",
+       "bytes": 15636,
+       "triangles": 204
+      },
+      {
+       "path": "public/assets/street-signs/timeParking-v2-lod2.glb",
+       "sha256": "eb768a637d47b4ac938c67b0d6e8e0e2d0673bfaa28d1d598717eea09c636d43",
+       "bytes": 3544,
+       "triangles": 44
+      }
+     ]
+    }
+   ],
+   "artIn": [
+    12.0,
+    18.0
+   ],
+   "frameIn": [
+    18.0,
+    18.0
+   ],
+   "frameM": [
+    0.4572,
+    0.4572
+   ],
+   "fit": 1.0,
+   "plates": 1,
+   "spec": {
+    "layout": "R32(CA)"
+   }
+  }
+ }
+}
