@@ -602,7 +602,19 @@ fn sf_warped_field(q: vec2<f32>) -> f32 {
 // How much of the aged foam survives, in a slow field (about 11 m, riding shoreward with the bores):
 // rafts where it lingers, clearer water where it has gone.
 fn sf_aged_patches(old: f32, p: vec2<f32>, shoreward: vec2<f32>, t: f32) -> f32 {
-    if (wg_ocean_surf(p.x) < 0.35 || length(p - wu.cam.xz) > 250.0) {
+    if (wg_ocean_surf(p.x) < 0.35) {
+        return old;
+    }
+    if (wv_feat(8192u)) {
+        // (`FEAT_FOAM_LACE`) two cheap mip0 w_detail taps with no 250 m hard cutoff so aerial surf
+        // breaks into bold organic billowing rafts with genuine clear dark-water bays between them.
+        let q = p - W_FOAM_SURF_AX * (t * 0.65);
+        let d1 = textureSampleLevel(w_detail, w_repeat, q / 64.0 + vec2<f32>(0.23, 0.71), 0.0);
+        let d2 = textureSampleLevel(w_detail, w_repeat, q / 26.0 + vec2<f32>(0.67, 0.13) - vec2<f32>(t * 0.004, 0.0), 0.0);
+        let raft = wg_smooth(0.18, 0.78, d1.x * 0.62 + d2.y * 0.38);
+        return clamp(old * mix(0.22, 1.58, raft), 0.0, 1.0);
+    }
+    if (length(p - wu.cam.xz) > 250.0) {
         return old;
     }
     let q = p - shoreward * (t * 0.6);
@@ -636,11 +648,37 @@ fn sf_spray_amount(ww: f32, bored_lift: f32, signed: f32, p: vec2<f32>, t: f32, 
 // torn into lace rather than thinned into a translucent band.
 fn sf_fresh_foam(ww: f32, lace: f32, p: vec2<f32>, shoreward: vec2<f32>, t: f32, inner: f32) -> f32 {
     if (wg_ocean_surf(p.x) < 0.35) {
+        if (wv_feat(8192u)) {
+            let ws_b = wg_smooth(0.22, 0.68, ww);
+            if (ws_b <= 0.001) {
+                return 0.0;
+            }
+            let near_b = 1.0 - wg_smooth(0.20, 1.3, w_fp_lat);
+            let fr_b = lace + (w_lace_fm.w - 0.5) * 0.14 * near_b;
+            let edge_b = mix(0.84 + 0.16 * lace, wg_smooth(0.18, 0.72, fr_b * 0.65 + ws_b * 0.65), near_b);
+            return ws_b * edge_b * inner;
+        }
         return wg_smooth(0.25, 0.7, ww) * (0.82 + 0.18 * lace) * inner;
     }
     let ws = wg_smooth(0.25, 0.7, ww);
     if (ws <= 0.001) {
         return 0.0;
+    }
+    if (wv_feat(8192u)) {
+        // (`FEAT_FOAM_LACE`) billowing solid roller core tearing turbulently into connected
+        // fluid-advected foam bridges, gossamer strands & translucent frothy veil behind the crest
+        // (uses cheap w_detail turbulence across full aerial range instead of 3D mx_noise < 250 m).
+        let near_f = 1.0 - wg_smooth(0.28, 1.8, w_fp_lat);
+        let qf = p - W_FOAM_SURF_AX * (t * 1.15);
+        let td = textureSampleLevel(w_detail, w_repeat, qf / 18.0 + vec2<f32>(0.41, 0.29), 0.0);
+        let turb = (td.x * 0.65 + td.z * 0.35 - 0.5) * 2.0;
+        let l_fr = clamp(lace + (w_lace_fm.w - 0.5) * 0.16 * near_f + 0.32 * turb, 0.0, 1.0);
+        let tex = wg_smooth(0.14, 0.78, l_fr);
+        let core = wg_smooth(0.84, 0.99, ww);
+        let body = ws * mix(mix(0.28 + 0.72 * tex, 0.72 + 0.28 * tex, w_storm()), mix(0.76 + 0.24 * tex, 1.0, wg_smooth(0.93, 1.0, ww)), core);
+        let cov_in = clamp(inner * 0.82 + 0.18, 0.0, 1.0);
+        let f_du = w_foam_dual(l_fr, w_lace_fm.w, cov_in, near_f, 0.085);
+        return body * mix(f_du.x, 1.0, wg_smooth(0.55, 0.96, inner));
     }
     let q = p - shoreward * (t * 1.2);
     var n = 0.0;

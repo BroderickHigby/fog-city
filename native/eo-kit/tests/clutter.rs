@@ -210,3 +210,78 @@ fn the_box_test_is_strict() {
     assert!(a.hits(&Bx::new(0.5, 1.5, 0.5, 1.5, 0.5, 1.5), 0.004));
     assert!(!a.hits(&Bx::new(1.0, 2.0, 0.0, 1.0, 0.0, 1.0), 0.004), "touching is not through");
 }
+
+#[test]
+fn meters_stay_off_sidewalks_and_at_most_one_per_building() {
+    let kc = city();
+    let mut side_meters = 0usize;
+    let mut back_meters = 0usize;
+    let mut alley_meters = 0usize;
+    let mut checked_mats = 0usize;
+    for i in (0..kc.records.len()).step_by(23) {
+        let Some(p) = planned(i) else { continue };
+        // Base archetypes must not place legacy blocky meters/conduits on street fronts.
+        for part in &p.plan.parts {
+            assert!(
+                !matches!(part.kind.as_str(), "meter-box" | "meter-dome" | "conduit" | "gas-meter" | "gas-riser"),
+                "#{i} ({}) still has legacy archetype meter part {}",
+                p.classified.archetype,
+                part.kind
+            );
+        }
+        for level in [1u8, 2] {
+            let cp = clutter::plan(&p, level);
+            assert!(cp.census.meter_sets <= 1, "#{i} level {level}: {} meter sets (> 1)", cp.census.meter_sets);
+            let meter_boxes: Vec<_> = cp.boxes.iter().filter(|(kind, _, _, _)| *kind == "meters").collect();
+            assert_eq!(meter_boxes.len(), cp.census.meter_sets as usize, "#{i} level {level}: one box per meter set");
+            for &(_, edge_idx, _, _) in &meter_boxes {
+                let edge = &p.frame.edges[*edge_idx];
+                let alley = p.front.source == "service";
+                let public_street = (*edge_idx == p.front.index && !alley)
+                    || edge.street_return
+                    || edge.role == "front-secondary"
+                    || (edge.role == "front" && !alley);
+                assert!(!public_street, "#{i} ({}): meter placed on public sidewalk edge {} (role {}, front.source {})", p.classified.archetype, edge_idx, edge.role, p.front.source);
+                assert!(!edge.party, "#{i}: meter placed on party wall edge {edge_idx}");
+                if level == 1 {
+                    match edge.role {
+                        "left" | "right" => side_meters += 1,
+                        "back" => back_meters += 1,
+                        _ => alley_meters += 1,
+                    }
+                }
+            }
+            // When a building gets meters and no other clutter, verify no `painted-white` fallback
+            // leaks onto the metal conduit, cabinet, or glass dome (which would cause wood-peeling).
+            if level == 1
+                && cp.census.meter_sets == 1
+                && cp.census.fire_escapes == 0
+                && cp.census.awnings == 0
+                && cp.census.sign_faces == 0
+                && cp.census.blade_signs == 0
+                && cp.census.window_signs == 0
+                && cp.census.shutters == 0
+                && cp.census.boarded == 0
+                && cp.census.grilles == 0
+                && cp.census.downspouts == 0
+                && cp.census.chimneys == 0
+                && cp.census.vents == 0
+                && cp.census.aerials == 0
+                && cp.census.dishes == 0
+                && !cp.boxes.iter().any(|(k, _, _, _)| *k == "fdc")
+            {
+                let base_m = build_rung_with(&p, 0, 0);
+                let with_m = build_rung_with(&p, 0, 1);
+                let added = &with_m.groups[base_m.groups.len()..];
+                assert!(!added.is_empty(), "#{i}: meter set added no mesh groups");
+                for (mat, _, _) in added {
+                    assert_ne!(mat, "painted-white", "#{i}: meter set fell back to painted-white");
+                }
+                checked_mats += 1;
+            }
+        }
+    }
+    eprintln!("meters off sidewalks: side={side_meters}, back={back_meters}, alley={alley_meters}, material-checked={checked_mats}");
+    assert!(side_meters > 20 && back_meters > 20, "expected side ({side_meters}) and back ({back_meters}) meter placements");
+    assert!(checked_mats > 5, "expected isolated meter material checks ({checked_mats})");
+}

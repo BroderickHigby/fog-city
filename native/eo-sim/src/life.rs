@@ -51,6 +51,10 @@ pub const FOLLOW_PIN_RADIUS_M: f64 = 65.0;
 pub const RESIDENT_WALKER_ID_BASE: u32 = 0x4000_0000;
 pub const RESIDENT_VEHICLE_ID_BASE: u32 = 0x5000_0000;
 pub const RESIDENT_DOG_ID_BASE: u32 = 0x6000_0000;
+/// Base ID offset tagged onto ambient crowd walkers currently on a routed sidewalk (`leg.is_none()`),
+/// so resident pedestrians still avoid them while resident cars do not phantom-brake for kerb waiters
+/// where OSM sidewalk geometry overlaps a tight corner lane.
+pub const AMBIENT_SIDEWALK_PED_BASE: u32 = 0x8000_0000;
 
 /// Exact handoff fraction inside `EnterCar` / `ExitCar` so standing walker and seated driver are mutually exclusive.
 pub const ENTER_SEAT_FRAC: f32 = 0.65;
@@ -389,11 +393,19 @@ pub struct LifeSim {
     pub enable_district_streaming: bool,
     pub rain_intensity: f32,
     pub player_pos: Option<[f64; 3]>,
+    /// Camera / focus look yaw (radians; `NaN` when undirected) used to prevent runtime
+    /// district-streaming and macro-to-micro materialization from popping inside the near view cone.
+    pub focus_yaw: f64,
     pub stats: LifeStats,
     prev_confrontations: usize,
     prev_encounters: usize,
     pending_sounds: Vec<SoundImpulse>,
     populated_cells: HashSet<(i32, i32)>,
+    /// Per-citizen walking/venue stuck timer (seconds with minimal progress toward target),
+    /// driving smooth squeeze-over avoidance and doorway arrival without orbiting.
+    walk_stuck_s: HashMap<CitizenId, f64>,
+    /// Per-resident-vehicle cross-traffic stall timer (seconds stopped for cross-corridor cars).
+    drive_stall_s: HashMap<u32, f64>,
 }
 
 impl LifeSim {
@@ -419,11 +431,14 @@ impl LifeSim {
             enable_district_streaming: false,
             rain_intensity: 0.0,
             player_pos: None,
+            focus_yaw: f64::NAN,
             stats: LifeStats::default(),
             prev_confrontations: 0,
             prev_encounters: 0,
             pending_sounds: Vec::new(),
             populated_cells: HashSet::new(),
+            walk_stuck_s: HashMap::new(),
+            drive_stall_s: HashMap::new(),
         }
     }
 
@@ -455,11 +470,38 @@ impl LifeSim {
         sim
     }
 
+    /// True if `pos` is within `min_open_dist` of `focus` along an unoccluded sightline
+    /// (either closer than 32 m in any direction or inside the ±68° forward camera cone).
+    pub(crate) fn is_near_in_view(&self, net: &Network, focus: P2, pos: P2, min_open_dist: f64) -> bool {
+        let dx = pos[0] - focus[0];
+        let dz = pos[1] - focus[1];
+        let dist = geom::hypot(dx, dz);
+        if dist >= min_open_dist {
+            return false;
+        }
+        if net.occluded_2d(focus, pos) {
+            return false;
+        }
+        if dist < 32.0 {
+            return true;
+        }
+        if self.focus_yaw.is_finite() && dist > 1e-3 {
+            let cos_angle = (dx * self.focus_yaw.sin() + dz * self.focus_yaw.cos()) / dist;
+            cos_angle >= 68.0_f64.to_radians().cos()
+        } else {
+            false
+        }
+    }
+
     /// Deterministically populate `count` persistent citizens around `focus` from `PlaceIndex`,
     /// assigning homes, wealth tiers, occupations (executives, office workers, cashiers,
     /// baristas, delivery drivers, students, retirees, parents + kids, dog owners), schools,
     /// parks, wealth-matched owned cars + home curb stalls, and relationship edges.
     pub fn populate_near(&mut self, net: &Network, focus: P2, radius_m: f64, count: usize, start_hour: f64) {
+        self.populate_near_inner(net, focus, radius_m, count, start_hour, false);
+    }
+
+    fn populate_near_inner(&mut self, net: &Network, focus: P2, radius_m: f64, count: usize, start_hour: f64, respect_view: bool) {
         if self.places.is_empty() || count == 0 {
             return;
         }
@@ -605,7 +647,14 @@ impl LifeSim {
                 let (veh_kind, body_hint) = pick_vehicle_for_profile(wealth, occupation, wants_child, draw("vbody"));
                 let vlen = f64::from(PRESENTED_LENGTH[veh_kind as usize % PRESENTED_LENGTH.len()]).min(5.2);
                 let vwid = f64::from(PRESENTED_WIDTH[veh_kind as usize % PRESENTED_WIDTH.len()]).min(2.05);
-                if let Some(stall_id) = self.stalls.find_nearest_free(home_pos, 160.0, vlen) {
+                let stall_choice = if respect_view {
+                    self.stalls
+                        .find_nearest_free_where(home_pos, 160.0, vlen, |st| !self.is_near_in_view(net, focus, st.pos, 75.0))
+                        .or_else(|| self.stalls.find_nearest_free(home_pos, 160.0, vlen))
+                } else {
+                    self.stalls.find_nearest_free(home_pos, 160.0, vlen)
+                };
+                if let Some(stall_id) = stall_choice {
                     let vehicle_id = RESIDENT_VEHICLE_ID_BASE + cid;
                     if self.stalls.occupy(stall_id, cid, vehicle_id) {
                         let st = self.stalls.get(stall_id).unwrap().clone();
@@ -743,19 +792,24 @@ impl LifeSim {
             } else if (6.5..22.5).contains(&(((start_hour % 24.0) + 24.0) % 24.0)) && draw("active0") < 0.42 {
                 // Start ~42% of daytime neighborhood residents actively heading to an errand,
                 // dog walk, car commute, supermarket trip, or returning home so streets feel immediately alive!
-                let next_idx = (block_idx + 1) % citizen.schedule.len();
-                let target_block = if cur_block.is_dog_walk {
-                    cur_block
-                } else {
-                    citizen.schedule[next_idx]
-                };
-                if let Some(dest) = self.places.get(target_block.place_id) {
-                    citizen.pos = home_pos;
-                    citizen.materialized = geom::hypot(home_pos[0] - focus[0], home_pos[1] - focus[1]) <= MATERIALIZE_RADIUS_M;
-                    if let Some(d) = &mut citizen.dog {
-                        d.active = target_block.is_dog_walk || target_block.place_kind == PlaceKind::ParkPlaza;
+                // During runtime district streaming (`respect_view`), avoid hard-popping someone onto a
+                // doorstep directly in front of the camera; keep them `InsidePortal` until off-sight or scheduled.
+                let block_pop_in = respect_view && self.is_near_in_view(net, focus, home_pos, 80.0);
+                if !block_pop_in {
+                    let next_idx = (block_idx + 1) % citizen.schedule.len();
+                    let target_block = if cur_block.is_dog_walk {
+                        cur_block
+                    } else {
+                        citizen.schedule[next_idx]
+                    };
+                    if let Some(dest) = self.places.get(target_block.place_id) {
+                        citizen.pos = home_pos;
+                        citizen.materialized = geom::hypot(home_pos[0] - focus[0], home_pos[1] - focus[1]) <= MATERIALIZE_RADIUS_M;
+                        if let Some(d) = &mut citizen.dog {
+                            d.active = target_block.is_dog_walk || target_block.place_kind == PlaceKind::ParkPlaza;
+                        }
+                        pending_active_trips.push((self.citizens.len(), target_block.place_id, dest.kind, dest.door.pos));
                     }
-                    pending_active_trips.push((self.citizens.len(), target_block.place_id, dest.kind, dest.door.pos));
                 }
             }
 
@@ -857,7 +911,7 @@ impl LifeSim {
         let room = MAX_STREAMED_CITIZENS.saturating_sub(self.citizens.len());
         let batch = room.min(24);
         if batch >= 4 {
-            self.populate_near(net, focus, 380.0, batch, hour);
+            self.populate_near_inner(net, focus, 380.0, batch, hour, true);
         }
     }
 
@@ -1117,7 +1171,10 @@ impl LifeSim {
                 }
                 let pinned = self.pinned_citizens.contains(&cid);
                 if !self.citizens[i].materialized && (pinned || dist_focus <= MATERIALIZE_RADIUS_M) {
-                    self.citizens[i].materialized = true;
+                    let is_indoor = matches!(self.citizens[i].leg, CitizenLeg::InsidePortal { .. });
+                    if pinned || is_indoor || !self.is_near_in_view(net, focus, self.citizens[i].pos, 80.0) {
+                        self.citizens[i].materialized = true;
+                    }
                 } else if self.citizens[i].materialized && !pinned && dist_focus > DEMATERIALIZE_RADIUS_M {
                     // Never dematerialize while actively driving or inside a walkable venue.
                     if matches!(self.citizens[i].leg, CitizenLeg::InsidePortal { .. }) {
@@ -1125,8 +1182,20 @@ impl LifeSim {
                     }
                 }
 
-                // Check daily schedule block transitions (don't interrupt active crime reactions).
-                if matches!(self.citizens[i].leg, CitizenLeg::ReactingToCrime { .. }) {
+                // Check daily schedule block transitions (never interrupt active crime reactions,
+                // in-progress vehicle maneuvers that would abandon an unparked car in traffic,
+                // or active street crossings).
+                if matches!(
+                    self.citizens[i].leg,
+                    CitizenLeg::ReactingToCrime { .. }
+                        | CitizenLeg::UnlockCar { .. }
+                        | CitizenLeg::EnterCar { .. }
+                        | CitizenLeg::PullOutCar { .. }
+                        | CitizenLeg::Driving { .. }
+                        | CitizenLeg::ParkingCar { .. }
+                        | CitizenLeg::ExitCar { .. }
+                        | CitizenLeg::Walking { crossing_leg: Some(_), .. }
+                ) {
                     continue;
                 }
                 let desired_block = active_schedule_block(&self.citizens[i].schedule, hour);
@@ -1454,8 +1523,16 @@ impl LifeSim {
 
     fn start_walk_leg(&mut self, net: &Network, idx: usize, goal: P2, purpose: WalkPurpose) {
         let cur = self.citizens[idx].pos;
+        let cid = self.citizens[idx].id;
+        self.walk_stuck_s.remove(&cid);
         let start_fw = nearest_footway(net, cur, 48.0);
-        let goal_fw = nearest_footway(net, goal, 48.0);
+        let goal_fw = nearest_footway(net, goal, 48.0).or_else(|| {
+            // Goal lies outside currently loaded tiles: route along real sidewalks toward the
+            // closest loaded boundary footway point that makes genuine progress toward `goal`.
+            let d_cur = geom::hypot(goal[0] - cur[0], goal[1] - cur[1]);
+            nearest_footway(net, goal, f64::INFINITY)
+                .filter(|fp| geom::hypot(goal[0] - fp.pos[0], goal[1] - fp.pos[1]) + 20.0 < d_cur)
+        });
         let route = match (start_fw, goal_fw) {
             (Some(s), Some(g)) => find_footway_route(net, s.footway, s.arc, g.footway, g.arc, DEFAULT_MAX_EXPANSIONS),
             _ => None,
@@ -2022,9 +2099,11 @@ impl LifeSim {
         }
 
         let walk_speed = self.citizens[idx].cruise_speed * social.speed_scale;
+        let cid = self.citizens[idx].id;
         let own_id = self.citizens[idx].walker_id;
         let dog_id = self.citizens[idx].dog.as_ref().map(|d| d.walker_id);
         let own_r = if self.citizens[idx].profile.age_group == AgeGroup::Child { 0.30 } else { 0.36 };
+        let stuck_s = self.walk_stuck_s.get(&cid).copied().unwrap_or(0.0);
 
         // 1. Handle active kerb wait before crossing (obeys pedestrian WALK indication + fleet + player vehicle!).
         if let Some(mut kw) = kerb_wait {
@@ -2037,12 +2116,21 @@ impl LifeSim {
                     let j = &net.junctions[kw.signal as usize];
                     let bearing = (kw.to[1] - kw.from[1]).atan2(kw.to[0] - kw.from[0]);
                     if let Some(axis) = j.crossing_axis(bearing) {
-                        let ind = crate::signals::ped_indication(j, axis, time, len, &net.timing);
+                        let crosswalk = j.ped_crossing_length(axis, len);
+                        let clearance = crosswalk / net.timing.ped_speed_mps;
+                        let own = if len > crosswalk && len > 0.0 {
+                            crossing_s * (crosswalk / len)
+                        } else {
+                            crossing_s
+                        };
+                        let ind = crate::signals::ped_indication(j, axis, time, crosswalk, &net.timing);
                         let rem = j.ped_remaining(axis, time);
-                        ind == 3 && rem >= crossing_s + net.timing.ped_buffer_s
+                        ind == 3 && rem >= clearance.max(own) + net.timing.ped_buffer_s
                     } else {
                         crosswalk_clear_of_fleet(fleet, kw.from, kw.to, crossing_s)
                     }
+                } else if kw.elapsed_s >= net.kerb_wait_max_s {
+                    crosswalk_clear_of_imminent_fleet(fleet, kw.from, kw.to)
                 } else {
                     crosswalk_clear_of_fleet(fleet, kw.from, kw.to, crossing_s)
                 };
@@ -2052,11 +2140,13 @@ impl LifeSim {
                     let j = &net.junctions[kw.signal as usize];
                     let bearing = (kw.to[1] - kw.from[1]).atan2(kw.to[0] - kw.from[0]);
                     if let Some(axis) = j.crossing_axis(bearing) {
-                        if crate::signals::ped_indication(j, axis, time, len, &net.timing) != 3 {
+                        let crosswalk = j.ped_crossing_length(axis, len);
+                        if crate::signals::ped_indication(j, axis, time, crosswalk, &net.timing) != 3 {
                             self.stats.starts_outside_walk += 1;
                         }
                     }
                 }
+                self.walk_stuck_s.remove(&cid);
                 kerb_wait = None;
                 crossing_leg = Some((kw.from, kw.to, 0.0, len));
             } else {
@@ -2082,11 +2172,19 @@ impl LifeSim {
             let tdz = target[1] - cur[1];
             let td = tdx.hypot(tdz).max(1e-4);
             let desired = [tdx / td * walk_speed, tdz / td * walk_speed];
-            let (vel, next_pos) = steer_local_avoidance(cur, desired, walk_speed, own_id, dog_id, own_r, all_peds, dt);
+            let (vel, next_pos) =
+                steer_local_avoidance_squeeze(cur, desired, walk_speed, own_id, dog_id, own_r, all_peds, stuck_s, dt);
             let cdx = (to[0] - from[0]) / total.max(1e-3);
             let cdz = (to[1] - from[1]) / total.max(1e-3);
             let step_along = ((next_pos[0] - from[0]) * cdx + (next_pos[1] - from[1]) * cdz).max(prog);
+            let made = step_along - prog;
             prog = step_along.min(total);
+            let next_stuck = if made < 0.15 * walk_speed * dt {
+                (stuck_s + dt).min(10.0)
+            } else {
+                (stuck_s - 2.0 * dt).max(0.0)
+            };
+            self.walk_stuck_s.insert(cid, next_stuck);
             let spd = vel[0].hypot(vel[1]);
             self.citizens[idx].pos = next_pos;
             if spd > 0.08 {
@@ -2099,6 +2197,7 @@ impl LifeSim {
             self.citizens[idx].gait += std::f64::consts::PI * crate::pedestrians::cadence_for_speed(spd) * dt;
             if prog >= total - 0.15 {
                 self.citizens[idx].pos = to;
+                self.walk_stuck_s.remove(&cid);
                 crossing_leg = None;
             } else {
                 self.citizens[idx].leg = CitizenLeg::Walking {
@@ -2110,6 +2209,7 @@ impl LifeSim {
 
         // 3. Follow A* `FootRoute` steps along sidewalks with predictive anti-overlap steering.
         let mut arrived = false;
+        let mut route = route;
         if let Some(ref r) = route {
             if let Some(step) = r.steps.get(step_idx) {
                 footway = step.footway;
@@ -2129,7 +2229,9 @@ impl LifeSim {
                     let ddz = tz - cur[1];
                     let dd = ddx.hypot(ddz).max(1e-4);
                     let desired = [ddx / dd * walk_speed, ddz / dd * walk_speed];
-                    let (vel, mut next_pos) = steer_local_avoidance(cur, desired, walk_speed, own_id, dog_id, own_r, all_peds, dt);
+                    let (vel, mut next_pos) = steer_local_avoidance_squeeze(
+                        cur, desired, walk_speed, own_id, dog_id, own_r, all_peds, stuck_s, dt,
+                    );
 
                     // Project motion along footway so `arc` progresses smoothly while capping sidewalk lateral offset.
                     let (rx, rz, fdx, fdz, _) = geom::at_arc(&fw.pts, &fw.cum, clamp_arc(arc, fw.length));
@@ -2143,11 +2245,19 @@ impl LifeSim {
                     };
                     arc += f64::from(dir) * adv;
 
+                    let next_stuck = if adv < 0.15 * walk_speed * dt && rem > 0.35 {
+                        (stuck_s + dt).min(10.0)
+                    } else {
+                        (stuck_s - 2.0 * dt).max(0.0)
+                    };
+                    self.walk_stuck_s.insert(cid, next_stuck);
+
                     let (cx, cz, cdx, cdz, _) = geom::at_arc(&fw.pts, &fw.cum, clamp_arc(arc, fw.length));
                     let lat_x = -cdz;
                     let lat_z = cdx;
                     let lat_off = (next_pos[0] - cx) * lat_x + (next_pos[1] - cz) * lat_z;
-                    let clamped_lat = lat_off.clamp(-1.35, 1.35);
+                    let lat_lim = if next_stuck > 1.5 { 1.80 } else { 1.35 };
+                    let clamped_lat = lat_off.clamp(-lat_lim, lat_lim);
                     if (lat_off - clamped_lat).abs() > 1e-4 {
                         // Gently steer back toward sidewalk corridor without snapping from doorways!
                         let pull = js_clamp(clamped_lat - lat_off, -walk_speed * dt, walk_speed * dt);
@@ -2195,13 +2305,40 @@ impl LifeSim {
                 }
             }
             if step_idx >= r.steps.len() {
-                arrived = self.advance_direct_walk(idx, goal, walk_speed, all_peds, dt);
+                // If we finished a boundary-clamped route and new tiles have streamed closer to `goal`, re-route along sidewalks.
+                let cur = self.citizens[idx].pos;
+                let d_goal = geom::hypot(goal[0] - cur[0], goal[1] - cur[1]);
+                let mut rerouted = false;
+                if d_goal > 55.0 {
+                    if let (Some(sf), Some(gf)) = (
+                        nearest_footway(net, cur, 32.0),
+                        nearest_footway(net, goal, 48.0).or_else(|| {
+                            nearest_footway(net, goal, f64::INFINITY)
+                                .filter(|fp| geom::hypot(goal[0] - fp.pos[0], goal[1] - fp.pos[1]) + 25.0 < d_goal)
+                        }),
+                    ) {
+                        if let Some(nr) = find_footway_route(net, sf.footway, sf.arc, gf.footway, gf.arc, DEFAULT_MAX_EXPANSIONS) {
+                            if !nr.steps.is_empty() {
+                                footway = nr.steps[0].footway;
+                                arc = nr.steps[0].enter_arc;
+                                dir = nr.steps[0].dir;
+                                step_idx = 0;
+                                route = Some(nr);
+                                rerouted = true;
+                            }
+                        }
+                    }
+                }
+                if !rerouted {
+                    arrived = self.advance_direct_walk(idx, goal, purpose, walk_speed, all_peds, dt);
+                }
             }
         } else {
-            arrived = self.advance_direct_walk(idx, goal, walk_speed, all_peds, dt);
+            arrived = self.advance_direct_walk(idx, goal, purpose, walk_speed, all_peds, dt);
         }
 
         if arrived {
+            self.walk_stuck_s.remove(&cid);
             self.finish_walk_leg(net, idx, purpose);
         } else {
             self.citizens[idx].leg = CitizenLeg::Walking {
@@ -2214,25 +2351,49 @@ impl LifeSim {
         &mut self,
         idx: usize,
         goal: P2,
+        purpose: WalkPurpose,
         walk_speed: f64,
         all_peds: &[PedObstacle],
         dt: f64,
     ) -> bool {
+        let cid = self.citizens[idx].id;
         let cur = self.citizens[idx].pos;
         let dx = goal[0] - cur[0];
         let dz = goal[1] - cur[1];
         let d = dx.hypot(dz);
         let step = walk_speed * dt;
-        if d <= step.max(0.28) {
-            self.citizens[idx].pos = goal;
-            self.citizens[idx].speed = 0.0;
-            return true;
-        }
         let own_id = self.citizens[idx].walker_id;
         let dog_id = self.citizens[idx].dog.as_ref().map(|d| d.walker_id);
+        let stuck_s = self.walk_stuck_s.get(&cid).copied().unwrap_or(0.0);
+        let goal_occupied = all_peds.iter().any(|p| {
+            p.id != own_id
+                && dog_id != Some(p.id)
+                && geom::hypot(p.pos[0] - goal[0], p.pos[1] - goal[1]) < 0.85
+        });
+        let blocked_arrive_r = match purpose {
+            WalkPurpose::ToCar { .. } => 0.88,
+            WalkPurpose::ToPlace(_) | WalkPurpose::Stroll => 1.25,
+        };
+        if d <= step.max(0.30) || (d <= blocked_arrive_r && (goal_occupied || stuck_s >= 1.2)) {
+            if !goal_occupied {
+                self.citizens[idx].pos = goal;
+            }
+            self.citizens[idx].speed = 0.0;
+            self.walk_stuck_s.remove(&cid);
+            return true;
+        }
         let own_r = if self.citizens[idx].profile.age_group == AgeGroup::Child { 0.30 } else { 0.36 };
         let desired = [dx / d * walk_speed, dz / d * walk_speed];
-        let (_, next_pos) = steer_local_avoidance(cur, desired, walk_speed, own_id, dog_id, own_r, all_peds, dt);
+        let (_, next_pos) =
+            steer_local_avoidance_squeeze(cur, desired, walk_speed, own_id, dog_id, own_r, all_peds, stuck_s, dt);
+        let new_d = geom::hypot(goal[0] - next_pos[0], goal[1] - next_pos[1]);
+        let progress = d - new_d;
+        let next_stuck = if progress < 0.15 * walk_speed * dt {
+            (stuck_s + dt).min(10.0)
+        } else {
+            (stuck_s - 2.0 * dt).max(0.0)
+        };
+        self.walk_stuck_s.insert(cid, next_stuck);
         let actual_spd = geom::hypot(next_pos[0] - cur[0], next_pos[1] - cur[1]) / dt.max(1e-4);
         let prev_spd = self.citizens[idx].speed;
         let max_dv = if actual_spd > prev_spd { 3.5 * dt } else { 6.0 * dt };
@@ -2507,8 +2668,25 @@ impl LifeSim {
 
         // 2. Leader spacing against ambient `Fleet`, other resident cars, cross-traffic,
         //    pedestrians/player in front corridor, and the player's vehicle!
-        let mut min_gap = f64::INFINITY;
-        let (fx, fz) = car.heading.sin_cos();
+        //    Separate same-lane / player / pedestrian gaps (strictly honoured) from cross-lane
+        //    corridor gaps so stalled cross-traffic resolves via `CROSS_STALL_S` creep relief
+        //    just like ambient `Fleet` instead of gridlocking permanently.
+        let mut same_lane_gap = f64::INFINITY;
+        let mut cross_gap = f64::INFINITY;
+        let mut cross_blocker_spd = f64::INFINITY;
+        let mut cross_blocker_id = u32::MAX;
+        let mut player_veh_gap = f64::INFINITY;
+        let mut ped_gap = f64::INFINITY;
+        let next_lane_id = if !is_final {
+            route.steps.get(step_idx + 1).map(|s| s.lane)
+        } else {
+            None
+        };
+        let next_lane_ref = next_lane_id
+            .and_then(|nl| net.lanes.get(nl as usize))
+            .filter(|l| l.alive && l.pts.len() >= 2);
+        let mut next_lane_entry_gap = f64::INFINITY;
+        let rem_cur = (lane.length - car.arc).max(0.0);
 
         for (fi, fc) in fleet.cars.iter().enumerate() {
             if fleet.level[fi] != 0 {
@@ -2516,81 +2694,188 @@ impl LifeSim {
             }
             if fc.lane == lane_id {
                 let g = fc.arc - car.arc - (car.len + fc.len) * 0.5;
-                if g > -0.5 && g < min_gap {
-                    min_gap = g;
+                if g > -0.5 && g < same_lane_gap {
+                    same_lane_gap = g;
                 }
-            } else if (fleet.x[fi] - car.pos[0]).hypot(fleet.z[fi] - car.pos[1]) < 22.0 {
-                if let Some(g) = cross_corridor_gap(
-                    car.pos[0], car.pos[1], car.heading, car.len, car.wid,
-                    fleet.x[fi], fleet.z[fi], fleet.yaw[fi], fc.len, fc.wid, 16.0,
-                ) {
-                    if g < min_gap {
-                        min_gap = g;
+            } else {
+                if rem_cur <= 4.0 && Some(fc.lane) == next_lane_id && fc.arc < car.len + MIN_BUMPER_GAP {
+                    let g = rem_cur + fc.arc - (car.len + fc.len) * 0.5;
+                    if g > -0.5 && g < cross_gap {
+                        cross_gap = g;
+                        cross_blocker_spd = fleet.spd[fi];
+                        cross_blocker_id = fc.id;
+                    }
+                }
+                if (fleet.x[fi] - car.pos[0]).hypot(fleet.z[fi] - car.pos[1]) < 22.0 {
+                    if let Some(g) = cross_corridor_gap(
+                        car.pos[0], car.pos[1], car.heading, car.len, car.wid,
+                        fleet.x[fi], fleet.z[fi], fleet.yaw[fi], fc.len, fc.wid, 16.0,
+                    ) {
+                        if g < cross_gap {
+                            cross_gap = g;
+                            cross_blocker_spd = fleet.spd[fi];
+                            cross_blocker_id = fc.id;
+                        }
                     }
                 }
             }
         }
-        for &(oid, olane, oarc, opos, oyaw, olen, _) in other_cars {
+        for &(oid, olane, oarc, opos, oyaw, olen, ospd) in other_cars {
             if oid == car.vehicle_id {
                 continue;
             }
             if olane == lane_id {
                 let g = oarc - car.arc - (car.len + olen) * 0.5;
-                if g > -0.5 && g < min_gap {
-                    min_gap = g;
+                if g > -0.5 && g < same_lane_gap {
+                    same_lane_gap = g;
                 }
-            } else if (opos[0] - car.pos[0]).hypot(opos[1] - car.pos[1]) < 22.0 {
-                if let Some(g) = cross_corridor_gap(
-                    car.pos[0], car.pos[1], car.heading, car.len, car.wid,
-                    opos[0], opos[1], oyaw, olen, 1.9, 16.0,
-                ) {
-                    if g < min_gap {
-                        min_gap = g;
+            } else {
+                if rem_cur <= 4.0 && Some(olane) == next_lane_id && oarc < car.len + MIN_BUMPER_GAP {
+                    let g = rem_cur + oarc - (car.len + olen) * 0.5;
+                    if g > -0.5 && g < next_lane_entry_gap {
+                        next_lane_entry_gap = g;
+                    }
+                }
+                if (opos[0] - car.pos[0]).hypot(opos[1] - car.pos[1]) < 22.0 {
+                    if let Some(g) = cross_corridor_gap(
+                        car.pos[0], car.pos[1], car.heading, car.len, car.wid,
+                        opos[0], opos[1], oyaw, olen, 1.9, 16.0,
+                    ) {
+                        if g < cross_gap {
+                            cross_gap = g;
+                            cross_blocker_spd = ospd;
+                            cross_blocker_id = oid;
+                        }
                     }
                 }
             }
         }
+        same_lane_gap = same_lane_gap.min(next_lane_entry_gap);
         // Yield to player's vehicle!
         if let Some(pv) = player_vehicle {
             if let Some(g) = cross_corridor_gap(
                 car.pos[0], car.pos[1], car.heading, car.len, car.wid,
                 pv.pos[0], pv.pos[1], pv.yaw, pv.length, pv.width, 20.0,
             ) {
-                if g < min_gap {
-                    min_gap = g;
+                if g < player_veh_gap {
+                    player_veh_gap = g;
                 }
             }
         }
-        // Brake cleanly for any pedestrian (ambient, resident, dog, or player on foot) in our forward corridor!
+        // Brake cleanly for any pedestrian (crossing ambient walker, resident, dog, or player on foot)
+        // along the actual forward lane polyline, ignoring ambient walkers standing on a routed
+        // sidewalk (`AMBIENT_SIDEWALK_PED_BASE`) where OSM kerb geometry overlaps a tight corner lane.
         let mut ped_ahead_is_player = false;
+        let look_ahead = 14.5_f64;
         for ped in all_peds {
-            let dx = ped.pos[0] - car.pos[0];
-            let dz = ped.pos[1] - car.pos[1];
-            let lon = dx * fx + dz * fz;
-            if lon <= car.len * 0.35 || lon > 14.5 {
+            if !ped.is_player
+                && ped.id >= AMBIENT_SIDEWALK_PED_BASE
+                && ped.id < 0xC000_0000
+            {
                 continue;
             }
-            let lat = (dx * fz - dz * fx).abs();
-            if lat <= car.wid * 0.5 + ped.radius + 0.45 {
-                let g = (lon - car.len * 0.5 - ped.radius - 0.85).max(0.0);
-                if g < min_gap {
-                    min_gap = g;
+            if (ped.pos[0] - car.pos[0]).hypot(ped.pos[1] - car.pos[1]) > look_ahead + 2.5 {
+                continue;
+            }
+            let lat_lim = if ped.is_player {
+                car.wid * 0.5 + ped.radius + 0.35
+            } else {
+                car.wid * 0.5 + PERSON_CAPSULE_R_M
+            };
+            let mut best_g = lane_corridor_ped_gap(
+                &lane.pts, &lane.cum, car.arc, 0.0, look_ahead, car.len, lat_lim, ped.pos, ped.radius,
+            );
+            if rem_cur <= 4.0 {
+                if let Some(nl) = next_lane_ref {
+                    if let Some(ng) = lane_corridor_ped_gap(
+                        &nl.pts, &nl.cum, 0.0, rem_cur, (look_ahead - rem_cur).min(6.0), car.len, lat_lim, ped.pos, ped.radius,
+                    ) {
+                        best_g = Some(best_g.map_or(ng, |g| g.min(ng)));
+                    }
+                }
+            }
+            if let Some(g) = best_g {
+                if g < ped_gap {
+                    ped_gap = g;
                     ped_ahead_is_player = ped.is_player;
                 }
             }
         }
 
-        if min_gap.is_finite() {
-            let settle = FOLLOW_SETTLE_GAP * (1.0 - 0.25 * anger);
-            if min_gap <= settle {
+        let settle = FOLLOW_SETTLE_GAP * (1.0 - 0.25 * anger);
+        let veh_hard_gap = same_lane_gap.min(player_veh_gap);
+        let ped_blocking = ped_gap.is_finite() && ped_gap <= PERSON_STOP_MARGIN_M;
+        let hard_clear = veh_hard_gap > settle && !ped_blocking;
+        let veh_id = car.vehicle_id;
+        let stalled_on_cross = !hold_at_signal
+            && hard_clear
+            && cross_gap.is_finite()
+            && cross_gap <= settle
+            && car.speed <= STALL_SPEED_MS;
+        let prev_stall = self.drive_stall_s.get(&veh_id).copied().unwrap_or(0.0);
+        let stall_s = if !cross_gap.is_finite() || cross_gap > settle + 0.5 {
+            self.drive_stall_s.remove(&veh_id);
+            0.0
+        } else if stalled_on_cross || (prev_stall >= CROSS_STALL_S && !hold_at_signal && hard_clear) {
+            let next = (prev_stall + dt).min(30.0);
+            self.drive_stall_s.insert(veh_id, next);
+            next
+        } else {
+            prev_stall
+        };
+
+        // Re-borrow `cit`/`car` after updating `self.drive_stall_s`.
+        let cit = &mut self.citizens[idx];
+        let Some(car) = cit.owned_car.as_mut() else {
+            self.finish_driving_leg(idx, dest_place, dest_stall);
+            return;
+        };
+
+        if veh_hard_gap.is_finite() {
+            if veh_hard_gap <= settle {
+                target_speed = 0.0;
+                if anger > 0.55 && car.horn_timer_s <= 0.0 {
+                    car.horn_timer_s = 6.0;
+                    cit.car_audio_events |= AUDIO_EVENT_HORN_ANGRY;
+                }
+            } else {
+                target_speed = target_speed.min((2.0 * FOLLOW_DECEL * (veh_hard_gap - settle)).sqrt());
+            }
+        }
+        if ped_gap.is_finite() {
+            let clear = ped_gap - PERSON_STOP_MARGIN_M;
+            if clear <= 0.0 {
                 target_speed = 0.0;
                 if (anger > 0.55 || ped_ahead_is_player) && car.horn_timer_s <= 0.0 {
                     car.horn_timer_s = 6.0;
                     cit.car_audio_events |= AUDIO_EVENT_HORN_ANGRY;
                 }
             } else {
-                target_speed = target_speed.min((2.0 * FOLLOW_DECEL * (min_gap - settle)).sqrt());
+                target_speed = target_speed.min((2.0 * PERSON_DECEL * clear).sqrt());
             }
+        }
+        let cross_creeping = stall_s >= CROSS_STALL_S;
+        // Deterministic tie-break (`veh_id < cross_blocker_id`) lets one vehicle claim right-of-way
+        // cleanly during a symmetric 4-way standstill instead of all cars oscillating together.
+        let cross_priority = veh_id < cross_blocker_id;
+        let cross_hard_release = (stall_s >= CROSS_STALL_S + 1.5 && cross_priority && cross_blocker_spd <= 1.2)
+            || (stall_s >= CROSS_STALL_S + 3.5 && cross_blocker_spd <= 0.5);
+        if cross_gap.is_finite() && !cross_hard_release {
+            let cross_floor = if cross_creeping { CROSS_CREEP_GAP } else { settle };
+            if cross_gap <= cross_floor {
+                target_speed = 0.0;
+                if anger > 0.55 && car.horn_timer_s <= 0.0 {
+                    car.horn_timer_s = 6.0;
+                    cit.car_audio_events |= AUDIO_EVENT_HORN_ANGRY;
+                }
+            } else {
+                target_speed = target_speed.min((2.0 * FOLLOW_DECEL * (cross_gap - cross_floor)).sqrt());
+            }
+            if cross_creeping {
+                target_speed = target_speed.min(CROSS_CREEP_SPEED);
+            }
+        } else if cross_hard_release {
+            target_speed = target_speed.min(CROSS_CREEP_SPEED * 1.15);
         }
         car.horn_timer_s = (car.horn_timer_s - dt).max(0.0);
 
@@ -2619,8 +2904,15 @@ impl LifeSim {
             car.speed = if dt > 0.0 { adv / dt } else { 0.0 };
             car.braking = true;
         }
-        if min_gap.is_finite() {
-            adv = adv.min((min_gap - MIN_BUMPER_GAP).max(0.0));
+        if veh_hard_gap.is_finite() {
+            adv = adv.min((veh_hard_gap - MIN_BUMPER_GAP).max(0.0));
+        }
+        if ped_gap.is_finite() {
+            adv = adv.min((ped_gap - PERSON_EMERGENCY_M).max(0.0));
+        }
+        if cross_gap.is_finite() && !cross_hard_release {
+            let gap_floor = if cross_creeping { CROSS_CREEP_GAP } else { MIN_BUMPER_GAP };
+            adv = adv.min((cross_gap - gap_floor).max(0.0));
         }
 
         car.arc += adv;
@@ -2674,6 +2966,7 @@ impl LifeSim {
             Some(c) => (c.pos, c.heading, c.len, c.vehicle_id),
             None => return,
         };
+        self.drive_stall_s.remove(&vehicle_id);
         // Ensure we have a valid stall to pull into (use reserved dest_stall or find nearest free).
         let stall = dest_stall
             .filter(|&sid| self.stalls.get(sid).is_some())
@@ -2760,20 +3053,41 @@ impl LifeSim {
             let dz = wp[2] - cur[1];
             let d = dx.hypot(dz);
             let step = walk_speed * dt;
-            if d <= step.max(0.22) {
-                self.citizens[idx].pos = [wp[0], wp[2]];
+            let own_id = self.citizens[idx].walker_id;
+            let stuck_s = self.walk_stuck_s.get(&cid).copied().unwrap_or(0.0);
+            let is_queue_slot = matches!(stage, VenueStage::CheckoutQueue | VenueStage::CheckoutRegister)
+                && nav_idx + 1 == nav_path.len();
+            let wp_occupied = all_peds.iter().any(|p| {
+                p.id != own_id && geom::hypot(p.pos[0] - wp[0], p.pos[1] - wp[2]) < 0.75
+            });
+            if d <= step.max(0.22) || (!is_queue_slot && d <= 1.05 && (wp_occupied || stuck_s >= 1.8)) {
+                if !wp_occupied {
+                    self.citizens[idx].pos = [wp[0], wp[2]];
+                }
                 self.citizens[idx].y = wp[1];
+                self.walk_stuck_s.remove(&cid);
                 nav_idx += 1;
             } else {
-                let own_id = self.citizens[idx].walker_id;
                 let own_r = if self.citizens[idx].held_prop == HeldPropKind::ShoppingCart { 0.46 } else { 0.34 };
                 let desired = [dx / d * walk_speed, dz / d * walk_speed];
-                let (_, mut next_pos) = steer_local_avoidance(cur, desired, walk_speed, own_id, None, own_r, all_peds, dt);
-                // Keep interior lateral deflection bounded inside aisles so shelves aren't penetrated.
+                let (_, mut next_pos) = steer_local_avoidance_squeeze(
+                    cur, desired, walk_speed, own_id, None, own_r, all_peds, stuck_s, dt,
+                );
+                let new_d = geom::hypot(wp[0] - next_pos[0], wp[2] - next_pos[1]);
+                let progress = d - new_d;
+                let next_stuck = if progress < 0.15 * walk_speed * dt {
+                    (stuck_s + dt).min(10.0)
+                } else {
+                    (stuck_s - 2.0 * dt).max(0.0)
+                };
+                self.walk_stuck_s.insert(cid, next_stuck);
+                // Keep interior lateral deflection bounded inside aisles so shelves aren't penetrated,
+                // widening slightly when squeezing past another shopper.
                 let dir_x = dx / d;
                 let dir_z = dz / d;
                 let lat = (next_pos[0] - cur[0]) * (-dir_z) + (next_pos[1] - cur[1]) * dir_x;
-                let max_lat = 0.55 * dt.max(0.05) * 4.0;
+                let lat_gain = if next_stuck > 1.0 { 0.85 } else { 0.55 };
+                let max_lat = lat_gain * dt.max(0.05) * 4.0;
                 if lat.abs() > max_lat {
                     let excess = lat - lat.clamp(-max_lat, max_lat);
                     next_pos[0] -= (-dir_z) * excess;
@@ -2802,6 +3116,7 @@ impl LifeSim {
         }
 
         // Arrived at target slot / waypoint!
+        self.walk_stuck_s.remove(&cid);
         self.citizens[idx].speed = 0.0;
         if let Some(sid) = slot_id {
             if let Some(s) = self.venues.get(venue_id).and_then(|v| v.slots.get(sid as usize)) {
@@ -3064,6 +3379,12 @@ impl LifeSim {
                 NpcBodyKind::Adult
             };
 
+            let visibility = if let CitizenLeg::EnterBuilding { timer_s, .. } = c.leg {
+                (1.0 - ((timer_s - 0.25) / 0.55).clamp(0.0, 1.0)) as f32
+            } else {
+                1.0
+            };
+
             out.npc_rich.push(NpcRichState {
                 walker_id,
                 citizen_id: c.id,
@@ -3086,6 +3407,7 @@ impl LifeSim {
                 vehicle_id: c.owned_car.as_ref().map_or(ID_NONE, |v| v.vehicle_id),
                 audio_events: c.audio_events,
                 interior_y: if c.y.is_finite() { c.y as f32 } else { f32::NAN },
+                visibility,
             });
 
             // 3. Active companion dog trotting on-leash beside walking owner!
@@ -3571,6 +3893,7 @@ fn build_adult_schedule(
 
 /// Predictive Closest-Point-of-Approach (CPA) right-hand pedestrian avoidance + hard non-overlap
 /// separation guard against every nearby walker, shopping cart, companion dog, and player.
+#[allow(dead_code)]
 fn steer_local_avoidance(
     pos: P2,
     desired_vel: P2,
@@ -3581,14 +3904,62 @@ fn steer_local_avoidance(
     all_peds: &[PedObstacle],
     dt: f64,
 ) -> (P2, P2) {
+    steer_local_avoidance_squeeze(pos, desired_vel, max_speed, own_id, ignore_id, own_radius, all_peds, 0.0, dt)
+}
+
+/// Avoidance steering with progressive shoulder-squeeze and adaptive side selection when a walker
+/// has been stalled (`stuck_s > 0.8`) by a dense sidewalk cluster or blocked doorway.
+#[allow(clippy::too_many_arguments)]
+fn steer_local_avoidance_squeeze(
+    pos: P2,
+    desired_vel: P2,
+    max_speed: f64,
+    own_id: u32,
+    ignore_id: Option<u32>,
+    own_radius: f64,
+    all_peds: &[PedObstacle],
+    stuck_s: f64,
+    dt: f64,
+) -> (P2, P2) {
     let des_spd = desired_vel[0].hypot(desired_vel[1]);
     let (dfx, dfz) = if des_spd > 1e-4 {
         (desired_vel[0] / des_spd, desired_vel[1] / des_spd)
     } else {
         (0.0, 1.0)
     };
-    // Antisymmetric right-hand pass vector: opposite oncoming walkers always sidestep away from each other!
-    let (rx_pass, rz_pass) = (dfz, -dfx);
+    let squeeze = ((stuck_s - 0.8) / 3.5).clamp(0.0, 1.0);
+    // Antisymmetric right-hand pass vector by default; switch to left when the right side of the
+    // forward cone is clearly more congested than the left so walkers flow around crowds/walls.
+    let (rx, rz) = (dfz, -dfx);
+    let mut right_load = 0.0_f64;
+    let mut left_load = 0.0_f64;
+    for p in all_peds {
+        if p.id == own_id || ignore_id == Some(p.id) {
+            continue;
+        }
+        let dx = p.pos[0] - pos[0];
+        let dz = p.pos[1] - pos[1];
+        let ahead = dx * dfx + dz * dfz;
+        if ahead <= -0.3 || ahead >= 3.2 {
+            continue;
+        }
+        let side = dx * rx + dz * rz;
+        if side.abs() >= 2.2 {
+            continue;
+        }
+        let w = (1.0 - ahead.max(0.0) / 3.4) * (1.0 - side.abs() / 2.3);
+        if side > 0.12 {
+            right_load += w;
+        } else if side < -0.12 {
+            left_load += w;
+        }
+    }
+    let pass_sign = if right_load > left_load + 0.45 { -1.0 } else { 1.0 };
+    let (rx_pass, rz_pass) = (rx * pass_sign, rz * pass_sign);
+
+    let pad = 0.16 * (1.0 - squeeze);
+    let slip_gain = 0.55 + 0.70 * squeeze;
+    let fwd_floor = 0.15 + 0.40 * squeeze;
 
     let mut steer_x = desired_vel[0];
     let mut steer_z = desired_vel[1];
@@ -3605,9 +3976,10 @@ fn steer_local_avoidance(
             continue;
         }
         let dist = dist_sq.sqrt();
-        let min_sep = own_radius + p.radius + 0.16;
+        let p_pad = if p.is_player { 0.16 } else { pad };
+        let min_sep = own_radius + p.radius + p_pad;
 
-        // 1. Direct overlap / personal-space push + right-hand slip.
+        // 1. Direct overlap / personal-space push + adaptive tangential slip.
         if dist < min_sep {
             let (nx, nz) = if dist > 1e-4 {
                 (-dx / dist, -dz / dist)
@@ -3617,12 +3989,14 @@ fn steer_local_avoidance(
                 (-rx_pass, -rz_pass)
             };
             let pen = (min_sep - dist) / min_sep;
-            let push = max_speed * (1.15 + 2.4 * pen);
-            steer_x += nx * push + rx_pass * (max_speed * 0.55);
-            steer_z += nz * push + rz_pass * (max_speed * 0.55);
+            let push_scale = if p.is_player { 1.0 } else { 1.0 - 0.35 * squeeze };
+            let push = max_speed * (1.15 + 2.4 * pen) * push_scale;
+            steer_x += nx * push + rx_pass * (max_speed * slip_gain);
+            steer_z += nz * push + rz_pass * (max_speed * slip_gain);
             let ahead = dx * dfx + dz * dfz;
             if ahead > 0.0 {
-                fwd_scale = fwd_scale.min((dist / min_sep).clamp(0.15, 0.85));
+                let floor = if p.is_player { 0.15 } else { fwd_floor };
+                fwd_scale = fwd_scale.min((dist / min_sep).clamp(floor, 0.85));
             }
             continue;
         }
@@ -3637,13 +4011,13 @@ fn steer_local_avoidance(
                 let cx = -dx + rvx * t_cpa;
                 let cz = -dz + rvz * t_cpa;
                 let cpa_dist = cx.hypot(cz);
-                let avoid_r = min_sep + 0.14;
+                let avoid_r = min_sep + 0.14 * (1.0 - 0.5 * squeeze);
                 if cpa_dist < avoid_r {
                     let urgency = ((avoid_r - cpa_dist) / avoid_r) * (1.0 - t_cpa / 2.6).max(0.20);
                     let (ax, az) = if cpa_dist > 0.10 {
                         let ux = cx / cpa_dist;
                         let uz = cz / cpa_dist;
-                        // Blend natural miss direction with right-hand pass preference.
+                        // Blend natural miss direction with chosen pass preference.
                         let bx = ux * 0.55 + rx_pass * 0.85;
                         let bz = uz * 0.55 + rz_pass * 0.85;
                         let bl = bx.hypot(bz).max(1e-4);
@@ -3680,14 +4054,17 @@ fn steer_local_avoidance(
 
     let mut next = [pos[0] + vel[0] * dt, pos[1] + vel[1] * dt];
 
-    // 3. Hard post-step non-overlap resolution so even large `dt` never allows two bodies to overlap!
+    // 3. Hard post-step non-overlap resolution so even large `dt` never allows two bodies to overlap.
+    //    When deeply squeezed between NPCs, turn shoulders slightly (down to 82% of nominal sum,
+    //    still > 0.50 m separation) and add a tangential slide nudge so dense clusters unstick.
     for p in all_peds {
         if p.id == own_id || ignore_id == Some(p.id) {
             continue;
         }
         let dx = next[0] - p.pos[0];
         let dz = next[1] - p.pos[1];
-        let hard_min = own_radius + p.radius;
+        let hard_scale = if p.is_player { 1.0 } else { 1.0 - 0.18 * squeeze };
+        let hard_min = (own_radius + p.radius) * hard_scale;
         let d_sq = dx * dx + dz * dz;
         if d_sq < hard_min * hard_min {
             let d = d_sq.sqrt();
@@ -3698,9 +4075,15 @@ fn steer_local_avoidance(
             } else {
                 (-rx_pass, -rz_pass)
             };
-            let corr = (hard_min - d) * 0.65;
+            let stiff = if p.is_player { 0.65 } else { 0.65 - 0.20 * squeeze };
+            let corr = (hard_min - d) * stiff;
             next[0] += nx * corr;
             next[1] += nz * corr;
+            if !p.is_player && squeeze > 0.0 {
+                let slide = (hard_min - d) * 0.25 * squeeze;
+                next[0] += rx_pass * slide;
+                next[1] += rz_pass * slide;
+            }
         }
     }
 
@@ -3824,4 +4207,93 @@ fn crosswalk_clear_of_fleet(fleet: &Fleet, from: P2, to: P2, crossing_s: f64) ->
         }
     }
     true
+}
+
+/// Relaxed unsignalized crosswalk safety check used only after waiting longer than
+/// `kerb_wait_max_s`: ensures no vehicle is occupying the crosswalk or approaching within
+/// its physical braking distance, allowing a patient pedestrian to step out when distant
+/// vehicles have ample room to yield.
+fn crosswalk_clear_of_imminent_fleet(fleet: &Fleet, from: P2, to: P2) -> bool {
+    let mx = (from[0] + to[0]) * 0.5;
+    let mz = (from[1] + to[1]) * 0.5;
+    let half_span = geom::hypot(to[0] - from[0], to[1] - from[1]) * 0.5;
+    for (k, &spd) in fleet.spd.iter().enumerate() {
+        if fleet.level[k] != 0 {
+            continue;
+        }
+        let dx = mx - fleet.x[k];
+        let dz = mz - fleet.z[k];
+        let range = geom::hypot(dx, dz);
+        if range <= MIN_BUMPER_GAP * 2.5 {
+            return false;
+        }
+        if spd <= 1.0 {
+            continue;
+        }
+        let (fx, fz) = fleet.yaw[k].sin_cos();
+        let closing = (dx * fx + dz * fz) / range.max(1e-6) * spd;
+        if closing <= 0.5 {
+            continue;
+        }
+        let miss = (dx * fz - dz * fx).abs();
+        if miss > half_span + CROSSING_MISS_MARGIN_M {
+            continue;
+        }
+        let brake_d = spd * spd / (2.0 * DECEL) + 5.0;
+        if range <= brake_d.max(10.0) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Forward gap to a pedestrian measured along the actual curved lane polyline `[start_arc .. start_arc + max_ahead]`,
+/// returning `Some(gap)` only when the pedestrian lies inside the lane's lateral corridor.
+#[allow(clippy::too_many_arguments)]
+fn lane_corridor_ped_gap(
+    pts: &[P2],
+    cum: &[f64],
+    start_arc: f64,
+    arc_offset: f64,
+    max_ahead: f64,
+    car_len: f64,
+    lat_lim: f64,
+    ped_pos: P2,
+    ped_r: f64,
+) -> Option<f64> {
+    if pts.len() < 2 || cum.len() < pts.len() || max_ahead <= 0.0 {
+        return None;
+    }
+    let end_arc = start_arc + max_ahead;
+    let mut best: Option<f64> = None;
+    for k in 0..(pts.len() - 1) {
+        let c0 = cum[k];
+        let c1 = cum[k + 1];
+        if c1 < start_arc || c0 > end_arc {
+            continue;
+        }
+        let seg_len = c1 - c0;
+        if seg_len <= 1e-6 {
+            continue;
+        }
+        let ax = pts[k][0];
+        let az = pts[k][1];
+        let bx = pts[k + 1][0];
+        let bz = pts[k + 1][1];
+        let sx = bx - ax;
+        let sz = bz - az;
+        let t = (((ped_pos[0] - ax) * sx + (ped_pos[1] - az) * sz) / (seg_len * seg_len)).clamp(0.0, 1.0);
+        let proj_arc = c0 + t * seg_len;
+        let lon = arc_offset + (proj_arc - start_arc);
+        if lon <= car_len * 0.35 || lon > arc_offset + max_ahead {
+            continue;
+        }
+        let lat = geom::hypot(ped_pos[0] - (ax + sx * t), ped_pos[1] - (az + sz * t));
+        if lat <= lat_lim {
+            // Bumper-to-capsule clearance directly matching `Fleet`'s `PERSON_STOP_MARGIN_M`.
+            let g = (lon - car_len * 0.5 - ped_r).max(0.0);
+            best = Some(best.map_or(g, |b| b.min(g)));
+        }
+    }
+    best
 }

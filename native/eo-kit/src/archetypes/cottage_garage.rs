@@ -1550,17 +1550,7 @@ fn add_close_detail(plan: &mut Plan, frame: &Frame, spec: &J) -> Option<J> {
         }
         if !gaps.is_empty() {
             let [a, b] = gaps[((r_meter * gaps.len() as f64).floor() as usize) % gaps.len()];
-            let c = if r_meter < 0.5 { a + 0.2 } else { b - 0.2 };
             let m = slots.metal.as_str();
-            cx.bx(plan, f, CK::FIXTURE, m, "meter-box", [c - 0.14, c + 0.14, base_y + 1.2, base_y + 1.66, -0.005, fitf(0.11)], None);
-            cx.bx(plan, f, CK::FIXTURE, &slots.frame, "meter-dome", [c - 0.075, c + 0.075, base_y + 1.35, base_y + 1.53, fitf(0.1), fitf(0.17)], None);
-            cx.bx(plan, f, CK::FIXTURE, m, "conduit", [c - 0.022, c + 0.022, base_y + 0.02, base_y + 1.2, -0.005, fitf(0.045)], None);
-            if b - a >= 0.75 {
-                let gx = if r_meter < 0.5 { c + 0.32 } else { c - 0.32 };
-                cx.bx(plan, f, CK::FIXTURE, m, "gas-riser", [gx - 0.02, gx + 0.02, base_y, base_y + 0.82, 0.02, fitf(0.06)], None);
-                cx.bx(plan, f, CK::FIXTURE, m, "gas-meter", [gx - 0.12, gx + 0.12, base_y + 0.36, base_y + 0.74, 0.03, fitf(0.24)], None);
-                cx.bx(plan, f, CK::FIXTURE, m, "gas-manifold", [gx - 0.14, gx + 0.14, base_y + 0.74, base_y + 0.8, 0.04, fitf(0.09)], None);
-            }
             if r_dryer < 0.6 {
                 let ds = (a + b) / 2.0 + if r_meter < 0.5 { 0.15 } else { -0.15 };
                 cx.bx(plan, f, CK::FIXTURE, m, "dryer-vent", [ds - 0.08, ds + 0.08, base_y + 0.42, base_y + 0.58, -0.005, fitf(0.09)], None);

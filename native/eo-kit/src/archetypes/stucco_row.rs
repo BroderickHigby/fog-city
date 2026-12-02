@@ -2842,17 +2842,6 @@ fn add_stucco_row_close_detail(
         let ui = (r_meter * usable.len() as f64).floor() as usize;
         let [a, b] = usable[ui % usable.len()];
         let c = if (spout_s - a).abs() < (spout_s - b).abs() { (b - 0.2).min(a + 0.35) } else { (a + 0.2).max(b - 0.35) };
-        cx.bx(plan, front, CK::FIXTURE, ms, "meter-box", [c - 0.14, c + 0.14, lift + 1.25, lift + 1.72, -0.005, fitf(0.11)], None);
-        cx.bx(plan, front, CK::FIXTURE, fs, "meter-dome", [c - 0.075, c + 0.075, lift + 1.4, lift + 1.58, fitf(0.1), fitf(0.17)], None);
-        cx.bx(plan, front, CK::FIXTURE, ms, "conduit", [c - 0.022, c + 0.022, lift + 0.02, lift + 1.25, -0.005, fitf(0.045)], None);
-        if b - a >= 0.62 {
-            let gs = if c < (a + b) / 2.0 { 1.0 } else { -1.0 };
-            let gx = c + gs * 0.18;
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-riser", [gx - 0.02, gx + 0.02, lift, lift + 0.82, 0.02, fitf(0.06)], None);
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-meter", [gx + gs * 0.03 - 0.12, gx + gs * 0.03 + 0.12, lift + 0.36, lift + 0.74, 0.03, fitf(0.24)], None);
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-manifold", [gx - 0.14, gx + 0.14, lift + 0.74, lift + 0.8, 0.04, fitf(0.09)], None);
-            cx.bx(plan, front, CK::FIXTURE, ms, "gas-regulator", [gx - gs * 0.1 - 0.05, gx - gs * 0.1 + 0.05, lift + 0.62, lift + 0.7, 0.04, fitf(0.14)], None);
-        }
         if r_dryer < 0.7 {
             let other = if usable.len() > 1 { Some(usable[(ui + 1) % usable.len()]) } else { None };
             let ds = match other {

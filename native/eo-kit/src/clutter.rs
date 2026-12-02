@@ -35,8 +35,10 @@
 //!   level 2: plywood boarding on a few vacant shop fronts.
 //! * Downspouts at the party-wall ends of a front, with the conductor head
 //!   under the cornice, straps and the bands they pass through.
-//! * Electric meters, gas meter sets with their risers, conduits, and the
-//!   fire department's standpipe connection at the base.
+//! * One electric meter + aligned rigid conduit (+ optional gas meter set) per
+//!   building on an exposed side, rear, or alley wall (never on public street
+//!   sidewalk fronts); fire department standpipe connections at the base of
+//!   4+ storey street entrances.
 //! * Roofs: chimneys with clay pots on older buildings, vent stacks and
 //!   flue caps, satellite dishes (pointed at the south-south-east sky, as
 //!   San Francisco's are), TV aerials on older homes.
@@ -66,8 +68,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Bump when what is placed or how it is drawn changes (names the kit tile
-/// cache folder with the level). 4: keep active food & FiDi storefronts open under high detail.
-pub const VERSION: u32 = 4;
+/// cache folder with the level). 5: single realistic side/rear/alley utility meters off sidewalks.
+pub const VERSION: u32 = 5;
 
 static LEVEL: AtomicU8 = AtomicU8::new(0);
 
@@ -195,8 +197,14 @@ const DS_STANDOFF_M: f64 = 0.03;
 /// Painted steel (fire escapes, brackets): the mid grey finish so that a
 /// tint (a multiply of at most 1) can reach black, green and oxide red.
 const M_STEEL: &str = "painted-steel-mid";
+/// Dark painted steel (recessed seams, phenolic meter collars, hardware).
+const M_DARK_STEEL: &str = "painted-steel";
 /// Galvanised and light painted metal (conduit, meters, shutters).
 const M_GALV: &str = "painted-steel-light";
+/// Bare/anodized metallic hardware (meter sealing rings, latches, ports).
+const M_ALUM: &str = "anodized-aluminium";
+/// Glossy non-room glass (meter covers, LCD/index dial glazing; kit_glass_room == 0).
+const M_GLASS: &str = "glass-low-iron";
 /// Smooth painted panel (sign faces, plywood, air conditioners): the
 /// lightest kit finish, so most colours are a multiply of it.
 const M_PANEL: &str = "painted-white";
@@ -237,14 +245,15 @@ fn tint(material: &str, target: [u8; 3]) -> u32 {
     (c(0) << 16) | (c(1) << 8) | c(2)
 }
 
+fn fits_finish(target: [u8; 3], material: &str) -> bool {
+    let b = finish_srgb(material);
+    (0..3).all(|k| target[k] <= b[k])
+}
+
 /// The finish to draw a colour on: the first whose generator colour is at
 /// least the target in every channel (so the multiply reaches it), else the panel.
 fn finish_for(target: [u8; 3], prefer: &'static str) -> &'static str {
-    let fits = |m: &str| {
-        let b = finish_srgb(m);
-        (0..3).all(|k| target[k] <= b[k])
-    };
-    if fits(prefer) { prefer } else { M_PANEL }
+    if fits_finish(target, prefer) { prefer } else { M_PANEL }
 }
 
 fn mix(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 3] {
@@ -1120,6 +1129,92 @@ fn cyl(sink: &mut Sink, a: V3, b: V3, r: f64, sides: usize, caps: bool) {
     }
 }
 
+/// Smoothly-shaded frustum/cylinder from `a` (radius `r0`) to `b` (radius `r1`),
+/// with right-handed outward CCW winding and per-vertex radial normals.
+#[allow(clippy::too_many_arguments)]
+fn cyl_smooth(sink: &mut Sink, a: V3, b: V3, r0: f64, r1: f64, sides: usize, cap_a: bool, cap_b: bool) {
+    let ab = sub(b, a);
+    let length = len(ab);
+    if length < 1e-6 || sides < 3 {
+        return;
+    }
+    let d = scale(ab, 1.0 / length);
+    let mut x = cross(d, [0.0, 1.0, 0.0]);
+    if len(x) < 1e-6 {
+        x = [1.0, 0.0, 0.0];
+    }
+    let x = norm(x);
+    let y = cross(d, x); // right-handed: x × y = d
+    let dr = r1 - r0;
+    let mut ra = Vec::with_capacity(sides);
+    let mut rb = Vec::with_capacity(sides);
+    let mut rn = Vec::with_capacity(sides);
+    for i in 0..sides {
+        let t = std::f64::consts::TAU * i as f64 / sides as f64;
+        let rad = add(scale(x, t.cos()), scale(y, t.sin()));
+        ra.push(add(a, scale(rad, r0)));
+        rb.push(add(b, scale(rad, r1)));
+        let n = norm(sub(scale(rad, length), scale(d, dr)));
+        rn.push([n[0] as f32, n[1] as f32, n[2] as f32]);
+    }
+    let base = sink.positions.len() as u32;
+    for i in 0..sides {
+        sink.positions.push(ra[i]);
+        sink.normals.push(rn[i]);
+    }
+    for i in 0..sides {
+        sink.positions.push(rb[i]);
+        sink.normals.push(rn[i]);
+    }
+    let s = sides as u32;
+    for i in 0..s {
+        let j = (i + 1) % s;
+        sink.indices.extend_from_slice(&[base + i, base + j, base + s + j, base + i, base + s + j, base + s + i]);
+    }
+    if cap_a && r0 > 1e-6 {
+        let rev: Vec<V3> = ra.iter().rev().copied().collect();
+        fan(sink, &rev, neg(d));
+    }
+    if cap_b && r1 > 1e-6 {
+        fan(sink, &rb, d);
+    }
+}
+
+/// Smoothly-shaded 90-degree circular pipe elbow meeting `corner` with unit
+/// incoming direction `in_dir` (entering from `corner - r_bend * in_dir`) and
+/// unit outgoing direction `out_dir` (leaving toward `corner + r_bend * out_dir`).
+#[allow(clippy::too_many_arguments)]
+fn elbow_smooth(sink: &mut Sink, corner: V3, in_dir: V3, out_dir: V3, r_bend: f64, r_pipe: f64, segs: usize, sides: usize) {
+    let in_d = norm(in_dir);
+    let out_d = norm(out_dir);
+    let by = norm(cross(out_d, in_d));
+    if len(by) < 1e-6 || segs == 0 || sides < 3 {
+        return;
+    }
+    let arc_c = add(sub(corner, scale(in_d, r_bend)), scale(out_d, r_bend));
+    let base = sink.positions.len() as u32;
+    for k in 0..=segs {
+        let theta = std::f64::consts::FRAC_PI_2 * k as f64 / segs as f64;
+        let bx = add(scale(out_d, -theta.cos()), scale(in_d, theta.sin()));
+        let center = add(arc_c, scale(bx, r_bend));
+        for i in 0..sides {
+            let phi = std::f64::consts::TAU * i as f64 / sides as f64;
+            let rad = add(scale(bx, phi.cos()), scale(by, phi.sin()));
+            sink.positions.push(add(center, scale(rad, r_pipe)));
+            sink.normals.push([rad[0] as f32, rad[1] as f32, rad[2] as f32]);
+        }
+    }
+    let s = sides as u32;
+    for k in 0..segs as u32 {
+        let r0 = base + k * s;
+        let r1 = r0 + s;
+        for i in 0..s {
+            let j = (i + 1) % s;
+            sink.indices.extend_from_slice(&[r0 + i, r0 + j, r1 + j, r0 + i, r1 + j, r1 + i]);
+        }
+    }
+}
+
 /// A flat convex plate in the plane (o, ax, ay), from `t0` to `t1` along its
 /// normal `n` (= ax x ay): its two faces and its rim.
 fn plate(sink: &mut Sink, o: V3, ax: V3, ay: V3, pts: &[[f64; 2]], t0: f64, t1: f64, both: bool) {
@@ -1279,7 +1374,7 @@ fn part_corners(p: &Part) -> Vec<V3> {
     }
 }
 
-/// One street face and what already stands out of it.
+/// One eligible face (street front, or an open side/rear service wall) and what already stands out of it.
 struct Face<'a> {
     edge: &'a Edge,
     e: Eb,
@@ -1297,6 +1392,15 @@ struct Face<'a> {
     /// Existing fire escape on this face (the port's): (s0, s1, projection, deck tops).
     port_escape: Option<(f64, f64, f64, Vec<f64>)>,
     shop: bool,
+    /// True for street fronts and street returns (fire escapes, signs, awnings, downspouts, FDC).
+    street: bool,
+    /// Eligibility priority for exterior utility meters & conduit:
+    /// 0 = not eligible (public street/sidewalk fronts, party walls),
+    /// 1 = open non-party side wall, 2 = open non-party rear wall, 3 = alley/service lane.
+    meter_rank: u8,
+    /// True if s = 0 or s = length meets a public street-facing edge (used to set side meters back from the sidewalk corner).
+    street_corner_start: bool,
+    street_corner_end: bool,
 }
 
 impl Face<'_> {
@@ -1344,10 +1448,33 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as usize).collect())
         .unwrap_or_default();
+    let is_public_street = |e: &Edge| {
+        (e.index == planned.front.index && !alley)
+            || e.street_return
+            || e.role == "front-secondary"
+            || (e.role == "front" && !alley)
+    };
     let mut out = vec![];
     for edge in &frame.edges {
-        let street = (edge.index == planned.front.index && front_ok) || edge.street_return;
-        if !street || edge.party || edge.lot_line.is_some() || edge.length < 3.0 {
+        let street = ((edge.index == planned.front.index && front_ok) || edge.street_return)
+            && !edge.party
+            && edge.lot_line.is_none()
+            && edge.length >= 3.0;
+        let meter_rank = if edge.party || edge.length < 2.2 {
+            0
+        } else if !is_public_street(edge)
+            && matches!(edge.role, "left" | "right")
+            && edge.lot_line.map_or(true, |open| open >= 6)
+        {
+            1
+        } else if !is_public_street(edge) && edge.role == "back" {
+            2
+        } else if alley && edge.index == planned.front.index && front_ok && edge.lot_line.is_none() {
+            3
+        } else {
+            0
+        };
+        if !street && meter_rank == 0 {
             continue;
         }
         let e = Eb::of(edge);
@@ -1357,7 +1484,7 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
             if matches!(p.shape, Shape::Prism(_)) && p.kind == "roof-slab" {
                 continue;
             }
-            if p.edge == Some(edge.index) && is_escape_part(&p.kind) {
+            if street && p.edge == Some(edge.index) && is_escape_part(&p.kind) {
                 if p.kind == "fire-escape" {
                     let q = port.get_or_insert((f64::MAX, f64::MIN, 0.0, vec![]));
                     q.0 = q.0.min(p.s0);
@@ -1391,11 +1518,33 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
             p.3.sort_by(|a, b| a.total_cmp(b));
             p.3.dedup_by(|a, b| (*a - *b).abs() < 0.05);
         }
-        let reach = if !l.read { 0.0 } else if alley && edge.index == planned.front.index { l.alley_reach_m } else { l.street_reach_m };
+        let reach = if !l.read {
+            0.0
+        } else if street {
+            if alley && edge.index == planned.front.index { l.alley_reach_m } else { l.street_reach_m }
+        } else {
+            l.frontage_m.min(edge.allowance)
+        };
         let openings: Vec<&OpeningRecord> = plan.edges.iter().filter(|r| r.index == edge.index).flat_map(|r| r.openings.iter()).collect();
         let mut apertures: Vec<[f64; 4]> = openings.iter().map(|o| [o.s0, o.s1, o.y0, o.y1]).collect();
         apertures.extend(plan.parts.iter().filter(|p| p.edge == Some(edge.index) && crate::pipeline::is_opening_part(p)).map(|p| [p.s0, p.s1, p.y0, p.y1]));
-        out.push(Face { edge, e, openings, apertures, obstacles, placed: vec![], reach, port_escape: port, shop: shop_edges.contains(&edge.index) });
+        let street_corner_start = frame.edges.get(edge.prev_index).is_some_and(is_public_street);
+        let street_corner_end = frame.edges.get(edge.next_index).is_some_and(is_public_street);
+        out.push(Face {
+            edge,
+            e,
+            openings,
+            apertures,
+            obstacles,
+            placed: vec![],
+            reach,
+            port_escape: port,
+            shop: street && shop_edges.contains(&edge.index),
+            street,
+            meter_rank,
+            street_corner_start,
+            street_corner_end,
+        });
     }
     out
 }
@@ -1560,11 +1709,17 @@ struct Meters {
     s: f64,
     floor: f64,
     w0: f64,
-    electric: u32,
     gas: bool,
     conduit_top: f64,
-    fdc: Option<(f64, [u8; 3])>, // (s, colour)
     paint: Paint,
+}
+
+#[derive(Clone, Debug)]
+struct Fdc {
+    face: usize,
+    s: f64,
+    floor: f64,
+    colour: [u8; 3],
 }
 
 #[derive(Clone, Debug)]
@@ -1642,6 +1797,7 @@ pub struct ClutterPlan {
     boards: Vec<Boarding>,
     downspouts: Vec<Downspout>,
     meters: Vec<Meters>,
+    fdcs: Vec<Fdc>,
     acs: Vec<WindowAc>,
     dishes: Vec<Dish>,
     scaffolds: Vec<Scaffold>,
@@ -1768,6 +1924,9 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     let eligible = (3..=max_fe_storeys).contains(&storeys) && year < max_fe_year && multi && arch_k > 0.0;
     let wants = eligible && roll < fe_share * arch_k;
     for fi in 0..faces.len() {
+        if !faces[fi].street {
+            continue;
+        }
         if let Some((s0, s1, proj, decks)) = faces[fi].port_escape.clone() {
             // the port's own fire escape, drawn here in its place (kept as it was if this one does not fit).
             let r = Rng::new(&format!("{seed}|facade-clutter|port-escape|{}", faces[fi].edge.index)).next();
@@ -1849,7 +2008,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     // the fascia boards (the shop ground's signbands): a face of colour fields and shapes.
     let bands: Vec<&Part> = plan.parts.iter().filter(|p| p.kind == "signband" && p.is_box()).collect();
     for band in bands {
-        let Some(fi) = faces.iter().position(|f| Some(f.edge.index) == band.edge) else { continue };
+        let Some(fi) = faces.iter().position(|f| f.street && Some(f.edge.index) == band.edge) else { continue };
         let r = srng.next();
         let tn = band.meta.get("tenancy").and_then(|v| v.as_f64()).unwrap_or(-1.0) as i64;
         let key = hash_seed(&format!("{seed}|sign|{}|{tn}", faces[fi].edge.index));
@@ -1878,7 +2037,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
         }
     }
     for t in &tenancies {
-        let Some(fi) = faces.iter().position(|f| f.edge.index == t.0) else { continue };
+        let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == t.0) else { continue };
         let (s0, s1, head, fy) = (t.2, t.3, t.4, t.5);
         let ty = t.6.as_str();
         let food = matches!(ty, "cafe" | "bar" | "bakery" | "restaurant" | "deli" | "diner" | "pizza" | "grocery");
@@ -1960,6 +2119,9 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     let bars_colour = weighted(&[([28u8, 28, 28], 0.7), ([226, 224, 216], 0.2), ([34, 52, 42], 0.1)], grng.next());
     if year < 1975.0 && bars_roll < p_bars {
         for fi in 0..faces.len() {
+            if !faces[fi].street {
+                continue;
+            }
             let wins: Vec<(f64, f64, f64, f64)> = faces[fi]
                 .openings
                 .iter()
@@ -1977,10 +2139,13 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     }
 
     // ---- downspouts --------------------------------------------------------
-    let has_pipes = |ei: usize| plan.parts.iter().any(|p| p.edge == Some(ei) && p.kind == "downpipe");
+    let has_pipes = |ei: usize| plan.parts.iter().any(|p| p.edge == Some(ei) && matches!(p.kind.as_str(), "downpipe" | "downspout"));
     let pitched = plan.parts.iter().any(|p| matches!(p.kind.as_str(), "roof-slope" | "roof-gable" | "gable" | "hip" | "pitch"));
     let mut drng = Rng::new(&format!("{seed}|facade-clutter|downspouts"));
     for fi in 0..faces.len() {
+        if !faces[fi].street {
+            continue;
+        }
         let ei = faces[fi].edge.index;
         if has_pipes(ei) || pitched || storeys < 2 {
             continue;
@@ -2021,23 +2186,43 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
         }
     }
 
-    // ---- meters, conduit, the standpipe connection -----------------------
+    // ---- meters & conduit (off public sidewalks, at most one per building) -
     let mut mrng = Rng::new(&format!("{seed}|facade-clutter|meters"));
-    for fi in 0..faces.len() {
+    let wall_top_abs = base + plan.envelope.wall_top;
+    {
         let go = mrng.next();
-        let e_roll = mrng.next();
         let gas = mrng.next() < 0.7;
-        let fdc = storeys >= 4 && mrng.next() < 0.85;
-        let paint = if mrng.next() < 0.3 { Paint::Wall } else { Paint::Colour(METER_GREY) };
-        if !(faces[fi].edge.index == planned.front.index || faces[fi].shop) || go > (0.7 * density).min(0.95) {
-            continue;
+        let paint = if mrng.next() < 0.25 { Paint::Wall } else { Paint::Colour(METER_GREY) };
+        if go <= (0.85 * density).min(0.95) {
+            let mut meter_faces: Vec<(u8, f64, usize)> = faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.meter_rank > 0)
+                .map(|(fi, f)| (f.meter_rank, mrng.next(), fi))
+                .collect();
+            meter_faces.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+            for (_, _, fi) in meter_faces {
+                if let Some(m) = fit_meters(&faces[fi], fi, floor, wall_top_abs, gas, &mut mrng, l, paint) {
+                    out.put(&mut faces[fi], "meters", &meter_boxes(&m));
+                    out.census.meter_sets += 1;
+                    out.meters.push(m);
+                    break;
+                }
+            }
         }
-        let units = if multi { (storeys as u32).clamp(2, 6) } else { 1 };
-        let electric = (1 + (e_roll * units as f64) as u32).min(units);
-        if let Some(m) = fit_meters(&faces[fi], fi, floor, electric, gas, fdc, &mut mrng, l, paint) {
-            out.put(&mut faces[fi], "meters", &meter_boxes(&m));
-            out.census.meter_sets += 1;
-            out.meters.push(m);
+    }
+    // ---- fire department standpipe connection (4+ storey street fronts) ----
+    if storeys >= 4 && mrng.next() < 0.85 {
+        let fdc_colour = if mrng.next() < 0.6 { BRASS } else { FDC_RED };
+        for fi in 0..faces.len() {
+            if !faces[fi].street || !(faces[fi].edge.index == planned.front.index || faces[fi].shop) {
+                continue;
+            }
+            if let Some(fdc) = fit_fdc(&faces[fi], fi, floor, fdc_colour) {
+                out.put(&mut faces[fi], "fdc", &[fdc_box(&fdc)]);
+                out.fdcs.push(fdc);
+                break;
+            }
         }
     }
 
@@ -2045,6 +2230,9 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     if level >= 2 {
         let mut arng = Rng::new(&format!("{seed}|facade-clutter|level2"));
         for fi in 0..faces.len() {
+            if !faces[fi].street {
+                continue;
+            }
             // window air conditioners: rare (San Francisco's mild climate), older apartments.
             if multi && year < 1960.0 && storeys >= 3 {
                 let cands: Vec<(f64, f64, f64)> =
@@ -2088,7 +2276,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
         }
         // pipe scaffolding on a building under work (rare).
         if storeys >= 2 && arng.next() < 0.009 {
-            if let Some(fi) = faces.iter().position(|f| f.edge.index == planned.front.index) {
+            if let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == planned.front.index) {
                 if let Some(sc) = fit_scaffold(&faces[fi], fi, floor, base + plan.envelope.wall_top) {
                     out.put(&mut faces[fi], "scaffold", &[Bx::new(sc.s0, sc.s1, sc.floor, sc.top, sc.w0, sc.w0 + 1.1)]);
                     out.census.scaffolds += 1;
@@ -2102,7 +2290,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     // planned after everything else, on streams of their own, behind the face:
     // nothing placed before moves.
     for t in &tenancies {
-        let Some(fi) = faces.iter().position(|f| f.edge.index == t.0) else { continue };
+        let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == t.0) else { continue };
         let family = sign_family(tenancy_text.get(&(t.0, t.1)).map(|s| s.as_str()), t.6.as_str());
         let key = hash_seed(&format!("{seed}|sign|window|{}|{}", t.0, t.1));
         let mut wr = Rng::new(&format!("{seed}|facade-clutter|letters|window|{}|{}", t.0, t.1));
@@ -2692,54 +2880,81 @@ fn fit_downspout(f: &Face, fi: usize, at_end: bool, floor: f64, plan: &crate::el
 }
 
 fn meter_boxes(m: &Meters) -> Vec<Bx> {
-    let w = 0.3 * m.electric as f64 + if m.gas { 0.5 } else { 0.0 };
-    let mut v = vec![Bx::new(m.s - 0.02, m.s + w + 0.02, m.floor - 0.05, m.conduit_top + 0.06, m.w0, m.w0 + 0.3)];
-    if let Some((fs, _)) = m.fdc {
-        v.push(Bx::new(fs - 0.27, fs + 0.27, m.floor + 0.62, m.floor + 0.98, 0.0, 0.3));
-    }
-    v
+    let w = if m.gas { 0.84 } else { 0.38 };
+    vec![Bx::new(m.s - 0.02, m.s + w + 0.02, m.floor - 0.35, m.conduit_top + 0.06, m.w0, m.w0 + 0.28)]
+}
+
+fn fdc_box(fdc: &Fdc) -> Bx {
+    Bx::new(fdc.s - 0.27, fdc.s + 0.27, fdc.floor + 0.62, fdc.floor + 0.98, 0.0, 0.3)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fit_meters(f: &Face, fi: usize, floor: f64, electric: u32, gas: bool, fdc: bool, r: &mut Rng, l: &Limits, paint: Paint) -> Option<Meters> {
-    let width = 0.3 * electric as f64 + if gas { 0.5 } else { 0.0 } + 0.1;
-    let conduit_top = floor + 2.4 + r.next() * 1.0;
-    let side = r.next() < 0.5;
-    let fdc_colour = if r.next() < 0.6 { BRASS } else { FDC_RED };
-    let spans = f.wall_spans(floor, conduit_top, 0.06);
-    let mut cands: Vec<(f64, f64)> = spans.into_iter().filter(|(a, b)| b - a >= width + 0.1).collect();
-    if cands.is_empty() {
+fn fit_meters(f: &Face, fi: usize, floor: f64, wall_top: f64, want_gas: bool, r: &mut Rng, l: &Limits, paint: Paint) -> Option<Meters> {
+    let max_top = (wall_top - 0.35).min(floor + 2.85);
+    if max_top < floor + 1.95 {
         return None;
     }
-    // nearer an end first.
+    let conduit_top = (floor + 2.15 + r.next() * 0.65).min(max_top);
+    let side = r.next() < 0.5;
+    let spans = f.wall_spans(floor, conduit_top + 0.06, 0.08);
     let len = f.edge.length;
-    cands.sort_by(|a, b| a.0.min(len - a.1).total_cmp(&b.0.min(len - b.1)));
-    for (a, b) in cands.into_iter().take(3) {
-        let s = if side { a + 0.05 } else { b - width + 0.05 };
-        let w0 = f.standout(s - 0.05, s + width, floor, conduit_top) + 0.004;
-        if w0 > 0.2 || w0 + 0.3 > l.frontage_m.min(f.reach) {
+    // On side walls meeting a public street front, tuck meters back from the sidewalk corner.
+    let trim_spans = |setback: f64| -> Vec<(f64, f64)> {
+        let lo = if f.street_corner_start { setback } else { 0.15 };
+        let hi = if f.street_corner_end { len - setback } else { len - 0.15 };
+        spans.iter().filter_map(|&(a, b)| {
+            let a = a.max(lo);
+            let b = b.min(hi);
+            (b > a).then_some((a, b))
+        }).collect()
+    };
+    let clipped = if f.meter_rank == 1 && len >= 3.2 {
+        let s1 = trim_spans(1.2);
+        if s1.is_empty() { trim_spans(0.45) } else { s1 }
+    } else {
+        trim_spans(0.25)
+    };
+    let modes: &[bool] = if want_gas { &[true, false] } else { &[false] };
+    for &gas in modes {
+        let width = if gas { 0.84 } else { 0.38 };
+        let mut cands: Vec<(f64, f64)> = clipped.iter().copied().filter(|(a, b)| b - a >= width + 0.08).collect();
+        if cands.is_empty() {
             continue;
         }
-        let mut m = Meters { face: fi, s, floor, w0, electric, gas, conduit_top, fdc: None, paint };
-        if !meter_boxes(&m).iter().all(|b| f.free(b)) {
-            continue;
-        }
-        if fdc {
-            // the standpipe connection beside the entrance, on flat wall.
-            if let Some(o) = f.openings.iter().find(|o| o.storey == 0 && o.type_ == "entrance") {
-                for fs in [o.s1 + 0.4, o.s0 - 0.4] {
-                    m.fdc = Some((fs, fdc_colour));
-                    let fb = *meter_boxes(&m).last().unwrap();
-                    let flat = f.standout(fb.s0, fb.s1, fb.y0, fb.y1) < 0.02;
-                    let clear = f.apertures.iter().all(|q| fb.s1 < q[0] || fb.s0 > q[1] || fb.y1 < q[2] || fb.y0 > q[3]);
-                    if flat && clear && f.free(&fb) && !fb.hits(&meter_boxes(&m)[0], 0.0) {
-                        break;
-                    }
-                    m.fdc = None;
-                }
+        // Prefer the span nearer a non-street end (or nearer an end on rear/alley walls).
+        cands.sort_by(|a, b| {
+            let dist = |(x0, x1): &(f64, f64)| {
+                let d0 = if f.street_corner_start { *x0 + 2.0 } else { *x0 };
+                let d1 = if f.street_corner_end { (len - *x1) + 2.0 } else { len - *x1 };
+                d0.min(d1)
+            };
+            dist(a).total_cmp(&dist(b))
+        });
+        for (a, b) in cands.into_iter().take(3) {
+            let s = if side { a + 0.04 } else { b - width - 0.04 };
+            let w0 = f.standout(s - 0.04, s + width + 0.04, floor - 0.35, conduit_top + 0.06) + 0.004;
+            if w0 > 0.16 || w0 + 0.28 > l.frontage_m.min(f.reach) {
+                continue;
+            }
+            let m = Meters { face: fi, s, floor, w0, gas, conduit_top, paint };
+            if meter_boxes(&m).iter().all(|bx| f.free(bx)) {
+                return Some(m);
             }
         }
-        return Some(m);
+    }
+    None
+}
+
+fn fit_fdc(f: &Face, fi: usize, floor: f64, colour: [u8; 3]) -> Option<Fdc> {
+    let o = f.openings.iter().find(|o| o.storey == 0 && o.type_ == "entrance")?;
+    for fs in [o.s1 + 0.4, o.s0 - 0.4] {
+        let fdc = Fdc { face: fi, s: fs, floor, colour };
+        let fb = fdc_box(&fdc);
+        let flat = f.standout(fb.s0, fb.s1, fb.y0, fb.y1) < 0.02;
+        let clear = f.apertures.iter().all(|q| fb.s1 < q[0] || fb.s0 > q[1] || fb.y1 < q[2] || fb.y0 > q[3]);
+        if flat && clear && f.free(&fb) {
+            return Some(fdc);
+        }
     }
     None
 }
@@ -2939,7 +3154,10 @@ pub fn emit(cp: &ClutterPlan, rung: u32, drawn: &DrawnMaterials, out: &mut RungM
     }
     if near {
         for mt in &cp.meters {
-            draw_meters(&mut m, &base_of(mt.face), mt, drawn);
+            draw_meters(&mut m, &base_of(mt.face), mt);
+        }
+        for fdc in &cp.fdcs {
+            draw_fdc(&mut m, &base_of(fdc.face), fdc);
         }
         for ac in &cp.acs {
             draw_ac(&mut m, &base_of(ac.face), ac);
@@ -2978,7 +3196,24 @@ pub fn emit(cp: &ClutterPlan, rung: u32, drawn: &DrawnMaterials, out: &mut RungM
 }
 
 fn steel_finish(c: [u8; 3]) -> (&'static str, u32) {
-    let m = finish_for(c, M_STEEL);
+    let m = if fits_finish(c, M_STEEL) {
+        M_STEEL
+    } else if fits_finish(c, M_GALV) {
+        M_GALV
+    } else {
+        M_PANEL
+    };
+    (m, tint(m, c))
+}
+
+fn galv_finish(c: [u8; 3]) -> (&'static str, u32) {
+    let m = if fits_finish(c, M_GALV) {
+        M_GALV
+    } else if fits_finish(c, M_STEEL) {
+        M_STEEL
+    } else {
+        M_PANEL
+    };
     (m, tint(m, c))
 }
 
@@ -3543,54 +3778,221 @@ fn draw_downspout(m: &mut Mesher, e: &Eb, ds: &Downspout, mat: &str, paint: u32,
     }
 }
 
-fn draw_meters(m: &mut Mesher, e: &Eb, mt: &Meters, drawn: &DrawnMaterials) {
-    let (fin, paint) = paint_of(mt.paint, drawn);
-    let fin = fin.as_str();
+fn draw_meters(m: &mut Mesher, e: &Eb, mt: &Meters) {
+    // Always use painted-metal / anodized / glass finishes (never `painted-white`,
+    // which would trigger the painted-wood peeling shader on metal/glass fittings).
+    // Keep tints near full brightness of `painted-steel-light` (#9aa0a3) so
+    // powder-coated ANSI 61 cabinets and galvanized pipes read clearly in shade.
+    let cab_rgb = match mt.paint {
+        Paint::Wall => [152, 150, 144],
+        Paint::Colour(_) => [146, 152, 154],
+        Paint::Galv => [154, 158, 160],
+        Paint::Dark => [110, 114, 116],
+    };
+    let cab_f = galv_finish(cab_rgb);
+    let cab_dark_f = galv_finish(shade(cab_rgb, 0.86));
+    let galv_f = galv_finish([154, 160, 162]);
+    let cast_f = galv_finish([142, 148, 150]);
+    let pipe_f = galv_finish([136, 140, 142]);
+    let brass_f = galv_finish([152, 126, 62]);
+    let dial_f = galv_finish([154, 160, 163]);
+    let dark_t = tint(M_DARK_STEEL, [34, 38, 40]);
+    let alum_t = 0xffffff;
+    let glass_barrel_t = tint(M_GLASS, [146, 166, 174]);
+    let glass_lcd_t = tint(M_GLASS, [96, 122, 110]);
+    let glass_idx_t = tint(M_GLASS, [186, 198, 194]);
+
     let w0 = mt.w0;
-    let mut s = mt.s;
-    let y_m = mt.floor + 1.25;
-    // electric meters: sockets in a row with their glass, the conduit up the wall.
-    for _ in 0..mt.electric {
-        let sk = m.at(fin, paint, 0);
-        ebox(sk, e, s, s + 0.26, y_m, y_m + 0.36, w0, w0 + 0.12, F_NO_BACK);
-        let glass = m.col(M_PANEL, [196, 200, 198], 0);
-        cyl(glass, e.p(s + 0.13, y_m + 0.2, w0 + 0.12), e.p(s + 0.13, y_m + 0.2, w0 + 0.19), 0.075, 10, true);
-        s += 0.3;
+    let cs = mt.s + 0.19;
+    let y_box0 = mt.floor + 1.12;
+    let y_box1 = mt.floor + 1.62;
+    let yc = y_box0 + 0.345; // ANSI Form 2S socket centerline (~1.465 m, PG&E 48-75 in spec)
+    let w_pipe = w0 + 0.044;
+
+    // 1. NEMA 3R meter-main enclosure: wall ears, body, sloped rain hood, split cover + breaker door.
+    {
+        let sk = m.at(cab_f.0, cab_f.1, 0);
+        // Slim stamped wall-mounting tabs flush against the wall.
+        for sy in [y_box0 + 0.025, y_box1 - 0.035] {
+            ebox(sk, e, cs - 0.168, cs - 0.155, sy - 0.014, sy + 0.014, w0, w0 + 0.008, F_NO_BACK);
+            ebox(sk, e, cs + 0.155, cs + 0.168, sy - 0.014, sy + 0.014, w0, w0 + 0.008, F_NO_BACK);
+        }
+        // Main enclosure body (31 x 50 x 11 cm).
+        ebox(sk, e, cs - 0.155, cs + 0.155, y_box0, y_box1, w0 + 0.004, w0 + 0.112, F_NO_BACK);
+        // Sloped overhanging rain-shedding drip hood at top.
+        let hood = vec![
+            [w0, y_box1 + 0.022],
+            [w0 + 0.128, y_box1 + 0.006],
+            [w0 + 0.128, y_box1 - 0.008],
+            [w0 + 0.112, y_box1 - 0.008],
+            [w0 + 0.112, y_box1],
+            [w0, y_box1],
+        ];
+        sweep(sk, e, &hood, cs - 0.164, cs + 0.164, true);
+        // Split front cover panels: upper utility-sealed meter cover & lower hinged breaker door.
+        ebox(sk, e, cs - 0.152, cs + 0.152, y_box0 + 0.212, y_box1 - 0.006, w0 + 0.112, w0 + 0.122, F_NO_BACK);
+        ebox(sk, e, cs - 0.148, cs + 0.148, y_box0 + 0.014, y_box0 + 0.200, w0 + 0.112, w0 + 0.122, F_NO_BACK);
     }
     {
-        let cg = steel_finish(GALV);
-        let sk = m.at(cg.0, cg.1, 0);
-        let cs = mt.s + 0.13;
-        cyl(sk, e.p(cs, y_m + 0.36, w0 + 0.05), e.p(cs, mt.conduit_top, w0 + 0.05), 0.024, 8, false);
-        ebox(sk, e, cs - 0.05, cs + 0.05, mt.conduit_top - 0.04, mt.conduit_top + 0.06, w0, w0 + 0.09, F_NO_BACK);
-        // the service conduit down into the sidewalk.
-        cyl(sk, e.p(mt.s + 0.13 + 0.3 * (mt.electric as f64 - 1.0), mt.floor - 0.05, w0 + 0.045), e.p(mt.s + 0.13 + 0.3 * (mt.electric as f64 - 1.0), y_m, w0 + 0.045), 0.03, 8, false);
+        // Recessed horizontal door reveal & side ventilation louvre recess.
+        let dk = m.at(M_DARK_STEEL, dark_t, 0);
+        ebox(dk, e, cs - 0.150, cs + 0.150, y_box0 + 0.200, y_box0 + 0.212, w0 + 0.112, w0 + 0.118, F_OUT);
+        // Customer breaker door latch / padlock hasp on lower door right side.
+        let al = m.at(M_ALUM, alum_t, 0);
+        ebox(al, e, cs + 0.112, cs + 0.138, y_box0 + 0.088, y_box0 + 0.134, w0 + 0.122, w0 + 0.136, F_NO_BACK);
+        // Left piano hinge barrel on lower door.
+        cyl_smooth(al, e.p(cs - 0.150, y_box0 + 0.03, w0 + 0.120), e.p(cs - 0.150, y_box0 + 0.185, w0 + 0.120), 0.006, 0.006, 8, true, true);
     }
-    if mt.gas {
-        // a gas meter set: riser from the ground, the meter, the regulator, into the wall.
-        let gs = s + 0.15;
-        let sk = m.at(fin, paint, 0);
-        let gy = mt.floor + 0.3;
-        ebox(sk, e, gs, gs + 0.28, gy, gy + 0.3, w0 + 0.05, w0 + 0.27, F_NO_BACK);
-        let pg = steel_finish([96, 100, 100]);
-        let pk = m.at(pg.0, pg.1, 0);
-        cyl(pk, e.p(gs + 0.04, mt.floor - 0.05, w0 + 0.16), e.p(gs + 0.04, gy, w0 + 0.16), 0.022, 8, false);
-        cyl(pk, e.p(gs + 0.24, gy + 0.3, w0 + 0.16), e.p(gs + 0.24, gy + 0.55, w0 + 0.16), 0.02, 8, false);
-        cyl(pk, e.p(gs + 0.24, gy + 0.55, w0 + 0.16), e.p(gs + 0.24, gy + 0.55, w0), 0.02, 8, false);
-        cyl(pk, e.p(gs + 0.14, gy + 0.36, w0 + 0.16), e.p(gs + 0.14, gy + 0.36, w0 + 0.26), 0.05, 8, true);
+
+    // 2. ANSI Form 2S SmartMeter socket: sealing ring, phenolic base, glossy glass barrel, LCD faceplate.
+    {
+        // Brushed metallic EUSERC clamping/sealing ring & bottom locking lug.
+        let al = m.at(M_ALUM, alum_t, 0);
+        cyl_smooth(al, e.p(cs, yc, w0 + 0.120), e.p(cs, yc, w0 + 0.140), 0.092, 0.090, 18, false, true);
+        ebox(al, e, cs - 0.014, cs + 0.014, yc - 0.104, yc - 0.084, w0 + 0.122, w0 + 0.142, F_NO_BACK);
+        // Utility brass tamper seal tag under the locking lug.
+        let br = m.at(brass_f.0, brass_f.1, 0);
+        ebox(br, e, cs - 0.008, cs + 0.008, yc - 0.118, yc - 0.102, w0 + 0.126, w0 + 0.138, F_NO_BACK);
+        // Black phenolic collar behind the glass barrel.
+        let dk = m.at(M_DARK_STEEL, dark_t, 0);
+        cyl_smooth(dk, e.p(cs, yc, w0 + 0.138), e.p(cs, yc, w0 + 0.154), 0.084, 0.083, 18, false, true);
+        // Glossy glass/polycarbonate cover barrel + chamfered front shoulder.
+        let gl = m.at(M_GLASS, glass_barrel_t, 0);
+        cyl_smooth(gl, e.p(cs, yc, w0 + 0.152), e.p(cs, yc, w0 + 0.204), 0.082, 0.081, 18, false, false);
+        cyl_smooth(gl, e.p(cs, yc, w0 + 0.204), e.p(cs, yc, w0 + 0.216), 0.081, 0.072, 18, false, false);
+        // Dark recessed inner meter chassis inside the beveled glass rim.
+        let dk = m.at(M_DARK_STEEL, dark_t, 0);
+        cyl_smooth(dk, e.p(cs, yc, w0 + 0.206), e.p(cs, yc, w0 + 0.215), 0.073, 0.072, 18, false, true);
+        // Light silver register faceplate disc.
+        let df = m.at(dial_f.0, dial_f.1, 0);
+        cyl_smooth(df, e.p(cs, yc, w0 + 0.214), e.p(cs, yc, w0 + 0.217), 0.058, 0.057, 18, false, true);
+        // Glossy dark LCD digital readout window + thin dark frame.
+        let dk = m.at(M_DARK_STEEL, dark_t, 0);
+        ebox(dk, e, cs - 0.034, cs + 0.034, yc + 0.004, yc + 0.032, w0 + 0.216, w0 + 0.219, F_NO_BACK);
+        ebox(dk, e, cs - 0.028, cs + 0.028, yc - 0.026, yc - 0.015, w0 + 0.216, w0 + 0.219, F_NO_BACK);
+        let lcd = m.at(M_GLASS, glass_lcd_t, 0);
+        ebox(lcd, e, cs - 0.029, cs + 0.029, yc + 0.008, yc + 0.028, w0 + 0.218, w0 + 0.220, F_OUT);
+        // Small metallic optical test port ring on lower right of faceplate.
+        let al = m.at(M_ALUM, alum_t, 0);
+        cyl_smooth(al, e.p(cs + 0.028, yc - 0.034, w0 + 0.216), e.p(cs + 0.028, yc - 0.034, w0 + 0.221), 0.008, 0.008, 10, false, true);
     }
-    if let Some((fs, c)) = mt.fdc {
-        // the fire department connection: a body and two capped inlets.
-        let sk = m.col(M_PANEL, c, 0);
-        let y = mt.floor + 0.8;
-        cyl(sk, e.p(fs - 0.2, y, 0.08), e.p(fs + 0.2, y, 0.08), 0.06, 10, true);
-        for ds in [-0.13, 0.13] {
-            cyl(sk, e.p(fs + ds, y, 0.08), e.p(fs + ds, y - 0.02, 0.24), 0.045, 10, true);
+
+    // 3. Single vertically-aligned rigid galvanised steel conduit (lower service riser + upper feeder + Type LB wall entry).
+    {
+        let sk = m.at(galv_f.0, galv_f.1, 0);
+        // Lower underground lateral riser (embedded below grade so it never floats on hills).
+        cyl_smooth(sk, e.p(cs, mt.floor - 0.35, w_pipe), e.p(cs, y_box0 + 0.005, w_pipe), 0.022, 0.022, 12, false, false);
+        // Upper rigid conduit from top Myers hub up to Type LB wall-entry conduit body.
+        let lb_bot = mt.conduit_top - 0.055;
+        let lb_top = mt.conduit_top + 0.045;
+        cyl_smooth(sk, e.p(cs, y_box1 + 0.010, w_pipe), e.p(cs, lb_bot + 0.008, w_pipe), 0.019, 0.019, 12, false, false);
+        // Wall-bolted conduit straps along lower and upper runs.
+        let mut straps = vec![mt.floor + 0.36, mt.floor + 0.84];
+        let mut sy = y_box1 + 0.38;
+        while sy < lb_bot - 0.16 {
+            straps.push(sy);
+            sy += 0.62;
         }
-        cyl(sk, e.p(fs, y, 0.0), e.p(fs, y, 0.08), 0.05, 10, false);
-        let plate = m.col(M_PANEL, shade(c, 0.8), 0);
-        ebox(plate, e, fs - 0.26, fs + 0.26, y - 0.14, y + 0.14, 0.0, 0.012, F_NO_BACK);
+        for sy in straps {
+            let r_s = if sy < y_box0 { 0.026 } else { 0.023 };
+            cyl_smooth(sk, e.p(cs, sy - 0.012, w_pipe), e.p(cs, sy + 0.012, w_pipe), r_s, r_s, 10, true, true);
+            ebox(sk, e, cs - r_s - 0.022, cs + r_s + 0.022, sy - 0.012, sy + 0.012, w0, w0 + 0.012, F_NO_BACK);
+            ebox(sk, e, cs - r_s, cs + r_s, sy - 0.010, sy + 0.010, w0 + 0.010, w_pipe, F_NO_BACK);
+        }
+        // Cast-metal hubs (top & bottom Myers hubs) + top Type LB conduit body turning 90 deg into wall.
+        let ct = m.at(cast_f.0, cast_f.1, 0);
+        cyl_smooth(ct, e.p(cs, y_box0 - 0.028, w_pipe), e.p(cs, y_box0 + 0.002, w_pipe), 0.030, 0.032, 12, true, false);
+        cyl_smooth(ct, e.p(cs, y_box1 + 0.008, w_pipe), e.p(cs, y_box1 + 0.040, w_pipe), 0.031, 0.027, 12, false, true);
+        // Compact Type LB conduit body with stepped front access cover and horizontal entry into wall flange.
+        ebox(ct, e, cs - 0.026, cs + 0.026, lb_bot, lb_top, w_pipe - 0.022, w_pipe + 0.024, F_NO_BACK);
+        cyl_smooth(ct, e.p(cs, (lb_bot + lb_top) * 0.5, w0), e.p(cs, (lb_bot + lb_top) * 0.5, w_pipe), 0.020, 0.020, 12, false, false);
+        cyl_smooth(ct, e.p(cs, (lb_bot + lb_top) * 0.5, w0), e.p(cs, (lb_bot + lb_top) * 0.5, w0 + 0.012), 0.038, 0.035, 12, false, true);
+        let cd = m.at(cab_dark_f.0, cab_dark_f.1, 0);
+        ebox(cd, e, cs - 0.021, cs + 0.021, lb_bot + 0.010, lb_top - 0.010, w_pipe + 0.024, w_pipe + 0.030, F_NO_BACK);
     }
+
+    // 4. Connected residential gas meter set (optional): diaphragm body, dial glass, riser, shutoff valve,
+    //    inline connected pressure regulator, smooth 90-degree elbows, and wall escutcheon flange.
+    if mt.gas {
+        let gs = mt.s + 0.44;
+        let gy = mt.floor + 0.38;
+        let w_gas = w0 + 0.14;
+        let riser_s = gs + 0.04;
+        let gm_s = gs + 0.24;
+        let spud_l = gm_s - 0.075;
+        let spud_r = gm_s + 0.075;
+        let reg_y = gy + 0.42;
+        let r_pipe = 0.015;
+        let r_bend = 0.04;
+
+        // Diaphragm gas meter housing + stepped top valve gallery.
+        {
+            let sk = m.at(cab_f.0, cab_f.1, 0);
+            ebox(sk, e, gm_s - 0.12, gm_s + 0.12, gy, gy + 0.26, w_gas - 0.08, w_gas + 0.08, F_ALL);
+            ebox(sk, e, gm_s - 0.105, gm_s + 0.105, gy + 0.26, gy + 0.30, w_gas - 0.068, w_gas + 0.068, F_ALL);
+        }
+        // Recessed index dial bezel + glossy index glass on upper front of meter.
+        {
+            let dk = m.at(M_DARK_STEEL, dark_t, 0);
+            ebox(dk, e, gm_s - 0.054, gm_s + 0.054, gy + 0.152, gy + 0.226, w_gas + 0.080, w_gas + 0.094, F_NO_BACK);
+            let gl = m.at(M_GLASS, glass_idx_t, 0);
+            ebox(gl, e, gm_s - 0.044, gm_s + 0.044, gy + 0.162, gy + 0.216, w_gas + 0.094, w_gas + 0.097, F_OUT);
+        }
+        // Threaded meter spuds & hex union nuts on top of valve gallery.
+        {
+            let ct = m.at(cast_f.0, cast_f.1, 0);
+            for sp in [spud_l, spud_r] {
+                cyl_smooth(ct, e.p(sp, gy + 0.298, w_gas), e.p(sp, gy + 0.342, w_gas), 0.018, 0.018, 12, false, false);
+                cyl_smooth(ct, e.p(sp, gy + 0.334, w_gas), e.p(sp, gy + 0.356, w_gas), 0.024, 0.024, 6, true, true);
+            }
+        }
+        // Inlet riser from ground + wall support bracket + shutoff valve + inline connected regulator + smooth elbows.
+        {
+            let pk = m.at(pipe_f.0, pipe_f.1, 0);
+            // Ground riser (embedded below grade for sloped side yards) + wall bracket strut.
+            cyl_smooth(pk, e.p(riser_s, mt.floor - 0.35, w_gas), e.p(riser_s, reg_y + 0.015, w_gas), r_pipe + 0.001, r_pipe + 0.001, 12, false, true);
+            ebox(pk, e, riser_s - 0.026, riser_s + 0.026, gy + 0.025, gy + 0.055, w0, w0 + 0.012, F_NO_BACK);
+            ebox(pk, e, riser_s - 0.012, riser_s + 0.012, gy + 0.032, gy + 0.048, w0 + 0.010, w_gas, F_NO_BACK);
+            cyl_smooth(pk, e.p(riser_s, gy + 0.026, w_gas), e.p(riser_s, gy + 0.054, w_gas), 0.022, 0.022, 10, true, true);
+
+            // Gas shut-off cock & lever on riser.
+            cyl_smooth(pk, e.p(riser_s, gy + 0.14, w_gas), e.p(riser_s, gy + 0.19, w_gas), 0.023, 0.023, 12, true, true);
+            ebox(pk, e, riser_s - 0.042, riser_s + 0.022, gy + 0.158, gy + 0.172, w_gas + 0.016, w_gas + 0.032, F_ALL);
+
+            // Inline diaphragm pressure regulator mounted directly on the riser tee.
+            cyl_smooth(pk, e.p(riser_s, reg_y, w_gas - 0.022), e.p(riser_s, reg_y, w_gas + 0.022), 0.024, 0.024, 12, true, false);
+            cyl_smooth(pk, e.p(riser_s, reg_y, w_gas + 0.018), e.p(riser_s, reg_y, w_gas + 0.054), 0.055, 0.052, 14, true, true);
+            cyl_smooth(pk, e.p(riser_s, reg_y, w_gas + 0.052), e.p(riser_s, reg_y, w_gas + 0.074), 0.026, 0.020, 12, false, true);
+            // Vertical spring tower cap on top of regulator body.
+            cyl_smooth(pk, e.p(riser_s, reg_y + 0.015, w_gas), e.p(riser_s, reg_y + 0.082, w_gas), 0.019, 0.015, 12, false, true);
+
+            // Horizontal feeder from regulator -> smooth 90-deg downward elbow -> left meter union spud.
+            cyl_smooth(pk, e.p(riser_s + 0.018, reg_y, w_gas), e.p(spud_l - r_bend + 0.002, reg_y, w_gas), r_pipe, r_pipe, 12, false, false);
+            elbow_smooth(pk, e.p(spud_l, reg_y, w_gas), e.du(), [0.0, -1.0, 0.0], r_bend, r_pipe, 4, 12);
+            cyl_smooth(pk, e.p(spud_l, gy + 0.350, w_gas), e.p(spud_l, reg_y - r_bend + 0.002, w_gas), r_pipe, r_pipe, 12, false, false);
+
+            // Outlet pipe from right meter spud -> smooth 90-deg inward elbow -> wall escutcheon flange.
+            let out_corner_y = gy + 0.465;
+            cyl_smooth(pk, e.p(spud_r, gy + 0.350, w_gas), e.p(spud_r, out_corner_y - r_bend + 0.002, w_gas), r_pipe, r_pipe, 12, false, false);
+            elbow_smooth(pk, e.p(spud_r, out_corner_y, w_gas), [0.0, 1.0, 0.0], neg(e.dn()), r_bend, r_pipe, 4, 12);
+            cyl_smooth(pk, e.p(spud_r, out_corner_y, w0), e.p(spud_r, out_corner_y, w_gas - r_bend + 0.002), r_pipe, r_pipe, 12, false, false);
+            cyl_smooth(pk, e.p(spud_r, out_corner_y, w0), e.p(spud_r, out_corner_y, w0 + 0.012), 0.034, 0.031, 12, false, true);
+        }
+    }
+}
+
+fn draw_fdc(m: &mut Mesher, e: &Eb, fdc: &Fdc) {
+    // Fire department standpipe connection: wall escutcheon plate, manifold, and two capped inlets.
+    let sk = m.col(M_PANEL, fdc.colour, 0);
+    let y = fdc.floor + 0.8;
+    let fs = fdc.s;
+    cyl_smooth(sk, e.p(fs - 0.2, y, 0.08), e.p(fs + 0.2, y, 0.08), 0.06, 0.06, 12, true, true);
+    for ds in [-0.13, 0.13] {
+        cyl_smooth(sk, e.p(fs + ds, y, 0.08), e.p(fs + ds, y - 0.02, 0.24), 0.045, 0.045, 12, true, true);
+    }
+    cyl_smooth(sk, e.p(fs, y, 0.0), e.p(fs, y, 0.08), 0.05, 0.05, 12, false, false);
+    let plate = m.col(M_PANEL, shade(fdc.colour, 0.8), 0);
+    ebox(plate, e, fs - 0.26, fs + 0.26, y - 0.14, y + 0.14, 0.0, 0.012, F_NO_BACK);
 }
 
 fn draw_ac(m: &mut Mesher, e: &Eb, ac: &WindowAc) {

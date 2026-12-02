@@ -1119,6 +1119,7 @@ impl AgentRuntime {
         feeder.decks = self.decks.clone();
         feeder.bridge_walk = self.bridge_walk.clone();
         feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
+        feeder.life.npc_fade = eo_render::agents::npc_fade(); // (`--npc-fade`)
         Ok(feeder)
     }
 
