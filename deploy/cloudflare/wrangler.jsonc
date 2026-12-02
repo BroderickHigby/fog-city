@@ -1,0 +1,15 @@
+// Private preview of the Waterfront game on Cloudflare Workers static assets.
+// It serves files only: there is no Worker script, no route and no custom domain, so this
+// config cannot change fogcity.fun. The release workflow passes the built site with --assets.
+{
+  "$schema": "https://unpkg.com/wrangler@4.165.0/config-schema.json",
+  "name": "fog-city-preview",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../../dist-waterfront",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}
