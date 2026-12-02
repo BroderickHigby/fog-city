@@ -712,7 +712,11 @@ each off unless its switch is given (`--no-<part>` turns it back off):
   anemone clumps, sponge cushions, articulated coralline and red algal tufts,
   and the understory kelps Pterygophora and Laminaria on lit tops (densities
   from the north coast's surveys; see the module's comments). Small life
-  draws within the inner 3 x 3 tiles and fades out between 4.5 and 6 m.
+  draws within the inner 3 x 3 tiles and fades out by its size (polyp
+  clumps, mussels and barnacles by 3.5 m, shells by 4.5 m, algal tufts by
+  5 m, the rest by 6 m; past that the vertex shader drops it), urchins hand
+  over to a coarse level at 2.5 m, and a rock draws its coarse level when its
+  nearest edge is over 10 m from the window's centre.
 - `--bay-bed-life`: in the Bay the same stones carry acorn barnacles, bay
   mussels near the surface and silt on their upper faces, and shell and the
   odd cobble lie on the bed near the shore, within the murk's metre or so.
