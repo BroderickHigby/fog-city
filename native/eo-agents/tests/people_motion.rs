@@ -415,3 +415,95 @@ fn steady_heads_look_ahead() {
         }
     }
 }
+
+/// (`--npc-life`) Curled finger grips on phone walks (`OnPhoneLeft`, `OnPhoneRight`)
+/// and standing phone clips (`Family::Call`, `Family::Text`) wrap the fingers around
+/// the handset while keeping palm frames and ear clearance intact.
+#[test]
+fn phone_grip_curls_fingers_and_keeps_ear_clearance() {
+    let Some(cp) = copies() else { return };
+    let cm = Manifest::clips().unwrap();
+    let sm = Manifest::styles().unwrap();
+    let styles: Vec<motion::StyleCycle> = [("OnPhoneLeft", true), ("OnPhoneRight", true)]
+        .into_iter()
+        .map(|(s, p)| motion::load_style(&cp.styles, &sm, s, p).unwrap())
+        .collect();
+    let phone_roles: Vec<&motion::Role> = ROLES.iter().filter(|r| matches!(r.family, Family::Call | Family::Text)).collect();
+    let gs = groups(&cp.people);
+    let mut merged: Vec<(String, BipSkeleton)> = vec![];
+    for (id, sk) in gs {
+        if !merged.iter().any(|(_, o)| rocketbox::same_bind(o, &sk)) {
+            merged.push((id, sk));
+        }
+    }
+
+    let finger_bend = |rows: &[[f32; 4]], sk: &BipSkeleton, f: usize, side: &str, finger: &str| -> f32 {
+        let h = at(rows, sk, f, idx(&format!("Bip01 {side} Hand")));
+        let a0 = at(rows, sk, f, idx(&format!("Bip01 {side} Finger{finger}")));
+        let a1 = at(rows, sk, f, idx(&format!("Bip01 {side} Finger{finger}1")));
+        let a2 = at(rows, sk, f, idx(&format!("Bip01 {side} Finger{finger}2")));
+        (a0 - h).normalize().angle_between((a2 - a1).normalize()).to_degrees()
+    };
+
+    for (id, sk) in &merged {
+        let female = id.contains("female");
+        let idle = motion::load_rb_clip(&cp.clips, &cm, if female { ROLES[0].female } else { ROLES[0].male }).unwrap();
+        let relaxed = rocketbox::relaxed_hands(sk, &idle, &ROLES[0]).unwrap();
+        let loaded_clips: Vec<motion::RbClip> = phone_roles
+            .iter()
+            .map(|r| motion::load_rb_clip(&cp.clips, &cm, if female { r.female } else { r.male }).unwrap())
+            .collect();
+        let mut srcs: Vec<BakeSrc> = styles.iter().map(|c| BakeSrc::Style { cycle: c }).collect();
+        let mut counts: Vec<usize> = vec![motion::WALK_FRAMES as usize + 1; styles.len()];
+        for (r, c) in phone_roles.iter().zip(&loaded_clips) {
+            let n = (r.seconds * r.fps).round() as u32 + 1;
+            srcs.push(BakeSrc::Clip { clip: c, role: r, frames: n, layer: None });
+            counts.push(n as usize);
+        }
+        let plain = rocketbox::bake_list_rich(sk, &srcs, Some(&relaxed), false, false).unwrap();
+        let gripped = rocketbox::bake_list_rich(sk, &srcs, Some(&relaxed), false, true).unwrap();
+
+        let mut f0 = 0usize;
+        for (src, &n) in srcs.iter().zip(&counts) {
+            match src {
+                BakeSrc::Style { cycle } => {
+                    let side = if cycle.name == "OnPhoneLeft" { "L" } else { "R" };
+                    let b0 = median((f0..f0 + n - 1).map(|f| finger_bend(&plain.rows, sk, f, side, "2")).collect());
+                    let b1 = median((f0..f0 + n - 1).map(|f| finger_bend(&gripped.rows, sk, f, side, "2")).collect());
+                    let ear = median((f0..f0 + n - 1).map(|f| hand_to_head(&gripped.rows, sk, f)).collect());
+                    println!("{id} {:<14} mid-finger bend: {b0:5.1} -> {b1:5.1} deg (ear {ear:.3} m)", cycle.name);
+                    assert!(b1 > 60.0 && b1 < 135.0 && b1 > b0 + 25.0, "{id} {}: expected natural phone-grip curl, got {b0:.1} -> {b1:.1} deg", cycle.name);
+                    assert!(ear < 0.14, "{id} {}: ear clearance drifted ({ear:.3} m)", cycle.name);
+                }
+                BakeSrc::Clip { role, .. } => {
+                    let mid_f = f0 + n / 2;
+                    let lw = at(&gripped.rows, sk, mid_f, idx("Bip01 L Hand"));
+                    let rw = at(&gripped.rows, sk, mid_f, idx("Bip01 R Hand"));
+                    let eyes = (at(&gripped.rows, sk, mid_f, idx("Bip01 LEye")) + at(&gripped.rows, sk, mid_f, idx("Bip01 REye"))) * 0.5;
+                    let side = if lw.y > rw.y + 0.10 { "L" } else { "R" };
+                    let b1 = median((f0..f0 + n - 1).map(|f| finger_bend(&gripped.rows, sk, f, side, "2")).collect());
+                    println!(
+                        "{id} {:<14} mid-finger bend({side}): {b1:5.1} deg | L={lw:?} R={rw:?} dist={:.3}m eyes={eyes:?}",
+                        role.name,
+                        (lw - rw).length()
+                    );
+                    if role.family == Family::Call {
+                        let ear = median((f0..f0 + n - 1).map(|f| hand_to_head(&gripped.rows, sk, f)).collect());
+                        assert!(b1 > 60.0 && ear < 0.12, "{id} {}: bend {b1:.1} deg, ear {ear:.3} m", role.name);
+                    } else if role.family == Family::Text {
+                        let lf = (at(&gripped.rows, sk, mid_f, idx("Bip01 L Finger2")) - lw).normalize();
+                        let rf = (at(&gripped.rows, sk, mid_f, idx("Bip01 R Finger2")) - rw).normalize();
+                        let ll = (at(&gripped.rows, sk, mid_f, idx("Bip01 L Finger1")) - at(&gripped.rows, sk, mid_f, idx("Bip01 L Finger4"))).normalize();
+                        let rl = (at(&gripped.rows, sk, mid_f, idx("Bip01 R Finger1")) - at(&gripped.rows, sk, mid_f, idx("Bip01 R Finger4"))).normalize();
+                        let ln = (-ll.cross(lf)).normalize();
+                        let rn = rl.cross(rf).normalize();
+                        println!("  TEXT L: f={lf:.2?} n={ln:.2?} l={ll:.2?}");
+                        println!("  TEXT R: f={rf:.2?} n={rn:.2?} l={rl:.2?}");
+                        assert!(b1 > 55.0 && b1 < 130.0, "{id} text: expected cradled finger curl, got {b1:.1} deg");
+                    }
+                }
+            }
+            f0 += n;
+        }
+    }
+}

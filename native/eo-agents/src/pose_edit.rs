@@ -287,3 +287,86 @@ pub fn apply(sk: &BipSkeleton, edit: &Edit, p: &mut [Vec3], q: &mut [Quat], i: u
         }
     }
 }
+
+/// Anatomically chain-linked 3-phalanx curl (`Hand -> Finger{f} -> Finger{f}1 -> Finger{f}2`)
+/// so the PIP joint (`Finger{f}1`) properly carries the DIP joint (`Finger{f}2`) at exact bind
+/// bone lengths without altering `BipSkeleton::parent` for non-rich cooks.
+fn curl_finger_chain(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat], side: Side, finger: usize, deg: [f32; 3]) {
+    let hand = side.j("Hand");
+    let k0 = side.j(&format!("Finger{finger}"));
+    let k1 = side.j(&format!("Finger{finger}1"));
+    let k2 = side.j(&format!("Finger{finger}2"));
+    let (_, normal, _) = hand_frame(p, side);
+
+    // Re-seat the 3-phalanx chain from bind offsets relative to the current hand pose.
+    let q_hand = q[hand];
+    p[k0] = p[hand] + q_hand * (sk.rot[hand].inverse() * (sk.pos[k0] - sk.pos[hand]));
+    q[k0] = (q_hand * (sk.rot[hand].inverse() * sk.rot[k0])).normalize();
+    p[k1] = p[k0] + q[k0] * (sk.rot[k0].inverse() * (sk.pos[k1] - sk.pos[k0]));
+    q[k1] = (q[k0] * (sk.rot[k0].inverse() * sk.rot[k1])).normalize();
+    p[k2] = p[k1] + q[k1] * (sk.rot[k1].inverse() * (sk.pos[k2] - sk.pos[k1]));
+    q[k2] = (q[k1] * (sk.rot[k1].inverse() * sk.rot[k2])).normalize();
+
+    let rot_chain = |p: &mut [Vec3], q: &mut [Quat], chain: &[usize], pivot: Vec3, d: Quat| {
+        for &c in chain {
+            p[c] = pivot + d * (p[c] - pivot);
+            q[c] = (d * q[c]).normalize();
+        }
+    };
+
+    // MCP joint (`k0`, carries k0..k2)
+    let dir0 = (p[k1] - p[k0]).normalize_or(Vec3::Y);
+    let ax0 = dir0.cross(normal).normalize_or(Vec3::X);
+    rot_chain(p, q, &[k0, k1, k2], p[k0], Quat::from_axis_angle(ax0, deg[0].to_radians()));
+
+    // PIP joint (`k1`, carries k1..k2)
+    let dir1 = (p[k2] - p[k1]).normalize_or(dir0);
+    let ax1 = dir1.cross(normal).normalize_or(ax0);
+    rot_chain(p, q, &[k1, k2], p[k1], Quat::from_axis_angle(ax1, deg[1].to_radians()));
+
+    // DIP joint (`k2`, fingertip phalanx)
+    let dir2 = (p[k2] - p[k1]).normalize_or(dir1);
+    let ax2 = dir2.cross(normal).normalize_or(ax1);
+    rot_chain(p, q, &[k2], p[k2], Quat::from_axis_angle(ax2, deg[2].to_radians()));
+}
+
+/// (`--npc-life`) Ergonomic curled-finger handset grip for an ear-call hand
+/// (`OnPhoneLeft`, `OnPhoneRight`, `Family::Call`): replaces flat open idle
+/// fingers with progressive anatomically linked inward curl cradling the smartphone rails.
+pub fn apply_phone_call_grip(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat], side: Side) {
+    for (k, deg) in [
+        (1, [20.0, 34.0, 22.0]),
+        (2, [24.0, 38.0, 24.0]),
+        (3, [28.0, 42.0, 26.0]),
+        (4, [32.0, 44.0, 28.0]),
+        (0, [12.0, 18.0, 12.0]),
+    ] {
+        curl_finger_chain(sk, p, q, side, k, deg);
+    }
+}
+
+/// (`--npc-life`) Cradle curl for standing texting loops (`Family::Text`):
+/// curls both hands when held close together in front of the torso, or only
+/// the raised texting hand when the opposite arm hangs relaxed at the side.
+pub fn apply_phone_text_grip(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat]) {
+    let lw = p[Side::Left.j("Hand")];
+    let rw = p[Side::Right.j("Hand")];
+    let sides: &[Side] = if (lw - rw).length() < 0.28 {
+        &[Side::Left, Side::Right]
+    } else if lw.y > rw.y + 0.08 {
+        &[Side::Left]
+    } else {
+        &[Side::Right]
+    };
+    for &side in sides {
+        for (k, deg) in [
+            (1, [18.0, 32.0, 20.0]),
+            (2, [22.0, 36.0, 22.0]),
+            (3, [26.0, 40.0, 24.0]),
+            (4, [30.0, 42.0, 26.0]),
+            (0, [10.0, 16.0, 12.0]),
+        ] {
+            curl_finger_chain(sk, p, q, side, k, deg);
+        }
+    }
+}

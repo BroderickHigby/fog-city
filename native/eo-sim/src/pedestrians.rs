@@ -2141,8 +2141,12 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
     }
     if ctx.squeeze_deadlocks && dt > 0.0 {
         if moving {
-            // Smooth acceleration ramp from standstill (~0.5 s to cruise), strictly capped by safe `pace`.
-            let ramped = pace.min(w.ground_speed + 2.6 * dt);
+            // Subtle per-walker natural cadence breathing (<= 4.5 % below cruise, never exceeding safe `pace`)
+            // plus smooth acceleration ramp from standstill (~0.5 s to cruise).
+            let breath_phase = (w.key as f64) * 1.618_033_988_75;
+            let breath = 1.0 - 0.045 * (0.5 + 0.5 * (w.gait * 0.075 + breath_phase).sin());
+            let target_pace = (pace * breath).min(pace);
+            let ramped = target_pace.min(w.ground_speed + 2.6 * dt);
             w.ground_speed = ramped;
             w.s += w.dir as f64 * ramped * dt;
             if ramped > 0.0 { w.gait += w.gait_freq * dt * (ramped / w.speed); }
