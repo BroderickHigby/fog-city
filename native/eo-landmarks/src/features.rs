@@ -28,6 +28,20 @@ pub fn set_tram_tracks(on: bool) {
     TRAM_TRACKS.store(on, Ordering::Relaxed);
 }
 
+static RAIL_TUNNEL_FILTER: AtomicBool = AtomicBool::new(true);
+
+/// The corridor's street rails leave out the rail ways that run underground
+/// (tram.rs, data/sf-rail-tunnels.json: the Central Subway under
+/// Stockton Street and the Muni Metro under Market Street and The Embarcadero)
+/// (`--no-rail-tunnel-filter`: drawn in the street with the rest, as before).
+pub fn rail_tunnel_filter() -> bool {
+    RAIL_TUNNEL_FILTER.load(Ordering::Relaxed)
+}
+
+pub fn set_rail_tunnel_filter(on: bool) {
+    RAIL_TUNNEL_FILTER.store(on, Ordering::Relaxed);
+}
+
 /// The guard rail on the Embarcadero's quay wall (waterfront.rs `quay_railing`; `--no-quay-railing`: none, as before).
 pub fn quay_railing() -> bool {
     QUAY_RAILING.load(Ordering::Relaxed)
