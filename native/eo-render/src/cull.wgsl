@@ -116,10 +116,10 @@ const LOD_LANDMARK_FAR: u32 = 11u;
 // [16] opaque / [17] transparent objects LOD-selected in the widened frustum or
 // the near sphere, [18] opaque / [19] transparent LOD-selected within the ring
 // (the bounded draws' guards, bounds.rs; counted only with `params.guard.z` 1),
-// with the city's opaque classes split (`params.occ.w` 1, lib.rs `CityClasses`):
-// [20] street early, [21] street late, [22] landmark early, [23] landmark late
-// draws (the general class keeps [0] and [10])
-@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, 24>;
+// with the city's opaque classes split (`params.occ.w` >= 1, lib.rs `CityClasses`):
+// [20] street early, [21] street late, [22] landmark early, [23] landmark late,
+// [24] special early, [25] special late draws (the general class keeps [0] and [10])
+@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, 26>;
 @group(0) @binding(4) var<storage, read_write> groups: array<Group>;
 // 1 if the object passed the occlusion test last frame (the early
 // pass draws exactly these); rewritten by the late pass every frame.
@@ -411,8 +411,10 @@ fn count_drawn(o: Object, count: u32) {
 // The city's opaque class of an object with the classes split (params.occ.w;
 // lib.rs `CityClasses`, draw.wgsl `CITY_CLASS`), from its material as draw.wgsl
 // `shade` reads it: 1 the street surface (F_STREET), 2 a landmark's surface
-// kinds (`lm_kind`), 0 the rest (and every kit rung, whose vertices pick their
-// own materials from the kit palette, none of these). Not split: 0.
+// kinds (`lm_kind`), 3 special surfaces (grade-separated structures, tunnel
+// bores, underwater seabed, playable Beaver House, when params.occ.w == 2u),
+// 0 the rest (and every kit rung, whose vertices pick their own materials from
+// the kit palette, none of these). Not split: 0.
 fn city_class(o: Object) -> u32 {
     if (params.occ.w == 0u || (o.kind & 255u) == KIND_KIT) {
         return 0u;
@@ -423,6 +425,12 @@ fn city_class(o: Object) -> u32 {
     }
     if ((((f >> CC_LM_SURFACE_SHIFT) & 7u) | ((f >> CC_LM_SURFACE_HIGH_SHIFT) & 8u)) != 0u) {
         return 2u;
+    }
+    if (params.occ.w >= 2u) {
+        let base_kind = o.kind & 255u;
+        if (base_kind == KIND_STRUCTURE || base_kind == 13u || (o.kind & 0xfffffe00u) != 0u || (f & CC_F_HOUSE_MASK) != 0u) {
+            return 3u;
+        }
     }
     return 0u;
 }

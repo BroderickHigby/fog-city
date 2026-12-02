@@ -342,6 +342,9 @@ pub struct NpcRichState {
     pub interior_y: f32,
     /// Visual body archetype (adult, child, companion dog).
     pub body_kind: NpcBodyKind,
+    /// Per-NPC visibility multiplier `[0, 1]` (1.0 normally; ramps smoothly `1 -> 0` when
+    /// stepping into a Tier-2 building portal so transitions dither-fade instead of popping).
+    pub visibility: f32,
 }
 
 impl Default for NpcRichState {
@@ -368,6 +371,7 @@ impl Default for NpcRichState {
             audio_events: AUDIO_EVENT_NONE,
             interior_y: f32::NAN,
             body_kind: NpcBodyKind::Adult,
+            visibility: 1.0,
         }
     }
 }

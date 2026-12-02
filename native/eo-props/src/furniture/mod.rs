@@ -484,7 +484,8 @@ struct TreeRec {
 static SURVEYED_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Kinds rare on San Francisco footways: a walk slot given to one stays empty under `--surveyed-furniture`.
-pub const RARE_KINDS: [&str; 5] = ["bollard", "planter", "barricade", "scaffold", "newsBox"];
+/// `wallMeter` is included so street furniture does not place standalone utility meters on public sidewalks.
+pub const RARE_KINDS: [&str; 6] = ["bollard", "planter", "barricade", "scaffold", "newsBox", "wallMeter"];
 /// Street-commerce kinds: a walk slot given to one stays empty away from a trading frontage under `--surveyed-furniture`.
 pub const COMMERCE_KINDS: [&str; 6] = ["bench", "wasteBin", "mailbox", "bikeRack", "cafeSet", "sandwichBoard"];
 

@@ -66,6 +66,8 @@ pub struct Input {
     pub mouse: Option<[f32; 2]>,
     /// The primary button went down this frame.
     pub click: bool,
+    /// The primary button went up this frame (the pause map's click-to-mark, `Ui::map_teleport`).
+    pub release: bool,
     /// The primary button is held (for dragging the pause map).
     pub held: bool,
     /// Pointer movement while held, pixels.
@@ -89,6 +91,8 @@ pub enum Event {
     QuitToTitle,
     /// A setting changed (already saved to the settings file).
     SettingsChanged,
+    /// Teleport the player to (x, z), city metres: the pause map's pin (`Ui::map_teleport`).
+    Teleport { x: f32, z: f32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,6 +290,8 @@ pub(crate) enum Action {
     MapPlayer,
     MapFit,
     MapPane,
+    /// The pin card's "Teleport here".
+    MapTeleport,
 }
 
 pub(crate) struct Hit {
@@ -394,6 +400,14 @@ pub struct Ui {
     pub(crate) scroll_max: f32,
     pub(crate) pause_view: Option<(f32, f32, f32)>,
     pub(crate) pause_pane: Rect,
+    /// The pause map teleports (set by a host that can move its player, `--play`): a click on
+    /// the map that barely moves marks a pin with a "Teleport here" card, a double-click goes
+    /// at once (`Event::Teleport`). False: the map as before.
+    pub map_teleport: bool,
+    pub(crate) map_pin: Option<[f32; 2]>,
+    map_clicks: map::MapClicks,
+    /// Why the last teleport did not happen (the host's answer), shown on the pin's card.
+    pub(crate) map_note: Option<String>,
     /// The world is built and Start may be pressed.
     pub ready: bool,
     /// Respect `prefers-reduced-motion` (no entry animations).
@@ -482,6 +496,10 @@ impl Ui {
             scroll_max: 0.0,
             pause_view: None,
             pause_pane: Rect::new(0.0, 0.0, 0.0, 0.0),
+            map_teleport: false,
+            map_pin: None,
+            map_clicks: map::MapClicks::default(),
+            map_note: None,
             ready: true,
             reduced_motion: false,
             dirty: true,
@@ -873,6 +891,52 @@ impl Ui {
         if let Some(m) = self.map.as_mut() {
             m.pause = None;
         }
+        // a pin is for this visit to the map
+        self.map_pin = None;
+        self.map_note = None;
+        self.map_clicks = map::MapClicks::default();
+    }
+
+    /// The pause map's pin (city metres), as a click put it (`map_teleport`).
+    pub fn map_pin(&self) -> Option<[f32; 2]> {
+        self.map_pin
+    }
+
+    /// Put the pause map's pin (a capture, or the host), or take it away.
+    pub fn set_map_pin(&mut self, pin: Option<[f32; 2]>) {
+        self.map_pin = pin;
+        self.map_note = None;
+        self.dirty = true;
+    }
+
+    /// The host's answer to a teleport it could not make, shown on the pin's card.
+    pub fn set_map_note(&mut self, note: Option<String>) {
+        self.map_note = note;
+        self.dirty = true;
+    }
+
+    /// The pause map's click-to-mark (`map_teleport`): a press on the map that
+    /// barely moves before its release marks a pin there; a second close by
+    /// soon after asks for the teleport. Dragging pans as before.
+    fn map_pin_input(&mut self, input: &Input) -> Option<Event> {
+        if !self.map_teleport || self.screen != Screen::Pause || self.pause_tab != PauseTab::Map {
+            self.map_clicks = map::MapClicks::default();
+            return None;
+        }
+        if input.click
+            && let Some(m) = input.mouse
+            && self.hits.iter().rev().find(|h| h.rect.contains(m)).is_some_and(|h| h.action == Action::MapPane)
+        {
+            self.map_clicks.press(m);
+        }
+        self.map_clicks.moved(input.drag);
+        if !input.release {
+            return None;
+        }
+        let (px, click) = self.map_clicks.release(self.now)?;
+        let [x, z] = screens::pause_world_at(self.pause_view_or_default(), self.vp, px);
+        self.set_map_pin(Some([x, z]));
+        (click == map::MapClick::Go).then_some(Event::Teleport { x, z })
     }
 
     fn build(&mut self) {
@@ -914,6 +978,9 @@ impl Ui {
                 bounds: m.gpu.bounds,
             }),
             pause_view: self.pause_view,
+            map_teleport: self.map_teleport,
+            map_pin: self.map_pin.filter(|_| self.map_teleport),
+            map_note: self.map_note.as_deref(),
             animating: false,
             pause_pane: Rect::new(0.0, 0.0, 0.0, 0.0),
             fmt: &mut self.fmt,
@@ -1091,6 +1158,10 @@ impl Ui {
             let (cx, cz, s) = self.pause_view_or_default();
             self.pause_view = Some((cx - input.drag[0] / s, cz - input.drag[1] / s, s));
         }
+        if let Some(teleport) = self.map_pin_input(input) {
+            self.cues |= cue::CONFIRM;
+            return Some(teleport);
+        }
         let mut act: Option<(Action, Rect)> = None;
         if k & key::ENTER != 0 {
             act = self.focused_action();
@@ -1263,6 +1334,11 @@ impl Ui {
                 self.pause_view = Some(((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5, self.pause_fit_scale()));
             }
             Action::MapPane => {}
+            Action::MapTeleport => {
+                if let Some([x, z]) = self.map_pin {
+                    return Some(Event::Teleport { x, z });
+                }
+            }
         }
         None
     }

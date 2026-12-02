@@ -1062,6 +1062,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         out.sources.push(format!("ez-tree street trees: {} species (eztree cook {})", info.tree_species.len(), if ez.from_cache { "from cache" } else { "baked" }));
     }
 
+    // The SFMTA sign plates' models, before the overhead: its sign stacks leave out the plates
+    // the app draws as these models (sign legends).
+    if let Some(signs) = x.sign_models {
+        cook_sign_models(out, repo, signs);
+    }
     // --- the overhead.
     if let Some(oh) = x.overhead {
         let h = |k: &str| oh.consts["streetOverhead"][k].as_f64().unwrap_or(0.1) as f32;
@@ -1138,6 +1143,32 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
             out.materials.push(m);
             out.materials.len() as u32 - 1
         };
+        // (eo-props `overhead::set_sign_legends`, `--no-sign-legends` off) a plate's inventory
+        // face: its tile in the sign face atlas (big layer 1) narrowed to the face's art (in an
+        // atlas of the official art; the drawn atlas's face fills its cell), as `quad_z` takes
+        // it (u left, texture v at the bottom, u right, texture v at the top). None without the
+        // atlas: the plate keeps its band and rules.
+        let legend_uv = |face: &str| -> Option<[f32; 4]> {
+            let s = x.signs?;
+            let t = *s.faces.tiles.get(js.signs.faces.iter().position(|f| f == face)?)?;
+            let a = if s.provenance.is_empty() { [0.0, 0.0, 1.0, 1.0] } else { eo_props::sign_atlas::face_plate(face)?.art_in_cell };
+            let top = t[1] + t[3] * (1.0 - a[1] as f32); // tile v up: the cell's top is v0 + dv
+            let (u0, u1, bottom) = (t[0] + a[0] as f32 * t[2], t[0] + (a[0] + a[2]) as f32 * t[2], top - a[3] as f32 * t[3]);
+            Some([u0, 1.0 - bottom, u1, 1.0 - top])
+        };
+        let legend_mat = oh.sign_variants.iter().flat_map(|v| v.plates.iter()).any(|p| p.legend.as_deref().and_then(legend_uv).is_some()).then(|| {
+            out.materials.push(PropMaterial { base: [1.0; 4], emissive: [0.0; 4], params: [0.55, 0.0, 1.0, 0.0], layer: 1, flags: P_TEX | P_BIG, rough_flatten: 0.0, thin_absorption: 0.0 });
+            out.materials.len() as u32 - 1
+        });
+        // (sign legends) the faces whose SignPlate model cooked above: eo-app draws those plates as
+        // the models (`overhead::PlacedPlate::legend`), so the stack leaves them out.
+        let modelled: std::collections::HashSet<&str> = oh
+            .sign_variants
+            .iter()
+            .flat_map(|v| v.plates.iter())
+            .filter_map(|p| p.legend.as_deref())
+            .filter(|f| js.signs.faces.iter().position(|g| g == f).is_some_and(|i| (i as u32) < MAX_SIGN_FACES && out.models[sign_model_id(i as u32, 0) as usize].meshes[0] != NONE))
+            .collect();
         for (vi, spec) in oh.sign_variants.iter().enumerate().take(MAX_SIGN_VARIANTS as usize) {
             for lvl in 0..2 {
                 let b = &mut out.b;
@@ -1157,6 +1188,9 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                     bx_rot(b, m_paint, 1.0, 1.9, 0.03, srgb_hex("#202224"), 0.0, 0.0, [0.0, 0.95, 0.0]);
                 }
                 for p in &spec.plates {
+                    if p.legend.as_deref().is_some_and(|f| modelled.contains(f)) {
+                        continue;
+                    }
                     let ps = PlateSpec { w: p.w as f32, h: p.h as f32, y: p.y as f32, x: p.x.unwrap_or(0.0) as f32, band: if lvl == 0 { p.band.clone() } else { None }, fill: p.fill.clone(), rules: if lvl == 0 { p.rules.unwrap_or(0) } else { 0 } };
                     if spec.printed {
                         // Body (plate back colour), then the printed front on the atlas.
@@ -1167,6 +1201,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                         let s = eo_props::sign_atlas::PRINTED_ATLAS_WIDTH as f32 / BIG_RES as f32;
                         let uv = [tile[0] * s, 1.0 - tile[1], (tile[0] + tile[2]) * s, 1.0 - (tile[1] + tile[3])];
                         b.quad_z([ps.x, ps.y, section / 2.0 + t + 0.001], ps.w, ps.h, uv, [255, 255, 255], printed_mat, false);
+                    } else if let (Some(uv), Some(m)) = (p.legend.as_deref().and_then(legend_uv), legend_mat) {
+                        // (sign legends) the bare blank, then its face from the face atlas, at both levels.
+                        let t = 0.012;
+                        bx_rot(b, m_paint, ps.w, ps.h, t, plate_back, 0.0, 0.0, [ps.x, ps.y, section / 2.0 + t / 2.0]);
+                        b.quad_z([ps.x, ps.y, section / 2.0 + t + 0.001], ps.w, ps.h, uv, [255, 255, 255], m, false);
                     } else {
                         sign_plate(b, m_paint, &ps, section / 2.0, plate, plate_back, rule, &band_col);
                     }
@@ -1182,9 +1221,6 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     vegetation_models::cook(out, x.ez, m_bark, m_leaf);
     if let Some(bodies) = x.boats {
         cook_boats(out, repo, bodies);
-    }
-    if let Some(signs) = x.sign_models {
-        cook_sign_models(out, repo, signs);
     }
     if let Some(sp) = x.signal_poles {
         cook_signal_poles(out, repo, sp, x.rising_arm_far);

@@ -297,17 +297,19 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
         let v = k / 2u;
         let cut = (k & 1u) == 1u;
         var cursor = 0u;
+// lp:on+
+        var lp_cursor = 0u;
+// lp:end
         for (var j = 0u; j < meshes; j = j + 1u) {
             let n = pr_wg_count(v, j, meshes);
 // lp:on+
-            // (`--leaf-pbr`) a routed mesh's alpha-tested part in a camera view keeps the slot of
-            // its own index, past the compacted list's (props.rs draws that range in the leaf pipeline)
+            // (`--leaf-pbr`) compact routed meshes' alpha-tested commands into slots
+            // [PR_LP_FIRST .. meshes) with their count in pr_list_counts[PR_VIEWS*2 + lp_slot].
             if (cut && pr_lp_view(v) && j >= PR_LP_FIRST) {
                 let lp = pr_meshes[j];
                 if (n > 0u && lp.cut_count > 0u) {
-                    pr_write_cmd(k * meshes + j, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
-                } else {
-                    pr_write_cmd(k * meshes + j, 0u, 0u, 0u, 0, 0u);
+                    pr_write_cmd(k * meshes + PR_LP_FIRST + lp_cursor, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
+                    lp_cursor = lp_cursor + 1u;
                 }
                 continue;
             }
@@ -324,6 +326,15 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
         }
         pr_wg_tail[k] = cursor;
         pr_list_counts[k] = cursor;
+// lp:on+
+        if (cut && pr_lp_view(v)) {
+            let lp_slot = select(select(0u, 1u, v == 4u), 2u, v == 5u);
+            pr_list_counts[PR_VIEWS * 2u + lp_slot] = lp_cursor;
+            for (var z = PR_LP_FIRST + lp_cursor; z < meshes; z = z + 1u) {
+                pr_write_cmd(k * meshes + z, 0u, 0u, 0u, 0, 0u);
+            }
+        }
+// lp:end
     }
     workgroupBarrier();
     for (var list = 0u; list < PR_VIEWS * 2u; list = list + 1u) {

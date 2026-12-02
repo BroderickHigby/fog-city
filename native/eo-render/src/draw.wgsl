@@ -98,6 +98,7 @@ const CITY_ALL: u32 = 0u;
 const CITY_GENERAL: u32 = 1u;
 const CITY_STREET: u32 = 2u;
 const CITY_LANDMARK: u32 = 3u;
+const CITY_SPECIAL: u32 = 4u;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> objects: array<Object>;
@@ -1695,20 +1696,6 @@ fn measured_wall_light(chart: vec3<f32>) -> vec3<f32> {
     return mix(clear,overcast,look.wall_sample.z)+wall_light_row(chart,7.);
 }
 
-// Daylight reaches continuously into an open portal (FHWA Lighting Handbook,
-// Tunnel Lighting). Use the same shadowed exterior surface at the face as
-// the neighbouring road. The aperture's solid angle falls with depth.
-fn tunnel_mouth_light(s: Surface, m: Material, v: vec3<f32>, n: vec3<f32>, in: VOut) -> vec4<f32> {
-    let kind = objects[in.object].kind;
-    let d = sx_portal_depth(in.object, in.world);
-    let interior = sx_bore_light_at(s, m, v, in.world, kind, d);
-    if (SX_MOUTH_LIGHTING && d >= 0. && d < SX_PORTAL_DAY_M && (kind & SX_LUMINAIRE_BIT) == 0u) {
-        let exterior = look_light(s, m, v, in.world, n, in.object);
-        return mix(interior, exterior, sx_portal_sky_at(d) / SX_PORTAL_SKY);
-    }
-    return interior;
-}
-
 fn shade(in: VOut) -> vec4<f32> {
     var m = materials[in.material];
     let ft_du = vec2<f32>(dpdx(in.ft.x), dpdy(in.ft.x));
@@ -1783,30 +1770,27 @@ fn shade(in: VOut) -> vec4<f32> {
     // (look.rs `CITY_CLASS`) with the city's opaque classes split, the street
     // surface has a pipeline of its own and the others compile it out.
     let street_class = select(CITY_CLASS == CITY_STREET, (m.flags & F_STREET) != 0u, CITY_CLASS == CITY_ALL);
-    if (street_class) {
-        let ss = street_surface(in, n, dpx, dpy);
-        if (sx_in_bore(in.object)) {
-            return tunnel_mouth_light(ss, m, v, n, in); // a tunnel bore's roadway (structures.wgsl)
-        }
-        // (`--far-street-light`) past the frame's lamp lights, the street lit from its lamps' pools.
-        rm_emit = ss.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
-        return look_light(ss, m, v, in.world, n, in.object);
-    }
-    if (CITY_CLASS == CITY_STREET) {
-        return vec4<f32>(0.0); // (never reached: the street class draws only the street material)
-    }
-    if (SF_STRUCTURES && (objects[in.object].kind & 255u) == 12u) {
-        // a grade-separated road's concrete (structures.wgsl; none without `--structures`: SF_STRUCTURES).
-        var sx = sx_concrete(in, m, n, dpx, dpy, ft_du, ft_dv);
-        if (sl_level() != 0u) {
-            sl_structure(&sx, in.world, n, dpx, dpy); // street life (`--street-life`): graffiti round the columns' bases
-        }
-        if (sx_in_bore(in.object)) {
-            return tunnel_mouth_light(sx, m, v, n, in); // a tunnel bore's lining and walkways
-        }
-        return look_light(sx, m, v, in.world, n, in.object);
-    }
     var s: Surface;
+    var n_light = n;
+    var use_bore = false;
+    if (street_class) {
+        s = street_surface(in, n, dpx, dpy);
+        if (sx_in_bore(in.object)) {
+            use_bore = true; // a tunnel bore's roadway (structures.wgsl)
+        } else {
+            // (`--far-street-light`) past the frame's lamp lights, the street lit from its lamps' pools.
+            rm_emit = s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+        }
+    } else if (CITY_CLASS == CITY_STREET) {
+        return vec4<f32>(0.0); // (never reached: the street class draws only the street material)
+    } else if (SF_STRUCTURES && (objects[in.object].kind & 255u) == 12u) {
+        // a grade-separated road's concrete (structures.wgsl; none without `--structures`: SF_STRUCTURES).
+        s = sx_concrete(in, m, n, dpx, dpy, ft_du, ft_dv);
+        if (sl_level() != 0u) {
+            sl_structure(&s, in.world, n, dpx, dpy); // street life (`--street-life`): graffiti round the columns' bases
+        }
+        use_bore = sx_in_bore(in.object); // a tunnel bore's lining and walkways
+    } else {
     s.albedo = m.base.rgb;
     s.rough = m.params.x;
     s.metal = m.params.y;
@@ -1998,7 +1982,7 @@ fn shade(in: VOut) -> vec4<f32> {
         let wide = marin_image(s.albedo, LM_MARIN_WIDE, 0., p, dpx.xz, dpy.xz);
         s.albedo = marin_image(wide, LM_MARIN_FINE, 0.5, p, dpx.xz, dpy.xz);
     }
-    if (CITY_CLASS != CITY_GENERAL && lm_kind(m.flags) != 0u) { // (the landmark class's own pipeline, or the one pipeline)
+    if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_LANDMARK) && lm_kind(m.flags) != 0u) { // (the landmark class's own pipeline, or the one pipeline)
         let gate_deck = LM_GG_APPROACH && lm_kind(m.flags) == 2u && lm_is_gg(in.world);
         if (gate_deck && n.y > 0.8 && distance(in.color, LM_GG_PAVEMENT) < 0.0001) {
             // The steel roadway has an epoxy-asphalt wearing course. Use the
@@ -2254,7 +2238,6 @@ fn shade(in: VOut) -> vec4<f32> {
     // 70 % of its metalness there, by night the lit room is its emission).
     let room = (m.flags >> 8u) & 7u;
     // the normal the light takes as the surface's own (a `--facade-glass` pane's: its bow and tilt).
-    var n_light = n;
     var glass_canyon = false;
     var glass_ng = n;
     if ((m.flags & F_GLASS) != 0u && room != 0u && kit_object && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
@@ -2806,6 +2789,7 @@ fn shade(in: VOut) -> vec4<f32> {
         lm_cove_sediment(&s, in.world, n, dpx, dpy);
     }
     let street_pane = house_bit(objects[in.object].kind, FRONT_SASH_BIT) && in.color.b > 3.5/255.0;
+    var skip_tail = false;
     if (street_pane && frame.copy_step.z < 0.5) {
         let angle = in.aux.x * (2.0 * PI / 255.0);
         let rear_sash = in.color.b > 4.5 / 255.0;
@@ -2824,67 +2808,94 @@ fn shade(in: VOut) -> vec4<f32> {
             let reflection=.5*(rs*rs+rp*rp);
             return vec4<f32>(window_trace(in.world+.002*ray,ray,1e8,0u).rgb, 2.*reflection/(1.+reflection));
         }
-        if !outward { return look_light(s,m,v,in.world,n,in.object); }
-        let pane_layer = i32(textureNumLayers(kit_albedo)) - select(3, 4, rear_sash);
-        // Each face blends separately when using the captured panorama.
-        let uv = vec2<f32>(atan2(ray.x,-ray.z) / (2.0*PI) + 0.5,
-                           clamp(0.5 - asin(clamp(ray.y,-1.0,1.0)) / PI,0.002,0.998));
-        let day = textureSampleLevel(kit_albedo,kit_sampler,uv,pane_layer,0.7).rgb;
-        let night = srgb_decode(textureSampleLevel(kit_normal,kit_sampler,uv,pane_layer,0.7).rgb);
-        let captured = mix(day,night,skyu.night.z);
-        // Low-iron clear glazing transmits the room while keeping a slight
-        // neutral veil from the outer surface over bright sky reflections.
-        let plate = mix(vec3<f32>(dot(captured, vec3<f32>(0.2126,0.7152,0.0722))), captured, 0.83);
-        let reflected = plate / max(vec3<f32>(0.15),vec3<f32>(1.0)-0.79*plate);
-        let fresnel = 0.042 + 0.958*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
-        let alpha = fresnel + (1.0-fresnel)*0.047;
-        return vec4<f32>(reflected*fresnel/alpha,alpha);
-    }
-    if (rockweed) {
-        // Thin margins transmit scattered light from the other face. The rib
-        // and swollen tips absorb more. The water pass attenuates this radiance
-        // along with the rock, using the same path to the light and camera.
-        s.albedo = vcol;
-        s.env = ENV_SUBMERGED;
-        s.rough = 0.54;
-        s.metal = 0.0;
-        let mm = max((tissue_tag - 32.0) * 0.25, 0.25);
-        let back = max(dot(-n, look.key_dir.xyz), 0.0);
-        var incoming = look.ambient.xyz + mix(look.hemi_ground.xyz, look.hemi_sky.xyz, 0.5 - 0.5 * n.y);
-        if (back > 0.0) {
-            incoming += look.key.xyz * back * lk_shadow(in.world, -n) * sky_cloud_transmittance(in.world);
+        if (!outward) {
+            n_light = n;
+            skip_tail = true;
+        } else {
+            let pane_layer = i32(textureNumLayers(kit_albedo)) - select(3, 4, rear_sash);
+            // Each face blends separately when using the captured panorama.
+            let uv = vec2<f32>(atan2(ray.x,-ray.z) / (2.0*PI) + 0.5,
+                               clamp(0.5 - asin(clamp(ray.y,-1.0,1.0)) / PI,0.002,0.998));
+            let day = textureSampleLevel(kit_albedo,kit_sampler,uv,pane_layer,0.7).rgb;
+            let night = srgb_decode(textureSampleLevel(kit_normal,kit_sampler,uv,pane_layer,0.7).rgb);
+            let captured = mix(day,night,skyu.night.z);
+            // Low-iron clear glazing transmits the room while keeping a slight
+            // neutral veil from the outer surface over bright sky reflections.
+            let plate = mix(vec3<f32>(dot(captured, vec3<f32>(0.2126,0.7152,0.0722))), captured, 0.83);
+            let reflected = plate / max(vec3<f32>(0.15),vec3<f32>(1.0)-0.79*plate);
+            let fresnel = 0.042 + 0.958*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
+            let alpha = fresnel + (1.0-fresnel)*0.047;
+            return vec4<f32>(reflected*fresnel/alpha,alpha);
         }
-        let transmission = vec3<f32>(0.14, 0.19, 0.07) * exp(-mm * vec3<f32>(0.65, 0.45, 1.15));
-        rm_emit = transmission * incoming / LK_PI;
     }
-    // a landmark deck's interior (eo-landmarks access_sky.rs): the sky it
-    // sees through its openings, baked per vertex into the alpha byte (255:
-    // none), on the indirect light only (the sun's cascades cast the patches);
-    // and the player's body on a deck: its contact occlusion (landmarks_deck.wgsl).
-    // (`SF_LANDMARK_ACCESS`: compiled out with `--no-landmark-access`.)
-    let lm_kind = objects[in.object].kind & 255u;
-    if (SF_LANDMARK_ACCESS && (lm_kind == 9u || lm_kind == 10u)) {
-        if (in.aux.x < 254.5) {
-            s.ao = s.ao * (in.aux.x / 254.0);
+    if (!skip_tail) {
+        if (rockweed) {
+            // Thin margins transmit scattered light from the other face. The rib
+            // and swollen tips absorb more. The water pass attenuates this radiance
+            // along with the rock, using the same path to the light and camera.
+            s.albedo = vcol;
+            s.env = ENV_SUBMERGED;
+            s.rough = 0.54;
+            s.metal = 0.0;
+            let mm = max((tissue_tag - 32.0) * 0.25, 0.25);
+            let back = max(dot(-n, look.key_dir.xyz), 0.0);
+            var incoming = look.ambient.xyz + mix(look.hemi_ground.xyz, look.hemi_sky.xyz, 0.5 - 0.5 * n.y);
+            if (back > 0.0) {
+                incoming += look.key.xyz * back * lk_shadow(in.world, -n) * sky_cloud_transmittance(in.world);
+            }
+            let transmission = vec3<f32>(0.14, 0.19, 0.07) * exp(-mm * vec3<f32>(0.65, 0.45, 1.15));
+            rm_emit = transmission * incoming / LK_PI;
         }
-        s.ao = s.ao * deck_player_occlusion(in.world, n);
-    }
+        // a landmark deck's interior (eo-landmarks access_sky.rs): the sky it
+        // sees through its openings, baked per vertex into the alpha byte (255:
+        // none), on the indirect light only (the sun's cascades cast the patches);
+        // and the player's body on a deck: its contact occlusion (landmarks_deck.wgsl).
+        // (`SF_LANDMARK_ACCESS`: compiled out with `--no-landmark-access`.)
+        let lm_kind = objects[in.object].kind & 255u;
+        if (SF_LANDMARK_ACCESS && (lm_kind == 9u || lm_kind == 10u)) {
+            if (in.aux.x < 254.5) {
+                s.ao = s.ao * (in.aux.x / 254.0);
+            }
+            s.ao = s.ao * deck_player_occlusion(in.world, n);
+        }
 
-    // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
-    if (sx_in_bore(in.object)) {
-        return tunnel_mouth_light(s, m, v, n, in); // a tunnel bore's paint and luminaire (structures.wgsl)
+        // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
+        if (sx_in_bore(in.object)) {
+            n_light = n;
+            use_bore = true; // a tunnel bore's paint and luminaire (structures.wgsl)
+        } else {
+            if SF_HOUSE && (m.flags & F_JOINERY_LIGHT) != 0u && frame.copy_step.z < .5 {
+                // (the playable house) source-lit joinery: its baked finish traced through the windows
+                let finish = (m.flags >> 8u) & 7u;
+                joinery_diffuse = window_trace(in.world + .012*n, -n, .024, finish);
+            }
+            // (`--far-street-light`) past the frame's lamp lights, a street lit from its lamps' pools.
+            let street_kind = objects[in.object].kind & 255u;
+            if (street_kind == 6u || street_kind == 7u || street_kind == 2u) {
+                rm_emit += s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            }
+        }
     }
-    if SF_HOUSE && (m.flags & F_JOINERY_LIGHT) != 0u && frame.copy_step.z < .5 {
-        // (the playable house) source-lit joinery: its baked finish traced through the windows
-        let finish = (m.flags >> 8u) & 7u;
-        joinery_diffuse = window_trace(in.world + .012*n, -n, .024, finish);
+    } // end general/landmark/special surface branch
+
+    // Single unified tunnel-mouth / look_light exit so Metal compiles one copy of look_light.
+    var bore_interior = vec4<f32>(0.0);
+    var bore_mix = -1.0;
+    if (use_bore) {
+        let kind = objects[in.object].kind;
+        let d = sx_portal_depth(in.object, in.world);
+        bore_interior = sx_bore_light_at(s, m, v, in.world, kind, d);
+        if (SX_MOUTH_LIGHTING && d >= 0. && d < SX_PORTAL_DAY_M && (kind & SX_LUMINAIRE_BIT) == 0u) {
+            bore_mix = sx_portal_sky_at(d) / SX_PORTAL_SKY;
+        } else {
+            return bore_interior;
+        }
     }
-    // (`--far-street-light`) past the frame's lamp lights, a street lit from its lamps' pools.
-    let street_kind = objects[in.object].kind & 255u;
-    if (street_kind == 6u || street_kind == 7u || street_kind == 2u) {
-        rm_emit += s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+    let lit = look_light(s, m, v, in.world, n_light, in.object);
+    if (bore_mix >= 0.0) {
+        return mix(bore_interior, lit, bore_mix);
     }
-    return look_light(s, m, v, in.world, n_light, in.object);
+    return lit;
 }
 
 @fragment

@@ -55,6 +55,8 @@ fn the_surveyed_first_walk_invents_no_rare_or_surveyed_kinds() {
     for m in [Model::Bollard, Model::Planter, Model::NewsBox] {
         assert!(n(&b, m) * 4 <= n(&a, m), "{m:?}: {} -> {}", n(&a, m), n(&b, m));
     }
+    // standalone sidewalk wall meters are dropped under --surveyed-furniture.
+    assert_eq!(n(&b, Model::WallMeter), 0, "WallMeter must not be placed on sidewalks under --surveyed-furniture");
     // street-commerce kinds: only at trading frontages, so fewer; still some.
     for m in [Model::Bench, Model::WasteBin, Model::Mailbox] {
         assert!(n(&b, m) < n(&a, m) && n(&b, m) > 0, "{m:?}: {} -> {}", n(&a, m), n(&b, m));

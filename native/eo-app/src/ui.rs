@@ -1185,7 +1185,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             || s.starts_with("hud")
             || s.starts_with("photo")
             || s.starts_with("pause")
-            || s == "map"
+            || s.starts_with("map")
     });
     // The world (for real 3D golden-hour Title skyline, Settings canyon preview, HUD, Photo, and frosted Pause).
     let mut street = if want_3d { Some(Street::new(&ctx, args, cw, ch, process_start)?) } else { None };
@@ -1336,7 +1336,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 cam_kind = Some("canyon");
                 cam_hour = 17.45;
             }
-            "map" => {
+            "map" | "map-pin" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
@@ -1344,6 +1344,12 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.hud.player = [px as f32, pz as f32];
                 ui.hud.heading = 0.65;
                 ui.set_pause_map_view(Some((px as f32, pz as f32, eo_ui::theme::pause::LOCATE_SCALE)));
+                if name == "map-pin" {
+                    // `--play`'s map: a pin marked at Kearny & Sutter, its card and the teleport hint.
+                    ui.map_teleport = true;
+                    let [kx, kz] = gf.plan_xz(37.7898, -122.4036);
+                    ui.set_map_pin(Some([kx as f32, kz as f32]));
+                }
                 ui.set_screen_age(1.0);
             }
             "hud" | "hud-drive" | "hud-prompt" | "hud-devlogs" => {
@@ -1381,7 +1387,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
                 cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-devlogs, map, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-devlogs, map, map-pin, photo, photo-look, all)"),
         }
         let mut capture_devlogs_seq = 0u64;
         if eo_render::devlog::enabled() {

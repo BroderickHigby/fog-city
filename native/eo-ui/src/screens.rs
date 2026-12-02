@@ -48,6 +48,10 @@ pub(crate) struct Ctx<'a> {
     pub reduced_motion: bool,
     pub map: Option<MapRefs<'a>>,
     pub pause_view: Option<(f32, f32, f32)>,
+    /// The pause map teleports (`Ui::map_teleport`): its pin, and the host's note on it.
+    pub map_teleport: bool,
+    pub map_pin: Option<[f32; 2]>,
+    pub map_note: Option<&'a str>,
     pub animating: bool,
     pub pause_pane: Rect,
     pub fmt: &'a mut String,
@@ -107,6 +111,13 @@ pub(crate) fn pause_default_view(player: [f32; 2], vp: Viewport, geo: Option<eo_
     } else {
         (player[0], player[1], s)
     }
+}
+
+/// The city point (metres) under a pixel of the full-bleed pause map showing
+/// `view` (centre x, z and px per metre) across the viewport: `pause_map_fullbleed`'s `to_px` inverted.
+pub(crate) fn pause_world_at(view: (f32, f32, f32), vp: Viewport, px: [f32; 2]) -> [f32; 2] {
+    let (cx, cz, s) = view;
+    [cx + (px[0] - vp.w * 0.5) / s, cz + (px[1] - vp.h * 0.5) / s]
 }
 
 /// Build the current screen into `p`.
@@ -1757,6 +1768,56 @@ fn draw_pause_top_nav(p: &mut Painter, c: &mut Ctx) {
     p.text(res_r.x + 21.0, rb, "Resume", res_st, theme::hex(0x101620));
 }
 
+/// The pin's card (`Ui::map_teleport`): the street there and "Teleport here"
+/// (`Action::MapTeleport`), and the host's note when the last teleport could
+/// not land. Above the pin, or below it near the top; inside the window.
+fn map_pin_card(p: &mut Painter, c: &mut Ctx, world: [f32; 2], at: [f32; 2]) {
+    let streets = c.map.as_ref().map(|m| m.streets);
+    let street = streets.and_then(|s| s.nearest(world[0], world[1], 120.0)).map_or("No street nearby", |(n, _)| n);
+    let note = c.map_note;
+    let eb_st = st(Stack::Pause, 500, 11.0).tracking(0.10).upper();
+    let str_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(13.0), theme::vw(0.90), theme::px(16.0))));
+    let act_sz = c.len(Len::Clamp(theme::px(13.0), theme::vw(0.88), theme::px(16.0)));
+    let btn_st = st(Stack::PauseCondensed, 700, act_sz).tracking(0.08).upper();
+    let note_st = st(Stack::Pause, 400, 12.0);
+    let pad = 16.0;
+    let btn_h = c.len(Len::Clamp(theme::px(32.0), theme::vh(3.6), theme::px(40.0)));
+    let btn_w = p.text_width("Teleport here", btn_st) + 40.0;
+    let mut inner_w = p.text_width(street, str_st).max(btn_w).max(p.text_width("Marked", eb_st));
+    if let Some(n) = note {
+        inner_w = inner_w.max(p.text_width(n, note_st));
+    }
+    let card_w = inner_w + pad * 2.0;
+    let note_h = note.map_or(0.0, |_| 8.0 + note_st.size * 1.2);
+    let card_h = pad + eb_st.size * 1.1 + 4.0 + str_st.size * 1.15 + 10.0 + btn_h + note_h + pad;
+    let (w, h) = (c.vp.w, c.vp.h);
+    let (edge, top_clear, gap) = (16.0, 96.0, 22.0);
+    let above = at[1] - gap - card_h;
+    let y = if above >= top_clear { above } else { at[1] + gap };
+    let y = y.min(h - edge - card_h).max(0.0);
+    let x = (at[0] - card_w * 0.5).min(w - edge - card_w).max(edge);
+    let r = Rect::new(x, y, card_w, card_h);
+    p.shadow(r, 12.0, 8.0, 20.0, rgba(2, 5, 10, 0.50));
+    p.glass(r, 12.0, rgba(24, 32, 44, 0.70), 0.16, 0.14);
+    let mut cy = r.y + pad;
+    let b0 = p.text.baseline(eb_st, cy, 1.1);
+    p.text(r.x + pad, b0, "Marked", eb_st, rgba(168, 180, 196, 0.84));
+    cy += eb_st.size * 1.1 + 4.0;
+    let b1 = p.text.baseline(str_st, cy, 1.15);
+    p.text(r.x + pad, b1, street, str_st, theme::hex(0xf8f6f2));
+    cy += str_st.size * 1.15 + 10.0;
+    let br = Rect::new(r.x + pad, cy, btn_w, btn_h);
+    let idx = c.hit(br, Action::MapTeleport, true);
+    let hv = c.hover(idx) > 0.35 || c.focused(idx);
+    p.rrect(br, btn_h * 0.5, if hv { theme::hex(0xffffff) } else { theme::hex(0xe4e9f0) });
+    let bb = p.text.baseline(btn_st, br.y + (btn_h - act_sz * 1.12) * 0.5, 1.12);
+    p.text(br.x + 20.0, bb, "Teleport here", btn_st, theme::hex(0x101620));
+    if let Some(n) = note {
+        let b = p.text.baseline(note_st, cy + btn_h + 8.0, 1.2);
+        p.text(r.x + pad, b, n, note_st, ds::CAUTION);
+    }
+}
+
 fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     let (w, h) = (c.vp.w, c.vp.h);
     let pane = Rect::new(0.0, 0.0, w, h);
@@ -1815,11 +1876,23 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     p.radial(px, py, 30.0, 30.0, &[(0.0, ds::ACCENT_BRIGHT.alpha(0.50)), (0.5, ds::ACCENT.alpha(0.18)), (1.0, ds::ACCENT.with_a(0.0))]);
     arrow(p, px, py, c.hud.heading, 15.0, theme::hex(0xfff9ee), rgba(14, 18, 26, 0.85));
 
+    // 3b. The pin a click marked (`Ui::map_teleport`).
+    let pin = c.map_pin.map(|[wx, wz]| ([wx, wz], to_px(wx, wz)));
+    if let Some((_, [mx, my])) = pin {
+        p.radial(mx, my, 26.0, 26.0, &[(0.0, ds::ACCENT_BRIGHT.alpha(0.45)), (1.0, ds::ACCENT.with_a(0.0))]);
+        p.ellipse(mx, my, 8.5, 8.5, 0.0, rgba(14, 18, 26, 0.85));
+        p.ellipse(mx, my, 6.5, 6.5, 0.0, ds::ACCENT_BRIGHT);
+        p.ellipse(mx, my, 2.4, 2.4, 0.0, theme::hex(0xfff9ee));
+    }
+
     // Split draw list here so all floating frosted-glass chrome blurs the live coastal map behind it!
     p.list.mark_backdrop_split();
 
     // 4. Floating Rounded Frosted-Glass Top Navigation Bar.
     draw_pause_top_nav(p, c);
+    if let Some((world, at)) = pin {
+        map_pin_card(p, c, world, at);
+    }
 
     // 5. Floating Bottom-Left Frosted-Glass Location Card (`ref_pause_map` 1:1).
     let edge = c.len(Len::Clamp(theme::px(22.0), theme::vw(2.0), theme::px(36.0)));
@@ -1860,7 +1933,11 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
 
     // 6. Floating Bottom-Right Keybind Pill + Stacked Circular Compass & Vertical Zoom Capsule (`ref_pause_map` 1:1).
     let hint_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.76), theme::px(13.5))));
-    let hint_txt = "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom";
+    let hint_txt = if c.map_teleport {
+        "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom  \u{b7}  [CLICK] Mark  \u{b7}  [DOUBLE-CLICK] Teleport"
+    } else {
+        "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom"
+    };
     let hint_w = p.text_width(hint_txt, hint_st) + 32.0;
     let hint_h = 34.0;
     let hint_r = Rect::new(w - edge - hint_w, h - edge - hint_h, hint_w, hint_h);
@@ -2658,4 +2735,22 @@ pub(crate) fn devlogs_overlay(p: &mut Painter, c: &mut Ctx) {
     }
 
     p.set_scissor(None, [vp.w, vp.h]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pixel_on_the_pause_map_is_the_city_point_drawn_there() {
+        let vp = Viewport { w: 1920.0, h: 1080.0 };
+        let view = (1500.0, -800.0, 0.25);
+        assert_eq!(pause_world_at(view, vp, [960.0, 540.0]), [1500.0, -800.0], "the centre is the view's centre");
+        for world in [[1500.0, -800.0], [1700.0, -900.0], [-2000.0, 4000.0]] {
+            // `pause_map_fullbleed`'s `to_px`, then back.
+            let px = [vp.w * 0.5 + (world[0] - view.0) * view.2, vp.h * 0.5 + (world[1] - view.1) * view.2];
+            let back = pause_world_at(view, vp, px);
+            assert!((back[0] - world[0]).abs() < 1e-2 && (back[1] - world[1]).abs() < 1e-2, "{world:?} -> {px:?} -> {back:?}");
+        }
+    }
 }

@@ -33,6 +33,7 @@ mod net; // net
 mod photo; // photo mode (--play, --connect; `--no-photo-mode`, `--no-dof`)
 mod devlog; // unified runtime DevLogs mode (`--devlogs` / `EO_DEVLOGS` / F9 / UI toggle)
 mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF_LOG`)
+mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
@@ -463,6 +464,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
     let (mut screen_gi, mut wet_surfaces, mut signals) = (None::<bool>, None::<bool>, None::<bool>);
+    let mut npc_fade: Option<bool> = None;
     let mut it = raw.iter();
     while let Some(s) = it.next() {
         if let Some(n) = tier.take(s, it.as_slice().first().map(String::as_str))? {
@@ -510,6 +512,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-count-emulation" => a.no_count_emulation = true,
             // the agents' draw shader with Metal's fast math, as before (eo-render agents.rs DRAW_MODULE_LABEL)
             "--no-agents-relaxed-math" => eo_render::agents::set_relaxed_math(false),
+            // the kerbside parking stacks as the JS drew them: a coloured band over grey rules (eo-props overhead `set_sign_legends`)
+            "--no-sign-legends" | "--sign-legends" => eo_props::overhead::set_sign_legends(s == "--sign-legends"),
+            // the sign legends' type squeezed to the FHWA series widths as before, uprights thin (eo-props sign_art `set_even_strokes`)
+            "--no-even-sign-strokes" | "--even-sign-strokes" => eo_props::sign_atlas::art::set_even_strokes(s == "--even-sign-strokes"),
             "--bounded-draws" => a.bounded_draws = true,
             "--no-bounded-draws" => {} // read after the loop: it wins over `--bounded-draws`
             "--no-vsync" => a.vsync = false,
@@ -629,6 +635,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-terrain-lod" => a.terrain_lod = false,
             "--no-kit" => a.kit = false,
             "--no-pavement-repairs" => {}, // applied before the game or capture constructs its street world
+            "--no-osm-way-tags" => {}, // applied before the city's roads and streets load (eo-data `way_traffic`)
             "--no-surveyed-junction" => {}, // read by StreetOptions::load
             "--no-streets" => a.streets = false,
             "--cache" => a.cache_dir = Some(val()?.into()),
@@ -815,6 +822,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
             "--no-camera-chroma" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_CHROMA,
+            "--wb-luma-weight" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_WB_LUMA,
+            "--no-wb-luma-weight" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_WB_LUMA,
+            "--sunlit-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_SUNLIT,
+            "--no-sunlit-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_SUNLIT,
+            "--shade-balance" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_SHADE_BAL,
+            "--no-shade-balance" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_SHADE_BAL,
             "--no-contact-shadows" => a.look.sky.contact = false,
             // canonical group 7: physical atmosphere (`--phys-sky` / `--no-phys-sky`)
             "--phys-sky" | "--no-phys-sky" => {
@@ -854,11 +867,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-basin-chop" => a.look.water_features &= !eo_render::water::FEAT_BASIN,
             // the sea drawn inside the floating hulls, as before (eo-render FEAT_HULLS)
             "--no-dry-hulls" => a.look.water_features &= !eo_render::water::FEAT_HULLS,
+            // previous procedural foam & surf lace (eo-render FEAT_FOAM_LACE)
+            "--no-water-foam-lace" => a.look.water_features &= !eo_render::water::FEAT_FOAM_LACE,
             // the physics' first-order height over a point (read by eo-water `sea::inverse`)
             s if s == eo_water::sea::EXACT_HEIGHT_SWITCH => {}
             // agents
             "--no-agents" => a.agents = false,
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
+            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" | "--no-traffic-recycle-spread"
+            | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
             "--no-landmarks" => a.landmarks = false, // landmarks
@@ -893,6 +909,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
             "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
+            // (`--npc-fade` / `--no-npc-fade`; on automatically with `--npc-life`, off otherwise)
+            "--npc-fade" | "--no-npc-fade" => npc_fade = Some(s == "--npc-fade"),
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
@@ -1129,6 +1147,8 @@ Display, world, capture, streaming & hardware:\n\
     // (`--tree-impostors`) read by the far trees' list and the renderer from here on
     eo_render::tree_impostors::set_enabled(a.props2.tree_impostors);
     eo_render::tree_impostors::set_shadows(a.props2.tree_impostor_shadow);
+    // (`--npc-fade`) smooth screen-space dither fade for live NPC spawns & building portal transitions
+    eo_render::agents::set_npc_fade(npc_fade.unwrap_or(a.npc.any()));
     Ok(a)
 }
 
@@ -2206,6 +2226,19 @@ fn main() -> Result<()> {
             anyhow::bail!("multiplayer uses the standard pavement geometry on both peers");
         }
         eo_street::options::set_pavement_repairs(false);
+    }
+    // `--no-osm-way-tags`: the packed files' own road directions and lanes,
+    // not the OSM table's (eo-data `way_traffic`). The server always uses the table.
+    if std::env::args_os().any(|a| a == "--no-osm-way-tags") {
+        if std::env::args_os().any(|a| a == "--connect") {
+            anyhow::bail!("multiplayer uses the OSM road directions on both peers");
+        }
+        eo_data::way_traffic::set_enabled(false);
+    }
+    // `--no-traffic-lane-openings`: a lane opening beside a through lane gets no
+    // way in (eo-sim `native::set_lane_openings`), as before.
+    if std::env::args_os().any(|a| a == "--no-traffic-lane-openings") {
+        eo_sim::native::set_lane_openings(false);
     }
     // `--street-survey` expands to the 4 surveyed street switches (individual switches override).
     eo_street::options::set_tapers(street_tapers());

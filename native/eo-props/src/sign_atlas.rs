@@ -1877,6 +1877,42 @@ fn source_of(spec: &serde_json::Value) -> String {
     format!("unknown spec {spec}")
 }
 
+/// An SFMTA inventory face hung as one plate on its own (eo-props `overhead` sign stacks,
+/// eo-app `--no-sign-legends`): the sign's size and where its art lies in the face's atlas cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FacePlate {
+    /// The sign's size, inches: the official art's own size (its sheet's plate) where the
+    /// manifest maps the face to art, else the face's plate frame (the inventory's most common
+    /// plate for it, which a face the game draws fills).
+    pub size_in: [f64; 2],
+    /// The art's rectangle in the face's cell, `[x0, y0, w, h]` as shares of the cell (y down)
+    /// in an atlas drawn from the official art: the art fitted into the frame as
+    /// `official_face_atlas` fits it ([`art::fit`]). A face the game draws fills its cell.
+    pub art_in_cell: [f64; 4],
+    /// The face's index in the inventory (`JsProps::signs.faces`): a SignPlate's `variant`.
+    pub index: u16,
+}
+
+/// The [`FacePlate`] of inventory face `face`; None when the inventory does not list the face
+/// or the manifest gives it no size (a drawn face without a frame).
+pub fn face_plate(face: &str) -> Option<FacePlate> {
+    // the inventory's faces (index, plate frame) by name, read once from the export compiled into the crate.
+    static FRAMES: std::sync::OnceLock<HashMap<String, (u16, Option<[f64; 2]>)>> = std::sync::OnceLock::new();
+    let frames = FRAMES.get_or_init(|| match JsProps::from_gz(crate::data::PROPS_JS_GZ) {
+        Ok(js) => js.signs.faces.iter().cloned().zip(art::dominant_plate_sizes(&js.signs.plates, js.signs.faces.len())).enumerate().map(|(i, (f, s))| (f, (i as u16, s))).collect(),
+        Err(e) => {
+            eprintln!("sign atlas: plate frames not read ({e:#})");
+            HashMap::new()
+        }
+    });
+    let &(index, frame) = frames.get(face)?;
+    let spec = art::Manifest::get().spec("faces", face)?;
+    match art::spec_size_listed(spec).filter(|_| !spec["drawn"].is_string()) {
+        Some(a) => Some(FacePlate { size_in: a, art_in_cell: art::fit(a, frame.unwrap_or(a), [0.0, 0.0, 1.0, 1.0]), index }),
+        None => frame.map(|f| FacePlate { size_in: f, art_in_cell: [0.0, 0.0, 1.0, 1.0], index }),
+    }
+}
+
 fn spec_of<'a>(table: &str, face: &str) -> Result<&'a serde_json::Value> {
     art::Manifest::get().spec(table, face).ok_or_else(|| anyhow!("sign art manifest: {table}.{face} has no entry (map it to art or mark it drawn)"))
 }
@@ -2036,6 +2072,10 @@ pub fn sign_atlas_cache_key_with(js: &JsProps, fonts: &Fonts, street_names: &[St
         k.extend_from_slice(a.digest.as_bytes());
         k.extend_from_slice(include_bytes!("sign_art.rs"));
         k.extend_from_slice(include_bytes!("sign_svg.rs"));
+        // (`--no-even-sign-strokes` off) the squeezed legends' strokes evened.
+        if art::even_strokes() {
+            k.extend_from_slice(b"even-strokes");
+        }
         // The inventory's plate sizes choose each face's frame.
         k.extend_from_slice(&js.signs.plates.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
     }

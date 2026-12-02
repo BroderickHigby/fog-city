@@ -30,6 +30,8 @@ use std::time::Instant;
 pub struct FeedLifeConfig {
     /// Socketed handheld props in the residents' hands (`props::emit_handheld_prop`).
     pub handheld_props: bool,
+    /// Smooth screen-space dither fade-in/out for live-spawned NPCs & building portal transitions.
+    pub npc_fade: bool,
 }
 
 /// (`--crowd`) The paved plazas' outlines, gridded (32 m cells): a walker
@@ -829,6 +831,12 @@ struct Walker {
     at: [f64; 2],
     support_y: Option<f64>,
     seen: f64,
+    /// (`--npc-fade`) simulation time when this walker entered the visible population.
+    first_seen: f64,
+    /// (`--npc-life`) visually smoothed body yaw (rad), ground speed (m/s), and gentle turn bank (rad).
+    vis_yaw: Option<f32>,
+    vis_speed: Option<f32>,
+    vis_bank: f32,
 }
 
 /// Local traffic bodies keyed by region and simulation id, or top bit plus corridor id.
@@ -879,16 +887,38 @@ pub struct Feeder {
     pub bridge_walk: Option<Arc<Decks>>,
     /// (`--npc-life`) What is drawn for the residents beyond their bodies.
     pub life: FeedLifeConfig,
+    /// (`--npc-fade`) Previous frame's simulation time and primary region origin,
+    /// used to distinguish camera cuts / initial warmup frames from live incremental spawns.
+    last_build_time: Option<f64>,
+    last_origin: Option<[f64; 2]>,
 }
 
 fn fract(x: f64) -> f64 {
     x - x.floor()
 }
 
+/// Duration (seconds) over which live-spawned or portal-exiting NPCs dither-fade in.
+const NPC_FADE_IN_S: f64 = 0.65;
+
+fn pack_npc_fade_color(alpha: f32) -> u32 {
+    let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
+    0x00ff_ffff | (a << 24)
+}
+
+fn wrap_angle_f32(mut a: f32) -> f32 {
+    while a > std::f32::consts::PI {
+        a -= std::f32::consts::TAU;
+    }
+    while a < -std::f32::consts::PI {
+        a += std::f32::consts::TAU;
+    }
+    a
+}
+
 impl Feeder {
     /// `structures`: the grade-separated roads beside `ground` (None without `--structures`).
     pub fn new(lib: Arc<Library>, ground: Ground, structures: Option<Arc<eo_structures::StructureWorld>>, seed_int: u32) -> anyhow::Result<Self> {
-        Ok(Self { walker_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default() })
+        Ok(Self { walker_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default(), last_build_time: None, last_origin: None })
     }
 
     /// (`--npc-life`) A resident's person model and pool index: its avatar override
@@ -1096,7 +1126,7 @@ impl Feeder {
             let f = ((eo_sim::rng::keyed_random(&k, "civilian-family") * fams.len() as f64) as usize).min(fams.len() - 1);
             // `NPC_HEIGHT_SHAPE_RANGE`: height x (1 +- 0.04 shape).
             let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
-            Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [0.0; 2], support_y: None, seen: 0.0 } // * people(), the trial's visual people scale, 1.0 unless set
+            Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [0.0; 2], support_y: None, seen: 0.0, first_seen: -10.0, vis_yaw: None, vis_speed: None, vis_bank: 0.0 } // * people(), the trial's visual people scale, 1.0 unless set
         })
     }
 
@@ -1203,6 +1233,11 @@ impl Feeder {
         self.moved_to_footway = 0;
         self.on_decks = 0;
         self.in_bores = 0;
+        let dt_frame = self.last_build_time.map_or(f64::INFINITY, |t| frame.time - t);
+        let cur_origin = frame.regions.first().map(|r| r.origin);
+        let origin_jump = self.last_origin.zip(cur_origin).is_some_and(|([lx, lz], [cx, cz])| (cx - lx).hypot(cz - lz) > 40.0);
+        let is_cut_or_init = self.walkers.is_empty() || dt_frame < -1e-6 || dt_frame > 2.5 || origin_jump;
+        let spawn_first_seen = if is_cut_or_init { frame.time - 10.0 } else { frame.time };
         let mut crowd = CrowdFrame::default();
         // (`--npc-life`) the residents whose hands hold a prop: (agent index, prop, ground y).
         let mut held: Vec<(usize, HeldPropKind, f32)> = vec![];
@@ -1306,11 +1341,12 @@ impl Feeder {
                         if let Some(dm) = lib.meta.dog_model {
                             let y = self.walker_y(sx, sz, None) as f32;
                             let bob = if a.speed > 0.1 { a.anim.sin().abs() * 0.032 } else { 0.0 };
+                            let dog_color = if self.life.npc_fade { pack_npc_fade_color(nr.visibility) } else { 0xffffffff };
                             out.push(GpuAgent {
                                 pos: [sx as f32, y + bob, sz as f32],
                                 model: dm,
                                 rot: Quat::from_rotation_y(a.heading).to_array(),
-                                color: 0xffffffff,
+                                color: dog_color,
                                 flags: 0,
                                 anim: 0.0,
                                 steer: 0.0,
@@ -1356,7 +1392,7 @@ impl Feeder {
                             }
                             (m, pool, ((1.0 + 0.04 * shape) * people) as f32)
                         };
-                        let w = Walker { model, scale, offset, pool, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time };
+                        let w = Walker { model, scale, offset, pool, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 };
                         self.walkers.insert(key, w);
                     }
                 }
@@ -1379,15 +1415,56 @@ impl Feeder {
                     }
                     // `NPC_HEIGHT_SHAPE_RANGE`: height x (1 +- 0.04 shape).
                     let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
-                    let w = Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time }; // * people(), the trial's visual people scale, 1.0 unless set
+                    let w = Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 }; // * people(), the trial's visual people scale, 1.0 unless set
                     self.walkers.insert(key, w);
                 }
-                let w = {
+                let smooth_motion = self.life.handheld_props || self.life.npc_fade;
+                let (w, walker_first_seen, out_yaw, out_bank, out_speed) = {
                     let e = self.walkers.get_mut(&key).expect("inserted above");
                     let previous = *e;
+                    let dt = frame.time - previous.seen;
+                    let re_emerged = !is_cut_or_init && dt > 0.5;
+                    if re_emerged {
+                        // Re-emerging from an indoor portal or recycled ID: fade in smoothly.
+                        e.first_seen = frame.time;
+                    } else if is_cut_or_init {
+                        e.first_seen = frame.time - 10.0;
+                    }
+                    let (oy, ob, os) = if !smooth_motion || is_cut_or_init || re_emerged || !(dt > 0.0 && dt <= 0.5) || e.vis_yaw.is_none() || e.vis_speed.is_none() || !a.heading.is_finite() {
+                        e.vis_yaw = Some(a.heading);
+                        e.vis_speed = Some(a.speed);
+                        e.vis_bank = 0.0;
+                        (a.heading, 0.0, a.speed)
+                    } else {
+                        let dtf = dt as f32;
+                        let prev_speed = e.vis_speed.unwrap_or(a.speed);
+                        let tau_s = if a.speed >= prev_speed { 0.14 } else { 0.20 };
+                        let ks = 1.0 - (-dtf / tau_s).exp();
+                        let mut ns = prev_speed + (a.speed - prev_speed) * ks;
+                        if a.speed <= 0.01 && ns < 0.04 {
+                            ns = 0.0;
+                        }
+                        let prev_yaw = e.vis_yaw.unwrap_or(a.heading);
+                        let diff = wrap_angle_f32(a.heading - prev_yaw);
+                        let walking_now = ns > 0.25 || a.speed > 0.25;
+                        let tau_y = if walking_now { 0.11 } else { 0.15 };
+                        let max_rate = if walking_now { 5.5 } else { 3.6 };
+                        let ky = 1.0 - (-dtf / tau_y).exp();
+                        let step = (diff * ky).clamp(-max_rate * dtf, max_rate * dtf);
+                        let ny = wrap_angle_f32(prev_yaw + step);
+                        let yaw_rate = step / dtf;
+                        let lean_weight = ((ns - 0.35) / 1.0).clamp(0.0, 1.0);
+                        let target_bank = (-yaw_rate * 0.022 * lean_weight).clamp(-0.061, 0.061);
+                        let kb = 1.0 - (-dtf / 0.14).exp();
+                        let nb = e.vis_bank + (target_bank - e.vis_bank) * kb;
+                        e.vis_yaw = Some(ny);
+                        e.vis_speed = Some(ns);
+                        e.vis_bank = nb;
+                        (ny, nb, ns)
+                    };
                     e.at = [sx, sz];
                     e.seen = frame.time;
-                    previous
+                    (previous, e.first_seen, oy, ob, os)
                 };
                 let (mut x, mut z) = (sx, sz);
                 // (`--npc-life`) a resident inside a walkable interior, or getting into or out of its car.
@@ -1431,12 +1508,16 @@ impl Feeder {
                 let mut anim = fract(a.anim as f64 / std::f64::consts::TAU) as f32;
                 let mut clip_phase = fract(frame.time / secs + w.offset as f64) as f32;
                 let mut clip = clip;
+                let on_phone = activity == 3 || rich.is_some_and(|nr| nr.held_prop == HeldPropKind::Phone);
+                let carrying_non_phone_prop = self.life.handheld_props
+                    && rich.is_some_and(|nr| !matches!(nr.held_prop, HeldPropKind::None | HeldPropKind::Phone));
                 // the walk styles and the Rocketbox clips.
                 let mo = &lib.meta.motion;
                 if mo.any() {
                     if let Some(ws) = self.walkers.get_mut(&key) {
                         if mo.styled() {
-                            // (`--npc-life`) an angry or rushed resident walks so, where the walk is cooked.
+                            // (`--npc-life`) an angry or rushed resident walks so, where the walk is cooked;
+                            // residents carrying a non-phone prop avoid hands-in-pockets / arms-folded walks.
                             if let Some(nr) = rich {
                                 let want = if nr.social_state == SocialState::StormOff || nr.activity_hint == NpcActivityHint::WalkAngry || nr.anger > 0.65 {
                                     mo.style_index("Angry").or_else(|| mo.style_index("Rushed"))
@@ -1450,15 +1531,20 @@ impl Feeder {
                                     ws.motion.phone_style = false;
                                 }
                             }
+                            if carrying_non_phone_prop && !on_phone && ws.motion.style.is_none_or(|i| mo.is_hands_occupied_style(i)) {
+                                if let Some(i) = mo.pick_free_hands_style(w.pool, (a.speed as f64).max(1.2), w.scale, &crate::motion::walker_key(a.id)) {
+                                    ws.motion.style = Some(i);
+                                    ws.motion.phone_style = false;
+                                }
+                            }
                             let gait = a.anim as f64 / std::f64::consts::TAU;
-                            let on_phone = activity == 3 || rich.is_some_and(|nr| nr.held_prop == HeldPropKind::Phone);
                             anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, on_phone);
                         }
                         // (`--npc-life`) a resident's standing loop from its social state and errand.
                         let rich_loop = rich
                             .and_then(crate::motion::MotionMeta::rich_standing_family)
                             .and_then(|fam| crate::motion::standing_for_family(mo, &mut ws.motion, fam, a.id));
-                        if let Some((slot, l)) = rich_loop.or_else(|| crate::motion::standing(mo, &mut ws.motion, activity, a.flags as u32, a.id)) {
+                        if let Some((slot, l)) = rich_loop.or_else(|| crate::motion::standing_with_props(mo, &mut ws.motion, activity, a.flags as u32, a.id, self.life.handheld_props)) {
                             clip = slot as u32;
                             clip_phase = mo.clip_phase(slot, l, frame.time / mo.loop_seconds(slot, l).max(0.1) + w.offset as f64);
                         }
@@ -1469,20 +1555,37 @@ impl Feeder {
                     self.remember_walker(key, ((ri as u64) << 32) | u64::from(a.id), agent_index, [x as f32, y as f32, z as f32], a.speed, anim);
                 }
                 if self.life.handheld_props {
-                    if let Some(nr) = rich.filter(|nr| nr.held_prop != HeldPropKind::None) {
-                        held.push((agent_index, nr.held_prop, y as f32));
+                    let prop_kind = rich
+                        .map(|nr| nr.held_prop)
+                        .filter(|&p| p != HeldPropKind::None)
+                        .or_else(|| on_phone.then_some(HeldPropKind::Phone));
+                    if let Some(kind) = prop_kind {
+                        held.push((agent_index, kind, y as f32));
                     }
                 }
+                let walker_color = if self.life.npc_fade {
+                    let t = ((frame.time - walker_first_seen).max(0.0) / NPC_FADE_IN_S).clamp(0.0, 1.0) as f32;
+                    let fade_in = t * t * (3.0 - 2.0 * t);
+                    let portal = rich.map_or(1.0, |nr| nr.visibility.clamp(0.0, 1.0));
+                    pack_npc_fade_color(fade_in * portal)
+                } else {
+                    0xffffffff
+                };
+                let out_rot = if out_bank.abs() > 1e-4 {
+                    (Quat::from_rotation_y(out_yaw) * Quat::from_rotation_z(out_bank)).normalize()
+                } else {
+                    Quat::from_rotation_y(out_yaw)
+                };
                 out.push(GpuAgent {
                     pos: [x as f32, y as f32, z as f32],
                     model: w.model,
-                    rot: Quat::from_rotation_y(a.heading).to_array(),
-                    color: 0xffffffff,
+                    rot: out_rot.to_array(),
+                    color: walker_color,
                     // (the social group's bits are the feed's, not the renderer's.)
                     flags: (a.flags & !(FLAG_PARTY | FLAG_PARTY_SLOT_MASK)) as u32,
                     anim,
                     steer: 0.0,
-                    speed: a.speed,
+                    speed: out_speed,
                     scale: w.scale,
                     clip_phase,
                     clip,
@@ -1515,6 +1618,8 @@ impl Feeder {
                 self.walkers.clear();
             }
         }
+        self.last_build_time = Some(frame.time);
+        self.last_origin = cur_origin;
         self.last_ms = t0.elapsed().as_secs_f64() * 1e3;
     }
 }
@@ -1791,5 +1896,127 @@ mod lamp_flag_tests {
         let no_injury_fx = run_case(false);
         assert_eq!(no_injury_fx & crate::AGENT_INCIDENT_SMOKE, 0, "--no-injury-fx must suppress smoke bit");
         assert_eq!(no_injury_fx & crate::AGENT_INCIDENT_DEBRIS, 0, "--no-injury-fx must suppress debris bit");
+    }
+
+    #[test]
+    fn npc_fade_ramps_live_spawns_and_portal_visibility_while_keeping_initial_frame_opaque() {
+        use eo_sim::output::{AgentBuffer, AgentInstance, NpcRichState};
+        use eo_sim::world::Frame;
+
+        let mut lib = Library::default();
+        lib.meshes.push(crate::GpuMesh::default());
+        lib.models.push(crate::GpuModel { class: crate::CLASS_PERSON, ..Default::default() });
+        lib.meta.people_models.push(0);
+        lib.meta.clip_seconds = [1.0; 4];
+
+        let mut feeder = Feeder::new(Arc::new(lib), Ground::Flat, None, 1).unwrap();
+        feeder.life.npc_fade = true;
+
+        let mk_walker = |id: u32, x: f32| AgentInstance {
+            pos: [x, 0.0, 0.0],
+            heading: 0.0,
+            speed: 1.2,
+            anim: 0.0,
+            kind: KIND_WALKER_BASE,
+            flags: 0,
+            id,
+        };
+
+        // Frame 0 (initial/cut): walker 1 must start fully opaque (alpha = 255).
+        let mut f0 = Frame {
+            time: 10.0,
+            regions: vec![AgentBuffer { origin: [0.0, 0.0], walkers: vec![mk_walker(1, 5.0)], ..Default::default() }],
+            ..Default::default()
+        };
+        let mut out = vec![];
+        feeder.build(&f0, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].color >> 24, 255, "initial/cut frame walkers must be fully opaque");
+
+        // Frame 1 (live spawn 0.05 s later): walker 2 appears -> starts at alpha 0, then ramps smoothly over NPC_FADE_IN_S.
+        f0.time = 10.05;
+        f0.regions[0].walkers.push(mk_walker(2, 12.0));
+        out.clear();
+        feeder.build(&f0, &mut out);
+        assert_eq!(out[0].color >> 24, 255, "existing walker stays opaque");
+        assert_eq!(out[1].color >> 24, 0, "brand-new live walker starts fading in from 0");
+
+        // Mid fade (~0.325 s after spawn -> smoothstep(0.5) = 0.5 -> alpha ~128).
+        f0.time = 10.375;
+        out.clear();
+        feeder.build(&f0, &mut out);
+        let mid_a = out[1].color >> 24;
+        assert!((110..=145).contains(&mid_a), "mid fade-in alpha should be ~128, got {mid_a}");
+
+        // After fade completes (0.8 s after spawn) + Tier-2 building portal fade-out (visibility = 0.35).
+        f0.time = 10.85;
+        f0.regions[0].npc_rich.push(NpcRichState { walker_id: 2, citizen_id: 2, visibility: 0.35, ..Default::default() });
+        out.clear();
+        feeder.build(&f0, &mut out);
+        let portal_a = out[1].color >> 24;
+        assert!((80..=100).contains(&portal_a), "portal fade-out should scale alpha to ~89, got {portal_a}");
+    }
+
+    #[test]
+    fn smooth_locomotion_slews_heading_banks_into_turns_and_eases_stops() {
+        use eo_sim::output::{AgentBuffer, AgentInstance};
+        use eo_sim::world::Frame;
+
+        let mut lib = Library::default();
+        lib.meshes.push(crate::GpuMesh::default());
+        lib.models.push(crate::GpuModel { class: crate::CLASS_PERSON, ..Default::default() });
+        lib.meta.people_models.push(0);
+        lib.meta.clip_seconds = [1.0; 4];
+
+        let mut feeder = Feeder::new(Arc::new(lib), Ground::Flat, None, 1).unwrap();
+        feeder.life.handheld_props = true;
+
+        let mut f = Frame {
+            time: 1.0,
+            regions: vec![AgentBuffer {
+                origin: [0.0, 0.0],
+                walkers: vec![AgentInstance {
+                    pos: [0.0, 0.0, 0.0],
+                    heading: 0.0,
+                    speed: 1.3,
+                    anim: 0.0,
+                    kind: KIND_WALKER_BASE,
+                    flags: 0,
+                    id: 7,
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut out = vec![];
+        feeder.build(&f, &mut out);
+        assert!((out[0].speed - 1.3).abs() < 1e-4, "initial frame matches sim speed");
+
+        // Abrupt 90-degree left turn while walking -> heading slews smoothly instead of snapping,
+        // and body tilts gently into the left turn (no excessive roll).
+        f.time = 1.05;
+        f.regions[0].walkers[0].heading = std::f32::consts::FRAC_PI_2;
+        out.clear();
+        feeder.build(&f, &mut out);
+        let q = Quat::from_array(out[0].rot);
+        let fwd = q * glam::Vec3::Z;
+        let yaw_mid = fwd.x.atan2(fwd.z);
+        assert!(yaw_mid > 0.05 && yaw_mid < 0.70, "heading must slew smoothly rather than snap (yaw={yaw_mid})");
+        let up = q * glam::Vec3::Y;
+        assert!(up.x > 0.002 && up.y > 0.995, "walking left turn should lean subtly inward (up={up:?})");
+
+        // Abrupt stop in sim -> rendered walk-blend speed eases down smoothly over ~0.2 s, then settles to 0.
+        f.time = 1.10;
+        f.regions[0].walkers[0].speed = 0.0;
+        out.clear();
+        feeder.build(&f, &mut out);
+        assert!(out[0].speed > 0.5 && out[0].speed < 1.25, "stop should ease smoothly instead of snapping to 0 (speed={})", out[0].speed);
+
+        for k in 1..=30 {
+            f.time = 1.10 + k as f64 * 0.05;
+            out.clear();
+            feeder.build(&f, &mut out);
+        }
+        assert_eq!(out[0].speed, 0.0, "settled stopped walker must reach exact 0.0 speed");
     }
 }
