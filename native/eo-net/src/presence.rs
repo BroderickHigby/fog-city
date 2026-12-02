@@ -33,10 +33,26 @@ pub enum Emote {
     Point = 2,
     Sit = 3,
     Selfie = 4,
+    LieBack = 5,
+    LieSide = 6,
+    LieStomach = 7,
+    SitLounge = 8,
 }
 
 impl Emote {
-    pub const ALL: [Emote; 4] = [Emote::Wave, Emote::Point, Emote::Sit, Emote::Selfie];
+    pub const ALL: [Emote; 8] = [
+        Emote::Wave,
+        Emote::Point,
+        Emote::Sit,
+        Emote::Selfie,
+        Emote::LieBack,
+        Emote::LieSide,
+        Emote::LieStomach,
+        Emote::SitLounge,
+    ];
+
+    /// Relaxed ground-lounging poses cycled by the player lounge key (`L`).
+    pub const LOUNGE: [Emote; 4] = [Emote::LieBack, Emote::LieSide, Emote::LieStomach, Emote::SitLounge];
 
     pub fn from_u8(v: u8) -> Self {
         match v & 0x0F {
@@ -44,6 +60,10 @@ impl Emote {
             2 => Emote::Point,
             3 => Emote::Sit,
             4 => Emote::Selfie,
+            5 => Emote::LieBack,
+            6 => Emote::LieSide,
+            7 => Emote::LieStomach,
+            8 => Emote::SitLounge,
             _ => Emote::None,
         }
     }
@@ -55,6 +75,10 @@ impl Emote {
             Emote::Point => "point",
             Emote::Sit => "sit",
             Emote::Selfie => "selfie",
+            Emote::LieBack => "lie-back",
+            Emote::LieSide => "lie-side",
+            Emote::LieStomach => "lie-stomach",
+            Emote::SitLounge => "sit-lounge",
         }
     }
 
@@ -65,8 +89,43 @@ impl Emote {
             "point" => Emote::Point,
             "sit" => Emote::Sit,
             "selfie" => Emote::Selfie,
+            "lie-back" => Emote::LieBack,
+            "lie-side" => Emote::LieSide,
+            "lie-stomach" => Emote::LieStomach,
+            "sit-lounge" => Emote::SitLounge,
             _ => return None,
         })
+    }
+
+    /// True for relaxed ground-lounging poses (supine, side-recline, prone, lean-back sit).
+    pub fn is_lounge(self) -> bool {
+        matches!(self, Emote::LieBack | Emote::LieSide | Emote::LieStomach | Emote::SitLounge)
+    }
+
+    /// Cycle through the four lounging poses and then back up to standing (`Emote::None`).
+    pub fn next_lounge(self) -> Self {
+        match self {
+            Emote::LieBack => Emote::LieSide,
+            Emote::LieSide => Emote::LieStomach,
+            Emote::LieStomach => Emote::SitLounge,
+            Emote::SitLounge => Emote::None,
+            _ => Emote::LieBack,
+        }
+    }
+
+    /// Short present-participle label for UI/name-tag status (None when standing).
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Emote::None => None,
+            Emote::Wave => Some("waving"),
+            Emote::Point => Some("pointing"),
+            Emote::Sit => Some("crouching"),
+            Emote::Selfie => Some("taking a selfie"),
+            Emote::LieBack => Some("lying back"),
+            Emote::LieSide => Some("lounging on elbow"),
+            Emote::LieStomach => Some("sunbathing"),
+            Emote::SitLounge => Some("lounging"),
+        }
     }
 
     /// Held poses stay until the player moves; a wave or a point plays its
@@ -319,7 +378,25 @@ mod tests {
                 assert_eq!(unpack_anim(pack_anim(e, n)), (e, n));
             }
             assert_eq!(Emote::parse(e.name()), Some(e));
+            assert!(e.label().is_some());
         }
+        assert_eq!(Emote::Wave as u8, 1);
+        assert_eq!(Emote::Point as u8, 2);
+        assert_eq!(Emote::Sit as u8, 3);
+        assert_eq!(Emote::Selfie as u8, 4);
+        assert_eq!(Emote::LieBack as u8, 5);
+        assert_eq!(Emote::LieSide as u8, 6);
+        assert_eq!(Emote::LieStomach as u8, 7);
+        assert_eq!(Emote::SitLounge as u8, 8);
+        assert_eq!(Emote::None.next_lounge(), Emote::LieBack);
+        assert_eq!(Emote::LieBack.next_lounge(), Emote::LieSide);
+        assert_eq!(Emote::LieSide.next_lounge(), Emote::LieStomach);
+        assert_eq!(Emote::LieStomach.next_lounge(), Emote::SitLounge);
+        assert_eq!(Emote::SitLounge.next_lounge(), Emote::None);
+        for e in Emote::LOUNGE {
+            assert!(e.is_lounge() && e.seconds() == 0.0);
+        }
+        assert!(!Emote::Wave.is_lounge() && !Emote::Sit.is_lounge() && !Emote::None.is_lounge());
         assert_eq!(weather_code("rain").map(weather_name), Some("rain"));
         assert_eq!(weather_code("schedule"), Some(WEATHER_SCHEDULE));
     }
