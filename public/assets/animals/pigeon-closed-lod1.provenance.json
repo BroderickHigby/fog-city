@@ -2,8 +2,8 @@
  "schemaVersion": 1,
  "asset": "animals-v1",
  "file": "public/assets/animals/pigeon-closed-lod1.glb",
- "bytes": 152084,
- "sha256": "ebc29868b9c6769c1ad759b9909e69cd18d0079ae7a39c9e5172f5c20b2e41e1",
+ "bytes": 152204,
+ "sha256": "ced5b17b13da1bd70493aaba4f4da10fce6f1a3346166eaae4df4849739a3a71",
  "animal": "rock pigeon (Columba livia)",
  "variant": "wings folded: walking, idling and eating on the ground",
  "lod": 1,
@@ -75,10 +75,31 @@
  "generator": "Tripo (paid plan, owner-held; task IDs not recorded)",
  "copyrightOwner": "Duola (the Earth Online owner)",
  "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  }
+ },
+ "aiLabel": {
+  "asset.generator": "Tripo (AI-generated scan); retopologised, rigged and exported with Khronos glTF Blender I/O v5.3.43",
+  "asset.extras": {
+   "aiGenerated": true,
+   "aiGenerator": "Tripo"
+  }
+ },
  "buildScript": "scripts/assets/animals/build-animals-v1.py",
  "recipeSha256": {
   "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
-  "scripts/assets/animals/run-animals-v1.py": "9d7508219c273545464df586f226bd4f7e1613f8543ff9e39aa5bb702b1660ab"
+  "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
  },
  "blender": "5.3.0",
  "gltfExporter": "Khronos glTF Blender I/O v5.3.43",

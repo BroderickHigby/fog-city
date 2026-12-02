@@ -6,8 +6,37 @@
  "copyrightOwner": "Duola (the Earth Online owner)",
  "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
  "thirdPartyContent": false,
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  },
+  "appliesTo": [
+   "bulldog-lod0.glb",
+   "bulldog-lod1.glb",
+   "bulldog-lod2.glb",
+   "bulldog-lod3.glb",
+   "pigeon-closed-lod0.glb",
+   "pigeon-closed-lod1.glb",
+   "pigeon-closed-lod2.glb",
+   "pigeon-closed-lod3.glb",
+   "pigeon-open-lod0.glb",
+   "pigeon-open-lod1.glb",
+   "pigeon-open-lod2.glb",
+   "pigeon-open-lod3.glb"
+  ],
+  "notApplicable": "dog-puddle.glb, dog-poop.glb: the owner's own prop meshes, not Tripo output"
+ },
  "consumer": "native/eo-agents/src/creatures.rs (the creature class; every GLB read through props::read_verified_glb, which refuses a file whose bytes or SHA-256 differ from this provenance)",
- "contract": "metres, +Y up, the animal facing +Z; one skin of deform bones only (the same joints, in the same order, in every LOD and in both pigeon meshes); one mesh node with one triangle primitive (POSITION, NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, indices); one single-sided material, in LOD0 with embedded baseColor (JPEG), normal (PNG) and metallicRoughness (JPEG) textures, in LOD1-3 without textures (drawn with LOD0's atlas on the same UVs); sampled clips (LINEAR, STEP for a channel that holds still) in LOD0 only",
+ "contract": "metres, +Y up, the animal facing +Z; one skin of deform bones only (the same joints, in the same order, in every LOD and in both pigeon meshes); one mesh node with one triangle primitive (POSITION, NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, indices); one single-sided material, in LOD0 with embedded baseColor (JPEG), normal (PNG) and metallicRoughness (JPEG) textures, in LOD1-3 without textures (drawn with LOD0's atlas on the same UVs); sampled clips (LINEAR, STEP for a channel that holds still) in LOD0 only; the bulldog and pigeon GLBs carry Tripo's AI label in their asset block (generator and extras, see useConditions)",
  "method": "voxel remesh of the rigged scan at a mouth-open remesh pose, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and the mesh unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-3 decimated from LOD0 (the pigeon's LOD3 from a coarse voxel copy of it)",
  "sources": [
   {
@@ -203,7 +232,7 @@
  "driver": "scripts/assets/animals/run-animals-v1.py",
  "recipeSha256": {
   "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
-  "scripts/assets/animals/run-animals-v1.py": "9d7508219c273545464df586f226bd4f7e1613f8543ff9e39aa5bb702b1660ab"
+  "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
  },
  "blender": "5.3.0",
  "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
@@ -212,26 +241,26 @@
  "outputs": {
   "bulldog-lod0.glb": {
    "path": "public/assets/animals/bulldog-lod0.glb",
-   "sha256": "5801850c87f417b5c605a202fa22179dcb7336fdb134e76a0718d4d19fc8ed09",
-   "bytes": 5632344,
+   "sha256": "c5833ab60a4c86dc69939e520e22ee469197f98e961473aa6e447300f452482c",
+   "bytes": 5632464,
    "triangles": 19996
   },
   "bulldog-lod1.glb": {
    "path": "public/assets/animals/bulldog-lod1.glb",
-   "sha256": "79c246ccad99174fe89da8fb0ffc07cadf825387b43acbcbfba479c3d96547b9",
-   "bytes": 354280,
+   "sha256": "81f23a879fb96398f5961c6deabecefe0849d903ba23bf69b4d6dc1f9609efa2",
+   "bytes": 354400,
    "triangles": 5996
   },
   "bulldog-lod2.glb": {
    "path": "public/assets/animals/bulldog-lod2.glb",
-   "sha256": "80095596cdbebc8ddd9ff2a7780413c25850f28ca66b7ba97e1dcb31efe21d9c",
-   "bytes": 161172,
+   "sha256": "9bd9dec32be7871a0d4277372c1543acf2261c92a81f74979bcc1d585173fcbc",
+   "bytes": 161292,
    "triangles": 1996
   },
   "bulldog-lod3.glb": {
    "path": "public/assets/animals/bulldog-lod3.glb",
-   "sha256": "6af686717e7ef7ea4b364ff9bc576d171dd7748b84b4d2bc86804cc79a362f87",
-   "bytes": 82612,
+   "sha256": "2ee5fff1a44602da54a0c2c62855db6daadb243e6f9b2ca9759fb5e26fa24d60",
+   "bytes": 82732,
    "triangles": 596
   },
   "dog-poop.glb": {
@@ -248,50 +277,50 @@
   },
   "pigeon-closed-lod0.glb": {
    "path": "public/assets/animals/pigeon-closed-lod0.glb",
-   "sha256": "263ef2fe8fec696a0b77e6ff21e577130799d6e9a2a4d6d464f3f6323dd7661d",
-   "bytes": 3269144,
+   "sha256": "9359b8e4dc95d424b6c85a0d5f89cb98efa0254c5a057763bb23001077744bf7",
+   "bytes": 3269264,
    "triangles": 5986
   },
   "pigeon-closed-lod1.glb": {
    "path": "public/assets/animals/pigeon-closed-lod1.glb",
-   "sha256": "ebc29868b9c6769c1ad759b9909e69cd18d0079ae7a39c9e5172f5c20b2e41e1",
-   "bytes": 152084,
+   "sha256": "ced5b17b13da1bd70493aaba4f4da10fce6f1a3346166eaae4df4849739a3a71",
+   "bytes": 152204,
    "triangles": 1981
   },
   "pigeon-closed-lod2.glb": {
    "path": "public/assets/animals/pigeon-closed-lod2.glb",
-   "sha256": "42f3ace1eedd8f5d4358fa716fd3c23de35ed3246fb1e80e0ff036ddfff62f45",
-   "bytes": 66868,
+   "sha256": "eba3590bb7072e59143ab9903ec9b78ed3f5e9c48632a17507d35ae8b3ee6848",
+   "bytes": 66988,
    "triangles": 581
   },
   "pigeon-closed-lod3.glb": {
    "path": "public/assets/animals/pigeon-closed-lod3.glb",
-   "sha256": "d3f3ccfb6e663c87ec1ac9c993c50789a0655c868b5eeca1b7d8c242707e348a",
-   "bytes": 34000,
+   "sha256": "53a413356cdd68e1179e9ddc48517931e020e98026f674b9206bcb715ab69820",
+   "bytes": 34116,
    "triangles": 200
   },
   "pigeon-open-lod0.glb": {
    "path": "public/assets/animals/pigeon-open-lod0.glb",
-   "sha256": "90b5f614e2097d2b865d98d5f1e28d71a917d065b3eb82fd156cc311279dbb4d",
-   "bytes": 3305032,
+   "sha256": "9b908d811ac48e16df94a9ff114807aac7f8241140a813f2160750f3f746f874",
+   "bytes": 3305148,
    "triangles": 5989
   },
   "pigeon-open-lod1.glb": {
    "path": "public/assets/animals/pigeon-open-lod1.glb",
-   "sha256": "cbe4150305e0ac751d53a738e39d109039c896b8332fb1a5167867e2501a524a",
-   "bytes": 167056,
+   "sha256": "305d7dbc2a8ef677c6ba7a141c28e53ac03c167b6f9b2a360d04006025e0a02c",
+   "bytes": 167172,
    "triangles": 1989
   },
   "pigeon-open-lod2.glb": {
    "path": "public/assets/animals/pigeon-open-lod2.glb",
-   "sha256": "de481e87d6c0ae722d81cd1c646f3b58f36a156b558b5a634da336ee76cdd781",
-   "bytes": 72376,
+   "sha256": "f77458a65c91c6fd61f9774bc6c85ead8b9b949f59198e88bdc8c5e075192c26",
+   "bytes": 72492,
    "triangles": 589
   },
   "pigeon-open-lod3.glb": {
    "path": "public/assets/animals/pigeon-open-lod3.glb",
-   "sha256": "bdc5ad3a94a414465be6e54451356c893954d5009fd35921e6d6ae55cba759f7",
-   "bytes": 36336,
+   "sha256": "c3bb8345713dad6ea53193604cb1687bc93f093d4b757dd605495b2612be2246",
+   "bytes": 36452,
    "triangles": 200
   }
  }

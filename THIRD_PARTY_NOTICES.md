@@ -223,7 +223,16 @@ source, licence and SHA-256; the program refuses a file that does not match.
   puddle and poop props come from the same rigged scene. Sources
   (off-repository store, `artifacts/tripo/animals-v1/`), digests and the
   build recipe are in `public/assets/animals/animals-v1.provenance.json` and
-  the provenance beside each file.
+  the provenance beside each file. Tripo's terms
+  (https://www.tripo3d.ai/terms, updated 2026-11-13) let a paid user
+  publish, distribute and license these models (section 5.2.2), on two
+  conditions (section 3.2) that go with them: each bulldog and pigeon file
+  says in its own metadata that it was AI-generated with Tripo
+  (`asset.generator`, `asset.extras.aiGenerated`), and that label may not be
+  removed, altered or obscured; and the models may not be used, nor may
+  anyone be permitted to use them, to develop, train or improve AI or
+  machine-learning models that compete with Tripo (Holymolly). The puddle and
+  poop props are not Tripo output.
 - **Street props** (`public/assets/street-props/`): three models, all
   from Poly Haven under CC0 1.0: `cafeSet` (Outdoor Table Chair Set 01,
   James Ray Cock), `sandwichBoard` (Standing Chalkboard 01, ParzivalCG) and

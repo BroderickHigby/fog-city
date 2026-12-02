@@ -76,7 +76,7 @@
  "buildScript": "scripts/assets/animals/build-animals-v1.py",
  "recipeSha256": {
   "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
-  "scripts/assets/animals/run-animals-v1.py": "9d7508219c273545464df586f226bd4f7e1613f8543ff9e39aa5bb702b1660ab"
+  "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
  },
  "blender": "5.3.0",
  "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
