@@ -1,0 +1,86 @@
+{
+ "schemaVersion": 1,
+ "asset": "animals-v1",
+ "file": "public/assets/animals/pigeon-open-lod2.glb",
+ "bytes": 72376,
+ "sha256": "de481e87d6c0ae722d81cd1c646f3b58f36a156b558b5a634da336ee76cdd781",
+ "animal": "rock pigeon (Columba livia)",
+ "variant": "wings spread: taking off, flying and landing",
+ "lod": 2,
+ "triangles": 589,
+ "targetTriangles": 600,
+ "vertices": 983,
+ "boundsM": {
+  "min": [
+   -0.4819,
+   0.007,
+   -0.2181
+  ],
+  "max": [
+   0.4851,
+   0.5522,
+   0.2196
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "gameScale": 0.5258,
+ "gameScaleBasis": {
+  "modelLengthM": 0.6466,
+  "note": "the wings-folded scan at rest, bill tip to tail tip (the same value for both meshes); the game applies it as the instance scale (baking it into the clips would distort their translations)",
+  "realLengthM": 0.34,
+  "value": 0.5258
+ },
+ "joints": 52,
+ "jointsSha256": "4ebce852c12c78e76fe74c55ee7b0a7920d98dacf0f9a7576bc839b67292be7c",
+ "parts": {
+  "body": "the retopologised skin",
+  "eyelids": "Pigeon_Eyelid_Upper.L, Pigeon_Eyelid_Lower.L, Pigeon_Eyelid_Upper.R, Pigeon_Eyelid_Lower.R (LODs [0])"
+ },
+ "clips": "none; the clips are in pigeon-open-lod0.glb (the same joints)",
+ "atlas": "none embedded: drawn with the atlas of pigeon-open-lod0.glb, on the same UVs (the material here has no textures)",
+ "retopology": {
+  "method": "voxel remesh of the rigged scan at a mouth-open remesh pose, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and the mesh unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-3 decimated from LOD0 (the pigeon's LOD3 from a coarse voxel copy of it)",
+  "voxel": {
+   "islands": 11,
+   "islandsKept": 1,
+   "sizeM": 0.0014,
+   "triangles": 1012240
+  },
+  "remeshPose": "rest",
+  "sourceTriangles": 4971288
+ },
+ "source": {
+  "file": "artifacts/tripo/animals-v1/pigeon/pigeon_rigged_demo.blend",
+  "sha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+  "bytes": 476787581,
+  "role": "the pigeon: Bird_Mesh_Idle (wings folded) and Bird_Mesh_Fly (wings spread) on Bird_Rig (52 bones), eyelid and beak-interior meshes, actions Bird_Walk, Bird_Idle, Bird_Fly, Bird_Land, Bird_Walk_And_Fly at 24 fps; rigged and animated for the owner from the Tripo scan below",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "sourceSha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+ "originalScan": {
+  "file": "artifacts/tripo/animals-v1/pigeon/pigeon-bird-tripo.glb",
+  "sha256": "bb62d4cb0425e082bd859e0bd878c2b0611fd542ee290950212d62e2e6e9f64f",
+  "bytes": 151481300,
+  "role": "the original Tripo scan of the pigeon; downloaded as \"pigeon bird 3d model.glb\"",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "clipSource": {
+  "file": "artifacts/tripo/animals-v1/pigeon/universal_bird_skeleton.glb",
+  "sha256": "297ea930ba01084be649625ea0253d0d6b90460f36e30593e41ecefab1dd905a",
+  "bytes": 541788,
+  "role": "the universal bird skeleton (the same 52 bone names) with the Bird_Eat action the Eat clip is retargeted from",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "generator": "Tripo (paid plan, owner-held; task IDs not recorded)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "buildScript": "scripts/assets/animals/build-animals-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
+  "scripts/assets/animals/run-animals-v1.py": "9d7508219c273545464df586f226bd4f7e1613f8543ff9e39aa5bb702b1660ab"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}

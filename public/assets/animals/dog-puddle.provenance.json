@@ -1,0 +1,84 @@
+{
+ "schemaVersion": 1,
+ "asset": "animals-v1",
+ "file": "public/assets/animals/dog-puddle.glb",
+ "bytes": 19204,
+ "sha256": "d7395def7f497ca882112474213588582bc59a9731514b5a63b55bc3e385342e",
+ "what": "the bulldog's Pee puddle (static)",
+ "triangles": 64,
+ "vertices": 65,
+ "boundsM": {
+  "min": [
+   -0.0692,
+   0,
+   -0.0727
+  ],
+  "max": [
+   0.0692,
+   0.0009,
+   0.0727
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "placement": {
+  "clip": "Pee",
+  "frame": 210,
+  "originInDogFrameM": [
+   0.1574,
+   0.0002,
+   -0.1277
+  ]
+ },
+ "images": [
+  {
+   "mimeType": "image/png",
+   "px": [
+    256,
+    256
+   ],
+   "bytes": 4198,
+   "sha256": "0cb7ec6b1e91025311e2edb82b34b18082c9de1879695ebee0c0866d39ab5ed0"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "px": [
+    256,
+    256
+   ],
+   "bytes": 4690,
+   "sha256": "cb59a7b0c612b9ac4cdc1b52543ec58ed7ebb4f394c9c37ec900c8059fe67c18"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "px": [
+    256,
+    256
+   ],
+   "bytes": 6106,
+   "sha256": "4941eec8e5177302523727225c91884bc86c98251fb5f7a14528c3e783c0cb8a"
+  }
+ ],
+ "gameScale": 1.0,
+ "source": {
+  "file": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
+  "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+  "bytes": 48111640,
+  "role": "the bulldog: mesh Dog_Body with eyes, mouth, teeth and tongue on the rig DogRig (95 deform bones of 116), nine actions at 30 fps, the Pee and Poop props (bio_props); rigged, faced and animated with the owner's dog-rig Blender scripts from the Tripo scan below",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)",
+  "method": "dog_rigged.blend objects ['Pee_Puddle'] at the last frame (210) of action Pee (scripts/bio_props.py of the dog rig)"
+ },
+ "sourceSha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+ "generator": "the owner's dog-rig scripts (bio_props, Blender), with the bulldog made with Tripo (paid plan, owner-held; task IDs not recorded)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "alphaBlend": 0.62,
+ "buildScript": "scripts/assets/animals/build-animals-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
+  "scripts/assets/animals/run-animals-v1.py": "9d7508219c273545464df586f226bd4f7e1613f8543ff9e39aa5bb702b1660ab"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}

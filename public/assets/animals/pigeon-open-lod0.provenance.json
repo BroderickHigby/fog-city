@@ -1,0 +1,330 @@
+{
+ "schemaVersion": 1,
+ "asset": "animals-v1",
+ "file": "public/assets/animals/pigeon-open-lod0.glb",
+ "bytes": 3305032,
+ "sha256": "90b5f614e2097d2b865d98d5f1e28d71a917d065b3eb82fd156cc311279dbb4d",
+ "animal": "rock pigeon (Columba livia)",
+ "variant": "wings spread: taking off, flying and landing",
+ "lod": 0,
+ "triangles": 5989,
+ "targetTriangles": 6000,
+ "vertices": 6621,
+ "boundsM": {
+  "min": [
+   -0.4901,
+   0.0011,
+   -0.2223
+  ],
+  "max": [
+   0.489,
+   0.5513,
+   0.2226
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "gameScale": 0.5258,
+ "gameScaleBasis": {
+  "modelLengthM": 0.6466,
+  "note": "the wings-folded scan at rest, bill tip to tail tip (the same value for both meshes); the game applies it as the instance scale (baking it into the clips would distort their translations)",
+  "realLengthM": 0.34,
+  "value": 0.5258
+ },
+ "joints": 52,
+ "jointsSha256": "4ebce852c12c78e76fe74c55ee7b0a7920d98dacf0f9a7576bc839b67292be7c",
+ "parts": {
+  "body": "the retopologised skin",
+  "eyelids": "Pigeon_Eyelid_Upper.L, Pigeon_Eyelid_Lower.L, Pigeon_Eyelid_Upper.R, Pigeon_Eyelid_Lower.R (LODs [0])"
+ },
+ "clips": [
+  {
+   "name": "Eat",
+   "durationS": 3.9583,
+   "keyframes": 96,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "method": "retargeted by bone name: each bone keeps the source bone's armature-space change from rest",
+   "rootMotion": {
+    "frames": 96,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "rootTravelBlenderM": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "source": "universal_bird_skeleton.glb action Bird_Eat, frames 1-96"
+  },
+  {
+   "name": "Fly",
+   "durationS": 0.25,
+   "keyframes": 7,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 7,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "pigeon_rigged_demo.blend action Bird_Fly"
+  },
+  {
+   "name": "Idle",
+   "durationS": 2.9583,
+   "keyframes": 72,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 72,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "pigeon_rigged_demo.blend action Bird_Idle"
+  },
+  {
+   "name": "Land",
+   "durationS": 1.9583,
+   "keyframes": 48,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 48,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "pigeon_rigged_demo.blend action Bird_Land"
+  },
+  {
+   "name": "TakeOff",
+   "durationS": 1.25,
+   "keyframes": 31,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "method": "in place: Root path, turn and bank dropped; Root pitch kept as Pelvis pitch about the Spine head; last frame = the wingbeat in frames 128-142 closest to Fly frame 1",
+   "rootMotion": {
+    "frames": 31,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "pigeon_rigged_demo.blend action Bird_Walk_And_Fly, frames 104-134"
+  },
+  {
+   "name": "Walk",
+   "durationS": 0.9583,
+   "keyframes": 24,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 24,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "pigeon_rigged_demo.blend action Bird_Walk"
+  }
+ ],
+ "atlas": {
+  "bake": {
+   "aoDistanceM": 0.04,
+   "cageExtrusionM": 0.005,
+   "device": "CPU",
+   "engine": "Cycles",
+   "marginPx": 8,
+   "maxRayDistanceM": 0.015,
+   "pose": "remesh pose",
+   "samples": {
+    "baseColor": 16,
+    "normal": 16,
+    "orm": 64
+   },
+   "seed": 0
+  },
+  "baseColor": "JPEG (sRGB)",
+  "lods": "embedded in LOD0 only; LOD1-3 have an untextured material and LOD0's UVs",
+  "metallicRoughness": "JPEG: R occlusion, G roughness, B metallic",
+  "normal": "PNG (tangent space, OpenGL +Y)",
+  "px": 1024,
+  "images": [
+   {
+    "mimeType": "image/png",
+    "px": [
+     1024,
+     1024
+    ],
+    "bytes": 1687793,
+    "sha256": "6ca9d59edad9ea8c6654ad47d312b54c2c39a76d1ff40b06b60d48b72d2274ea"
+   },
+   {
+    "mimeType": "image/jpeg",
+    "px": [
+     1024,
+     1024
+    ],
+    "bytes": 327581,
+    "sha256": "8028903c5f2b2b8426cd0c6cae990dfc126ed3ecaab1b4f785125ac3b064de96"
+   },
+   {
+    "mimeType": "image/jpeg",
+    "px": [
+     1024,
+     1024
+    ],
+    "bytes": 580229,
+    "sha256": "89355cea7385bba4f2e527f27f304c3b1b10167bda39e4d835ae374b3151afa8"
+   }
+  ]
+ },
+ "retopology": {
+  "method": "voxel remesh of the rigged scan at a mouth-open remesh pose, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and the mesh unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-3 decimated from LOD0 (the pigeon's LOD3 from a coarse voxel copy of it)",
+  "voxel": {
+   "islands": 11,
+   "islandsKept": 1,
+   "sizeM": 0.0014,
+   "triangles": 1012240
+  },
+  "remeshPose": "rest",
+  "sourceTriangles": 4971288
+ },
+ "source": {
+  "file": "artifacts/tripo/animals-v1/pigeon/pigeon_rigged_demo.blend",
+  "sha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+  "bytes": 476787581,
+  "role": "the pigeon: Bird_Mesh_Idle (wings folded) and Bird_Mesh_Fly (wings spread) on Bird_Rig (52 bones), eyelid and beak-interior meshes, actions Bird_Walk, Bird_Idle, Bird_Fly, Bird_Land, Bird_Walk_And_Fly at 24 fps; rigged and animated for the owner from the Tripo scan below",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "sourceSha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+ "originalScan": {
+  "file": "artifacts/tripo/animals-v1/pigeon/pigeon-bird-tripo.glb",
+  "sha256": "bb62d4cb0425e082bd859e0bd878c2b0611fd542ee290950212d62e2e6e9f64f",
+  "bytes": 151481300,
+  "role": "the original Tripo scan of the pigeon; downloaded as \"pigeon bird 3d model.glb\"",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "clipSource": {
+  "file": "artifacts/tripo/animals-v1/pigeon/universal_bird_skeleton.glb",
+  "sha256": "297ea930ba01084be649625ea0253d0d6b90460f36e30593e41ecefab1dd905a",
+  "bytes": 541788,
+  "role": "the universal bird skeleton (the same 52 bone names) with the Bird_Eat action the Eat clip is retargeted from",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "generator": "Tripo (paid plan, owner-held; task IDs not recorded)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "buildScript": "scripts/assets/animals/build-animals-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
+  "scripts/assets/animals/run-animals-v1.py": "9d7508219c273545464df586f226bd4f7e1613f8543ff9e39aa5bb702b1660ab"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}
