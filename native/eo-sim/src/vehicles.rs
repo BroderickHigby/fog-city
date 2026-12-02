@@ -285,6 +285,7 @@ pub struct Fleet {
     // Per-step route advance allowed by the position of a contacted chassis.
     physical_advance: Vec<f64>,
     pass_clear: Vec<bool>,
+    pass_clear_right: Vec<bool>,
     shift_clear: Vec<bool>,
     pass_bounds: Option<[[f64; 2]; 2]>,
     order: Vec<(u64, u32)>,
@@ -891,6 +892,7 @@ impl Fleet {
         self.person_gap.push(f64::INFINITY);
         self.crossing_hold.push(f64::INFINITY);
         self.pass_clear.push(false);
+        self.pass_clear_right.push(false);
         self.shift_clear.push(true);
     }
 
@@ -1150,6 +1152,7 @@ impl Fleet {
         self.person_gap.swap_remove(i);
         self.crossing_hold.swap_remove(i);
         self.pass_clear.swap_remove(i);
+        self.pass_clear_right.swap_remove(i);
         self.shift_clear.swap_remove(i);
         CarHandoff { car, pose }
     }
@@ -1877,6 +1880,7 @@ impl Fleet {
             }
             self.crossing_hold[i] = hold;
             self.pass_clear[i] = false;
+            self.pass_clear_right[i] = false;
             self.shift_clear[i] = true;
             let cur_lane = &net.lanes[c.lane as usize];
             if !c.cornering() && (!cur_lane.split_pockets.is_empty() || cur_lane.zipper_merge.is_some()) {
@@ -1916,47 +1920,58 @@ impl Fleet {
                     self.shift_clear[i] = safe;
                 }
             }
-            let Some(pass) = net.lanes[c.lane as usize].passing else { continue };
-            if c.cornering() || c.speed <= STALL_SPEED_MS || !self.leader_gap[i].is_finite() || hold.is_finite() {
+            let lane = &net.lanes[c.lane as usize];
+            if (lane.passing.is_none() && lane.passing_right.is_none())
+                || c.cornering() || c.speed <= STALL_SPEED_MS || !self.leader_gap[i].is_finite() || hold.is_finite()
+            {
                 continue;
             }
             let Some(gap) = net.following_time_gap_s else { continue };
             let p = Params::with_time_gap(gap);
-            let (a, b) = (&net.lanes[c.lane as usize], &net.lanes[pass.to as usize]);
             let forward = c.max_speed * (p.change_s + p.time_gap_s) + c.len;
             let rear = c.max_speed * p.time_gap_s + c.len;
-            let lateral = (a.pts[0][0] - b.pts[0][0]).hypot(a.pts[0][1] - b.pts[0][1]);
-            // Passing-side unit normal: +left in RHT, -left (= right) in LHT, derived geometrically from target lane.
-            let signed_lat = (b.pts[0][0] - a.pts[0][0]) * fz - (b.pts[0][1] - a.pts[0][1]) * fx;
-            let side_sign = if signed_lat.abs() > 1e-6 {
-                signed_lat.signum()
-            } else {
-                net.driving_side.passing_side_sign()
-            };
-            let (px, pz) = (fz * side_sign, -fx * side_sign);
             let half = c.wid / 2.0 + PERSON_SIDE_MARGIN_M + PERSON_CAPSULE_R_M;
-            let corners = [
-                [x - fx * rear - px * half, z - fz * rear - pz * half],
-                [x - fx * rear + px * (lateral + half), z - fz * rear + pz * (lateral + half)],
-                [x + fx * forward - px * half, z + fz * forward - pz * half],
-                [x + fx * forward + px * (lateral + half), z + fz * forward + pz * (lateral + half)],
-            ];
-            let lo = [corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), corners.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)];
-            let hi = [corners.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), corners.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)];
-            if self.pass_bounds.is_some_and(|[a, b]| lo[0] < a[0] || lo[1] < a[1] || hi[0] >= b[0] || hi[1] >= b[1]) {
-                continue;
-            }
-            let mut safe = true;
-            walker_grid.query(lo[0], lo[1], hi[0], hi[1], |w| {
-                let rx = walkers_x[w as usize] - x;
-                let rz = walkers_z[w as usize] - z;
-                let fwd = rx * fx + rz * fz;
-                let toward_pass = rx * px + rz * pz;
-                if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&toward_pass) {
-                    safe = false;
+            for (cand, is_right) in [(lane.passing, false), (lane.passing_right, true)] {
+                let Some(pass) = cand else { continue };
+                let b = &net.lanes[pass.to as usize];
+                let lateral = (lane.pts[0][0] - b.pts[0][0]).hypot(lane.pts[0][1] - b.pts[0][1]);
+                // Passing-side unit normal derived geometrically from the candidate target lane.
+                let signed_lat = (b.pts[0][0] - lane.pts[0][0]) * fz - (b.pts[0][1] - lane.pts[0][1]) * fx;
+                let side_sign = if signed_lat.abs() > 1e-6 {
+                    signed_lat.signum()
+                } else if is_right {
+                    -net.driving_side.passing_side_sign()
+                } else {
+                    net.driving_side.passing_side_sign()
+                };
+                let (px, pz) = (fz * side_sign, -fx * side_sign);
+                let corners = [
+                    [x - fx * rear - px * half, z - fz * rear - pz * half],
+                    [x - fx * rear + px * (lateral + half), z - fz * rear + pz * (lateral + half)],
+                    [x + fx * forward - px * half, z + fz * forward - pz * half],
+                    [x + fx * forward + px * (lateral + half), z + fz * forward + pz * (lateral + half)],
+                ];
+                let lo = [corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), corners.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)];
+                let hi = [corners.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), corners.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)];
+                if self.pass_bounds.is_some_and(|[a, b]| lo[0] < a[0] || lo[1] < a[1] || hi[0] >= b[0] || hi[1] >= b[1]) {
+                    continue;
                 }
-            });
-            self.pass_clear[i] = safe;
+                let mut safe = true;
+                walker_grid.query(lo[0], lo[1], hi[0], hi[1], |w| {
+                    let rx = walkers_x[w as usize] - x;
+                    let rz = walkers_z[w as usize] - z;
+                    let fwd = rx * fx + rz * fz;
+                    let toward_pass = rx * px + rz * pz;
+                    if (-rear..=forward).contains(&fwd) && (-half..=lateral + half).contains(&toward_pass) {
+                        safe = false;
+                    }
+                });
+                if is_right {
+                    self.pass_clear_right[i] = safe;
+                } else {
+                    self.pass_clear[i] = safe;
+                }
+            }
         }
     }
 
@@ -1982,6 +1997,7 @@ impl Fleet {
             self.physical_advance.resize(self.cars.len(), f64::INFINITY);
             self.physical_advance[i] = self.physical_advance[i].min((ahead + self.cars[i].len / 2.0).max(0.0));
             self.pass_clear[i] = false;
+            self.pass_clear_right[i] = false;
         }
         self.sense_external(net, observed.obstacle, false, Some(observed));
     }
@@ -2628,74 +2644,95 @@ impl Fleet {
 
     fn pass_window(&self, net: &Network, i: usize) -> Option<(LaneId, f64, Params)> {
         let c = &self.cars[i];
-        if !self.pass_clear[i] || c.next != NO_LINK || c.claim_node != NONE
+        if (!self.pass_clear[i] && !self.pass_clear_right[i]) || c.next != NO_LINK || c.claim_node != NONE
             || self.cross_gap[i].is_finite() || self.person_gap[i].is_finite()
         {
             return None;
         }
         let lane = &net.lanes[c.lane as usize];
-        let pass = lane.passing?;
-        let to = &net.lanes[pass.to as usize];
-        if !to.alive || !to.allows_vehicle(u16::from(c.kind), c.len, c.wid) || to.width < c.wid || lane.width < c.wid
-            || !to.links.iter().any(|l| l.legal && l.drivable && l.movement == Movement::Through)
-        {
-            return None;
-        }
         let p = Params::with_time_gap(net.following_time_gap_s?);
-        let lateral = (lane.pts[0][0] - to.pts[0][0]).hypot(lane.pts[0][1] - to.pts[0][1]);
-        let distance = (c.speed * p.change_s).max(geom::passing_distance(lateral));
-        let duration = distance / c.speed;
-        let end = c.arc + distance;
-        let buffer = c.len / 2.0 + MIN_BUMPER_GAP;
-        let junction = to.hold_for(c.kind).max(TURN_SIGNAL_DIST);
-        let braking = c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL);
-        if c.arc - buffer < pass.span[0] || end + buffer > pass.span[1]
-            || to.length - end < junction + braking + buffer
-        {
-            return None;
-        }
-        let (x, z, ..) = geom::at_arc(&lane.pts, &lane.cum, c.arc);
-        let to_s = geom::project_arc(&to.pts, &to.cum, [x, z]).0;
-        if !self.target_lane_external_clear(net, i, pass.to, to_s - c.speed * p.time_gap_s, end + c.len) {
-            return None;
-        }
         let lead_speed = self.leader_speed[i];
         let gap = self.leader_gap[i] - (c.len + self.leader_len[i]) / 2.0;
-        let closure = (c.speed - lead_speed).max(0.0) * duration;
-        if lead_speed <= STALL_SPEED_MS || lead_speed >= c.max_speed
-            || gap < MIN_BUMPER_GAP + closure
-            || gap > FOLLOW_SETTLE_GAP + c.speed * p.time_gap_s + closure
-        {
+        if lead_speed <= STALL_SPEED_MS || lead_speed >= c.max_speed || c.speed <= STALL_SPEED_MS {
             return None;
         }
-        let desired = c.max_speed.min(to.max_speed * c.pace);
         let current = idm_accel(&p, c.speed, c.max_speed, Some((gap, c.speed - lead_speed)));
-        let mut ahead = None;
-        for (j, other) in self.cars.iter().enumerate() {
-            if j == i || other.lane != pass.to && !(other.passing() && other.corner_from == pass.to) {
+        let (x, z, ..) = geom::at_arc(&lane.pts, &lane.cum, c.arc);
+        let buffer = c.len / 2.0 + MIN_BUMPER_GAP;
+        let braking = c.speed * c.speed / (2.0 * APPROACH_COMFORT_DECEL);
+        let mut best: Option<(f64, LaneId, f64)> = None;
+        for (cand, clear) in [
+            (lane.passing, self.pass_clear[i]),
+            (lane.passing_right, self.pass_clear_right[i]),
+        ] {
+            if !clear {
                 continue;
             }
-            let delta = other.arc - c.arc;
-            let half = (c.len + other.len) / 2.0;
-            if delta >= 0.0 {
-                let gap = delta - half;
-                if gap < p.min_gap_m + c.speed * p.time_gap_s + (desired - other.speed).max(0.0) * duration {
-                    return None;
+            let Some(pass) = cand else { continue };
+            let to = &net.lanes[pass.to as usize];
+            if !to.alive || !to.allows_vehicle(u16::from(c.kind), c.len, c.wid) || to.width < c.wid || lane.width < c.wid
+                || !to.links.iter().any(|l| l.legal && l.drivable && l.movement == Movement::Through)
+            {
+                continue;
+            }
+            let lateral = (lane.pts[0][0] - to.pts[0][0]).hypot(lane.pts[0][1] - to.pts[0][1]);
+            let distance = (c.speed * p.change_s).max(geom::passing_distance(lateral));
+            let duration = distance / c.speed;
+            let end = c.arc + distance;
+            let junction = to.hold_for(c.kind).max(TURN_SIGNAL_DIST);
+            if c.arc - buffer < pass.span[0] || end + buffer > pass.span[1]
+                || to.length - end < junction + braking + buffer
+            {
+                continue;
+            }
+            let closure = (c.speed - lead_speed).max(0.0) * duration;
+            if gap < MIN_BUMPER_GAP + closure
+                || gap > FOLLOW_SETTLE_GAP + c.speed * p.time_gap_s + closure
+            {
+                continue;
+            }
+            let to_s = geom::project_arc(&to.pts, &to.cum, [x, z]).0;
+            if !self.target_lane_external_clear(net, i, pass.to, to_s - c.speed * p.time_gap_s, end + c.len) {
+                continue;
+            }
+            let desired = c.max_speed.min(to.max_speed * c.pace);
+            let mut ahead = None;
+            let mut blocked = false;
+            for (j, other) in self.cars.iter().enumerate() {
+                if j == i || other.lane != pass.to && !(other.passing() && other.corner_from == pass.to) {
+                    continue;
                 }
-                if ahead.is_none_or(|(g, _)| gap < g) {
-                    ahead = Some((gap, c.speed - other.speed));
-                }
-            } else {
-                let gap = -delta - half;
-                let closing = other.speed - c.speed;
-                if gap < p.min_gap_m + other.speed * p.time_gap_s + closing.max(0.0) * duration
-                    || idm_accel(&p, other.speed, other.max_speed, Some((gap, closing))) < -p.safe_decel
-                {
-                    return None;
+                let delta = other.arc - c.arc;
+                let half = (c.len + other.len) / 2.0;
+                if delta >= 0.0 {
+                    let gap = delta - half;
+                    if gap < p.min_gap_m + c.speed * p.time_gap_s + (desired - other.speed).max(0.0) * duration {
+                        blocked = true;
+                        break;
+                    }
+                    if ahead.is_none_or(|(g, _)| gap < g) {
+                        ahead = Some((gap, c.speed - other.speed));
+                    }
+                } else {
+                    let gap = -delta - half;
+                    let closing = other.speed - c.speed;
+                    if gap < p.min_gap_m + other.speed * p.time_gap_s + closing.max(0.0) * duration
+                        || idm_accel(&p, other.speed, other.max_speed, Some((gap, closing))) < -p.safe_decel
+                    {
+                        blocked = true;
+                        break;
+                    }
                 }
             }
+            if blocked {
+                continue;
+            }
+            let gain = idm_accel(&p, c.speed, desired, ahead) - current;
+            if gain > p.change_threshold && best.is_none_or(|(g, _, _)| gain > g) {
+                best = Some((gain, pass.to, end));
+            }
         }
-        (idm_accel(&p, c.speed, desired, ahead) - current > p.change_threshold).then_some((pass.to, end, p))
+        best.map(|(_, target, end)| (target, end, p))
     }
 
     fn try_pass(&mut self, ctx: &StepCtx, i: usize) -> bool {

@@ -1627,14 +1627,18 @@ impl Network {
         let max_w = f64::from(
             crate::consts::PRESENTED_WIDTH.into_iter().fold(0.0f32, f32::max),
         );
-        let max_l = f64::from(
-            crate::consts::PRESENTED_LENGTH.into_iter().fold(0.0f32, f32::max),
-        );
+        // Use standard passenger-car length for the kind-agnostic static box
+        // conflict bitset (heavy trucks and 12 m buses are additionally checked
+        // per-body by `swept_claims_clear`, `turn_path_clear`, and `rebuild_holds`
+        // so wide multi-lane arterials do not statically lock out parallel turns).
+        let sweep_l = f64::from(crate::consts::PRESENTED_LENGTH[0]);
         let base_clearance = max_w + crate::consts::CROSS_LATERAL_MARGIN;
+        let obb_w = max_w + crate::consts::CROSS_LATERAL_MARGIN * 0.5;
 
         let mut movements: Vec<(LaneId, u16)> = vec![];
         let mut paths: Vec<[P2; 9]> = vec![];
-        let mut swings: Vec<f64> = vec![];
+        let mut path_yaws: Vec<[f64; 9]> = vec![];
+        let mut turning: Vec<bool> = vec![];
         let mut box_reach = 0.0f64;
 
         for &l in &self.nodes[n as usize].incoming {
@@ -1665,45 +1669,42 @@ impl Network {
                         }
                     }
                 }
-                let swing = match &link.plan {
+                let is_turn = match &link.plan {
                     Some(p) if p.kind == geom::PlanKind::Arc && p.radius.is_finite() && p.radius > 0.0
                         && p.theta.abs() >= crate::consts::TURN_MIN_ANGLE =>
                     {
-                        let r_outer = p.radius + max_w / 2.0;
-                        let raw = geom::hypot(r_outer, max_l / 2.0) - r_outer;
-                        let sweep = p.theta.abs().min(std::f64::consts::FRAC_PI_2);
                         box_reach = box_reach.max(p.entry_setback).max(p.exit_arc);
-                        raw.min((max_l / 2.0) * sweep.sin())
+                        true
                     }
                     Some(p) if p.kind == geom::PlanKind::Merge && p.radius.is_finite() && p.radius > 0.0 => {
                         let base_yaw = yaws[0];
                         let max_dev = yaws.iter().map(|&y| geom::wrap_pi(y - base_yaw).abs()).fold(0.0f64, f64::max);
                         if max_dev >= crate::consts::TURN_MIN_ANGLE {
-                            let r_outer = p.radius + max_w / 2.0;
-                            let raw = geom::hypot(r_outer, max_l / 2.0) - r_outer;
                             box_reach = box_reach.max(p.entry_setback).max(p.exit_arc);
-                            raw.min((max_l / 2.0) * max_dev.min(std::f64::consts::FRAC_PI_2).sin())
+                            true
                         } else {
-                            0.0
+                            false
                         }
                     }
-                    _ => 0.0,
+                    _ => false,
                 };
                 movements.push((l, k as u16));
                 paths.push(samples);
-                swings.push(swing);
+                path_yaws.push(yaws);
+                turning.push(is_turn);
             }
         }
         box_reach = box_reach.min(crate::consts::TURN_SETBACK_MAX);
 
         // Straight through movements can have near-zero `plan.arc_len` right at
         // the node while an adjacent turning vehicle swings its tail into their
-        // approach/exit lane within `box_reach`. Sample those corridors once.
-        let corridors: Vec<Vec<P2>> = movements
+        // approach/exit lane within `box_reach`. Sample those corridors once
+        // with their tangent headings for swept-body OBB overlap tests.
+        let corridors: Vec<Vec<(P2, f64)>> = movements
             .iter()
             .enumerate()
             .map(|(idx, &(l, k))| {
-                if box_reach <= 0.0 || swings[idx] > 0.0 {
+                if box_reach <= 0.0 || turning[idx] {
                     return Vec::new();
                 }
                 let lane = &self.lanes[l as usize];
@@ -1717,17 +1718,24 @@ impl Network {
                 let out_span = box_reach.min(out.length);
                 for step in 1..=5 {
                     let d = in_span * (step as f64 / 5.0);
-                    let (x, z, ..) = geom::at_arc(&lane.pts, &lane.cum, (lane.length - d).max(0.0));
-                    pts.push([x, z]);
+                    let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, (lane.length - d).max(0.0));
+                    pts.push(([x, z], dx.atan2(dz)));
                 }
                 for step in 1..=5 {
                     let d = out_span * (step as f64 / 5.0);
-                    let (x, z, ..) = geom::at_arc(&out.pts, &out.cum, d.min(out.length));
-                    pts.push([x, z]);
+                    let (x, z, dx, dz, _) = geom::at_arc(&out.pts, &out.cum, d.min(out.length));
+                    pts.push(([x, z], dx.atan2(dz)));
                 }
                 pts
             })
             .collect();
+
+        let obb_overlap = |pa: P2, ya: f64, pb: P2, yb: f64| -> bool {
+            geom::obb_penetration(
+                (pa[0], pa[1], ya, sweep_l, obb_w),
+                (pb[0], pb[1], yb, sweep_l, obb_w),
+            ) > 0.0
+        };
 
         let m = movements.len();
         let words = m.div_ceil(64).max(1);
@@ -1752,31 +1760,33 @@ impl Network {
                         }
                     }
                 }
-                let clearance = base_clearance + swings[a] + swings[b];
                 if !conflict {
-                    'near: for pa in &paths[a] {
-                        for pb in &paths[b] {
-                            if geom::hypot(pa[0] - pb[0], pa[1] - pb[1]) < clearance {
+                    let swept = turning[a] || turning[b];
+                    'near: for (i, pa) in paths[a].iter().enumerate() {
+                        for (j, pb) in paths[b].iter().enumerate() {
+                            if geom::hypot(pa[0] - pb[0], pa[1] - pb[1]) < base_clearance
+                                || (swept && obb_overlap(*pa, path_yaws[a][i], *pb, path_yaws[b][j]))
+                            {
                                 conflict = true;
                                 break 'near;
                             }
                         }
                     }
                 }
-                if !conflict && swings[a] > 0.0 && !corridors[b].is_empty() {
-                    'tail_a: for pa in &paths[a] {
-                        for pb in &corridors[b] {
-                            if geom::hypot(pa[0] - pb[0], pa[1] - pb[1]) < clearance {
+                if !conflict && turning[a] && !corridors[b].is_empty() {
+                    'tail_a: for (i, pa) in paths[a].iter().enumerate() {
+                        for &(pb, yb) in &corridors[b] {
+                            if obb_overlap(*pa, path_yaws[a][i], pb, yb) {
                                 conflict = true;
                                 break 'tail_a;
                             }
                         }
                     }
                 }
-                if !conflict && swings[b] > 0.0 && !corridors[a].is_empty() {
-                    'tail_b: for pb in &paths[b] {
-                        for pa in &corridors[a] {
-                            if geom::hypot(pa[0] - pb[0], pa[1] - pb[1]) < clearance {
+                if !conflict && turning[b] && !corridors[a].is_empty() {
+                    'tail_b: for (j, pb) in paths[b].iter().enumerate() {
+                        for &(pa, ya) in &corridors[a] {
+                            if obb_overlap(pa, ya, *pb, path_yaws[b][j]) {
                                 conflict = true;
                                 break 'tail_b;
                             }

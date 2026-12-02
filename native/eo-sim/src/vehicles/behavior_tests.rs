@@ -3496,3 +3496,98 @@ fn single_lane_lateral_bypass_does_not_cross_raised_median() {
         );
     }
 }
+
+#[test]
+fn moving_traffic_passes_on_the_right_and_picks_higher_idm_gain() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let mut net = Network::new(SignalTiming::from_standards(&standards).unwrap());
+    let mk_lane = |key: &str, segment: &str, start: f64, end: f64, z: f64| LaneBuild {
+        key: key.into(),
+        segment: segment.into(),
+        street: "Three-lane avenue".into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: 4.0,
+        points: vec![[start, z], [end, z]],
+        start_node: [start, 0.0],
+        end_node: [end, 0.0],
+        max_speed: 12.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    // Three eastbound lanes: left (0, z=-4), middle (1, z=0), right (2, z=+4).
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("left", "mid", 0.0, 240.0, -4.0),
+            mk_lane("mid", "mid", 0.0, 240.0, 0.0),
+            mk_lane("right", "mid", 0.0, 240.0, 4.0),
+            mk_lane("left-out", "out", 240.0, 400.0, -4.0),
+            mk_lane("mid-out", "out", 240.0, 400.0, 0.0),
+            mk_lane("right-out", "out", 240.0, 400.0, 4.0),
+        ],
+        passing: vec![
+            (1, LanePass { to: 0, span: [15.0, 225.0] }),
+            (2, LanePass { to: 1, span: [15.0, 225.0] }),
+        ],
+        passing_right: vec![
+            (0, LanePass { to: 1, span: [15.0, 225.0] }),
+            (1, LanePass { to: 2, span: [15.0, 225.0] }),
+        ],
+        lane_surfaces: vec![
+            (0, vec![[0.0, 0.0], [240.0, 0.0]]),
+            (1, vec![[0.0, 0.0], [240.0, 0.0]]),
+            (2, vec![[0.0, 0.0], [240.0, 0.0]]),
+        ],
+        following_time_gap_s: Some(3.0),
+        ..Default::default()
+    });
+
+    // Part A: Middle-lane car sees a slower car on the left lane ahead and an open
+    // right lane -> pass_window picks the right lane (higher IDM acceleration gain).
+    {
+        let mut fleet = Fleet::default();
+        let mut rng = Mulberry32::new(31);
+        put(&mut fleet, &net, &mut rng, 1, 88.0, 4.0);
+        fleet.cars[0].max_speed = 4.0;
+        put(&mut fleet, &net, &mut rng, 1, 72.0, 4.0);
+        // Slower car in left lane (0) far enough ahead to permit entry, but lowering IDM gain vs open right lane (2).
+        put(&mut fleet, &net, &mut rng, 0, 122.0, 6.0);
+        fleet.cars[2].max_speed = 6.0;
+        let walkers = Grid::new(PERSON_CELL_M);
+        fleet.sense(&net, &[], &[], &walkers, &[]);
+        let (target, _, _) = fleet.pass_window(&net, 1).expect("right pass window must open");
+        assert_eq!(target, 2, "must pick open right lane with higher IDM acceleration gain over slower left lane");
+    }
+
+    // Part B: Leftmost lane (no `passing`, only `passing_right`) overtakes a slow moving
+    // leader on the right with right blinker (`turn_side == -1`) and zero overlap.
+    {
+        let mut fleet = Fleet::default();
+        let mut rng = Mulberry32::new(19);
+        put(&mut fleet, &net, &mut rng, 0, 88.0, 4.0);
+        fleet.cars[0].max_speed = 4.0;
+        put(&mut fleet, &net, &mut rng, 0, 72.0, 4.0);
+        let walkers = Grid::new(PERSON_CELL_M);
+        let mut signalled_right = false;
+        let mut transit = false;
+        let mut overtook = false;
+        for step in 1..721 {
+            let time = step as f64 * FIXED_STEP_S;
+            let ctx = StepCtx { net: &net, time, seed_int: 1, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+            fleet.sense(&net, &[], &[], &walkers, &[]);
+            fleet.act(&ctx, FIXED_STEP_S, &mut rng, step);
+            signalled_right |= fleet.cars[1].turn_side == -1 && fleet.cars[1].lane == 0;
+            transit |= fleet.cars[1].passing();
+            overtook |= fleet.cars[1].lane == 1 && !fleet.cars[1].passing() && fleet.x[1] > fleet.x[0] + fleet.cars[0].len;
+            let pose = |i: usize| (fleet.x[i], fleet.z[i], fleet.yaw[i], fleet.cars[i].len, fleet.cars[i].wid);
+            assert_eq!(geom::obb_penetration(pose(0), pose(1)), 0.0, "right pass overlap at {time:.2} s");
+        }
+        assert!(signalled_right && transit && overtook, "signal={signalled_right}, transit={transit}, overtook={overtook}");
+        assert_eq!(fleet.stats.passes_started, 1);
+    }
+}
