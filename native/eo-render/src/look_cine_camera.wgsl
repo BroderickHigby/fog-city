@@ -165,14 +165,21 @@ fn cam_local(pos: vec2<f32>, lx: f32) -> f32 {
     let support = smoothstep(0.004, 0.06, g.y);
     let bn = mix(blur, bil, CAM_BILATERAL_SHARE * support);
     let base = CAM_GRID_LO + bn * span + log2(max(cam_state.gain, 1e-6));
-    let rb = base - log2(0.18);
+    var rb = base - log2(0.18);
     let knee = cine.cam3.w;
     var shift = 0.0;
+    if (SF_CAM_SUNLIT) {
+        // (`--sunlit-meter`) the shade given back what the sunlit hold took off the frame
+        // (all of it under `CAM_SUNLIT_SHADE_EV.x`, none from `.y`: the sunlit ground keeps the hold).
+        let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
+        rb = rb + give;
+        shift = give;
+    }
     if (rb < 0.0) {
-        shift = rb * (clamp(cam_state.k_shadow, 0.0, 1.0) - 1.0);
+        shift = shift + rb * (clamp(cam_state.k_shadow, 0.0, 1.0) - 1.0);
     } else if (rb > knee) {
         // (an expansion, over 1, is the pixel's own: `cam_push`)
-        shift = (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
+        shift = shift + (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
     }
     let d = (gz - bil) * span * support;
     let ds = d / sqrt(1.0 + (d / CAM_DETAIL_SPAN) * (d / CAM_DETAIL_SPAN));
@@ -460,6 +467,15 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     var x = c * (e0 * cam_state.gain);
     x = x * cam_local(pos, log2(max(dot(c * e0, CAM_LW), 1e-12)));
     x = cam_push(x);
+    if (SF_CAM_SHADE_BAL && cam_state.shade_k > 0.0) {
+        // (`--shade-balance`) the shade's cast taken off as far as the pixel lies in shade at the
+        // hour's exposure (its luminance kept): only the light's colour moves, not the surface's chroma.
+        let yb = dot(x, CAM_LW);
+        let w = 1.0 - smoothstep(CAM_SHADE_BAL_PX_EV.x, CAM_SHADE_BAL_PX_EV.y, log2(max(dot(c * e0, CAM_LW), 1e-12) / 0.18));
+        let k = cam_state.shade_k * w;
+        let xb = x * exp2(vec3<f32>(k, 0.0, -k));
+        x = xb * (yb / max(dot(xb, CAM_LW), 1e-12));
+    }
     if (SF_CAM_TONE) {
         // (`--camera-tone`) the shade's colour toward neutral (`cam5.z` of its chroma kept from
         // `CAM_TONE_SHADE_EV.x` EV about grey down, all of it from `.y` up): an open shade's sky

@@ -372,6 +372,8 @@ pub fn park_tree_canopy_ok(x: f64, z: f64) -> bool {
 }
 
 pub struct VegGround {
+    /// The wooded park uses its own tree sites, with ground plants between them.
+    park: Option<Arc<crate::park::Preview>>,
     pub grid: Arc<TerrainGrid>,
     pub street: Arc<eo_street::StreetWorld>,
     portal_ground: Option<Arc<eo_structures::StructureWorld>>,
@@ -400,7 +402,7 @@ pub struct VegGround {
 }
 
 impl VegGround {
-    pub fn new(grid: Arc<TerrainGrid>, street: Arc<eo_street::StreetWorld>, portal_ground: Option<Arc<eo_structures::StructureWorld>>, land: Option<eo_data::LandCover>, water: Option<Arc<eo_water::WaterData>>, switches: Switches, repo_root: &std::path::Path) -> Self {
+    pub fn new(grid: Arc<TerrainGrid>, street: Arc<eo_street::StreetWorld>, portal_ground: Option<Arc<eo_structures::StructureWorld>>, land: Option<eo_data::LandCover>, water: Option<Arc<eo_water::WaterData>>, switches: Switches, repo_root: &std::path::Path, park: Option<Arc<crate::park::Preview>>) -> Self {
         let tm = eo_street::STREET_TILE_M;
         let mut tiles = HashSet::new();
         for j in 0..grid.h {
@@ -450,7 +452,7 @@ impl VegGround {
                 }
             }
         };
-        VegGround { grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles }
+        VegGround { park, grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles }
     }
 
     /// Inside the Presidio: its mapped park polygon, or Baker Beach's strip.
@@ -645,7 +647,7 @@ impl VegGround {
         if !far && s > -1.5 {
             return None; // the water, the shore line itself
         }
-        if self.street.buildings.contains(x, z) || self.street.paved_at(x, z).is_some() {
+        if self.street.buildings.contains(x, z) || self.street.paved_at(x, z).is_some() || self.park.as_ref().is_some_and(|p| p.blocks_planting(x,z)) {
             return None;
         }
         let class = self.land.as_ref().map(|l| l.class_at(x, z)).unwrap_or(0);
@@ -663,6 +665,7 @@ impl VegGround {
             }
         } else {
             let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z), c.meadow_at(x, z), c.tended_lawn_at(x, z))));
+            let canopy = self.park.as_ref().filter(|p| p.contains(x, z)).and_then(|p| p.ground_sample(x, z));
             // (`--mown-grass`) OSM's `landuse=grass` is mown grass: only a meadow or grassland is
             // wild by its tag; mapped manicured lawns and irrigated lawn-dominated urban parks
             // (Mission Dolores Park, Alamo Square, etc., outside the Presidio) stay mown lawns
@@ -671,7 +674,9 @@ impl VegGround {
             // annual grassland and coastal scrub.
             let mown = eo_landmarks::ground_cover::mown_grass();
             match green {
+                Some(("wildGrass" | "dryGrass", _, _, _)) if class == 10 && canopy.is_some_and(|s| s.canopy > 0.62) => Some(Cover::WoodGreen),
                 Some((name, tc, meadow, tended_lawn)) => match name {
+                    "grass" if tc == 2 && class == 10 && self.park.as_ref().is_some_and(|p| p.contains(x, z)) => Some(Cover::WoodGreen),
                     "grass" if tc == 7 && (meadow || !mown) => Some(Cover::WildGrass),
                     // the Presidio's park polygon spans forest, scrub and bluffs: there the land cover
                     // decides; a park's slope too steep to mow (INFERRED 18 degrees) is wild grass.
@@ -726,8 +731,18 @@ fn model_of(k: Kind) -> u32 {
         Kind::Shrub(i) => vm::V_SHRUB + i as u32,
         Kind::Grass => vm::V_GRASS,
         Kind::Tuft => vm::V_TUFT,
+        Kind::Verge(form) => eo_render::props_lib2::VERGE_LIFE_BASE + form as u32,
+        Kind::WornTurf(i) => eo_render::props_lib2::WORN_TURF_BASE + u32::from(i),
+        Kind::CutTurf => eo_render::props_lib2::CUT_TURF,
+        Kind::TeaTree(i) => eo_render::props_lib2::TEA_TREE_BASE + u32::from(i),
+        Kind::SeepMonkeyflower(i) => eo_render::props_lib2::MONKEYFLOWER_BASE + u32::from(i),
+        Kind::Bedding(i) => eo_render::props_lib2::BEDDING_BASE + u32::from(i),
+        Kind::Mallard(i) => eo_render::props_lib2::MALLARD_BASE + u32::from(i),
+        Kind::Hummingbird => eo_render::props_lib2::HUMMINGBIRD,
         Kind::Flower(i) => vm::V_FLOWER + i as u32,
         Kind::Rock(i) => vm::V_ROCK + (i as u32 % vm::V_ROCKS),
+        Kind::ForkedTree(i) => vm::V_FORK + i as u32,
+        Kind::Bank(form) => vm::V_BANK + form as u32,
         Kind::Meadow(i) => vm::V_MEADOW + (i as u32).min(vm::V_MEADOWS - 1),
         Kind::ParkSpecimen(i) => vm::V_SPECIMEN + (i as u32).min(vm::V_SPECIMENS - 1),
     }
@@ -757,22 +772,39 @@ pub fn instances(plants: &[Plant], out: &mut Vec<GpuPropInstance>, counts: &mut 
             Kind::Shrub(_) => "coastal shrub",
             Kind::Grass => "grass bunch",
             Kind::Tuft => "grass tuft",
+            Kind::CutTurf => "clipped park turf",
+            Kind::Verge(form) => form.name(),
+            Kind::WornTurf(_) => "worn trackside turf",
+            Kind::TeaTree(_) => "Polo Fields hedge",
+            Kind::SeepMonkeyflower(_) => "seep monkeyflower",
+            Kind::Bedding(_) => "Conservatory bedding",
+            Kind::Mallard(_) => "mallard",
+            Kind::Hummingbird => "Anna's hummingbird",
             Kind::Flower(_) => "wildflowers",
             Kind::Rock(_) => "hill rock",
+            Kind::ForkedTree(_) => "forked park tree",
+            Kind::Bank(form) => ["park cattail", "bank willow", "woodland fern", "lake rush"][form as usize],
             Kind::Meadow(i) => ["meadow sward", "meadow wild oats", "meadow fescue", "meadow clover and forbs", "meadow ice plant", "meadow thatch", "scrub coyote brush", "scrub sagebrush", "scrub bush lupine", "bare soil", "scrub poison oak", "scrub monkeyflower", "scrub coffeeberry", "scrub toyon", "seed stalks", "bluff buckwheat", "bluff herbs", "mustard", "bloom", "annual grassland"][(i as usize).min(19)],
             Kind::ParkSpecimen(i) => ["park fan palm", "park tall fan palm", "park date palm", "park blossom tree", "park hedge shrub", "park flax agave", "park fan palm b", "park medium fan palm", "park weeping eucalyptus", "park fan palm c"][(i as usize).min(9)],
         };
         *counts.entry(name).or_insert(0) += 1;
+        let crown=match p.kind {
+            Kind::Tree(sp) | Kind::ForkedTree(sp) if p.grad[0]!=0.0 => {
+                let (h,r)=eo_landmarks::vegetation::FAR_TREE_SIZE[sp as usize];
+                Some(pack_grad([p.grad[0],r/h]))
+            }
+            _=>None,
+        };
         out.push(GpuPropInstance {
             pos: [p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32],
             yaw: p.yaw as f32,
             scale: p.scale,
             model: model_of(p.kind),
-            variant: (p.rank * 255.0) as u32,
+            variant: (p.rank * 255.0) as u32 | if crown.is_some() {1<<30} else {0},
             // the alpha byte carries the grass tip word (eo_landmarks::vegetation::meadow_tip; 255 none).
             lamp: (pack_tint(p.tint) & 0x00ff_ffff) | ((p.tip as u32) << 24),
             slope: p.rank,
-            pad: pack_grad(p.grad),
+            pad: crown.unwrap_or_else(||pack_grad(p.grad)),
         });
     }
 }

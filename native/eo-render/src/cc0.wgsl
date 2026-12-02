@@ -1170,8 +1170,9 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     var aaa_tn = vec2<f32>(0.0);
     let aaa_paved = SF_AAA_DETAIL && n.y > 0.97 && world.y < LM_SEA_LEVEL_Y + 6.5 && hm_ground_w < 0.05 && sets.x == CC0_L_CONCRETE_FLOOR_WORN_001;
     if (SF_AAA_DETAIL && !aaa_paved) {
-        let fw_g = max(length(dpx), length(dpy));
         let mid_fade = 1.0 - smoothstep(550.0, 1050.0, dist);
+        if (mid_fade > 0.001) {
+        let fw_g = max(length(dpx), length(dpy));
         let fine_fade = 1.0 - smoothstep(0.18, 0.95, fw_g);
         let micro_fade = 1.0 - smoothstep(0.03, 0.24, fw_g);
         // Domain-warped continuous multi-scale noise (never discontinuous floor() grid cells).
@@ -1180,8 +1181,12 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         let n_m = st_noise(cc0_rot(p_org / 26.0, 0.52) + vec2<f32>(4.1, 7.3));
         let n_s = st_noise(cc0_rot(p_org / 8.4, 1.19) + vec2<f32>(11.7, 2.9));
         let n_f = st_noise(p_org / 1.45 + vec2<f32>(3.3, 19.1));
-        let n_hi = st_noise(world.xz * 2.6 + vec2<f32>(7.1, 13.7));
-        let n_grit = st_noise(world.xz * 7.8 + vec2<f32>(19.3, 5.4));
+        var n_hi = 0.5;
+        var n_grit = 0.5;
+        if (micro_fade > 0.0 || slope > 0.12) {
+            n_hi = st_noise(world.xz * 2.6 + vec2<f32>(7.1, 13.7));
+            n_grit = st_noise(world.xz * 7.8 + vec2<f32>(19.3, 5.4));
+        }
         if (is_lawn) {
             // Mown park and yard turf: keep healthy warm-chlorophyll turf chroma intact,
             // add organic living sward vigor and footprint-filtered directional brushed-blade
@@ -1245,6 +1250,7 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             (*s).ao = (*s).ao * (1.0 - 0.28 * cut_w * (1.0 - strata));
             (*s).rough = max((*s).rough, 0.93);
             aaa_tn = aaa_tn + vec2<f32>((pebble - 0.5) * 0.62, (strata - 0.5) * 0.58) * cut_w * (0.35 + 0.65 * micro_fade);
+        }
         }
     }
     // Macro variation at any distance: set B's hue (at set A's luminance) over

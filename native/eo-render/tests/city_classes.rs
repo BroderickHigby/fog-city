@@ -138,3 +138,85 @@ fn the_split_classes_draw_the_frame_the_one_pipeline_draws() {
         panic!("validation error: {e}");
     }
 }
+
+#[test]
+fn the_special_class_draws_house_structure_and_seabed_bit_for_bit() {
+    let ctx = ctx();
+    if !ctx.compaction() {
+        return;
+    }
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let sf = eo_render::look::ShaderFeatures {
+        house: true,
+        structures: true,
+        tunnels: true,
+        seabed: true,
+        ..eo_render::look::ShaderFeatures::NONE
+    };
+    eo_render::look::with_shader_features(sf, || {
+        let build = |classes: bool| {
+            CityClasses::with(classes, || {
+                let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+                quad_box(Vec3::new(-60.0, -1.0, -60.0), Vec3::new(60.0, 0.0, 60.0), ObjectKind::Terrain, 0, &mut v, &mut i, &mut o);
+                quad_box(Vec3::new(-22.0, 0.0, -2.0), Vec3::new(-16.0, 9.0, 2.0), ObjectKind::Building, 0, &mut v, &mut i, &mut o);
+                quad_box(Vec3::new(-12.0, 0.0, -6.0), Vec3::new(-4.0, 0.2, 6.0), ObjectKind::Street, 1, &mut v, &mut i, &mut o);
+                quad_box(Vec3::new(-2.0, 0.0, -2.0), Vec3::new(4.0, 8.0, 2.0), ObjectKind::Landmark, 2, &mut v, &mut i, &mut o);
+                // Three CITY_SPECIAL objects: Structure, Seabed, and a Building tagged with F_HOUSE_SPECIAL.
+                quad_box(Vec3::new(6.0, 0.0, -2.0), Vec3::new(12.0, 6.0, 2.0), ObjectKind::Structure, 0, &mut v, &mut i, &mut o);
+                quad_box(Vec3::new(14.0, 0.0, -2.0), Vec3::new(20.0, 4.0, 2.0), ObjectKind::Seabed, 0, &mut v, &mut i, &mut o);
+                quad_box(Vec3::new(22.0, 0.0, -2.0), Vec3::new(28.0, 7.0, 2.0), ObjectKind::Building, 3, &mut v, &mut i, &mut o);
+                let street = eo_render::street::street_material();
+                let mut steel = GpuMaterial::vertex_colour();
+                steel.flags |= 1 << eo_render::landmarks::SURFACE_SHIFT;
+                let mut house = GpuMaterial::vertex_colour();
+                house.flags |= eo_render::authored::F_HOUSE_SPECIAL;
+                let materials = [GpuMaterial::vertex_colour(), street, steel, house];
+                let mut r = Renderer::from_init(
+                    &ctx,
+                    &RendererInit {
+                        vertices: &v,
+                        indices: &i,
+                        objects: &o,
+                        extra_vertices: 0,
+                        extra_indices: 0,
+                        materials: &materials,
+                        groups: &[],
+                        hlod_enter_m: 0.0,
+                        hlod_exit_m: 0.0,
+                        kit_layers: 0,
+                        kit_res: 1,
+                        color_format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                        sample_count: 1,
+                        multiplier: 1,
+                        debug_ids: false,
+                        blend_first_object: 0,
+                    },
+                )
+                .unwrap();
+                let opts = LookOptions { ao: false, ..r.look.options };
+                r.look.set_options(&ctx.device, opts);
+                r.look.set_time_of_day(15.0);
+                r
+            })
+        };
+        let one = build(false);
+        let split = build(true);
+        for occlusion in [false, true] {
+            let a = render(&ctx, &one, occlusion);
+            let b = render(&ctx, &split, occlusion);
+            let n = a.chunks(8).zip(b.chunks(8)).filter(|(p, q)| p != q).count();
+            assert_eq!(n, 0, "special class occlusion {occlusion}: {n} HDR pixels differ with the classes split");
+        }
+        let drawn = split.cull_readback(&ctx, &Camera::new(Vec3::new(0.0, 40.0, 25.0), 0.0, -1.0, W as f32 / H as f32)).unwrap();
+        let c = eo_render::CLASS_WORD as usize;
+        assert_eq!(
+            (drawn.counters[0], drawn.counters[c], drawn.counters[c + 2], drawn.counters[c + 4]),
+            (2, 1, 1, 3),
+            "general (terrain+building), street, landmark, special (structure+seabed+house)"
+        );
+        assert_eq!(drawn.draws.len(), 7);
+    });
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("validation error: {e}");
+    }
+}

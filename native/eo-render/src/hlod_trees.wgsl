@@ -44,9 +44,14 @@ struct FtOut {
     @location(6) @interpolate(flat) view: vec3<f32>,
     // crown half width, height (m), form
     @location(7) @interpolate(flat) dims: vec3<f32>,
+    // Surveyed trees only: sine/cosine of the measured rotation, minor / major,
+    // and the relative vertical scale for the inverse-transpose normal.
+    @location(8) @interpolate(flat) axes: vec4<f32>,
+    // High elevation ring layer offset, interpolation and linear tint.
+    @location(9) @interpolate(flat) ring: vec3<f32>,
 // sf:CROWN|FAR_PALMS+
     // (`--crown-light`, `--far-palms`) the crown's half width and the tree's height (m), its species.
-    @location(8) @interpolate(flat) size: vec3<f32>,
+    @location(10) @interpolate(flat) size: vec3<f32>,
 // sf:end
 };
 
@@ -66,8 +71,9 @@ fn far_tree_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     let rel = t.pos - frame.cam_pos.xyz;
     // `--tree-crowns`: the hand-over at the props' own measure, the 3D distance to the crown.
     let crowns = ft.range.z > 1.5;
-    var d = length(rel.xz);
-    if (crowns) {
+    let survey = (t.species & FT_SURVEY) != 0u;
+    var d = select(length(rel.xz), length(rel), survey);
+    if (crowns && !survey) {
         d = ft_crown_distance(t);
     }
 // sf:FAR_PALMS-
@@ -87,6 +93,55 @@ fn far_tree_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
 // sf:end
     var k = array<vec2<f32>, 6>(vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
     let c = k[vi % 6u];
+    if (survey) {
+        // Place the same normalized mesh under the near instance's anisotropic
+        // scale. The sightline through that space selects its two neighbouring
+        // azimuths and elevations. This also gives a finite footprint at nadir.
+        let yaw = f32(t.seed >> 20u) * (6.283185307 / 4096.0);
+        let x_axis = vec2<f32>(cos(yaw), -sin(yaw));
+        let z_axis = vec2<f32>(-x_axis.y, x_axis.x);
+        let ratio = max(1.0 / 1023.0, f32((t.seed >> 10u) & 1023u) / 1023.0);
+        let scale = vec3<f32>(t.crown, 0.5 * t.height, t.crown * ratio);
+        let bend=select(0.0,f32(t.seed & 1023u)*(1.02/1023.0)-0.51,SF_PARK_MARGINS);
+        let shift=0.5*bend*scale.x*x_axis;
+        let centre = t.pos + vec3<f32>(shift.x, scale.y, shift.y);
+        let eye = frame.cam_pos.xyz - centre;
+        let v=vec3<f32>(dot(eye.xz,x_axis),eye.y,dot(eye.xz,z_axis))/scale;
+        let sight=normalize(vec3<f32>((v.x-0.5*bend*v.y)/(1.0-abs(bend)),v.y,v.z));
+        let az = atan2(sight.z, sight.x + 1e-8);
+        let right = vec3<f32>(-sin(az), 0.0, cos(az));
+        let up = normalize(cross(right, sight));
+        let billboard=right*c.x+up*((2.0*c.y-1.0)*(length(sight.xz)+abs(sight.y)));
+        let local=vec3<f32>((1.0-abs(bend))*billboard.x+0.5*bend*billboard.y,billboard.yz)*scale;
+        out.seed=bend;
+        let planar = local.x * x_axis + local.z * z_axis;
+        let world = centre + vec3<f32>(planar.x, local.y, planar.y);
+        let sp = t.species & FT_FORM_MASK;
+        let habitat = (t.species & FT_HABITAT) != 0u;
+        let views = select(FT_VIEWS, FT_VIEWS / 2u, habitat);
+        let slot = select(sp - 1u, 2u * (sp - 1u) + u32((t.species & FT_FORKED) != 0u), habitat);
+        let a = fract(az / 6.283185307 + 1.0) * f32(views);
+        let e = clamp(asin(clamp(sight.y, 0.0, 1.0)) / 0.7853981634, 0.0, 2.0);
+        let ring = min(u32(e), 1u);
+        let base = FT_PARK_FIRST + (slot * 3u + ring) * views;
+        out.clip = frame.view_proj * vec4<f32>(world, 1.0);
+        out.world = world;
+        out.uv = c;
+        let h0 = fract(sin(dot(t.pos.xz, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        let h1 = fract(sin(dot(t.pos.xz, vec2<f32>(39.346, 11.135)) + f32(t.seed & 1023u) * 0.73) * 28461.713);
+        out.tint = vec3<f32>(h0, h1, length(centre - frame.cam_pos.xyz));
+        out.fade = smoothstep(ft.range.x, ft.range.y, d);
+        out.right = right;
+        out.dims = vec3<f32>(t.crown, t.height, f32(sp));
+        out.view = vec3<f32>(f32(base + u32(a)), f32(base + (u32(a) + 1u) % views), fract(a));
+        out.ring = vec3<f32>(f32(views), e - f32(ring), unpack4x8unorm(t.tint).a * 2.0);
+        let model = FT_TREE_SIZE[sp - 1u];
+        out.axes = vec4<f32>(x_axis, ratio, (t.height / model.x) / (t.crown / model.y));
+// sf:CROWN|FAR_PALMS+
+        out.size = vec3<f32>(t.crown, t.height, f32(sp));
+// sf:end
+        return out;
+    }
     let to_cam = normalize(vec2<f32>(-rel.x, -rel.z) + vec2<f32>(1e-5, 0.0));
     let right = vec3<f32>(-to_cam.y, 0.0, to_cam.x);
     let raw_tint = unpack4x8unorm(t.tint).rgb;
@@ -347,8 +402,8 @@ fn ft_aaa_palm(uv: vec2<f32>, dims: vec2<f32>, seed: f32, right: vec3<f32>, towa
         let s1 = clamp(s0 + dot(q - p0, tg0) / max(dot(tg0, tg0), 1e-4), 0.0, len);
         let p1 = s1 * dir - vec2<f32>(0.0, 0.52 * s1 * s1);
         let f = s1 / max(len, 1e-4);
-        let serrate = 0.76 + 0.28 * sin(f * 26.0 + fi * 1.9);
-        let w = max(0.155 * sin(3.14159 * clamp(f * 0.9 + 0.06, 0.0, 1.0)) * (0.45 + 0.55 * f) * serrate, w_min);
+        let feather = 0.88 + 0.14 * sin(f * 28.0 + fi * 1.9);
+        let w = max(0.165 * sin(3.14159 * clamp(f * 0.9 + 0.06, 0.0, 1.0)) * (0.48 + 0.52 * f) * feather, w_min);
         let d = length(q - p1) / w;
         if (d < best) {
             best = d;
@@ -357,21 +412,33 @@ fn ft_aaa_palm(uv: vec2<f32>, dims: vec2<f32>, seed: f32, right: vec3<f32>, towa
             hang = smoothstep(0.0, -0.45, dir.y);
         }
     }
-    o.frond = best < 1.0 || length(q * vec2<f32>(1.0, 1.5)) < 0.18;
+    let petticoat = length(vec2<f32>(x / max(rt * 1.68, 0.55 * px), (y - (yh - 0.12 * rc)) / max(0.28 * rc, 0.55 * px))) < 1.0;
+    o.frond = best < 1.0 || length(q * vec2<f32>(1.0, 1.5)) < 0.19;
     let tone = 0.90 + 0.22 * fract(seed * 0.377);
-    if (o.frond) {
+    if (o.frond && !petticoat) {
         let up = vec3<f32>(0.0, 1.0, 0.0);
-        o.n = normalize(right * (0.42 * bt.x) + up * 0.86 + toward * (0.26 + 0.25 * bh));
-        let dead = hang * step(0.50, bh);
-        o.albedo = mix(vec3<f32>(0.086, 0.112, 0.058), vec3<f32>(0.18, 0.145, 0.082), dead) * tone;
+        o.n = normalize(right * (0.40 * bt.x) + up * 0.88 + toward * (0.26 + 0.22 * bh));
+        let dead = hang * step(0.54, bh);
+        let tip = smoothstep(0.25, 0.88, length(q));
+        let live_c = mix(vec3<f32>(0.072, 0.104, 0.050), vec3<f32>(0.112, 0.148, 0.064), tip);
+        o.albedo = mix(live_c, vec3<f32>(0.21, 0.155, 0.085), dead) * tone;
         o.open = smoothstep(0.08, 0.75, length(q));
-        o.ao = mix(0.72, 1.0, o.open);
+        o.ao = mix(0.76, 1.0, o.open);
+    } else if (petticoat) {
+        o.trunk = true;
+        o.frond = false;
+        let xn = clamp(x / max(rt * 1.68, 0.55 * px), -1.0, 1.0);
+        o.n = normalize(right * xn + vec3<f32>(0.0, 0.25, 0.0) + toward * sqrt(max(1.0 - xn * xn, 0.0)));
+        o.albedo = vec3<f32>(0.22, 0.145, 0.082) * tone;
+        o.open = 0.52;
+        o.ao = 0.82;
     } else {
         let xn = clamp(x / max(rt, 0.45 * px), -1.0, 1.0);
         o.n = normalize(right * xn + toward * sqrt(max(1.0 - xn * xn, 0.0)));
-        o.albedo = vec3<f32>(0.16, 0.125, 0.092) * tone;
-        o.open = 0.4;
-        o.ao = mix(0.94, 0.68, smoothstep(yh - 1.8, yh, y));
+        let top_warm = smoothstep(yh - 0.55 * rc, yh - 0.08 * rc, y);
+        o.albedo = mix(vec3<f32>(0.17, 0.14, 0.11), vec3<f32>(0.22, 0.15, 0.09), top_warm) * tone;
+        o.open = 0.45;
+        o.ao = mix(0.94, 0.74, smoothstep(yh - 1.8, yh, y));
     }
     return o;
 }
@@ -443,6 +510,134 @@ fn ft_aaa_crown(uv: vec2<f32>, seed: f32) -> vec4<f32> {
     return vec4<f32>(best_n, best_open);
 }
 
+fn ft_park_tap(in: FtOut, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, offset: i32) -> vec4<f32> {
+    let a = i32(in.view.x) + offset;
+    let b = i32(in.view.y) + offset;
+    let step = i32(in.ring.x);
+    let low = mix(textureSampleGrad(ft_canopy, kit_sampler, uv, a, gx, gy), textureSampleGrad(ft_canopy, kit_sampler, uv, b, gx, gy), in.view.z);
+    let high = mix(textureSampleGrad(ft_canopy, kit_sampler, uv, a + step, gx, gy), textureSampleGrad(ft_canopy, kit_sampler, uv, b + step, gx, gy), in.view.z);
+    return mix(low, high, in.ring.y);
+}
+
+// Reconstruct world-space normal for a surveyed Golden Gate Park crown, applying
+// the inverse-transpose anisotropic/bend mapping plus gentle sky-dome softening
+// so baked leaf-card normals never crush crown interiors to black.
+fn ft_survey_normal(in: FtOut, atlas_uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f32> {
+    let packed = ft_park_tap(in, atlas_uv, gx, gy, FT_PARK_NORMALS);
+    let raw = packed.xyz / max(packed.w, 0.01) * 2.0 - 1.0;
+    let nx = raw.x / max(1.0 - abs(in.seed), 0.15);
+    let sp_idx = max(u32(in.dims.z + 0.5), 1u) - 1u;
+    let model = FT_TREE_SIZE[sp_idx];
+    let normal = vec3<f32>(nx, raw.y - in.seed * (model.y / model.x) * nx, raw.z)
+        / vec3<f32>(1.0, max(in.axes.w, 0.1), max(in.axes.z, 0.1));
+    let planar = normal.x * in.axes.xy + normal.z * vec2<f32>(-in.axes.y, in.axes.x);
+    let world_n = normalize(vec3<f32>(planar.x, normal.y + 1e-5, planar.y));
+    let sky_lift = 0.14 + 0.14 * clamp(in.uv.y, 0.0, 1.0);
+    return normalize(vec3<f32>(world_n.x, max(world_n.y, -0.35) + sky_lift, world_n.z));
+}
+
+// Coastal San Francisco woodland albedo calibration for surveyed park crowns:
+// subtle species diversity across Monterey cypress (deep blue-olive), Monterey
+// pine (warmer sunlit pine green), and blue gum eucalyptus (silvery sage-green),
+// plus distance-faded anti-aliased leaf-sprig micro-texture so mid-distance
+// 64x64 views read with crisp organic foliage detail rather than blurry blobs.
+fn ft_survey_albedo(in: FtOut, leaf: vec4<f32>, n: vec3<f32>, fw: f32) -> vec3<f32> {
+    var alb = srgb_decode(leaf.rgb / max(leaf.a, 0.01)) * max(in.ring.z, 0.5);
+    let sp = u32(in.dims.z + 0.5);
+    let h0 = in.tint.x;
+    let h1 = in.tint.y;
+    var sp_tint = vec3<f32>(0.92, 1.00, 1.03); // Monterey cypress: deep cool blue-olive
+    if (sp == 2u) {
+        sp_tint = vec3<f32>(1.10, 1.05, 0.84); // Monterey pine: warmer pine green
+    } else if (sp == 3u) {
+        sp_tint = vec3<f32>(0.99, 1.08, 1.20); // blue gum eucalyptus: silvery sage-green
+    }
+    let luma_w = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let lum = max(dot(alb, luma_w), 1e-4);
+    // Match close `PR_LEAF_CHROMA` pull gently so near 3D trees and far cards match in hue.
+    let chroma_pull = select(0.18, 0.10, sp == 3u);
+    alb = mix(alb, FT_LEAF_CHROMA * lum, chroma_pull);
+    if (sp == 3u) {
+        // Slight silvery glaucous desaturation characteristic of SF blue gum eucalyptus.
+        let gl = dot(alb, luma_w);
+        alb = mix(alb, vec3<f32>(gl * 0.94, gl * 1.03, gl * 1.08), 0.16);
+    }
+    let detail_w = 1.0 - smoothstep(0.15, 0.58, fw);
+    let uv_seed = vec2<f32>(h0 * 17.3, h1 * 13.7);
+    let clump_n = st_noise(in.uv * vec2<f32>(16.0, 20.0) + uv_seed);
+    let sprig_n = st_noise(in.uv * vec2<f32>(34.0, 42.0) + uv_seed * 1.9);
+    let micro = mix(1.0, 0.89 + 0.16 * clump_n + 0.10 * sprig_n, detail_w);
+    let tree_warm = mix(vec3<f32>(0.94, 0.99, 1.05), vec3<f32>(1.06, 1.01, 0.93), h0);
+    let tree_val = 0.92 + 0.18 * h1;
+    let crown_open = clamp(in.uv.y * 0.62 + clamp(n.y * 0.5 + 0.5, 0.0, 1.0) * 0.38, 0.0, 1.0);
+    let grad = mix(vec3<f32>(0.95, 1.00, 1.07), vec3<f32>(1.09, 1.06, 0.92), crown_open);
+    return alb * sp_tint * tree_warm * tree_val * grad * micro;
+}
+
+// Anti-aliased micro-lace edge modulation for surveyed park canopies so outer
+// silhouettes break cleanly into fine leafy boughs without dither speckle.
+fn ft_survey_covered(in: FtOut, leaf_a: f32, dither: f32, fw: f32) -> bool {
+    let detail_w = 1.0 - smoothstep(0.16, 0.62, fw);
+    let uv_seed = vec2<f32>(in.tint.x * 19.1, in.tint.y * 11.3);
+    let lace = (st_noise(in.uv * vec2<f32>(32.0, 38.0) + uv_seed) - 0.5) * 0.085 * detail_w;
+    return leaf_a + lace >= mix(0.32, 0.39, dither);
+}
+
+// Photographic distant park canopy lighting: soft wrap sun-scatter across the
+// crown terminator, sunlit crown-top / outer-fringe translucency, sky-ambient
+// bounce inside shadowed interiors, and gentle SF coastal aerial perspective.
+fn ft_survey_post_light(
+    lit: vec3<f32>,
+    albedo: vec3<f32>,
+    n: vec3<f32>,
+    v: vec3<f32>,
+    world: vec3<f32>,
+    leaf_a: f32,
+    uv_y: f32,
+    dist: f32,
+) -> vec3<f32> {
+    let l = look.key_dir.xyz;
+    let nl = dot(n, l);
+    let fringe = 1.0 - smoothstep(0.34, 0.86, leaf_a);
+    let crown_top = clamp(smoothstep(0.38, 0.94, uv_y) * 0.65 + smoothstep(0.10, 0.85, n.y) * 0.35, 0.0, 1.0);
+    var sun_vis = lk_key_vis;
+    if (nl <= 0.02) {
+        let sh_n = normalize(n + vec3<f32>(0.0, 0.55, 0.0));
+        sun_vis = lk_shadow(world + l * 1.5, sh_n) * sky_cloud_transmittance(world);
+    }
+    sun_vis = clamp(sun_vis, 0.0, 1.0);
+
+    // Soft wrap sun-scatter + backlit / sunlit rim translucency through porous outer foliage.
+    let wrap_nl = clamp((nl + 0.44) / 1.44, 0.0, 1.0);
+    let wrap_fill = max(wrap_nl - max(nl, 0.0), 0.0);
+    let fwd = pow(max(dot(-v, l), 0.0), 2.5);
+    let back_through = max(dot(-n, l), 0.0);
+    let trans_col = albedo * vec3<f32>(0.97, 1.14, 0.56);
+    let rim_term = (0.30 * back_through + 0.46 * fwd) * (0.40 * crown_top + 0.60 * fringe);
+    let sun_scatter = look.key.xyz * trans_col * sun_vis * (wrap_fill * 0.34 + rim_term) / LK_PI;
+
+    // Richer cool-sky ambient & warm-ground bounce inside shadowed foliage cavities.
+    let shade_w = 1.0 - smoothstep(-0.15, 0.62, nl) * sun_vis;
+    let sky_bounce = look.hemi_sky.xyz * vec3<f32>(0.78, 0.91, 1.10) * (0.21 + 0.14 * crown_top)
+        + look.hemi_ground.xyz * 0.10;
+    let interior_fill = albedo * sky_bounce * (0.40 + 0.60 * shade_w) / LK_PI;
+
+    let clear = 1.0 - lk_fog_out;
+    var col = lit + (sun_scatter + interior_fill) * clear;
+
+    // Gentle San Francisco coastal marine-air aerial perspective softening on mid/far treelines
+    // (damped when looking down from high altitude so aerial canopy views remain crisp).
+    let aerial_damp = 1.0 - 0.65 * smoothstep(0.28, 0.82, v.y);
+    let dist_veil = smoothstep(130.0, 760.0, dist);
+    let edge_veil = fringe * smoothstep(60.0, 240.0, dist);
+    let haze = clamp((0.20 * dist_veil + 0.13 * edge_veil) * aerial_damp, 0.0, 0.29);
+    let mist_col = (look.hemi_sky.xyz * vec3<f32>(0.84, 0.91, 1.03)
+        + look.ambient.xyz * 0.42
+        + look.key.xyz * (0.042 + 0.075 * fwd)) / LK_PI;
+    col = mix(col, mist_col, haze * clear);
+    return col;
+}
+
 fn ft_shade(in: FtOut) -> vec4<f32> {
     let dpx = dpdx(in.world);
     let dpy = dpdy(in.world);
@@ -462,9 +657,12 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
     // `--tree-crowns`: the crown card facing the eye (`ft_crown_card`), uv the crown's unit disc.
     let card = in.view.x < -1.5;
     let toward_h = normalize(vec3<f32>(v.x, 0.0, v.z) + vec3<f32>(1e-5, 0.0, 0.0));
-    let aaa_palm = ft_is_aaa_palm(in.tint, sp, baked);
+    let survey = in.axes.z > 0.0;
+    let aaa_palm = ft_is_aaa_palm(in.tint, sp, baked) || (!survey && !baked && sp == FT_PARK_PALM);
     var aaa_ph: FtAaaPalm;
-    if (aaa_palm) {
+    if (survey) {
+        crown = true; // Coverage and normal come from the mesh projection below.
+    } else if (aaa_palm) {
         aaa_ph = ft_aaa_palm(in.uv, in.dims.xy, in.seed, in.right, toward_h, max(length(dpx), length(dpy)));
         crown = aaa_ph.frond;
         trunk = aaa_ph.trunk;
@@ -523,18 +721,6 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
             n = normalize(in.right * b.x + upp * b.y + toward * b.z);
         }
     }
-    // the baked Black Point canopy (`FarTree::species` FT_BAKED): its two nearest
-    // views blended, their coverage the card's outline in place of the form's.
-    var leaf = vec4<f32>(0.0);
-    let view_a = max(i32(in.view.x), 0);
-    let view_b = max(i32(in.view.y), 0);
-    let view_blend = smoothstep(0.0, 1.0, in.view.z);
-    var covered = crown || trunk;
-    if (baked) {
-        leaf = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_a, gx, gy),
-                   textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_b, gx, gy), view_blend);
-        covered = leaf.a >= 0.34;
-    }
     // the card's outline and the fade's screen door (with the leaf-volume light the
     // door's phase steps each frame, so the temporal resolve averages it).
 // sf:LOD_FADE-
@@ -545,12 +731,31 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
     // anti-aliasing resolves the fade-in to a blend.
     let door = hlod_dither(floor(in.clip.xy) + vec2<f32>(5.588238 * look.post2.w));
 // sf:end
+    // the baked Black Point canopy (`FarTree::species` FT_BAKED): its two nearest
+    // views blended, their coverage the card's outline in place of the form's.
+    var leaf = vec4<f32>(0.0);
+    let view_a = max(i32(in.view.x), 0);
+    let view_b = max(i32(in.view.y), 0);
+    let view_blend = smoothstep(0.0, 1.0, in.view.z);
+    var covered = crown || trunk;
+    let fw = max(length(dpx), length(dpy));
+    if (survey) {
+        leaf = ft_park_tap(in, atlas_uv, gx, gy, 0);
+        covered = ft_survey_covered(in, leaf.a, door, fw);
+    } else if (baked) {
+        leaf = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_a, gx, gy),
+                   textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_b, gx, gy), view_blend);
+        covered = leaf.a >= 0.34;
+    }
     let cut = !covered || (in.fade < 0.999 && door >= in.fade);
     if (!FT_LATE_DISCARD && cut) {
         discard;
     }
     var albedo = in.tint;
-    if (baked) {
+    if (survey) {
+        n = ft_survey_normal(in, atlas_uv, gx, gy);
+        albedo = ft_survey_albedo(in, leaf, n, fw);
+    } else if (baked) {
         let surface = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_a + FT_NORMALS, gx, gy),
                           textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, view_b + FT_NORMALS, gx, gy), view_blend);
         let local = surface.xyz / max(surface.a, 0.01) * 2.0 - 1.0;
@@ -602,6 +807,9 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
     if (card && crown) {
         s.ao = 0.7 + 0.3 * clamp(0.5 + 0.5 * n.y, 0.0, 1.0);
     }
+    if (survey) {
+        s.ao = clamp(mix(0.80, 1.0, clamp(in.uv.y * 0.65 + max(n.y, 0.0) * 0.35, 0.0, 1.0)), 0.76, 1.0);
+    }
     s.n = n;
     s.alpha = 1.0;
     s.env = -1;
@@ -624,9 +832,12 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
     // turns it off there) and added below with that one shadow.
     let l = look.key_dir.xyz;
     let vol_light = light3 && crown && !baked && !aaa_palm && !card; // (a crown card's uv is the crown's disc, not the card's place)
-    let ng = select(fn_, -l, vol_light);
+    let crown_ng = select(fn_, normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.35)), survey || baked);
+    let ng = select(crown_ng, -l, vol_light);
     var lit = look_light(s, m, v, in.world, ng, 0u);
-    if (vol_light) {
+    if (survey) {
+        lit = vec4<f32>(ft_survey_post_light(lit.rgb, albedo, n, v, in.world, leaf.a, in.uv.y, in.tint.z), lit.a);
+    } else if (vol_light) {
         // the leaf volume's light through it: the sun on the far side of the clump,
         // passed by its leaves (a diffuse transmission, FT_VOL_LEAF_T_OVER_R of the
         // reflectance), the term a sphere of opaque leaves leaves out. Shadowed
@@ -663,7 +874,7 @@ fn ft_shade(in: FtOut) -> vec4<f32> {
         lit = vec4<f32>(lit.rgb + sss * (1.0 - lk_fog_out), lit.a);
     }
 // sf:FOLIAGE+
-    if ((crown || baked) && !vol_light) {
+    if ((crown || baked) && !vol_light && !survey) {
         // (`--foliage-light`) the crown passes light: what reaches its far side
         // comes through the leaves toward the eye, most where the view's chord
         // through the crown is short (its edge: the backlit rim), little through its depth.
@@ -941,11 +1152,16 @@ fn ft_shade2(in: FtOut) -> vec4<f32> {
     var trunk = in.uv.y < 0.3 && abs(in.uv.x) < 0.07;
     var aaa_c = vec4<f32>(0.0, 1.0, 0.0, -1.0);
     let baked = in.view.x >= 0.0;
+    let survey = in.axes.z > 0.0;
+    let sp2 = u32(in.dims.z + 0.5);
     let v = normalize(frame.cam_pos.xyz - in.world);
     let toward = normalize(vec3<f32>(v.x, 0.0, v.z) + vec3<f32>(1e-5, 0.0, 0.0));
-    let aaa_palm2 = ft_is_aaa_palm(in.tint, u32(in.dims.z + 0.5), baked);
+    let aaa_palm2 = ft_is_aaa_palm(in.tint, sp2, baked) || (!survey && !baked && sp2 == FT_PARK_PALM);
     var aaa_ph2: FtAaaPalm;
-    if (aaa_palm2) {
+    if (survey) {
+        crown = true;
+        trunk = false;
+    } else if (aaa_palm2) {
         aaa_ph2 = ft_aaa_palm(in.uv, in.dims.xy, in.seed, in.right, toward, max(length(dpx), length(dpy)));
         crown = aaa_ph2.frond;
         trunk = aaa_ph2.trunk;
@@ -958,12 +1174,25 @@ fn ft_shade2(in: FtOut) -> vec4<f32> {
         let limb_r = in.uv.y >= 0.32 && in.uv.y < 0.56 && abs(in.uv.x - fork_t * 0.20) < mix(0.026, 0.013, fork_t);
         trunk = (in.uv.y < 0.46 && abs(in.uv.x) < tw) || limb_l || limb_r;
     }
+// sf:end
+// sf:CROWN&!LOD_FADE|FAR_PALMS&!LOD_FADE+
+    let shift = vec2<f32>(0.0);
+// sf:end
+// sf:CROWN&LOD_FADE|FAR_PALMS&LOD_FADE+
+    let shift = vec2<f32>(5.588238 * look.post2.w); // (`--temporal-lod-fade`) the pattern moves every frame
+// sf:end
+// sf:CROWN|FAR_PALMS+
+    let dither = hlod_dither(floor(in.clip.xy) + shift);
     var leaf = vec4<f32>(0.0);
     let a = max(i32(in.view.x), 0);
     let b = max(i32(in.view.y), 0);
     let blend = smoothstep(0.0, 1.0, in.view.z);
     var covered = crown || trunk;
-    if (baked) {
+    let fw2 = max(length(dpx), length(dpy));
+    if (survey) {
+        leaf = ft_park_tap(in, atlas_uv, gx, gy, 0);
+        covered = ft_survey_covered(in, leaf.a, dither, fw2);
+    } else if (baked) {
         leaf = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, a, gx, gy),
                    textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, b, gx, gy), blend);
         covered = leaf.a >= 0.34;
@@ -981,23 +1210,19 @@ fn ft_shade2(in: FtOut) -> vec4<f32> {
     }
 // sf:end
 // sf:CROWN|FAR_PALMS+
-    if (!covered) {
+    if (!FT_LATE_DISCARD && !covered) {
         discard;
     }
-// sf:end
-// sf:CROWN&!LOD_FADE|FAR_PALMS&!LOD_FADE+
-    let shift = vec2<f32>(0.0);
-// sf:end
-// sf:CROWN&LOD_FADE|FAR_PALMS&LOD_FADE+
-    let shift = vec2<f32>(5.588238 * look.post2.w); // (`--temporal-lod-fade`) the pattern moves every frame
-// sf:end
-// sf:CROWN|FAR_PALMS+
     // discarded after the lighting (see `ft_shade`)
-    let faded_out = in.fade < 0.999 && hlod_dither(floor(in.clip.xy) + shift) >= in.fade;
+    let faded_out = (FT_LATE_DISCARD && !covered) || (in.fade < 0.999 && dither >= in.fade);
     var n = vec3<f32>(0.0, 1.0, 0.0);
     var albedo = in.tint;
     var ao = select(1.0, 0.7 + 0.3 * in.uv.y, crown);
-    if (baked) {
+    if (survey) {
+        n = ft_survey_normal(in, atlas_uv, gx, gy);
+        albedo = ft_survey_albedo(in, leaf, n, fw2);
+        ao = clamp(mix(0.80, 1.0, clamp(in.uv.y * 0.65 + max(n.y, 0.0) * 0.35, 0.0, 1.0)), 0.76, 1.0);
+    } else if (baked) {
         let surface = mix(textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, a + FT_NORMALS, gx, gy),
                           textureSampleGrad(ft_canopy, kit_sampler, atlas_uv, b + FT_NORMALS, gx, gy), blend);
         let local = surface.xyz / max(surface.a, 0.01) * 2.0 - 1.0;
@@ -1074,7 +1299,12 @@ fn ft_shade2(in: FtOut) -> vec4<f32> {
     m.thin_absorption = 0.0;
     rm_emit = vec3<f32>(0.0);
     let face = normalize(cross(dpx, dpy));
-    var lit = look_light(s, m, v, in.world, select(-face, face, dot(face, v) > 0.0), 0u);
+    let fn2 = select(-face, face, dot(face, v) > 0.0);
+    let ng2 = select(fn2, normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.35)), survey || baked);
+    var lit = look_light(s, m, v, in.world, ng2, 0u);
+    if (survey) {
+        lit = vec4<f32>(ft_survey_post_light(lit.rgb, albedo, n, v, in.world, leaf.a, in.uv.y, in.tint.z), lit.a);
+    }
 // sf:end
 // sf:CROWN+
     if (vol) {
@@ -1085,7 +1315,7 @@ fn ft_shade2(in: FtOut) -> vec4<f32> {
     }
 // sf:end
 // sf:FOLIAGE&CROWN|FOLIAGE&FAR_PALMS+
-    if ((crown || baked) && !vol) {
+    if ((crown || baked) && !vol && !survey) {
         // (`--foliage-light`) the light through the leaves (a volume's crown has it in its phase function)
         lit = vec4<f32>(lit.rgb + ft_foliage(albedo, n, v, in.world), lit.a);
     }

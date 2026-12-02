@@ -34,6 +34,22 @@ pub mod ground_cover;
 pub mod grove; // the groves round Coit and Sutro towers
 pub mod lights;
 pub mod palms;
+pub mod park;
+pub mod park_buildings;
+pub mod park_canopy;
+pub mod park_ground_cover;
+pub mod park_habitat;
+pub mod park_lakes;
+pub mod park_margins;
+pub mod park_verge_life;
+pub mod park_surface;
+pub mod conservatory;
+pub mod conservatory_garden;
+pub mod park_relief;
+pub mod park_trails;
+pub mod park_upper_track;
+pub mod polo_hedge;
+mod park_verges;
 pub mod plaza;
 pub mod promenade;
 pub mod rocks; // the shore's boulders and the seawall's armour stone

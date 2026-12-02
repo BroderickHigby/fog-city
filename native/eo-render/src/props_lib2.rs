@@ -48,6 +48,9 @@ pub mod park_botanical_atlas;
 pub mod arbor_models;
 /// The street's ground plants (eo-props `ground_plants`; `--basin-plants` .. `--wall-ivy`), after the yards' models.
 pub mod ground_plant_models;
+mod conservatory_models;
+mod monkeyflower;
+mod tea_tree;
 
 /// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
 pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
@@ -89,8 +92,15 @@ pub const YARD_FENCE: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
 pub const YARD_ITEM_BASE: u32 = YARD_FENCE + 1;
 /// The backs of the yards' houses (`yard_backs.rs`; with the objects' switch's plants, off with `--no-yard-stairs`).
 pub const YARD_BACK_BASE: u32 = YARD_ITEM_BASE + yard_items::COUNT;
-/// (the ground plants' slots last: `ground_plant_models`, empty without their switches.)
-pub const RENDER_MODEL_COUNT: usize = (ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT) as usize;
+pub const BEDDING_BASE: u32 = ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT;
+pub const HUMMINGBIRD: u32 = BEDDING_BASE + 3;
+pub const MALLARD_BASE: u32 = HUMMINGBIRD + 1;
+pub const CUT_TURF: u32 = MALLARD_BASE + 2;
+pub const MONKEYFLOWER_BASE: u32 = CUT_TURF + 1;
+pub const TEA_TREE_BASE: u32 = MONKEYFLOWER_BASE + 3;
+pub const WORN_TURF_BASE: u32 = TEA_TREE_BASE + 5;
+pub const VERGE_LIFE_BASE: u32 = WORN_TURF_BASE + 5;
+pub const RENDER_MODEL_COUNT: usize = VERGE_LIFE_BASE as usize + eo_landmarks::park_verge_life::FORMS.len();
 /// A pole lamp leaves out the triangles of its light's mesh wholly below this (m over its foot):
 /// the district lights' base cover (`lampCobra-v2`, `lampBanner-v2`: 0.185 m round to 0.39 m
 /// up, wider than the mast pole). The post (one tube from 0.3 m inside the cover to its top)
@@ -158,6 +168,14 @@ pub struct LibExtras<'a> {
     /// cascades draw the window and far forms) was one tree. `key_with` hashes it
     /// only when on.
     pub species_lod: bool,
+    pub bedding: bool,
+    pub bed_edges: bool,
+    pub cycle_verge: bool,
+    pub bank_flowers: bool,
+    pub polo_hedge: bool,
+    pub verge_life: bool,
+    pub turf_fibres: bool,
+    pub park_birds: bool,
     /// The moored boats' bodies (`eo_props::boats`; eo-app `--no-boats` leaves them out):
     /// render models `BOAT_BASE + i`, the three levels from the body's three GLBs.
     pub boats: Option<&'a [eo_props::boats::Body]>,
@@ -1221,6 +1239,9 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     }
     // --- the Golden Gate's vegetation and hill rock (nothing draws until the app plants it).
     vegetation_models::cook(out, x.ez, m_bark, m_leaf);
+    conservatory_models::cook(out, x, m_matte);
+    if x.bank_flowers { monkeyflower::cook(out, m_matte); }
+    if x.polo_hedge { tea_tree::cook(out, m_matte); }
     if let Some(bodies) = x.boats {
         cook_boats(out, repo, bodies);
     }

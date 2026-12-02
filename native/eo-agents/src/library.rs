@@ -26,7 +26,7 @@ pub const STEADY_HEADS_VERSION: u32 = 1;
 /// (`--people-idles`) Bump when `motion::MORE_IDLES` changes (part of the key with the option on).
 pub const MORE_IDLES_VERSION: u32 = 1;
 /// (`--npc-life`) Bump when the rich motions or the child avatars' cook change (part of the key with the option on).
-pub const RICH_MOTIONS_COOK_VERSION: u32 = 1;
+pub const RICH_MOTIONS_COOK_VERSION: u32 = 2;
 /// Bump when the cooked layout or the cook changes.
 pub const COOK_VERSION: u32 = 8; // -> 8 (GpuModel carries both driver_door and pad)
 const MAGIC: &[u8; 4] = b"EOAL";
@@ -846,7 +846,7 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: Coo
         })
         .collect();
     let skels: Vec<&rocketbox::BipSkeleton> = group_first.iter().map(|&i| &grouped[i].0.skeleton).collect();
-    let (segs, tables) = bake_groups(&skels, &female, &mo, &mut motion, &mut b.lib.meta.missing, steady);
+    let (segs, tables) = bake_groups(&skels, &female, &mo, &mut motion, &mut b.lib.meta.missing, steady, rich_motions);
     let mut kept = vec![];
     for (av, g, is_child) in grouped {
         match &tables[g] {
@@ -1013,7 +1013,7 @@ fn layout(mo: &MotionSources) -> Vec<Seg> {
 
 /// every group's table over the layout, the motion meta filled for it. None
 /// for a group that cannot be baked (its people are left out).
-fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSources, meta: &mut crate::motion::MotionMeta, missing: &mut Vec<String>, steady: bool) -> (Vec<Seg>, Vec<Option<Vec<[f32; 4]>>>) {
+fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSources, meta: &mut crate::motion::MotionMeta, missing: &mut Vec<String>, steady: bool, phone_grip: bool) -> (Vec<Seg>, Vec<Option<Vec<[f32; 4]>>>) {
     use crate::motion::{LoopMeta, StyleMeta};
     use rocketbox::BakeSrc;
     let roles = &mo.roles;
@@ -1031,7 +1031,7 @@ fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSo
                 SegKind::Role(r) => clip_of(r).map(|clip| BakeSrc::Clip { clip, role: &roles[r], frames: s.frames, layer: layer_of(r) }),
             })
             .collect();
-        match srcs.ok_or_else(|| anyhow!("a role's clip is missing")).and_then(|srcs| rocketbox::bake_list_opts(sk, &srcs, relaxed.as_deref(), steady)) {
+        match srcs.ok_or_else(|| anyhow!("a role's clip is missing")).and_then(|srcs| rocketbox::bake_list_rich(sk, &srcs, relaxed.as_deref(), steady, phone_grip)) {
             Ok(bk) => {
                 if g == 0 && steady {
                     let moved: Vec<String> = segs.iter().zip(&bk.nods).filter_map(|(s, n)| n.filter(|(a, b)| (a - b).abs() > 0.5).map(|(a, b)| format!("{} {a:+.0} -> {b:+.0}", match s.kind { SegKind::Style(i) => mo.styles[i].name.clone(), SegKind::Role(r) => roles[r].name.to_string() }))).collect();

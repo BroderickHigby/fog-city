@@ -618,6 +618,18 @@ impl AudioRuntime {
         }
         let (bank, fixed) = self.engine.memory_bytes();
         let b = self.engine.bank();
+        eo_render::devlog_msg!(
+            eo_render::devlog::Channel::Audio,
+            eo_render::devlog::Level::Info,
+            "audio output={} rate={}Hz clips={} streamed={} bank={:.1}MB load={:.0}ms refused={}",
+            self.engine.output.name(),
+            self.engine.rate.load(Ordering::Relaxed),
+            b.map(|b| b.clips.len()).unwrap_or(0),
+            b.map(|b| b.streamed).unwrap_or(0),
+            bank as f64 / 1e6,
+            b.map(|b| b.load_ms).unwrap_or(0.0),
+            b.map(|b| b.errors.len()).unwrap_or(0),
+        );
         println!(
             "audio: {} output at {} Hz; bank {} clips ({} streamed), decoded {:.1} MB + mixer/streams {:.1} MB; bank load {:.0} ms, {} refused clips",
             self.engine.output.name(),
@@ -881,7 +893,7 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
     let paths = eo_data::DataPaths::discover()?;
     let city = Arc::new(eo_data::City::load(&paths)?);
     let elevation = Arc::new(eo_data::ElevationGrid::load(&paths)?);
-    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(), &city, &elevation).join().map_err(|_| anyhow!("street thread"))??;
+    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(false), &city, &elevation).join().map_err(|_| anyhow!("street thread"))??;
     let land = eo_data::LandCover::load(&paths).ok();
     let grid = PlaceGrid::build(&city, land.as_ref());
     let root = eo_audio::bank::Bank::root_from_env().ok_or_else(|| anyhow!("no sound bank (no copy at {})", eo_data::external::AUDIO.looked_in()))?;

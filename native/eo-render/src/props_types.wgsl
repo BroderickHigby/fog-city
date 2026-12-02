@@ -122,7 +122,7 @@ fn pr_reach(i: PrInstance) -> f32 {
 // drawing a line of changed texture across the view. The draw distance and the
 // thinning keep the true distance. A function of the instance and the eye only.
 fn pr_lod_dist(i: PrInstance, d: f32) -> f32 {
-    if (!PR_MEADOW_BREAKUP || i.model < PR_VEG_BASE + PR_VEG_MEADOW || i.model >= PR_VEG_BASE + PR_VEG_COUNT) {
+    if (!PR_MEADOW_BREAKUP || i.model < PR_VEG_BASE + PR_VEG_MEADOW || i.model >= PR_VEG_FORK) {
         return d;
     }
     let h = fract(sin(dot(floor(i.pos.xz * 4.0), vec2<f32>(12.9898, 78.233))) * 43758.5453);
@@ -146,11 +146,19 @@ fn pr_veg_scale(i: PrInstance) -> f32 {
     let s = 1.0 - smoothstep(keep, keep + 0.06, i.slope);
     return s * min(inverseSqrt(keep), t.z);
 }
+fn pr_verge(i: PrInstance) -> bool {
+    return PR_VERGE_LIFE && i.model >= PR_VERGE_BASE && i.model <= PR_BLACKBIRD + 1u;
+}
+
+fn pr_blackbird(i: PrInstance) -> bool {
+    return PR_VERGE_LIFE && (i.model == PR_BLACKBIRD || i.model == PR_BLACKBIRD + 1u);
+}
+
 fn pr_afloat_on(i: PrInstance) -> bool {
     // A boat only (`BOAT_BASE .. BOAT_BASE + PR_BOAT_COUNT`, i.e. `PR_BOAT_START..PR_BOAT_END`).
     // Vegetation, pull boxes, and district/pole lamps store gradients or lamp seeds in `pad`
     // whose top bit can be set and must never be turned as a hull's roll and pitch.
-    return i.model >= PR_BOAT_START && i.model < PR_BOAT_END
+    return !pr_verge(i) && i.model >= PR_BOAT_START && i.model < PR_BOAT_END
         && (pr.mode.z & PR_F_AFLOAT) != 0u && (i.pad & PR_AFLOAT_BIT) != 0u;
 }
 
@@ -174,7 +182,11 @@ fn pr_afloat_turn(a: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(r.x, r.y * cp - r.z * sp, r.y * sp + r.z * cp);
 }
 
-
+fn pr_shaped_crown(i: PrInstance) -> bool {
+    return PR_PARK_TREE_FORMS && (i.variant & 0x40000000u) != 0u &&
+           ((i.model >= PR_VEG_BASE && i.model < PR_VEG_BASE + PR_VEG_TREES) ||
+            (i.model >= PR_VEG_FORK && i.model < PR_VEG_FORK + 3u));
+}
 
 // wind sway, height-weighted per vertex (`w`, baked by the library: 0 for
 // everything but trees), a function of the instance position and the
@@ -243,7 +255,9 @@ fn pr_veg_grad(i: PrInstance) -> vec2<f32> {
     if (i.model == pr.extra.z) {
         return unpack2x16snorm(i.pad) * 4.0;
     }
-    if (!pr_is_veg(i.model) || i.model < PR_VEG_BASE + PR_VEG_TREES) {
+    let bank_flower = PR_BANK_FLOWERS && i.model >= PR_MONKEYFLOWER_BASE && i.model < PR_MONKEYFLOWER_BASE + 3u;
+    let worn_turf = i.model >= PR_WORN_TURF_BASE && i.model < PR_WORN_TURF_BASE + 5u;
+    if (!pr_verge(i) && !worn_turf && !bank_flower && (!pr_is_veg(i.model) || i.model < PR_VEG_BASE + PR_VEG_TREES || i.model >= PR_VEG_FORK)) {
         return vec2<f32>(0.0);
     }
     return unpack2x16snorm(i.pad) * 4.0;
@@ -252,7 +266,7 @@ fn pr_veg_grad(i: PrInstance) -> vec2<f32> {
 // A tree's lean (the coastal trees; eo-app props/lidar_trees.rs `lean_of`): the
 // horizontal shear per metre of its height, in the slope's slot (a tree takes no slope).
 fn pr_tree_lean(i: PrInstance) -> vec2<f32> {
-    if (!pr_is_veg(i.model) || i.model >= PR_VEG_BASE + PR_VEG_TREES) {
+    if (pr_shaped_crown(i) || !pr_is_veg(i.model) || i.model >= PR_VEG_BASE + PR_VEG_TREES) {
         return vec2<f32>(0.0);
     }
     return unpack2x16snorm(i.pad) * 4.0;
@@ -311,4 +325,67 @@ fn pr_crown_noise(p: vec3<f32>) -> f32 {
     let c = mix(pr_crown_hash(i + vec3<f32>(0.0, 0.0, 1.0)), pr_crown_hash(i + vec3<f32>(1.0, 0.0, 1.0)), u.x);
     let d = mix(pr_crown_hash(i + vec3<f32>(0.0, 1.0, 1.0)), pr_crown_hash(i + vec3<f32>(1.0, 1.0, 1.0)), u.x);
     return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
+}
+
+// Short feeding bouts at two nearby flower heads, an outward retreat and
+// return. All passes use the simulation clock and the same wing root.
+fn pr_bird_stroke(i: PrInstance, side: f32, v: vec3<f32>) -> vec3<f32> {
+    let angle = side * (0.28 + 0.97 * sin(pr.lens.z * 269.55 + i.yaw));
+    let c = cos(angle);
+    let s = sin(angle);
+    return vec3<f32>(v.x*c-v.y*s, v.x*s+v.y*c, v.z);
+}
+
+fn pr_bird_world(i: PrInstance, p: vec3<f32>, wing: f32) -> vec3<f32> {
+    let t = pr.lens.z;
+    let phase = t - floor(t/11.7)*11.7;
+    let shift = smoothstep(2.3,2.64,phase) - smoothstep(6.6,7.02,phase);
+    let away = smoothstep(7.8,8.33,phase) - smoothstep(10.4,10.95,phase);
+    let approach = 0.014*sin(t*3.6) + 0.006*sin(t*7.3);
+    let travel = vec3<f32>(0.19*shift - 0.26*away,
+                           0.031*shift + 0.16*away + 0.008*sin(t*4.8),
+                           -0.06*shift - 0.34*away + approach);
+    var v = p;
+    if (wing > 0.5) {
+        let side = sign(p.x);
+        let root = vec3<f32>(side*0.007,0.006,0.009);
+        v = root + pr_bird_stroke(i, side, p-root);
+    }
+    return i.pos + pr_rot(i.yaw, v + travel);
+}
+
+fn pr_mallard(i: PrInstance) -> bool {
+    return PR_BIRDS && i.model > PR_HUMMINGBIRD && i.model <= PR_HUMMINGBIRD + 2u;
+}
+
+fn pr_swim_phase(i:PrInstance) -> f32 {
+    let seed = f32(i.variant & 255u)*0.027 + i.yaw;
+    let t = pr.lens.z * (0.27+0.025*sin(seed)) + seed;
+    // Coasting between strokes changes speed along a closed route.
+    return t + 0.18*sin(t*2.0) + 0.025*sin(t*8.0);
+}
+
+fn pr_waterbird_turn(i: PrInstance, phase: f32, v: vec3<f32>, head: f32) -> vec3<f32> {
+    var local = v;
+    if (head > 0.5) {
+        let cycle = 0.5 + 0.5*sin(phase*2.0 + i.yaw);
+        let pitch = 0.08 + 0.82*smoothstep(0.72,0.99,cycle);
+        let c = cos(pitch); let s = sin(pitch);
+        local = vec3<f32>(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
+    }
+    let yaw = atan2(-0.84*sin(phase),1.16*cos(phase));
+    return pr_rot(yaw,local);
+}
+
+// A short pair of pecks followed by an alert pause. The feet and shanks are
+// unweighted. Each bird follows the simulation clock with its own phase.
+fn pr_blackbird_turn(i: PrInstance, v: vec3<f32>) -> vec3<f32> {
+    let seed = f32(i.variant & 255u)*0.043 + i.yaw;
+    let phase = fract(pr.lens.z*(0.19+0.025*sin(seed)) + seed);
+    let first = 1.0 - smoothstep(0.0,0.095,abs(phase-0.22));
+    let second = 1.0 - smoothstep(0.0,0.074,abs(phase-0.41));
+    let pitch = 0.88*max(first,0.92*second);
+    let c = cos(pitch); let s = sin(pitch);
+    let turned = vec3<f32>(v.x, c*v.y-s*v.z, s*v.y+c*v.z);
+    return pr_rot(0.12*sin(phase*6.283185+seed)*(1.0-first),turned);
 }

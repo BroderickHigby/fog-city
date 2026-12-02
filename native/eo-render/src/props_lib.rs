@@ -613,6 +613,15 @@ impl PropLibrary {
         // and the export's entry naming it, so a new atlas re-keys the library.
         h.update(VEGETATION_PROVENANCE.as_bytes());
         h.update(js.consts["vegetationAtlas"].to_string().as_bytes());
+        h.update(include_bytes!("props_lib2/conservatory_models.rs"));
+        if x.cycle_verge && !x.bed_edges { h.update(b"cycle clipped sod"); }
+        if x.polo_hedge { h.update(include_bytes!("props_lib2/tea_tree.rs")); }
+        if x.verge_life { h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs")); }
+        if x.turf_fibres { h.update(b"worn turf clusters"); }
+        if x.bank_flowers { h.update(include_bytes!("props_lib2/monkeyflower.rs")); }
+        h.update([x.bedding as u8, x.bed_edges as u8, x.park_birds as u8, x.bank_flowers as u8]);
+        h.update(include_bytes!("park_tree_mesh.rs"));
+        h.update([crate::park_tree_mesh::wind_forms() as u8]);
         h.update([crate::props_lib2::furniture_models::enabled() as u8]);
         // the meadow's materials follow `--no-blade-shading` (vegetation_models.rs).
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);

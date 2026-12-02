@@ -1,0 +1,24 @@
+Conservatory Valley garden, Golden Gate Park
+
+© OpenStreetMap contributors. ODbL 1.0, https://www.openstreetmap.org/copyright
+BBBike San Francisco extract, https://download.bbbike.org/osm/bbbike/SanFrancisco/
+OSM source SHA-256 cfccab232942ae8bfea5933704361ea6011817b913a00f5c74294896791b22cd, the snapshot locked by sf-city.NOTICE.txt.
+Stair way 867911035: direction, endpoints, surface and step count. Landing
+centerlines: ways 1168981589 and 867911034. Landing ends meet the near edges of
+transverse ways 25176503 and 444116279. Those widths come from the shipped street plan.
+City SHA-256 f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d
+Street-plan SHA-256 968d5eeff9caa95be60cf9aeffdefd3132d83cb8f5bc5b80d9c5d070105ce4e0. 25 flowerbed outlines retain OSM IDs.
+Seasonal planting and individual plants are inferred.
+
+USDA Farm Production and Conservation – Business Center, Geospatial Enterprise
+Operations, National Agriculture Imagery Program, public domain. California
+2022 60 cm RGB/NIR tile ca_m_3712213_sw_10_060_20220518, acquired 2022-05-18.
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712213_sw_10_060_20220518
+https://catalog.data.gov/dataset/national-agriculture-imagery-program-naip-imagery
+GeoTIFF SHA-256 a3bb422c3d19065933df1220ef698bb5360fd6901f9599ec8a8f172ba48ff057
+Lawn/pavement transitions in multiple NAIP transects give an approximate
+16.2 m width. Shadows, pixel size and map registration limit accuracy.
+Only derived geometry is distributed. The stair rise uses the in-game terrain.
+Derived 2026-11-22, native/tools/build-conservatory-beds.py.
+EOG1 magic followed by UTF-8 JSON, gzip-compressed. All plan coordinates are metres.
+Output SHA-256 a0aaf1a4208f76970041eb8500fb8a0d5f10b8daead2a1e270854b219b94b873

@@ -1,7 +1,35 @@
 //! A distance mesh for small authored details in the optional furnished house.
-use eo_render::scene::{LOD_AUTHORED_DETAIL, Scene, Vertex};
+use eo_render::scene::{
+    BEDROOM_LIGHT_BIT, BLEND_BIT, COURTYARD_BOUNCE_BIT, CUT_COTTON_BIT, DINING_FLOOR_LIGHT_BIT,
+    DOOR_SCAN_BIT, ENTRY_BRASS_BIT, FITTED_FLOOR_BIT, FLOOR_REFLECTION_BIT, FLOOR_SCAN_BIT,
+    FRONT_SASH_BIT, LIMEWASH_BIT, LOD_AUTHORED_DETAIL, OAK_FINISH_BIT, QUILT_FIBRE_BIT, Scene,
+    TABLE_BOARD_BIT, TABLE_LIGHT_BIT, Vertex, WALL_DAYLIGHT_BIT, WAXED_BOARD_BIT,
+};
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+/// Interior-only object kind bits that never belong to the exterior shell, roof, stoop, or yard.
+const INTERIOR_ONLY_BITS: u32 = FLOOR_SCAN_BIT
+    | TABLE_BOARD_BIT
+    | TABLE_LIGHT_BIT
+    | BEDROOM_LIGHT_BIT
+    | CUT_COTTON_BIT
+    | QUILT_FIBRE_BIT
+    | OAK_FINISH_BIT
+    | WAXED_BOARD_BIT
+    | FLOOR_REFLECTION_BIT
+    | FITTED_FLOOR_BIT
+    | DINING_FLOOR_LIGHT_BIT;
+
+/// Exterior / envelope bits that must remain visible beyond the 120 m detail switch.
+const EXTERIOR_KEEP_BITS: u32 = BLEND_BIT
+    | FRONT_SASH_BIT
+    | LIMEWASH_BIT
+    | COURTYARD_BOUNCE_BIT
+    | WALL_DAYLIGHT_BIT
+    | DOOR_SCAN_BIT
+    | ENTRY_BRASS_BIT;
 
 /// At the 120 m switch an eight-centimetre simplification is below one pixel
 /// at 1080p and the play camera's vertical field of view.
@@ -49,9 +77,19 @@ fn coarse(vertices: &[Vertex], indices: &[u32], base: usize) -> Vec<u32> {
     out
 }
 
-pub fn install(scene: &mut Scene, first_object: usize) {
-    for o in &mut scene.objects[first_object..] {
+pub fn install(scene: &mut Scene, first_object: usize, fitted_interior: Range<usize>) {
+    for (idx, o) in scene.objects.iter_mut().enumerate().skip(first_object) {
         if o.index_count < 36 {
+            continue;
+        }
+        // Strictly indoor furniture, fitted dining/kitchen rooms, bedding and floorboards
+        // sit behind the closed exterior envelope and are sub-pixel past 120 m.
+        let is_strictly_interior = fitted_interior.contains(&idx)
+            || ((o.kind & INTERIOR_ONLY_BITS) != 0 && (o.kind & EXTERIOR_KEEP_BITS) == 0);
+        if is_strictly_interior {
+            o.lod_role = LOD_AUTHORED_DETAIL;
+            o.far_first_index = 0;
+            o.far_index_count = 0;
             continue;
         }
         let begin = o.first_index as usize;
