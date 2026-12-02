@@ -51,9 +51,9 @@ pub const LOD0: f32 = 0.08;
 pub const LOD1: f32 = 0.035;
 /// At most this many fish are drawn a frame (the instance buffer).
 pub const MAX_DRAWN: usize = 4096;
-/// Tiles whose stones (and, outside the habitat's window, fish) are placed
-/// a frame (`FishLife::rebuild`): a placement samples the bed some hundred times.
-pub const PLACEMENTS_PER_FRAME: usize = 4;
+/// Tiles placed a frame outside the habitat's window (`FishLife::rebuild`):
+/// a placement samples the bed some hundred times.
+pub const PLACEMENTS_PER_FRAME: usize = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable, PartialEq)]
@@ -412,6 +412,19 @@ pub fn tile_groups(forms: &StoneForms, sampler: &Sampler, x: i32, z: i32) -> [Ve
         }
     }
     groups
+}
+
+/// The stones among a tile's placements.
+pub fn tile_stones(forms: &StoneForms, groups: &[Vec<Instance>; KINDS.len()]) -> Vec<Stone> {
+    let mut out = vec![];
+    for kind in super::materials::STONE_KINDS {
+        let (min, max) = forms.bounds[kind];
+        if min == max {
+            continue;
+        }
+        out.extend(groups[kind].iter().map(|&instance| Stone { kind, instance, min, max }));
+    }
+    out
 }
 
 /// The habitat's own fish, moved onto the new swimming: schools keep their
@@ -1031,19 +1044,21 @@ impl FishLife {
                     if w.tiles.contains_key(&k) {
                         continue;
                     }
-                    if budget == 0 {
-                        return;
-                    }
-                    budget -= 1;
-                    // The stones as the swimmer meets them (`ocean_life::stones`), so
-                    // the fish rest on and keep clear of whatever rock the habitat draws.
-                    let stones = super::stones(forms, sampler, k.0, k.1);
+                    let owned;
+                    let groups = match known.get(&k) {
+                        Some(g) => g,
+                        None => {
+                            if budget == 0 {
+                                return;
+                            }
+                            budget -= 1;
+                            owned = tile_groups(forms, sampler, k.0, k.1);
+                            &owned
+                        }
+                    };
                     let mut habitat = vec![];
-                    match known.get(&k) {
-                        Some(groups) => habitat_fish(groups, &mut habitat),
-                        None => habitat_fish(&tile_groups(forms, sampler, k.0, k.1), &mut habitat),
-                    }
-                    w.tiles.insert(k, Tile { stones, habitat_fish: habitat });
+                    habitat_fish(groups, &mut habitat);
+                    w.tiles.insert(k, Tile { stones: tile_stones(forms, groups), habitat_fish: habitat });
                 }
             }
             let mut stones = vec![];
