@@ -22,7 +22,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 # ---------------------------------------------------------------- arguments
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -55,6 +55,7 @@ BEAM_PITCH = 3.0  # ceiling beams along the box (INFERRED from refs 2, 5, 7: a b
 BEAM_DEPTH, BEAM_W = 0.55, 0.35  # INFERRED from the refs' deep beams
 DROPPED_CONCOURSE = 3.6  # the concourse's coffered ceiling over its floor (INFERRED from refs 4, 6, 9; >= ceilingClearMin)
 COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
+UPLIGHT = 0.4  # a bare tube's light up onto the ceiling, of its light down (INFERRED: round 3 read ref 2's ceiling at sRGB 96 against our 37)
 
 # ------------------------------------------------------------------ helpers
 def G(x, y, z):
@@ -85,10 +86,32 @@ def image(path, colour=True):
     return img
 
 
-def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None, domes=False, rough_remap=None, sat=None, spec=None):
+_MEANS = {}
+
+
+def mean_linear(path):
+    """an image's mean colour, linear (its stored sRGB values decoded)"""
+    if path not in _MEANS:
+        import numpy as np
+        img = bpy.data.images.load(str(path), check_existing=False)
+        img.scale(64, 64)
+        px = np.empty(64 * 64 * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        rgb = px.reshape(-1, 4)[:, :3]
+        lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+        _MEANS[path] = tuple(float(x) for x in lin.mean(axis=0))
+        bpy.data.images.remove(img)
+        print(f"mean albedo {Path(path).name}: {tuple(round(x, 3) for x in _MEANS[path])}", flush=True)
+    return _MEANS[path]
+
+
+def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None, domes=False, rough_remap=None, sat=None, spec=None, albedo=None):
     """A Principled material. `maps`: (colour, normal, roughness-or-arm, arm) image paths, box-projected in
     object space at `scale` metres a tile; `joints`: (tile_u, tile_v, mortar, colour) a stone tile grid; `grime`: a mask image darkening;
-    `rough_remap`: (base, gain) roughness from the map as base + gain * map (else the map scaled to `rough`); `sat`: the colour map's saturation."""
+    `rough_remap`: (base, gain) roughness from the map as base + gain * map (else the map scaled to `rough`); `sat`: the colour map's saturation;
+    `albedo`: the colour map scaled so its mean is this linear albedo (in place of `tint`)."""
+    if albedo and maps and maps[0]:
+        tint = tuple(a / max(m_, 1e-4) for a, m_ in zip(albedo, mean_linear(maps[0])))
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -334,6 +357,9 @@ def merge_edges(edges, frame):
 
 
 # ----------------------------------------------------------------- materials
+# Textured surfaces are set by a mean albedo (linear), INFERRED from the refs: light grey concrete beams about
+# 0.4 (ref 2's beam undersides read near the floor's tone); dark recesses between them; pale track-wall
+# panels; a dark, dirty track bed; dark bronze-brown concourse tile (refs 4, 6).
 clear_scene()
 ph = lambda n, suffix: CC0 / "polyhaven" / n / f"{n}_{suffix}_2k.jpg"
 acg = lambda n, suffix: CC0 / "ambientcg" / n / "x" / f"{n}_1K-JPG_{suffix}.jpg"
@@ -350,15 +376,18 @@ M = {
     # a matte tactile tile: its sheen at grazing angles washed the yellow out (round 3: saturation 0.27 vs ref 2's 0.72)
     "warning": material("warning", base=(0.78, 0.48, 0.0), rough=0.75, domes=True, spec=0.15),
     "nosing": material("nosing", rough=0.45, maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.8, tint=(0.22, 0.22, 0.23)),
-    "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, tint=(0.30, 0.30, 0.30), grime=(STAIN, 4.0, 0.6, (0.12, 0.11, 0.1)), sat=0.3),
-    "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, tint=(0.62, 0.61, 0.60), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3)), sat=0.35),
+    "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, albedo=(0.09, 0.09, 0.09), grime=(STAIN, 4.0, 0.6, (0.12, 0.11, 0.1)), sat=0.3),
+    "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.32, 0.31, 0.30), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3)), sat=0.35),
     # the platforms' dark ceilings between lighter beams (refs 2, 5); the Muni level's board-formed beams (ref 7)
-    "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, tint=(0.40, 0.39, 0.37), sat=0.3),
-    "beam": material("beam", rough=0.9, maps=(ph("wood_textured_concrete", "diff"), ph("wood_textured_concrete", "nor_gl"), ph("wood_textured_concrete", "arm")), scale=2.0, tint=(0.85, 0.84, 0.80), sat=0.3, grime=(STAIN, 5.0, 0.4, (0.4, 0.4, 0.4))),
-    "trackwall": material("trackwall", rough=0.6, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, tint=(0.70, 0.71, 0.73), grime=(STAIN, 6.0, 0.6, (0.6, 0.6, 0.6)), sat=0.25),
+    "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.07, 0.07, 0.07), sat=0.3),
+    "beam": material("beam", rough=0.9, maps=(ph("wood_textured_concrete", "diff"), ph("wood_textured_concrete", "nor_gl"), ph("wood_textured_concrete", "arm")), scale=2.0, albedo=(0.40, 0.39, 0.37), sat=0.3, grime=(STAIN, 5.0, 0.4, (0.4, 0.4, 0.4))),
+    "trackwall": material("trackwall", rough=0.6, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, albedo=(0.42, 0.42, 0.43), grime=(STAIN, 6.0, 0.6, (0.6, 0.6, 0.6)), sat=0.25),
     "dark_panel": material("dark_panel", base=(0.035, 0.035, 0.04), rough=0.3, metal=0.4),
+    # the concourse's room walls: jointed sea-green glass panels over a dark base (ref 7, left)
+    "panel_wall": material("panel_wall", base=(0.30, 0.50, 0.47), rough=0.18, maps=(ph("plastered_wall_02", "diff"), None, None), scale=4.0, tint=(0.42, 0.66, 0.62), joints=(1.5, 1.1, 0.012, (0.05, 0.06, 0.06))),
+    "led": material("led", base=(0.05, 0.0, 0.0), rough=0.5, emission=((1.0, 0.08, 0.02), 6.0)),
     "relief": material("relief", base=(0.74, 0.75, 0.76), rough=0.55),
-    "bronze_tile": material("bronze_tile", rough=0.45, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, tint=(0.36, 0.24, 0.16)),
+    "bronze_tile": material("bronze_tile", rough=0.45, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, albedo=(0.10, 0.065, 0.045)),
     "steel": material("steel", base=(0.78, 0.78, 0.78), rough=0.28, metal=1.0, maps=(ph("concrete_floor_worn_001", "diff"), None, None), scale=0.3, tint=(1.0, 1.0, 1.0)),
     "rail": material("rail", base=(0.42, 0.40, 0.38), rough=0.35, metal=1.0),
     "rubber": material("rubber", base=(0.02, 0.02, 0.02), rough=0.6),
@@ -452,6 +481,21 @@ for lv in L["levels"]:
         ga, gb = (a[0] + n.x * 0.09, a[1] + n.y * 0.09), (b[0] + n.x * 0.09, b[1] + n.y * 0.09)
         B.quad(M["glass"], G(ga[0], y + 0.12, ga[1]), G(gb[0], y + 0.12, gb[1]), G(gb[0], y + GUARD_H, gb[1]), G(ga[0], y + GUARD_H, ga[1]))
         B.bar(M["steel"], (ga[0], y + GUARD_H, ga[1]), (gb[0], y + GUARD_H, gb[1]), 0.05, 0.04)
+    # the walls of the rooms off the concourse (the layout's room edges): glass panels over a dark base, to
+    # the concourse's dropped ceiling, with a backlit ad case on the longer runs
+    top = min(lv["ceiling_y"], y + DROPPED_CONCOURSE)
+    for k, (a, b) in enumerate(merge_edges(lv.get("room_edges", []), lv["frame"])):
+        d, n, length = inward(a, b)
+        if length < 0.2:
+            continue
+        B.quad(M["dark_panel"], G(a[0], y, a[1]), G(b[0], y, b[1]), G(b[0], y + 0.9, b[1]), G(a[0], y + 0.9, a[1]))
+        B.quad(M["panel_wall"], G(a[0], y + 0.9, a[1]), G(b[0], y + 0.9, b[1]), G(b[0], top, b[1]), G(a[0], top, a[1]))
+        if length > 8.0:
+            for j in range(int(length // 9.0)):
+                c = (a[0] + d.x * (4.5 + 9.0 * j) + n.x * 0.06, a[1] + d.y * (4.5 + 9.0 * j) + n.y * 0.06)
+                pa, pb = (c[0] - d.x * 0.6, c[1] - d.y * 0.6), (c[0] + d.x * 0.6, c[1] + d.y * 0.6)
+                B.box(M["dark_panel"], (c[0] - n.x * 0.03, c[1] - n.y * 0.03), (d.x, d.y), (n.x, n.y), 0.7, 0.03, y + 0.95, y + 2.85)
+                B.quad(POSTERS[(k + j) % len(POSTERS)], G(pa[0], y + 1.05, pa[1]), G(pb[0], y + 1.05, pb[1]), G(pb[0], y + 2.75, pb[1]), G(pa[0], y + 2.75, pa[1]))
 
 # the lift core: where the concourse's floor juts into the void over the Muni platform (a lobby with the
 # void on both sides along the box), a dark-clad shaft holds it up from the platform (ref 7)
@@ -673,7 +717,50 @@ for fg in PLAN.get("faregates", []):
     B.box(M["booth_light"], c, (d.x, d.y), nn, 0.6, 0.08, y + 2.28, y + 2.33)
     B.box(M["dark_panel"], (c[0] - nn[0] * 0.5, c[1] - nn[1] * 0.5), (d.x, d.y), nn, 1.0, 0.25, y, y + 0.95)  # the counter inside
 
+# --------------------------------------------------------------- signs
+# Hanging signs over each island's middle (refs 2, 7): a dark station-name sign and a red arrival board,
+# back to back along the platform, hung from the beams on two rods. Generic: the place name only, no agency
+# marks. Pitch and sizes INFERRED from ref 2 (about one pair every 36 m; the name sign about 2.4 by 0.45 m).
+texts = []
+SIGN_PITCH = 36.0
+for lv in L["levels"]:
+    if lv["trackbed_y"] is None:
+        continue
+    fr = lv["frame"]
+    o_, u_, v_ = fr["origin"], fr["u"], fr["v"]
+    fl = rects(lv["floor"], fr)
+    pu0, pu1 = min(r[0] for r in fl), max(r[1] for r in fl)
+    pv = (min(r[2] for r in fl) + max(r[3] for r in fl)) / 2
+    bottom = lv["ceiling_y"] - BEAM_DEPTH - 0.55
+    for k in range(int((pu1 - pu0) / SIGN_PITCH)):
+        uu = pu0 + SIGN_PITCH * (k + 0.5)
+        if not covered(fl, uu, pv) or not covered(rects(lv["ceiling"], fr), uu, pv):
+            continue
+        for side, (w, h, mat, text, colour) in ((-1, (2.4, 0.45, M["sign"], "Embarcadero", "sign_face")), (1, (1.8, 0.35, M["sign"], "2 min", "led"))):
+            uc = uu + side * 0.06
+            c = (o_[0] + uc * u_[0] + pv * v_[0], o_[1] + uc * u_[1] + pv * v_[1])
+            B.box(mat, c, u_, v_, 0.04, w / 2, bottom, bottom + h)
+            for e in (-1, 1):
+                rc = (c[0] + v_[0] * e * (w / 2 - 0.15), c[1] + v_[1] * e * (w / 2 - 0.15))
+                B.box(M["steel"], rc, u_, v_, 0.01, 0.01, bottom + h, lv["ceiling_y"] - BEAM_DEPTH)
+            face = Vector((u_[0] * side, -u_[1] * side, 0.0))  # the face's outward normal, Blender
+            centre = G(c[0] + u_[0] * side * 0.045, bottom + h / 2, c[1] + u_[1] * side * 0.045)
+            texts.append((text, centre, face, h * 0.62, M[colour]))
+
 B.emit()
+
+for i, (text, centre, face, size, mat) in enumerate(texts):
+    cu = bpy.data.curves.new(f"sign_text{i}", "FONT")
+    cu.body = text
+    cu.size = size
+    cu.align_x, cu.align_y = "CENTER", "CENTER"
+    to = bpy.data.objects.new(f"sign_text{i}", cu)
+    zx = face.normalized()
+    xx = Vector((0.0, 0.0, 1.0)).cross(zx).normalized()  # reading to the right of one facing the sign
+    yx = zx.cross(xx)
+    to.matrix_world = Matrix.Translation(centre) @ Matrix((xx, yx, zx)).transposed().to_4x4()
+    to.data.materials.append(mat)
+    bpy.context.scene.collection.objects.link(to)
 
 # --------------------------------------------------------------- lights
 for i, (p, u, v) in enumerate(lights):
@@ -687,6 +774,16 @@ for i, (p, u, v) in enumerate(lights):
     vb = (v[0], -v[1])  # the fixture's long axis (the level's v) in Blender's plan
     lo.rotation_euler = (0.0, 0.0, math.atan2(-vb[0], vb[1]))
     bpy.context.scene.collection.objects.link(lo)
+    # the bare tube lights the beams and slab above it too (refs 2, 5: lit beam sides over dark recesses)
+    ud = bpy.data.lights.new(f"fixture_up{i}", "AREA")
+    ud.shape = "RECTANGLE"
+    ud.size, ud.size_y = 0.16, 1.2
+    ud.energy = 190.0 * UPLIGHT
+    ud.color = ld.color
+    uo = bpy.data.objects.new(f"fixture_up{i}", ud)
+    uo.location = p + Vector((0.0, 0.0, 0.12))
+    uo.rotation_euler = (math.pi, 0.0, math.atan2(-vb[0], vb[1]))
+    bpy.context.scene.collection.objects.link(uo)
 
 # --------------------------------------------------------------- render
 scene = bpy.context.scene
