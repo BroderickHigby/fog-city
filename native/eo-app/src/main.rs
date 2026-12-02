@@ -846,6 +846,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-basin-chop" => a.look.water_features &= !eo_render::water::FEAT_BASIN,
             // the sea drawn inside the floating hulls, as before (eo-render FEAT_HULLS)
             "--no-dry-hulls" => a.look.water_features &= !eo_render::water::FEAT_HULLS,
+            // previous procedural foam & surf lace (eo-render FEAT_FOAM_LACE)
+            "--no-water-foam-lace" => a.look.water_features &= !eo_render::water::FEAT_FOAM_LACE,
             // the physics' first-order height over a point (read by eo-water `sea::inverse`)
             s if s == eo_water::sea::EXACT_HEIGHT_SWITCH => {}
             // agents
