@@ -27,6 +27,8 @@ pub const STEADY_HEADS_VERSION: u32 = 1;
 pub const MORE_IDLES_VERSION: u32 = 1;
 /// (`--npc-life`) Bump when the rich motions or the child avatars' cook change (part of the key with the option on).
 pub const RICH_MOTIONS_COOK_VERSION: u32 = 2;
+/// (`lounge_motions`) Bump when the park-lounging bake changes (part of the key only when enabled).
+pub const LOUNGE_MOTIONS_COOK_VERSION: u32 = 1;
 /// Bump when the cooked layout or the cook changes.
 pub const COOK_VERSION: u32 = 8; // -> 8 (GpuModel carries both driver_door and pad)
 const MAGIC: &[u8; 4] = b"EOAL";
@@ -150,6 +152,10 @@ pub struct CookOptions {
     /// loading (`Library::install_handheld_props`). Not cooked: the cache and its key
     /// are the same with or without it.
     pub handheld_props: bool,
+    /// Park-lounging & sunbathing loops (`motion::LOUNGE_ROLES`, slot 3) baked
+    /// after the other standing roles. Off by default in `CookOptions::default()`
+    /// so default tables, `clip_phase` hashes, and cache keys stay byte-identical.
+    pub lounge_motions: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -297,6 +303,15 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
                 h.update([phone as u8]);
             }
             for r in &crate::motion::RICH_ROLES {
+                h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
+            }
+        }
+        // Park-lounging loops; nothing added when off so existing cache keys stay untouched.
+        if opts.lounge_motions && motions.any() {
+            h.update(b"lounge-motions");
+            h.update(LOUNGE_MOTIONS_COOK_VERSION.to_le_bytes());
+            h.update(crate::motion::LOUNGE_MOTIONS_VERSION.to_le_bytes());
+            for r in &crate::motion::LOUNGE_ROLES {
                 h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
             }
         }
@@ -762,13 +777,13 @@ pub const MAX_MESHES: usize = 511;
 /// motion). The player's body is the first pool avatar. Returns the atlas
 /// side. Nothing is appended to the library unless at least one avatar cooked.
 fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: CookOptions) -> Result<u32> {
-    let (steady, more_idles, rich_motions) = (opts.steady_heads, opts.more_idles, opts.rich_motions);
+    let (steady, more_idles, rich_motions, lounge_motions) = (opts.steady_heads, opts.more_idles, opts.rich_motions, opts.lounge_motions);
     let manifest = rocketbox::Manifest::load()?;
     // The licence travels with the copy: no LICENSES.md (as the manifest pins it), no people.
     rocketbox::read_verified(root, &manifest, "LICENSES.md").context("the copy's LICENSES.md")?;
     // The motions first: without them nothing could move the avatars.
     let mut motion = crate::motion::MotionMeta::default();
-    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions)?;
+    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions, lounge_motions)?;
     // (`--npc-life`) room kept for the props and the dog appended after loading.
     let reserve = if rich_motions { crate::props::HANDHELD_PROP_COUNT + 1 } else { 0 };
     let budget = MAX_MESHES.saturating_sub(b.lib.meshes.len() + reserve) / LODS;
@@ -947,9 +962,9 @@ struct MotionSources {
 }
 
 /// Both motion sources, or why the people cannot move.
-fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool) -> Result<MotionSources> {
+fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool, lounge_motions: bool) -> Result<MotionSources> {
     use crate::motion::{Manifest, load_rb_clip};
-    let roles = crate::motion::roles_opts(more_idles, rich_motions);
+    let roles = crate::motion::roles_all(more_idles, rich_motions, lounge_motions);
     let style_list = crate::motion::styles(rich_motions);
     if !crate::motion::enabled() {
         bail!("the Rocketbox motions are switched off (--no-rocketbox-motions), and nothing else moves the people");
