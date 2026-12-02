@@ -32,6 +32,7 @@ mod models;
 mod net; // net
 mod photo; // photo mode (--play, --connect; `--no-photo-mode`, `--no-dof`)
 mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF_LOG`)
+mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey

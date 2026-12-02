@@ -10,8 +10,9 @@
 //! straight ahead it opens into a sprint), C or Ctrl crouch, Space jump,
 //! F enter the car within 2.5 m. Driving: W throttle, S service brake, R select Drive/Reverse at a stop,
 //! A/D steer, Space handbrake, C look behind, F get out. V puts a new car
-//! 6 m ahead of you (a play-mode helper, not a JS binding). The title bar
-//! shows fps, mode, speed and the player step time.
+//! 6 m ahead of you (a play-mode helper, not a JS binding). O flies a free
+//! camera over the running city and back (fly.rs, `--no-fly-mode`). The title
+//! bar shows fps, mode, speed and the player step time.
 //!
 //! The agent renderer draws the player, cars and surrounding traffic. The
 //! standard player body comes from the pedestrian pool. Use
@@ -553,6 +554,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-agents" => a.agents = false, // agents
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
             "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
+            "--no-fly-mode" | "--no-map-teleport" => {} // read by fly.rs
             "--no-rocketbox" => a.rocketbox = false, // people
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--no-rocketbox-motions" => g.rocketbox_motions = Some(false),
@@ -1822,6 +1824,8 @@ mod window {
         gfx: Option<Gfx>,
         /// photo mode (P), None with `--no-photo-mode`.
         photo: Option<crate::photo::PhotoMode>,
+        /// fly mode (O), None with `--no-fly-mode`.
+        fly: Option<crate::fly::FlyMode>,
         cw: CollisionWorld,
         traffic_bodies: eo_player::traffic::TrafficBodies,
         people_bodies: eo_player::people_contact::PeopleBodies,
@@ -1919,6 +1923,7 @@ mod window {
             last_weather_pref: None,
             gfx: None,
             photo: crate::photo::enabled().then(|| crate::photo::PhotoMode::new(false, args.time_of_day)),
+            fly: crate::fly::enabled().then(crate::fly::FlyMode::default),
             cw,
             traffic_bodies: Default::default(),
             people_bodies: Default::default(),
@@ -2017,6 +2022,7 @@ mod window {
                 }),
             );
             u.play_defaults = true;
+            u.map_teleport = crate::fly::map_teleport_enabled(); // the pause map's pin and teleport
             if u.settings.features.is_empty()
                 && u.settings.performance.lighting == eo_ui::settings::DEFAULT_LIGHTING_LEVEL
                 && u.settings.world.structures == "off"
@@ -2074,9 +2080,11 @@ mod window {
             let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
             // photo mode and Pause menu freeze the player's input and the local world.
             let frozen = photo_on || self.paused;
+            // fly mode: the world runs on, the player gets no input (the keys and mouse fly the camera).
+            let fly_on = self.fly.as_ref().is_some_and(|f| f.on);
             let wdt = if frozen { 0.0 } else { dt };
             if !frozen {
-                let frame = self.map.resolve(&mut self.raw, dt, false);
+                let frame = if fly_on { Default::default() } else { self.map.resolve(&mut self.raw, dt, false) };
                 let interact = std::mem::take(&mut self.interact_requested)
                     || frame.tapped(eo_player::input::Action::Interact);
                 if let Some(door) = &mut self.door {
@@ -2109,6 +2117,11 @@ mod window {
                 // the interact tap (a quick one between redraws too) also rides a landmark lift from its stop
                 // (photo mode takes no input: no ride starts in it, and one under way waits).
                 let mut input = StepInput { interact, ..StepInput::from_frame(&frame) };
+                if fly_on && matches!(self.player.mode, Mode::Driving(_)) {
+                    // (fly mode) the car left behind holds on its brakes.
+                    input.brake = 1.0;
+                    input.handbrake = true;
+                }
                 // F (VehicleToggle): with --car-door-animation a quick tap between redraws too; the
                 // demo avatar's animated entry or exit when it can start (car_access.rs), else F as before.
                 if self.player.is_swimming(&self.cw) {
@@ -2192,6 +2205,14 @@ mod window {
                 cam = ph.camera(aspect, self.args.far);
                 view.body_visible = true; // the player is in the picture
             }
+            if let (Some(fl), true) = (self.fly.as_mut(), fly_on) {
+                let mouse = [std::mem::take(&mut self.raw.mouse_dx), std::mem::take(&mut self.raw.mouse_dy)];
+                if !self.paused {
+                    fl.step(&self.raw.held, mouse, dt, &self.map.settings);
+                }
+                cam = fl.camera(aspect as f32, self.args.far);
+                view.body_visible = true; // the player is left standing in the world
+            }
             crate::ocean_habitat::dive_lens(&self.world, &mut cam);
             let t_acq = Instant::now();
             let (acquired, _) = g.pacer.around(&g.ctx.device, &g.ctx.queue, || g.surface.get_current_texture());
@@ -2223,8 +2244,11 @@ mod window {
             g.agents.set_player_with_car_access(&mut g.visual, &self.player, &self.cw, view.body_visible, wdt, transfer.as_ref()); // agents
             g.agents.set_traffic_obstacle(&self.player, &self.cw);
             let direction = cam.forward();
+            // the simulation's focus: the player, or in fly mode the camera (as the fly-through's), so the
+            // city is alive where the camera flies.
+            let focus = if fly_on { crate::agents::AgentRuntime::focus_of(cam.eye, direction) } else { [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))] };
             eo_render::hitch::timed(eo_render::hitch::Phase::Agents, || {
-                g.agents.pump(&g.ctx, &g.renderer, [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))], wdt);
+                g.agents.pump(&g.ctx, &g.renderer, focus, wdt);
             });
             if let Some(ocean) = g.renderer.ocean_life.get() {
                 // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
@@ -2246,8 +2270,8 @@ mod window {
                 });
             }
             g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
-            if !photo_on && !self.paused {
-                g.fade.draw(&mut enc, &tv, self.player.lift_fade()); // a landmark lift ride (photo mode's free camera is not faded)
+            if !photo_on && !fly_on && !self.paused {
+                g.fade.draw(&mut enc, &tv, self.player.lift_fade()); // a landmark lift ride (photo and fly mode's free cameras are not faded)
             }
             let plain_format = g.config.format.remove_srgb_suffix();
             let use_plain = g.config.view_formats.contains(&plain_format);
@@ -2313,7 +2337,12 @@ mod window {
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             }
-            let mut audio_in = crate::audio::FrameIn::player(&view, dt, &self.player, &self.cw, &mut g.agents, &g.renderer, &self.world.elevation);
+            // (fly mode) the city heard from the flying camera, as in the fly-through.
+            let mut audio_in = if fly_on {
+                crate::audio::FrameIn::camera(&cam, dt, &mut g.agents, &g.renderer, &self.world.elevation)
+            } else {
+                crate::audio::FrameIn::player(&view, dt, &self.player, &self.cw, &mut g.agents, &g.renderer, &self.world.elevation)
+            };
             if self.paused {
                 audio_in.menu = eo_audio::city::Menu::Paused;
                 audio_in.ui = ui_cues;
@@ -2348,21 +2377,35 @@ mod window {
                 if self.car_access.is_active() {
                     mode = if self.player.mode == Mode::OnFoot { "entering car" } else { "exiting car" };
                 }
+                // (fly mode) the camera's speed, and only the keys that work while flying.
+                let fly_speed = self.fly.as_ref().filter(|_| fly_on).map(|f| f.speed_now(&self.raw.held));
+                let (mode, speed) = match fly_speed {
+                    Some(s) => ("flying", s),
+                    None => (mode, speed),
+                };
+                let on_foot_here = self.player.mode == Mode::OnFoot && !fly_on;
                 let door_hint = self
                     .door
                     .as_ref()
-                    .filter(|d| self.player.mode == Mode::OnFoot && d.in_reach(pos))
+                    .filter(|d| on_foot_here && d.in_reach(pos))
                     .map_or("", |d| d.action_hint());
-                let bed_hint = if self.player.mode == Mode::OnFoot && self.world.house.as_ref().is_some_and(|h| h.by_bed(pos)) { " - R: sleep until 07:00" } else { "" };
-                // a landmark lift's stop: the prompt leads the title (the play window has no HUD; none in photo mode).
-                let prompt = self.player.lift_prompt(&self.cw).filter(|_| !photo_on).map(|p| format!("E: {} - ", crate::fade::prompt_text(&p))).unwrap_or_default();
+                let bed_hint = if on_foot_here && self.world.house.as_ref().is_some_and(|h| h.by_bed(pos)) { " - R: sleep until 07:00" } else { "" };
+                // a landmark lift's stop: the prompt leads the title (the play window has no HUD; none in photo or fly mode).
+                let prompt = self.player.lift_prompt(&self.cw).filter(|_| !photo_on && !fly_on).map(|p| format!("E: {} - ", crate::fade::prompt_text(&p))).unwrap_or_default();
+                let keys = if fly_on {
+                    "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
+                } else if self.fly.is_some() {
+                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                } else {
+                    "F: car, V: new car, E: lift, P: photo, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
                 let mm = ((hour - hour.floor()) * 60.0).floor() as u32;
                 let wx_label = weather_label(g.renderer.look.sky.options().weather);
                 let saved = self.location_notice.as_ref().filter(|(at,_)| at.elapsed().as_secs() < 12).map_or("", |(_,s)| s.as_str());
                 g.window.set_title(&format!(
-                    "{saved}{prompt}Earth Online - {hh:02}:{mm:02} {wx_label} - {:.0} fps - {mode} {:.1} m/s - player {:.2} ms avg / {:.2} max - F: car, V: new car, E: lift, P: photo, F8: location, [/]: time, \\: live SF time, K: weather, Esc: pause/settings{door_hint}{bed_hint}",
+                    "{saved}{prompt}Earth Online - {hh:02}:{mm:02} {wx_label} - {:.0} fps - {mode} {:.1} m/s - player {:.2} ms avg / {:.2} max - {keys}{door_hint}{bed_hint}",
                     self.fps_frames as f64 / el_s,
                     speed,
                     self.player_ms_sum / self.fps_frames.max(1) as f64,
@@ -2382,9 +2425,43 @@ mod window {
                     }
                     self.set_looking(true);
                 }
+                Some(eo_ui::Event::Teleport { x, z }) => self.map_teleport_to(f64::from(x), f64::from(z)),
                 Some(eo_ui::Event::QuitToTitle | eo_ui::Event::Exit) => el.exit(),
                 _ => {}
             }
+        }
+
+        /// The pause map's pin (`eo_ui::Event::Teleport`): stand the player there (fly.rs
+        /// `map_landing`) and resume; or say on the pin's card why not and stay on the map.
+        fn map_teleport_to(&mut self, x: f64, z: f64) {
+            let landed = if self.car_access.is_active() {
+                Err("getting in or out of the car")
+            } else {
+                crate::fly::map_landing(&mut self.cw, &self.world.city, x, z)
+            };
+            let feet = match landed {
+                Ok(feet) => feet,
+                Err(why) => {
+                    if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                        u.set_map_note(Some(format!("Can't land here: {why}")));
+                    }
+                    return;
+                }
+            };
+            let yaw = self.player.yaw;
+            crate::fly::teleport(&mut self.player, &mut self.cw, feet, yaw);
+            if self.fly.as_ref().is_some_and(|f| f.on) {
+                self.toggle_fly();
+            }
+            let street = crate::fly::nearest_street(&self.world.city, feet.x, feet.z).unwrap_or("unnamed road");
+            eprintln!("teleport: map pin ({x:.1}, {z:.1}) landed at {feet:.2} near {street}");
+            self.location_notice = Some((Instant::now(), format!("Teleported near {street} - ")));
+            self.paused = false;
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.set_screen(eo_ui::Screen::Hud);
+                u.release_pause_map();
+            }
+            self.set_looking(true);
         }
 
         /// P: enter or leave photo mode.
@@ -2407,6 +2484,50 @@ mod window {
                 self.interact_requested = false;
                 self.vehicle_toggle_requested = false;
             }
+        }
+
+        /// O: enter or leave fly mode (the free camera leaves from, and returns to, the player's view).
+        fn toggle_fly(&mut self) {
+            let (Some(fl), Some(g)) = (self.fly.as_mut(), self.gfx.as_ref()) else { return };
+            if fl.on {
+                fl.leave();
+            } else {
+                let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
+                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                fl.enter(&to_camera(&view, aspect as f32, self.args.far));
+            }
+            // nothing held carries across: the flight's keys never move the player, nor the player's the camera.
+            self.raw.direction_pressed = false;
+            self.raw.held.clear();
+            self.raw.mouse_dx = 0.0;
+            self.raw.mouse_dy = 0.0;
+            self.interact_requested = false;
+            self.vehicle_toggle_requested = false;
+        }
+
+        /// T in fly mode: stand the player on the spot below the camera (fly.rs `landing`),
+        /// facing the way the camera looked, and fly mode ends there; or say why not and fly on.
+        fn teleport_here(&mut self) {
+            let Some(fl) = self.fly.as_ref().filter(|f| f.on) else { return };
+            let (eye, yaw) = (fl.eye, fl.heading());
+            let notice = if self.car_access.is_active() {
+                "Can't teleport while getting in or out of the car - ".to_owned()
+            } else {
+                match crate::fly::landing(&mut self.cw, eye) {
+                    Ok(feet) => {
+                        crate::fly::teleport(&mut self.player, &mut self.cw, feet, yaw);
+                        self.toggle_fly();
+                        let street = crate::fly::nearest_street(&self.world.city, feet.x, feet.z).unwrap_or("unnamed road");
+                        eprintln!("teleport: landed at {feet:.2} near {street}");
+                        format!("Teleported near {street} - ")
+                    }
+                    Err(why) => format!("Can't land here: {why} - "),
+                }
+            };
+            if let Some(g) = &self.gfx {
+                g.window.set_title(&format!("{notice}Earth Online"));
+            }
+            self.location_notice = Some((Instant::now(), notice));
         }
 
         fn spawn_car_ahead(&mut self) {
@@ -2519,6 +2640,8 @@ mod window {
                             self.ui_mouse_down = state == ElementState::Pressed;
                             if self.ui_mouse_down {
                                 self.ui_input.click = true;
+                            } else {
+                                self.ui_input.release = true; // (the pause map's click-to-mark)
                             }
                         }
                         return;
@@ -2565,11 +2688,32 @@ mod window {
                         match event.state {
                             ElementState::Pressed => {
                                 let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
+                                if self.fly.as_ref().is_some_and(|f| f.on) {
+                                    // fly mode: O or Esc lands back on the player; the clock and weather keys
+                                    // work as on foot; every other key flies the camera or does nothing.
+                                    if (code == crate::fly::TOGGLE || code == KeyCode::Escape) && !event.repeat {
+                                        self.toggle_fly();
+                                        return;
+                                    }
+                                    if code == crate::fly::TELEPORT && !event.repeat {
+                                        self.teleport_here();
+                                        return;
+                                    }
+                                    if !matches!(code, KeyCode::BracketLeft | KeyCode::BracketRight | KeyCode::Backslash | KeyCode::KeyK) {
+                                        self.raw.held.insert(name);
+                                        return;
+                                    }
+                                }
                                 if (code == crate::photo::TOGGLE && !event.repeat && self.photo.is_some()) || (code == KeyCode::Escape && photo_on) {
                                     self.toggle_photo();
                                     return;
                                 }
                                 if photo_on && self.photo.as_mut().is_some_and(|p| p.key(code)) {
+                                    return;
+                                }
+                                // (in photo mode O is the photo camera's orbit, taken above)
+                                if code == crate::fly::TOGGLE && !event.repeat && self.fly.is_some() {
+                                    self.toggle_fly();
                                     return;
                                 }
                                 if code == KeyCode::F8 && !event.repeat && !photo_on {
@@ -2660,6 +2804,11 @@ mod window {
                             winit::event::MouseScrollDelta::PixelDelta(p) => p.y / 40.0,
                         };
                         ph.wheel(n);
+                    } else if let Some(fl) = self.fly.as_mut().filter(|f| f.on) {
+                        fl.wheel(match delta {
+                            winit::event::MouseScrollDelta::LineDelta(_, y) => y as f64,
+                            winit::event::MouseScrollDelta::PixelDelta(p) => p.y / 40.0,
+                        });
                     }
                 }
                 WindowEvent::RedrawRequested => self.redraw(el),
@@ -3824,11 +3973,138 @@ mod house_tests {
 }
 
 #[cfg(test)]
+mod teleport_tests {
+    use super::*;
+
+    /// Stand still for 2 s; where the feet settle.
+    fn settle(player: &mut Player, cw: &mut CollisionWorld) -> DVec3 {
+        for _ in 0..120 {
+            player.fixed_step(cw, &StepInput::default());
+        }
+        player.character.feet()
+    }
+
+    /// Fly mode's teleport (T) on the drawn city: a street, a car left behind,
+    /// a flat roof, a camera inside that building, and the bay.
+    #[test]
+    fn a_teleport_lands_the_player_where_the_fly_camera_looks_down() {
+        let _guard = house_tests::world_lock();
+        // (`--play`: the interactive game's world, its swimmable sea included)
+        let (mut args, _) = parse(&["--play".into(), "--no-landmark-access".into()]).unwrap();
+        args.models = false;
+        args.agents = false;
+        args.kit = false;
+        let world = load_world(&args).unwrap();
+        assert!(world.marine_floor.is_some(), "the play world's sea");
+        let (mut cw, _) = collision_world(&world, 2, false).unwrap();
+        let s = crate::bench::spawn();
+        let (sx, sz) = (f64::from(s[0]), f64::from(s[1]));
+        let (mut player, _) = eo_net::game::spawn_player(&mut cw, sx, sz, 0.0, true);
+        assert!(matches!(player.mode, Mode::Driving(0)), "the player starts in the car at the spawn");
+        let car_before = player.position(&cw);
+
+        // 1. A street 1.5 to 3 km away, the camera 40 m over it, driving: the player stands
+        //    on the street, on foot, facing the camera's way; the car stays where it was.
+        let (x, z) = world.city.roads.iter().filter(|r| !r.name.trim().is_empty())
+            .flat_map(|r| r.points64.windows(2).map(|w| ((w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0)))
+            .find(|&(x, z)| (1500.0..3000.0).contains(&(x - sx).hypot(z - sz)))
+            .expect("a named street 1.5-3 km from the spawn");
+        cw.load_blocking(DVec3::new(x, world.elevation.ground(x, z), z), pworld::LOAD_RADIUS_M);
+        let street_y = cw.arrival_y(x, z);
+        let feet = crate::fly::landing(&mut cw, DVec3::new(x, street_y + 40.0, z)).expect("lands on the street");
+        eprintln!("teleport street: ({x:.1}, {z:.1}) street {street_y:.2} landed {feet:.2}");
+        assert!((feet.y - street_y).abs() < 0.3, "the street, not a roof or a canopy: {feet:?} vs {street_y}");
+        crate::fly::teleport(&mut player, &mut cw, feet, 1.0);
+        assert_eq!(player.mode, Mode::OnFoot);
+        assert!((player.yaw - 1.0).abs() < 1e-9 && player.lift.is_none());
+        let settled = settle(&mut player, &mut cw);
+        eprintln!("teleport street: settled {settled:.2}");
+        assert!(player.character.grounded && (settled - feet).length() < 0.15, "stands where it landed: {settled:?}");
+        let car_after = player.vehicles[0].pose(&cw).0;
+        assert!((car_after - car_before).length() < 3.0, "the car stays behind: {car_before:?} -> {car_after:?}");
+
+        // 2. A flat roof: the camera 300 m over the downtown grid lands on the first flat roof met;
+        //    a camera inside that building (2 m over its floor) is refused.
+        let mut roof = None;
+        'scan: for i in -8..=8 {
+            for j in -8..=8 {
+                let (x, z) = (sx + 40.0 * f64::from(i), sz + 40.0 * f64::from(j));
+                let ground = world.elevation.ground(x, z);
+                if let Ok(feet) = crate::fly::landing(&mut cw, DVec3::new(x, ground + 300.0, z))
+                    && feet.y > ground + 10.0
+                    && cw.raycast(feet + DVec3::Y * 0.5, DVec3::NEG_Y, 1.0, pworld::layer::WORLD | pworld::layer::STREET, None).is_some_and(|h| h.normal.y > 0.99)
+                {
+                    roof = Some((feet, ground));
+                    break 'scan;
+                }
+            }
+        }
+        let (feet, ground) = roof.expect("a flat roof 10 m up within 320 m of the spawn");
+        eprintln!("teleport roof: landed {feet:.2}, ground {ground:.2}");
+        crate::fly::teleport(&mut player, &mut cw, feet, 0.0);
+        let settled = settle(&mut player, &mut cw);
+        assert!(player.character.grounded && (settled - feet).length() < 0.15, "stays on the roof: {settled:?}");
+        let floor_y = cw.arrival_y(feet.x, feet.z);
+        let inside = crate::fly::landing(&mut cw, DVec3::new(feet.x, floor_y + 2.0, feet.z));
+        eprintln!("teleport inside the building: {inside:?}");
+        assert!(inside.is_err(), "never inside a building: {inside:?}");
+
+        // 3. The bay, north of the spawn: the player swims at the surface; with the camera
+        //    4 m underwater, at the camera's depth.
+        let (x, z, floor, surface) = (1..200)
+            .map(|k| (sx, sz - 50.0 * f64::from(k)))
+            .find_map(|(x, z)| cw.ground.water_column(x, z).filter(|(f, s)| s - f > 8.0).map(|(f, s)| (x, z, f, s)))
+            .expect("water 8 m deep within 10 km north of the spawn");
+        let feet = crate::fly::landing(&mut cw, DVec3::new(x, surface + 30.0, z)).expect("lands in the sea");
+        eprintln!("teleport sea: ({x:.1}, {z:.1}) floor {floor:.2} surface {surface:.2} landed {feet:.2}");
+        assert!((feet.y - (surface - crate::fly::SWIM_FEET_M)).abs() < 1e-9);
+        crate::fly::teleport(&mut player, &mut cw, feet, 0.0);
+        for _ in 0..60 {
+            player.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert!(player.is_swimming(&cw), "swims where it landed: {:?}", player.character.feet());
+        let deep = crate::fly::landing(&mut cw, DVec3::new(x, surface - 4.0, z)).expect("lands underwater");
+        assert!((deep.y - (surface - 4.0 - f64::from(crate::bench::EYE_HEIGHT_M))).abs() < 1e-6, "{deep:?}");
+
+        // 4. The pause map's pin: 25 m off a street, the player stands on that street (or the
+        //    nearest other walkable road), on its surface; out in the bay, the player swims.
+        let walkable = |r: &eo_data::Road| !r.tunnel && !matches!(r.highway.as_str(), "motorway" | "motorway_link" | "trunk" | "trunk_link");
+        let (road, p, _) = crate::fly::nearest_road(&world.city, sx + 600.0, sz, walkable).expect("a road near downtown");
+        let pin = p + glam::DVec2::new(0.0, 25.0);
+        let feet = crate::fly::map_landing(&mut cw, &world.city, pin.x, pin.y).expect("a map pin by a street lands");
+        let (_, on, off) = crate::fly::nearest_road(&world.city, feet.x, feet.z, walkable).unwrap();
+        eprintln!("teleport map pin: {} at {p:.1?}, pin {pin:.1?}, landed {feet:.2}, {off:.2} m off {on:.1?}", road.name);
+        assert!(off < 0.5 && (feet.y - cw.arrival_y(feet.x, feet.z)).abs() < 0.3, "on the street's surface: {feet:?}");
+        crate::fly::teleport(&mut player, &mut cw, feet, 0.0);
+        let settled = settle(&mut player, &mut cw);
+        assert!(player.character.grounded && (settled - feet).length() < 0.15, "stands where it landed: {settled:?}");
+        let (x, z, surface) = (1..400)
+            .map(|k| (sx, sz - 50.0 * f64::from(k)))
+            .find_map(|(x, z)| {
+                let far = crate::fly::nearest_road(&world.city, x, z, walkable).is_none_or(|(_, _, d)| d > 200.0);
+                cw.ground.water_column(x, z).filter(|(f, s)| far && s - f > 8.0).map(|(_, s)| (x, z, s))
+            })
+            .expect("deep water 200 m from any road north of the spawn");
+        let feet = crate::fly::map_landing(&mut cw, &world.city, x, z).expect("a map pin in the bay lands");
+        eprintln!("teleport map pin in the bay: ({x:.1}, {z:.1}) landed {feet:.2}");
+        assert!((feet - DVec3::new(x, surface - crate::fly::SWIM_FEET_M, z)).length() < 1e-9, "swims at the pin: {feet:?}");
+    }
+}
+
+#[cfg(test)]
 mod play_defaults_tests {
     use super::*;
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn play_takes_the_fly_mode_kill_switch() {
+        for line in [&["--play", "--no-fly-mode"][..], &["--play", "--bench", "--no-fly-mode"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+        }
+        assert!(!play_look_switches().iter().any(|s| s.contains("fly-mode")), "a control, not part of the play look");
     }
 
     #[test]
