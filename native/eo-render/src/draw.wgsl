@@ -666,6 +666,57 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     return s;
 }
 
+// Street paint (`kind == 7`) and structure deck paint/joints (`kind == 11`, non-F_STREET):
+// shared by `CITY_STREET` (split path) and `CITY_ALL` (unsplit/probe path) so `CITY_GENERAL`
+// compiles out street PBR, streetscape wear and streetscape varyings completely.
+fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, paint_kind: u32) -> Surface {
+    var s: Surface;
+    s.albedo = select(m.base.rgb, in.color, (m.flags & F_VERTEX_COLOUR) != 0u);
+    s.rough = m.params.x;
+    s.metal = m.params.y;
+    s.ao = 1.0;
+    s.n = n;
+    s.alpha = m.base.a;
+    s.env = -1;
+    if ((m.flags & F_VERTEX_COLOUR) != 0u) {
+        let cls = u32(round(in.aux.x));
+        if (cls == SC_PAINT) {
+            s.rough = ST_PAINT_ROUGHNESS;
+            s.env = ENV_PAINTED_METAL;
+            let scan_bare = select(1.0, WX_PAINT_SCAN_BARE, wx_level() != 0u && paint_kind == 7u && !WX_STREET_V1);
+            let gp = wx_kerb_grad();
+            let gg = dot(gp, gp);
+            let area = WX_AREA_PAINT && paint_kind == 7u && gg > 0.0 && gg < 1.0 / (WX_AREA_MIN_W * WX_AREA_MIN_W);
+            if (!area) {
+                cc0_paint_wear(&s, in.world, in.rel, in.aux.y * 6.35, cc0_drx, cc0_dry, scan_bare);
+            }
+            if (wx_level() != 0u && paint_kind == 7u) {
+                if (area) {
+                    wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
+                } else {
+                    wx_paint(&s, in.world, dpx, dpy);
+                }
+            }
+            if (SF_STREET_PBR && paint_kind == 7u) {
+                sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy);
+                sp_paint_wet(&s);
+            }
+// sf:STREETSCAPE_LOOK+
+            if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
+                ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy);
+            }
+// sf:end
+        } else {
+            s.rough = ST_CONCRETE_ROUGHNESS;
+            s.env = ENV_SIDEWALK;
+            if (SF_AAA_DETAIL && paint_kind == 7u) {
+                cc0_verge_bank(&s, in.world, n, dpx, dpy);
+            }
+        }
+    }
+    return s;
+}
+
 // ---- facade-test: a facade drawn by the shader alone on the envelope box ----
 // No geometry is added: the wall stays one flat quad. Per bay and storey the
 // shader ray-casts a rectangular recess (jambs, head, sill face, a pane set
@@ -1768,21 +1819,31 @@ fn shade(in: VOut) -> vec4<f32> {
         porch_field = porch_irradiance(in.world, n);
     }
     // (look.rs `CITY_CLASS`) with the city's opaque classes split, the street
-    // surface has a pipeline of its own and the others compile it out.
+    // surface and street/deck paint have a pipeline of their own and the others compile them out.
     let street_class = select(CITY_CLASS == CITY_STREET, (m.flags & F_STREET) != 0u, CITY_CLASS == CITY_ALL);
     var s: Surface;
     var n_light = n;
     var use_bore = false;
     if (street_class) {
-        s = street_surface(in, n, dpx, dpy);
-        if (sx_in_bore(in.object)) {
-            use_bore = true; // a tunnel bore's roadway (structures.wgsl)
+        let sk = objects[in.object].kind & 255u;
+        if (CITY_CLASS == CITY_STREET && (m.flags & F_STREET) == 0u) {
+            s = street_paint_surface(in, m, n, dpx, dpy, sk);
+            if (sx_in_bore(in.object)) {
+                use_bore = true; // a tunnel bore's paint and luminaire (structures.wgsl)
+            } else if (sk == 7u) {
+                rm_emit = s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            }
         } else {
-            // (`--far-street-light`) past the frame's lamp lights, the street lit from its lamps' pools.
-            rm_emit = s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            s = street_surface(in, n, dpx, dpy);
+            if (sx_in_bore(in.object)) {
+                use_bore = true; // a tunnel bore's roadway (structures.wgsl)
+            } else {
+                // (`--far-street-light`) past the frame's lamp lights, the street lit from its lamps' pools.
+                rm_emit = s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            }
         }
     } else if (CITY_CLASS == CITY_STREET) {
-        return vec4<f32>(0.0); // (never reached: the street class draws only the street material)
+        return vec4<f32>(0.0); // (never reached: the street class draws only street & street-paint objects)
     } else if (SF_STRUCTURES && (objects[in.object].kind & 255u) == 12u) {
         // a grade-separated road's concrete (structures.wgsl; none without `--structures`: SF_STRUCTURES).
         s = sx_concrete(in, m, n, dpx, dpy, ft_du, ft_dv);
@@ -1854,47 +1915,8 @@ fn shade(in: VOut) -> vec4<f32> {
                 * (1.0 + (fleck - 0.5) * 0.9 * fleck_weight);
             s.rough = 0.91;
         }
-        if (paint_kind == 7u || paint_kind == 11u) {
-            // street paint ('painted-metal', roughness 0.58) and the
-            // verge bank (the concrete material's 'sidewalk' class); a
-            // structure's paint, and its joints and downspouts in the bank's class.
-            let cls = u32(round(in.aux.x));
-            if (cls == SC_PAINT) {
-                s.rough = ST_PAINT_ROUGHNESS;
-                s.env = ENV_PAINTED_METAL;
-                // worn paint inside the geometric marking (an ambientCG road-line scan as the wear mask only).
-                // (`--grime`) the scan's holes toned down: the markings' own wear (`wx_paint`) does the wearing.
-                let scan_bare = select(1.0, WX_PAINT_SCAN_BARE, wx_level() != 0u && paint_kind == 7u && !WX_STREET_V1);
-                // (`--area-paint`) a marking as wide as a lane is an area of colour, worn as one.
-                let gp = wx_kerb_grad();
-                let gg = dot(gp, gp);
-                let area = WX_AREA_PAINT && paint_kind == 7u && gg > 0.0 && gg < 1.0 / (WX_AREA_MIN_W * WX_AREA_MIN_W);
-                if (!area) {
-                    cc0_paint_wear(&s, in.world, in.rel, in.aux.y * 6.35, cc0_drx, cc0_dry, scan_bare);
-                }
-                if (wx_level() != 0u && paint_kind == 7u) {
-                    if (area) {
-                        wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
-                    } else {
-                        wx_paint(&s, in.world, dpx, dpy); // weathering (`--grime`): faded, chipped markings
-                    }
-                }
-                if (SF_STREET_PBR && paint_kind == 7u) {
-                    sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy); // (`--street-pbr`) worn to the road, cracked with it
-                    sp_paint_wet(&s); // (`--street-pbr`, street_pbr.wgsl) the markings wet with the street
-                }
-// sf:STREETSCAPE_LOOK+
-                if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
-                    ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy); // (`--streetscape-look`) layout-driven thermoplastic wear & cracks
-                }
-// sf:end
-            } else {
-                s.rough = ST_CONCRETE_ROUGHNESS;
-                s.env = ENV_SIDEWALK;
-                if (SF_AAA_DETAIL && paint_kind == 7u) {
-                    cc0_verge_bank(&s, in.world, n, dpx, dpy);
-                }
-            }
+        if (CITY_CLASS == CITY_ALL && (paint_kind == 7u || paint_kind == 11u)) {
+            s = street_paint_surface(in, m, n, dpx, dpy, paint_kind);
         }
     }
     // the terrain's ground scans around its tone (not the beach sand: below), before the wet margin.

@@ -117,8 +117,9 @@ struct Look {
     //   12     probe grid params
     //   13     light shadow params
     //   14     smooth time params
-    //   15     spare
-    lx: array<vec4<f32>, 16>,
+    //   15     skyline field params (`LX_SPARE`)
+    //   16-23  precomputed per-frame ambient occluder/soffit/lobe constants (look.rs `populate_occluder_lx`)
+    lx: array<vec4<f32>, 24>,
 };
 
 // The feature bits of `look.lx[0].x` (look.rs `LX_BIT_*`).

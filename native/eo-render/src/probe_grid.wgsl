@@ -58,6 +58,17 @@ fn pg_select(world: vec3<f32>) -> PgSel {
     let nu = pg_nu(world.y);
     let n = u32(lx_probe_table[nu].x + 0.5);
     let k = lx_probe_table[1u + nu];
+    // Fast cluster bounding-sphere reject: when `world` lies past `cluster_r + REACH_M[1]`
+    // from entry 0, every probe has `d >= REACH_M[1]` so `cover == 0` identically.
+    if (n == 0u) {
+        return PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
+    }
+    if (k.w > 0.0) {
+        let d0 = world - lx_probe_table[PG_ENTRY + nu].xyz;
+        if (dot(d0, d0) >= k.w) {
+            return PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
+        }
+    }
     var w1 = 0.0;
     var w2 = 0.0;
     var w3 = 0.0;

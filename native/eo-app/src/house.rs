@@ -1739,11 +1739,13 @@ impl House {
             }
             scene.objects.push(object);
         }
+        let fitted_first = scene.objects.len();
         if let Some(fit) = &self.fitted { fit.append(self,scene,normals); }
+        let fitted_end = scene.objects.len();
         if let Some(garden) = &self.garden { garden.append(self, scene, normals); }
         if let Some(stoop) = &self.stoop { stoop.append(self,scene,normals); }
         self.planting.append(scene);
-        if self.photo && detail_lod { lod::install(scene, objects); }
+        if self.photo && detail_lod { lod::install(scene, objects, fitted_first..fitted_end); }
         scene.stats.objects += scene.objects.len() - objects;
         scene.stats.vertices += scene.vertices.len() - base;
         scene.stats.indices += scene.indices.len() - first;

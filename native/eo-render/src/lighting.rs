@@ -550,11 +550,31 @@ mod tests {
     /// validate, each with its class's line in place of the one shader's.
     #[test]
     fn the_city_class_shaders_compose() {
-        for class in [look::CITY_GENERAL, look::CITY_STREET, look::CITY_LANDMARK] {
+        for class in [look::CITY_GENERAL, look::CITY_STREET, look::CITY_LANDMARK, look::CITY_SPECIAL] {
             let src = look::city_shader_source_class(class);
             assert!(src.contains(&format!("const CITY_CLASS: u32 = {class}u;")) && !src.contains("const CITY_CLASS: u32 = 0u;"), "class {class}");
             parse(&format!("class {class}"), &src);
         }
+        // `CITY_STREET` always drops glass (`LK_GLASS = false`), keeps clearcoat (`LK_COAT = true`)
+        // when `--street-glare` is active, and folds `LK_COAT` out when it is off.
+        let st_glare = look::with_shader_features(
+            look::ShaderFeatures { street_pbr: true, street: look::STREET_GLARE | look::STREET_AGGREGATE, ..look::ShaderFeatures::ALL },
+            || look::city_shader_source_class(look::CITY_STREET),
+        );
+        assert!(st_glare.contains("const LK_GLASS: bool = false;"));
+        assert!(st_glare.contains("const LK_COAT: bool = true;"));
+        assert!(st_glare.contains("const SF_CAR_MATERIALS: bool = true;"));
+        parse("city street glare", &st_glare);
+        let st_plain = look::with_shader_features(
+            look::ShaderFeatures { street: 0, ..look::ShaderFeatures::ALL },
+            || look::city_shader_source_class(look::CITY_STREET),
+        );
+        assert!(st_plain.contains("const LK_GLASS: bool = false;"));
+        assert!(st_plain.contains("const LK_COAT: bool = false;"));
+        // `CITY_GENERAL` never runs clearcoat or wet-street light streaks.
+        let general = look::city_shader_source_class(look::CITY_GENERAL);
+        assert!(general.contains("const LK_COAT: bool = false;"));
+        assert!(general.contains("const LK_STREAKS: bool = false;"));
         assert!(look::city_shader_source().contains("const CITY_CLASS: u32 = 0u;"), "the one shader keeps every class");
     }
 
