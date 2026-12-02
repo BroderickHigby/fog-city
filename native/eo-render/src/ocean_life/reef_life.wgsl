@@ -56,7 +56,9 @@ fn rl_hash3(c:vec3f)->vec3f { return vec3f(grain(c),grain(c+vec3f(17.,3.,5.)),gr
 // A packed layer of round bodies of `cell` metres (polyps, barnacles):
 // x the body (1 at its centre, 0 between), y its rim, z the cell's hash.
 fn rl_cells(p:vec3f,cell:f32,fill:f32)->vec3f {
-    let q=p/cell; let c=floor(q); let j=.25+.5*rl_hash3(c);
+    // The lattice turned off the rock's axes, with wide jitter: packed, not in rows.
+    let turn=mat3x3f(vec3f(.788,.497,-.363),vec3f(-.401,.862,.310),vec3f(.467,-.098,.879));
+    let q=turn*p/cell; let c=floor(q); let j=.12+.76*rl_hash3(c);
     let r=length(q-c-j)/(fill*(.75+.25*grain(c+vec3f(3.,1.,9.))));
     return vec3f(1.-smoothstep(.55,1.,r),smoothstep(.55,.8,r)*(1.-smoothstep(.85,1.,r)),grain(c));
 }
@@ -148,6 +150,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
             if mid>.02 { margin=(1.-smoothstep(0.,.08,abs(fract(stone_noise(p*7.+3.)*3.)-.5)))*mid; }
             if fine>.02 { knob=stone_noise(p*48.)*fine; }
             var crust=mix(vec3f(.30,.15,.18),vec3f(.40,.24,.27),margin*.7)*(.86+.22*n2);
+            if mid>.02 { crust*=1.+.22*mid*(stone_noise(p*11.+7.)-.5); }
             crust=mix(crust,vec3f(.40,.30,.31),barren*.25);   // grazed crust bleaches
             alb=mix(alb,crust,crust_w);
             h+=.0035*knob*crust_w*(1.-turf_w);
@@ -156,7 +159,9 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
             // Red algal turf: dark, fuzzy.
             var fuzz=.5;
             if fine>.02 { fuzz=mix(.5,stone_noise(p*vec3f(120.,90.,120.)),fine); }
-            alb=mix(alb,vec3f(.085,.034,.026)*(.6+.8*fuzz)*(.85+.3*n3),turf_w);
+            var mottle=.5;
+            if mid>.02 { mottle=mix(.5,stone_noise(p*9.+23.),mid); }
+            alb=mix(alb,vec3f(.085,.034,.026)*(.6+.8*fuzz)*(.7+.6*mottle)*(.85+.3*n3),turf_w);
             h+=.0045*(fuzz-.5)*2.*fine*turf_w;
         }
         if fol_w>.01 {
