@@ -919,7 +919,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     position: absolute; top: calc(var(--pad-top) + 53px); left: calc(var(--pad-left) + var(--map-width) + 8px);
     right: var(--pad-right); display: grid; gap: 4px; justify-items: end; pointer-events: none;
   }
-  #hud:has(:is(#trip-meter,#race-status):not([hidden])) #hud-messages { top: calc(var(--pad-top) + 124px); }
+  #hud:has(:is(#trip-meter,#race-status):not([hidden])) #hud-messages { top: calc(var(--pad-top) + var(--fare-message-offset, 124px)); }
   #hud-messages :is(#act-prompt,#act-hint,#move-prompt) { display: none; }
   #hud-messages :is(#notice,#bayfm-line) {
     position: static; transform: none; width: fit-content; max-width: min(100%, 300px); margin: 0;
@@ -933,7 +933,11 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   body.playing #perf { top: auto; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 8px; pointer-events: none; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
-  #hud { --primary-height: 65px; --pad-height: var(--primary-height); --utility-size: 44px; --pedal-width: 52px; }
+  #hud {
+    --primary-height: 65px; --pad-height: var(--primary-height); --utility-size: 44px; --pedal-width: 52px;
+    --status-width: clamp(144px, 28vw, 212px);
+    --fare-message-offset: 53px;
+  }
   #touch {
     grid-template-columns: 78px var(--utility-size) var(--utility-size) 1fr var(--utility-size) var(--utility-size) var(--pedal-width) var(--pedal-width);
     grid-template-rows: var(--primary-height);
@@ -942,5 +946,16 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #touch button { height: 44px; }
   #touch [data-key="w"] { height: 100%; }
   #touch:has(#jump:not([hidden])) { grid-template-areas: "wheel reverse horn . drift boost gas gas"; }
-  #hud #navcard { width: var(--map-width); }
+  #hud :is(#trip-meter, #race-status, #touch-interact) { max-width: var(--status-width); }
+  #hud #race-status { flex-wrap: wrap; white-space: normal; }
+  #hud-messages {
+    right: calc(var(--pad-right) + var(--status-width) + var(--pad-gap));
+    bottom: calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap));
+    display: flex; flex-direction: column; align-items: flex-end;
+  }
+  #hud-messages > :is(#notice, #caption-toggle) { flex: none; }
+  #hud-messages #bayfm-line {
+    min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    pointer-events: auto; touch-action: pan-y;
+  }
 }
