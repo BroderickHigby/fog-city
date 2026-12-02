@@ -729,6 +729,9 @@ pub struct ReefLife {
     window: Mutex<LifeWindow>,
 }
 const MAX_LIFE: usize = 24_576;
+/// How far a rock's nearest edge is from the window's centre before it draws
+/// its coarse level (m).
+const LOD_FAR: f32 = 10.;
 /// Attachment sites sampled per rock mesh.
 const SITES: usize = 420;
 
@@ -850,6 +853,7 @@ impl ReefLife {
         let mut w = self.window.lock().unwrap();
         w.tiles.retain(|&(x, z), _| (x - cell.x).abs() <= RING && (z - cell.y).abs() <= RING);
         let mut by_mesh: Vec<Vec<Life>> = vec![Vec::new(); MESHES.len()];
+        let centre = (cell.as_vec2() + 0.5) * TILE;
         for z in cell.y - RING..=cell.y + RING {
             for x in cell.x - RING..=cell.x + RING {
                 let ring = (x - cell.x).abs().max((z - cell.y).abs());
@@ -858,13 +862,15 @@ impl ReefLife {
                 };
                 for life in &t.life {
                     let mut mesh = life.traits[0] as usize;
-                    if ring >= RING {
-                        if small(life) {
-                            continue;
-                        }
-                        if mesh < FAMILIES {
-                            mesh += FAMILIES;
-                        }
+                    if ring >= RING && small(life) {
+                        continue;
+                    }
+                    // A rock whose nearest edge is over LOD_FAR from the window's
+                    // centre draws its coarse level: at least LOD_FAR - 4.2 m from
+                    // the eye, which stays in the centre tile.
+                    let reach = Vec2::new(life.at[0], life.at[2]).distance(centre) - life.size[0].abs().max(life.size[2].abs());
+                    if mesh < FAMILIES && reach > LOD_FAR {
+                        mesh += FAMILIES;
                     }
                     let mut l = *life;
                     l.traits[0] = mesh as f32;
