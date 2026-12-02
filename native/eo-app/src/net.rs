@@ -378,7 +378,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             s if eo_props::ground_plants::FLAGS.contains(&s) => {
                 a.props2.parse_flag(s);
             }
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
+            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" | "--no-traffic-recycle-spread"
+            | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking"
             | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"

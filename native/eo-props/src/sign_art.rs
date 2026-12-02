@@ -133,6 +133,10 @@ pub struct SignArt {
     pub fonts: Fonts,
     bold: FontVec,
     semibold: FontVec,
+    /// Overpass Regular, the layouts' legends with [`set_even_strokes`], and its upright and
+    /// horizontal strokes as shares of the cap height ([`stroke_shares`]).
+    regular: FontVec,
+    regular_strokes: [f64; 2],
     palette: HashMap<String, [u8; 4]>,
     /// Width of an FHWA series line over Overpass Bold's at the same cap height.
     pub series: HashMap<String, f64>,
@@ -180,7 +184,9 @@ impl SignArt {
         for f in &man.files {
             d.extend_from_slice(f.sha256.as_bytes());
         }
-        let mut art = SignArt { root: root.to_path_buf(), svgs, fonts, bold: font("bold")?, semibold: font("semibold")?, palette, series: HashMap::new(), calibration: vec![], digest: sha256_hex(&d) };
+        let regular = font("regular")?;
+        let regular_strokes = stroke_shares(&regular)?;
+        let mut art = SignArt { root: root.to_path_buf(), svgs, fonts, bold: font("bold")?, semibold: font("semibold")?, regular, regular_strokes, palette, series: HashMap::new(), calibration: vec![], digest: sha256_hex(&d) };
         art.calibrate(&man.raw["seriesCalibration"])?;
         Ok(art)
     }
@@ -211,6 +217,11 @@ impl SignArt {
 
     fn face(&self, weight: &str) -> &FontVec {
         if weight == "semibold" { &self.semibold } else { &self.bold }
+    }
+
+    /// Overpass Regular's (upright, horizontal) stroke at cap height `cap`, pixels.
+    fn regular_strokes(&self, cap: f64) -> [f64; 2] {
+        [self.regular_strokes[0] * cap, self.regular_strokes[1] * cap]
     }
 
     /// The series factors: each calibration line is a legend line whose width
@@ -361,14 +372,31 @@ impl SignArt {
     pub fn text(&self, pix: &mut Pixmap, text: &str, weight: &str, cap: f64, sx: f64, width: Option<f64>, cx: f64, top: f64, ink: [u8; 4], max_w: Option<f64>) {
         let font = self.face(weight);
         let Some(path) = glyph_path(font, text, cap / cap_height_em(font)) else { return };
-        self.fill_line(pix, &[(path, 0.0)], sx, width, max_w, cx, top + cap, ink);
+        self.fill_line(pix, &[(path, 0.0, [0.0; 2])], sx, width, max_w, cx, top + cap, ink);
     }
 
-    /// Fills glyph runs (path, baseline offset y) sharing one horizontal fit;
-    /// the union of their ink is centred on `cx`.
+    /// A layout's legend line ([`SignArt::compose`]): [`SignArt::text`], or with [`even_strokes`]
+    /// the line in Overpass Regular at the ink width `weight`'s line would have (the sheet's, as
+    /// calibrated on Bold), its uprights thickened to its horizontal stroke ([`SignArt::fill_line`]).
     #[allow(clippy::too_many_arguments)]
-    fn fill_line(&self, pix: &mut Pixmap, runs: &[(tiny_skia::Path, f64)], sx: f64, width: Option<f64>, max_w: Option<f64>, cx: f64, baseline: f64, ink: [u8; 4]) {
-        let (l, r) = runs.iter().fold((f32::MAX, f32::MIN), |(l, r), (p, _)| (l.min(p.bounds().left()), r.max(p.bounds().right())));
+    fn legend_text(&self, pix: &mut Pixmap, text: &str, weight: &str, cap: f64, sx: f64, width: Option<f64>, cx: f64, top: f64, ink: [u8; 4], max_w: Option<f64>) {
+        if !even_strokes() {
+            return self.text(pix, text, weight, cap, sx, width, cx, top, ink, max_w);
+        }
+        let width = width.or_else(|| Some(ink_width(self.face(weight), text, cap) * sx));
+        let Some(path) = glyph_path(&self.regular, text, cap / cap_height_em(&self.regular)) else { return };
+        self.fill_line(pix, &[(path, 0.0, self.regular_strokes(cap))], sx, width, max_w, cx, top + cap, ink);
+    }
+
+    /// Fills glyph runs (path, baseline offset y, the run's font's (upright, horizontal) strokes
+    /// in pixels, or zeros) sharing one horizontal fit; the union of their ink is centred on
+    /// `cx`. A run with strokes given ([`SignArt::legend_text`], [`even_strokes`]) and squeezed
+    /// narrower than its font has its uprights thickened to its horizontal stroke (only sideways:
+    /// [`fill_widened`]), the line's scale solved so that its ink keeps the width the fit gave
+    /// it (the sheet's): the counters and gaps narrow instead.
+    #[allow(clippy::too_many_arguments)]
+    fn fill_line(&self, pix: &mut Pixmap, runs: &[(tiny_skia::Path, f64, [f64; 2])], sx: f64, width: Option<f64>, max_w: Option<f64>, cx: f64, baseline: f64, ink: [u8; 4]) {
+        let (l, r) = runs.iter().fold((f32::MAX, f32::MIN), |(l, r), (p, _, _)| (l.min(p.bounds().left()), r.max(p.bounds().right())));
         let natural = (r - l).max(1e-6) as f64;
         let mut k = width.map(|w| w / natural).unwrap_or(sx);
         if let Some(m) = max_w {
@@ -376,13 +404,24 @@ impl SignArt {
                 k = m / natural;
             }
         }
+        // the sideways growth of a run's strokes at scale k: its upright stroke made its horizontal one's.
+        let grow = |k: f64, s: [f64; 2]| (s[1] - k * s[0]).max(0.0);
+        let widest = |k: f64| runs.iter().map(|r| grow(k, r.2)).fold(0.0, f64::max);
+        if widest(k) > 0.0 {
+            // k' natural + growth(k') = k natural (a contraction: a stroke is a small share of a line).
+            let target = k * natural;
+            for _ in 0..12 {
+                k = ((target - widest(k)) / natural).max(1e-3);
+            }
+        }
         let tx = cx - k * (l + r) as f64 / 2.0;
         let mut paint = Paint::default();
         paint.anti_alias = true;
         paint.set_color_rgba8(ink[0], ink[1], ink[2], ink[3]);
-        for (p, dy) in runs {
+        for (p, dy, s) in runs {
             let t = Transform::from_row(k as f32, 0.0, 0.0, 1.0, tx as f32, (baseline + dy) as f32);
             pix.fill_path(p, &paint, FillRule::Winding, t, None);
+            fill_widened(pix, p, &paint, k, grow(k, *s), t);
         }
     }
 
@@ -391,32 +430,45 @@ impl SignArt {
     /// run's top, `mid` on the previous run's middle), advances end to end.
     #[allow(clippy::too_many_arguments)]
     fn runs(&self, pix: &mut Pixmap, runs: &Value, top: f64, ky: f64, sx_frame: f64, width: Option<f64>, max_w: Option<f64>, cx: f64, ink: [u8; 4]) -> Result<()> {
-        let font = self.face("bold");
         let list = runs.as_array().ok_or_else(|| anyhow!("runs"))?;
         let base_cap = list.iter().filter(|r| r[3] == "base").filter_map(|r| r[2].as_f64()).fold(0.0, f64::max) * ky;
         let baseline = top + base_cap;
-        let mut out = vec![];
-        let mut pen = 0.0;
-        let (mut prev_top, mut prev_mid) = (top, top + base_cap / 2.0);
-        let mut factor = 0.0;
-        for r in list {
-            let text = r[0].as_str().unwrap_or_default();
-            let cap = r[2].as_f64().ok_or_else(|| anyhow!("run cap"))? * ky;
-            factor = self.series_factor(r[1].as_str().unwrap_or("C"))?;
-            let em = cap / cap_height_em(font);
-            let dy = match r[3].as_str().unwrap_or("base") {
-                "top" => prev_top + cap - baseline,
-                "mid" => prev_mid + cap / 2.0 - baseline,
-                _ => 0.0,
-            };
-            if let Some(p) = glyph_path(font, text, em).and_then(|p| p.transform(Transform::from_translate(pen as f32, 0.0))) {
-                out.push((p, dy));
+        // the runs set end to end in `font` (with its strokes when `strokes`), and the last run's series factor.
+        let lay = |font: &FontVec, strokes: bool| -> Result<(Vec<(tiny_skia::Path, f64, [f64; 2])>, f64)> {
+            let mut out = vec![];
+            let mut pen = 0.0;
+            let (mut prev_top, mut prev_mid) = (top, top + base_cap / 2.0);
+            let mut factor = 0.0;
+            for r in list {
+                let text = r[0].as_str().unwrap_or_default();
+                let cap = r[2].as_f64().ok_or_else(|| anyhow!("run cap"))? * ky;
+                factor = self.series_factor(r[1].as_str().unwrap_or("C"))?;
+                let em = cap / cap_height_em(font);
+                let dy = match r[3].as_str().unwrap_or("base") {
+                    "top" => prev_top + cap - baseline,
+                    "mid" => prev_mid + cap / 2.0 - baseline,
+                    _ => 0.0,
+                };
+                if let Some(p) = glyph_path(font, text, em).and_then(|p| p.transform(Transform::from_translate(pen as f32, 0.0))) {
+                    out.push((p, dy, if strokes { self.regular_strokes(cap) } else { [0.0; 2] }));
+                }
+                pen += text_width(font, text, cap);
+                prev_top = baseline + dy - cap;
+                prev_mid = baseline + dy - cap / 2.0;
             }
-            pen += text_width(font, text, cap);
-            prev_top = baseline + dy - cap;
-            prev_mid = baseline + dy - cap / 2.0;
+            Ok((out, factor))
+        };
+        let (bold, factor) = lay(self.face("bold"), false)?;
+        if !even_strokes() {
+            self.fill_line(pix, &bold, factor * sx_frame, width, max_w, cx, baseline, ink);
+            return Ok(());
         }
-        self.fill_line(pix, &out, factor * sx_frame, width, max_w, cx, baseline, ink);
+        // (even strokes) in Regular, at the ink width Bold's line has (as `legend_text`).
+        let extent = |o: &[(tiny_skia::Path, f64, [f64; 2])]| o.iter().fold((f32::MAX, f32::MIN), |(l, r), (p, _, _)| (l.min(p.bounds().left()), r.max(p.bounds().right())));
+        let (l, r) = extent(&bold);
+        let width = width.or(Some((r - l).max(0.0) as f64 * factor * sx_frame));
+        let (regular, _) = lay(&self.regular, true)?;
+        self.fill_line(pix, &regular, factor * sx_frame, width, max_w, cx, baseline, ink);
         Ok(())
     }
 
@@ -500,7 +552,7 @@ impl SignArt {
                         }
                         None => cx,
                     };
-                    self.text(pix, text, weight, cap, sx, width, cx, py(num(&e["top"])?), ink("colour")?, max_w);
+                    self.legend_text(pix, text, weight, cap, sx, width, cx, py(num(&e["top"])?), ink("colour")?, max_w);
                 }
                 "runs" => {
                     let sx_frame = kx / ky;
@@ -714,6 +766,26 @@ fn cal_fallback() -> Option<Vec<(String, String)>> {
     Manifest::get().raw["seriesFallback"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect())
 }
 
+/// An art spec's size in inches from the manifest alone, no art file read: a layout's plate,
+/// an SVG's listed size (the spec's own `sizeIn` first), a stack's widest width and summed
+/// height. None for a face the game draws (`drawn`) or an SVG the manifest gives no size.
+pub fn spec_size_listed(spec: &Value) -> Option<[f64; 2]> {
+    let pair = |v: &Value| Some([v[0].as_f64()?, v[1].as_f64()?]);
+    if let Some(id) = spec["svg"].as_str() {
+        return pair(&spec["sizeIn"]).or_else(|| Manifest::get().raw["files"].as_array()?.iter().find(|f| f["id"] == id).and_then(|f| pair(&f["sizeIn"])));
+    }
+    if let Some(items) = spec["stack"].as_array() {
+        let mut s = [0.0f64; 2];
+        for it in items {
+            let t = spec_size_listed(it)?;
+            s = [s[0].max(t[0]), s[1] + t[1]];
+        }
+        return Some(s);
+    }
+    let lay = layout(spec["layout"].as_str()?).ok()?;
+    Some([lay["plate"]["w"].as_f64()?, lay["plate"]["h"].as_f64()?])
+}
+
 /// A layout of the manifest.
 pub fn layout(name: &str) -> Result<&'static Value> {
     let v = &Manifest::get().raw["layouts"][name];
@@ -746,6 +818,61 @@ pub(super) fn round_rect(x0: f32, y0: f32, x1: f32, y1: f32, rx: f32, ry: f32) -
     pb.cubic_to(x0, y0 + ry - k * ry, x0 + rx - k * rx, y0, x0 + rx, y0);
     pb.close();
     pb.finish()
+}
+
+static EVEN_STROKES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The layouts' legend lines keep even strokes when squeezed to an FHWA series' width
+/// ([`SignArt::legend_text`], [`SignArt::fill_line`]). The FHWA alphabets' narrow series are drawn
+/// narrow with one stroke weight (the FHWA R7-8 legend measures 0.139 of its cap height both ways,
+/// on letters wider than Series B and C); Overpass Bold scaled sideways keeps its horizontals
+/// (0.160) and thins its uprights (Series B legends had them at 0.080). With it, a line is set in
+/// Overpass Regular (horizontals 0.117) at the width Bold's line has, its uprights thickened to
+/// match. Read when the atlases are drawn (and in their cache key): set it before. eo-app
+/// `--no-even-sign-strokes` turns it off: Bold squeezed, as before.
+pub fn set_even_strokes(on: bool) {
+    EVEN_STROKES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn even_strokes() -> bool {
+    EVEN_STROKES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A font's (upright, horizontal) stroke as shares of its cap height, measured on its 'H' drawn
+/// 256 px tall: the left stem's ink width a quarter of the way down, the crossbar's ink height
+/// down the middle.
+pub fn stroke_shares(font: &FontVec) -> Result<[f64; 2]> {
+    const CAP: f64 = 256.0;
+    let path = glyph_path(font, "H", CAP / cap_height_em(font)).ok_or_else(|| anyhow!("font has no H"))?;
+    let b = path.bounds();
+    let (w, h) = ((b.width() + 8.0).ceil() as u32, (b.height() + 8.0).ceil() as u32);
+    let mut pix = Pixmap::new(w, h).ok_or_else(|| anyhow!("pixmap"))?;
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(0, 0, 0, 255);
+    pix.fill_path(&path, &paint, FillRule::Winding, Transform::from_translate(4.0 - b.left(), 4.0 - b.top()), None);
+    let ink = |x: u32, y: u32| pix.pixel(x, y).is_some_and(|p| p.alpha() >= 128);
+    let run = |cells: &mut dyn Iterator<Item = bool>| cells.skip_while(|i| !i).take_while(|i| *i).count() as f64;
+    let stem = run(&mut (0..w).map(|x| ink(x, 4 + (b.height() * 0.25) as u32)));
+    let bar = run(&mut (0..h).map(|y| ink(w / 2, y)));
+    if stem <= 0.0 || bar <= 0.0 {
+        bail!("H strokes not found ({stem} x {bar} px)");
+    }
+    Ok([stem / CAP, bar / CAP])
+}
+
+/// Thickens `path` (drawn by `t`, whose sideways scale is `k`) by `d` pixels sideways only: its
+/// outline stroked `d` wide in a frame where heights are `TALL` times taller, so the pen is `d`
+/// wide and `d / TALL` tall when brought back.
+fn fill_widened(pix: &mut Pixmap, path: &tiny_skia::Path, paint: &Paint, k: f64, d: f64, t: Transform) {
+    const TALL: f32 = 64.0;
+    if d < 0.01 {
+        return;
+    }
+    let stroke = tiny_skia::Stroke { width: d as f32, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
+    let widened = path.clone().transform(Transform::from_row(k as f32, 0.0, 0.0, TALL, 0.0, 0.0)).and_then(|p| p.stroke(&stroke, 4.0)).and_then(|p| p.transform(Transform::from_row(1.0, 0.0, 0.0, 1.0 / TALL, t.tx, t.ty)));
+    if let Some(p) = widened {
+        pix.fill_path(&p, paint, FillRule::Winding, Transform::identity(), None);
+    }
 }
 
 /// Cap height (the 'H' outline) as a share of the em.

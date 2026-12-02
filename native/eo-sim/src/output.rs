@@ -347,6 +347,9 @@ pub struct NpcRichState {
     /// (`--npc-life` dogs) A companion dog's action, for its clip and phase; `None` for
     /// people, and for every dog while the dogs are off (`LifeSim::enable_dogs`).
     pub dog: Option<DogState>,
+    /// Per-NPC visibility multiplier `[0, 1]` (1.0 normally; ramps smoothly `1 -> 0` when
+    /// stepping into a Tier-2 building portal so transitions dither-fade instead of popping).
+    pub visibility: f32,
 }
 
 /// (`--npc-life` dogs) What a resident's leashed dog is doing: one clip of the rigged
@@ -463,6 +466,7 @@ impl Default for NpcRichState {
             interior_y: f32::NAN,
             body_kind: NpcBodyKind::Adult,
             dog: None,
+            visibility: 1.0,
         }
     }
 }

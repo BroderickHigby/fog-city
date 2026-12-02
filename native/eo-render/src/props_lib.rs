@@ -676,8 +676,14 @@ impl PropLibrary {
             h.update(bytemuck::cast_slice(&s.faces.tiles));
             h.update(&s.printed.rgba);
         }
-        if x.overhead.is_some() {
+        if let Some(oh) = x.overhead {
             h.update(eo_props::overhead::OVERHEAD_JS_GZ);
+            // (sign legends, `--no-sign-legends` off) the stacks' faces, sizes and heights
+            // (off: the key as before).
+            if oh.sign_variants.iter().any(|v| v.plates.iter().any(|p| p.legend.is_some())) {
+                h.update(b"sign-legends");
+                h.update(format!("{:?}", oh.sign_variants).as_bytes());
+            }
         }
         // The stand-ins (`LibExtras::stand_ins`) only when on: off, the key is over the same
         // inputs as before the switch (its source bytes above changed with it anyway).

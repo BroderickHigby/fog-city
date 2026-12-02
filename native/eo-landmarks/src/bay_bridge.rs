@@ -291,7 +291,10 @@ const FLOOR_BEAM_M: [f64; 2] = [0.5, 2.0];
 const UPPER_LAMP_CURB_OFFSET_M: f64 = 0.3;
 const UPPER_LAMP_CURB_HEIGHT_M: f64 = 0.2;
 
-pub(crate) fn upper_lamp_stations(p: &Plan) -> impl Iterator<Item = f64> + '_ {
+/// The upper deck's lamp stations along the span: every `lights::DECK_PITCH_M`
+/// from half a pitch past the west span's start (lights.rs `bridge_lights`
+/// hangs a luminaire on both edges at each).
+pub fn upper_lamp_stations(p: &Plan) -> impl Iterator<Item = f64> + '_ {
     let pitch = crate::lights::DECK_PITCH_M;
     std::iter::successors(Some(p.c_a + pitch / 2.0), move |c| Some(c + pitch))
         .take_while(move |c| *c < p.c_b)

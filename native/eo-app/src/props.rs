@@ -2549,6 +2549,8 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     let t1 = Instant::now();
     let mut wires = vec![];
     if let Some(oh) = &oh {
+        // (sign legends) the stacks' plates drawn as their faces' SignPlate models.
+        let mut sign_plates: Vec<GpuPropInstance> = vec![];
         let mut put = |model: u32, pos: [f64; 3], yaw: f64, scale: [f32; 3], name: &'static str| {
             if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pos)) {
                 return; // (`--supermarket`)
@@ -2584,6 +2586,17 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
             for s in &oh.signs {
                 if (s.variant as usize) < facts.sign_variants.min(lib2::MAX_SIGN_VARIANTS as usize) {
                     put(lib2::OH_SIGN_BASE + s.variant as u32, s.pos, s.yaw, [s.scale as f32; 3], "overhead sign assembly");
+                    // (sign legends) a plate whose face has a model draws it, worn by its spot as the
+                    // surveyed posts' plates are (the stack's mesh leaves those plates out).
+                    for pl in &s.plates {
+                        let Some((face, frame)) = pl.legend else { continue };
+                        let wears = facts.sign_faces.get(face as usize).copied().unwrap_or(0) as usize;
+                        if wears == 0 || facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.centre)) {
+                            continue;
+                        }
+                        let model = lib2::sign_model_id(face as u32, eo_props::sign_models::wear_of(pl.centre, wears) as u32);
+                        sign_plates.push(GpuPropInstance { pos: pl.centre.map(|v| v as f32), yaw: s.yaw as f32, scale: [frame[0], frame[1], 1.0], model, variant: face as u32, lamp: 0, slope: 0.0, pad: 0 });
+                    }
                 }
             }
             for c in &oh.corner_signs {
@@ -2593,6 +2606,8 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
                 put(lib2::OH_LANTERN, l.pos, l.yaw, [1.0; 3], "overhead lantern");
             }
         }
+        *extra_counts.entry("overhead sign plate (model)").or_insert(0) += sign_plates.len();
+        instances.extend(sign_plates);
         if p2.wires {
             for w in &oh.wires {
                 for pair in w.points.windows(2) {

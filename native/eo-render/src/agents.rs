@@ -160,6 +160,20 @@ pub fn people_lamps() -> bool {
     PEOPLE_LAMPS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--npc-fade` (enabled with `--npc-life`, `--no-npc-fade` turns it off):
+/// screen-space dither fade-in/out for newly materialized NPCs, building portal
+/// transitions and their handheld props (agents_draw.wgsl `SF_NPC_FADE` +
+/// agents_shadow.wgsl); off, compiled out and the frame is as before.
+static NPC_FADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_npc_fade(on: bool) {
+    NPC_FADE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn npc_fade() -> bool {
+    NPC_FADE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The generated constants agents_draw.wgsl reads (`SF_PEOPLE_SHADING`,
 /// `SF_PEOPLE_BOUNCE`, `SF_PEOPLE_LAMPS`).
 pub fn people_shading_wgsl() -> String {
@@ -947,7 +961,7 @@ impl AgentsGpu {
         });
         // (`--car-contact`) the cars' occlusion of the street, appended only with the switch on.
         let contact_on = look.options.car_contact > 0;
-        let draw_src = format!(
+        let mut draw_src = format!(
             "{}\n{}\n{}\n{}\n{}\n{}\n{}{}\n{}",
             // the city's full set but the single probe's lookups (their frame never names one; lighting: room for the probe grid)
             agents_city_source(),
@@ -960,6 +974,9 @@ impl AgentsGpu {
             if contact_on { concat!("\n", include_str!("agents_contact.wgsl")) } else { "" }, // (`--car-contact`) only with it
             people_contact_wgsl() // (`--people-contact`) only with it
         );
+        if npc_fade() {
+            draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+        }
         let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(draw_src.as_str().into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("agent-draw-layout"),
@@ -1075,7 +1092,10 @@ impl AgentsGpu {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: look.shadow_view_buffer(), offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }),
             }],
         });
-        let shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        let mut shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        if npc_fade() {
+            shadow_src = shadow_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+        }
         let shadow_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("agents_shadow.wgsl"), source: wgpu::ShaderSource::Wgsl(shadow_src.into()) });
         let shadow_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("agent-shadow-layout"),
@@ -1660,6 +1680,38 @@ mod tests {
         super::set_people_contact(false);
         super::set_people_capsules(false);
         super::set_people_lamps(false);
+    }
+
+    #[test]
+    fn the_npc_fade_compiles_in_and_out() {
+        for on in [false, true] {
+            let mut draw_src = format!(
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
+                super::people_shading_wgsl(),
+                super::car_wgsl(),
+                include_str!("agents_types.wgsl"),
+                include_str!("agents_common.wgsl"),
+                crate::look::sf_select(include_str!("agents_draw.wgsl")),
+                include_str!("sky_velocity.wgsl"),
+            );
+            let mut shadow_src = format!(
+                "{}\n{}\n{}",
+                include_str!("agents_types.wgsl"),
+                include_str!("agents_common.wgsl"),
+                include_str!("agents_shadow.wgsl"),
+            );
+            if on {
+                draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+                shadow_src = shadow_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+            }
+            for (label, src) in [("draw", &draw_src), ("shadow", &shadow_src)] {
+                let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("npc_fade={on} {label}: {}", e.emit_to_string(src)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("npc_fade={on} {label}: {e:?}"));
+            }
+        }
     }
 
     /// (`--car-panels`, `--car-lamps`) the agents' colour shader validates with the panels compiled in

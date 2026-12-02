@@ -1609,6 +1609,8 @@ mod tests {
         // the other features and switches are untouched by the tier.
         let a = parse(&["--quality", "high", "--no-water-glint"]);
         assert_eq!(a.look.water_features, eo_render::water::FEAT_ALL & !eo_render::water::FEAT_GLINT);
+        let b = parse(&["--quality", "high", "--no-water-foam-lace"]);
+        assert_eq!(b.look.water_features, eo_render::water::FEAT_ALL & !eo_render::water::FEAT_FOAM_LACE);
     }
 
     #[test]

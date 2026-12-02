@@ -23,6 +23,8 @@ const AG_BORE_DEPTH_QUANT: f32 = 4.0;
 // pipeline draws: 0 every one (one pipeline, as before), 1 the cars, 2 the
 // people; each compiled without the other's code.
 const AG_PIPE: u32 = 0u;
+// (`--npc-fade`; specialized by agents.rs when enabled) Screen-space IGN dither fade.
+const SF_NPC_FADE: bool = false;
 
 fn ag_pipe_cars() -> bool {
     return AG_PIPE != 2u;
@@ -541,6 +543,18 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     // (SF_TUNNELS false: no bore, no agent in one, and the test compiled out; look.rs `ShaderFeatures`)
     if (SF_TUNNELS && ((a.flags & AG_IN_BORE) != 0u) != bore) {
         discard;
+    }
+    // (`--npc-fade`; compiled out unless enabled) Smooth screen-space IGN dither fade from
+    // `a.color`'s high byte (skip ground-contact patches whose `color` carries weight/sun bits).
+    if (SF_NPC_FADE && (m.flags & AG_M_CONTACT) == 0u) {
+        let fade_u = (a.color >> 24u) & 255u;
+        if (fade_u < 255u) {
+            let fade = f32(fade_u) / 255.0;
+            let ign = fract(52.9829189 * fract(dot(floor(in.clip.xy), vec2<f32>(0.06711056, 0.00583715))));
+            if (fade <= ign) {
+                discard;
+            }
+        }
     }
     let v = normalize(frame.cam_pos.xyz - in.world);
     var n = normalize(in.normal);
