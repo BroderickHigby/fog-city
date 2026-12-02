@@ -1311,9 +1311,9 @@ fn collision_world(
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
     let view = player.camera(cw, dt, aspect);
     let feet = player.character.feet();
-    // an interior: the park, the house, or a station under the ground (`--subway`), seen from the eye
+    // an interior: the park, the house, a station under the ground (`--subway`) or a lift's car, seen from the eye
     let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || cw.is_underground(feet.x, feet.z, feet.y)));
+        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || cw.is_underground(feet.x, feet.z, feet.y) || player.lift.is_some()));
     if player.mode == Mode::OnFoot && at_eye {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
@@ -2453,6 +2453,14 @@ mod window {
                 let feet = self.player.position(&self.cw);
                 ocean.set_body(self.player.is_swimming(&self.cw).then(|| glam::Vec3::new(feet.x as f32, feet.y as f32 + 0.9, feet.z as f32)));
             }
+            // a lift's car on a ride, or closing after it (lifts.rs)
+            if let Some(cars) = &self.world.lift_cars
+                && let Ok(mut cars) = cars.lock()
+            {
+                for (at, v) in cars.update(self.player.lift_car(&self.cw), dt) {
+                    g.renderer.write_vertices(&g.ctx.queue, at, &v);
+                }
+            }
             eo_render::hitch::timed(eo_render::hitch::Phase::CameraUpdate, || {
                 g.renderer.update(&g.ctx.queue, &cam);
             });
@@ -2609,7 +2617,7 @@ mod window {
                     .map_or("", |d| d.action_hint());
                 let bed_hint = if on_foot_here && self.world.house.as_ref().is_some_and(|h| h.by_bed(pos)) { " - R: sleep until 07:00" } else { "" };
                 // a landmark lift's stop: the prompt leads the title (the play window has no HUD; none in photo or fly mode).
-                let prompt = self.player.lift_prompt(&self.cw).filter(|_| !photo_on && !fly_on).map(|p| format!("E: {} - ", crate::fade::prompt_text(&p))).unwrap_or_default();
+                let prompt = self.player.lift_prompt(&self.cw).map(|p| crate::fade::prompt_text(&p)).or_else(|| self.player.lift_choice(&self.cw).map(|(o, n)| crate::fade::choice_text(&o, &n))).filter(|_| !photo_on && !fly_on).map(|t| format!("E: {t} - ")).unwrap_or_default();
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {

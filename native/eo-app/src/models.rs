@@ -340,7 +340,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // photo mode's term in a shared pass (the cinematic look's bloom), unless `--no-photo-mode`.
     let features = eo_render::look::ShaderFeatures { photo_mode: crate::photo::enabled(), ..features };
     // the landmark decks' rooms and the player on them: with the decks built (`--no-landmark-access` builds none).
-    let features = eo_render::look::ShaderFeatures { landmark_access: world.landmarks.as_ref().is_some_and(|l| l.access), ..features };
+    let features = eo_render::look::ShaderFeatures { landmark_access: world.landmarks.as_ref().is_some_and(|l| l.access), escalators: eo_render::escalators::any(), ..features };
     // the sea bed's habitats (`--underwater-habitats`, `--cove-detail`, `--black-point-intertidal`): with a seabed object in the world.
     let mut features = eo_render::look::ShaderFeatures { seabed: objects.iter().any(|o| o.kind & 255 == eo_render::scene::ObjectKind::Seabed as u32), ..features };
     // the facades track's switches (`--facade-glass`, `--far-facades`, `--facade-weather`, `--canyon-glass`; off: compiled out, the frame as before).
