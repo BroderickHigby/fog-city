@@ -334,6 +334,11 @@ impl B {
     }
 
     /// An outside (open-sky) surface in finish `key`.
+    /// Draw `other`'s parts in place of this builder's (its walk, barriers and lights kept).
+    pub(crate) fn draw_only(&mut self, other: B) {
+        self.parts = other.parts;
+    }
+
     pub(crate) fn m(&mut self, key: &'static str) -> &mut MeshArrays {
         self.part(key, false)
     }

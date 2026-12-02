@@ -189,6 +189,24 @@ impl StationBuild {
     /// a track, over a well or a void, against a room), the ramps, the
     /// street openings, the rails and the lamps; game metres on the scaled
     /// plan, so the art stands on the collision it is drawn over.
+    /// [`Self::layout`] as the art build reads it: keys sorted at every level whatever
+    /// serde_json's features in the build (`preserve_order` keeps insertion order), a
+    /// newline after. The art's sidecar records this text's sha256 (`layout_sha256`).
+    pub fn layout_json(&self) -> String {
+        fn sorted(v: serde_json::Value) -> serde_json::Value {
+            match v {
+                serde_json::Value::Object(m) => {
+                    let mut kv: Vec<(String, serde_json::Value)> = m.into_iter().collect();
+                    kv.sort_by(|a, b| a.0.cmp(&b.0));
+                    serde_json::Value::Object(kv.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+                }
+                serde_json::Value::Array(a) => serde_json::Value::Array(a.into_iter().map(sorted).collect()),
+                v => v,
+            }
+        }
+        sorted(self.layout()).to_string() + "\n"
+    }
+
     pub fn layout(&self) -> serde_json::Value {
         let quads = |g: &Grid, m: &[bool]| -> Vec<[f64; 8]> {
             g.runs(m)
@@ -775,6 +793,10 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     };
 
     let mut b = B::new("subway-embarcadero");
+    // (`--subway-art`, eo-app station.rs) the station's drawing from its baked art: the deck keeps the
+    // street entrances' curbs, railings and well walls (the art stops at the stair tops) and draws nothing else
+    let art = crate::features::subway_art();
+    let mut street = B::new("subway-embarcadero");
     // Floors and track beds (walkable and drawn), ceilings and walls (drawn and colliding).
     let roof = datum_y - dims.get("roofDepth")? * k;
     let slab = dims.get("levelSlab")? * k;
@@ -1014,7 +1036,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             for (p, q) in [(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[3])] {
                 b.wall_over([p[0], sy(p), p[1]], [q[0], sy(q), q[1]], 0.2, GUARD_M);
             }
-            entrance(&mut b, &ring, &r.line, half + 0.15, &sy);
+            entrance(if art { &mut street } else { &mut b }, &ring, &r.line, half + 0.15, &sy);
             openings.push(Opening { entrance: station.entrances.iter().filter(|e| e.levels == vec![0.0]).min_by(|e1, e2| (e1.x * k - a[0]).hypot(e1.z * k - a[1]).total_cmp(&(e2.x * k - a[0]).hypot(e2.z * k - a[1]))).map(|e| e.reference.clone()).unwrap_or_default(), ring, top_y, floor_y: concourse });
         }
     }
@@ -1026,6 +1048,10 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let view = Stop { feet: [mid[0], py, mid[1]], heading_deg: heading };
     let eye = [mid[0], py + 1.7, mid[1]];
     let look = [mid[0] + f.u[0] * 20.0, py + 1.5, mid[1] + f.u[1] * 20.0];
+    if art {
+        // (`--subway-art`) the art draws the station; the deck draws the street entrances it leaves out
+        b.draw_only(street);
+    }
     let mut deck = b.finish(&format!("{} station", station.name), "subway", vec![], vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
     // the stairwells open the ground over them; the box and the stairwells are under the ground
     let low = trackbed_y.values().cloned().fold(concourse, f64::min) - 1.0;

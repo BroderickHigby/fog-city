@@ -43,6 +43,21 @@ pub fn set_subway(on: bool) {
     SUBWAY.store(on, Ordering::Relaxed);
 }
 
+static SUBWAY_ART: AtomicBool = AtomicBool::new(false);
+
+/// The stations drawn as their baked art (eo-app `--subway-art`, with
+/// `--subway`: station.rs loads the Blender model public/assets/stations/),
+/// so the deck draws only what the art leaves out, its street entrances
+/// (`subway_deck::build`). Drawing only: the walk, the barriers and the
+/// layout are the same either way.
+pub fn subway_art() -> bool {
+    SUBWAY_ART.load(Ordering::Relaxed)
+}
+
+pub fn set_subway_art(on: bool) {
+    SUBWAY_ART.store(on, Ordering::Relaxed);
+}
+
 /// The corridor's street rails leave out the rail ways that run underground
 /// (tram.rs, data/sf-rail-tunnels.json: the Central Subway under
 /// Stockton Street and the Muni Metro under Market Street and The Embarcadero)

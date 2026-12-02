@@ -9,6 +9,6 @@ fn main() -> anyhow::Result<()> {
     let dims = eo_landmarks::subway::dimensions()?;
     let s = eo_landmarks::subway::station("Embarcadero")?;
     let b = eo_landmarks::subway_deck::build(s, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
-    println!("{}", serde_json::to_string(&b.layout())?);
+    print!("{}", b.layout_json());
     Ok(())
 }
