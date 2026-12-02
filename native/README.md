@@ -1703,17 +1703,18 @@ tiles. It found continuous coverage at every sampled position and no terrain
 above the road. Both original test thresholds remain in force.
 
 Six tests fail today. They are open defects, not flaky tests; do not
-loosen them to make them pass. The three `eo-look` tests and the deck-lamp
-count came with the Golden Gate branch and fail on it alone too. The two
-`eo-app` bench tests fail on Metal (Apple M5 Ultra), and did before the
-night-lighting merge too.
+loosen them to make them pass. The three `eo-look` tests came with the
+Golden Gate branch and fail on it alone too. The two `eo-app` bench tests
+fail on Metal (Apple M5 Ultra), and did before the night-lighting merge
+too. The structures joins test has failed since it reached main with
+PR #16: the street work merged with it (`cd5ae17d`) broke what it checks.
 
 | Test | What fails |
 | --- | --- |
 | `eo-look` `atmosphere::cie_sky_tests::the_sky_near_the_horizon_within_the_cie_clear_skies` | Near the horizon the physical sky is brighter than the CIE clear-sky range (up to x1.5 at 5 degrees elevation) |
 | `eo-look` `atmosphere::cie_sky_tests::the_sky_gradient_away_from_the_horizon_within_the_cie_clear_skies` | The gradient away from the horizon leaves the CIE range at some sun positions (up to x1.12) |
 | `eo-look` `tone::camera::tests::the_virtual_chart_renders_neutral_greys_and_keeps_hues` | The Aces2 camera style keeps 0.80 of the saturated patches' chroma, under the 0.85 the test allows |
-| `eo-render` `landmarks::landmark_lights_join_the_sky_gather` | 244 bridge deck lamps on the x1.25 ground plan (110 on the Golden Gate, 134 on the Bay Bridge), under the 250 the test expects: the test assumes a lamp every 50 m on both decks, but the Golden Gate's cable detail places them at the published 150 ft pitch on the plan, a count that does not grow with the plan's scale |
+| `eo-structures` `joins` `the_joins_rescue_what_they_should_lose_nothing_and_leave_the_street_no_worse` | Three street defects of the street work that came with it (`cd5ae17d`; its Sickles Avenue level was re-taken after the road seams moved that carriageway 0.21 m to meet the one beside it). The Hyde Street bridge over Broadway (chain 120) has no raised street at its south end: 5 cm past its deck end (74.42 m) the only paving is a sidewalk at 67.89 m, seams on or off. It meets its deck with the strict walk yield off (eo-street `plan::set_walk_yield_strict(false)`: a walk keeps its junction guard over any lesser road's mouth, as before `cd5ae17d`). With the road seams on (off: `seams::set_road_seams(false)`), the slip road onto San Jose Avenue at Bosworth Street (SF Rd 31487918, chain 181) meets its deck end 1.06 m above it (69.81 against 68.75 m), and the street with the joins has one more pair of fighting surfaces than without them on the test's 728 tiles (8 to 9; 1 and 1 with the seams off). eo-app has no switch for either setter: their `EO_*` variables went in `c8ed78a3` and no flag replaced them |
 | `eo-app` `occlusion_check` (`--bench --occlusion-check`) | One coarse street tile (object 193566, `LOD_STREET_COARSE`, `elevated_sweep` frame 155) that the occlusion-off frame draws is not in the occlusion-on late cull's LOD and frustum set in any of the three histories (649 pixels each). Between two identical frames a few pixels also differ by one f16 step in the HDR scene (2,438 over the 90 cameras and three histories), and 23 single pixels by more than the colour tolerance |
 | `eo-app` `frame_budget` (`--check-max`) | The medians pass; the drive's worst frame is over the budget in most runs. Some are 10 to 16 ms of render-thread CPU inside the Metal driver opening a command encoder: its context takes a large allocation, which the system allocator sometimes clears in the kernel (`madvise`; sampled). The frame's first buffer write opens one (the props pump's lamp write, so the time shows as `props_pump`), and `finish` opens the rest. With the app's blocks of 1 MiB and more out of the system allocator (`--no-vm-blocks` puts them back) they fell from 12 in 10 drive runs to 2 in 11. The rest: the count emulation's overflow recoveries (about 4 ms of waiting, with 4 ms of GPU: 9 to 10.3 ms), once a 17 ms `submit`, and GPU frames of 10 to 23 ms whose water-copy timestamp comes back garbled. `fog_elevated_sweep` (mid-path frames split between CPU and GPU, 9.4 to 11.5 ms) and, in single runs, `night_waterfront` (10.7 ms, GPU) and `city_overview` (10.1 ms, mid-path) end near the budget |
 
