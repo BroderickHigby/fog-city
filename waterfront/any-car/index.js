@@ -135,14 +135,12 @@ export function createPrompt(container) {
     hide() { el.hidden = true; },
     /** Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown) return false;
+      if (hintShown || doc.defaultView.matchMedia('(pointer: coarse)').matches) return false;
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = doc.defaultView.matchMedia('(pointer: coarse)').matches
-        ? 'When stopped, open Menu to get in or out of a vehicle.'
-        : 'F gets you in and out of any vehicle: the taxi, any parked car, a slow car in traffic, a streetcar or a cable car. The gold ring marks the one F will use.';
+      hint.textContent = 'F gets you in and out of any vehicle: the taxi, any parked car, a slow car in traffic, a streetcar or a cable car. The gold ring marks the one F will use.';
       container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);

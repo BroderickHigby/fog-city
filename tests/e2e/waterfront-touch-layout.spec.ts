@@ -51,6 +51,19 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await options.evaluate(el => el.removeAttribute("hidden"));
       await expectInsideSafeArea(options, safe);
       await options.evaluate(el => el.setAttribute("hidden", ""));
+      const wheel = page.getByRole("slider", { name: "Steering" });
+      const gas = page.getByRole("button", { name: "Throttle", exact: true });
+      const wheelBox = (await wheel.boundingBox())!;
+      const gasBox = (await gas.boundingBox())!;
+      expect(wheelBox.x + wheelBox.width).toBeLessThan(width / 2);
+      expect(gasBox.x).toBeGreaterThan(width / 2);
+      // Keep a clear view from the horizon down to the player's car.
+      const map = (await page.locator("#navcard").boundingBox())!;
+      expect(map.y + map.height).toBeLessThan(wheelBox.y);
+      const interact = page.locator("#touch-interact");
+      await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
+      await expectInsideSafeArea(interact, safe);
+      await interact.tap({ trial: true });
       const controls = page.locator("#steering, #touch button:visible");
       for (const name of ["Throttle", "Brake", "Reverse", "Boost", "Drift", "Horn"]) {
         await expect(page.getByRole("button", { name, exact: true })).toBeVisible();

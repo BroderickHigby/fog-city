@@ -36,11 +36,12 @@ export function touchDrivingInput(previous, target, pedals, speed, dt, race = fa
   return { steer, throttle, brake, kickdown: boost && !race, handbrake };
 }
 
-export function bindTouchDriving(slider, buttons, engage) {
+export function bindTouchDriving(slider, buttons, engage, paintSteering = () => {}) {
   const pad = slider.parentElement, held = new Map(), pedals = new Set();
   let finger = null, target = 0, input = { steer:0, throttle:0 };
   function display(value) {
     target = value;
+    paintSteering(value);
     const percent = Math.round(value * 100);
     slider.value = String(percent);
     slider.setAttribute('aria-valuetext', percent ? Math.abs(percent) + '% ' + (percent < 0 ? 'left' : 'right') : 'Straight');
