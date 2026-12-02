@@ -640,7 +640,7 @@ def v3(x, y, z):
     return (float(x), float(y), float(z))
 
 
-def urchin(name, test_d, spine_len, spines, test_rgb, spine_rgb, tip_rgb, seed):
+def urchin(name, test_d, spine_len, spines, test_rgb, spine_rgb, tip_rgb, seed, thick=1.0, test_grid=(10, 6)):
     """A sea urchin on the rock: a low-domed test and a cover of spines.
     Purple urchin Strongylocentrotus purpuratus: test to about 10 cm, spines
     short and dense; red urchin Mesocentrotus franciscanus: test to about
@@ -658,7 +658,7 @@ def urchin(name, test_d, spine_len, spines, test_rgb, spine_rgb, tip_rgb, seed):
         z = r * math.cos(ph) * math.sin(th)
         y = max(cy + h * math.sin(ph), 0.002)
         return v3(x, y, z), (*test_rgb, 0.0)
-    m.grid(test, 10, 6, closed_u=True)
+    m.grid(test, test_grid[0], test_grid[1], closed_u=True)
     golden = math.pi * (3 - math.sqrt(5))
     for k in range(spines):
         yv = 1 - 1.25 * (k + 0.5) / spines
@@ -674,7 +674,7 @@ def urchin(name, test_d, spine_len, spines, test_rgb, spine_rgb, tip_rgb, seed):
             continue
         t1 = axis.orthogonal().normalized()
         t2 = axis.cross(t1)
-        w = spine_len * 0.08
+        w = spine_len * 0.08 * thick
         L = spine_len * rng.uniform(0.75, 1.15)
         corners = [base + (t1 * math.cos(a) + t2 * math.sin(a)) * w for a in (0, TAU / 3, 2 * TAU / 3)]
         tip = base + axis * L
@@ -741,13 +741,15 @@ def metridium(name, h, seed):
     lp = rng.uniform(0, TAU)
 
     def crown(u, v):
-        # Many small lobes, each ruffled, folding up and down: a fluffy mound.
+        # The oral disc closes the top; the tentacle crown domes over it in
+        # many small ruffled lobes and falls back at its rim: a fluffy cap,
+        # not a ring.
         th = u * TAU
-        R = col_r * 1.1 + v * h * 0.2 * (1 + 0.16 * math.sin(lobes * th + lp))
-        frill = 0.045 * h * (math.sin(17 * th + 3 * v) + 0.6 * math.sin(29 * th + lp)) * v ** 1.3
-        y = 0.8 * h + v * h * 0.1 + frill - 0.12 * h * v ** 2
-        return v3(R * math.cos(th), y, R * math.sin(th)), (1.0, 1.0, 1.0, 0.6 + 0.4 * v)
-    m.grid(crown, 48, 4, closed_u=True)
+        R = v * (col_r * 1.15 + h * 0.2 * (1 + 0.16 * math.sin(lobes * th + lp)))
+        frill = 0.04 * h * (math.sin(17 * th + 3 * v) + 0.6 * math.sin(29 * th + lp)) * v ** 1.5
+        y = 0.8 * h + 0.11 * h * math.sin(math.pi * min(1.0, 0.25 + 0.75 * v)) + frill - 0.05 * h * v ** 3
+        return v3(R * math.cos(th), y, R * math.sin(th)), (1.0, 1.0, 1.0, 0.5 + 0.5 * v)
+    m.grid(crown, 48, 5, closed_u=True)
     m.emit(name)
 
 
@@ -1033,6 +1035,10 @@ mussel_clump("mussel-clump", 14)
 barnacles("barnacle-cluster", 15)
 shell_fragment("shell-clam", 0.045, 0.035, 0.008, 16)
 shell_fragment("shell-mussel", 0.05, 0.022, 0.006, 17)
+# Coarse urchins for beyond about 2.5 m, where a full cover of spines is a
+# few pixels of sub-pixel triangles: fewer, thicker spines on a coarser test.
+urchin("urchin-purple-lod1", 0.065, 0.026, 18, (0.05, 0.02, 0.06), (0.13, 0.045, 0.16), (0.24, 0.13, 0.27), 3, thick=2.2, test_grid=(6, 4))
+urchin("urchin-red-lod1", 0.12, 0.06, 18, (0.07, 0.015, 0.02), (0.20, 0.03, 0.035), (0.28, 0.07, 0.07), 4, thick=2.2, test_grid=(6, 4))
 
 while len(blob) % 4:
     blob.append(0)

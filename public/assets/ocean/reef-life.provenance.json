@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 851084,
-  "sha256": "f499741adcbda7139d142114d1708bf29d3fcc407723d8d22935f90f07f81ff6",
+  "bytes": 866420,
+  "sha256": "814d08841dc7e44d0aa16c894ac0d5acb66438484cc36ca11783714684a9c677",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "4d903c55e8e82801d9abb98bf24a8d4416a2b11d949c188ef8ded09df18f4850",
+  "builderSha256": "2de0aa952df14317051acffa944e30d3971a47539bd8a46960e03501e70d01a2",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -137,8 +137,8 @@
     },
     {
       "name": "plumose-anemone",
-      "vertices": 320,
-      "triangles": 524
+      "vertices": 368,
+      "triangles": 620
     },
     {
       "name": "strawberry-anemones",
@@ -189,6 +189,16 @@
       "name": "shell-mussel",
       "vertices": 20,
       "triangles": 24
+    },
+    {
+      "name": "urchin-purple-lod1",
+      "vertices": 183,
+      "triangles": 99
+    },
+    {
+      "name": "urchin-red-lod1",
+      "vertices": 192,
+      "triangles": 102
     }
   ],
   "rockTops": {
