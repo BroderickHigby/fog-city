@@ -752,7 +752,7 @@ schools and soft-bottom animals are procedural habitat suggestions. Outside
 the city, the relief represents a grid roughly 400 m across. The habitat window
 follows the diver. The start locations are bookmarks throughout the same sea.
 
-Four opt-in parts, each off unless its switch is given (`--no-<part>`
+Five opt-in parts, each off unless its switch is given (`--no-<part>`
 turns it back off), add to the habitats while they await review:
 
 - `--pier-piles`: the piles under the piers within 2.2 km of the Ferry
@@ -767,7 +767,35 @@ turns it back off), add to the habitats while they await review:
 - `--kelp-variety`: each kelp plant carries its own share of its mesh's
   blades, each blade its own length; crowns stand at their own heights below
   the canopy; stipes lean down the tidal current (eo-water `climate`, half the
-  Gate's speed outside it) and crowns turn their blades down it.
+  Gate's speed outside it) and crowns turn their blades down it. It acts on
+  the older kelp forms only: with `--kelp-forest` they are not drawn and it
+  changes nothing.
+- `--kelp-forest`: a bull-kelp (Nereocystis luetkeana) forest on the exposed
+  Pacific rock (Mile Rocks, Lands End) in place of the older kelp forms (the
+  reef's kelp column and the four crowns): plants of one holdfast, one stipe
+  widening to a single float and up to 48 strap blades to 4 m long (eo-render
+  `ocean_life::kelp_forest`, the templates in `public/assets/ocean/kelp-forest.glb`
+  built by `scripts/blender-ocean/build_kelp_forest.py`), on the bed or on the
+  reef rocks' tops between 2 and 19 m, in clumps within patches about 26 m
+  across with clearings between them: 2.7 plants per square metre in a bed's
+  core, about 1.5 over the rocky bottom (a healthy late-summer bed, before the
+  post-2014 decline; the sources are in `kelp_forest.rs`). Most stipes reach
+  the canopy, where the slack stipe, the float and the blades lie 0.8 m under
+  the mean surface (the habitat cannot follow the drawn waves; at the surface
+  the clear day's swell would lift them into the air in its troughs; from
+  above the surface the canopy is not drawn, as the water paints contact foam
+  over anything within 2.5 m under it); some plants stand below it and some
+  are juveniles.
+  Each plant leans down the tidal current until its slack is spent and sways
+  with the swell's surge (linear-wave orbital excursion at its depth, each
+  plant on its own phase and lag, the mid-stipe lagging its top), its blades
+  streaming down the flow from the float, from a holdfast that does not move;
+  a blade or stipe within 0.7 m of the eye thins out. Plants carry on past the habitat's
+  window to about 42 m in three templates by distance with dithered
+  hand-overs, and the far ring's reef rocks stand beyond the window as cheap
+  copies that fill in where the window's own rocks dissolve. The canopy's
+  blade area goes into the kelp cover the water reads for the light under it
+  (`ocean_life::canopy`). `--connect` accepts it.
 - `--fish-flight`: schools keep their own pace and turning sense, and every
   fish gives way to the diver (the swimmer's body in play, the camera in the
   benches and captures) within about 2.6 m, a school splitting either side of
@@ -885,7 +913,7 @@ online, and crate-level kill switches.
 | Camera balance and meter (play look) | `--wb-luma-weight` / `--no-wb-luma-weight`, `--sunlit-meter` / `--no-sunlit-meter`, `--shade-balance` / `--no-shade-balance` (on in `--play` and `--play-look`, opt-in elsewhere; all act only under `--cine-camera`, cine_post.rs `CAM_BIT_WB_LUMA`, `CAM_BIT_SUNLIT`, `CAM_BIT_SHADE_BAL`): the grey-world white balance weighs each surface block by the light it sends, not by its area, so a half-shaded frame's sunlit ground sets the balance; by day the meter never exposes a frame brighter than its sunlit surfaces call for (as far as its surfaces are sunlit, `CAM_SUNLIT_SHARE`), and the local exposure gives the shade back what that took (`CAM_SUNLIT_SHADE_EV`). The shade's balance takes half the shade's sky-blue cast off (its colour measured against the sunlit surfaces' in the frame, by day, `CAM_SHADE_BAL_DEGREE`), moving only the light's colour, not a shaded surface's own chroma. A half-shaded street's sunlit asphalt stays where a sunlit street's is instead of washing out; a sunlit frame, a frame under a cloud's shadow or down a shaded canyon, and the night are metered as before. Each `--no-` form restores main's frame |
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
-| Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
+| Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples`, `--kelp-forest` / `--no-kelp-forest` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, ripples sized and turned by the waves working the bed, and a bull-kelp forest with a surface canopy, surge motion and a far layer to about 42 m in place of the older kelp forms (off: the older kelp, the window's 15 m reach). See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
 | Reef rock and life (opt-in, under review) | `--reef-life` / `--no-reef-life`, `--bay-bed-life` / `--no-bay-bed-life` (eo-render `ocean_life::ENV_REEF_LIFE`, `ENV_BAY_BED_LIFE`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): the Pacific stones drawn as Franciscan rock families with outcrops, aprons and the life on the rock, and the Bay's stones and bed with barnacles, mussels, silt and shell; off, the habitat draws its stones as before. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
 | Cinematic grade retune (opt-in, under review) | `--grade-retune` / `--no-grade-retune` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only under `--look cinematic`): the grade's day and golden-hour keys are replaced by retuned ones, the night, blue-hour and overcast keys kept. Without the camera model (eo-look `RETUNE_GRADE_KEYS`): day contrast 1.06 -> 1.12 about pivot 0.45 -> 0.42, saturation 1.0/1.03 -> 1.02/1.12 (shadows/highlights); evening golden hour contrast 1.08 -> 1.14 about 0.42 -> 0.40, saturation 0.96/1.10 -> 0.99/1.18, shadow balance [0.95, 1.0, 1.06] -> [0.92, 0.992, 1.095], highlight balance [1.05, 1.0, 0.92] -> [1.075, 1.004, 0.885]; morning golden hour contrast 1.08 -> 1.11 about 0.42 -> 0.41, saturation 0.97/1.07 -> 0.99/1.12, a wider warm/cool split: more contrast, saturation and split than main's. Under `--cine-camera` (cine_post.rs `CAM_GRADE_KEYS_RETUNE`, and the `--white-balance` preset taken from them): golden hours' contrast 1.14/1.16 -> 1.13/1.15 (am/pm), highlight saturation 1.15/1.20/1.12 -> 1.12/1.15/1.10 (am/pm/day), the golden hours' and the day's warm cast milder (the day's preset blue/red 0.953 -> 0.990, the evening's 0.875 -> 0.926): under the camera model, which the play look draws, the retune is gentler than main's, not stronger. The keys are chosen when the grade's tables are baked at start (`ShaderFeatures::grade_retune`); off, the tables are main's |
 
