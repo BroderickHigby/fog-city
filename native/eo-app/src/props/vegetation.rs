@@ -662,22 +662,22 @@ impl VegGround {
                 _ => None,
             }
         } else {
-            let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z), c.meadow_at(x, z))));
+            let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z), c.meadow_at(x, z), c.tended_lawn_at(x, z))));
             // (`--mown-grass`) OSM's `landuse=grass` is mown grass: only a meadow or grassland is
-            // wild by its tag; the rest meets the park's rules below (too steep, the Presidio's
-            // cover, cured in the image) like the park's own grass, or is a lawn.
+            // wild by its tag; mapped manicured lawns and irrigated lawn-dominated urban parks
+            // (Mission Dolores Park, Alamo Square, etc., outside the Presidio) stay mown lawns
+            // even on steep slopes or where the summer aerial image sees picnic blankets, worn
+            // turf or walkway shoulders. Wild hill parks (Bernal, McLaren, Twin Peaks) keep their
+            // annual grassland and coastal scrub.
             let mown = eo_landmarks::ground_cover::mown_grass();
             match green {
-                Some((name, tc, meadow)) => match name {
+                Some((name, tc, meadow, tended_lawn)) => match name {
                     "grass" if tc == 7 && (meadow || !mown) => Some(Cover::WildGrass),
                     // the Presidio's park polygon spans forest, scrub and bluffs: there the land cover
                     // decides; a park's slope too steep to mow (INFERRED 18 degrees) is wild grass.
                     "grass" if self.in_presidio(x, z) && class == 10 => Some(Cover::Wood),
                     "grass" if self.in_presidio(x, z) && (class == 20 || class == 90) => Some(Cover::Scrub),
-                    // (`--mown-grass`) mapped mown grass the summer image shows irrigated is mown on any
-                    // slope (Dolores Park's steep lawn is): the slope rule below is for open ground whose
-                    // green, on a hillside, is as likely evergreen scrub as turf
-                    "grass" if tc == 7 && mown && !meadow && self.city.is_some() && !self.wild_park(x, z) => Some(Cover::Lawn),
+                    "grass" if mown && tended_lawn && !meadow && !self.in_presidio(x, z) => Some(Cover::Lawn),
                     "grass" if slope > 18.0 || (self.in_presidio(x, z) && class == 60) => Some(Cover::WildGrass),
                     "grass" if self.wild_park(x, z) => Some(Cover::WildGrass),
                     "grass" => Some(Cover::Lawn),
@@ -729,6 +729,7 @@ fn model_of(k: Kind) -> u32 {
         Kind::Flower(i) => vm::V_FLOWER + i as u32,
         Kind::Rock(i) => vm::V_ROCK + (i as u32 % vm::V_ROCKS),
         Kind::Meadow(i) => vm::V_MEADOW + (i as u32).min(vm::V_MEADOWS - 1),
+        Kind::ParkSpecimen(i) => vm::V_SPECIMEN + (i as u32).min(vm::V_SPECIMENS - 1),
     }
 }
 
@@ -759,6 +760,7 @@ pub fn instances(plants: &[Plant], out: &mut Vec<GpuPropInstance>, counts: &mut 
             Kind::Flower(_) => "wildflowers",
             Kind::Rock(_) => "hill rock",
             Kind::Meadow(i) => ["meadow sward", "meadow wild oats", "meadow fescue", "meadow clover and forbs", "meadow ice plant", "meadow thatch", "scrub coyote brush", "scrub sagebrush", "scrub bush lupine", "bare soil", "scrub poison oak", "scrub monkeyflower", "scrub coffeeberry", "scrub toyon", "seed stalks", "bluff buckwheat", "bluff herbs", "mustard", "bloom", "annual grassland"][(i as usize).min(19)],
+            Kind::ParkSpecimen(i) => ["park fan palm", "park tall fan palm", "park date palm", "park blossom tree", "park hedge shrub", "park flax agave", "park fan palm b", "park medium fan palm"][(i as usize).min(7)],
         };
         *counts.entry(name).or_insert(0) += 1;
         out.push(GpuPropInstance {

@@ -749,6 +749,7 @@ impl Flags {
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
+                "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" => {} // Mission Dolores Park 1:1
                 other => anyhow::bail!("unknown argument {other} with --ui (see native/eo-app/src/ui.rs)"),
             }
         }

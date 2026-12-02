@@ -300,11 +300,15 @@ pub fn placed_in(x0: f64, z0: f64, x1: f64, z1: f64, ground: &dyn Fn(f64, f64) -
     let gs = eo_data::groundscale::scale();
     let cover = eo_landmarks::ground_cover::installed();
     let cliff_rule = eo_landmarks::vegetation::gg3().cliff_rock_cover;
+    let skip_dolores = eo_landmarks::vegetation::dolores_foliage();
     let mut out = vec![];
     for t in lt.in_box(x0 / gs, z0 / gs, x1 / gs, z1 / gs) {
         let (x, z) = (t.x as f64 * gs, t.z as f64 * gs);
         // the box test again on the drawn plan (the division can round a tree across an edge).
         if !(x >= x0 && x < x1 && z >= z0 && z < z1) {
+            continue;
+        }
+        if skip_dolores && cover.is_some_and(|c| c.in_dolores_park(x, z)) {
             continue;
         }
         if [-1.0, 0.0, 1.0].iter().any(|dz| [-1.0, 0.0, 1.0].iter().any(|dx| blocked(x + dx * 2.0, z + dz * 2.0))) {
