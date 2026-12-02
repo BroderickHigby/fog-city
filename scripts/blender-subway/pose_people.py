@@ -21,6 +21,7 @@ ap.add_argument("--people", required=True)
 ap.add_argument("--motions", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--count", type=int, default=18)
+ap.add_argument("--seated", type=int, default=6, help="how many of the cast sit (a chair clip; names carry 'sit-chair')")
 ap.add_argument("--seed", type=int, default=7)
 ap.add_argument("--debug", action="store_true")
 args = ap.parse_args(argv)
@@ -34,6 +35,7 @@ avatars = sorted(p.name for p in (PEOPLE / "objects").iterdir() if p.is_dir())
 pool = [a for a in avatars if a.startswith(("female-adult", "male-adult", "business-"))]
 rng = random.Random(args.seed)
 cast = rng.sample(pool, min(args.count, len(pool)))
+SIT = {sx: [f"{sx}-sit-chair-idle-waiting-01", f"{sx}-sit-chair-idle-look-around", f"{sx}-sit-chair-breathe-01", f"{sx}-sit-chair-idle-neutral-01", f"{sx}-sit-chair-idle-relaxed-01"] for sx in ("f", "m")}
 
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
@@ -71,7 +73,8 @@ def decode_textures():
 people = []
 for k, av in enumerate(cast):
     sex = "f" if "female" in av else "m"
-    clip = rng.choice([c for c in CLIPS[sex] if (MOTIONS / "objects" / c / f"{c}.glb").exists()])
+    clips = SIT[sex] if k < args.seated else CLIPS[sex]
+    clip = rng.choice([c for c in clips if (MOTIONS / "objects" / c / f"{c}.glb").exists()])
     objs = imported(PEOPLE / "objects" / av / f"{av}.glb")
     arm = next(o for o in objs if o.type == "ARMATURE")
     meshes = [o for o in objs if o.type == "MESH" and not o.name.lower().startswith("icosphere")]  # each file carries a helper sphere

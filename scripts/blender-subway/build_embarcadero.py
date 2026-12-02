@@ -57,7 +57,7 @@ BEAM_PITCH = 3.0  # ceiling beams along the box (INFERRED from refs 2, 5, 7: a b
 BEAM_DEPTH, BEAM_W = 0.55, 0.35  # INFERRED from the refs' deep beams
 DROPPED_CONCOURSE = 3.6  # the concourse's coffered ceiling over its floor (INFERRED from refs 4, 6, 9; >= ceilingClearMin)
 COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
-UPLIGHT = 0.6  # round 7 read the ceiling at 43 against 96; a bare tube's light up onto the ceiling, of its light down (INFERRED: round 3 read ref 2's ceiling at sRGB 96 against our 37)
+UPLIGHT = 1.0  # round 8 read 58; round 7 read the ceiling at 43 against 96; a bare tube's light up onto the ceiling, of its light down (INFERRED: round 3 read ref 2's ceiling at sRGB 96 against our 37)
 
 # ------------------------------------------------------------------ helpers
 def G(x, y, z):
@@ -107,7 +107,7 @@ def mean_linear(path):
     return _MEANS[path]
 
 
-def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None, domes=False, rough_remap=None, sat=None, spec=None, albedo=None, tile_tone=None, tile_shift=None, flatten=0.0):
+def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None, domes=False, rough_remap=None, sat=None, spec=None, albedo=None, tile_tone=None, tile_shift=None, flatten=0.0, glow=0.0):
     """A Principled material. `maps`: (colour, normal, roughness-or-arm, arm) image paths, box-projected in
     object space at `scale` metres a tile; `joints`: (tile_u, tile_v, mortar, colour) a stone tile grid; `grime`: a mask image darkening (mask, scale m, strength, colour), or a list of them;
     `rough_remap`: (base, gain) roughness from the map as base + gain * map (else the map scaled to `rough`); `sat`: the colour map's saturation;
@@ -270,6 +270,9 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
         colour_out = out_socket(mix, "Result_Color")
     if colour_out is not None:
         links.new(colour_out, bsdf.inputs["Base Color"])
+        if glow:
+            links.new(colour_out, bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = glow
     if domes:
         # truncated domes: a 60 mm grid of round bumps (ADA 705.1)
         tc4 = nodes.new("ShaderNodeTexCoord")
@@ -432,7 +435,7 @@ M = {
     # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
     # round 6: the texture over 2.8 m (at 1.2 m its veins repeated every other tile), each tile its own tone,
     # roughness 0.28 + 1.6 x map (about 0.39: the refs' floors carry soft, smeared reflections of the tubes)
-    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.01, (0.50, 0.50, 0.49)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), (IMPERF, 3.0, 0.35, (0.62, 0.61, 0.59))], rough_remap=(0.20, 1.6)),
+    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.95), tile_shift=(0.6, 0.6), flatten=0.35, joints=(0.6, 0.6, 0.014, (0.30, 0.30, 0.29)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), (IMPERF, 3.0, 0.35, (0.62, 0.61, 0.59))], rough_remap=(0.12, 1.6)),
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5), tile_shift=(1.2, 0.6), flatten=0.3),
     # the concourse's beige concrete ceiling and coffers (ref 7)
     "concourse_ceiling": material("concourse_ceiling", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.46, 0.42, 0.35), sat=0.6),
@@ -445,7 +448,7 @@ M = {
     "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, albedo=(0.09, 0.09, 0.09), grime=[(STAIN, 4.0, 0.8, (0.10, 0.09, 0.08)), (OIL, 1.5, 0.7, (0.25, 0.22, 0.2))], sat=0.3),
     "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.32, 0.31, 0.30), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3)), sat=0.35),
     # the platforms' dark ceilings between lighter beams (refs 2, 5); the Muni level's board-formed beams (ref 7)
-    "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.12, 0.12, 0.11), sat=0.3),
+    "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.20, 0.20, 0.19), sat=0.3),
     "beam": material("beam", rough=0.9, maps=(ph("wood_textured_concrete", "diff"), ph("wood_textured_concrete", "nor_gl"), ph("wood_textured_concrete", "arm")), scale=2.0, albedo=(0.40, 0.39, 0.37), sat=0.3, grime=(STAIN, 5.0, 0.4, (0.4, 0.4, 0.4))),
     "trackwall": material("trackwall", rough=0.6, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, albedo=(0.42, 0.42, 0.43), grime=(STAIN, 6.0, 0.6, (0.6, 0.6, 0.6)), sat=0.25),
     "dark_panel": material("dark_panel", base=(0.035, 0.035, 0.04), rough=0.3, metal=0.4),
@@ -463,7 +466,7 @@ M = {
     "rail": material("rail", base=(0.22, 0.17, 0.14), rough=0.65, metal=0.7),  # weathered web and foot
     "railhead": material("railhead", base=(0.80, 0.80, 0.81), rough=0.32, metal=1.0),  # the wheel-polished running band, catching the tubes
     "fastener": material("fastener", base=(0.05, 0.05, 0.05), rough=0.55, metal=0.3),
-    "coverboard": material("coverboard", base=(0.34, 0.32, 0.27), rough=0.7),  # the third rail's fibreglass cover, dusty (ref 2)
+    "coverboard": material("coverboard", base=(0.24, 0.23, 0.20), rough=0.75),  # the third rail's fibreglass cover, dusty grey (ref 2)
     "drain": material("drain", base=(0.03, 0.03, 0.03), rough=0.15),  # a wet drainage channel down the track's middle
     "paper": material("paper", base=(0.80, 0.80, 0.76), rough=0.8),
     "decal": material("decal", base=(0.08, 0.28, 0.62), rough=0.4),
@@ -483,7 +486,11 @@ POSTER_TONES = [(0.75, 0.15, 0.12), (0.10, 0.35, 0.65), (0.85, 0.70, 0.20), (0.2
 # (round 6: the critic read identical bare bars as a render). INFERRED spread: about +-200 K and +-15 %.
 TUBES = [((1.0, 1.0, 0.90), 1.0), ((0.93, 1.0, 0.93), 0.9), ((1.0, 0.96, 0.88), 1.1), ((0.95, 1.0, 0.95), 0.45)]  # fluorescent: a touch green
 TUBE_MATS = [material(f"tube{i}", base=(0.9, 0.9, 0.9), rough=0.5, emission=(c, 9.0 * k)) for i, (c, k) in enumerate(TUBES)]
-POSTERS = [material(f"poster{i}", base=c, rough=0.3, emission=(c, 0.35)) for i, c in enumerate(POSTER_TONES)]
+# Ads that read as printed photographs (round 5-8: the critic read flat colour cards as placeholders): CC0
+# photographs already in external/cc0, backlit in their cases, under a coloured band and a headline.
+AD_BANDS = [material(f"adband{i}", base=c, rough=0.3, emission=(c, 0.6)) for i, c in enumerate([(0.85, 0.85, 0.82), (0.75, 0.15, 0.12), (0.10, 0.25, 0.55), (0.95, 0.75, 0.15)])]
+AD_PHOTOS = ["forest_leaves_04", "coast_sand_04", "seaside_rock", "leafy_grass", "eucalyptus_bark", "white_sandstone_blocks_02", "red_bricks_04", "rocky_trail"]
+POSTERS = [material(f"poster{i}", maps=(ph(n, "diff"), None, None), scale=1.4, glow=1.2, rough=0.25) for i, n in enumerate(AD_PHOTOS)]
 M["indicator"] = material("indicator", base=(0.1, 0.8, 0.3), rough=0.4, emission=((0.1, 1.0, 0.35), 4.0))
 M["booth_light"] = material("booth_light", base=(1.0, 0.85, 0.65), rough=0.5, emission=((1.0, 0.82, 0.6), 8.0))
 
@@ -676,7 +683,7 @@ for l in order:
                     pm = POSTERS[k % len(POSTERS)]
                     B.quad(pm, G(pa[0], y + 0.2, pa[1]), G(pb[0], y + 0.2, pb[1]), G(pb[0], y + 0.2 + h, pb[1]), G(pa[0], y + 0.2 + h, pa[1]))
                     # a generic ad: a white band, a headline and a line of small print (no brands)
-                    B.quad(M["paper"], G(pa[0] + n.x * 0.003, y + 0.35, pa[1] + n.y * 0.003), G(pb[0] + n.x * 0.003, y + 0.35, pb[1] + n.y * 0.003), G(pb[0] + n.x * 0.003, y + 0.75, pb[1] + n.y * 0.003), G(pa[0] + n.x * 0.003, y + 0.75, pa[1] + n.y * 0.003))
+                    B.quad(AD_BANDS[k % len(AD_BANDS)], G(pa[0] + n.x * 0.003, y + 0.2, pa[1] + n.y * 0.003), G(pb[0] + n.x * 0.003, y + 0.2, pb[1] + n.y * 0.003), G(pb[0] + n.x * 0.003, y + 0.75, pb[1] + n.y * 0.003), G(pa[0] + n.x * 0.003, y + 0.75, pa[1] + n.y * 0.003))
                     face = Vector((n.x, -n.y, 0.0))
                     word = AD_WORDS[k % len(AD_WORDS)]
                     texts.append((word, G(c[0] + n.x * 0.006, y + 1.55, c[1] + n.y * 0.006), face, 0.2, M["sign_face"]))
@@ -735,12 +742,29 @@ for l in order:
     # services under the beams (round 6: the critic read bare ceilings as a render): conduits and a cable tray
     # along each long wall, and a camera dome every 18 m down the middle. Sizes INFERRED.
     sy = ceil - BEAM_DEPTH - 0.12
+
+    def under_slab(vv):
+        """the stretches along the box at vv with slab over them (round 8: runs crossed the void unhung)"""
+        out, start = [], None
+        uus = [u0 + 6.0 + 0.5 * k for k in range(int((u1 - u0 - 12.0) / 0.5) + 1)]
+        for uu in uus + [None]:
+            on = uu is not None and covered(crs, uu, vv) and inside(to_xz((uu, vv)), outline)
+            if on and start is None:
+                start = uu
+            elif not on and start is not None:
+                end = (uu - 0.5) if uu is not None else uus[-1]
+                if end - start > 1.0:
+                    out.append((start, end))
+                start = None
+        return out
     for side, vv in ((1, v0 + 0.35), (-1, v1 - 0.35)):
         for j, off in enumerate((0.0, 0.09, 0.18)):
-            a_, b_ = to_xz((u0 + 6.0, vv + side * off)), to_xz((u1 - 6.0, vv + side * off))
-            B.bar(M["steel"], (a_[0], sy - 0.03 * j, a_[1]), (b_[0], sy - 0.03 * j, b_[1]), 0.035, 0.035)
-        a_, b_ = to_xz((u0 + 6.0, vv + side * 0.55)), to_xz((u1 - 6.0, vv + side * 0.55))
-        B.bar(M["housing"], (a_[0], sy - 0.05, a_[1]), (b_[0], sy - 0.05, b_[1]), 0.30, 0.07)
+            for ua, ub in under_slab(vv + side * off):
+                a_, b_ = to_xz((ua, vv + side * off)), to_xz((ub, vv + side * off))
+                B.bar(M["steel"], (a_[0], sy - 0.03 * j, a_[1]), (b_[0], sy - 0.03 * j, b_[1]), 0.035, 0.035)
+        for ua, ub in under_slab(vv + side * 0.55):
+            a_, b_ = to_xz((ua, vv + side * 0.55)), to_xz((ub, vv + side * 0.55))
+            B.bar(M["housing"], (a_[0], sy - 0.05, a_[1]), (b_[0], sy - 0.05, b_[1]), 0.30, 0.07)
     vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
     for k in range(int((u1 - u0 - 12.0) / 18.0)):
         q = to_xz((u0 + 6.0 + 18.0 * (k + 0.5), vc))
@@ -835,7 +859,7 @@ for lvl, a, b in tracks:
 # BART: the third rail on each track's side away from the platform (ref 2: along the track wall), its
 # contact rail on insulator brackets every 3 m under a fibreglass cover board. Offsets INFERRED from ref 2:
 # the contact rail about 0.8 m outside the near running rail, its top 0.1 m over the running rails.
-THIRD_OUT, THIRD_UP = 0.80, 0.10
+THIRD_OUT, THIRD_UP = 0.80, 0.05  # round 8: higher and pale, it read as "a white fence on posts"
 bart = levels[min(levels)]
 bfr = bart["frame"]
 b_uv = uv_of(bfr)
@@ -858,12 +882,12 @@ for lvl, a, b in tracks:
     top = a[1] + THIRD_UP
     B.bar(M["rail"], (pa[0], top - 0.05, pa[1]), (pb[0], top - 0.05, pb[1]), 0.09, 0.10)
     cov = (n.x * 0.04 * away, n.y * 0.04 * away)
-    B.bar(M["coverboard"], (pa[0] + cov[0], top + 0.10, pa[1] + cov[1]), (pb[0] + cov[0], top + 0.10, pb[1] + cov[1]), 0.30, 0.015)
+    B.bar(M["coverboard"], (pa[0] + cov[0], top + 0.07, pa[1] + cov[1]), (pb[0] + cov[0], top + 0.07, pb[1] + cov[1]), 0.22, 0.015)
     for s in range(int(d.length / 3.0)):
         t = (s + 0.5) * 3.0 / d.length
         q = (pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t)
-        B.box(M["insulator"], q, (dd.x, dd.y), (n.x, n.y), 0.06, 0.08, a[1] - RAIL_H - 0.03, top - 0.10)
-        B.box(M["coverboard"], (q[0] + cov[0], q[1] + cov[1]), (dd.x, dd.y), (n.x, n.y), 0.03, 0.17, top, top + 0.095)
+        B.box(M["fastener"], q, (dd.x, dd.y), (n.x, n.y), 0.06, 0.08, a[1] - RAIL_H - 0.03, top - 0.10)
+        B.box(M["fastener"], (q[0] + cov[0], q[1] + cov[1]), (dd.x, dd.y), (n.x, n.y), 0.02, 0.12, top, top + 0.065)
 # Muni: an overhead contact wire over each track's centre, hung from the slab every 6 m. Height INFERRED:
 # about 4.3 m over the rails, the usual light-rail wire height where a tunnel allows it.
 WIRE_H, HANGER = 4.3, 6.0
@@ -969,6 +993,7 @@ for fg in PLAN.get("faregates", []):
     texts.append(("Station Agent", G(hs[0] + nn[0] * 0.035, y + 2.675, hs[1] + nn[1] * 0.035), Vector((nn[0], -nn[1], 0.0)), 0.15, M["sign_face"]))
 
 # --------------------------------------------------------------- platform furniture
+BENCHES = []  # (centre, u, v, floor y): for the seated people
 # Bins down each island's middle line at platformTrashSpacing (BART Facilities Standards: about 70 ft on
 # centre), a bench halfway between (INFERRED from ref 2's seated riders), both clear of wells and the core.
 for lv in L["levels"]:
@@ -993,6 +1018,7 @@ for lv in L["levels"]:
                 B.box(M["steel"], c, u_, v_, 0.28, 0.28, y + 0.95, y + 1.0)
                 B.box(M["dark_panel"], c, u_, v_, 0.15, 0.15, y + 1.0, y + 1.005)
             else:
+                BENCHES.append((c, u_, v_, y))
                 for e in (-0.75, 0.75):
                     q = (c[0] + u_[0] * e, c[1] + u_[1] * e)
                     B.box(M["steel"], q, u_, v_, 0.03, 0.22, y, y + 0.44)
@@ -1008,6 +1034,9 @@ for r in L["ramps"]:
     a, b = line[-2], line[-1]
     d = Vector((b[0] - a[0], b[2] - a[2])).normalized()
     c = (b[0] + d.x * 3.0, b[2] + d.y * 3.0)
+    cq = uv_of(lvl["frame"])(c)
+    if not covered(rects(lvl["ceiling"], lvl["frame"]), cq[0], cq[1]):
+        continue  # under the void there is nothing to hang it from
     hy = lvl["ceiling_y"] - BEAM_DEPTH - 0.75
     B.box(M["sign"], c, (-d.y, d.x), (d.x, d.y), 0.55, 0.035, hy, hy + 0.28)
     for e in (-1, 1):
@@ -1067,7 +1096,9 @@ PER_SHOT = {"embarcadero_bart_platform": (10, 4.0, 40.0), "embarcadero_muni_balc
 if args.people:
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=args.people)
-    cast = sorted([o for o in bpy.data.objects if o not in before and o.type == "MESH"], key=lambda o: o.name)
+    every = sorted([o for o in bpy.data.objects if o not in before and o.type == "MESH"], key=lambda o: o.name)
+    cast = [o for o in every if "sit-chair" not in o.name]
+    sitters = [o for o in every if "sit-chair" in o.name]
     for o in [o for o in bpy.data.objects if o not in before]:
         for coll in list(o.users_collection):
             coll.objects.unlink(o)
@@ -1102,6 +1133,32 @@ if args.people:
             taken.append((x, z))
             placed += 1
         print(f"people: {placed} in {shot['name']}", flush=True)
+    # seated people on the benches near the shots: each template's facing from its knees ahead of its torso
+    def seat_frame(o):
+        vs = [v.co for v in o.data.vertices]
+        torso = [v for v in vs if 0.75 < v.z < 1.15]
+        knees = [v for v in vs if 0.35 < v.z < 0.6]
+        tx, ty = sum(v.x for v in torso) / len(torso), sum(v.y for v in torso) / len(torso)
+        kx, ky = sum(v.x for v in knees) / len(knees), sum(v.y for v in knees) / len(knees)
+        return (tx, ty), math.atan2(ky - ty, kx - tx)
+    eyes = [s_["eye"] for s_ in json.load(open(args.shots)) if s_["name"] in PER_SHOT]
+    sat = 0
+    for bi, (c, u_, v_, y) in enumerate(BENCHES):
+        if not sitters or min(math.hypot(c[0] - e[0], c[1] - e[2]) for e in eyes) > 45.0:
+            continue
+        for e in ((-0.45, 0.45) if bi % 2 == 0 else (0.0,)):
+            o = sitters[sat % len(sitters)].copy()
+            sat += 1
+            bpy.context.scene.collection.objects.link(o)
+            (tx, ty), facing = seat_frame(o)
+            side = 1.0 if (bi + sat) % 2 else -1.0
+            want = Vector((v_[0] * side, -v_[1] * side))  # Blender plan
+            yaw = math.atan2(want.y, want.x) - facing
+            seat = G(c[0] + u_[0] * e, y, c[1] + u_[1] * e)
+            rx, ry = tx * math.cos(yaw) - ty * math.sin(yaw), tx * math.sin(yaw) + ty * math.cos(yaw)
+            o.location = (seat.x - rx, seat.y - ry, seat.z)
+            o.rotation_euler = (0.0, 0.0, yaw)
+    print(f"people: {sat} seated", flush=True)
 
 # --------------------------------------------------------------- lights
 for i, (p, u, v, tube) in enumerate(lights):
@@ -1162,7 +1219,12 @@ try:
     for name, val in (("Threshold", 0.85), ("Strength", 0.55), ("Size", 0.7)):
         if name in gl.inputs:
             gl.inputs[name].default_value = val
-    ct.links.new(rl.outputs["Image"], gl.inputs["Image"])
+    ld_ = ct.nodes.new("CompositorNodeLensdist")
+    for name, val in (("Distortion", -0.012), ("Dispersion", 0.004)):
+        if name in ld_.inputs:
+            ld_.inputs[name].default_value = val
+    ct.links.new(rl.outputs["Image"], ld_.inputs["Image"])
+    ct.links.new(ld_.outputs["Image"], gl.inputs["Image"])
     em = ct.nodes.new("CompositorNodeEllipseMask")
     for attr, val in (("width", 1.25), ("height", 1.25)):
         if hasattr(em, attr):
