@@ -834,6 +834,13 @@ struct Walker {
 /// Local traffic bodies keyed by region and simulation id, or top bit plus corridor id.
 pub type TrafficPoses = HashMap<u64, ([f32; 3], [f32; 4], f32)>;
 
+/// A vehicle simulation identity and its draw instance in this particular feed result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VehicleSlot {
+    pub id: u64,
+    pub index: usize,
+}
+
 /// A simulation identity and its draw instance in this particular feed result.
 #[derive(Clone, Copy, Debug)]
 pub struct WalkerSlot {
@@ -848,6 +855,7 @@ pub struct WalkerSlot {
 
 pub struct Feeder {
     pub walker_slots: Vec<WalkerSlot>,
+    pub vehicle_slots: Vec<VehicleSlot>,
     physical: TrafficPoses,
     lib: Arc<Library>,
     js: AgentsJs,
@@ -888,7 +896,7 @@ fn fract(x: f64) -> f64 {
 impl Feeder {
     /// `structures`: the grade-separated roads beside `ground` (None without `--structures`).
     pub fn new(lib: Arc<Library>, ground: Ground, structures: Option<Arc<eo_structures::StructureWorld>>, seed_int: u32) -> anyhow::Result<Self> {
-        Ok(Self { walker_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default() })
+        Ok(Self { walker_slots: vec![], vehicle_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default() })
     }
 
     /// (`--npc-life`) A resident's person model and pool index: its avatar override
@@ -1131,11 +1139,13 @@ impl Feeder {
                 let spin = (a.anim as f64 / car.wheel_radius).rem_euclid(std::f64::consts::TAU) as f32;
                 let strobe = fract(frame.time * STROBE_HZ) < 0.5;
                 let flags = pack_vehicle_gpu_flags(a.flags, a.kind, blink, strobe, None, true, 0);
-                let (pos, rot, speed) = self.physical.get(&((1 << 63) | u64::from(a.id))).copied().unwrap_or(([x,y,z], rot.to_array(), a.speed));
+                let id = (1u64 << 63) | u64::from(a.id);
+                let (pos, rot, speed) = self.physical.get(&id).copied().unwrap_or(([x,y,z], rot.to_array(), a.speed));
                 if self.separate {
                     let (s, c) = f64::from(a.heading).sin_cos();
                     crowd.vehicles.push(self.vehicle_footprint(lib, car, pos, rot, [s, c]));
                 }
+                self.vehicle_slots.push(VehicleSlot { id, index: out.len() });
                 out.push(GpuAgent {
                     pos,
                     model: car.model,
@@ -1191,6 +1201,7 @@ impl Feeder {
     /// Build the instances of one simulation frame (appended to `out`).
     pub fn build(&mut self, frame: &Frame, out: &mut Vec<GpuAgent>) {
         self.walker_slots.clear();
+        self.vehicle_slots.clear();
         let t0 = Instant::now();
         let lib = self.lib.clone();
         let blink = fract(frame.time * BLINK_HZ) < 0.5;
@@ -1258,8 +1269,9 @@ impl Feeder {
                     cs.time = frame.time;
                     cs.steer = steer;
                 }
+                let id = ((ri as u64) << 32) | u64::from(a.id);
                 let route_rot = Quat::from_rotation_y(a.heading) * Quat::from_rotation_x(-pitch);
-                let (pos, rotation, speed) = self.physical.get(&(((ri as u64) << 32) | u64::from(a.id))).copied()
+                let (pos, rotation, speed) = self.physical.get(&id).copied()
                     .unwrap_or(([x as f32,y as f32,z as f32], route_rot.to_array(), a.speed));
                 if self.separate {
                     crowd.vehicles.push(self.vehicle_footprint(&lib, car, pos, rotation, [s, c]));
@@ -1272,6 +1284,7 @@ impl Feeder {
                 };
                 // (the level rides in the instance flags; the renderer gets the lamp, strobe & incident FX flags.)
                 let flags = pack_vehicle_gpu_flags(sim_flags, a.kind, blink, strobe, bore, false, r.incident_fx_for(vi));
+                self.vehicle_slots.push(VehicleSlot { id, index: out.len() });
                 out.push(GpuAgent {
                     pos,
                     model: car.model,
@@ -1529,6 +1542,7 @@ pub struct FeedThread {
 pub struct FeedOutput {
     pub agents: Arc<Vec<GpuAgent>>,
     pub walkers: Vec<WalkerSlot>,
+    pub vehicles: Vec<VehicleSlot>,
 }
 
 #[derive(Default)]
@@ -1566,7 +1580,11 @@ impl FeedThread {
                     feeder.physical = physical;
                     feeder.build(&frame, &mut buf);
                     let mut m = s.0.lock().unwrap();
-                    m.output = Some(FeedOutput { agents: Arc::new(buf.clone()), walkers: feeder.walker_slots.clone() });
+                    m.output = Some(FeedOutput {
+                        agents: Arc::new(buf.clone()),
+                        walkers: feeder.walker_slots.clone(),
+                        vehicles: feeder.vehicle_slots.clone(),
+                    });
                     m.build_ms = feeder.last_ms;
                     m.moved = feeder.moved_to_footway;
                     m.built = seq;
@@ -1791,5 +1809,97 @@ mod lamp_flag_tests {
         let no_injury_fx = run_case(false);
         assert_eq!(no_injury_fx & crate::AGENT_INCIDENT_SMOKE, 0, "--no-injury-fx must suppress smoke bit");
         assert_eq!(no_injury_fx & crate::AGENT_INCIDENT_DEBRIS, 0, "--no-injury-fx must suppress debris bit");
+    }
+
+    #[test]
+    fn vehicle_slots_track_regional_and_corridor_ids_through_feed_thread() {
+        let mut lib = Library::default();
+        lib.models.push(crate::GpuModel {
+            class: crate::CLASS_VEHICLE,
+            wheel_radius: 0.34,
+            radius: 2.5,
+            ..Default::default()
+        });
+        lib.meta.vehicle_models.insert("sedan".into(), 0);
+        lib.meta.model_names.push("sedan".into());
+        let lib = Arc::new(lib);
+
+        let frame = Frame {
+            time: 1.0,
+            corridor_time: 1.0,
+            regions: vec![
+                eo_sim::output::AgentBuffer {
+                    origin: [10.0, 20.0],
+                    vehicles: vec![
+                        eo_sim::output::AgentInstance { id: 7, kind: KIND_SEDAN, pos: [1.0, 0.0, 2.0], speed: 5.0, ..Default::default() },
+                        eo_sim::output::AgentInstance { id: 42, kind: KIND_SEDAN, pos: [3.0, 0.0, 4.0], speed: 6.0, ..Default::default() },
+                    ],
+                    ..Default::default()
+                },
+                eo_sim::output::AgentBuffer {
+                    origin: [100.0, 200.0],
+                    vehicles: vec![
+                        eo_sim::output::AgentInstance { id: 7, kind: KIND_SEDAN, pos: [5.0, 0.0, 6.0], speed: 7.0, ..Default::default() },
+                    ],
+                    ..Default::default()
+                },
+            ],
+            corridor: vec![eo_sim::output::CorridorInstance {
+                id: 99,
+                kind: KIND_SEDAN,
+                pos: [50.0, 12.0, 60.0],
+                heading: 0.0,
+                pitch: 0.0,
+                speed: 18.0,
+                anim: 0.0,
+                flags: 0,
+            }],
+            ..Default::default()
+        };
+
+        let mut feeder = Feeder::new(lib.clone(), Ground::Flat, None, 1).expect("feeder");
+        let mut out = vec![];
+        feeder.build(&frame, &mut out);
+        assert_eq!(out.len(), 4);
+        let expected_ids = [
+            (0u64 << 32) | 7,
+            (0u64 << 32) | 42,
+            (1u64 << 32) | 7,
+            (1u64 << 63) | 99,
+        ];
+        let got_ids: Vec<u64> = feeder.vehicle_slots.iter().map(|s| s.id).collect();
+        assert_eq!(got_ids, expected_ids);
+        let expected_pos = [
+            [11.0, 0.0, 22.0],
+            [13.0, 0.0, 24.0],
+            [105.0, 0.0, 206.0],
+            [50.0, 12.0, 60.0],
+        ];
+        for (slot, want_pos) in feeder.vehicle_slots.iter().zip(expected_pos) {
+            assert_eq!(out[slot.index].pos, want_pos);
+        }
+
+        // Verify stale slots are cleared on the next build.
+        let empty = Frame::default();
+        out.clear();
+        feeder.build(&empty, &mut out);
+        assert!(feeder.vehicle_slots.is_empty());
+
+        // Verify FeedThread publishes `FeedOutput.vehicles` paired with `agents`.
+        let thread = FeedThread::start(feeder);
+        thread.post(frame);
+        let t0 = Instant::now();
+        let output = loop {
+            if let (Some((o, _)), _) = thread.take_with_walkers() {
+                break o;
+            }
+            assert!(t0.elapsed().as_secs_f64() < 5.0, "feed thread timed out");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        assert_eq!(output.vehicles.len(), 4);
+        assert_eq!(output.vehicles.iter().map(|s| s.id).collect::<Vec<_>>(), expected_ids);
+        for (slot, want_pos) in output.vehicles.iter().zip(expected_pos) {
+            assert_eq!(output.agents[slot.index].pos, want_pos);
+        }
     }
 }
