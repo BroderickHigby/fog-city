@@ -190,6 +190,8 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         }
         crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
+        eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.glass_rt || args.look.rt_shadows);
+        eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
 }
@@ -604,7 +606,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
                     "schedule" | "auto" => eo_render::sky::WeatherMode::Schedule,
-                    k => eo_render::sky::WeatherMode::Preset(eo_sky::Kind::parse(k).ok_or_else(|| anyhow!("--weather clear|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}"))?),
+                    k => eo_render::sky::WeatherMode::Preset(eo_sky::Kind::parse(k).ok_or_else(|| anyhow!("--weather clear|marine|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}"))?),
                 };
             }
             "--weather-seed" => a.look.sky.seed = val()?.parse()?,
@@ -642,7 +644,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-osm-way-tags" => {} // main turns the OSM road table off before loading the world
             "--no-agents" => a.agents = false, // agents
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
-            "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
+            "--no-photo-mode" => {} // read by photo.rs (`--no-dof` is handled by quality::Switches + photo.rs)
             "--no-fly-mode" | "--no-map-teleport" => {} // read by fly.rs
             "--no-rocketbox" => a.rocketbox = false, // people
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
@@ -1062,6 +1064,8 @@ fn play_look_defaults_with(
     a.look.sky.fair_cumulus = query("--fair-cumulus", "--no-fair-cumulus", None);
     a.look.sky.haze_medium = query("--haze-medium", "--no-haze-medium", None);
     a.look.sky.sky_ground_light = query("--sky-ground-light", "--no-sky-ground-light", None);
+    a.look.sky.god_rays = query("--god-rays", "--no-god-rays", None);
+    a.look.sky.marine_fog = query("--marine-fog", "--no-marine-fog", None);
     // 4. Light track (`--soft-shadows`, `--screen-gi`)
     a.look.dome_env = query("--dome-env", "--no-dome-env", Some(("--screen-gi", "--no-screen-gi")));
     a.look.dome_yield = query("--dome-yield", "--no-dome-yield", Some(("--screen-gi", "--no-screen-gi")));
@@ -1117,6 +1121,8 @@ fn play_look_defaults_with(
     a.look.sky.luminaires = lum;
     a.props2.luminaires = lum;
     a.look.sky.rear_lamps = query("--rear-lamps", "--no-rear-lamps", Some(("--night-photometry", "--no-night-photometry")));
+    a.look.sky.neon_lights = query("--neon-lights", "--no-neon-lights", None);
+    a.look.sky.vehicle_signal_lights = query("--vehicle-signal-lights", "--no-vehicle-signal-lights", Some(("--car-signals", "--no-car-signals")));
     let sig = query("--signals", "--no-signals", None);
     a.look.sky.signal_spill = sig && query("--signal-spill", "--no-signal-spill", Some(("--night-photometry", "--no-night-photometry")));
     a.look.sky.lit_rooms = query("--lit-rooms", "--no-lit-rooms", Some(("--night-photometry", "--no-night-photometry")));
@@ -1194,6 +1200,30 @@ fn play_look_defaults_with(
         a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA);
     } else {
         a.look.sky.cam_bits = 0;
+    }
+    // 10b. Pillar 5 camera & post-processing polish (on in --play / --play-look; every switch individually toggleable)
+    a.look.sky.taa_polish = query("--taa-polish", "--no-taa-polish", None);
+    a.look.sky.rcas = query("--rcas", "--no-rcas", None);
+    a.look.sky.auto_exposure_v2 = query("--auto-exposure-v2", "--no-auto-exposure-v2", None);
+    a.look.sky.dof = query("--dof", "--no-dof", None);
+    a.look.sky.motion_blur = query("--motion-blur", "--no-motion-blur", None);
+    a.look.sky.bloom_karis = query("--bloom-karis", "--no-bloom-karis", None);
+    // 10c. Hardware RT glass reflections, hardware RT sun shadows, and Stage 2 Hybrid 3D rooms
+    // (on in --play / --play-look; off in plain/tier runs; every switch individually toggleable).
+    let glass_rt = query("--glass-rt", "--no-glass-rt", None);
+    a.look.glass_rt = glass_rt;
+    if glass_rt {
+        if query("--rt-reflect", "--no-rt-reflect", None) {
+            a.look.lighting.rt_reflect = true;
+        }
+        a.look.unified_reflect = true;
+        a.look.window_sunlight = true;
+    }
+    a.look.rt_shadows = query("--rt-shadows", "--no-rt-shadows", None);
+    let hybrid_rooms = query("--hybrid-rooms", "--no-hybrid-rooms", None);
+    a.look.hybrid_rooms = hybrid_rooms;
+    if hybrid_rooms {
+        a.look.window_sunlight = true;
     }
 }
 
@@ -2705,8 +2735,9 @@ mod window {
         ((secs / 3600.0) + eo_look::sun::UTC_OFFSET_HOURS).rem_euclid(24.0)
     }
 
-    pub(super) const WEATHER_CYCLE: [eo_render::sky::WeatherMode; 11] = [
+    pub(super) const WEATHER_CYCLE: [eo_render::sky::WeatherMode; 12] = [
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Clear),
+        eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine),
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::SunRain),
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Fog),
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Overcast),
@@ -2728,6 +2759,7 @@ mod window {
         match m {
             eo_render::sky::WeatherMode::Schedule => "schedule",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Clear) => "clear",
+            eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine) => "marine",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::SunRain) => "sun-rain",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Fog) => "fog",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Overcast) => "overcast",
@@ -4653,5 +4685,26 @@ mod play_defaults_tests {
             crate::bench::shots::look_digest(&cleared),
             crate::bench::shots::look_digest(&base_a)
         );
+    }
+
+    #[test]
+    fn play_accepts_volumetrics_switches_and_weather_marine() {
+        let raw = |args: &[&str]| args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let (on, _, _) = parse_full(&raw(&["--play", "--weather", "marine"])).unwrap();
+        assert_eq!(on.look.sky.weather, eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine));
+        assert!(on.look.sky.fog && on.look.sky.shafts && on.look.sky.god_rays && on.look.sky.marine_fog);
+
+        let (off, _, _) = parse_full(&raw(&[
+            "--play", "--no-fog", "--no-shafts", "--no-god-rays", "--no-marine-fog",
+        ]))
+        .unwrap();
+        assert!(!off.look.sky.fog && !off.look.sky.shafts && !off.look.sky.god_rays && !off.look.sky.marine_fog);
+
+        let (re_on, _, _) = parse_full(&raw(&[
+            "--play", "--no-fog", "--fog", "--no-shafts", "--shafts",
+            "--no-god-rays", "--god-rays", "--no-marine-fog", "--marine-fog",
+        ]))
+        .unwrap();
+        assert!(re_on.look.sky.fog && re_on.look.sky.shafts && re_on.look.sky.god_rays && re_on.look.sky.marine_fog);
     }
 }

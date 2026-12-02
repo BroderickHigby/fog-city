@@ -13,7 +13,7 @@
 //! | --- | --- |
 //! | low | `--shadow-map 2048`, `--no-ssr`, `--no-contact-shadows`, `--sky-quality low`, `--no-ao`, `--no-shafts`, `--no-bloom`, `--surveyed-furniture`, `--tree-basins` |
 //! | medium | `--grime 1`, `--stand-ins`, `--surveyed-furniture`, `--tree-basins` (the street look, made the default with the owner's approval of 2026-11-20) |
-//! | high | `--cascade-blend`, `--far-shadows 1`, `--ambient-volume 1` (with `--ground-bounce`), `--light-shadows 16`, `--headlight-shadows 2`, `--lit-fog 1`, `--smooth-time`, `--shadow-slope-bias`, `--grime 1`, `--street-life 1`, `--stand-ins`, `--photo-finish 1`, `--facade-clutter 1`, `--shop-light 1`, `--car-detail 1`, `--surveyed-furniture`, `--tree-basins`, `--look cinematic`, `--water-wind-texture`, `--water-lean` |
+//! | high | `--cascade-blend`, `--far-shadows 1`, `--ambient-volume 1` (with `--ground-bounce`), `--light-shadows 16`, `--headlight-shadows 2`, `--lit-fog 1`, `--god-rays`, `--marine-fog`, `--smooth-time`, `--shadow-slope-bias`, `--grime 1`, `--street-life 1`, `--stand-ins`, `--photo-finish 1`, `--facade-clutter 1`, `--shop-light 1`, `--neon-lights`, `--car-detail 1`, `--surveyed-furniture`, `--tree-basins`, `--look cinematic`, `--water-wind-texture`, `--water-lean`, `--aaa-buildings`, `--street-pbr`, `--wet-surfaces`, `--wet-relief`, `--screen-reflect`, `--lamp-streaks`, `--rear-lamps`, `--signal-spill`, `--vehicle-signal-lights`, `--night-photometry`, `--lit-rooms`, `--room-depth`, `--office-floors`, `--lamp-bounce`, `--lamp-units`, `--luminaires`, `--taa-polish`, `--rcas`, `--auto-exposure-v2`, `--dof`, `--motion-blur`, `--bloom-karis` |
 //! | hyper | high, then `--shadow-map 4096`, `--sky-quality high`, `--far-shadows 2`, `--ambient-volume 2`, `--probe-grid 2`, `--light-shadows 48`, `--light-shadow-moving`, `--headlight-shadows 8`, `--lit-fog 2`, `--grime 2`, `--street-life 2`, `--photo-finish 2`, `--facade-clutter 2`, `--shop-light 2`, `--car-detail 2`, `--surveyed-furniture`, `--tree-basins`, `--look cinematic` |
 //!
 //! Each tier has its own frame budget for the bench's checks (`budget_ms`).
@@ -29,8 +29,9 @@
 //! probe grid is hyper's alone, because every lit pixel reading two probes
 //! cost high 4.9 ms on `city_overview` (20.3 -> 15.4 ms median without it);
 //! low also drops the surface occlusion pass, the sun shafts and the bloom
-//! (0.3-0.6 ms on the street paths). `--no-ao`, `--no-shafts` and `--no-bloom`
-//! have no positive form, so the low tier always drops them.
+//! (0.3-0.6 ms on the street paths). `--no-ao` and `--no-bloom` have no
+//! positive form, so the low tier always drops them; `--shafts` / `--no-shafts`
+//! and `--fog` / `--no-fog` override the tier wherever they stand.
 //! The lighting switches take an optional level; with none they take the
 //! `high` tier's (`--probe-grid`, which high leaves off, takes 1):
 //! `--far-shadows [1|2]`, `--ambient-volume [1|2]`, `--probe-grid [1|2]`,
@@ -211,6 +212,38 @@ pub struct Tier {
     pub water_lean: Option<bool>,
     /// `--aaa-buildings` (`LookOptions::aaa_buildings`, AAA photoreal building & skyline shaders: high and hyper).
     pub aaa_buildings: Option<u32>,
+    /// `--neon-lights` (`SkyOptions::neon_lights`, real analytical neon sign lights + wet streaks: high and hyper).
+    pub neon_lights: Option<bool>,
+    /// `--wet-surfaces`, `--wet-relief`, `--screen-reflect`, `--lamp-streaks` (varied-roughness wet asphalt & streaks: high and hyper).
+    pub wet_surfaces: Option<bool>,
+    pub wet_relief: Option<bool>,
+    pub screen_reflect: Option<bool>,
+    pub lamp_streaks: Option<bool>,
+    /// `--street-pbr` (`LookOptions::street_pbr`, physically based carriageway relief & wet rut ponding: high and hyper).
+    pub street_pbr: Option<bool>,
+    /// `--rear-lamps`, `--signal-spill`, `--vehicle-signal-lights` (decoupled compute vehicle taillights, brake/turn/strobe spill & signal reflections: high and hyper).
+    pub rear_lamps: Option<bool>,
+    pub signal_spill: Option<bool>,
+    pub vehicle_signal_lights: Option<bool>,
+    /// `--night-photometry`, `--lit-rooms`, `--room-depth`, `--office-floors`, `--lamp-bounce`, `--lamp-units`, `--luminaires` (alive night facades & streetlamps: high and hyper).
+    pub night_photometry: Option<bool>,
+    pub lit_rooms: Option<bool>,
+    pub room_depth: Option<bool>,
+    pub office_floors: Option<bool>,
+    pub lamp_bounce: Option<bool>,
+    pub lamp_units: Option<bool>,
+    pub luminaires: Option<bool>,
+    /// `--god-rays` (`SkyOptions::god_rays`, 3D froxel sun shafts + far shafts: high and hyper).
+    pub god_rays: Option<bool>,
+    /// `--marine-fog` (`SkyOptions::marine_fog`, 2D SF geographic marine layer & 16-step march: high and hyper).
+    pub marine_fog: Option<bool>,
+    /// Pillar 5 camera & post-processing polish (`high` and `hyper`; OFF in `low`/`medium` so `medium` stays bit-identical).
+    pub taa_polish: Option<bool>,
+    pub rcas: Option<bool>,
+    pub auto_exposure_v2: Option<bool>,
+    pub dof: Option<bool>,
+    pub motion_blur: Option<bool>,
+    pub bloom_karis: Option<bool>,
     pub lighting: LightingOptions,
 }
 
@@ -257,13 +290,40 @@ impl Quality {
     /// What the tier sets. The sky quality and the shadow map only where they
     /// differ from the defaults (the default sky quality is 1, the map 3072).
     pub fn tier(self) -> Tier {
-        let none = Tier { shadow_map: None, ssr: None, contact_shadows: None, sky_quality: None, shadow_slope_bias: None, ao: None, shafts: None, bloom: None, grime: None, street_life: None, stand_ins: None, surveyed_furniture: None, tree_basins: None, photo_finish: None, facade_clutter: None, shop_light: None, car_detail: None, look: None, water_wind: None, water_lean: None, aaa_buildings: None, lighting: LightingOptions::OFF };
+        let none = Tier {
+            shadow_map: None, ssr: None, contact_shadows: None, sky_quality: None, shadow_slope_bias: None,
+            ao: None, shafts: None, bloom: None, grime: None, street_life: None, stand_ins: None,
+            surveyed_furniture: None, tree_basins: None, photo_finish: None, facade_clutter: None,
+            shop_light: None, car_detail: None, look: None, water_wind: None, water_lean: None,
+            aaa_buildings: None, neon_lights: None, wet_surfaces: None, wet_relief: None,
+            screen_reflect: None, lamp_streaks: None, street_pbr: None, rear_lamps: None,
+            signal_spill: None, vehicle_signal_lights: None, night_photometry: None, lit_rooms: None,
+            room_depth: None, office_floors: None, lamp_bounce: None, lamp_units: None, luminaires: None,
+            god_rays: None, marine_fog: None,
+            taa_polish: None, rcas: None, auto_exposure_v2: None, dof: None, motion_blur: None, bloom_karis: None,
+            lighting: LightingOptions::OFF,
+        };
         let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false };
         match self {
             Quality::Low => Tier { shadow_map: Some(2048), ssr: Some(false), contact_shadows: Some(false), sky_quality: Some(0), ao: Some(false), shafts: Some(false), bloom: Some(false), surveyed_furniture: Some(true), tree_basins: Some(true), ..none },
             // the street look, the default since the owner's approval of 2026-11-20 (citywide street audit).
             Quality::Medium => Tier { grime: Some(1), stand_ins: Some(true), surveyed_furniture: Some(true), tree_basins: Some(true), ..none },
-            Quality::High => Tier { shadow_slope_bias: Some(true), grime: Some(1), street_life: Some(1), stand_ins: Some(true), surveyed_furniture: Some(true), tree_basins: Some(true), photo_finish: Some(1), facade_clutter: Some(1), shop_light: Some(1), car_detail: Some(1), look: Some(LookProfile::Cinematic), water_wind: Some(true), water_lean: Some(true), aaa_buildings: Some(eo_render::look::AAA_ALL), lighting: high, ..none },
+            Quality::High => Tier {
+                shadow_slope_bias: Some(true), grime: Some(1), street_life: Some(1), stand_ins: Some(true),
+                surveyed_furniture: Some(true), tree_basins: Some(true), photo_finish: Some(1),
+                facade_clutter: Some(1), shop_light: Some(1), car_detail: Some(1),
+                look: Some(LookProfile::Cinematic), water_wind: Some(true), water_lean: Some(true),
+                aaa_buildings: Some(eo_render::look::AAA_ALL), neon_lights: Some(true),
+                wet_surfaces: Some(true), wet_relief: Some(true), screen_reflect: Some(true),
+                lamp_streaks: Some(true), street_pbr: Some(true), rear_lamps: Some(true),
+                signal_spill: Some(true), vehicle_signal_lights: Some(true),
+                night_photometry: Some(true), lit_rooms: Some(true), room_depth: Some(true),
+                office_floors: Some(true), lamp_bounce: Some(true), lamp_units: Some(true),
+                luminaires: Some(true), god_rays: Some(true), marine_fog: Some(true),
+                taa_polish: Some(true), rcas: Some(true), auto_exposure_v2: Some(true),
+                dof: Some(true), motion_blur: Some(true), bloom_karis: Some(true),
+                lighting: high, ..none
+            },
             Quality::Hyper => Tier {
                 shadow_map: Some(4096),
                 sky_quality: Some(2),
@@ -281,6 +341,30 @@ impl Quality {
                 water_wind: Some(true),
                 water_lean: Some(true),
                 aaa_buildings: Some(eo_render::look::AAA_ALL),
+                neon_lights: Some(true),
+                wet_surfaces: Some(true),
+                wet_relief: Some(true),
+                screen_reflect: Some(true),
+                lamp_streaks: Some(true),
+                street_pbr: Some(true),
+                rear_lamps: Some(true),
+                signal_spill: Some(true),
+                vehicle_signal_lights: Some(true),
+                night_photometry: Some(true),
+                lit_rooms: Some(true),
+                room_depth: Some(true),
+                office_floors: Some(true),
+                lamp_bounce: Some(true),
+                lamp_units: Some(true),
+                luminaires: Some(true),
+                god_rays: Some(true),
+                marine_fog: Some(true),
+                taa_polish: Some(true),
+                rcas: Some(true),
+                auto_exposure_v2: Some(true),
+                dof: Some(true),
+                motion_blur: Some(true),
+                bloom_karis: Some(true),
                 lighting: LightingOptions { far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, ..high },
                 ..none
             },
@@ -310,8 +394,59 @@ pub struct Switches {
     rt_reflect: Option<bool>,
     // the ray-traced light's refinements (`--rt-refine`, `--no-rt-refine`; no tier sets it).
     rt_refine: Option<bool>,
+    // true 3D hardware ray-traced glass reflections (`--glass-rt`, `--no-glass-rt`; no tier sets it).
+    glass_rt: Option<bool>,
+    // primary hardware ray-traced sun shadows (`--rt-shadows`, `--no-rt-shadows`; no tier sets it).
+    rt_shadows: Option<bool>,
+    // real per-frame `lt_frame` local lights inside `RtScene` (`--rt-local-lights`, `--no-rt-local-lights`; default true when RT is active).
+    rt_local_lights: Option<bool>,
+    // Stage 2 Hybrid Interiors: Tier A real 3D rooms + Tier B dual-BC7 Cycles atlas (`--hybrid-rooms`, `--no-hybrid-rooms`; no tier sets it).
+    hybrid_rooms: Option<bool>,
     // the walkable market's interior shading (`--interior-pbr`, `--no-interior-pbr`; no tier sets it).
     interior_pbr: Option<bool>,
+    // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
+    neon_lights: Option<bool>,
+    // explicit coastal/damp wetness override 0..=1 (`--wet [0..1]`, `--no-wet`; no tier sets it).
+    wet_override: Option<f32>,
+    // wet asphalt, rut ponding, Hi-Z SSR, probe sky & wet rear-lamp streaks (`--wet-surfaces` group & individual kill switches; high and hyper).
+    wet_surfaces: Option<bool>,
+    wet_relief: Option<bool>,
+    screen_reflect: Option<bool>,
+    lamp_streaks: Option<bool>,
+    probe_sky: Option<bool>,
+    // physically based street surfaces (`--street-pbr`, `--no-street-pbr`; high and hyper).
+    street_pbr: Option<bool>,
+    // decoupled compute vehicle taillights/signals & traffic signal reflections (`--rear-lamps`, `--signal-spill`, `--vehicle-signal-lights`; high and hyper).
+    rear_lamps: Option<bool>,
+    signal_spill: Option<bool>,
+    vehicle_signal_lights: Option<bool>,
+    signals_given: Option<bool>,
+    // alive night facade photometry & streetlamps (`--night-photometry` group & individual kill switches; high and hyper).
+    night_photometry: Option<bool>,
+    night_photometry_group: Option<bool>,
+    lit_rooms: Option<bool>,
+    room_depth: Option<bool>,
+    office_floors: Option<bool>,
+    lamp_bounce: Option<bool>,
+    lamp_units: Option<bool>,
+    luminaires: Option<bool>,
+    urban_sky: Option<bool>,
+    wire_light: Option<bool>,
+    // volumetric fog, sun shafts, 3D froxel god rays & 2D SF marine layer (`--fog`, `--shafts`, `--god-rays`, `--marine-fog` and `--no-*` forms).
+    fog: Option<bool>,
+    shafts: Option<bool>,
+    god_rays: Option<bool>,
+    marine_fog: Option<bool>,
+    // Pillar 5 camera & post-processing switches (`--taa`, `--taa-polish`, `--render-scale`/`--taau`, `--rcas`, `--auto-exposure-v2`, `--dof`, `--motion-blur`, `--bloom`, `--bloom-karis` and `--no-*` forms).
+    taa: Option<bool>,
+    taa_polish: Option<bool>,
+    render_scale: Option<f32>,
+    rcas: Option<bool>,
+    auto_exposure_v2: Option<bool>,
+    dof: Option<bool>,
+    motion_blur: Option<bool>,
+    bloom: Option<bool>,
+    bloom_karis: Option<bool>,
     // a shadow switch a tier sets (each wins over the tier).
     shadow_slope_bias: Option<bool>,
     // surface weathering (`--grime [1|2]`, `--no-grime`; wins over the tier).
@@ -351,11 +486,39 @@ pub struct Switches {
     ssr_given: bool,
     contact_given: bool,
     sky_quality_given: bool,
+    no_sky_given: bool,
 }
 
 /// The argument after a switch as a number, if it is one (an optional value).
 fn number(next: Option<&str>) -> Option<u32> {
     next.and_then(|s| s.parse::<u32>().ok())
+}
+
+/// `--flag [0..1]`: optional unit-interval float, or `default` when omitted or followed by another flag.
+fn unit_float(flag: &str, next: Option<&str>, default: f32) -> Result<(f32, usize)> {
+    match next {
+        Some(s) if !s.starts_with("--") => match s.parse::<f32>() {
+            Ok(v) if v.is_finite() && (0.0..=1.0).contains(&v) => Ok((v, 1)),
+            Ok(v) => bail!("{flag} takes a value in 0.0..=1.0, not {v}"),
+            Err(_) => bail!("{flag} takes a value in 0.0..=1.0, not {s}"),
+        },
+        _ => Ok((default, 0)),
+    }
+}
+
+/// `--render-scale <0.5..=1.0>` or optional `--taau [0.5..=1.0]`.
+fn scale_float(flag: &str, next: Option<&str>, default: Option<f32>) -> Result<(f32, usize)> {
+    match next {
+        Some(s) if !s.starts_with("--") => match s.parse::<f32>() {
+            Ok(v) if v.is_finite() && (0.5..=1.0).contains(&v) => Ok((v, 1)),
+            Ok(v) => bail!("{flag} takes a value in 0.5..=1.0, not {v}"),
+            Err(_) => bail!("{flag} takes a value in 0.5..=1.0, not {s}"),
+        },
+        _ => match default {
+            Some(d) => Ok((d, 0)),
+            None => bail!("{flag} needs a value in 0.5..=1.0"),
+        },
+    }
 }
 
 /// `--flag [1|2]`: the level given, or `default`; 0 is off. Returns (level, arguments consumed).
@@ -446,6 +609,144 @@ impl Switches {
             // (`--rt-refine`; off by default, in no tier) with `--rt-gi` or `--rt-reflect`.
             "--rt-refine" | "--no-rt-refine" => {
                 self.rt_refine = Some(flag == "--rt-refine");
+                0
+            }
+            // (`--glass-rt`; off by default, in no tier) true 3D hardware RT reflections on building glass.
+            "--glass-rt" | "--no-glass-rt" => {
+                self.glass_rt = Some(flag == "--glass-rt");
+                0
+            }
+            // (`--rt-shadows`; off by default, in no tier) primary hardware RT sun shadows.
+            "--rt-shadows" | "--no-rt-shadows" => {
+                self.rt_shadows = Some(flag == "--rt-shadows");
+                0
+            }
+            // (`--rt-local-lights` / `--no-rt-local-lights`; default on when RT is active) real `lt_frame` local lights inside `RtScene`.
+            "--rt-local-lights" | "--no-rt-local-lights" => {
+                self.rt_local_lights = Some(flag == "--rt-local-lights");
+                0
+            }
+            // (`--neon-lights` / `--no-neon-lights`; high and hyper) analytical neon sign local lights & wet streaks.
+            "--neon-lights" | "--no-neon-lights" => {
+                self.neon_lights = Some(flag == "--neon-lights");
+                0
+            }
+            // (`--wet [0..1]` / `--no-wet`; no tier sets it) explicit damp/wet ground override without forcing rainfall.
+            "--wet" => {
+                let (v, n) = unit_float(flag, next, 0.75)?;
+                self.wet_override = Some(v);
+                n
+            }
+            "--no-wet" => {
+                self.wet_override = Some(0.0);
+                0
+            }
+            // (`--wet-surfaces` group & individual kill switches; high and hyper)
+            "--wet-surfaces" | "--no-wet-surfaces" => {
+                let on = flag == "--wet-surfaces";
+                self.wet_surfaces = Some(on);
+                self.wet_relief = Some(on);
+                self.screen_reflect = Some(on);
+                self.lamp_streaks = Some(on);
+                self.probe_sky = Some(on);
+                0
+            }
+            "--wet-relief" | "--no-wet-relief" => {
+                self.wet_relief = Some(flag == "--wet-relief");
+                0
+            }
+            "--screen-reflect" | "--no-screen-reflect" => {
+                self.screen_reflect = Some(flag == "--screen-reflect");
+                0
+            }
+            "--lamp-streaks" | "--no-lamp-streaks" => {
+                self.lamp_streaks = Some(flag == "--lamp-streaks");
+                0
+            }
+            "--probe-sky" | "--no-probe-sky" => {
+                self.probe_sky = Some(flag == "--probe-sky");
+                0
+            }
+            // (`--night-photometry` group & individual kill switches; high and hyper)
+            "--night-photometry" | "--no-night-photometry" => {
+                let on = flag == "--night-photometry";
+                self.night_photometry_group = Some(on);
+                self.night_photometry = Some(on);
+                self.lamp_bounce = Some(on);
+                self.urban_sky = Some(on);
+                self.office_floors = Some(on);
+                self.room_depth = Some(on);
+                self.lamp_units = Some(on);
+                self.luminaires = Some(on);
+                self.rear_lamps = Some(on);
+                self.lit_rooms = Some(on);
+                self.wire_light = Some(on);
+                if self.signals_given.is_none() {
+                    self.signal_spill = Some(on);
+                }
+                0
+            }
+            "--lit-rooms" | "--no-lit-rooms" => {
+                self.lit_rooms = Some(flag == "--lit-rooms");
+                0
+            }
+            "--room-depth" | "--no-room-depth" => {
+                self.room_depth = Some(flag == "--room-depth");
+                0
+            }
+            "--office-floors" | "--no-office-floors" => {
+                self.office_floors = Some(flag == "--office-floors");
+                0
+            }
+            "--lamp-bounce" | "--no-lamp-bounce" => {
+                self.lamp_bounce = Some(flag == "--lamp-bounce");
+                0
+            }
+            "--lamp-units" | "--no-lamp-units" => {
+                self.lamp_units = Some(flag == "--lamp-units");
+                0
+            }
+            "--luminaires" | "--no-luminaires" => {
+                self.luminaires = Some(flag == "--luminaires");
+                0
+            }
+            "--urban-sky" | "--no-urban-sky" => {
+                self.urban_sky = Some(flag == "--urban-sky");
+                0
+            }
+            "--wire-light" | "--no-wire-light" => {
+                self.wire_light = Some(flag == "--wire-light");
+                0
+            }
+            "--rear-lamps" | "--no-rear-lamps" => {
+                self.rear_lamps = Some(flag == "--rear-lamps");
+                0
+            }
+            "--signal-spill" | "--no-signal-spill" => {
+                self.signal_spill = Some(flag == "--signal-spill");
+                0
+            }
+            "--vehicle-signal-lights" | "--no-vehicle-signal-lights" => {
+                self.vehicle_signal_lights = Some(flag == "--vehicle-signal-lights");
+                0
+            }
+            "--street-pbr" | "--no-street-pbr" => {
+                self.street_pbr = Some(flag == "--street-pbr");
+                return Ok(None); // caller (play.rs) may also mirror road_wear / pavement_age
+            }
+            "--signals" | "--no-signals" => {
+                let on = flag == "--signals";
+                self.signals_given = Some(on);
+                self.signal_spill = Some(on);
+                return Ok(None); // caller still toggles props2 signals & signal optics
+            }
+            "--car-signals" | "--no-car-signals" => {
+                self.vehicle_signal_lights = Some(flag == "--car-signals");
+                return Ok(None); // caller still sets a.look.car_signals
+            }
+            // (`--hybrid-rooms`; off by default, in no tier) Tier A instanced 3D rooms + Tier B dual-BC7 parallax interiors.
+            "--hybrid-rooms" | "--no-hybrid-rooms" => {
+                self.hybrid_rooms = Some(flag == "--hybrid-rooms");
                 0
             }
             // (`--interior-pbr`; off by default, in no tier) with `--supermarket`.
@@ -558,6 +859,70 @@ impl Switches {
             }
             "--no-lit-fog" => {
                 self.lit_fog = Some(0);
+                0
+            }
+            // volumetric fog, sun shafts, 3D froxel god rays & 2D SF marine layer (symmetric positive & `--no-` forms across main/play/ui/net).
+            "--fog" | "--no-fog" => {
+                self.fog = Some(flag == "--fog");
+                0
+            }
+            "--shafts" | "--no-shafts" => {
+                self.shafts = Some(flag == "--shafts");
+                0
+            }
+            "--god-rays" | "--no-god-rays" => {
+                self.god_rays = Some(flag == "--god-rays");
+                0
+            }
+            "--marine-fog" | "--no-marine-fog" => {
+                self.marine_fog = Some(flag == "--marine-fog");
+                0
+            }
+            // Pillar 5 camera & post-processing switches (symmetric positive & `--no-` forms across main/play/ui/net).
+            "--taa" | "--no-taa" => {
+                self.taa = Some(flag == "--taa");
+                0
+            }
+            "--taa-polish" | "--no-taa-polish" => {
+                self.taa_polish = Some(flag == "--taa-polish");
+                0
+            }
+            "--render-scale" => {
+                let (v, n) = scale_float(flag, next, None)?;
+                self.render_scale = Some(v);
+                n
+            }
+            "--taau" => {
+                let (v, n) = scale_float(flag, next, Some(0.75))?;
+                self.render_scale = Some(v);
+                n
+            }
+            "--no-taau" => {
+                self.render_scale = Some(1.0);
+                0
+            }
+            "--rcas" | "--no-rcas" => {
+                self.rcas = Some(flag == "--rcas");
+                0
+            }
+            "--auto-exposure-v2" | "--no-auto-exposure-v2" => {
+                self.auto_exposure_v2 = Some(flag == "--auto-exposure-v2");
+                0
+            }
+            "--dof" | "--no-dof" => {
+                self.dof = Some(flag == "--dof");
+                0
+            }
+            "--motion-blur" | "--no-motion-blur" => {
+                self.motion_blur = Some(flag == "--motion-blur");
+                0
+            }
+            "--bloom" | "--no-bloom" => {
+                self.bloom = Some(flag == "--bloom");
+                0
+            }
+            "--bloom-karis" | "--no-bloom-karis" => {
+                self.bloom_karis = Some(flag == "--bloom-karis");
                 0
             }
             // the sea's wind texture and lean: a `--no-` form wins wherever it stands
@@ -680,7 +1045,10 @@ impl Switches {
                 return Ok(None);
             }
             "--no-sky" => {
-                (self.ssr_given, self.contact_given, self.sky_quality_given) = (true, true, true);
+                (self.ssr_given, self.contact_given, self.sky_quality_given, self.no_sky_given) = (true, true, true, true);
+                (self.fog, self.shafts, self.god_rays, self.marine_fog) = (None, None, None, None);
+                (self.taa, self.taa_polish, self.render_scale, self.rcas, self.auto_exposure_v2, self.dof, self.motion_blur, self.bloom, self.bloom_karis) =
+                    (None, None, None, None, None, None, None, None, None);
                 return Ok(None);
             }
             _ => return Ok(None),
@@ -708,10 +1076,13 @@ impl Switches {
         if let Some(v) = t.ao {
             a.look.ao = v;
         }
-        if let Some(v) = t.shafts {
+        if let Some(v) = self.fog {
+            a.look.sky.fog = v;
+        }
+        if let Some(v) = self.shafts.or(t.shafts) {
             a.look.sky.shafts = v;
         }
-        if let Some(v) = t.bloom {
+        if let Some(v) = self.bloom.or(t.bloom.filter(|_| !self.no_sky_given)) {
             a.look.sky.bloom = v;
         }
         if let Some(v) = self.shadow_slope_bias.or(t.shadow_slope_bias) {
@@ -777,9 +1148,130 @@ impl Switches {
         // the ground bounce lives in the ambient volume: on with it unless `--no-ground-bounce`, never without it.
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
-        // (`--rt-refine`, `--interior-pbr`) as given: no tier sets them (off by default).
+        // (`--rt-refine`, `--glass-rt`, `--interior-pbr`) as given: no tier sets them (off by default).
         if let Some(v) = self.rt_refine {
             a.look.rt_refine = v;
+        }
+        if let Some(v) = self.glass_rt {
+            a.look.glass_rt = v;
+            if v {
+                if self.rt_reflect.is_none() {
+                    a.look.lighting.rt_reflect = true;
+                }
+                if self.rt_refine.is_none() {
+                    a.look.rt_refine = true;
+                }
+                a.look.unified_reflect = true;
+                a.look.window_sunlight = true;
+            }
+        }
+        if let Some(v) = self.rt_shadows {
+            a.look.rt_shadows = v;
+        }
+        if let Some(v) = self.rt_local_lights {
+            a.look.rt_local_lights = v;
+        }
+        if let Some(v) = self.street_pbr.or(t.street_pbr) {
+            a.look.street_pbr = v;
+        }
+        let sky_t = |v: Option<bool>| v.filter(|_| !self.no_sky_given);
+        if let Some(v) = self.neon_lights.or(sky_t(t.neon_lights)) {
+            a.look.sky.neon_lights = v;
+        }
+        if let Some(v) = self.wet_override {
+            a.look.sky.wet_override = Some(v);
+            a.look.sky.wet = v > 0.0;
+        }
+        if let Some(v) = self.wet_surfaces.or(sky_t(t.wet_surfaces)) {
+            a.look.sky.wet_surfaces = v;
+        }
+        if let Some(v) = self.wet_relief.or(sky_t(t.wet_relief)) {
+            a.look.sky.wet_relief = v && a.look.sky.wet_surfaces;
+        }
+        if let Some(v) = self.screen_reflect.or(sky_t(t.screen_reflect)) {
+            a.look.sky.screen_reflect = v;
+        }
+        if let Some(v) = self.lamp_streaks.or(sky_t(t.lamp_streaks)) {
+            a.look.sky.lamp_streaks = v;
+        }
+        if let Some(v) = self.probe_sky {
+            a.look.sky.probe_sky = v && a.look.lighting.probe_grid > 0;
+        }
+        if let Some(v) = self.rear_lamps.or(sky_t(t.rear_lamps)) {
+            a.look.sky.rear_lamps = v;
+        }
+        if let Some(v) = self.signal_spill.or(sky_t(t.signal_spill)) {
+            a.look.sky.signal_spill = v;
+        }
+        if let Some(v) = self.vehicle_signal_lights.or(sky_t(t.vehicle_signal_lights)) {
+            a.look.sky.vehicle_signal_lights = v;
+        }
+        if let Some(v) = self.night_photometry.or(sky_t(t.night_photometry)) {
+            a.look.sky.night_photometry = v;
+        }
+        if let Some(v) = self.lit_rooms.or(sky_t(t.lit_rooms)) {
+            a.look.sky.lit_rooms = v;
+        }
+        if let Some(v) = self.room_depth.or(sky_t(t.room_depth)) {
+            a.look.sky.room_depth = v;
+        }
+        if let Some(v) = self.office_floors.or(sky_t(t.office_floors)) {
+            a.look.sky.office_floors = v;
+        }
+        if let Some(v) = self.lamp_bounce.or(sky_t(t.lamp_bounce)) {
+            a.look.sky.lamp_bounce = v;
+        }
+        if let Some(v) = self.lamp_units.or(sky_t(t.lamp_units)) {
+            a.look.sky.lamp_units = v;
+        }
+        if let Some(v) = self.luminaires.or(sky_t(t.luminaires)) {
+            a.look.sky.luminaires = v;
+            a.props2.luminaires = v;
+        }
+        if let Some(v) = self.urban_sky {
+            a.look.sky.urban_sky = v;
+        }
+        if let Some(v) = self.wire_light {
+            a.look.sky.wire_light = v;
+        }
+        if let Some(v) = self.god_rays.or(sky_t(t.god_rays)) {
+            a.look.sky.god_rays = v;
+        }
+        if let Some(v) = self.marine_fog.or(sky_t(t.marine_fog)) {
+            a.look.sky.marine_fog = v;
+        }
+        if let Some(v) = self.taa {
+            a.look.sky.taa = v;
+        }
+        if let Some(v) = self.taa_polish.or(sky_t(t.taa_polish)) {
+            a.look.sky.taa_polish = v;
+        }
+        if let Some(v) = self.render_scale {
+            a.look.sky.render_scale = v;
+        }
+        if let Some(v) = self.rcas.or(sky_t(t.rcas)) {
+            a.look.sky.rcas = v;
+        }
+        if let Some(v) = self.auto_exposure_v2.or(sky_t(t.auto_exposure_v2)) {
+            a.look.sky.auto_exposure_v2 = v;
+        }
+        if let Some(v) = self.dof.or(sky_t(t.dof)) {
+            a.look.sky.dof = v;
+        }
+        if let Some(v) = self.motion_blur.or(sky_t(t.motion_blur)) {
+            a.look.sky.motion_blur = v;
+        }
+        if let Some(v) = self.bloom_karis.or(sky_t(t.bloom_karis)) {
+            a.look.sky.bloom_karis = v;
+        }
+        if let Some(on) = self.night_photometry_group {
+            eo_render::sky::set_headlamp_stray(on);
+        }
+        if let Some(v) = self.hybrid_rooms {
+            a.look.hybrid_rooms = v;
+            if v {
+                a.look.window_sunlight = true;
+            }
         }
         if let Some(v) = self.interior_pbr {
             a.look.interior_pbr = v;
@@ -791,7 +1283,7 @@ impl Switches {
 /// The bench JSON's top-level `lighting` object: the tier and every `LightingOptions` field.
 pub fn lighting_json(args: &Args) -> serde_json::Value {
     let l = args.look.lighting;
-    serde_json::json!({
+    let mut v = serde_json::json!({
         "on": l.any(),
         "quality": args.quality.name(),
         "cascade_blend": l.cascade_blend,
@@ -808,10 +1300,44 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "rt_gi": l.rt_gi,
         "rt_reflect": l.rt_reflect,
         "rt_refine": args.look.rt_refine,
+        "glass_rt": args.look.glass_rt,
+        "rt_shadows": args.look.rt_shadows,
+        "rt_local_lights": args.look.rt_local_lights,
+        "neon_lights": args.look.sky.neon_lights,
+        "wet_override": args.look.sky.wet_override,
+        "wet_surfaces": args.look.sky.wet_surfaces,
+        "wet_relief": args.look.sky.wet_relief,
+        "screen_reflect": args.look.sky.screen_reflect,
+        "lamp_streaks": args.look.sky.lamp_streaks,
+        "rear_lamps": args.look.sky.rear_lamps,
+        "signal_spill": args.look.sky.signal_spill,
+        "vehicle_signal_lights": args.look.sky.vehicle_signal_lights,
+        "night_photometry": args.look.sky.night_photometry,
+        "lit_rooms": args.look.sky.lit_rooms,
+        "room_depth": args.look.sky.room_depth,
+        "office_floors": args.look.sky.office_floors,
+        "lamp_bounce": args.look.sky.lamp_bounce,
+        "lamp_units": args.look.sky.lamp_units,
+        "luminaires": args.look.sky.luminaires,
+        "god_rays": args.look.sky.god_rays,
+        "marine_fog": args.look.sky.marine_fog,
+        "hybrid_rooms": args.look.hybrid_rooms,
         "interior_pbr": args.look.interior_pbr,
         "supermarket": args.supermarket,
         "audio_cues": args.audio_cues,
-    })
+    });
+    if let Some(m) = v.as_object_mut() {
+        m.insert("taa".into(), args.look.sky.taa.into());
+        m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
+        m.insert("render_scale".into(), args.look.sky.render_scale.into());
+        m.insert("rcas".into(), args.look.sky.rcas.into());
+        m.insert("auto_exposure_v2".into(), args.look.sky.auto_exposure_v2.into());
+        m.insert("dof".into(), args.look.sky.dof.into());
+        m.insert("motion_blur".into(), args.look.sky.motion_blur.into());
+        m.insert("bloom".into(), args.look.sky.bloom.into());
+        m.insert("bloom_karis".into(), args.look.sky.bloom_karis.into());
+    }
+    v
 }
 
 /// The bench JSON's `rt` object (`--rt-gi`, `--rt-reflect`): for each pass
@@ -828,10 +1354,18 @@ pub fn rt_json(args: &Args, renderer: &eo_render::Renderer) -> serde_json::Value
         },
         "reflect": {
             "asked": args.look.lighting.rt_reflect,
+            "glass_rt": args.look.glass_rt,
             "live": renderer.rt_reflect().is_some(),
             "config": renderer.rt_reflect().map(|r| r.config.json()),
             "stats": renderer.rt_reflect().map(|r| r.stats().json()),
             "target_bytes": renderer.rt_reflect().map(|r| r.target_bytes()),
+        },
+        "shadows": {
+            "asked": args.look.rt_shadows,
+            "live": renderer.rt_shadow().is_some(),
+            "config": renderer.rt_shadow().map(|r| r.config.json()),
+            "stats": renderer.rt_shadow().map(|r| r.stats().json()),
+            "target_bytes": renderer.rt_shadow().map(|r| r.target_bytes()),
         },
         "gbuffer_bytes": renderer.rt_composite().map(|c| c.bytes()),
         "scene_config": renderer.rt_scene().map(|s| s.config.json()),
@@ -907,11 +1441,13 @@ pub fn facade_clutter_json(args: &Args) -> serde_json::Value {
 /// (`shop_census`, once eo-app's placement has run; null before or without it).
 pub fn shop_light_json(args: &Args, census: Option<&eo_render::shop_lights::ShopStats>) -> serde_json::Value {
     serde_json::json!({
-        "on": args.look.sky.shop_light > 0,
+        "on": args.look.sky.shop_light > 0 || args.look.sky.neon_lights,
         "level": args.look.sky.shop_light,
+        "neon_lights": args.look.sky.neon_lights,
         "reach_m": eo_render::shop_lights::reach_m(args.look.sky.shop_light),
         "census": census.map(|c| serde_json::json!({
             "planned": c.planned, "buildings": c.with_bays, "bays": c.bays, "shops": c.shops, "lights": c.lights,
+            "neon_lights": c.neon_lights,
             "by_kind": c.by_kind.iter().map(|(k, n)| (k.to_string(), serde_json::json!(n))).collect::<serde_json::Map<_, _>>(),
             "vacant": c.vacant, "boarded": c.boarded, "work_lit": c.work_lit, // (stage N2) the one vacancy rule
             "ms": c.ms,
@@ -964,6 +1500,151 @@ mod tests {
     }
 
     #[test]
+    fn glass_rt_is_off_on_every_tier_and_expands_cleanly() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(!a.look.glass_rt, "{line:?}");
+        }
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(a.look.glass_rt && a.look.lighting.rt_reflect && a.look.unified_reflect && a.look.window_sunlight, "{line:?}");
+            assert!(!a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: play-look keeps --rt-refine and --rt-gi opt-in");
+        }
+        assert!(!parse(&["--play-look", "--no-glass-rt"]).look.glass_rt);
+        let on = parse(&["--glass-rt", "--quality", "hyper"]);
+        assert!(on.look.glass_rt && on.look.lighting.rt_reflect && on.look.rt_refine && on.look.unified_reflect && on.look.window_sunlight);
+        assert!(!on.look.lighting.rt_gi, "--glass-rt must not force --rt-gi");
+        let off = parse(&["--glass-rt", "--no-glass-rt"]);
+        assert!(!off.look.glass_rt && !off.look.lighting.rt_reflect && !off.look.rt_refine && !off.look.unified_reflect && !off.look.window_sunlight);
+        assert_eq!(lighting_json(&on)["glass_rt"], true);
+        assert_eq!(lighting_json(&off)["glass_rt"], false);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--glass-rt"].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn rt_shadows_is_off_on_every_tier_and_toggles_cleanly() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(!a.look.rt_shadows, "{line:?}");
+        }
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
+            assert!(parse(line).look.rt_shadows, "{line:?}");
+        }
+        assert!(!parse(&["--play-look", "--no-rt-shadows"]).look.rt_shadows);
+        let on = parse(&["--rt-shadows", "--quality", "hyper"]);
+        assert!(on.look.rt_shadows);
+        assert!(!on.look.glass_rt && !on.look.lighting.rt_reflect && !on.look.lighting.rt_gi, "--rt-shadows must not force other RT passes");
+        let combo = parse(&["--glass-rt", "--rt-shadows"]);
+        assert!(combo.look.rt_shadows && combo.look.glass_rt && combo.look.lighting.rt_reflect);
+        let off = parse(&["--rt-shadows", "--no-rt-shadows"]);
+        assert!(!off.look.rt_shadows);
+        assert_eq!(lighting_json(&on)["rt_shadows"], true);
+        assert_eq!(lighting_json(&off)["rt_shadows"], false);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--rt-shadows"].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn pillar_4b_cli_switches_and_high_hyper_night_wet_alignment() {
+        // Medium default remains 100% unchanged for all Pillar 4B night/wet features.
+        let med = parse(&[]);
+        assert!(!med.look.sky.neon_lights && !med.look.sky.wet_surfaces && !med.look.sky.wet_relief);
+        assert!(!med.look.sky.screen_reflect && !med.look.sky.lamp_streaks && !med.look.street_pbr);
+        assert!(!med.look.sky.rear_lamps && !med.look.sky.signal_spill && !med.look.sky.vehicle_signal_lights);
+        assert!(!med.look.sky.night_photometry && !med.look.sky.lit_rooms && !med.look.sky.room_depth);
+        assert!(!med.look.sky.office_floors && !med.look.sky.lamp_bounce && !med.look.sky.lamp_units);
+        assert!(!med.look.sky.luminaires && !med.props2.luminaires && !med.look.car_signals);
+        assert_eq!(med.look.sky.wet_override, None);
+        assert!(med.look.rt_local_lights, "rt_local_lights defaults true when RT is active");
+
+        // High, Hyper, and --play-look enable the aligned night + wet stack without fragment car_signals bloat.
+        for line in [&["--quality", "high"][..], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(a.look.sky.neon_lights, "{line:?}");
+            assert!(a.look.sky.wet_surfaces && a.look.sky.wet_relief && a.look.sky.screen_reflect && a.look.sky.lamp_streaks, "{line:?}");
+            assert!(a.look.street_pbr, "{line:?}");
+            assert!(a.look.sky.rear_lamps && a.look.sky.signal_spill && a.look.sky.vehicle_signal_lights, "{line:?}");
+            assert!(a.look.sky.night_photometry && a.look.sky.lit_rooms && a.look.sky.room_depth && a.look.sky.office_floors, "{line:?}");
+            assert!(a.look.sky.lamp_bounce && a.look.sky.lamp_units && a.look.sky.luminaires && a.props2.luminaires, "{line:?}");
+            assert!(!a.look.car_signals, "{line:?}: compute signals stay decoupled from fragment agents_draw");
+            assert_eq!(a.look.sky.wet_override, None, "{line:?}: --wet override stays opt-in");
+        }
+
+        // Individual --no-* kill switches override high/hyper wherever they stand on the command line.
+        let kill_before = parse(&[
+            "--no-neon-lights", "--no-wet-relief", "--no-screen-reflect", "--no-lamp-streaks",
+            "--no-street-pbr", "--no-rear-lamps", "--no-signal-spill", "--no-vehicle-signal-lights",
+            "--no-lit-rooms", "--no-room-depth", "--no-office-floors", "--no-lamp-bounce",
+            "--no-lamp-units", "--no-luminaires", "--quality", "high",
+        ]);
+        assert!(!kill_before.look.sky.neon_lights && !kill_before.look.sky.wet_relief && !kill_before.look.sky.screen_reflect);
+        assert!(!kill_before.look.sky.lamp_streaks && !kill_before.look.street_pbr && !kill_before.look.sky.rear_lamps);
+        assert!(!kill_before.look.sky.signal_spill && !kill_before.look.sky.vehicle_signal_lights);
+        assert!(!kill_before.look.sky.lit_rooms && !kill_before.look.sky.room_depth && !kill_before.look.sky.office_floors);
+        assert!(!kill_before.look.sky.lamp_bounce && !kill_before.look.sky.lamp_units && !kill_before.look.sky.luminaires && !kill_before.props2.luminaires);
+        assert!(kill_before.look.sky.wet_surfaces && kill_before.look.sky.night_photometry, "untouched flags stay on");
+        let no_wet_grp = parse(&["--quality", "hyper", "--no-wet-surfaces", "--no-night-photometry", "--no-car-signals"]);
+        assert!(!no_wet_grp.look.sky.wet_surfaces && !no_wet_grp.look.sky.wet_relief && !no_wet_grp.look.sky.screen_reflect && !no_wet_grp.look.sky.lamp_streaks);
+        assert!(!no_wet_grp.look.sky.night_photometry && !no_wet_grp.look.sky.rear_lamps && !no_wet_grp.look.sky.vehicle_signal_lights);
+
+        // --neon-lights on medium moves only neon_lights.
+        let mut neon_med = parse(&["--bench", "--neon-lights"]);
+        assert!(neon_med.look.sky.neon_lights);
+        neon_med.look.sky.neon_lights = false;
+        assert!(same(&neon_med, &parse(&["--bench"])));
+
+        // --wet <0..1> / bare --wet / --no-wet override without forcing rain.
+        let wet_val = parse(&["--wet", "0.65"]);
+        assert_eq!(wet_val.look.sky.wet_override, Some(0.65));
+        assert!(wet_val.look.sky.wet);
+        let wet_bare = parse(&["--wet", "--bench"]);
+        assert_eq!(wet_bare.look.sky.wet_override, Some(0.75));
+        assert!(wet_bare.bench);
+        let no_wet = parse(&["--wet", "0.8", "--no-wet"]);
+        assert_eq!(no_wet.look.sky.wet_override, Some(0.0));
+        assert!(!no_wet.look.sky.wet);
+        let re_wet = parse(&["--no-wet", "--wet", "0.4"]);
+        assert_eq!(re_wet.look.sky.wet_override, Some(0.4));
+        assert!(re_wet.look.sky.wet);
+        let raw = |line: &[&str]| crate::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(raw(&["--wet", "1.5"]).is_err(), "wet > 1.0 refused");
+        assert!(raw(&["--wet", "-0.1"]).is_err(), "wet < 0.0 refused");
+        assert!(raw(&["--wet", "damp"]).is_err(), "non-numeric wet refused");
+
+        // --rt-local-lights / --no-rt-local-lights toggle cleanly.
+        let rt_off = parse(&["--glass-rt", "--no-rt-local-lights"]);
+        assert!(!rt_off.look.rt_local_lights);
+        assert_eq!(lighting_json(&rt_off)["rt_local_lights"], false);
+        let rt_on = parse(&["--no-rt-local-lights", "--rt-local-lights"]);
+        assert!(rt_on.look.rt_local_lights);
+        assert_eq!(lighting_json(&rt_on)["rt_local_lights"], true);
+
+        // Online --connect accepts all new switches.
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--neon-lights", "--wet", "0.6", "--no-rt-local-lights"].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn hybrid_rooms_is_off_on_every_tier_and_toggles_cleanly() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(!a.look.hybrid_rooms, "{line:?}");
+        }
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
+            assert!(parse(line).look.hybrid_rooms, "{line:?}");
+        }
+        assert!(!parse(&["--play-look", "--no-hybrid-rooms"]).look.hybrid_rooms);
+        let on = parse(&["--hybrid-rooms", "--quality", "hyper"]);
+        assert!(on.look.hybrid_rooms && on.look.window_sunlight);
+        assert!(!on.look.glass_rt && !on.look.lighting.rt_reflect && !on.look.lighting.rt_gi, "--hybrid-rooms must not force RT passes");
+        let combo = parse(&["--glass-rt", "--hybrid-rooms"]);
+        assert!(combo.look.hybrid_rooms && combo.look.glass_rt && combo.look.lighting.rt_reflect);
+        let off = parse(&["--hybrid-rooms", "--no-hybrid-rooms"]);
+        assert!(!off.look.hybrid_rooms && !off.look.window_sunlight);
+        assert_eq!(lighting_json(&on)["hybrid_rooms"], true);
+        assert_eq!(lighting_json(&off)["hybrid_rooms"], false);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--hybrid-rooms"].map(String::from)).is_ok());
+    }
+
+    #[test]
     fn the_market_and_its_shading_are_off_on_every_tier_and_the_play_look() {
         for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
             let a = parse(line);
@@ -1007,7 +1688,19 @@ mod tests {
         assert!(same(&parse(&["--bench", "--no-ssr"]), &parse(&["--bench", "--no-ssr", "--quality", "medium"])));
         let t = Quality::Medium.tier();
         // medium is the street look (the owner's approval of 2026-11-20) and nothing else.
-        assert_eq!(t, Tier { shadow_map: None, ssr: None, contact_shadows: None, sky_quality: None, shadow_slope_bias: None, ao: None, shafts: None, bloom: None, grime: Some(1), street_life: None, stand_ins: Some(true), surveyed_furniture: Some(true), tree_basins: Some(true), photo_finish: None, facade_clutter: None, shop_light: None, car_detail: None, look: None, water_wind: None, water_lean: None, aaa_buildings: None, lighting: LightingOptions::OFF });
+        assert_eq!(t, Tier {
+            shadow_map: None, ssr: None, contact_shadows: None, sky_quality: None, shadow_slope_bias: None,
+            ao: None, shafts: None, bloom: None, grime: Some(1), street_life: None, stand_ins: Some(true),
+            surveyed_furniture: Some(true), tree_basins: Some(true), photo_finish: None, facade_clutter: None,
+            shop_light: None, car_detail: None, look: None, water_wind: None, water_lean: None,
+            aaa_buildings: None, neon_lights: None, wet_surfaces: None, wet_relief: None,
+            screen_reflect: None, lamp_streaks: None, street_pbr: None, rear_lamps: None,
+            signal_spill: None, vehicle_signal_lights: None, night_photometry: None, lit_rooms: None,
+            room_depth: None, office_floors: None, lamp_bounce: None, lamp_units: None, luminaires: None,
+            god_rays: None, marine_fog: None,
+            taa_polish: None, rcas: None, auto_exposure_v2: None, dof: None, motion_blur: None, bloom_karis: None,
+            lighting: LightingOptions::OFF,
+        });
         assert_eq!((none.look.grime, none.props2.stand_ins, none.props2.surveyed_furniture), (1, true, true), "no flag is the street look");
     }
 
@@ -1050,6 +1743,30 @@ mod tests {
             assert!(t.water_wind != Some(d.look.water_features & eo_render::water::FEAT_WIND != 0), "{q:?}");
             assert!(t.water_lean != Some(d.look.water_parts_off & eo_water::switches::LEAN == 0), "{q:?}");
             assert!(t.aaa_buildings != Some(d.look.aaa_buildings), "{q:?}");
+            assert!(t.neon_lights != Some(d.look.sky.neon_lights), "{q:?}");
+            assert!(t.wet_surfaces != Some(d.look.sky.wet_surfaces), "{q:?}");
+            assert!(t.wet_relief != Some(d.look.sky.wet_relief), "{q:?}");
+            assert!(t.screen_reflect != Some(d.look.sky.screen_reflect), "{q:?}");
+            assert!(t.lamp_streaks != Some(d.look.sky.lamp_streaks), "{q:?}");
+            assert!(t.street_pbr != Some(d.look.street_pbr), "{q:?}");
+            assert!(t.rear_lamps != Some(d.look.sky.rear_lamps), "{q:?}");
+            assert!(t.signal_spill != Some(d.look.sky.signal_spill), "{q:?}");
+            assert!(t.vehicle_signal_lights != Some(d.look.sky.vehicle_signal_lights), "{q:?}");
+            assert!(t.night_photometry != Some(d.look.sky.night_photometry), "{q:?}");
+            assert!(t.lit_rooms != Some(d.look.sky.lit_rooms), "{q:?}");
+            assert!(t.room_depth != Some(d.look.sky.room_depth), "{q:?}");
+            assert!(t.office_floors != Some(d.look.sky.office_floors), "{q:?}");
+            assert!(t.lamp_bounce != Some(d.look.sky.lamp_bounce), "{q:?}");
+            assert!(t.lamp_units != Some(d.look.sky.lamp_units), "{q:?}");
+            assert!(t.luminaires != Some(d.look.sky.luminaires), "{q:?}");
+            assert!(t.god_rays != Some(d.look.sky.god_rays), "{q:?}");
+            assert!(t.marine_fog != Some(d.look.sky.marine_fog), "{q:?}");
+            assert!(t.taa_polish != Some(d.look.sky.taa_polish), "{q:?}");
+            assert!(t.rcas != Some(d.look.sky.rcas), "{q:?}");
+            assert!(t.auto_exposure_v2 != Some(d.look.sky.auto_exposure_v2), "{q:?}");
+            assert!(t.dof != Some(d.look.sky.dof), "{q:?}");
+            assert!(t.motion_blur != Some(d.look.sky.motion_blur), "{q:?}");
+            assert!(t.bloom_karis != Some(d.look.sky.bloom_karis), "{q:?}");
         }
         let budgets: Vec<f64> = Quality::ALL.iter().map(|q| q.budget_ms()).collect();
         assert_eq!(budgets, vec![8.0, 10.0, 16.6, 33.3]);
@@ -1616,5 +2333,143 @@ mod tests {
         a.look.sky.aaa_aerial = false;
         assert!(same(&a, &parse(&["--bench"])));
         assert!(same(&parse(&["--no-aaa-buildings", "--bench"]), &parse(&["--bench"])));
+    }
+
+    #[test]
+    fn pillar_4c_volumetrics_switches_parity_and_weather_marine() {
+        // Default `medium` and `low` leave `--god-rays` and `--marine-fog` OFF so `medium` stays bit-identical.
+        let med = parse(&[]);
+        assert!(!med.look.sky.god_rays && !med.look.sky.marine_fog);
+        assert!(med.look.sky.fog && med.look.sky.shafts);
+        let low = parse(&["--quality", "low"]);
+        assert!(!low.look.sky.god_rays && !low.look.sky.marine_fog && low.look.sky.fog && !low.look.sky.shafts);
+
+        // `high`, `hyper`, and `--play-look` enable `--god-rays` and `--marine-fog`.
+        for line in [&["--quality", "high"][..], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(a.look.sky.god_rays && a.look.sky.marine_fog, "{line:?}");
+            assert!(a.look.sky.fog && a.look.sky.shafts, "{line:?}");
+            assert_eq!(lighting_json(&a)["god_rays"], true);
+            assert_eq!(lighting_json(&a)["marine_fog"], true);
+        }
+
+        // Kill switches and positive overrides win wherever they stand on the command line.
+        for line in [&["--no-god-rays", "--quality", "high"][..], &["--quality", "hyper", "--no-god-rays"]] {
+            let a = parse(line);
+            assert!(!a.look.sky.god_rays && a.look.sky.marine_fog, "{line:?}");
+            assert_eq!(lighting_json(&a)["god_rays"], false);
+        }
+        for line in [&["--no-marine-fog", "--quality", "high"][..], &["--quality", "hyper", "--no-marine-fog"]] {
+            let a = parse(line);
+            assert!(!a.look.sky.marine_fog && a.look.sky.god_rays, "{line:?}");
+            assert_eq!(lighting_json(&a)["marine_fog"], false);
+        }
+        assert!(parse(&["--quality", "low", "--shafts"]).look.sky.shafts);
+        assert!(parse(&["--shafts", "--quality", "low"]).look.sky.shafts);
+        assert!(!parse(&["--quality", "high", "--no-shafts"]).look.sky.shafts);
+        assert!(!parse(&["--fog", "--no-fog"]).look.sky.fog);
+        assert!(parse(&["--no-fog", "--fog"]).look.sky.fog);
+        assert!(!parse(&["--shafts", "--no-shafts"]).look.sky.shafts);
+        assert!(parse(&["--no-shafts", "--shafts"]).look.sky.shafts);
+        assert!(!parse(&["--quality", "high", "--no-sky"]).look.sky.god_rays);
+        assert!(!parse(&["--quality", "high", "--no-sky"]).look.sky.marine_fog);
+
+        // Opting in on `medium` moves only the toggled field.
+        let mut gr = parse(&["--bench", "--god-rays"]);
+        assert!(gr.look.sky.god_rays);
+        gr.look.sky.god_rays = false;
+        assert!(same(&gr, &parse(&["--bench"])));
+        let mut mf = parse(&["--bench", "--marine-fog"]);
+        assert!(mf.look.sky.marine_fog);
+        mf.look.sky.marine_fog = false;
+        assert!(same(&mf, &parse(&["--bench"])));
+
+        // `--weather marine` and `--weather marine-layer` select `eo_sky::Kind::Marine`.
+        for w in ["marine", "marine-layer"] {
+            assert_eq!(parse(&["--weather", w]).look.sky.weather, eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine));
+        }
+
+        // `--connect` accepts all 8 volumetric switches symmetrically.
+        assert!(crate::net::parse_connect_for_test(&[
+            "--connect", "local", "--fog", "--no-fog", "--shafts", "--no-shafts",
+            "--god-rays", "--no-god-rays", "--marine-fog", "--no-marine-fog",
+        ].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn pillar_5_camera_post_switches_and_tiers() {
+        // Default `medium` and `low` leave all Pillar 5 post features OFF and render_scale == 1.0 so `medium` stays 100% bit-identical.
+        let med = parse(&[]);
+        assert!(med.look.sky.taa && med.look.sky.bloom);
+        assert!(!med.look.sky.taa_polish && !med.look.sky.rcas && !med.look.sky.auto_exposure_v2);
+        assert!(!med.look.sky.dof && !med.look.sky.motion_blur && !med.look.sky.bloom_karis);
+        assert!((med.look.sky.render_scale - 1.0).abs() < 1e-6);
+
+        let low = parse(&["--quality", "low"]);
+        assert!(low.look.sky.taa && !low.look.sky.bloom);
+        assert!(!low.look.sky.taa_polish && !low.look.sky.rcas && !low.look.sky.auto_exposure_v2);
+        assert!(!low.look.sky.dof && !low.look.sky.motion_blur && !low.look.sky.bloom_karis);
+        assert!((low.look.sky.render_scale - 1.0).abs() < 1e-6);
+        // `--bloom` overrides `low`'s default off wherever it stands.
+        assert!(parse(&["--quality", "low", "--bloom"]).look.sky.bloom);
+        assert!(parse(&["--bloom", "--quality", "low"]).look.sky.bloom);
+
+        // `high`, `hyper`, and `--play-look` enable all 6 Pillar 5 polish features while leaving render_scale == 1.0 native.
+        for line in [&["--quality", "high"][..], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(a.look.sky.taa && a.look.sky.bloom, "{line:?}");
+            assert!(a.look.sky.taa_polish && a.look.sky.rcas && a.look.sky.auto_exposure_v2, "{line:?}");
+            assert!(a.look.sky.dof && a.look.sky.motion_blur && a.look.sky.bloom_karis, "{line:?}");
+            assert!((a.look.sky.render_scale - 1.0).abs() < 1e-6, "{line:?}");
+            let j = lighting_json(&a);
+            assert_eq!(j["taa_polish"], true);
+            assert_eq!(j["rcas"], true);
+            assert_eq!(j["auto_exposure_v2"], true);
+            assert_eq!(j["dof"], true);
+            assert_eq!(j["motion_blur"], true);
+            assert_eq!(j["bloom_karis"], true);
+        }
+
+        // Kill switches win over `high` / `hyper` wherever they stand on the command line.
+        let killed = parse(&[
+            "--no-taa", "--no-taa-polish", "--no-rcas", "--no-auto-exposure-v2",
+            "--no-dof", "--no-motion-blur", "--no-bloom", "--no-bloom-karis",
+            "--quality", "hyper",
+        ]);
+        assert!(!killed.look.sky.taa && !killed.look.sky.taa_polish && !killed.look.sky.rcas);
+        assert!(!killed.look.sky.auto_exposure_v2 && !killed.look.sky.dof && !killed.look.sky.motion_blur);
+        assert!(!killed.look.sky.bloom && !killed.look.sky.bloom_karis);
+
+        // `--render-scale <0.5..=1.0>`, `--taau [0.5..=1.0]`, and `--no-taau`.
+        assert!((parse(&["--render-scale", "0.75"]).look.sky.render_scale - 0.75).abs() < 1e-6);
+        assert!((parse(&["--taau"]).look.sky.render_scale - 0.75).abs() < 1e-6);
+        assert!((parse(&["--taau", "0.65"]).look.sky.render_scale - 0.65).abs() < 1e-6);
+        assert!((parse(&["--taau", "--bench"]).look.sky.render_scale - 0.75).abs() < 1e-6);
+        assert!(parse(&["--taau", "--bench"]).bench);
+        assert!((parse(&["--render-scale", "0.75", "--no-taau"]).look.sky.render_scale - 1.0).abs() < 1e-6);
+        let raw = |line: &[&str]| crate::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(raw(&["--render-scale"]).is_err());
+        assert!(raw(&["--render-scale", "0.49"]).is_err());
+        assert!(raw(&["--render-scale", "1.05"]).is_err());
+        assert!(raw(&["--taau", "0.4"]).is_err());
+
+        // Opting into each Pillar 5 feature on `medium` moves only its own field.
+        let mut s = parse(&["--bench", "--dof"]);
+        assert!(s.look.sky.dof);
+        s.look.sky.dof = false;
+        assert!(same(&s, &parse(&["--bench"])));
+
+        // `--no-sky` suppresses tier Pillar 5 sky options.
+        let ns = parse(&["--quality", "high", "--no-sky"]);
+        assert!(!ns.look.sky.taa && !ns.look.sky.taa_polish && !ns.look.sky.dof && !ns.look.sky.motion_blur && !ns.look.sky.bloom);
+
+        // `--connect` accepts all Pillar 5 switches symmetrically.
+        assert!(crate::net::parse_connect_for_test(&[
+            "--connect", "local", "--taa", "--no-taa", "--taa-polish", "--no-taa-polish",
+            "--render-scale", "0.75", "--taau", "--no-taau", "--rcas", "--no-rcas",
+            "--auto-exposure-v2", "--no-auto-exposure-v2", "--dof", "--no-dof",
+            "--motion-blur", "--no-motion-blur", "--bloom", "--no-bloom",
+            "--bloom-karis", "--no-bloom-karis",
+        ].map(String::from)).is_ok());
     }
 }

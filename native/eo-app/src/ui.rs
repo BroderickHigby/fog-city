@@ -99,7 +99,7 @@ pub(crate) fn parse_weather_mode(v: &str) -> Result<eo_render::sky::WeatherMode>
         "schedule" | "auto" => eo_render::sky::WeatherMode::Schedule,
         k => eo_render::sky::WeatherMode::Preset(
             eo_sky::Kind::parse(k).ok_or_else(|| {
-                anyhow!("--weather clear|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}")
+                anyhow!("--weather clear|marine|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}")
             })?,
         ),
     })
@@ -121,9 +121,32 @@ fn stored_switches(s: &eo_ui::settings::Settings) -> Vec<(&'static str, Option<&
     v
 }
 
+/// Compute effective TAAU internal render scale from `Settings` (`resolution_scale`
+/// and `internal_resolution` / `player.resolution` cap) for a target output height.
+pub(crate) fn effective_render_scale(s: &eo_ui::settings::Settings, out_h: u32) -> f32 {
+    let mut scale = (s.performance.resolution_scale as f32).clamp(0.5, 1.0);
+    let cap_h: Option<u32> = match s.player.resolution.as_str() {
+        "1280x720" => Some(720),
+        "1920x1080" => Some(1080),
+        "2560x1440" => Some(1440),
+        _ => match s.performance.internal_resolution.as_str() {
+            "1080p" => Some(1080),
+            "1440p" => Some(1440),
+            _ => None,
+        },
+    };
+    if let Some(ch) = cap_h {
+        if out_h > 0 {
+            scale *= (ch as f32 / out_h as f32).min(1.0);
+        }
+    }
+    let clamped = scale.clamp(0.5, 1.0);
+    if clamped >= 0.999 { 1.0 } else { clamped }
+}
+
 /// Apply stored `earth-online.features.v1` overrides and performance live toggles
-/// (`shadows`, `reflections`, `postEffects`) onto `args` without overriding any
-/// explicit CLI flag present in `raw`.
+/// (`shadows`, `reflections`, `postEffects`, `resolutionScale`, `internalResolution`)
+/// onto `args` without overriding any explicit CLI flag present in `raw`.
 ///
 /// When `apply_globals` is true (startup before worker threads launch), also updates
 /// process-level feature switches (`models`, `facade`, `eo_street`, `agents`, etc.).
@@ -137,10 +160,15 @@ pub(crate) fn apply_feature_overrides(
         if s.performance.reflections == "off" && !cli_has_any(raw, &["--no-ssr", "--no-sky"]) {
             args.look.sky.ssr = false;
         }
-        if s.performance.post_effects == "off" && !cli_has_any(raw, &["--no-bloom", "--no-shafts", "--no-sky"]) {
+        if s.performance.post_effects == "off" && !cli_has_any(raw, &["--bloom", "--no-bloom", "--shafts", "--no-shafts", "--no-sky"]) {
             args.look.sky.bloom = false;
             args.look.sky.shafts = false;
         }
+    }
+    if !cli_has_any(raw, &["--render-scale", "--taau", "--no-taau", "--no-sky"])
+        && (s.performance.preset_name() == "custom" || !s.features.is_empty())
+    {
+        args.look.sky.render_scale = effective_render_scale(s, args.height);
     }
     let f = &s.features;
     if f.is_empty() {
@@ -242,7 +270,7 @@ pub(crate) fn apply_feature_overrides(
                 if args.look.lighting.light_shadows == 0 {
                     args.look.lighting.light_shadows = 1;
                 }
-                if args.look.lighting.lit_fog == 0 {
+                if args.look.lighting.lit_fog == 0 && !cli_has_any(raw, &["--lit-fog", "--no-lit-fog"]) {
                     args.look.lighting.lit_fog = 1;
                 }
                 if args.look.sky.shop_light == 0 {
@@ -250,6 +278,9 @@ pub(crate) fn apply_feature_overrides(
                 }
             } else {
                 args.look.sky.shop_light = 0;
+                if !cli_has_any(raw, &["--lit-fog", "--no-lit-fog"]) {
+                    args.look.lighting.lit_fog = 0;
+                }
             }
         }
     }
@@ -438,6 +469,16 @@ pub(crate) fn apply_feature_overrides(
             }
         }
     }
+    if let Some(v) = f.dof {
+        if !cli_has_any(raw, &["--dof", "--no-dof", "--no-sky"]) {
+            args.look.sky.dof = v;
+        }
+    }
+    if let Some(v) = f.motion_blur {
+        if !cli_has_any(raw, &["--motion-blur", "--no-motion-blur", "--no-sky"]) {
+            args.look.sky.motion_blur = v;
+        }
+    }
     if let Some(v) = f.rt_gi {
         if !cli_has_any(raw, &["--rt-gi", "--no-rt-gi"]) {
             args.look.lighting.rt_gi = v;
@@ -482,8 +523,26 @@ pub(crate) fn apply_play_settings(s: &eo_ui::settings::Settings, raw: &[String],
         let mut sw = crate::quality::Switches::default();
         if sw.take("--quality", Some(s.performance.lighting.as_str())).is_ok() {
             let saved_structures = args.structures;
+            let saved_rt = (
+                args.look.glass_rt,
+                args.look.rt_shadows,
+                args.look.hybrid_rooms,
+                args.look.lighting.rt_reflect,
+                args.look.rt_refine,
+                args.look.unified_reflect,
+                args.look.window_sunlight,
+            );
             sw.apply(args);
             args.structures = saved_structures;
+            (
+                args.look.glass_rt,
+                args.look.rt_shadows,
+                args.look.hybrid_rooms,
+                args.look.lighting.rt_reflect,
+                args.look.rt_refine,
+                args.look.unified_reflect,
+                args.look.window_sunlight,
+            ) = saved_rt;
         }
     }
     if (has_saved_preset || s.world.structures != "off")
@@ -517,13 +576,25 @@ pub(crate) fn apply_live_settings(
 ) {
     let mut wanted = if play_defaults {
         let mut a = start.clone();
-        if !cli_has_any(raw, &["--quality"]) {
+        let has_saved_preset = s.features.preset.is_some();
+        if (has_saved_preset || s.performance.lighting != eo_ui::settings::DEFAULT_LIGHTING_LEVEL)
+            && !cli_has_any(raw, &["--quality"])
+        {
             let mut sw = crate::quality::Switches::default();
             if sw.take("--quality", Some(s.performance.lighting.as_str())).is_ok() {
                 let saved_structures = a.structures;
                 let saved_sky = a.look.sky;
                 let saved_nature = a.look.nature;
                 let saved_cars = (a.look.car_materials, a.look.car_contact, a.look.car_reflections, a.look.car_finish, a.look.car_lamps, a.look.car_wet);
+                let saved_rt = (
+                    a.look.glass_rt,
+                    a.look.rt_shadows,
+                    a.look.hybrid_rooms,
+                    a.look.lighting.rt_reflect,
+                    a.look.rt_refine,
+                    a.look.unified_reflect,
+                    a.look.window_sunlight,
+                );
                 sw.apply(&mut a);
                 a.structures = saved_structures;
                 // Keep live-runtime sky weather and play-mode extras intact when stepping tier.
@@ -532,8 +603,18 @@ pub(crate) fn apply_live_settings(
                 a.look.sky.weather_fx = saved_sky.weather_fx;
                 a.look.sky.cine_camera = saved_sky.cine_camera;
                 a.look.sky.cam_bits = saved_sky.cam_bits;
+                a.look.sky.render_scale = saved_sky.render_scale;
                 a.look.nature = saved_nature;
                 (a.look.car_materials, a.look.car_contact, a.look.car_reflections, a.look.car_finish, a.look.car_lamps, a.look.car_wet) = saved_cars;
+                (
+                    a.look.glass_rt,
+                    a.look.rt_shadows,
+                    a.look.hybrid_rooms,
+                    a.look.lighting.rt_reflect,
+                    a.look.rt_refine,
+                    a.look.unified_reflect,
+                    a.look.window_sunlight,
+                ) = saved_rt;
             }
         }
         if s.performance.shadows == "off" && !cli_has_any(raw, &["--no-shadows"]) {
@@ -550,6 +631,12 @@ pub(crate) fn apply_live_settings(
             }
         }
     };
+
+    if !cli_has_any(raw, &["--render-scale", "--taau", "--no-taau", "--no-sky"])
+        && (s.performance.preset_name() == "custom" || !s.features.is_empty())
+    {
+        wanted.look.sky.render_scale = effective_render_scale(s, renderer.look.out_size().1);
+    }
 
     // Preserve live weather hotkey (`K`) unless the weather preference in Settings changed.
     let cur_weather_pref = s.features.weather.clone();
@@ -745,7 +832,7 @@ impl Flags {
                 "--no-props" => args.props = false, // props in the UI's street
                 "--no-landmark-access" => args.landmark_access = false, // the landmark decks
                 "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
-                "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
+                "--no-photo-mode" => {} // read by photo.rs (`--no-dof` is handled by quality::Switches + photo.rs)
                 s if args.props2.parse_flag(s) => {}
                 // read by main's `groundscale_flags`.
                 "--ground-scale" | "--height-scale" | "--people-scale" | "--vehicle-scale" => {
@@ -801,11 +888,36 @@ pub(crate) fn live_look(start: &eo_render::look::LookOptions, wanted: &eo_render
     // (stage P1) a feature off at start has its shader code compiled out: it comes on after a restart.
     let aaa_buildings = start.aaa_buildings & wanted.aaa_buildings;
     let aaa_aerial = start.sky.aaa_aerial && wanted.sky.aaa_aerial;
+    let unified_reflect = start.unified_reflect && wanted.unified_reflect;
+    let window_sunlight = start.window_sunlight && wanted.window_sunlight;
+    let street_pbr = start.street_pbr && wanted.street_pbr;
+    let taa_polish = start.sky.taa_polish && wanted.sky.taa_polish;
+    let rcas = start.sky.rcas && wanted.sky.rcas;
+    let auto_exposure_v2 = start.sky.auto_exposure_v2 && wanted.sky.auto_exposure_v2;
+    let dof = start.sky.dof && wanted.sky.dof;
+    let motion_blur = start.sky.motion_blur && wanted.sky.motion_blur;
+    let bloom_karis = start.sky.bloom_karis && wanted.sky.bloom_karis;
+    let render_scale = if start.sky.render_scale < 0.999 || start.sky.taa_polish {
+        wanted.sky.render_scale.clamp(0.5, 1.0)
+    } else {
+        1.0
+    };
     let mut out = eo_render::look::shader_features().limit(&l);
-    // `aaa_buildings` is compile-time gated (omitted from `ShaderFeatures::ALL` like `street_pbr`/`nature`),
-    // so gate it directly against `start` (what the process compiled in at startup).
+    // `aaa_buildings`, `street_pbr`, and Pillar 5 opt-in features are compile-time gated
+    // (omitted from `ShaderFeatures::ALL` like `nature`), so gate them directly against
+    // `start` (what the process compiled in at startup).
     out.aaa_buildings = aaa_buildings;
     out.sky.aaa_aerial = aaa_aerial;
+    out.unified_reflect = unified_reflect;
+    out.window_sunlight = window_sunlight;
+    out.street_pbr = street_pbr;
+    out.sky.taa_polish = taa_polish;
+    out.sky.rcas = rcas;
+    out.sky.auto_exposure_v2 = auto_exposure_v2;
+    out.sky.dof = dof;
+    out.sky.motion_blur = motion_blur;
+    out.sky.bloom_karis = bloom_karis;
+    out.sky.render_scale = render_scale;
     out
 }
 
@@ -2370,5 +2482,65 @@ mod tests {
         assert!(!args(&["--ui"], None).look.grade_retune);
         assert!(args(&["--ui", "--grade-retune"], None).look.grade_retune);
         assert!(!args(&["--ui", "--grade-retune", "--no-grade-retune"], None).look.grade_retune);
+    }
+
+    #[test]
+    fn night_photometry_toggle_off_resets_lit_fog_and_ui_takes_volumetrics_switches() {
+        let mut s = Settings::default();
+        s.performance.lighting = "high".into();
+        s.features.night_photometry = Some(false);
+        let off = args(&["--ui"], Some(&s));
+        assert!(!off.look.sky.night_photometry);
+        assert_eq!(off.look.sky.shop_light, 0);
+        assert_eq!(off.look.lighting.lit_fog, 0, "toggling night_photometry OFF must reset lit_fog");
+        // Explicit CLI `--lit-fog` still beats stored toggle OFF.
+        let cli_wins = args(&["--ui", "--lit-fog", "2"], Some(&s));
+        assert_eq!(cli_wins.look.lighting.lit_fog, 2);
+        // `--ui` accepts `--weather marine` and all volumetric switches.
+        let marine = args(&["--ui", "--weather", "marine", "--god-rays", "--marine-fog", "--fog", "--shafts"], None);
+        assert_eq!(marine.look.sky.weather, eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine));
+        assert!(marine.look.sky.god_rays && marine.look.sky.marine_fog && marine.look.sky.fog && marine.look.sky.shafts);
+    }
+
+    #[test]
+    fn pillar_5_ui_render_scale_dof_and_motion_blur_wire_live() {
+        // Dragging Render Scale on a fresh install applies immediately without touching medium defaults when at 100%.
+        let mut s = Settings::default();
+        s.performance.lighting = "high".into();
+        s.performance.resolution_scale = 0.75;
+        let scaled = args(&["--ui"], Some(&s));
+        assert!((scaled.look.sky.render_scale - 0.75).abs() < 1e-6);
+        assert!(scaled.look.sky.dof && scaled.look.sky.motion_blur);
+
+        // Explicit CLI `--no-taau` / `--render-scale` beats stored slider.
+        let cli_native = args(&["--ui", "--no-taau"], Some(&s));
+        assert!((cli_native.look.sky.render_scale - 1.0).abs() < 1e-6);
+        let cli_65 = args(&["--ui", "--render-scale", "0.65"], Some(&s));
+        assert!((cli_65.look.sky.render_scale - 0.65).abs() < 1e-6);
+
+        // Stored DoF & Motion Blur toggles override tier, while explicit CLI beats stored toggles.
+        s.features.dof = Some(false);
+        s.features.motion_blur = Some(false);
+        let toggled = args(&["--ui"], Some(&s));
+        assert!(!toggled.look.sky.dof && !toggled.look.sky.motion_blur);
+        let cli_dof = args(&["--ui", "--dof", "--motion-blur"], Some(&s));
+        assert!(cli_dof.look.sky.dof && cli_dof.look.sky.motion_blur);
+
+        // `internal_resolution` / `player.resolution` caps scale cleanly relative to output height.
+        let mut cap = Settings::default();
+        cap.player.resolution = "1280x720".into();
+        assert!((effective_render_scale(&cap, 1080) - (720.0 / 1080.0)).abs() < 1e-4);
+        assert!((effective_render_scale(&cap, 720) - 1.0).abs() < 1e-6);
+
+        // `live_look` allows live Render Scale, DoF & Motion Blur updates when started on `high`,
+        // while keeping `medium` startups at 1.0 / OFF (compiled out).
+        let hi = args(&["--ui", "--quality", "high"], None).look;
+        let med = args(&["--ui", "--quality", "medium"], None).look;
+        let live_hi = live_look(&hi, &toggled.look);
+        assert!((live_hi.sky.render_scale - 0.75).abs() < 1e-6);
+        assert!(!live_hi.sky.dof && !live_hi.sky.motion_blur);
+        let live_med = live_look(&med, &scaled.look);
+        assert!((live_med.sky.render_scale - 1.0).abs() < 1e-6);
+        assert!(!live_med.sky.dof && !live_med.sky.motion_blur);
     }
 }

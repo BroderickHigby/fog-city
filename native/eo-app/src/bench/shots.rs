@@ -28,8 +28,8 @@
 //! one pose, and optional `fov` (vertical, degrees), `far` (metres),
 //! `time_of_day` (hours), `day_of_year` (1-365 of a common year: the sun is
 //! placed on that date; the game's 22 September, day 265, without it;
-//! `--no-photo-date` ignores it), `weather` (`clear`, `overcast`, `fog`,
-//! `drizzle`, `rain`, `storm`), `sky` (a clear day's sky: `cloudless`,
+//! `--no-photo-date` ignores it), `weather` (`clear`, `marine`, `overcast`, `fog`,
+//! `drizzle`, `light-rain`, `sun-rain`, `rain`, `heavy-rain`, `storm`, `damp`), `sky` (a clear day's sky: `cloudless`,
 //! `cirrus` or `fair_cumulus`, the observation of the shot's day; drawn from
 //! the month's statistics without it, eo-sky `clouds::sky_state`),
 //! `sky_oktas` (a cirrus sky's amount in eighths, the day's METAR: FEW 1-2,
@@ -502,7 +502,7 @@ pub fn parse_specs(v: &Value) -> Result<Vec<Spec>> {
         }
         let weather = match o.get("weather") {
             None | Some(Value::Null) => None,
-            Some(Value::String(w)) => Some(Kind::parse(w).ok_or_else(|| anyhow!("shot \"{name}\": weather \"{w}\" is not clear, overcast, fog, drizzle, rain or storm"))?),
+            Some(Value::String(w)) => Some(Kind::parse(w).ok_or_else(|| anyhow!("shot \"{name}\": weather \"{w}\" is not clear, marine, overcast, fog, drizzle, light-rain, sun-rain, rain, heavy-rain, storm or damp"))?),
             Some(_) => bail!("shot \"{name}\": weather is not a string"),
         };
         let far = num(o, "far")?.map(|f| f as f32);
@@ -1456,7 +1456,7 @@ mod tests {
             r#"[
                 {"name": "a", "geo": {"lat": 37.7952, "lon": -122.4028, "alt": 110, "range": 800, "fov": 35, "heading": 30, "tilt": 75}, "time_of_day": 13, "weather": "clear"},
                 {"name": "b", "lat": 37.7952, "lon": -122.4028, "alt": 110, "range": 800, "fov": 35, "heading": 30, "tilt": 75},
-                {"name": "c", "eye": [1, 2, 3], "yaw": 90, "pitch": -10, "fov": 50},
+                {"name": "c", "eye": [1, 2, 3], "yaw": 90, "pitch": -10, "fov": 50, "weather": "marine"},
                 {"name": "d", "eye": [1, 2, 3], "look_at": [11, 2, 3], "_comment": "x"}
             ]"#,
         )
@@ -1464,7 +1464,7 @@ mod tests {
         let s = parse_specs(&v).unwrap();
         assert!(matches!(s[0].pose, Pose::Geo { tilt, .. } if tilt == 75.0) && s[0].fov == 35.0 && s[0].hour == Some(13.0) && s[0].weather == Some(Kind::Clear));
         assert!(matches!(s[1].pose, Pose::Geo { heading, .. } if heading == 30.0) && s[1].fov == 35.0);
-        assert!(matches!(s[2].pose, Pose::YawPitch { yaw, pitch, .. } if yaw == 90.0 && pitch == -10.0));
+        assert!(matches!(s[2].pose, Pose::YawPitch { yaw, pitch, .. } if yaw == 90.0 && pitch == -10.0) && s[2].weather == Some(Kind::Marine));
         assert!(matches!(s[3].pose, Pose::LookAt { .. }) && s[3].fov == GAME_FOV_Y_DEG as f64);
         // look_at due east: yaw 90 degrees, level.
         let (yaw, pitch) = aim(DVec3::new(1.0, 2.0, 3.0), DVec3::new(11.0, 2.0, 3.0), 0.0);

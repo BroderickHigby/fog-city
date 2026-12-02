@@ -588,7 +588,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
     }
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
-    let (mut screen_gi, mut wet_surfaces, mut signals) = (None::<bool>, None::<bool>, None::<bool>);
+    let mut screen_gi = None::<bool>;
     let mut npc_fade: Option<bool> = None;
     let mut it = raw.iter();
     while let Some(s) = it.next() {
@@ -851,12 +851,17 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lamp-spread" => {} // read by eo_render::sky::lamp_spread_enabled
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
             // test-locked & experimental facade switches (`--aaa-buildings` expands the rest via `eo_render::facade::set_play_defaults`)
-            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
+            "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades"
+            | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass"
+            | "--facade-patina" | "--no-facade-patina" | "--window-depth" | "--no-window-depth" => {}
             "--drip-grime" | "--no-drip-grime" => {} // read by eo_render::facade::drip_grime_from_args
             "--no-agent-occlusion" => a.look.facade &= !eo_render::facade::RUN_AGENT_HZB, // agents not tested against the pyramid
             "--no-probe-defer" => a.look.facade &= !eo_render::facade::RUN_PROBE_DEFER, // a probe face on any frame
             // canonical group 1: soft & distant shadows (`--soft-shadows` / `--no-soft-shadows`)
             "--soft-shadows" | "--no-soft-shadows" => a.look.soft_shadows = s == "--soft-shadows",
+            // unified physical reflections & window interior sunlight (`--unified-reflect`, `--window-sunlight`)
+            "--unified-reflect" | "--no-unified-reflect" => a.look.unified_reflect = s == "--unified-reflect",
+            "--window-sunlight" | "--no-window-sunlight" => a.look.window_sunlight = s == "--window-sunlight",
             // canonical group 2: indirect light & bounce (`--screen-gi` / `--no-screen-gi`, expanded after tier.apply)
             "--screen-gi" | "--no-screen-gi" => screen_gi = Some(s == "--screen-gi"),
             "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach",
@@ -865,7 +870,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
                     "schedule" | "auto" => eo_render::sky::WeatherMode::Schedule,
-                    k => eo_render::sky::WeatherMode::Preset(eo_sky::Kind::parse(k).ok_or_else(|| anyhow::anyhow!("--weather clear|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}"))?),
+                    k => eo_render::sky::WeatherMode::Preset(eo_sky::Kind::parse(k).ok_or_else(|| anyhow::anyhow!("--weather clear|marine|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}"))?),
                 }
             }
             "--weather-seed" => a.look.sky.seed = val()?.parse()?,
@@ -915,8 +920,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // canonical group 4: weather FX & rain (`--weather-fx` / `--no-weather-fx`)
             "--weather-fx" | "--no-weather-fx" => a.look.sky.weather_fx = s == "--weather-fx",
             "--continuous-weather" | "--no-continuous-weather" => a.look.sky.continuous_weather = s == "--continuous-weather",
-            // canonical group 5: wet surfaces & reflections (`--wet-surfaces` / `--no-wet-surfaces`, expanded after tier.apply)
-            "--wet-surfaces" | "--no-wet-surfaces" => wet_surfaces = Some(s == "--wet-surfaces"),
             // canonical group 23: vehicle detail & traffic finish (`--car-finish` / `--no-car-finish`)
             "--car-finish" | "--no-car-finish" => {
                 let on = s == "--car-finish";
@@ -941,29 +944,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                     a.look.car_materials = 1;
                 }
             }
-            // canonical group 6: night photometry & windows (`--night-photometry` / `--no-night-photometry`)
-            "--night-photometry" | "--no-night-photometry" => {
-                let on = s == "--night-photometry";
-                a.look.sky.night_photometry = on;
-                a.look.sky.lamp_bounce = on;
-                a.look.sky.urban_sky = on;
-                a.look.sky.office_floors = on;
-                a.look.sky.room_depth = on;
-                a.look.sky.lamp_units = on;
-                a.look.sky.luminaires = on;
-                a.props2.luminaires = on;
-                a.look.sky.rear_lamps = on;
-                a.look.sky.lit_rooms = on;
-                a.look.sky.wire_light = on;
-                if signals.is_none() {
-                    a.look.sky.signal_spill = on;
-                }
-                eo_render::sky::set_headlamp_stray(on);
-            }
             // canonical group 14: traffic signals & furniture (`--signals` / `--no-signals`)
             "--signals" | "--no-signals" => {
                 let on = s == "--signals";
-                signals = Some(on);
                 a.props2.set_signals(on);
                 a.look.sky.signal_spill = on;
                 eo_render::props::set_signal_chroma(on);
@@ -988,10 +971,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
             "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
             "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
-            "--no-fog" => a.look.sky.fog = false,
-            "--no-shafts" => a.look.sky.shafts = false,
+            // `--fog`/`--no-fog`, `--shafts`/`--no-shafts`, `--god-rays`/`--no-god-rays`, `--marine-fog`/`--no-marine-fog`,
+            // `--taa`/`--no-taa`, `--taa-polish`/`--no-taa-polish`, `--render-scale`/`--taau`/`--no-taau`, `--rcas`/`--no-rcas`,
+            // `--auto-exposure-v2`/`--no-auto-exposure-v2`, `--dof`/`--no-dof`, `--motion-blur`/`--no-motion-blur`,
+            // `--bloom`/`--no-bloom`, and `--bloom-karis`/`--no-bloom-karis` are handled by quality::Switches.
             "--no-ssr" => a.look.sky.ssr = false,
-            "--no-bloom" => a.look.sky.bloom = false,
             // canonical group 24: cinematic camera & photo mode (`--cine-camera` / `--no-cine-camera`)
             "--cine-camera" | "--no-cine-camera" => {
                 let on = s == "--cine-camera";
@@ -1081,7 +1065,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
-            "--no-photo-mode" | "--no-dof" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`)
+            "--no-photo-mode" | "--photo-bench" => {} // read by photo.rs (and the bench, `--photo-bench`; `--no-dof` is handled by quality::Switches + photo.rs)
             s if a.props2.parse_flag(s) => {}
             "--no-rocketbox" => a.rocketbox = false, // people
             // the fleet-v4 car bodies (`--fleet-v4`; off in plain runs and tiers, on in the play look)
@@ -1217,18 +1201,22 @@ Quality tiers (--quality low|medium|high|hyper; default medium, explicit switche
   low     8.0 ms budget  (--shadow-map 2048, --no-ssr, --no-contact-shadows, --sky-quality low, --no-ao, --no-shafts, --no-bloom)\n\
   medium 10.0 ms budget  (default street look: --grime 1, --stand-ins, --surveyed-furniture, --tree-basins)\n\
   high   16.6 ms budget  (--cascade-blend, --far-shadows 1, --ambient-volume 1, --light-shadows 16, --headlight-shadows 2,\n\
-                          --lit-fog 1, --smooth-time, --shadow-slope-bias, --grime 1, --street-life 1, --photo-finish 1,\n\
-                          --facade-clutter 1, --shop-light 1, --car-detail 1, --look cinematic, --water-detail, --aaa-buildings)\n\
+                          --lit-fog 1, --god-rays, --marine-fog, --smooth-time, --shadow-slope-bias, --grime 1, --street-life 1,\n\
+                          --photo-finish 1, --facade-clutter 1, --shop-light 1, --neon-lights, --car-detail 1, --look cinematic,\n\
+                          --water-detail, --aaa-buildings, --street-pbr, --wet-surfaces, --rear-lamps, --signal-spill,\n\
+                          --vehicle-signal-lights, --night-photometry, --lit-rooms, --room-depth, --office-floors,\n\
+                          --lamp-bounce, --lamp-units, --luminaires, --taa-polish, --rcas, --auto-exposure-v2,\n\
+                          --dof, --motion-blur, --bloom-karis)\n\
   hyper  33.3 ms budget  (high at level 2, --shadow-map 4096, --sky-quality high, --probe-grid 2, --light-shadows 48, --light-shadow-moving)\n\
 \n\
 Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
   Lighting & Sky:\n\
     --soft-shadows       Soft sun penumbra & distant shadow refinements (--shadow-slope-bias, --cascade-blend, --far-shadows)\n\
     --screen-gi          Screen-space GI, sun bounce, albedo AO, occluder light & sky dome env (--ambient-volume, --probe-grid)\n\
-    --volumetric-clouds  Deep volumetric cloudscape & cloud depth haze\n\
+    --volumetric-clouds  Deep volumetric cloudscape & cloud depth haze (--god-rays, --marine-fog, --fog, --shafts)\n\
     --weather-fx         Physical rain splashes, standing puddles, wind sway & wet driving physics\n\
-    --wet-surfaces       Porous wet darkening, rut ponding, screen reflections & wet tail-lamp streaks\n\
-    --night-photometry   Night photometry, lamp bounce, urban sky, office floors, luminaires & lit windows (--shop-light, --light-shadows, --lit-fog)\n\
+    --wet-surfaces       Porous wet darkening, rut ponding, screen reflections & wet tail-lamp streaks (--wet [0..1] / --no-wet)\n\
+    --night-photometry   Night photometry, lamp bounce, urban sky, office floors, luminaires & lit windows (--shop-light, --neon-lights, --light-shadows, --lit-fog)\n\
     --phys-sky           Physical atmosphere, aerial-perspective LUT & canyon sky visibility\n\
   World & Streets:\n\
     --structures         Grade-separated roads (freeways, ramps, road bridges; client/server handshake switch)\n\
@@ -1258,11 +1246,16 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
     --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
-    --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode, --no-dof)\n\
+    --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode,\n\
+                         --taa, --taa-polish, --render-scale <0.5..1.0>, --taau, --rcas, --auto-exposure-v2, --dof, --motion-blur, --bloom, --bloom-karis)\n\
   Experimental (Metal caution — off in all presets):\n\
     --rt-gi              Ray-traced one-bounce diffuse GI (requires hardware ray queries)\n\
     --rt-reflect         Ray-traced reflections on streets & glazing (requires hardware ray queries)\n\
     --rt-refine          With --rt-gi/--rt-reflect: near-field offsets, emissive hits, normal-aware upsample, shade sky floor\n\
+    --glass-rt           True 3D hardware RT reflections on building glass (opaque + blended; activates --rt-reflect + glass optics)\n\
+    --rt-shadows         Primary hardware RT sun shadows (full-scene contact shadows & soft penumbrae; off in all presets)\n\
+    --rt-local-lights    Evaluate real per-frame lt_frame local lights inside RtScene at night (on when RT is active; --no-rt-local-lights restores legacy grid)\n\
+    --hybrid-rooms       Hybrid 3D interiors: Tier A instanced 3D rooms (<56 m) + Tier B dual-BC7 parallax interiors (off in all presets)\n\
     --far-facades        HLOD far building facades (Metal shader compiler caution with High/Hyper)\n\
     --tree-crowns        Distant tree crown hulls past 70 m\n\
     --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\
@@ -1308,17 +1301,8 @@ Display, world, capture, streaming & hardware:\n\
         a.look.occluder_light = on && a.look.lighting.ambient_volume > 0;
         a.look.sun_bounce = on && a.look.lighting.far_shadows > 0;
     }
-    if let Some(on) = wet_surfaces {
-        a.look.sky.wet_surfaces = on;
-        a.look.sky.wet_relief = on;
-        a.look.sky.screen_reflect = on;
-        a.look.sky.lamp_streaks = on;
-        a.look.sky.probe_sky = on && a.look.lighting.probe_grid > 0;
-    }
     // `--no-bounded-draws` restores the count emulation's bounds wherever it stands.
     a.bounded_draws = a.bounded_draws && !raw.iter().any(|s| s == "--no-bounded-draws");
-    // (`--rt-gi`, `--rt-reflect`) the device asks for ray queries.
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect);
     if a.dive_site.is_some() && !raw.iter().any(|flag| flag == "--no-underwater-habitats") {
         a.underwater_habitats = true;
     }
@@ -1328,6 +1312,10 @@ Display, world, capture, streaming & hardware:\n\
         play::play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g);
     }
+    // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
+    // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
+    eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
     if scene_cards && !sized {
         (a.width, a.height) = (2560, 1440);
     }
@@ -1463,10 +1451,10 @@ pub struct World {
     /// city, being built on its own thread.
     pub kit: Option<Arc<KitSet>>,
     pub kit_city_rx: Option<Receiver<Result<(Arc<eo_kit::city::KitCity>, String), String>>>,
-    /// (`--shop-light`) the shop windows' lights, placed beside the load from
-    /// the moment the planner's city is built (models.rs `spawn_shop_lights`),
-    /// with the level they were placed at; taken by `ModelRuntime::start`.
-    pub shop_lights: Option<(u8, Receiver<models::ShopLights>)>,
+    /// (`--shop-light`, `--neon-lights`) the shop windows' & neon signs' lights, placed beside
+    /// the load from the moment the planner's city is built (models.rs `spawn_shop_lights`),
+    /// keyed by `(shop_light_level, neon_lights)`; taken by `ModelRuntime::start`.
+    pub shop_lights: Option<((u8, bool), Receiver<models::ShopLights>)>,
     /// Slice 4: street tiles (groups after the kit's) and the street world.
     pub street: Option<Arc<eo_render::street::StreetSet>>,
     pub load_ms: LoadTimes,
@@ -1789,15 +1777,16 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         kit_city_rx = Some(eo_render::kit::spawn_kit_city(city.clone(), paths.repo_root.clone(), set.palette.clone(), args.streets, street_tag));
         set.streets = street_world.clone();
         kit_set = Some(Arc::new(set));
-        // (`--shop-light`) the shop windows' lights are placed beside the rest of
-        // the load as soon as the planner's city is built (15 s on 4 threads),
+        // (`--shop-light`, `--neon-lights`) the shop windows' & neon signs' lights are placed
+        // beside the rest of the load as soon as the planner's city is built (15 s on 4 threads),
         // not from the first pump after the renderer is made, when a capture's
         // first settle waited on them.
         let level = args.look.sky.shop_light;
-        if level > 0 && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
-            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level);
+        let neon = args.look.sky.neon_lights;
+        if (level > 0 || neon) && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
+            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level, neon);
             kit_city_rx = Some(city_rx);
-            shop_lights = Some((level, lights));
+            shop_lights = Some(((level, neon), lights));
         }
     }
     let house_has_scans = finishes.as_ref().is_some_and(|f| !f.scans.is_empty());
@@ -2794,5 +2783,20 @@ mod tests {
         assert!(!super::golden_gate_park_scale_default(&raw(&["--golden-gate-park-all", "--no-golden-gate-park-all"])));
         assert!(!super::golden_gate_park_scale_default(&raw(&["--golden-gate-park", "--no-golden-gate-park-all"])));
         assert!(super::golden_gate_park_scale_default(&raw(&["--no-golden-gate-park", "--golden-gate-park-all"])));
+    }
+
+    #[test]
+    fn the_unified_reflect_and_window_sunlight_switches_parse_and_stay_opt_in() {
+        let parse = |args: &[&str]| super::parse_args_from(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        let def = parse(&[]);
+        assert!(!def.look.unified_reflect && !def.look.window_sunlight);
+        let play = parse(&["--play-look"]);
+        assert!(play.look.unified_reflect && play.look.window_sunlight);
+        let play_off = parse(&["--play-look", "--no-glass-rt", "--no-hybrid-rooms"]);
+        assert!(!play_off.look.unified_reflect && !play_off.look.window_sunlight);
+        let both = parse(&["--unified-reflect", "--window-sunlight"]);
+        assert!(both.look.unified_reflect && both.look.window_sunlight);
+        let off = parse(&["--unified-reflect", "--window-sunlight", "--no-unified-reflect", "--no-window-sunlight"]);
+        assert!(!off.look.unified_reflect && !off.look.window_sunlight);
     }
 }
