@@ -11,6 +11,7 @@
 static ALLOC: eo_render::alloc::EoAlloc = eo_render::alloc::EoAlloc;
 
 mod agents; // agents
+mod dolores_visitors;
 mod test_characters;
 mod car_access;
 mod house;
@@ -933,7 +934,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
-            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" => {} // read by their crates (Mission Dolores Park 1:1)
+            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`: the hill builder's 2 m relief over the city's hills)
             "--no-city-planting" => {} // read by props/vegetation.rs (the hill builder's planting map)
@@ -1997,6 +1998,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     .unwrap_or_else(|| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |sw| sw.carpet_y(x, z)))
             };
             let _ = set.add_dolores_park(&drawn_ground);
+            let _ = set.add_dolores_life(&drawn_ground);
         }
         let base = authored.groups.len() as u32 + kit_set.as_ref().map(|k| k.groups.len() as u32).unwrap_or(0) + street_parts.as_ref().map(|p| p.0.groups.len() as u32).unwrap_or(0);
         if keep_footways || args.agents {

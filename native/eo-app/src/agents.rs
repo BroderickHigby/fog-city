@@ -1473,7 +1473,8 @@ impl AgentRuntime {
                 } else {
                     base
                 };
-                let list: &[GpuAgent] = if self.extras.is_empty() && self.parked.is_empty() && self.hide_near.is_empty() && self.remap_people.is_empty() { // + parked; + hide_near; + remap_people
+                let dolores_on = !self.hide_people && crate::dolores_visitors::active_near(focus);
+                let list: &[GpuAgent] = if self.extras.is_empty() && self.parked.is_empty() && self.hide_near.is_empty() && self.remap_people.is_empty() && !dolores_on { // + parked; + hide_near; + remap_people; + dolores_visitors
                     base
                 } else {
                     self.scratch.clear();
@@ -1499,6 +1500,11 @@ impl AgentRuntime {
                         }
                     }
                     self.scratch.extend_from_slice(&self.extras);
+                    if dolores_on {
+                        if let Some(lib) = self.lib.as_deref() {
+                            crate::dolores_visitors::append_visitors(lib, &self.ground, self.decks.as_deref(), focus, self.sim_time, &mut self.scratch);
+                        }
+                    }
                     if self.physical_traffic.is_empty() {
                         self.scratch.extend_from_slice(&self.parked);
                     } else {
