@@ -1083,6 +1083,14 @@ fn play_look_defaults_with(
             // hue-preserving curve and the stills camera's day key
             ("--camera-hue", "--no-camera-hue", eo_render::cine_post::CAM_BIT_HUE),
             ("--photo-meter", "--no-photo-meter", eo_render::cine_post::CAM_BIT_METER),
+            // (2026-12-01, matched against SF photographs) the balance set by the sunlit
+            // surfaces' light, so one street's asphalt keeps one colour from frame to frame
+            ("--wb-luma-weight", "--no-wb-luma-weight", eo_render::cine_post::CAM_BIT_WB_LUMA),
+            // (2026-12-01, matched against SF photographs) a half-shaded street keeps its
+            // sunlit asphalt where a sunlit street's is; the local exposure lifts the shade
+            ("--sunlit-meter", "--no-sunlit-meter", eo_render::cine_post::CAM_BIT_SUNLIT),
+            // (2026-12-01, matched against SF photographs) the shade's sky-blue cast half taken off
+            ("--shade-balance", "--no-shade-balance", eo_render::cine_post::CAM_BIT_SHADE_BAL),
         ] {
             if query(on, off, None) {
                 cb |= bit;

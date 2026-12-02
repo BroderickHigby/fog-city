@@ -2019,6 +2019,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         out["cine_camera"]["camera_hue"] = json!(bit(eo_render::cine_post::CAM_BIT_HUE));
         out["cine_camera"]["photo_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_METER));
         out["cine_camera"]["photo_meter_ev"] = json!(bit(eo_render::cine_post::CAM_BIT_METER).then(eo_render::cine_post::photo_meter_ev));
+        out["cine_camera"]["wb_luma_weight"] = json!(bit(eo_render::cine_post::CAM_BIT_WB_LUMA));
+        out["cine_camera"]["sunlit_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_SUNLIT));
+        out["cine_camera"]["shade_balance"] = json!(bit(eo_render::cine_post::CAM_BIT_SHADE_BAL));
     }
     if renderer.far_shadow.attached() {
         // the far sun shadow maps (`--far-shadows`): rings, bytes, what they drew over the run.
