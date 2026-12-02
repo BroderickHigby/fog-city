@@ -5151,6 +5151,12 @@ impl LookGpu {
     pub fn encoded_shadow_mask(&self) -> u32 {
         if self.shadows_active() { self.state.lock().unwrap().mask } else { 0 }
     }
+    /// World-to-light view-projection matrices of the three sun shadow cascades for the current frame.
+    pub fn shadow_cascade_vps(&self) -> [[[f32; 4]; 4]; 3] {
+        let st = self.state.lock().unwrap();
+        let cascades = st.pending.map(|(c, _)| c).unwrap_or(st.last_cascades);
+        [cascades[0].view_proj, cascades[1].view_proj, cascades[2].view_proj]
+    }
     /// One depth view per cascade layer.
     pub fn shadow_layer_views(&self) -> &[wgpu::TextureView] {
         &self.shadow_layers

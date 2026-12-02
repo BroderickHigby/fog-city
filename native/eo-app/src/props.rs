@@ -706,6 +706,8 @@ enum Slot {
         light_at: u32,
         light_n: u32,
         extra: HashMap<&'static str, usize>,
+        bounds: Option<eo_render::props::PropRegion>,
+        wire_bounds: Option<eo_render::props::PropRegion>,
     },
 }
 
@@ -812,6 +814,7 @@ pub struct PropsRuntime {
     /// The moored boats waiting for the props renderer, then their block of the arena (at, n).
     boats_pending: Vec<GpuPropInstance>,
     boat_block: (u32, u32),
+    boat_bounds: Option<eo_render::props::PropRegion>,
     /// The boats' poses each frame (boats.rs; None with `--no-boat-motion` or no fleet: at rest).
     boat_motion: Option<crate::boats::BoatMotion>,
     /// Mounted lights in tiles without an ordinary street. A tunnel uses its
@@ -819,6 +822,7 @@ pub struct PropsRuntime {
     structure_light_heights: HashMap<Key, [f32; 2]>,
     /// The measured rear-yard fences' block of the arena (`--yard-detail`, yards.rs).
     yards: crate::yards::FenceBlock,
+    yards_bounds: Option<eo_render::props::PropRegion>,
 }
 
 impl PropsRuntime {
@@ -872,8 +876,10 @@ impl PropsRuntime {
             ti_waiting: vec![],
             boats_pending: vec![],
             boat_block: (0, 0),
+            boat_bounds: None,
             boat_motion: None,
             yards: Default::default(),
+            yards_bounds: None,
         };
         if let (Some(f), Some(w)) = (&world.fleet, &world.water) {
             if args.props2.boats && args.props2.features & eo_render::props::F_AFLOAT != 0 {
@@ -1415,6 +1421,7 @@ impl PropsRuntime {
             let n = boats.len() as u32;
             match self.alloc.alloc(n) {
                 Some(at) => {
+                    self.boat_bounds = eo_render::props::PropRegion::from_instances(&boats);
                     let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&boats).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
@@ -1429,6 +1436,7 @@ impl PropsRuntime {
             let n = fences.len() as u32;
             match self.alloc.alloc(n) {
                 Some(at) => {
+                    self.yards_bounds = eo_render::props::PropRegion::from_instances(&fences);
                     let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
@@ -1634,9 +1642,11 @@ impl PropsRuntime {
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                 }
+                let bounds = eo_render::props::PropRegion::from_instances(&pack.instances);
+                let wire_bounds = eo_render::props::PropRegion::from_wires(&pack.wires);
                 if pack.ring > 0 { &mut self.rings[pack.ring as usize - 1].slots } else { &mut self.slots }.insert(
                     pack.key,
-                    Slot::Resident { at, n, lamps, parked: Arc::new(pack.parked), counts: pack.counts, wire_at: wat, wire_n: wn, light_at: lat, light_n: ln, extra: pack.extra_counts },
+                    Slot::Resident { at, n, lamps, parked: Arc::new(pack.parked), counts: pack.counts, wire_at: wat, wire_n: wn, light_at: lat, light_n: ln, extra: pack.extra_counts, bounds, wire_bounds },
                 );
                 if pack.ring == 0 {
                     self.tiles_dirty = true;
@@ -1648,11 +1658,16 @@ impl PropsRuntime {
         // the high-water marks are the end of the highest resident range
         // (the allocator's `peak` is a count, which a fragmented arena can exceed).
         let (mut end, mut wend, mut lend) = (0u32, 0u32, 0u32);
+        let mut street_bounds: Option<eo_render::props::PropRegion> = None;
+        let mut wires_bounds: Option<eo_render::props::PropRegion> = None;
         if self.boat_block.1 > 0 {
-            end = self.boat_block.0 + self.boat_block.1;
+            end = end.max(self.boat_block.0 + self.boat_block.1);
+        }
+        if self.yards.block.1 > 0 {
+            end = end.max(self.yards.block.0 + self.yards.block.1);
         }
         for s in self.slots.values().chain(self.rings.iter().flat_map(|r| r.slots.values())) {
-            if let Slot::Resident { at, n, wire_at, wire_n, light_at, light_n, .. } = s {
+            if let Slot::Resident { at, n, wire_at, wire_n, light_at, light_n, bounds, wire_bounds, .. } = s {
                 if *n > 0 {
                     end = end.max(at + n);
                 }
@@ -1662,10 +1677,28 @@ impl PropsRuntime {
                 if *light_n > 0 {
                     lend = lend.max(light_at + light_n);
                 }
+                if let Some(b) = *bounds {
+                    street_bounds = Some(match street_bounds {
+                        Some(a) => a.union(b),
+                        None => b,
+                    });
+                }
+                if let Some(wb) = *wire_bounds {
+                    wires_bounds = Some(match wires_bounds {
+                        Some(a) => a.union(wb),
+                        None => wb,
+                    });
+                }
             }
         }
         gpu.set_high_water(end);
         gpu.set_wire_high_water(wend);
+        gpu.set_resident_bounds(eo_render::props::ResidentPropBounds {
+            street: street_bounds,
+            yards: self.yards_bounds,
+            boats: self.boat_bounds,
+            wires: wires_bounds,
+        });
         // the city lights take these tiles' lamps; the fallback placement stands down in them.
         if self.tiles_dirty {
             renderer.look.sky.set_props_tiles(&ctx.queue, self.slots.iter().filter(|(_, s)| matches!(s, Slot::Resident { .. })).map(|(k, _)| *k));

@@ -865,13 +865,116 @@ struct LeafPbr {
     cut_fade: wgpu::RenderPipeline,
 }
 
+/// Axis-aligned world-space bounding box of a resident group of prop instances
+/// (plus the largest per-axis instance scale so model bounds expand conservatively).
+#[derive(Clone, Copy, Debug)]
+pub struct PropRegion {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub max_scale: f32,
+}
+
+impl PropRegion {
+    pub fn from_instances(instances: &[GpuPropInstance]) -> Option<Self> {
+        if instances.is_empty() {
+            return None;
+        }
+        let (mut mn, mut mx, mut ms) = ([f32::MAX; 3], [f32::MIN; 3], 1.0f32);
+        for inst in instances {
+            for k in 0..3 {
+                mn[k] = mn[k].min(inst.pos[k]);
+                mx[k] = mx[k].max(inst.pos[k]);
+                ms = ms.max(inst.scale[k].abs());
+            }
+        }
+        Some(Self { min: mn, max: mx, max_scale: ms })
+    }
+
+    pub fn from_wires(wires: &[GpuWireSeg]) -> Option<Self> {
+        if wires.is_empty() {
+            return None;
+        }
+        let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for w in wires {
+            for p in [w.a, w.b] {
+                for k in 0..3 {
+                    mn[k] = mn[k].min(p[k]);
+                    mx[k] = mx[k].max(p[k]);
+                }
+            }
+        }
+        Some(Self { min: mn, max: mx, max_scale: 1.0 })
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            min: [self.min[0].min(other.min[0]), self.min[1].min(other.min[1]), self.min[2].min(other.min[2])],
+            max: [self.max[0].max(other.max[0]), self.max[1].max(other.max[1]), self.max[2].max(other.max[2])],
+            max_scale: self.max_scale.max(other.max_scale),
+        }
+    }
+}
+
+/// Conservative world-space bounds of resident prop instances separated by draw-distance class:
+/// street/veg tiles (short/medium reach), `--yard-detail` fences/shrubs (up to `FENCE_FAR_M`),
+/// moored boats (long reach, 3 km), and overhead wire segments.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ResidentPropBounds {
+    pub street: Option<PropRegion>,
+    pub yards: Option<PropRegion>,
+    pub boats: Option<PropRegion>,
+    pub wires: Option<PropRegion>,
+}
+
+fn prop_aabb_in_planes(min: [f32; 3], max: [f32; 3], planes: &[[f32; 4]; 6]) -> bool {
+    for pl in planes {
+        if pl[0] * pl[0] + pl[1] * pl[1] + pl[2] * pl[2] <= 1e-24 {
+            continue;
+        }
+        let vx = if pl[0] >= 0.0 { max[0] } else { min[0] };
+        let vy = if pl[1] >= 0.0 { max[1] } else { min[1] };
+        let vz = if pl[2] >= 0.0 { max[2] } else { min[2] };
+        if pl[0] * vx + pl[1] * vy + pl[2] * vz + pl[3] < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn prop_aabb_dist(eye: glam::Vec3, min: [f32; 3], max: [f32; 3]) -> f32 {
+    let cx = eye.x.clamp(min[0], max[0]);
+    let cy = eye.y.clamp(min[1], max[1]);
+    let cz = eye.z.clamp(min[2], max[2]);
+    eye.distance(glam::Vec3::new(cx, cy, cz))
+}
+
+fn cascade_planes_from_vp(m: &[[f32; 4]; 4]) -> [[f32; 4]; 6] {
+    let r0 = [m[0][0], m[1][0], m[2][0], m[3][0]];
+    let r1 = [m[0][1], m[1][1], m[2][1], m[3][1]];
+    let r2 = [m[0][2], m[1][2], m[2][2], m[3][2]];
+    let r3 = [m[0][3], m[1][3], m[2][3], m[3][3]];
+    let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
+    [add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), r2, sub(r3, r2)]
+}
+
 pub struct PropsGpu {
     enabled: AtomicBool,
     active: AtomicBool,
+    cam_in_range: AtomicBool,
+    shadow_in_range: AtomicBool,
+    wires_in_range: AtomicBool,
     camera_late: AtomicBool,
     high_water: AtomicU32,
     wire_high_water: AtomicU32,
     wires_active: AtomicBool,
+    resident_bounds: Mutex<Option<ResidentPropBounds>>,
+    max_street_reach_m: f32,
+    max_street_extent_m: f32,
+    max_yard_reach_m: f32,
+    max_yard_extent_m: f32,
+    max_boat_reach_m: f32,
+    max_boat_extent_m: f32,
     features: AtomicU32,
     /// The model whose instances lie on the ground's plane (`set_grade_model`; u32::MAX: none).
     grade_model: AtomicU32,
@@ -1490,13 +1593,57 @@ impl PropsGpu {
             + b3;
         // (lighting) what the lamp and headlight shadow maps draw the props with.
         let casters = crate::light_shadow::Casters { vertices: vbuf.clone(), indices: ibuf.clone(), instances: instances.clone(), models: models.clone(), meshes: meshes.clone(), data_bgl: data_bgl.clone(), data_bg: data_bg.clone() };
+        let mut max_street_reach_m = 0.0f32;
+        let mut max_street_extent_m = 2.0f32;
+        let mut max_yard_reach_m = 0.0f32;
+        let mut max_yard_extent_m = 2.0f32;
+        let mut max_boat_reach_m = 0.0f32;
+        let mut max_boat_extent_m = 2.0f32;
+        let veg_start = crate::props_lib2::vegetation_models::VEG_BASE;
+        let veg_end = veg_start + crate::props_lib2::vegetation_models::COUNT;
+        let yard_reach = crate::props_lib2::vegetation_models::YARD_REACH.max(0.1);
+        let yard_end = crate::props_lib2::ground_plant_models::GROUND_PLANT_BASE;
+        for (id, m) in lib.models.iter().enumerate() {
+            let id = id as u32;
+            let is_boat = id >= crate::props_lib2::BOAT_BASE && id < crate::props_lib2::SIGN_MODEL_BASE;
+            let is_yard = id >= crate::props_lib2::YARD_FENCE && id < yard_end;
+            let is_veg = id >= veg_start && id < veg_end;
+            // Conservative per-unit-scale half-extent covering model radius, center offset,
+            // slope shear/lean, wind sway and boat roll (`pr_sphere` in props_cull.wgsl).
+            let extent = (m.radius * 2.5 + m.center[0].abs() + m.center[1].abs() + m.center[2].abs() + 4.0).max(2.0);
+            if is_boat {
+                max_boat_reach_m = max_boat_reach_m.max(m.lod[3]);
+                max_boat_extent_m = max_boat_extent_m.max(extent);
+            } else if is_yard {
+                max_yard_reach_m = max_yard_reach_m.max(m.lod[3]);
+                max_yard_extent_m = max_yard_extent_m.max(extent);
+            } else {
+                max_street_reach_m = max_street_reach_m.max(m.lod[3]);
+                max_street_extent_m = max_street_extent_m.max(extent);
+                if is_veg {
+                    // Yard shrubs reuse vegetation models with `YARD_PLANT_BIT` (`d * YARD_REACH < m.lod.w`).
+                    max_yard_reach_m = max_yard_reach_m.max(m.lod[3] / yard_reach);
+                    max_yard_extent_m = max_yard_extent_m.max(extent);
+                }
+            }
+        }
         Ok(Self {
             enabled: AtomicBool::new(true),
             active: AtomicBool::new(false),
+            cam_in_range: AtomicBool::new(true),
+            shadow_in_range: AtomicBool::new(true),
+            wires_in_range: AtomicBool::new(true),
             camera_late: AtomicBool::new(false),
             high_water: AtomicU32::new(0),
             wire_high_water: AtomicU32::new(0),
             wires_active: AtomicBool::new(false),
+            resident_bounds: Mutex::new(None),
+            max_street_reach_m,
+            max_street_extent_m,
+            max_yard_reach_m,
+            max_yard_extent_m,
+            max_boat_reach_m,
+            max_boat_extent_m,
             features: AtomicU32::new(F_ALL),
             grade_model: AtomicU32::new(u32::MAX),
             time_bits: AtomicU32::new(0),
@@ -1636,6 +1783,12 @@ impl PropsGpu {
         self.high_water.store(n.min(INSTANCE_CAPACITY), Ordering::Relaxed);
     }
 
+    /// Supply conservative world-space bounds of resident prop instances so
+    /// high-altitude or out-of-frustum cameras skip empty GPU cull & shadow passes.
+    pub fn set_resident_bounds(&self, bounds: ResidentPropBounds) {
+        *self.resident_bounds.lock().unwrap() = Some(bounds);
+    }
+
     pub fn high_water(&self) -> u32 {
         self.high_water.load(Ordering::Relaxed)
     }
@@ -1694,6 +1847,42 @@ impl PropsGpu {
     pub fn update(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, occlusion: bool) {
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
+        // Conservative CPU AABB reject for props camera cull, shadow cascades and overhead wires:
+        // when the camera is far above all resident props (e.g. 1200 m overview), every instance
+        // fails `d * pr_reach < m.lod.w` or frustum checks, so skipping both GPU culls is exact.
+        let (cam_in, shadow_in, wires_in) = match *self.resident_bounds.lock().unwrap() {
+            None => (true, true, true),
+            Some(rb) => {
+                let mask = look.encoded_shadow_mask() & 0b111;
+                let cvps = if mask != 0 { Some(look.shadow_cascade_vps()) } else { None };
+                let cplanes: Option<[[[f32; 4]; 6]; 3]> = cvps.as_ref().map(|v| [cascade_planes_from_vp(&v[0]), cascade_planes_from_vp(&v[1]), cascade_planes_from_vp(&v[2])]);
+                let test_region = |reg: Option<PropRegion>, extent: f32, reach: f32| -> (bool, bool) {
+                    let Some(r) = reg else { return (false, false) };
+                    let pad = (extent * r.max_scale.max(1.0) + 24.0).max(32.0);
+                    let mn = [r.min[0] - pad, r.min[1] - pad, r.min[2] - pad];
+                    let mx = [r.max[0] + pad, r.max[1] + pad, r.max[2] + pad];
+                    if prop_aabb_dist(cam.eye, mn, mx) > reach {
+                        return (false, false);
+                    }
+                    let in_cam = prop_aabb_in_planes(mn, mx, &planes);
+                    let in_sh = cplanes.as_ref().is_some_and(|cp| (0..3).any(|c| (mask & (1 << c)) != 0 && prop_aabb_in_planes(mn, mx, &cp[c])));
+                    (in_cam, in_sh)
+                };
+                let (sc, ss) = test_region(rb.street, self.max_street_extent_m, self.max_street_reach_m);
+                let (yc, ys) = test_region(rb.yards, self.max_yard_extent_m, self.max_yard_reach_m);
+                let (bc, bs) = test_region(rb.boats, self.max_boat_extent_m, self.max_boat_reach_m);
+                let w_in = rb.wires.is_some_and(|r| {
+                    let pad = 32.0;
+                    let mn = [r.min[0] - pad, r.min[1] - pad, r.min[2] - pad];
+                    let mx = [r.max[0] + pad, r.max[1] + pad, r.max[2] + pad];
+                    prop_aabb_dist(cam.eye, mn, mx) <= self.wire_look.fade_far_m + 32.0 && prop_aabb_in_planes(mn, mx, &planes)
+                });
+                (sc || yc || bc, ss || ys || bs, w_in)
+            }
+        };
+        self.cam_in_range.store(cam_in, Ordering::Relaxed);
+        self.shadow_in_range.store(shadow_in, Ordering::Relaxed);
+        self.wires_in_range.store(wires_in, Ordering::Relaxed);
         let lf = look.frame();
         let exposure = lf.exposure.max(1e-6) as f32;
         // (`--look cinematic`, stage L2) at night a lit signal's lens bright enough to bloom (`CINE_SIGNAL_LENS_GAIN`).
@@ -1737,8 +1926,8 @@ impl PropsGpu {
             extra: [self.wire_high_water(), rain_milli, self.grade_model.load(Ordering::Relaxed), 0],
         };
         // Run S: only the cascades refreshed this frame (+ the camera when there is no occlusion pass).
-        let cascade_bits = (look.encoded_shadow_mask() & 0b111) << 1;
-        let cam_bits = if occlusion { 0 } else { 0b110001 };
+        let cascade_bits = if shadow_in { (look.encoded_shadow_mask() & 0b111) << 1 } else { 0 };
+        let cam_bits = if occlusion || !cam_in { 0 } else { 0b110001 };
         let run_s = cascade_bits | cam_bits;
         let s = PrParams { mode: [run_s, run_s, feat, 0], ..base };
         let c = PrParams { mode: [0b110001, 0b110001, feat, 0], ..base };
@@ -1775,12 +1964,17 @@ impl PropsGpu {
     pub fn encode_pre(&self, enc: &mut wgpu::CommandEncoder, look: &LookGpu) {
         let n = self.high_water();
         let nw = self.wire_high_water();
-        let on = self.enabled() && n > 0;
-        let wires_on = self.enabled() && nw > 0;
-        self.active.store(on, Ordering::Relaxed);
+        let cam_ok = self.cam_in_range.load(Ordering::Relaxed);
+        let shadow_ok = self.shadow_in_range.load(Ordering::Relaxed);
+        let any_on = self.enabled() && n > 0 && (cam_ok || shadow_ok);
+        let wires_on = self.enabled() && nw > 0 && self.wires_in_range.load(Ordering::Relaxed);
+        self.active.store(self.enabled() && n > 0 && cam_ok, Ordering::Relaxed);
         self.wires_active.store(wires_on, Ordering::Relaxed);
+        if let Some(c) = self.counted.get() {
+            c.set_active(any_on);
+        }
         let ts = self.timing.lock().unwrap().clone();
-        if !on {
+        if !any_on {
             Self::empty_ts(enc, &ts, 0);
             Self::empty_ts(enc, &ts, 2);
             if wires_on && !self.camera_late.load(Ordering::Relaxed) {
@@ -1793,10 +1987,10 @@ impl PropsGpu {
         }
         enc.clear_buffer(&self.counts, 0, None);
         enc.clear_buffer(&self.stats, 0, None);
-        let mask = look.encoded_shadow_mask();
+        let mask = if shadow_ok { look.encoded_shadow_mask() } else { 0 };
         let list: Vec<usize> = (0..3).filter(|c| mask & (1 << c) != 0).collect();
         let cam_late = self.camera_late.load(Ordering::Relaxed);
-        if list.is_empty() && cam_late {
+        if list.is_empty() && (cam_late || !cam_ok) {
             Self::empty_ts(enc, &ts, 0);
         } else {
             let tw = ts.as_ref().map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*b), end_of_pass_write_index: Some(*b + 1) });
@@ -1960,7 +2154,7 @@ impl PropsGpu {
 
     /// whether the wire pass will draw this frame (the city pass keeps its depth for it).
     pub fn wires_pending(&self) -> bool {
-        self.enabled() && self.wire_high_water() > 0
+        self.enabled() && self.wire_high_water() > 0 && self.wires_in_range.load(Ordering::Relaxed)
     }
 
     /// Draw the wires inside an existing HDR + depth render pass (depth test Greater, no depth
@@ -2212,5 +2406,29 @@ mod signal_light_tests {
         assert!(amber.starts_with(&format!("<f32>({:.5}, {:.5}, {:.5}", a[0] * SL_UNLIT_SHARE, a[1] * SL_UNLIT_SHARE, a[2] * SL_UNLIT_SHARE)), "round 4's share: {amber}");
         assert!(ao4.contains(&format!("const SL_AO_CAP: f32 = {:.3};", SL_AO_CAP)));
         wgpu::naga::front::wgsl::parse_str(&src4).unwrap_or_else(|e| panic!("round 4's switches: {}", e.emit_to_string(&src4)));
+    }
+
+    #[test]
+    fn resident_prop_region_bounds_and_aabb_cull() {
+        assert!(PropRegion::from_instances(&[]).is_none());
+        assert!(PropRegion::from_wires(&[]).is_none());
+        let insts = [
+            GpuPropInstance { pos: [-10.0, 2.0, 5.0], yaw: 0.0, scale: [1.0, 2.5, 1.0], model: 0, variant: 0, lamp: 0, slope: 0.0, pad: 0 },
+            GpuPropInstance { pos: [30.0, 12.0, -20.0], yaw: 0.0, scale: [3.0, 1.0, 1.0], model: 0, variant: 0, lamp: 0, slope: 0.0, pad: 0 },
+        ];
+        let r = PropRegion::from_instances(&insts).unwrap();
+        assert_eq!(r.min, [-10.0, 2.0, -20.0]);
+        assert_eq!(r.max, [30.0, 12.0, 5.0]);
+        assert_eq!(r.max_scale, 3.0);
+        // Overview eye 1200 m above ground is > 1100 m away from ground props.
+        let d_high = prop_aabb_dist(glam::Vec3::new(0.0, 1200.0, 0.0), r.min, r.max);
+        assert!((d_high - 1188.0).abs() < 1e-3, "got {d_high}");
+        // Eye inside AABB has 0 distance.
+        assert_eq!(prop_aabb_dist(glam::Vec3::new(0.0, 5.0, 0.0), r.min, r.max), 0.0);
+        // Frustum looking straight down from (0, 1200, 0) sees downtown ground, not a marina 4 km east.
+        let cam = Camera::new(glam::Vec3::new(0.0, 1200.0, 0.0), 0.0, -1.45, 16.0 / 9.0);
+        let planes = frustum_planes(cam.view_proj()).map(|p| p.to_array());
+        assert!(prop_aabb_in_planes(r.min, r.max, &planes));
+        assert!(!prop_aabb_in_planes([3900.0, 0.0, -50.0], [4100.0, 20.0, 50.0], &planes));
     }
 }
