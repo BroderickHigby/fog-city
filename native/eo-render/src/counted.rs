@@ -241,6 +241,10 @@ pub struct Stats {
     /// bound.
     pub steady_frames: u64,
     pub chained_frames: u64,
+    /// Synchronous recovery culls executed for this entry (`prepare_recovery`).
+    pub recovery_syncs: u64,
+    /// Whether this entry was active on the most recent frame.
+    pub active: bool,
 }
 
 // Read-back stages (as the water's read-back): free, copied in an encoder,
@@ -308,6 +312,18 @@ struct Entry {
     stale: bool,
     /// An overflow not yet taken by the owner (`take_overflow`).
     overflow_pending: bool,
+    /// Whether this entry encodes draws on the current frame (`CountedLists::set_active`).
+    /// Inactive entries (e.g. idle far-shadow rings) skip `encode_zero`, `encode_copies`,
+    /// and `prepare_recovery` so they neither clear buffers nor pollute readback history.
+    active: bool,
+    /// Cached conservative bounds from a synchronous recovery cull while `full_left > 0`,
+    /// preventing repeated `device.poll(Wait)` stalls across settle ticks and recovery frames.
+    recovered_bounds: Option<Vec<u32>>,
+    /// Total `stream_added` headroom folded into `recovered_bounds` since the last recovery cull.
+    recovered_added: u32,
+    /// Per-list floor raised on this frame via `CountedLists::raise_bound` (cleared in
+    /// `begin_frame`); `prepare_recovery` never lowers a bound below this.
+    raised: Vec<u32>,
     stats: Stats,
 }
 
@@ -495,7 +511,11 @@ impl Counts {
             view_from: 0,
             stale: false,
             overflow_pending: false,
-            stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], ..Default::default() },
+            active: true,
+            recovered_bounds: None,
+            recovered_added: 0,
+            raised: vec![0; n],
+            stats: Stats { label, bounds: full, peak_counts: vec![0; n], peak_bounds: vec![0; n], encoded: vec![0; n], active: true, ..Default::default() },
         });
         CountedLists { counts: self.clone(), id: st.entries.len() - 1 }
     }
@@ -516,6 +536,7 @@ impl Counts {
         }
         let (seq, motion) = (st.seq, st.motion);
         for e in st.entries.iter_mut() {
+            e.raised.fill(0);
             for k in 0..e.readbacks.len() {
                 match e.readbacks[k].stage.load(Ordering::Acquire) {
                     COPIED => {
@@ -537,6 +558,8 @@ impl Counts {
                             e.stats.overflows += 1;
                             e.overflow_pending = true;
                             e.full_left = e.full_left.max(FULL_FRAMES);
+                            e.recovered_bounds = None;
+                            e.recovered_added = 0;
                         }
                         for (p, c) in e.stats.peak_counts.iter_mut().zip(&counts) {
                             *p = (*p).max(*c);
@@ -568,6 +591,31 @@ impl Counts {
                 }
             }
             let full = e.history.is_empty() || e.full_left > 0;
+            if !full {
+                e.recovered_bounds = None;
+                e.recovered_added = 0;
+            } else if e.recovered_bounds.is_some()
+                && let Some(s) = step
+                && !s.quiet
+            {
+                match s.stream_added {
+                    Some(add) if e.recovered_added.saturating_add(add) <= e.margin => {
+                        if let Some(rb) = &mut e.recovered_bounds {
+                            for (b, l) in rb.iter_mut().zip(&e.lists) {
+                                *b = b.saturating_add(add).min(l.max);
+                            }
+                        }
+                        e.recovered_added += add;
+                    }
+                    _ => {
+                        // A large streaming burst (e.g. settle) or non-append write:
+                        // invalidate cached recovery bounds so prepare_recovery
+                        // re-measures once instead of accumulating unbounded bloat.
+                        e.recovered_bounds = None;
+                        e.recovered_added = 0;
+                    }
+                }
+            }
             let margin = e.margin;
             let mut bounds: Vec<u32> = e
                 .lists
@@ -575,7 +623,7 @@ impl Counts {
                 .enumerate()
                 .map(|(i, l)| {
                     if full {
-                        l.max
+                        e.recovered_bounds.as_ref().map_or(l.max, |rb| rb[i])
                     } else {
                         let peak = e.history.iter().map(|h| h[i]).max().unwrap_or(0);
                         draw_reserve_with(peak, l.max, margin)
@@ -626,10 +674,11 @@ impl Counts {
         // unlocked throughout the submission, mapping and wait.
         let sources: Vec<_> = {
             let state = self.state.lock().unwrap();
-            if !state.entries.iter().any(|e| e.recover_sync && (e.history.is_empty() || e.full_left != 0)) {
+            let needs = |e: &Entry| e.active && e.recover_sync && (e.history.is_empty() || (e.full_left != 0 && e.recovered_bounds.is_none()));
+            if !state.entries.iter().any(needs) {
                 return;
             }
-            state.entries.iter().enumerate().filter(|(_, e)| e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
+            state.entries.iter().enumerate().filter(|(_, e)| e.active && e.recover_sync).map(|(id, e)| (id, e.counts.clone(), e.copy_bytes)).collect()
         };
         let size: u64 = sources.iter().map(|(_, _, bytes)| bytes).sum();
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -645,8 +694,12 @@ impl Counts {
         let submitted = crate::pace::submit(queue, [enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |mapped| { let _ = tx.send(mapped); });
-        if self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None }).is_err()
-            || !matches!(rx.recv(), Ok(Ok(()))) {
+        let sync_t0 = crate::perf_log::tag_on(crate::perf_log::Tag::Sync).then(std::time::Instant::now);
+        let polled = self.device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None });
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("counted::recover", t0.elapsed().as_secs_f64() * 1e3, &format!("sources={} bytes={size}", sources.len()));
+        }
+        if polled.is_err() || !matches!(rx.recv(), Ok(Ok(()))) {
             return;
         }
         if let Ok(bytes) = buf.slice(..).get_mapped_range() {
@@ -655,13 +708,21 @@ impl Counts {
             let mut state = self.state.lock().unwrap();
             for &(id, _, bytes) in &sources {
                 let e = &mut state.entries[id];
-                if e.history.is_empty() || e.full_left > 0 {
+                if e.history.is_empty() || (e.full_left > 0 && e.recovered_bounds.is_none()) {
                     let counts: Vec<u32> = e.lists.iter().map(|l| words[start + l.word as usize].min(l.max)).collect();
                     let margin = e.margin;
+                    let mut recovered = vec![0u32; e.lists.len()];
                     for (i, l) in e.lists.iter().enumerate() {
                         let upper = l.floor.map_or(counts[i], |early| counts[early].max(counts[i]));
-                        e.stats.bounds[i] = draw_reserve_with(upper, l.max, margin);
+                        recovered[i] = draw_reserve_with(upper, l.max, margin).max(e.raised[i]);
                     }
+                    e.stats.bounds.clone_from(&recovered);
+                    e.fallback.clone_from(&recovered);
+                    if e.full_left > 0 {
+                        e.recovered_bounds = Some(recovered);
+                        e.recovered_added = 0;
+                    }
+                    e.stats.recovery_syncs += 1;
                     if e.history.is_empty() {
                         e.history.push_back(counts);
                         e.turns.push_back(-1.0); // no frame's rotation: no motion-aware bound while it is in the window
@@ -691,7 +752,7 @@ impl Counts {
             }
         }
         for e in &st.entries {
-            if !e.zero_cmds {
+            if !e.zero_cmds || !e.active {
                 continue;
             }
             for (l, &b) in e.lists.iter().zip(&e.stats.bounds) {
@@ -710,6 +771,9 @@ impl Counts {
         let (seq, step) = (st.seq, st.step);
         st.seq += 1;
         for e in st.entries.iter_mut() {
+            if !e.active {
+                continue;
+            }
             // Record what was actually encoded, after any recovery cull.
             if e.lists.iter().zip(&e.stats.bounds).all(|(l, b)| l.max == *b) {
                 e.stats.full_frames += 1;
@@ -750,6 +814,8 @@ impl Counts {
     fn cut(st: &mut State) {
         for e in st.entries.iter_mut() {
             e.full_left = e.full_left.max(FULL_FRAMES);
+            e.recovered_bounds = None;
+            e.recovered_added = 0;
             if st.cut_window {
                 e.view_from = st.seq + 1; // the next frame encoded is the cut's own
                 e.stale = !e.history.is_empty();
@@ -764,6 +830,26 @@ impl Counts {
 }
 
 impl CountedLists {
+    /// Mark whether this entry is active on the coming frame. Inactive entries
+    /// skip `encode_zero`, `encode_copies`, and `prepare_recovery` so idle passes
+    /// (such as un-redrawn far-shadow rings) do zero work and preserve history.
+    pub fn set_active(&self, active: bool) {
+        let mut st = self.counts.state.lock().unwrap();
+        let e = &mut st.entries[self.id];
+        e.active = active;
+        e.stats.active = active;
+    }
+
+    /// Invalidate cached synchronous recovery bounds for this entry when its
+    /// cull frustum jumps independently of the main camera (e.g. probe-grid
+    /// stepping to a new cube face during post-cut recovery).
+    pub fn invalidate_recovery(&self) {
+        let mut st = self.counts.state.lock().unwrap();
+        let e = &mut st.entries[self.id];
+        e.recovered_bounds = None;
+        e.recovered_added = 0;
+    }
+
     /// This frame's bound of list `list` (in registration order).
     pub fn bound(&self, list: usize) -> u32 {
         self.counts.state.lock().unwrap().entries[self.id].stats.bounds[list]
@@ -785,6 +871,7 @@ impl CountedLists {
         let mut st = self.counts.state.lock().unwrap();
         let e = &mut st.entries[self.id];
         let n = n.min(e.lists[list].max);
+        e.raised[list] = e.raised[list].max(n);
         e.stats.bounds[list] = e.stats.bounds[list].max(n);
         // (`relax` puts the fallback back: it keeps the raise too)
         if let Some(b) = e.fallback.get_mut(list) {

@@ -31,6 +31,7 @@ struct Gfx {
     agents: crate::agents::AgentRuntime, // agents
     audio: crate::audio::AudioRuntime, // the device (`--no-audio`, `--audio-null`)
     pacer: eo_render::pace::WaitPacer, // the driver's submission spike, taken in the swapchain wait
+    perf: crate::perf_log::LivePerfTracker,
 }
 
 struct App {
@@ -115,6 +116,9 @@ impl App {
         config.present_mode = if self.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&ctx.device, &config);
         let (renderer, base): (Renderer, _) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
+        crate::perf_log::log_config("window", &ctx, &self.args, &renderer);
+        crate::perf_log::log_window("init", config.width, config.height, window.scale_factor(), self.msaa, config.present_mode);
+        let perf = crate::perf_log::LivePerfTracker::new(&ctx);
         let targets = Targets::new(&ctx.device, config.width, config.height, format, self.msaa);
         println!(
             "adapter {} ({:?}); indirect count {}; {} static objects, {} triangles loaded; {} Blender buildings streaming",
@@ -130,7 +134,7 @@ impl App {
         crate::props::global_start(&self.world, &self.args); // props
         let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
         let audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
-        self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, audio, pacer });
+        self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, audio, pacer, perf });
         Ok(())
     }
 
@@ -144,6 +148,7 @@ impl App {
         g.surface.configure(&g.ctx.device, &g.config);
         g.targets = Targets::new(&g.ctx.device, w, h, g.config.format, self.msaa);
         self.cam.aspect = w as f32 / h as f32;
+        crate::perf_log::log_window("resize", w, h, g.window.scale_factor(), self.msaa, g.config.present_mode);
     }
 
     fn step_camera(&mut self, dt: f32) {
@@ -200,7 +205,10 @@ impl App {
         self.last = now;
         self.step_camera(dt);
         let Some(g) = self.gfx.as_mut() else { return };
+        let mut fg = g.perf.frame_begin(&g.ctx.device);
+        let t_acq = Instant::now();
         let (acquired, _) = g.pacer.around(&g.ctx.device, &g.ctx.queue, || g.surface.get_current_texture());
+        g.perf.note_present_wait(&mut fg, t_acq.elapsed().as_secs_f64() * 1e3);
         let frame = match acquired {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
@@ -215,23 +223,41 @@ impl App {
         if let Err(e) = g.models.pump(&g.ctx, &g.renderer, &self.world, self.cam.eye) {
             eprintln!("model streaming: {e:#}");
         }
-        crate::props::global_pump_live(&g.ctx, &g.renderer, &mut g.models.uploads, self.cam.eye, g.agents.sim_time, dt as f64); // props
+        eo_render::hitch::timed(eo_render::hitch::Phase::PropsPump, || {
+            crate::props::global_pump_live(&g.ctx, &g.renderer, &mut g.models.uploads, self.cam.eye, g.agents.sim_time, dt as f64); // props
+        });
         if g.agents.opts.npc.vehicles {
             crate::props::global_set_occupied_stalls(g.agents.occupied_stalls()); // (`--npc-life`) stalls residents' cars hold
         }
-        g.agents.parked = crate::props::global_parked(g.agents.lib.as_deref(), self.cam.eye); // props
-        g.agents.pump(&g.ctx, &g.renderer, crate::agents::AgentRuntime::focus_of(self.cam.eye, self.cam.forward()), dt as f64); // agents
+        g.agents.parked = eo_render::hitch::timed(eo_render::hitch::Phase::ParkedAgents, || {
+            crate::props::global_parked(g.agents.lib.as_deref(), self.cam.eye) // props
+        });
+        eo_render::hitch::timed(eo_render::hitch::Phase::Agents, || {
+            g.agents.pump(&g.ctx, &g.renderer, crate::agents::AgentRuntime::focus_of(self.cam.eye, self.cam.forward()), dt as f64); // agents
+        });
         g.audio.frame(crate::audio::FrameIn::camera(&self.cam, dt as f64, &mut g.agents, &g.renderer, &self.world.elevation)); // audio
-        g.renderer.update(&g.ctx.queue, &self.cam);
+        eo_render::hitch::timed(eo_render::hitch::Phase::CameraUpdate, || {
+            g.renderer.update(&g.ctx.queue, &self.cam);
+        });
         let mut enc = g.ctx.device.create_command_encoder(&Default::default());
         let (attach, resolve) = match &g.targets.msaa {
             Some(m) => (m, Some(&view)),
             None => (&view, None),
         };
-        g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, None);
-        eo_render::pace::submit(&g.ctx.queue, [enc.finish()]); // counted
+        {
+            let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
+            eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, ts);
+            });
+        }
+        g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
+        let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+        eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
+            eo_render::pace::submit(&g.ctx.queue, [cb]); // counted
+        });
         g.window.pre_present_notify();
         g.ctx.queue.present(frame);
+        g.perf.frame_end(&g.renderer, self.cam.eye, fg);
         if !self.first_frame_reported {
             self.first_frame_reported = true;
             println!("process start -> first presented frame: {:.0} ms", self.process_start.elapsed().as_secs_f64() * 1e3);

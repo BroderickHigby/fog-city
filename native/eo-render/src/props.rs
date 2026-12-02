@@ -1101,7 +1101,7 @@ impl PropsGpu {
         let m = mesh_count as u64;
         let counts = empty("prop-counts", m * VIEWS * 2 * 4, U::STORAGE | U::COPY_DST);
         let cmds = empty("prop-draws", m * VIEWS * 2 * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
-        let list_counts = empty("prop-list-counts", VIEWS * 2 * 4, U::STORAGE | U::INDIRECT | U::COPY_DST | U::COPY_SRC);
+        let list_counts = empty("prop-list-counts", (VIEWS * 2 + 3) * 4, U::STORAGE | U::INDIRECT | U::COPY_DST | U::COPY_SRC);
         let stats = empty("prop-stats", 16 * 4, U::STORAGE | U::COPY_DST | U::COPY_SRC);
         // wires and lamp lights.
         let wires = init("prop-wires", bytemuck::cast_slice(&vec![GpuWireSeg::default(); WIRE_CAPACITY as usize]), U::STORAGE | U::COPY_DST);
@@ -1359,14 +1359,22 @@ impl PropsGpu {
             })
         };
         let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry);
+        let prop_t0 = std::time::Instant::now();
         let opaque = make("prop-opaque", "prop_fs");
+        if crate::perf_log::tag_on(crate::perf_log::Tag::Shader) {
+            crate::perf_log::log_shader("prop-opaque", &prop_draw_source(), prop_t0.elapsed().as_secs_f64() * 1e3);
+        }
         let cutout = make("prop-cutout", "prop_fs_cut");
         let opaque_fade = make("prop-opaque-fade", "prop_fs_fade");
         let cutout_fade = make("prop-cutout-fade", "prop_fs_cut_fade");
         // (`--leaf-pbr`) the leaf pipeline and its fade pair, in a module of their own
         let leaf_pbr = lp_first.map(|first| {
-            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(leaf_pbr_source().into()) });
-            LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") }
+            let lp_t0 = std::time::Instant::now();
+            let lp_src = leaf_pbr_source();
+            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(lp_src.as_str().into()) });
+            let lp = LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") };
+            crate::perf_log::log_shader("prop-leaf-pbr", &lp_src, lp_t0.elapsed().as_secs_f64() * 1e3);
+            lp
         });
 
         // Sun casters.
@@ -1549,16 +1557,32 @@ impl PropsGpu {
     /// no per-frame clear or synchronous recovery stall is needed.
     pub fn register_counts(&self, counts: &std::sync::Arc<crate::counted::Counts>) {
         let m = self.mesh_count as u64;
-        let lists: Vec<crate::counted::List> = (0..VIEWS * 2)
+        let mut lists: Vec<crate::counted::List> = (0..VIEWS * 2)
             .map(|k| crate::counted::List {
                 word: k as u32,
                 draws: self.cmds.clone(),
                 offset: k * m * DRAW_ARGS_BYTES,
                 stride: DRAW_ARGS_BYTES,
-                max: self.mesh_count,
+                max: match &self.leaf_pbr {
+                    Some(lp) if Self::lp_list(k) => lp.first,
+                    _ => self.mesh_count,
+                },
                 floor: None,
             })
             .collect();
+        if let Some(lp) = &self.leaf_pbr {
+            let max = self.mesh_count.saturating_sub(lp.first);
+            for (slot, src_list) in [1u64, 9, 11].into_iter().enumerate() {
+                lists.push(crate::counted::List {
+                    word: (VIEWS * 2 + slot as u64) as u32,
+                    draws: self.cmds.clone(),
+                    offset: (src_list * m + lp.first as u64) * DRAW_ARGS_BYTES,
+                    stride: DRAW_ARGS_BYTES,
+                    max,
+                    floor: None,
+                });
+            }
+        }
         let opts = crate::counted::EntryOptions { margin: 32, zero_cmds: false, recover_sync: false };
         let _ = self.counted.set(counts.register_with("props", &self.list_counts, lists, opts));
     }
@@ -1848,11 +1872,33 @@ impl PropsGpu {
         list % 2 == 1 && matches!(list / 2, 0 | 4 | 5)
     }
 
-    /// (`--leaf-pbr`) The routed meshes' commands of list `list` (one slot a mesh, past the
-    /// compacted list's), in the pipeline bound.
+    /// (`--leaf-pbr`) Number of uncompacted CPU indirect draws emitted per frame for routed leaf meshes (3 lists).
+    pub fn leaf_pbr_routed_draws(&self) -> u32 {
+        if self.counted.get().is_some() || self.indirect_count {
+            return 0;
+        }
+        self.leaf_pbr.as_ref().map_or(0, |lp| 3 * self.mesh_count.saturating_sub(lp.first))
+    }
+
+    /// (`--leaf-pbr`) The compacted routed meshes' commands of list `list` (in `[lp.first .. mesh_count)`),
+    /// count-driven where supported, else bounded by the count emulation (Metal).
     fn draw_routed(&self, pass: &mut wgpu::RenderPass<'_>, lp: &LeafPbr, list: u64) {
         let m = self.mesh_count as u64;
-        pass.multi_draw_indexed_indirect(&self.cmds, (list * m + lp.first as u64) * DRAW_ARGS_BYTES, self.mesh_count - lp.first);
+        let slot = match list {
+            1 => 0u64,
+            9 => 1,
+            _ => 2,
+        };
+        let count_idx = VIEWS * 2 + slot;
+        let offset = (list * m + lp.first as u64) * DRAW_ARGS_BYTES;
+        let max = self.mesh_count - lp.first;
+        if let Some(c) = self.counted.get() {
+            crate::counted::draw_indexed(pass, Some(c), count_idx as usize, &self.cmds, offset, &self.list_counts, count_idx * 4, max);
+        } else if self.indirect_count {
+            pass.multi_draw_indexed_indirect_count(&self.cmds, offset, &self.list_counts, count_idx * 4, max);
+        } else {
+            pass.multi_draw_indexed_indirect(&self.cmds, offset, max);
+        }
     }
 
     /// Inside the occlusion compute pass, after the pyramid: the camera view

@@ -335,6 +335,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             it.by_ref().take(n).for_each(drop); // the value it took, if any
             continue;
         }
+        if let Some(n) = crate::perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
+            it.by_ref().take(n).for_each(drop);
+            continue;
+        }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--play" | "--play-look" | "--ui" | "--no-settings-apply" => {}
@@ -1807,6 +1811,7 @@ mod window {
         /// the photo mode panel (made the first time photo mode opens).
         ui: Option<eo_ui::Ui>,
         fade: crate::fade::Fade, // the landmark lift's fade
+        perf: crate::perf_log::LivePerfTracker,
     }
 
     struct App {
@@ -1975,6 +1980,9 @@ mod window {
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
             let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
+            crate::perf_log::log_config("play", &ctx, &self.args, &renderer);
+            crate::perf_log::log_window("init", config.width, config.height, window.scale_factor(), self.args.msaa, config.present_mode);
+            let perf = crate::perf_log::LivePerfTracker::new(&ctx);
             let targets = Targets::new(&ctx.device, config.width, config.height, format, self.args.msaa);
             let p = self.player.position(&self.cw);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, Vec3::new(p.x as f32, p.y as f32, p.z as f32), self.process_start);
@@ -1999,7 +2007,7 @@ mod window {
                 }
             }
             let fade = crate::fade::Fade::new(&ctx.device, format);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, visual: Default::default(), audio, props, pacer, ui: None, fade, perf });
             Ok(())
         }
 
@@ -2194,6 +2202,7 @@ mod window {
             self.player_ms_max = self.player_ms_max.max(ms);
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
+            let mut fg = g.perf.frame_begin(&g.ctx.device);
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
             if let (Some(ph), true) = (self.photo.as_mut(), photo_on) {
                 let mouse = [std::mem::take(&mut self.raw.mouse_dx), std::mem::take(&mut self.raw.mouse_dy)];
@@ -2214,7 +2223,9 @@ mod window {
                 view.body_visible = true; // the player is left standing in the world
             }
             crate::ocean_habitat::dive_lens(&self.world, &mut cam);
+            let t_acq = Instant::now();
             let (acquired, _) = g.pacer.around(&g.ctx.device, &g.ctx.queue, || g.surface.get_current_texture());
+            g.perf.note_present_wait(&mut fg, t_acq.elapsed().as_secs_f64() * 1e3);
             let surf = match acquired {
                 wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                 _ => {
@@ -2230,9 +2241,13 @@ mod window {
             if let Some(h) = self.cw.harbour.as_ref() {
                 g.props.set_boat_physics(h.poses(&self.cw.physics));
             }
-            g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, cam.eye, Some(g.agents.sim_time), wdt);
+            eo_render::hitch::timed(eo_render::hitch::Phase::PropsPump, || {
+                g.props.pump(&g.ctx, &g.renderer, &mut g.models.uploads, cam.eye, Some(g.agents.sim_time), wdt);
+            });
             g.props.set_occupied_stalls(g.agents.occupied_stalls()); // (`--npc-life`; empty without it)
-            g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
+            g.agents.parked = eo_render::hitch::timed(eo_render::hitch::Phase::ParkedAgents, || {
+                g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec()
+            });
             let transfer = g.agents.lib.as_ref().and_then(|lib| lib.test_player.as_ref())
                 .and_then(|body| self.car_access.frame(&self.player, &self.cw, body));
             g.agents.set_player_with_car_access(&mut g.visual, &self.player, &self.cw, view.body_visible, wdt, transfer.as_ref()); // agents
@@ -2241,19 +2256,29 @@ mod window {
             // the simulation's focus: the player, or in fly mode the camera (as the fly-through's), so the
             // city is alive where the camera flies.
             let focus = if fly_on { crate::agents::AgentRuntime::focus_of(cam.eye, direction) } else { [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))] };
-            g.agents.pump(&g.ctx, &g.renderer, focus, wdt);
+            eo_render::hitch::timed(eo_render::hitch::Phase::Agents, || {
+                g.agents.pump(&g.ctx, &g.renderer, focus, wdt);
+            });
             if let Some(ocean) = g.renderer.ocean_life.get() {
                 // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
                 let feet = self.player.position(&self.cw);
                 ocean.set_body(self.player.is_swimming(&self.cw).then(|| glam::Vec3::new(feet.x as f32, feet.y as f32 + 0.9, feet.z as f32)));
             }
-            g.renderer.update(&g.ctx.queue, &cam);
+            eo_render::hitch::timed(eo_render::hitch::Phase::CameraUpdate, || {
+                g.renderer.update(&g.ctx.queue, &cam);
+            });
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             let (attach, resolve) = match &g.targets.msaa {
                 Some(m) => (m, Some(&tv)),
                 None => (&tv, None),
             };
-            g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, None);
+            {
+                let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
+                eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                    g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, ts);
+                });
+            }
+            g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
             if !photo_on && !fly_on && !self.paused {
                 g.fade.draw(&mut enc, &tv, self.player.lift_fade()); // a landmark lift ride (photo and fly mode's free cameras are not faded)
             }
@@ -2332,9 +2357,13 @@ mod window {
                 audio_in.ui = ui_cues;
             }
             g.audio.frame(audio_in); // audio
-            eo_render::pace::submit(&g.ctx.queue, [enc.finish()]); // counted
+            let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+            eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
+                eo_render::pace::submit(&g.ctx.queue, [cb]); // counted
+            });
             g.window.pre_present_notify();
             g.ctx.queue.present(surf);
+            g.perf.frame_end(&g.renderer, cam.eye, fg);
             if let Some(ph) = self.photo.as_mut() {
                 if let Some(scale) = ph.request.take() {
                     let r = crate::photo::capture(&g.ctx, &g.renderer, &cam, (g.config.width, g.config.height), g.config.format, scale, ph.describe(&cam));
@@ -2592,6 +2621,7 @@ mod window {
                             g.config.height = s.height;
                             g.surface.configure(&g.ctx.device, &g.config);
                             g.targets = Targets::new(&g.ctx.device, s.width, s.height, g.config.format, self.args.msaa);
+                            crate::perf_log::log_window("resize", s.width, s.height, g.window.scale_factor(), self.args.msaa, g.config.present_mode);
                         }
                     }
                 }

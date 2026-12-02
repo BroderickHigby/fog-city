@@ -2079,10 +2079,11 @@ pub fn draw_wgsl_with(house: bool, streetscape: bool) -> String {
 }
 
 /// The split city pass's classes (draw.wgsl `CITY_GENERAL`, `CITY_STREET`,
-/// `CITY_LANDMARK`; 0, `CITY_ALL`, the one shader with every surface).
+/// `CITY_LANDMARK`, `CITY_SPECIAL`; 0, `CITY_ALL`, the one shader with every surface).
 pub const CITY_GENERAL: u32 = 1;
 pub const CITY_STREET: u32 = 2;
 pub const CITY_LANDMARK: u32 = 3;
+pub const CITY_SPECIAL: u32 = 4;
 
 /// The city shader's class line (draw.wgsl `CITY_CLASS`): every class's surface.
 const CITY_CLASS_ALL_WGSL: &str = "const CITY_CLASS: u32 = 0u; // (look.rs city_shader_source_class)\n";
@@ -2098,10 +2099,21 @@ fn fold_const_false(mut s: String, flags: &[&str]) -> String {
 
 /// The city shader for one opaque class of the split city pass (lib.rs
 /// `CityClasses`; draw.wgsl `CITY_GENERAL` 1, `CITY_STREET` 2,
-/// `CITY_LANDMARK` 3): the other classes' surfaces compiled out. Each class's
-/// objects take the code they took in the one shader, so they draw the same.
+/// `CITY_LANDMARK` 3, `CITY_SPECIAL` 4): the other classes' surfaces compiled out
+/// (and `HOUSE_VARYINGS` / `STREETSCAPE_VARYINGS` omitted from classes that never read them).
+/// Each class's objects take the code they took in the one shader, so they draw the same.
 pub fn city_shader_source_class(class: u32) -> String {
-    let src = city_shader_source();
+    let f = shader_features();
+    let house_v = match class {
+        CITY_STREET | CITY_LANDMARK | CITY_GENERAL => false,
+        CITY_SPECIAL => f.house,
+        _ => f.house,
+    };
+    let streetscape_v = match class {
+        CITY_LANDMARK | CITY_SPECIAL => false,
+        _ => f.street & STREETSCAPE_LOOK != 0,
+    };
+    let src = city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, house_v, streetscape_v);
     debug_assert_eq!(src.matches(CITY_CLASS_ALL_WGSL).count(), 1);
     let s = src.replacen(CITY_CLASS_ALL_WGSL, &format!("const CITY_CLASS: u32 = {class}u; // (look.rs city_shader_source_class)\n"), 1);
     match class {
@@ -2109,7 +2121,7 @@ pub fn city_shader_source_class(class: u32) -> String {
             s,
             &[
                 // Streets, sidewalks and kerbs return after `street_surface` (draw.wgsl);
-                // none of the kit, landmark, house, structure or skyline-building paths run.
+                // none of the kit, landmark, house, structure, seabed or skyline-building paths run.
                 "SF_FACADE_GLASS",
                 "SF_FACADE_WEATHER",
                 "SF_CANYON_GLASS",
@@ -2122,6 +2134,8 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_FAR_FACADE",
                 "SF_HOUSE",
                 "SF_STRUCTURES",
+                "SF_SEABED",
+                "SF_COVE_SEDIMENT",
                 "SF_LANDMARK_ACCESS",
                 "SF_AAA_CLOUD_REFL",
                 "SF_AAA_BOUNCE",
@@ -2136,7 +2150,7 @@ pub fn city_shader_source_class(class: u32) -> String {
             s,
             &[
                 // `cull.wgsl::city_class` sends only `lm_kind != 0` non-kit objects here;
-                // kit facades, street surfaces, far boxes, houses and structures never run.
+                // kit facades, street surfaces, far boxes, houses, seabed and structures never run.
                 "SF_FACADE_GLASS",
                 "SF_FACADE_WEATHER",
                 "SF_CANYON_GLASS",
@@ -2149,6 +2163,9 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_FAR_FACADE",
                 "SF_HOUSE",
                 "SF_STRUCTURES",
+                "SF_TUNNELS",
+                "SF_SEABED",
+                "SF_COVE_SEDIMENT",
                 "SF_STREET_PBR",
                 "SF_STREET_WEAR",
                 "SF_STREET_GLARE",
@@ -2164,13 +2181,50 @@ pub fn city_shader_source_class(class: u32) -> String {
         CITY_GENERAL => fold_const_false(
             s,
             &[
-                // `CITY_GENERAL` never runs `street_surface` (only `sp_paint_*` / `ssl_paint` behind `SF_STREET_PBR` / `SF_STREETSCAPE_LOOK`).
+                // `CITY_GENERAL` draws buildings, kit, terrain, yards and street paint;
+                // `street_surface`, playable house, structures, tunnels and seabed route to
+                // `CITY_STREET` or `CITY_SPECIAL`, avoiding Metal register spills across all SF buildings.
                 "SF_STREET_WEAR",
                 "SF_STREET_GLARE",
                 "SF_STREET_AGGREGATE",
                 "SF_PLAZA_SETTS",
                 "SF_WALK_RELIEF",
                 "SF_CAR_SIGNALS",
+                "SF_HOUSE",
+                "SF_STRUCTURES",
+                "SF_TUNNELS",
+                "SF_STRUCTURE_WEATHER",
+                "SF_SEABED",
+            ],
+        ),
+        CITY_SPECIAL => fold_const_false(
+            s,
+            &[
+                // `CITY_SPECIAL` draws grade-separated concrete, non-street tunnel bore parts,
+                // underwater seabed habitats, and the playable Beaver House; never kit/street/landmark/far-box.
+                "SF_STREET_PBR",
+                "SF_STREET_WEAR",
+                "SF_STREET_GLARE",
+                "SF_STREET_AGGREGATE",
+                "SF_PLAZA_SETTS",
+                "SF_WALK_RELIEF",
+                "SF_STREETSCAPE_LOOK",
+                "SF_FACADE_GLASS",
+                "SF_FACADE_WEATHER",
+                "SF_CANYON_GLASS",
+                "SF_FACADE_PATINA",
+                "SF_WINDOW_DEPTH",
+                "SF_SHOP_LIGHT",
+                "SF_FACADE_CLUTTER",
+                "SF_ROOM_DEPTH",
+                "SF_FAR_FACADE",
+                "SF_LANDMARK_ACCESS",
+                "SF_AAA_CLOUD_REFL",
+                "SF_AAA_BOUNCE",
+                "SF_AAA_DETAIL",
+                "SF_AAA_SKYLINE_FIELD",
+                "SF_CAR_SIGNALS",
+                "LK_INTERIOR_PBR",
             ],
         ),
         _ => s,
@@ -2178,12 +2232,13 @@ pub fn city_shader_source_class(class: u32) -> String {
 }
 
 /// The city shader specialized for the transparent (`F_BLEND`) glass pass (`water_and_glass`):
-/// transparent objects never draw opaque street surfaces, far boxes, viaduct concrete, or
-/// opaque composite wall bounce/skyline-field paths, so folding those dead branches lowers
-/// fragment register pressure with bit-identical glass output.
+/// transparent objects never draw opaque street surfaces, far boxes, viaduct concrete, tunnels,
+/// seabed, or opaque composite wall bounce/skyline-field paths, so folding those dead branches
+/// lowers fragment register pressure with bit-identical glass output.
 pub fn city_shader_source_blend() -> String {
+    let f = shader_features();
     fold_const_false(
-        city_shader_source(),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, f.house, false),
         &[
             "SF_STREET_PBR",
             "SF_STREET_WEAR",
@@ -2196,9 +2251,46 @@ pub fn city_shader_source_blend() -> String {
             "SF_CAR_SIGNALS",
             "SF_FAR_FACADE",
             "SF_STRUCTURES",
+            "SF_TUNNELS",
+            "SF_SEABED",
+            "SF_COVE_SEDIMENT",
             "SF_AAA_BOUNCE",
             "SF_AAA_DETAIL",
             "SF_AAA_SKYLINE_FIELD",
+        ],
+    )
+}
+
+/// The city shader specialized for 128 px scene-probe / probe-grid cubemap face captures
+/// (`probe.rs`, where `frame.copy_step.z == 1.0` and `probe_cull.wgsl` skips blend + seabed).
+/// Folds out every feature that is dynamically skipped in probe faces (`!probe`, `copy_step.z < 0.5`)
+/// plus high-frequency camera-only surface detail, speeding up both pipeline compile and Ultra `probe_grid`.
+pub fn city_shader_source_probe() -> String {
+    fold_const_false(
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false),
+        &[
+            // Strictly dead when `frame.copy_step.z > 0.5` or skipped by `probe_cull.wgsl`:
+            "SF_SOFT_SHADOWS",
+            "SF_SCREEN_GI",
+            "SF_SCREEN_REFLECT",
+            "SF_PROBE_SKY",
+            "SF_WET_RELIEF",
+            "SF_LAMP_STREAKS",
+            "SF_FACADE_GLASS",
+            "SF_ROOM_DEPTH",
+            "SF_WINDOW_DEPTH",
+            "SF_CANYON_GLASS",
+            "SF_SEABED",
+            "SF_COVE_SEDIMENT",
+            "SF_HOUSE",
+            "SF_STREETSCAPE_LOOK",
+            "SF_CAR_SIGNALS",
+            "SF_CAMERA",
+            "SF_CAM_RESOLVE",
+            "SF_AAA_AERIAL",
+            "SF_AAA_DETAIL",
+            "SF_AAA_SKYLINE_FIELD",
+            "LK_INTERIOR_PBR",
         ],
     )
 }
@@ -2496,11 +2588,17 @@ pub fn props_city_base_source() -> String {
 }
 
 pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
+    let f = shader_features();
+    let streetscape_on = single_probe && shadow != ShadowLevels::Far && (f.street & STREETSCAPE_LOOK != 0);
+    city_shader_source_variant_ex(ambient, shadow, single_probe, f.house && single_probe && shadow != ShadowLevels::Far, streetscape_on)
+}
+
+fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_varyings: bool) -> String {
     // The far layer (`ShadowLevels::Far`: hlod-draw, hlod-trees, hlod-lights) lies past
     // street-level puddle/rain-ring range and stands at Apple's shader compiler's limit.
     // `single_probe` is true for city & far-layer building shaders and false for props/agents,
     // keeping `AAA_BUILDINGS` compiled out of `prop-cutout` and `agents`.
-    let mut s = sf_select_with(&city_shader_parts(ambient, shadow, single_probe), single_probe && shadow != ShadowLevels::Far, single_probe); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
+    let mut s = sf_select_with(&city_shader_parts_ex(ambient, shadow, single_probe, house_varyings, streetscape_varyings), single_probe && shadow != ShadowLevels::Far, single_probe); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
     if ambient == crate::ambient::ShaderLevels::Plane {
         // (`--occluder-light`) the plane-only pipelines (the far layer, the props) keep the
         // stand-in for the blocked sky: on Apple's GPU `hlod-draw` failed to build with the
@@ -2596,12 +2694,10 @@ pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, 
     s
 }
 
-fn city_shader_parts(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
-    let f = shader_features();
-    let streetscape_on = single_probe && shadow != ShadowLevels::Far && (f.street & STREETSCAPE_LOOK != 0);
+fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_on: bool) -> String {
     format!(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-        draw_wgsl_with(f.house, streetscape_on), // the playable house's and streetscape's varyings only when active
+        draw_wgsl_with(house_varyings, streetscape_on), // the playable house's and streetscape's varyings only when active
         street_constants_wgsl(),
         look_common_source(),
         crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), shader_features().rt_gi || shader_features().rt_reflect), // (`--rt-gi`, `--rt-reflect`) the hook, with an option only
@@ -4980,6 +5076,8 @@ mod market_shader_tests {
             ("city general", city_shader_source_class(CITY_GENERAL)),
             ("city street", city_shader_source_class(CITY_STREET)),
             ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("city special", city_shader_source_class(CITY_SPECIAL)),
+            ("city probe", city_shader_source_probe()),
             ("city blend", city_shader_source_blend()),
             ("far", city_shader_source_far()),
             ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
@@ -5017,17 +5115,17 @@ mod market_shader_tests {
                     for (label, src) in sources() {
                         let what = format!("{label} (market {supermarket}, interior {interior_pbr}, refine {rt_refine}, aaa {aaa})");
                         validate(&what, &src);
-                        let market_here = matches!(label, "city" | "city general" | "city street" | "city landmark" | "city blend" | "rt-gi" | "rt-reflect");
+                        let market_here = matches!(label, "city" | "city general" | "city street" | "city landmark" | "city special" | "city probe" | "city blend" | "rt-gi" | "rt-reflect");
                         assert_eq!(src.contains("F_UV0_MAPS"), supermarket && market_here, "{what}: the UV0 maps");
                         assert_eq!(src.contains("fn lt_interior_shop"), supermarket && label == "gather", "{what}: the practicals' gather");
                         let interior = supermarket && interior_pbr;
-                        let interior_here = matches!(label, "city" | "city general" | "city street" | "city landmark" | "city blend" | "occlusion" | "rt-gi" | "rt-reflect" | "rt-composite");
+                        let interior_here = matches!(label, "city" | "city general" | "city street" | "city landmark" | "city special" | "city probe" | "city blend" | "occlusion" | "rt-gi" | "rt-reflect" | "rt-composite");
                         assert_eq!(src.contains("ao_sm_inside") || src.contains("lk_sm_enclosure") || src.contains("rt_in_interior") || src.contains("rc_in_interior"), interior && interior_here, "{what}: the interior");
                         let rt = label.starts_with("rt-");
                         assert_eq!(src.contains("// (`--rt-refine`)"), rt_refine && rt, "{what}: the traced light's refinements");
                     }
                     if supermarket && interior_pbr {
-                        for (class, on) in [(CITY_GENERAL, true), (CITY_STREET, false), (CITY_LANDMARK, false)] {
+                        for (class, on) in [(CITY_GENERAL, true), (CITY_STREET, false), (CITY_LANDMARK, false), (CITY_SPECIAL, false)] {
                             let src = city_shader_source_class(class);
                             assert_eq!(src.contains("const LK_INTERIOR_PBR: bool = true;"), on, "class {class}");
                         }
