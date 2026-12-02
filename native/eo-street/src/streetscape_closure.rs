@@ -1,5 +1,5 @@
 //! (`--streetscape`) The street surface under `--streetscape`: one paving sheet, the
-//! plan's, with the solve's layout painted on it.
+//! plan's, with the plan's paint on it.
 //!
 //! The solve lays the plan's own lanes (`AuthoredSection`), but it builds its own
 //! footprint: its junctions, kerb returns, kerb lines and block footways are its own
@@ -9,7 +9,7 @@
 //! lanes, floating pads; round 3: thousands of cracks and open steps at the banks; laid on
 //! the plan's planes and cut to its triangles, still thousands of hairline cracks from the
 //! cuts). So the tile draws one sheet, the plan's near surface
-//! (`StreetWorld::street_mesh`), and the solve's layout on it:
+//! (`StreetWorld::street_mesh`), and the plan's paint on it:
 //!
 //! 1. paving: the plan's triangles, each less every higher paving triangle at its level
 //!    round it (the tile's or a neighbour's; an overlap thinner than `OVERLAP_MIN_M` is two
@@ -17,13 +17,12 @@
 //!    footway over another, or over a junction's carriageway: four of them at Market and
 //!    Van Ness) only the one seen is drawn, and two tiles agree on it; a cut triangle keeps
 //!    its own edges where nothing cut them (`merge_convex`) and its own winding;
-//! 2. paint: all of the plan's (its crosswalks, stop lines and bike lanes come from the
-//!    city's records), and the solve's lane lines (centre lines, lane dividers, bike lane
-//!    lines, laid out on the plan's own lanes) where the plan paints nothing within
-//!    `OWN_PAINT_M`, each on the plan's paving of the layer it was laid on, stood on that
-//!    triangle's plane at the lift it had over the solve's own paving. The solve's
-//!    crosswalks, stop bars, tactile pads, lane coats and parking ticks are rule-placed, not
-//!    recorded, and are not drawn;
+//! 2. paint: the plan's, all of it, as it draws it (its crosswalks, stop lines and bike
+//!    lanes come from the city's records, its centre lines from the standards' warrant,
+//!    each in the standards' colour). None of the solve's: its centre lines, lane dividers,
+//!    bike lane lines, crosswalks, stop bars, tactile pads, lane coats and parking ticks are
+//!    placed by its own rules, not recorded (round 4: its double yellow on most of the
+//!    city's two-way streets, 38th Avenue's among them, which has none);
 //! 3. the plan's kerb tops, ramps and kerb faces as drawn;
 //! 4. verge banks: the plan's, cut where paving (as drawn in the tile, and the
 //!    neighbours') lies at, below or less than `LEVEL_GAP_M` above them and where an
@@ -54,8 +53,6 @@ const OVERLAP_MIN_M: f64 = 0.005;
 const NEAR_EDGE: f64 = 1e-6;
 /// Where a bank piece is looked at for paving still under it (barycentric weights).
 const BANK_PROBES: [(f64, f64); 4] = [(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)];
-/// Paint stands this far (m) above the paving it is drawn on, at most.
-const PAINT_LIFT_MAX_M: f64 = 0.05;
 /// A neighbour's paving this far (m, plan) past the bounds of a tile's own paving and
 /// banks touches none of them: the sheet does not index it (well past `NEAR_EDGE`).
 const REACH_M: f64 = 1.0;
@@ -209,27 +206,6 @@ impl Cutter {
         wa >= -NEAR_EDGE && wb >= -NEAR_EDGE && 1.0 - wa - wb >= -NEAR_EDGE
     }
 
-    /// The plan distance (m) from (x, z) to the triangle (0 inside it).
-    fn distance(&self, x: f64, z: f64) -> f64 {
-        if self.contains(x, z) {
-            return 0.0;
-        }
-        (0..3)
-            .map(|e| {
-                let (a, b) = (self.xz[e], self.xz[(e + 1) % 3]);
-                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                let l2 = dx * dx + dz * dz;
-                let u = if l2 > 0.0 { (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0) } else { 0.0 };
-                (x - a[0] - dx * u).hypot(z - a[1] - dz * u)
-            })
-            .fold(f64::MAX, f64::min)
-    }
-
-    fn contains(&self, x: f64, z: f64) -> bool {
-        let p = [x, 0.0, z];
-        (0..3).all(|e| side(self.xz[e], self.xz[(e + 1) % 3], &p) >= 0.0)
-    }
-
     /// `piece` less the part of this triangle where `levels` holds: None where they do not
     /// overlap there (or only in a strip thinner than `min_m`, area over longest edge);
     /// else the parts of `piece` outside it. `levels` bounds the piece's height less the
@@ -307,14 +283,8 @@ impl Index {
         self.cutters.push(c);
     }
 
-    /// The cutters whose cells meet `bb`, in the order they were pushed.
-    fn near(&self, bb: &[f64; 4]) -> Vec<u32> {
-        let mut ids = vec![];
-        self.near_into(bb, &mut ids);
-        ids
-    }
-
-    /// `near` into `ids` (cleared first).
+    /// The cutters whose cells meet `bb`, in the order they were pushed, into `ids`
+    /// (cleared first).
     fn near_into(&self, bb: &[f64; 4], ids: &mut Vec<u32>) {
         ids.clear();
         for j in self.range(bb[2], bb[3], self.z0) {
@@ -494,15 +464,6 @@ impl std::hash::Hasher for Mix {
     }
 }
 
-/// How much of the street surface the closure drew into a tile (diagnostics).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ClosureStats {
-    /// The solve's lane lines laid on the plan's paving.
-    pub marking_tris: usize,
-    /// The plan's own paint kept.
-    pub plan_marking_tris: usize,
-}
-
 /// A cut bank corner this close (m, plan) to a corner already drawn, and this close in
 /// height, is that corner.
 const SNAP_M: f64 = 0.001;
@@ -586,45 +547,6 @@ fn merge_convex(mut pieces: Vec<Vec<V>>) -> Vec<Vec<V>> {
     }
     pieces
 }
-
-/// The plan triangle's surface at a plan point: its plane's height and its corners'
-/// normals (barycentric).
-fn plan_at(c: &Cutter, vs: &[V; 3], x: f64, z: f64) -> V {
-    let [a, b, cc] = c.xz;
-    let det = (b[1] - cc[1]) * (a[0] - cc[0]) + (cc[0] - b[0]) * (a[1] - cc[1]);
-    let wa = ((b[1] - cc[1]) * (x - cc[0]) + (cc[0] - b[0]) * (z - cc[1])) / det;
-    let wb = ((cc[1] - a[1]) * (x - cc[0]) + (a[0] - cc[0]) * (z - cc[1])) / det;
-    let w = [wa, wb, 1.0 - wa - wb];
-    let mut n = [0, 1, 2].map(|k| w[0] * vs[0].n[k] + w[1] * vs[1].n[k] + w[2] * vs[2].n[k]);
-    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-    if len > 1e-9 {
-        n = n.map(|q| q / len);
-    }
-    V { p: [x, c.y_at(x, z), z], n, ..vs[0] }
-}
-
-/// The part of convex `poly` inside the anticlockwise triangle `c`.
-fn inside(poly: &[V], c: &Cutter) -> Vec<V> {
-    let mut out = poly.to_vec();
-    for e in 0..3 {
-        let (a, b) = (c.xz[e], c.xz[(e + 1) % 3]);
-        out = keep_where(&out, |v| side(a, b, &v.p));
-        if out.len() < 3 {
-            return vec![];
-        }
-    }
-    out
-}
-
-/// The solve's paving whose lines are laid on the plan's paving of the same layer
-/// (carriageway on carriageway, footway on footway).
-fn laid_on(layer: Layer) -> bool {
-    matches!(layer, Layer::Carriageway | Layer::Sidewalk)
-}
-
-/// The solve's lane line is not drawn where the plan paints anything this close (m): the
-/// plan draws that line already, or a crosswalk or stop line it stops at.
-const OWN_PAINT_M: f64 = 0.5;
 
 impl StreetWorld {
     /// Tile `key`'s street surface under `--streetscape` without its paint: the plan's near
@@ -842,94 +764,18 @@ impl StreetWorld {
     }
 
     /// Tile `key`'s street surface under `--streetscape`: the sheet (`streetscape_sheet`)
-    /// with all of the plan's paint, and the solve's lane lines where the plan paints
-    /// nothing near them (module docs, 2). `solved` holds the solve's triangles round the
-    /// tile, unclipped, as `eo-street` layers (none where the solve has no street).
-    pub(crate) fn close_streetscape_tile(&self, key: (i32, i32), solved: &TileMesh) -> (TileMesh, ClosureStats) {
-        let mut stats = ClosureStats::default();
+    /// with all of the plan's paint, as the plan draws it (module docs, 2). It needs no solve.
+    pub(crate) fn close_streetscape_tile(&self, key: (i32, i32)) -> TileMesh {
         let mut out = with_semantics(&self.streetscape_sheet(key));
-        let (x0, z0) = (key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M);
         let own = self.street_mesh(key);
-
-        // the solve's paving round the tile, and its lane lines
-        let mut pave = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
-        let mut pave_layer: Vec<Layer> = vec![];
-        let mut lines: Vec<[V; 3]> = vec![];
-        for t in 0..solved.layers.len() {
-            let vs = [0, 1, 2].map(|k| V::of(solved, solved.indices[3 * t + k]));
-            let layer = solved.layers[t];
-            if laid_on(layer) {
-                if let Some((c, _)) = wound(vs) {
-                    pave.push(c);
-                    pave_layer.push(layer);
-                }
-            } else if layer == Layer::Marking && vs[0].s.is_some_and(|s| s.flags & eo_streetscape::sem_flags::LANE_LINE != 0) {
-                lines.push(vs);
-            }
-        }
-
-        // the plan's paving the lines are laid on, and its paint (all of it is drawn)
-        let mut plan = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
-        let mut plan_tris: Vec<([V; 3], Layer)> = vec![];
-        let mut plan_paint = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
         for t in 0..own.layers.len() {
-            let vs = [0, 1, 2].map(|k| V::of(&own, own.indices[3 * t + k]));
-            if is_paving(own.layers[t]) {
-                if let Some((c, tv)) = wound(vs) {
-                    plan.push(c);
-                    plan_tris.push((tv, own.layers[t]));
-                }
-            } else if own.layers[t] == Layer::Marking {
-                stats.plan_marking_tris += emit(&mut out, &vs, Layer::Marking, false).len();
-                if let Some((c, _)) = wound(vs) {
-                    plan_paint.push(c);
-                }
+            if own.layers[t] == Layer::Marking {
+                let vs: Vec<V> = (0..3).map(|k| V::of(&own, own.indices[3 * t + k])).collect();
+                // as the plan draws it: its tubular markers' sides stand upright, which the
+                // cut pieces' sliver test (`emit`) would drop
+                emit(&mut out, &vs, Layer::Marking, true);
             }
         }
-
-        // the solve's lane lines, on the plan's paving of the layer they were laid on, at the
-        // lift they had over the solve's own paving, where the plan paints nothing within
-        // `OWN_PAINT_M` (a centre line the plan's warrant leaves out, say; not a second copy
-        // of a line it draws)
-        for mv in &lines {
-            let centre = [0, 1, 2].map(|k| (mv[0].p[k] + mv[1].p[k] + mv[2].p[k]) / 3.0);
-            let Some((lift, layer)) = pave
-                .near(&[centre[0], centre[0], centre[2], centre[2]])
-                .into_iter()
-                .filter_map(|id| {
-                    let c = &pave.cutters[id as usize];
-                    c.contains(centre[0], centre[2]).then(|| (centre[1] - c.y_at(centre[0], centre[2]), pave_layer[id as usize]))
-                })
-                .filter(|(d, _)| d.abs() < LEVEL_GAP_M)
-                .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
-            else {
-                continue;
-            };
-            let lift = lift.clamp(0.0, PAINT_LIFT_MAX_M);
-            let bb = bounds(mv);
-            for id in plan.near(&bb) {
-                let (tv, l) = &plan_tris[id as usize];
-                let tc = &plan.cutters[id as usize];
-                if *l != layer || !overlaps(&tc.bb, &bb) {
-                    continue;
-                }
-                let mut pc = inside(mv, tc);
-                if pc.len() < 3 || area(&pc) < MIN_AREA_M2 {
-                    continue;
-                }
-                let c = pc.iter().fold([0.0; 2], |s, v| [s[0] + v.p[0] / pc.len() as f64, s[1] + v.p[2] / pc.len() as f64]);
-                let r = OWN_PAINT_M;
-                if plan_paint.near(&[c[0] - r, c[0] + r, c[1] - r, c[1] + r]).into_iter().any(|q| plan_paint.cutters[q as usize].distance(c[0], c[1]) < r) {
-                    continue;
-                }
-                for v in &mut pc {
-                    let at = plan_at(tc, tv, v.p[0], v.p[2]);
-                    v.p = [at.p[0], at.p[1] + lift, at.p[2]];
-                    v.n = at.n;
-                }
-                stats.marking_tris += emit(&mut out, &pc, Layer::Marking, false).len();
-            }
-        }
-        (out, stats)
+        out
     }
 }

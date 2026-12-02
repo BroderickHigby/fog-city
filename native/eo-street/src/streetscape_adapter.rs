@@ -9,22 +9,17 @@
 //!   `eo_streetscape::StreetscapeWorld` chunks from the plan's streets, each with the
 //!   plan's own cross-section (`AuthoredSection`: its lanes, bands and drawn half), standing
 //!   them on the street world's own datum (`StreetDatumSampler`).
-//! - Draws the plan's own surface as one sheet with all of its paint, and the solve's lane
-//!   lines (laid out on the plan's own lanes) where the plan paints none
-//!   (`streetscape_closure`); the walking surface reads the sheet alone, with no solve.
-//! - Maps every `SurfaceKind` to `eo-street`'s `Layer`, `StreetMaterial` PBR tints,
-//!   `kerb` scoring coordinates, and exact 32-byte `VertexSemantics` for `eo-render`
-//!   (`--streetscape-look`).
+//! - Draws the plan's own surface as one sheet with all of its paint and none of the
+//!   solve's (`streetscape_closure`): neither the drawn tile nor the walking surface runs
+//!   the solve.
 //! - Exposes authoritative `CorridorRoadsideBand` zones for `eo-props` and
 //!   `StreetContract` for traffic/parking consumers.
 
-use crate::material::StreetMaterial;
-use crate::{Layer, STREET_TILE_M, StreetWorld, TileMesh};
+use crate::{STREET_TILE_M, StreetWorld, TileMesh};
 use eo_streetscape::access::CorridorRoadsideBand;
-use eo_streetscape::geom2d::{P2, point_in_polygon};
 use eo_streetscape::heights::ElevationSampler;
 use eo_streetscape::ingest::{AuthoredLane, AuthoredSection, GlobalFrame, ParkingSideHint, SourceNetwork, SourceOneway, SourceWay};
-use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags};
+use eo_streetscape::StreetscapeWorld;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -246,164 +241,12 @@ impl StreetWorld {
         StreetscapeWorld::build_with_rulebook(&net, &rb, &sampler).ok()
     }
 
-    /// Build 128 m tile `key`'s `TileMesh`: the plan's sheet and paint with the solve's lane
-    /// lines round the tile laid on it (`close_streetscape_tile`). Every vertex carries
-    /// `VertexSemantics` (the solve's on its lines, its layer's kind on the plan's own),
+    /// Build 128 m tile `key`'s `TileMesh`: the plan's sheet with the plan's paint
+    /// (`close_streetscape_tile`). Every vertex carries `VertexSemantics` (its layer's kind),
     /// `StreetMaterial` tints and `kerb` coordinates. `tests/surface.rs` measures what it
     /// holds: holes, fights, ground over the street, the banks' seam.
     pub(crate) fn build_streetscape_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
-        // a tile the solve has no street in is the plan's sheet with the plan's paint
-        let solved = self.streetscape_tile(key).map(|sw| self.solved_triangles(key, &sw)).unwrap_or_default();
-        self.close_streetscape_tile(key, &solved).0
-    }
-
-    /// The solve's triangles over tile `key` (from its neighbouring mesh tiles too),
-    /// unclipped, as `eo-street` layers with `StreetMaterial` tints, `kerb` coordinates and
-    /// the solve's `VertexSemantics`; not its banks, grass, kerb faces or walls. The closure
-    /// reads its paving (to stand the lines on) and its lane lines.
-    fn solved_triangles(&self, key: (i32, i32), sw: &StreetscapeWorld) -> TileMesh {
-        let mut out = TileMesh::default();
-
-        let x0 = key.0 as f64 * STREET_TILE_M;
-        let z0 = key.1 as f64 * STREET_TILE_M;
-        let x1 = x0 + STREET_TILE_M;
-        let z1 = z0 + STREET_TILE_M;
-
-        let mat = StreetMaterial::get();
-        let gutter_rgba = crate::mesh::rgba(mat.tint("gutterPan"));
-        let pad_rgba = crate::mesh::rgba(mat.tint("junction"));
-        let curb_face_rgba = crate::mesh::rgba(mat.tint("curbFace"));
-        let curb_top_rgba = crate::mesh::rgba(mat.tint("curbTop"));
-        let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
-        let white_rgba = crate::mesh::rgba(mat.tint("markingWhite"));
-        let cw_rgba = crate::mesh::rgba(mat.tint("crosswalk"));
-        let yellow_rgba = crate::mesh::rgba(mat.tint("markingYellow"));
-        let green_rgba = crate::mesh::rgba(mat.tint("markingBikeGreen"));
-
-        let tile_seed_key = format!("ss-tile:{}:{}", key.0, key.1);
-        let default_asphalt = crate::mesh::rgba(mat.carriageway_tint(&tile_seed_key, Some(&tile_seed_key), "secondary"));
-        let default_walk = crate::mesh::rgba(mat.footway_tint(&tile_seed_key, Some(&tile_seed_key)));
-
-        // The solve's triangles over the tile, from its neighbouring mesh tiles too (they are
-        // assigned by centroid and may straddle the border), unclipped: the closure cuts the
-        // lines it draws to the plan's own triangles, which are the tile's.
-        for (&tk, sm) in &sw.meshes.tiles {
-            if (tk.0 - key.0).abs() > 1 || (tk.1 - key.1).abs() > 1 {
-                continue;
-            }
-            for (ti, &skind) in sm.surface_kinds.iter().enumerate() {
-                // The solve's grass/verge strips are not drawn: open ground is the street ground
-                // (`ground_overlay`) and the banks come from the plan (`close_streetscape_tile`).
-                if matches!(skind, SurfaceKind::Verge | SurfaceKind::Grass) {
-                    continue;
-                }
-                let i0 = sm.indices[3 * ti] as usize;
-                let i1 = sm.indices[3 * ti + 1] as usize;
-                let i2 = sm.indices[3 * ti + 2] as usize;
-                let raw_p = [sm.positions[i0], sm.positions[i1], sm.positions[i2]];
-
-                // Fast AABB reject against `[x0, x1] x [z0, z1]`.
-                let tmin_x = raw_p[0][0].min(raw_p[1][0]).min(raw_p[2][0]) as f64;
-                let tmax_x = raw_p[0][0].max(raw_p[1][0]).max(raw_p[2][0]) as f64;
-                let tmin_z = raw_p[0][2].min(raw_p[1][2]).min(raw_p[2][2]) as f64;
-                let tmax_z = raw_p[0][2].max(raw_p[1][2]).max(raw_p[2][2]) as f64;
-                if tmax_x < x0 - 1e-5 || tmin_x > x1 + 1e-5 || tmax_z < z0 - 1e-5 || tmin_z > z1 + 1e-5 {
-                    continue;
-                }
-
-                // Never allow a CurbRamp tactile pad to poke into a ground roadway/junction!
-                if skind == SurfaceKind::CurbRamp {
-                    let cx = (raw_p[0][0] + raw_p[1][0] + raw_p[2][0]) as f64 / 3.0;
-                    let cz = (raw_p[0][2] + raw_p[1][2] + raw_p[2][2]) as f64 / 3.0;
-                    if point_inside_ground_road(&sw, [cx, cz]) {
-                        continue;
-                    }
-                }
-
-                let raw_n = [sm.normals[i0], sm.normals[i1], sm.normals[i2]];
-                let raw_s = [sm.semantics[i0], sm.semantics[i1], sm.semantics[i2]];
-                let raw_c = sm.colors[i0];
-                let flags = raw_s[0].flags;
-                let seed_id = format!("ss:{}", raw_s[0].wear_seed);
-
-                // Determine `(Layer, RGBA, is_vertical, optional_bike_coat)`.
-                let is_vertical = matches!(skind, SurfaceKind::CurbFace | SurfaceKind::RetainingWall);
-                let (layer, rgba, emit_green_coat) = match skind {
-                    SurfaceKind::Asphalt | SurfaceKind::ParkingLot => {
-                        let c = crate::mesh::rgba(mat.carriageway_tint(&seed_id, Some(&seed_id), "secondary"));
-                        (Layer::Carriageway, c, false)
-                    }
-                    SurfaceKind::BikeLane => (Layer::Carriageway, default_asphalt, true),
-                    SurfaceKind::Gutter => (Layer::Carriageway, gutter_rgba, false),
-                    SurfaceKind::JunctionPad => (Layer::Carriageway, pad_rgba, false),
-                    SurfaceKind::CurbFace => (Layer::CurbFace, curb_face_rgba, false),
-                    SurfaceKind::RetainingWall => (Layer::CurbFace, curb_face_rgba, false),
-                    SurfaceKind::CurbTop => (Layer::CurbTop, curb_top_rgba, false),
-                    SurfaceKind::Median => (Layer::CurbTop, curb_top_rgba, false),
-                    SurfaceKind::Sidewalk | SurfaceKind::Plaza | SurfaceKind::DrivewayApron => {
-                        let c = crate::mesh::rgba(mat.footway_tint(&seed_id, Some(&seed_id)));
-                        let c = if c == 0 { default_walk } else { c };
-                        (Layer::Sidewalk, c, false)
-                    }
-                    // Yellow detectable warning pad sits flush (+12 mm) over the continuous single-sheet
-                    // DCEL sidewalk: emitting as `Layer::Marking` keeps the sidewalk as the sole walkable
-                    // sheet (0 double-walkable overlaps) while displaying crisp yellow tactile ramps.
-                    SurfaceKind::CurbRamp => (Layer::Marking, ramp_rgba, false),
-                    SurfaceKind::Marking => {
-                        let r = (raw_c & 0xff) as u8;
-                        let g = ((raw_c >> 8) & 0xff) as u8;
-                        let b = ((raw_c >> 16) & 0xff) as u8;
-                        let c = if (flags & sem_flags::CROSSWALK) != 0 {
-                            cw_rgba
-                        } else if r > 180 && g > 140 && b < 110 {
-                            yellow_rgba
-                        } else if g > r.saturating_add(20) && g > b.saturating_add(20) {
-                            green_rgba
-                        } else {
-                            white_rgba
-                        };
-                        (Layer::Marking, c, false)
-                    }
-                    SurfaceKind::Verge | SurfaceKind::Grass => continue,
-                };
-
-                let kerb_val = |s: &VertexSemantics| -> f32 {
-                    match skind {
-                        SurfaceKind::Asphalt | SurfaceKind::BikeLane | SurfaceKind::ParkingLot => {
-                            s.gutter_dist_m.max(0.0)
-                        }
-                        SurfaceKind::Gutter | SurfaceKind::CurbTop | SurfaceKind::Median => 0.0,
-                        SurfaceKind::JunctionPad | SurfaceKind::RetainingWall => -1.0,
-                        SurfaceKind::CurbFace => s.uv[1].clamp(0.0, 1.0),
-                        SurfaceKind::Sidewalk | SurfaceKind::Plaza | SurfaceKind::DrivewayApron => {
-                            s.gutter_dist_m.clamp(0.15, 6.35)
-                        }
-                        SurfaceKind::CurbRamp => 0.5,
-                        SurfaceKind::Marking => s.uv[1].clamp(0.0, 1.0),
-                        SurfaceKind::Verge | SurfaceKind::Grass => -1.0,
-                    }
-                };
-
-                let tri_in = [0, 1, 2].map(|k| ClipVert {
-                    pos: [raw_p[k][0] as f64, raw_p[k][1] as f64, raw_p[k][2] as f64],
-                    norm: [raw_n[k][0] as f64, raw_n[k][1] as f64, raw_n[k][2] as f64],
-                    kerb: kerb_val(&raw_s[k]),
-                    sem: raw_s[k],
-                });
-
-                if is_vertical {
-                    // the solve's kerb faces and walls stand on its own kerb lines, not the
-                    // sheet's: the plan's are drawn (`close_streetscape_tile`)
-                    continue;
-                }
-                emit_clipped_fan(&mut out, &tri_in, layer, rgba, 0.0, false);
-                if emit_green_coat {
-                    emit_clipped_fan(&mut out, &tri_in, Layer::Marking, green_rgba, 0.008, false);
-                }
-            }
-        }
-
-        out
+        self.close_streetscape_tile(key)
     }
 }
 
@@ -421,76 +264,6 @@ impl ElevationSampler for StreetDatumSampler<'_> {
     fn sample_ground(&self, x: f64, z: f64) -> f64 {
         self.w.drawn_datum(x, z) - self.lift
     }
-}
-
-#[derive(Clone, Copy)]
-struct ClipVert {
-    pos: [f64; 3],
-    norm: [f64; 3],
-    kerb: f32,
-    sem: VertexSemantics,
-}
-
-fn emit_clipped_fan(
-    out: &mut TileMesh,
-    poly: &[ClipVert],
-    layer: Layer,
-    rgba: u32,
-    y_offset: f64,
-    is_vertical: bool,
-) {
-    if poly.len() < 3 {
-        return;
-    }
-    for k in 1..poly.len() - 1 {
-        let tri = [poly[0], poly[k], poly[k + 1]];
-        let e1 = [
-            tri[1].pos[0] - tri[0].pos[0],
-            tri[1].pos[1] - tri[0].pos[1],
-            tri[1].pos[2] - tri[0].pos[2],
-        ];
-        let e2 = [
-            tri[2].pos[0] - tri[0].pos[0],
-            tri[2].pos[1] - tri[0].pos[1],
-            tri[2].pos[2] - tri[0].pos[2],
-        ];
-        let cx = e1[1] * e2[2] - e1[2] * e2[1];
-        let cy = e1[2] * e2[0] - e1[0] * e2[2];
-        let cz = e1[0] * e2[1] - e1[1] * e2[0];
-        let area3_sq = cx * cx + cy * cy + cz * cz;
-        if area3_sq < 1e-10 {
-            continue;
-        }
-        if !is_vertical && cy.abs() < 1e-7 {
-            continue;
-        }
-        let base = out.positions.len() as u32;
-        for v in &tri {
-            out.positions.push([v.pos[0] as f32, (v.pos[1] + y_offset) as f32, v.pos[2] as f32]);
-            out.normals.push([v.norm[0] as f32, v.norm[1] as f32, v.norm[2] as f32]);
-            out.colors.push(rgba);
-            out.kerb.push(if layer == Layer::Marking && y_offset > 0.0 { 0.5 } else { v.kerb });
-            out.semantics.push(v.sem);
-        }
-        out.indices.extend_from_slice(&[base, base + 1, base + 2]);
-        out.layers.push(layer);
-    }
-}
-
-fn point_inside_ground_road(sw: &StreetscapeWorld, p: P2) -> bool {
-    for tc in &sw.junctions.trimmed_corridors {
-        if tc.level_id == 0 && point_in_polygon(p, &tc.carriageway_polygon) {
-            return true;
-        }
-    }
-    for j in &sw.junctions.junctions {
-        if j.level_id == 0 && point_in_polygon(p, &j.polygon) {
-            if !j.holes.iter().any(|h| point_in_polygon(p, h)) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 fn polyline_intersects_aabb(pts: &[[f64; 2]], min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> bool {
