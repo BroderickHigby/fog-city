@@ -85,9 +85,10 @@ def image(path, colour=True):
     return img
 
 
-def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None):
+def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None, domes=False, rough_remap=None, sat=None, spec=None):
     """A Principled material. `maps`: (colour, normal, roughness-or-arm, arm) image paths, box-projected in
-    object space at `scale` metres a tile; `joints`: (tile_u, tile_v, mortar, colour) a stone tile grid; `grime`: a mask image darkening."""
+    object space at `scale` metres a tile; `joints`: (tile_u, tile_v, mortar, colour) a stone tile grid; `grime`: a mask image darkening;
+    `rough_remap`: (base, gain) roughness from the map as base + gain * map (else the map scaled to `rough`); `sat`: the colour map's saturation."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -96,6 +97,8 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
     bsdf.inputs["Roughness"].default_value = rough
     bsdf.inputs["Metallic"].default_value = metal
     bsdf.inputs["Base Color"].default_value = (*base, 1.0)
+    if spec is not None:
+        bsdf.inputs["Specular IOR Level"].default_value = spec
     if glass:
         bsdf.inputs["Transmission Weight"].default_value = 1.0
         bsdf.inputs["IOR"].default_value = 1.5
@@ -125,6 +128,11 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
             links.new(colour_out, socket(mix, "A_Color"))
             socket(mix, "B_Color").default_value = (*tint, 1.0)
             colour_out = out_socket(mix, "Result_Color")
+        if sat is not None and colour_out is not None:
+            hs = nodes.new("ShaderNodeHueSaturation")
+            hs.inputs["Saturation"].default_value = sat
+            links.new(colour_out, hs.inputs["Color"])
+            colour_out = hs.outputs["Color"]
         if maps[1]:
             nm = nodes.new("ShaderNodeNormalMap")
             links.new(tex(maps[1], False).outputs["Color"], nm.inputs["Color"])
@@ -138,8 +146,13 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
             else:
                 rough_src = r.outputs["Color"]
             mr = nodes.new("ShaderNodeMath")
-            mr.operation = "MULTIPLY"
-            mr.inputs[1].default_value = rough / 0.5
+            if rough_remap:
+                mr.operation = "MULTIPLY_ADD"
+                mr.inputs[1].default_value = rough_remap[1]
+                mr.inputs[2].default_value = rough_remap[0]
+            else:
+                mr.operation = "MULTIPLY"
+                mr.inputs[1].default_value = rough / 0.5
             links.new(rough_src, mr.inputs[0])
             links.new(mr.outputs["Value"], bsdf.inputs["Roughness"])
     if joints and colour_out is not None:
@@ -183,6 +196,36 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
         colour_out = out_socket(mix, "Result_Color")
     if colour_out is not None:
         links.new(colour_out, bsdf.inputs["Base Color"])
+    if domes:
+        # truncated domes: a 60 mm grid of round bumps (ADA 705.1)
+        tc4 = nodes.new("ShaderNodeTexCoord")
+        mp4 = nodes.new("ShaderNodeMapping")
+        mp4.inputs["Scale"].default_value = (1 / 0.06, 1 / 0.06, 1 / 0.06)
+        links.new(tc4.outputs["Object"], mp4.inputs["Vector"])
+        fr = nodes.new("ShaderNodeVectorMath")
+        fr.operation = "FRACTION"
+        links.new(mp4.outputs["Vector"], fr.inputs[0])
+        sub_ = nodes.new("ShaderNodeVectorMath")
+        sub_.operation = "SUBTRACT"
+        sub_.inputs[1].default_value = (0.5, 0.5, 0.5)
+        links.new(fr.outputs["Vector"], sub_.inputs[0])
+        sep = nodes.new("ShaderNodeSeparateXYZ")
+        links.new(sub_.outputs["Vector"], sep.inputs[0])
+        comb = nodes.new("ShaderNodeCombineXYZ")
+        links.new(sep.outputs["X"], comb.inputs["X"])
+        links.new(sep.outputs["Y"], comb.inputs["Y"])
+        ln = nodes.new("ShaderNodeVectorMath")
+        ln.operation = "LENGTH"
+        links.new(comb.outputs["Vector"], ln.inputs[0])
+        ramp = nodes.new("ShaderNodeMapRange")
+        ramp.inputs["From Min"].default_value = 0.38
+        ramp.inputs["From Max"].default_value = 0.18
+        links.new(ln.outputs["Value"], ramp.inputs["Value"])
+        bump = nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.6
+        bump.inputs["Distance"].default_value = 0.004
+        links.new(ramp.outputs["Result"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     return m
 
 
@@ -295,31 +338,40 @@ clear_scene()
 ph = lambda n, suffix: CC0 / "polyhaven" / n / f"{n}_{suffix}_2k.jpg"
 acg = lambda n, suffix: CC0 / "ambientcg" / n / "x" / f"{n}_1K-JPG_{suffix}.jpg"
 marble_dir = CC0 / "ambientcg" / "Marble012"
+MARBLE = (marble_dir / "Marble012_2K-JPG_Color.jpg", marble_dir / "Marble012_2K-JPG_NormalGL.jpg", marble_dir / "Marble012_2K-JPG_Roughness.jpg")
 GUM = acg("ChewingGum001", "Opacity")
 STAIN = acg("Leaking003", "Opacity")
 IMPERF = acg("SurfaceImperfections008", "Opacity")
 M = {
     # floors: pale grey-veined marble in 0.6 m squares, dulled where walked (refs 2, 5, 6, 7)
-    "marble": material("marble", rough=0.38, maps=(marble_dir / "Marble012_2K-JPG_Color.jpg", marble_dir / "Marble012_2K-JPG_NormalGL.jpg", marble_dir / "Marble012_2K-JPG_Roughness.jpg"), scale=1.2, tint=(1.0, 1.0, 0.99), joints=(0.6, 0.6, 0.006, (0.42, 0.41, 0.39)), grime=(GUM, 7.0, 0.35, (0.38, 0.37, 0.35))),
-    "warning": material("warning", base=(0.92, 0.62, 0.02), rough=0.6, maps=(None, ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.5),
+    # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
+    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), joints=(0.6, 0.6, 0.01, (0.55, 0.55, 0.54)), grime=(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), rough_remap=(0.40, 1.6)),
+    "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5)),
+    # a matte tactile tile: its sheen at grazing angles washed the yellow out (round 3: saturation 0.27 vs ref 2's 0.72)
+    "warning": material("warning", base=(0.78, 0.48, 0.0), rough=0.75, domes=True, spec=0.15),
     "nosing": material("nosing", rough=0.45, maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.8, tint=(0.22, 0.22, 0.23)),
-    "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, tint=(0.32, 0.31, 0.30), grime=(STAIN, 4.0, 0.6, (0.12, 0.11, 0.1))),
-    "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, tint=(0.62, 0.61, 0.59), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3))),
-    "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, tint=(0.30, 0.30, 0.30)),
-    "trackwall": material("trackwall", rough=0.6, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, tint=(0.86, 0.86, 0.85), grime=(STAIN, 6.0, 0.7, (0.55, 0.53, 0.5))),
-    "relief": material("relief", base=(0.80, 0.80, 0.79), rough=0.5),
+    "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, tint=(0.30, 0.30, 0.30), grime=(STAIN, 4.0, 0.6, (0.12, 0.11, 0.1)), sat=0.3),
+    "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, tint=(0.62, 0.61, 0.60), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3)), sat=0.35),
+    # the platforms' dark ceilings between lighter beams (refs 2, 5); the Muni level's board-formed beams (ref 7)
+    "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, tint=(0.40, 0.39, 0.37), sat=0.3),
+    "beam": material("beam", rough=0.9, maps=(ph("wood_textured_concrete", "diff"), ph("wood_textured_concrete", "nor_gl"), ph("wood_textured_concrete", "arm")), scale=2.0, tint=(0.85, 0.84, 0.80), sat=0.3, grime=(STAIN, 5.0, 0.4, (0.4, 0.4, 0.4))),
+    "trackwall": material("trackwall", rough=0.6, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, tint=(0.70, 0.71, 0.73), grime=(STAIN, 6.0, 0.6, (0.6, 0.6, 0.6)), sat=0.25),
+    "dark_panel": material("dark_panel", base=(0.035, 0.035, 0.04), rough=0.3, metal=0.4),
+    "relief": material("relief", base=(0.74, 0.75, 0.76), rough=0.55),
     "bronze_tile": material("bronze_tile", rough=0.45, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, tint=(0.36, 0.24, 0.16)),
     "steel": material("steel", base=(0.78, 0.78, 0.78), rough=0.28, metal=1.0, maps=(ph("concrete_floor_worn_001", "diff"), None, None), scale=0.3, tint=(1.0, 1.0, 1.0)),
     "rail": material("rail", base=(0.42, 0.40, 0.38), rough=0.35, metal=1.0),
     "rubber": material("rubber", base=(0.02, 0.02, 0.02), rough=0.6),
     "grate": material("grate", rough=0.4, metal=0.9, maps=(acg("Grate002", "Color"), acg("Grate002", "NormalGL"), acg("Grate002", "Roughness")), scale=0.4, tint=(0.7, 0.7, 0.7)),
     "glass": material("glass", base=(0.95, 0.97, 0.96), rough=0.02, glass=True),
-    "fixture": material("fixture", base=(0.9, 0.9, 0.9), rough=0.5, emission=((1.0, 0.92, 0.82), 18.0)),
+    "fixture": material("fixture", base=(0.9, 0.9, 0.9), rough=0.5, emission=((1.0, 0.98, 0.95), 30.0)),
     "sign": material("sign", base=(0.03, 0.03, 0.035), rough=0.5),
     "sign_face": material("sign_face", base=(0.9, 0.9, 0.9), rough=0.5, emission=((0.95, 0.95, 1.0), 6.0)),
 }
 POSTER_TONES = [(0.75, 0.15, 0.12), (0.10, 0.35, 0.65), (0.85, 0.70, 0.20), (0.20, 0.55, 0.35), (0.80, 0.45, 0.65)]
-POSTERS = [material(f"poster{i}", base=c, rough=0.3, emission=(c, 2.5)) for i, c in enumerate(POSTER_TONES)]
+POSTERS = [material(f"poster{i}", base=c, rough=0.3, emission=(c, 0.35)) for i, c in enumerate(POSTER_TONES)]
+M["indicator"] = material("indicator", base=(0.1, 0.8, 0.3), rough=0.4, emission=((0.1, 1.0, 0.35), 4.0))
+M["booth_light"] = material("booth_light", base=(1.0, 0.85, 0.65), rough=0.5, emission=((1.0, 0.82, 0.6), 8.0))
 
 B = Builder()
 outline = [tuple(p) for p in L["outline"]]
@@ -327,58 +379,102 @@ levels = {lv["level"]: lv for lv in L["levels"]}
 lights = []
 
 # ------------------------------------------------------------------- floors
+def uv_of(fr):
+    o, u, v = fr["origin"], fr["u"], fr["v"]
+    return lambda p: ((p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1])
+
+
+def rects(quads, fr):
+    """a level's cell runs as uv rectangles (u0, u1, v0, v1)"""
+    to_uv = uv_of(fr)
+    out = []
+    for q in quads:
+        c = [to_uv((q[i], q[i + 1])) for i in range(0, 8, 2)]
+        out.append((min(p[0] for p in c), max(p[0] for p in c), min(p[1] for p in c), max(p[1] for p in c)))
+    return out
+
+
+def covered(rs, uu, vv):
+    return any(r[0] <= uu <= r[1] and r[2] <= vv <= r[3] for r in rs)
+
+
 for lv in L["levels"]:
     y = lv["y"]
     fmat = M["marble"]
     for q in lv["floor"]:
         pts = [(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])]
         B.quad(fmat, *[G(p[0], y, p[1]) for p in pts])
+    floor_polys = [[(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])] for q in lv["floor"]]
+    on_floor = lambda p: any(inside(p, r) for r in floor_polys)
+
+    def inward(a, b):
+        d = Vector((b[0] - a[0], b[1] - a[1]))
+        length = d.length
+        d.normalize()
+        n = Vector((-d.y, d.x))
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if not on_floor((mid[0] + n.x * 0.2, mid[1] + n.y * 0.2)):
+            n = -n
+        return d, n, length
+
     if lv["trackbed_y"] is not None:
         ty = lv["trackbed_y"]
         for q in lv["trackbed"]:
             pts = [(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])]
             B.quad(M["trackbed"], *[G(p[0], ty, p[1]) for p in pts])
-        # the platform's edges: face down to the bed, the dark nosing band and the yellow warning strip inward
-        floor_polys = [[(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])] for q in lv["floor"]]
-        on_floor = lambda p: any(inside(p, r) for r in floor_polys)
-        for a, b in merge_edges(lv["edges"], lv["frame"]):
-            d = Vector((b[0] - a[0], b[1] - a[1]))
-            length = d.length
+        # boarding edges (the layout's, along a track bed): the face down to the bed, the dark nosing band and
+        # the yellow warning strip inward along the platform's sides; a railing across the island's ends
+        fu = lv["frame"]["u"]
+        for a, b in merge_edges(lv["track_edges"], lv["frame"]):
+            d, n, length = inward(a, b)
             if length < 0.4:
                 continue
-            d.normalize()
-            n = Vector((-d.y, d.x))
-            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            if not on_floor((mid[0] + n.x * 0.2, mid[1] + n.y * 0.2)):
-                n = -n
             B.quad(M["concrete"], G(a[0], ty, a[1]), G(b[0], ty, b[1]), G(b[0], y, b[1]), G(a[0], y, a[1]))
-            if length > 6.0:  # a boarding edge along a track
-                inset = lambda p, s: (p[0] + n.x * s, p[1] + n.y * s)
+            inset = lambda p, s: (p[0] + n.x * s, p[1] + n.y * s)
+            if abs(d.x * fu[0] + d.y * fu[1]) > 0.9:
                 for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"])):
-                    B.quad(mat, G(*[inset(a, s0)[0]], y + 0.004, inset(a, s0)[1]), G(inset(b, s0)[0], y + 0.004, inset(b, s0)[1]), G(inset(b, s1)[0], y + 0.004, inset(b, s1)[1]), G(inset(a, s1)[0], y + 0.004, inset(a, s1)[1]))
-            else:  # a well's edge: a glass balustrade
-                for p, q2 in ((a, b),):
-                    B.quad(M["glass"], G(p[0], y, p[1]), G(q2[0], y, q2[1]), G(q2[0], y + GUARD_H, q2[1]), G(p[0], y + GUARD_H, p[1]))
-                    B.bar(M["steel"], (p[0], y + GUARD_H, p[1]), (q2[0], y + GUARD_H, q2[1]), 0.06, 0.05)
+                    B.quad(mat, G(inset(a, s0)[0], y + 0.004, inset(a, s0)[1]), G(inset(b, s0)[0], y + 0.004, inset(b, s0)[1]), G(inset(b, s1)[0], y + 0.004, inset(b, s1)[1]), G(inset(a, s1)[0], y + 0.004, inset(a, s1)[1]))
+            else:
+                pa, pb = inset(a, 0.3), inset(b, 0.3)
+                B.bar(M["steel"], (pa[0], y + GUARD_H, pa[1]), (pb[0], y + GUARD_H, pb[1]), 0.05, 0.05)
+                B.bar(M["steel"], (pa[0], y + 0.5, pa[1]), (pb[0], y + 0.5, pb[1]), 0.04, 0.04)
+    # guarded edges over a well or the void (the layout's, open where a ramp crosses): the slab's stone
+    # fascia down to the ceiling below, a low stone curb and a frameless glass balustrade (refs 4, 7, 9)
+    below = [o for o in L["levels"] if o["level"] < lv["level"]]
+    under = max(o["ceiling_y"] for o in below) if below else y - 0.5
+    for a, b in merge_edges(lv["well_edges"], lv["frame"]):
+        d, n, length = inward(a, b)
+        if length < 0.2:
+            continue
+        B.quad(M["marble_wall"], G(a[0], under, a[1]), G(b[0], under, b[1]), G(b[0], y, b[1]), G(a[0], y, a[1]))
+        mid = ((a[0] + b[0]) / 2 + n.x * 0.09, (a[1] + b[1]) / 2 + n.y * 0.09)
+        B.box(M["marble_wall"], mid, (d.x, d.y), (n.x, n.y), length / 2, 0.09, y, y + 0.12)
+        ga, gb = (a[0] + n.x * 0.09, a[1] + n.y * 0.09), (b[0] + n.x * 0.09, b[1] + n.y * 0.09)
+        B.quad(M["glass"], G(ga[0], y + 0.12, ga[1]), G(gb[0], y + 0.12, gb[1]), G(gb[0], y + GUARD_H, gb[1]), G(ga[0], y + GUARD_H, ga[1]))
+        B.bar(M["steel"], (ga[0], y + GUARD_H, ga[1]), (gb[0], y + GUARD_H, gb[1]), 0.05, 0.04)
 
-# the concourse's wells: a glass balustrade where its floor meets an opening inside the box (refs 4, 7, 9)
-cl = levels[-1]
-cpolys = [[(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])] for q in cl["floor"]]
-for a, b in merge_edges(cl["edges"], cl["frame"]):
-    d = Vector((b[0] - a[0], b[1] - a[1]))
-    if d.length < 0.4:
-        continue
-    d.normalize()
-    n = Vector((-d.y, d.x))
-    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-    if any(inside((mid[0] + n.x * 0.25, mid[1] + n.y * 0.25), r) for r in cpolys):
-        n = -n
-    out = (mid[0] + n.x * 0.25, mid[1] + n.y * 0.25)
-    if inside(out, outline):
-        y = cl["y"]
-        B.quad(M["glass"], G(a[0], y, a[1]), G(b[0], y, b[1]), G(b[0], y + GUARD_H, b[1]), G(a[0], y + GUARD_H, a[1]))
-        B.bar(M["steel"], (a[0], y + GUARD_H, a[1]), (b[0], y + GUARD_H, b[1]), 0.06, 0.05)
-        B.box(M["marble"], ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (d.x, d.y), (n.x, n.y), d.length / 2 if False else (Vector((b[0]-a[0], b[1]-a[1])).length / 2), 0.08, y, y + 0.1)
+# the lift core: where the concourse's floor juts into the void over the Muni platform (a lobby with the
+# void on both sides along the box), a dark-clad shaft holds it up from the platform (ref 7)
+lv1, lv2 = levels[-1], levels[-2]
+fr = lv1["frame"]
+to_uv = uv_of(fr)
+c_floor, m_ceil, m_floor = rects(lv1["floor"], fr), rects(lv2["ceiling"], fr), rects(lv2["floor"], fr)
+ol_uv = [to_uv(p) for p in L["outline"]]
+cells = []
+for i in range(int(min(p[0] for p in ol_uv)), int(max(p[0] for p in ol_uv))):
+    for j in range(int(min(p[1] for p in ol_uv)) * 2, int(max(p[1] for p in ol_uv)) * 2):
+        uu, vv = i + 0.25, j * 0.5 + 0.25
+        void_within = lambda sgn: any(not covered(m_ceil, uu + sgn * k * 0.5, vv) for k in range(1, 11))  # 5 m: the lobby's length
+        if covered(c_floor, uu, vv) and covered(m_floor, uu, vv) and void_within(-1) and void_within(1):
+            cells.append((uu, vv))
+if cells:
+    cu0, cu1 = min(c[0] for c in cells) - 0.25, max(c[0] for c in cells) + 0.25
+    cv0, cv1 = min(c[1] for c in cells) - 0.25, max(c[1] for c in cells) + 0.25
+    cv1 = min(cv1, max(r[3] for r in m_floor) - NOSING_W - WARN_W - 1.0)  # stops short of the platform's warning strip
+    o_, u_, v_ = fr["origin"], fr["u"], fr["v"]
+    centre = (o_[0] + (cu0 + cu1) / 2 * u_[0] + (cv0 + cv1) / 2 * v_[0], o_[1] + (cu0 + cu1) / 2 * u_[1] + (cv0 + cv1) / 2 * v_[1])
+    B.box(M["dark_panel"], centre, u_, v_, (cu1 - cu0) / 2, (cv1 - cv0) / 2, lv2["y"], lv1["y"] - 0.02)
+    print(f"lift core {cu1 - cu0:.1f} x {cv1 - cv0:.1f} m at u {cu0:.1f}", flush=True)
 
 # -------------------------------------------------- walls, ceilings, fixtures
 order = sorted(levels)  # -3, -2, -1
@@ -432,18 +528,18 @@ for l in order:
                         p1 = (c[0] + d.x * r * math.cos(t1), cy + r * math.sin(t1), c[1] + d.y * r * math.cos(t1))
                         if min(p0[1], p1[1]) < low + 0.35 or max(p0[1], p1[1]) > ceil - BEAM_DEPTH - 0.1:
                             continue
-                        B.bar(M["relief"], p0, p1, 0.09, 0.07)
-                for k, uu in enumerate(range(int(u0 + 10), int(u1 - 10), 15)):
+                        B.bar(M["relief"], p0, p1, 0.05, 0.035)
+                for k, uu in enumerate([g0 + gi * 1.6 for g0 in range(int(u0 + 12), int(u1 - 12), 18) for gi in range(3)]):
                     c = wall_at(uu)
                     if c is None:
                         continue
                     c = (c[0] + n.x * 0.08, c[1] + n.y * 0.08)
-                    w, h = 1.2, 1.75
+                    w, h = 1.3, 1.9
                     pa = (c[0] - d.x * w / 2, c[1] - d.y * w / 2)
                     pb = (c[0] + d.x * w / 2, c[1] + d.y * w / 2)
                     pm = POSTERS[k % len(POSTERS)]
                     B.quad(pm, G(pa[0], y + 0.2, pa[1]), G(pb[0], y + 0.2, pb[1]), G(pb[0], y + 0.2 + h, pb[1]), G(pa[0], y + 0.2 + h, pa[1]))
-                    B.box(M["steel"], ((pa[0] + pb[0]) / 2 - n.x * 0.04, (pa[1] + pb[1]) / 2 - n.y * 0.04), (d.x, d.y), (n.x, n.y), w / 2 + 0.06, 0.02, y + 0.14, y + 0.26 + h)
+                    B.box(M["dark_panel"], ((pa[0] + pb[0]) / 2 - n.x * 0.04, (pa[1] + pb[1]) / 2 - n.y * 0.04), (d.x, d.y), (n.x, n.y), w / 2 + 0.09, 0.03, y + 0.11, y + 0.29 + h)
             else:
                 # Muni: long diagonal ribs on the track walls (ref 10)
                 for uu in [u0 + 4.0 + k * 1.4 for k in range(int((u1 - u0 - 8.0) / 1.4))]:
@@ -454,40 +550,43 @@ for l in order:
                     rise = ceil - BEAM_DEPTH - low - 0.9
                     tip = (base[0] + d.x * rise * 0.55, base[1] + d.y * rise * 0.55)
                     B.bar(M["relief"], (base[0], low + 0.5, base[1]), (tip[0], low + 0.5 + rise, tip[1]), 0.07, 0.05)
-    # the ceiling slab and its beams across the box, lights between them
-    cs = [to_xz(q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+    # the ceiling slab (the layout's: open under the wells and the void above), its beams across the box
+    # where it is, lights between them
+    crs = rects(lv["ceiling"], fr)
     cmat = M["concrete"] if is_concourse else M["ceiling"]
-    B.quad(cmat, G(cs[3][0], ceil, cs[3][1]), G(cs[2][0], ceil, cs[2][1]), G(cs[1][0], ceil, cs[1][1]), G(cs[0][0], ceil, cs[0][1]))
+    bmat = M["concrete"] if is_concourse else M["beam"]
+    for q in lv["ceiling"]:
+        pts = [(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])]
+        B.quad(cmat, *[G(p[0], ceil, p[1]) for p in reversed(pts)])
     nb = int((u1 - u0) / BEAM_PITCH)
     for s in range(nb + 1):
         uu = u0 + s * BEAM_PITCH
-        a, b = to_xz((uu, v0)), to_xz((uu, v1))
-        mid = to_xz((uu, (v0 + v1) / 2))
-        if not inside(mid, outline):
-            continue
-        B.box(cmat, mid, u, v, BEAM_W / 2, (v1 - v0) / 2, ceil - BEAM_DEPTH, ceil)
-        # two fixture rows between this beam and the next (linear lights, ref 2)
+        # the beam in pieces where the slab is over it
+        vs = [v0 + k * 0.5 for k in range(int((v1 - v0) / 0.5) + 1)]
+        run = None
+        for vv in vs + [None]:
+            on = vv is not None and covered(crs, uu, vv) and inside(to_xz((uu, vv)), outline)
+            if on and run is None:
+                run = vv
+            elif not on and run is not None:
+                last = vv - 0.5 if vv is not None else vs[-1]
+                if last - run >= 0.5:
+                    B.box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - BEAM_DEPTH, ceil)
+                run = None
+        # three fixture rows between this beam and the next (linear lights, ref 2)
         for vv in (v0 + (v1 - v0) * 0.22, v0 + (v1 - v0) * 0.5, v0 + (v1 - v0) * 0.78):
             p = to_xz((uu + BEAM_PITCH / 2, vv))
-            if not inside(p, outline):
+            if not inside(p, outline) or not covered(crs, uu + BEAM_PITCH / 2, vv):
                 continue
             fy = ceil - BEAM_DEPTH + 0.06  # at the beams' underside, where the refs show the tubes
-            B.box(M["fixture"], p, u, v, 0.06, 0.6, fy - 0.05, fy)
+            B.box(M["fixture"], p, u, v, 0.09, 0.62, fy - 0.05, fy)
             B.box(M["sign"], p, u, v, 0.09, 0.64, fy, fy + 0.04)
             lights.append((G(p[0], fy - 0.07, p[1]), u, v))
-    # island columns (platform levels) every COLUMN_PITCH on the platform's centre line
-    if not is_concourse:
-        floor_polys = [[(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])] for q in lv["floor"]]
-        vs = []
-        for q in floor_polys:
-            for p in q:
-                vs.append((p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1])
-        vc = (min(vs) + max(vs)) / 2
-        for s in range(int((u1 - u0) / COLUMN_PITCH)):
-            p = to_xz((u0 + COLUMN_PITCH * (s + 0.5), vc))
-            ok = all(any(inside((p[0] + du * u[0] + dv * v[0], p[1] + du * u[1] + dv * v[1]), r) for r in floor_polys) for du in (-0.6, 0.6) for dv in (-0.6, 0.6))
-            if ok:
-                B.box(M["concrete"], p, u, v, 0.45, 0.35, y, ceil - BEAM_DEPTH)
+    if is_concourse:
+        # the concourse's coffers: beams along the box as well (refs 4, 6)
+        for vv in [v0 + k * BEAM_PITCH for k in range(int((v1 - v0) / BEAM_PITCH) + 1)]:
+            mid = to_xz(((u0 + u1) / 2, vv))
+            B.box(cmat, mid, u, v, (u1 - u0) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil)
 
 # --------------------------------------------------------------- ramps
 for r in L["ramps"]:
@@ -534,16 +633,45 @@ for rl in L["rails"]:
         B.box(M["rubber"], p, (dd.x, dd.y), (-dd.y, dd.x), 0.12, 0.2, a[1] - 0.17, a[1] - 0.075)
 
 # --------------------------------------------------------------- fare gates
+# Stainless cabinets across the mapped fare line, a dark top with a lit indicator at each end, glass paddles
+# into each aisle; a stainless and glass agent's booth at the line's end (ref 6). Sizes INFERRED from ref 6:
+# cabinets about 1.0 m tall and 1.3 m deep, 0.9 m apart; the booth about 2.4 by 2.0 m and 2.5 m tall.
+GATE_PITCH, GATE_W, GATE_D, GATE_H = 0.9, 0.24, 0.65, 1.0
 for fg in PLAN.get("faregates", []):
     pts = [(fg["pts"][i] * K, fg["pts"][i + 1] * K) for i in range(0, len(fg["pts"]), 2)]
     y = levels[-1]["y"]
     for a, b in zip(pts, pts[1:]):
         d = Vector((b[0] - a[0], b[1] - a[1]))
-        n_g = max(1, int(d.length / 0.9))
+        n_g = max(1, int(d.length / GATE_PITCH))
         dd = d.normalized() if d.length > 1e-6 else Vector((1, 0))
+        nn = (-dd.y, dd.x)
         for s in range(n_g + 1):
-            p = (a[0] + dd.x * s * 0.9, a[1] + dd.y * s * 0.9)
-            B.box(M["steel"], p, (dd.x, dd.y), (-dd.y, dd.x), 0.12, 0.6, y, y + 1.0)
+            p = (a[0] + dd.x * s * GATE_PITCH, a[1] + dd.y * s * GATE_PITCH)
+            B.box(M["steel"], p, (dd.x, dd.y), nn, GATE_W / 2, GATE_D, y, y + GATE_H)
+            B.box(M["rubber"], p, (dd.x, dd.y), nn, GATE_W / 2 + 0.01, GATE_D + 0.01, y + GATE_H, y + GATE_H + 0.03)
+            for e in (-1, 1):
+                q = (p[0] + nn[0] * e * (GATE_D - 0.08), p[1] + nn[1] * e * (GATE_D - 0.08))
+                B.box(M["indicator"], q, (dd.x, dd.y), nn, 0.05, 0.03, y + GATE_H + 0.03, y + GATE_H + 0.05)
+            if s < n_g:
+                # a paddle from each side into the aisle, at the cabinet's middle
+                for side, x0, x1 in ((1, GATE_W / 2, GATE_PITCH / 2 - 0.03), (-1, GATE_PITCH - GATE_W / 2, GATE_PITCH / 2 + 0.03)):
+                    pa = (p[0] + dd.x * x0, p[1] + dd.y * x0)
+                    pb = (p[0] + dd.x * x1, p[1] + dd.y * x1)
+                    B.quad(M["glass"], G(pa[0], y + 0.45, pa[1]), G(pb[0], y + 0.45, pb[1]), G(pb[0], y + 1.15, pb[1]), G(pa[0], y + 1.15, pa[1]))
+    # the booth past the line's last cabinet
+    a, b = pts[-2], pts[-1]
+    d = Vector((b[0] - a[0], b[1] - a[1])).normalized()
+    nn = (-d.y, d.x)
+    c = (b[0] + d.x * 1.9, b[1] + d.y * 1.9)
+    B.box(M["steel"], c, (d.x, d.y), nn, 1.2, 1.0, y, y + 1.05)
+    B.box(M["glass"], c, (d.x, d.y), nn, 1.18, 0.98, y + 1.05, y + 2.35)
+    for su in (-1, 1):
+        for sv in (-1, 1):
+            q = (c[0] + d.x * su * 1.17 + nn[0] * sv * 0.97, c[1] + d.y * su * 1.17 + nn[1] * sv * 0.97)
+            B.box(M["steel"], q, (d.x, d.y), nn, 0.03, 0.03, y + 1.05, y + 2.35)
+    B.box(M["steel"], c, (d.x, d.y), nn, 1.25, 1.05, y + 2.35, y + 2.55)
+    B.box(M["booth_light"], c, (d.x, d.y), nn, 0.6, 0.08, y + 2.28, y + 2.33)
+    B.box(M["dark_panel"], (c[0] - nn[0] * 0.5, c[1] - nn[1] * 0.5), (d.x, d.y), nn, 1.0, 0.25, y, y + 0.95)  # the counter inside
 
 B.emit()
 
@@ -552,8 +680,8 @@ for i, (p, u, v) in enumerate(lights):
     ld = bpy.data.lights.new(f"fixture{i}", "AREA")
     ld.shape = "RECTANGLE"
     ld.size, ld.size_y = 0.16, 1.2
-    ld.energy = 160.0  # W (INFERRED, tuned to the refs' bright floors)
-    ld.color = (1.0, 0.92, 0.82)  # a 4000 K-ish cool white (look notes)
+    ld.energy = 190.0  # W (INFERRED, tuned to the refs' bright floors)
+    ld.color = (1.0, 0.97, 0.93)  # a 4000 K cool white (look notes: neutral, not warm)
     lo = bpy.data.objects.new(f"fixture{i}", ld)
     lo.location = p
     vb = (v[0], -v[1])  # the fixture's long axis (the level's v) in Blender's plan
@@ -571,8 +699,8 @@ scene.cycles.max_bounces = 6
 w, h = (int(x) for x in args.res.split("x"))
 scene.render.resolution_x, scene.render.resolution_y = w, h
 scene.view_settings.view_transform = "AgX"
-scene.view_settings.look = "AgX - Medium High Contrast"
-scene.view_settings.exposure = 0.8
+scene.view_settings.look = "AgX - Punchy"  # round 3: Base Contrast left ref 2's yellow strip at saturation 0.41 against 0.72
+scene.view_settings.exposure = -0.1  # round 3: the floor read sRGB 213, then 203, against ref 2's 180
 world = bpy.data.worlds.new("underground")
 world.use_nodes = True
 next(n for n in world.node_tree.nodes if n.type == "BACKGROUND").inputs["Strength"].default_value = 0.0
