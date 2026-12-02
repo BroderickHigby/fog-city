@@ -148,9 +148,10 @@ fn uw_field(w: UwWater, mu: f32) -> vec3<f32> {
 // the 18 % card: ISO 2720, K = 12.5), opening by 0.85 of the stops the water
 // is darker than that (INFERRED: a dark scene stays a little darker, as a
 // camera's meter under-corrects it), never closing past the in-air exposure,
-// at most 5 stops. Its colour takes out 0.6 of the downwelling light's cast in log
-// terms (INFERRED: the eye's and a camera's auto white balance take out most
-// but not all of a cast), each channel at most 3x up, 0.6x down. The global
+// at most 5 stops. Its colour takes out half the downwelling light's cast in
+// log terms (INFERRED: the eye's and a camera's auto white balance take out
+// part of a cast; more turned the bright water overhead a neutral grey), each
+// channel at most 2x up, 0.6x down. The global
 // exposure is held at the in-air card's while the eye is under water (sky.rs
 // `set_dive`), so this is the whole meter.
 fn uw_meter(ocean: f32, depth: f32, fwd_y: f32) -> vec3<f32> {
@@ -161,7 +162,7 @@ fn uw_meter(ocean: f32, depth: f32, fwd_y: f32) -> vec3<f32> {
     let meter = max(lk_luma(seen * light), 1e-6);
     let gain = clamp(pow(0.12 / WG_PI / meter, 0.85), 1.0, 32.0);
     let level = lk_luma(light);
-    let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(0.6)), vec3f(0.6), vec3f(3.0));
+    let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(0.5)), vec3f(0.6), vec3f(2.0));
     return balance * gain;
 }
 
@@ -261,8 +262,8 @@ fn uw_grains(origin: vec3<f32>, ray: vec3<f32>, path: f32, ext: f32, cove_silt: 
 // (`--dive-motes`) The particles a diver sees near the lens: the bay's silt
 // flocs and the open sea's marine snow (aggregates of 0.5 mm and more,
 // Alldredge and Silver 1988, Prog. Oceanogr. 20, 41), in two size classes, each
-// on its own lattice anchored to the water: a fine class (0.3-0.9 mm across)
-// within 0.7 m and a coarse class (1-4 mm) as far as the water lets one be
+// on its own lattice anchored to the water: a fine class (0.4-1.2 mm across)
+// within 0.7 m and a coarse class (1.5-6 mm) as far as the water lets one be
 // seen (4 / c, at most 4 m). The water carries them (`UW_DRIFT`, and the
 // swell's sway at the eye, `UwView.sway`), each wanders a centimetre or two
 // (INFERRED: turbulence a few mm/s), so they stream past with parallax as the
@@ -325,8 +326,8 @@ fn uw_motes(radiance: vec3<f32>, origin: vec3<f32>, ray: vec3<f32>, path: f32, d
     let albedo = mix(vec3<f32>(0.32, 0.27, 0.19), vec3<f32>(0.55, 0.56, 0.52), ocean);
     let opacity = mix(0.85, 0.6, ocean);
     var acc = vec4<f32>(0.0);
-    acc = uw_mote_class(acc, origin, ray, min(path, 0.7), UW_MOTE_FINE_M, 0.0, mix(1.0, 0.3, ocean), vec2<f32>(0.00015, 0.00045), 10, pixel_cone, w, ed0, down0, albedo, opacity, sway);
-    acc = uw_mote_class(acc, origin, ray, min(path, min(4.0, 4.0 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.95, 0.25, ocean), vec2<f32>(0.0005, 0.002), 16, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, min(path, 0.7), UW_MOTE_FINE_M, 0.0, mix(1.0, 0.3, ocean), vec2<f32>(0.0002, 0.0006), 10, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, min(path, min(4.0, 4.0 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.95, 0.25, ocean), vec2<f32>(0.00075, 0.003), 16, pixel_cone, w, ed0, down0, albedo, opacity, sway);
     return acc.rgb + (1.0 - acc.a) * radiance;
 }
 
