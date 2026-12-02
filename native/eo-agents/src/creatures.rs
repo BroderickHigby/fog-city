@@ -557,13 +557,15 @@ mod tests {
             } else {
                 assert_eq!(c.joints, 52);
                 if spec.name == PIGEON_CLOSED.name {
-                    // a rock pigeon is about a third of a metre beak to tail.
+                    // a standing rock pigeon is about 0.30 m beak to tail (shorter than the
+                    // field guide's 0.30-0.36 m, measured on a bird laid flat).
                     let len = size.z * m.game_scale;
-                    assert!((0.28..0.42).contains(&len), "{}: {len} m long in the game", spec.name);
+                    assert!((0.28..0.32).contains(&len), "{}: {len} m long in the game", spec.name);
                 } else {
-                    // and spreads its wings about half to two-thirds of a metre.
+                    // its wings spread about half to two-thirds of a metre; the scan's are short
+                    // for its body, about 0.45 m at the standing scale.
                     let span = size.x * m.game_scale;
-                    assert!((0.45..0.75).contains(&span), "{}: {span} m wingspan in the game", spec.name);
+                    assert!((0.43..0.75).contains(&span), "{}: {span} m wingspan in the game", spec.name);
                 }
             }
         }

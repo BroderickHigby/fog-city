@@ -231,7 +231,7 @@
  "buildScript": "scripts/assets/animals/build-animals-v1.py",
  "driver": "scripts/assets/animals/run-animals-v1.py",
  "recipeSha256": {
-  "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
+  "scripts/assets/animals/build-animals-v1.py": "5eb656fe4544317f627f7d18718e4ad3d3110bc4377e80018bb03f881e437080",
   "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
  },
  "blender": "5.3.0",

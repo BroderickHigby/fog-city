@@ -24,12 +24,16 @@
  },
  "units": "metres, +Y up",
  "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
- "gameScale": 0.5258,
+ "gameScale": 0.4639,
  "gameScaleBasis": {
+  "fieldGuideLengthM": [
+   0.3,
+   0.36
+  ],
   "modelLengthM": 0.6466,
-  "note": "the wings-folded scan at rest, bill tip to tail tip (the same value for both meshes); the game applies it as the instance scale (baking it into the clips would distort their translations)",
-  "realLengthM": 0.34,
-  "value": 0.5258
+  "note": "the wings-folded scan at rest (standing), bill tip to tail tip, matched to a standing bird, which is shorter than the field-guide length (a bird laid flat, neck stretched); the same value for both meshes; the game applies it as the instance scale (baking it into the clips would distort their translations). The scan's wings are short for its body: spread, they span about 0.45 m at this scale, under the field guide's 0.50-0.67 m",
+  "standingLengthM": 0.3,
+  "value": 0.4639
  },
  "joints": 52,
  "jointsSha256": "4ebce852c12c78e76fe74c55ee7b0a7920d98dacf0f9a7576bc839b67292be7c",
@@ -98,7 +102,7 @@
  },
  "buildScript": "scripts/assets/animals/build-animals-v1.py",
  "recipeSha256": {
-  "scripts/assets/animals/build-animals-v1.py": "7abb6c675fcacbb7b17528432d74ada63df31317597b8031f3b1f9abf36d59e5",
+  "scripts/assets/animals/build-animals-v1.py": "5eb656fe4544317f627f7d18718e4ad3d3110bc4377e80018bb03f881e437080",
   "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
  },
  "blender": "5.3.0",

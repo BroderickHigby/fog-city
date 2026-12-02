@@ -37,7 +37,7 @@ triangle primitive (POSITION, NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, indices);
 in LOD0 with embedded base colour (JPEG), normal (PNG) and metallic-roughness (JPEG) textures and in
 LOD1..3 without textures (the game draws every LOD with LOD0's atlas, on the same UVs); clips only
 in LOD0, sampled (LINEAR; STEP for a channel that holds still), named exactly as in `clips` below. The pigeon is not rescaled: it is about
-1.9 times a real rock pigeon, and the report records the `gameScale` the game applies.
+2.2 times a real rock pigeon standing, and the report records the `gameScale` the game applies.
 
 The dog-props job writes the static props: the Pee puddle and the Poop pieces (from the bio_props
 meshes in dog_rigged.blend, at the last frame of their actions). The leash is drawn by the game.
@@ -65,8 +65,12 @@ BAKE_MARGIN = 8
 NORMAL_DIFFUSION_STEPS = 2
 FACING = '+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z'
 
-# A real rock pigeon (Columba livia), bill tip to tail tip: 29-37 cm (Cornell Lab, All About Birds).
-PIGEON_REAL_LENGTH_M = 0.34
+# A real rock pigeon (Columba livia) is 30-36 cm bill tip to tail tip (Cornell Lab, All About Birds;
+# 34 cm, Audubon), measured on a bird laid flat with its neck stretched. Standing, its neck tucked, it is
+# shorter from bill to tail: the scan at rest (standing) is matched to 0.30 m. That is an estimate: at the
+# field-guide 0.34 m the drawn birds read too big beside the 3 ft sidewalk squares (owner, 2026-12-02).
+PIGEON_FIELD_GUIDE_LENGTH_M = (0.30, 0.36)
+PIGEON_STANDING_LENGTH_M = 0.30
 
 DOG_TEETH = ['Tooth_LowerCanine_L', 'Tooth_LowerCanine_R', 'Tooth_UpperCanine_L', 'Tooth_UpperCanine_R'] + \
     [f'Tooth_LowerIncisor_{i}' for i in range(6)] + [f'Tooth_UpperIncisor_{i}' for i in range(6)]
@@ -932,10 +936,13 @@ def build_creature(spec, src_dir, out_dir, keep_blend):
         remove_object(probe)
         rig.data.pose_position = 'POSE'
         length = float(mx[1] - mn[1])
-        game_scale = dict(value=round(PIGEON_REAL_LENGTH_M / length, 4), modelLengthM=round(length, 4),
-                          realLengthM=PIGEON_REAL_LENGTH_M,
-                          note='the wings-folded scan at rest, bill tip to tail tip (the same value for both meshes); '
-                               'the game applies it as the instance scale (baking it into the clips would distort their translations)')
+        game_scale = dict(value=round(PIGEON_STANDING_LENGTH_M / length, 4), modelLengthM=round(length, 4),
+                          standingLengthM=PIGEON_STANDING_LENGTH_M, fieldGuideLengthM=list(PIGEON_FIELD_GUIDE_LENGTH_M),
+                          note='the wings-folded scan at rest (standing), bill tip to tail tip, matched to a standing bird, '
+                               'which is shorter than the field-guide length (a bird laid flat, neck stretched); the same value '
+                               'for both meshes; the game applies it as the instance scale (baking it into the clips would distort '
+                               'their translations). The scan\'s wings are short for its body: spread, they span about 0.45 m at '
+                               'this scale, under the field guide\'s 0.50-0.67 m')
     for ob in list(bpy.data.objects):
         if ob.name not in keep:
             remove_object(ob)
