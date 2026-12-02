@@ -91,6 +91,9 @@ const LOD_KIT_BOX: u32 = 6u;
 // Street tile roles: drawn while the group's level is 0 (near pack), 1 (far strips), 2 (coarse).
 const LOD_STREET_NEAR: u32 = 7u;
 const LOD_STREET_COARSE: u32 = 9u;
+// Batched 4x4 street super-tile roles: drawn while the super-group's level is 1 (far) or 2 (coarse).
+const LOD_STREET_SUPER_FAR: u32 = 13u;
+const LOD_STREET_SUPER_COARSE: u32 = 14u;
 const KIND_STREET: u32 = 6u;
 const KIND_STREET_PAINT: u32 = 7u;
 const KIND_SEA: u32 = 3u; // water
@@ -198,6 +201,24 @@ fn lod(@builtin(global_invocation_id) gid: vec3<u32>) {
         let nearest = length(q);
         let near = select(nearest < LM_NEAR_M - LM_HYSTERESIS_M, nearest < LM_NEAR_M + LM_HYSTERESIS_M, g.detailed == 1u);
         groups[i].detailed = select(0u, 1u, near);
+        return;
+    }
+    if (g.kind == 5u) {
+        // 4x4 street super-tile: splits to individual 128 m child tiles (level 0)
+        // whenever the camera enters its near radius (its sphere encloses every
+        // child sphere so d <= near_r holds whenever any child is near); batches
+        // all children into 1 far (level 1) or 1 coarse (level 2) draw past it.
+        let near_r = select(params.street.x, params.street.y, g.detailed == 0u);
+        let mid_r = select(params.street.z, params.street.w, g.detailed <= 1u);
+        let d_mid = max(0.0, distance(params.cam.xyz, g.center) - 105.0);
+        var zone = 2u;
+        if (d <= near_r) {
+            zone = 0u;
+        } else if (d_mid <= mid_r) {
+            zone = 1u;
+        }
+        groups[i].detailed = zone;
+        groups[i].level = zone;
         return;
     }
     if (g.kind == 2u) {
@@ -312,7 +333,14 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
     } else if (o.lod_role >= LOD_KIT_NEAR && o.lod_role <= LOD_KIT_BOX) {
         visible = groups[o.lod_group].level == o.lod_role - LOD_KIT_NEAR;
     } else if (o.lod_role >= LOD_STREET_NEAR && o.lod_role <= LOD_STREET_COARSE) {
-        visible = groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
+        let sk = o.kind & 255u;
+        let super_on = o.lod_role != LOD_STREET_NEAR
+            && (sk == KIND_STREET || sk == KIND_STREET_PAINT)
+            && o.far_first_index != 0u
+            && groups[o.far_first_index - 1u].level != 0u;
+        visible = !super_on && groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
+    } else if (o.lod_role == LOD_STREET_SUPER_FAR || o.lod_role == LOD_STREET_SUPER_COARSE) {
+        visible = groups[o.lod_group].level == (o.lod_role - LOD_STREET_SUPER_FAR + 1u);
     } else if (o.lod_role == LOD_LANDMARK_NEAR || o.lod_role == LOD_LANDMARK_FAR) {
         // the near draws or the far item, by the group's switch.
         visible = (groups[o.lod_group].detailed == 1u) == (o.lod_role == LOD_LANDMARK_NEAR);

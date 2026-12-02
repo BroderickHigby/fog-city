@@ -779,6 +779,9 @@ fn ls_city_casts(o: LsObject) -> bool {
     if (role >= LS_LOD_STREET_NEAR && role <= LS_LOD_STREET_NEAR + 2u) {
         return base && ls_groups[o.lod_group].level == role - LS_LOD_STREET_NEAR;
     }
+    if (role == 13u || role == 14u) {
+        return false;
+    }
     if (role == 10u || role == 11u) {
         return base && kind == 9u && role == 10u && ls_groups[o.lod_group].detailed == 1u;
     }

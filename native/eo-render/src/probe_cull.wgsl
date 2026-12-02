@@ -89,7 +89,14 @@ fn probe_select(i: u32) -> vec3<u32> {
         let near_level = select(g.level, 1u, (g.ready & 2u) != 0u);
         visible = select(near_level == o.lod_role - LOD_KIT_NEAR, o.lod_role == LOD_KIT_BOX, far);
     } else if (o.lod_role >= LOD_STREET_NEAR && o.lod_role <= LOD_STREET_COARSE) {
-        visible = groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
+        let sk = o.kind & 255u;
+        let super_on = o.lod_role != LOD_STREET_NEAR
+            && (sk == 6u || sk == 7u)
+            && o.far_first_index != 0u
+            && groups[o.far_first_index - 1u].level != 0u;
+        visible = !super_on && groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
+    } else if (o.lod_role == 13u || o.lod_role == 14u) {
+        visible = groups[o.lod_group].level == (o.lod_role - 13u + 1u);
     } else if (o.lod_role == 10u || o.lod_role == 11u) {
         // the camera's near/far switch (scene.rs LOD_LANDMARK_*).
         visible = (groups[o.lod_group].detailed == 1u) == (o.lod_role == 10u);

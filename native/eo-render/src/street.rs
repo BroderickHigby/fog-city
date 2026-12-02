@@ -21,17 +21,23 @@
 
 use crate::authored::GpuLodGroup;
 use crate::kit::RangeAlloc;
-use crate::scene::{GpuObject, LOD_STREET_COARSE, LOD_STREET_FAR, LOD_STREET_NEAR, MATERIAL_VERTEX_COLOUR, ObjectKind, Vertex};
+use crate::scene::{GpuObject, LOD_STREET_COARSE, LOD_STREET_FAR, LOD_STREET_NEAR, LOD_STREET_SUPER_COARSE, LOD_STREET_SUPER_FAR, MATERIAL_VERTEX_COLOUR, ObjectKind, Vertex};
 use crate::upload::{Data, Job, Target, UploadQueue, Write};
 use eo_street::{Layer, StreetWorld, TileMesh};
 use glam::Vec3;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const GROUP_KIND_STREET: u32 = 2;
+/// 4x4 batched street super-tile LOD group (cull.wgsl `lod`: level 0 splits to
+/// child 128 m tiles when any child is near; level 1 draws the combined far
+/// strips; level 2 draws the combined coarse strips).
+pub const GROUP_KIND_STREET_SUPER: u32 = 5;
+/// Child street tiles per side in one super-tile (4 x 128 m = 512 m).
+pub const STREET_SUPER_SIZE: i32 = 4;
 pub const TAG_STREET: u64 = 1 << 59;
 
 /// Camera-to-bounds radii: near enter / exit (level 0), mid enter / exit (level 1).
@@ -232,6 +238,7 @@ pub fn street_material() -> crate::authored::GpuMaterial {
     m
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct StreetTile {
     pub key: (i32, i32),
     pub min: [f32; 2],
@@ -545,54 +552,134 @@ impl StreetSet {
             hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
         let mut st = StreetStatic { vertices: vec![], indices: vec![], objects: vec![], far_triangles: 0, coarse_triangles: 0 };
-        let mut tiles = vec![];
-        let mut groups = vec![];
-        let mut tile_of_key = HashMap::new();
+        let n_tiles = keys.len();
+        let mut tiles = vec![StreetTile { key: (0, 0), min: [0.0; 2], max: [0.0; 2] }; n_tiles];
+        let mut groups = vec![GpuLodGroup { center: [0.0; 3], radius: 0.0, ready: 0, detailed: 2, kind: GROUP_KIND_STREET, level: 1 }; n_tiles];
+        let mut tile_of_key = HashMap::with_capacity(n_tiles);
         let tm = eo_street::STREET_TILE_M as f32;
-        for (t, (key, (far, coarse))) in keys.iter().zip(built).enumerate() {
-            let group = group_base + t as u32;
-            let (x0, z0) = (key.0 as f32 * tm, key.1 as f32 * tm);
-            let (mut ymin, mut ymax) = (f32::MAX, f32::MIN);
-            for (mesh, role) in [(&far, LOD_STREET_FAR), (&coarse, LOD_STREET_COARSE)] {
-                if mesh.indices.is_empty() {
-                    continue;
-                }
-                let (verts, tex, plain, _) = to_gpu(mesh, palette.as_ref());
-                let base_vertex = st.vertices.len() as i32;
-                let (mn, mx) = bounds(&verts);
-                ymin = ymin.min(mn[1]);
-                ymax = ymax.max(mx[1]);
-                st.vertices.extend_from_slice(&verts);
-                for (idx, kind) in [(tex, ObjectKind::Street), (plain, ObjectKind::StreetPaint)] {
-                    if idx.is_empty() {
+        let street_mat = palette.map(|p| p.base).unwrap_or(MATERIAL_VERTEX_COLOUR);
+
+        // Group child 128 m tiles into 4x4 (512 m) super-tiles in deterministic order.
+        // Each super-tile's child far (and coarse) vertices and indices are emitted
+        // contiguously so the super-tile object aliases the exact same vertex/index
+        // slices with zero extra VRAM.
+        let mut super_buckets: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+        for (t, key) in keys.iter().enumerate() {
+            super_buckets
+                .entry((key.0.div_euclid(STREET_SUPER_SIZE), key.1.div_euclid(STREET_SUPER_SIZE)))
+                .or_default()
+                .push(t);
+        }
+
+        let mut super_groups: Vec<GpuLodGroup> = Vec::with_capacity(super_buckets.len());
+        for (super_idx, (_skey, member_ts)) in super_buckets.into_iter().enumerate() {
+            let super_group = group_base + n_tiles as u32 + super_idx as u32;
+            let mut ymins = vec![f32::MAX; member_ts.len()];
+            let mut ymaxs = vec![f32::MIN; member_ts.len()];
+
+            for (is_far, role, super_role) in [
+                (true, LOD_STREET_FAR, LOD_STREET_SUPER_FAR),
+                (false, LOD_STREET_COARSE, LOD_STREET_SUPER_COARSE),
+            ] {
+                let super_base_v = st.vertices.len() as i32;
+                let mut pending_tex: Vec<(usize, [f32; 3], [f32; 3], Vec<u32>)> = Vec::new();
+                let mut pending_plain: Vec<(usize, [f32; 3], [f32; 3], Vec<u32>)> = Vec::new();
+
+                for (m, &t) in member_ts.iter().enumerate() {
+                    let mesh = if is_far { &built[t].0 } else { &built[t].1 };
+                    if mesh.indices.is_empty() {
                         continue;
                     }
-                    let first = st.indices.len() as u32;
-                    st.indices.extend_from_slice(&idx);
-                    let mut o = GpuObject::new(kind, mn, mx, first, idx.len() as u32, base_vertex);
-                    o.material = if kind == ObjectKind::Street { palette.map(|p| p.base).unwrap_or(MATERIAL_VERTEX_COLOUR) } else { MATERIAL_VERTEX_COLOUR };
-                    o.lod_group = group;
-                    o.lod_role = role;
-                    st.objects.push(o);
-                    if role == LOD_STREET_FAR {
-                        st.far_triangles += idx.len() as u64 / 3;
-                    } else {
-                        st.coarse_triangles += idx.len() as u64 / 3;
+                    let (verts, mut tex, mut plain, _) = to_gpu(mesh, palette.as_ref());
+                    let (mn, mx) = bounds(&verts);
+                    ymins[m] = ymins[m].min(mn[1]);
+                    ymaxs[m] = ymaxs[m].max(mx[1]);
+                    let v_off = (st.vertices.len() as i32 - super_base_v) as u32;
+                    st.vertices.extend_from_slice(&verts);
+                    if !tex.is_empty() {
+                        if v_off != 0 {
+                            for idx in &mut tex {
+                                *idx += v_off;
+                            }
+                        }
+                        pending_tex.push((t, mn, mx, tex));
+                    }
+                    if !plain.is_empty() {
+                        if v_off != 0 {
+                            for idx in &mut plain {
+                                *idx += v_off;
+                            }
+                        }
+                        pending_plain.push((t, mn, mx, plain));
                     }
                 }
+
+                for (pending, kind, mat) in [
+                    (pending_tex, ObjectKind::Street, street_mat),
+                    (pending_plain, ObjectKind::StreetPaint, MATERIAL_VERTEX_COLOUR),
+                ] {
+                    if pending.is_empty() {
+                        continue;
+                    }
+                    let super_first = st.indices.len() as u32;
+                    let (mut smn, mut smx) = ([f32::MAX; 3], [f32::MIN; 3]);
+                    for (t, mn, mx, idx) in pending {
+                        let first = st.indices.len() as u32;
+                        st.indices.extend_from_slice(&idx);
+                        let mut o = GpuObject::new(kind, mn, mx, first, idx.len() as u32, super_base_v);
+                        o.material = mat;
+                        o.lod_group = group_base + t as u32;
+                        o.lod_role = role;
+                        // 1-based super-group index checked by cull shaders to suppress
+                        // individual child draws when the enclosing super-tile is active.
+                        o.far_first_index = super_group + 1;
+                        st.objects.push(o);
+                        for k in 0..3 {
+                            smn[k] = smn[k].min(mn[k]);
+                            smx[k] = smx[k].max(mx[k]);
+                        }
+                        if is_far {
+                            st.far_triangles += idx.len() as u64 / 3;
+                        } else {
+                            st.coarse_triangles += idx.len() as u64 / 3;
+                        }
+                    }
+                    let super_count = st.indices.len() as u32 - super_first;
+                    let mut so = GpuObject::new(kind, smn, smx, super_first, super_count, super_base_v);
+                    so.material = mat;
+                    so.lod_group = super_group;
+                    so.lod_role = super_role;
+                    st.objects.push(so);
+                }
             }
-            if ymin > ymax {
-                ymin = 0.0;
-                ymax = 0.0;
+
+            // Finalize child groups[0..n_tiles] (keeping 1-to-1 indexing with tiles[t])
+            // and build a super-tile bounding sphere that encloses every child sphere so
+            // `d_super <= d_child` holds for all camera positions.
+            let (mut cmin, mut cmax) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for (m, &t) in member_ts.iter().enumerate() {
+                let key = keys[t];
+                let (x0, z0) = (key.0 as f32 * tm, key.1 as f32 * tm);
+                let (ymin, ymax) = if ymins[m] > ymaxs[m] { (0.0, 0.0) } else { (ymins[m], ymaxs[m]) };
+                let c = [x0 + tm / 2.0, (ymin + ymax) / 2.0, z0 + tm / 2.0];
+                let r = 0.5 * ((tm + 24.0).powi(2) * 2.0 + (ymax - ymin + 4.0).powi(2)).sqrt();
+                groups[t] = GpuLodGroup { center: c, radius: r, ready: 0, detailed: 2, kind: GROUP_KIND_STREET, level: 1 };
+                tile_of_key.insert(key, t as u32);
+                tiles[t] = StreetTile { key, min: [x0, z0], max: [x0 + tm, z0 + tm] };
+                for k in 0..3 {
+                    cmin[k] = cmin[k].min(c[k]);
+                    cmax[k] = cmax[k].max(c[k]);
+                }
             }
-            // The group's sphere holds the tile square (a near pack's anchors
-            // lie in it; its geometry reaches a few metres past).
-            let c = [x0 + tm / 2.0, (ymin + ymax) / 2.0, z0 + tm / 2.0];
-            let r = 0.5 * ((tm + 24.0).powi(2) * 2.0 + (ymax - ymin + 4.0).powi(2)).sqrt();
-            groups.push(GpuLodGroup { center: c, radius: r, ready: 0, detailed: 2, kind: GROUP_KIND_STREET, level: 1 });
-            tile_of_key.insert(*key, t as u32);
-            tiles.push(StreetTile { key: *key, min: [x0, z0], max: [x0 + tm, z0 + tm] });
+            let sc = [(cmin[0] + cmax[0]) * 0.5, (cmin[1] + cmax[1]) * 0.5, (cmin[2] + cmax[2]) * 0.5];
+            let sc_v = Vec3::from_array(sc);
+            let sr = member_ts
+                .iter()
+                .map(|&t| (Vec3::from_array(groups[t].center) - sc_v).length() + groups[t].radius)
+                .fold(0.0f32, f32::max);
+            super_groups.push(GpuLodGroup { center: sc, radius: sr, ready: 0, detailed: 2, kind: GROUP_KIND_STREET_SUPER, level: 1 });
         }
+        groups.extend(super_groups);
         (Self { world, tiles, tile_of_key, group_base, groups, palette }, st)
     }
 
@@ -1232,6 +1319,93 @@ mod tests {
         // Mismatched semantics slice length falls back safely to None without panicking.
         let (_, _, _, _, sem_bad) = to_gpu_with_semantics(&m, Some(&custom[..2]), None);
         assert!(sem_bad.is_none());
+    }
+
+    #[test]
+    fn super_tile_cull_shaders_validate_and_alias_slices() {
+        // Validate every cull shader that reads LOD_STREET_SUPER_* / GROUP_KIND_STREET_SUPER.
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        validate("probe_cull", include_str!("probe_cull.wgsl"));
+        validate("look_shadow_cull", include_str!("look_shadow_cull.wgsl"));
+
+        // Verify super-tile sphere containment invariant and zero-copy index aliasing on real SF streets.
+        let Ok(paths) = eo_data::DataPaths::discover() else {
+            return;
+        };
+        let Ok(o) = eo_street::StreetOptions::load() else {
+            return;
+        };
+        let Ok(sc) = eo_street::StreetCity::load() else {
+            return;
+        };
+        let Ok(elev) = eo_data::ElevationGrid::load(&paths) else {
+            return;
+        };
+        let plan = eo_street::plan::build_plan(&sc, &o);
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(eo_street::StreetWorld::from_plan(
+            o,
+            sc,
+            plan,
+            eo_street::Terrain { grid: Arc::new(elev), carpet_lift: lift },
+            eo_street::BuildingIndex::new(vec![]),
+        ));
+        let group_base = 100u32;
+        let (set, st) = StreetSet::prepare(sw, group_base, None, 4);
+        assert!(set.groups.len() > set.tiles.len(), "super-tile groups appended after child groups");
+        let n = set.tiles.len();
+        for g in &set.groups[..n] {
+            assert_eq!(g.kind, GROUP_KIND_STREET);
+        }
+        for g in &set.groups[n..] {
+            assert_eq!(g.kind, GROUP_KIND_STREET_SUPER);
+        }
+        // Every child far/coarse object must reference a valid super-group whose sphere encloses its child sphere.
+        let mut child_far_tris = 0u64;
+        let mut super_far_tris = 0u64;
+        let mut child_coarse_tris = 0u64;
+        let mut super_coarse_tris = 0u64;
+        let mut super_count = 0usize;
+        for o in &st.objects {
+            match o.lod_role {
+                LOD_STREET_FAR | LOD_STREET_COARSE => {
+                    assert_ne!(o.far_first_index, 0, "child street object links to super-group");
+                    let sg_idx = (o.far_first_index - 1 - group_base) as usize;
+                    let cg_idx = (o.lod_group - group_base) as usize;
+                    assert!(sg_idx >= n && sg_idx < set.groups.len());
+                    let cg = set.groups[cg_idx];
+                    let sg = set.groups[sg_idx];
+                    let dist = (Vec3::from_array(cg.center) - Vec3::from_array(sg.center)).length() + cg.radius;
+                    assert!(dist <= sg.radius + 1e-3, "super sphere must enclose child sphere: {dist} > {}", sg.radius);
+                    if o.lod_role == LOD_STREET_FAR {
+                        child_far_tris += o.index_count as u64 / 3;
+                    } else {
+                        child_coarse_tris += o.index_count as u64 / 3;
+                    }
+                }
+                LOD_STREET_SUPER_FAR | LOD_STREET_SUPER_COARSE => {
+                    super_count += 1;
+                    let sg_idx = (o.lod_group - group_base) as usize;
+                    assert!(sg_idx >= n && sg_idx < set.groups.len());
+                    if o.lod_role == LOD_STREET_SUPER_FAR {
+                        super_far_tris += o.index_count as u64 / 3;
+                    } else {
+                        super_coarse_tris += o.index_count as u64 / 3;
+                    }
+                }
+                other => panic!("unexpected street static lod_role {other}"),
+            }
+        }
+        assert_eq!(child_far_tris, super_far_tris, "super far triangles match child sum exactly");
+        assert_eq!(child_coarse_tris, super_coarse_tris, "super coarse triangles match child sum exactly");
+        assert_eq!(child_far_tris, st.far_triangles);
+        assert_eq!(child_coarse_tris, st.coarse_triangles);
+        assert!(super_count < st.objects.len() / 5, "4x4 super-tiles must substantially compact draw count (super={super_count}, total={})", st.objects.len());
     }
 
     #[test]
