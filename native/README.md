@@ -1411,7 +1411,9 @@ it back off) model the light a diver sees:
   the eye's depth and places its mean at 12 % (a reflected-light meter's
   calibration, ISO 2720), opening by 0.85 of the stops it is darker (never
   past the in-air exposure, at most 5), half the light's colour cast taken
-  out in log terms.
+  out in log terms. It meters `--dive-radiance`'s field: without that switch
+  the drawn volume is the older, brighter one and Aquatic Park comes out near
+  black, so give the two together.
 - `--dive-motes`: the bay's silt flocs and the sea's marine snow near the eye,
   a fine class (0.4-1.2 mm) within 0.7 m and a coarse one (1.5-6 mm) as far as
   the water shows it, on lattices anchored to the water (its drift and the
