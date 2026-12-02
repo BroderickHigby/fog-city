@@ -298,3 +298,37 @@ fn the_track_levels_end_at_their_track_walls() {
         assert!(checked >= 2, "level {level}: {checked} outer rails checked");
     }
 }
+
+#[test]
+fn each_track_stands_half_a_car_and_the_gap_off_its_platform_edge() {
+    let (_, b) = build();
+    let d = subway::dimensions().unwrap();
+    for (level, car) in [(-3, d.get("bartCarWidth").unwrap()), (-2, d.get("muniCarWidth").unwrap())] {
+        let want = car * 0.5 + d.get("platformGap").unwrap();
+        let y = b.level_y[&level];
+        let rails: Vec<[[f64; 3]; 2]> = b.rails.iter().filter(|(l, _)| *l == level).map(|(_, r)| *r).collect();
+        let c = rails.iter().fold([0.0, 0.0], |a, r| [a[0] + (r[0][0] + r[1][0]) / 2.0 / rails.len() as f64, a[1] + (r[0][2] + r[1][2]) / 2.0 / rails.len() as f64]);
+        let mut checked = 0;
+        // the layout lists each track's two rails in turn
+        for pair in rails.chunks(2) {
+            let (r0, r1) = (pair[0], pair[1]);
+            let (dx, dz) = (r0[1][0] - r0[0][0], r0[1][2] - r0[0][2]);
+            let l = dx.hypot(dz);
+            let t = (((c[0] - r0[0][0]) * dx + (c[1] - r0[0][2]) * dz) / (l * l)).clamp(0.0, 1.0);
+            if l < 2.0 || t <= 0.0 || t >= 1.0 {
+                continue;
+            }
+            // the track's centre abreast of the platform's middle, then toward the platform until it starts
+            let m = [(r0[0][0] + r1[0][0]) / 2.0 + dx * t, (r0[0][2] + r1[0][2]) / 2.0 + dz * t];
+            let mut n = [-dz / l, dx / l];
+            if (c[0] - m[0]) * n[0] + (c[1] - m[1]) * n[1] < 0.0 {
+                n = [-n[0], -n[1]];
+            }
+            let edge = (1..200).map(|k| k as f64 * 0.02).find(|s| walk_height(&b.deck.walk, m[0] + n[0] * s, m[1] + n[1] * s, y + 0.01).is_some_and(|h| (h - y).abs() < 1e-6));
+            let edge = edge.expect("a platform beside the track");
+            assert!((edge - want).abs() <= 0.03, "level {level}: the platform edge is {edge:.2} m from its track's centre, want {want:.2}");
+            checked += 1;
+        }
+        assert!(checked >= 2, "level {level}: {checked} tracks checked");
+    }
+}

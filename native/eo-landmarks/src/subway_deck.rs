@@ -11,7 +11,9 @@
 //!   on level -1 (the box less its mapped shafts and the voids its mapped
 //!   floor closes round, which open it to the level below), the island
 //!   platforms on -2 and -3, the
-//!   track beds round the platforms, out to the track walls
+//!   tracks a car's half width and `platformGap` out from the platform's
+//!   edges (the ground plan is scaled, the cars are not, so the mapped track
+//!   lines are moved in to meet them), track beds round the platforms, out to the track walls
 //!   (`trackCentreToWall` past the outer tracks), their railway's platform height
 //!   (`muniPlatformAboveRail`, `bartPlatformAboveRail`, to the top of rail)
 //!   and the rail's own height (`railTopAboveBed`) below. Collision and drawing
@@ -506,6 +508,8 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let mut rooms: BTreeMap<i32, Vec<bool>> = BTreeMap::new();
     rooms.insert(-1, grids[&-1].mask(|p| room_polys.iter().any(|r| inside(p, r))));
     floors.insert(-1, (0..voids.len()).map(|c| shaft_free[c] && !voids[c] && !rooms[&-1][c]).collect());
+    // each island's boarding edges across its own frame (the cells' outer faces): the tracks are set from them
+    let mut islands: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
     for &l in level_y.keys().filter(|l| **l < -1) {
         let ps = polys(&mut station.platforms_on(l));
         ensure!(!ps.is_empty(), "{}: level {l} has no platform", station.name);
@@ -522,10 +526,14 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         let uvs: Vec<[f64; 2]> = ps.iter().flatten().map(|p| pf.to_uv(*p)).collect();
         let (pu0, pu1) = (uvs.iter().map(|q| q[0]).fold(f64::MAX, f64::min), uvs.iter().map(|q| q[0]).fold(f64::MIN, f64::max));
         let (pv0, pv1) = (uvs.iter().map(|q| q[1]).fold(f64::MAX, f64::min), uvs.iter().map(|q| q[1]).fold(f64::MIN, f64::max));
-        floors.insert(l, g.mask(|p| {
+        let island = g.mask(|p| {
             let q = pf.to_uv(p);
             (pu0..=pu1).contains(&q[0]) && (pv0..=pv1).contains(&q[1])
-        }));
+        });
+        let js: Vec<usize> = (0..island.len()).filter(|c| island[*c]).map(|c| c / g.nu).collect();
+        let (j0, j1) = (*js.iter().min().unwrap(), *js.iter().max().unwrap());
+        islands.insert(l, (g.v0 + j0 as f64 * CELL_M, g.v0 + (j1 + 1) as f64 * CELL_M));
+        floors.insert(l, island);
         grids.insert(l, g);
     }
 
@@ -678,14 +686,35 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let (mut ceilings, mut track_edges, mut well_edges, mut room_edges, mut wall_edges) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     // A platform level runs out to its track walls only: trackCentreToWall past its outer tracks (across its
     // own frame), not to the station's outline, which the wider concourse fills.
-    let mut track_walls: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
+    // Each mapped track is moved across to its side's boarding edge plus half a car and the gap: the plan is
+    // scaled and the cars are not, so the mapped lines would leave the platform short of the doors.
+    let mut track_v: BTreeMap<i32, (Option<f64>, Option<f64>)> = BTreeMap::new();
     for &l in trackbed_y.keys() {
         let g = &grids[&l];
         let rail = station.railway_of(l);
+        let (e0, e1) = islands[&l];
+        let half = if rail == "subway" { dims.get("bartCarWidth")? } else { dims.get("muniCarWidth")? } * 0.5;
+        let clear = half + dims.get("platformGap")?;
         let vs: Vec<f64> = station.tracks.iter().filter(|t| t.railway == rail && t.tunnel).flat_map(|t| t.points()).map(sc).filter(|p| inside(*p, &outline)).map(|p| g.f.to_uv(p)[1]).collect();
         ensure!(!vs.is_empty(), "{}: level {l} has no track in the box", station.name);
+        let mid = (e0 + e1) * 0.5;
+        track_v.insert(l, (vs.iter().any(|v| *v < mid).then_some(e0 - clear), vs.iter().any(|v| *v >= mid).then_some(e1 + clear)));
+    }
+    let snap = |l: i32, p: [f64; 2]| -> [f64; 2] {
+        let g = &grids[&l];
+        let q = g.f.to_uv(p);
+        let (e0, e1) = islands[&l];
+        let (lo, hi) = track_v[&l];
+        let v = if q[1] < (e0 + e1) * 0.5 { lo } else { hi };
+        g.f.to_xz([q[0], v.unwrap_or(q[1])])
+    };
+    // A platform level runs out to its track walls only: trackCentreToWall past its outer tracks (across its
+    // own frame), not to the station's outline, which the wider concourse fills.
+    let mut track_walls: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
+    for (&l, &(lo, hi)) in &track_v {
+        let (e0, e1) = islands[&l];
         let wall = dims.get("trackCentreToWall")?;
-        track_walls.insert(l, (vs.iter().cloned().fold(f64::MAX, f64::min) - wall, vs.iter().cloned().fold(f64::MIN, f64::max) + wall));
+        track_walls.insert(l, (lo.map_or(e0, |v| v - wall), hi.map_or(e1, |v| v + wall)));
     }
     for (idx, &l) in levels.iter().enumerate() {
         let g = &grids[&l];
@@ -746,7 +775,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             let gauge = if rail == "subway" { dims.get("bartGauge")? } else { dims.get("muniGauge")? };
             let top = ty + dims.get("railTopAboveBed")?;
             for t in station.tracks.iter().filter(|t| t.railway == rail && t.tunnel) {
-                let pts: Vec<[f64; 2]> = t.points().into_iter().map(sc).collect();
+                let pts: Vec<[f64; 2]> = t.points().into_iter().map(sc).map(|p| snap(l, p)).collect();
                 for w in pts.windows(2) {
                     if !(inside(w[0], &outline) || inside(w[1], &outline)) {
                         continue;
