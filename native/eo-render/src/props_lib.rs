@@ -662,6 +662,12 @@ impl PropLibrary {
             h.update(s.lenses.file.sha256.as_bytes());
             h.update(s.ped_faces.file.sha256.as_bytes());
         }
+        // (`--wall-meter-model`) the Blender PG&E wall meter GLBs (surface + recessed) when enabled.
+        if let Some(wm) = eo_props::wall_meter::active() {
+            h.update(b"wall-meter-v2");
+            h.update(wm.prop.sha256.as_bytes());
+            h.update(wm.recessed.sha256.as_bytes());
+        }
         h.update(bytemuck::cast_slice(&dome));
         if let Some(ez) = x.ez {
             for ((sp, form), m) in &ez.street {
