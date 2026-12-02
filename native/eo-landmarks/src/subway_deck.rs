@@ -93,10 +93,26 @@ const FLOOR: Rgb = [0.55, 0.54, 0.52];
 const TRACKBED: Rgb = [0.18, 0.17, 0.16];
 const WALL: Rgb = [0.72, 0.71, 0.68];
 const CEILING: Rgb = [0.62, 0.62, 0.6];
-const RAMP: Rgb = [0.45, 0.45, 0.46];
 const RAIL: Rgb = [0.5, 0.5, 0.52];
 const WARNING: Rgb = [0.85, 0.68, 0.08];
 const LIFT: Rgb = [0.08, 0.08, 0.09];
+// The flights and the street entrances as built (the street-entrance references, 2026-12-02): stone treads with
+// dark nosings, escalators between stainless balustrades, beige concrete well walls, a pale granite curb carrying
+// a dark bronze railing of vertical bars, stainless posts at the open end.
+const TREAD: Rgb = [0.62, 0.61, 0.58];
+const NOSING: Rgb = [0.07, 0.07, 0.07];
+const GRATE: Rgb = [0.46, 0.46, 0.47];
+const STEEL: Rgb = [0.70, 0.70, 0.72];
+const RUBBER: Rgb = [0.03, 0.03, 0.03];
+const WELL: Rgb = [0.66, 0.60, 0.50];
+const CURB: Rgb = [0.60, 0.58, 0.55];
+const BRONZE: Rgb = [0.16, 0.12, 0.09];
+/// A drawn stair's riser, m (INFERRED: a public stair's 6-7 in riser; the walk surface stays the smooth ramp).
+const RISER_M: f64 = 0.17;
+/// The street railing round an opening: its height and its bars' pitch, m (INFERRED from the street-entrance
+/// references: about waist-and-a-half high, bars about a hand apart).
+const RAIL_H: f64 = 1.1;
+const RAIL_BAR_M: f64 = 0.12;
 
 /// A stair or escalator as built: its levels, ends and width.
 #[derive(Clone, Debug)]
@@ -434,6 +450,87 @@ fn open_well(g: &Grid, m: &mut [bool], line: &[[f64; 2]], half: f64, keep: f64) 
                 along += l;
             }
         }
+    }
+}
+
+/// Both faces of a quad (the drawn fittings are seen from either side).
+fn quad2(m: &mut crate::geometry::MeshArrays, a: V3, b: V3, c: V3, d: V3, colour: Rgb) {
+    m.quad(a, b, c, d, colour);
+    m.quad(d, c, b, a, colour);
+}
+
+/// A flight as drawn over its walkable ramp, from p (top) to q: stone treads and risers with a dark nosing on
+/// each tread (a stair), or grated steps between stainless balustrades under black handrails (an escalator).
+fn flight(b: &mut B, p: V3, q: V3, half: f64, escalator: bool, handrail: f64) {
+    let d = [q[0] - p[0], q[2] - p[2]];
+    let len = d[0].hypot(d[1]).max(1e-9);
+    let n = [-d[1] / len, d[0] / len];
+    let at = |t: f64, s: f64, y: f64| [p[0] + d[0] * t + n[0] * s, y, p[2] + d[1] * t + n[1] * s];
+    let steps = (((p[1] - q[1]).abs() / RISER_M).round() as usize).max(1);
+    let (key, colour) = if escalator { ("grating", GRATE) } else { ("floor", TREAD) };
+    for i in 0..steps {
+        let (t0, t1) = (i as f64 / steps as f64, (i + 1) as f64 / steps as f64);
+        let (y0, y1) = (p[1] + (q[1] - p[1]) * t0, p[1] + (q[1] - p[1]) * t1);
+        let m = b.m(key);
+        m.quad(at(t0, half, y0), at(t1, half, y0), at(t1, -half, y0), at(t0, -half, y0), colour);
+        quad2(m, at(t1, half, y0), at(t1, half, y1), at(t1, -half, y1), at(t1, -half, y0), colour);
+        if !escalator {
+            let tn = t1 - 0.05 / len;
+            b.m("slab").quad(at(tn, half, y0 + 0.003), at(t1, half, y0 + 0.003), at(t1, -half, y0 + 0.003), at(tn, -half, y0 + 0.003), NOSING);
+        }
+    }
+    for s in [half + 0.04, -(half + 0.04)] {
+        if escalator {
+            quad2(b.m("doors"), at(0.0, s, p[1] - 0.15), at(1.0, s, q[1] - 0.15), at(1.0, s, q[1] + 0.95), at(0.0, s, p[1] + 0.95), STEEL);
+            b.m("slab").beam(at(0.0, s, p[1] + 0.98), at(1.0, s, q[1] + 0.98), 0.08, 0.06, RUBBER);
+        } else {
+            b.m("doors").beam(at(0.0, s, p[1] + handrail), at(1.0, s, q[1] + handrail), 0.045, 0.045, STEEL);
+            let posts = ((len / 1.5).ceil() as usize).max(1);
+            for k in 0..=posts {
+                let t = k as f64 / posts as f64;
+                let y = p[1] + (q[1] - p[1]) * t;
+                b.m("doors").beam(at(t, s, y), at(t, s, y + handrail), 0.04, 0.04, STEEL);
+            }
+        }
+    }
+}
+
+/// A street entrance as built round its opening `ring` (the open end ring[3]..ring[0], railed ring[0]..ring[3]
+/// the other way round): beige concrete well walls from the street down past the flight `line`, a granite curb
+/// along the railed sides carrying a dark bronze railing of vertical bars, and stainless posts at the open end.
+fn entrance(b: &mut B, ring: &[[f64; 2]], line: &[V3], off: f64, sy: &dyn Fn([f64; 2]) -> f64) {
+    // the well's side walls, segment by segment down the flight
+    for w in line.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        let d = [q[0] - p[0], q[2] - p[2]];
+        let len = d[0].hypot(d[1]).max(1e-9);
+        let n = [-d[1] / len * off, d[0] / len * off];
+        for s in [1.0, -1.0] {
+            let (a, c) = ([p[0] + n[0] * s, p[2] + n[1] * s], [q[0] + n[0] * s, q[2] + n[1] * s]);
+            quad2(b.m("interior"), [a[0], p[1] - 0.3, a[1]], [c[0], q[1] - 0.3, c[1]], [c[0], sy(c), c[1]], [a[0], sy(a), a[1]], WELL);
+        }
+    }
+    // the far end's wall, from the landing below up to the street
+    let bottom = line[line.len() - 1][1];
+    quad2(b.m("interior"), [ring[1][0], bottom - 0.3, ring[1][1]], [ring[2][0], bottom - 0.3, ring[2][1]], [ring[2][0], sy(ring[2]), ring[2][1]], [ring[1][0], sy(ring[1]), ring[1][1]], WELL);
+    // the curb and the railing on it, round the sides and the far end
+    for (p, q) in [(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[3])] {
+        let (yp, yq) = (sy(p), sy(q));
+        b.m("slab").beam([p[0], yp + 0.15, p[1]], [q[0], yq + 0.15, q[1]], 0.3, 0.3, CURB);
+        b.m("doors").beam([p[0], yp + RAIL_H, p[1]], [q[0], yq + RAIL_H, q[1]], 0.05, 0.05, BRONZE);
+        b.m("doors").beam([p[0], yp + 0.42, p[1]], [q[0], yq + 0.42, q[1]], 0.03, 0.03, BRONZE);
+        let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let bars = (len / RAIL_BAR_M).floor() as usize;
+        for k in 0..=bars {
+            let t = k as f64 / bars.max(1) as f64;
+            let x = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+            let y = yp + (yq - yp) * t;
+            b.m("doors").beam([x[0], y + 0.3, x[1]], [x[0], y + RAIL_H, x[1]], 0.018, 0.018, BRONZE);
+        }
+    }
+    // stainless posts either side of the open end
+    for c in [ring[0], ring[3]] {
+        b.m("doors").beam([c[0], sy(c), c[1]], [c[0], sy(c) + 1.25, c[1]], 0.14, 0.14, STEEL);
     }
 }
 
@@ -899,13 +996,9 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             let (pl, pr) = ([p[0] + n[0], p[1], p[2] + n[1]], [p[0] - n[0], p[1], p[2] - n[1]]);
             let (ql, qr) = ([q[0] + n[0], q[1], q[2] + n[1]], [q[0] - n[0], q[1], q[2] - n[1]]);
             b.walk_quad(pl, pr, qr, ql);
-            let key = if r.kind == "escalator" { "grating" } else { "slab" };
-            b.m(key).quad(pl, ql, qr, pr, RAMP);
             b.wall_over(pl, ql, 0.2, GUARD_M);
             b.wall_over(pr, qr, 0.2, GUARD_M);
-            for (a, c) in [(pl, ql), (pr, qr)] {
-                b.m("mullion").quad(a, c, [c[0], c[1] + 1.0, c[2]], [a[0], a[1] + 1.0, a[2]], WALL);
-            }
+            flight(&mut b, p, q, half, r.kind == "escalator", dims.get("stairHandrailHeight")?);
         }
         if r.upper == 0 {
             // the street opening over the stair: its footprint, railed on the sides and the far end
@@ -920,8 +1013,8 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             let sy = |p: [f64; 2]| street_y(p[0], p[1]);
             for (p, q) in [(ring[0], ring[1]), (ring[1], ring[2]), (ring[2], ring[3])] {
                 b.wall_over([p[0], sy(p), p[1]], [q[0], sy(q), q[1]], 0.2, GUARD_M);
-                b.m("mullion").beam([p[0], sy(p) + 1.07, p[1]], [q[0], sy(q) + 1.07, q[1]], 0.05, 0.05, WALL);
             }
+            entrance(&mut b, &ring, &r.line, half + 0.15, &sy);
             openings.push(Opening { entrance: station.entrances.iter().filter(|e| e.levels == vec![0.0]).min_by(|e1, e2| (e1.x * k - a[0]).hypot(e1.z * k - a[1]).total_cmp(&(e2.x * k - a[0]).hypot(e2.z * k - a[1]))).map(|e| e.reference.clone()).unwrap_or_default(), ring, top_y, floor_y: concourse });
         }
     }
