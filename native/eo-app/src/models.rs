@@ -388,6 +388,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // not in the play look, the last of `--<name>` / `--no-<name>` winning; set before the shaders,
     // the CC0 arrays and the material table are made, which read them
     eo_render::cc0::set_set_a(eo_render::cc0::set_a_from_args(&std::env::args().collect::<Vec<_>>()));
+    // (`--subway-art`) the station's textured materials: its own CC0 sets loaded after set A's, each
+    // recipe on its set's layer (a set not loaded leaves its material flat); set before the shaders
+    // and the CC0 arrays are made, which read them
+    eo_render::cc0::set_station_sets(world.station_textures.is_some());
+    if let Some(t) = &world.station_textures {
+        let (axis, table) = t.resolve(|set| eo_render::cc0::layer_of(set));
+        eprintln!("subway: {} of {} station materials textured from the CC0 sets", table.len(), t.sets().count());
+        eo_render::station::set_textures(axis, table);
+    }
     eo_render::look::set_shader_features(features);
     let mut r = Renderer::from_init_with_park_surfaces(
         ctx,

@@ -1068,6 +1068,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--subway" | "--no-subway" => eo_landmarks::features::set_subway(s == "--subway"), // the underground stations (opt-in; a world switch)
             // (with `--subway`; opt-in) the station drawn as its baked Blender art (station.rs), the deck drawing only its street entrances
             "--subway-art" | "--no-subway-art" => eo_landmarks::features::set_subway_art(s == "--subway-art"),
+            "--no-station-textures" => {} // (with --subway-art) its materials flat, as before its textures (station.rs `textures_on`)
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
             "--bridge-detail" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
@@ -1490,6 +1491,8 @@ pub struct World {
     pub station_objects: Option<(usize, usize)>,
     /// (`--subway-art`) the station's camera zone (sky.rs `set_station`).
     pub station_zone: Option<eo_render::sky::StationZone>,
+    /// (`--subway-art`) its textured materials, resolved to the CC0 layers in models.rs.
+    pub station_textures: Option<station::Textures>,
     pub house_vertex_base: usize,
     pub house: Option<Arc<house::House>>,
     pub park: Option<Arc<park::Preview>>,
@@ -1798,7 +1801,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     } else { None };
     // (`--subway-art`, with `--subway`) Embarcadero station's baked art, on the layout the deck builds
     // on eo-net's ground (the elevation grid: game.rs `decks_of`), so the art stands on the collision.
-    let station = if eo_landmarks::features::subway() && eo_landmarks::features::subway_art() {
+    let mut station = if eo_landmarks::features::subway() && eo_landmarks::features::subway_art() {
         let st = station::Station::load(&paths.repo_root, &|x, z| elevation.sample(x, z).unwrap_or(0.0), &mut authored.materials)?;
         eprintln!("subway: {} station art, {} triangles", station::STATION, st.triangles());
         Some(st)
@@ -2310,6 +2313,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let supermarket_handles = supermarket.as_ref().map(|sm| sm.append(&mut scene, &authored.materials)); // (`--supermarket`)
     let station_objects = station.as_ref().map(|st| st.append(&mut scene, &authored.materials)); // (`--subway-art`)
     let station_zone = station.as_ref().map(station::Station::zone);
+    let station_textures = station.as_mut().and_then(station::Station::take_textures);
     let mut dive_sites = vec![];
     if args.look.water && (args.underwater_habitats || args.cove_detail || args.dive_site.is_some() || args.capture || args.bench)
         && let (Some(data), Some(height)) = (&water, &carpet_fn)
@@ -2463,7 +2467,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
