@@ -1606,6 +1606,16 @@ impl AgentRuntime {
         st
     }
 
+    /// (captures, `--crowd`) The camera moved on purpose inside the street already
+    /// built (a shot turned on an animal the simulation placed): that focus is
+    /// taken as the last one, so the next pump does not cut a new street round it
+    /// and lose what was framed. Nothing while a cut is being built.
+    pub fn keep_focus(&mut self, focus: [f64; 3], hour: f64) {
+        if self.opts.crowd && self.sim.is_some() && self.cut_rx.is_none() {
+            self.last_focus = Some((focus, hour));
+        }
+    }
+
     /// `--crowd`: start a cut when the focus or the drawn hour jumps; swap a
     /// finished cut in (or build it again when the focus moved on meanwhile).
     fn cut_check(&mut self, focus: [f64; 3], hour: f64) {

@@ -1217,8 +1217,10 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
 /// middle of the birds within 6 m of the nearest. Where that eye would stand
 /// in a building or look through one, it turns round the animal (30 degrees
 /// at a time, both ways) and then steps 1.6 times further back, taking the
-/// first clear eye (`clear_view`, `tried` in the manifest). The shot keeps its
-/// lens. Nothing found: the pose as given.
+/// first clear eye; with none round the nearest animal, the next nearest
+/// (`clear_view`, `tried`, `nearest_rank` in the manifest). The shot keeps its
+/// lens, and (`--crowd`) the street just placed: no cut round the moved camera.
+/// Nothing found: the pose as given.
 fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let Some(lib) = io.agents.lib.clone() else { return json!({ "found": false, "why": "no agent library" }) };
     let which = spec.get("creature").and_then(Value::as_str).unwrap_or("bulldog");
@@ -1230,45 +1232,55 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let (dist, height, side) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians());
     let snap = io.agents.snapshot();
     let flat = |p: Vec3| Vec3::new(p.x, 0.0, p.z);
-    let near = snap.iter().filter(|a| models.contains(&a.model)).min_by(|a, b| {
-        flat(Vec3::from(a.pos)).distance(flat(cam.eye)).total_cmp(&flat(Vec3::from(b.pos)).distance(flat(cam.eye)))
-    });
+    let away = |a: &GpuAgent| flat(Vec3::from(a.pos)).distance(flat(cam.eye));
+    let mut near: Vec<&GpuAgent> = snap.iter().filter(|a| models.contains(&a.model) && away(a) <= within).collect();
+    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
     let count = snap.iter().filter(|a| models.contains(&a.model)).count();
-    let Some(a) = near.filter(|a| flat(Vec3::from(a.pos)).distance(flat(cam.eye)) <= within) else {
+    if near.is_empty() {
         return json!({ "creature": which, "found": false, "drawn": count, "why": format!("no {which} within {within} m of the eye") });
-    };
-    let mut target = Vec3::from(a.pos);
-    let mut flock = 1;
-    if which == "pigeon" {
-        let birds: Vec<Vec3> = snap.iter().filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0).map(|b| Vec3::from(b.pos)).collect();
-        flock = birds.len();
-        target = birds.iter().copied().sum::<Vec3>() / birds.len().max(1) as f32;
     }
-    let nose = glam::Quat::from_array(a.rot) * Vec3::Z;
-    let nose = Vec3::new(nose.x, 0.0, nose.z).normalize_or(Vec3::Z);
-    let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
-    let feet = Vec3::new(target.x, a.pos[1], target.z);
+    // where it stands, where the camera looks and which way its nose points.
+    let place = |a: &GpuAgent| {
+        let mut target = Vec3::from(a.pos);
+        let mut flock = 1;
+        if which == "pigeon" {
+            let birds: Vec<Vec3> = snap.iter().filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0).map(|b| Vec3::from(b.pos)).collect();
+            flock = birds.len();
+            target = birds.iter().copied().sum::<Vec3>() / birds.len().max(1) as f32;
+        }
+        let nose = glam::Quat::from_array(a.rot) * Vec3::Z;
+        let nose = Vec3::new(nose.x, 0.0, nose.z).normalize_or(Vec3::Z);
+        (target, flock, nose, Vec3::new(target.x, a.pos[1], target.z))
+    };
     // the asked side first, then round both ways, then a step further back: the first
-    // eye that stands outside every building with no footprint between it and the animal.
+    // eye that stands outside every building with no footprint between it and the animal;
+    // the nearest animal first, then the next (at most `CANDIDATES`) when none of its eyes is clear.
+    const CANDIDATES: usize = 12;
     let turns = [0.0f32, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0];
-    let tries = [1.0f32, 1.6].iter().flat_map(|&k| turns.iter().map(move |&t| (side + t.to_radians(), dist * k)));
     let mut tried = 0;
     let mut pick = None;
-    for (sd, ds) in tries {
-        tried += 1;
-        let eye = feet + glam::Quat::from_rotation_y(sd) * nose * ds + Vec3::Y * height;
-        if crate::bench::eye_inside_building(eye).is_none() && crate::bench::ground_line_clear(eye, feet) {
-            pick = Some((eye, sd, ds));
-            break;
+    'animals: for (rank, a) in near.iter().take(CANDIDATES).enumerate() {
+        let (target, flock, nose, feet) = place(a);
+        for (sd, ds) in [1.0f32, 1.6].iter().flat_map(|&k| turns.iter().map(move |&t| (side + t.to_radians(), dist * k))) {
+            tried += 1;
+            let eye = feet + glam::Quat::from_rotation_y(sd) * nose * ds + Vec3::Y * height;
+            if crate::bench::eye_inside_building(eye).is_none() && crate::bench::ground_line_clear(eye, feet) {
+                pick = Some((rank, target, flock, eye, sd, ds));
+                break 'animals;
+            }
         }
     }
     let clear = pick.is_some();
-    let (eye, sd, ds) = pick.unwrap_or((feet + glam::Quat::from_rotation_y(side) * nose * dist + Vec3::Y * height, side, dist));
+    let (rank, target, flock, eye, sd, ds) = pick.unwrap_or_else(|| {
+        let (target, flock, nose, feet) = place(near[0]);
+        (0, target, flock, feet + glam::Quat::from_rotation_y(side) * nose * dist + Vec3::Y * height, side, dist)
+    });
+    let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
     let d = (aim - eye).normalize();
     cam.eye = eye;
     cam.yaw = d.x.atan2(-d.z);
     cam.pitch = d.y.clamp(-1.0, 1.0).asin();
-    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "target": [target.x, target.y, target.z], "distance_m": ds, "height_m": height, "side_deg": sd.to_degrees(), "clear_view": clear, "tried": tried })
+    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "target": [target.x, target.y, target.z], "distance_m": ds, "height_m": height, "side_deg": sd.to_degrees(), "clear_view": clear, "tried": tried, "nearest_rank": rank, "candidates": near.len().min(CANDIDATES) })
 }
 
 /// Take one still: look, traffic, settle, converge, PNG and manifest.
@@ -1306,6 +1318,12 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     io.agents.extras = shot.extras.clone();
     // (`"frame"`) the camera turned on the nearest creature the simulation placed.
     let framed = shot.info.get("input").and_then(|i| i.get("frame")).map(|spec| frame_creature(io, spec, &mut cam));
+    if framed.as_ref().is_some_and(|f| f["found"] == json!(true)) {
+        // the street just placed is the one the animal is in: a `--crowd` cut round the
+        // moved camera (often hundreds of metres from the shot's focus) would build
+        // another population, and the animal framed would not be in it.
+        io.agents.keep_focus(crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), io.renderer.look.time_of_day());
+    }
     let settle = io.settle(&cam, timeout_s)?;
     // the look frame, and the daylight's ground albedo with it, is made on an hour or weather
     // change from the camera drawn last (the shot before's): once this shot's camera has
