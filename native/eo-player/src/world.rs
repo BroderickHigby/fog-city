@@ -254,6 +254,34 @@ pub struct Decks {
     pub parts: Vec<DeckPart>,
     pub cuts: Vec<PrismCut>,
     pub lifts: Vec<LiftDef>,
+    /// Where the terrain and the street surface are opened (a station's
+    /// stairwells): their cells and triangles are left out of the tiles.
+    pub openings: Vec<DeckOpening>,
+    /// Where a body under the terrain stands on the deck floors: the floor
+    /// clamp (`floor_under`) lets it be under the ground there, and only there.
+    pub underground: Vec<UndergroundRegion>,
+}
+
+/// An opening in the terrain and the street surface: its ring and the floor under it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeckOpening {
+    pub ring: Vec<[f64; 2]>,
+    pub floor_y: f64,
+}
+
+/// A region (plan ring, height span) where a deck runs under the ground.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UndergroundRegion {
+    pub ring: Vec<[f64; 2]>,
+    pub y0: f64,
+    pub y1: f64,
+}
+
+impl Decks {
+    /// (x, z, y) is in a region where a deck runs under the ground.
+    pub fn is_underground(&self, x: f64, z: f64, y: f64) -> bool {
+        self.underground.iter().any(|u| (u.y0..=u.y1).contains(&y) && point_in_ring(x, z, &u.ring))
+    }
 }
 
 /// Immutable map geometry. Each simulation world needs its own collider
@@ -571,6 +599,28 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
             }
         }
     }
+    // the deck openings (a station's stairwells): their cells removed, the floor under them answering height queries
+    let lattice = ([x0, z0], [x0 + span, z0 + span]);
+    let openings: Vec<&DeckOpening> = buildings.decks.openings.iter().filter(|o| ring_meets(&o.ring, lattice.0, lattice.1)).collect();
+    if !openings.is_empty() {
+        if cut.is_empty() {
+            cut = vec![f32::NAN; cells * cells];
+            removed = vec![false; cells * cells];
+        }
+        for iz in 0..cells {
+            for ix in 0..cells {
+                let (x, z) = (x0 + ix as f64 * spacing, z0 + iz as f64 * spacing);
+                let probes = [[x, z], [x + spacing, z], [x, z + spacing], [x + spacing, z + spacing], [x + spacing * 0.5, z + spacing * 0.5]];
+                for o in &openings {
+                    if probes.iter().any(|p| point_in_ring(p[0], p[1], &o.ring)) {
+                        let cell = iz * cells + ix;
+                        removed[cell] = true;
+                        cut[cell] = if cut[cell].is_finite() { cut[cell].min(o.floor_y as f32) } else { o.floor_y as f32 };
+                    }
+                }
+            }
+        }
+    }
     // Parry: rows advance along z, columns along x, column-major data.
     let mut data = vec![0f32; n * n];
     for j in 0..n {
@@ -604,7 +654,7 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
     if let Some(collider) = surface_collider(&edges, [x0 + span * 0.5, z0 + span * 0.5], layer::WORLD | layer::STREET) {
         colliders.push(collider);
     }
-    let canopy_rings = cuts.iter().filter(|c| c.canopy).map(|c| c.ring.clone()).collect();
+    let canopy_rings = cuts.iter().filter(|c| c.canopy).map(|c| c.ring.clone()).chain(openings.iter().map(|o| o.ring.clone())).collect();
     // The floor is part of the same single-precision shape as the heightfield.
     let open_rings = cuts.iter().filter(|c| !c.canopy).map(|c| (c.ring.clone(), f64::from(c.floor as f32))).collect();
     let heights = Arc::new(TileHeights { origin: [x0, z0], spacing, n, h, cut, removed, canopy_rings, open_rings });
@@ -684,7 +734,16 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
             );
         }
     }
-    if let Some(surface) = ground.surface_tile(key) {
+    if let Some(mut surface) = ground.surface_tile(key) {
+        if !buildings.decks.openings.is_empty() {
+            // the street surface over a deck opening (a stairwell in the sidewalk) is left out
+            let open = |t: &[[f64; 3]; 3]| {
+                let c = [(t[0][0] + t[1][0] + t[2][0]) / 3.0, (t[0][2] + t[1][2] + t[2][2]) / 3.0];
+                buildings.decks.openings.iter().any(|o| point_in_ring(c[0], c[1], &o.ring))
+            };
+            surface.street.retain(|t| !open(t));
+            surface.barrier.retain(|t| !open(t));
+        }
         for (list, group) in [(&surface.street, layer::STREET), (&surface.barrier, layer::WORLD)] {
             triangles += list.len();
             add_surface_colliders(&mut colliders, list, [cx, cz], group);
@@ -998,6 +1057,11 @@ impl CollisionWorld {
     pub fn fed(ground: Arc<dyn GroundProvider>, buildings: Arc<BuildingSet>, feed: Arc<dyn TileFeed>) -> Self {
         let multi_level = ground.multi_level();
         Self { walking_bodies: Default::default(), contact_traffic: Default::default(), physics: new_physics(&buildings.decks), ground, buildings, cooker: None, feed: Some(feed), resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: None, multi_level, harbour: None }
+    }
+
+    /// (x, z, y) is where a deck runs under the ground (a subway station: `Decks::underground`).
+    pub fn is_underground(&self, x: f64, z: f64, y: f64) -> bool {
+        self.buildings.decks.is_underground(x, z, y)
     }
 
     /// The ground has walkable surfaces over others (decks, `--structures`):
@@ -1615,7 +1679,7 @@ impl CollisionWorld {
     /// the floor is the street's ground as before. One level: `floor_y`.
     pub fn floor_under(&self, x: f64, z: f64, from_y: f64) -> f64 {
         let floor = self.floor_y(x, z);
-        if !self.multi_level || floor <= from_y {
+        if floor <= from_y || !(self.multi_level || self.buildings.decks.is_underground(x, z, from_y)) {
             return floor;
         }
         self.street_below(x, z, from_y, floor).unwrap_or(f64::NEG_INFINITY)
@@ -1698,6 +1762,16 @@ impl CollisionWorld {
 }
 
 /// `pointInFootprint` (world-physics.js): even-odd test.
+/// A ring's bounds meet the box [min, max].
+fn ring_meets(ring: &[[f64; 2]], min: [f64; 2], max: [f64; 2]) -> bool {
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in ring {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    lo[0] <= max[0] && hi[0] >= min[0] && lo[1] <= max[1] && hi[1] >= min[1]
+}
+
 pub fn point_in_ring(x: f64, z: f64, ring: &[[f64; 2]]) -> bool {
     let mut inside = false;
     let n = ring.len();

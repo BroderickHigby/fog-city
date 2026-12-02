@@ -76,6 +76,7 @@ fn a_deck_inside_a_building_opens_its_prism_and_its_railing_stops_the_walker() {
         parts: vec![part],
         cuts: vec![PrismCut { centre: [0.0, 0.0], radius_m: 5.0, y0: y - 0.8, y1: y + 4.0 }],
         lifts: vec![LiftDef { name: "test lift".into(), bottom: DVec3::new(0.0, 0.0, 12.0), bottom_yaw: 0.0, top: DVec3::new(0.0, y, 0.0), top_yaw: 0.0 }],
+        ..Default::default()
     };
     assert_eq!(decks.spans(0.0, 0.0, -0.25, 60.0), vec![(-0.25, y - 0.8), (y + 4.0, 60.0)]);
     assert_eq!(decks.spans(30.0, 0.0, -0.25, 60.0), vec![(-0.25, 60.0)], "a prism the cut does not reach is whole");
@@ -130,6 +131,7 @@ fn real() -> &'static RealCity {
             parts: access.decks.iter().map(|d| DeckPart { name: d.id.clone(), walk: d.walk.clone(), barrier: d.barrier.clone(), ..Default::default() }).collect(),
             cuts: access.decks.iter().flat_map(|d| d.cuts.iter()).map(|c| PrismCut { centre: c.centre, radius_m: c.radius_m, y0: c.y0, y1: c.y1 }).collect(),
             lifts: access.lifts().map(|l| LiftDef { name: l.name.clone(), bottom: DVec3::from_array(l.bottom.feet), bottom_yaw: yaw(l.bottom.heading_deg), top: DVec3::from_array(l.top.feet), top_yaw: yaw(l.top.heading_deg) }).collect(),
+            ..Default::default()
         };
         let buildings = Arc::new(BuildingSet::from_city(&city, placement["constructionLiftM"].as_f64().unwrap()).with_decks(decks));
         RealCity { elevation, buildings, access }
