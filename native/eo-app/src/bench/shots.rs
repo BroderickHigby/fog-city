@@ -226,7 +226,7 @@ pub struct Spec {
     pub input: Value,
 }
 
-const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person"];
+const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame"];
 
 // ---------------------------------------------------------------------------
 // Photo mode's shots.
@@ -1208,10 +1208,52 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
     v
 }
 
+/// `"frame": {"creature": "bulldog" | "pigeon", "distance_m", "height_m",
+/// "side_deg", "within_m"}`: once the simulation has placed its agents, the
+/// camera stands `distance_m` (default 2.4) from the creature nearest the
+/// shot's eye (within `within_m`, default 200), `height_m` (default 0.7)
+/// above its feet and `side_deg` (default 50) round from its nose toward its
+/// left, looking at it; for pigeons, at the middle of the birds within 6 m of
+/// the nearest. The shot keeps its lens. Nothing found: the pose as given.
+fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
+    let Some(lib) = io.agents.lib.clone() else { return json!({ "found": false, "why": "no agent library" }) };
+    let which = spec.get("creature").and_then(Value::as_str).unwrap_or("bulldog");
+    let names: &[&str] = if which == "pigeon" { &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name] } else { &[eo_agents::creatures::BULLDOG.name] };
+    let models: Vec<u32> = names.iter().filter_map(|n| lib.creature(n)).map(|c| c.model).collect();
+    let num = |k: &str, d: f64| spec.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
+    let (dist, height, side, within) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians(), num("within_m", 200.0));
+    let snap = io.agents.snapshot();
+    let flat = |p: Vec3| Vec3::new(p.x, 0.0, p.z);
+    let near = snap.iter().filter(|a| models.contains(&a.model)).min_by(|a, b| {
+        flat(Vec3::from(a.pos)).distance(flat(cam.eye)).total_cmp(&flat(Vec3::from(b.pos)).distance(flat(cam.eye)))
+    });
+    let count = snap.iter().filter(|a| models.contains(&a.model)).count();
+    let Some(a) = near.filter(|a| flat(Vec3::from(a.pos)).distance(flat(cam.eye)) <= within) else {
+        return json!({ "creature": which, "found": false, "drawn": count, "why": format!("no {which} within {within} m of the eye") });
+    };
+    let mut target = Vec3::from(a.pos);
+    let mut flock = 1;
+    if which == "pigeon" {
+        let birds: Vec<Vec3> = snap.iter().filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0).map(|b| Vec3::from(b.pos)).collect();
+        flock = birds.len();
+        target = birds.iter().copied().sum::<Vec3>() / birds.len().max(1) as f32;
+    }
+    let nose = glam::Quat::from_array(a.rot) * Vec3::Z;
+    let nose = Vec3::new(nose.x, 0.0, nose.z).normalize_or(Vec3::Z);
+    let dir = glam::Quat::from_rotation_y(side) * nose;
+    let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
+    let eye = Vec3::new(target.x, a.pos[1], target.z) + dir * dist + Vec3::Y * height;
+    let d = (aim - eye).normalize();
+    cam.eye = eye;
+    cam.yaw = d.x.atan2(-d.z);
+    cam.pitch = d.y.clamp(-1.0, 1.0).asin();
+    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "target": [target.x, target.y, target.z], "distance_m": dist, "height_m": height, "side_deg": side.to_degrees() })
+}
+
 /// Take one still: look, traffic, settle, converge, PNG and manifest.
 pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, timeout_s: f64) -> Result<Value> {
     let t0 = Instant::now();
-    let cam = shot.cam;
+    let mut cam = shot.cam;
     eprintln!("shots: {}: eye ({:.1}, {:.1}, {:.1}), heading {:.1}, pitch {:.1}, {} h, {}", shot.name, cam.eye.x, cam.eye.y, cam.eye.z, compass(cam.yaw as f64), (cam.pitch as f64).to_degrees(), shot.hour, weather_name(shot.weather));
     if let Some(w) = crate::bench::capture_street_world() {
         eprintln!("shots: {}: street caches: {}", shot.name, w.tile_caches_line());
@@ -1241,6 +1283,8 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     io.renderer.look.sky.snap_adaptation();
     let agents = io.place_agents(shot.focus);
     io.agents.extras = shot.extras.clone();
+    // (`"frame"`) the camera turned on the nearest creature the simulation placed.
+    let framed = shot.info.get("input").and_then(|i| i.get("frame")).map(|spec| frame_creature(io, spec, &mut cam));
     let settle = io.settle(&cam, timeout_s)?;
     // the look frame, and the daylight's ground albedo with it, is made on an hour or weather
     // change from the camera drawn last (the shot before's): once this shot's camera has
@@ -1290,6 +1334,10 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     m.insert("water_clock_s".into(), shot.info.get("water_clock_s").cloned().unwrap_or(json!(WATER_CLOCK_S)));
     m.insert("cloud_clock_s".into(), json!(io.renderer.look.sky.world_time()));
     m.insert("agents".into(), agents);
+    if let Some(f) = framed {
+        m.insert("framed".into(), f);
+        m.insert("resolved_framed".into(), json!({ "eye": [cam.eye.x, cam.eye.y, cam.eye.z], "yaw_rad": cam.yaw, "pitch_rad": cam.pitch }));
+    }
     m.insert("settle".into(), settle);
     m.insert("taa".into(), taa);
     m.insert("blocked_view".into(), json!(blocked));
