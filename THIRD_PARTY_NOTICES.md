@@ -215,6 +215,15 @@ source, licence and SHA-256; the program refuses a file that does not match.
   bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
   third-party geometry or pixels. Per-body provenance:
   `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
+- **Animals** (`public/assets/animals/`): a French bulldog and a rock
+  pigeon. Each began as a scan generated with Tripo on the owner's paid plan
+  (rights held by the owner; the generation task IDs were not recorded), was
+  rigged and animated for the owner, and is retopologised, baked and exported
+  in four LODs by `scripts/assets/animals/build-animals-v1.py`. The dog's
+  puddle and poop props come from the same rigged scene. Sources
+  (off-repository store, `artifacts/tripo/animals-v1/`), digests and the
+  build recipe are in `public/assets/animals/animals-v1.provenance.json` and
+  the provenance beside each file.
 - **Street props** (`public/assets/street-props/`): three models, all
   from Poly Haven under CC0 1.0: `cafeSet` (Outdoor Table Chair Set 01,
   James Ray Cock), `sandwichBoard` (Standing Chalkboard 01, ParzivalCG) and
