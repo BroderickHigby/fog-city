@@ -54,27 +54,41 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
     let m = ag_models[a.model];
     var p = pos;
     var n = normal;
-    if (m.model_class == AG_PERSON) {
+    let creature = m.model_class == AG_CREATURE;
+    if (creature && (m.pad.w & AG_CREATURE_STRETCH) != 0u) {
+        // a leash's segment: the unit-long part stretched to its span (steer), its
+        // girth by the instance scale.
+        p = vec3<f32>(pos.xy * a.scale, pos.z * a.steer);
+    } else if (m.model_class == AG_PERSON || creature) {
         let mesh = ag_meshes[m.meshes[lod]];
         let jn = mesh.joints;
+        // The slots' frames and starts: the people's bake's (`AgParams`), or a
+        // creature's own clip set (its model's wheel[0..1]).
+        var frames = ag.clip_frames;
+        var bases = ag.clip_base;
+        // locomotionBlend's walk ramp (smoothstep 0.15 .. 0.60 m/s); a creature's walk weight is its steer.
+        var ww = smoothstep(0.15, 0.60, a.speed);
+        if (creature) {
+            frames = vec4<u32>(m.wheel[0]);
+            bases = vec4<u32>(m.wheel[1]);
+            ww = clamp(a.steer, 0.0, 1.0);
+        }
         // Walk: the clip's own phase (0 = left heel strike), one stride a cycle.
-        let wn = ag.clip_frames.x;
+        let wn = frames.x;
         let wf = fract(a.anim) * f32(wn);
         let wf0 = u32(floor(wf)) % wn;
         let wf1 = (wf0 + 1u) % wn;
         let wt = fract(wf);
         // Standing clip.
         let c = min(a.clip, 3u);
-        let cn = ag.clip_frames[c];
-        let cb = ag.clip_base[c];
+        let cn = frames[c];
+        let cb = bases[c];
         let cf = fract(a.clip_phase) * f32(cn);
         let cf0 = cb + u32(floor(cf)) % cn;
         let cf1 = cb + (u32(floor(cf)) + 1u) % cn;
         let ct = fract(cf);
-        // locomotionBlend's walk ramp (smoothstep 0.15 .. 0.60 m/s).
-        let ww = smoothstep(0.15, 0.60, a.speed);
         let base = mesh.skeleton;
-        let wb = ag.clip_base.x;
+        let wb = bases.x;
         var sp = vec3<f32>(0.0);
         var sn = vec3<f32>(0.0);
         let p4 = vec4<f32>(pos, 1.0);
@@ -126,9 +140,9 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
     var out: AgPose;
     out.local = p;
     // a vehicle drawn at its instance scale (1.0 except in the trial
-    // switch; a person's skinned position above already carries it).
+    // switch; a person's or a creature's position above already carries it).
     var pw = p;
-    if (m.model_class != AG_PERSON) {
+    if (m.model_class == AG_VEHICLE) {
         pw = p * a.scale;
     }
     out.world = a.pos + ag_rotate(a.rot, pw);

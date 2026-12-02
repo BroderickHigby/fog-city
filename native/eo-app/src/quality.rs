@@ -127,10 +127,14 @@ pub struct NpcLifeOptions {
     pub social: bool,
     /// Handheld props in residents' hands (eo-agents `props`).
     pub props: bool,
+    /// (`--no-npc-dogs`) The companion dogs drawn as before (the box dog, no
+    /// leash) instead of the skinned bulldog on its leash. Kept whatever the
+    /// order of `--npc-life` and `--no-npc-dogs` on the line; not a part bit.
+    pub no_dogs: bool,
 }
 
 impl NpcLifeOptions {
-    pub const OFF: Self = Self { routines: false, vehicles: false, social: false, props: false };
+    pub const OFF: Self = Self { routines: false, vehicles: false, social: false, props: false, no_dogs: false };
 
     pub const fn from_mask(mask: u32) -> Self {
         Self {
@@ -138,6 +142,7 @@ impl NpcLifeOptions {
             vehicles: mask & NPC_VEHICLES != 0,
             social: mask & NPC_SOCIAL != 0,
             props: mask & NPC_PROPS != 0,
+            no_dogs: false,
         }
     }
 
@@ -158,6 +163,19 @@ impl NpcLifeOptions {
     /// Whether any part is on.
     pub const fn any(self) -> bool {
         self.mask() != 0
+    }
+
+    /// `--npc-life` / `--no-npc-life` over `self`, keeping a `--no-npc-dogs` given before it.
+    pub const fn relife(self, on: bool) -> Self {
+        let mut o = Self::life(on);
+        o.no_dogs = self.no_dogs;
+        o
+    }
+
+    /// The residents' dogs drawn as the skinned bulldog on a leash (eo-agents
+    /// `FeedLifeConfig::skinned_dogs`): with the residents, unless `--no-npc-dogs`.
+    pub const fn dogs(self) -> bool {
+        self.routines && !self.no_dogs
     }
 }
 
@@ -994,6 +1012,22 @@ mod tests {
         assert_eq!(parse(&["--npc-life", "--quality", "high"]).npc.mask(), NPC_LIFE_SIM_MASK, "a tier does not undo it");
         assert_eq!(parse(&["--npc-life", "--no-npc-life"]).npc, NpcLifeOptions::OFF);
         assert_eq!(NpcLifeOptions::from_mask(NPC_LIFE_SIM_MASK).mask(), NPC_LIFE_SIM_MASK);
+        // (`--no-npc-dogs`) the skinned dogs come with the residents; the switch keeps the box dog in either order.
+        assert!(parse(&["--npc-life"]).npc.dogs());
+        assert!(!parse(&["--npc-life", "--no-npc-dogs"]).npc.dogs());
+        assert!(!parse(&["--no-npc-dogs", "--npc-life"]).npc.dogs());
+        assert!(parse(&["--no-npc-dogs", "--npc-life", "--npc-dogs"]).npc.dogs());
+        assert!(!parse(&["--npc-dogs"]).npc.dogs(), "no dogs without the residents");
+        // (`--pigeons`) off on every tier and in the play look; the last form wins.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            assert!(!parse(line).pigeons, "{line:?}");
+        }
+        assert!(parse(&["--pigeons", "--quality", "hyper"]).pigeons, "a tier does not undo it");
+        assert!(!parse(&["--pigeons", "--no-pigeons"]).pigeons);
+        // (`--no-animal-sounds`) the animals' sounds follow them (on) unless switched off; the last form wins.
+        assert!(parse(&[]).animal_sounds && parse(&["--quality", "low"]).animal_sounds);
+        assert!(!parse(&["--pigeons", "--no-animal-sounds"]).animal_sounds);
+        assert!(parse(&["--no-animal-sounds", "--animal-sounds"]).animal_sounds);
     }
 
     #[test]

@@ -61,7 +61,7 @@ fn ls_lamp(a: LtAgent, m: LtModel, side: f32) -> vec3<f32> {
 fn ls_q(i: u32) -> f32 {
     let a = lt_agents[i];
     let m = lt_models[a.model];
-    if (m.model_class == LT_PERSON) {
+    if (m.model_class != LT_VEHICLE) {
         return 0.0;
     }
     let c = ls_lamp(a, m, 0.0);

@@ -505,11 +505,13 @@ pub struct AgentOpts {
     pub crowd: bool,
     /// `--npc-life` (all off as before): resident routines, cars, social encounters, props.
     pub npc: crate::quality::NpcLifeOptions,
+    /// `--pigeons` (off as before): rock-pigeon flocks where rock pigeons live (eo-sim `fauna`).
+    pub pigeons: bool,
 }
 
 impl Default for AgentOpts {
     fn default() -> Self {
-        Self { on: true, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF }
+        Self { on: true, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF, pigeons: false }
     }
 }
 
@@ -612,6 +614,10 @@ struct LifeContext {
     supermarket_floor: Option<f64>,
     /// The drawn hour the residents' day starts at (their routines follow the clock).
     hour: f64,
+    /// (`--npc-life` dogs) where a dog may pee (hydrants, post boxes, bike posts, bus-stop
+    /// poles; world metres) and the ground it reads for SlideDown.
+    dog_spots: Option<Arc<Vec<[f64; 2]>>>,
+    dog_ground: Option<eo_sim::life::DogGroundFn>,
 }
 
 pub struct AgentRuntime {
@@ -636,6 +642,8 @@ pub struct AgentRuntime {
     structures: Option<Arc<eo_structures::StructureWorld>>,
     physical_traffic: eo_agents::feed::TrafficPoses,
     walker_slots: Vec<eo_agents::feed::WalkerSlot>,
+    /// (`--npc-life` dogs) the dogs the feed drew last, with their clips (audio.rs plays their sounds).
+    pub dog_sounds: Vec<eo_agents::feed::DogSound>,
     physical_walkers: std::collections::HashMap<u64, eo_player::people_contact::WalkerPose>,
     posed_agents: Vec<GpuAgent>,
     reset_walkers: bool,
@@ -702,6 +710,14 @@ pub struct AgentRuntime {
     occupied_stalls: std::collections::HashSet<u64>,
     /// (`--npc-life`) the drawn hour the next simulation build starts the residents' day at.
     life_hour: f64,
+    /// (`--npc-life` dogs) the pee spots and the ground the dogs read (`LifeContext`).
+    dog_spots: Option<Arc<Vec<[f64; 2]>>>,
+    dog_ground: Option<eo_sim::life::DogGroundFn>,
+    /// (`--pigeons`) the habitat's sources (taken at start), the habitat once built (kept
+    /// across simulation rebuilds), and the flocks' input handle.
+    habitat_src: Option<Arc<crate::fauna::HabitatSources>>,
+    habitat: Option<Arc<eo_sim::fauna::Habitat>>,
+    fauna: Option<eo_sim::fauna::FaunaHandle>,
     /// (`--npc-interact`; false by default, set by play.rs) the on-foot player bumps the
     /// walkers near it (dynamic bodies within 14 m) and can take a stopped simulated car (F).
     pub npc_interact: bool,
@@ -713,6 +729,36 @@ pub struct AgentRuntime {
 /// One region around `focus` at `density` times the default population;
 /// with `crowd` (`--crowd`) the people by place and `hour` instead of the
 /// People setting's disc, the clock starting at `hour` (else noon, as before).
+/// (`--npc-life` dogs) Where a dog may pee: the surveyed hydrants, post boxes,
+/// bike posts and bus-stop poles (eo-props' furniture survey, world metres on
+/// the scaled plan).
+fn dog_spots() -> Vec<[f64; 2]> {
+    let Ok(f) = eo_props::furniture::data::FurnitureJs::load() else { return vec![] };
+    ["hydrant", "postBox", "bicycleParking", "busStop"]
+        .iter()
+        .filter_map(|k| f.street_points.features.get(*k))
+        .flat_map(|p| p.xz.chunks_exact(2).map(|c| [c[0], c[1]]))
+        .collect()
+}
+
+/// The ground the dogs stand on (the street's drawn surface where there is one).
+fn ground_for_dogs(world: &World) -> Ground {
+    match &world.street {
+        Some(s) => Ground::Street(s.world.clone()),
+        None => Ground::Elevation(Arc::new(world.elevation.clone())),
+    }
+}
+
+/// (`--npc-life` dogs) The ground a dog reads for SlideDown: its height, and
+/// park grass where the land cover is grassland (ESA WorldCover class 30).
+fn dog_ground(paths: &eo_data::DataPaths, ground: Ground) -> eo_sim::life::DogGroundFn {
+    let cover = eo_data::LandCover::load(paths).ok().map(Arc::new);
+    Arc::new(move |p: [f64; 2]| {
+        let height = ground.y(p[0], p[1]);
+        height.is_finite().then(|| eo_sim::life::DogGround { height, park_grass: cover.as_ref().is_some_and(|c| c.class_at(p[0], p[1]) == 30) })
+    })
+}
+
 fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>, npc: crate::quality::NpcLifeOptions) -> RegionConfig {
     let mut cfg = RegionConfig::game_default(SEED_INT);
     cfg.recycle_spread = traffic_recycle_spread_on();
@@ -738,6 +784,7 @@ fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>, npc: cr
     cfg.incidents.injury_fx = INJURY_FX.load(std::sync::atomic::Ordering::Relaxed);
     // (`--npc-life`) the residents' parts; all off without it.
     cfg.npc_routines = npc.routines;
+    cfg.npc_dogs = npc.dogs(); // (`--npc-life`, `--no-npc-dogs`) the dogs' actions
     cfg.npc_vehicles = npc.vehicles;
     cfg.npc_social = npc.social;
     cfg
@@ -778,7 +825,7 @@ impl AgentRuntime {
     }
 
     fn start_mode(world: &World, args: &Args, focus: [f64; 3], remote_mode: bool) -> Self {
-        let opts = AgentOpts { on: args.agents, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc };
+        let opts = AgentOpts { on: args.agents, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc, pigeons: args.pigeons };
         let ground = match &world.street {
             Some(s) => Ground::Street(s.world.clone()),
             None => Ground::Elevation(Arc::new(world.elevation.clone())),
@@ -809,6 +856,7 @@ impl AgentRuntime {
             physical_traffic: Default::default(),
             remote_traffic: Default::default(),
             walker_slots: Vec::new(),
+            dog_sounds: Vec::new(),
             physical_walkers: Default::default(),
             posed_agents: Vec::new(),
             reset_walkers: false,
@@ -849,6 +897,11 @@ impl AgentRuntime {
             life_shared: Arc::new(LifeShared::default()),
             occupied_stalls: std::collections::HashSet::new(),
             life_hour: args.time_of_day,
+            dog_spots: opts.npc.dogs().then(|| Arc::new(dog_spots())),
+            dog_ground: opts.npc.dogs().then(|| dog_ground(&world.paths, ground_for_dogs(world))),
+            habitat_src: opts.pigeons.then(|| Arc::new(crate::fauna::HabitatSources::from_world(world))),
+            habitat: None,
+            fauna: None,
             npc_interact: false,
             stolen_sim_vehicles: std::collections::HashSet::new(),
         };
@@ -879,6 +932,8 @@ impl AgentRuntime {
             handheld_props: opts.npc.props,
             fleet_v4: args.fleet_v4,
             lounge_motions: args.lounge_motions,
+            // (`--npc-life` dogs; `--no-npc-dogs` off) the animals' models, appended after loading.
+            creatures: opts.npc.dogs() || opts.pigeons,
         };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -909,7 +964,7 @@ impl AgentRuntime {
     }
 
     fn life_context(&self) -> LifeContext {
-        LifeContext { npc: self.opts.npc, places: self.places.clone(), paths: self.paths.clone(), beaver_door: self.beaver_door, supermarket_floor: self.supermarket_floor, hour: self.life_hour }
+        LifeContext { npc: self.opts.npc, places: self.places.clone(), paths: self.paths.clone(), beaver_door: self.beaver_door, supermarket_floor: self.supermarket_floor, hour: self.life_hour, dog_spots: self.dog_spots.clone(), dog_ground: self.dog_ground.clone() }
     }
 
     /// (`--npc-life`) The drawn hour the next simulation build starts the residents' day at
@@ -973,6 +1028,9 @@ impl AgentRuntime {
         // the deck the traffic rides is the drawn bridge's (none with `--no-landmarks`).
         let deck_drawn = world.landmarks.is_some();
         let hour0 = if self.last_hour.is_finite() { self.last_hour } else { 12.0 };
+        // (`--pigeons`) the habitat, built once on this thread's first build and kept.
+        let habitat_in = self.habitat.clone();
+        let habitat_src = self.habitat_src.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-agents-sim-build".into())
@@ -1013,7 +1071,15 @@ impl AgentRuntime {
                         source = source.with_frontage(frontage_edges(c)).with_paths(walks).with_sections(sections).with_crossings(crossing_points(&paths)).with_zebras(zebras);
                     }
                     let source = Arc::new(source);
-                    let w = build_sim(&source, focus, density, crowd, traffic_density, corridors, WARMUP_STEPS, &life_ctx);
+                    let mut w = build_sim(&source, focus, density, crowd, traffic_density, corridors, WARMUP_STEPS, &life_ctx);
+                    if let Some(src) = habitat_src {
+                        let habitat = habitat_in.unwrap_or_else(|| {
+                            let g = crate::fauna::build(&src);
+                            eprintln!("{}", g.line());
+                            g.habitat
+                        });
+                        w.fauna = Some(eo_sim::fauna::Pigeons::new(habitat, SEED_INT));
+                    }
                     Ok((w, source))
                 })();
                 let _ = tx.send(r.map_err(|e| format!("{e:#}")));
@@ -1128,6 +1194,7 @@ impl AgentRuntime {
         feeder.decks = self.decks.clone();
         feeder.bridge_walk = self.bridge_walk.clone();
         feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
+        feeder.life.skinned_dogs = self.opts.npc.dogs(); // (`--npc-life`, `--no-npc-dogs`)
         feeder.life.npc_fade = eo_render::agents::npc_fade(); // (`--npc-fade`)
         Ok(feeder)
     }
@@ -1284,6 +1351,11 @@ impl AgentRuntime {
                 *slot = Some([feet.x, feet.y, feet.z]);
             }
         }
+        if let Some(f) = &self.fauna {
+            // (`--pigeons`) the player on foot flushes a flock; in a car it does not.
+            let feet = (player.mode == eo_player::Mode::OnFoot).then(|| player.position(cw)).map(|p| [p.x, p.y, p.z]);
+            f.set_player(feet);
+        }
         self.on_foot_player = None;
         if player.mode == eo_player::Mode::OnFoot && player.character.grounded {
             let p = player.character.feet();
@@ -1360,6 +1432,11 @@ impl AgentRuntime {
                     match r {
                         Ok((w, src)) => {
                             self.corridor_hour = w.corridors.as_ref().map(|c| c.hour_handle());
+                            // (`--pigeons`) the flocks' inputs, and the habitat kept for a rebuild.
+                            self.fauna = w.fauna.as_ref().map(|p| p.handle());
+                            if let Some(p) = &w.fauna {
+                                self.habitat = Some(p.habitat().clone());
+                            }
                             if self.opts.crowd {
                                 self.source = Some(src.clone()); // `--crowd`: a cut builds from it
                             }
@@ -1406,6 +1483,11 @@ impl AgentRuntime {
         self.last_hour = renderer.look.time_of_day();
         if let Some(h) = &self.corridor_hour {
             h.store(self.last_hour.to_bits(), Ordering::Relaxed);
+        }
+        if let Some(f) = &self.fauna {
+            // (`--pigeons`) the drawn hour and rain the flocks keep to.
+            f.set_hour(self.last_hour);
+            f.set_rain(renderer.look.sky.weather().rain_mm_h);
         }
         if self.opts.npc.any_sim() {
             // (`--npc-life`) the rain the residents open umbrellas in and stay in for.
@@ -1454,6 +1536,7 @@ impl AgentRuntime {
             let (out, ms) = feed.take_with_walkers();
             if let Some((o, seq)) = out {
                 self.walker_slots = o.walkers;
+                self.dog_sounds = o.dog_sounds;
                 self.last = Some(o.agents);
                 if self.cut_post.is_some_and(|p| p > 0 && seq >= p) {
                     self.physical_walkers.clear();
@@ -1539,6 +1622,16 @@ impl AgentRuntime {
         st
     }
 
+    /// (captures, `--crowd`) The camera moved on purpose inside the street already
+    /// built (a shot turned on an animal the simulation placed): that focus is
+    /// taken as the last one, so the next pump does not cut a new street round it
+    /// and lose what was framed. Nothing while a cut is being built.
+    pub fn keep_focus(&mut self, focus: [f64; 3], hour: f64) {
+        if self.opts.crowd && self.sim.is_some() && self.cut_rx.is_none() {
+            self.last_focus = Some((focus, hour));
+        }
+    }
+
     /// `--crowd`: start a cut when the focus or the drawn hour jumps; swap a
     /// finished cut in (or build it again when the focus moved on meanwhile).
     fn cut_check(&mut self, focus: [f64; 3], hour: f64) {
@@ -1621,15 +1714,36 @@ impl AgentRuntime {
     /// all and within 50 / 150 m of `eye`, and the cuts made so far.
     pub fn census_json(&self, eye: Vec3) -> serde_json::Value {
         let lib = self.lib.as_deref();
-        let person = |a: &GpuAgent| lib.and_then(|l| l.models.get(a.model as usize)).is_some_and(|m| m.class == eo_agents::CLASS_PERSON);
+        // a model's class (people, vehicles, and the animals and their leashes apart).
+        let class = |a: &GpuAgent| lib.and_then(|l| l.models.get(a.model as usize)).map_or(eo_agents::CLASS_VEHICLE, |m| m.class);
         let list = self.last.as_deref().map(|v| v.as_slice()).unwrap_or(&[]);
         let near = |a: &GpuAgent, r: f32| Vec3::from(a.pos).distance(eye) < r;
-        let count = |p: bool, r: f32| list.iter().filter(|a| person(a) == p && near(a, r)).count();
+        let count = |c: u32, r: f32| list.iter().filter(|a| class(a) == c && near(a, r)).count();
+        let (person, vehicle, creature) = (eo_agents::CLASS_PERSON, eo_agents::CLASS_VEHICLE, eo_agents::CLASS_CREATURE);
         serde_json::json!({
-            "people": count(true, f32::INFINITY), "people_50m": count(true, 50.0), "people_150m": count(true, 150.0),
-            "vehicles": count(false, f32::INFINITY), "vehicles_50m": count(false, 50.0), "vehicles_150m": count(false, 150.0),
+            "people": count(person, f32::INFINITY), "people_50m": count(person, 50.0), "people_150m": count(person, 150.0),
+            "vehicles": count(vehicle, f32::INFINITY), "vehicles_50m": count(vehicle, 50.0), "vehicles_150m": count(vehicle, 150.0),
+            "creatures": count(creature, f32::INFINITY), "creatures_50m": count(creature, 50.0),
             "parked": self.parked.len(), "cuts": self.cuts,
         })
+    }
+
+    /// The bulldogs and pigeons drawn now: [dogs, dogs within `near_m` of `eye`,
+    /// pigeons, pigeons within `near_m`] (the bench's what-was-there line).
+    pub fn animals_drawn(&self, eye: Vec3, near_m: f32) -> [u32; 4] {
+        let (Some(lib), Some(list)) = (self.lib.as_deref(), self.last.as_deref()) else { return [0; 4] };
+        let model = |n: &str| lib.creature(n).map(|c| c.model);
+        let dog = model(eo_agents::creatures::BULLDOG.name);
+        let birds = [model(eo_agents::creatures::PIGEON_CLOSED.name), model(eo_agents::creatures::PIGEON_OPEN.name)];
+        let mut n = [0u32; 4];
+        for a in list {
+            let k = if Some(a.model) == dog { 0 } else if birds.contains(&Some(a.model)) { 2 } else { continue };
+            n[k] += 1;
+            if Vec3::from(a.pos).distance(eye) < near_m {
+                n[k + 1] += 1;
+            }
+        }
+        n
     }
 
     /// `--smooth-time`: the drawn hour follows the simulation's clock (eo-sim's
@@ -1878,6 +1992,13 @@ fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], densit
         }
         let resident_count = (48 * density.max(1) as usize).min(128);
         r.enable_life(&w.net, places, stalls, life_venues(life), resident_count);
+        if let Some(l) = r.life.as_mut().filter(|_| life.npc.dogs()) {
+            // (`--npc-life` dogs) the pee spots and the ground for SlideDown.
+            if let Some(spots) = &life.dog_spots {
+                l.set_dog_spots(spots.as_ref().clone());
+            }
+            l.set_dog_ground(life.dog_ground.clone());
+        }
     }
     w.regions.push(r);
     for _ in 0..steps {
@@ -2324,6 +2445,7 @@ mod tests {
             physical_traffic: Default::default(),
             remote_traffic: Default::default(),
             walker_slots: Vec::new(),
+            dog_sounds: Vec::new(),
             physical_walkers: Default::default(),
             posed_agents: Vec::new(),
             reset_walkers: false,
@@ -2363,6 +2485,11 @@ mod tests {
             life_shared: Arc::new(LifeShared::default()),
             occupied_stalls: std::collections::HashSet::new(),
             life_hour: 12.0,
+            dog_spots: None,
+            dog_ground: None,
+            habitat_src: None,
+            habitat: None,
+            fauna: None,
             npc_interact: false,
             stolen_sim_vehicles: std::collections::HashSet::new(),
         };
@@ -2524,7 +2651,7 @@ mod tests {
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
         let places = Arc::new(eo_data::places::PlaceIndex::load(&paths, &city).unwrap());
         let npc = crate::quality::NpcLifeOptions::life(true);
-        let life = LifeContext { npc, places: Some(places), paths: Some(paths.clone()), beaver_door: None, supermarket_floor: None, hour: 12.0 };
+        let life = LifeContext { npc, places: Some(places), paths: Some(paths.clone()), beaver_door: None, supermarket_floor: None, hour: 12.0, dog_spots: None, dog_ground: None };
         // the play look's crowd (`--crowd`: groups, window stops, staggered lines, the evening's
         // footfall) and traffic by street class, set here without the process-wide statics.
         let mut cfg = region_config(1, Some(12.0), Some(12.0), npc);
@@ -2546,6 +2673,7 @@ mod tests {
             // fleet-v3's bodies, as when this test's fingerprints were taken (the play look now cooks fleet-v4).
             fleet_v4: false,
             lounge_motions: false,
+            creatures: false,
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
         eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)
