@@ -1424,7 +1424,8 @@ it back off) model the light a diver sees:
   focus 5-15 m down) at the tap's entry (blurred by the beam's small-angle
   scatter with depth) and the kelp canopy over it
   (ocean_life `canopy`), so the focus and the canopy's gaps stand as shafts
-  down the refracted sun; spent where the beam is (the bay's murk below a metre).
+  down the refracted sun; read only where the beam is (not in the bay's murk
+  a metre down) and within 100 degrees of the refracted sun.
 - `--sea-clarity`: the open Pacific's water by the day of the year and the sea
   state, in place of the one coastal water (28 m to a black target): Case-1
   water of a seasonal chlorophyll (INFERRED climatology, the upwelling bloom of
