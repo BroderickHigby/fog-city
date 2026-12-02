@@ -25,6 +25,24 @@ export function boardUrl(search = '', meta = null) {
   return (meta && clean(meta, true)) || clean(new URLSearchParams(search).get('boardUrl') ?? '', false) || DEFAULT_BOARD_URL;
 }
 
+/**
+ * Whether this page uses the board, and which one. `?board=0` turns it off anywhere.
+ * - A page on this machine (development, tests): only with `?board=1`, and only a local board,
+ *   so a test run never writes to the public board.
+ * - A hosted page: on when the page names its board in the meta tag.
+ * `meta` is { url, email }: the tag's content and its data-email ("on" when the board sends mail).
+ */
+export function boardSetup(search = '', meta = null, hostname = '') {
+  const want = new URLSearchParams(search).get('board');
+  if (want === '0') return { on: false, base: null, email: false };
+  if (LOOPBACK.has(hostname) || hostname === '') {
+    return { on: want === '1', base: boardUrl(search, null), email: true };
+  }
+  const base = boardUrl('', meta?.url ?? null);
+  const named = base !== DEFAULT_BOARD_URL;
+  return { on: named, base: named ? base : null, email: named && meta?.email === 'on' };
+}
+
 function readJson(storage, key, fallback) {
   try { return JSON.parse(storage?.getItem(key) ?? 'null') ?? fallback; } catch { return fallback; }
 }
@@ -73,6 +91,21 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
     } finally { clearTimeout(timer); }
   }
 
+  /**
+   * Sign in a player this device already has, and make none: { fresh: true } means the device has
+   * no player yet. The page calls this when it loads, so a visitor who never opens the board or
+   * starts a race leaves nothing on the server.
+   */
+  async function signIn() {
+    if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
+    if (identity) {
+      const me = await call('GET', '/players/me');
+      if (me.ok) { identity = { ...identity, name: me.data.name }; writeJson(storage, KEY, identity); return me; }
+      if (me.offline) return { offline: true, data: { name: identity.name ?? localName(storage), email: null } };
+    }
+    return { ok: true, fresh: true, data: { name: null, email: null } };
+  }
+
   /** Sign in (or create the player once). Returns the profile, or { offline } with a local name. */
   async function ensurePlayer() {
     if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
@@ -95,6 +128,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
     get off() { return readJson(storage, OFF_KEY, false); },
     join() { writeJson(storage, OFF_KEY, null); },
     ensurePlayer,
+    signIn,
     async rename(name) {
       const r = await call('PATCH', '/players/me', { name });
       if (r.ok) { identity = { ...identity, name: r.data.name }; writeJson(storage, KEY, identity); }

@@ -97,8 +97,13 @@ jobs:
       - name: Check the deployed board
         if: steps.secrets.outputs.present == 'true'
         run: |
-          for try in 1 2 3 4 5; do
-            if curl --fail --silent --max-time 10 "${{ steps.deploy.outputs.url }}/health" > /dev/null; then break; fi
-            sleep 5
+          # A new Worker reaches Cloudflare's locations one by one, and one that does not have it yet
+          # answers 404. Wait for ten good answers in a row before the check.
+          good=0
+          for try in $(seq 1 60); do
+            if curl --fail --silent --max-time 10 "${{ steps.deploy.outputs.url }}/health" > /dev/null; then good=$((good + 1)); else good=0; fi
+            if [[ $good -ge 10 ]]; then break; fi
+            sleep 2
           done
+          test "$good" -ge 10
           node server/leaderboard/cloudflare/smoke.mjs "${{ steps.deploy.outputs.url }}" https://fogcity.fun

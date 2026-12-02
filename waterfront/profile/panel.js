@@ -1,6 +1,7 @@
 // The start-menu panel: the driver name, rename, optional update email with an unticked consent
 // box, and "Delete my data". It sits inside the start menu (#intro .start-panel).
 import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
+import { formatTime } from './watch.mjs';
 
 const STYLE = `
 .board-panel { margin-top: 12px; border-top: 1px solid #9eae9b50; padding-top: 10px; color: #e5e7dc; font-size: 12px; }
@@ -14,7 +15,13 @@ const STYLE = `
 .board-panel .consent input { margin-top: 3px; }
 .board-panel .note { margin: 8px 0 0; color: var(--gold, #f7c774); min-height: 1em; font: 12px/1.4 Menlo, monospace; }
 .board-panel .danger { background: transparent; border: none; color: #e9a99b; text-decoration: underline; padding: 0; margin-top: 8px; }
-.board-panel :is(input,button,summary):focus-visible { outline: 2px solid var(--gold, #f7c774); outline-offset: 2px; }
+.board-panel select { flex: 1; min-width: 0; height: 34px; padding: 0 6px; color: #f8f1df; background: #233337;
+  border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 13px; }
+.board-panel ol { margin: 8px 0 0; padding: 0; list-style: none; max-height: 168px; overflow-y: auto; font: 12px/1.7 Menlo, monospace; }
+.board-panel li { display: grid; grid-template-columns: 2.4em 1fr auto; gap: 8px; }
+.board-panel li.me { color: var(--gold, #f7c774); }
+.board-panel li span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-panel :is(input,button,summary,select):focus-visible { outline: 2px solid var(--gold, #f7c774); outline-offset: 2px; }
 `;
 
 function el(tag, props = {}, ...children) {
@@ -23,7 +30,11 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-export function createProfilePanel({ client, host = document.querySelector('#intro .start-panel'), confirm = (m) => window.confirm(m) }) {
+/**
+ * `email` false hides the update-email rows (a board with no mail service). `courses` is
+ * [{ id, name }] for the top-times list; with none, the list is left out.
+ */
+export function createProfilePanel({ client, email: withEmail = true, courses = [], host = document.querySelector('#intro .start-panel'), confirm = (m) => window.confirm(m) }) {
   if (!host) return null;
   const style = document.createElement('style');
   style.textContent = STYLE;
@@ -41,9 +52,14 @@ export function createProfilePanel({ client, host = document.querySelector('#int
   const deleteBtn = el('button', { type: 'button', className: 'danger', textContent: 'Delete my data' });
   const joinBtn = el('button', { type: 'button', className: 'quiet', textContent: 'Join the leaderboard', hidden: true });
   const note = el('p', { className: 'note', role: 'status' });
+  const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name })));
+  const topList = el('ol', { ariaLabel: 'Fastest times' });
+  const emailRow = el('div', { className: 'row' }, emailInput, emailBtn);
+  emailRow.hidden = consentLabel.hidden = !withEmail;
   const panel = el('details', { className: 'board-panel' }, summary,
+    ...(courses.length ? [el('div', { className: 'row' }, courseSelect), topList] : []),
     el('div', { className: 'row' }, nameInput, renameBtn),
-    el('div', { className: 'row' }, emailInput, emailBtn), consentLabel,
+    emailRow, consentLabel,
     el('div', { className: 'row' }, removeEmailBtn, deleteBtn, joinBtn), note);
   // (typing in the panel never reaches the game's key handlers)
   for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => e.stopPropagation());
@@ -52,8 +68,8 @@ export function createProfilePanel({ client, host = document.querySelector('#int
   const say = (text) => { note.textContent = text; };
   const online = () => client.online !== false;
   function show(profile, offline, off = false) {
-    name.textContent = off ? 'not joined' : profile?.name ?? '…';
-    const email = profile?.email;
+    name.textContent = off ? 'not joined' : profile?.name ?? 'fastest times';
+    const email = withEmail ? profile?.email : null;
     removeEmailBtn.hidden = !email;
     joinBtn.hidden = !off;
     deleteBtn.hidden = off;
@@ -69,12 +85,32 @@ export function createProfilePanel({ client, host = document.querySelector('#int
   consentBox.addEventListener('change', syncEmailButton);
   emailInput.addEventListener('input', syncEmailButton);
 
+  /** The fastest times of the chosen course. The player's own row is marked. */
+  async function showTop() {
+    if (!courses.length) return;
+    const id = courseSelect.value;
+    const r = await client.top(id);
+    if (id !== courseSelect.value) return; // (the player chose another course while this one loaded)
+    const line = (...cells) => el('li', {}, ...cells.map((textContent) => el('span', { textContent })));
+    if (!r.ok) { topList.replaceChildren(line('', r.offline ? 'Board offline.' : 'No list now.', '')); return; }
+    if (!r.data.entries.length) { topList.replaceChildren(line('', 'No times yet. Be the first.', '')); return; }
+    topList.replaceChildren(...r.data.entries.map((e) => {
+      const li = line('#' + e.rank, e.name, formatTime(e.ms));
+      if (e.name === client.name) li.className = 'me';
+      return li;
+    }));
+  }
+  courseSelect.addEventListener('change', showTop);
+
   let retries = 3; // (the first call can land while the city is still loading: try again a few times)
+  let joined = false; // (the player is made when the panel is first opened, not when the page loads)
   async function refresh() {
-    const r = await client.ensurePlayer();
+    const r = await (joined ? client.ensurePlayer() : client.signIn());
     if (r.offline && retries-- > 0) setTimeout(refresh, 10_000);
     show(r.data, r.offline, r.off);
     if (!r.ok && !r.offline && !r.off) say(r.message ?? 'The leaderboard did not answer. Times are saved on this device.');
+    // (the list loads with the profile, so a retry after a slow start fills it too)
+    if (panel.open) showTop();
     return r;
   }
 
@@ -100,6 +136,12 @@ export function createProfilePanel({ client, host = document.querySelector('#int
   };
   joinBtn.onclick = async () => { client.join(); await refresh(); };
 
+  panel.addEventListener('toggle', () => {
+    if (!panel.open) return;
+    joined = true;
+    refresh();
+  });
+
   refresh();
-  return { element: panel, refresh };
+  return { element: panel, refresh, showTop };
 }
