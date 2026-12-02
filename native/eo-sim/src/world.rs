@@ -34,7 +34,7 @@ use crate::network::Network;
 use crate::corridor::Corridors;
 use crate::output::{AgentBuffer, CorridorInstance, SimCommand};
 use crate::region::{Focus, Region};
-use crate::vehicles::TrafficObstacle;
+use crate::vehicles::{TrafficObservation, TrafficObstacle};
 
 #[derive(Clone, Copy)]
 struct Task {
@@ -338,6 +338,7 @@ struct Mailbox {
     pending_dt: f64,
     foci: Vec<Option<Focus>>,
     traffic_obstacle: Option<(Option<TrafficObstacle>, Option<TrafficObstacle>)>,
+    traffic_observations: Option<Vec<TrafficObservation>>,
     /// (`--npc-interact`) the player's actions since the last step; empty without it.
     pending_commands: Vec<SimCommand>,
     middle: Frame,
@@ -374,6 +375,7 @@ impl AsyncSim {
                 pending_dt: 0.0,
                 foci: vec![None; regions],
                 traffic_obstacle: None,
+                traffic_observations: None,
                 pending_commands: Vec::new(),
                 middle: first.clone(),
                 fresh: false,
@@ -388,7 +390,7 @@ impl AsyncSim {
                 let mut back = Frame::default();
                 let mut foci: Vec<Option<Focus>> = vec![None; regions];
                 loop {
-                    let (dt, obstacle, commands) = {
+                    let (dt, obstacle, observations, commands) = {
                         let mut m = s.mail.lock().unwrap();
                         while m.pending_dt <= 0.0 && m.pending_commands.is_empty() && !m.shutdown {
                             m = s.wake.wait(m).unwrap();
@@ -400,7 +402,12 @@ impl AsyncSim {
                         for f in m.foci.iter_mut() {
                             *f = None;
                         }
-                        (std::mem::take(&mut m.pending_dt), m.traffic_obstacle.take(), std::mem::take(&mut m.pending_commands))
+                        (
+                            std::mem::take(&mut m.pending_dt),
+                            m.traffic_obstacle.take(),
+                            m.traffic_observations.take(),
+                            std::mem::take(&mut m.pending_commands),
+                        )
                     };
                     for (i, f) in foci.iter().enumerate() {
                         if let Some(f) = f {
@@ -410,6 +417,9 @@ impl AsyncSim {
                     if let (Some((vehicle, person)), Some(region)) = (obstacle, world.regions.first_mut()) {
                         region.traffic_obstacle = vehicle;
                         region.on_foot_player = person;
+                    }
+                    if let (Some(observations), Some(region)) = (observations, world.regions.first_mut()) {
+                        region.traffic_observations = observations;
                     }
                     hook(&mut world); // agents
                     // (`--npc-interact`) the player's actions, on the first region (the local one).
@@ -461,6 +471,13 @@ impl AsyncSim {
 
     pub fn post_local(&self, frame_dt: f64, foci: &[(usize, Focus)], vehicle: Option<TrafficObstacle>, person: Option<TrafficObstacle>) {
         self.post_frame(frame_dt, foci, Some((vehicle,person)));
+    }
+
+    /// Stream live physical-chassis observations (e.g. `ContactTraffic` vehicles
+    /// and displaced parked cars) into the local region before subsequent steps.
+    pub fn set_traffic_observations(&self, observations: Vec<TrafficObservation>) {
+        let mut m = self.shared.mail.lock().unwrap();
+        m.traffic_observations = Some(observations);
     }
 
     fn post_frame(&self, frame_dt: f64, foci: &[(usize, Focus)], obstacle: Option<(Option<TrafficObstacle>,Option<TrafficObstacle>)>) {
