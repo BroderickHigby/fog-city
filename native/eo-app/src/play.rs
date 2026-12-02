@@ -1088,6 +1088,8 @@ fn play_look_defaults_with(
             // (2026-12-01, matched against SF photographs) a half-shaded street keeps its
             // sunlit asphalt where a sunlit street's is; the local exposure lifts the shade
             ("--sunlit-meter", "--no-sunlit-meter", eo_render::cine_post::CAM_BIT_SUNLIT),
+            // (2026-12-01, matched against SF photographs) the shade's sky-blue cast half taken off
+            ("--shade-balance", "--no-shade-balance", eo_render::cine_post::CAM_BIT_SHADE_BAL),
         ] {
             if query(on, off, None) {
                 cb |= bit;

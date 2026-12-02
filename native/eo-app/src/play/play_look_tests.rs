@@ -409,3 +409,16 @@ fn the_grade_retune_is_opt_in_everywhere() {
     assert!(main_parse(&["--no-grade-retune", "--grade-retune"]).look.grade_retune, "the last wins");
     assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--grade-retune", "--no-grade-retune"])).is_ok(), "--connect accepts both forms");
 }
+
+/// The play look takes half the shade's sky-blue cast off (`--shade-balance`), with its kill
+/// switch; outside the play look it stays opt-in.
+#[test]
+fn play_look_balances_the_shade() {
+    let sb = eo_render::cine_post::CAM_BIT_SHADE_BAL;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_ne!(bits(&play(&[]).0) & sb, 0, "on in --play");
+    assert_ne!(bits(&main_parse(&["--play-look"])) & sb, 0, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-shade-balance"])) & sb, 0, "--no-shade-balance");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-shade-balance"])), bits(&play(&[]).0) & !sb, "only its bit moves");
+    assert_eq!(bits(&main_parse(&[])) & sb, 0, "opt-in outside the play look");
+}
