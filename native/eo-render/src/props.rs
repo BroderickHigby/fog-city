@@ -1054,8 +1054,9 @@ impl DrawParts {
 /// tests/props_mesh_budget.rs); past 1362 the offsets pass must be split per view.
 pub const PROP_MESH_MAX: u32 = 1280;
 /// The offsets pass's workgroup memory (bytes): props_cull.wgsl `pr_wg` (PR_VIEWS x
-/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS) and `pr_wg_tail` (PR_VIEWS x 2), u32 each.
-pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12) * 4;
+/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS), `pr_wg_tail` (PR_VIEWS x 2), and
+/// `pr_wg_blk` (256-thread scan scratch), u32 each (31,816 bytes <= 32 KB).
+pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12 + 256) * 4;
 /// The workgroup memory Apple's GPUs give a compute pass (bytes): the cull's ceiling.
 pub const PROP_CULL_WG_CEILING: u32 = 32 * 1024;
 
