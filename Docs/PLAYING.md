@@ -68,6 +68,8 @@ On foot and driving:
 | Space | Jump | Handbrake |
 | F | Get in a car within reach | Get out |
 | V | Place a new car ahead | |
+| L | Lie down and cycle lounging poses (back, elbow, stomach, seated, stand) | |
+| 1 – 8, 0 | Emotes and lounging poses (1–4 wave/point/crouch/selfie, 5–8 lounge, 0 stand) | |
 | O | Fly mode | Fly mode |
 | Esc | Release the mouse; press again to quit | |
 

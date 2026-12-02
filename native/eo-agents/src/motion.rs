@@ -168,6 +168,14 @@ pub enum Family {
     Sit,
     /// Holding a camera up to the eye.
     Photo,
+    /// Lying supine on the ground/blanket watching the clouds.
+    LieBack,
+    /// Relaxed side-recline propped on one elbow.
+    LieSide,
+    /// Sunbathing prone on the stomach propped on both elbows.
+    LieStomach,
+    /// Seated on the ground/blanket leaning back on both hands.
+    SitLounge,
     // ---- Opt-in rich motion families (`CookOptions::rich_motions`, `--npc-life`) ----
     AngryTalk,
     AngryListen,
@@ -192,7 +200,7 @@ pub enum Family {
 /// families only, so the per-walker state is as before. The rich families
 /// (`--npc-life`, from `AngryTalk` on) are drawn again each time from the
 /// walker's key, which gives the same loop.
-pub const FAMILIES: usize = 10;
+pub const FAMILIES: usize = 14;
 const _: () = assert!(Family::AngryTalk as usize == FAMILIES);
 
 /// One standing loop: its slot, the clip for women and for men, the window
@@ -230,6 +238,27 @@ pub enum Edit {
     /// front of the face (two-bone IK), the hand turned to hold a phone
     /// toward the face, its fingers round the phone, the head toward it.
     Selfie,
+    /// Lying on the back watching the sky: hands behind the head, one knee
+    /// lazily bent up with foot planted flat, calm chest breathing & head sway.
+    LieBack,
+    /// Relaxed side-recline propped on the right elbow/forearm facing `+Z`,
+    /// upper arm draped casually on hip/thigh, staggered legs on the blanket.
+    LieSide,
+    /// Sunbathing prone on the stomach propped on both elbows/forearms,
+    /// gazing ahead with lazily raised alternating calves.
+    LieStomach,
+    /// Classic park sit leaning back on both palms planted behind the hips,
+    /// one knee drawn up and one leg stretched forward.
+    SitLounge,
+}
+
+impl Edit {
+    /// True for ground/blanket lounging poses that own their own exact `y = 0`
+    /// contact and natural head gaze (so the bake skips standing foot-lift and
+    /// horizontal `steady_head` clamping).
+    pub const fn is_lounge(self) -> bool {
+        matches!(self, Edit::LieBack | Edit::LieSide | Edit::LieStomach | Edit::SitLounge)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -300,6 +329,19 @@ pub const ROLES: [Role; 16] = [
     role("photo", 3, Family::Photo, "f-idle-neutral-01", "m-idle-neutral-01", 5.0, 5.0, 3.0, 20.0).with(Edit::Selfie),
     role("sit", 3, Family::Sit, "f-crouch-idle", "m-crouch-idle", 1.0, 1.0, 4.0, 15.0),
 ];
+
+/// (`CookOptions::lounge_motions`) Park-lounging & sunbathing loops appended to
+/// slot 3 only when enabled, keeping default slot-3 frame counts and street
+/// walker `clip_phase` hashes byte-identical when off.
+pub const LOUNGE_ROLES: [Role; 4] = [
+    role("lie-back", 3, Family::LieBack, "f-sit-table-breathe-01", "m-sit-table-breathe-01", 1.0, 1.0, 7.5, 12.0).with(Edit::LieBack),
+    role("lie-side", 3, Family::LieSide, "f-sit-table-breathe-01", "m-sit-table-breathe-01", 1.0, 1.0, 6.5, 12.0).with(Edit::LieSide),
+    role("lie-stomach", 3, Family::LieStomach, "f-sit-table-idle-relaxed-01", "m-sit-table-idle-relaxed-01", 1.0, 1.0, 6.0, 12.0).with(Edit::LieStomach),
+    role("sit-lounge", 3, Family::SitLounge, "f-sit-table-idle-relaxed-01", "m-sit-table-idle-relaxed-01", 1.0, 1.0, 7.0, 12.0).with(Edit::SitLounge),
+];
+
+/// Bump when `LOUNGE_ROLES` or lounging `pose_edit` kinematics change (part of cache key only when `lounge_motions` is enabled).
+pub const LOUNGE_MOTIONS_VERSION: u32 = 2;
 
 /// (`--people-idles`) The standing repertoire past `ROLES`' three neutral
 /// idles and two waits, whose arms all hang at the sides (elbows bent about
@@ -373,10 +415,16 @@ pub fn roles(more: bool) -> Vec<Role> {
 
 /// `roles` with optional `RICH_ROLES` appended when `rich` is true.
 pub fn roles_opts(more: bool, rich: bool) -> Vec<Role> {
+    roles_all(more, rich, false)
+}
+
+/// `roles_opts` with optional `LOUNGE_ROLES` appended when `lounge` is true.
+pub fn roles_all(more: bool, rich: bool, lounge: bool) -> Vec<Role> {
     ROLES
         .iter()
         .chain(MORE_IDLES.iter().filter(|_| more))
         .chain(RICH_ROLES.iter().filter(|_| rich))
+        .chain(LOUNGE_ROLES.iter().filter(|_| lounge))
         .copied()
         .collect()
 }
