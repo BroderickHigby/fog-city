@@ -76,7 +76,7 @@ def poly_from_planes(planes, size=6.0):
     return verts, faces
 
 
-def box_planes(c, half, frame, rng, jitter=0.05):
+def box_planes(c, half, frame, rng, jitter=0.11):
     c = Vector(c)
     planes = []
     for i in range(3):
@@ -86,7 +86,7 @@ def box_planes(c, half, frame, rng, jitter=0.05):
     return planes
 
 
-def chipped(planes, rng, n=8, lo=0.03, hi=0.16, keep_base=True):
+def chipped(planes, rng, n=8, lo=0.05, hi=0.26, keep_base=True):
     """Knock random corners and edges off a convex cell: fractured, not sawn."""
     v, _ = poly_from_planes(planes)
     if not v:
@@ -334,8 +334,8 @@ def fam_greenstone_block(rng):
     ]
     pieces = []
     for cuts, top in blocks:
-        t = Vector((rng.uniform(-0.09, 0.09), rng.uniform(-0.09, 0.09), 1)).normalized()
-        pieces.append(chipped(base + cuts + [(t, top)], rng, n=10))
+        t = Vector((rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), 1)).normalized()
+        pieces.append(chipped(base + cuts + [(t, top)], rng, n=16))
     return pieces, dict(crack=2.4, crack_depth=0.030, lump=0.022, chip=0.006, geology="greenstone")
 
 
@@ -367,18 +367,21 @@ def fam_pillow_mound(rng):
     return pieces, dict(crack=3.4, crack_depth=0.022, lump=0.018, chip=0.004, geology="greenstone", radial=True)
 
 
-def bed_stack(rng, beds, F, shift_dir, sides=8):
+def bed_stack(rng, beds, F, shift_dir, sides=7):
     """Bedded greywacke: thick sandstone beds and thin shale partings that
-    weather back, so each sandstone bed stands out as a ledge."""
+    weather back, so each sandstone bed stands out as a ledge. Each bed breaks
+    back by its own amount on each side (no concentric steps)."""
     pieces = []
     for z0, z1, radius, shift in beds:
-        c = shift_dir * shift
-        planes = [(Vector((0, 0, -1)), -z0), (Vector((0, 0, 1)), z1)]
+        wander = Vector((rng.uniform(-0.22, 0.22), rng.uniform(-0.22, 0.22), 0))
+        c = shift_dir * shift + wander * (z1 > 0.12)
+        planes = [(Vector((rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), -1)).normalized(), -z0),
+                  (Vector((rng.uniform(-0.07, 0.07), rng.uniform(-0.07, 0.07), 1)).normalized(), z1)]
         a0 = rng.uniform(0, TAU)
         for k in range(sides):
-            a = a0 + k * TAU / sides + rng.uniform(-0.18, 0.18)
-            n = Vector((math.cos(a), math.sin(a) * 0.86, rng.uniform(-0.12, 0.12))).normalized()
-            planes.append((n, n.dot(c) + radius * rng.uniform(0.88, 1.06)))
+            a = a0 + k * TAU / sides + rng.uniform(-0.3, 0.3)
+            n = Vector((math.cos(a), math.sin(a) * 0.86, rng.uniform(-0.2, 0.2))).normalized()
+            planes.append((n, n.dot(c) + radius * rng.uniform(0.74, 1.1)))
         planes = [(F @ n, d) for n, d in planes]
         pieces.append(chipped(planes, rng, n=6, lo=0.02, hi=0.10))
     return pieces
@@ -474,11 +477,11 @@ def fam_cobble_round(rng):
 
 
 def fam_cobble_angular(rng):
-    return [chipped(box_planes((0, 0, 0.3), (0.9, 0.72, 0.5), rot("Z", rng.uniform(0, TAU)), rng), rng, n=10, keep_base=False)], dict(crack=0, crack_depth=0, lump=0.02, chip=0.006, geology="greenstone")
+    return [boulder(rng, (0, 0, 0.3), (0.95, 0.75, 0.55), rot("Z", rng.uniform(0, TAU)), points=22)], dict(crack=0, crack_depth=0, lump=0.02, chip=0.006, geology="greenstone", wear=6)
 
 
 def fam_cobble_slab(rng):
-    return [chipped(box_planes((0, 0, 0.1), (1.0, 0.75, 0.24), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.1), rng), rng, n=8, keep_base=False)], dict(crack=0, crack_depth=0, lump=0.012, chip=0.005, geology="greywacke")
+    return [boulder(rng, (0, 0, 0.12), (1.0, 0.78, 0.3), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.12), points=18)], dict(crack=0, crack_depth=0, lump=0.012, chip=0.005, geology="greywacke", wear=6)
 
 
 def rock_colour(geology, p, ao, extra=0.0):
@@ -501,7 +504,7 @@ def rock_colour(geology, p, ao, extra=0.0):
     return (c.x, c.y, c.z)
 
 
-def build_rock(name, family, seed, voxel, lods, crease=48.0):
+def build_rock(name, family, seed, voxel, lods, crease=62.0):
     rng = random.Random(seed)
     pieces, style = family(rng)
     pieces = [p for p in pieces if p[0]]
@@ -511,15 +514,22 @@ def build_rock(name, family, seed, voxel, lods, crease=48.0):
     mod.mode = "VOXEL"
     mod.voxel_size = voxel
     mod.adaptivity = 0.0
+    # Wave and sand wear round every arris a little (no sawn edges).
+    smooth = ob.modifiers.new("wear", "SMOOTH")
+    smooth.factor = 0.5
+    smooth.iterations = style.get("wear", 4)
     apply_modifiers(ob)
     co, tris = arrays(ob)
     n = vertex_normals(co, tris)
-    # Weathering: broad lumps, open joints (Voronoi cell edges) and chips.
+    # Weathering: broad bulges and hollows (no face stays planar), open joints
+    # (Voronoi cell edges), mid-scale knobs and chips.
     disp = np.zeros(len(co))
     off = Vector((seed * 0.37, seed * 0.11, seed * 0.23))
     for i, p in enumerate(co):
         v = Vector(p) + off
-        d = style["lump"] * noise.fractal(v * 1.7, 0.55, 2.0, 3) + style["chip"] * noise.noise(v * 9.0)
+        d = (style["lump"] * 2.6 * noise.fractal(v * 1.15, 0.6, 2.1, 3)
+             + style["lump"] * 0.9 * noise.noise(v * 4.3)
+             + style["chip"] * 1.6 * noise.noise(v * 9.0))
         if style["crack"]:
             dist, _ = noise.voronoi(v * style["crack"], distance_metric="DISTANCE", exponent=2.5)
             edge = dist[1] - dist[0]
@@ -558,6 +568,7 @@ def build_rock(name, family, seed, voxel, lods, crease=48.0):
             dec.ratio = target / full_tris
             apply_modifiers(copy)
         c2, t2 = arrays(copy)
+        c2[:, 2] = np.maximum(c2[:, 2], -0.35)   # decimation may push the skirt lower
         pos, nrm, src, tri = split_sharp(c2, t2, crease)
         reach = 0.45
         ao = occlusion(pos, nrm, tri, reach, ground=0.0)
@@ -730,12 +741,13 @@ def metridium(name, h, seed):
     lp = rng.uniform(0, TAU)
 
     def crown(u, v):
+        # Many small lobes, each ruffled, folding up and down: a fluffy mound.
         th = u * TAU
-        R = col_r * 1.2 + v * h * 0.26 * (1 + 0.28 * math.sin(lobes * th + lp))
-        frill = 0.05 * h * math.sin(9 * th + 2 * v) * v ** 1.5
-        y = 0.8 * h + v * h * 0.12 + frill - 0.06 * h * v ** 3
-        return v3(R * math.cos(th), y, R * math.sin(th)), (1.0, 1.0, 1.0, 1.0)
-    m.grid(crown, 36, 4, closed_u=True)
+        R = col_r * 1.1 + v * h * 0.2 * (1 + 0.16 * math.sin(lobes * th + lp))
+        frill = 0.045 * h * (math.sin(17 * th + 3 * v) + 0.6 * math.sin(29 * th + lp)) * v ** 1.3
+        y = 0.8 * h + v * h * 0.1 + frill - 0.12 * h * v ** 2
+        return v3(R * math.cos(th), y, R * math.sin(th)), (1.0, 1.0, 1.0, 0.6 + 0.4 * v)
+    m.grid(crown, 48, 4, closed_u=True)
     m.emit(name)
 
 

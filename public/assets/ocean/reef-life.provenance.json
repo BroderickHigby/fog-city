@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 993120,
-  "sha256": "9ced48b12af10e097366e6dfa2c67a66a595bff9b43010a118d88c64afe43c2e",
+  "bytes": 864860,
+  "sha256": "a5eee28fd17d32c00120bdf43c33e0c406ee6fe7bd0c30e49b3066159551fd1a",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "eed1b3167d717eee91e13c6fc9133a752992ae83e233f7526473c7b986bbed0c",
+  "builderSha256": "9073455d33b0f5ae0a15ee8401f93fff7c8cfd95b4f627abd6370b4c3125c68a",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -22,97 +22,97 @@
   "meshes": [
     {
       "name": "greenstone-block",
-      "vertices": 2299,
+      "vertices": 1944,
       "triangles": 2200
     },
     {
       "name": "greenstone-block-lod1",
-      "vertices": 415,
+      "vertices": 428,
       "triangles": 480
     },
     {
       "name": "greenstone-split",
-      "vertices": 2667,
+      "vertices": 2252,
       "triangles": 2200
     },
     {
       "name": "greenstone-split-lod1",
-      "vertices": 432,
+      "vertices": 425,
       "triangles": 480
     },
     {
       "name": "pillow-mound",
-      "vertices": 2099,
+      "vertices": 1659,
       "triangles": 2200
     },
     {
       "name": "pillow-mound-lod1",
-      "vertices": 598,
+      "vertices": 423,
       "triangles": 480
     },
     {
       "name": "greywacke-ledge",
-      "vertices": 2590,
+      "vertices": 2320,
       "triangles": 2200
     },
     {
       "name": "greywacke-ledge-lod1",
-      "vertices": 581,
-      "triangles": 478
+      "vertices": 578,
+      "triangles": 480
     },
     {
       "name": "greywacke-tilted",
-      "vertices": 2242,
+      "vertices": 1564,
       "triangles": 2200
     },
     {
       "name": "greywacke-tilted-lod1",
-      "vertices": 375,
+      "vertices": 298,
       "triangles": 480
     },
     {
       "name": "chert-ribs",
-      "vertices": 3010,
+      "vertices": 2102,
       "triangles": 2200
     },
     {
       "name": "chert-ribs-lod1",
-      "vertices": 492,
+      "vertices": 396,
       "triangles": 480
     },
     {
       "name": "boulder-pile",
-      "vertices": 2556,
+      "vertices": 1972,
       "triangles": 2200
     },
     {
       "name": "boulder-pile-lod1",
-      "vertices": 705,
+      "vertices": 609,
       "triangles": 480
     },
     {
       "name": "slab-overhang",
-      "vertices": 2708,
+      "vertices": 2104,
       "triangles": 2200
     },
     {
       "name": "slab-overhang-lod1",
-      "vertices": 500,
+      "vertices": 467,
       "triangles": 480
     },
     {
       "name": "cobble-round",
-      "vertices": 85,
+      "vertices": 162,
       "triangles": 150
     },
     {
       "name": "cobble-angular",
-      "vertices": 139,
+      "vertices": 149,
       "triangles": 150
     },
     {
       "name": "cobble-slab",
-      "vertices": 154,
+      "vertices": 140,
       "triangles": 150
     },
     {
@@ -137,8 +137,8 @@
     },
     {
       "name": "plumose-anemone",
-      "vertices": 260,
-      "triangles": 428
+      "vertices": 320,
+      "triangles": 524
     },
     {
       "name": "strawberry-anemones",
@@ -193,47 +193,47 @@
   ],
   "rockTops": {
     "greenstone-block": {
-      "top": 1.0383959257712911,
+      "top": 1.0509675216101146,
       "origin_top": 1.0
     },
     "greenstone-split": {
-      "top": 1.0501899451195198,
+      "top": 1.089658475772169,
       "origin_top": 1.0
     },
     "pillow-mound": {
-      "top": 1.0081635741735788,
+      "top": 1.0088063425616813,
       "origin_top": 1.0
     },
     "greywacke-ledge": {
-      "top": 1.0144306101520593,
+      "top": 1.0179233482402008,
       "origin_top": 1.0
     },
     "greywacke-tilted": {
-      "top": 1.0000007366132908,
+      "top": 1.0004902144355077,
       "origin_top": 1.0
     },
     "chert-ribs": {
-      "top": 1.0877198690228131,
+      "top": 1.1072037109367532,
       "origin_top": 1.0
     },
     "boulder-pile": {
-      "top": 1.0118882314681654,
+      "top": 1.008236448297056,
       "origin_top": 1.0
     },
     "slab-overhang": {
-      "top": 1.1887904671657064,
+      "top": 1.1604367469086683,
       "origin_top": 1.0
     },
     "cobble-round": {
-      "top": 1.0425512511661243,
+      "top": 1.0077483362798623,
       "origin_top": 1.0
     },
     "cobble-angular": {
-      "top": 1.043515654900083,
+      "top": 1.053470884405133,
       "origin_top": 1.0
     },
     "cobble-slab": {
-      "top": 1.147277647100095,
+      "top": 1.109626638097912,
       "origin_top": 1.0
     }
   }
