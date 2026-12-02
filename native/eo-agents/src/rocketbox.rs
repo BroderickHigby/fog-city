@@ -840,8 +840,9 @@ pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat
                 out
             }
         };
-        out.nods.push(if steady { steady_head(sk, &mut frames) } else { None });
-        let lift = lift_of(sk, &frames);
+        let is_lounge = matches!(src, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
+        out.nods.push(if steady && !is_lounge { steady_head(sk, &mut frames) } else { None });
+        let lift = if is_lounge { 0.0 } else { lift_of(sk, &frames) };
         out.lifts.push(lift);
         out.strides.push(if matches!(src, BakeSrc::Style { .. }) { stride_of(sk, &frames, lift) } else { None });
         for (p, r) in &frames {

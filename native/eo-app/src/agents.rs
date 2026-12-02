@@ -1127,6 +1127,7 @@ impl AgentRuntime {
             rich_motions: opts.npc.any_sim(),
             handheld_props: opts.npc.props,
             fleet_v4: args.fleet_v4,
+            lounge_motions: args.lounge_motions,
             // (`--npc-life` dogs; `--no-npc-dogs` off) the animals' models, appended after loading.
             creatures: opts.npc.dogs() || opts.pigeons,
         };
@@ -2347,12 +2348,19 @@ fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared:
 }
 
 /// The player's drawn state between frames: the walk phase (`advanceGaitPhase`;
-/// eo-player does not phase the body) and each car's wheel spin.
+/// eo-player does not phase the body), active emote/lounging pose, and each car's wheel spin.
 #[derive(Default)]
 pub struct PlayerVisual {
     pub phase: f64,
     pub spins: Vec<f64>,
     pub time: f64,
+    /// Local player emote / lounging pose (shown in both offline `--play` and online `--connect`).
+    pub emote: eo_net::presence::Emote,
+    emote_started: f64,
+    /// Most recent lounging pose, retained during the smooth ease back up to standing height.
+    last_lounge: eo_net::presence::Emote,
+    /// Smooth 0..1 blend while lounging, used to lower the third-person camera eye gently.
+    pub lounge_blend: f64,
     /// (`--npc-interact`) the body and paint of a player's car taken from the
     /// simulation, by vehicle slot (none: the player's own sedan).
     vehicle_overrides: Vec<Option<(String, String)>>,
@@ -2365,6 +2373,29 @@ pub struct PlayerVisual {
 pub const PLAYER_CAR_BODY: &str = "sedan";
 /// The player's car paint (the civilian set's `red`; the JS hero sedan takes its paint from the presentation draw).
 pub const PLAYER_CAR_PAINT: &str = "#a8332b";
+
+/// Terrain-aligned quaternion for a lounging player resting on sloped open ground
+/// (clamped to <= 25 deg so steep edges never flip the avatar).
+fn player_lounge_rot(cw: &eo_player::world::CollisionWorld, x: f64, z: f64, yaw: f32, slope_blend: f32) -> [f32; 4] {
+    let y_rot = glam::Quat::from_rotation_y(yaw);
+    if slope_blend <= 1e-4 {
+        return y_rot.to_array();
+    }
+    let eps = 0.65;
+    let dx = (cw.ground.ground_y(x + eps, z) - cw.ground.ground_y(x - eps, z)) / (2.0 * eps);
+    let dz = (cw.ground.ground_y(x, z + eps) - cw.ground.ground_y(x, z - eps)) / (2.0 * eps);
+    let raw_n = glam::Vec3::new(-dx as f32, 1.0, -dz as f32).normalize_or(glam::Vec3::Y);
+    let max_sin = 25.0_f32.to_radians().sin();
+    let horiz = raw_n.x.hypot(raw_n.z);
+    let n = if horiz > max_sin {
+        let s = max_sin / horiz;
+        glam::Vec3::new(raw_n.x * s, (1.0 - max_sin * max_sin).sqrt(), raw_n.z * s)
+    } else {
+        raw_n
+    };
+    let up = glam::Vec3::Y.lerp(n, slope_blend.clamp(0.0, 1.0)).normalize_or(glam::Vec3::Y);
+    (glam::Quat::from_rotation_arc(glam::Vec3::Y, up) * y_rot).normalize().to_array()
+}
 
 impl PlayerVisual {
     /// (`--npc-interact`) Draw vehicle slot `idx` with `body` and `paint` (a car taken from the simulation).
@@ -2390,6 +2421,47 @@ impl PlayerVisual {
             self.fitted_chassis.resize(idx + 1, None);
         }
         self.fitted_chassis[idx] = Some(body);
+    }
+
+    /// Start (or clear) a player emote/lounging pose at the current clock time.
+    pub fn set_emote(&mut self, e: eo_net::presence::Emote) {
+        self.emote = e;
+        self.emote_started = self.time;
+        if e.is_lounge() {
+            self.last_lounge = e;
+        }
+    }
+
+    /// Cycle `None -> LieBack -> LieSide -> LieStomach -> SitLounge -> None`.
+    pub fn cycle_lounge(&mut self) -> eo_net::presence::Emote {
+        let next = self.emote.next_lounge();
+        self.set_emote(next);
+        next
+    }
+
+    /// End any held emote and stand back up.
+    pub fn clear_emote(&mut self) {
+        self.emote = eo_net::presence::Emote::None;
+    }
+
+    /// Advance the smooth 0..1 lounging camera-height blend (tau = 0.28 s).
+    pub fn step_lounge_blend(&mut self, dt: f64) {
+        let target = if self.emote.is_lounge() { 1.0 } else { 0.0 };
+        let k = if dt <= 0.0 { 1.0 } else { 1.0 - (-dt.min(0.1) / 0.28).exp() };
+        self.lounge_blend += (target - self.lounge_blend) * k;
+        if (self.lounge_blend - target).abs() < 1e-4 {
+            self.lounge_blend = target;
+        }
+    }
+
+    /// Smooth third-person camera eye drop in metres while lounging (0 when standing).
+    pub fn camera_drop_m(&self) -> f64 {
+        let full = match self.last_lounge {
+            eo_net::presence::Emote::SitLounge => 0.44,
+            eo_net::presence::Emote::LieBack | eo_net::presence::Emote::LieSide | eo_net::presence::Emote::LieStomach => 0.72,
+            _ => 0.0,
+        };
+        self.lounge_blend * full
     }
 }
 
@@ -2427,14 +2499,51 @@ impl PlayerVisual {
     }
 
     fn instances_with_door(&mut self, lib: &Library, player: &eo_player::Player, cw: &eo_player::world::CollisionWorld, body_visible: bool, dt: f64, out: &mut Vec<GpuAgent>, door: Option<(usize, f32)>) {
+        use eo_net::presence::Emote;
         use eo_player::Mode;
         self.time += dt;
+        if self.emote != Emote::None {
+            let dur = self.emote.seconds();
+            if (dur > 0.0 && self.time - self.emote_started >= dur)
+                || player.mode != Mode::OnFoot
+                || player.ground_speed > 0.35
+                || player.is_swimming(cw)
+                || (self.emote.is_lounge()
+                    && eo_agents::remote::emote_family(self.emote as u8)
+                        .is_none_or(|f| lib.meta.motion.pick_loop(f, "player-self").is_none()))
+            {
+                self.emote = Emote::None;
+            }
+        }
+        self.step_lounge_blend(dt);
         let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64;
         self.phase = eo_agents::gait::advance_phase(self.phase, player.ground_speed, dt, height);
         let mut drawn = None;
         if player.mode == Mode::OnFoot && body_visible {
             let f = player.character.feet();
-            if let Some(b) = eo_agents::feed::player_body(lib, [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time) {
+            if let Some(mut b) = eo_agents::feed::player_body(lib, [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time) {
+                if self.emote != Emote::None
+                    && let Some(family) = eo_agents::remote::emote_family(self.emote as u8)
+                    && let Some((slot, lp)) = lib.meta.motion.pick_loop(family, "player-self")
+                {
+                    let secs = lib.meta.motion.loop_seconds(slot, lp).max(0.1);
+                    b.clip = slot as u32;
+                    b.clip_phase = lib.meta.motion.clip_phase(slot, lp, (self.time - self.emote_started) / secs);
+                    b.speed = 0.0;
+                    if self.emote.is_lounge() {
+                        // Align to open terrain slope when resting on grass/hills; stay level on flat decks/floors.
+                        let gy = cw.ground.ground_y(f.x, f.z);
+                        if (f.y - gy).abs() <= 0.35 {
+                            let blend = if self.emote == Emote::SitLounge { 0.88 } else { 1.0 };
+                            b.rot = player_lounge_rot(cw, f.x, f.z, player.facing_yaw as f32, blend);
+                            b.pos[1] += 0.016;
+                        }
+                    } else if self.emote == Emote::Selfie
+                        && let Some(ph) = eo_agents::rig::phone(lib, &b)
+                    {
+                        out.push(ph);
+                    }
+                }
                 out.push(b);
                 drawn = Some(([f.x, f.y, f.z], height));
             }
@@ -3012,6 +3121,7 @@ mod tests {
             handheld_props: true,
             // fleet-v3's bodies, as when this test's fingerprints were taken (the play look now cooks fleet-v4).
             fleet_v4: false,
+            lounge_motions: false,
             creatures: false,
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
@@ -3141,5 +3251,30 @@ mod tests {
             ];
             assert_eq!(got, want, "with the switches off the play look's population runs and draws as on main");
         }
+    }
+
+    #[test]
+    fn player_visual_lounge_cycle_and_camera_drop_ease() {
+        use eo_net::presence::Emote;
+        let mut vis = PlayerVisual::default();
+        assert_eq!(vis.emote, Emote::None);
+        assert_eq!(vis.camera_drop_m(), 0.0);
+
+        assert_eq!(vis.cycle_lounge(), Emote::LieBack);
+        for _ in 0..60 {
+            vis.step_lounge_blend(1.0 / 30.0);
+        }
+        assert!((vis.camera_drop_m() - 0.72).abs() < 0.01, "expected ~0.72 m drop on LieBack, got {}", vis.camera_drop_m());
+
+        assert_eq!(vis.cycle_lounge(), Emote::LieSide);
+        assert_eq!(vis.cycle_lounge(), Emote::LieStomach);
+        assert_eq!(vis.cycle_lounge(), Emote::SitLounge);
+        assert!((vis.camera_drop_m() - 0.44).abs() < 0.01, "expected ~0.44 m drop on SitLounge, got {}", vis.camera_drop_m());
+
+        assert_eq!(vis.cycle_lounge(), Emote::None);
+        for _ in 0..120 {
+            vis.step_lounge_blend(1.0 / 30.0);
+        }
+        assert!(vis.camera_drop_m() < 1e-3, "expected camera drop to ease back to 0, got {}", vis.camera_drop_m());
     }
 }

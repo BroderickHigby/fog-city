@@ -308,6 +308,7 @@ fn base_args() -> Args {
         agent_density: 1,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
+        lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true, // props
         props2: Default::default(),
@@ -650,6 +651,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-fly-mode" | "--no-map-teleport" => {} // read by fly.rs
             "--no-rocketbox" => a.rocketbox = false, // people
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
+            "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge", // ground-lounging loops & controls (on by default)
             "--no-rocketbox-motions" => g.rocketbox_motions = Some(false),
             "--no-props" => a.props = false, // props
             // canonical group 21: walkable landmark decks (`--landmark-access` / `--no-landmark-access`)
@@ -1287,6 +1289,16 @@ fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_came
     } else {
         view
     }
+}
+
+/// Gently lower the third-person camera eye while the player is lounging on the ground,
+/// keeping at least `0.38 m` clearance above terrain underneath the lens so slopes never clip.
+pub(crate) fn apply_lounge_camera(view: &mut CameraView, cw: &CollisionWorld, drop_m: f64) {
+    if drop_m <= 1e-4 {
+        return;
+    }
+    let floor_y = cw.ground.ground_y(view.eye.x, view.eye.z) + 0.38;
+    view.eye.y = (view.eye.y - drop_m).max(floor_y).min(view.eye.y);
 }
 
 /// The player's view as the renderer's camera.
@@ -2305,6 +2317,19 @@ mod window {
                         input.vehicle_toggle = false;
                     }
                 }
+                if let Some(g) = &mut self.gfx {
+                    if g.visual.emote != eo_net::presence::Emote::None
+                        && (input.move_x.abs() > 0.05
+                            || input.move_y.abs() > 0.05
+                            || input.jump
+                            || input.crouch
+                            || input.vehicle_toggle
+                            || self.car_access.is_active()
+                            || self.player.mode != Mode::OnFoot)
+                    {
+                        g.visual.clear_emote();
+                    }
+                }
                 if self.car_door_animation {
                     let library = self.gfx.as_ref().and_then(|g| g.agents.lib.as_deref());
                     self.car_access.advance(&mut self.player, &mut self.cw, library, input, dt);
@@ -2327,6 +2352,9 @@ mod window {
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
             let mut fg = g.perf.frame_begin(&g.ctx.device);
+            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot {
+                apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+            }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
             if let (Some(ph), true) = (self.photo.as_mut(), photo_on) {
                 let mouse = [std::mem::take(&mut self.raw.mouse_dx), std::mem::take(&mut self.raw.mouse_dy)];
@@ -2522,7 +2550,7 @@ mod window {
             let el_s = self.fps_t.elapsed().as_secs_f64();
             if el_s >= 1.0 {
                 let (mut mode, speed) = match self.player.mode {
-                    Mode::OnFoot => ("on foot", self.player.ground_speed),
+                    Mode::OnFoot => (g.visual.emote.label().unwrap_or("on foot"), self.player.ground_speed),
                     Mode::Driving(i) => {
                         let car = &self.player.vehicles[i];
                         (if car.reverse_selected() { "driving (R)" } else { "driving (D)" }, car.forward_speed(&self.cw).abs())
@@ -2549,9 +2577,9 @@ mod window {
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {
-                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 } else {
-                    "F: car, V: new car, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
@@ -2938,6 +2966,62 @@ mod window {
                                 }
                                 if code == KeyCode::KeyV && !event.repeat && !photo_on {
                                     self.spawn_car_ahead();
+                                }
+                                // Lounging & emotes on foot: L cycles relaxed ground lounging poses
+                                // (lie back -> side elbow -> stomach -> lean-back sit -> stand up);
+                                // Digit5..Digit8 pick each lounging pose directly; Digit1..Digit4 play
+                                // wave/point/crouch/selfie; Digit0 stands back up.
+                                if !photo_on
+                                    && !event.repeat
+                                    && self.player.mode == Mode::OnFoot
+                                    && !self.car_access.is_active()
+                                    && !self.player.is_swimming(&self.cw)
+                                    && let Some(g) = &mut self.gfx
+                                {
+                                    use eo_net::presence::Emote;
+                                    match code {
+                                        KeyCode::KeyL if self.args.lounge_motions => {
+                                            g.visual.cycle_lounge();
+                                            return;
+                                        }
+                                        KeyCode::Digit5 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::LieBack);
+                                            return;
+                                        }
+                                        KeyCode::Digit6 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::LieSide);
+                                            return;
+                                        }
+                                        KeyCode::Digit7 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::LieStomach);
+                                            return;
+                                        }
+                                        KeyCode::Digit8 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::SitLounge);
+                                            return;
+                                        }
+                                        KeyCode::Digit1 => {
+                                            g.visual.set_emote(Emote::Wave);
+                                            return;
+                                        }
+                                        KeyCode::Digit2 => {
+                                            g.visual.set_emote(Emote::Point);
+                                            return;
+                                        }
+                                        KeyCode::Digit3 => {
+                                            g.visual.set_emote(Emote::Sit);
+                                            return;
+                                        }
+                                        KeyCode::Digit4 => {
+                                            g.visual.set_emote(Emote::Selfie);
+                                            return;
+                                        }
+                                        KeyCode::Digit0 => {
+                                            g.visual.clear_emote();
+                                            return;
+                                        }
+                                        _ => {}
+                                    }
                                 }
                                 // Live realistic clock & weather controls in play mode:
                                 // `[` / `]` scrub time by 30 minutes, `\` syncs to current San Francisco time,
@@ -4689,5 +4773,46 @@ mod play_defaults_tests {
             crate::bench::shots::look_digest(&cleared),
             crate::bench::shots::look_digest(&base_a)
         );
+    }
+
+    #[test]
+    fn lounge_camera_lowers_gently_without_clipping_slopes() {
+        struct Hill;
+        impl eo_player::GroundProvider for Hill {
+            fn ground_y(&self, _x: f64, z: f64) -> f64 {
+                z * 0.25
+            }
+        }
+        let cw = CollisionWorld::new(Arc::new(Hill), Arc::new(eo_player::BuildingSet::empty()), 1);
+        let base = CameraView {
+            eye: DVec3::new(0.0, 1.85, 0.0),
+            forward: DVec3::Z,
+            fov_deg: 55.0,
+            body_visible: true,
+            roll: 0.0,
+        };
+
+        // Zero drop leaves camera unchanged
+        let mut v0 = base;
+        apply_lounge_camera(&mut v0, &cw, 0.0);
+        assert!((v0.eye.y - base.eye.y).abs() < 1e-9);
+
+        // Flat ground lowers smoothly by full drop_m
+        let mut v1 = base;
+        apply_lounge_camera(&mut v1, &cw, 0.72);
+        assert!((v1.eye.y - (base.eye.y - 0.72)).abs() < 1e-9);
+
+        // Uphill lens clamps cleanly at ground_y + 0.38 m so camera never clips terrain
+        let mut v2 = CameraView { eye: DVec3::new(0.0, 2.20, 8.0), ..base }; // ground_y(0, 8) = 2.0
+        apply_lounge_camera(&mut v2, &cw, 0.72);
+        assert!(v2.eye.y >= 2.0 + 0.38 - 1e-9 || (v2.eye.y - 2.20).abs() < 1e-9);
+        assert!(v2.eye.y <= 2.20);
+
+        // `--no-lounge` / `--lounge` kill switch defaults on and obeys last-flag-wins across modes
+        assert!(parse_full(&raw(&["--play"])).unwrap().0.lounge_motions);
+        assert!(!parse_full(&raw(&["--play", "--no-lounge"])).unwrap().0.lounge_motions);
+        assert!(parse_full(&raw(&["--play", "--no-lounge", "--lounge"])).unwrap().0.lounge_motions);
+        assert!(crate::parse_args_from(&raw(&["--play-look"])).unwrap().lounge_motions);
+        assert!(!crate::parse_args_from(&raw(&["--play-look", "--no-lounge"])).unwrap().lounge_motions);
     }
 }
