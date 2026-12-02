@@ -24,8 +24,9 @@ const PARK_CENTER_RAW: [f64; 2] = [-670.0, 2020.0];
 /// Visitors are only emitted when `focus` is within this horizontal distance of
 /// Mission Dolores Park (keeps downtown / Embarcadero / bridge benches at 0 cost).
 const ACTIVE_RADIUS_M: f64 = 420.0;
-/// Never spawn a curated visitor directly on top of the camera / focus eye.
-const EYE_CLEAR_M: f64 = 6.0;
+/// Never spawn a curated visitor directly inside the camera's near plane (still
+/// allows close-up 3–6 m inspection cameras and players walking beside blankets).
+const EYE_CLEAR_M: f64 = 1.8;
 
 #[inline]
 fn plan(raw: [f64; 2]) -> [f64; 2] {
@@ -130,20 +131,59 @@ fn yaw_toward(dx: f64, dz: f64) -> f32 {
     (dx as f32).atan2(dz as f32)
 }
 
-/// Subtle hillside pitch/roll blend for crouched/seated grass visitors so their feet
-/// conform to sloped blankets without tilting unnaturally.
-fn gentle_slope_rot(ground: &Ground, wx: f64, wz: f64, yaw: f32, slope_blend: f32) -> [f32; 4] {
+/// Terrain-aligned rotation quaternion for a ground-lounging visitor at `(wx, wz)`.
+///
+/// `slope_blend == 1.0` places the visitor's local `y = 0` plane directly on the
+/// sampled hillside tangent plane (clamped to `<= 25 deg` for safety) so backs,
+/// hips, elbows, hands, and feet hug sloped blankets without floating or burying.
+fn slope_rot_from_normal(normal: Vec3, yaw: f32, slope_blend: f32) -> [f32; 4] {
     let y_rot = Quat::from_rotation_y(yaw);
     if slope_blend <= 1e-4 {
         return y_rot.to_array();
     }
-    let eps = 0.45;
-    let dx = (drawn_ground_y(ground, wx + eps, wz) - drawn_ground_y(ground, wx - eps, wz)) / (2.0 * eps);
-    let dz = (drawn_ground_y(ground, wx, wz + eps) - drawn_ground_y(ground, wx, wz - eps)) / (2.0 * eps);
-    let n = Vec3::new(-dx as f32, 1.0, -dz as f32).normalize_or(Vec3::Y);
-    let blended_up = Vec3::Y.lerp(n, slope_blend).normalize_or(Vec3::Y);
+    let raw_n = normal.normalize_or(Vec3::Y);
+    let max_sin = 25.0_f32.to_radians().sin();
+    let horiz = raw_n.x.hypot(raw_n.z);
+    let n = if horiz > max_sin {
+        let s = max_sin / horiz;
+        Vec3::new(raw_n.x * s, (1.0 - max_sin * max_sin).sqrt(), raw_n.z * s)
+    } else {
+        raw_n
+    };
+    let blended_up = Vec3::Y.lerp(n, slope_blend.clamp(0.0, 1.0)).normalize_or(Vec3::Y);
     let tilt = Quat::from_rotation_arc(Vec3::Y, blended_up);
     (tilt * y_rot).normalize().to_array()
+}
+
+/// Compute terrain-hugging `(surface_y, rot)` for a lounging visitor resting either
+/// on a woven picnic blanket (`on_blanket = true`, cloth top `+0.040 m`) or directly
+/// on clipped grass (`on_blanket = false`, turf cushion `+0.008 m`).
+fn lounge_pose(ground: &Ground, wx: f64, wz: f64, yaw: f32, slope_blend: f32, on_blanket: bool) -> (f64, [f32; 4]) {
+    let eps = 0.75;
+    let yc = drawn_ground_y(ground, wx, wz);
+    let yxp = drawn_ground_y(ground, wx + eps, wz);
+    let yxm = drawn_ground_y(ground, wx - eps, wz);
+    let yzp = drawn_ground_y(ground, wx, wz + eps);
+    let yzm = drawn_ground_y(ground, wx, wz - eps);
+    let dx = (yxp - yxm) / (2.0 * eps);
+    let dz = (yzp - yzm) / (2.0 * eps);
+    let rot = slope_rot_from_normal(Vec3::new(-dx as f32, 1.0, -dz as f32), yaw, slope_blend);
+    // On gently convex/concave hillside curvature, keep the body center on or slightly
+    // above the chord of its 1.5 m span so neither torso nor extremities clip below cloth.
+    let y_chord = 0.5 * yc + 0.125 * (yxp + yxm + yzp + yzm);
+    let lift = if on_blanket { 0.052 } else { 0.018 };
+    (yc.max(y_chord) + lift, rot)
+}
+
+/// Slope alignment weight per lounging family: full tangent hug for supine/side/prone
+/// bodies (`~1.5 m` span), slightly softer (`0.88`) for seated lean-back (`SitLounge`).
+#[inline]
+fn lounge_slope_blend(family: Family) -> f32 {
+    match family {
+        Family::SitLounge => 0.88,
+        Family::LieBack | Family::LieSide | Family::LieStomach => 1.0,
+        _ => 0.0,
+    }
 }
 
 /// Pick a standing clip slot + loop phase for `family`, falling back smoothly when
@@ -275,6 +315,230 @@ fn patrol_along(a: [f64; 2], b: [f64; 2], t0: f64, speed_mps: f64, time_s: f64) 
     (pos, dir)
 }
 
+/// One planned picnic-blanket or adjacent-grass visitor (shared between runtime
+/// emission and the deterministic prop/sibling clearance geometry tests).
+#[derive(Clone, Debug)]
+struct PlannedBlanketVisitor {
+    #[cfg_attr(not(test), allow(dead_code))]
+    site_seed: u32,
+    slot: usize,
+    pos: [f64; 2],
+    yaw: f32,
+    family: Family,
+    is_lounge: bool,
+    on_cloth: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    reading_book: bool,
+    key: String,
+    phase_off: f64,
+}
+
+/// Deterministic layout of all Mission Dolores Park blanket & sun-shade visitors.
+///
+/// Every position and yaw is oriented clear of corner backpacks/totes/jackets/coolers/
+/// thermoses/sunhats/tents/bicycles (unit-test verified across every body sample point)
+/// and avoids head-downhill lounging on Dolores Park's NE-sloping hillside.
+fn plan_blanket_visitors() -> Vec<PlannedBlanketVisitor> {
+    let mut out = Vec::with_capacity(32);
+    let mut zone_b_cursor = 3usize; // slots 3..=18 for Zone B (`dolores-lawn-close`)
+    let mut zone_d_cursor = 0usize; // slots [0, 1, 2, 15, 16] for Zone D (`dolores-mission-high`)
+    let zone_d_slots = [0usize, 1, 2, 15, 16];
+    let mut zone_e_cursor = 0usize; // slots [18, 19, 24] for distant Zone E (`hero-ne`/`overview-sw`)
+    let zone_e_slots = [18usize, 19, 24];
+
+    // Natural SF skyline direction (+East, -North = NE, downhill on Dolores hillside)
+    let ne_dir = [0.64_f64, -0.77];
+    let ne_yaw = yaw_toward(ne_dir[0], ne_dir[1]);
+
+    for (idx, site) in BLANKET_SITES.iter().enumerate() {
+        // Leave several sunlit blankets naturally unoccupied (and skip `207`/`B5`, which sits in a
+        // ~10 cm coarse terrain-mesh sag) so woven cloth, grass, and bicycles breathe cleanly.
+        if matches!(site.seed, 203 | 205 | 207 | 209 | 213 | 303 | 305 | 404) {
+            continue;
+        }
+        let c = plan(site.raw);
+        let (cy, sy) = (site.yaw.cos(), site.yaw.sin());
+        let on_blanket = |lx: f64, lz: f64| -> [f64; 2] { [c[0] + lx * cy - lz * sy, c[1] + lx * sy + lz * cy] };
+        let bp_side = if site.seed % 2 == 0 { -1.0_f64 } else { 1.0_f64 };
+        let mut push_v = |slot: usize,
+                          pos: [f64; 2],
+                          yaw: f32,
+                          family: Family,
+                          is_lounge: bool,
+                          on_cloth: bool,
+                          reading_book: bool,
+                          key: &str,
+                          phase_off: f64| {
+            out.push(PlannedBlanketVisitor {
+                site_seed: site.seed,
+                slot,
+                pos,
+                yaw,
+                family,
+                is_lounge,
+                on_cloth,
+                reading_book,
+                key: key.to_string(),
+                phase_off,
+            });
+        };
+
+        // Hero Foreground Group (`A1-hero-fg`, seed 101): matches `01-view-ne-2026.jpg` x=39..48%, y=77..87%
+        // Slots 0 (F), 1 (M), 2 (F) — disjoint from rim 4..7, pg 10..14, E 18/19/24, bridge 21..23.
+        if site.seed == 101 {
+            // Left woman sits leaning back on sunny grass just left of blanket (clear of beige tote at `(-0.79, +0.41)`);
+            // center man lounges on right elbow in the open downhill center of the striped blanket;
+            // right woman sunbathes on back on sunny grass east of the blanket.
+            let p0 = on_blanket(-1.42, -0.24);
+            let p1 = on_blanket(0.02, -0.22);
+            let p2 = on_blanket(1.66, 0.24);
+            push_v(0, p0, ne_yaw - 0.14, Family::SitLounge, true, false, false, "dp-a1-lounge", 0.14);
+            push_v(1, p1, ne_yaw - 0.18, Family::LieSide, true, true, false, "dp-a1-side", 0.42);
+            push_v(2, p2, ne_yaw + 0.14, Family::LieBack, true, false, false, "dp-a1-back", 0.72);
+            continue;
+        }
+
+        // Mission High lower clipped lawn (`D1`, `D2`, `D4`; `D3` & `D5` stay peaceful sunlit blankets with book/hat):
+        // Slots [0 (F), 1 (M), 2 (F), 15 (M), 16 (F)] (+ `dp-mh-walk` slot 17) — 100% unique & showcases all 4 lounging poses!
+        if matches!(site.seed, 301 | 302 | 304) {
+            let mut next_d = || -> usize {
+                let sl = zone_d_slots[zone_d_cursor % zone_d_slots.len()];
+                zone_d_cursor += 1;
+                sl
+            };
+            match site.seed {
+                301 => {
+                    // Left foreground blanket: male leaning back on hands cleanly in the open center of the blanket
+                    // facing north toward Mission High (clear of all 4 corner props) + female sunbathing on back
+                    // on the sunlit clipped Mission High lawn right beside the blanket.
+                    let p0 = on_blanket(-site.hw - 0.88, 0.06);
+                    let p1 = on_blanket(-0.02, 0.14);
+                    let d_dir = on_blanket(0.08, -0.86);
+                    let yaw1 = yaw_toward(d_dir[0] - p1[0], d_dir[1] - p1[1]);
+                    push_v(next_d(), p0, yaw_toward(0.55, -0.84), Family::LieBack, true, false, false, "dp-mh-301-back", 0.21);
+                    push_v(next_d(), p1, yaw1, Family::SitLounge, true, true, false, "dp-mh-301-sit", 0.64);
+                }
+                302 => {
+                    // Center lawn blanket with open book at `(-0.06, +0.24)`: female propped on elbows reading!
+                    // Positioned so hands rest right behind the open book while elbows, shoulders & hips stay
+                    // well clear of jacket `(-0.48, +0.45)`, backpack `(-0.78, -0.44)` & sunhat `(+0.37, -0.33)`.
+                    let book = on_blanket(0.06 * bp_side, 0.24);
+                    let p1 = on_blanket(-0.15, -0.28);
+                    let yaw_book = yaw_toward(book[0] - p1[0], book[1] - p1[1]);
+                    push_v(next_d(), p1, yaw_book, Family::LieStomach, true, true, true, "dp-mh-302-read", 0.37);
+                }
+                _ => {
+                    // Right mid-ground blanket (`304`): male propped on elbow facing lawn + female leaning back on hands
+                    let p0 = on_blanket(0.04, 0.04);
+                    let p1 = on_blanket(site.hw + 0.72, 0.28);
+                    let yaw_to_him = yaw_toward(p0[0] - p1[0], p0[1] - p1[1]) + 0.34;
+                    push_v(next_d(), p0, yaw_toward(-0.22, 0.97), Family::LieSide, true, true, false, "dp-mh-304-side", 0.18);
+                    push_v(next_d(), p1, yaw_to_him, Family::SitLounge, true, false, false, "dp-mh-304-sit", 0.53);
+                }
+            }
+            continue;
+        }
+
+        let is_zone_e = site.seed >= 400;
+        let mut next_slot = || -> usize {
+            if is_zone_e {
+                let sl = zone_e_slots[zone_e_cursor % zone_e_slots.len()];
+                zone_e_cursor += 1;
+                sl
+            } else {
+                let sl = zone_b_cursor;
+                zone_b_cursor += 1;
+                sl
+            }
+        };
+
+        // Hillside (`B0..B10`, `dolores-lawn-close`, slots 3..=18) & central bowl (`E1..E3`, slots 18, 19, 24):
+        // Rich mix of all 4 terrain-hugging lounging poses on BOTH male & female avatars (never head-downhill,
+        // verified clear of every corner backpack/tote/jacket/cooler/thermos/hat/tent/bike).
+        match site.seed {
+            201 => {
+                // B0 foreground left: male sunbathing on back aligned cleanly along blanket length
+                // (head uphill WSW clear of tote `(-0.80, +0.42)` & hat `(-0.40, -0.37)`; feet downhill ENE clear of backpack `(+0.85, -0.49)`).
+                let p = on_blanket(0.28, 0.32);
+                push_v(next_slot(), p, ne_yaw - 0.64, Family::LieBack, true, true, false, "dp-b0-back", 0.19);
+            }
+            202 => {
+                // B1 foreground center-left: female propped on right elbow + male leaning back on hands chatting
+                let p0 = on_blanket(0.24, -0.16);
+                let p1 = on_blanket(1.72, 0.24);
+                let yaw1 = yaw_toward(p0[0] - p1[0], p0[1] - p1[1]) - 0.34;
+                push_v(next_slot(), p0, ne_yaw + 0.45, Family::LieSide, true, true, false, "dp-b1-side", 0.31);
+                push_v(next_slot(), p1, yaw1, Family::SitLounge, true, false, false, "dp-b1-sit", 0.67);
+            }
+            204 => {
+                // B3 charcoal/orange sun-shade cluster: female seated-lounging on blanket, male propped on
+                // elbows cross-slope on sunny grass, and female friend standing chatting by the shade mouth
+                let p0 = on_blanket(0.08, -0.02);
+                let p1 = on_blanket(-1.46, 0.68);
+                let st = on_blanket(1.48, 0.96);
+                let yaw1 = yaw_toward(p0[0] - p1[0], p0[1] - p1[1]);
+                let yaw_st = yaw_toward(p0[0] - st[0], p0[1] - st[1]);
+                push_v(next_slot(), p0, ne_yaw + 0.15, Family::SitLounge, true, true, false, "dp-b3-sit", 0.23);
+                push_v(next_slot(), p1, yaw1, Family::LieStomach, true, false, false, "dp-b3-stomach", 0.58);
+                push_v(next_slot(), st, yaw_st, Family::Talk, false, false, false, "dp-b3-stand", 0.41);
+            }
+            206 => {
+                // B4 mid-left near laid bicycles: male seated-lounging + female sunbathing on back beside him
+                let p0 = on_blanket(0.14, 0.06);
+                let p1 = on_blanket(-1.46, 1.28);
+                push_v(next_slot(), p0, ne_yaw - 0.18, Family::SitLounge, true, true, false, "dp-b4-sit", 0.28);
+                push_v(next_slot(), p1, ne_yaw + 0.08, Family::LieBack, true, false, false, "dp-b4-back", 0.74);
+            }
+            208 => {
+                // B6 crisp sunlit mid-hill blanket: featured Male `LieStomach` facing gently uphill SE (never head-downhill,
+                // completely clear of corner props!) + Female `LieSide` propped on right elbow on sunny grass beside him.
+                let p0 = on_blanket(0.08, 0.06);
+                let p1 = on_blanket(-1.38, 0.56);
+                let yaw1 = yaw_toward(p0[0] - p1[0], p0[1] - p1[1]);
+                push_v(next_slot(), p0, ne_yaw - 1.55, Family::LieStomach, true, true, false, "dp-b6-stomach-m", 0.15);
+                push_v(next_slot(), p1, yaw1, Family::LieSide, true, false, false, "dp-b6-side-f", 0.62);
+            }
+            210 => {
+                // B8 downslope center: male standing snapping skyline photo + female sunbathing on back on blanket
+                let st = on_blanket(-site.hw - 0.58, 0.28);
+                let p0 = on_blanket(0.14, -0.22);
+                push_v(next_slot(), st, ne_yaw, Family::Photo, false, false, false, "dp-b8-photo", 0.71);
+                push_v(next_slot(), p0, ne_yaw - 0.52, Family::LieBack, true, true, false, "dp-b8-back", 0.35);
+            }
+            211 => {
+                // B9 compact terracotta dome downslope: male standing chatting + female seated-lounging on blanket
+                let st = on_blanket(-site.hw - 0.54, 0.36);
+                let p0 = on_blanket(-0.10, -0.02);
+                let yaw_st = yaw_toward(p0[0] - st[0], p0[1] - st[1]);
+                push_v(next_slot(), st, yaw_st, Family::Talk, false, false, false, "dp-b9-stand", 0.82);
+                push_v(next_slot(), p0, ne_yaw + 0.12, Family::SitLounge, true, true, false, "dp-b9-sit", 0.48);
+            }
+            212 => {
+                // B10 right slope: male standing snapping SF skyline + friend seated-lounging on blanket
+                let st = on_blanket(site.hw + 0.46, 0.10);
+                let p0 = on_blanket(0.24, -0.14);
+                push_v(next_slot(), st, ne_yaw, Family::Photo, false, false, false, "dp-b10-photo", 0.33);
+                push_v(next_slot(), p0, ne_yaw - 0.10, Family::SitLounge, true, true, false, "dp-b10-sit", 0.57);
+            }
+            401 => {
+                let p = on_blanket(-0.12, 0.36);
+                push_v(next_slot(), p, ne_yaw - 0.72, Family::LieBack, true, true, false, "dp-e1-back", 0.29);
+            }
+            402 => {
+                let p = on_blanket(0.04, 0.02);
+                push_v(next_slot(), p, ne_yaw + 0.25, Family::SitLounge, true, true, false, "dp-e2-sit", 0.54);
+            }
+            _ => {
+                // 403 and any future site
+                let p = on_blanket(0.02, 0.02);
+                let key = format!("dp-s{idx}-side");
+                push_v(next_slot(), p, ne_yaw - 0.15, Family::LieSide, true, true, false, &key, fract(idx as f64 * 0.37));
+            }
+        }
+    }
+    out
+}
+
 /// Emit all grounded, rigged Mission Dolores Park visitors into `out` when enabled
 /// and `focus` is near the park. Returns the number of visitor instances appended
 /// (excluding contact shadow patches).
@@ -295,12 +559,6 @@ pub fn append_visitors(
     }
 
     let mut emitted = 0usize;
-    let mut zone_b_cursor = 3usize; // slots 3..=18 for Zone B (`dolores-lawn-close`)
-    let mut zone_d_cursor = 0usize; // slots [0, 1, 2, 15, 16] for Zone D (`dolores-mission-high`)
-    let zone_d_slots = [0usize, 1, 2, 15, 16];
-    let mut zone_e_cursor = 0usize; // slots [18, 19, 24] for distant Zone E (`hero-ne`/`overview-sw`)
-    let zone_e_slots = [18usize, 19, 24];
-
     let mut push_one = |slot: usize,
                         wx: f64,
                         y: f64,
@@ -323,146 +581,20 @@ pub fn append_visitors(
     };
 
     // 1. Picnic blanket & sun-shade groups (exact coordinates from `BLANKET_SITES`)
-    // Natural SF skyline direction (+East, -South = NE)
-    let ne_dir = [0.64_f64, -0.77];
-    let ne_yaw = yaw_toward(ne_dir[0], ne_dir[1]);
-    for (idx, site) in BLANKET_SITES.iter().enumerate() {
-        // Leave several sunlit blankets naturally unoccupied (with book/tote/cooler/hat holding the spot)
-        // so woven cloth, grass, and bicycles breathe cleanly without visual clutter.
-        if matches!(site.seed, 203 | 205 | 209 | 213 | 303 | 305 | 404) {
-            continue;
-        }
-        let c = plan(site.raw);
-        let (cy, sy) = (site.yaw.cos(), site.yaw.sin());
-        let on_blanket = |lx: f64, lz: f64| -> [f64; 2] { [c[0] + lx * cy - lz * sy, c[1] + lx * sy + lz * cy] };
-
-        // Hero Foreground Group (`A1-hero-fg`, seed 101): matches `01-view-ne-2026.jpg` x=39..48%, y=77..87%
-        // Slots 0, 1, 2 (disjoint from rim 4..7, pg 10..14, E 18/19/24, bridge 21..23).
-        if site.seed == 101 {
-            let st = on_blanket(-site.hw - 0.58, 0.14);
-            let sy_g = drawn_ground_y(ground, st[0], st[1]);
-            let y_to_friends = yaw_toward(c[0] - st[0], c[1] - st[1]);
-            push_one(0, st[0], sy_g, st[1], Quat::from_rotation_y(y_to_friends).to_array(), Family::Talk, 0.0, "dp-a1-stand", 0.14);
-
-            let s1 = on_blanket(-0.42, 0.24);
-            let y1 = drawn_ground_y(ground, s1[0], s1[1]);
-            let yaw1 = ne_yaw - 0.72;
-            push_one(1, s1[0], y1 + 0.036, s1[1], gentle_slope_rot(ground, s1[0], s1[1], yaw1, 0.20), Family::Sit, 0.0, "dp-a1-sit1", 0.37);
-
-            let s2 = on_blanket(0.68, -0.18);
-            let y2 = drawn_ground_y(ground, s2[0], s2[1]);
-            let yaw2 = ne_yaw - 0.28;
-            push_one(2, s2[0], y2 + 0.036, s2[1], gentle_slope_rot(ground, s2[0], s2[1], yaw2, 0.20), Family::Sit, 0.0, "dp-a1-sit2", 0.72);
-            continue;
-        }
-
-        // Mission High lower clipped lawn (`D1`, `D2`, `D4`; `D3` & `D5` stay peaceful sunlit blankets with book/hat):
-        // Slots [0, 1, 2, 15, 16] (+ `dp-mh-walk` slot 17) — 100% distinct across `dolores-mission-high`.
-        if matches!(site.seed, 301 | 302 | 304) {
-            if site.seed == 302 {
-                let p1 = on_blanket(-0.18 * site.hw, 0.10 * site.hd);
-                let y1 = drawn_ground_y(ground, p1[0], p1[1]);
-                let yaw1 = yaw_toward(-0.42, -0.91);
-                let sl = zone_d_slots[zone_d_cursor % zone_d_slots.len()];
-                zone_d_cursor += 1;
-                push_one(sl, p1[0], y1 + 0.036, p1[1], gentle_slope_rot(ground, p1[0], p1[1], yaw1, 0.15), Family::Sit, 0.0, "dp-mh-302-1", 0.31);
+    let has_lounge = lib.meta.motion.pick_loop(Family::LieBack, "dp-check").is_some();
+    for v in plan_blanket_visitors() {
+        if v.is_lounge {
+            if has_lounge {
+                let (y, rot) = lounge_pose(ground, v.pos[0], v.pos[1], v.yaw, lounge_slope_blend(v.family), v.on_cloth);
+                push_one(v.slot, v.pos[0], y, v.pos[1], rot, v.family, 0.0, &v.key, v.phase_off);
             } else {
-                let side = if site.seed == 301 { -1.0 } else { 1.0 };
-                let a = on_blanket(side * (site.hw + 0.22), -0.22);
-                let b = on_blanket(side * (site.hw + 0.52), 0.65);
-                let ya = drawn_ground_y(ground, a[0], a[1]);
-                let yb = drawn_ground_y(ground, b[0], b[1]);
-                let yaw_a = yaw_toward(b[0] - a[0], b[1] - a[1]) - side as f32 * 0.34;
-                let yaw_b = yaw_toward(a[0] - b[0], a[1] - b[1]) + side as f32 * 0.30;
-                let ka = format!("dp-mh-{}-a", site.seed);
-                let kb = format!("dp-mh-{}-b", site.seed);
-                let (fa, fb) = if site.seed == 301 { (Family::Talk, Family::Listen) } else { (Family::Idle, Family::Text) };
-                let sla = zone_d_slots[zone_d_cursor % zone_d_slots.len()];
-                zone_d_cursor += 1;
-                let slb = zone_d_slots[zone_d_cursor % zone_d_slots.len()];
-                zone_d_cursor += 1;
-                push_one(sla, a[0], ya, a[1], Quat::from_rotation_y(yaw_a).to_array(), fa, 0.0, &ka, fract(idx as f64 * 0.31));
-                push_one(slb, b[0], yb, b[1], Quat::from_rotation_y(yaw_b).to_array(), fb, 0.0, &kb, fract(idx as f64 * 0.57));
+                // Graceful `--no-lounge` fallback: upright level standing pose (never tilts standing legs on a slope)
+                let y = drawn_ground_y(ground, v.pos[0], v.pos[1]) + if v.on_cloth { 0.036 } else { 0.0 };
+                push_one(v.slot, v.pos[0], y, v.pos[1], Quat::from_rotation_y(v.yaw).to_array(), Family::Idle, 0.0, &v.key, v.phase_off);
             }
-            continue;
-        }
-
-        let is_zone_e = site.seed >= 400;
-        let mut next_slot = || -> usize {
-            if is_zone_e {
-                let sl = zone_e_slots[zone_e_cursor % zone_e_slots.len()];
-                zone_e_cursor += 1;
-                sl
-            } else {
-                let sl = zone_b_cursor;
-                zone_b_cursor += 1;
-                sl
-            }
-        };
-
-        // Hillside & mid-bowl blankets (`B0..B11`, `E1..E3`):
-        // Keep ONLY 3 discreetly angled seated figures (`B0` solo sky-gazer, `B3` sheltered by charcoal/orange dome,
-        // `E1` distant mid-hill) and shift all other clusters to candid close-knit chatting/photo-taking friends.
-        if matches!(site.seed, 201 | 204 | 401) {
-            let p1 = on_blanket(-0.22 * site.hw, 0.14 * site.hd);
-            let y1 = drawn_ground_y(ground, p1[0], p1[1]);
-            let yaw1 = ne_yaw + if site.seed == 201 { -0.25 } else { 0.30 };
-            let key1 = format!("dp-b{idx}-sit");
-            push_one(
-                next_slot(),
-                p1[0],
-                y1 + 0.036,
-                p1[1],
-                gentle_slope_rot(ground, p1[0], p1[1], yaw1, 0.18),
-                Family::Sit,
-                0.0,
-                &key1,
-                fract(idx as f64 * 0.29),
-            );
-            // Beside the charcoal/orange sun-shade (`seed 204`, `02-may-2025.jpg`), add two close standing friends chatting!
-            if site.seed == 204 {
-                let st1 = on_blanket(site.hw + 0.45, 0.22);
-                let y_s1 = drawn_ground_y(ground, st1[0], st1[1]);
-                let st2 = on_blanket(site.hw + 1.05, 0.92);
-                let y_s2 = drawn_ground_y(ground, st2[0], st2[1]);
-                let yaw_s1 = yaw_toward(st2[0] - st1[0], st2[1] - st1[1]) - 0.38;
-                let yaw_s2 = yaw_toward(st1[0] - st2[0], st1[1] - st2[1]) + 0.32;
-                push_one(next_slot(), st1[0], y_s1, st1[1], Quat::from_rotation_y(yaw_s1).to_array(), Family::Talk, 0.0, "dp-tent-stand-1", 0.41);
-                push_one(next_slot(), st2[0], y_s2, st2[1], Quat::from_rotation_y(yaw_s2).to_array(), Family::Listen, 0.0, "dp-tent-stand-2", 0.52);
-            }
-            continue;
-        }
-
-        // Remaining hillside & mid-bowl blankets: candid close-knit friends (~0.92–1.05 m apart on ONE side
-        // of the blanket, V-angled toward each other & the downtown skyline) or a solo skyline photographer.
-        let side = if idx % 2 == 0 { 1.0 } else { -1.0 };
-        let st_a = on_blanket(side * (site.hw + 0.26), -0.16);
-        let ya = drawn_ground_y(ground, st_a[0], st_a[1]);
-        let key_a = format!("dp-b{idx}-sa");
-        if matches!(site.seed, 207 | 212 | 402 | 403) {
-            let (fam, yaw) = if site.seed == 212 {
-                (Family::Photo, ne_yaw)
-            } else if site.seed == 207 {
-                (Family::Idle, ne_yaw - 0.22)
-            } else {
-                (Family::Text, ne_yaw + 0.38)
-            };
-            push_one(next_slot(), st_a[0], ya, st_a[1], Quat::from_rotation_y(yaw).to_array(), fam, 0.0, &key_a, fract(idx as f64 * 0.33));
         } else {
-            let st_b = on_blanket(side * (site.hw + 0.62), 0.72);
-            let yb = drawn_ground_y(ground, st_b[0], st_b[1]);
-            let yaw_a = yaw_toward(st_b[0] - st_a[0], st_b[1] - st_a[1]) - side as f32 * 0.36;
-            let yaw_b = yaw_toward(st_a[0] - st_b[0], st_a[1] - st_b[1]) + side as f32 * 0.42;
-            let key_b = format!("dp-b{idx}-sb");
-            let (fa, fb) = if site.seed == 202 {
-                (Family::Talk, Family::Idle)
-            } else if site.seed == 206 {
-                (Family::Photo, Family::Listen)
-            } else {
-                (Family::Talk, Family::Listen)
-            };
-            push_one(next_slot(), st_a[0], ya, st_a[1], Quat::from_rotation_y(yaw_a).to_array(), fa, 0.0, &key_a, fract(idx as f64 * 0.27));
-            push_one(next_slot(), st_b[0], yb, st_b[1], Quat::from_rotation_y(yaw_b).to_array(), fb, 0.0, &key_b, fract(idx as f64 * 0.63));
+            let y = drawn_ground_y(ground, v.pos[0], v.pos[1]);
+            push_one(v.slot, v.pos[0], y, v.pos[1], Quat::from_rotation_y(v.yaw).to_array(), v.family, 0.0, &v.key, v.phase_off);
         }
     }
 
@@ -569,5 +701,174 @@ mod tests {
             .collect();
         let mh_uniq: std::collections::HashSet<usize> = mh_slots.iter().copied().collect();
         assert_eq!(mh_uniq.len(), mh_slots.len(), "mission-high visible slots must be 100% unique: {mh_slots:?}");
+    }
+
+    #[test]
+    fn slope_rotation_hugs_hillside_plane_and_clamps_extreme_pitch() {
+        // Synthetic 11 deg Dolores hillside: y(x, z) = -0.14*x + 0.12*z -> normal = (0.14, 1.0, -0.12)
+        let n = Vec3::new(0.14, 1.0, -0.12).normalize();
+        let q = Quat::from_array(slope_rot_from_normal(n, 2.45, 1.0));
+        for local in [Vec3::new(0.0, 0.0, 0.85), Vec3::new(0.0, 0.0, -0.85), Vec3::new(0.80, 0.0, 0.0)] {
+            let world = q * local;
+            let expected_y = -0.14 * world.x + 0.12 * world.z;
+            assert!(
+                (world.y - expected_y).abs() < 1e-4,
+                "local {local:?} rotated to {world:?}, plane y={expected_y:.5}"
+            );
+        }
+
+        // Extreme 60 deg cliff normal must clamp safely to <= 25 deg
+        let steep = Vec3::new(0.866, 0.5, 0.0).normalize();
+        let q_clamped = Quat::from_array(slope_rot_from_normal(steep, 0.0, 1.0));
+        let up = q_clamped * Vec3::Y;
+        let tilt_deg = up.y.clamp(-1.0, 1.0).acos().to_degrees();
+        assert!(tilt_deg <= 25.05 && tilt_deg >= 24.5, "expected ~25 deg clamp, got {tilt_deg:.2} deg");
+    }
+
+    #[test]
+    fn all_lounging_visitors_clear_blanket_props_and_siblings() {
+        // Exact deterministic prop-placement hash matching `eo-landmarks/src/dolores_life.rs::hash01`
+        let hash01 = |seed: u32, salt: u32| -> f64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9).wrapping_add(salt.wrapping_mul(0x85eb_ca6b));
+            x ^= x >> 16;
+            x = x.wrapping_mul(0x7feb_352d);
+            x ^= x >> 15;
+            x = x.wrapping_mul(0x846c_a68b);
+            x ^= x >> 16;
+            (x as f64) / (u32::MAX as f64)
+        };
+
+        // Conservative body footprint sample points in character local `(x, z)` (+Z forward, +X left)
+        let body_points = |v: &PlannedBlanketVisitor| -> Vec<(&'static str, [f64; 2])> {
+            let local: &[(&str, [f64; 2])] = match v.family {
+                Family::LieBack => &[
+                    ("head", [0.0, -0.64]),
+                    ("elbow-l", [0.34, -0.52]),
+                    ("elbow-r", [-0.34, -0.52]),
+                    ("torso", [0.0, -0.15]),
+                    ("hips", [0.0, 0.18]),
+                    ("foot-l", [0.14, 0.78]),
+                    ("foot-r", [-0.12, 0.66]),
+                ],
+                Family::LieSide => &[
+                    ("elbow-r", [-0.50, 0.04]),
+                    ("shoulder", [-0.26, 0.0]),
+                    ("hips", [0.14, -0.02]),
+                    ("knee", [0.46, 0.16]),
+                    ("feet", [0.68, 0.22]),
+                ],
+                Family::LieStomach => &[
+                    ("hand-l", [0.15, 0.52]),
+                    ("hand-r", [-0.15, 0.52]),
+                    ("elbow-l", [0.24, 0.34]),
+                    ("elbow-r", [-0.24, 0.34]),
+                    ("shoulder-l", [0.24, 0.20]),
+                    ("shoulder-r", [-0.24, 0.20]),
+                    ("hip-l", [0.18, -0.22]),
+                    ("hip-r", [-0.18, -0.22]),
+                    ("knees", [0.0, -0.58]),
+                ],
+                Family::SitLounge => &[
+                    ("hand-l", [0.26, -0.44]),
+                    ("hand-r", [-0.26, -0.44]),
+                    ("hips", [0.0, 0.0]),
+                    ("foot-l", [0.14, 0.64]),
+                    ("foot-r", [-0.14, 0.72]),
+                ],
+                _ => &[("feet", [0.0, 0.0])],
+            };
+            let (sy, cy) = ((v.yaw as f64).sin(), (v.yaw as f64).cos());
+            // `Quat::from_rotation_y(yaw)` maps local `(x, 0, z)` to `(x*cy + z*sy, 0, -x*sy + z*cy)`
+            local
+                .iter()
+                .map(|&(part, [lx, lz])| (part, [v.pos[0] + lx * cy + lz * sy, v.pos[1] - lx * sy + lz * cy]))
+                .collect()
+        };
+
+        let visitors = plan_blanket_visitors();
+        let mut violations = Vec::new();
+
+        for site in BLANKET_SITES {
+            let group: Vec<&PlannedBlanketVisitor> = visitors.iter().filter(|v| v.site_seed == site.seed).collect();
+            if group.is_empty() {
+                continue;
+            }
+            let c = plan(site.raw);
+            let (cy, sy) = (site.yaw.cos(), site.yaw.sin());
+            let on_b = |lx: f64, lz: f64| -> [f64; 2] { [c[0] + lx * cy - lz * sy, c[1] + lx * sy + lz * cy] };
+            let bp_side = if site.seed % 2 == 0 { -1.0 } else { 1.0 };
+            let s = site.seed;
+
+            // Exact props matching `dolores_life::dress_blanket_props`
+            let mut props: Vec<(&str, [f64; 2], f64)> = vec![
+                ("backpack", on_b(bp_side * (site.hw * 0.72), -site.hd * 0.56), 0.24),
+            ];
+            if hash01(s, 5) < 0.52 {
+                props.push(("tote", on_b(-bp_side * (site.hw * 0.68), site.hd * 0.48), 0.22));
+            }
+            if hash01(s, 9) < 0.65 {
+                props.push(("jacket", on_b(bp_side * (site.hw * 0.44), site.hd * 0.58), 0.20));
+            }
+            if matches!(s, 203 | 204 | 206 | 210) {
+                props.push(("cooler", on_b(-bp_side * (site.hw + 0.30), -site.hd * 0.25), 0.24));
+            }
+            if hash01(s, 23) < 0.68 {
+                props.push(("thermos", on_b(bp_side * (site.hw * 0.34), -site.hd * 0.34), 0.08));
+            }
+            if site.style == 6 || matches!(s, 201 | 205 | 301 | 303) {
+                props.push(("sunhat", on_b(-bp_side * (site.hw * 0.34), -site.hd * 0.42), 0.19));
+            }
+            if matches!(s, 302 | 303 | 305 | 207 | 101) {
+                props.push(("book", on_b(0.06 * bp_side, 0.24), 0.14));
+            }
+            if site.shade != 0 {
+                let (ox, oz, rad) = if site.shade == 1 { (1.65, -0.75, 1.05) } else { (1.30, -0.55, 0.85) };
+                props.push(("tent", plan([site.raw[0] + ox, site.raw[1] + oz]), rad));
+            }
+            if site.bikes == 1 {
+                props.push(("bike1", plan([site.raw[0] - 2.45, site.raw[1] + 0.85]), 0.85));
+                props.push(("bike2", plan([site.raw[0] - 2.15, site.raw[1] + 2.35]), 0.85));
+            }
+
+            // 1. Check every body part against every prop
+            for v in &group {
+                for (part, pt) in body_points(v) {
+                    for &(pname, ppos, prad) in &props {
+                        if pname == "book" && v.reading_book && (part == "hand-l" || part == "hand-r") {
+                            continue; // hands are meant to rest right beside the open book being read
+                        }
+                        let dist = (pt[0] - ppos[0]).hypot(pt[1] - ppos[1]);
+                        let min_clear = prad + 0.12;
+                        if dist < min_clear {
+                            violations.push(format!(
+                                "seed {} visitor {} ({:?}) {} dist={:.2}m < {:.2}m from {}",
+                                site.seed, v.key, v.family, part, dist, min_clear, pname
+                            ));
+                        }
+                    }
+                }
+            }
+
+            // 2. Check sibling visitors on the same blanket never overlap limbs
+            for i in 0..group.len() {
+                let pts_a = body_points(group[i]);
+                for j in (i + 1)..group.len() {
+                    let pts_b = body_points(group[j]);
+                    for (pa, a) in &pts_a {
+                        for (pb, b) in &pts_b {
+                            let d = (a[0] - b[0]).hypot(a[1] - b[1]);
+                            if d < 0.26 {
+                                violations.push(format!(
+                                    "seed {} {} ({}) too close ({:.2}m) to {} ({})",
+                                    site.seed, group[i].key, pa, d, group[j].key, pb
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(violations.is_empty(), "Blanket prop/sibling collisions found:\n{}", violations.join("\n"));
     }
 }
