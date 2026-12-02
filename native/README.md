@@ -1396,7 +1396,7 @@ it back off) model the light a diver sees:
   the in-water radiance by view direction, per wavelength log-linear in the
   view's cosine between a nadir (Gordon et al. 1988, rrs of a and bb), a
   horizon and a zenith set by the downwelling irradiance and Gershun's law
-  (the broad field's mean cosine held to 0.5-0.75, the sun's forward lobe
+  (the broad field's mean cosine held to 0.5-0.7, the sun's forward lobe
   added on its own): in the bay about 0.03, 0.14 and 0.46 of Ed per steradian
   looking down, level and up, so the water is bright overhead, dim level and
   dark below (it was a white card's radiance in every direction), the
@@ -1410,10 +1410,10 @@ it back off) model the light a diver sees:
   meters its own modelled light instead: the field round the view's middle at
   the eye's depth and places its mean at 12 % (a reflected-light meter's
   calibration, ISO 2720), opening by 0.85 of the stops it is darker (never
-  past the in-air exposure, at most 5), 0.6 of the light's colour cast taken
+  past the in-air exposure, at most 5), half the light's colour cast taken
   out in log terms.
 - `--dive-motes`: the bay's silt flocs and the sea's marine snow near the eye,
-  a fine class (0.3-0.9 mm) within 0.7 m and a coarse one (1-4 mm) as far as
+  a fine class (0.4-1.2 mm) within 0.7 m and a coarse one (1.5-6 mm) as far as
   the water shows it, on lattices anchored to the water (its drift and the
   swell's sway at the eye), lit by the light at their depth: bright over the
   dark water below, dark against the bright water overhead. In place of the
