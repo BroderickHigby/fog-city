@@ -19,6 +19,7 @@ import { Figures, lookFor } from './figures.js';
 import { Props } from './props.js';
 import { createNearBodies } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
+import { browserProfile } from '../device-profile.mjs';
 
 export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26;
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
@@ -44,8 +45,8 @@ export function createParkLife(scene, ground) {
   const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   const freeze = params.has('perf') && params.has('parkFreeze') ? Number(params.get('parkFreeze')) : null;
   let pretend = null;
-  // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
-  const low = params.get('quality') === 'low', caps = liveCaps(low);
+  // low quality mode (?quality=low or a phone, as main.js decides it: device-profile.mjs) halves the live groups and the skinned bodies
+  const low = typeof location !== 'undefined' && browserProfile().low, caps = liveCaps(low);
 
 
   function wake() {

@@ -182,6 +182,7 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
+import { browserProfile, capTextureSize } from './device-profile.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -196,10 +197,13 @@ const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? 
 const introMenu = bindStartMenu({ cityStarts, params, weather: startingWeather, sights: WATERFRONT_VIEWS });
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
-  const low = params.get('quality') === 'low';
+  // Phones and tablets start at the low setting with smaller textures (device-profile.mjs).
+  const profile = browserProfile();
+  const low = profile.low;
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   const renderer = new T.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance', stencil: true });
   setGltfRenderer(renderer);
+  capTextureSize(renderer, profile.textureLimit);
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
@@ -2496,6 +2500,7 @@ async function start() {
         })),
         streetDetail: city.info().streetDetail,
         masonPavement: city.info().conformed.masonPavement,
+        profile,
         cityLoad: (({ tiles, far, landmarks, landmarksMissing, settled }) => ({ tiles, far, landmarks, landmarksMissing, settled,
           drawn: scene.getObjectByName('waterfront-city')?.children.filter(o => o.name.startsWith('tile:')).map(o => o.name.slice(5)) ?? [] }))(city.info()),
       }),

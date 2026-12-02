@@ -21,6 +21,7 @@ import { correctBryantTile } from './bay-bridge/bryant-render.js';
 import { trimBayApproachTile } from './bay-bridge/approach-render.js';
 import {clubShopIds} from './hyde-pier/clubs-site.mjs';
 import {haslettShopIds} from './hyde-pier/visitor-site.mjs';
+import { browserProfile } from './device-profile.mjs';
 // The real San Francisco city for the waterfront drive, drawn from the game's own world files.
 //
 // What it draws, all through the game's render code (src/render/):
@@ -272,8 +273,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const lights = new NightLights();
   lights.setNight(look.night);
   // Rendered rooms behind generic building windows (public/textures/facades/window-atlas-*.webp); optional.
-  // ?quality=low (the same switch main.js reads) loads the 1024 px sheets and skips the depth reveal.
-  const windowAtlasTier = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low' ? 'low' : 'high';
+  // The low quality setting (?quality=low, or a phone: device-profile.mjs) loads the 1024 px sheets and skips the depth reveal.
+  const windowAtlasTier = typeof location !== 'undefined' && browserProfile().low ? 'low' : 'high';
   const windowAtlas = loadWindowAtlas(shared, (path) => assets.bytes(path), { anisotropy: 8, tier: windowAtlasTier });
 
   // A tile's glb waits for its collider and its neighbours' (building detail, paving drape

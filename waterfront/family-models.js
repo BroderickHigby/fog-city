@@ -2,6 +2,7 @@ import { crossingBlend } from './soma-streets/crossing.mjs';
 import {createTileLoader} from '../src/render/gltf-loader.ts';
 import {CITY_ASSET_ROOT} from './asset-root.mjs';
 import { FLEET_TIER_FILES } from './fleet-tiers.mjs';
+import { browserProfile } from './device-profile.mjs';
 
 // Keep the tyre contact halfway through the raised ribbon at the prepared pavement joints.
 export const FLEET_DRAW_LIFT_M = .10;
@@ -41,7 +42,9 @@ const tiers = new Map();
 /** {near, mid, far} family roots. A tier without its own file is the middle root. */
 export function vehicleFamilyTiers(id) {
   if (!tiers.has(id)) {
-    const pending = Promise.all([optionalFamily(id, FLEET_TIER_FILES[0]), vehicleFamily(id), optionalFamily(id, FLEET_TIER_FILES[2])])
+    // Phones draw the middle mesh up close too: the near files are about 2 MB each (device-profile.mjs).
+    const near = typeof location !== 'undefined' && browserProfile().lite ? null : optionalFamily(id, FLEET_TIER_FILES[0]);
+    const pending = Promise.all([near, vehicleFamily(id), optionalFamily(id, FLEET_TIER_FILES[2])])
       .then(([near, mid, far]) => ({ near: near ?? mid, mid, far: far ?? mid }));
     tiers.set(id, pending);
     pending.catch(() => tiers.delete(id));
