@@ -109,16 +109,69 @@ pub struct StationBuild {
     pub trackbed_y: BTreeMap<i32, f64>,
     /// The street datum: the drawn street at the box's centre.
     pub datum_y: f64,
-    grid: Grid,
+    /// Each level's grid (its own frame: the box's, or its platform's).
+    grids: BTreeMap<i32, Grid>,
     /// Each level's floor cells labelled by 4-connected component (0: no floor).
     labels: BTreeMap<i32, Vec<u32>>,
+    floors: BTreeMap<i32, Vec<bool>>,
+    beds: BTreeMap<i32, Vec<bool>>,
+    /// Each level's ceiling height.
+    pub ceiling_y: BTreeMap<i32, f64>,
+    /// The rails drawn, per level: each running head's centre line (two ends), game metres.
+    pub rails: Vec<(i32, [V3; 2])>,
+    /// The box's outline on the scaled plan.
+    pub outline: Vec<[f64; 2]>,
+    /// The lamps' positions.
+    pub lamps: Vec<V3>,
 }
 
 impl StationBuild {
     /// The connected piece of a level's floor holding (x, z), if any (game metres, scaled plan).
     pub fn component(&self, level: i32, x: f64, z: f64) -> Option<u32> {
-        let (i, j) = self.grid.cell_of([x, z])?;
-        self.labels.get(&level).map(|l| l[j * self.grid.nu + i]).filter(|c| *c > 0)
+        let g = self.grids.get(&level)?;
+        let (i, j) = g.cell_of([x, z])?;
+        self.labels.get(&level).map(|l| l[j * g.nu + i]).filter(|c| *c > 0)
+    }
+
+    /// The station's layout as the art build reads it (scripts/blender-subway):
+    /// the box's frame and outline, each level's walking, track bed and
+    /// ceiling heights, its floor and track bed cells as quads (row runs of
+    /// the grid, plan x z four corners), the platforms' edges, the ramps, the
+    /// street openings, the rails and the lamps; game metres on the scaled
+    /// plan, so the art stands on the collision it is drawn over.
+    pub fn layout(&self) -> serde_json::Value {
+        let quads = |g: &Grid, m: &[bool]| -> Vec<[f64; 8]> {
+            g.runs(m)
+                .into_iter()
+                .map(|(j, i0, i1)| {
+                    let (a, b, c, d) = (g.corner(i0, j), g.corner(i1, j), g.corner(i1, j + 1), g.corner(i0, j + 1));
+                    [a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]]
+                })
+                .collect()
+        };
+        let levels: Vec<serde_json::Value> = self
+            .level_y
+            .iter()
+            .map(|(l, y)| {
+                let g = &self.grids[l];
+                let floor = self.floors.get(l).map(|m| quads(g, m)).unwrap_or_default();
+                let bed = self.beds.get(l).map(|m| quads(g, m)).unwrap_or_default();
+                let edges: Vec<[f64; 4]> = self.floors.get(l).map(|m| boundary(g, m).into_iter().map(|(a, c)| [a[0], a[1], c[0], c[1]]).collect()).unwrap_or_default();
+                serde_json::json!({ "level": l, "y": y, "trackbed_y": self.trackbed_y.get(l), "ceiling_y": self.ceiling_y.get(l), "frame": { "origin": g.f.o, "u": g.f.u, "v": g.f.v }, "floor": floor, "trackbed": bed, "edges": edges })
+            })
+            .collect();
+        serde_json::json!({
+            "version": "subway-layout-v1",
+            "plan_scale": eo_data::groundscale::scale(),
+            "frame": { "origin": self.grids[&-1].f.o, "u": self.grids[&-1].f.u, "v": self.grids[&-1].f.v, "cell": CELL_M },
+            "datum_y": self.datum_y,
+            "outline": self.outline,
+            "levels": levels,
+            "ramps": self.ramps.iter().map(|r| serde_json::json!({ "osm": r.osm, "kind": r.kind, "upper": r.upper, "lower": r.lower, "line": r.line, "width": r.width })).collect::<Vec<_>>(),
+            "openings": self.openings.iter().map(|o| serde_json::json!({ "entrance": o.entrance, "ring": o.ring, "top_y": o.top_y, "floor_y": o.floor_y })).collect::<Vec<_>>(),
+            "rails": self.rails.iter().map(|(l, r)| serde_json::json!({ "level": l, "a": r[0], "b": r[1] })).collect::<Vec<_>>(),
+            "lamps": self.lamps,
+        })
     }
 
     /// Every level's floor pieces, by size in cells.
@@ -181,6 +234,7 @@ impl Frame {
 }
 
 /// A grid of cells over the box in its own frame.
+#[derive(Clone)]
 struct Grid {
     f: Frame,
     u0: f64,
@@ -251,21 +305,18 @@ fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
     ((a[0] + t * dx - p[0]).hypot(a[1] + t * dz - p[1]), t)
 }
 
-/// The box's long axis: the direction of its widest plan extent.
+/// The box's long axis: the direction across which its plan is narrowest
+/// (the minimum-width direction, exact for a rectangle; the widest extent would
+/// pick a long rectangle's diagonal, a few degrees off its sides).
 fn principal_frame(ring: &[[f64; 2]]) -> Frame {
     let c = ring.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
     let o = [c[0] / ring.len() as f64, c[1] / ring.len() as f64];
-    let best = (0..360)
-        .map(|k| (k as f64 * 0.5).to_radians())
-        .max_by(|a, b| {
-            let ext = |t: f64| {
-                let d = [t.cos(), t.sin()];
-                let p: Vec<f64> = ring.iter().map(|q| q[0] * d[0] + q[1] * d[1]).collect();
-                p.iter().cloned().fold(f64::MIN, f64::max) - p.iter().cloned().fold(f64::MAX, f64::min)
-            };
-            ext(*a).total_cmp(&ext(*b))
-        })
-        .unwrap();
+    let width = |t: f64| {
+        let n = [-t.sin(), t.cos()];
+        let p: Vec<f64> = ring.iter().map(|q| q[0] * n[0] + q[1] * n[1]).collect();
+        p.iter().cloned().fold(f64::MIN, f64::max) - p.iter().cloned().fold(f64::MAX, f64::min)
+    };
+    let best = (0..720).map(|k| (k as f64 * 0.25).to_radians()).min_by(|a, b| width(*a).total_cmp(&width(*b))).unwrap();
     let u = [best.cos(), best.sin()];
     Frame { o, u, v: [-u[1], u[0]] }
 }
@@ -360,12 +411,15 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         trackbed_y.insert(l, y - above);
     }
 
-    // The grid over the box (plus a cell's margin), in the box's frame.
-    let uv: Vec<[f64; 2]> = outline.iter().map(|p| f.to_uv(*p)).collect();
-    let (u0, u1) = (uv.iter().map(|q| q[0]).fold(f64::MAX, f64::min) - CELL_M, uv.iter().map(|q| q[0]).fold(f64::MIN, f64::max) + CELL_M);
-    let (v0, v1) = (uv.iter().map(|q| q[1]).fold(f64::MAX, f64::min) - CELL_M, uv.iter().map(|q| q[1]).fold(f64::MIN, f64::max) + CELL_M);
-    let g = Grid { f, u0, v0, nu: ((u1 - u0) / CELL_M).ceil() as usize, nv: ((v1 - v0) / CELL_M).ceil() as usize };
-    let in_box = g.mask(|p| inside(p, &outline));
+    // A grid over the box (plus a cell's margin) in a frame: each level's own
+    // (the concourse the box's, a platform level its platform's long axis, so
+    // the platform's edges run along the cells, not across them).
+    let grid_over = |f: Frame| -> Grid {
+        let uv: Vec<[f64; 2]> = outline.iter().map(|p| f.to_uv(*p)).collect();
+        let (u0, u1) = (uv.iter().map(|q| q[0]).fold(f64::MAX, f64::min) - CELL_M, uv.iter().map(|q| q[0]).fold(f64::MIN, f64::max) + CELL_M);
+        let (v0, v1) = (uv.iter().map(|q| q[1]).fold(f64::MAX, f64::min) - CELL_M, uv.iter().map(|q| q[1]).fold(f64::MIN, f64::max) + CELL_M);
+        Grid { f, u0, v0, nu: ((u1 - u0) / CELL_M).ceil() as usize, nv: ((v1 - v0) / CELL_M).ceil() as usize }
+    };
 
     // Each level's floor. The concourse spans the box (OSM maps its floor
     // areas but leaves the passages from the street stairs unmapped) less the
@@ -375,11 +429,30 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let concourse_polys = polys(&mut station.level(-1).map(|l| l.floors.iter()).into_iter().flatten());
     ensure!(!concourse_polys.is_empty(), "{}: the concourse has no mapped floor", station.name);
     let shafts = polys(&mut station.connectors.iter().filter(|c| c.kind == "shaft" && c.levels.len() == 2 && c.levels[1] == -1.0));
-    floors.insert(-1, g.mask(|p| inside(p, &outline) && !shafts.iter().any(|r| inside(p, r))));
+    let mut grids: BTreeMap<i32, Grid> = BTreeMap::new();
+    grids.insert(-1, grid_over(f));
+    floors.insert(-1, grids[&-1].mask(|p| inside(p, &outline) && !shafts.iter().any(|r| inside(p, r))));
     for &l in level_y.keys().filter(|l| **l < -1) {
         let ps = polys(&mut station.platforms_on(l));
         ensure!(!ps.is_empty(), "{}: level {l} has no platform", station.name);
-        floors.insert(l, g.mask(|p| ps.iter().any(|r| inside(p, r))));
+        let mut pf = principal_frame(&ps.concat());
+        if pf.u[0] * f.u[0] + pf.u[1] * f.u[1] < 0.0 {
+            pf.u = [-pf.u[0], -pf.u[1]];
+            pf.v = [-pf.v[0], -pf.v[1]];
+        }
+        pf.o = f.o;
+        let g = grid_over(pf);
+        // The island as its mapped extent's rectangle on its own axis: OSM maps
+        // it as two halves whose edges do not quite meet in line, and an island
+        // platform is a straight-sided strip (its wells are opened below).
+        let uvs: Vec<[f64; 2]> = ps.iter().flatten().map(|p| pf.to_uv(*p)).collect();
+        let (pu0, pu1) = (uvs.iter().map(|q| q[0]).fold(f64::MAX, f64::min), uvs.iter().map(|q| q[0]).fold(f64::MIN, f64::max));
+        let (pv0, pv1) = (uvs.iter().map(|q| q[1]).fold(f64::MAX, f64::min), uvs.iter().map(|q| q[1]).fold(f64::MIN, f64::max));
+        floors.insert(l, g.mask(|p| {
+            let q = pf.to_uv(p);
+            (pu0..=pu1).contains(&q[0]) && (pv0..=pv1).contains(&q[1])
+        }));
+        grids.insert(l, g);
     }
 
     // The ramps: two-level stairs and escalators from their top end.
@@ -410,7 +483,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     // Wells through the floor above each internal ramp.
     for r in ramps.iter().filter(|r| r.upper < 0) {
         let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
-        open_well(&g, floors.get_mut(&r.upper).unwrap(), &plan, r.width * 0.5, CELL_M);
+        open_well(&grids[&r.upper], floors.get_mut(&r.upper).unwrap(), &plan, r.width * 0.5, CELL_M);
     }
     // Each ramp end below the street, with the way a body steps off it (out past a top, on past a bottom).
     struct End {
@@ -434,7 +507,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
         ends.entry(r.lower).or_default().push(End { ramp: ri, top: false, p: plan[n - 1], d: dir(plan[n - 2], plan[n - 1]), half });
     }
-    let fill = |m: &mut [bool], a: [f64; 2], b: [f64; 2], half: f64| {
+    let fill = |g: &Grid, m: &mut [bool], a: [f64; 2], b: [f64; 2], half: f64| {
         for j in 0..g.nv {
             for i in 0..g.nu {
                 if seg_dist(g.centre(i, j), a, b).0 <= half {
@@ -444,12 +517,13 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
     };
     for (lvl, list) in &ends {
+        let g = &grids[lvl];
         let m = floors.get_mut(lvl).unwrap();
         // Flights in series: a flight's bottom and the next flight's top on one level are joined by a landing.
         for a in list.iter().filter(|e| !e.top) {
             for t in list.iter().filter(|e| e.top && e.ramp != a.ramp) {
                 if (a.p[0] - t.p[0]).hypot(a.p[1] - t.p[1]) <= PAIR_M {
-                    fill(m, a.p, t.p, a.half.max(t.half));
+                    fill(g, m, a.p, t.p, a.half.max(t.half));
                 }
             }
         }
@@ -460,7 +534,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 continue;
             }
             let reach = (1..=(REACH_M / CELL_M) as usize).map(|s| s as f64 * CELL_M).find(|s| floor_at(m, *s)).unwrap_or(LANDING_M);
-            fill(m, e.p, [e.p[0] + e.d[0] * reach, e.p[1] + e.d[1] * reach], e.half);
+            fill(g, m, e.p, [e.p[0] + e.d[0] * reach, e.p[1] + e.d[1] * reach], e.half);
         }
     }
 
@@ -469,18 +543,22 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let roof = datum_y - dims.get("roofDepth")? * k;
     let slab = dims.get("levelSlab")? * k;
     let levels: Vec<i32> = level_y.keys().rev().copied().collect(); // -1, -2, -3
+    let (mut ceiling_y, mut beds, mut rails, mut lamps) = (BTreeMap::new(), BTreeMap::new(), vec![], vec![]);
     for (idx, &l) in levels.iter().enumerate() {
+        let g = &grids[&l];
+        let in_box = g.mask(|p| inside(p, &outline));
         let y = level_y[&l];
         let m = &floors[&l];
-        walk(&mut b, &g, m, y);
-        surface(&mut b, "slab", &g, m, y, FLOOR, true);
+        walk(&mut b, g, m, y);
+        surface(&mut b, "slab", g, m, y, FLOOR, true);
         let lowest = trackbed_y.get(&l).copied().unwrap_or(y);
         if let Some(&ty) = trackbed_y.get(&l) {
             let bed: Vec<bool> = in_box.iter().zip(m.iter()).map(|(a, p)| *a && !*p).collect();
-            walk(&mut b, &g, &bed, ty);
-            surface(&mut b, "slab", &g, &bed, ty, TRACKBED, true);
+            walk(&mut b, g, &bed, ty);
+            surface(&mut b, "slab", g, &bed, ty, TRACKBED, true);
+            beds.insert(l, bed.clone());
             // the platform's faces down to the bed, its edge strip and its guard
-            for (a, c) in boundary(&g, m) {
+            for (a, c) in boundary(g, m) {
                 let mesh = b.m("interior");
                 mesh.quad([a[0], ty, a[1]], [c[0], ty, c[1]], [c[0], y, c[1]], [a[0], y, a[1]], WALL);
                 b.wall_over([a[0], y, a[1]], [c[0], y, c[1]], 0.2, GUARD_M);
@@ -496,7 +574,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                     })
                 })
                 .collect();
-            surface(&mut b, "fixtures", &g, &strip, y + 0.005, WARNING, true);
+            surface(&mut b, "fixtures", g, &strip, y + 0.005, WARNING, true);
             // the rails of this level's railway within the box
             let rail = station.railway_of(l);
             let gauge = if rail == "subway" { dims.get("bartGauge")? } else { dims.get("muniGauge")? };
@@ -514,6 +592,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                         let a = [w[0][0] + n[0] * off, ty + 0.17, w[0][1] + n[1] * off];
                         let c = [w[1][0] + n[0] * off, ty + 0.17, w[1][1] + n[1] * off];
                         b.m("doors").beam(a, c, 0.07, 0.17, RAIL);
+                        rails.push((l, [a, c]));
                     }
                 }
             }
@@ -522,16 +601,19 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         // (the level above's lowest floor: its track bed where it has one)
         let ceiling = if idx == 0 { roof } else { trackbed_y.get(&levels[idx - 1]).copied().unwrap_or(level_y[&levels[idx - 1]]) - slab };
         ensure!(ceiling >= y + dims.get("ceilingClearMin")? * 0.999, "{}: level {l} keeps {:.2} m clear, under ceilingClearMin", station.name, ceiling - y);
-        surface(&mut b, "interior", &g, &in_box, ceiling, CEILING, false);
-        for (a, c) in boundary(&g, &in_box) {
+        surface(&mut b, "interior", g, &in_box, ceiling, CEILING, false);
+        ceiling_y.insert(l, ceiling);
+        for (a, c) in boundary(g, &in_box) {
             b.m("interior").quad([a[0], lowest, a[1]], [c[0], lowest, c[1]], [c[0], ceiling, c[1]], [a[0], ceiling, a[1]], WALL);
             b.wall(a, c, lowest - 0.2, ceiling);
         }
         // lamps down the box's axis
-        let n = ((u1 - u0) / 12.0).floor() as usize;
+        let bx = &grids[&-1];
+        let n = ((bx.nu as f64 * CELL_M) / 12.0).floor() as usize;
         for s in 1..n {
-            let q = f.to_xz([u0 + s as f64 * 12.0, 0.0]);
+            let q = f.to_xz([bx.u0 + s as f64 * 12.0, 0.0]);
             b.lamp([q[0], ceiling - 0.3, q[1]], 600.0, 18.0);
+            lamps.push([q[0], ceiling - 0.3, q[1]]);
         }
     }
 
@@ -588,8 +670,8 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     deck.underground = std::iter::once(Underground { ring: outline.clone(), y0: low, y1: datum_y + UNDERGROUND_ABOVE_M })
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
         .collect();
-    let labels = floors.iter().map(|(l, m)| (*l, label(&g, m))).collect();
-    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grid: g, labels })
+    let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
+    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceiling_y, rails, outline, lamps })
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.
