@@ -803,6 +803,8 @@ pub struct Renderer {
     ranges: Option<std::sync::Mutex<draw_ranges::DrawRanges>>,
     /// this frame's ranges of the camera's opaque list and transparent list (slots), set by `update`.
     frame_ranges: std::sync::Mutex<Option<(draw_ranges::Ranges, draw_ranges::Ranges)>>,
+    /// this frame's 6 camera frustum planes (set by `update`, used for CPU-side overlay culling).
+    last_frustum: std::sync::Mutex<Option<[[f32; 4]; 6]>>,
     /// photo mode's depth of field and finish (photo_mode.rs); nothing runs until a photo is set.
     pub photo_mode: photo_mode::PhotoModeGpu,
 }
@@ -1615,6 +1617,7 @@ impl Renderer {
             rt_reflect,
             ranges: (!ctx.compaction() && n == 1 && pace::draw_ranges_on()).then(|| std::sync::Mutex::new(draw_ranges::DrawRanges::new(&objects, hlod::HlodOptions::from_env().on))),
             frame_ranges: std::sync::Mutex::new(None),
+            last_frustum: std::sync::Mutex::new(None),
             photo_mode: photo_mode::PhotoModeGpu::new(&ctx.device, &ctx.queue), // photo mode
         })
     }
@@ -2480,6 +2483,7 @@ impl Renderer {
         self.occlusion_frame.store(occlusion, std::sync::atomic::Ordering::Relaxed); // occlusion
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
+        *self.last_frustum.lock().unwrap() = Some(planes);
         let params = CullParams {
             planes,
             cam: [cam.eye.x, cam.eye.y, cam.eye.z, TERRAIN_LOD_DISTANCE_M],
@@ -3288,20 +3292,22 @@ impl Renderer {
         self.look.encode_ao(enc, depth, &hdr, ts); // surfaces
         // rain, luminaires, velocity, volume, (lighting) the lit fog, resolve, bloom
         self.look.encode_sky_after_with(enc, depth, &hdr, self.agents.get(), ts, &mut |enc, chain| self.lit_fog.encode(enc, &self.look, depth, chain, lts));
-        if let Some(l) = self.landmarks.get().filter(|_| wire_overlay) {
+        let frustum = *self.last_frustum.lock().unwrap();
+        if let Some(l) = self.landmarks.get().filter(|l| wire_overlay && l.any_overlay_visible(frustum.as_ref())) {
             // the bridges' cables and suspenders over the frame the post reads (after the atmosphere, which wiped them over the sky).
+            // Read-only depth attachment (`depth_ops: None`) avoids storing 8 MB of Depth32Float back to DRAM on Metal TBDR.
             let target = self.look.resolved_view().unwrap_or_else(|| hdr.clone());
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("landmark-wires-overlay"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: None, stencil_ops: None }),
                 timestamp_writes: ts.map(|(q, b)| wgpu::RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b + Q_WIRE_OVERLAY), end_of_pass_write_index: Some(b + Q_WIRE_OVERLAY + 1) }),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &draw_bg, &[]);
             self.look.bind_main_resolved(&mut pass);
-            l.draw_overlay(&mut pass);
+            l.draw_overlay_visible(&mut pass, frustum.as_ref());
         } else if let Some((q, b)) = ts {
             // the slot is written every frame (an empty pass)
             enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

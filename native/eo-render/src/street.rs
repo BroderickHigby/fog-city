@@ -1433,12 +1433,13 @@ mod tests {
                 for (name, class) in [("street", CITY_STREET), ("general", CITY_GENERAL), ("landmark", CITY_LANDMARK)] {
                     let s = city_shader_source_class(class);
                     validate(&format!("streetscape-{name}"), &s);
-                    if class == CITY_STREET || class == CITY_GENERAL {
+                    if class == CITY_STREET {
                         assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = true;"), "{name}");
                         assert!(s.contains("fn ssl_street"), "{name}");
                         assert!(s.contains("@binding(32)"), "{name}");
                     } else {
                         assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = false;"), "{name} folded false");
+                        assert!(!s.contains("@binding(32)"), "{name} omits streetscape varyings");
                     }
                 }
             });
