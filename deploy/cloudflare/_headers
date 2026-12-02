@@ -4,6 +4,17 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Cloudflare compresses a response only when its content type is on a fixed list
+# (developers.cloudflare.com/speed/optimization/content/compression). Model and tile
+# packs (.glb, .bin) are not on it, and they shrink by a third when compressed, so
+# they go out under a listed binary type. The game reads them as raw bytes and
+# does not look at the type.
+/*.glb
+  Content-Type: application/x-protobuf
+
+/*.bin
+  Content-Type: application/x-protobuf
+
 /*
   X-Content-Type-Options: nosniff
   # Preview only: remove the next line when fogcity.fun moves to this Worker.
