@@ -518,10 +518,7 @@ POSTER_TONES = [(0.75, 0.15, 0.12), (0.10, 0.35, 0.65), (0.85, 0.70, 0.20), (0.2
 # Tubes age apart: four diffusers of slightly different white and output, and an occasional failing one
 # (round 6: the critic read identical bare bars as a render). INFERRED spread: about +-200 K and +-15 %.
 TUBES = [((1.0, 1.0, 0.90), 1.0), ((0.93, 1.0, 0.93), 0.9), ((1.0, 0.96, 0.88), 1.1), ((0.95, 1.0, 0.95), 0.45)]  # fluorescent: a touch green
-# The diffusers glow brighter than the beam they stand for (round 17: with the area lights' beams narrowed to
-# 130 degrees, the polished floor lost its reflections of the tubes, which a pairwise judge missed): the
-# diffuser's own glow is what a polished floor mirrors at a grazing angle.
-TUBE_MATS = [material(f"tube{i}", base=(0.9, 0.9, 0.9), rough=0.5, emission=(c, 30.0 * k)) for i, (c, k) in enumerate(TUBES)]
+TUBE_MATS = [material(f"tube{i}", base=(0.9, 0.9, 0.9), rough=0.5, emission=(c, 9.0 * k)) for i, (c, k) in enumerate(TUBES)]
 # Ads that read as printed photographs (round 5-8: the critic read flat colour cards as placeholders): CC0
 # photographs already in external/cc0, backlit in their cases, under a coloured band and a headline.
 AD_BANDS = [material(f"adband{i}", base=c, rough=0.3, emission=(c, 0.6)) for i, c in enumerate([(0.85, 0.85, 0.82), (0.75, 0.15, 0.12), (0.10, 0.25, 0.55), (0.95, 0.75, 0.15)])]
@@ -1312,27 +1309,12 @@ for i, (p, u, v, tube) in enumerate(lights):
     # a trough with a reflector throws a beam, not a hemisphere: pools on the floor and scallops on the walls
     # (every critic since round 5: "flat, very even light"). INFERRED: about 110 degrees.
     ld.spread = math.radians(TUBE_SPREAD_DEG)
-    # its glossy twin: the whole diffuser as polished stone mirrors it at a grazing angle, seen only in reflections
-    # (round 17: with the beam narrowed the floor lost its streaks of reflected tube light; this keeps the beam's
-    # pools and scallops for the diffuse light and gives the reflections back)
-    gd = bpy.data.lights.new(f"fixture_gloss{i}", "AREA")
-    gd.shape = "RECTANGLE"
-    gd.size, gd.size_y = 0.16, 1.2
-    gd.energy = ld.energy
-    gd.color = ld.color
     ld.color = TUBES[tube][0]  # about 4000 K, each tube a little apart
     lo = bpy.data.objects.new(f"fixture{i}", ld)
     lo.location = p
     vb = (v[0], -v[1])  # the fixture's long axis (the level's v) in Blender's plan
     lo.rotation_euler = (0.0, 0.0, math.atan2(-vb[0], vb[1]))
     bpy.context.scene.collection.objects.link(lo)
-    go = bpy.data.objects.new(f"fixture_gloss{i}", gd)
-    go.location = p
-    go.rotation_euler = lo.rotation_euler
-    for attr in ("visible_camera", "visible_diffuse", "visible_transmission", "visible_volume_scatter"):
-        if hasattr(go, attr):
-            setattr(go, attr, False)
-    bpy.context.scene.collection.objects.link(go)
     # the bare tube lights the beams and slab above it too (refs 2, 5: lit beam sides over dark recesses)
     ud = bpy.data.lights.new(f"fixture_up{i}", "AREA")
     ud.shape = "RECTANGLE"
