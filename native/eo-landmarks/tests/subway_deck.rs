@@ -33,9 +33,15 @@ fn levels_stand_at_their_depths_on_the_scaled_plan() {
         assert!((b.level_y[&l] - (b.datum_y - depth * k)).abs() < 1e-9, "level {l}");
     }
     assert!(b.level_y[&-1] > b.level_y[&-2] && b.level_y[&-2] > b.level_y[&-3]);
-    // track beds a platform's height under the platform, by railway
-    assert!((b.level_y[&-3] - b.trackbed_y[&-3] - d.get("bartPlatformAboveRail").unwrap()).abs() < 1e-9);
-    assert!((b.level_y[&-2] - b.trackbed_y[&-2] - d.get("muniPlatformAboveRail").unwrap()).abs() < 1e-9);
+    // track beds a platform's height (to the top of rail) and a rail's height under the platform, by railway
+    let rail = d.get("railTopAboveBed").unwrap();
+    assert!((b.level_y[&-3] - b.trackbed_y[&-3] - d.get("bartPlatformAboveRail").unwrap() - rail).abs() < 1e-9);
+    assert!((b.level_y[&-2] - b.trackbed_y[&-2] - d.get("muniPlatformAboveRail").unwrap() - rail).abs() < 1e-9);
+    // the rails' heads at the platform's height under the platform
+    for (l, r) in &b.rails {
+        let above = if *l == -3 { d.get("bartPlatformAboveRail").unwrap() } else { d.get("muniPlatformAboveRail").unwrap() };
+        assert!((b.level_y[l] - r[0][1] - above).abs() < 1e-9, "level {l}: top of rail {:.3}", r[0][1]);
+    }
 }
 
 #[test]

@@ -11,8 +11,9 @@
 //!   on level -1 (the box less its mapped shafts and the voids its mapped
 //!   floor closes round, which open it to the level below), the island
 //!   platforms on -2 and -3, the
-//!   track beds round the platforms their railway's platform height below
-//!   (`muniPlatformAboveRail`, `bartPlatformAboveRail`). Collision and drawing
+//!   track beds round the platforms their railway's platform height
+//!   (`muniPlatformAboveRail`, `bartPlatformAboveRail`, to the top of rail)
+//!   and the rail's own height (`railTopAboveBed`) below. Collision and drawing
 //!   come from the same cells, so they cannot drift apart.
 //! * **Stairs and escalators** are walkable 30-degree ramps from their mapped
 //!   top end (OSM `incline`) to their bottom end, real width
@@ -133,7 +134,7 @@ pub struct StationBuild {
     room_edges: BTreeMap<i32, Vec<[f64; 4]>>,
     /// Each level's ceiling height.
     pub ceiling_y: BTreeMap<i32, f64>,
-    /// The rails drawn, per level: each running head's centre line (two ends), game metres.
+    /// The rails drawn, per level: each running head's top line (two ends, at the top of rail), game metres.
     pub rails: Vec<(i32, [V3; 2])>,
     /// The box's outline on the scaled plan.
     pub outline: Vec<[f64; 2]>,
@@ -456,7 +457,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let mut trackbed_y = BTreeMap::new();
     for (&l, &y) in level_y.iter().filter(|(l, _)| **l < -1) {
         let above = if station.railway_of(l) == "subway" { dims.get("bartPlatformAboveRail")? } else { dims.get("muniPlatformAboveRail")? };
-        trackbed_y.insert(l, y - above);
+        trackbed_y.insert(l, y - above - dims.get("railTopAboveBed")?);
     }
 
     // A grid over the box (plus a cell's margin) in a frame: each level's own
@@ -712,6 +713,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             // the rails of this level's railway within the box
             let rail = station.railway_of(l);
             let gauge = if rail == "subway" { dims.get("bartGauge")? } else { dims.get("muniGauge")? };
+            let top = ty + dims.get("railTopAboveBed")?;
             for t in station.tracks.iter().filter(|t| t.railway == rail && t.tunnel) {
                 let pts: Vec<[f64; 2]> = t.points().into_iter().map(sc).collect();
                 for w in pts.windows(2) {
@@ -723,9 +725,10 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                     let n = [-d[1] / len, d[0] / len];
                     for s in [-0.5, 0.5] {
                         let off = s * (gauge + 0.07);
-                        let a = [w[0][0] + n[0] * off, ty + 0.17, w[0][1] + n[1] * off];
-                        let c = [w[1][0] + n[0] * off, ty + 0.17, w[1][1] + n[1] * off];
-                        b.m("doors").beam(a, c, 0.07, 0.17, RAIL);
+                        // the running head's top line; the blockout draws the rail as a beam under it
+                        let a = [w[0][0] + n[0] * off, top, w[0][1] + n[1] * off];
+                        let c = [w[1][0] + n[0] * off, top, w[1][1] + n[1] * off];
+                        b.m("doors").beam([a[0], top - 0.085, a[2]], [c[0], top - 0.085, c[2]], 0.07, 0.17, RAIL);
                         rails.push((l, [a, c]));
                     }
                 }
