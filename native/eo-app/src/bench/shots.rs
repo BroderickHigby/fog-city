@@ -1280,7 +1280,18 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     cam.eye = eye;
     cam.yaw = d.x.atan2(-d.z);
     cam.pitch = d.y.clamp(-1.0, 1.0).asin();
-    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "target": [target.x, target.y, target.z], "distance_m": ds, "height_m": height, "side_deg": sd.to_degrees(), "clear_view": clear, "tried": tried, "nearest_rank": rank, "candidates": near.len().min(CANDIDATES) })
+    // what the simulation drew within 4 m of the animal (the model's class, flags, transform and clip), so a
+    // shot that frames an empty spot says what should have been there.
+    let near_list: Vec<Value> = snap
+        .iter()
+        .filter(|b| flat(Vec3::from(b.pos)).distance(flat(target)) < 4.0)
+        .map(|b| {
+            let m = lib.models.get(b.model as usize);
+            json!({ "model": b.model, "class": m.map(|m| m.class), "flags": format!("{:#x}", b.flags), "pos": b.pos, "rot": b.rot,
+                    "scale": b.scale, "clip": b.clip, "clip_phase": b.clip_phase, "anim": b.anim, "steer": b.steer, "speed": b.speed })
+        })
+        .collect();
+    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "near": near_list, "target": [target.x, target.y, target.z], "distance_m": ds, "height_m": height, "side_deg": sd.to_degrees(), "clear_view": clear, "tried": tried, "nearest_rank": rank, "candidates": near.len().min(CANDIDATES) })
 }
 
 /// Take one still: look, traffic, settle, converge, PNG and manifest.
