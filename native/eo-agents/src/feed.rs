@@ -16,7 +16,7 @@ use crate::catalog::AgentsJs;
 use crate::library::Library;
 use crate::{AGENT_BLINK_ON, AGENT_STROBE_KIND_SHIFT, AGENT_STROBE_PHASE, CLIP_IDLE, CLIP_PHONE, CLIP_TALK, GpuAgent, hex_packed};
 use eo_sim::output::{FLAG_CROSSING, FLAG_EMERGENCY_STROBE, FLAG_LEVEL_MASK, FLAG_PARTY, FLAG_PARTY_SLOT_MASK, FLAG_PARTY_SLOT_SHIFT, FLAG_SURFACE_Y, FLAG_TURN_LEFT, FLAG_TURN_RIGHT, KIND_AMBULANCE, KIND_POLICE, KIND_TOW_TRUCK, KIND_WALKER_BASE, level_of_flags};
-use eo_sim::output::{AVATAR_DEFAULT, CarAccessPhase, FLAG_HAZARDS, HeldPropKind, ID_NONE, NpcActivityHint, NpcBodyKind, NpcRichState, SocialState, VehicleBodyHint, VehicleRichState};
+use eo_sim::output::{AVATAR_DEFAULT, CarAccessPhase, DogAction, FLAG_HAZARDS, HeldPropKind, ID_NONE, NpcActivityHint, NpcBodyKind, NpcRichState, SocialState, VehicleBodyHint, VehicleRichState};
 use eo_sim::world::Frame;
 use glam::Quat;
 use std::collections::HashMap;
@@ -859,6 +859,10 @@ struct PendingDog {
     pos: [f32; 3],
     heading: f32,
     speed: f32,
+    /// (`--npc-life` dogs) what the sim has it doing beyond walking (None: walking as before).
+    state: Option<eo_sim::output::DogState>,
+    /// The region's origin (the state's target and marks are relative to it).
+    origin: [f64; 2],
 }
 
 /// (`FeedLifeConfig::skinned_dogs`) A dog's legs: where it is in its walk
@@ -944,6 +948,51 @@ pub fn leash_instances(model: u32, points: &[glam::Vec3], radius: f32, flags: u3
             ..Default::default()
         });
     }
+}
+
+/// How long a dog's puddle stays on the pavement, and its droppings before
+/// the owner has bagged them (s after the mark was left).
+pub const DOG_PUDDLE_S: f64 = 40.0;
+pub const DOG_DROPPINGS_S: f64 = 20.0;
+
+/// How an action's clip plays: on repeat, once (held at its end), or into
+/// the pose at a point of the clip and held there while the action lasts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ClipPlay {
+    Repeat,
+    Once,
+    HoldAt(f64),
+}
+
+/// (`--npc-life` dogs) The bulldog's loop for `action`, how it plays and
+/// whether the dog turns to the action's heading; None while it walks or
+/// stands (its gait plays). Crouch eases down and holds the lowest pose (the
+/// clip rises again after it) for as long as the owner waits.
+fn dog_action_loop(dog: &crate::creatures::CreatureMeta, action: DogAction) -> Option<(usize, ClipPlay, bool)> {
+    let (name, play, aimed) = match action {
+        DogAction::Idle | DogAction::Walk | DogAction::Run => return None,
+        DogAction::Crouch => ("Crouch", ClipPlay::HoldAt(0.45), false),
+        DogAction::Bark => ("Bark", ClipPlay::Once, true),
+        DogAction::Pee => ("Pee", ClipPlay::Once, true),
+        DogAction::Poop => ("Poop", ClipPlay::Once, false),
+        DogAction::Flip => ("Flip", ClipPlay::Once, false),
+        DogAction::SlideDown => ("SlideDown", ClipPlay::Once, true),
+    };
+    dog.find(name).map(|l| (l, play, aimed))
+}
+
+/// (`--pigeons`) A bird's loop for its sim clip and whether it repeats.
+fn bird_loop(m: &crate::creatures::CreatureMeta, clip: eo_sim::fauna::BirdClip) -> Option<(usize, bool)> {
+    use eo_sim::fauna::BirdClip as C;
+    let (name, wrap) = match clip {
+        C::Walk => ("Walk", true),
+        C::Idle => ("Idle", true),
+        C::Eat => ("Eat", true),
+        C::TakeOff => ("TakeOff", false),
+        C::Fly => ("Fly", true),
+        C::Land => ("Land", false),
+    };
+    m.find(name).map(|l| (l, wrap))
 }
 
 pub struct Feeder {
@@ -1416,7 +1465,7 @@ impl Feeder {
                     if nr.body_kind == NpcBodyKind::CompanionDog {
                         if self.life.skinned_dogs && lib.creature(crate::creatures::BULLDOG.name).is_some() {
                             let y = self.walker_y(sx, sz, None) as f32;
-                            dogs.push(PendingDog { key: (ri, a.id), owner: (ri, nr.citizen_id), pos: [sx as f32, y, sz as f32], heading: a.heading, speed: a.speed });
+                            dogs.push(PendingDog { key: (ri, a.id), owner: (ri, nr.citizen_id), pos: [sx as f32, y, sz as f32], heading: a.heading, speed: a.speed, state: nr.dog, origin: [ox, oz] });
                             continue;
                         }
                         if let Some(dm) = lib.meta.dog_model {
@@ -1613,6 +1662,10 @@ impl Feeder {
         if !frame.corridor.is_empty() {
             self.build_corridor(frame, &lib, blink, out, &mut crowd);
         }
+        // (`--pigeons`) the rock pigeons, wings folded on the ground and spread in the air.
+        if !frame.fauna.is_empty() {
+            self.build_fauna(frame, &lib, out);
+        }
         if self.separate && !self.walker_slots.is_empty() {
             self.separate_crowd(out, &mut crowd);
         }
@@ -1644,6 +1697,50 @@ impl Feeder {
         }
         self.last_ms = t0.elapsed().as_secs_f64() * 1e3;
     }
+    /// (`--pigeons`) Each bird as the rock pigeon, its wings folded on the
+    /// ground and spread taking off, flying and landing (the sim's
+    /// `FLAG_WINGS_OPEN`), its clip at the sim's phase; on the ground it
+    /// stands on the drawn ground, and near it its height follows the drawn
+    /// ground rather than the sim's estimate of it.
+    fn build_fauna(&mut self, frame: &Frame, lib: &Library, out: &mut Vec<GpuAgent>) {
+        let (Some(closed), Some(open)) = (lib.creature(crate::creatures::PIGEON_CLOSED.name), lib.creature(crate::creatures::PIGEON_OPEN.name)) else { return };
+        let people = eo_data::groundscale::people() as f32;
+        for b in &frame.fauna {
+            let Some(clip) = b.clip() else { continue };
+            let m = if b.wings_open() { open } else { closed };
+            let Some((l, wrap)) = bird_loop(m, clip) else { continue };
+            let (x, z) = (b.pos[0] as f64, b.pos[2] as f64);
+            if !x.is_finite() || !z.is_finite() {
+                continue;
+            }
+            let ground = self.walker_y(x, z, None) as f32;
+            let y = if b.on_ground() {
+                ground
+            } else {
+                // the drawn ground's offset from the sim's, faded out over the first 3 m up.
+                let up = b.pos[1] - b.ground_y;
+                b.pos[1] + (ground - b.ground_y) * (1.0 - up / 3.0).clamp(0.0, 1.0)
+            };
+            let rot = Quat::from_rotation_y(b.heading) * Quat::from_rotation_x(-b.pitch) * Quat::from_rotation_z(b.bank);
+            let lp = &m.loops[l];
+            let phase = m.phase(l, b.phase as f64, wrap);
+            let (anim, steer, clip_slot, clip_phase) = if lp.slot == 0 { (phase, 1.0, 1, 0.0) } else { (0.0, 0.0, lp.slot, phase) };
+            out.push(GpuAgent {
+                pos: [x as f32, y, z as f32],
+                model: m.model,
+                rot: rot.to_array(),
+                color: 0xffffffff,
+                flags: 0,
+                anim,
+                steer,
+                speed: b.speed,
+                scale: m.game_scale * people,
+                clip_phase,
+                clip: clip_slot,
+            });
+        }
+    }
+
     /// (`FeedLifeConfig::skinned_dogs`) Draw each dog whose owner is drawn
     /// (never a dog alone): the bulldog walking or running by its speed (its
     /// loop advanced by the ground it covers over the loop's stride), its idle
@@ -1673,12 +1770,43 @@ impl Feeder {
             let stride = lp.stride_m * scale;
             g.phase += if stride > 0.05 { d.speed as f64 * dt / stride as f64 } else { dt / lp.seconds.max(0.1) as f64 };
             g.phase = g.phase.rem_euclid(1.0);
-            let walk = smoothstep(0.15, 0.60, d.speed);
+            let mut walk = smoothstep(0.15, 0.60, d.speed);
             let anim = dog.phase(l, g.phase, true);
             let idle = &dog.loops[idle_l];
-            let clip_phase = dog.phase(idle_l, (time / idle.seconds.max(0.1) as f64) + offset, true);
-            let rot = Quat::from_rotation_y(d.heading);
-            let agent = GpuAgent { pos: d.pos, model: dog.model, rot: rot.to_array(), color: 0xffffffff, flags: 0, anim, steer: walk, speed: d.speed, scale, clip_phase, clip: idle.slot };
+            let mut clip = idle.slot;
+            let mut clip_phase = dog.phase(idle_l, (time / idle.seconds.max(0.1) as f64) + offset, true);
+            let mut heading = d.heading;
+            // (`--npc-life` dogs) an action: its clip from its start, the walk weighed out.
+            if let Some((st, (al, play, aimed))) = d.state.and_then(|st| dog_action_loop(dog, st.action).map(|a| (st, a))) {
+                let aimed = aimed && (st.target.is_some() || st.action == DogAction::SlideDown);
+                let u = st.elapsed_s as f64 / dog.loops[al].seconds.max(0.1) as f64;
+                clip = dog.loops[al].slot;
+                clip_phase = match play {
+                    ClipPlay::Repeat => dog.phase(al, u, true),
+                    ClipPlay::Once => dog.phase(al, u, false),
+                    ClipPlay::HoldAt(h) => dog.phase(al, u.min(h), false),
+                };
+                walk = 0.0;
+                if aimed {
+                    heading = st.target_yaw;
+                }
+            }
+            let rot = Quat::from_rotation_y(heading);
+            let agent = GpuAgent { pos: d.pos, model: dog.model, rot: rot.to_array(), color: 0xffffffff, flags: 0, anim, steer: walk, speed: d.speed, scale, clip_phase, clip };
+            // what the dog left on the pavement: the puddle for a while, the droppings until the owner has bagged them.
+            if let Some(st) = d.state {
+                for (mark, model, keep_s) in [(st.puddle, lib.meta.dog_puddle_model, DOG_PUDDLE_S), (st.droppings, lib.meta.dog_poop_model, DOG_DROPPINGS_S)] {
+                    let (Some(m), Some(model)) = (mark, model) else { continue };
+                    let age = time - m.time;
+                    if !(0.0..keep_s).contains(&age) {
+                        continue;
+                    }
+                    let (x, z) = (d.origin[0] + m.pos[0] as f64, d.origin[1] + m.pos[1] as f64);
+                    let y = self.walker_y(x, z, None) as f32 + 0.003;
+                    let yaw = (eo_sim::rng::keyed_random(&format!("{k}-{}", m.time), "dog-mark") * std::f64::consts::TAU) as f32;
+                    out.push(GpuAgent { pos: [x as f32, y, z as f32], model, rot: Quat::from_rotation_y(yaw).to_array(), color: 0xffffffff, flags: crate::AGENT_PLAYER, scale: people, ..Default::default() });
+                }
+            }
             out.push(agent);
             if let (Some(leash), Some(collar)) = (lib.meta.leash_model, dog.collar_at(anim, agent.clip, clip_phase, walk)) {
                 let owner = out[oi];
@@ -1912,9 +2040,8 @@ mod lamp_flag_tests {
     #[test]
     fn a_dog_walks_and_runs_by_its_speed_beside_its_owner() -> anyhow::Result<()> {
         use crate::creatures::testing::{TINY, tiny_dir};
+        // only the synthetic dog (named as the bulldog; the shipped one is not installed here).
         let mut lib = Library::default();
-        let paths = eo_data::DataPaths::discover().expect("repo data");
-        lib.install_creatures(&paths.repo_root);
         let dir = tiny_dir("feed");
         lib.install_creature_from(&dir, &crate::creatures::Spec { name: crate::creatures::BULLDOG.name, ..TINY })?;
         let lib = std::sync::Arc::new(lib);
