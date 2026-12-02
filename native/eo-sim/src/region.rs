@@ -41,10 +41,10 @@ use std::sync::Arc;
 use crate::consts::*;
 use crate::geom::{self, js_clamp};
 use crate::grid::Grid;
-use crate::life::{CitizenId, LifeSim, PedObstacle};
+use crate::life::{AMBIENT_SIDEWALK_PED_BASE, CitizenId, LifeSim, PedObstacle};
 use crate::network::{FootwayId, LaneId, Network, TileKey};
 use crate::output::*;
-use crate::pedestrians::{Crowd, LegKind, WalkCtx, Walker};
+use crate::pedestrians::{Crowd, WalkCtx, Walker};
 use crate::rng::Mulberry32;
 use crate::social::{Personality, SocialActorInput, SocialDirective};
 use crate::stalls::{StallId, StallRegistry};
@@ -588,8 +588,62 @@ impl Region {
         }
     }
 
+    /// (`--npc-life`) Evaluate whether a live refill spawn point `(x, z)` is hidden from the camera:
+    /// - Occluded behind a building wall (`net.occluded_2d`): admitted down to 24 m so walkers
+    ///   emerge naturally from around building corners and side streets.
+    /// - Open sightline outside the ±68° forward cone: admitted beyond 36 m.
+    /// - Open sightline inside the ±68° forward cone: pushed past 115 m (or 132 m during the
+    ///   early `prefer_hidden` pass so around-the-corner and off-camera spawns are preferred).
+    fn smart_spawn_admitted(
+        &self,
+        net: &Network,
+        focus: geom::P2,
+        x: f64,
+        z: f64,
+        dist: f64,
+        pop_in_guard_m: f64,
+        in_shot_guard_m: f64,
+        prefer_hidden: bool,
+    ) -> bool {
+        let occluded = net.occluded_2d(focus, [x, z]);
+        if occluded {
+            return dist >= pop_in_guard_m.max(24.0);
+        }
+        let in_cone = if self.focus.yaw.is_finite() && dist > 1e-3 {
+            let c = ((x - focus[0]) * self.focus.yaw.sin() + (z - focus[1]) * self.focus.yaw.cos()) / dist;
+            c >= 68.0_f64.to_radians().cos()
+        } else {
+            false
+        };
+        if !in_cone {
+            return dist >= pop_in_guard_m.max(36.0);
+        }
+        let far_guard = in_shot_guard_m.max(if prefer_hidden { 132.0 } else { 115.0 });
+        dist >= far_guard
+    }
+
+    /// (`--npc-life`) Preferred walking direction (+1 / -1 along `fw`) biasing outer-ring spawns
+    /// (`dist >= 42 m`) to walk *inward* toward the player's active block instead of immediately
+    /// walking out into the despawn ring.
+    fn inward_dir_bias(fw: &crate::network::Footway, arc: f64, focus: geom::P2, dist: f64) -> Option<i8> {
+        if dist < 42.0 {
+            return None;
+        }
+        let (x, z, tx, tz, _) = geom::at_arc(&fw.pts, &fw.cum, arc);
+        let dot = tx * (focus[0] - x) + tz * (focus[1] - z);
+        if dot.abs() > 0.15 * dist {
+            Some(if dot > 0.0 { 1 } else { -1 })
+        } else {
+            None
+        }
+    }
+
     /// One group of ambient walkers (`spawnAmbientCrowd`'s inner body).
     fn spawn_group(&mut self, net: &Network, footway: FootwayId, base_arc: Option<f64>) -> usize {
+        self.spawn_group_directed(net, footway, base_arc, None)
+    }
+
+    fn spawn_group_directed(&mut self, net: &Network, footway: FootwayId, base_arc: Option<f64>, dir_bias: Option<i8>) -> usize {
         let rng = &mut self.walker_rng;
         let f = &net.footways[footway as usize];
         let total = f.length;
@@ -604,7 +658,11 @@ impl Region {
         } else {
             1
         };
-        let dir: i8 = if rng.next_f64() < 0.5 { 1 } else { -1 };
+        let dir_roll = rng.next_f64();
+        let dir: i8 = match dir_bias {
+            Some(prefer) if prefer != 0 => if dir_roll < 0.82 { prefer } else { -prefer },
+            _ => if dir_roll < 0.5 { 1 } else { -1 },
+        };
         // Keep the sampled fraction of the usable walk. Clamping every
         // sample from a trimmed approach to its kerb bunches walkers there.
         let fraction = base_arc.map_or_else(|| rng.next_f64(), |arc| (arc / total).clamp(0.0, 1.0));
@@ -898,9 +956,12 @@ impl Region {
             return;
         }
         let cos_cone = IN_SHOT_HALF_ANGLE_RAD.cos();
+        let smart_spawn = self.cfg.rich_life_enabled() || self.life.is_some();
+        let max_attempts = if smart_spawn && !self.cold_seed { deficit * 12 } else { deficit * 4 };
+        let prefer_hidden_until = (max_attempts * 3) / 4;
         let mut spawned = 0;
         let mut attempts = 0;
-        while spawned < deficit && attempts < deficit * 4 {
+        while spawned < deficit && attempts < max_attempts {
             attempts += 1;
             let t = self.walker_rng.next_f64() * running;
             let k = self.foot_scratch.partition_point(|e| e.1 < t).min(self.foot_scratch.len() - 1);
@@ -913,19 +974,38 @@ impl Region {
             if d > bubble.radius_m {
                 continue;
             }
-            if !self.cold_seed {
-                if d < bubble.pop_in_guard_m {
-                    continue;
-                }
-                if self.focus.yaw.is_finite() && d < bubble.in_shot_guard_m && d > 1e-3 {
-                    let c = (dx * self.focus.yaw.sin() + dz * self.focus.yaw.cos()) / d;
-                    if c >= cos_cone {
+            let dir_bias = if !self.cold_seed {
+                if smart_spawn {
+                    if !self.smart_spawn_admitted(
+                        net,
+                        focus,
+                        x,
+                        z,
+                        d,
+                        bubble.pop_in_guard_m,
+                        bubble.in_shot_guard_m,
+                        attempts <= prefer_hidden_until,
+                    ) {
                         continue;
                     }
+                    Self::inward_dir_bias(fw, arc, focus, d)
+                } else {
+                    if d < bubble.pop_in_guard_m {
+                        continue;
+                    }
+                    if self.focus.yaw.is_finite() && d < bubble.in_shot_guard_m && d > 1e-3 {
+                        let c = (dx * self.focus.yaw.sin() + dz * self.focus.yaw.cos()) / d;
+                        if c >= cos_cone {
+                            continue;
+                        }
+                    }
+                    None
                 }
-            }
+            } else {
+                None
+            };
             let before = self.crowd.walkers.len();
-            let members = self.spawn_group(net, f, Some(arc));
+            let members = self.spawn_group_directed(net, f, Some(arc), dir_bias);
             spawned += members;
             for w in before..self.crowd.walkers.len() {
                 let (x, z) = {
@@ -1044,9 +1124,12 @@ impl Region {
             return;
         }
         let cos_cone = IN_SHOT_HALF_ANGLE_RAD.cos();
+        let smart_spawn = self.cfg.rich_life_enabled() || self.life.is_some();
+        let max_attempts = if smart_spawn && !self.cold_seed { deficit * 14 } else { deficit * 8 };
+        let prefer_hidden_until = (max_attempts * 3) / 4;
         let mut spawned = 0;
         let mut attempts = 0;
-        while spawned < deficit && attempts < deficit * 8 {
+        while spawned < deficit && attempts < max_attempts {
             attempts += 1;
             let t = self.walker_rng.next_f64() * running;
             let k = self.foot_scratch.partition_point(|e| e.1 < t).min(self.foot_scratch.len() - 1);
@@ -1059,19 +1142,38 @@ impl Region {
             if dist > d.radius_m {
                 continue;
             }
-            if !self.cold_seed {
-                if dist < d.pop_in_guard_m {
-                    continue;
-                }
-                if self.focus.yaw.is_finite() && dist < d.in_shot_guard_m && dist > 1e-3 {
-                    let c = (dx * self.focus.yaw.sin() + dz * self.focus.yaw.cos()) / dist;
-                    if c >= cos_cone {
+            let dir_bias = if !self.cold_seed {
+                if smart_spawn {
+                    if !self.smart_spawn_admitted(
+                        net,
+                        focus,
+                        x,
+                        z,
+                        dist,
+                        d.pop_in_guard_m,
+                        d.in_shot_guard_m,
+                        attempts <= prefer_hidden_until,
+                    ) {
                         continue;
                     }
+                    Self::inward_dir_bias(fw, arc, focus, dist)
+                } else {
+                    if dist < d.pop_in_guard_m {
+                        continue;
+                    }
+                    if self.focus.yaw.is_finite() && dist < d.in_shot_guard_m && dist > 1e-3 {
+                        let c = (dx * self.focus.yaw.sin() + dz * self.focus.yaw.cos()) / dist;
+                        if c >= cos_cone {
+                            continue;
+                        }
+                    }
+                    None
                 }
-            }
+            } else {
+                None
+            };
             let before = self.crowd.walkers.len();
-            spawned += self.spawn_group(net, f, Some(arc));
+            spawned += self.spawn_group_directed(net, f, Some(arc), dir_bias);
             for w in before..self.crowd.walkers.len() {
                 let (x, z) = {
                     let wk = &self.crowd.walkers[w];
@@ -1419,15 +1521,34 @@ impl Region {
         let parity = self.step_index;
         // SENSE: people index and occupied crossings, then every car's gaps.
         // (`--npc-life`) the residents on foot are kept clear of like the player; none without it.
+        let squeeze_deadlocks = self.cfg.rich_life_enabled() || self.life.is_some();
         let resident_people = self.life.as_ref().map_or_else(Vec::new, LifeSim::on_foot_obstacles);
         self.walker_grid.build(&self.crowd.x, &self.crowd.z, PERSON_CELL_M, |_| true);
         self.following_gaps.clear();
-        if self.cfg.crowd.is_some() || !resident_people.is_empty() {
-            self.following_gaps.extend(
-                (0..self.crowd.walkers.len()).map(|i| {
-                    self.crowd.following_gap(i, net, &self.walker_grid, self.on_foot_player, &resident_people)
-                }),
-            );
+        if self.cfg.crowd.is_some() || !resident_people.is_empty() || squeeze_deadlocks {
+            if squeeze_deadlocks {
+                self.following_gaps.extend((0..self.crowd.walkers.len()).map(|i| {
+                    let social_avoid = self
+                        .ambient_social
+                        .get(&self.crowd.walkers[i].key)
+                        .map_or(0.0, |d| d.avoidance_shift_m);
+                    self.crowd.following_gap_squeeze(
+                        i,
+                        net,
+                        &self.walker_grid,
+                        self.on_foot_player,
+                        self.traffic_obstacle,
+                        &resident_people,
+                        social_avoid,
+                    )
+                }));
+            } else {
+                self.following_gaps.extend(
+                    (0..self.crowd.walkers.len()).map(|i| {
+                        self.crowd.following_gap(i, net, &self.walker_grid, self.on_foot_player, &resident_people)
+                    }),
+                );
+            }
         }
         self.crowd.bands(&mut self.bands);
         self.fleet.set_pass_bounds(self.claim.map(|claim| [claim.min, claim.max]));
@@ -1522,31 +1643,38 @@ impl Region {
                 for (wi, w) in self.crowd.walkers.iter().enumerate() {
                     let yaw = if w.yaw.is_finite() { w.yaw } else { 0.0 };
                     let (s, c) = yaw.sin_cos();
+                    let ped_id = if w.leg.is_none() {
+                        AMBIENT_SIDEWALK_PED_BASE | (w.key & 0x3FFF_FFFF)
+                    } else {
+                        w.key
+                    };
                     extra_peds.push(PedObstacle {
-                        id: w.key,
+                        id: ped_id,
                         pos: [self.crowd.x[wi], self.crowd.z[wi]],
                         vel: [s * w.ground_speed, c * w.ground_speed],
                         radius: 0.36,
                         is_player: false,
                     });
                     if life.enable_social {
-                        if self.ambient_social_seeded.insert(w.key) {
-                            new_keys.push((w.key, w.footway, w.footway));
+                        let is_party_follower = w.party.is_some_and(|p| p.slot > 0);
+                        if !is_party_follower && self.ambient_social_seeded.insert(w.key) {
+                            new_keys.push(w.key);
                         }
                         ambient_inputs.push(SocialActorInput {
                             citizen_id: w.key,
                             pos: [self.crowd.x[wi], self.crowd.z[wi]],
                             y: 0.0,
                             yaw,
-                            busy_in_vehicle: w.leg.is_some_and(|l| l.kind == LegKind::Cross),
+                            busy_in_vehicle: w.leg.is_some() || is_party_follower,
                             personality: Personality::for_citizen(w.key, self.cfg.seed_int),
                         });
                     }
                 }
                 if life.enable_social && new_keys.len() >= 2 {
-                    life.social.graph.seed_roster(&new_keys, self.cfg.seed_int ^ 0x51a7_c0de);
+                    life.social.graph.seed_ambient_sparse(&new_keys, self.cfg.seed_int ^ 0x51a7_c0de);
                 }
             }
+            life.focus_yaw = self.focus.yaw;
             let directives = life.step_with_world(
                 net,
                 &self.fleet,
@@ -1576,12 +1704,14 @@ impl Region {
                 fleet: &self.fleet,
                 obstacle_grid: self.fleet.walker_obstacle_grid().zip(obstacle_reach),
                 vehicle: self.traffic_obstacle,
+                on_foot_player: self.on_foot_player,
                 traffic_observations: &self.traffic_observations,
                 groups: self.cfg.groups,
                 windows: self.cfg.windows,
                 stagger: self.cfg.stagger,
                 following_gaps: &self.following_gaps,
                 social: (!self.ambient_social.is_empty()).then_some(&self.ambient_social),
+                squeeze_deadlocks,
             };
             self.crowd.step(&wctx, dt, parity);
         }
@@ -1740,6 +1870,7 @@ impl Region {
                     vehicle_id: ID_NONE,
                     audio_events: dir.audio_events,
                     interior_y: f32::NAN,
+                    visibility: 1.0,
                 });
             }
         }

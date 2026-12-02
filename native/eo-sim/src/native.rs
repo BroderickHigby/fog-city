@@ -696,6 +696,33 @@ impl FrontageIndex {
         let n = n as f64;
         crate::consts::FootActivity { shops: (shops as f64 / n) as f32, night: (night as f64 / n) as f32, storeys: (storeys / n) as f32, place: 0.0, shop_fronts }
     }
+
+    /// Building wall segments overlapping any of `tiles` (for 2D spawn line-of-sight occlusion).
+    fn edges_in_tiles(&self, tiles: &std::collections::HashSet<TileKey>) -> Vec<[P2; 2]> {
+        let mut seen = std::collections::HashSet::<u32>::new();
+        let mut sorted: Vec<TileKey> = tiles.iter().copied().collect();
+        sorted.sort_unstable();
+        let mut out = Vec::new();
+        for tile in sorted {
+            let o = tile.origin();
+            let lo = front_cell(o[0], o[1]);
+            let hi = front_cell(o[0] + TILE_M, o[1] + TILE_M);
+            for cx in lo.0..=hi.0 {
+                for cz in lo.1..=hi.1 {
+                    let Some(list) = self.cells.get(&(cx, cz)) else { continue };
+                    for &k in list {
+                        if seen.insert(k) {
+                            let e = &self.edges[k as usize];
+                            if geom::hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) >= 1.5 {
+                                out.push([e.a, e.b]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 fn vehicle_way(h: &str) -> bool {
@@ -2089,6 +2116,7 @@ impl NativeSource {
             // nor the surveyed widths), plus the slack.
             let reach = self.dims.frontage_zone_m + self.dims.throughway_m + self.dims.city_lane_m + self.dims.sidewalk_commercial_m + FRONT_SLACK_M;
             build.footway_activity = build.footways.iter().map(|f| fr.activity(&f.points, [f.normal[0] * f.road_side as f64, f.normal[1] * f.road_side as f64], reach)).collect();
+            build.occluders = fr.edges_in_tiles(&want);
         }
         for (k, place) in path_place.into_iter().enumerate() {
             build.footway_activity[first_path + k].place = place;

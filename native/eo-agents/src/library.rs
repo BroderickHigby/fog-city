@@ -471,6 +471,11 @@ impl Library {
             models[slot] = self.append_static_body(&body, crate::props::prop_model_name(kind), 0.15);
         }
         self.meta.handheld_prop_models = models;
+        if let Some(slot) = crate::props::prop_slot(eo_sim::output::HeldPropKind::Phone) {
+            if let Some(&pm) = self.meta.handheld_prop_models.get(slot).filter(|&&m| m != NO_MESH) {
+                self.meta.phone_model = Some(pm);
+            }
+        }
         if self.meta.dog_model.is_none() && self.meshes.len() < MAX_MESHES {
             let body = crate::props::dog_companion_body();
             self.meta.dog_model = Some(self.append_static_body(&body, "prop-dog-companion", 0.25));

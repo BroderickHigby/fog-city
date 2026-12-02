@@ -462,6 +462,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
     let (mut screen_gi, mut wet_surfaces, mut signals) = (None::<bool>, None::<bool>, None::<bool>);
+    let mut npc_fade: Option<bool> = None;
     let mut it = raw.iter();
     while let Some(s) = it.next() {
         if let Some(n) = tier.take(s, it.as_slice().first().map(String::as_str))? {
@@ -890,6 +891,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
             "--npc-life" | "--no-npc-life" => a.npc = quality::NpcLifeOptions::life(s == "--npc-life"),
+            // (`--npc-fade` / `--no-npc-fade`; on automatically with `--npc-life`, off otherwise)
+            "--npc-fade" | "--no-npc-fade" => npc_fade = Some(s == "--npc-fade"),
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
@@ -1120,6 +1123,8 @@ Display, world, capture, streaming & hardware:\n\
     // (`--tree-impostors`) read by the far trees' list and the renderer from here on
     eo_render::tree_impostors::set_enabled(a.props2.tree_impostors);
     eo_render::tree_impostors::set_shadows(a.props2.tree_impostor_shadow);
+    // (`--npc-fade`) smooth screen-space dither fade for live NPC spawns & building portal transitions
+    eo_render::agents::set_npc_fade(npc_fade.unwrap_or(a.npc.any()));
     Ok(a)
 }
 
