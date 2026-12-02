@@ -1,14 +1,14 @@
 //! Seep monkeyflower: paired toothed leaves, a flared two-lipped corolla and
 //! buds at the top of short racemes. All dimensions are in metres.
-use super::{Builder, MONKEYFLOWER_BASE, Out, tube};
+use super::{Builder, MONKEYFLOWER_BASE, Out, push_mat, tube};
 use glam::Vec3;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-fn vertex(b: &mut Builder, m: u32, p: Vec3, normal: Vec3, colour: [u8; 3]) -> u32 {
+fn vertex(b: &mut Builder, m: u32, p: Vec3, normal: Vec3, uv: [f32; 2], colour: [u8; 3]) -> u32 {
     b.vert(
         p.to_array(),
         normal.normalize_or_zero().to_array(),
-        [0.0; 2],
+        uv,
         colour,
         m,
     )
@@ -20,24 +20,25 @@ fn leaf(b: &mut Builder, m: u32, base: Vec3, dir: Vec3, length: f32, lod: usize)
     let start = b.v.len() as u32;
     for j in 0..=steps {
         let t = j as f32 / steps as f32;
-        let mid = base + dir * (length * t) + Vec3::Y * (length * (0.34 * t - 0.38 * t * t));
-        let width = length * 0.32 * (std::f32::consts::PI * t.powf(0.83)).sin().max(0.012);
-        let tooth = if j % 2 == 1 { 1.0 } else { 0.84 };
+        let mid = base + dir * (length * t) + Vec3::Y * (length * (0.34 * t - 0.42 * t * t));
+        let width = length * 0.34 * (std::f32::consts::PI * t.powf(0.82)).sin().max(0.012);
+        let tooth = if j % 2 == 1 { 1.04 } else { 0.84 };
         for lane in [-1.0f32, 0.0, 1.0] {
-            let ridge = (1.0 - lane.abs()) * width * 0.24;
+            let ridge = if lane == 0.0 { -0.08 * width } else { 0.16 * width };
             let pos = mid + across * (width * lane * tooth) + Vec3::Y * ridge;
             let colour = if lane == 0.0 {
-                [83, 113, 52]
+                [66, 98, 42]
             } else if j % 2 == 0 {
-                [50, 83, 37]
+                [36, 72, 28]
             } else {
-                [59, 96, 41]
+                [52, 92, 36]
             };
             vertex(
                 b,
                 m,
                 pos,
-                Vec3::Y + across * (lane * 0.33) + dir * (t * 0.22),
+                Vec3::Y + across * (lane * 0.40) + dir * (t * 0.25),
+                [0.5 + 0.5 * lane, t],
                 colour,
             );
         }
@@ -82,6 +83,7 @@ fn corolla(b: &mut Builder, m: u32, base: Vec3, dir: Vec3, size: f32, lod: usize
                 m,
                 pos,
                 radial * ([0.92, 0.72, 0.28][row]) + axis * ([0.10, 0.5, 0.85][row]),
+                [j as f32 / sides as f32, row as f32 * 0.5],
                 col,
             );
         }
@@ -171,10 +173,11 @@ fn colony(b: &mut Builder, m: u32, form: u32, lod: usize) {
     }
 }
 
-pub(super) fn cook(out: &mut Out, m: u32) {
+pub(super) fn cook(out: &mut Out, _m: u32) {
+    let m_wax = push_mat(out.materials, [255; 3], 0.44, 0.0, 0, 0);
     for form in 0..3 {
         let levels = std::array::from_fn(|lod| {
-            colony(&mut out.b, m, form, lod);
+            colony(&mut out.b, m_wax, form, lod);
             out.finish()
         });
         out.set(

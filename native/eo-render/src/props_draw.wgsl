@@ -112,7 +112,17 @@ fn pr_vs_core(pos: vec3<f32>, normal: vec4<f32>, uv: vec2<f32>, color: vec4<f32>
     let idx = word & PR_INDEX_MASK;
     let inst = pr_instances[idx];
     let is_leaf = (pr_materials[material].flags & PR_LEAF) != 0u;
-    let world = pr_world_leaf(inst, pos, uv, sway, is_leaf);
+    var vpos = pos;
+    if (PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 6u) {
+        // Smooth GPU distance thinning and height taper for 3D Golden Gate Park lawn sward (22..66 m).
+        let cam_d = distance(inst.pos, pr.cam.xyz);
+        let keep = mix(1.0, 0.16, clamp((cam_d - 22.0) / 42.0, 0.0, 1.0));
+        let thin_k = 1.0 - smoothstep(keep, keep + 0.09, inst.slope);
+        let far_fade = 1.0 - smoothstep(46.0, 66.0, cam_d);
+        let lh = thin_k * far_fade;
+        vpos = vec3<f32>(pos.x * mix(0.35, 1.0, lh), pos.y * lh, pos.z * mix(0.35, 1.0, lh));
+    }
+    let world = pr_world_leaf(inst, vpos, uv, sway, is_leaf);
     var out: PrOut;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
@@ -1887,6 +1897,102 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                     s.rough = 0.72;
                 }
             }
+        }
+    }
+    // Golden Gate Park close-up botanicals, mallard plumage, and park furniture micro-PBR.
+    let is_park_bedding = inst.model >= PR_HUMMINGBIRD - 3u && inst.model < PR_HUMMINGBIRD;
+    let is_park_monkey = PR_BANK_FLOWERS && inst.model >= PR_MONKEYFLOWER_BASE && inst.model < PR_MONKEYFLOWER_BASE + 3u;
+    let is_park_verge_item = pr_verge(inst) && !pr_blackbird(inst);
+    if (is_park_verge_item && inst.lamp != 0u) {
+        s.albedo = s.albedo * srgb_decode(unpack4x8unorm(inst.lamp).rgb) * 4.0;
+    }
+    if (is_park_bedding || is_park_monkey || is_park_verge_item) {
+        let fw = length(dpx) + length(dpy);
+        let near_k = 1.0 - smoothstep(0.0025, 0.022, fw);
+        let mottle = pr_noise3(in.world * 22.0 + vec3<f32>(3.1, 1.7, 5.3));
+        let is_green_leaf = s.albedo.g > max(s.albedo.r, s.albedo.b) * 1.04;
+        if (is_park_bedding || is_park_monkey) {
+            let ph = st_hash(floor(inst.pos.xz * 20.0) + vec2<f32>(1.7, 4.3));
+            let pv = st_hash(floor(inst.pos.xz * 20.0) + vec2<f32>(8.9, 2.1));
+            if (is_green_leaf) {
+                let plant_tint = mix(vec3<f32>(0.84, 0.92, 0.80), vec3<f32>(1.14, 1.08, 0.88), ph) * (0.88 + 0.24 * pv);
+                s.albedo = s.albedo * plant_tint;
+            } else {
+                s.albedo = s.albedo * (0.90 + 0.20 * pv);
+            }
+        }
+        if (is_green_leaf) {
+            let is_lawn_sward = PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 6u;
+            if (is_lawn_sward) {
+                // Velvety upward-biased turf normals & soft tip glow so blades melt seamlessly into park lawns.
+                let along = clamp(in.uv.y, 0.0, 1.0);
+                let lawn_n = normalize(mix(s.n, vec3<f32>(0.0, 1.0, 0.0), 0.72));
+                s.n = lawn_n;
+                n_light = lawn_n;
+                s.ao = s.ao * mix(0.86, 1.0, along);
+                s.albedo = s.albedo * (0.94 + 0.14 * mottle);
+                s.rough = clamp(0.60 + 0.10 * (mottle - 0.5), 0.48, 0.76);
+                blade_t = s.albedo * vec3<f32>(0.76, 0.98, 0.28) * (0.38 + 0.28 * along);
+            } else {
+                // Botanical micro-veins (central midrib + chevron lateral veins) and waxy cuticle sheen.
+                let across = in.uv.x - 0.5;
+                let midrib = exp(-across * across * 85.0) * (1.0 - smoothstep(0.75, 1.0, in.uv.y));
+                let chevron = sin((in.uv.y - abs(across) * 0.72) * 56.0);
+                let vein = 1.0 + near_k * (0.14 * midrib + 0.065 * chevron + 0.14 * (mottle - 0.5));
+                s.albedo = s.albedo * vein;
+                s.rough = clamp(mix(0.50, 0.36, near_k) + 0.08 * (mottle - 0.5), 0.30, 0.68);
+                // Backlit chlorophyll leaf translucency via shared blade transmission path.
+                blade_t = s.albedo * vec3<f32>(0.68, 0.96, 0.24) * select(0.45, 0.62, is_park_bedding || is_park_monkey);
+            }
+        } else if (is_park_bedding || is_park_monkey) {
+            // Silky flower petals and crimson salvia calyces: soft velvety micro-grain + backlit glow.
+            s.albedo = s.albedo * mix(1.0, 0.92 + 0.18 * mottle, near_k);
+            s.rough = clamp(0.48 + 0.08 * (mottle - 0.5), 0.38, 0.64);
+            blade_t = s.albedo * vec3<f32>(0.96, 0.70, 0.56) * 0.68;
+        }
+    } else if (pr_mallard(inst)) {
+        let fw = length(dpx) + length(dpy);
+        let fk = 1.0 - smoothstep(0.002, 0.018, fw);
+        let is_drake = inst.model == PR_HUMMINGBIRD + 1u;
+        let nv = clamp(dot(s.n, v), 0.0, 1.0);
+        if (is_drake && in.local.y > 0.172 && in.local.z > 0.075 && s.albedo.g > s.albedo.r * 1.15) {
+            // Structural iridescence on drake mallard head: emerald-green -> peacock teal -> deep indigo.
+            let irid_emerald = vec3<f32>(0.018, 0.135, 0.056);
+            let irid_teal = vec3<f32>(0.010, 0.078, 0.095);
+            let irid_indigo = vec3<f32>(0.012, 0.018, 0.048);
+            let shift = mix(mix(irid_indigo, irid_teal, smoothstep(0.12, 0.45, nv)), irid_emerald, smoothstep(0.42, 0.82, nv));
+            s.albedo = mix(s.albedo, shift, 0.78);
+            s.rough = 0.24;
+            s.metal = 0.12;
+        } else if (s.albedo.b > s.albedo.r * 1.40 && s.albedo.b > s.albedo.g * 1.12) {
+            // Metallic royal-blue wing speculum with subtle violet edge sheen.
+            let spec_c = mix(vec3<f32>(0.028, 0.022, 0.12), vec3<f32>(0.022, 0.085, 0.28), smoothstep(0.20, 0.75, nv));
+            s.albedo = mix(s.albedo, spec_c, 0.65);
+            s.rough = 0.26;
+            s.metal = 0.18;
+        } else if (in.local.z < 0.195) {
+            // Fine waterproof feather-barb & flank vermiculation grain.
+            let f_noise = pr_noise3(in.local * 44.0 + vec3<f32>(2.1, 4.7, 1.3));
+            let barb = sin(in.local.z * 210.0 + f_noise * 2.8) * 0.5 + 0.5;
+            s.albedo = s.albedo * mix(1.0, 0.88 + 0.22 * mix(f_noise, barb, 0.55), fk);
+            s.rough = clamp(s.rough + 0.06 * (f_noise - 0.5), 0.42, 0.68);
+        }
+    } else if (PR_VERGE_LIFE && inst.model > PR_BLACKBIRD + 1u) {
+        // Golden Gate Park timber benches, dark-green fluted lampposts, and iron bollards.
+        let fw = length(dpx) + length(dpy);
+        let fk = 1.0 - smoothstep(0.004, 0.035, fw);
+        let base_grime = (1.0 - smoothstep(0.0, 0.30, max(in.local.y, 0.0))) * 0.24;
+        if (s.metal < 0.10 && s.rough > 0.50) {
+            // Weathered redwood/cedar bench slats: horizontal wood-grain fibres along local X.
+            let grain = pr_noise3(vec3<f32>(in.local.x * 5.0, in.local.y * 42.0, in.local.z * 38.0));
+            let streak = pr_noise3(vec3<f32>(in.local.x * 1.4, in.local.y * 18.0, in.local.z * 16.0));
+            s.albedo = s.albedo * mix(1.0, 0.82 + 0.30 * (0.6 * grain + 0.4 * streak), fk);
+            s.rough = clamp(0.68 + 0.14 * (1.0 - grain), 0.58, 0.88);
+        } else if (s.metal >= 0.25) {
+            // Cast-iron scrollwork & dark park-green enamel micro-grain with base splash grime.
+            let cast_g = pr_noise3(in.world * 24.0 + vec3<f32>(1.3, 6.7, 2.9));
+            s.albedo = s.albedo * mix(0.92 + 0.16 * cast_g, 0.72, base_grime);
+            s.rough = clamp(s.rough + 0.08 * (cast_g - 0.5) + base_grime * 0.45, 0.28, 0.82);
         }
     }
     if ((m.flags & PR_ROCK) != 0u) {

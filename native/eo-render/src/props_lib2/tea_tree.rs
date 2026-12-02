@@ -89,13 +89,18 @@ fn foliage(b: &mut Builder, wood: u32, leaves: u32, form: usize, level: usize) {
                 for k in 0..5 {
                     let sign = if k % 2 == 0 { 1. } else { -1. };
                     let base = start + along * (0.12 + 0.014 * k as f32);
+                    let leaf_tint = match (j + k) % 3 {
+                        0 => [78, 104, 68],
+                        1 => [92, 118, 78],
+                        _ => [68, 92, 62],
+                    };
                     leaf(
                         b,
                         wood,
                         base,
                         along * 0.71 + side * sign * 0.67 + Vec3::Y * 0.08,
                         0.022 + 0.002 * (k % 3) as f32,
-                        [99, 123, 91],
+                        leaf_tint,
                     );
                 }
             }

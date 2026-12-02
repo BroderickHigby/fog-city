@@ -1,8 +1,15 @@
-//! Inferred small life on dry, open ground beside mapped Golden Gate Park paths.
-//! Survey inputs describe the habitat. They do not locate individual plants or birds.
+//! Inferred small life, near-field lawn sward, woodland groundcover, and park
+//! furniture on dry ground in Golden Gate Park. Survey inputs describe the
+//! habitat and mapped path margins; individual placements are deterministic.
 use crate::park_ground_cover::GroundCoverField;
 use crate::park_margins::Margins;
-use crate::vegetation::{Kind, Plant, TIP_NONE, hash};
+use crate::plaza::{Bounds, footprint_bounds};
+use crate::vegetation::{Kind, Plant, TIP_NONE, field, hash};
+use crate::waterfront::{point_in_ring, ring_distance};
+use flate2::read::GzDecoder;
+use serde::Deserialize;
+use std::io::Read;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -13,26 +20,43 @@ pub enum Form {
     Clover,
     Paper,
     Cup,
+    LawnSward,
+    WoodlandIvy,
+    FallenLog,
     Cock,
     Hen,
+    ParkBench,
+    ParkLamp,
+    ParkBollard,
 }
 
-pub const FORMS: [Form; 8] = [
+pub const FORMS: [Form; 14] = [
     Form::BentGrass,
     Form::Daisy,
     Form::Plantain,
     Form::Clover,
     Form::Paper,
     Form::Cup,
+    Form::LawnSward,
+    Form::WoodlandIvy,
+    Form::FallenLog,
     Form::Cock,
     Form::Hen,
+    Form::ParkBench,
+    Form::ParkLamp,
+    Form::ParkBollard,
 ];
 
 impl Form {
     pub fn is_plant(self) -> bool {
         matches!(
             self,
-            Self::BentGrass | Self::Daisy | Self::Plantain | Self::Clover
+            Self::BentGrass
+                | Self::Daisy
+                | Self::Plantain
+                | Self::Clover
+                | Self::LawnSward
+                | Self::WoodlandIvy
         )
     }
 
@@ -44,10 +68,195 @@ impl Form {
             Self::Clover => "white clover patches",
             Self::Paper => "folded paper scraps",
             Self::Cup => "discarded paper cups",
+            Self::LawnSward => "3D lawn sward patches",
+            Self::WoodlandIvy => "woodland ivy groundcover patches",
+            Self::FallenLog => "mossy fallen woodland logs",
             Self::Cock => "male Brewer's blackbirds",
             Self::Hen => "female Brewer's blackbirds",
+            Self::ParkBench => "Golden Gate Park timber benches",
+            Self::ParkLamp => "Golden Gate Park lampposts",
+            Self::ParkBollard => "Golden Gate Park bollards",
         }
     }
+}
+
+#[derive(Deserialize)]
+struct BedSurvey {
+    ring: Vec<[f64; 2]>,
+}
+
+#[derive(Deserialize)]
+struct StairSurvey {
+    low: [[f64; 2]; 2],
+    high: [[f64; 2]; 2],
+}
+
+#[derive(Deserialize)]
+struct GardenSurvey {
+    beds: Vec<BedSurvey>,
+    stairs: StairSurvey,
+}
+
+struct GardenExclusions {
+    overall: Bounds,
+    beds: Vec<(Bounds, Vec<[f64; 2]>)>,
+    stairs: Bounds,
+}
+
+impl GardenExclusions {
+    fn load() -> Option<Self> {
+        let root = eo_data::DataPaths::discover().ok()?.repo_root;
+        let mut bytes = Vec::new();
+        GzDecoder::new(
+            std::fs::File::open(root.join("public/data/sf/conservatory-garden.bin.gz")).ok()?,
+        )
+        .take(1 << 20)
+        .read_to_end(&mut bytes)
+        .ok()?;
+        if !bytes.starts_with(b"EOG1") {
+            return None;
+        }
+        let survey: GardenSurvey = serde_json::from_slice(&bytes[4..]).ok()?;
+        let mut beds = Vec::with_capacity(survey.beds.len());
+        let mut overall = Bounds {
+            min_x: f64::INFINITY,
+            min_z: f64::INFINITY,
+            max_x: f64::NEG_INFINITY,
+            max_z: f64::NEG_INFINITY,
+        };
+        for bed in survey.beds {
+            if bed.ring.len() < 3 {
+                continue;
+            }
+            let b = footprint_bounds(&bed.ring);
+            overall.min_x = overall.min_x.min(b.min_x);
+            overall.min_z = overall.min_z.min(b.min_z);
+            overall.max_x = overall.max_x.max(b.max_x);
+            overall.max_z = overall.max_z.max(b.max_z);
+            beds.push((b, bed.ring));
+        }
+        let stair_pts = [
+            survey.stairs.low[0],
+            survey.stairs.low[1],
+            survey.stairs.high[0],
+            survey.stairs.high[1],
+        ];
+        let stairs = footprint_bounds(&stair_pts);
+        overall.min_x = overall.min_x.min(stairs.min_x);
+        overall.min_z = overall.min_z.min(stairs.min_z);
+        overall.max_x = overall.max_x.max(stairs.max_x);
+        overall.max_z = overall.max_z.max(stairs.max_z);
+        Some(Self {
+            overall,
+            beds,
+            stairs,
+        })
+    }
+
+    fn contains_scaled(&self, x: f64, z: f64, pad_surveyed: f64) -> bool {
+        let inv = 1.0 / eo_data::groundscale::scale().max(1e-6);
+        let (sx, sz) = (x * inv, z * inv);
+        let o = self.overall;
+        if sx < o.min_x - pad_surveyed - 4.0
+            || sx > o.max_x + pad_surveyed + 4.0
+            || sz < o.min_z - pad_surveyed - 4.0
+            || sz > o.max_z + pad_surveyed + 4.0
+        {
+            return false;
+        }
+        let st = self.stairs;
+        if sx >= st.min_x - pad_surveyed - 2.5
+            && sx <= st.max_x + pad_surveyed + 2.5
+            && sz >= st.min_z - pad_surveyed - 5.5
+            && sz <= st.max_z + pad_surveyed + 2.5
+        {
+            return true;
+        }
+        // Keep the Conservatory building apron & entry vestibule clear of placed props.
+        if sx >= -3640.0 - pad_surveyed
+            && sx <= -3544.0 + pad_surveyed
+            && sz >= 596.0 - pad_surveyed
+            && sz <= 627.0 + pad_surveyed
+        {
+            return true;
+        }
+        self.beds.iter().any(|(b, ring)| {
+            sx >= b.min_x - pad_surveyed
+                && sx <= b.max_x + pad_surveyed
+                && sz >= b.min_z - pad_surveyed
+                && sz <= b.max_z + pad_surveyed
+                && (point_in_ring(ring, sx, sz) || ring_distance(ring, sx, sz) <= pad_surveyed)
+        })
+    }
+}
+
+fn garden_exclusions() -> Option<&'static GardenExclusions> {
+    static CACHE: OnceLock<Option<GardenExclusions>> = OnceLock::new();
+    CACHE.get_or_init(GardenExclusions::load).as_ref()
+}
+
+fn margin_px(margins: &Margins, u: i64, v: i64) -> Option<[u8; 4]> {
+    if u < 0 || v < 0 || u >= i64::from(margins.width) || v >= i64::from(margins.height) {
+        return None;
+    }
+    let i = 4 * (v as usize * margins.width as usize + u as usize);
+    Some([
+        margins.rgba[i],
+        margins.rgba[i + 1],
+        margins.rgba[i + 2],
+        margins.rgba[i + 3],
+    ])
+}
+
+fn margin_at(margins: &Margins, x: f64, z: f64) -> Option<[u8; 4]> {
+    let u = ((x - margins.origin[0]) / margins.cell).floor() as i64;
+    let v = ((z - margins.origin[1]) / margins.cell).floor() as i64;
+    margin_px(margins, u, v)
+}
+
+fn trail_clearance_m(pixel0: u8) -> f64 {
+    if pixel0 == 255 {
+        Margins::TRAIL_RANGE + 1.0
+    } else {
+        (f64::from(pixel0) - 128.0) / 127.0 * Margins::TRAIL_RANGE
+    }
+}
+
+fn slope_grad(ground: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64) -> [f64; 2] {
+    [
+        (ground(x + radius, z) - ground(x - radius, z)) / (2.0 * radius),
+        (ground(x, z + radius) - ground(x, z - radius)) / (2.0 * radius),
+    ]
+}
+
+fn in_conservatory_valley(x: f64, z: f64) -> bool {
+    let inv = 1.0 / eo_data::groundscale::scale().max(1e-6);
+    let (sx, sz) = (x * inv, z * inv);
+    (-3710.0..=-3470.0).contains(&sx) && (575.0..=735.0).contains(&sz)
+}
+
+fn in_polo_fields(x: f64, z: f64) -> bool {
+    let inv = 1.0 / eo_data::groundscale::scale().max(1e-6);
+    let (sx, sz) = (x * inv, z * inv);
+    (-6760.0..=-6200.0).contains(&sx) && (915.0..=1185.0).contains(&sz)
+}
+
+fn in_woodland_focus_zone(x: f64, z: f64) -> bool {
+    let inv = 1.0 / eo_data::groundscale::scale().max(1e-6);
+    let (sx, sz) = (x * inv, z * inv);
+    // Strawberry Hill / Blue Heron Lake slopes and North Lake woodland banks.
+    ((-5240.0..=-4760.0).contains(&sx) && (920.0..=1250.0).contains(&sz))
+        || ((-7430.0..=-7130.0).contains(&sx) && (805.0..=1055.0).contains(&sz))
+}
+
+fn in_furniture_focus_zone(x: f64, z: f64) -> bool {
+    let inv = 1.0 / eo_data::groundscale::scale().max(1e-6);
+    let (sx, sz) = (x * inv, z * inv);
+    // Conservatory Valley, Blue Heron Lake / Strawberry Hill, North Lake, and Polo Fields approaches.
+    ((-3710.0..=-3480.0).contains(&sx) && (590.0..=720.0).contains(&sz))
+        || ((-5200.0..=-4840.0).contains(&sx) && (960.0..=1230.0).contains(&sz))
+        || ((-7410.0..=-7160.0).contains(&sx) && (815.0..=1040.0).contains(&sz))
+        || ((-6680.0..=-6280.0).contains(&sx) && (935.0..=1140.0).contains(&sz))
 }
 
 pub fn place(
@@ -58,10 +267,14 @@ pub fn place(
     mut emit: impl FnMut(Plant),
 ) -> [usize; FORMS.len()] {
     let mut counts = [0; FORMS.len()];
+    let garden = garden_exclusions();
+    let scale = eo_data::groundscale::scale();
+    let mut furniture_sites: Vec<(f64, f64, Form)> = Vec::new();
+
     for (i, pixel) in margins.rgba.chunks_exact(4).enumerate() {
-        // About half a metre to three metres beyond a mapped edge. Reject banks
-        // and the separately encoded upper running surface.
-        if !(151..255).contains(&pixel[0]) || pixel[1] != 255 || pixel[3] != 255 {
+        // Reject the separately encoded upper running surface (pixel[3] != 255 when pixel[1] == 255).
+        let on_upper_track = pixel[1] == 255 && pixel[3] != 255;
+        if on_upper_track || pixel[0] < 138 {
             continue;
         }
         let (u, v) = (
@@ -69,93 +282,427 @@ pub fn place(
             (i / margins.width as usize) as i64,
         );
         let r = |k| hash(u, v, k);
-        let mown = pixel[2] == 0;
-        let colony = hash(u / 6, v / 6, 9312);
-        let choice = r(9313);
-        let form = if choice < 0.0003 && pixel[0] < 205 {
-            if r(9314) < 0.78 {
-                Form::Paper
+        let mown = pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255;
+        let on_shoulder = (151..255).contains(&pixel[0]) && pixel[1] == 255 && pixel[3] == 255;
+        let cell_x = margins.origin[0] + (u as f64 + 0.5) * margins.cell;
+        let cell_z = margins.origin[1] + (v as f64 + 0.5) * margins.cell;
+
+        // 1. Original dry path-shoulder verge flora, litter, and foraging blackbirds.
+        if on_shoulder {
+            let colony = hash(u / 6, v / 6, 9312);
+            let choice = r(9313);
+            let form = if choice < 0.0003 && pixel[0] < 205 {
+                if r(9314) < 0.78 {
+                    Some(Form::Paper)
+                } else {
+                    Some(Form::Cup)
+                }
+            } else if (0.001..0.0018).contains(&choice) && pixel[0] >= 183 {
+                if r(9315) < 0.52 {
+                    Some(Form::Cock)
+                } else {
+                    Some(Form::Hen)
+                }
+            } else if choice < 0.06 + 0.45 * colony * colony {
+                let species = hash(u / 4, v / 4, 9316);
+                if species < 0.25 && colony > 0.42 {
+                    Some(Form::Daisy)
+                } else if species < 0.52 && colony > 0.32 {
+                    Some(Form::Clover)
+                } else if species > 0.76 && pixel[0] < 217 {
+                    Some(Form::Plantain)
+                } else {
+                    Some(Form::BentGrass)
+                }
             } else {
-                Form::Cup
+                None
+            };
+            if let Some(form) = form {
+                let count = if matches!(form, Form::Daisy | Form::Clover) {
+                    1 + (3.0 * r(9317)) as usize
+                } else {
+                    1
+                };
+                let cx = margins.origin[0] + (u as f64 + 0.21 + 0.58 * r(9318)) * margins.cell;
+                let cz = margins.origin[1] + (v as f64 + 0.21 + 0.58 * r(9319)) * margins.cell;
+                for n in 0..count {
+                    let noise = |salt| r(salt + 43 * n as u32);
+                    let angle = noise(9320) * std::f64::consts::TAU;
+                    let spread = if n == 0 {
+                        0.0
+                    } else {
+                        0.11 + 0.33 * noise(9321)
+                    };
+                    let (x, z) = (cx + spread * angle.cos(), cz + spread * angle.sin());
+                    if garden.is_some_and(|g| g.contains_scaled(x, z, 0.30)) {
+                        continue;
+                    }
+                    let Some(s) = cover.sample(x, z) else {
+                        continue;
+                    };
+                    let green = s.green.unwrap_or(0.);
+                    let bird = matches!(form, Form::Cock | Form::Hen);
+                    if s.canopy > (if bird { 0.35 } else { 0.65 })
+                        || (!mown && green < if form.is_plant() || bird { 0.20 } else { 0.08 })
+                        || !dry(x, z)
+                    {
+                        continue;
+                    }
+                    let grad = slope_grad(ground, x, z, 0.14);
+                    if grad[0].hypot(grad[1]) > if bird { 0.22 } else { 0.55 } {
+                        continue;
+                    }
+                    let size = if bird {
+                        0.96 + 0.08 * noise(9323)
+                    } else {
+                        0.82 + 0.40 * noise(9323)
+                    } as f32;
+                    let tone = (0.86 + 0.24 * noise(9324)) as f32;
+                    let height = if mown && form.is_plant() {
+                        size * 0.72
+                    } else {
+                        size
+                    };
+                    emit(Plant {
+                        kind: Kind::Verge(form),
+                        pos: [x, ground(x, z), z],
+                        yaw: std::f64::consts::TAU * noise(9325),
+                        scale: [size, height, size],
+                        rank: noise(9326) as f32,
+                        tint: [tone, tone, tone],
+                        grad: grad.map(|g| g as f32),
+                        tip: TIP_NONE,
+                    });
+                    counts[form as usize] += 1;
+                }
             }
-        } else if (0.001..0.0018).contains(&choice) && pixel[0] >= 183 {
-            if r(9315) < 0.52 {
-                Form::Cock
-            } else {
-                Form::Hen
-            }
-        } else if choice < 0.04 + 0.41 * colony * colony {
-            let species = hash(u / 4, v / 4, 9316);
-            if species < 0.26 && colony > 0.45 {
-                Form::Daisy
-            } else if species < 0.53 && colony > 0.34 {
-                Form::Clover
-            } else if species > 0.75 && pixel[0] < 217 {
-                Form::Plantain
-            } else {
-                Form::BentGrass
-            }
+        }
+
+        // 2. Dense near-field 3D lawn sward on Conservatory Valley lawns, Polo Fields,
+        // and open mown park turf. Rendered via bespoke velvety `lawn_sward` mesh
+        // with smooth GPU distance thinning (22..66 m) in props_draw.wgsl.
+        let in_hero_lawn = in_conservatory_valley(cell_x, cell_z) || in_polo_fields(cell_x, cell_z);
+        let lawn_slot = if in_hero_lawn {
+            // ~2.5 m pitch with ~3.8 m patch diameter for seamless Conservatory & Polo lawns.
+            u.rem_euclid(2) == 0 && v.rem_euclid(2) == 0
+        } else if pixel[0] < 236 {
+            // ~3.75 m pitch along walkable pathside turf strips.
+            u.rem_euclid(3) == 0 && v.rem_euclid(3) == 0
         } else {
-            continue;
+            // ~5.0 m pitch with wide overlapping mats across interior meadows.
+            u.rem_euclid(4) == 0 && v.rem_euclid(4) == 0
         };
-        let count = if matches!(form, Form::Daisy | Form::Clover) {
-            1 + (3.0 * r(9317)) as usize
+        if lawn_slot && pixel[0] >= 146 && pixel[1] == 255 {
+            let x = margins.origin[0] + (u as f64 + 0.18 + 0.64 * r(9401)) * margins.cell;
+            let z = margins.origin[1] + (v as f64 + 0.18 + 0.64 * r(9402)) * margins.cell;
+            let clear_m = trail_clearance_m(pixel[0]);
+            // Scale patch diameter gracefully near paved path & flowerbed borders so zero blades cross onto asphalt or soil beds.
+            let near_bed = garden.is_some_and(|g| g.contains_scaled(x, z, 1.55));
+            let in_bed = garden.is_some_and(|g| g.contains_scaled(x, z, 0.55));
+            if !in_bed && dry(x, z) {
+                if let Some(s) = cover.sample(x, z) {
+                    let green = s.green.unwrap_or(0.0);
+                    let open_lawn = s.canopy < 0.34 && (mown || green >= 0.30);
+                    if open_lawn {
+                        let grad = slope_grad(ground, x, z, 0.35);
+                        if grad[0].hypot(grad[1]) < 0.42 {
+                            // Smooth multi-scale natural turf mottle & subtle mowing variation.
+                            let patch = field(x / scale, z / scale, 11.0, 9411) as f32;
+                            let micro = field(x / scale, z / scale, 3.2, 9412) as f32;
+                            let lush = (0.50 + 0.50 * green.clamp(0.0, 1.0)).clamp(0.50, 1.0);
+                            let val = (0.90 + 0.18 * patch + 0.08 * (micro - 0.5)) * (0.88 + 0.18 * lush);
+                            let warm = (0.5 - micro) * 0.10;
+                            // Calibrated 1:1 to bespoke lawn_sward vertex colors & park_materials turf albedo.
+                            let tint = [
+                                (0.98 * val * (1.0 + warm)).clamp(0.76, 1.30),
+                                (1.04 * val).clamp(0.82, 1.38),
+                                (0.92 * val * (1.0 - warm * 0.7)).clamp(0.70, 1.24),
+                            ];
+                            let edge_fit = ((clear_m / 1.85).clamp(0.42, 1.0)
+                                * if near_bed { 0.52 } else { 1.0 }) as f32;
+                            let base_spread = if in_hero_lawn {
+                                (1.08 + 0.28 * r(9403)) as f32
+                            } else if pixel[0] < 236 {
+                                (1.30 + 0.34 * r(9403)) as f32
+                            } else {
+                                (1.55 + 0.40 * r(9403)) as f32
+                            };
+                            let spread = (base_spread * edge_fit).max(0.45);
+                            let height = (0.88 + 0.34 * r(9404) * (0.78 + 0.44 * f64::from(patch))) as f32;
+                            emit(Plant {
+                                kind: Kind::Verge(Form::LawnSward),
+                                pos: [x, ground(x, z), z],
+                                yaw: std::f64::consts::TAU * r(9405),
+                                scale: [spread, height, spread],
+                                rank: r(9406) as f32,
+                                tint,
+                                grad: grad.map(|g| g.clamp(-0.6, 0.6) as f32),
+                                tip: TIP_NONE,
+                            });
+                            counts[Form::LawnSward as usize] += 1;
+
+                            // Occasional white clover & English daisy flecks inside sunlit lawns.
+                            let forb_colony = field(x / scale, z / scale, 5.5, 9421);
+                            if forb_colony > 0.60 && r(9422) < if in_hero_lawn { 0.20 } else { 0.08 } {
+                                let forb = if r(9423) < 0.58 {
+                                    Form::Clover
+                                } else {
+                                    Form::Daisy
+                                };
+                                let fx = x + (r(9424) - 0.5) * 0.85;
+                                let fz = z + (r(9425) - 0.5) * 0.85;
+                                if !garden.is_some_and(|g| g.contains_scaled(fx, fz, 0.45)) && dry(fx, fz) {
+                                    let fsize = (0.82 + 0.38 * r(9426)) as f32;
+                                    let ftone = (0.90 + 0.20 * r(9427)) as f32;
+                                    emit(Plant {
+                                        kind: Kind::Verge(forb),
+                                        pos: [fx, ground(fx, fz), fz],
+                                        yaw: std::f64::consts::TAU * r(9428),
+                                        scale: [fsize, fsize * 0.85, fsize],
+                                        rank: r(9429) as f32,
+                                        tint: [ftone, ftone, ftone],
+                                        grad: grad.map(|g| g as f32),
+                                        tip: TIP_NONE,
+                                    });
+                                    counts[forb as usize] += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Woodland coastal ivy / sorrel groundcover & mossy fallen logs on shaded
+        // and wooded slopes (Strawberry Hill, Blue Heron Lake woods, North Lake banks).
+        // Strict path clearance (`pixel[0] >= 196`, ~2.4 m off tread) guarantees zero leaves overhang trails.
+        let in_wood_focus = in_woodland_focus_zone(cell_x, cell_z);
+        let wood_slot = if in_wood_focus {
+            u.rem_euclid(3) == 0 && v.rem_euclid(3) == 0
         } else {
-            1
+            u.rem_euclid(5) == 0 && v.rem_euclid(5) == 0
         };
-        let cx = margins.origin[0] + (u as f64 + 0.21 + 0.58 * r(9318)) * margins.cell;
-        let cz = margins.origin[1] + (v as f64 + 0.21 + 0.58 * r(9319)) * margins.cell;
-        for n in 0..count {
-            let noise = |salt| r(salt + 43 * n as u32);
-            let angle = noise(9320) * std::f64::consts::TAU;
-            let spread = if n == 0 {
-                0.0
-            } else {
-                0.11 + 0.33 * noise(9321)
-            };
-            let (x, z) = (cx + spread * angle.cos(), cz + spread * angle.sin());
-            let Some(s) = cover.sample(x, z) else {
-                continue;
-            };
-            let green = s.green.unwrap_or(0.);
-            let bird = matches!(form, Form::Cock | Form::Hen);
-            if s.canopy > (if bird { 0.35 } else { 0.65 })
-                || (!mown && green < if form.is_plant() || bird { 0.20 } else { 0.08 })
-                || !dry(x, z)
-            {
-                continue;
+        if wood_slot && pixel[0] >= 196 {
+            let x = margins.origin[0] + (u as f64 + 0.15 + 0.70 * r(9501)) * margins.cell;
+            let z = margins.origin[1] + (v as f64 + 0.15 + 0.70 * r(9502)) * margins.cell;
+            if !garden.is_some_and(|g| g.contains_scaled(x, z, 0.90)) && dry(x, z) {
+                if let Some(s) = cover.sample(x, z) {
+                    let bank_near = pixel[1] < 190;
+                    if s.canopy >= 0.28 || (bank_near && s.canopy >= 0.16) {
+                        let grad = slope_grad(ground, x, z, 0.45);
+                        let slope = grad[0].hypot(grad[1]);
+                        if slope < 0.92 {
+                            let drift = field(x / scale, z / scale, 10.5, 9511);
+                            let ivy_prob = (0.24 + 0.56 * f64::from(s.canopy) + if bank_near { 0.16 } else { 0.0 })
+                                * (0.35 + 0.90 * drift);
+                            if r(9503) < ivy_prob {
+                                let spread = if in_wood_focus {
+                                    (0.95 + 0.45 * r(9504)) as f32
+                                } else {
+                                    (1.08 + 0.48 * r(9504)) as f32
+                                };
+                                let height = (0.82 + 0.46 * r(9505)) as f32;
+                                let shade = (0.80 + 0.26 * r(9506)) as f32;
+                                let warm = (0.94 + 0.12 * r(9507)) as f32;
+                                emit(Plant {
+                                    kind: Kind::Verge(Form::WoodlandIvy),
+                                    pos: [x, ground(x, z) - 0.02, z],
+                                    yaw: std::f64::consts::TAU * r(9508),
+                                    scale: [spread, height, spread],
+                                    rank: r(9509) as f32,
+                                    tint: [shade * warm, shade * 1.02, shade * 0.94],
+                                    grad: grad.map(|g| g.clamp(-0.95, 0.95) as f32),
+                                    tip: TIP_NONE,
+                                });
+                                counts[Form::WoodlandIvy as usize] += 1;
+                            } else if pixel[0] >= 204
+                                && s.canopy >= 0.44
+                                && (0.10..0.62).contains(&slope)
+                                && r(9520) < if in_wood_focus { 0.10 } else { 0.045 }
+                            {
+                                // Natural mossy fallen eucalyptus/cypress log nestled on wooded slopes.
+                                let len = (0.85 + 0.50 * r(9521)) as f32;
+                                let girth = (0.82 + 0.36 * r(9522)) as f32;
+                                let tone = (0.90 + 0.20 * r(9523)) as f32;
+                                // Prefer contour-hugging orientation on steeper slopes.
+                                let yaw = if slope > 0.20 {
+                                    grad[1].atan2(-grad[0]) + (r(9524) - 0.5) * 0.85
+                                } else {
+                                    std::f64::consts::TAU * r(9524)
+                                };
+                                emit(Plant {
+                                    kind: Kind::Verge(Form::FallenLog),
+                                    pos: [x, ground(x, z) - 0.035, z],
+                                    yaw,
+                                    scale: [girth, girth, len],
+                                    rank: r(9525) as f32,
+                                    tint: [tone, tone, tone],
+                                    grad: grad.map(|g| g.clamp(-0.65, 0.65) as f32),
+                                    tip: TIP_NONE,
+                                });
+                                counts[Form::FallenLog as usize] += 1;
+                            }
+                        }
+                    }
+                }
             }
-            let radius = 0.14;
-            let grad = [
-                (ground(x + radius, z) - ground(x - radius, z)) / (2. * radius),
-                (ground(x, z + radius) - ground(x, z - radius)) / (2. * radius),
-            ];
-            if grad[0].hypot(grad[1]) > if bird { 0.22 } else { 0.55 } {
-                continue;
-            }
-            let size = if bird {
-                0.96 + 0.08 * noise(9323)
+        }
+
+        // 4. Authentic Golden Gate Park pathside furniture (timber-slat benches,
+        // dark-green fluted Victorian lampposts, and park bollards) strictly clear
+        // of walkable pavement and aligned neatly to the mapped path edge.
+        if (170..=214).contains(&pixel[0])
+            && pixel[1] >= 120
+            && !mown
+            && u.rem_euclid(2) == 0
+            && v.rem_euclid(2) == 0
+        {
+            let focus = in_furniture_focus_zone(cell_x, cell_z);
+            let roll = r(9601);
+            let want = if roll < if focus { 0.042 } else { 0.008 } {
+                Some(Form::ParkBench)
+            } else if roll < if focus { 0.078 } else { 0.015 } {
+                Some(Form::ParkLamp)
+            } else if roll < if focus { 0.118 } else { 0.022 } {
+                Some(Form::ParkBollard)
             } else {
-                0.80 + 0.38 * noise(9323)
-            } as f32;
-            let tone = (0.84 + 0.23 * noise(9324)) as f32;
-            let height = if mown && form.is_plant() {
-                size * 0.66
-            } else {
-                size
+                None
             };
-            emit(Plant {
-                kind: Kind::Verge(form),
-                pos: [x, ground(x, z), z],
-                yaw: std::f64::consts::TAU * noise(9325),
-                scale: [size, height, size],
-                rank: noise(9326) as f32,
-                tint: [tone, tone, tone],
-                grad: grad.map(|g| g as f32),
-                tip: TIP_NONE,
-            });
-            counts[form as usize] += 1;
+            if let Some(form) = want {
+                let x = margins.origin[0] + (u as f64 + 0.35 + 0.30 * r(9602)) * margins.cell;
+                let z = margins.origin[1] + (v as f64 + 0.35 + 0.30 * r(9603)) * margins.cell;
+                if garden.is_some_and(|g| g.contains_scaled(x, z, 1.35)) || !dry(x, z) {
+                    continue;
+                }
+                let grad = slope_grad(ground, x, z, 0.55);
+                let max_slope = match form {
+                    Form::ParkBench => 0.22,
+                    Form::ParkLamp => 0.34,
+                    _ => 0.38,
+                };
+                if grad[0].hypot(grad[1]) > max_slope {
+                    continue;
+                }
+                // Compute outward path gradient so benches face directly toward the mapped path.
+                let px_l = margin_px(margins, u - 1, v).map_or(pixel[0], |p| p[0]);
+                let px_r = margin_px(margins, u + 1, v).map_or(pixel[0], |p| p[0]);
+                let px_u = margin_px(margins, u, v - 1).map_or(pixel[0], |p| p[0]);
+                let px_d = margin_px(margins, u, v + 1).map_or(pixel[0], |p| p[0]);
+                let dx = f64::from(px_l) - f64::from(px_r);
+                let dz = f64::from(px_u) - f64::from(px_d);
+                if dx.hypot(dz) < 4.0 {
+                    continue;
+                }
+                let yaw = dx.atan2(dz);
+                let (sy, cy) = yaw.sin_cos();
+                let (side_x, side_z) = (cy, -sy);
+                // Verify all footprint corners stay strictly off walkable pavement and on dry ground.
+                let (half_w, half_d, min_clear) = match form {
+                    Form::ParkBench => (1.10, 0.55, 0.72),
+                    Form::ParkLamp => (0.42, 0.42, 0.68),
+                    _ => (0.28, 0.28, 0.55),
+                };
+                let clear = [
+                    (0.0, 0.0),
+                    (-half_w, -half_d),
+                    (half_w, -half_d),
+                    (-half_w, half_d),
+                    (half_w, half_d),
+                ]
+                .into_iter()
+                .all(|(lx, lz)| {
+                    let cx = x + side_x * lx + sy * lz;
+                    let cz = z + side_z * lx + cy * lz;
+                    dry(cx, cz)
+                        && !garden.is_some_and(|g| g.contains_scaled(cx, cz, 0.85))
+                        && margin_at(margins, cx, cz).is_some_and(|p| {
+                            p[1] >= 80
+                                && !(p[1] == 255 && p[3] != 255)
+                                && trail_clearance_m(p[0]) >= min_clear
+                        })
+                });
+                if !clear {
+                    continue;
+                }
+                let min_same = match form {
+                    Form::ParkBench => if focus { 18.0 } else { 36.0 },
+                    Form::ParkLamp => if focus { 22.0 } else { 42.0 },
+                    _ => if focus { 13.0 } else { 28.0 },
+                } * scale;
+                let min_any = 5.5 * scale;
+                if furniture_sites.iter().any(|&(fx, fz, fkind)| {
+                    let d = (fx - x).hypot(fz - z);
+                    d < min_any || (fkind == form && d < min_same)
+                }) {
+                    continue;
+                }
+                let tone = (0.94 + 0.12 * r(9604)) as f32;
+                let sc = match form {
+                    Form::ParkBench => [1.0, 1.0, 1.0],
+                    Form::ParkLamp => [1.0, (0.96 + 0.08 * r(9605)) as f32, 1.0],
+                    _ => [1.0, (0.95 + 0.10 * r(9605)) as f32, 1.0],
+                };
+                // Seat slightly below local minimum corner height so legs/plinths never float.
+                let seat_y = if form == Form::ParkBench {
+                    ground(x, z)
+                        .min(ground(x - side_x * 0.85, z - side_z * 0.85))
+                        .min(ground(x + side_x * 0.85, z + side_z * 0.85))
+                        - 0.015
+                } else {
+                    ground(x, z) - 0.02
+                };
+                emit(Plant {
+                    kind: Kind::Verge(form),
+                    pos: [x, seat_y, z],
+                    yaw,
+                    scale: sc,
+                    rank: r(9606) as f32,
+                    tint: [tone, tone, tone],
+                    grad: [0.0; 2],
+                    tip: TIP_NONE,
+                });
+                furniture_sites.push((x, z, form));
+                counts[form as usize] += 1;
+            }
         }
     }
     counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn form_indices_preserve_blackbird_pair_and_plumb_furniture_partition() {
+        assert_eq!(Form::Cock as u8 + 1, Form::Hen as u8);
+        for (idx, &form) in FORMS.iter().enumerate() {
+            assert_eq!(form as usize, idx);
+        }
+        assert_eq!(Form::LawnSward as u32, 6);
+        assert!((Form::LawnSward as u8) < Form::Cock as u8);
+        assert!((Form::WoodlandIvy as u8) < Form::Cock as u8);
+        assert!((Form::FallenLog as u8) < Form::Cock as u8);
+        assert!((Form::ParkBench as u8) > Form::Hen as u8);
+        assert!((Form::ParkLamp as u8) > Form::Hen as u8);
+        assert!((Form::ParkBollard as u8) > Form::Hen as u8);
+        assert!(Form::LawnSward.is_plant());
+        assert!(Form::WoodlandIvy.is_plant());
+        assert!(!Form::FallenLog.is_plant());
+        assert!(!Form::ParkBench.is_plant());
+        assert!(!Form::ParkLamp.is_plant());
+        assert!(!Form::ParkBollard.is_plant());
+    }
+
+    #[test]
+    fn conservatory_garden_exclusions_load_and_reject_bed_interiors() {
+        let ex = GardenExclusions::load().expect("conservatory garden exclusions");
+        assert!(!ex.beds.is_empty());
+        // Center of the eastern scarlet-sage nectar bed (way 1168986301).
+        let [x, z] = eo_data::groundscale::plan([-3551.1, 673.2]);
+        assert!(ex.contains_scaled(x, z, 0.25));
+        // Open lawn well west of the beds.
+        let [lx, lz] = eo_data::groundscale::plan([-3650.0, 665.0]);
+        assert!(!ex.contains_scaled(lx, lz, 0.25));
+    }
 }
