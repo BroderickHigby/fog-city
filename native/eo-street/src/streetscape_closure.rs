@@ -1,60 +1,61 @@
-//! (`--streetscape`) Closing an `eo-streetscape` MeshWorld tile against the city's own
-//! street surface.
+//! (`--streetscape`) The street surface under `--streetscape`: one paving sheet, the
+//! plan's, with the solve's layout painted on it.
 //!
-//! The MeshWorld solve resolves overlaps by trimming and narrowing corridors, merges
-//! divided roads and drops short stubs, so on its own it left parts of the plan's
-//! carriageways and footways open (5,727 of 163,681 carriageway and 5,106 of 33,762
-//! footway probes, `tests/surface.rs`), laid some footways inside carriageways and
-//! some pads up to 2 m under the street. The tile is closed with the plan's own surface
-//! (`StreetWorld::street_mesh`, the near mesh without `--streetscape`), cut exactly:
+//! The solve lays the plan's own lanes (`AuthoredSection`), but it builds its own
+//! footprint: its junctions, kerb returns, kerb lines and block footways are its own
+//! polygons, a few millimetres to metres off the plan's, at its own heights, and its
+//! earcut paving spans 30-100 m chords. Drawn beside the plan's surface, two outlines of
+//! one street met at every seam (round 2: slabs over lane lines, doubled kerbs and bike
+//! lanes, floating pads; round 3: thousands of cracks and open steps at the banks; laid on
+//! the plan's planes and cut to its triangles, still thousands of hairline cracks from the
+//! cuts). So the tile draws one sheet, the plan's near surface
+//! (`StreetWorld::street_mesh`), and the solve's layout on it:
 //!
-//! 0. the MeshWorld's paving that stands more than `PLAN_TOL_M` off the plan's paving
-//!    where both draw is not drawn (the plan's is, below);
-//! 1. paving: each paving triangle of the plan over the tile, less every paving
-//!    triangle already drawn within `LEVEL_GAP_M` of it (the MeshWorld's first, then
-//!    the fill's own), so the tile stays one sheet: no holes in the plan's paving and
-//!    no two surfaces fighting;
-//! 2. the MeshWorld's paint off the paving now under it, and its kerb faces with no
-//!    step left between their sides, are not drawn;
-//! 3. paint: the plan's paint where the MeshWorld has no paving;
-//! 4. kerb faces: the plan's kerb faces that border paving the MeshWorld does not draw,
-//!    where the paving steps;
-//! 5. the paving made watertight: cut vertices snapped onto the corners they were cut
-//!    beside, T-junctions welded, seams under `STITCH_M` drawn at one height;
-//! 6. verge banks: the plan's banks (the MeshWorld draws none), cut where paving is
-//!    drawn at, below or less than `LEVEL_GAP_M` above them and where an earlier bank
-//!    is drawn at their level, so a bank never covers the paving and leaves no hidden
-//!    sheet under it; a bank under a deck stays.
+//! 1. paving: the plan's triangles, each less every higher paving triangle at its level
+//!    round it (the tile's or a neighbour's; an overlap thinner than `OVERLAP_MIN_M` is two
+//!    outlines of one edge, not cut), so where the plan draws two sheets at one place (a
+//!    footway over another, or over a junction's carriageway: four of them at Market and
+//!    Van Ness) only the one seen is drawn, and two tiles agree on it; a cut triangle keeps
+//!    its own edges where nothing cut them (`merge_convex`) and its own winding;
+//! 2. paint: all of the plan's (its crosswalks, stop lines and bike lanes come from the
+//!    city's records), and the solve's lane lines (centre lines, lane dividers, bike lane
+//!    lines, laid out on the plan's own lanes) where the plan paints nothing within
+//!    `OWN_PAINT_M`, each on the plan's paving of the layer it was laid on, stood on that
+//!    triangle's plane at the lift it had over the solve's own paving. The solve's
+//!    crosswalks, stop bars, tactile pads, lane coats and parking ticks are rule-placed, not
+//!    recorded, and are not drawn;
+//! 3. the plan's kerb tops, ramps and kerb faces as drawn;
+//! 4. verge banks: the plan's, cut where paving (as drawn in the tile, and the
+//!    neighbours') lies at, below or less than `LEVEL_GAP_M` above them and where an
+//!    earlier bank is drawn at their level, so a bank never covers the paving and leaves no
+//!    hidden sheet under it (a bank under a deck stays); a cut corner within `SNAP_M` of a
+//!    corner already drawn lands on it, and a piece still over paving where it is drawn
+//!    (f32 corners) is a crumb of the cut and is not drawn.
 //!
-//! Horizontal pieces are clipped to the tile's square, so each tile closes its own
-//! square from its 3 x 3 neighbourhood and no piece is drawn by two tiles.
+//! The plan's tile mesh is the tile's own, so no piece is drawn by two tiles.
 
 use crate::{Layer, STREET_TILE_M, StreetWorld, TileMesh};
-use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics};
+use eo_streetscape::{SurfaceKind, VertexSemantics};
 
 /// Two surfaces this far apart (m) where they overlap are two levels (a deck over a
 /// street), not one surface drawn twice: neither is cut by the other.
 const LEVEL_GAP_M: f64 = 2.0;
-/// A bank piece thinner than this (m: area over longest edge) is a sliver along the
-/// paving's edge, which f32 positions can put a hair inside the paving.
-const VERGE_SLIVER_M: f64 = 0.005;
 /// A piece smaller than this (m², plan) is rounding, not surface.
 const MIN_AREA_M2: f64 = 1e-6;
 /// A point this close (m) to a cutting edge is on it.
 const ON_EDGE: f64 = 1e-9;
 /// The closing index's cell (m).
 const CELL_M: f64 = 4.0;
-/// How far (m) to each side of a kerb face its two sides are looked at.
-const KERB_SIDE_M: f64 = 0.12;
-/// A MeshWorld paving triangle standing further than this (m) off the plan's paving
-/// where both draw is the solve's error (a footway laid inside the carriageway, a pad
-/// half a metre under the street): the plan's paving is drawn there instead.
-const PLAN_TOL_M: f64 = 0.10;
-/// Two sides of a kerb face whose paving is this close (m) have no step: the face is
-/// left over from paving the closure replaced, and is not drawn.
-const KERB_STEP_M: f64 = 0.03;
-/// Paint stands this far (m) below to above the paving it is drawn on.
-const PAINT_ON_PAVING_M: [f64; 2] = [-0.02, 0.05];
+/// Two surfaces overlapping in a strip thinner than this (m: area over longest edge) only
+/// touch along a shared edge (two outlines of one line, f32 apart): neither is cut there,
+/// which would only split the other along the cutter's lines.
+const OVERLAP_MIN_M: f64 = 0.005;
+/// A point this close (barycentric) outside a triangle is on its edge.
+const NEAR_EDGE: f64 = 1e-6;
+/// Where a bank piece is looked at for paving still under it (barycentric weights).
+const BANK_PROBES: [(f64, f64); 4] = [(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)];
+/// Paint stands this far (m) above the paving it is drawn on, at most.
+const PAINT_LIFT_MAX_M: f64 = 0.05;
 
 #[derive(Clone, Copy)]
 struct V {
@@ -62,6 +63,8 @@ struct V {
     n: [f64; 3],
     kerb: f32,
     c: [f64; 4],
+    /// The solve's semantics, where the vertex is the solve's.
+    s: Option<VertexSemantics>,
 }
 
 impl V {
@@ -73,6 +76,7 @@ impl V {
             n: m.normals[i].map(f64::from),
             kerb: m.kerb.get(i).copied().unwrap_or(-1.0),
             c: [c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff, (c >> 24) & 0xff].map(f64::from),
+            s: m.semantics.get(i).copied(),
         }
     }
 
@@ -83,11 +87,27 @@ impl V {
         if len > 1e-9 {
             n = n.map(|q| q / len);
         }
+        let s = match (self.s, b.s) {
+            (Some(a), Some(b)) => {
+                let tf = t as f32;
+                let l = |u: f32, v: f32| u + (v - u) * tf;
+                let or_off = |u: f32, v: f32, off: f32| if u < off || v < off { u.min(v) } else { l(u, v) };
+                Some(VertexSemantics {
+                    uv: [l(a.uv[0], b.uv[0]), l(a.uv[1], b.uv[1])],
+                    wheel_path_coord: or_off(a.wheel_path_coord, b.wheel_path_coord, -1.5),
+                    stop_line_dist_m: or_off(a.stop_line_dist_m, b.stop_line_dist_m, 0.0),
+                    gutter_dist_m: or_off(a.gutter_dist_m, b.gutter_dist_m, 0.0),
+                    ..a
+                })
+            }
+            (a, b) => a.or(b),
+        };
         V {
             p: l3(self.p, b.p),
             n,
             kerb: if self.kerb < 0.0 || b.kerb < 0.0 { -1.0 } else { self.kerb + (b.kerb - self.kerb) * t as f32 },
             c: [0, 1, 2, 3].map(|k| self.c[k] + (b.c[k] - self.c[k]) * t),
+            s,
         }
     }
 
@@ -102,23 +122,6 @@ impl V {
 fn side(a: [f64; 2], b: [f64; 2], p: &[f64; 3]) -> f64 {
     let d = (b[0] - a[0]) * (p[2] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
     if d.abs() < ON_EDGE { 0.0 } else { d }
-}
-
-/// The part of the convex plan polygon on side `sgn` of a -> b (points on the line kept).
-fn keep(poly: &[V], a: [f64; 2], b: [f64; 2], sgn: f64) -> Vec<V> {
-    let n = poly.len();
-    let mut out = Vec::with_capacity(n + 2);
-    for i in 0..n {
-        let (u, v) = (&poly[i], &poly[(i + 1) % n]);
-        let (du, dv) = (sgn * side(a, b, &u.p), sgn * side(a, b, &v.p));
-        if du >= 0.0 {
-            out.push(*u);
-        }
-        if (du > 0.0 && dv < 0.0) || (du < 0.0 && dv > 0.0) {
-            out.push(u.lerp(v, du / (du - dv)));
-        }
-    }
-    out
 }
 
 /// The part of the convex plan polygon where `f` (linear over it) is >= 0.
@@ -194,16 +197,42 @@ impl Cutter {
         wa * self.y[0] + wb * self.y[1] + (1.0 - wa - wb) * self.y[2]
     }
 
+    /// Whether (x, z) is in the triangle or within a hair (barycentric `NEAR_EDGE`) of it.
+    fn covers_near(&self, x: f64, z: f64) -> bool {
+        let [a, b, c] = self.xz;
+        let det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+        let wa = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (z - c[1])) / det;
+        let wb = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (z - c[1])) / det;
+        wa >= -NEAR_EDGE && wb >= -NEAR_EDGE && 1.0 - wa - wb >= -NEAR_EDGE
+    }
+
+    /// The plan distance (m) from (x, z) to the triangle (0 inside it).
+    fn distance(&self, x: f64, z: f64) -> f64 {
+        if self.contains(x, z) {
+            return 0.0;
+        }
+        (0..3)
+            .map(|e| {
+                let (a, b) = (self.xz[e], self.xz[(e + 1) % 3]);
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = dx * dx + dz * dz;
+                let u = if l2 > 0.0 { (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                (x - a[0] - dx * u).hypot(z - a[1] - dz * u)
+            })
+            .fold(f64::MAX, f64::min)
+    }
+
     fn contains(&self, x: f64, z: f64) -> bool {
         let p = [x, 0.0, z];
         (0..3).all(|e| side(self.xz[e], self.xz[(e + 1) % 3], &p) >= 0.0)
     }
 
     /// `piece` less the part of this triangle where `levels` holds: None where they do not
-    /// overlap there; else the parts of `piece` outside it. `levels` bounds the piece's
-    /// height less the triangle's (`[below, above]`, m; linear over the overlap, so the
-    /// region it bounds is cut exactly).
-    fn split(&self, piece: &[V], levels: [f64; 2]) -> Option<Vec<Vec<V>>> {
+    /// overlap there (or only in a strip thinner than `min_m`, area over longest edge);
+    /// else the parts of `piece` outside it. `levels` bounds the piece's height less the
+    /// triangle's (`[below, above]`, m; linear over the overlap, so the region it bounds is
+    /// cut exactly).
+    fn split_wide(&self, piece: &[V], levels: [f64; 2], min_m: f64) -> Option<Vec<Vec<V>>> {
         let dy = |v: &V| v.p[1] - self.y_at(v.p[0], v.p[2]);
         let edge = |e: usize| {
             let (a, b) = (self.xz[e], self.xz[(e + 1) % 3]);
@@ -218,7 +247,7 @@ impl Cutter {
                 return None;
             }
         }
-        if area(&inside) < MIN_AREA_M2 {
+        if area(&inside) < MIN_AREA_M2 || (min_m > 0.0 && thin(&inside) < min_m) {
             return None;
         }
         let mut rest = piece.to_vec();
@@ -278,27 +307,6 @@ impl Index {
         ids.dedup();
         ids
     }
-
-    /// The height of the cutter over (x, z) nearest `y`, within `LEVEL_GAP_M` of it.
-    fn height_near(&self, x: f64, z: f64, y: f64, ids: std::ops::Range<u32>) -> Option<f64> {
-        self.near(&[x, x, z, z])
-            .into_iter()
-            .filter(|id| ids.contains(id))
-            .filter_map(|id| {
-                let c = &self.cutters[id as usize];
-                c.contains(x, z).then(|| c.y_at(x, z))
-            })
-            .filter(|h| (h - y).abs() < LEVEL_GAP_M)
-            .min_by(|a, b| (a - y).abs().total_cmp(&(b - y).abs()))
-    }
-
-    /// Whether a cutter covers (x, z) at a level within `LEVEL_GAP_M` of `y`.
-    fn covers(&self, x: f64, z: f64, y: f64) -> bool {
-        self.near(&[x, x, z, z]).into_iter().any(|id| {
-            let c = &self.cutters[id as usize];
-            c.contains(x, z) && (c.y_at(x, z) - y).abs() < LEVEL_GAP_M
-        })
-    }
 }
 
 /// Where two surfaces come within `LEVEL_GAP_M` of each other they are one level.
@@ -308,17 +316,13 @@ const SAME_LEVEL: [f64; 2] = [-LEVEL_GAP_M, LEVEL_GAP_M];
 /// by a deck further over it).
 const UNDER_BANK: [f64; 2] = [-LEVEL_GAP_M, f64::INFINITY];
 
-/// A bank piece smaller than this (m², plan) is a crumb of the cut, too small to see,
-/// whose f32 corners can land a hair inside the paving.
-const VERGE_CRUMB_M2: f64 = 1e-3;
-
-fn sliver(poly: &[V]) -> bool {
+/// Area over longest edge (m): how wide a piece is.
+fn thin(poly: &[V]) -> f64 {
     let longest = (0..poly.len()).map(|i| {
         let (p, q) = (&poly[i].p, &poly[(i + 1) % poly.len()].p);
         (p[0] - q[0]).hypot(p[2] - q[2])
     }).fold(0.0, f64::max);
-    let a = area(poly);
-    a < VERGE_CRUMB_M2 || a < VERGE_SLIVER_M * longest
+    if longest > 0.0 { area(poly) / longest } else { 0.0 }
 }
 
 fn is_paving(layer: Layer) -> bool {
@@ -356,286 +360,12 @@ fn emit(out: &mut TileMesh, poly: &[V], layer: Layer, vertical: bool) -> std::op
             out.normals.push(v.n.map(|q| q as f32));
             out.colors.push(v.rgba());
             out.kerb.push(v.kerb);
-            out.semantics.push(semantics(layer, v));
+            out.semantics.push(v.s.unwrap_or_else(|| semantics(layer, v)));
         }
         out.indices.extend_from_slice(&[base, base + 1, base + 2]);
         out.layers.push(layer);
     }
     first..out.layers.len()
-}
-
-/// A triangle of a mesh clipped to the square [x0, x0 + size] x [z0, z0 + size].
-fn clip_to_square(m: &TileMesh, t: usize, x0: f64, z0: f64, size: f64) -> Vec<V> {
-    let mut poly: Vec<V> = (0..3).map(|k| V::of(m, m.indices[3 * t + k])).collect();
-    let bb = bounds(&poly);
-    if bb[1] < x0 || bb[0] > x0 + size || bb[3] < z0 || bb[2] > z0 + size {
-        return vec![];
-    }
-    let (x1, z1) = (x0 + size, z0 + size);
-    // the four edges, each with the square on its left
-    for (a, b) in [([x0, z0], [x1, z0]), ([x1, z0], [x1, z1]), ([x1, z1], [x0, z1]), ([x0, z1], [x0, z0])] {
-        // `side` is positive left of a -> b in (x, z) with z as the second axis; the
-        // square's inside is on the side its own counter-clockwise loop puts it.
-        let probe = [(x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5];
-        let sgn = if side(a, b, &probe) >= 0.0 { 1.0 } else { -1.0 };
-        poly = keep(&poly, a, b, sgn);
-        if poly.len() < 3 {
-            return vec![];
-        }
-    }
-    poly
-}
-
-/// Keep only the triangles `keep` says yes to (vertices re-packed).
-fn retain(m: &mut TileMesh, keep: impl Fn(usize) -> bool) {
-    let old = std::mem::take(m);
-    let mut remap = vec![u32::MAX; old.positions.len()];
-    for t in 0..old.layers.len() {
-        if !keep(t) {
-            continue;
-        }
-        for k in 0..3 {
-            let i = old.indices[3 * t + k] as usize;
-            if remap[i] == u32::MAX {
-                remap[i] = m.positions.len() as u32;
-                m.positions.push(old.positions[i]);
-                m.normals.push(old.normals[i]);
-                m.colors.push(old.colors[i]);
-                m.kerb.push(old.kerb[i]);
-                if let Some(sem) = old.semantics.get(i) {
-                    m.semantics.push(*sem);
-                }
-            }
-            m.indices.push(remap[i]);
-        }
-        m.layers.push(old.layers[t]);
-    }
-}
-
-/// A kerb face's plan line: its midpoint, unit normal, and its height range.
-fn face_line(vs: &[V]) -> Option<([f64; 2], [f64; 2], [f64; 2])> {
-    let (mut a, mut b, mut far) = (0, 1, -1.0);
-    for i in 0..vs.len() {
-        for j in (i + 1)..vs.len() {
-            let d = (vs[i].p[0] - vs[j].p[0]).hypot(vs[i].p[2] - vs[j].p[2]);
-            if d > far {
-                (a, b, far) = (i, j, d);
-            }
-        }
-    }
-    if far < 1e-4 {
-        return None;
-    }
-    let (pa, pb) = (vs[a].p, vs[b].p);
-    let ys = vs.iter().fold([f64::MAX, f64::MIN], |r, v| [r[0].min(v.p[1]), r[1].max(v.p[1])]);
-    Some(([(pa[0] + pb[0]) * 0.5, (pa[2] + pb[2]) * 0.5], [-(pb[2] - pa[2]) / far, (pb[0] - pa[0]) / far], ys))
-}
-
-/// A paving vertex this many f32 steps (at its coordinates' magnitude) from the inside
-/// of another paving triangle's edge is on it: a T-junction (a cut vertex rounded to
-/// f32 lands up to half a step off the line it was cut on; a step is ~1 mm at 10 km).
-const T_JUNCTION_ULPS: f64 = 3.0;
-
-/// Weld the paving's T-junctions: where a paving vertex lies on the inside of another
-/// paving triangle's edge (at its level), that triangle takes the vertex too (redrawn as
-/// a fan from its centroid). A cut piece and the triangle it was cut against then share
-/// the same f32 edge; otherwise the rounded cut vertex leaves a sub-millimetre crack
-/// along the cut, through which the ground shows and probes fall.
-fn weld_t_junctions(out: &mut TileMesh) -> usize {
-    let paving: Vec<usize> = (0..out.layers.len()).filter(|&t| is_paving(out.layers[t])).collect();
-    if paving.is_empty() {
-        return 0;
-    }
-    let corners = |t: usize| [0, 1, 2].map(|k| out.indices[3 * t + k] as usize);
-    let inserts = {
-    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for &t in &paving {
-        for i in corners(t) {
-            let p = out.positions[i];
-            lo = [lo[0].min(p[0] as f64), lo[1].min(p[2] as f64)];
-            hi = [hi[0].max(p[0] as f64), hi[1].max(p[2] as f64)];
-        }
-    }
-    let span = (hi[0] - lo[0]).max(hi[1] - lo[1]) + 2.0 * CELL_M;
-    let mut grid = Index::new(lo[0] - CELL_M, lo[1] - CELL_M, span);
-    let mut owner = vec![];
-    for &t in &paving {
-        let p = corners(t).map(|i| out.positions[i].map(f64::from));
-        // a bounding cutter only (the grid is all that is used)
-        let bb = [p[0][0].min(p[1][0]).min(p[2][0]), p[0][0].max(p[1][0]).max(p[2][0]), p[0][2].min(p[1][2]).min(p[2][2]), p[0][2].max(p[1][2]).max(p[2][2])];
-        grid.push(Cutter { xz: p.map(|q| [q[0], q[2]]), y: p.map(|q| q[1]), bb });
-        owner.push(t);
-    }
-    // the distinct paving vertices (plan position, a height)
-    let mut seen = std::collections::HashSet::new();
-    let mut points = vec![];
-    for &t in &paving {
-        for i in corners(t) {
-            let p = out.positions[i];
-            if seen.insert((p[0].to_bits(), p[2].to_bits())) {
-                points.push(p);
-            }
-        }
-    }
-    let mut inserts: std::collections::BTreeMap<usize, Vec<(usize, f64, [f32; 3])>> = Default::default();
-    for p in points {
-        let (px, pz) = (p[0] as f64, p[2] as f64);
-        let tol = plan_tol(p[0], p[2]);
-        for id in grid.near(&[px, px, pz, pz]) {
-            let t = owner[id as usize];
-            let c = corners(t).map(|i| out.positions[i]);
-            if c.iter().any(|q| q[0] == p[0] && q[2] == p[2]) {
-                continue;
-            }
-            for e in 0..3 {
-                let (a, b) = (c[e].map(f64::from), c[(e + 1) % 3].map(f64::from));
-                let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
-                let len2 = dx * dx + dz * dz;
-                if len2 < 1e-12 {
-                    continue;
-                }
-                let u = ((px - a[0]) * dx + (pz - a[2]) * dz) / len2;
-                if u <= 1e-6 || u >= 1.0 - 1e-6 {
-                    continue;
-                }
-                let d = ((px - a[0]) * dz - (pz - a[2]) * dx).abs() / len2.sqrt();
-                let y = a[1] + (b[1] - a[1]) * u;
-                if d < tol && (y - p[1] as f64).abs() < LEVEL_GAP_M {
-                    inserts.entry(t).or_default().push((e, u, [p[0], y as f32, p[2]]));
-                }
-            }
-        }
-    }
-    inserts
-    };
-    let welded = inserts.len();
-    for (&t, list) in &inserts {
-        let ids = [0, 1, 2].map(|k| out.indices[3 * t + k] as usize);
-        let vs = ids.map(|i| V::of(out, i as u32));
-        let sem = out.semantics.get(ids[0]).copied();
-        // the attributes of a point on edge e at u
-        let on_edge = |e: usize, u: f64, at: [f32; 3]| {
-            let mut v = vs[e].lerp(&vs[(e + 1) % 3], u);
-            v.p = at.map(f64::from);
-            v
-        };
-        let mut ring = vec![];
-        for e in 0..3 {
-            ring.push(vs[e]);
-            let mut on: Vec<_> = list.iter().filter(|q| q.0 == e).collect();
-            on.sort_by(|a, b| a.1.total_cmp(&b.1));
-            on.dedup_by(|a, b| a.2 == b.2);
-            ring.extend(on.into_iter().map(|q| on_edge(e, q.1, q.2)));
-        }
-        let k = ring.len() as f64;
-        let mut centre = vs[0];
-        centre.p = ring.iter().fold([0.0; 3], |s, v| [s[0] + v.p[0] / k, s[1] + v.p[1] / k, s[2] + v.p[2] / k]);
-        let layer = out.layers[t];
-        for i in 0..ring.len() {
-            let tri = [centre, ring[i], ring[(i + 1) % ring.len()]];
-            let base = out.positions.len() as u32;
-            for v in &tri {
-                out.positions.push(v.p.map(|q| q as f32));
-                out.normals.push(v.n.map(|q| q as f32));
-                out.colors.push(v.rgba());
-                out.kerb.push(v.kerb);
-                out.semantics.push(sem.unwrap_or_else(|| semantics(layer, v)));
-            }
-            out.indices.extend_from_slice(&[base, base + 1, base + 2]);
-            out.layers.push(layer);
-        }
-    }
-    retain(out, |t| !inserts.contains_key(&t));
-    welded
-}
-
-/// Paving vertices whose heights at one plan point differ by less than this (m) are one
-/// surface's seam (a MeshWorld triangle beside a cut piece of the plan's paving), not a
-/// kerb or a step: they are drawn at one height (their mean).
-const STITCH_M: f64 = 0.03;
-
-/// The f32 steps a cut vertex can be off: `T_JUNCTION_ULPS` at the point's magnitude.
-fn plan_tol(x: f32, z: f32) -> f64 {
-    let big = x.abs().max(z.abs());
-    (T_JUNCTION_ULPS * f64::from(big.next_up() - big)).max(1e-5)
-}
-
-/// The paving's vertex indices (each once).
-fn paving_vertices(m: &TileMesh) -> Vec<usize> {
-    let mut seen = vec![false; m.positions.len()];
-    let mut out = vec![];
-    for t in 0..m.layers.len() {
-        if is_paving(m.layers[t]) {
-            for k in 0..3 {
-                let i = m.indices[3 * t + k] as usize;
-                if !seen[i] {
-                    seen[i] = true;
-                    out.push(i);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Move paving vertices that are a few f32 steps apart in plan onto one plan point (the
-/// first seen), so a cut vertex beside a triangle's corner becomes that corner.
-fn snap_paving(m: &mut TileMesh) {
-    const CELL: f64 = 0.01;
-    let mut grid: std::collections::HashMap<(i64, i64), Vec<[f32; 2]>> = Default::default();
-    for i in paving_vertices(m) {
-        let p = m.positions[i];
-        let (cx, cz) = ((p[0] as f64 / CELL).floor() as i64, (p[2] as f64 / CELL).floor() as i64);
-        let tol = plan_tol(p[0], p[2]);
-        let mut hit = None;
-        'find: for dz in -1..=1 {
-            for dx in -1..=1 {
-                for q in grid.get(&(cx + dx, cz + dz)).map(Vec::as_slice).unwrap_or(&[]) {
-                    if ((q[0] - p[0]) as f64).hypot((q[1] - p[2]) as f64) < tol {
-                        hit = Some(*q);
-                        break 'find;
-                    }
-                }
-            }
-        }
-        match hit {
-            Some(q) => {
-                m.positions[i][0] = q[0];
-                m.positions[i][2] = q[1];
-            }
-            None => grid.entry((cx, cz)).or_default().push([p[0], p[2]]),
-        }
-    }
-}
-
-/// Draw the paving's vertices at one plan point whose heights differ by less than
-/// `STITCH_M` at their mean height (`STITCH_M`).
-fn stitch_paving(m: &mut TileMesh) {
-    let mut at: std::collections::HashMap<(u32, u32), Vec<usize>> = Default::default();
-    for i in paving_vertices(m) {
-        let p = m.positions[i];
-        at.entry((p[0].to_bits(), p[2].to_bits())).or_default().push(i);
-    }
-    for mut group in at.into_values() {
-        if group.len() < 2 {
-            continue;
-        }
-        group.sort_by(|a, b| m.positions[*a][1].total_cmp(&m.positions[*b][1]));
-        let mut start = 0;
-        for k in 1..=group.len() {
-            let breaks = k == group.len() || f64::from(m.positions[group[k]][1] - m.positions[group[k - 1]][1]) >= STITCH_M;
-            if breaks {
-                let run = &group[start..k];
-                if run.len() > 1 {
-                    let mean = run.iter().map(|&i| f64::from(m.positions[i][1])).sum::<f64>() / run.len() as f64;
-                    for &i in run {
-                        m.positions[i][1] = mean as f32;
-                    }
-                }
-                start = k;
-            }
-        }
-    }
 }
 
 /// Share vertices that are identical in every attribute (the cut pieces and fans are
@@ -682,290 +412,412 @@ fn share_vertices(m: &mut TileMesh) {
 /// How much of the street surface the closure drew into a tile (diagnostics).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClosureStats {
-    pub replaced_tris: usize,
-    pub dropped_paint_kerb: usize,
-    pub fill_tris: usize,
+    /// The solve's lane lines laid on the plan's paving.
     pub marking_tris: usize,
-    pub kerb_tris: usize,
-    pub verge_tris: usize,
-    pub welded_tris: usize,
+    /// The plan's own paint kept.
+    pub plan_marking_tris: usize,
 }
 
-impl StreetWorld {
-    /// Close tile `key`'s MeshWorld triangles in `out` against the street surface
-    /// (module docs). `sw` is the solve the tile was drawn from.
-    pub(crate) fn close_streetscape_tile(&self, key: (i32, i32), sw: &StreetscapeWorld, out: &mut TileMesh) -> ClosureStats {
-        let mut stats = ClosureStats::default();
-        let (x0, z0) = (key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M);
-        let inside = |x: f64, z: f64| x >= x0 && x <= x0 + STREET_TILE_M && z >= z0 && z <= z0 + STREET_TILE_M;
-        let streets: Vec<_> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| (k, self.street_mesh(k))).collect();
+/// A cut bank corner this close (m, plan) to a corner already drawn, and this close in
+/// height, is that corner.
+const SNAP_M: f64 = 0.001;
+const SNAP_Y_M: f64 = 0.01;
 
-        // the plan's paving round the tile, for its heights
-        let mut plan = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
-        for (_, m) in &streets {
-            for t in 0..m.layers.len() {
-                if is_paving(m.layers[t]) {
-                    if let Some(c) = Cutter::of(m, t) {
-                        plan.push(c);
+/// Corners drawn so far, on a grid of `SNAP_M` cells.
+#[derive(Default)]
+struct Corners(std::collections::HashMap<(i64, i64), Vec<[f32; 3]>>);
+
+impl Corners {
+    fn cell(x: f64, z: f64) -> (i64, i64) {
+        ((x / SNAP_M).floor() as i64, (z / SNAP_M).floor() as i64)
+    }
+
+    fn add(&mut self, p: [f32; 3]) {
+        self.0.entry(Self::cell(f64::from(p[0]), f64::from(p[2]))).or_default().push(p);
+    }
+
+    /// The first corner drawn within `SNAP_M` (and `SNAP_Y_M` in height) of `p`.
+    fn near(&self, p: [f64; 3]) -> Option<[f64; 3]> {
+        let (i, j) = Self::cell(p[0], p[2]);
+        (j - 1..=j + 1).flat_map(|jj| (i - 1..=i + 1).map(move |ii| (ii, jj))).find_map(|c| {
+            self.0.get(&c)?.iter().map(|q| q.map(f64::from)).find(|q| (q[0] - p[0]).hypot(q[2] - p[2]) < SNAP_M && (q[1] - p[1]).abs() < SNAP_Y_M)
+        })
+    }
+}
+
+/// A triangle, wound counter-clockwise in plan with its corners in the same order.
+fn wound(mut vs: [V; 3]) -> Option<(Cutter, [V; 3])> {
+    let s = (vs[1].p[0] - vs[0].p[0]) * (vs[2].p[2] - vs[0].p[2]) - (vs[1].p[2] - vs[0].p[2]) * (vs[2].p[0] - vs[0].p[0]);
+    if s < 0.0 {
+        vs.swap(0, 1);
+    }
+    // `Cutter::new` keeps an anticlockwise triangle's order
+    Some((Cutter::new(vs.map(|v| v.p))?, vs))
+}
+
+/// Convex pieces of one triangle merged back where two that share an edge make a convex
+/// polygon, with the corners a cut left on a straight edge removed: a cut splits the
+/// triangle along whole lines of the cutter, and only the parts it actually cut need to
+/// stay apart (the triangle keeps its own edges, unbroken, where nothing cut them).
+fn merge_convex(mut pieces: Vec<Vec<V>>) -> Vec<Vec<V>> {
+    let same = |a: &V, b: &V| (a.p[0] - b.p[0]).abs() < 1e-7 && (a.p[2] - b.p[2]).abs() < 1e-7;
+    let cross = |o: &V, a: &V, b: &V| (a.p[0] - o.p[0]) * (b.p[2] - o.p[2]) - (a.p[2] - o.p[2]) * (b.p[0] - o.p[0]);
+    let convex = |poly: &[V]| {
+        let n = poly.len();
+        (0..n).all(|i| cross(&poly[i], &poly[(i + 1) % n], &poly[(i + 2) % n]) >= -1e-9)
+    };
+    'outer: loop {
+        for i in 0..pieces.len() {
+            for j in (i + 1)..pieces.len() {
+                let (a, b) = (&pieces[i], &pieces[j]);
+                for ia in 0..a.len() {
+                    let (p0, p1) = (&a[ia], &a[(ia + 1) % a.len()]);
+                    let Some(jb) = (0..b.len()).find(|&jb| same(&b[jb], p1) && same(&b[(jb + 1) % b.len()], p0)) else { continue };
+                    // a from p1 round to p0, then b from p0 round to p1 (each shared corner once)
+                    let mut m: Vec<V> = (0..a.len()).map(|k| a[(ia + 1 + k) % a.len()]).collect();
+                    m.extend((1..b.len() - 1).map(|k| b[(jb + 1 + k) % b.len()]));
+                    if convex(&m) {
+                        pieces[i] = m;
+                        pieces.swap_remove(j);
+                        continue 'outer;
                     }
                 }
             }
         }
-        let all_plan = 0..plan.cutters.len() as u32;
-
-        // 0. the MeshWorld's paving that stands off the plan's where both draw
-        let off_plan = |t: usize| -> bool {
-            let vs: Vec<V> = (0..3).map(|k| V::of(out, out.indices[3 * t + k])).collect();
-            let c = vs.iter().fold([0.0; 3], |s, v| [s[0] + v.p[0] / 3.0, s[1] + v.p[1] / 3.0, s[2] + v.p[2] / 3.0]);
-            std::iter::once(c).chain(vs.iter().map(|v| [0, 1, 2].map(|k| c[k] + (v.p[k] - c[k]) * 0.8))).any(|q| {
-                plan.height_near(q[0], q[2], q[1], all_plan.clone()).is_some_and(|h| (q[1] - h).abs() > PLAN_TOL_M)
-            })
-        };
-        let dropped: Vec<bool> = (0..out.layers.len()).map(|t| is_paving(out.layers[t]) && off_plan(t)).collect();
-
-        stats.replaced_tris = dropped.iter().filter(|d| **d).count();
-        retain(out, |t| !dropped[t]);
-        let meshworld_tris = out.layers.len();
-
-        // the paving drawn in the tile so far: the MeshWorld's, then the fill's
-        let mut paving = Index::new(x0, z0, STREET_TILE_M);
-        for t in 0..out.layers.len() {
-            if is_paving(out.layers[t]) {
-                if let Some(c) = Cutter::of(out, t) {
-                    paving.push(c);
-                }
-            }
-        }
-        let meshworld = paving.cutters.len() as u32;
-
-        // the MeshWorld's paving round the tile, unclipped (kerb faces reach past the tile)
-        let mut around = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
-        for (&tk, sm) in &sw.meshes.tiles {
-            if (tk.0 - key.0).abs() > 1 || (tk.1 - key.1).abs() > 1 {
-                continue;
-            }
-            for (t, kind) in sm.surface_kinds.iter().enumerate() {
-                if !matches!(
-                    kind,
-                    SurfaceKind::Asphalt
-                        | SurfaceKind::Gutter
-                        | SurfaceKind::JunctionPad
-                        | SurfaceKind::BikeLane
-                        | SurfaceKind::ParkingLot
-                        | SurfaceKind::CurbTop
-                        | SurfaceKind::Median
-                        | SurfaceKind::Sidewalk
-                        | SurfaceKind::Plaza
-                        | SurfaceKind::DrivewayApron
-                ) {
-                    continue;
-                }
-                let p = [0, 1, 2].map(|k| sm.positions[sm.indices[3 * t + k] as usize].map(f64::from));
-                if let Some(c) = Cutter::new(p) {
-                    around.push(c);
-                }
-            }
-        }
-        // whether the MeshWorld paves (x, z) at the level of `y` (in the tile: as kept)
-        let meshworld_paves = |paving: &Index, x: f64, z: f64, y: f64| -> bool {
-            if inside(x, z) {
-                paving.height_near(x, z, y, 0..meshworld).is_some()
+        break;
+    }
+    for poly in &mut pieces {
+        let mut k = 0;
+        while poly.len() > 3 && k < poly.len() {
+            let n = poly.len();
+            let (o, a, b) = (&poly[(k + n - 1) % n], &poly[k], &poly[(k + 1) % n]);
+            let len = (b.p[0] - o.p[0]).hypot(b.p[2] - o.p[2]);
+            if len > 0.0 && cross(o, a, b).abs() / len < 1e-7 {
+                poly.remove(k);
             } else {
-                around.covers(x, z, y)
+                k += 1;
             }
-        };
+        }
+    }
+    pieces
+}
 
-        // 1. the street surface's paving where nothing is drawn at its level
-        for (_, m) in &streets {
+/// The plan triangle's surface at a plan point: its plane's height and its corners'
+/// normals (barycentric).
+fn plan_at(c: &Cutter, vs: &[V; 3], x: f64, z: f64) -> V {
+    let [a, b, cc] = c.xz;
+    let det = (b[1] - cc[1]) * (a[0] - cc[0]) + (cc[0] - b[0]) * (a[1] - cc[1]);
+    let wa = ((b[1] - cc[1]) * (x - cc[0]) + (cc[0] - b[0]) * (z - cc[1])) / det;
+    let wb = ((cc[1] - a[1]) * (x - cc[0]) + (a[0] - cc[0]) * (z - cc[1])) / det;
+    let w = [wa, wb, 1.0 - wa - wb];
+    let mut n = [0, 1, 2].map(|k| w[0] * vs[0].n[k] + w[1] * vs[1].n[k] + w[2] * vs[2].n[k]);
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if len > 1e-9 {
+        n = n.map(|q| q / len);
+    }
+    V { p: [x, c.y_at(x, z), z], n, ..vs[0] }
+}
+
+/// The part of convex `poly` inside the anticlockwise triangle `c`.
+fn inside(poly: &[V], c: &Cutter) -> Vec<V> {
+    let mut out = poly.to_vec();
+    for e in 0..3 {
+        let (a, b) = (c.xz[e], c.xz[(e + 1) % 3]);
+        out = keep_where(&out, |v| side(a, b, &v.p));
+        if out.len() < 3 {
+            return vec![];
+        }
+    }
+    out
+}
+
+/// The solve's paving whose lines are laid on the plan's paving of the same layer
+/// (carriageway on carriageway, footway on footway).
+fn laid_on(layer: Layer) -> bool {
+    matches!(layer, Layer::Carriageway | Layer::Sidewalk)
+}
+
+/// The solve's lane line is not drawn where the plan paints anything this close (m): the
+/// plan draws that line already, or a crosswalk or stop line it stops at.
+const OWN_PAINT_M: f64 = 0.5;
+
+impl StreetWorld {
+    /// Tile `key`'s street surface under `--streetscape` without its paint: the plan's near
+    /// surface as one sheet, its kerbs, and its banks cut at it (module docs, 1, 3 and 4).
+    /// It needs no solve: the walking surface reads it (`streetscape_sheet`).
+    pub(crate) fn streetscape_sheet_mesh(&self, key: (i32, i32)) -> TileMesh {
+        let mut out = TileMesh::default();
+        let (x0, z0) = (key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M);
+        let own = self.street_mesh(key);
+
+        // 1. paving: the plan's, one sheet: each of the tile's triangles less every higher
+        //    paving triangle round it at its level (the tile's or a neighbour's: higher by
+        //    its centre, ties by tile and order), so where the plan draws two sheets at one
+        //    place (a footway over another, or over a junction's carriageway: four of them at
+        //    Market and Van Ness) only the one seen is drawn, and two tiles agree on it
+        let centre_y = |m: &TileMesh, t: usize| (0..3).map(|k| f64::from(m.positions[m.indices[3 * t + k] as usize][1])).sum::<f64>() / 3.0;
+        let mut others = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
+        let mut rank: Vec<(f64, (i32, i32), usize)> = vec![];
+        let around: Vec<((i32, i32), std::sync::Arc<TileMesh>)> =
+            (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| (k, self.street_mesh(k))).collect();
+        for (k, m) in &around {
             for t in 0..m.layers.len() {
-                let layer = m.layers[t];
-                if !is_paving(layer) {
+                if !is_paving(m.layers[t]) {
                     continue;
                 }
-                let poly = clip_to_square(m, t, x0, z0, STREET_TILE_M);
-                if poly.len() < 3 {
-                    continue;
-                }
-                let mut pieces = vec![poly];
-                for id in paving.near(&bounds(&pieces[0])) {
-                    let c = &paving.cutters[id as usize];
-                    let mut next = Vec::with_capacity(pieces.len());
-                    for pc in pieces {
-                        if !overlaps(&bounds(&pc), &c.bb) {
-                            next.push(pc);
-                            continue;
-                        }
-                        match c.split(&pc, SAME_LEVEL) {
-                            None => next.push(pc),
-                            Some(outside) => next.extend(outside),
-                        }
-                    }
-                    pieces = next;
-                    if pieces.is_empty() {
-                        break;
-                    }
-                }
-                for pc in pieces {
-                    for f in emit(out, &pc, layer, false) {
-                        stats.fill_tris += 1;
-                        if let Some(c) = Cutter::of(out, f) {
-                            paving.push(c);
-                        }
+                if let Some(c) = Cutter::of(m, t) {
+                    if c.bb[1] >= x0 - STREET_TILE_M && c.bb[0] <= x0 + 2.0 * STREET_TILE_M && c.bb[3] >= z0 - STREET_TILE_M && c.bb[2] <= z0 + 2.0 * STREET_TILE_M {
+                        others.push(c);
+                        rank.push((centre_y(m, t), *k, t));
                     }
                 }
             }
         }
-        let all_paving = 0..paving.cutters.len() as u32;
-
-        // 2. the MeshWorld's paint and kerb faces where the paving they belong to is gone:
-        //    paint off the paving under it, kerb faces with no step between their sides
-        let keep: Vec<bool> = (0..out.layers.len())
-            .map(|t| {
-                if t >= meshworld_tris {
-                    return true;
-                }
-                let vs: Vec<V> = (0..3).map(|k| V::of(out, out.indices[3 * t + k])).collect();
-                match out.layers[t] {
-                    Layer::Marking => {
-                        let c = vs.iter().fold([0.0; 3], |s, v| [s[0] + v.p[0] / 3.0, s[1] + v.p[1] / 3.0, s[2] + v.p[2] / 3.0]);
-                        paving.height_near(c[0], c[2], c[1], all_paving.clone()).is_some_and(|h| {
-                            c[1] - h >= PAINT_ON_PAVING_M[0] && c[1] - h <= PAINT_ON_PAVING_M[1]
-                        })
-                    }
-                    Layer::CurbFace => {
-                        let Some((mid, nrm, ys)) = face_line(&vs) else { return true };
-                        let y = (ys[0] + ys[1]) * 0.5;
-                        let at = |sgn: f64| {
-                            let (x, z) = (mid[0] + sgn * KERB_SIDE_M * nrm[0], mid[1] + sgn * KERB_SIDE_M * nrm[1]);
-                            inside(x, z).then(|| paving.height_near(x, z, y, all_paving.clone()))
-                        };
-                        match (at(1.0), at(-1.0)) {
-                            (Some(Some(a)), Some(Some(b))) => (a - b).abs() > KERB_STEP_M,
-                            _ => true,
-                        }
-                    }
-                    _ => true,
-                }
-            })
-            .collect();
-        stats.dropped_paint_kerb = keep.iter().filter(|k| !**k).count();
-
-        retain(out, |t| keep[t]);
-
-        // 3. its paint where the MeshWorld has no paving
-        for (_, m) in &streets {
-            for t in 0..m.layers.len() {
-                if m.layers[t] != Layer::Marking {
-                    continue;
-                }
-                let poly = clip_to_square(m, t, x0, z0, STREET_TILE_M);
-                if poly.len() < 3 {
-                    continue;
-                }
-                let mut pieces = vec![poly];
-                for id in paving.near(&bounds(&pieces[0])) {
-                    if id >= meshworld {
-                        break;
-                    }
-                    let c = &paving.cutters[id as usize];
-                    let mut next = Vec::with_capacity(pieces.len());
-                    for pc in pieces {
-                        match overlaps(&bounds(&pc), &c.bb).then(|| c.split(&pc, SAME_LEVEL)).flatten() {
-                            None => next.push(pc),
-                            Some(outside) => next.extend(outside),
-                        }
-                    }
-                    pieces = next;
-                    if pieces.is_empty() {
-                        break;
-                    }
-                }
-                for pc in pieces {
-                    stats.marking_tris += emit(out, &pc, Layer::Marking, false).len();
-                }
-            }
-        }
-
-        // 4. its kerb faces (the tile's own) that border paving the MeshWorld does not
-        //    draw, where the paving steps
-        let own = &streets[4].1;
+        let above = |a: &(f64, (i32, i32), usize), b: &(f64, (i32, i32), usize)| a.0 > b.0 || (a.0 == b.0 && (a.1, a.2) < (b.1, b.2));
         for t in 0..own.layers.len() {
-            if own.layers[t] != Layer::CurbFace {
+            let layer = own.layers[t];
+            if !is_paving(layer) {
                 continue;
             }
-            let vs: Vec<V> = (0..3).map(|k| V::of(own, own.indices[3 * t + k])).collect();
-            let Some((mid, nrm, ys)) = face_line(&vs) else { continue };
-            let sides = [1.0, -1.0].map(|sgn| (mid[0] + sgn * KERB_SIDE_M * nrm[0], mid[1] + sgn * KERB_SIDE_M * nrm[1]));
-            if sides.iter().all(|&(x, z)| meshworld_paves(&paving, x, z, ys[1])) {
-                continue;
-            }
-            let heights = sides.map(|(x, z)| inside(x, z).then(|| paving.height_near(x, z, (ys[0] + ys[1]) * 0.5, all_paving.clone())));
-            if let [Some(Some(a)), Some(Some(b))] = heights {
-                if (a - b).abs() <= KERB_STEP_M {
+            let drawn = [0, 1, 2].map(|k| V::of(&own, own.indices[3 * t + k]));
+            let Some((tc, tv)) = wound(drawn) else { continue };
+            // the cutting runs anticlockwise; what is drawn keeps the plan's own winding
+            let flipped = tv[0].p != drawn[0].p;
+            let me = (centre_y(&own, t), key, t);
+            let mut pieces = vec![tv.to_vec()];
+            let mut cut = false;
+            for id in others.near(&tc.bb) {
+                if !above(&rank[id as usize], &me) {
                     continue;
                 }
+                let c = &others.cutters[id as usize];
+                let mut next = Vec::with_capacity(pieces.len());
+                for pc in pieces {
+                    match overlaps(&bounds(&pc), &c.bb).then(|| c.split_wide(&pc, SAME_LEVEL, OVERLAP_MIN_M)).flatten() {
+                        None => next.push(pc),
+                        Some(outside) => {
+                            cut = true;
+                            next.extend(outside);
+                        }
+                    }
+                }
+                pieces = next;
+                if pieces.is_empty() {
+                    break;
+                }
             }
-            stats.kerb_tris += emit(out, &vs, Layer::CurbFace, true).len();
+            if cut {
+                for mut pc in merge_convex(pieces) {
+                    if flipped {
+                        pc.reverse();
+                    }
+                    emit(&mut out, &pc, layer, false);
+                }
+            } else {
+                emit(&mut out, &drawn, layer, false);
+            }
         }
 
-        // 5. the paving made watertight: cut vertices on the corners and edges they were
-        //    cut on, seams at one height
-        snap_paving(out);
-        stats.welded_tris = weld_t_junctions(out);
-        stitch_paving(out);
+        // 3. the plan's kerb faces and everything else it draws but paving, paint and banks
+        for t in 0..own.layers.len() {
+            if is_paving(own.layers[t]) || matches!(own.layers[t], Layer::Marking | Layer::Verge) {
+                continue;
+            }
+            let vs: Vec<V> = (0..3).map(|k| V::of(&own, own.indices[3 * t + k])).collect();
+            emit(&mut out, &vs, own.layers[t], own.layers[t] == Layer::CurbFace);
+        }
 
-        // 6. its verge banks, less the paving at or below them and the banks drawn before
-        let mut cover = Index::new(x0, z0, STREET_TILE_M);
-        for t in 0..out.layers.len() {
-            if is_paving(out.layers[t]) {
-                if let Some(c) = Cutter::of(out, t) {
+        // 4. its verge banks, less the paving at or below them (as drawn in the tile, and the
+        //    neighbours') and the banks drawn before
+        let mut cover = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
+        for f in 0..out.layers.len() {
+            if is_paving(out.layers[f]) {
+                if let Some(c) = Cutter::of(&out, f) {
                     cover.push(c);
                 }
             }
         }
+        for (id, c) in others.cutters.into_iter().enumerate() {
+            if rank[id].1 != key {
+                cover.push(c);
+            }
+        }
         let banks_from = cover.cutters.len() as u32;
-        for (_, m) in &streets {
-            for t in 0..m.layers.len() {
-                if m.layers[t] != Layer::Verge {
-                    continue;
+        // the corners drawn so far, for the cut banks' corners to land on (`SNAP_M`)
+        let mut corners = Corners::default();
+        for f in 0..out.layers.len() {
+            if is_paving(out.layers[f]) {
+                for k in 0..3 {
+                    corners.add(out.positions[out.indices[3 * f + k] as usize]);
                 }
-                let poly = clip_to_square(m, t, x0, z0, STREET_TILE_M);
-                if poly.len() < 3 {
-                    continue;
-                }
-                let mut pieces = vec![poly];
-                for id in cover.near(&bounds(&pieces[0])) {
-                    let c = &cover.cutters[id as usize];
-                    let levels = if id < banks_from { UNDER_BANK } else { SAME_LEVEL };
-                    let mut next = Vec::with_capacity(pieces.len());
-                    for pc in pieces {
-                        match overlaps(&bounds(&pc), &c.bb).then(|| c.split(&pc, levels)).flatten() {
-                            None => next.push(pc),
-                            Some(outside) => next.extend(outside),
+            }
+        }
+        for t in 0..own.layers.len() {
+            if own.layers[t] != Layer::Verge {
+                continue;
+            }
+            let poly: Vec<V> = (0..3).map(|k| V::of(&own, own.indices[3 * t + k])).collect();
+            let mut pieces = vec![poly];
+            let mut cut = false;
+            for id in cover.near(&bounds(&pieces[0])) {
+                let c = &cover.cutters[id as usize];
+                // a bank is cut by the paving exactly, and by an earlier bank where they overlap
+                // (not along a shared edge)
+                let (levels, min_m) = if id < banks_from { (UNDER_BANK, 0.0) } else { (SAME_LEVEL, OVERLAP_MIN_M) };
+                let mut next = Vec::with_capacity(pieces.len());
+                for pc in pieces {
+                    match overlaps(&bounds(&pc), &c.bb).then(|| c.split_wide(&pc, levels, min_m)).flatten() {
+                        None => next.push(pc),
+                        Some(outside) => {
+                            cut = true;
+                            next.extend(outside);
                         }
                     }
-                    pieces = next;
-                    if pieces.is_empty() {
-                        break;
-                    }
                 }
-                for pc in &pieces {
-                    for k in 1..pc.len().saturating_sub(1) {
-                        let tri = [pc[0], pc[k], pc[k + 1]];
-                        if sliver(&tri) {
+                pieces = next;
+                if pieces.is_empty() {
+                    break;
+                }
+            }
+            for pc in &pieces {
+                for k in 1..pc.len().saturating_sub(1) {
+                    let mut tri = [pc[0], pc[k], pc[k + 1]];
+                    if cut {
+                        // a cut corner a hair off a corner already drawn is that corner, so two
+                        // pieces cut along one line meet without an f32 slit between them
+                        for v in &mut tri {
+                            if let Some(q) = corners.near(v.p) {
+                                v.p = q;
+                            }
+                        }
+                    }
+                    // a cut's crumb: no area, or a strip under `BANK_CRUMB_M` wide that
+                    // rounding has laid over the paving it was cut at
+                    if cut && area(&tri) < MIN_AREA_M2 {
+                        continue;
+                    }
+                    // a piece still standing over paving it was cut at, or a sliver of a bank
+                    // too thin to cut at all (the cut's f32 corners, the stacked sheets of a
+                    // kerb return) is a crumb: a bank never stands over the paving
+                    {
+                        // looked at where it is drawn (f32 corners)
+                        let drawn = tri.map(|c| c.p.map(|v| f64::from(v as f32)));
+                        let over = BANK_PROBES.iter().any(|&(wa, wb)| {
+                            let wc = 1.0 - wa - wb;
+                            let q = [0, 1, 2].map(|k| drawn[0][k] * wa + drawn[1][k] * wb + drawn[2][k] * wc);
+                            cover.near(&[q[0], q[0], q[2], q[2]]).into_iter().any(|id| {
+                                let p = &cover.cutters[id as usize];
+                                id < banks_from && p.covers_near(q[0], q[2]) && q[1] - p.y_at(q[0], q[2]) >= UNDER_BANK[0]
+                            })
+                        });
+                        if over {
                             continue;
                         }
-                        for f in emit(out, &tri, Layer::Verge, false) {
-                            stats.verge_tris += 1;
-                            if let Some(c) = Cutter::of(out, f) {
-                                cover.push(c);
-                            }
+                    }
+                    for f in emit(&mut out, &tri, Layer::Verge, false) {
+                                                for k in 0..3 {
+                            corners.add(out.positions[out.indices[3 * f + k] as usize]);
+                        }
+                        if let Some(c) = Cutter::of(&out, f) {
+                            cover.push(c);
                         }
                     }
                 }
             }
         }
-        share_vertices(out);
-        stats
+        share_vertices(&mut out);
+        out
+    }
+
+    /// Tile `key`'s street surface under `--streetscape`: the sheet (`streetscape_sheet`)
+    /// with all of the plan's paint, and the solve's lane lines where the plan paints
+    /// nothing near them (module docs, 2). `solved` holds the solve's triangles round the
+    /// tile, unclipped, as `eo-street` layers (none where the solve has no street).
+    pub(crate) fn close_streetscape_tile(&self, key: (i32, i32), solved: &TileMesh) -> (TileMesh, ClosureStats) {
+        let mut stats = ClosureStats::default();
+        let mut out = (*self.streetscape_sheet(key)).clone();
+        let (x0, z0) = (key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M);
+        let own = self.street_mesh(key);
+
+        // the solve's paving round the tile, and its lane lines
+        let mut pave = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
+        let mut pave_layer: Vec<Layer> = vec![];
+        let mut lines: Vec<[V; 3]> = vec![];
+        for t in 0..solved.layers.len() {
+            let vs = [0, 1, 2].map(|k| V::of(solved, solved.indices[3 * t + k]));
+            let layer = solved.layers[t];
+            if laid_on(layer) {
+                if let Some((c, _)) = wound(vs) {
+                    pave.push(c);
+                    pave_layer.push(layer);
+                }
+            } else if layer == Layer::Marking && vs[0].s.is_some_and(|s| s.flags & eo_streetscape::sem_flags::LANE_LINE != 0) {
+                lines.push(vs);
+            }
+        }
+
+        // the plan's paving the lines are laid on, and its paint (all of it is drawn)
+        let mut plan = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
+        let mut plan_tris: Vec<([V; 3], Layer)> = vec![];
+        let mut plan_paint = Index::new(x0 - STREET_TILE_M, z0 - STREET_TILE_M, 3.0 * STREET_TILE_M);
+        for t in 0..own.layers.len() {
+            let vs = [0, 1, 2].map(|k| V::of(&own, own.indices[3 * t + k]));
+            if is_paving(own.layers[t]) {
+                if let Some((c, tv)) = wound(vs) {
+                    plan.push(c);
+                    plan_tris.push((tv, own.layers[t]));
+                }
+            } else if own.layers[t] == Layer::Marking {
+                stats.plan_marking_tris += emit(&mut out, &vs, Layer::Marking, false).len();
+                if let Some((c, _)) = wound(vs) {
+                    plan_paint.push(c);
+                }
+            }
+        }
+
+        // the solve's lane lines, on the plan's paving of the layer they were laid on, at the
+        // lift they had over the solve's own paving, where the plan paints nothing within
+        // `OWN_PAINT_M` (a centre line the plan's warrant leaves out, say; not a second copy
+        // of a line it draws)
+        for mv in &lines {
+            let centre = [0, 1, 2].map(|k| (mv[0].p[k] + mv[1].p[k] + mv[2].p[k]) / 3.0);
+            let Some((lift, layer)) = pave
+                .near(&[centre[0], centre[0], centre[2], centre[2]])
+                .into_iter()
+                .filter_map(|id| {
+                    let c = &pave.cutters[id as usize];
+                    c.contains(centre[0], centre[2]).then(|| (centre[1] - c.y_at(centre[0], centre[2]), pave_layer[id as usize]))
+                })
+                .filter(|(d, _)| d.abs() < LEVEL_GAP_M)
+                .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+            else {
+                continue;
+            };
+            let lift = lift.clamp(0.0, PAINT_LIFT_MAX_M);
+            let bb = bounds(mv);
+            for id in plan.near(&bb) {
+                let (tv, l) = &plan_tris[id as usize];
+                let tc = &plan.cutters[id as usize];
+                if *l != layer || !overlaps(&tc.bb, &bb) {
+                    continue;
+                }
+                let mut pc = inside(mv, tc);
+                if pc.len() < 3 || area(&pc) < MIN_AREA_M2 {
+                    continue;
+                }
+                let c = pc.iter().fold([0.0; 2], |s, v| [s[0] + v.p[0] / pc.len() as f64, s[1] + v.p[2] / pc.len() as f64]);
+                let r = OWN_PAINT_M;
+                if plan_paint.near(&[c[0] - r, c[0] + r, c[1] - r, c[1] + r]).into_iter().any(|q| plan_paint.cutters[q as usize].distance(c[0], c[1]) < r) {
+                    continue;
+                }
+                for v in &mut pc {
+                    let at = plan_at(tc, tv, v.p[0], v.p[2]);
+                    v.p = [at.p[0], at.p[1] + lift, at.p[2]];
+                    v.n = at.n;
+                }
+                stats.marking_tris += emit(&mut out, &pc, Layer::Marking, false).len();
+            }
+        }
+        (out, stats)
     }
 }

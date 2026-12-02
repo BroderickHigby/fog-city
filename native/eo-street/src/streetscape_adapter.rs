@@ -6,12 +6,12 @@
 //!
 //! When `StreetOptions::streetscape == true`:
 //! - Lazily builds and caches 2x2-tile (`256 m x 256 m` + `128 m` halo) planar DCEL
-//!   `eo_streetscape::StreetscapeWorld` chunks, standing their streets on the street
-//!   world's own datum (`StreetDatumSampler`).
-//! - Emits `eo_streetscape::MeshWorld` triangles into `eo-street`'s 128 m `TileMesh`,
-//!   clipped to the tile (2D Sutherland-Hodgman), so no triangle is drawn by two tiles.
-//! - Closes each tile against the plan's own surface where the solve leaves its paving
-//!   open, and draws the plan's verge banks cut at the paving (`streetscape_closure`).
+//!   `eo_streetscape::StreetscapeWorld` chunks from the plan's streets, each with the
+//!   plan's own cross-section (`AuthoredSection`: its lanes, bands and drawn half), standing
+//!   them on the street world's own datum (`StreetDatumSampler`).
+//! - Draws the plan's own surface as one sheet with all of its paint, and the solve's lane
+//!   lines (laid out on the plan's own lanes) where the plan paints none
+//!   (`streetscape_closure`); the walking surface reads the sheet alone, with no solve.
 //! - Maps every `SurfaceKind` to `eo-street`'s `Layer`, `StreetMaterial` PBR tints,
 //!   `kerb` scoring coordinates, and exact 32-byte `VertexSemantics` for `eo-render`
 //!   (`--streetscape-look`).
@@ -23,7 +23,7 @@ use crate::{Layer, STREET_TILE_M, StreetWorld, TileMesh};
 use eo_streetscape::access::CorridorRoadsideBand;
 use eo_streetscape::geom2d::{P2, point_in_polygon};
 use eo_streetscape::heights::ElevationSampler;
-use eo_streetscape::ingest::{GlobalFrame, ParkingSideHint, SourceNetwork, SourceOneway, SourceWay};
+use eo_streetscape::ingest::{AuthoredLane, AuthoredSection, GlobalFrame, ParkingSideHint, SourceNetwork, SourceOneway, SourceWay};
 use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -178,6 +178,32 @@ impl StreetWorld {
                             sw.bike_left = true;
                         }
                         sw.median_width_m = (seg.median > 0.2).then_some(seg.median);
+                        // The plan's own cross-section, so the solve lays this street lane for
+                        // lane where the plan draws it (no merged medians, rulebook widths or
+                        // recentring): its motor lanes (lateral = -u), the bands between them
+                        // and the kerbs, its drawn half. A street with no motor lane (a shared
+                        // alley) is one shared lane kerb to kerb.
+                        if e.half.is_finite() && e.half > 0.75 {
+                            let mut lanes: Vec<AuthoredLane> = seg
+                                .lane_layout
+                                .iter()
+                                .flatten()
+                                .filter(|l| l.motor && (l.role == "through" || l.role == "center-turn") && l.width > 0.1)
+                                .map(|l| AuthoredLane { direction: l.dir, u_m: -l.lateral, width_m: l.width, centre_turn: l.role == "center-turn" })
+                                .collect();
+                            if lanes.is_empty() {
+                                lanes.push(AuthoredLane { direction: 0, u_m: 0.0, width_m: 2.0 * e.half, centre_turn: false });
+                            }
+                            sw.authored = Some(AuthoredSection {
+                                lanes,
+                                half_m: [e.half, e.half],
+                                parking_m: seg.parking,
+                                bike_m: seg.cycle,
+                                bike_buffer_m: seg.cycle_buffer,
+                                bike_kerbside: seg.cycle_kerbside,
+                                median_m: seg.median,
+                            });
+                        }
                         sw.bridge = seg.separated;
                         sw.layer = if seg.separated { 1 } else { 0 };
                         sw.maxspeed_mps = seg.maxspeed_kmh.filter(|v| *v > 1.0).map(|v| v / 3.6);
@@ -220,16 +246,23 @@ impl StreetWorld {
         StreetscapeWorld::build_with_rulebook(&net, &rb, &sampler).ok()
     }
 
-    /// Build 128 m tile `key`'s `TileMesh` from `eo-streetscape::MeshWorld`'s triangles,
-    /// clipped to the tile, then closed against the plan's own surface
-    /// (`close_streetscape_tile`). Every vertex carries `VertexSemantics` (the closure's
-    /// with its layer's kind), `StreetMaterial` tints and `kerb` coordinates.
-    /// `tests/surface.rs` measures what it holds: holes, fights, ground over the street.
+    /// Build 128 m tile `key`'s `TileMesh`: the plan's sheet and paint with the solve's lane
+    /// lines round the tile laid on it (`close_streetscape_tile`). Every vertex carries
+    /// `VertexSemantics` (the solve's on its lines, its layer's kind on the plan's own),
+    /// `StreetMaterial` tints and `kerb` coordinates. `tests/surface.rs` measures what it
+    /// holds: holes, fights, ground over the street, the banks' seam.
     pub(crate) fn build_streetscape_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        // a tile the solve has no street in is the plan's sheet with the plan's paint
+        let solved = self.streetscape_tile(key).map(|sw| self.solved_triangles(key, &sw)).unwrap_or_default();
+        self.close_streetscape_tile(key, &solved).0
+    }
+
+    /// The solve's triangles over tile `key` (from its neighbouring mesh tiles too),
+    /// unclipped, as `eo-street` layers with `StreetMaterial` tints, `kerb` coordinates and
+    /// the solve's `VertexSemantics`; not its banks, grass, kerb faces or walls. The closure
+    /// reads its paving (to stand the lines on) and its lane lines.
+    fn solved_triangles(&self, key: (i32, i32), sw: &StreetscapeWorld) -> TileMesh {
         let mut out = TileMesh::default();
-        let Some(sw) = self.streetscape_tile(key) else {
-            return out;
-        };
 
         let x0 = key.0 as f64 * STREET_TILE_M;
         let z0 = key.1 as f64 * STREET_TILE_M;
@@ -246,22 +279,21 @@ impl StreetWorld {
         let cw_rgba = crate::mesh::rgba(mat.tint("crosswalk"));
         let yellow_rgba = crate::mesh::rgba(mat.tint("markingYellow"));
         let green_rgba = crate::mesh::rgba(mat.tint("markingBikeGreen"));
-        let red_curb_rgba = crate::mesh::rgba([206, 46, 42]);
 
         let tile_seed_key = format!("ss-tile:{}:{}", key.0, key.1);
         let default_asphalt = crate::mesh::rgba(mat.carriageway_tint(&tile_seed_key, Some(&tile_seed_key), "secondary"));
         let default_walk = crate::mesh::rgba(mat.footway_tint(&tile_seed_key, Some(&tile_seed_key)));
 
-        // Inspect neighboring mesh tiles in `sw` (triangles assigned by centroid in `sw.meshes`
-        // may straddle the 128 m tile border; clipping every overlapping triangle strictly to
-        // `[x0, x1] x [z0, z1]` guarantees watertight seams and zero cross-tile overlaps).
+        // The solve's triangles over the tile, from its neighbouring mesh tiles too (they are
+        // assigned by centroid and may straddle the border), unclipped: the closure cuts the
+        // lines it draws to the plan's own triangles, which are the tile's.
         for (&tk, sm) in &sw.meshes.tiles {
             if (tk.0 - key.0).abs() > 1 || (tk.1 - key.1).abs() > 1 {
                 continue;
             }
             for (ti, &skind) in sm.surface_kinds.iter().enumerate() {
                 // The solve's grass/verge strips are not drawn: open ground is the street ground
-        // (`ground_overlay`) and the banks come from the plan (`close_streetscape_tile`).
+                // (`ground_overlay`) and the banks come from the plan (`close_streetscape_tile`).
                 if matches!(skind, SurfaceKind::Verge | SurfaceKind::Grass) {
                     continue;
                 }
@@ -304,15 +336,9 @@ impl StreetWorld {
                     SurfaceKind::BikeLane => (Layer::Carriageway, default_asphalt, true),
                     SurfaceKind::Gutter => (Layer::Carriageway, gutter_rgba, false),
                     SurfaceKind::JunctionPad => (Layer::Carriageway, pad_rgba, false),
-                    SurfaceKind::CurbFace => {
-                        let c = if (flags & sem_flags::RED_CURB) != 0 { red_curb_rgba } else { curb_face_rgba };
-                        (Layer::CurbFace, c, false)
-                    }
+                    SurfaceKind::CurbFace => (Layer::CurbFace, curb_face_rgba, false),
                     SurfaceKind::RetainingWall => (Layer::CurbFace, curb_face_rgba, false),
-                    SurfaceKind::CurbTop => {
-                        let c = if (flags & sem_flags::RED_CURB) != 0 { red_curb_rgba } else { curb_top_rgba };
-                        (Layer::CurbTop, c, false)
-                    }
+                    SurfaceKind::CurbTop => (Layer::CurbTop, curb_top_rgba, false),
                     SurfaceKind::Median => (Layer::CurbTop, curb_top_rgba, false),
                     SurfaceKind::Sidewalk | SurfaceKind::Plaza | SurfaceKind::DrivewayApron => {
                         let c = crate::mesh::rgba(mat.footway_tint(&seed_id, Some(&seed_id)));
@@ -366,33 +392,17 @@ impl StreetWorld {
                 });
 
                 if is_vertical {
-                    // For vertical faces (CurbFace / RetainingWall), clip in XZ with a tiny inclusive
-                    // margin and own exact boundary-collinear faces on the `[x0, x1) x [z0, z1)` side.
-                    let mx = (tri_in[0].pos[0] + tri_in[1].pos[0] + tri_in[2].pos[0]) / 3.0;
-                    let mz = (tri_in[0].pos[2] + tri_in[1].pos[2] + tri_in[2].pos[2]) / 3.0;
-                    let clipped = clip_tri_to_tile_xz(tri_in, x0, x1, z0, z1);
-                    if clipped.len() >= 3 {
-                        emit_clipped_fan(&mut out, &clipped, layer, rgba, 0.0, true);
-                    } else if mx >= x0 && mx < x1 && mz >= z0 && mz < z1 {
-                        emit_clipped_fan(&mut out, &tri_in, layer, rgba, 0.0, true);
-                    }
+                    // the solve's kerb faces and walls stand on its own kerb lines, not the
+                    // sheet's: the plan's are drawn (`close_streetscape_tile`)
                     continue;
                 }
-
-                let clipped = clip_tri_to_tile_xz(tri_in, x0, x1, z0, z1);
-                if clipped.len() < 3 {
-                    continue;
-                }
-                emit_clipped_fan(&mut out, &clipped, layer, rgba, 0.0, false);
+                emit_clipped_fan(&mut out, &tri_in, layer, rgba, 0.0, false);
                 if emit_green_coat {
-                    emit_clipped_fan(&mut out, &clipped, Layer::Marking, green_rgba, 0.008, false);
+                    emit_clipped_fan(&mut out, &tri_in, Layer::Marking, green_rgba, 0.008, false);
                 }
             }
         }
 
-        // Close the tile against the plan's own surface where the solve leaves its paving
-        // open, and draw the plan's verge banks (`streetscape_closure`).
-        self.close_streetscape_tile(key, &sw, &mut out);
         out
     }
 }
@@ -419,101 +429,6 @@ struct ClipVert {
     norm: [f64; 3],
     kerb: f32,
     sem: VertexSemantics,
-}
-
-#[inline]
-fn lerp_vert(a: &ClipVert, b: &ClipVert, t: f64) -> ClipVert {
-    let tf = t as f32;
-    let lerp1 = |u: f32, v: f32| u + (v - u) * tf;
-    let mut nx = a.norm[0] + (b.norm[0] - a.norm[0]) * t;
-    let mut ny = a.norm[1] + (b.norm[1] - a.norm[1]) * t;
-    let mut nz = a.norm[2] + (b.norm[2] - a.norm[2]) * t;
-    let nl = (nx * nx + ny * ny + nz * nz).sqrt();
-    if nl > 1e-9 {
-        nx /= nl;
-        ny /= nl;
-        nz /= nl;
-    }
-    let sem = VertexSemantics {
-        surface_kind: a.sem.surface_kind,
-        material_id: a.sem.material_id,
-        lane_id: a.sem.lane_id,
-        uv: [lerp1(a.sem.uv[0], b.sem.uv[0]), lerp1(a.sem.uv[1], b.sem.uv[1])],
-        wheel_path_coord: if a.sem.wheel_path_coord < -1.5 || b.sem.wheel_path_coord < -1.5 {
-            -2.0
-        } else {
-            lerp1(a.sem.wheel_path_coord, b.sem.wheel_path_coord)
-        },
-        stop_line_dist_m: if a.sem.stop_line_dist_m < 0.0 || b.sem.stop_line_dist_m < 0.0 {
-            -1.0
-        } else {
-            lerp1(a.sem.stop_line_dist_m, b.sem.stop_line_dist_m)
-        },
-        gutter_dist_m: if a.sem.gutter_dist_m < 0.0 || b.sem.gutter_dist_m < 0.0 {
-            -1.0
-        } else {
-            lerp1(a.sem.gutter_dist_m, b.sem.gutter_dist_m)
-        },
-        wear_seed: a.sem.wear_seed,
-        flags: a.sem.flags,
-    };
-    ClipVert {
-        pos: [
-            a.pos[0] + (b.pos[0] - a.pos[0]) * t,
-            a.pos[1] + (b.pos[1] - a.pos[1]) * t,
-            a.pos[2] + (b.pos[2] - a.pos[2]) * t,
-        ],
-        norm: [nx, ny, nz],
-        kerb: if a.kerb < 0.0 || b.kerb < 0.0 {
-            -1.0
-        } else {
-            lerp1(a.kerb, b.kerb)
-        },
-        sem,
-    }
-}
-
-/// Exact Sutherland-Hodgman 2D clip of triangle `tri` against axis-aligned tile `[x0, x1] x [z0, z1]`.
-fn clip_tri_to_tile_xz(tri: [ClipVert; 3], x0: f64, x1: f64, z0: f64, z1: f64) -> Vec<ClipVert> {
-    // Fast path: wholly inside tile.
-    if tri.iter().all(|v| v.pos[0] >= x0 && v.pos[0] <= x1 && v.pos[2] >= z0 && v.pos[2] <= z1) {
-        return tri.to_vec();
-    }
-    let mut poly = tri.to_vec();
-    let mut tmp = Vec::with_capacity(8);
-    let planes: [(usize, f64, f64); 4] = [
-        (0, 1.0, -x0),  // +x - x0 >= 0
-        (0, -1.0, x1),  // -x + x1 >= 0
-        (2, 1.0, -z0),  // +z - z0 >= 0
-        (2, -1.0, z1),  // -z + z1 >= 0
-    ];
-    for (axis, sgn, c) in planes {
-        if poly.is_empty() {
-            return poly;
-        }
-        tmp.clear();
-        let n = poly.len();
-        for i in 0..n {
-            let a = &poly[i];
-            let b = &poly[(i + 1) % n];
-            let da = sgn * a.pos[axis] + c;
-            let db = sgn * b.pos[axis] + c;
-            let in_a = da >= -1e-9;
-            let in_b = db >= -1e-9;
-            if in_a {
-                tmp.push(*a);
-            }
-            if in_a != in_b {
-                let denom = da - db;
-                if denom.abs() > 1e-12 {
-                    let t = (da / denom).clamp(0.0, 1.0);
-                    tmp.push(lerp_vert(a, b, t));
-                }
-            }
-        }
-        std::mem::swap(&mut poly, &mut tmp);
-    }
-    poly
 }
 
 fn emit_clipped_fan(

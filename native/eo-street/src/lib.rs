@@ -83,9 +83,12 @@ const SURFACE_CACHE_BYTES: usize = 288 << 20;
 const PAVING_CACHE_BYTES: usize = 128 << 20;
 const DRAWN_CACHE_BYTES: usize = 256 << 20;
 const OVERLAY_CACHE_BYTES: usize = 352 << 20;
-/// (`--streetscape`) the street surface's near meshes that close the MeshWorld
-/// tiles (`street_mesh`; each tile reads its 3 x 3); empty without it.
+/// (`--streetscape`) the plan's near meshes the one-sheet surface is built from
+/// (`street_mesh`; each tile reads its 3 x 3); empty without it.
 const STREET_MESH_CACHE_BYTES: usize = 320 << 20;
+/// (`--streetscape`) the one-sheet street surfaces (`streetscape_sheet`): what the walking
+/// surface and the drawn tiles stand on; empty without it.
+const SHEET_CACHE_BYTES: usize = 320 << 20;
 
 pub fn tile_key(x: f64, z: f64) -> (i32, i32) {
     ((x / STREET_TILE_M).floor() as i32, (z / STREET_TILE_M).floor() as i32)
@@ -496,6 +499,8 @@ pub struct StreetWorld {
     mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
     /// (`--streetscape`) `street_mesh`: the near meshes drawn without it.
     street_mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
+    /// (`--streetscape`) `streetscape_sheet`: the plan's surface as one sheet, banks cut at it.
+    sheet_cache: tile_cache::TileCache<Arc<TileMesh>>,
     road_openings: Arc<road_openings::RoadOpenings>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
@@ -757,6 +762,7 @@ impl StreetWorld {
             surface_cache: tile_cache::TileCache::new(SURFACE_CACHE_BYTES),
             mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
             street_mesh_cache: tile_cache::TileCache::new(STREET_MESH_CACHE_BYTES),
+            sheet_cache: tile_cache::TileCache::new(SHEET_CACHE_BYTES),
             road_openings: Arc::default(),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
@@ -830,6 +836,7 @@ impl StreetWorld {
             w.surveyed_junction = Some(surface);
             w.mesh_cache.clear();
             w.street_mesh_cache.clear();
+            w.sheet_cache.clear();
             w.surface_cache.clear();
             w.paving_cache.clear();
         }
@@ -877,6 +884,7 @@ impl StreetWorld {
         self.surface_cache.clear();
         self.mesh_cache.clear();
         self.street_mesh_cache.clear();
+        self.sheet_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
     }
@@ -1185,6 +1193,7 @@ impl StreetWorld {
             self.surface_cache.clear();
             self.mesh_cache.clear();
             self.street_mesh_cache.clear();
+            self.sheet_cache.clear();
             self.drawn_cache.clear();
             self.overlay_cache.clear();
         }
@@ -1726,6 +1735,7 @@ impl StreetWorld {
         self.surface_cache.clear();
         self.mesh_cache.clear();
         self.street_mesh_cache.clear();
+        self.sheet_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
     }
@@ -1733,20 +1743,29 @@ impl StreetWorld {
     /// The near (full) street surface of one tile.
     pub fn tile_mesh(&self, key: (i32, i32)) -> TileMesh {
         if self.o.streetscape {
-            let mut m = self.build_streetscape_tile_mesh(key);
-            m.open_roadways(&self.road_openings);
-            return m;
+            // laid on the plan's own sheet, which has its road openings already
+            return self.build_streetscape_tile_mesh(key);
         }
         self.street_tile_mesh(key)
     }
 
-    /// (`--streetscape`) the near street surface drawn without it, shared: what closes a
-    /// MeshWorld tile (`streetscape_closure`).
+    /// (`--streetscape`) the near street surface drawn without it, shared: what the one-sheet
+    /// surface is built from (`streetscape_closure`).
     pub(crate) fn street_mesh(&self, key: (i32, i32)) -> Arc<TileMesh> {
         if let Some(m) = self.street_mesh_cache.get(key) {
             return m;
         }
         self.street_mesh_cache.insert(key, Arc::new(self.street_tile_mesh(key)))
+    }
+
+    /// (`--streetscape`) the plan's near surface as one sheet with its banks cut at it,
+    /// shared: what the walking surface reads and the drawn tile paints on
+    /// (`streetscape_closure`). It needs no solve.
+    pub(crate) fn streetscape_sheet(&self, key: (i32, i32)) -> Arc<TileMesh> {
+        if let Some(m) = self.sheet_cache.get(key) {
+            return m;
+        }
+        self.sheet_cache.insert(key, Arc::new(self.streetscape_sheet_mesh(key)))
     }
 
     /// The near street surface of the plan (`tile_mesh` without `--streetscape`).
@@ -1932,7 +1951,10 @@ impl StreetWorld {
         if let Some(s) = self.surface_cache.get(key) {
             return s;
         }
-        let meshes: Vec<Arc<TileMesh>> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| self.cached_mesh(k)).collect();
+        // (`--streetscape`) the walking surface is the sheet the paint is laid on: no solve
+        let around = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j)));
+        let meshes: Vec<Arc<TileMesh>> =
+            if self.o.streetscape { around.map(|k| self.streetscape_sheet(k)).collect() } else { around.map(|k| self.cached_mesh(k)).collect() };
         let refs: Vec<&TileMesh> = meshes.iter().map(|m| m.as_ref()).collect();
         self.surface_cache.insert(key, Arc::new(SurfaceTile::build(&refs, key)))
     }
