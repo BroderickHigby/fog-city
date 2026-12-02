@@ -1354,6 +1354,19 @@ impl LandmarkSet {
         Some(tris)
     }
 
+    /// Mission Dolores Park sunlit picnic life (dolores_life.rs: terrain-draped
+    /// woven blankets, backpacks/totes/coolers, shade tents, and parked bicycles)
+    /// seated on the drawn ground (`ground_at`). Nothing when `--no-dolores-life`.
+    pub fn add_dolores_life(&mut self, ground_at: &dyn Fn(f64, f64) -> f64) -> Option<usize> {
+        if !crate::dolores_life::enabled() {
+            return None;
+        }
+        let dl = crate::dolores_life::build(ground_at);
+        let tris = dl.triangles;
+        self.structures.extend(dl.structures);
+        Some(tris)
+    }
+
     /// Hero landmark buildings bordering Mission Dolores Park
     /// (dolores_landmarks.rs: Mission High School, 601 Dolores St Gothic
     /// brick church, 651 Dolores St domed church) on `level_at`. Nothing when

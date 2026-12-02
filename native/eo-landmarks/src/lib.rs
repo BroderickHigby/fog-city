@@ -20,6 +20,7 @@ pub mod bay_bridge;
 pub mod bridge_roads;
 pub mod data;
 pub mod dolores_landmarks;
+pub mod dolores_life;
 pub mod dolores_park;
 pub mod features;
 pub mod flora2; // the second flora pass: the Battery Spencer knoll's bare chert, the Baker bluff's serpentinite rock and boulders

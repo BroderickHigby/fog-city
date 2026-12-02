@@ -128,18 +128,21 @@ type FinSpec = (&'static str, Option<&'static str>, bool, f64, f64, &'static str
 
 const FINISHES: [FinSpec; 14] = [
     ("stucco", Some("float-finish-stucco"), true, 0.86, 0.0, "facade-painted"),
-    ("cast-stone", Some("cast-stone"), true, 0.72, 0.0, "facade-masonry"),
+    // Dressed carved sandstone ashlar CC0 relief (white_sandstone_blocks_02, pom_m = 0.010; locked w/ @optics #81)
+    ("cast-stone", Some("limestone-ashlar"), true, 0.68, 0.0, "facade-masonry"),
     ("trim", Some("cast-stone-trim"), true, 0.72, 0.0, "facade-masonry"),
     ("terracotta", Some("clay-barrel-tile"), true, 0.70, 0.0, "facade-masonry"),
-    ("brick", Some("brick-running-bond"), true, 0.82, 0.0, "facade-masonry"),
+    // Historic weathered SF common-bond brickwork CC0 scan (brick_wall_006, pom_m = 0.014; locked w/ @optics #81)
+    ("brick", Some("brick-common-bond"), true, 0.84, 0.0, "facade-masonry"),
     ("slate", Some("composition-shingle"), true, 0.86, 0.0, "facade-painted"),
     ("roof", Some("asphalt-roof"), true, 0.95, 0.0, "asphalt"),
-    ("frame", Some("painted-steel"), true, 0.46, 0.0, "painted-metal"),
-    ("sash", Some("painted-white"), false, 0.58, 0.0, "facade-painted"),
-    ("white-metal", Some("painted-white"), true, 0.50, 0.0, "facade-painted"),
-    ("glass", None, false, 0.05, 0.0, "facade-glass"),
-    ("mosaic", None, true, 0.22, 0.04, "facade-masonry"),
-    ("copper-dome", None, true, 0.56, 0.14, "facade-masonry"),
+    ("frame", Some("painted-steel"), true, 0.44, 0.0, "painted-metal"),
+    ("sash", Some("painted-white"), false, 0.56, 0.0, "facade-painted"),
+    ("white-metal", Some("painted-white"), true, 0.48, 0.0, "facade-painted"),
+    // Routed via structure:dolores-landmarks:{glass,mosaic,copper-dome} to @optics PBR handlers (#81)
+    ("glass", None, false, 0.055, 0.0, "facade-glass"),
+    ("mosaic", None, true, 0.16, 0.04, "facade-masonry"),
+    ("copper-dome", None, true, 0.44, 0.24, "facade-masonry"),
     ("dark", None, false, 0.94, 0.0, "facade-masonry"),
 ];
 
@@ -710,25 +713,56 @@ impl<'a> B<'a> {
         }
     }
 
-    /// Multi-pane reflective float glass with subtle per-pane hand-set tilt and classroom/room blinds.
+    /// Multi-pane reflective float glass with per-pane hand-set tilt, varied interior roller shades/blinds,
+    /// and subtle leaded stained-glass jewel tones on Gothic cathedral arches.
     fn glass_lights(&mut self, w: &Wall, o: &Op, d: f64, cols: usize, rows: usize) {
         let want = self.wn(w, 1.0);
         let wt = self.wt(w, 1.0);
         let base = self.pal.glass;
         let blind = self.pal.blind;
         let c = self.p(w, o.s, o.spring, 0.0);
-        let pick = |idx: i64, upper_pane: bool| -> Rgb {
-            let h = h01(c[0], c[2], 131 + idx * 7);
-            if upper_pane && h < 0.14 {
-                mul(blind, 0.85 + 0.20 * h01(c[0], c[2], 313 + idx))
+        // Per-window organic shade pull depth (28% of windows show partial warm-cream/putty roller shades at top)
+        let win_h = h01(c[0], c[2], 197);
+        let shade_drop = if o.arch == ArchStyle::Flat && win_h < 0.28 {
+            0.22 + 0.34 * h01(c[0], c[2], 389)
+        } else {
+            0.0
+        };
+        let shade_tone = 0.80 + 0.28 * h01(c[0], c[2], 461);
+        let is_gothic = o.arch == ArchStyle::Gothic;
+        let pick = |idx: i64, row_top_frac: f64| -> Rgb {
+            if is_gothic {
+                // Deep leaded cathedral stained-glass jewel tones so bright limestone rose tracery pops crisply (dolores-church-601)
+                let g = h01(c[0], c[2], 173 + idx * 11);
+                let jewel = if g < 0.24 {
+                    srgb_hex(0x2a2317) // deep antique amber glass
+                } else if g < 0.50 {
+                    srgb_hex(0x162129) // deep leaded slate-blue
+                } else if g < 0.72 {
+                    srgb_hex(0x1e261d) // deep sage cathedral glass
+                } else {
+                    srgb_hex(0x271a1a) // deep antique ruby-umber
+                };
+                mul(jewel, 0.76 + 0.44 * h01(c[0], c[2], 293 + idx * 7))
+            } else if shade_drop > 0.0 && (1.0 - row_top_frac) < shade_drop {
+                // Subtle interior roller blind / curtain catching soft interior daylight behind glass
+                mul(blind, shade_tone * (0.90 + 0.16 * h01(c[0], c[2], 313 + idx)))
             } else {
+                // Deep sky-reflecting float glass with varied dark classroom room depth behind each pane
                 let t = h01(c[0], c[2], 251 + idx * 5);
-                mul(base, 0.72 + 0.78 * t)
+                let room_depth = 0.65 + 0.85 * t;
+                let warm_hint = if h01(c[0], c[2], 617 + idx) < 0.16 { 1.15 } else { 1.0 };
+                [
+                    (base[0] * room_depth * warm_hint).min(1.0),
+                    (base[1] * room_depth * (0.96 + 0.08 * t)).min(1.0),
+                    (base[2] * room_depth * (1.02 + 0.10 * (1.0 - t))).min(1.0),
+                ]
             }
         };
         let pane_nrm = |idx: i64| -> V3 {
-            let tx = (h01(c[0], c[2], 541 + 9 * idx) - 0.5) * 0.036;
-            let ty = (h01(c[0], c[2], 659 + 13 * idx) - 0.5) * 0.036 + 0.015;
+            // Subtle hand-set glass pane bow & tilt (+/- 0.05 rad) so adjacent lights catch distinct sky reflections
+            let tx = (h01(c[0], c[2], 541 + 9 * idx) - 0.5) * 0.052;
+            let ty = (h01(c[0], c[2], 659 + 13 * idx) - 0.5) * 0.048 + 0.024;
             let nx = want[0] + wt[0] * tx;
             let ny = want[1] + ty;
             let nz = want[2] + wt[2] * tx;
@@ -742,7 +776,7 @@ impl<'a> B<'a> {
             for r in 0..rows {
                 let y0 = o.sill + (o.spring - o.sill) * r as f64 / rows as f64;
                 let y1 = o.sill + (o.spring - o.sill) * (r + 1) as f64 / rows as f64;
-                let upper = r + 1 >= rows;
+                let row_frac = (r as f64 + 0.5) / rows as f64;
                 for cc in 0..cols {
                     let s0 = o.l() + o.w * cc as f64 / cols as f64;
                     let s1 = o.l() + o.w * (cc + 1) as f64 / cols as f64;
@@ -753,7 +787,7 @@ impl<'a> B<'a> {
                             self.p(w, s1, y1, d),
                             self.p(w, s0, y1, d),
                         ],
-                        pick(idx, upper),
+                        pick(idx, row_frac),
                         pane_nrm(idx),
                     ));
                     idx += 1;
@@ -768,7 +802,7 @@ impl<'a> B<'a> {
                 let sec = (k * 3 / ARCH_SEGS) as i64;
                 tris.push((
                     [ctr, self.p(w, x0, y0, d), self.p(w, x1, y1, d)],
-                    pick(100 + sec, false),
+                    pick(100 + sec, 0.95),
                     pane_nrm(100 + sec),
                 ));
             }
@@ -798,9 +832,12 @@ impl<'a> B<'a> {
 
     fn mullions(&mut self, w: &Wall, o: &Op, d: f64, cols: usize, rows: usize) {
         let mf = self.pal.mullion_fin;
-        let outer = 0.11;
-        let bw = 0.085;
+        let outer = 0.105;
+        let bw = 0.064;
         let dd = [d, d + 0.11];
+        // Recessed dark inner shadow frame behind sunlit white muntins (05-mission-high.jpg / mhs_2026_2.jpg!)
+        self.wbox(Fin::Frame, w, [o.l(), o.l() + 0.05], [o.sill, o.spring], [d + 0.08, d + 0.16], false, false, 0.72);
+        self.wbox(Fin::Frame, w, [o.rt() - 0.05, o.rt()], [o.sill, o.spring], [d + 0.08, d + 0.16], false, false, 0.72);
         // Crisp outer perimeter sash frame
         self.wbox(mf, w, [o.l(), o.l() + outer], [o.sill, o.spring], dd, false, false, 1.0);
         self.wbox(mf, w, [o.rt() - outer, o.rt()], [o.sill, o.spring], dd, false, false, 1.0);
@@ -808,7 +845,7 @@ impl<'a> B<'a> {
         if o.arch == ArchStyle::Flat {
             self.wbox(mf, w, [o.l(), o.rt()], [o.spring - outer, o.spring], dd, false, true, 1.0);
         } else {
-            self.wbox(mf, w, [o.l(), o.rt()], [o.spring - 0.08, o.spring + 0.08], dd, false, true, 1.0);
+            self.wbox(mf, w, [o.l(), o.rt()], [o.spring - 0.075, o.spring + 0.075], dd, false, true, 1.0);
         }
         for c in 1..cols {
             let s = o.l() + o.w * c as f64 / cols as f64;
@@ -832,25 +869,76 @@ impl<'a> B<'a> {
         for r in 1..rows {
             let ry = o.sill + (o.spring - o.sill) * r as f64 / rows as f64;
             // Slightly bolder double-hung meeting rail in the middle
-            let rh = if rows >= 2 && r == rows / 2 { bw * 0.65 } else { bw * 0.48 };
+            let rh = if rows >= 2 && r == rows / 2 { bw * 0.72 } else { bw * 0.46 };
             self.wbox(mf, w, [o.l(), o.rt()], [ry - rh, ry + rh], dd, false, true, 1.0);
         }
-        // Gothic Y-tracery diagonal lancet bars inside pointed arch heads (601 Dolores St!)
-        if o.arch == ArchStyle::Gothic && o.w >= 1.8 {
-            let col = self.tone(mf);
+        // Radiating semicircular Palladian fanlight muntins + concentric inner lunette ring inside round arches (651 Dolores St!)
+        if o.arch == ArchStyle::Round && o.w >= 2.2 {
+            let col = mul(self.tone(mf), 1.04);
             let up = self.wn(w, 1.0);
-            let apex = self.p(w, o.s, o.top() - 0.08, d + 0.06);
-            let mid_sp = self.p(w, o.s, o.spring + 0.04, d + 0.06);
+            let md = d + 0.14;
+            let hub = self.p(w, o.s, o.spring + 0.02, md);
+            let rims: Vec<V3> = (1..6)
+                .map(|k| {
+                    let ang = PI * k as f64 / 6.0;
+                    self.p(w, o.s + (o.r() - 0.04) * ang.cos(), o.spring + (o.r() - 0.04) * ang.sin(), md)
+                })
+                .collect();
+            let ring_r = o.r() * 0.50;
+            let inner_arc: Vec<V3> = (0..=8)
+                .map(|k| {
+                    let ang = PI * k as f64 / 8.0;
+                    self.p(w, o.s + ring_r * ang.cos(), o.spring + ring_r * ang.sin(), md)
+                })
+                .collect();
+            let m = self.mesh(mf);
+            for rim in rims {
+                m.beam_up(hub, rim, 0.095, 0.08, col, Some(up));
+            }
+            for seg in inner_arc.windows(2) {
+                m.beam_up(seg[0], seg[1], 0.085, 0.075, col, Some(up));
+            }
+        }
+        // Crisp high-contrast Gothic Y-tracery & radiating rose-wheel medallion inside pointed Gothic arches (601 Dolores St!)
+        if o.arch == ArchStyle::Gothic && o.w >= 1.8 {
+            let col = mul(self.tone(mf), 1.12);
+            let up = self.wn(w, 1.0);
+            let md = d + 0.12;
+            let apex = self.p(w, o.s, o.top() - 0.08, md);
+            let mid_sp = self.p(w, o.s, o.spring + 0.04, md);
             let (xl, yl) = o.arch_pt(ARCH_SEGS / 4, ARCH_SEGS);
             let (xr, yr) = o.arch_pt(3 * ARCH_SEGS / 4, ARCH_SEGS);
-            let pl = self.p(w, xl, yl, d + 0.06);
-            let pr = self.p(w, xr, yr, d + 0.06);
-            let fork = self.p(w, o.s, o.spring + (o.top() - o.spring) * 0.44, d + 0.06);
+            let pl = self.p(w, xl, yl, md);
+            let pr = self.p(w, xr, yr, md);
+            let rose_y = o.spring + (o.top() - o.spring) * 0.46;
+            let fork = self.p(w, o.s, rose_y, md);
+            let rose_pts: Vec<V3> = if o.w >= 3.5 {
+                let rr = o.w * 0.22;
+                (0..12)
+                    .map(|i| {
+                        let a = 2.0 * PI * i as f64 / 12.0;
+                        self.p(w, o.s + rr * a.cos(), rose_y + rr * a.sin(), md + 0.02)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let m = self.mesh(mf);
-            m.beam_up(mid_sp, fork, 0.11, 0.09, col, Some(up));
-            m.beam_up(fork, pl, 0.10, 0.09, col, Some(up));
-            m.beam_up(fork, pr, 0.10, 0.09, col, Some(up));
-            m.beam_up(fork, apex, 0.09, 0.08, col, Some(up));
+            m.beam_up(mid_sp, fork, 0.14, 0.12, col, Some(up));
+            m.beam_up(fork, pl, 0.13, 0.11, col, Some(up));
+            m.beam_up(fork, pr, 0.13, 0.11, col, Some(up));
+            m.beam_up(fork, apex, 0.12, 0.10, col, Some(up));
+            if !rose_pts.is_empty() {
+                let rsegs = rose_pts.len();
+                for i in 0..rsegs {
+                    let p0 = rose_pts[i];
+                    let p1 = rose_pts[(i + 1) % rsegs];
+                    m.beam_up(p0, p1, 0.135, 0.11, col, Some(up));
+                    if i % 2 == 0 {
+                        m.beam_up(fork, p0, 0.09, 0.085, col, Some(up));
+                    }
+                }
+            }
         }
     }
 
@@ -959,22 +1047,29 @@ impl<'a> B<'a> {
             push_tri(m, f.at(u1, v0, y_eave), f.at(u1, v1, y_eave), f.at(ru1, vc, y_ridge), mul(col, 0.92), f.dir(1.0, 0.0, 1.4));
             // Deeply shadowed underside soffit for crisp eave overhang line
             push_quad(m, f.at(u0, v0, y_eave), f.at(u0, v1, y_eave), f.at(u1, v1, y_eave), f.at(u1, v0, y_eave), mul(col, 0.36), [0.0, -1.0, 0.0]);
-            // Dense sloped barrel-tile rib rows & hip/ridge barrel caps for authentic Spanish clay roofs
+            // Dense sloped barrel-tile rib rows, scalloped eave starter caps & hip/ridge barrel caps for authentic Spanish clay roofs
             if matches!(k, Fin::Terracotta) {
-                let ribs = ((ru1 - ru0) / 0.60).floor().max(2.0) as usize;
+                let ribs = ((ru1 - ru0) / 0.56).floor().max(2.0) as usize;
                 for i in 0..=ribs {
                     let rx = ru0 + (ru1 - ru0) * i as f64 / ribs as f64;
                     let h1 = h01(rx, vc, 701 + i as i64 * 7);
                     let h2 = h01(rx, v0, 881 + i as i64 * 11);
-                    let tone = 0.74 + 0.38 * h1;
+                    let tone = 0.72 + 0.42 * h1;
                     let rcol = [
-                        (col[0] * tone * (0.94 + 0.14 * h2)).min(1.0),
-                        (col[1] * tone * (0.88 + 0.16 * h1)).min(1.0),
+                        (col[0] * tone * (0.92 + 0.16 * h2)).min(1.0),
+                        (col[1] * tone * (0.86 + 0.18 * h1)).min(1.0),
                         (col[2] * tone * 0.90).min(1.0),
                     ];
-                    let p0 = f.at(rx, v0 + 0.05, y_eave + 0.05);
+                    let p0 = f.at(rx, v0 + 0.04, y_eave + 0.05);
                     let p1 = f.at(rx, vc, y_ridge + 0.05);
-                    self.mesh(k).beam_up(p0, p1, 0.16, 0.13, rcol, None);
+                    self.mesh(k).beam_up(p0, p1, 0.17, 0.14, rcol, None);
+                    // Scalloped projecting barrel-tile eave cap casting rhythmic shadow along the gutter line (05-mission-high.jpg)
+                    self.uvbox(k, [rx - 0.10, rx + 0.10], [v0 - 0.08, v0 + 0.12], [y_eave - 0.04, y_eave + 0.16], mul(rcol, 0.92));
+                    // Dark shadowed valley trough beside each eave barrel-tile end
+                    if i < ribs {
+                        let vx = rx + 0.5 * (ru1 - ru0) / ribs as f64;
+                        self.uvbox(Fin::Dark, [vx - 0.08, vx + 0.08], [v0 - 0.04, v0 + 0.06], [y_eave - 0.02, y_eave + 0.08], srgb_hex(0x1f1410));
+                    }
                 }
                 // Raised hip cap barrel tiles along all 4 hip corners
                 let hc = mul(col, 0.84);
@@ -1040,7 +1135,23 @@ impl<'a> B<'a> {
                 }
                 push_quad(m, f.at(u0, v0, y_eave), f.at(u0, v1, y_eave), f.at(u1, v1, y_eave), f.at(u1, v0, y_eave), mul(rcol, 0.34), [0.0, -1.0, 0.0]);
             }
-            self.uvbox(roof_fin, [u0, u1], [vc - 0.20, vc + 0.20], [y_ridge - 0.10, y_ridge + 0.24], mul(rcol, 1.06));
+            // Patinated copper ridge flashing on historic slate Gothic roofs (601 Dolores St) vs matching ridge cap
+            if matches!(roof_fin, Fin::Slate) {
+                self.uvbox(Fin::CopperDome, [u0, u1], [vc - 0.19, vc + 0.19], [y_ridge - 0.08, y_ridge + 0.24], srgb_hex(0x4c5852));
+                // Subtle horizontal slate course shadow battens along both steep slopes
+                let courses = ((y_ridge - y_eave) / 1.15).floor().max(2.0) as usize;
+                for c in 1..courses {
+                    let frac = c as f64 / courses as f64;
+                    let cy = y_eave + (y_ridge - y_eave) * frac;
+                    let cv0 = v0 + (vc - v0) * frac;
+                    let cv1 = v1 + (vc - v1) * frac;
+                    let ccol = mul(rcol, 0.72);
+                    self.mesh(roof_fin).beam_up(f.at(u0 + 0.08, cv0, cy + 0.03), f.at(u1 - 0.08, cv0, cy + 0.03), 0.10, 0.05, ccol, None);
+                    self.mesh(roof_fin).beam_up(f.at(u0 + 0.08, cv1, cy + 0.03), f.at(u1 - 0.08, cv1, cy + 0.03), 0.10, 0.05, ccol, None);
+                }
+            } else {
+                self.uvbox(roof_fin, [u0, u1], [vc - 0.20, vc + 0.20], [y_ridge - 0.10, y_ridge + 0.24], mul(rcol, 1.06));
+            }
             // Dense sloped barrel-tile rib rows on Spanish terracotta gables
             if matches!(roof_fin, Fin::Terracotta) {
                 let ribs = ((u1 - u0) / 0.60).floor().max(2.0) as usize;
@@ -1166,13 +1277,13 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
         slate: [0.54, 0.52, 0.50],
         roof: [0.76, 0.74, 0.70],
         frame: [0.52, 0.58, 0.64],
-        // Crisp pale cool-grey / off-white multi-pane classroom window mullions (05-mission-high.jpg!)
-        sash: [0.85, 0.88, 0.91],
+        // Cool pale slate-blue-white steel industrial window mullions (11-mission-high-tower-closeup.jpg & 05-mission-high.jpg!)
+        sash: [0.76, 0.84, 0.90],
         mullion_fin: Fin::Sash,
         white_metal: [0.98, 0.98, 0.97],
-        // Deep reflective classroom glass with subtle soft blinds (no blocky white panels)
-        glass: [0.032, 0.044, 0.056],
-        blind: [0.14, 0.15, 0.14],
+        // Deep sky-reflecting float classroom glass + soft warm-putty partially drawn roller shades
+        glass: [0.036, 0.054, 0.072],
+        blind: [0.22, 0.21, 0.19],
         dark: [0.012, 0.012, 0.014],
     };
 
@@ -1240,6 +1351,50 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
         }
         // Low 1-story terracotta-roofed annex along SW Church St edge (visible far left of mhs_2026_1.jpg)
         b.hipped_roof(Fin::Terracotta, [u_w0, su(20.0)], [v_f, sv(13.0)], h_w + 0.1, h_w + 2.6, 0.45, true);
+
+        // 3-story North-West Classroom Annex rising cleanly behind the 2-story west wing (mhs_2026_1.jpg far left!)
+        // Naturally screens generic kit boxes behind Mission High's west wing in dolores-mission-high.png.
+        let h_nw = 15.8;
+        let v_nw0 = sv(22.0);
+        b.uvbox(Fin::Stucco, [u_w0 + 0.55, u_w1], [v_nw0 + 0.55, v_b], [h_w - 0.5, h_nw], b.pal.stucco);
+        b.uvbox(Fin::Stucco, [u_w0, u_w0 + 0.55], [v_nw0, v_b], [h_w - 0.5, h_nw], b.pal.stucco);
+        b.uvbox(Fin::Roof, [u_w0 + 0.6, u_w1 - 0.6], [v_nw0 + 0.6, v_b - 0.6], [h_nw - 0.5, h_nw - 0.12], b.pal.roof);
+        let w_nw_south = Wall::new([u_w0, v_nw0], [u_w1, v_nw0], [0.0, -1.0]);
+        let nw_cs = evenly_spaced(0.0, w_nw_south.len, 2.6, 5.2);
+        let mut nw_ops = Vec::new();
+        for &c in &nw_cs {
+            for off in [-0.74, 0.74] {
+                nw_ops.push(Op { s: c + off, w: 1.18, sill: 12.2, spring: 14.8, arch: ArchStyle::Flat });
+            }
+        }
+        b.panel(Fin::Stucco, &w_nw_south, [0.0, w_nw_south.len], [h_w - 0.5, h_nw], 0.0, &nw_ops, 0.98);
+        for o in &nw_ops {
+            b.opening(Fin::Stucco, &w_nw_south, o, 0.34, BackKind::Glass, 2, 3, Some(Fin::Trim), None);
+        }
+        b.wbox(Fin::Stucco, &w_nw_south, [-0.15, w_nw_south.len + 0.15], [h_nw - 0.65, h_nw - 0.42], [0.0, 0.12], false, true, 0.80);
+        b.wbox(Fin::Trim, &w_nw_south, [-0.24, w_nw_south.len + 0.24], [h_nw - 0.42, h_nw + 0.06], [0.0, 0.32], false, true, 0.95);
+
+        // Sloping white-stucco Auditorium Stagehouse West Fly-Tower Wing (u = 36..54*s, rising 15.8 -> 21.8 m, mhs_2026_1.jpg!)
+        let f = b.f;
+        let fu0 = su(36.0);
+        let fu1 = su(54.2);
+        let fv0 = sv(22.2);
+        let fv1 = sv(52.0);
+        let (hy0, hy1) = (15.8, 21.8);
+        let scol = mul(b.pal.stucco, 0.97);
+        let rcol = mul(b.pal.roof, 0.96);
+        let m = b.mesh(Fin::Stucco);
+        // South sloped wall
+        push_quad(m, f.at(fu0, fv0, h_w - 0.5), f.at(fu1, fv0, h_w - 0.5), f.at(fu1, fv0, hy1), f.at(fu0, fv0, hy0), scol, f.dir(0.0, -1.0, 0.0));
+        // North sloped wall
+        push_quad(m, f.at(fu1, fv1, h_w - 0.5), f.at(fu0, fv1, h_w - 0.5), f.at(fu0, fv1, hy0), f.at(fu1, fv1, hy1), scol, f.dir(0.0, 1.0, 0.0));
+        // West vertical gable end
+        push_quad(m, f.at(fu0, fv1, h_w - 0.5), f.at(fu0, fv0, h_w - 0.5), f.at(fu0, fv0, hy0), f.at(fu0, fv1, hy0), scol, f.dir(-1.0, 0.0, 0.0));
+        // Sloped roof deck + crisp white parapet coping rake
+        let rm = b.mesh(Fin::Roof);
+        push_quad(rm, f.at(fu0, fv0, hy0), f.at(fu1, fv0, hy1), f.at(fu1, fv1, hy1), f.at(fu0, fv1, hy0), rcol, f.dir(-0.32, 0.0, 0.95));
+        let trim_rake = mul(b.pal.trim, 0.94);
+        b.mesh(Fin::Trim).beam_up(f.at(fu0, fv0 - 0.14, hy0 + 0.06), f.at(fu1, fv0 - 0.14, hy1 + 0.06), 0.38, 0.34, trim_rake, None);
     }
 
     // =========================================================================
@@ -1287,19 +1442,51 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
             );
         }
 
-        // Ground plinth, continuous sill ledges, subtle shadowed inscription fascia & cornice undercuts (05-mission-high.jpg)
+        // Ground plinth, continuous sill ledges, incised "MISSION HIGH SCHOOL" fascia & rain-wash cornice undercuts (05-mission-high.jpg)
         b.wbox(Fin::Trim, &w, [-0.15, w.len + 0.15], [foot, 2.0], [0.0, 0.16], false, false, 0.84);
         b.wbox(Fin::Trim, &w, [-0.12, w.len + 0.12], [6.65, 6.95], [0.0, 0.14], false, true, 0.90);
-        b.wbox(Fin::Stucco, &w, [-0.10, w.len + 0.10], [6.48, 6.65], [0.0, 0.08], false, true, 0.78);
-        // Subtle recessed fascia line where "MISSION HIGH SCHOOL" inscription sits along the west wing belt
-        b.wbox(Fin::Stucco, &w, [arch_bay_end + 1.0, w.len - 1.5], [7.46, 7.72], [0.0, 0.04], false, true, 0.84);
+        b.wbox(Fin::Stucco, &w, [-0.10, w.len + 0.10], [6.44, 6.65], [0.0, 0.08], false, true, 0.78);
+        // Incised "MISSION HIGH SCHOOL" architectural frieze band + fine shadowed character-block cadence along west wing
+        let ins_l = arch_bay_end + 1.4;
+        let ins_r = (arch_bay_end + 25.5).min(w.len - 2.0);
+        b.wbox(Fin::Stucco, &w, [ins_l - 0.4, ins_r + 0.4], [7.38, 7.82], [0.0, 0.04], false, true, 0.88);
+        let n_glyphs = 19usize; // "MISSION HIGH SCHOOL" (19 characters incl. spaces)
+        let pitch = (ins_r - ins_l) / n_glyphs as f64;
+        for g in 0..n_glyphs {
+            if g == 7 || g == 12 {
+                continue; // word spaces in "MISSION HIGH SCHOOL"
+            }
+            let gx = ins_l + (g as f64 + 0.5) * pitch;
+            b.wbox(Fin::Stucco, &w, [gx - pitch * 0.28, gx + pitch * 0.28], [7.48, 7.72], [0.03, 0.07], false, false, 0.52);
+        }
         b.wbox(Fin::CastStone, &w, [-0.15, w.len + 0.15], [8.25, 8.70], [0.0, 0.26], false, true, 0.96);
-        b.wbox(Fin::CastStone, &w, [-0.12, w.len + 0.12], [8.10, 8.25], [0.0, 0.14], false, true, 0.62);
-        // Continuous carved buff cast-stone upper-story frieze, pilasters & overhanging cornice w/ crisp eave shadow
+        b.wbox(Fin::CastStone, &w, [-0.12, w.len + 0.12], [8.06, 8.25], [0.0, 0.14], false, true, 0.62);
+        // Subtle vertical rain-wash shadow apron directly under every window sill
+        for o in &ops {
+            b.wbox(Fin::Stucco, &w, [o.l() - 0.06, o.rt() + 0.06], [o.sill - 0.34, o.sill - 0.16], [0.0, 0.04], false, false, 0.84);
+        }
+        // Continuous carved buff cast-stone upper-story frieze, pilasters, sculpted cornice brackets & overhanging eave
         b.wbox(Fin::CastStone, &w, [-0.2, w.len + 0.2], [12.85, 13.65], [0.0, 0.26], false, true, 0.92);
-        b.wbox(Fin::CastStone, &w, [-0.3, w.len + 0.3], [13.65, h_eave], [0.0, 0.46], false, true, 0.88);
-        // Deep shadowed frieze groove directly under cornice
-        b.wbox(Fin::CastStone, &w, [-0.22, w.len + 0.22], [13.42, 13.66], [0.0, 0.34], false, true, 0.48);
+        b.wbox(Fin::CastStone, &w, [-0.3, w.len + 0.3], [13.65, h_eave], [0.0, 0.48], false, true, 0.88);
+        // Deep shadowed frieze groove + rhythmic carved stone modillion brackets directly under cornice
+        b.wbox(Fin::CastStone, &w, [-0.22, w.len + 0.22], [13.42, 13.66], [0.0, 0.34], false, true, 0.46);
+        let n_mod = ((w.len / 1.4).round() as usize).max(8);
+        for mi in 0..n_mod {
+            let mx = 0.7 + (w.len - 1.4) * mi as f64 / n_mod as f64;
+            b.wbox(Fin::CastStone, &w, [mx - 0.12, mx + 0.12], [13.28, 13.65], [0.26, 0.44], false, true, 0.96);
+        }
+        // 18th St front courtyard concrete retaining curb & slender dark-iron perimeter fence (visible above lawn in 05-mission-high.jpg)
+        {
+            let fv = sv(-1.6);
+            b.uvbox(Fin::Trim, [u_wc0, u_wc1 - 0.6], [fv - 0.22, fv + 0.22], [foot, 0.75], mul(b.pal.trim, 0.76));
+            b.uvbox(Fin::Frame, [u_wc0, u_wc1 - 0.6], [fv - 0.05, fv + 0.05], [2.42, 2.50], b.pal.frame);
+            b.uvbox(Fin::Frame, [u_wc0, u_wc1 - 0.6], [fv - 0.04, fv + 0.04], [0.82, 0.88], b.pal.frame);
+            let fp_n = (((u_wc1 - u_wc0) / 3.4).round() as usize).max(6);
+            for pi in 0..=fp_n {
+                let pu = u_wc0 + (u_wc1 - 0.6 - u_wc0) * pi as f64 / fp_n as f64;
+                b.uvbox(Fin::Frame, [pu - 0.05, pu + 0.05], [fv - 0.05, fv + 0.05], [0.75, 2.54], b.pal.frame);
+            }
+        }
         // Carved tan cast-stone pilasters framing every bay + carved mullions on upper story
         let mut pier_xs = vec![0.4, arch_bay_end];
         for pair in bay_cs.windows(2) {
@@ -1433,7 +1620,7 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
         b.uvbox(Fin::Stucco, [u_fp1, u_fp1 + 2.2], [v_f + 0.12, v_f + 0.94], [foot, h_fp], b.pal.stucco);
         b.uvbox(Fin::Roof, [u_fp0 - 1.0, u_fp1 + 1.6], [v_f + 1.05, v_b - 0.6], [h_fp - 0.6, h_fp - 0.15], b.pal.roof);
 
-        // Broad red-brick ceremonial entry stairs descending toward 18th St (mhs_2026_2.jpg!)
+        // Broad red-brick ceremonial entry stairs descending toward 18th St w/ weathered riser shadows & steel handrails (mhs_2026_2.jpg!)
         let steps = 10usize;
         let stair_top = 1.9;
         let stair_depth = 3.6;
@@ -1441,23 +1628,40 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
             let y1 = stair_top * (i + 1) as f64 / steps as f64;
             let y0 = if i == 0 { foot } else { stair_top * i as f64 / steps as f64 };
             let sv0 = v_f - stair_depth * (1.0 - i as f64 / steps as f64);
-            b.uvbox(Fin::Brick, [u_fp0 - 0.4, u_fp1 + 0.4], [sv0, v_f + 0.3], [y0, y1], b.pal.brick);
+            let tread_tone = 0.86 + 0.16 * h01(i as f64, sv0, 503);
+            b.uvbox(Fin::Brick, [u_fp0 - 0.4, u_fp1 + 0.4], [sv0, v_f + 0.3], [y0, y1], mul(b.pal.brick, tread_tone));
+            // Shaded vertical riser face contrast for crisp sunlit step rhythm
+            b.uvbox(Fin::Brick, [u_fp0 - 0.4, u_fp1 + 0.4], [sv0 - 0.02, sv0 + 0.02], [y0.max(0.0), y1 - 0.03], mul(b.pal.brick, 0.62));
+        }
+        // 4 sleek brushed dark-steel stair pipe handrails matching mhs_2026_2.jpg
+        let f_st = b.f;
+        let rail_col = b.pal.frame;
+        for rf in [0.04, 0.36, 0.64, 0.96] {
+            let ru = u_fp0 - 0.2 + (u_fp1 - u_fp0 + 0.4) * rf;
+            let p_bot = f_st.at(ru, v_f - stair_depth, 1.05);
+            let p_top = f_st.at(ru, v_f - 0.15, stair_top + 0.95);
+            b.mesh(Fin::Frame).beam_up(p_bot, p_top, 0.07, 0.07, rail_col, None);
+            for post_t in [0.05, 0.5, 0.95] {
+                let pv = v_f - stair_depth * (1.0 - post_t);
+                let py = stair_top * post_t;
+                b.uvbox(Fin::Frame, [ru - 0.035, ru + 0.035], [pv - 0.035, pv + 0.035], [py, py + 0.98], b.pal.frame);
+            }
         }
         // White stucco stair cheek walls
         b.uvbox(Fin::Stucco, [u_fp0 - 1.2, u_fp0 - 0.35], [v_f - stair_depth, v_f + 0.3], [foot, stair_top + 0.35], b.pal.stucco);
         b.uvbox(Fin::Stucco, [u_fp1 + 0.35, u_fp1 + 1.2], [v_f - stair_depth, v_f + 0.3], [foot, stair_top + 0.35], b.pal.stucco);
 
-        // Main carved tan cast-stone frontispiece wall (4 bays wide x 3 upper stories + twin arched entry portals)
+        // Main carved buff-sandstone frontispiece wall (authentic paired 2+2 window bays + grand central Baroque pier, mhs_2026_2.jpg!)
         let w = Wall::new([u_fp0, v_f], [u_fp1, v_f], [0.0, -1.0]);
         let bw = w.len;
         // Twin round-arched main entrance portals at ground level (y = 1.9..6.0 m)
-        let portal_l = Op { s: bw * 0.28, w: bw * 0.24, sill: stair_top, spring: 4.5, arch: ArchStyle::Round };
-        let portal_r = Op { s: bw * 0.72, w: bw * 0.24, sill: stair_top, spring: 4.5, arch: ArchStyle::Round };
+        let portal_l = Op { s: bw * 0.275, w: bw * 0.24, sill: stair_top, spring: 4.5, arch: ArchStyle::Round };
+        let portal_r = Op { s: bw * 0.725, w: bw * 0.24, sill: stair_top, spring: 4.5, arch: ArchStyle::Round };
         let mut ops = vec![portal_l, portal_r];
 
-        // 4 columns x 3 upper floors of tall recessed multi-pane windows
-        let col_cs: Vec<f64> = (0..4).map(|c| bw * (0.145 + 0.2367 * c as f64)).collect();
-        let win_w = (bw * 0.145).clamp(1.5, 2.2);
+        // Paired 2 + 2 upper columns (framing the extra-wide central Baroque sculpted niche pier at bw * 0.50!)
+        let col_cs = [bw * 0.155, bw * 0.350, bw * 0.650, bw * 0.845];
+        let win_w = (bw * 0.135).clamp(1.42, 2.05);
         let floor_ys = [(7.1, 10.1), (11.1, 14.1), (15.1, 18.0)];
         for &(sill, top) in &floor_ys {
             for &cs in &col_cs {
@@ -1466,63 +1670,86 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
         }
         b.panel_bands(Fin::CastStone, &w, [0.0, bw], [foot, h_fp], &[6.6, 10.6, 14.6], 0.0, &ops, 0.86);
 
-        // Deeply recessed twin arched entrance portals (0.72 m shadow recess + dark inner arch ring + bold carved stone archivolts)
+        // Deeply recessed twin arched entrance portals (0.72 m shadow recess + hanging bronze lanterns + bold carved archivolts!)
         for p in [portal_l, portal_r] {
             b.opening(Fin::CastStone, &w, &p, 0.72, BackKind::Door, 2, 1, None, Some((Fin::CastStone, 0.48, 0.46)));
             // Dark recessed shadow inner jamb & arch collar framing the deep entrance void
             b.wbox(Fin::CastStone, &w, [p.l() - 0.14, p.l() + 0.02], [p.sill, p.spring], [0.0, 0.24], false, false, 0.44);
             b.wbox(Fin::CastStone, &w, [p.rt() - 0.02, p.rt() + 0.14], [p.sill, p.spring], [0.0, 0.24], false, false, 0.44);
+            // Ornate hanging dark-bronze lantern fixture centered beneath each entrance arch (mhs_2026_2.jpg!)
+            b.wbox(Fin::Frame, &w, [p.s - 0.04, p.s + 0.04], [p.spring - 0.10, p.top() - 0.10], [-0.36, -0.28], false, false, 0.70);
+            b.wbox(Fin::Frame, &w, [p.s - 0.22, p.s + 0.22], [p.spring - 0.56, p.spring - 0.10], [-0.46, -0.18], true, true, 0.85);
+            b.wbox(Fin::CastStone, &w, [p.s - 0.14, p.s + 0.14], [p.spring - 0.48, p.spring - 0.18], [-0.48, -0.16], false, false, 1.05);
         }
-        // Deeply recessed upper 12 multi-pane windows (0.58 m carved stone jamb shadow depth + crisp outer reveal shadow line!)
+        // Deeply recessed upper 12 multi-pane windows (0.58 m carved stone jamb shadow depth + 3x4 crisp muntin cadence!)
         for o in &ops[2..] {
-            b.opening(Fin::CastStone, &w, o, 0.58, BackKind::Glass, 2, 3, Some(Fin::CastStone), None);
+            b.opening(Fin::CastStone, &w, o, 0.58, BackKind::Glass, 3, 4, Some(Fin::CastStone), None);
             b.wbox(Fin::CastStone, &w, [o.l() - 0.10, o.l()], [o.sill, o.spring], [0.0, 0.12], false, false, 0.54);
             b.wbox(Fin::CastStone, &w, [o.rt(), o.rt() + 0.10], [o.sill, o.spring], [0.0, 0.12], false, false, 0.54);
         }
 
-        // Deep high-relief 3D Churrigueresque vertical pilasters, engaged shafts, carved Baroque bosses & fluting grooves (05-mission-high.jpg!)
-        let pier_fracs = [0.025, 0.263, 0.500, 0.737, 0.975];
+        // Deep high-relief 3D Churrigueresque vertical pilasters, grand central Baroque niche pier & carved bosses (mhs_2026_2.jpg!)
+        let pier_fracs = [0.028, 0.252, 0.500, 0.748, 0.972];
         for (pi, &pf) in pier_fracs.iter().enumerate() {
             let px = bw * pf;
-            let pw = if pi == 0 || pi == 4 { 0.90 } else if pi == 2 { 0.84 } else { 0.70 };
+            let pw = if pi == 2 { 1.24 } else if pi == 0 || pi == 4 { 0.92 } else { 0.68 };
             // Dark recessed edge shadow channels flanking each pilaster for crisp carved relief
-            b.wbox(Fin::CastStone, &w, [px - pw * 0.58, px - pw * 0.46], [stair_top, h_fp], [0.0, 0.18], false, false, 0.46);
-            b.wbox(Fin::CastStone, &w, [px + pw * 0.46, px + pw * 0.58], [stair_top, h_fp], [0.0, 0.18], false, false, 0.46);
+            b.wbox(Fin::CastStone, &w, [px - pw * 0.58, px - pw * 0.46], [stair_top, h_fp], [0.0, 0.18], false, false, 0.44);
+            b.wbox(Fin::CastStone, &w, [px + pw * 0.46, px + pw * 0.58], [stair_top, h_fp], [0.0, 0.18], false, false, 0.44);
             // Primary stepped pilaster backing pier
             b.wbox(Fin::CastStone, &w, [px - pw * 0.48, px + pw * 0.48], [stair_top, h_fp + 0.25], [0.0, 0.48], false, false, 0.84);
-            // Proud sculpted central colonnette / Baroque relief shaft catching direct sun
-            b.wbox(Fin::CastStone, &w, [px - pw * 0.23, px + pw * 0.23], [stair_top + 0.4, h_fp - 0.25], [0.48, 0.78], false, true, 1.06);
+            if pi == 2 {
+                // Extra-wide grand central Churrigueresque Baroque niche pier: twin engaged colonnettes framing dark recessed niches!
+                for sx in [-0.30, 0.30] {
+                    b.wbox(Fin::CastStone, &w, [px + sx - 0.18, px + sx + 0.18], [stair_top + 0.4, h_fp - 0.25], [0.48, 0.82], false, true, 1.06);
+                }
+                for &(sill, top) in &floor_ys {
+                    b.wbox(Fin::CastStone, &w, [px - 0.18, px + 0.18], [sill + 0.3, top - 0.3], [0.40, 0.54], false, true, 0.48);
+                    b.wbox(Fin::CastStone, &w, [px - 0.13, px + 0.13], [sill + 0.8, top - 0.8], [0.54, 0.76], false, true, 1.04);
+                }
+            } else {
+                // Proud sculpted central colonnette / Baroque relief shaft catching direct sun
+                b.wbox(Fin::CastStone, &w, [px - pw * 0.23, px + pw * 0.23], [stair_top + 0.4, h_fp - 0.25], [0.48, 0.80], false, true, 1.06);
+            }
             // Fine horizontal Churrigueresque carved stone bosses & recessed shadow bands along each pilaster shaft
             for k in 0..15 {
                 let yy = 3.0 + k as f64 * 1.02;
                 if yy < h_fp - 0.6 {
-                    b.wbox(Fin::CastStone, &w, [px - pw * 0.34, px + pw * 0.34], [yy, yy + 0.16], [0.48, 0.84], false, true, 0.54);
-                    b.wbox(Fin::CastStone, &w, [px - pw * 0.30, px + pw * 0.30], [yy + 0.16, yy + 0.42], [0.48, 0.86], false, true, 1.05);
+                    b.wbox(Fin::CastStone, &w, [px - pw * 0.36, px + pw * 0.36], [yy, yy + 0.16], [0.48, 0.86], false, true, 0.52);
+                    b.wbox(Fin::CastStone, &w, [px - pw * 0.30, px + pw * 0.30], [yy + 0.16, yy + 0.42], [0.48, 0.88], false, true, 1.05);
                 }
+            }
+            // Ground-level carved circular Baroque cartouche medallions on the 3 main entry piers (M / H / S in mhs_2026_2.jpg)
+            if pi == 0 || pi == 2 || pi == 4 {
+                b.wbox(Fin::CastStone, &w, [px - 0.34, px + 0.34], [4.35, 5.15], [0.52, 0.78], false, true, 0.56);
+                b.wbox(Fin::CastStone, &w, [px - 0.22, px + 0.22], [4.48, 5.02], [0.78, 0.94], false, true, 1.08);
             }
             // Deeply projecting carved capitals, scrolled corbels & dark shadow soffits at every story
             for by in [6.20, 10.20, 14.20, 18.10] {
-                b.wbox(Fin::CastStone, &w, [px - pw * 0.66, px + pw * 0.66], [by - 0.18, by], [0.0, 0.58], false, true, 0.48);
-                b.wbox(Fin::CastStone, &w, [px - pw * 0.72, px + pw * 0.72], [by, by + 0.74], [0.0, 0.82], false, true, 0.96);
+                b.wbox(Fin::CastStone, &w, [px - pw * 0.66, px + pw * 0.66], [by - 0.18, by], [0.0, 0.60], false, true, 0.46);
+                b.wbox(Fin::CastStone, &w, [px - pw * 0.72, px + pw * 0.72], [by, by + 0.74], [0.0, 0.86], false, true, 0.96);
             }
             // Slender stepped Baroque finial pinnacle rising above the cresting frieze
-            b.wbox(Fin::CastStone, &w, [px - 0.30, px + 0.30], [h_fp, h_fp + 0.78], [0.0, 0.54], true, false, 0.98);
-            b.wbox(Fin::CastStone, &w, [px - 0.18, px + 0.18], [h_fp + 0.78, h_fp + 1.24], [0.06, 0.46], true, false, 1.04);
+            b.wbox(Fin::CastStone, &w, [px - 0.30, px + 0.30], [h_fp, h_fp + 0.78], [0.0, 0.56], true, false, 0.98);
+            b.wbox(Fin::CastStone, &w, [px - 0.18, px + 0.18], [h_fp + 0.78, h_fp + 1.24], [0.06, 0.48], true, false, 1.04);
         }
         // Outward scrolled corner volute brackets flanking the upper frontispiece crown (05-mission-high.jpg!)
         for &(cx, dir) in &[(-0.42, -1.0_f64), (bw + 0.42, 1.0_f64)] {
             b.wbox(Fin::CastStone, &w, [cx - 0.35, cx + 0.35], [17.8, 19.35], [0.0, 0.52], true, true, 0.90);
             b.wbox(Fin::CastStone, &w, [cx + dir * 0.18 - 0.26, cx + dir * 0.18 + 0.26], [18.9, 19.6], [0.04, 0.46], true, true, 0.98);
         }
-        // Sculpted window hoods, deep shadow soffits & carved relief spandrel medallions over every upper window
+        // Sculpted broken Baroque window pediments, deep shadow soffits & carved relief spandrel medallions over every upper window
         for &(sill, top) in &floor_ys {
             for &cs in &col_cs {
-                // Dark shadow groove under window hood + bold projecting carved lintel hood
-                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.56, cs + win_w * 0.56], [top - 0.02, top + 0.14], [0.0, 0.34], false, true, 0.48);
-                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.62, cs + win_w * 0.62], [top + 0.14, top + 0.46], [0.0, 0.50], false, true, 1.04);
+                // Dark shadow groove under window hood + bold projecting carved lintel hood + scrolled broken pediment ears
+                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.56, cs + win_w * 0.56], [top - 0.02, top + 0.14], [0.0, 0.36], false, true, 0.46);
+                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.62, cs + win_w * 0.62], [top + 0.14, top + 0.44], [0.0, 0.54], false, true, 1.04);
+                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.48, cs - win_w * 0.14], [top + 0.44, top + 0.64], [0.16, 0.48], false, true, 0.98);
+                b.wbox(Fin::CastStone, &w, [cs + win_w * 0.14, cs + win_w * 0.48], [top + 0.44, top + 0.64], [0.16, 0.48], false, true, 0.98);
+                b.wbox(Fin::CastStone, &w, [cs - 0.14, cs + 0.14], [top + 0.44, top + 0.72], [0.22, 0.56], false, true, 1.06);
                 // Recessed dark carved spandrel panel + raised central Baroque cartouche medallion boss
-                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.48, cs + win_w * 0.48], [sill - 0.62, sill - 0.14], [0.0, 0.18], false, true, 0.56);
-                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.22, cs + win_w * 0.22], [sill - 0.52, sill - 0.22], [0.18, 0.38], false, true, 1.06);
+                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.48, cs + win_w * 0.48], [sill - 0.62, sill - 0.14], [0.0, 0.18], false, true, 0.54);
+                b.wbox(Fin::CastStone, &w, [cs - win_w * 0.22, cs + win_w * 0.22], [sill - 0.52, sill - 0.22], [0.18, 0.40], false, true, 1.06);
             }
         }
         // Bold overhanging horizontal Churrigueresque entablatures & deep dark shadow undercut grooves
@@ -1627,11 +1854,17 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
             b.wbox(Fin::Stucco, w, [mid - 0.30, mid + 0.30], [25.02, 25.60], [0.0, 0.14], false, true, 0.86);
         }
 
-        // Bold 3-tier corbelled carved buff-sandstone belfry cornice / balcony w/ dark shadow undercut (y = 29.4..31.15 m)
+        // Bold 3-tier corbelled carved buff-sandstone belfry cornice / balcony w/ dark shadow undercut & carved front shield (11-mission-high-tower-closeup.jpg!)
         b.uvbox(Fin::CastStone, [tc_u - h0 - 0.12, tc_u + h0 + 0.12], [tc_v - h0 - 0.12, tc_v + h0 + 0.12], [29.40, 29.65], mul(b.pal.cast_stone, 0.52));
         b.uvbox(Fin::CastStone, [tc_u - h0 - 0.28, tc_u + h0 + 0.28], [tc_v - h0 - 0.28, tc_v + h0 + 0.28], [29.65, 30.18], mul(b.pal.cast_stone, 0.84));
         b.uvbox(Fin::CastStone, [tc_u - h0 - 0.58, tc_u + h0 + 0.58], [tc_v - h0 - 0.58, tc_v + h0 + 0.58], [30.18, 30.74], b.pal.cast_stone);
         b.uvbox(Fin::CastStone, [tc_u - h0 - 0.78, tc_u + h0 + 0.78], [tc_v - h0 - 0.78, tc_v + h0 + 0.78], [30.74, 31.15], mul(b.pal.cast_stone, 1.04));
+        // Ornate carved circular stone shield medallion on each belfry balcony bracket directly above the shaft cartouche
+        for w in &shaft_faces {
+            let mid = w.len * 0.5;
+            b.wbox(Fin::CastStone, w, [mid - 1.15, mid + 1.15], [29.25, 30.85], [0.40, 0.92], false, true, 0.92);
+            b.wbox(Fin::CastStone, w, [mid - 0.58, mid + 0.58], [29.60, 30.52], [0.92, 1.08], false, true, 1.06);
+        }
 
         // 4 prominent tall sculpted Baroque corner urns/finials flanking the belfry (05-mission-high.jpg!)
         let urn_prof = [
@@ -1679,13 +1912,15 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
             let arch = Op { s: mid, w: 2.06, sill: 31.15, spring: 35.15, arch: ArchStyle::Round };
             b.panel(Fin::CastStone, w, [0.0, w.len], [31.15, y_belfry_top], 0.0, &[arch], 0.90);
             b.opening(Fin::CastStone, w, &arch, 0.86, BackKind::DarkVoid, 1, 1, None, Some((Fin::CastStone, 0.36, 0.34)));
-            // Subtle carved stone balustrade rail across lower sill of belfry opening (05-mission-high.jpg)
-            b.wbox(Fin::CastStone, w, [arch.l() - 0.02, arch.rt() + 0.02], [31.15, 31.42], [-0.28, 0.06], false, false, 0.78);
-            b.wbox(Fin::CastStone, w, [arch.l() - 0.02, arch.rt() + 0.02], [31.88, 32.06], [-0.28, 0.08], false, true, 0.94);
-            for bi in 0..4 {
-                let bx = arch.l() + 0.28 + (arch.w - 0.56) * bi as f64 / 3.0;
-                b.wbox(Fin::CastStone, w, [bx - 0.09, bx + 0.09], [31.42, 31.88], [-0.22, 0.02], false, false, 0.88);
+            // Dark wrought-iron balustrade rail, spindles & center carved stone urn pedestal inside belfry sill (11-mission-high-tower-closeup.jpg)
+            b.wbox(Fin::CastStone, w, [arch.l() - 0.02, arch.rt() + 0.02], [31.15, 31.38], [-0.28, 0.06], false, false, 0.78);
+            b.wbox(Fin::Frame, w, [arch.l() - 0.02, arch.rt() + 0.02], [31.92, 32.02], [-0.26, 0.04], false, true, 0.85);
+            for bi in 0..7 {
+                let bx = arch.l() + 0.16 + (arch.w - 0.32) * bi as f64 / 6.0;
+                b.wbox(Fin::Frame, w, [bx - 0.035, bx + 0.035], [31.38, 31.94], [-0.20, -0.04], false, false, 0.80);
             }
+            b.wbox(Fin::CastStone, w, [mid - 0.28, mid + 0.28], [31.38, 32.15], [-0.18, 0.18], true, true, 0.96);
+            b.wbox(Fin::CastStone, w, [mid - 0.18, mid + 0.18], [32.15, 32.62], [-0.12, 0.12], true, true, 1.04);
             // Flanking twin carved Baroque corner pilasters w/ dark fluting shadow grooves, scrolled volutes & capitals
             for sx in [0.0, w.len - 1.12] {
                 b.wbox(Fin::CastStone, w, [sx - 0.16, sx + 1.12], [31.15, y_belfry_top - 0.55], [0.0, 0.38], false, false, 0.84);
@@ -1733,19 +1968,28 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
             b.wbox(Fin::CastStone, w, [-0.24, w.len + 0.24], [y_belfry_top - 0.56, y_belfry_top - 0.34], [0.0, 0.38], false, true, 0.46);
             b.wbox(Fin::CastStone, w, [-0.36, w.len + 0.36], [y_belfry_top - 0.34, y_belfry_top + 0.14], [0.0, 0.56], false, true, 1.04);
         }
-        // Belfry top cap & octagonal stone drum collar
+        // Belfry top cap, 4 Baroque corner transition buttress scrolls & octagonal stone drum collar (05-mission-high.jpg!)
         b.uvbox(Fin::CastStone, [tc_u - hb - 0.15, tc_u + hb + 0.15], [tc_v - hb - 0.15, tc_v + hb + 0.15], [y_belfry_top - 0.18, y_dome_base], mul(b.pal.cast_stone, 0.88));
+        for su_s in [-1.0, 1.0] {
+            for sv_s in [-1.0, 1.0] {
+                let cu = tc_u + su_s * (hb - 0.28);
+                let cv = tc_v + sv_s * (hb - 0.28);
+                b.uvbox(Fin::CastStone, [cu - 0.38, cu + 0.38], [cv - 0.38, cv + 0.38], [y_dome_base, y_dome_base + 0.78], mul(b.pal.cast_stone, 0.96));
+                b.uvbox(Fin::CastStone, [cu - 0.24, cu + 0.24], [cv - 0.24, cv + 0.24], [y_dome_base + 0.78, y_dome_base + 1.24], mul(b.pal.cast_stone, 1.02));
+            }
+        }
         b.lathe_local(Fin::CastStone, tc_u, tc_v, &[[2.68, y_belfry_top], [2.58, y_dome_base + 0.14], [2.46, y_dome_base + 0.26]], 8, b.pal.cast_stone);
 
-        // Ultra-Fine 48x18 Ornate Glazed Ceramic Mosaic Filigree Dome (y = 38.45..42.65 m)
-        // Weathered historic Spanish ceramic glazes: fine chevron hem + 8 symmetrical Baroque rosette medallions (ZERO stark checkerboard!)
-        let slate_blue = srgb_hex(0x3a566e);
-        let indigo = srgb_hex(0x283e52);
-        let teal_grey = srgb_hex(0x4c6670);
-        let ochre = srgb_hex(0xad8954);
-        let warm_tan = srgb_hex(0xa29276);
-        let aged_cream = srgb_hex(0xc3baa6);
-        let rib_stone = srgb_hex(0xb8ab94);
+        // Ultra-Fine 48x18 Ornate Glazed Ceramic Mosaic Filigree Dome (y = 38.90..43.10 m)
+        // Matched 1:1 to 11-mission-high-tower-closeup.jpg: terracotta-brown/cream/indigo diagonal chevrons
+        // + luminous turquoise-teal & golden-ochre star-rosette medallions + emerald-teal ceramic base & finial collars!
+        let terracotta_glaze = srgb_hex(0x7c4a38);
+        let turquoise = srgb_hex(0x4792a1);
+        let deep_teal = srgb_hex(0x2a5a64);
+        let indigo = srgb_hex(0x2c3f54);
+        let gold = srgb_hex(0xd0a250);
+        let aged_cream = srgb_hex(0xd9d0bd);
+        let rib_stone = srgb_hex(0xc0b299);
         let dome_segs = 48usize; // 6 fine glazed tile columns per octagonal face
         let dome_rings = 18usize;
         let dome_r = 2.45;
@@ -1772,48 +2016,53 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
                 // Symmetrical coordinate within each of the 8 octagonal dome faces (0..5 -> mirrored 0,1,2,2,1,0)
                 let fc = s_i % 6;
                 let sym = fc.min(5 - fc); // 0 = rib edge, 1 = mid petal, 2 = face center
+                let chev = (s_i + r) % 3;
                 let col = match r {
-                    // Delicate high-frequency glazed chevron hem along dome skirt
-                    0 => if s_i % 2 == 0 { indigo } else { aged_cream },
-                    1 => if (s_i + 1) % 2 == 0 { slate_blue } else { aged_cream },
-                    2 => if s_i % 2 == 0 { aged_cream } else { warm_tan },
-                    // Narrow ochre-gold & cream fillet collar
-                    3 => if sym == 2 { ochre } else { aged_cream },
-                    // Main ornate Baroque rosette medallion band on each octagonal face (matches 05-mission-high.jpg!)
+                    // Geometric emerald-teal, terracotta & cream glazed ceramic skirt band (11-mission-high-tower-closeup.jpg)
+                    0 => match s_i % 3 {
+                        0 => deep_teal,
+                        1 => aged_cream,
+                        _ => terracotta_glaze,
+                    },
+                    1 => if s_i % 2 == 0 { turquoise } else { terracotta_glaze },
+                    2 => if (s_i + 1) % 2 == 0 { aged_cream } else { indigo },
+                    // Narrow golden-ochre & terracotta zigzag collar
+                    3 => if sym == 2 { gold } else if chev == 0 { terracotta_glaze } else { aged_cream },
+                    // Main ornate turquoise-teal & gold star-rosette medallions set inside terracotta/cream/indigo chevrons!
                     4 | 12 => match sym {
-                        0 => warm_tan,
-                        1 => teal_grey,
-                        _ => slate_blue,
+                        0 => if chev == 0 { terracotta_glaze } else { aged_cream },
+                        1 => indigo,
+                        _ => turquoise,
                     },
                     5 | 11 => match sym {
-                        0 => aged_cream,
-                        1 => indigo,
-                        _ => ochre,
+                        0 => if chev == 1 { indigo } else { aged_cream },
+                        1 => turquoise,
+                        _ => gold,
                     },
                     6 | 10 => match sym {
-                        0 => teal_grey,
-                        1 => ochre,
-                        _ => indigo,
+                        0 => terracotta_glaze,
+                        1 => gold,
+                        _ => turquoise,
                     },
                     7 | 9 => match sym {
-                        0 => warm_tan,
-                        1 => slate_blue,
+                        0 => aged_cream,
+                        1 => turquoise,
                         _ => aged_cream,
                     },
                     8 => match sym {
-                        0 => slate_blue,
+                        0 => indigo,
                         1 => aged_cream,
-                        _ => ochre, // golden rosette center
+                        _ => gold, // luminous golden starburst heart inside turquoise rosette
                     },
-                    // Upper filigree crown petals converging toward cupola finial
-                    13 | 14 => match sym {
-                        0 => warm_tan,
-                        1 => slate_blue,
-                        _ => ochre,
+                    // Upper terracotta/cream/indigo chevron crown converging to cupola finial
+                    13 | 14 => match chev {
+                        0 => terracotta_glaze,
+                        1 => aged_cream,
+                        _ => indigo,
                     },
-                    15 => if sym == 2 { aged_cream } else { teal_grey },
-                    16 => ochre,
-                    _ => indigo,
+                    15 => if sym == 2 { turquoise } else { aged_cream },
+                    16 => gold,
+                    _ => deep_teal,
                 };
                 // Subtle ceramic kiln glaze micro-variation so tiles read handcrafted
                 let glaze = 0.94 + 0.12 * h01(r as f64, s_i as f64, 947);
@@ -1833,13 +2082,12 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
             }
         }
 
-        // Carved stone cupola finial collar (y = 42.6..43.75 m)
+        // Glazed turquoise ceramic neck ring + carved stone cupola finial collar (11-mission-high-tower-closeup.jpg!)
+        b.lathe_local(Fin::Mosaic, tc_u, tc_v, &[[0.68, y_dome_top - 0.08], [0.72, y_dome_top + 0.24], [0.54, y_dome_top + 0.44]], 12, turquoise);
         let finial_prof = [
-            [0.64, y_dome_top - 0.1],
-            [0.70, y_dome_top + 0.18],
-            [0.50, y_dome_top + 0.50],
-            [0.54, y_dome_top + 0.82],
-            [0.30, y_finial_top],
+            [0.56, y_dome_top + 0.38],
+            [0.54, y_dome_top + 0.72],
+            [0.34, y_finial_top],
         ];
         b.lathe_local(Fin::CastStone, tc_u, tc_v, &finial_prof, 10, b.pal.cast_stone);
 
@@ -1859,17 +2107,22 @@ fn build_mission_high(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -> f64) {
     // 6. EAST 1-STORY PROJECTING TERRACOTTA-ROOFED COURTYARD / GYM WING (u = 122.15..170.7*s)
     // =========================================================================
     {
-        // Short recessed terracotta-roofed hyphen connecting Bell Tower to East Wing (mhs_2026_2.jpg right edge!)
+        // Short recessed terracotta-roofed hyphen connecting Bell Tower to East Wing w/ tall staircase window & carved apron (mhs_2026_2.jpg right!)
         let hyp_u0 = su(118.4);
         let hyp_u1 = u_ew0 + 0.2;
         let hyp_v0 = sv(8.8);
         let hyp_v1 = sv(16.8);
         let h_hyp = 9.2;
-        b.uvbox(Fin::Stucco, [hyp_u0, hyp_u1], [hyp_v0 + 0.55, hyp_v1], [foot, h_hyp], b.pal.stucco);
+        b.uvbox(Fin::Stucco, [hyp_u0, hyp_u1], [hyp_v0 + 0.60, hyp_v1], [foot, h_hyp], b.pal.stucco);
         let w_hyp = Wall::new([hyp_u0, hyp_v0], [hyp_u1, hyp_v0], [0.0, -1.0]);
-        let hyp_win = Op { s: w_hyp.len * 0.55, w: 1.9, sill: 4.0, spring: 8.1, arch: ArchStyle::Flat };
-        b.panel(Fin::Stucco, &w_hyp, [0.0, w_hyp.len], [foot, h_hyp], 0.0, &[hyp_win], 1.0);
-        b.opening(Fin::Stucco, &w_hyp, &hyp_win, 0.35, BackKind::Glass, 2, 3, Some(Fin::CastStone), None);
+        let hyp_door = Op { s: w_hyp.len * 0.55, w: 1.9, sill: 0.0, spring: 2.3, arch: ArchStyle::Round };
+        let hyp_win = Op { s: w_hyp.len * 0.55, w: 2.0, sill: 4.1, spring: 8.2, arch: ArchStyle::Flat };
+        b.panel_bands(Fin::Stucco, &w_hyp, [0.0, w_hyp.len], [foot, h_hyp], &[3.4], 0.0, &[hyp_door, hyp_win], 1.0);
+        b.opening(Fin::Stucco, &w_hyp, &hyp_door, 0.42, BackKind::Door, 2, 1, None, None);
+        b.opening(Fin::Stucco, &w_hyp, &hyp_win, 0.36, BackKind::Glass, 2, 4, Some(Fin::CastStone), None);
+        // Carved sandstone Baroque apron scroll below hyphen staircase window (mhs_2026_2.jpg!)
+        b.wbox(Fin::CastStone, &w_hyp, [hyp_win.l() - 0.16, hyp_win.rt() + 0.16], [3.55, 4.08], [0.0, 0.32], false, true, 0.94);
+        b.wbox(Fin::CastStone, &w_hyp, [hyp_win.l() + 0.12, hyp_win.rt() - 0.12], [3.15, 3.55], [0.0, 0.22], false, true, 0.84);
         b.hipped_roof(Fin::Terracotta, [hyp_u0, hyp_u1], [hyp_v0, hyp_v1], h_hyp - 0.1, h_hyp + 1.8, 0.4, true);
 
         // Projecting 1-story East Courtyard/Gym Wing fronting 18th St (v = 0..16.8*s)
@@ -2190,6 +2443,10 @@ fn build_dolores_brick_church(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -
                 Some(Fin::Trim),
                 Some((Fin::Trim, 0.30, 0.24)),
             );
+            // Recessed Gothic arrow-slit tower loophole w/ limestone sill & hood on lower bell-tower shaft (y = 7.2..10.2 m)
+            b.wbox(Fin::Trim, w, [mid - 0.44, mid + 0.44], [7.20, 10.10], [0.0, 0.16], false, true, 0.94);
+            b.wbox(Fin::Dark, w, [mid - 0.18, mid + 0.18], [7.42, 9.85], [0.14, 0.19], false, false, 1.0);
+            b.wbox(Fin::Trim, w, [mid - 0.56, mid + 0.56], [7.04, 7.24], [0.0, 0.24], false, true, 0.96);
             // Mid-height cream limestone belt course, dark brick corbel shadow bands & corbelled cornice
             b.wbox(Fin::Brick, w, [-0.16, w.len + 0.16], [12.56, 12.90], [0.0, 0.16], false, true, 0.58);
             b.wbox(Fin::Trim, w, [-0.24, w.len + 0.24], [12.90, 13.38], [0.0, 0.26], false, true, 0.96);
@@ -2233,17 +2490,31 @@ fn build_dolores_brick_church(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) -
         let portal = Op { s: mid, w: 3.4, sill: 0.4, spring: 3.4, arch: ArchStyle::Gothic };
         b.panel(Fin::Brick, &w_c, [0.0, w_c.len], [foot, h_eave], 0.0, &[portal], 1.0);
         b.opening(Fin::Brick, &w_c, &portal, 0.52, BackKind::Door, 2, 1, None, Some((Fin::Trim, 0.30, 0.22)));
-        // Paired narrow Gothic lancet openings in gable above portal
-        for off in [-0.85, 0.85] {
-            b.wbox(Fin::Trim, &w_c, [mid + off - 0.40, mid + off + 0.40], [7.8, 10.2], [0.0, 0.16], false, true, 0.96);
-            b.wbox(Fin::Dark, &w_c, [mid + off - 0.22, mid + off + 0.22], [8.0, 9.95], [0.14, 0.19], false, false, 1.0);
+        // Authentic triplet of slender Gothic lancet openings in south chapel gable above portal (crop_02_east_church.png!)
+        for &(off, top_y) in &[(-1.05, 9.65), (0.0, 10.45), (1.05, 9.65)] {
+            b.wbox(Fin::Trim, &w_c, [mid + off - 0.34, mid + off + 0.34], [7.75, top_y], [0.0, 0.18], false, true, 0.95);
+            b.wbox(Fin::Dark, &w_c, [mid + off - 0.18, mid + off + 0.18], [7.95, top_y - 0.24], [0.16, 0.21], false, false, 1.0);
+            b.wbox(Fin::Trim, &w_c, [mid + off - 0.42, mid + off + 0.42], [7.62, 7.78], [0.0, 0.24], false, true, 0.96);
         }
-        // Entry stone stairs to Dolores St sidewalk
+        // Entry stone stairs to Dolores St sidewalk + grounded dark-stone churchyard retaining wall & iron fence
         for st in 0..4 {
             let sy = 0.12 * (st + 1) as f64;
             let sx = -1.2 + 0.3 * st as f64;
-            b.uvbox(Fin::Trim, [sx, 0.1], [v_chap0 + mid - 2.2, v_chap0 + mid + 2.2], [foot, sy], b.pal.trim);
+            b.uvbox(Fin::Trim, [sx, 0.1], [v_chap0 + mid - 2.2, v_chap0 + mid + 2.2], [foot, sy], mul(b.pal.trim, 0.90));
         }
+        // Grounded dark-stone churchyard wall along Dolores St frontage (north of chapel entrance & along 19th St)
+        let wall_stone = srgb_hex(0x4c4842);
+        let wall_cap = srgb_hex(0x8c8476);
+        b.uvbox(Fin::CastStone, [-1.55, -1.10], [v_nave0 - 0.8, v_chap0 + mid - 2.5], [foot, 0.78], wall_stone);
+        b.uvbox(Fin::Trim, [-1.62, -1.03], [v_nave0 - 0.85, v_chap0 + mid - 2.45], [0.78, 0.94], wall_cap);
+        b.uvbox(Fin::Frame, [-1.36, -1.28], [v_nave0 - 0.8, v_chap0 + mid - 2.5], [1.62, 1.70], b.pal.frame);
+        let cw_posts = 9usize;
+        for pi in 0..=cw_posts {
+            let pv = (v_nave0 - 0.7) + ((v_chap0 + mid - 2.6) - (v_nave0 - 0.7)) * pi as f64 / cw_posts as f64;
+            b.uvbox(Fin::Frame, [-1.38, -1.26], [pv - 0.04, pv + 0.04], [0.94, 1.74], b.pal.frame);
+        }
+        b.uvbox(Fin::CastStone, [-1.55, depth * 0.75], [v_nave0 - 1.35, v_nave0 - 0.90], [foot, 0.78], wall_stone);
+        b.uvbox(Fin::Trim, [-1.62, depth * 0.75 + 0.05], [v_nave0 - 1.42, v_nave0 - 0.83], [0.78, 0.94], wall_cap);
         // Steep slate gable roof over south chapel
         b.gable_roof(
             Fin::Slate,
@@ -2303,21 +2574,22 @@ fn build_second_church_domed(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) ->
     let foot = (min_y - f.base).min(0.0) - 3.0;
 
     let pal = Palette {
-        // Warm cream Beaux-Arts plaster / cast stone (matches second_church.jpg!)
-        stucco: [0.97, 0.94, 0.85],
-        cast_stone: [0.95, 0.91, 0.81],
-        trim: [0.98, 0.95, 0.87],
+        // Warm weathered cream Beaux-Arts stucco & dressed limestone (12b-dolores-651-color.jpg!)
+        stucco: [0.93, 0.90, 0.80],
+        cast_stone: [0.89, 0.85, 0.75],
+        trim: [0.94, 0.91, 0.82],
         terracotta: [0.62, 0.42, 0.32],
         brick: [0.80, 0.58, 0.50],
         slate: [0.52, 0.54, 0.58],
         roof: [0.74, 0.72, 0.68],
-        frame: [0.42, 0.40, 0.38],
-        sash: [0.84, 0.81, 0.74],
+        frame: [0.40, 0.38, 0.36],
+        // Crisp bright cream Palladian fanlight & sanctuary window muntins so they read sharply against recessed glass
+        sash: [0.96, 0.94, 0.88],
         mullion_fin: Fin::Sash,
         white_metal: [0.94, 0.93, 0.90],
-        glass: [0.025, 0.030, 0.038],
+        glass: [0.022, 0.028, 0.036],
         blind: [0.18, 0.17, 0.15],
-        dark: [0.015, 0.014, 0.014],
+        dark: [0.014, 0.013, 0.013],
     };
 
     let mut b = B { f, pool, pal };
@@ -2325,18 +2597,18 @@ fn build_second_church_domed(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) ->
     let h_cornice = 11.4;
     let h_parapet = 13.4;
 
-    // 1. Main Beaux-Arts Cubic Sanctuary Pavilion (recessed slightly behind West Portico)
+    // 1. Main Beaux-Arts Cubic Sanctuary Pavilion (warm weathered stucco walls + limestone trim)
     let u_body0 = -hu + 4.4;
     let u_body1 = hu;
     // Inset core behind all 4 windowed/doored walls (reveal 0.45 m < 0.68 m)
-    b.uvbox(Fin::Trim, [u_body0 + 0.68, u_body1 - 0.68], [-hv + 0.68, hv - 0.68], [foot, h_parapet], b.pal.trim);
+    b.uvbox(Fin::Stucco, [u_body0 + 0.68, u_body1 - 0.68], [-hv + 0.68, hv - 0.68], [foot, h_parapet], b.pal.stucco);
     // Close west flanking piers of sanctuary outside the portico width
     let p_hv_outer = (hv * 0.72).clamp(8.5, 11.5);
-    b.uvbox(Fin::Trim, [u_body0, u_body0 + 0.70], [-hv, -p_hv_outer], [foot, h_parapet], b.pal.trim);
-    b.uvbox(Fin::Trim, [u_body0, u_body0 + 0.70], [p_hv_outer, hv], [foot, h_parapet], b.pal.trim);
+    b.uvbox(Fin::Stucco, [u_body0, u_body0 + 0.70], [-hv, -p_hv_outer], [foot, h_parapet], b.pal.stucco);
+    b.uvbox(Fin::Stucco, [u_body0, u_body0 + 0.70], [p_hv_outer, hv], [foot, h_parapet], b.pal.stucco);
     b.uvbox(Fin::Roof, [u_body0 + 0.7, u_body1 - 0.7], [-hv + 0.7, hv - 0.7], [h_parapet - 0.6, h_parapet - 0.15], b.pal.roof);
 
-    // Side & rear neoclassical cornices + pilasters + arched sanctuary windows
+    // Side & rear neoclassical stucco facades + engaged pilasters + rain-wash weathering + arched sanctuary windows
     let side_walls = [
         Wall::new([u_body0, -hv], [u_body1, -hv], [0.0, -1.0]), // North
         Wall::new([u_body1, hv], [u_body0, hv], [0.0, 1.0]),    // South
@@ -2348,26 +2620,46 @@ fn build_second_church_domed(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) ->
             .iter()
             .map(|&c| Op { s: c, w: 3.0, sill: 3.4, spring: 7.4, arch: ArchStyle::Round })
             .collect();
-        b.panel(Fin::Trim, w, [0.0, w.len], [foot, h_parapet], 0.0, &ops, 1.0);
+        b.panel(Fin::Stucco, w, [0.0, w.len], [foot, h_parapet], 0.0, &ops, 1.0);
         for o in &ops {
-            b.opening(Fin::Trim, w, o, 0.45, BackKind::Glass, 3, 2, Some(Fin::CastStone), Some((Fin::CastStone, 0.28, 0.18)));
+            b.opening(Fin::Stucco, w, o, 0.45, BackKind::Glass, 3, 3, Some(Fin::CastStone), Some((Fin::CastStone, 0.30, 0.20)));
+            // Subtle rain-wash weathering apron beneath each arched sanctuary window sill
+            b.wbox(Fin::Stucco, w, [o.l() - 0.08, o.rt() + 0.08], [o.sill - 0.45, o.sill - 0.16], [0.0, 0.04], false, false, 0.84);
         }
-        b.wbox(Fin::CastStone, w, [-0.25, w.len + 0.25], [foot, 2.2], [0.0, 0.22], false, false, 0.90);
-        b.wbox(Fin::CastStone, w, [-0.35, w.len + 0.35], [h_cornice - 0.5, h_cornice + 0.2], [0.0, 0.52], false, true, 0.95);
+        // Engaged neoclassical wall pilasters framing the sanctuary window bays + corners
+        let mut p_xs = vec![0.48, w.len - 0.48];
+        for pair in cs.windows(2) {
+            p_xs.push((pair[0] + pair[1]) * 0.5);
+        }
+        for px in p_xs {
+            b.wbox(Fin::Trim, w, [px - 0.46, px + 0.46], [2.2, h_cornice - 0.78], [0.0, 0.22], false, false, 0.96);
+            b.wbox(Fin::CastStone, w, [px - 0.56, px + 0.56], [h_cornice - 1.25, h_cornice - 0.78], [0.0, 0.32], false, true, 0.94);
+        }
+        b.wbox(Fin::CastStone, w, [-0.25, w.len + 0.25], [foot, 2.2], [0.0, 0.22], false, false, 0.84);
+        // Subtle cornice rain-wash band + continuous classical dentil cornice blocks on side & rear elevations
+        b.wbox(Fin::Stucco, w, [0.0, w.len], [h_cornice - 1.12, h_cornice - 0.78], [0.0, 0.05], false, false, 0.82);
+        b.wbox(Fin::CastStone, w, [-0.28, w.len + 0.28], [h_cornice - 0.78, h_cornice - 0.50], [0.0, 0.34], false, true, 0.64);
+        let n_dent = ((w.len / 0.62).round() as usize).max(10);
+        for di in 0..n_dent {
+            let dx = 0.3 + (w.len - 0.6) * di as f64 / n_dent as f64;
+            b.wbox(Fin::CastStone, w, [dx - 0.12, dx + 0.12], [h_cornice - 0.76, h_cornice - 0.50], [0.34, 0.50], false, true, 0.96);
+        }
+        b.wbox(Fin::CastStone, w, [-0.35, w.len + 0.35], [h_cornice - 0.5, h_cornice + 0.2], [0.0, 0.58], false, true, 0.95);
+        b.wbox(Fin::Stucco, w, [0.0, w.len], [h_parapet - 0.65, h_parapet - 0.30], [0.0, 0.05], false, false, 0.84);
         b.wbox(Fin::CastStone, w, [-0.30, w.len + 0.30], [h_parapet - 0.3, h_parapet + 0.15], [0.0, 0.35], false, true, 0.98);
     }
 
-    // 2. Grand West Portico facing Dolores Park (4 classical columns, 3 round arches, attic frieze — domed_church.jpg!)
+    // 2. Grand West Portico facing Dolores Park (4 fluted Ionic columns, 3 arches w/ hanging lanterns, dentil cornice & rain-streaked frieze — 12b-dolores-651-color.jpg!)
     {
         let p_hv = (hv * 0.72).clamp(8.5, 11.5);
         let u_p0 = -hu;
         let u_p1 = u_body0;
         // Raised portico deck & wide limestone entry steps descending to Dolores St
-        b.uvbox(Fin::CastStone, [u_p0, u_p1 + 0.4], [-p_hv, p_hv], [foot, 1.8], mul(b.pal.cast_stone, 0.92));
+        b.uvbox(Fin::CastStone, [u_p0, u_p1 + 0.4], [-p_hv, p_hv], [foot, 1.8], mul(b.pal.cast_stone, 0.90));
         for st in 0..7 {
             let sy = 1.8 * (st + 1) as f64 / 7.0;
             let sx = u_p0 - 2.6 * (1.0 - st as f64 / 7.0);
-            b.uvbox(Fin::CastStone, [sx, u_p0 + 0.2], [-p_hv * 0.85, p_hv * 0.85], [foot, sy], mul(b.pal.cast_stone, 0.94));
+            b.uvbox(Fin::CastStone, [sx, u_p0 + 0.2], [-p_hv * 0.85, p_hv * 0.85], [foot, sy], mul(b.pal.cast_stone, 0.92));
         }
         // Shadowed recessed portico loggia back wall with 3 arched doors
         let w_back = Wall::new([u_p1, p_hv], [u_p1, -p_hv], [-1.0, 0.0]);
@@ -2376,29 +2668,41 @@ fn build_second_church_domed(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) ->
             .iter()
             .map(|&c| Op { s: c, w: 3.4, sill: 1.8, spring: 6.4, arch: ArchStyle::Round })
             .collect();
-        b.panel(Fin::Trim, &w_back, [0.0, w_back.len], [1.8, h_cornice], 0.0, &doors, 0.82);
+        b.panel(Fin::Trim, &w_back, [0.0, w_back.len], [1.8, h_cornice], 0.0, &doors, 0.76);
         for d in &doors {
-            b.opening(Fin::Trim, &w_back, d, 0.45, BackKind::Door, 2, 1, None, Some((Fin::CastStone, 0.30, 0.20)));
+            b.opening(Fin::Trim, &w_back, d, 0.48, BackKind::Door, 2, 1, None, Some((Fin::CastStone, 0.30, 0.20)));
         }
 
-        // Front portico: 4 classical columns supporting 3 grand semicircular arches + entablature frieze (second_church.jpg!)
+        // Front portico: 4 fluted classical Ionic/Corinthian columns supporting 3 grand semicircular arches + dentil entablature (12b-dolores-651-color.jpg!)
         let w_front = Wall::new([u_p0, p_hv], [u_p0, -p_hv], [-1.0, 0.0]);
         let col_ys = [0.65, w_front.len * 0.355, w_front.len * 0.645, w_front.len - 0.65];
         for &cs in &col_ys {
             let cv = p_hv - cs;
-            // Square pedestal + classical column shaft + capital
-            b.uvbox(Fin::CastStone, [u_p0 - 0.1, u_p0 + 1.2], [cv - 0.68, cv + 0.68], [1.8, 2.7], b.pal.cast_stone);
+            // Molded Attic pedestal + fluted classical shaft + Ionic scroll capital & abacus
+            b.uvbox(Fin::CastStone, [u_p0 - 0.12, u_p0 + 1.22], [cv - 0.70, cv + 0.70], [1.8, 2.7], mul(b.pal.cast_stone, 0.94));
             let col_prof = [
-                [0.54, 2.7],
-                [0.46, 3.0],
-                [0.44, 5.5],
-                [0.39, 7.2],
-                [0.54, 7.55],
-                [0.62, 7.85],
+                [0.56, 2.70],
+                [0.48, 2.98],
+                [0.45, 5.40],
+                [0.40, 7.12],
+                [0.46, 7.28],
+                [0.58, 7.58],
+                [0.66, 7.85],
             ];
-            b.lathe_local(Fin::Trim, u_p0 + 0.55, cv, &col_prof, 12, b.pal.trim);
+            b.lathe_local(Fin::Trim, u_p0 + 0.55, cv, &col_prof, 16, b.pal.trim);
+            // 12 crisp classical column flute shadow ribs around each shaft
+            let f_col = b.f;
+            let fl_col = mul(b.pal.cast_stone, 0.72);
+            for fl in 0..12 {
+                let ang = 2.0 * PI * fl as f64 / 12.0;
+                let p0 = f_col.at(u_p0 + 0.55 + 0.455 * ang.cos(), cv + 0.455 * ang.sin(), 3.05);
+                let p1 = f_col.at(u_p0 + 0.55 + 0.405 * ang.cos(), cv + 0.405 * ang.sin(), 7.05);
+                b.mesh(Fin::CastStone).beam_up(p0, p1, 0.045, 0.035, fl_col, None);
+            }
+            // Ionic capital volute scroll pads & square abacus slab
+            b.uvbox(Fin::CastStone, [u_p0 - 0.08, u_p0 + 1.18], [cv - 0.68, cv + 0.68], [7.54, 7.86], mul(b.pal.cast_stone, 0.96));
         }
-        // 3 open semicircular portico arches spanning between the 4 columns (y = 7.4..9.4 m)
+        // 3 open semicircular portico arches spanning between the 4 columns + hanging bronze pendant lanterns (12b-dolores-651-color.jpg!)
         let portico_arches: Vec<Op> = col_ys
             .windows(2)
             .map(|pair| {
@@ -2409,16 +2713,41 @@ fn build_second_church_domed(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) ->
             .collect();
         b.panel(Fin::Trim, &w_front, [0.0, w_front.len], [7.45, 9.6], 0.0, &portico_arches, 1.0);
         for a in &portico_arches {
-            b.archivolt(Fin::CastStone, &w_front, a, 0.28, 0.18, 0.0);
+            b.archivolt(Fin::CastStone, &w_front, a, 0.28, 0.20, 0.0);
+            // Suspended bronze pendant lantern centered inside each portico arch
+            b.wbox(Fin::Frame, &w_front, [a.s - 0.03, a.s + 0.03], [6.45, a.top() - 0.1], [-0.95, -0.89], false, false, 0.70);
+            b.wbox(Fin::Frame, &w_front, [a.s - 0.20, a.s + 0.20], [5.95, 6.45], [-1.08, -0.76], true, true, 0.85);
         }
-        // Entablature architrave, frieze ("THE LIGHT HOUSE"), dentil cornice & attic parapet
+        // Entablature architrave, classical dentil frieze, incised weathered inscription & attic parapet (12b-dolores-651-color.jpg!)
         b.uvbox(Fin::Trim, [u_p0 - 0.15, u_p1 + 0.3], [-p_hv - 0.15, p_hv + 0.15], [9.5, 13.0], b.pal.trim);
         b.wbox(Fin::CastStone, &w_front, [-0.35, w_front.len + 0.35], [9.4, 9.85], [0.0, 0.45], false, true, 0.94);
-        b.wbox(Fin::CastStone, &w_front, [-0.50, w_front.len + 0.50], [10.8, 11.4], [0.0, 0.72], false, true, 0.92);
+        // Dark shadow soffit + rhythmic classical dentil tooth row directly under portico cornice
+        b.wbox(Fin::CastStone, &w_front, [-0.36, w_front.len + 0.36], [10.46, 10.80], [0.0, 0.44], false, true, 0.62);
+        let n_p_dent = ((w_front.len / 0.56).round() as usize).max(16);
+        for di in 0..n_p_dent {
+            let dx = 0.25 + (w_front.len - 0.50) * di as f64 / n_p_dent as f64;
+            b.wbox(Fin::CastStone, &w_front, [dx - 0.11, dx + 0.11], [10.48, 10.80], [0.44, 0.64], false, true, 0.98);
+        }
+        b.wbox(Fin::CastStone, &w_front, [-0.52, w_front.len + 0.52], [10.80, 11.42], [0.0, 0.78], false, true, 0.94);
+        // Subtle rain-streaked frieze inscription ("SECOND CHURCH OF CHRIST, SCIENTIST") on the attic face
+        let f_l = w_front.len * 0.14;
+        let f_r = w_front.len * 0.86;
+        let n_let = 26usize;
+        let lp = (f_r - f_l) / n_let as f64;
+        for li in 0..n_let {
+            if li == 6 || li == 13 || li == 16 || li == 22 {
+                continue;
+            }
+            let lx = f_l + (li as f64 + 0.5) * lp;
+            b.wbox(Fin::CastStone, &w_front, [lx - lp * 0.26, lx + lp * 0.26], [11.98, 12.28], [0.0, 0.06], false, false, 0.62);
+            // Faint weathered vertical rain-wash streak directly below cast-metal frieze lettering (12b-dolores-651-color.jpg!)
+            let streak_h = 0.28 + 0.26 * h01(lx, li as f64, 677);
+            b.wbox(Fin::Trim, &w_front, [lx - lp * 0.22, lx + lp * 0.22], [11.98 - streak_h, 11.98], [0.0, 0.03], false, false, 0.84);
+        }
         b.wbox(Fin::CastStone, &w_front, [-0.35, w_front.len + 0.35], [12.7, 13.2], [0.0, 0.48], false, true, 0.98);
     }
 
-    // 3. Octagonal Clerestory Drum with Semicircular Palladian Lunette Windows (domed_church.jpg!)
+    // 3. Octagonal Clerestory Drum with Corner Pilasters & Semicircular Palladian Lunette Windows (domed_church.jpg!)
     let dome_u = 1.5; // centered over sanctuary
     let dome_v = 0.0;
     let drum_r = (hv * 0.86).clamp(9.6, 11.6);
@@ -2447,82 +2776,109 @@ fn build_second_church_domed(pool: &mut MeshPool, level_at: &dyn Fn(f64, f64) ->
                 spring: y_drum0 + 0.95,
                 arch: ArchStyle::Round,
             };
-            b.panel(Fin::Trim, &w, [0.0, w.len], [y_drum0, y_drum1], 0.0, &[lunette], 1.0);
-            b.opening(Fin::Trim, &w, &lunette, 0.42, BackKind::Glass, 3, 1, Some(Fin::CastStone), Some((Fin::CastStone, 0.24, 0.16)));
-            // Cornice ring at top of drum
-            b.wbox(Fin::CastStone, &w, [-0.25, w.len + 0.25], [y_drum1 - 0.45, y_drum1 + 0.15], [0.0, 0.45], false, true, 0.95);
+            b.panel(Fin::Stucco, &w, [0.0, w.len], [y_drum0, y_drum1], 0.0, &[lunette], 1.0);
+            b.opening(Fin::Stucco, &w, &lunette, 0.42, BackKind::Glass, 3, 1, Some(Fin::CastStone), Some((Fin::CastStone, 0.26, 0.18)));
+            // Classical corner pilasters framing every octagonal drum edge
+            b.wbox(Fin::CastStone, &w, [-0.12, 0.62], [y_drum0, y_drum1 - 0.45], [0.0, 0.24], false, false, 0.92);
+            b.wbox(Fin::CastStone, &w, [w.len - 0.62, w.len + 0.12], [y_drum0, y_drum1 - 0.45], [0.0, 0.24], false, false, 0.92);
+            // Drum cornice shadow undercut & projecting cap ring
+            b.wbox(Fin::CastStone, &w, [-0.20, w.len + 0.20], [y_drum1 - 0.64, y_drum1 - 0.45], [0.0, 0.28], false, true, 0.64);
+            b.wbox(Fin::CastStone, &w, [-0.28, w.len + 0.28], [y_drum1 - 0.45, y_drum1 + 0.16], [0.0, 0.48], false, true, 0.95);
         }
     }
 
-    // 4. Massive Hemispherical Weathered Copper-Brown Tile Dome (second_church.jpg!)
+    // 4. Massive Smooth Hemispherical Weathered Bronze-Terracotta Shingled Dome (48x24 smooth vertex-blended, 12b-dolores-651-color.jpg!)
     {
         let dome_r = drum_r * 0.94;
         let y_base = y_drum1 + 0.05;
-        let dome_h = dome_r * 0.84; // slightly fuller classical hemisphere (~8.5-9.5 m tall -> apex ~26.8 m!)
-        let d_segs = 24usize;
-        let d_rings = 12usize;
-        // Molded cream stone dome skirt ring
+        let dome_h = dome_r * 0.84; // classical hemisphere (~8.5-9.5 m tall -> apex ~26.8 m!)
+        let d_segs = 48usize;
+        let d_rings = 24usize;
+        // Molded warm stone dome skirt collar ring (visible cleanly in 12b-dolores-651-color.jpg)
         b.lathe_local(
             Fin::CastStone,
             dome_u,
             dome_v,
-            &[[dome_r + 0.35, y_base - 0.2], [dome_r + 0.25, y_base + 0.75], [dome_r - 0.05, y_base + 0.95]],
-            24,
-            mul(b.pal.cast_stone, 0.92),
+            &[[dome_r + 0.35, y_base - 0.2], [dome_r + 0.25, y_base + 0.85], [dome_r - 0.05, y_base + 1.05]],
+            48,
+            mul(b.pal.cast_stone, 0.86),
         );
-        let base_copper = srgb_hex(0x6e4e39); // weathered warm brown-copper tiles
-        let dark_copper = srgb_hex(0x523c2c);
-        let warm_tile = srgb_hex(0x825a40);
+        // Seamless smoothly blended weathered warm bronze-terracotta patina (ZERO blocky patchwork squares, ZERO dark cage bars!)
+        let base_copper = srgb_hex(0x6e4f3b);
+        let warm_bronze = srgb_hex(0x7c5941);
+        let patina_shade = srgb_hex(0x5b4636);
         let ring_ry = |r: usize| -> (f64, f64) {
-            let phi = (r as f64 / d_rings as f64) * (PI * 0.485);
-            (dome_r * phi.cos(), y_base + 0.7 + dome_h * phi.sin())
+            let phi = (r as f64 / d_rings as f64) * (PI * 0.488);
+            (dome_r * phi.cos(), y_base + 0.80 + dome_h * phi.sin())
         };
+        let f_d = b.f;
+        let m = b.mesh(Fin::CopperDome);
+        // Build smooth vertex grid so both normals & subtle horizontal shingle patina blend seamlessly across the hemisphere
+        let mut grid: Vec<Vec<u32>> = Vec::with_capacity(d_rings + 1);
+        for r in 0..=d_rings {
+            let (rad, yy) = ring_ry(r);
+            let t = r as f64 / d_rings as f64;
+            let phi = t * (PI * 0.488);
+            // Subtle horizontal shingle-course weathering wave + gentle radial rain-patina modulation (+/- 6%)
+            let course_wave = 0.965 + 0.035 * ((r as f64) * 2.15).sin();
+            let elev_lift = 0.84 + 0.18 * t;
+            let mut row = Vec::with_capacity(d_segs + 1);
+            for si in 0..=d_segs {
+                let ang = 2.0 * PI * (si % d_segs) as f64 / d_segs as f64;
+                let pos = f_d.at(dome_u + rad * ang.cos(), dome_v + rad * ang.sin(), yy);
+                // Smooth analytic hemispherical outward normal
+                let nr = phi.cos();
+                let ny = phi.sin() * (dome_r / dome_h);
+                let nl = nr.hypot(ny).max(1e-6);
+                let nrm = f_d.dir((nr / nl) * ang.cos(), (nr / nl) * ang.sin(), ny / nl);
+                // Continuous organic bronze-to-patina variation (zero hard per-quad borders!)
+                let m1 = 0.5 + 0.5 * (ang * 3.0 + t * 5.2).sin() * (ang * 5.0 - t * 3.8).cos();
+                let m2 = 0.5 + 0.5 * (ang * 7.0 + t * 9.4).cos();
+                let w_mix = (0.35 + 0.45 * m1 + 0.20 * m2).clamp(0.0, 1.0);
+                let base_c = [
+                    patina_shade[0] * (1.0 - w_mix) + warm_bronze[0] * w_mix,
+                    patina_shade[1] * (1.0 - w_mix) + warm_bronze[1] * w_mix,
+                    patina_shade[2] * (1.0 - w_mix) + warm_bronze[2] * w_mix,
+                ];
+                let col = mul(
+                    [
+                        0.45 * base_copper[0] + 0.55 * base_c[0],
+                        0.45 * base_copper[1] + 0.55 * base_c[1],
+                        0.45 * base_copper[2] + 0.55 * base_c[2],
+                    ],
+                    elev_lift * course_wave,
+                );
+                row.push(m.vertex(pos, nrm, col));
+            }
+            grid.push(row);
+        }
         for r in 0..d_rings {
-            let (r0, y0) = ring_ry(r);
-            let (r1, y1) = ring_ry(r + 1);
             for si in 0..d_segs {
-                let a0 = 2.0 * PI * si as f64 / d_segs as f64;
-                let a1 = 2.0 * PI * (si + 1) as f64 / d_segs as f64;
-                let am = (a0 + a1) * 0.5;
-                let p0 = b.f.at(dome_u + r0 * a0.cos(), dome_v + r0 * a0.sin(), y0);
-                let p1 = b.f.at(dome_u + r0 * a1.cos(), dome_v + r0 * a1.sin(), y0);
-                let p2 = b.f.at(dome_u + r1 * a1.cos(), dome_v + r1 * a1.sin(), y1);
-                let p3 = b.f.at(dome_u + r1 * a0.cos(), dome_v + r1 * a0.sin(), y1);
-                // Mottled historic terracotta/copper shingle tile variation (second_church.jpg!)
-                let h = h01(si as f64 * 1.7, r as f64 * 2.3, 409);
-                let col = if h < 0.33 {
-                    dark_copper
-                } else if h < 0.72 {
-                    base_copper
-                } else {
-                    warm_tile
-                };
-                let shade_k = 0.84 + 0.16 * (r as f64 / d_rings as f64);
-                let want = b.f.dir(am.cos(), am.sin(), 0.7 + 1.4 * (r as f64 / d_rings as f64));
-                push_quad(b.mesh(Fin::CopperDome), p0, p1, p2, p3, mul(col, shade_k), want);
+                let a = grid[r][si];
+                let b_v = grid[r][si + 1];
+                let c = grid[r + 1][si + 1];
+                let e = grid[r + 1][si];
+                // Right-handed outward winding: (+Y) x (+d_ang in XZ) points radially outward (+X at ang=0)
+                m.tri_idx(a, c, b_v);
+                m.tri_idx(a, e, c);
             }
         }
-        // 16 subtle raised weathered-bronze meridian ribs on the dome
-        let rib_col = srgb_hex(0x4b3627);
-        for k in 0..16 {
-            let ang = 2.0 * PI * k as f64 / 16.0;
-            for r in 0..d_rings {
-                let (r0, y0) = ring_ry(r);
-                let (r1, y1) = ring_ry(r + 1);
-                let p0 = b.f.at(dome_u + (r0 + 0.04) * ang.cos(), dome_v + (r0 + 0.04) * ang.sin(), y0);
-                let p1 = b.f.at(dome_u + (r1 + 0.04) * ang.cos(), dome_v + (r1 + 0.04) * ang.sin(), y1);
-                b.mesh(Fin::CopperDome).beam_up(p0, p1, 0.12, 0.10, rib_col, None);
-            }
-        }
-        // Subtle crown cap ring at top of dome
+        // Subtle weathered-bronze crown cap & low finial ring at dome apex (12b-dolores-651-color.jpg!)
         let (rc, yc) = ring_ry(d_rings);
         b.lathe_local(
-            Fin::CastStone,
+            Fin::CopperDome,
             dome_u,
             dome_v,
-            &[[rc + 0.35, yc - 0.15], [rc + 0.25, yc + 0.25], [0.05, yc + 0.35]],
-            16,
-            mul(b.pal.cast_stone, 0.86),
+            &[
+                [rc + 0.36, yc - 0.14],
+                [rc + 0.26, yc + 0.16],
+                [rc * 0.55, yc + 0.34],
+                [0.24, yc + 0.46],
+                [0.10, yc + 0.72],
+                [0.02, yc + 0.85],
+            ],
+            24,
+            srgb_hex(0x594232),
         );
     }
 }

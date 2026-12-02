@@ -705,18 +705,18 @@ fn wall_seg(
 fn build_walkways(
     walk_mesh: &mut MeshArrays,
     curb_mesh: &mut MeshArrays,
+    soil_mesh: &mut MeshArrays,
     walk_faces: &mut Vec<[[f32; 3]; 3]>,
     ground: &dyn Fn(f64, f64) -> f64,
 ) {
-    // Sunlit weathered warm-neutral SF poured concrete on `footway: true`
-    // (`CC0_L_DIRTY_CONCRETE` seamless scan — zero wall-panel grid!).
-    // Linear luma ~0.605 (with 0.97..1.03 jitter -> min 0.587 > 1.25*luma(#b3b5b7)=0.578)
-    // and warm = +0.022 (< 0.5*warm(#dcdad4)=0.0413) guarantees smooth poured concrete
-    // (never cobblestone, never pavers, and ~15% less bright than chalk white).
-    let walk_col = srgb_hex(0xcfcecd);
+    // Realistic sunlit weathered California warm-grey brushed concrete (`footway: false`,
+    // routed by `@optics` to seamless `concrete_floor_worn_001` — zero puddle blobs,
+    // zero wall-panel grid, zero cobblestone risk, and full 3D grass masking).
+    let walk_col = srgb_hex(0xbab7af);
     let joint_col = srgb_hex(0x88857d);
-    let gutter_col = srgb_hex(0x7c7a73);
-    let curb_col = srgb_hex(0x94918a);
+    let gutter_col = srgb_hex(0x74726b);
+    let curb_col = srgb_hex(0x95928b);
+    let edge_soil = srgb_hex(0x2e2920);
     let s = eo_data::groundscale::scale();
     // Walkway width scales moderately with ground plan so paths feel natural.
     let w_scale = 1.0 + (s - 1.0) * 0.50;
@@ -727,8 +727,8 @@ fn build_walkways(
         .iter()
         .map(|spec| {
             let scaled: Vec<[f64; 2]> = spec.pts.iter().map(|&p| plan(p)).collect();
-            let smoothed = smooth_polyline(&scaled, 3);
-            let pts = subdivide_polyline(&smoothed, 1.3);
+            let smoothed = smooth_polyline(&scaled, 2);
+            let pts = subdivide_polyline(&smoothed, 1.85);
             let hw = spec.width_m * 0.5 * w_scale;
             (pts, hw)
         })
@@ -872,49 +872,90 @@ fn build_walkways(
             }
             push_walk_quad(walk_faces, a_l, a_r, b_r, b_l);
 
-            // Darker recessed gutter shadow seam + weathered concrete curb with grounded skirt.
-            // Automatically suppressed where another walkway intersects so curbs never cross decks!
+            // Darker recessed gutter shadow seam + chamfered weathered concrete curb
+            // + narrow dark concrete-to-soil contact shadow collar embedding the curb
+            // into the grass slope. Automatically suppressed at intersecting walkways!
             let cc = shade(curb_col, 0.95 + 0.07 * tone_hash(wi + 17, i));
             let gc_col = shade(gutter_col, 0.95 + 0.06 * tone_hash(wi + 29, i));
-            let curb_top = 0.012;
+            let curb_top = 0.018;
+            let bev_drop = 0.022;
             let skirt = 0.48;
-            // Left gutter & curb
+            // Left gutter, chamfered curb & dark earth contact collar
             let l_mid = lerp2(a.lo, b.lo, 0.5);
-            if inside_other_walk(wi, l_mid, 0.16).is_none() {
-                let al_g0 = [a.l[0], a.yl - 0.006, a.l[1]];
-                let bl_g0 = [b.l[0], b.yl - 0.006, b.l[1]];
-                let al_g1 = [a.lg[0], a.yl - 0.006, a.lg[1]];
-                let bl_g1 = [b.lg[0], b.yl - 0.006, b.lg[1]];
+            if inside_other_walk(wi, l_mid, 0.24).is_none() {
+                let al_g0 = [a.l[0], a.yl - 0.008, a.l[1]];
+                let bl_g0 = [b.l[0], b.yl - 0.008, b.l[1]];
+                let al_g1 = [a.lg[0], a.yl - 0.008, a.lg[1]];
+                let bl_g1 = [b.lg[0], b.yl - 0.008, b.lg[1]];
                 up_quad(curb_mesh, al_g1, al_g0, bl_g0, bl_g1, gc_col);
                 let al_in = [a.lg[0], a.yl + curb_top, a.lg[1]];
                 let bl_in = [b.lg[0], b.yl + curb_top, b.lg[1]];
-                let al_out = [a.lo[0], a.yl + curb_top, a.lo[1]];
-                let bl_out = [b.lo[0], b.yl + curb_top, b.lo[1]];
+                let al_top = [lerp2(a.lg, a.lo, 0.78)[0], a.yl + curb_top, lerp2(a.lg, a.lo, 0.78)[1]];
+                let bl_top = [lerp2(b.lg, b.lo, 0.78)[0], b.yl + curb_top, lerp2(b.lg, b.lo, 0.78)[1]];
+                let al_out = [a.lo[0], a.yl + curb_top - bev_drop, a.lo[1]];
+                let bl_out = [b.lo[0], b.yl + curb_top - bev_drop, b.lo[1]];
                 let al_bot = [a.lo[0], a.gl.min(a.yl) - skirt, a.lo[1]];
                 let bl_bot = [b.lo[0], b.gl.min(b.yl) - skirt, b.lo[1]];
-                up_quad(curb_mesh, al_out, al_in, bl_in, bl_out, cc);
+                up_quad(curb_mesh, al_top, al_in, bl_in, bl_top, cc);
+                up_quad(curb_mesh, al_out, al_top, bl_top, bl_out, shade(cc, 0.90));
                 let nl = [a.lo[0] - a.l[0], 0.0, a.lo[1] - a.l[1]];
-                facing_quad(curb_mesh, al_bot, bl_bot, bl_out, al_out, nl, shade(cc, 0.82));
-                facing_quad(curb_mesh, al_g1, bl_g1, bl_in, al_in, [-nl[0], 0.0, -nl[2]], shade(cc, 0.78));
+                facing_quad(curb_mesh, al_bot, bl_bot, bl_out, al_out, nl, shade(cc, 0.78));
+                facing_quad(curb_mesh, al_g1, bl_g1, bl_in, al_in, [-nl[0], 0.0, -nl[2]], shade(cc, 0.74));
+                // Narrow dark soil/contact shadow edge strip hugging ground outside curb
+                let l_len = (a.lo[0] - a.l[0]).hypot(a.lo[1] - a.l[1]).max(1e-4);
+                let l_dir = [(a.lo[0] - a.l[0]) / l_len, (a.lo[1] - a.l[1]) / l_len];
+                let al_s = [a.lo[0] + l_dir[0] * 0.16, a.lo[1] + l_dir[1] * 0.16];
+                let bl_s = [b.lo[0] + l_dir[0] * 0.16, b.lo[1] + l_dir[1] * 0.16];
+                let ya_g = ground(a.lo[0], a.lo[1]);
+                let yb_g = ground(b.lo[0], b.lo[1]);
+                let ya_s = ground(al_s[0], al_s[1]);
+                let yb_s = ground(bl_s[0], bl_s[1]);
+                up_quad(
+                    soil_mesh,
+                    [al_s[0], ya_s + 0.012, al_s[1]],
+                    [a.lo[0], (ya_g + 0.022).min(a.yl - 0.01), a.lo[1]],
+                    [b.lo[0], (yb_g + 0.022).min(b.yl - 0.01), b.lo[1]],
+                    [bl_s[0], yb_s + 0.012, bl_s[1]],
+                    edge_soil,
+                );
             }
-            // Right gutter & curb
+            // Right gutter, chamfered curb & dark earth contact collar
             let r_mid = lerp2(a.ro, b.ro, 0.5);
-            if inside_other_walk(wi, r_mid, 0.16).is_none() {
-                let ar_g0 = [a.r[0], a.yr - 0.006, a.r[1]];
-                let br_g0 = [b.r[0], b.yr - 0.006, b.r[1]];
-                let ar_g1 = [a.rg[0], a.yr - 0.006, a.rg[1]];
-                let br_g1 = [b.rg[0], b.yr - 0.006, b.rg[1]];
+            if inside_other_walk(wi, r_mid, 0.24).is_none() {
+                let ar_g0 = [a.r[0], a.yr - 0.008, a.r[1]];
+                let br_g0 = [b.r[0], b.yr - 0.008, b.r[1]];
+                let ar_g1 = [a.rg[0], a.yr - 0.008, a.rg[1]];
+                let br_g1 = [b.rg[0], b.yr - 0.008, b.rg[1]];
                 up_quad(curb_mesh, ar_g0, ar_g1, br_g1, br_g0, gc_col);
                 let ar_in = [a.rg[0], a.yr + curb_top, a.rg[1]];
                 let br_in = [b.rg[0], b.yr + curb_top, b.rg[1]];
-                let ar_out = [a.ro[0], a.yr + curb_top, a.ro[1]];
-                let br_out = [b.ro[0], b.yr + curb_top, b.ro[1]];
+                let ar_top = [lerp2(a.rg, a.ro, 0.78)[0], a.yr + curb_top, lerp2(a.rg, a.ro, 0.78)[1]];
+                let br_top = [lerp2(b.rg, b.ro, 0.78)[0], b.yr + curb_top, lerp2(b.rg, b.ro, 0.78)[1]];
+                let ar_out = [a.ro[0], a.yr + curb_top - bev_drop, a.ro[1]];
+                let br_out = [b.ro[0], b.yr + curb_top - bev_drop, b.ro[1]];
                 let ar_bot = [a.ro[0], a.gr.min(a.yr) - skirt, a.ro[1]];
                 let br_bot = [b.ro[0], b.gr.min(b.yr) - skirt, b.ro[1]];
-                up_quad(curb_mesh, ar_in, ar_out, br_out, br_in, cc);
+                up_quad(curb_mesh, ar_in, ar_top, br_top, br_in, cc);
+                up_quad(curb_mesh, ar_top, ar_out, br_out, br_top, shade(cc, 0.90));
                 let nr = [a.ro[0] - a.r[0], 0.0, a.ro[1] - a.r[1]];
-                facing_quad(curb_mesh, ar_bot, br_bot, br_out, ar_out, nr, shade(cc, 0.82));
-                facing_quad(curb_mesh, ar_g1, br_g1, br_in, ar_in, [-nr[0], 0.0, -nr[2]], shade(cc, 0.78));
+                facing_quad(curb_mesh, ar_bot, br_bot, br_out, ar_out, nr, shade(cc, 0.78));
+                facing_quad(curb_mesh, ar_g1, br_g1, br_in, ar_in, [-nr[0], 0.0, -nr[2]], shade(cc, 0.74));
+                let r_len = (a.ro[0] - a.r[0]).hypot(a.ro[1] - a.r[1]).max(1e-4);
+                let r_dir = [(a.ro[0] - a.r[0]) / r_len, (a.ro[1] - a.r[1]) / r_len];
+                let ar_s = [a.ro[0] + r_dir[0] * 0.16, a.ro[1] + r_dir[1] * 0.16];
+                let br_s = [b.ro[0] + r_dir[0] * 0.16, b.ro[1] + r_dir[1] * 0.16];
+                let ya_g = ground(a.ro[0], a.ro[1]);
+                let yb_g = ground(b.ro[0], b.ro[1]);
+                let ya_s = ground(ar_s[0], ar_s[1]);
+                let yb_s = ground(br_s[0], br_s[1]);
+                up_quad(
+                    soil_mesh,
+                    [a.ro[0], (ya_g + 0.022).min(a.yr - 0.01), a.ro[1]],
+                    [ar_s[0], ya_s + 0.012, ar_s[1]],
+                    [br_s[0], yb_s + 0.012, br_s[1]],
+                    [b.ro[0], (yb_g + 0.022).min(b.yr - 0.01), b.ro[1]],
+                    edge_soil,
+                );
             }
         }
     }
@@ -949,6 +990,7 @@ fn build_red_footbridge(
     red_steel: &mut MeshArrays,
     dark_metal: &mut MeshArrays,
     chrome_metal: &mut MeshArrays,
+    wood_mesh: &mut MeshArrays,
     wires: &mut MeshArrays,
     walk_faces: &mut Vec<[[f32; 3]; 3]>,
     ground: &dyn Fn(f64, f64) -> f64,
@@ -992,7 +1034,7 @@ fn build_red_footbridge(
     let y_deck0 = (y_plaza_g + 0.10).max(y_mid_g + 2.15);
     let y_deck1 = (y_deck0 - 0.35).max(y_ne_g + 1.75);
 
-    let deck_col = srgb_hex(0xcdcccb); // weathered warm-neutral SF poured concrete matching walkways
+    let deck_col = srgb_hex(0xbab7af); // weathered warm-grey California brushed concrete matching walkways
     let plank_col = srgb_hex(0x7e7971); // darker weathered warm-grey/wood-plank bridge deck
     let wall_col = srgb_hex(0x8e8c85);
     let cap_col = srgb_hex(0x9e9c95);
@@ -1029,17 +1071,32 @@ fn build_red_footbridge(
     concrete_mesh.prism(&plaza_ring, plaza_bot, y_deck0 - 0.01, wall_col, false, false);
 
     // Flared left (NW) & right (SE) concrete wing walls flanking the bridge entry
+    // with stepped coping bevels and architectural board-form tie-rod recess dimples.
     let bridge_hw = 1.72; // broader ~3.44 m bridge deck between ~1.1 m truss rails
+    let rail_wood = srgb_hex(0x7c644f);
+    let bridge_yaw = fwd[1].atan2(fwd[0]);
     for side in [-1.0_f64, 1.0] {
         // Inner abutment cheek wall running alongside bridge start
         let w_a = pt(0.2, side * (bridge_hw + 0.22));
         let w_b = pt(2.4, side * (bridge_hw + 0.22));
-        wall_seg(concrete_mesh, w_a, w_b, 0.38, plaza_bot, y_deck0 + 0.98, plaza_bot, y_deck0 + 0.98, wall_col);
-        wall_seg(concrete_mesh, w_a, w_b, 0.44, y_deck0 + 0.96, y_deck0 + 1.04, y_deck0 + 0.96, y_deck0 + 1.04, cap_col);
+        wall_seg(concrete_mesh, w_a, w_b, 0.38, plaza_bot, y_deck0 + 0.96, plaza_bot, y_deck0 + 0.96, wall_col);
+        wall_seg(concrete_mesh, w_a, w_b, 0.45, y_deck0 + 0.94, y_deck0 + 1.01, y_deck0 + 0.94, y_deck0 + 1.01, cap_col);
+        wall_seg(concrete_mesh, w_a, w_b, 0.36, y_deck0 + 1.00, y_deck0 + 1.05, y_deck0 + 1.00, y_deck0 + 1.05, shade(cap_col, 1.04));
         // Low weathered outer wing wall tapering cleanly into the flanking lawn/walkway
         let w_c = pt(-1.2, side * (bridge_hw + 2.15));
-        wall_seg(concrete_mesh, w_a, w_c, 0.34, plaza_bot, y_deck0 + 0.94, plaza_bot, y_deck0 + 0.56, wall_col);
-        wall_seg(concrete_mesh, w_a, w_c, 0.40, y_deck0 + 0.92, y_deck0 + 0.99, y_deck0 + 0.54, y_deck0 + 0.61, cap_col);
+        wall_seg(concrete_mesh, w_a, w_c, 0.34, plaza_bot, y_deck0 + 0.92, plaza_bot, y_deck0 + 0.54, wall_col);
+        wall_seg(concrete_mesh, w_a, w_c, 0.41, y_deck0 + 0.90, y_deck0 + 0.97, y_deck0 + 0.52, y_deck0 + 0.59, cap_col);
+        wall_seg(concrete_mesh, w_a, w_c, 0.32, y_deck0 + 0.96, y_deck0 + 1.00, y_deck0 + 0.58, y_deck0 + 0.62, shade(cap_col, 1.04));
+        // Subtle architectural concrete form-tie dimples on outer wing face (soft concrete shadow)
+        let wing_yaw = (w_c[1] - w_a[1]).atan2(w_c[0] - w_a[0]);
+        let tie_cone = shade(wall_col, 0.72);
+        for &tf in &[0.24_f64, 0.52, 0.78] {
+            let wp = lerp2(w_a, w_c, tf);
+            let y_top_w = (y_deck0 + 0.92) + (0.54 - 0.92) * tf;
+            for &dy in &[-0.24_f64, -0.56] {
+                concrete_mesh.box_(wp[0], wp[1], y_top_w + dy - 0.012, y_top_w + dy + 0.012, 0.013, 0.175, wing_yaw, tie_cone, ALL);
+            }
+        }
     }
 
     // 2. Red Steel Truss Pedestrian Span
@@ -1050,18 +1107,23 @@ fn build_red_footbridge(
     let bay_len = span_len / bays as f64;
     let truss_h = 1.10;
 
-    // Bridge walkway deck slab: darker weathered warm-grey/timber plank strips
-    // on `concrete_mesh` (CC0 `wood_textured_concrete` grain) with crisp 4.5 cm
-    // recessed dark transverse plank joints every ~0.65 m (never flat beige).
+    // Bridge walkway deck slab: weathered multi-tone wood/composite deck planks
+    // (`0.58 m` pitch) with 3 longitudinal wear zones (shaded edges -> worn
+    // sun-bleached center footpath patina) and crisp 4.5 cm recessed dark gaps.
     let d00 = pt(span_u0 - 0.1, -(bridge_hw - 0.08));
     let d01 = pt(span_u0 - 0.1, bridge_hw - 0.08);
     let d11 = pt(span_u1 + 0.1, bridge_hw - 0.08);
     let d10 = pt(span_u1 + 0.1, -(bridge_hw - 0.08));
     let yd0 = deck_y(span_u0);
     let yd1 = deck_y(span_u1);
-    let n_planks = ((span_len + 0.2) / 0.65).round().clamp(20.0, 52.0) as usize;
+    let n_planks = ((span_len + 0.2) / 0.68).round().clamp(20.0, 48.0) as usize;
     let du_plank = (span_u1 - span_u0 + 0.2) / n_planks as f64;
     let deck_hw = bridge_hw - 0.08;
+    let zones: &[(f64, f64, f64)] = &[
+        (-deck_hw, -deck_hw * 0.48, 0.89),
+        (-deck_hw * 0.48, deck_hw * 0.48, 1.09),
+        (deck_hw * 0.48, deck_hw, 0.89),
+    ];
     for pi in 0..n_planks {
         let ua = (span_u0 - 0.1) + pi as f64 * du_plank;
         let ub = ua + du_plank;
@@ -1069,29 +1131,35 @@ fn build_red_footbridge(
         let ya = deck_y(ua);
         let yb_main = deck_y(ub_main);
         let yb = deck_y(ub);
-        let tone = 0.90 + 0.18 * tone_hash(73, pi);
-        let pcol = shade(plank_col, tone);
-        let jcol = shade(plank_col, 0.56);
-        let a_l = pt(ua, -deck_hw);
-        let a_r = pt(ua, deck_hw);
+        let tone = 0.88 + 0.20 * tone_hash(73, pi);
+        let jcol = shade(plank_col, 0.48);
+        for &(v0, v1, wear_k) in zones {
+            let pcol = shade(plank_col, tone * wear_k);
+            let a_l = pt(ua, v0);
+            let a_r = pt(ua, v1);
+            let m_l = pt(ub_main, v0);
+            let m_r = pt(ub_main, v1);
+            // Routed onto `wood_mesh` (`dolores-park:promenade-wood` -> CC0 `Planks010`,
+            // authentic weathered timber grain with zero concrete diagonal grid lines).
+            up_quad(
+                wood_mesh,
+                [a_l[0], ya, a_l[1]],
+                [a_r[0], ya, a_r[1]],
+                [m_r[0], yb_main, m_r[1]],
+                [m_l[0], yb_main, m_l[1]],
+                pcol,
+            );
+        }
         let m_l = pt(ub_main, -deck_hw);
         let m_r = pt(ub_main, deck_hw);
         let b_l = pt(ub, -deck_hw);
         let b_r = pt(ub, deck_hw);
         up_quad(
-            concrete_mesh,
-            [a_l[0], ya, a_l[1]],
-            [a_r[0], ya, a_r[1]],
-            [m_r[0], yb_main, m_r[1]],
-            [m_l[0], yb_main, m_l[1]],
-            pcol,
-        );
-        up_quad(
-            concrete_mesh,
-            [m_l[0], yb_main - 0.012, m_l[1]],
-            [m_r[0], yb_main - 0.012, m_r[1]],
-            [b_r[0], yb - 0.012, b_r[1]],
-            [b_l[0], yb - 0.012, b_l[1]],
+            wood_mesh,
+            [m_l[0], yb_main - 0.015, m_l[1]],
+            [m_r[0], yb_main - 0.015, m_r[1]],
+            [b_r[0], yb - 0.015, b_r[1]],
+            [b_l[0], yb - 0.015, b_l[1]],
             jcol,
         );
     }
@@ -1102,6 +1170,12 @@ fn build_red_footbridge(
         [d11[0], yd1, d11[1]],
         [d10[0], yd1, d10[1]],
     );
+    // Twin dark-steel deck curb angles running along left & right edges of the planks
+    for side in [-1.0_f64, 1.0] {
+        let e0 = pt(span_u0, side * (deck_hw - 0.02));
+        let e1 = pt(span_u1, side * (deck_hw - 0.02));
+        dark_metal.beam([e0[0], yd0 + 0.03, e0[1]], [e1[0], yd1 + 0.03, e1[1]], 0.07, 0.06, dark_steel);
+    }
     // Concrete deck underside & fascia thickness
     let thick = 0.24;
     facing_quad(
@@ -1114,9 +1188,9 @@ fn build_red_footbridge(
         shade(wall_col, 0.72),
     );
 
-    // Twin oxide-red steel side trusses with proud overhanging top handrail cap,
-    // solid lower side plate fascia, proud exterior vertical post relief, diagonal
-    // truss struts, and dense dark-red safety pickets (`01-view-ne-2026.jpg`).
+    // Twin oxide-red structural steel I-beam side trusses with flange/web depth,
+    // bolted gusset plates at every panel node, weathered wood/steel top handrail cap,
+    // solid lower side plate fascia, proud exterior stanchions & dense dark-red pickets.
     for side in [-1.0_f64, 1.0] {
         let v = side * bridge_hw;
         let p_bot0 = {
@@ -1135,23 +1209,29 @@ fn build_red_footbridge(
             let p = pt(span_u1, v);
             [p[0], yd1 + truss_h, p[1]]
         };
-        // Main bottom steel channel girder + lower oxide-red side kick-plate
-        red_steel.beam(p_bot0, p_bot1, 0.20, 0.36, red_dark);
-        red_steel.beam([p_bot0[0], yd0 + 0.16, p_bot0[2]], [p_bot1[0], yd1 + 0.16, p_bot1[2]], 0.12, 0.28, red_main);
-        // Mid horizontal steel rail chord
-        red_steel.beam([p_bot0[0], yd0 + truss_h * 0.54, p_bot0[2]], [p_bot1[0], yd1 + truss_h * 0.54, p_bot1[2]], 0.10, 0.07, red_dark);
-        // Heavy top rail chord + crisp proud overhanging sun-catching top cap
-        red_steel.beam(p_top0, p_top1, 0.16, 0.11, red_main);
-        red_steel.beam([p_top0[0], yd0 + truss_h + 0.06, p_top0[2]], [p_top1[0], yd1 + truss_h + 0.06, p_top1[2]], 0.22, 0.055, red_cap);
+        // True I-beam bottom chord: wider top & bottom flanges + recessed darker web plate
+        red_steel.beam([p_bot0[0], yd0 - 0.29, p_bot0[2]], [p_bot1[0], yd1 - 0.29, p_bot1[2]], 0.24, 0.055, red_dark);
+        red_steel.beam([p_bot0[0], yd0 - 0.14, p_bot0[2]], [p_bot1[0], yd1 - 0.14, p_bot1[2]], 0.12, 0.26, shade(red_dark, 0.85));
+        red_steel.beam([p_bot0[0], yd0 + 0.01, p_bot0[2]], [p_bot1[0], yd1 + 0.01, p_bot1[2]], 0.24, 0.055, red_main);
+        // Lower oxide-red side kick-plate & mid horizontal steel rail chord
+        red_steel.beam([p_bot0[0], yd0 + 0.18, p_bot0[2]], [p_bot1[0], yd1 + 0.18, p_bot1[2]], 0.11, 0.26, red_main);
+        red_steel.beam([p_bot0[0], yd0 + truss_h * 0.54, p_bot0[2]], [p_bot1[0], yd1 + truss_h * 0.54, p_bot1[2]], 0.11, 0.065, red_dark);
+        // Top I-beam chord + oxide-red steel cap channel + warm weathered wood handrail inlay
+        red_steel.beam(p_top0, p_top1, 0.16, 0.10, red_main);
+        red_steel.beam([p_top0[0], yd0 + truss_h + 0.055, p_top0[2]], [p_top1[0], yd1 + truss_h + 0.055, p_top1[2]], 0.23, 0.045, red_cap);
+        wood_mesh.beam([p_top0[0], yd0 + truss_h + 0.082, p_top0[2]], [p_top1[0], yd1 + truss_h + 0.082, p_top1[2]], 0.16, 0.032, rail_wood);
 
         for i in 0..=bays {
             let u = span_u0 + i as f64 * bay_len;
             let p = pt(u, v);
-            let p_out = pt(u, v + side * 0.05);
+            let p_out = pt(u, v + side * 0.06);
             let y = deck_y(u);
-            // Vertical truss post + proud exterior vertical steel stiffener flange
-            red_steel.beam([p[0], y - 0.18, p[1]], [p[0], y + truss_h + 0.04, p[1]], 0.11, 0.11, red_main);
-            red_steel.beam([p_out[0], y - 0.14, p_out[1]], [p_out[0], y + truss_h, p_out[1]], 0.06, 0.06, red_dark);
+            // Vertical I-stanchion post + proud exterior vertical steel stiffener flange
+            red_steel.beam([p[0], y - 0.26, p[1]], [p[0], y + truss_h + 0.04, p[1]], 0.11, 0.11, red_main);
+            red_steel.beam([p_out[0], y - 0.22, p_out[1]], [p_out[0], y + truss_h, p_out[1]], 0.065, 0.055, red_dark);
+            // Bolted structural steel gusset plates at top & bottom truss panel nodes
+            red_steel.box_(p[0], p[1], y + 0.02, y + 0.24, 0.18, 0.075, bridge_yaw, red_dark, ALL);
+            red_steel.box_(p[0], p[1], y + truss_h - 0.22, y + truss_h - 0.02, 0.18, 0.075, bridge_yaw, red_dark, ALL);
             if i < bays {
                 let u_next = u + bay_len;
                 let pn = pt(u_next, v);
@@ -1164,8 +1244,8 @@ fn build_red_footbridge(
                 };
                 red_steel.beam(da, db, 0.08, 0.08, red_main);
                 // Closely spaced vertical safety pickets inside each truss bay (wire pass)
-                for k in 1..=7 {
-                    let fk = k as f64 / 8.0;
+                for k in 1..=5 {
+                    let fk = k as f64 / 6.0;
                     let q = lerp2(p, pn, fk);
                     let yq = y + (yn - y) * fk;
                     wires.wire_segment([q[0], yq + 0.12, q[1]], [q[0], yq + truss_h - 0.04, q[1]], 0.024, red_dark);
@@ -1174,13 +1254,21 @@ fn build_red_footbridge(
         }
     }
 
-    // Transverse steel floor cross-beams beneath deck at each truss panel point
+    // Transverse steel floor cross-beams + under-deck diagonal X-bracing
     for i in 0..=bays {
         let u = span_u0 + i as f64 * bay_len;
         let y = deck_y(u) - 0.24;
         let pl = pt(u, -bridge_hw);
         let pr = pt(u, bridge_hw);
         red_steel.beam([pl[0], y, pl[1]], [pr[0], y, pr[1]], 0.14, 0.22, red_dark);
+        if i < bays {
+            let un = u + bay_len;
+            let yn = deck_y(un) - 0.24;
+            let pnl = pt(un, -bridge_hw);
+            let pnr = pt(un, bridge_hw);
+            dark_metal.beam([pl[0], y - 0.04, pl[1]], [pnr[0], yn - 0.04, pnr[1]], 0.055, 0.055, dark_steel);
+            dark_metal.beam([pr[0], y - 0.04, pr[1]], [pnl[0], yn - 0.04, pnl[1]], 0.055, 0.055, dark_steel);
+        }
     }
 
     // 3. NE Stone / Terraced Concrete Slide Mound & Super-Slide Landing
@@ -1239,13 +1327,14 @@ fn build_red_footbridge(
         }
     }
 
-    // Wide brushed stainless-steel Super-Slide descending NW from the slide pyramid
-    // down onto the playground floor (iconic Helen Diller hillside super-slide).
-    let slide_dir = [-right[0] * 0.72 + fwd[0] * 0.69, -right[1] * 0.72 + fwd[1] * 0.69];
-    let slide_side = [-slide_dir[1], slide_dir[0]];
-    let slide_start = [ne_mound[0] + slide_dir[0] * 2.1, ne_mound[1] + slide_dir[1] * 2.1];
-    let slide_len = 8.2;
-    let slide_hw = 0.88;
+    // Wide brushed stainless-steel Super-Slide descending straight NNE along the
+    // bridge axis from the slide mound onto the terracotta/bay-blue play zone
+    // (verified directly from `09-playground-aerial.jpg`).
+    let slide_dir = fwd;
+    let slide_side = right;
+    let slide_start = [ne_mound[0] + slide_dir[0] * 2.2, ne_mound[1] + slide_dir[1] * 2.2];
+    let slide_len = 9.0;
+    let slide_hw = 0.92;
     let slide_end = [slide_start[0] + slide_dir[0] * slide_len, slide_start[1] + slide_dir[1] * slide_len];
     let y_s0 = mound_top - 0.15;
     let y_s1 = ground(slide_end[0], slide_end[1]) + 0.35;
@@ -1412,11 +1501,11 @@ fn build_playground(
     let pg_scaled: Vec<[f64; 2]> = PLAYGROUND_RING.iter().map(|&p| plan(p)).collect();
     let wall_col = srgb_hex(0x87857e); // weathered stone-grey retaining curb
     let cap_col = srgb_hex(0x97958d);
-    let pg_conc = srgb_hex(0xcecdcb); // weathered poured concrete safely above cobblestone threshold
-    let rubber_moss = srgb_hex(0x3b4d37); // deep earthy moss poured rubber (never pastel mint)
-    let rubber_olive = srgb_hex(0x47563f); // muted olive-sage EPDM rubber
-    let rubber_slate = srgb_hex(0x525954); // weathered warm blue-slate rubber
-    let rubber_earth = srgb_hex(0x635b4e); // muted warm earth-taupe safety zone
+    let pg_conc = srgb_hex(0xb8b4ac); // weathered warm-grey-tan playground brushed concrete
+    let rubber_moss = srgb_hex(0x4f634c); // weathered Helen Diller sage-moss EPDM (`09-playground-aerial.jpg`)
+    let rubber_olive = srgb_hex(0x5b6c56); // muted coastal sage poured rubber
+    let rubber_slate = srgb_hex(0x4b657c); // signature SF Bay muted slate-blue rubber zone
+    let rubber_earth = srgb_hex(0x834e3f); // signature weathered terracotta rust-red slide landing pad
     let sand_col = srgb_hex(0xbfa982);
     let mulch_col = srgb_hex(0x3d3327);
     let border_moss = srgb_hex(0x30422b);
@@ -1427,26 +1516,47 @@ fn build_playground(
     let drift_cedar = srgb_hex(0x7b6956); // weathered silvered-cedar driftwood timber (not bright orange)
     let drift_dark = srgb_hex(0x655748);
 
-    // Helper: emit a natural faceted sandstone/serpentine park boulder on `boulder_mesh`
-    let add_boulder = |bm: &mut MeshArrays, center: [f64; 2], rx: f64, rz: f64, h: f64, rot: f64, col: Rgb, seed: usize| {
+    // Helper: emit a natural 3-tier craggy granite/sandstone boulder with dark
+    // ground-contact shadow skirt on `boulder_mesh` (`shore-rocks:boulders` -> CC0 `seaside_rock`).
+    let add_boulder = |bm: &mut MeshArrays, sm: &mut MeshArrays, center: [f64; 2], rx: f64, rz: f64, h: f64, rot: f64, col: Rgb, seed: usize| {
         let y_g = ground(center[0], center[1]);
         let sides = 7;
-        let ring_at = |scale: f64, jitter_s: f64| -> Vec<[f64; 2]> {
+        let ring_at = |scale: f64, jitter_s: f64, ox: f64, oz: f64| -> Vec<[f64; 2]> {
             (0..sides)
                 .map(|k| {
                     let a = rot + TAU * k as f64 / sides as f64;
                     let rj = 1.0 + (tone_hash(seed * 17 + 3, k) - 0.5) * jitter_s;
-                    let lx = a.cos() * rx * scale * rj;
-                    let lz = a.sin() * rz * scale * rj;
+                    let lx = a.cos() * rx * scale * rj + ox;
+                    let lz = a.sin() * rz * scale * rj + oz;
                     [center[0] + lx, center[1] + lz]
                 })
                 .collect()
         };
-        let r0 = ring_at(1.05, 0.22);
-        let r1 = ring_at(0.92, 0.20);
-        let r2 = ring_at(0.55, 0.16);
-        bm.loft(&r0, y_g - 0.22, &r1, y_g + h * 0.55, shade(col, 0.90), false);
-        bm.loft(&r1, y_g + h * 0.55, &r2, y_g + h, col, true);
+        let off_x = (tone_hash(seed, 1) - 0.5) * rx * 0.22;
+        let off_z = (tone_hash(seed, 2) - 0.5) * rz * 0.22;
+        let r0 = ring_at(1.04, 0.26, 0.0, 0.0);
+        let r1 = ring_at(1.10, 0.24, off_x * 0.3, off_z * 0.3);
+        let r2 = ring_at(0.84, 0.22, off_x * 0.7, off_z * 0.7);
+        let r3 = ring_at(0.42, 0.18, off_x, off_z);
+        bm.loft(&r0, y_g - 0.28, &r1, y_g + h * 0.32, shade(col, 0.78), false);
+        bm.loft(&r1, y_g + h * 0.32, &r2, y_g + h * 0.76, shade(col, 0.94), false);
+        bm.loft(&r2, y_g + h * 0.76, &r3, y_g + h, col, true);
+        // Dark ground-contact earth/shadow ring seating the boulder into soil/sand
+        let rs = ring_at(1.24, 0.22, 0.0, 0.0);
+        for k in 0..sides {
+            let a = r0[k];
+            let b = r0[(k + 1) % sides];
+            let sa = rs[k];
+            let sb = rs[(k + 1) % sides];
+            up_quad(
+                sm,
+                [a[0], ground(a[0], a[1]) + 0.025, a[1]],
+                [sa[0], ground(sa[0], sa[1]) + 0.015, sa[1]],
+                [sb[0], ground(sb[0], sb[1]) + 0.015, sb[1]],
+                [b[0], ground(b[0], b[1]) + 0.025, b[1]],
+                srgb_hex(0x2c251d),
+            );
+        }
     };
 
     // 1. Low Weathered Stone Retaining Curb + Organic Dark-Mulch & Moss Perimeter Border
@@ -1525,33 +1635,37 @@ fn build_playground(
         }
     }
 
-    // 3. Multi-Tone Muted Poured-Rubber Safety Play Zones (3 concentric patchwork rings
-    // per pad with subtle tile/sector variation + CC0 `concrete_wall_008` fine granular
-    // micro-texture — kills the flat untextured pastel-mint polygon look).
-    let rubber_pads: &[([f64; 2], f64, f64, f64, Rgb, Rgb)] = &[
-        // West climbing & nautical ship pad (earthy moss center, muted olive outer ring)
-        ([-676.0, 2121.0], 11.5, 10.0, 0.30, rubber_moss, rubber_olive),
-        // Central-north active play pad (muted warm earth-taupe inner, olive outer)
-        ([-659.5, 2110.5], 11.5, 8.2, -0.22, rubber_earth, rubber_olive),
-        // Mid-east play pad between red bridge and swings (deep moss + slate border)
-        ([-647.5, 2124.5], 10.5, 9.2, 0.12, rubber_moss, rubber_slate),
-        // East swing-set rubber zone (weathered slate under swings, olive outer)
-        ([-636.0, 2132.0], 9.2, 7.6, 0.15, rubber_slate, rubber_olive),
-        // North-east play court pad (warm slate/earth patchwork)
-        ([-644.0, 2113.0], 8.5, 6.2, -0.35, rubber_slate, rubber_earth),
+    // 3. Multi-Tone Organic Poured-Rubber Safety Play Zones matching `09-playground-aerial.jpg`
+    // & `14-dolores-palms-slope-2017.jpg`: weathered sage, SF Bay slate-blue, terracotta
+    // rust-red slide apron, and warm sandy tan in 4 wavy concentric rings × 28 sectors
+    // textured via seamless granular CC0 `park_dirt` `MODE_DETAIL`.
+    let rubber_ochre = srgb_hex(0x917c62);
+    let rubber_pads: &[([f64; 2], f64, f64, f64, Rgb, Rgb, Rgb)] = &[
+        // West climbing & nautical ship pad (weathered sage inner/mid, Bay slate-blue cove)
+        ([-676.0, 2121.0], 11.5, 10.0, 0.30, rubber_moss, rubber_olive, rubber_slate),
+        // Central-north super-slide landing pad (terracotta rust-red -> Bay slate-blue -> warm sand tan)
+        ([-658.5, 2112.0], 11.5, 8.6, -0.18, rubber_earth, rubber_slate, rubber_ochre),
+        // Mid-east play pad flanking bridge & swings (Bay slate-blue -> weathered sage -> warm tan)
+        ([-647.5, 2124.5], 10.5, 9.2, 0.12, rubber_slate, rubber_moss, rubber_olive),
+        // East swing-set rubber zone (weathered coastal sage under red arch swings)
+        ([-636.0, 2132.0], 9.2, 7.6, 0.15, rubber_olive, rubber_moss, rubber_ochre),
+        // North-east play court pad (warm sandy tan + Bay slate-blue patchwork)
+        ([-644.0, 2113.0], 8.5, 6.2, -0.35, rubber_ochre, rubber_slate, rubber_olive),
     ];
-    for (pi, &(center_raw, rx_raw, rz_raw, rot, col_in, col_out)) in rubber_pads.iter().enumerate() {
+    for (pi, &(center_raw, rx_raw, rz_raw, rot, col_in, col_mid, col_out)) in rubber_pads.iter().enumerate() {
         let c = plan(center_raw);
         let (rx, rz) = (rx_raw * s, rz_raw * s);
         let (cr, sr) = (rot.cos(), rot.sin());
-        let segs = 22;
-        let ring_radii = [0.42_f64, 0.78, 1.0];
+        let segs = 24;
+        let ring_radii = [0.32_f64, 0.60, 0.84, 1.0];
         let local_r = |a: f64, rf: f64| -> [f64; 2] {
-            let lx = a.cos() * rx * rf;
-            let lz = a.sin() * rz * rf;
+            // Smooth organic sinusoidal perimeter wave (±5.5%) breaks geometric CAD ellipses
+            let wave = 1.0 + 0.042 * (a * 3.0 + pi as f64 * 1.4).sin() + 0.024 * (a * 5.0 - pi as f64 * 0.9).cos();
+            let lx = a.cos() * rx * rf * wave;
+            let lz = a.sin() * rz * rf * wave;
             [c[0] + lx * cr - lz * sr, c[1] + lx * sr + lz * cr]
         };
-        let cy = ground(c[0], c[1]) + 0.136;
+        let cy = ground(c[0], c[1]) + 0.138;
         for k in 0..segs {
             let a0 = TAU * k as f64 / segs as f64;
             let a1 = TAU * (k + 1) as f64 / segs as f64;
@@ -1562,49 +1676,79 @@ fn build_playground(
             {
                 continue;
             }
-            // Inner fan (r = 0..0.42)
             let p10 = local_r(a0, ring_radii[0]);
             let p11 = local_r(a1, ring_radii[0]);
-            let y10 = ground(p10[0], p10[1]) + 0.134;
-            let y11 = ground(p11[0], p11[1]) + 0.134;
-            let c0 = shade(col_in, 0.92 + 0.15 * tone_hash(pi * 37 + 1, k));
+            let y10 = ground(p10[0], p10[1]) + 0.136;
+            let y11 = ground(p11[0], p11[1]) + 0.136;
+            let c0 = shade(col_in, 0.90 + 0.18 * tone_hash(pi * 37 + 1, k));
             up_tri(play_pads, [c[0], cy, c[1]], [p10[0], y10, p10[1]], [p11[0], y11, p11[1]], c0);
 
-            // Mid patchwork ring (r = 0.42..0.78)
             let p20 = local_r(a0, ring_radii[1]);
             let p21 = local_r(a1, ring_radii[1]);
-            let y20 = ground(p20[0], p20[1]) + 0.132;
-            let y21 = ground(p21[0], p21[1]) + 0.132;
-            let mid_base = if (k + pi) % 4 == 0 { col_out } else { col_in };
-            let c1 = shade(mid_base, 0.91 + 0.16 * tone_hash(pi * 37 + 11, k));
+            let y20 = ground(p20[0], p20[1]) + 0.134;
+            let y21 = ground(p21[0], p21[1]) + 0.134;
+            let mid1_base = if (k + pi) % 3 == 0 { col_mid } else { col_in };
+            let c1 = shade(mid1_base, 0.90 + 0.18 * tone_hash(pi * 37 + 7, k));
             up_quad(play_pads, [p10[0], y10, p10[1]], [p20[0], y20, p20[1]], [p21[0], y21, p21[1]], [p11[0], y11, p11[1]], c1);
 
-            // Outer border ring (r = 0.78..1.0) + dark bevel rubber edging
-            let y30 = ground(q_out0[0], q_out0[1]) + 0.128;
-            let y31 = ground(q_out1[0], q_out1[1]) + 0.128;
-            let c2 = shade(col_out, 0.91 + 0.15 * tone_hash(pi * 37 + 23, k));
-            up_quad(play_pads, [p20[0], y20, p20[1]], [q_out0[0], y30, q_out0[1]], [q_out1[0], y31, q_out1[1]], [p21[0], y21, p21[1]], c2);
-            wall_seg(play_pads, q_out0, q_out1, 0.12, y30 - 0.08, y30 + 0.008, y31 - 0.08, y31 + 0.008, shade(col_out, 0.72));
+            let p30 = local_r(a0, ring_radii[2]);
+            let p31 = local_r(a1, ring_radii[2]);
+            let y30 = ground(p30[0], p30[1]) + 0.131;
+            let y31 = ground(p31[0], p31[1]) + 0.131;
+            let mid2_base = if (k + pi * 2) % 4 == 0 { col_out } else { col_mid };
+            let c2 = shade(mid2_base, 0.90 + 0.18 * tone_hash(pi * 37 + 15, k));
+            up_quad(play_pads, [p20[0], y20, p20[1]], [p30[0], y30, p30[1]], [p31[0], y31, p31[1]], [p21[0], y21, p21[1]], c2);
+
+            let y40 = ground(q_out0[0], q_out0[1]) + 0.128;
+            let y41 = ground(q_out1[0], q_out1[1]) + 0.128;
+            let c3 = shade(col_out, 0.90 + 0.16 * tone_hash(pi * 37 + 23, k));
+            up_quad(play_pads, [p30[0], y30, p30[1]], [q_out0[0], y40, q_out0[1]], [q_out1[0], y41, q_out1[1]], [p31[0], y31, p31[1]], c3);
+            wall_seg(play_pads, q_out0, q_out1, 0.12, y40 - 0.08, y40 + 0.008, y41 - 0.08, y41 + 0.008, shade(col_out, 0.70));
         }
     }
 
-    // Dark bark/mulch landscaped planting bed tucked gently along the SE bridge flank
-    // (blends ground under `@foliage`'s spreading oak & flax/shrub mound).
-    let mulch_c = plan([-652.0, 2141.5]);
-    let (mrx, mrz) = (8.5 * s, 5.2 * s);
-    let mcy = ground(mulch_c[0], mulch_c[1]) + 0.04;
-    for k in 0..16 {
-        let a0 = TAU * k as f64 / 16.0;
-        let a1 = TAU * (k + 1) as f64 / 16.0;
-        let q0 = [mulch_c[0] + a0.cos() * mrx, mulch_c[1] + a0.sin() * mrz];
-        let q1 = [mulch_c[0] + a1.cos() * mrx, mulch_c[1] + a1.sin() * mrz];
-        let y0 = ground(q0[0], q0[1]) + 0.035;
-        let y1 = ground(q1[0], q1[1]) + 0.035;
-        up_tri(soil_mesh, [mulch_c[0], mcy, mulch_c[1]], [q0[0], y0, q0[1]], [q1[0], y1, q1[1]], shade(mulch_col, 0.90 + 0.18 * tone_hash(61, k)));
+    // Landscaped SE oak bark-mulch bed (`#544434`) + lighter multi-tone warm cedar
+    // engineered wood-chip safety beds (`#8b7254`/`#7d6549`) with subtle weathered
+    // concrete curbing under the climbing tower & play ship (eliminating flat dark ovals).
+    let garden_bark = srgb_hex(0x544434);
+    let cedar_chips_a = srgb_hex(0x8e7456);
+    let cedar_chips_b = srgb_hex(0x7c6449);
+    let mulch_beds: &[([f64; 2], f64, f64, f64, bool)] = &[
+        ([-652.0, 2141.5], 8.8, 5.4, 0.06, false),
+        ([-673.2, 2121.4], 4.8, 4.2, 0.15, true),
+        ([-668.0, 2116.0], 4.5, 3.2, 0.14, true),
+    ];
+    for (mi, &(mc_raw, mrx_r, mrz_r, lift_m, is_ewf_chips)) in mulch_beds.iter().enumerate() {
+        let mc = plan(mc_raw);
+        let (mrx, mrz) = (mrx_r * s, mrz_r * s);
+        let mcy = ground(mc[0], mc[1]) + lift_m + 0.03;
+        for k in 0..18 {
+            let a0 = TAU * k as f64 / 18.0;
+            let a1 = TAU * (k + 1) as f64 / 18.0;
+            let w0 = 1.0 + 0.08 * (a0 * 3.0 + mi as f64).sin();
+            let w1 = 1.0 + 0.08 * (a1 * 3.0 + mi as f64).sin();
+            let q0 = [mc[0] + a0.cos() * mrx * w0, mc[1] + a0.sin() * mrz * w0];
+            let q1 = [mc[0] + a1.cos() * mrx * w1, mc[1] + a1.sin() * mrz * w1];
+            let m0 = lerp2(mc, q0, 0.56);
+            let m1 = lerp2(mc, q1, 0.56);
+            let ym0 = ground(m0[0], m0[1]) + lift_m + 0.022;
+            let ym1 = ground(m1[0], m1[1]) + lift_m + 0.022;
+            let y0 = ground(q0[0], q0[1]) + lift_m;
+            let y1 = ground(q1[0], q1[1]) + lift_m;
+            let base_in = if is_ewf_chips { cedar_chips_a } else { garden_bark };
+            let base_out = if is_ewf_chips { cedar_chips_b } else { shade(garden_bark, 0.90) };
+            let c_in = shade(base_in, 0.90 + 0.20 * tone_hash(61 + mi * 7, k));
+            let c_out = shade(base_out, 0.88 + 0.22 * tone_hash(67 + mi * 7, k));
+            up_tri(soil_mesh, [mc[0], mcy, mc[1]], [m0[0], ym0, m0[1]], [m1[0], ym1, m1[1]], c_in);
+            up_quad(soil_mesh, [m0[0], ym0, m0[1]], [q0[0], y0, q0[1]], [q1[0], y1, q1[1]], [m1[0], ym1, m1[1]], c_out);
+            if is_ewf_chips {
+                wall_seg(concrete_mesh, q0, q1, 0.13, y0 - 0.14, y0 + 0.025, y1 - 0.14, y1 + 0.025, wall_col);
+            }
+        }
     }
 
     // 4. Crescent Sandpit (OSM way/1061951138) on CC0 `coast_sand_04` with rippled
-    // surface + natural sculpted California stone boulder edging (`shore-rocks:boulders`).
+    // surface + natural sculpted California stone boulder clusters (`shore-rocks:boulders`).
     let sand_scaled: Vec<[f64; 2]> = SANDPIT_RING.iter().map(|&p| plan(p)).collect();
     let sc = crate::geometry::ring_centroid(&sand_scaled);
     let sy_c = ground(sc[0], sc[1]) + 0.18;
@@ -1624,20 +1768,40 @@ fn build_playground(
         // Low weathered stone edging beneath natural perimeter boulders
         wall_seg(concrete_mesh, a, b, 0.22, ya - 0.25, ya + 0.15, yb - 0.25, yb + 0.15, wall_col);
         let bpos = lerp2(a, b, 0.5);
-        let b_rad = 0.48 + 0.24 * tone_hash(79, i);
-        let b_h = 0.34 + 0.26 * tone_hash(83, i);
-        add_boulder(boulder_mesh, bpos, b_rad, b_rad * 0.78, b_h, i as f64 * 0.7, boulder_cols[i % boulder_cols.len()], i + 10);
+        let b_rad = 0.50 + 0.26 * tone_hash(79, i);
+        let b_h = 0.36 + 0.28 * tone_hash(83, i);
+        add_boulder(boulder_mesh, soil_mesh, bpos, b_rad, b_rad * 0.78, b_h, i as f64 * 0.7, boulder_cols[i % boulder_cols.len()], i + 10);
+        // Pair every 3rd hero sandpit stone with a smaller nested companion boulder
+        if i % 3 == 0 {
+            let cpos = lerp2(bpos, a, 0.68);
+            add_boulder(
+                boulder_mesh,
+                soil_mesh,
+                cpos,
+                b_rad * 0.55,
+                b_rad * 0.45,
+                b_h * 0.58,
+                i as f64 * 1.3 + 0.5,
+                boulder_cols[(i + 1) % boulder_cols.len()],
+                i + 90,
+            );
+        }
     }
-    // Natural sandstone/serpentine boulders tucked along the base of the slide mound
+    // Natural California granite/sandstone boulder clusters along slide hill & bowl rim
     let mound_boulders: &[([f64; 2], f64, f64, f64)] = &[
-        ([-663.2, 2124.5], 0.85, 0.65, 0.58),
-        ([-661.8, 2121.0], 0.72, 0.58, 0.46),
-        ([-653.4, 2123.8], 0.92, 0.70, 0.64),
-        ([-654.6, 2127.6], 0.78, 0.60, 0.52),
-        ([-664.4, 2131.0], 0.80, 0.62, 0.54),
+        ([-663.2, 2124.5], 0.95, 0.72, 0.64),
+        ([-662.3, 2125.4], 0.54, 0.44, 0.38),
+        ([-661.8, 2121.0], 0.78, 0.62, 0.50),
+        ([-653.4, 2123.8], 0.98, 0.74, 0.68),
+        ([-652.5, 2124.7], 0.58, 0.46, 0.40),
+        ([-654.6, 2127.6], 0.82, 0.64, 0.54),
+        ([-664.4, 2131.0], 0.84, 0.64, 0.56),
+        ([-679.5, 2127.0], 0.86, 0.66, 0.52),
+        ([-680.3, 2126.2], 0.50, 0.42, 0.34),
+        ([-641.2, 2118.5], 0.82, 0.62, 0.48),
     ];
     for (bi, &(p_raw, rx, rz, h)) in mound_boulders.iter().enumerate() {
-        add_boulder(boulder_mesh, plan(p_raw), rx, rz, h, bi as f64 * 1.1, boulder_cols[bi % boulder_cols.len()], bi + 50);
+        add_boulder(boulder_mesh, soil_mesh, plan(p_raw), rx, rz, h, bi as f64 * 1.1, boulder_cols[bi % boulder_cols.len()], bi + 50);
     }
 
     // 5. Red Tubular-Steel Arched Swing Set (OSM way/1061951137: (-642.2, 2133.8) to (-629.8, 2134.5))
@@ -1890,17 +2054,36 @@ fn build_playground(
                 continue;
             }
             let y = ground(post[0], post[1]) + 0.05;
-            dark_metal.box_(post[0], post[1], y - 0.25, y + 0.80, 0.036, 0.036, 0.0, dark_steel, NO_BOTTOM);
+            // Bolted square steel base collar + round stanchion post + domed cap finial
+            dark_metal.box_(post[0], post[1], y - 0.18, y + 0.05, 0.068, 0.068, 0.0, dark_steel, NO_BOTTOM);
+            dark_metal.lathe(
+                post[0],
+                post[1],
+                &[[0.036, y + 0.02], [0.034, y + 0.78], [0.044, y + 0.80], [0.028, y + 0.84], [0.0, y + 0.85]],
+                6,
+                dark_steel,
+                None,
+                None,
+            );
             if i + 1 < sampled.len() {
                 let post2 = post_at(i + 1);
                 if dist2(post2, plan([-667.8, 2146.8])) < 5.0 * s || dist2(post, post2) > 4.2 {
                     continue;
                 }
                 let y2 = ground(post2[0], post2[1]) + 0.05;
-                let mid = lerp2(post, post2, 0.5);
-                let ym = 0.5 * (y + y2) + 0.54;
-                wires.wire_segment([post[0], y + 0.72, post[1]], [mid[0], ym, mid[1]], 0.020, dark_steel);
-                wires.wire_segment([mid[0], ym, mid[1]], [post2[0], y2 + 0.72, post2[1]], 0.020, dark_steel);
+                // Smooth 4-segment parabolic sagging dark-steel catenary chain between stanchions
+                let c_segs = 4usize;
+                for cs in 0..c_segs {
+                    let t0 = cs as f64 / c_segs as f64;
+                    let t1 = (cs + 1) as f64 / c_segs as f64;
+                    let sag0 = 4.0 * t0 * (1.0 - t0) * 0.24;
+                    let sag1 = 4.0 * t1 * (1.0 - t1) * 0.24;
+                    let q0 = lerp2(post, post2, t0);
+                    let q1 = lerp2(post, post2, t1);
+                    let cy0 = (y + 0.72) * (1.0 - t0) + (y2 + 0.72) * t0 - sag0;
+                    let cy1 = (y + 0.72) * (1.0 - t1) + (y2 + 0.72) * t1 - sag1;
+                    wires.wire_segment([q0[0], cy0, q0[1]], [q1[0], cy1, q1[1]], 0.022, dark_steel);
+                }
             }
         }
     }
@@ -2296,11 +2479,12 @@ fn build_stairs_and_pavilions(
         let y_plinth = y_floor + 0.68;
         let y_clere_bot = y_top - 0.36;
         let wall_conc = srgb_hex(0x7e7c75);
-        let pier_conc = srgb_hex(0x8c8a82);
-        let sill_conc = srgb_hex(0x9a9890);
-        let wood_slat = srgb_hex(0x88613d);
-        let backing_dark = srgb_hex(0x211c18);
-        let clere_glass = srgb_hex(0x52636e);
+        let pier_conc = srgb_hex(0x8d8b83);
+        let sill_conc = srgb_hex(0x9d9b93);
+        let reveal_dark = srgb_hex(0x4e4d48);
+        let wood_slat = srgb_hex(0x986f46); // warmer sunlit cedar louver relief
+        let backing_dark = srgb_hex(0x251f1a); // warm dark-bronze recessed backing
+        let clere_glass = srgb_hex(0x607686); // sky-reflecting clerestory transom glass
         let apron_mulch = srgb_hex(0x3b3226);
 
         // Deep grounded weathered board-formed concrete base retaining plinth (no overhang!)
@@ -2318,8 +2502,8 @@ fn build_stairs_and_pavilions(
             conc_m.box_(p[0], p[1], y0, y_clere_bot + 0.02, 0.14, 0.14, yaw, pier_conc, NO_BOTTOM);
         }
 
-        // Uniform 3.5 cm coping sill, grounded bark-mulch slope skirt, individual vertical
-        // cedar louver slats, bronze ledger trims & mullioned clerestory around ALL facades
+        // Uniform 3.5 cm coping sill, horizontal board-form reveal grooves, grounded
+        // bark-mulch slope collar, deeper vertical cedar louvers & mullioned clerestory
         for i in 0..n_corners {
             let a = ring[i];
             let b = ring[(i + 1) % n_corners];
@@ -2339,6 +2523,12 @@ fn build_stairs_and_pavilions(
             let sa = [a[0] + out_n[0] * 0.035, a[1] + out_n[1] * 0.035];
             let sb = [b[0] + out_n[0] * 0.035, b[1] + out_n[1] * 0.035];
             wall_seg(conc_m, sa, sb, 0.08, y_plinth - 0.02, y_plinth + 0.06, y_plinth - 0.02, y_plinth + 0.06, sill_conc);
+            // Crisp horizontal board-form architectural reveal grooves along the concrete plinth
+            for &dy_rev in &[-0.34_f64, -0.78] {
+                let ra = [a[0] + out_n[0] * 0.015, a[1] + out_n[1] * 0.015];
+                let rb = [b[0] + out_n[0] * 0.015, b[1] + out_n[1] * 0.015];
+                wall_seg(conc_m, ra, rb, 0.035, y_plinth + dy_rev - 0.015, y_plinth + dy_rev + 0.015, y_plinth + dy_rev - 0.015, y_plinth + dy_rev + 0.015, reveal_dark);
+            }
 
             // Narrow grounded dark bark-mulch earth collar softening concrete-to-grass contact
             let ea = [a[0] + out_n[0] * 0.55, a[1] + out_n[1] * 0.55];
@@ -2363,12 +2553,12 @@ fn build_stairs_and_pavilions(
             wall_seg(metal_m, pa, pb, 0.065, y_plinth + 0.06, y_plinth + 0.11, y_plinth + 0.06, y_plinth + 0.11, dark_steel);
             wall_seg(metal_m, pa, pb, 0.065, y_clere_bot - 0.05, y_clere_bot + 0.01, y_clere_bot - 0.05, y_clere_bot + 0.01, dark_steel);
 
-            // Individual proud vertical cedar slats (`0.11 m` wide every `0.21 m` -> crisp 10 cm shadow reveals)
+            // Deeper sculpted vertical cedar louvers (`0.11 m` wide × `0.12 m` deep every `0.21 m`)
             let span = (len - 2.0 * inset - 0.14).max(0.0);
             let n_slats = (span / 0.21).floor() as usize;
             for k in 0..=n_slats {
                 let d = inset + 0.07 + if n_slats > 0 { span * (k as f64 / n_slats as f64) } else { 0.0 };
-                let sp = [a[0] + dir[0] * d + out_n[0] * 0.04, a[1] + dir[1] * d + out_n[1] * 0.04];
+                let sp = [a[0] + dir[0] * d + out_n[0] * 0.055, a[1] + dir[1] * d + out_n[1] * 0.055];
                 let tone = 0.88 + 0.22 * tone_hash(i * 31 + 7, k);
                 wood_m.box_(
                     sp[0],
@@ -2376,20 +2566,24 @@ fn build_stairs_and_pavilions(
                     y_plinth + 0.10,
                     y_clere_bot - 0.04,
                     0.055,
-                    0.042,
+                    0.062,
                     yaw,
                     shade(wood_slat, tone),
                     ALL,
                 );
             }
 
-            // Crisp dark vertical mullions dividing the recessed clerestory transom glass band
+            // Crisp dark vertical mullions + thin horizontal bronze transom bar on clerestory
             let n_mull = (len / 0.90).round().max(2.0) as usize;
             for k in 0..=n_mull {
                 let q = lerp2(a, b, k as f64 / n_mull as f64);
                 let mp = [q[0] - out_n[0] * 0.02, q[1] - out_n[1] * 0.02];
                 metal_m.box_(mp[0], mp[1], y_clere_bot, y_top - 0.03, 0.028, 0.045, yaw, dark_steel, ALL);
             }
+            let ta = [a[0] - out_n[0] * 0.02, a[1] - out_n[1] * 0.02];
+            let tb = [b[0] - out_n[0] * 0.02, b[1] - out_n[1] * 0.02];
+            let y_tmid = 0.5 * (y_clere_bot + y_top - 0.03);
+            wall_seg(metal_m, ta, tb, 0.04, y_tmid - 0.015, y_tmid + 0.015, y_tmid - 0.015, y_tmid + 0.015, dark_steel);
         }
 
         // Recessed reflective clerestory transom glazing band under overhanging roof
@@ -2434,39 +2628,64 @@ fn build_furniture_and_lamps(
     concrete_mesh: &mut MeshArrays,
     wood_mesh: &mut MeshArrays,
     dark_metal: &mut MeshArrays,
+    chrome_metal: &mut MeshArrays,
     globe_mesh: &mut MeshArrays,
     lights: &mut Vec<LandmarkLight>,
     ground: &dyn Fn(f64, f64) -> f64,
 ) {
-    let bench_wood = srgb_hex(0x7a5538);
+    let bench_wood = srgb_hex(0x7c573a);
     let table_wood = srgb_hex(0x825e40);
-    let iron = srgb_hex(0x222628);
-    let conc_bench = srgb_hex(0xd2d1ca);
-    let lamp_green = srgb_hex(0x25322b); // classic SF park dark forest-green lamp standard
+    let iron = srgb_hex(0x212527);
+    let conc_bench = srgb_hex(0xbfbdbc);
+    let lamp_green = srgb_hex(0x24332a); // classic SF park dark forest-green cast iron
+    let recycle_blue = srgb_hex(0x21486a); // SF Recology park recycling bin blue
+    let fountain_steel = srgb_hex(0xb8c0c6);
     let globe_white = srgb_hex(0xebe6d6);
     let bronze = srgb_hex(0x463d31);
 
-    // 1. 42 Surveyed Wooden-Slat Park Benches
-    for &(rx, rz, backrest) in WOOD_BENCHES {
+    // 1. 42 Surveyed Slatted Redwood Park Benches with Cast-Iron Armrests & Bolted Feet
+    for (bi, &(rx, rz, backrest)) in WOOD_BENCHES.iter().enumerate() {
         let p = plan([rx, rz]);
         let y = ground(p[0], p[1]) + 0.08;
         let yaw = nearest_walk_yaw([rx, rz]);
         let (c, s) = (yaw.cos(), yaw.sin());
         let local = |lx: f64, lz: f64| -> [f64; 2] { [p[0] + lx * c - lz * s, p[1] + lx * s + lz * c] };
+        let b_tone = 0.92 + 0.14 * tone_hash(127, bi);
 
-        // Cast-iron legs
-        for lx in [-0.72_f64, 0.72] {
+        // Cast-iron legs, bolted base plates & curved armrests
+        for lx in [-0.74_f64, 0.74] {
             let leg = local(lx, 0.0);
-            dark_metal.box_(leg[0], leg[1], y - 0.12, y + 0.44, 0.04, 0.24, yaw, iron, NO_BOTTOM);
+            dark_metal.box_(leg[0], leg[1], y - 0.12, y + 0.44, 0.036, 0.24, yaw, iron, NO_BOTTOM);
+            dark_metal.box_(leg[0], leg[1], y - 0.04, y + 0.02, 0.065, 0.28, yaw, iron, NO_BOTTOM);
+            // Cast-iron side armrest looping cleanly above seat
+            dark_metal.box_(leg[0], leg[1], y + 0.60, y + 0.64, 0.028, 0.23, yaw, iron, ALL);
+            let arm_f = local(lx, 0.19);
+            dark_metal.box_(arm_f[0], arm_f[1], y + 0.44, y + 0.62, 0.025, 0.025, yaw, iron, ALL);
         }
-        // Redwood seat slab
-        wood_mesh.box_(p[0], p[1], y + 0.42, y + 0.47, 0.92, 0.24, yaw, bench_wood, ALL);
+        // 3 contoured individual redwood seat slats with crisp gaps
+        for (si, &lz) in [-0.15_f64, 0.0, 0.15].iter().enumerate() {
+            let sp = local(0.0, lz);
+            wood_mesh.box_(
+                sp[0],
+                sp[1],
+                y + 0.425,
+                y + 0.465,
+                0.94,
+                0.058,
+                yaw,
+                shade(bench_wood, b_tone * (0.96 + 0.06 * si as f64)),
+                ALL,
+            );
+        }
         if backrest {
-            let back = local(0.0, -0.22);
-            wood_mesh.box_(back[0], back[1], y + 0.56, y + 0.86, 0.92, 0.035, yaw, shade(bench_wood, 0.95), ALL);
-            for lx in [-0.72_f64, 0.72] {
-                let post = local(lx, -0.24);
-                dark_metal.box_(post[0], post[1], y + 0.42, y + 0.88, 0.03, 0.03, yaw, iron, ALL);
+            // 2 contoured redwood backrest slats + rear cast-iron uprights
+            for &(by_lo, by_hi, lz, shade_k) in &[(0.57_f64, 0.69, -0.22, 0.94), (0.73, 0.85, -0.24, 1.00)] {
+                let back = local(0.0, lz);
+                wood_mesh.box_(back[0], back[1], y + by_lo, y + by_hi, 0.94, 0.024, yaw, shade(bench_wood, b_tone * shade_k), ALL);
+            }
+            for lx in [-0.74_f64, 0.74] {
+                let post = local(lx, -0.25);
+                dark_metal.box_(post[0], post[1], y + 0.42, y + 0.87, 0.028, 0.028, yaw, iron, ALL);
             }
         }
     }
@@ -2476,28 +2695,113 @@ fn build_furniture_and_lamps(
         let (a, b) = (plan(a_raw), plan(b_raw));
         let ya = ground(a[0], a[1]);
         let yb = ground(b[0], b[1]);
-        wall_seg(concrete_mesh, a, b, 0.52, ya - 0.35, ya + 0.50, yb - 0.35, yb + 0.50, conc_bench);
+        wall_seg(concrete_mesh, a, b, 0.52, ya - 0.35, ya + 0.48, yb - 0.35, yb + 0.48, conc_bench);
+        wall_seg(concrete_mesh, a, b, 0.56, ya + 0.46, ya + 0.52, yb + 0.46, yb + 0.52, shade(conc_bench, 1.05));
     }
 
-    // 3. 10 Surveyed Wooden Picnic Tables
-    for &p_raw in PICNIC_TABLES {
+    // 3. 10 Surveyed Slatted Wooden Picnic Tables
+    for (ti, &p_raw) in PICNIC_TABLES.iter().enumerate() {
         let p = plan(p_raw);
         let y = ground(p[0], p[1]) + 0.08;
         let yaw = nearest_walk_yaw(p_raw);
         let (c, s) = (yaw.cos(), yaw.sin());
         let local = |lx: f64, lz: f64| -> [f64; 2] { [p[0] + lx * c - lz * s, p[1] + lx * s + lz * c] };
-        // Table top
-        wood_mesh.box_(p[0], p[1], y + 0.73, y + 0.78, 1.05, 0.38, yaw, table_wood, ALL);
-        // Twin benches
-        for lz in [-0.68_f64, 0.68] {
-            let b = local(0.0, lz);
-            wood_mesh.box_(b[0], b[1], y + 0.43, y + 0.48, 1.05, 0.16, yaw, shade(table_wood, 0.94), ALL);
+        let tt = 0.93 + 0.14 * tone_hash(131, ti);
+        // 4-plank slatted redwood tabletop
+        for &lz in &[-0.27_f64, -0.09, 0.09, 0.27] {
+            let tp = local(0.0, lz);
+            wood_mesh.box_(tp[0], tp[1], y + 0.73, y + 0.78, 1.06, 0.072, yaw, shade(table_wood, tt), ALL);
         }
-        // Dark steel support frames
-        for lx in [-0.65_f64, 0.65] {
-            let f = local(lx, 0.0);
-            dark_metal.box_(f[0], f[1], y - 0.12, y + 0.73, 0.04, 0.66, yaw, iron, NO_BOTTOM);
+        // Twin 2-plank benches
+        for &side in &[-0.68_f64, 0.68] {
+            for &dz in &[-0.08_f64, 0.08] {
+                let b = local(0.0, side + dz);
+                wood_mesh.box_(b[0], b[1], y + 0.43, y + 0.48, 1.06, 0.065, yaw, shade(table_wood, tt * 0.94), ALL);
+            }
         }
+        // Angled dark steel A-frame supports
+        for lx in [-0.66_f64, 0.66] {
+            let f_top_l = local(lx, -0.34);
+            let f_top_r = local(lx, 0.34);
+            let f_bot_l = local(lx, -0.72);
+            let f_bot_r = local(lx, 0.72);
+            dark_metal.beam([f_bot_l[0], y - 0.10, f_bot_l[1]], [f_top_l[0], y + 0.73, f_top_l[1]], 0.05, 0.05, iron);
+            dark_metal.beam([f_bot_r[0], y - 0.10, f_bot_r[1]], [f_top_r[0], y + 0.73, f_top_r[1]], 0.05, 0.05, iron);
+            dark_metal.beam([f_bot_l[0], y + 0.43, f_bot_l[1]], [f_bot_r[0], y + 0.43, f_bot_r[1]], 0.05, 0.05, iron);
+        }
+    }
+
+    // 3b. 14 Classic SF Rec & Park Paired Trash & Recycling Bins along walkways & entries
+    let bin_stations: &[[f64; 2]] = &[
+        [-673.2, 2145.6], [-689.5, 2124.0], [-664.0, 2097.2], [-618.5, 2142.0],
+        [-596.0, 2129.0], [-679.0, 2028.0], [-667.0, 2008.0], [-725.0, 2012.0],
+        [-599.5, 2012.5], [-661.0, 1893.5], [-708.0, 1896.5], [-733.5, 1909.5],
+        [-736.0, 2180.0], [-648.0, 2056.0],
+    ];
+    for &b_raw in bin_stations {
+        let p = plan(b_raw);
+        let y = ground(p[0], p[1]);
+        let yaw = nearest_walk_yaw(b_raw);
+        let (c, s) = (yaw.cos(), yaw.sin());
+        // Deep grounded concrete pad under the paired receptacles (handles steep hillside slopes)
+        concrete_mesh.box_(p[0], p[1], y - 0.55, y + 0.06, 0.85, 0.48, yaw, conc_bench, NO_BOTTOM);
+        for &(lx, col) in &[(-0.42_f64, lamp_green), (0.42_f64, recycle_blue)] {
+            let bx = p[0] + lx * c;
+            let bz = p[1] + lx * s;
+            let by = y + 0.07;
+            // Tapered slatted SF park receptacle body + recessed mouth + domed rain lid
+            dark_metal.lathe(
+                bx,
+                bz,
+                &[
+                    [0.26, by],
+                    [0.29, by + 0.72],
+                    [0.24, by + 0.75],
+                    [0.24, by + 0.88],
+                    [0.31, by + 0.90],
+                    [0.28, by + 1.02],
+                    [0.14, by + 1.08],
+                    [0.0, by + 1.10],
+                ],
+                8,
+                col,
+                None,
+                None,
+            );
+            // Dark recessed side throw-in opening band
+            dark_metal.lathe(bx, bz, &[[0.255, by + 0.75], [0.255, by + 0.88]], 8, iron, None, None);
+        }
+    }
+
+    // 3c. 4 Classic SF Park Cast-Iron Pedestal Drinking Fountains
+    let fountains: &[[f64; 2]] = &[
+        [-653.5, 2102.2], [-621.8, 2142.2], [-730.5, 1907.8], [-659.5, 1892.5],
+    ];
+    for &f_raw in fountains {
+        let p = plan(f_raw);
+        let y = ground(p[0], p[1]);
+        // Small circular stone splash pad
+        concrete_mesh.lathe(p[0], p[1], &[[0.55, y - 0.18], [0.55, y + 0.06], [0.0, y + 0.065]], 8, conc_bench, None, None);
+        // Fluted dark-green cast-iron pedestal + low pet-bowl spout
+        dark_metal.lathe(
+            p[0],
+            p[1],
+            &[[0.18, y + 0.05], [0.16, y + 0.14], [0.10, y + 0.22], [0.09, y + 0.88], [0.18, y + 0.94]],
+            8,
+            lamp_green,
+            None,
+            None,
+        );
+        // Brushed stainless basin rim & bubbler nozzle
+        chrome_metal.lathe(
+            p[0],
+            p[1],
+            &[[0.18, y + 0.94], [0.20, y + 1.00], [0.16, y + 1.00], [0.04, y + 0.97], [0.0, y + 1.03]],
+            8,
+            fountain_steel,
+            None,
+            None,
+        );
     }
 
     // 4. 27 Surveyed Park Walkway Lamp Posts + Night `LandmarkLight` Emitters
@@ -2505,17 +2809,21 @@ fn build_furniture_and_lamps(
         let p = plan(p_raw);
         let y = ground(p[0], p[1]);
         let h = 4.65;
-        // Fluted dark-green SF park pole with stepped cast-iron plinth & warm frosted globe
+        // Fluted dark-green SF park pole with stepped cast-iron plinth, collar rings & finial
         dark_metal.lathe(
             p[0],
             p[1],
             &[
-                [0.18, y - 0.35],
-                [0.18, y + 0.25],
-                [0.13, y + 0.70],
-                [0.075, y + 0.95],
-                [0.055, y + h - 0.35],
-                [0.11, y + h - 0.28],
+                [0.21, y - 0.35],
+                [0.21, y + 0.12],
+                [0.17, y + 0.26],
+                [0.13, y + 0.72],
+                [0.095, y + 0.80],
+                [0.072, y + 0.96],
+                [0.055, y + h - 0.42],
+                [0.090, y + h - 0.36],
+                [0.068, y + h - 0.32],
+                [0.125, y + h - 0.26],
             ],
             8,
             lamp_green,
@@ -2527,14 +2835,24 @@ fn build_furniture_and_lamps(
             p[0],
             p[1],
             &[
-                [0.11, y + h - 0.28],
-                [0.19, y + h - 0.12],
-                [0.18, y + h + 0.14],
+                [0.11, y + h - 0.26],
+                [0.19, y + h - 0.11],
+                [0.185, y + h + 0.14],
                 [0.10, y + h + 0.28],
                 [0.0, y + h + 0.34],
             ],
             8,
             globe_white,
+            None,
+            None,
+        );
+        // Cast-iron acorn cap & spire finial
+        dark_metal.lathe(
+            p[0],
+            p[1],
+            &[[0.07, y + h + 0.31], [0.03, y + h + 0.36], [0.0, y + h + 0.48]],
+            6,
+            lamp_green,
             None,
             None,
         );
@@ -2617,26 +2935,28 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
     let mut red_steel = MeshArrays::new("dolores-park:red-steel");
     let mut dark_metal = MeshArrays::new("dolores-park:dark-metal");
     let mut chrome_metal = MeshArrays::new("dolores-park:chrome");
-    let mut play_pads = MeshArrays::new("dolores-park:play-pads:planting");
+    let mut play_pads = MeshArrays::new("dolores-park:play-pads");
     let mut sand_mesh = MeshArrays::new("dolores-park:sand");
     let mut soil_mesh = MeshArrays::new("dolores-park:planting");
     let mut boulder_mesh = MeshArrays::new("shore-rocks:boulders");
     let mut court_mesh = MeshArrays::new("dolores-park:courts");
     let mut line_mesh = MeshArrays::new("dolores-park:court-lines");
     let mut wood_mesh = MeshArrays::new("dolores-park:promenade-wood");
+    let mut glass_mesh = MeshArrays::new("dolores-park:glass");
     let mut globe_mesh = MeshArrays::new("dolores-park:lamp-globes");
     let mut wires = MeshArrays::wire("dolores-park:wires", 0.024);
 
     let mut walk_faces = Vec::new();
     let mut lights = Vec::new();
 
-    build_walkways(&mut walk_mesh, &mut concrete_mesh, &mut walk_faces, ground);
+    build_walkways(&mut walk_mesh, &mut concrete_mesh, &mut soil_mesh, &mut walk_faces, ground);
     build_red_footbridge(
         &mut walk_mesh,
         &mut concrete_mesh,
         &mut red_steel,
         &mut dark_metal,
         &mut chrome_metal,
+        &mut wood_mesh,
         &mut wires,
         &mut walk_faces,
         ground,
@@ -2665,8 +2985,16 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
         &mut lights,
         ground,
     );
-    build_stairs_and_pavilions(&mut concrete_mesh, &mut dark_metal, &mut wood_mesh, &mut soil_mesh, &mut globe_mesh, ground);
-    build_furniture_and_lamps(&mut concrete_mesh, &mut wood_mesh, &mut dark_metal, &mut globe_mesh, &mut lights, ground);
+    build_stairs_and_pavilions(&mut concrete_mesh, &mut dark_metal, &mut wood_mesh, &mut soil_mesh, &mut glass_mesh, ground);
+    build_furniture_and_lamps(
+        &mut concrete_mesh,
+        &mut wood_mesh,
+        &mut dark_metal,
+        &mut chrome_metal,
+        &mut globe_mesh,
+        &mut lights,
+        ground,
+    );
 
     let mut structures = Vec::new();
     let mut push = |name: &str, cast: bool, footway: bool, mat: Material, m: MeshArrays| {
@@ -2676,12 +3004,12 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
         }
     };
 
-    // Walkways & plaza decks drawn in the street surface's seamless SF poured concrete
-    // scan (`footway: true` -> `CC0_L_DIRTY_CONCRETE`, zero wall-panel grid lines;
-    // vertex colors are unit-test-guarded above cobblestone & below paver thresholds).
-    push("dolores-park:walkways", false, true, plain_material(0.90, 0.0, "sidewalk"), walk_mesh);
-    // Cast architectural concrete (`promenade` maps to CC0 `wood_textured_concrete`
-    // board-formed concrete scan for wing walls, curbs, bridge plank deck, steps, pavilions).
+    // Walkways & plaza decks drawn via `@optics` seamless brushed California concrete
+    // (`dolores-park:walkways` -> `concrete_floor_worn_001` in `MODE_DETAIL`, `footway: false`:
+    // zero puddle blobs, zero wall-panel grid, zero cobblestone risk, full 3D grass masking).
+    push("dolores-park:walkways", false, false, plain_material(0.90, 0.0, "sidewalk"), walk_mesh);
+    // Cast architectural concrete (`dolores-park:promenade-concrete` -> `concrete_floor_worn_001`
+    // architectural relief for wing walls, curbs, bridge plank deck, steps, pavilions).
     push(
         "dolores-park:promenade-concrete",
         true,
@@ -2689,37 +3017,39 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
         Material { surface: Some("concrete".into()), ..plain_material(0.88, 0.0, "facade-masonry") },
         concrete_mesh,
     );
-    // Iconic oxide-red painted structural steel (footbridge trusses, arched swings, basketball rims).
+    // Iconic oxide-red painted structural steel (footbridge I-beam trusses, arched swings, rims).
     push(
         "dolores-park:red-steel",
         true,
         false,
-        Material { surface: Some("painted-steel".into()), ..plain_material(0.52, 0.14, "painted-metal") },
+        Material { surface: Some("painted-steel".into()), ..plain_material(0.42, 0.16, "painted-metal") },
         red_steel,
     );
-    // Dark charcoal / park-green painted steel & iron (fences, railings, lamp standards, bench frames).
-    push("dolores-park:dark-metal", true, false, plain_material(0.50, 0.18, "painted-metal"), dark_metal);
-    // Brushed stainless-steel super-slide & climbing slide chutes.
-    push("dolores-park:chrome", true, false, plain_material(0.24, 0.85, "facade-metal"), chrome_metal);
-    // Multi-tone poured-rubber playground safety pads (`:planting` suffix maps to seamless
-    // CC0 `park_dirt` granular micro-texture in `MODE_DETAIL` with zero panel grid lines,
-    // modulating our muted moss/olive/slate/earth vertex colors).
-    push("dolores-park:play-pads:planting", false, false, plain_material(0.93, 0.0, "sidewalk"), play_pads);
+    // Powder-coated dark charcoal / park-green ironwork (fences, bins, fountains, lamp poles).
+    push("dolores-park:dark-metal", true, false, plain_material(0.44, 0.24, "painted-metal"), dark_metal);
+    // Brushed stainless-steel super-slide, mini-slide & drinking-fountain bowls.
+    push("dolores-park:chrome", true, false, plain_material(0.22, 0.88, "facade-metal"), chrome_metal);
+    // Multi-tone poured-rubber playground safety pads (`dolores-park:play-pads` -> fine
+    // low-contrast EPDM `gravel_floor_03` grain in `MODE_DETAIL`).
+    push("dolores-park:play-pads", false, false, plain_material(0.92, 0.0, "sidewalk"), play_pads);
     // Sandpit (`:sand` suffix maps to CC0 `coast_sand_04` in `eo-render/src/cc0.rs`).
     push("dolores-park:sand", false, false, plain_material(0.96, 0.0, "sidewalk"), sand_mesh);
-    // Mulched planter beds & restroom ground collar (`:planting` -> CC0 `park_dirt`).
+    // Mulched planter beds, curb soil collars & boulder shadows (`:planting` -> CC0 `park_dirt`).
     push("dolores-park:planting", false, false, plain_material(0.96, 0.0, "sidewalk"), soil_mesh);
-    // Natural California sandstone/serpentine playground boulders (`shore-rocks:boulders` -> CC0 `seaside_rock`).
+    // Natural California granite/sandstone playground boulders (`shore-rocks:boulders` -> CC0 `seaside_rock`).
     push("shore-rocks:boulders", true, false, plain_material(0.90, 0.0, "facade-masonry"), boulder_mesh);
-    // Acrylic tennis, basketball & asphalt bike-polo courts.
+    // Acrylic tennis, basketball & asphalt bike-polo courts (`clean_asphalt` court tooth).
     push("dolores-park:courts", false, false, plain_material(0.84, 0.0, "asphalt"), court_mesh);
     // Crisp white painted court markings, backboards & net headbands.
     push("dolores-park:court-lines", false, false, plain_material(0.78, 0.0, "sidewalk"), line_mesh);
-    // Weathered silvered-cedar timber structures, play ship, benches & pavilion slats
-    // (`promenade` maps to CC0 `wood_textured_concrete` grain/normal detail).
-    push("dolores-park:promenade-wood", true, false, plain_material(0.86, 0.0, "facade-masonry"), wood_mesh);
-    // Frosted warm-white lamp globes & reflective pavilion clerestory transom glazing.
-    push("dolores-park:lamp-globes", false, false, plain_material(0.32, 0.0, "facade-glass"), globe_mesh);
+    // Weathered silvered-cedar timber structures, play ship, benches, bridge rail & pavilion louvers
+    // (`dolores-park:promenade-wood` -> CC0 `Planks010` real weathered wood grain!).
+    push("dolores-park:promenade-wood", true, false, plain_material(0.84, 0.0, "facade-masonry"), wood_mesh);
+    // Reflective dielectric architectural clerestory transom glass on Pisces/clubhouse pavilions
+    // (`dolores-park:glass` -> Fresnel sky/cloud reflection + clearcoat).
+    push("dolores-park:glass", false, false, plain_material(0.06, 0.0, "facade-glass"), glass_mesh);
+    // Frosted milk-glass warm-white lamp globes.
+    push("dolores-park:lamp-globes", false, false, plain_material(0.24, 0.0, "facade-glass"), globe_mesh);
 
     // Wire landmark for coverage-faded chains, bridge safety pickets, tennis nets & chain-link mesh.
     let wire_frozen = wires.freeze();
@@ -2818,18 +3148,15 @@ mod tests {
             .iter()
             .find(|s| s.name == "dolores-park:walkways")
             .expect("walkways");
-        assert!(walks.footway, "walkways use seamless street CC0_L_DIRTY_CONCRETE scan");
+        assert!(!walks.footway, "walkways route via dolores-park:walkways seamless concrete_floor_worn_001");
         for n in walks.mesh.normals.chunks_exact(3) {
             assert!(n[1] > 0.5, "walkway normal should face upward, got {:?}", n);
         }
-        // Every footway vertex stays strictly above the `cc0_street_concrete` cobblestone
-        // threshold (`1.25 * luma(#b3b5b7) = 0.578`), strictly below the paver warmness
-        // threshold (`0.5 * warm(#dcdad4) = 0.0413`), and muted below stark chalk white.
+        // Every walkway vertex stays in realistic sunlit weathered warm-grey concrete
+        // reflectance bounds (neither chalky white nor dark asphalt).
         for col in walks.mesh.colors.chunks_exact(3) {
             let luma = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2];
-            let warm = (col[0] - col[2]) / luma.max(1e-4);
-            assert!(luma > 0.580 && luma < 0.660, "walkway linear luma {:.3} out of smooth concrete band", luma);
-            assert!(warm < 0.038, "walkway warmness {:.4} risks triggering patterned pavers", warm);
+            assert!(luma > 0.35 && luma < 0.60, "walkway linear luma {:.3} out of weathered concrete band", luma);
         }
         // Every walkable face midpoint must stay clear above synthetic terrain.
         for tri in &dp.walk_faces {
