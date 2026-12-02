@@ -511,11 +511,17 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Sampler, rng: &mut Rng, out: &mut 
     };
     let half = rock.size.x.max(rock.size.z);
     let big = half > 0.45 && rock.size.y > 0.3;
-    for s in &forms.sites[rock.mesh] {
+    // About 40 sites per square metre of rock (a box's surface as the
+    // estimate), each standing for its share: a cobble needs a handful, not
+    // the mesh's 420, and a new tile's placement stays well under a millisecond.
+    let box_area = 4. * rock.size.x * rock.size.z + 4. * rock.size.y * (rock.size.x + rock.size.z);
+    let stride = ((SITES as f32 / (40. * box_area)).round() as usize).clamp(1, 64);
+    for s in forms.sites[rock.mesh].iter().step_by(stride) {
         if s.pos.y < 0.04 {
             continue;
         }
         let (p, n, area) = rock.world(s);
+        let area = area * stride as f32;
         let depth = SEA - p.y;
         for r in rules {
             if !(r.up.0..=r.up.1).contains(&n.y) || !(r.depth.0..r.depth.1).contains(&depth) {
@@ -639,8 +645,10 @@ fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>)
     let Some(site) = sample(centre).filter(|s| s.pacific < 0.5 && s.shore > 0.3 && s.shore < 900. && s.floor < SEA - 0.4) else {
         return;
     };
+    // Patches of shell lag about 7 m across: 1-4 valves per square metre
+    // in them, a few between (INFERRED).
     let patchy = stone_noise(Vec3::new(centre.x / 7., 2.1, centre.y / 7.));
-    let count = rng.count(10. + 26. * patchy);
+    let count = rng.count(30. + 120. * smoothstep(0.35, 0.75, patchy));
     for _ in 0..count {
         let q = centre + Vec2::new(rng.between(-3., 3.), rng.between(-3., 3.));
         let Some(bed) = sample(q).filter(|s| s.shore > 0.1 && s.floor < SEA - 0.3) else {
@@ -1109,14 +1117,26 @@ mod census {
         let sample: Sampler = Arc::new(move |p: Vec2| Some(super::super::field::Site { floor: SEA - 9. + 0.02 * (p.x * 0.3).sin(), shore: 60., beach: 0., pacific: 0.95, offshore: false }));
         let mut per = [0usize; MESHES.len()];
         let n = 20;
+        let t0 = std::time::Instant::now();
         for x in 0..n {
             for z in 0..n {
+                // A dense reef tile: a reef block, its apron and the seabed's stones.
                 let mut g: [Vec<Instance>; KINDS.len()] = Default::default();
+                let c = (Vec2::new(x as f32, z as f32) + 0.5) * TILE;
+                let at = |dx: f32, dz: f32, s: f32, k: f32| Instance { at: [c.x + dx, SEA - 9. + 0.1 * s, c.y + dz, dx], shape: [s, 0.7 * s, 0.9 * s, 0.], traits: [k, 0., 0., 1.] };
+                g[14].push(at(0., 0., 1.3, 14.));
+                for k in 0..10 {
+                    g[if k < 2 { 24 } else { 25 }].push(at(-2.5 + 0.5 * k as f32, 2.2, if k < 2 { 1.2 } else { 0.4 }, 25.));
+                }
+                for k in 0..8 {
+                    g[7 + k % 3].push(at(2.4, -2.5 + 0.6 * k as f32, 0.3, 8.));
+                }
                 for l in tile(x, z, &mut g, &sample, &forms).life {
                     per[l.traits[0] as usize] += 1;
                 }
             }
         }
+        println!("{:.3} ms per tile", t0.elapsed().as_secs_f64() * 1e3 / (n * n) as f64);
         for (m, c) in per.iter().enumerate() {
             println!("{:24} {:8.2} per tile", MESHES[m], *c as f32 / (n * n) as f32);
         }
