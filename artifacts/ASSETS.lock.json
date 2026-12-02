@@ -8,6 +8,31 @@
       "bytes": 125032999
     },
     {
+      "path": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
+      "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+      "bytes": 48111640
+    },
+    {
+      "path": "artifacts/tripo/animals-v1/bulldog/french-bulldog-tripo.glb",
+      "sha256": "71cba0a9ae072bde8ab87412ff3886b06c3c3990fb56da9feec4a6fe553f7e92",
+      "bytes": 158217816
+    },
+    {
+      "path": "artifacts/tripo/animals-v1/pigeon/pigeon-bird-tripo.glb",
+      "sha256": "bb62d4cb0425e082bd859e0bd878c2b0611fd542ee290950212d62e2e6e9f64f",
+      "bytes": 151481300
+    },
+    {
+      "path": "artifacts/tripo/animals-v1/pigeon/pigeon_rigged_demo.blend",
+      "sha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+      "bytes": 476787581
+    },
+    {
+      "path": "artifacts/tripo/animals-v1/pigeon/universal_bird_skeleton.glb",
+      "sha256": "297ea930ba01084be649625ea0253d0d6b90460f36e30593e41ecefab1dd905a",
+      "bytes": 541788
+    },
+    {
       "path": "artifacts/tripo/street-furniture-v1/bench-lo1k/tripo-out/decimate-14-da649a62/model.glb",
       "sha256": "629889474ddd9de233fab29dc5e6865ce8c73c357a10632d6d33b14dd1d10a80",
       "bytes": 8286092
