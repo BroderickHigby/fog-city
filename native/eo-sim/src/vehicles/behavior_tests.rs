@@ -3591,3 +3591,200 @@ fn moving_traffic_passes_on_the_right_and_picks_higher_idm_gain() {
         assert_eq!(fleet.stats.passes_started, 1);
     }
 }
+
+#[test]
+fn slow_priority_car_holds_for_obstructing_car_and_overlap_escape_never_deepens() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let timing = SignalTiming::from_standards(&standards).unwrap();
+    let mk_lane = |key: &str, pts: Vec<P2>| LaneBuild {
+        key: key.into(),
+        segment: key.into(),
+        street: key.into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.6,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    let walkers = Grid::new(PERSON_CELL_M);
+
+    // Part A: Head-on opposing lanes within `MIN_BUMPER_GAP` where both cars are slow/stopped.
+    // Priority car (`id = 1`) must NOT drop stationary car (`id = 2`) and drive into its nose.
+    let mut net_headon = Network::new(timing.clone());
+    net_headon.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("east", vec![[-60.0, 0.0], [60.0, 0.0]]),
+            mk_lane("west", vec![[60.0, 0.0], [-60.0, 0.0]]),
+        ],
+        ..Default::default()
+    });
+    let mut fleet_a = Fleet::default();
+    let mut rng_a = Mulberry32::new(81);
+    // Centers 6.4 m apart with `len = 5.89 m` -> bumper gap = 0.51 m < MIN_BUMPER_GAP.
+    put(&mut fleet_a, &net_headon, &mut rng_a, 0, 56.8, 0.0); // id = 1, x = -3.2
+    put(&mut fleet_a, &net_headon, &mut rng_a, 1, 56.8, 0.0); // id = 2, x = +3.2
+    fleet_a.sense(&net_headon, &[], &[], &walkers, &[]);
+    assert!(fleet_a.cross_gap[0].is_finite(), "priority car must keep cross_gap for obstructing car within MIN_BUMPER_GAP");
+    assert!(fleet_a.cross_gap[1].is_finite(), "yielding car must keep cross_gap");
+    for step in 1..=300 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net_headon, time, seed_int: 81, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet_a.sense(&net_headon, &[], &[], &walkers, &[]);
+        fleet_a.act(&ctx, FIXED_STEP_S, &mut rng_a, step);
+        let p0 = (fleet_a.x[0], fleet_a.z[0], fleet_a.yaw[0], fleet_a.cars[0].len, fleet_a.cars[0].wid);
+        let p1 = (fleet_a.x[1], fleet_a.z[1], fleet_a.yaw[1], fleet_a.cars[1].len, fleet_a.cars[1].wid);
+        assert_eq!(geom::obb_penetration(p0, p1), 0.0, "head-on stopped priority car overlapped at {time:.2}s");
+    }
+
+    // Part B: Nose-into-side grazing overlap where priority car (`id = 1`, heading +x) has its
+    // nose 0.08 m into Car 1's side (`id = 2`, heading -z). Moving Car 0 forward would deepen
+    // penetration, so Car 0 must hold while Car 1 escapes cleanly without increasing overlap.
+    let mut net_cross = Network::new(timing);
+    net_cross.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("east", vec![[-60.0, 0.0], [60.0, 0.0]]),
+            mk_lane("south", vec![[0.0, 60.0], [0.0, -60.0]]),
+        ],
+        ..Default::default()
+    });
+    let mut fleet_b = Fleet::default();
+    let mut rng_b = Mulberry32::new(82);
+    // Car 0 half_len = 2.945, Car 1 half_wid = 1.015 -> sum = 3.96. At x = -3.88, pen = 0.08 m.
+    put(&mut fleet_b, &net_cross, &mut rng_b, 0, 56.12, 0.0); // id = 1, x = -3.88, z = 0.0
+    put(&mut fleet_b, &net_cross, &mut rng_b, 1, 60.5, 0.0);  // id = 2, x = 0.0, z = -0.5 (past center)
+    let pen_init = geom::obb_penetration(
+        (fleet_b.x[0], fleet_b.z[0], fleet_b.yaw[0], fleet_b.cars[0].len, fleet_b.cars[0].wid),
+        (fleet_b.x[1], fleet_b.z[1], fleet_b.yaw[1], fleet_b.cars[1].len, fleet_b.cars[1].wid),
+    );
+    assert!(pen_init > 0.05 && pen_init < 0.12, "expected ~0.08 m grazing overlap, got {pen_init:.3}");
+
+    fleet_b.sense(&net_cross, &[], &[], &walkers, &[]);
+    assert!(!fleet_b.overlap_escape[0], "priority car whose forward move deepens overlap must NOT escape");
+    assert_eq!(fleet_b.cross_gap[0], 0.0, "priority car must hold while non-deepening car separates");
+    assert!(fleet_b.overlap_escape[1], "car whose forward move clears without deepening must escape");
+
+    let mut max_pen = pen_init;
+    let mut separated = false;
+    for step in 1..=480 {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net_cross, time, seed_int: 82, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet_b.sense(&net_cross, &[], &[], &walkers, &[]);
+        fleet_b.act(&ctx, FIXED_STEP_S, &mut rng_b, step);
+        let pen = geom::obb_penetration(
+            (fleet_b.x[0], fleet_b.z[0], fleet_b.yaw[0], fleet_b.cars[0].len, fleet_b.cars[0].wid),
+            (fleet_b.x[1], fleet_b.z[1], fleet_b.yaw[1], fleet_b.cars[1].len, fleet_b.cars[1].wid),
+        );
+        max_pen = max_pen.max(pen);
+        if pen == 0.0 {
+            separated = true;
+            break;
+        }
+    }
+    assert!(separated, "overlapping pair must separate cleanly");
+    assert!(max_pen <= pen_init + 1e-3, "overlap escape must not drive deeper into other car (max {max_pen:.3} > init {pen_init:.3})");
+}
+
+#[test]
+fn generic_queued_leader_stays_in_lane_and_stalled_mode2_bypass_aborts_and_recenters() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let standards = Standards::load(&paths).unwrap();
+    let mut net = Network::new(SignalTiming::from_standards(&standards).unwrap());
+    let mk_lane = |key: &str, seg: &str, pts: Vec<P2>| LaneBuild {
+        key: key.into(),
+        segment: seg.into(),
+        street: "Two-way street".into(),
+        highway: "secondary".into(),
+        role: geom::LaneRole::Through,
+        painted_through_mapped: false,
+        width: 3.6,
+        start_node: pts[0],
+        end_node: *pts.last().unwrap(),
+        points: pts,
+        max_speed: 10.0,
+        control: ControlKind::None,
+        outgoing: None,
+        legal: None,
+        tile: None,
+        level: 0,
+    };
+    net.add(NetworkBuild {
+        lanes: vec![
+            mk_lane("eb", "street", vec![[0.0, 1.8], [220.0, 1.8]]),
+            mk_lane("wb", "street", vec![[220.0, -1.8], [0.0, -1.8]]),
+            mk_lane("eb-out", "out-e", vec![[220.0, 1.8], [320.0, 1.8]]),
+            mk_lane("wb-out", "out-w", vec![[0.0, -1.8], [-100.0, -1.8]]),
+        ],
+        ..Default::default()
+    });
+    let eb = net.lane_by_key("eb").unwrap();
+    let walkers = Grid::new(PERSON_CELL_M);
+
+    // Part A: Generic stopped non-hazard, non-parked leader (even with high `gridlock_stall`)
+    // must NOT trigger Mode 2 opposing-lane bypass.
+    let mut fleet_q = Fleet::default();
+    let mut rng_q = Mulberry32::new(83);
+    put(&mut fleet_q, &net, &mut rng_q, eb, 70.0, 0.0); // leader
+    put(&mut fleet_q, &net, &mut rng_q, eb, 61.5, 0.0); // follower
+    for step in 1..=(8 * 60) {
+        let time = step as f64 * FIXED_STEP_S;
+        fleet_q.cars[0].speed = 0.0;
+        fleet_q.cars[0].arc = 70.0;
+        fleet_q.cars[0].gridlock_stall = 10.0;
+        fleet_q.write_pose(&net, 0);
+        let ctx = StepCtx { net: &net, time, seed_int: 83, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet_q.sense(&net, &[], &[], &walkers, &[]);
+        fleet_q.act(&ctx, FIXED_STEP_S, &mut rng_q, step);
+        assert!(
+            fleet_q.cars[1].lateral_offset.abs() < 0.05,
+            "generic non-hazard stopped queue must not trigger lateral bypass at {time:.2}s (lat={:.2})",
+            fleet_q.cars[1].lateral_offset
+        );
+    }
+
+    // Part B: Genuine external obstacle triggers Mode 2 lateral bypass; if a second obstacle
+    // then stalls the shifted car before `bypass_end_arc`, the stall-abort timer recenters it.
+    let mut fleet_abort = Fleet::default();
+    let mut rng_abort = Mulberry32::new(84);
+    put(&mut fleet_abort, &net, &mut rng_abort, eb, 60.0, 0.0);
+    let obs_eb = TrafficObstacle { pos: [70.0, 1.8], yaw: std::f64::consts::FRAC_PI_2, length: 4.8, width: 2.0, level: 0 };
+    let mut shifted_out = false;
+    let mut recentered = false;
+    let mut block_at: Option<TrafficObstacle> = None;
+    for step in 1..=(18 * 60) {
+        let time = step as f64 * FIXED_STEP_S;
+        let ctx = StepCtx { net: &net, time, seed_int: 84, homing_focus: None, visible: &|_, _| true, landing_clear: &|_| true };
+        fleet_abort.sense(&net, &[], &[], &walkers, &[]);
+        fleet_abort.sense_obstacle(&net, obs_eb);
+        if !shifted_out && fleet_abort.cars[0].lateral_offset.abs() > 1.5 {
+            shifted_out = true;
+            // Block progress in the opposing lane directly ahead of the shifted car (with clear
+            // bumper separation so the car stops without overlap before `obs_eb`).
+            block_at = Some(TrafficObstacle {
+                pos: [fleet_abort.x[0] + 6.8, fleet_abort.z[0]],
+                yaw: std::f64::consts::FRAC_PI_2,
+                length: 4.8,
+                width: 2.0,
+                level: 0,
+            });
+        }
+        if let Some(blk) = block_at {
+            fleet_abort.sense_obstacle(&net, blk);
+        }
+        fleet_abort.act(&ctx, FIXED_STEP_S, &mut rng_abort, step);
+        if shifted_out && fleet_abort.cars[0].lateral_offset.abs() < 0.05 && fleet_abort.cars[0].bypass_lane == NONE {
+            recentered = true;
+            break;
+        }
+    }
+    assert!(shifted_out, "car must initiate Mode 2 bypass around genuine external obstacle");
+    assert!(recentered, "stalled Mode 2 bypass must abort after stall timer and smoothly recenter to 0.0");
+}

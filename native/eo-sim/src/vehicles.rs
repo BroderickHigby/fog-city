@@ -60,6 +60,8 @@ const BYPASS_SPEED_MPS: f64 = 3.0;
 const BYPASS_LAT_RATE_MPS: f64 = 1.8;
 /// Required oncoming sightline clearance (m) before a single-lane lateral bypass.
 const BYPASS_ONCOMING_CLEAR_M: f64 = 45.0;
+/// Stall duration (s) while laterally shifted off-lane before aborting bypass and recentering.
+const BYPASS_STALL_ABORT_S: f64 = 2.0;
 /// Sudden hard-braking deceleration threshold (m/s^2) that triggers a cut-off warning horn.
 const CUTOFF_HARD_BRAKE_DECEL: f64 = 3.5;
 /// Junction stall duration (s) before the local deadlock-breaker tries an alternate clear exit.
@@ -170,6 +172,8 @@ pub struct Car {
     bypass_lat_target: f64,
     bypass_end_arc: f64,
     bypass_lane: LaneId,
+    bypass_stall_timer: f64,
+    bypass_aborting: bool,
     /// Upstream turn intent for 1->2 turn-pocket pre-selection and junction routing.
     pub intended_movement: Option<Movement>,
     /// Level of detail: stepped every `SIM_TIER_FAR_EVERY` steps with the summed time.
@@ -606,6 +610,130 @@ fn ahead_pose(net: &Network, lane: &Lane, car: &Car, advance: f64) -> (f64, f64,
     lane.vehicle_pose((car.arc + advance).clamp(0.0, lane.length), car.len)
 }
 
+fn car_pose_ahead(net: &Network, car: &Car, cur: (f64, f64, f64), advance: f64) -> (f64, f64, f64) {
+    if car.cornering() {
+        if let Some(plan) = car.corner_plan(net) {
+            let from = &net.lanes[car.corner_from as usize];
+            let to = &net.lanes[car.lane as usize];
+            return MovementPose::new(from, to, plan, car.len).at(car.corner_s + advance);
+        }
+        let (s, c) = cur.2.sin_cos();
+        return (cur.0 + s * advance, cur.1 + c * advance, cur.2);
+    }
+    let lane = &net.lanes[car.lane as usize];
+    let (mut px, mut pz, yaw) = ahead_pose(net, lane, car, advance);
+    if car.lateral_offset.abs() > 1e-6 {
+        let (s, c) = yaw.sin_cos();
+        px += c * car.lateral_offset;
+        pz -= s * car.lateral_offset;
+    }
+    (px, pz, yaw)
+}
+
+fn overlap_escape_avail(net: &Network, car: &Car, leader_gap: f64, leader_len: f64) -> f64 {
+    let mut avail = if car.cornering() {
+        car.corner_plan(net).map_or(0.0, |plan| {
+            let to = &net.lanes[car.lane as usize];
+            (plan.arc_len - car.corner_s).max(0.0) + (to.length - plan.exit_arc).max(0.0)
+        })
+    } else {
+        let lane = &net.lanes[car.lane as usize];
+        let mut a = ahead_limit(net, lane, car, car.len + 10.0);
+        if car.next != NO_LINK && car.claim_node != lane.end_node {
+            let rem = (lane.length - car.arc).max(0.0);
+            let geometric_hold = lane.hold_for(car.kind);
+            let bar_hold = match lane.control {
+                ControlKind::Signal { stop_offset_m, bar_depth_m, .. }
+                | ControlKind::MappedStop { stop_offset_m, bar_depth_m, .. } => {
+                    Some(stop_offset_m + bar_depth_m * 0.5 + car.len * 0.5)
+                }
+                _ => None,
+            };
+            let hold = bar_hold.map_or(geometric_hold, |bar| geometric_hold.max(bar)).min(lane.length);
+            a = a.min((rem - hold).max(0.0));
+        }
+        a
+    };
+    if leader_gap.is_finite() {
+        let room = (leader_gap - (car.len + leader_len) * 0.5 - MIN_BUMPER_GAP).max(0.0);
+        avail = avail.min(room);
+    }
+    avail
+}
+
+#[allow(clippy::too_many_arguments)]
+fn overlap_escape_rank(
+    net: &Network,
+    grid: &Grid,
+    cars: &[Car],
+    xs: &[f64],
+    zs: &[f64],
+    yaws: &[f64],
+    levels: &[i8],
+    surface_ys: &[f64],
+    leader_gaps: &[f64],
+    leader_lens: &[f64],
+    k: usize,
+    other_idx: usize,
+    cur_pen: f64,
+) -> u8 {
+    let c = &cars[k];
+    let o = &cars[other_idx];
+    let avail = overlap_escape_avail(net, c, leader_gaps[k], leader_lens[k]);
+    if avail < 0.05 {
+        return 0;
+    }
+    let cur_pose = (xs[k], zs[k], yaws[k]);
+    let other_body = (xs[other_idx], zs[other_idx], yaws[other_idx], o.len, o.wid);
+    let step_small = 0.15_f64.min(avail);
+    let step_probe = 0.4_f64.min(avail);
+    let (sx, sz, syaw) = car_pose_ahead(net, c, cur_pose, step_small);
+    if geom::obb_penetration((sx, sz, syaw, c.len, c.wid), other_body) > cur_pen + 1e-6 {
+        return 0;
+    }
+    let (nx, nz, nyaw) = car_pose_ahead(net, c, cur_pose, step_probe);
+    let pen_probe = geom::obb_penetration((nx, nz, nyaw, c.len, c.wid), other_body);
+    if pen_probe > cur_pen + 1e-6 {
+        return 0;
+    }
+    let self_surface = (levels[k], surface_ys[k]);
+    let reach = (c.len.hypot(c.wid)
+        + f64::from(PRESENTED_LENGTH[3]).hypot(f64::from(PRESENTED_WIDTH[3]))) * 0.5;
+    let mut hits_third = false;
+    grid.query(nx - reach, nz - reach, nx + reach, nz + reach, |m| {
+        if hits_third {
+            return;
+        }
+        let m = m as usize;
+        if m == k || m == other_idx || !net.shares_surface(self_surface, (levels[m], surface_ys[m])) {
+            return;
+        }
+        let om = &cars[m];
+        let body_m = (xs[m], zs[m], yaws[m], om.len, om.wid);
+        let before = geom::obb_penetration((cur_pose.0, cur_pose.1, cur_pose.2, c.len, c.wid), body_m);
+        let after = geom::obb_penetration((nx, nz, nyaw, c.len, c.wid), body_m);
+        if after > before + 1e-6 {
+            hits_third = true;
+        }
+    });
+    if hits_third {
+        return 0;
+    }
+    if pen_probe < cur_pen - 1e-6 {
+        return 2;
+    }
+    for probe in [1.0_f64, 2.0, 4.0, (c.len + o.len).min(avail)] {
+        if probe > avail + 1e-6 {
+            continue;
+        }
+        let (px, pz, pyaw) = car_pose_ahead(net, c, cur_pose, probe.min(avail));
+        if geom::obb_penetration((px, pz, pyaw, c.len, c.wid), other_body) < cur_pen - 1e-6 {
+            return 1;
+        }
+    }
+    0
+}
+
 /// The gap to a body near a bend. Use the same vehicle
 /// pose as movement, since the ray along the current heading can point into
 /// the other lane even when the driving path curves away from it.
@@ -772,7 +900,7 @@ impl<'a> CornerSurface<'a> {
             pad.movement_seams(self.plan, |arc| self.fallback(arc / length).unwrap_or_default())
         });
         let next = seams.partition_point(|knot| knot[0] <= station);
-        if next > 0 && self.through_exit {
+        if next > 0 && next == seams.len() && self.through_exit {
             // Follow the receiving grade once the path has left the pad.
             // Before reaching it, an offset approach can project to a
             // positive receiving arc while still on the approach pavement.
@@ -1013,6 +1141,8 @@ impl Fleet {
             bypass_lat_target: 0.0,
             bypass_end_arc: 0.0,
             bypass_lane: NONE,
+            bypass_stall_timer: 0.0,
+            bypass_aborting: false,
             intended_movement: None,
             far: false,
             lod_debt: 0.0,
@@ -1104,6 +1234,8 @@ impl Fleet {
             bypass_lat_target: 0.0,
             bypass_end_arc: 0.0,
             bypass_lane: NONE,
+            bypass_stall_timer: 0.0,
+            bypass_aborting: false,
             intended_movement: None,
             far: false,
             lod_debt: 0.0,
@@ -1595,9 +1727,11 @@ impl Fleet {
             let mut escaping_overlap = false;
             let cars = &self.cars;
             let (xs, zs, yaws) = (&self.x, &self.z, &self.yaw);
+            let (levels, surface_ys) = (&self.level, &self.surface_y);
+            let (leader_gaps, leader_lens) = (&self.leader_gap, &self.leader_len);
             grid.query(x0, z0, x1, z1, |j| {
                 let j = j as usize;
-                if j == i || !net.shares_surface(self.surface(i), self.surface(j)) {
+                if j == i || !net.shares_surface((levels[i], surface_ys[i]), (levels[j], surface_ys[j])) {
                     return;
                 }
                 let o = &cars[j];
@@ -1618,22 +1752,34 @@ impl Fleet {
                     return;
                 }
                 // Deterministic overlap-escape: if two vehicles on different lanes
-                // already overlap, the priority car creeps forward along its path
-                // to separate while the yielding car holds.
+                // already overlap, only permit forward creep when advancing strictly
+                // reduces penetration (or separates without deepening overlap or
+                // hitting a third car), rather than driving deeper into `o`.
                 let pair_reach = (c.len.hypot(c.wid) + o.len.hypot(o.wid)) * 0.5;
                 let dist_sq = (x - xs[j]).powi(2) + (z - zs[j]).powi(2);
-                if dist_sq <= pair_reach * pair_reach
-                    && geom::obb_penetration(
+                if dist_sq <= pair_reach * pair_reach {
+                    let cur_pen = geom::obb_penetration(
                         (x, z, yaw, c.len, c.wid),
                         (xs[j], zs[j], yaws[j], o.len, o.wid),
-                    ) > 0.0
-                {
-                    if priority_yields(c, o) {
-                        best = 0.0;
-                    } else {
-                        escaping_overlap = true;
+                    );
+                    if cur_pen > 0.0 {
+                        let rank_c = overlap_escape_rank(
+                            net, grid, cars, xs, zs, yaws, levels, surface_ys,
+                            leader_gaps, leader_lens, i, j, cur_pen,
+                        );
+                        let rank_o = overlap_escape_rank(
+                            net, grid, cars, xs, zs, yaws, levels, surface_ys,
+                            leader_gaps, leader_lens, j, i, cur_pen,
+                        );
+                        let may_escape = rank_c > 0
+                            && (rank_c > rank_o || (rank_c == rank_o && !priority_yields(c, o)));
+                        if may_escape {
+                            escaping_overlap = true;
+                        } else {
+                            best = 0.0;
+                        }
+                        return;
                     }
-                    return;
                 }
                 let other_look = cross_lookahead(o.speed.max(0.0));
                 if c.cornering() && c.corner_plan(net).is_some() {
@@ -1653,7 +1799,14 @@ impl Fleet {
                         };
                         let mutual = mutual_gap.is_some();
                         let brake_dist = c.speed * c.speed / (2.0 * FOLLOW_DECEL) + MIN_BUMPER_GAP;
-                        let urgent = gap < brake_dist && (c.speed > 0.5 || o.speed > 0.5);
+                        let step_blocked = gap < MIN_BUMPER_GAP || {
+                            let (nx, nz, nyaw) = car_pose_ahead(net, c, (x, z, yaw), 0.5);
+                            geom::obb_penetration(
+                                (nx, nz, nyaw, c.len, c.wid),
+                                (xs[j], zs[j], yaws[j], o.len, o.wid),
+                            ) > 0.0
+                        };
+                        let urgent = (gap < brake_dist && (c.speed > 0.5 || o.speed > 0.5)) || step_blocked;
                         if !mutual || yields_to(c, o) || urgent {
                             best = best.min(gap);
                         }
@@ -1721,7 +1874,16 @@ impl Fleet {
                 let mutual = mutual_gap.is_some();
                 let brake_dist = c.speed * c.speed / (2.0 * FOLLOW_DECEL) + MIN_BUMPER_GAP;
                 let o_obstructing_box = o.cornering() && !c.cornering();
-                let urgent = (gap < brake_dist && (c.speed > 0.5 || o.speed > 0.5)) || o_obstructing_box;
+                let step_blocked = gap < MIN_BUMPER_GAP || {
+                    let (nx, nz, nyaw) = car_pose_ahead(net, c, (x, z, yaw), 0.5);
+                    geom::obb_penetration(
+                        (nx, nz, nyaw, c.len, c.wid),
+                        (xs[j], zs[j], yaws[j], o.len, o.wid),
+                    ) > 0.0
+                };
+                let urgent = (gap < brake_dist && (c.speed > 0.5 || o.speed > 0.5))
+                    || o_obstructing_box
+                    || step_blocked;
                 if mutual && !urgent {
                     let yields = if c.speed <= 0.5 && o.speed <= 0.5 {
                         if gap < MIN_BUMPER_GAP && mutual_gap.is_some_and(|og| og >= MIN_BUMPER_GAP) {
@@ -1743,7 +1905,7 @@ impl Fleet {
                 }
             });
             self.cross_gap[i] = best;
-            self.overlap_escape[i] = escaping_overlap;
+            self.overlap_escape[i] = escaping_overlap && best > 0.0;
         }
         // People in the forward corridor (`personConflictGap`), and occupied crossings ahead.
         for i in 0..n {
@@ -2544,6 +2706,8 @@ impl Fleet {
         c.bypass_lat_target = 0.0;
         c.bypass_end_arc = 0.0;
         c.bypass_lane = NONE;
+        c.bypass_stall_timer = 0.0;
+        c.bypass_aborting = false;
         self.write_pose(net, i);
     }
 
@@ -3243,6 +3407,8 @@ impl Fleet {
                 c.bypass_lat_target = 0.0;
                 c.bypass_target = None;
                 c.bypass_lane = NONE;
+                c.bypass_stall_timer = 0.0;
+                c.bypass_aborting = false;
                 return false;
             }
             let step_lat = BYPASS_LAT_RATE_MPS * dt;
@@ -3314,6 +3480,8 @@ impl Fleet {
                             c.bypass_target = None;
                             c.bypass_lat_target = 0.0;
                             c.bypass_lane = NONE;
+                            c.bypass_stall_timer = 0.0;
+                            c.bypass_aborting = false;
                             c.turn_side = 0;
                         }
                     }
@@ -3321,8 +3489,17 @@ impl Fleet {
                 }
                 let delta = (target_lat - cur_lat).clamp(-step_lat, step_lat);
                 if !lateral_pose_clear(self, cur_lat + delta) {
+                    self.cars[i].bypass_stall_timer += dt;
+                    if self.cars[i].bypass_stall_timer >= BYPASS_STALL_ABORT_S {
+                        let c = &mut self.cars[i];
+                        c.bypass_target = None;
+                        c.bypass_lat_target = 0.0;
+                        c.bypass_aborting = true;
+                        c.bypass_stall_timer = 0.0;
+                    }
                     return false;
                 }
+                self.cars[i].bypass_stall_timer = 0.0;
                 self.cars[i].lateral_offset += delta;
                 self.cars[i].turn_side = if target_lat >= 0.0 { 1 } else { -1 };
                 if (self.cars[i].lateral_offset - target_lat).abs() <= 0.12 {
@@ -3340,21 +3517,41 @@ impl Fleet {
                     c.bypass_lane = NONE;
                     c.bypass_signal_at = None;
                     c.blocked_timer = 0.0;
+                    c.bypass_stall_timer = 0.0;
+                    c.bypass_aborting = false;
                     c.turn_side = 0;
                     self.stats.passes_started += 1;
                 }
                 return false;
             }
             // Mode 2: single-lane lateral bypass — hold offset past `bypass_end_arc`, then recenter.
+            // If stalled off-lane before clearing the obstacle, abort after `BYPASS_STALL_ABORT_S`
+            // and smoothly recenter to `lateral_offset = 0.0`.
             let past_obstacle = self.cars[i].arc > self.cars[i].bypass_end_arc;
-            if !past_obstacle {
+            if !past_obstacle && !self.cars[i].bypass_aborting {
                 let target_lat = self.cars[i].bypass_lat_target;
                 let cur_lat = self.cars[i].lateral_offset;
                 let delta = (target_lat - cur_lat).clamp(-step_lat, step_lat);
-                if lateral_pose_clear(self, cur_lat + delta) {
+                let mut made_lat_progress = false;
+                if delta.abs() > 1e-6 && lateral_pose_clear(self, cur_lat + delta) {
                     let c = &mut self.cars[i];
                     c.lateral_offset += delta;
                     c.turn_side = if target_lat >= 0.0 { 1 } else { -1 };
+                    made_lat_progress = delta.abs() > 1e-4;
+                }
+                if !made_lat_progress
+                    && self.cars[i].speed <= STALL_SPEED_MS
+                    && self.cars[i].lateral_offset.abs() > 0.05
+                {
+                    self.cars[i].bypass_stall_timer += dt;
+                    if self.cars[i].bypass_stall_timer >= BYPASS_STALL_ABORT_S {
+                        let c = &mut self.cars[i];
+                        c.bypass_aborting = true;
+                        c.bypass_lat_target = 0.0;
+                        c.bypass_stall_timer = 0.0;
+                    }
+                } else if self.cars[i].speed > STALL_SPEED_MS || made_lat_progress {
+                    self.cars[i].bypass_stall_timer = 0.0;
                 }
             } else {
                 let cur_lat = self.cars[i].lateral_offset;
@@ -3368,6 +3565,8 @@ impl Fleet {
                         c.bypass_lane = NONE;
                         c.bypass_signal_at = None;
                         c.blocked_timer = 0.0;
+                        c.bypass_stall_timer = 0.0;
+                        c.bypass_aborting = false;
                         c.turn_side = 0;
                     } else {
                         c.turn_side = if cur_lat > 0.0 { -1 } else { 1 };
@@ -3395,7 +3594,7 @@ impl Fleet {
         let (px, pz, fx, fz, _) = geom::at_arc(&lane.pts, &lane.cum, c.arc.clamp(0.0, lane.length));
         let (lx, lz) = (fz, -fx);
 
-        // Identify the stopped blocker directly ahead (external vehicle OR stalled same-lane fleet car).
+        // Identify the stopped blocker directly ahead (external vehicle OR genuinely obstructed same-lane fleet car).
         let blocker: Option<(f64, f64, f64, f64, Option<[f64; 2]>, Option<TrafficObstacle>)> =
             if self.external_gap[i] <= FOLLOW_SETTLE_GAP + 6.0
                 && let Some(obs) = self.external_blocker[i]
@@ -3417,19 +3616,14 @@ impl Fleet {
                 let lj = self.leader_car[i] as usize;
                 if lj < self.cars.len() && lj != i {
                     let leader = &self.cars[lj];
-                    let leader_rem = lane.length - leader.arc;
-                    let leader_frontmost = !self.leader_gap[lj].is_finite() || self.leader_gap[lj] >= leader_rem;
                     let leader_ped = self.person_gap[lj].is_finite() || self.crossing_hold[lj].is_finite();
                     let leader_contacted = self.physical_advance.get(lj).is_some_and(|v| v.is_finite());
-                    let stalled_midblock = !leader_ped
+                    let genuine_obstruction = !leader_ped
                         && (leader.parked
                             || leader.hazards
                             || self.external_gap[lj].is_finite()
-                            || leader_contacted
-                            || (leader_frontmost
-                                && leader.gridlock_stall >= 4.0
-                                && leader_rem > lane.hold_for(leader.kind) + 10.0));
-                    if stalled_midblock {
+                            || leader_contacted);
+                    if genuine_obstruction {
                         let obs = TrafficObstacle {
                             pos: [self.x[lj], self.z[lj]],
                             yaw: self.yaw[lj],
@@ -3569,6 +3763,8 @@ impl Fleet {
             c.bypass_lat_target = signed_lat;
             c.bypass_lane = lane_id;
             c.bypass_signal_at = None;
+            c.bypass_stall_timer = 0.0;
+            c.bypass_aborting = false;
             return false;
         }
 
@@ -3610,6 +3806,8 @@ impl Fleet {
             c.bypass_end_arc = end_arc;
             c.bypass_lane = lane_id;
             c.bypass_signal_at = None;
+            c.bypass_stall_timer = 0.0;
+            c.bypass_aborting = false;
             return false;
         }
 
@@ -3759,7 +3957,7 @@ impl Fleet {
         if self.overlap_escape[i] {
             target = target.min(CROSS_CREEP_SPEED);
         }
-        if c.bypass_lat_target.abs() > 1e-6 {
+        if c.bypass_lat_target.abs() > 1e-6 || c.bypass_lane != NONE {
             target = target.min(4.5);
         }
 
@@ -4395,7 +4593,7 @@ impl Fleet {
             if geom::obb_penetration(
                 (self.x[i], self.z[i], self.yaw[i], c.len, c.wid),
                 (self.x[j], self.z[j], self.yaw[j], o.len, o.wid),
-            ) > 0.0 && !priority_yields(c, o)
+            ) > 0.0 && self.overlap_escape[i]
             {
                 continue;
             }

@@ -1042,8 +1042,8 @@ impl NativeSource {
             return Default::default();
         }
         let cum = geom::cumulative(points);
-        let mut heights = Vec::new();
-        let mut register = |&[x, y, z]: &[f64; 3]| {
+        let length = *cum.last().unwrap_or(&0.0);
+        let project = |&[x, y, z]: &[f64; 3]| {
             if ![x, y, z].iter().all(|p| p.is_finite()) {
                 return None;
             }
@@ -1053,9 +1053,21 @@ impl NativeSource {
                 (dist, arc)
             }).min_by(|a, b| a.0.total_cmp(&b.0));
             let (dist, arc) = best.filter(|(dist, _)| *dist <= reach)?;
-            heights.push((arc, dist, y));
-            Some(arc)
+            Some((arc, dist, y))
         };
+        let pad_error = |arc: f64, y: f64| -> f64 {
+            let (pad, at) = if arc <= 1e-3 {
+                (pads[0].as_ref(), points[0])
+            } else if arc >= length - 1e-3 {
+                (pads[1].as_ref(), points[points.len() - 1])
+            } else {
+                return 0.0;
+            };
+            pad.and_then(|pad| pad.height_near(at, y).or_else(|| pad.height_near(pad.position, y)))
+                .map_or(0.0, |py| (y - py).abs())
+        };
+        // (arc, endpoint_only, dist, pad_error, y)
+        let mut heights: Vec<(f64, bool, f64, f64, f64)> = Vec::new();
         let mut carriageway = Vec::new();
         let mut ribbon_heights = Vec::new();
         let mut ribbon_spans = Vec::new();
@@ -1063,7 +1075,9 @@ impl NativeSource {
             || deck.is_some_and(|surfaces| surfaces.iter().any(|surface| surface.ribbon.is_some()));
         for surface in deck.into_iter().flatten() {
             for sample in &surface.points {
-                register(sample);
+                if let Some((arc, dist, y)) = project(sample) {
+                    heights.push((arc, false, dist, pad_error(arc, y), y));
+                }
             }
             if let Some(ribbon) = &surface.ribbon {
                 sample_ribbon(ribbon, points, &cum, &mut ribbon_heights, &mut ribbon_spans);
@@ -1074,17 +1088,32 @@ impl NativeSource {
             if let Some(ribbon) = &section.ribbon {
                 sample_ribbon(ribbon, points, &cum, &mut ribbon_heights, &mut ribbon_spans);
             }
+            let projected: Vec<_> = section.surface.iter().map(project).collect();
+            let (min_arc, max_arc) = projected.iter().flatten().fold(
+                (f64::INFINITY, f64::NEG_INFINITY),
+                |(lo, hi), &(arc, _, _)| (lo.min(arc), hi.max(arc)),
+            );
+            let covers_interior = max_arc > min_arc + 1e-3;
+            for &(arc, dist, y) in projected.iter().flatten() {
+                // Only treat a sample at a lane end as interior-covering when its
+                // section actually extends into the lane from that end; adjacent
+                // sections on the other side of a seam node collapse to that end.
+                let covers_side = if arc <= 1e-3 {
+                    max_arc > arc + 1e-3
+                } else if arc >= length - 1e-3 {
+                    min_arc < arc - 1e-3
+                } else {
+                    covers_interior
+                };
+                heights.push((arc, !covers_side, dist, pad_error(arc, y), y));
+            }
             if ribbon_spans.len() != previous_spans || !use_carriageway || section.carriageway_spans.is_empty() {
-                for sample in &section.surface {
-                    register(sample);
-                }
                 continue;
             }
-            let arcs: Vec<_> = section.surface.iter().map(&mut register).collect();
             for &[lo, hi] in &section.carriageway_spans {
-                let Some(span) = arcs.get(lo..=hi) else { continue };
-                for run in span.split(|arc| arc.is_none()) {
-                    let range = run.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], &arc| {
+                let Some(span) = projected.get(lo..=hi) else { continue };
+                for run in span.split(|sample| sample.is_none()) {
+                    let range = run.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], &(arc, _, _)| {
                         [lo.min(arc), hi.max(arc)]
                     });
                     if range[0] < range[1] {
@@ -1093,9 +1122,14 @@ impl NativeSource {
                 }
             }
         }
-        heights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        heights.dedup_by(|a, b| a.0 == b.0);
-        let mut heights: Vec<_> = heights.into_iter().map(|(arc, _, y)| [arc, y]).collect();
+        heights.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+                .then(a.3.total_cmp(&b.3))
+        });
+        heights.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-6);
+        let mut heights: Vec<_> = heights.into_iter().map(|(arc, _, _, _, y)| [arc, y]).collect();
         if !ribbon_spans.is_empty() {
             let ribbon_spans = merge_intervals(ribbon_spans);
             heights = join_ribbon_profile(heights, ribbon_heights, &ribbon_spans);
@@ -2810,5 +2844,63 @@ mod tests {
             assert!(blocked.passing.is_empty());
             assert!(blocked.passing_right.is_empty());
         }
+    }
+
+    #[test]
+    fn lane_surface_prefers_interior_section_over_adjacent_seam_endpoint() {
+        let (_, dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+        // Two consecutive segments of the same way meeting at a junction node (100, 0)
+        // with distinct mouth elevations (sec0 ends at 137.50, sec1 starts at 133.47).
+        let main = road("790906564", "secondary", Oneway::Forward, 1, vec![[0.0, 0.0], [100.0, 0.0], [160.0, 0.0]]);
+        let cross = road("cross", "secondary", Oneway::Both, 2, vec![[100.0, -40.0], [100.0, 0.0], [100.0, 40.0]]);
+        let sec0 = TrafficSection {
+            way: "790906564".into(),
+            points: vec![[0.0, 0.0], [100.0, 0.0]],
+            half: lw,
+            walks: [dims.throughway_m; 2],
+            walk_gaps: Default::default(),
+            lanes: vec![TrafficLane { direction: 1, lateral: 0.0, width: lw }],
+            shared_bidirectional: false,
+            paint_span: None,
+            paint: vec![],
+            crosses_road: false,
+            surface: vec![[0.0, 128.0, 0.0], [90.0, 137.5, 0.0], [100.0, 137.5, 0.0]],
+            carriageway_spans: vec![[0, 1]],
+            ribbon: None,
+        };
+        let sec1 = TrafficSection {
+            points: vec![[100.0, 0.0], [160.0, 0.0]],
+            surface: vec![[100.0, 133.47, 0.0], [108.0, 133.47, 0.0], [160.0, 125.5, 0.0]],
+            carriageway_spans: vec![[1, 2]],
+            ..sec0.clone()
+        };
+        let mut pad = square_pad([100.0, 0.0], &["790906564", "cross"], 8.0);
+        pad.center[1] = 135.38;
+        for v in &mut pad.rim {
+            v[1] = 135.38;
+        }
+        let src = NativeSource::new(SimSource { roads: vec![main, cross], signals: vec![] }, dims, timing)
+            .with_traffic_plan(TrafficPlan {
+                sections: vec![sec0, sec1],
+                junctions: vec![pad],
+                ..Default::default()
+            });
+        let tiles = [TileKey::of(0.0, 0.0), TileKey::of(100.0, 0.0), TileKey::of(160.0, 0.0)];
+        let build = src.build(&tiles);
+
+        let lane0 = build.lanes.iter().position(|l| l.key == "n790906564:0-forward-1").unwrap() as LaneId;
+        let lane1 = build.lanes.iter().position(|l| l.key == "n790906564:1-forward-1").unwrap() as LaneId;
+        let surf0 = build.lane_surfaces.iter().find(|(id, _)| *id == lane0).map(|(_, s)| s).expect("lane0 surface");
+        let surf1 = build.lane_surfaces.iter().find(|(id, _)| *id == lane1).map(|(_, s)| s).expect("lane1 surface");
+
+        assert!(
+            (surf0.last().unwrap()[1] - 137.5).abs() < 1e-3,
+            "lane0 end must keep sec0 elevation 137.5, got {:?}", surf0.last()
+        );
+        assert!(
+            (surf1.first().unwrap()[1] - 133.47).abs() < 1e-3,
+            "lane1 start must keep sec1 elevation 133.47 rather than adjacent sec0 137.5, got {:?}", surf1.first()
+        );
     }
 }
