@@ -586,6 +586,15 @@ impl Counts {
                             e.turns.pop_front();
                             e.steps.pop_front();
                         }
+                        // If a large streaming transition (e.g. HLOD cells becoming resident
+                        // and replacing 140k+ footprint boxes) drops a list well below an
+                        // older window spike for `FULL_FRAMES` consecutive read-backs while
+                        // every other list is either stable/higher or also dropped sharply,
+                        // trim the stale pre-transition prefix instead of holding massive
+                        // empty Metal draw bounds for `WINDOW` (64) frames.
+                        if st.cut_window {
+                            trim_stale_spike(&mut e.history, &mut e.turns, &mut e.steps, e.lists.len());
+                        }
                     }
                     _ => {}
                 }
@@ -706,6 +715,7 @@ impl Counts {
             let words: &[u32] = bytemuck::cast_slice(&bytes);
             let mut start = 0;
             let mut state = self.state.lock().unwrap();
+            let cut_window = state.cut_window;
             for &(id, _, bytes) in &sources {
                 let e = &mut state.entries[id];
                 if e.history.is_empty() || (e.full_left > 0 && e.recovered_bounds.is_none()) {
@@ -727,6 +737,12 @@ impl Counts {
                         e.history.push_back(counts);
                         e.turns.push_back(-1.0); // no frame's rotation: no motion-aware bound while it is in the window
                         e.steps.push_back(-1.0);
+                        // Replace this synthetic cold-start recovery seed as soon as the first
+                        // real post-cut/post-init read-back lands (otherwise pre-HLOD counts
+                        // and `-1.0` turns stay pinned in the 64-frame window).
+                        if cut_window {
+                            e.stale = true;
+                        }
                     }
                 }
                 start += bytes as usize / 4;
@@ -878,6 +894,39 @@ impl CountedLists {
             *b = (*b).max(n);
         }
     }
+}
+
+/// Trim an older pre-transition prefix from the 64-frame history when at least
+/// one list has stayed >= 4x and >= 4096 draws below an older spike for
+/// `FULL_FRAMES` consecutive read-backs, and every other list either stayed
+/// within 2x / 256 draws of its older max (so suffix headroom is preserved) or
+/// also dropped >= 4x and >= 4096.
+fn trim_stale_spike(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, n_lists: usize) -> bool {
+    if history.len() <= FULL_FRAMES as usize {
+        return false;
+    }
+    let split = history.len() - FULL_FRAMES as usize;
+    let mut huge_drop = false;
+    for li in 0..n_lists {
+        let old_max = history.iter().take(split).map(|h| h[li]).max().unwrap_or(0);
+        let rec_max = history.iter().skip(split).map(|h| h[li]).max().unwrap_or(0);
+        let is_huge_drop = old_max >= rec_max.saturating_mul(4) && old_max.saturating_sub(rec_max) >= 4096;
+        if is_huge_drop {
+            huge_drop = true;
+        } else if old_max > rec_max.saturating_mul(2) && old_max.saturating_sub(rec_max) > 256 {
+            // Another list had a moderate non-streaming drop: keep its full 64-frame headroom.
+            return false;
+        }
+    }
+    if !huge_drop {
+        return false;
+    }
+    for _ in 0..split {
+        history.pop_front();
+        turns.pop_front();
+        steps.pop_front();
+    }
+    true
 }
 
 /// `multi_draw_indexed_indirect_count`, or with the emulation (`lists` set)
@@ -1107,5 +1156,45 @@ mod tests {
         // Huge streaming delta past the early floor falls back to today's bound.
         let (b_big, took_big) = run(&c, ViewStep { step: 18.0, quiet: false, stream_added: Some(today(6_000, 20)[1]), ..STILL }, 23);
         assert_eq!((b_big, took_big), (today(6_000, 20), (false, false)));
+    }
+
+    #[test]
+    fn post_streaming_spike_is_trimmed_after_full_frames() {
+        let mut history: VecDeque<Vec<u32>> = VecDeque::new();
+        let mut turns: VecDeque<f32> = VecDeque::new();
+        let mut steps: VecDeque<f32> = VecDeque::new();
+        // Pre-HLOD cold-start spike: 146k general footprints, 0 landmarks, 500 street tiles.
+        for _ in 0..3 {
+            history.push_back(vec![146_481, 500, 0]);
+            turns.push_back(-1.0);
+            steps.push_back(-1.0);
+        }
+        // First 7 steady frames after HLOD activates: not yet `FULL_FRAMES` (8), must NOT trim.
+        for _ in 0..(FULL_FRAMES - 1) {
+            history.push_back(vec![5_640, 520, 45]);
+            turns.push_back(0.01);
+            steps.push_back(0.0);
+            assert!(!trim_stale_spike(&mut history, &mut turns, &mut steps, 3));
+        }
+        // 8th consecutive post-HLOD frame: trims the 3-frame pre-HLOD spike while keeping 8 steady frames.
+        history.push_back(vec![5_640, 520, 45]);
+        turns.push_back(0.01);
+        steps.push_back(0.0);
+        assert!(trim_stale_spike(&mut history, &mut turns, &mut steps, 3));
+        assert_eq!(history.len(), FULL_FRAMES as usize);
+        assert_eq!(history.iter().map(|h| h[0]).max(), Some(5_640));
+        assert!(turns.iter().all(|&t| t >= 0.0));
+
+        // Moderate drop on another list prevents trimming so turning headroom is preserved.
+        let mut h2: VecDeque<Vec<u32>> = VecDeque::from(vec![vec![146_481, 2_000]]);
+        let mut t2: VecDeque<f32> = VecDeque::from(vec![0.01]);
+        let mut s2: VecDeque<f32> = VecDeque::from(vec![0.0]);
+        for _ in 0..FULL_FRAMES {
+            h2.push_back(vec![5_640, 600]);
+            t2.push_back(0.01);
+            s2.push_back(0.0);
+        }
+        assert!(!trim_stale_spike(&mut h2, &mut t2, &mut s2, 2));
+        assert_eq!(h2.len(), FULL_FRAMES as usize + 1);
     }
 }
