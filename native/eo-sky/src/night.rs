@@ -309,11 +309,18 @@ pub fn cinematic_display_grey(v: f64, exposure: f64) -> f64 {
 }
 
 /// (`--look cinematic`) the night solve: `night_exposure` against the
-/// cinematic display and `CINE_NIGHT_UNLIT_DISPLAY_255`, in [0.05, 5.2].
+/// cinematic display and its unlit target (`cine_unlit_display_255`), in [0.05, 5.2].
 pub fn cinematic_night_exposure(f: &LookFrame, extra_ground_units: f64) -> f64 {
+    cinematic_night_exposure_to(f, extra_ground_units, cine_unlit_display_255())
+}
+
+/// (`--look cinematic`) `cinematic_night_exposure` solved for unlit ground at
+/// `display_255` (0-255) whatever `--night-lift` says: a solve at a named
+/// target (`CINE_NIGHT_UNLIT_DISPLAY_255`, `CINE_NIGHT_LIFT_UNLIT_DISPLAY_255`).
+pub fn cinematic_night_exposure_to(f: &LookFrame, extra_ground_units: f64, display_255: f64) -> f64 {
     let e = ground_fill(f, SIDEWALK_ENV) + key_on_ground(f) + extra_ground_units;
     let radiance = 0.18 * e / std::f64::consts::PI;
-    let target = cine_unlit_display_255() / 255.0;
+    let target = display_255 / 255.0;
     let (mut lo, mut hi) = (0.05, 5.2);
     for _ in 0..40 {
         let mid = 0.5 * (lo + hi);
