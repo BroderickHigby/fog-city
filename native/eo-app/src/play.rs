@@ -105,6 +105,7 @@ pub struct PlayGlobals {
     mown_grass: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
+    traffic_street_plan: Option<bool>,
     traffic_incidents: Option<bool>,
     traffic_emergencies: Option<bool>,
     injury_fx: Option<bool>,
@@ -152,6 +153,7 @@ impl PlayGlobals {
         if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
+        if let Some(v) = self.traffic_street_plan { crate::agents::set_traffic_street_plan(v); }
         if let Some(v) = self.traffic_incidents { crate::agents::set_traffic_incidents(v); }
         if let Some(v) = self.traffic_emergencies { crate::agents::set_traffic_emergencies(v); }
         if let Some(v) = self.injury_fx { crate::agents::set_injury_fx(v); }
@@ -728,7 +730,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
             "--streetscape-look" | "--no-streetscape-look" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
+            "--traffic-street-plan" | "--no-traffic-street-plan" => g.traffic_street_plan = Some(s == "--traffic-street-plan"),
+            "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
             "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
@@ -768,7 +771,6 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
@@ -989,6 +991,7 @@ fn play_look_defaults_with(
     a.fleet_v4 = query("--fleet-v4", "--no-fleet-v4", None);
     g.car_panels = Some(query("--car-panels", "--no-car-panels", Some(("--car-finish", "--no-car-finish"))));
     g.car_density = Some(query("--car-density", "--no-car-density", Some(("--car-finish", "--no-car-finish"))));
+    g.traffic_street_plan = Some(query("--traffic-street-plan", "--no-traffic-street-plan", None));
     if a.look.car_lamps > 0 || a.look.car_wet > 0 {
         a.look.car_materials = 1;
     }
@@ -2140,6 +2143,7 @@ mod window {
                     self.swim_feed.feed(&mut self.player, &g.renderer, g.props.boat_sea());
                 }
                 if let Some(g) = &mut self.gfx {
+                    g.agents.fit_player_vehicles(&mut g.visual, &mut self.player, &mut self.cw);
                     g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
                     // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
                     if self.npc_interact
@@ -2209,6 +2213,7 @@ mod window {
             g.agents.set_traffic_obstacle(&self.player, &self.cw);
             let direction = cam.forward();
             g.agents.pump(&g.ctx, &g.renderer, [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))], wdt);
+            g.agents.fit_player_vehicles(&mut g.visual, &mut self.player, &mut self.cw);
             if let Some(ocean) = g.renderer.ocean_life.get() {
                 // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
                 let feet = self.player.position(&self.cw);
@@ -2386,7 +2391,12 @@ mod window {
             }
             let f = self.player.character.feet();
             let y = self.player.yaw;
-            self.player.spawn_vehicle(&mut self.cw, f.x + y.sin() * 6.0, f.z + y.cos() * 6.0, y);
+            let (x, z) = (f.x + y.sin() * 6.0, f.z + y.cos() * 6.0);
+            if let Some(g) = &mut self.gfx {
+                g.agents.spawn_player_vehicle(&mut self.player, &mut self.cw, &mut g.visual, x, z, y);
+            } else {
+                self.player.spawn_vehicle(&mut self.cw, x, z, y);
+            }
         }
     }
 
@@ -3934,6 +3944,7 @@ mod play_defaults_tests {
         assert_eq!(g.people_capsules, Some(true));
         assert_eq!(g.car_panels, Some(true));
         assert_eq!(g.car_density, Some(true));
+        assert_eq!(g.traffic_street_plan, Some(true));
     }
 
     #[test]
@@ -4055,6 +4066,25 @@ mod play_defaults_tests {
         assert!(names.iter().any(|n| n == "--mown-grass") && names.iter().any(|n| n == "--no-mown-grass"));
         // outside the play look it is left to the command line (eo_landmarks::ground_cover::mown_grass)
         assert_eq!(parse_full(&raw(&["--play", "--bench"])).unwrap().2.mown_grass, None);
+    }
+
+    #[test]
+    fn traffic_street_plan_is_a_play_default_with_its_kill_switch() {
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.traffic_street_plan, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-traffic-street-plan"])).unwrap().2.traffic_street_plan, Some(false));
+        assert_eq!(parse_full(&raw(&["--play", "--no-traffic-street-plan", "--traffic-street-plan"])).unwrap().2.traffic_street_plan, Some(true));
+        let mut a = base_args();
+        let mut g = PlayGlobals::default();
+        play_look_defaults(&raw(&[]), &mut a, &mut g);
+        assert_eq!(g.traffic_street_plan, Some(true));
+        let mut g_off = PlayGlobals::default();
+        play_look_defaults(&raw(&["--no-traffic-street-plan"]), &mut a, &mut g_off);
+        assert_eq!(g_off.traffic_street_plan, Some(false));
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--traffic-street-plan") && names.iter().any(|n| n == "--no-traffic-street-plan"));
+        // Non-play-look bench keeps default off (None) unless explicitly requested.
+        assert_eq!(parse_full(&raw(&["--play", "--bench"])).unwrap().2.traffic_street_plan, None);
+        assert_eq!(parse_full(&raw(&["--play", "--bench", "--traffic-street-plan"])).unwrap().2.traffic_street_plan, Some(true));
     }
 
     #[test]
