@@ -49,7 +49,7 @@ fn pile_zones(y:f32,jitter:f32)->vec4f {
 @vertex fn vs(@location(0) pos:vec3f,@location(1) normal:vec3f,@location(2) color:vec4f,
               @location(3) at:vec4f,@location(4) size:vec4f,@location(5) traits:vec4f,@location(6) blade:vec4f)->Out{
     let kind=u32(traits.x+.5);
-    if KELP_FOREST && kind>=KF_NEAR { return kf_vs(pos,normal,color,at,size,traits,blade); }
+    if KELP_FOREST && kind>=KF_NEAR && kind<=KF_FAR { return kf_vs(pos,normal,color,at,size,traits,blade); }
     var loc=pos;let t=view.eye_time.w;
     var root=at.xyz;
     var yaw=at.w;
@@ -268,7 +268,7 @@ fn ripple_train(p:vec2f,d50:f32,footprint:f32)->vec3f {
 }
 struct ReefSurface { colour:vec3f, n:vec3f, ao:f32, rough:f32 };
 @fragment fn fs(i:Out,@builtin(front_facing) front:bool)->@location(0) vec4f {
-    if KELP_FOREST && i.kind>=KF_NEAR { return kf_fs(i); }
+    if KELP_FOREST && i.kind>=KF_NEAR && i.kind<=KF_FAR { return kf_fs(i); }
     let eye=view.eye_time.xyz;
     // Interpolating positions relative to the swimmer preserves derivatives
     // on small rock faces several kilometres from the city origin.
