@@ -683,8 +683,18 @@ impl Grid {
     pub fn table(&self) -> Vec<[f32; 4]> {
         let entries: Vec<&Probe> = self.probes.iter().filter(|p| p.cur.is_some()).collect();
         let mut rows = Vec::with_capacity(ENTRY_BASE + 2 * entries.len());
+        // Conservative squared radius around `entries[0]` beyond which every probe
+        // lies strictly past `REACH_M[1]` (`cover == 0`), allowing `pg_select` to
+        // early-out in 1 dot product on distant overview fragments.
+        let reach_r2 = entries
+            .first()
+            .map(|first| {
+                let cluster_r = entries.iter().map(|p| p.pos.distance(first.pos)).fold(0.0f32, f32::max);
+                (cluster_r + REACH_M[1]).powi(2)
+            })
+            .unwrap_or(0.0);
         rows.push([entries.len() as f32, (self.level.face as f32).log2(), (self.level.mips - 1) as f32, (SH_BASE / 16) as f32]);
-        rows.push([WEIGHT_SOFT_M * WEIGHT_SOFT_M, REACH_M[0], REACH_M[1], 0.0]);
+        rows.push([WEIGHT_SOFT_M * WEIGHT_SOFT_M, REACH_M[0], REACH_M[1], reach_r2]);
         for p in entries {
             rows.push([p.pos.x, p.pos.y, p.pos.z, smooth(p.presence)]);
             let (prev, b) = match p.prev {

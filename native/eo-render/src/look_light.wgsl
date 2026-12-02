@@ -776,12 +776,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let nl = max(dot(n, l), 0.0);
     let ngl = dot(ng, l);
     var key = vec3<f32>(0.0);
+    // Cached cloud transmittance at `world` so key, ground bounce and skyline bounce
+    // never perform duplicate cloud-shadow map fetches for the same fragment.
+    var cloud_t = -1.0;
     if (nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
         var sun_vis = lk_sun_pre;
         if (!LK_SUN_PRE) {
             sun_vis = lk_shadow(world, ng);
         }
-        let kv = vec3<f32>(sun_vis, sky_cloud_transmittance(world), sky_contact_shadow(world, ng));
+        cloud_t = sky_cloud_transmittance(world);
+        let kv = vec3<f32>(sun_vis, cloud_t, sky_contact_shadow(world, ng));
         // Smooth geometric horizon terminator: prevents normal-mapped back-faces
         // and near-parallel grazing faces from flashing stretched shadow texels.
         var g_term = 1.0;
@@ -868,9 +872,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         irr = amb_irradiance(av, n, env_e * env_i);
         // the ground bounce (`--ground-bounce`, ambient.wgsl): light from the
         // sunlit open ground below (look.lx[0].yzw, zero while off or at night).
+        // Skip when `n.y >= 0.9999` (`lower == 0`) or outside the volume rects (`ag.w == 0`).
         if (AMB_SHADER_LEVELS > 0u) {
-            if (any(look.lx[0].yzw > vec3<f32>(0.0))) {
-                irr = irr + amb_bounce(amb_ground(world, ng), n, sky_cloud_transmittance(world));
+            if (n.y < 0.9999 && any(look.lx[0].yzw > vec3<f32>(0.0))) {
+                let ag = amb_ground(world, ng);
+                if (ag.w > 0.0) {
+                    if (cloud_t < 0.0) {
+                        cloud_t = sky_cloud_transmittance(world);
+                    }
+                    irr = irr + amb_bounce(ag, n, cloud_t);
+                }
             }
         }
     }
@@ -1187,7 +1198,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 let elev_fade = mix(1.0, 0.42, smoothstep(14.0, 210.0, world.y));
                 let f_dir = normalize(vec3<f32>(ng.x, 0.24, ng.z));
                 let face_sky = (lk_sh(f_dir) / LK_PI) * env_i;
-                let ghi = look.key.xyz * max(look.sun.y, 0.045) * sky_cloud_transmittance(world);
+                if (cloud_t < 0.0) {
+                    cloud_t = sky_cloud_transmittance(world);
+                }
+                let ghi = look.key.xyz * max(look.sun.y, 0.045) * cloud_t;
                 let bounce_alb = mix(vec3<f32>(0.15, 0.13, 0.11), vec3<f32>(0.10, 0.16, 0.22), bay_face * 0.78);
                 let open_boost = mix(0.45, 1.40, sf_open);
                 let dir_bounce = ghi * bounce_alb * (0.30 + 0.70 * opp_sun) * elev_fade * open_boost;

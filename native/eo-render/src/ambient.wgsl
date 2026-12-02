@@ -152,6 +152,17 @@ fn amb_ground(world: vec3<f32>, ng: vec3<f32>) -> AmbGround {
     var o = AmbGround(vec4<f32>(0.0), 0.0);
     if (AMB_SHADER_LEVELS > 0u) {
         let p = world + ng * AMB_NORMAL_OFFSET_M;
+        let r_far = amb_rect(look.lx[10].x, look.lx[10].y);
+        let r_near = amb_rect(look.lx[10].z, look.lx[10].w);
+        // Fast rectangle reject before sampling `lx_ambient_plane`: for upward-facing
+        // surfaces (`ng.y >= 0`) `q == p.xz`; for undersides `q` shifts by at most
+        // `AMB_SUN_SHIFT_MAX_M`. Skips the plane texture fetch on out-of-volume fragments.
+        let pad = select(AMB_SUN_SHIFT_MAX_M, 0.0, ng.y >= 0.0);
+        let in_far = p.x >= r_far.x - pad && p.x <= r_far.z + pad && p.z >= r_far.y - pad && p.z <= r_far.w + pad;
+        let in_near = AMB_SHADER_LEVELS > 1u && p.x >= r_near.x - pad && p.x <= r_near.z + pad && p.z >= r_near.y - pad && p.z <= r_near.w + pad;
+        if (!in_far && !in_near) {
+            return o;
+        }
         let pl = amb_plane(p.xz);
         let h = p.y - pl.z;
         let reach = max(pl.w, 1.0);
@@ -160,17 +171,20 @@ fn amb_ground(world: vec3<f32>, ng: vec3<f32>) -> AmbGround {
         // altitude): the sunlit ground it sees is the open ground seen from
         // that far toward the sun (exact for a lone flat deck over flat
         // ground). Undersides only (by -ng.y); walls read where they stand.
-        let k = look.key_dir.xyz;
-        let kh = length(k.xz);
-        let shift = min(max(world.y - pl.z, 0.0) * min(kh / max(k.y, 1e-3), AMB_SUN_SHIFT_COT_MAX), AMB_SUN_SHIFT_MAX_M) * max(-ng.y, 0.0);
-        let q = p.xz + k.xz * (shift / max(kh, 1e-4));
-        let wf = amb_edge(amb_rect(look.lx[10].x, look.lx[10].y), q);
+        var q = p.xz;
+        if (ng.y < 0.0) {
+            let k = look.key_dir.xyz;
+            let kh = length(k.xz);
+            let shift = min(max(world.y - pl.z, 0.0) * min(kh / max(k.y, 1e-3), AMB_SUN_SHIFT_COT_MAX), AMB_SUN_SHIFT_MAX_M) * (-ng.y);
+            q = p.xz + k.xz * (shift / max(kh, 1e-4));
+        }
+        let wf = amb_edge(r_far, q);
         if (wf > 0.0) {
             o.g = mix(o.g, amb_ground_level(q, h, 0u, AMB_FAR_CELL_M, reach), wf);
             o.w = wf;
         }
         if (AMB_SHADER_LEVELS > 1u) {
-            let wn = amb_edge(amb_rect(look.lx[10].z, look.lx[10].w), q);
+            let wn = amb_edge(r_near, q);
             if (wn > 0.0) {
                 o.g = mix(o.g, amb_ground_level(q, h, 1u, AMB_NEAR_CELL_M, reach), wn);
                 o.w = mix(o.w, 1.0, wn);
