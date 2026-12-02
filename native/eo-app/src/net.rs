@@ -398,6 +398,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--low-camera" | "--default-camera" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
+            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
             // the ground plants' parts (eo-props `ground_plants`), as the line gives them.
             s if eo_props::ground_plants::FLAGS.contains(&s) => {
                 a.props2.parse_flag(s);

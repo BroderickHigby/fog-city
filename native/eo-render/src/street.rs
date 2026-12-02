@@ -1017,6 +1017,10 @@ impl StreetRuntime {
                 self.stats.packs_dropped_unneeded += 1;
                 continue;
             }
+            if !pack.vbytes.is_empty() && (!pack.ground.is_empty() || !pack.tex.is_empty()) {
+                let verts: &[Vertex] = bytemuck::cast_slice(&pack.vbytes);
+                renderer.groundcover.apply_street_pack(queue, pack.min, pack.max, verts, &pack.ground, &pack.tex);
+            }
             match self.make_job(&mut pack) {
                 Some((job, a)) => {
                     self.slots.insert(pack.tile, Slot::Uploading(a));

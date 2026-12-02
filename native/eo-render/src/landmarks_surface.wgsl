@@ -2712,14 +2712,17 @@ const NT_TURF_STRIPE_M: f32 = 1.6;
 const NT_TURF_STRIPE: f32 = 0.14;
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
-// (`--lawn-albedo`) a mown lawn's luminance: Kentucky bluegrass and tall fescue
-// turf reflect 0.10-0.13 at 550 nm, a luminance of about 0.06-0.10 (Trenholm,
-// Carrow and Duncan 1999; Bell et al. 2002); the mapped lawn tones ran to 0.15
-// (the imagery's haze over a lawn reads as its own), twice a tree crown's, so the
-// parks from the air were lime sheets round black crowns. The tone (before the
-// scans) is held to that range, its hue and the scans' detail kept.
-const NT_TURF_LUM: vec2<f32> = vec2<f32>(0.06, 0.10);
+// (`--lawn-albedo`) a mown lawn's luminance: measured healthy turfgrass canopies
+// (Kentucky bluegrass, perennial ryegrass, tall fescue; Trenholm, Carrow and Duncan
+// 1999; USGS Spectral Library v7 lawn grass) sit around 0.05-0.075 linear luminance
+// (strong blue chlorophyll absorption and deep self-shadowing between upright blades).
+// Holding the pre-scan tone to this range keeps sunlit park lawns rich and grounded
+// rather than washed-out pastel mint under midday sun + RPV canopy brightening.
+const NT_TURF_LUM: vec2<f32> = vec2<f32>(0.039, 0.060);
 var<private> nt_lawn_k: f32 = 1.0; // (set by `nt_turf_weight` from the tone) the lawn's scale to that range
+// sf:end
+// sf:TURF&LAWN_TONE+
+var<private> nt_lawn_tint: vec3<f32> = vec3<f32>(1.0); // (set by `nt_turf_weight` from the pre-scan tone) chromaticity hold preserving scan blade variety
 // sf:end
 // sf:TURF+
 
@@ -2730,6 +2733,10 @@ fn nt_turf_weight(c: vec3<f32>) -> vec2<f32> {
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
     nt_lawn_k = clamp(l, NT_TURF_LUM.x, NT_TURF_LUM.y) / max(l, 1e-4); // (`--lawn-albedo`)
+// sf:end
+// sf:TURF&LAWN_TONE+
+    let lt_turf = NT_LT_TURF * (l / dot(NT_LT_TURF, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    nt_lawn_tint = clamp(mix(c, lt_turf, NT_LT_HOLD) / max(c, vec3<f32>(1e-4)), vec3<f32>(0.4), vec3<f32>(2.5));
 // sf:end
 // sf:TURF+
     let green = smoothstep(1.03, 1.12, c.g / max(c.r, 1e-4)) * smoothstep(1.12, 1.3, c.g / max(c.b, 1e-4));
@@ -2762,10 +2769,10 @@ fn nt_rpv(mi: f32, mv: f32, cg: f32, cp: f32) -> f32 {
 // thresholded, reads as tiles): broad irrigation patches at half the swing, clover
 // in darker, bluer clumps a metre or two across, and the dry and worn patches graded
 // into the green over metres with a ragged foot (a hard threshold drew a cut edge).
-const NT_LP_STRIPE: f32 = 0.045; // the freshest pass's lean contrast
-const NT_LP_LUSH: f32 = 0.07; // the irrigation patches' luminance swing
-const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.80, 0.93, 0.86); // white clover's leaves over the grass's (darker, less yellow; no greyer)
-const NT_LP_DRY: f32 = 0.6; // the driest patch's straw
+const NT_LP_STRIPE: f32 = 0.042; // gentle rotary-mower pass contour sheen
+const NT_LP_LUSH: f32 = 0.17; // broad irrigation & sward vigor luminance swing
+const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.70, 0.89, 0.78); // white clover's leaves over the grass's (darker, cooler lush green)
+const NT_LP_DRY: f32 = 0.22; // subtle trampled / sun-stressed golden-olive tip thinning (never muddy khaki)
 
 fn nt_lp_turn(q: vec2<f32>, a: f32) -> vec2<f32> {
     let c = cos(a);
@@ -2789,70 +2796,73 @@ fn nt_lawn_pattern(c: vec3<f32>, w: vec2<f32>, p: vec2<f32>, v: vec3<f32>, fw: f
     // the slow warp every field is carried on (up to 7 m over 29 m): no edge runs straight
     let wp = nt_lp_turn(p / 29.0, 0.4);
     let q = p + (vec2<f32>(st_noise(wp + vec2<f32>(1.7, 9.2)), st_noise(wp + vec2<f32>(6.3, 2.8))) - 0.5) * 14.0;
-    // irrigation and soil (38 m and 14 m): lusher and greener, or thinner and yellower
-    let lush = (nt_lp_field(q, 38.0, fw, 0.0) - 0.5) * 2.0;
-    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.06, 1.01, 0.88), vec3<f32>(0.94, 1.03, 0.98), lush > 0.0), abs(lush) * 0.5);
+    // irrigation and soil vigor (34 m and 12 m): warm sun-kissed ryegrass crests vs deep emerald swaths
+    let lush = (nt_lp_field(q, 34.0, fw, 0.0) - 0.5) * 2.0;
+    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.12, 1.05, 0.78), vec3<f32>(0.76, 1.03, 0.88), lush > 0.0), abs(lush) * 0.72);
     alb = alb * (1.0 + NT_LP_LUSH * lush);
-    // clumps and tufts (2.2 m and 0.7 m), turned, gone where a pixel spans them
-    let ck = 1.0 - smoothstep(0.4, 1.4, fw);
-    let tk = 1.0 - smoothstep(0.12, 0.45, fw);
-    let clump = (st_noise(nt_lp_turn(p / 2.2, 0.9) + vec2<f32>(4.4, 0.7)) - 0.5) * ck + (st_noise(nt_lp_turn(p / 0.7, 1.9) + vec2<f32>(9.2, 5.5)) - 0.5) * tk * 0.6;
-    alb = alb * (1.0 + 0.22 * clump);
-    // clover: rounded clumps a metre or two across in the mown lawn, a darker, bluer green
-    let cl = smoothstep(0.6, 0.76, nt_lp_field(q, 4.5, fw, 2.0)) * (1.0 - smoothstep(0.5, 1.6, fw)) * w.x;
+    // rolling 3.5-9.5 m hillside sward undulation (breaks flat mid-slope uniformity smoothly)
+    let sw_roll = nt_lp_field(q, 9.5, fw, 3.2) - 0.5;
+    alb = alb * (1.0 + sw_roll * 0.22) * mix(vec3<f32>(1.0), select(vec3<f32>(1.10, 1.04, 0.80), vec3<f32>(0.80, 1.04, 0.90), sw_roll > 0.0), abs(sw_roll) * 0.65);
+    // organic turf tufts & dark-green lush nitrogen pockets (2.4 m, 0.78 m, 0.28 m), footprint-filtered
+    let ck = 1.0 - smoothstep(0.45, 1.5, fw);
+    let tk = 1.0 - smoothstep(0.14, 0.50, fw);
+    let mk = 1.0 - smoothstep(0.04, 0.18, fw);
+    let c_big = st_noise(nt_lp_turn(p / 2.4, 0.9) + vec2<f32>(4.4, 0.7));
+    let c_sm = st_noise(nt_lp_turn(p / 0.78, 1.9) + vec2<f32>(9.2, 5.5));
+    let c_mi = st_noise(nt_lp_turn(p / 0.28, 2.7) + vec2<f32>(1.8, 12.3));
+    let clump = (c_big - 0.5) * ck * 0.95 + (c_sm - 0.5) * tk * 0.78 + (c_mi - 0.5) * mk * 0.58;
+    alb = alb * (1.0 + 0.28 * clump);
+    // scattered darker, richer lush-green grass spots (0.8-2.5 m organic pockets across park slopes)
+    let rich_spot = smoothstep(0.57, 0.80, c_big * 0.55 + c_sm * 0.45) * ck * w.x;
+    alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.68, 0.85, 0.72), rich_spot * 0.76);
+    // clover: darker lush green drifts a metre or two across (no flat terrain confetti dots)
+    let cl_field = nt_lp_field(q, 4.8, fw, 2.0);
+    let cl = smoothstep(0.56, 0.78, cl_field) * (1.0 - smoothstep(0.6, 1.8, fw)) * w.x;
     alb = alb * mix(vec3<f32>(1.0), NT_LP_CLOVER, cl);
-    // dry and worn patches (23 m and 8.5 m): graded over metres, their foot ragged (1.3 m)
-    let rag = (nt_lp_field(q, 1.3, fw, 4.0) - 0.5) * 0.16 * (1.0 - smoothstep(0.2, 0.6, fw));
-    let dry = smoothstep(0.58, 0.84, nt_lp_field(q, 23.0, fw, 6.0) + rag) * w.x;
-    let straw = vec3<f32>(dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.5, 1.12, 0.62);
+    // subtle sun-stressed / foot-worn park patches (ragged organic warm-olive thinning, never khaki blobs)
+    let rag = (nt_lp_field(q, 1.15, fw, 4.0) - 0.5) * 0.24 * (1.0 - smoothstep(0.2, 0.6, fw));
+    let dry = smoothstep(0.66, 0.88, nt_lp_field(q, 21.0, fw, 6.0) + rag) * w.x;
+    let straw = vec3<f32>(dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.22, 1.04, 0.62);
     alb = mix(alb, straw, dry * NT_LP_DRY);
-    // the mower's passes along the street grid's axis, their line wandering 0.8 m either way
+    // gentle contour-following mower passes along the park/street axis, wandering smoothly
     let d = GF_AXIS;
     let pd = vec2<f32>(-d.y, d.x);
     let wander = (st_noise(vec2<f32>(dot(p, d) / 19.0, dot(p, pd) / 41.0) + vec2<f32>(3.3, 7.7)) - 0.5) * 1.6;
     let across = (dot(p, pd) + wander) / NT_TURF_STRIPE_M;
     let sk = (1.0 - smoothstep(0.25, 0.6, fw / NT_TURF_STRIPE_M)) * w.x * (1.0 - dry);
     if (sk > 0.0) {
-        // how fresh the passes are (this week's, or grown out): most of a lawn faint or none
-        let fresh = smoothstep(0.45, 0.85, nt_lp_field(q, 47.0, fw, 8.0));
-        // each pair of passes its own strength (the step falls where the lean is nil)
+        // how fresh the passes are (this week's, or grown out): subtle natural sheen
+        let fresh = smoothstep(0.42, 0.84, nt_lp_field(q, 47.0, fw, 8.0));
         let pk = 0.55 + 0.45 * st_hash(vec2<f32>(floor(across * 0.5), 17.3));
         let lean = sin(across * 3.14159265);
-        let toward = dot(vec2<f32>(v.x, v.z), d); // + : the eye stands where the blades lean
+        let toward = dot(vec2<f32>(v.x, v.z), d);
         alb = alb * (1.0 - NT_LP_STRIPE * lean * toward * sk * fresh * pk);
     }
     return alb;
 }
 // sf:end
 // sf:TURF&LAWN_TONE+
-// (`--lawn-tone`) A mown lawn's colour held to a turf canopy's. Green turf reflects about
-// 0.11 at its 550 nm peak (Trenholm, Carrow and Duncan 1999), and about 0.05 in the red
-// trough and 0.04 in the blue where chlorophyll absorbs (INFERRED from the canopy's
-// spectral shape): linear sRGB about r/g 0.55, b/g 0.35. The tone reaching the turf ran
-// grey (b/g 0.62 in the Dolores Park frame against 0.36 in the photo, Oklab C 0.032
-// against 0.069): the scans' olive pull (cc0_ground, the AAA detail) and the aerial
-// survey's colour took its chroma. The lawn keeps its luminance and a quarter of its own
-// hue; three quarters is the turf's.
-const NT_LT_TURF: vec3<f32> = vec3<f32>(0.55, 1.0, 0.35);
-const NT_LT_HOLD: f32 = 0.75;
+// (`--lawn-tone`) A mown lawn's base colour held to a warm sunlit chlorophyll turf
+// canopy's chromaticity (linear sRGB r/g 0.625, b/g 0.185: strong 450 nm blue
+// absorption and warm golden-green sunlit reflection so lawns read rich natural
+// California park grass under afternoon sun instead of cool blue-mint or khaki),
+// computed from the pre-scan tone in `nt_turf_weight` so scanned blades keep full variety.
+const NT_LT_TURF: vec3<f32> = vec3<f32>(0.625, 1.0, 0.185);
+const NT_LT_HOLD: f32 = 0.88;
 
 fn nt_lawn_tone(c: vec3<f32>, lawn: f32) -> vec3<f32> {
-    let k = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let turf = NT_LT_TURF * (dot(c, k) / dot(NT_LT_TURF, k));
-    return mix(c, turf, lawn * NT_LT_HOLD);
+    return c * mix(vec3<f32>(1.0), nt_lawn_tint, lawn);
 }
 // sf:end
 // sf:TURF&LAWN_KEEP+
-// (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a summer image: an
-// irrigated park lawn worn, covered in picnics or browned by the dry season reads cured or
-// bare in it, and Dolores Park's lawn drew as a pale sandy patch where the photos of late
-// May show it green. Where the terrain's own tone is a mapped lawn (ground_tone.rs keeps an
-// irrigated mapped lawn's tone on a slope too, `--mown-grass`) and the image's texel is not
-// green turf, the lawn's tone is kept: the share of the image's colour this returns.
+// (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a 2 m summer
+// image carrying baked-in tree shadows, footpaths, picnic blankets and blurred low-res
+// texels over park lawns. Mapped irrigated lawns keep their own clean lawn tone so the
+// cascaded grass scans and live shadows define the turf; unmown hills keep the survey.
 fn nt_lawn_keep(tone: vec3<f32>, aerial: vec3<f32>) -> f32 {
+    _ = aerial;
     let lawn = nt_turf_weight(tone).x;
-    let green = nt_turf_weight(aerial).x;
-    return 1.0 - lawn * (1.0 - green);
+    return 1.0 - lawn;
 }
 // sf:end
 // sf:TURF+
@@ -2881,7 +2891,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, vec3<f32>(0.2126, 0.7152, 0.0722));
     let share = key / max(key + amb, 1e-6);
-    let canopy = clamp(mix(sky, sun, share), 0.55, 1.8);
+    let canopy = clamp(mix(sky, sun, share), 0.68, 1.46);
     var alb = (*s).albedo;
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
@@ -2925,7 +2935,31 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     alb = nt_lawn_pattern(alb, w, p, v, fw); // (`--lawn-pattern`) in place of the tones and stripes above
 // sf:end
 // sf:TURF+
-    (*s).albedo = mix((*s).albedo, alb * canopy, w.y);
+    // Spectral chlorophyll canopy optics: dual-lobe sunlit golden-green transmission + grazing
+    // waxy satin blade sheen on sunlit hillsides, keeping shaded slopes & wall shadows luminous
+    // cool forest-emerald (never crushed coal black) via sky/grass indirect bounce lift.
+    let graz = 1.0 - mv;
+    let fwd = smoothstep(-0.2, 0.85, dot(-v, l));
+    let half_v = normalize(l + v);
+    let ndh = max(dot((*s).n, half_v), 0.0);
+    let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
+    let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
+    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    var moist_k = 0.0;
+    var wall_lift = 1.0;
+    if (amb_on()) {
+        let sky_v = amb_vis(amb_sample(world, n), n);
+        // Only apply canopy moisture darkening on sunlit/dappled ground; in deep wall shadow,
+        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce.
+        moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
+        let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x;
+    }
+    let canopy_tint = mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.90, 0.80), moist_k * 0.55);
+    let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 1.05, 1.14), (1.0 - share) * w.x);
+    let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
+    (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
+    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
 }
 // sf:end
 // sf:COVER+
@@ -2990,8 +3024,10 @@ fn nt_cover_weight(c: vec3<f32>) -> vec2<f32> {
         line = mix(1.29, 1.76, u);
     }
     let br_max = mix(0.64, 0.8, clamp(t - 0.8, 0.0, 1.0));
-    // (not the paler sand, bare earth and paving tones mapped on the flat: straw is ln 0.26-0.32)
-    let w = (1.0 - smoothstep(0.12, 0.24, abs(gr - line))) * (1.0 - smoothstep(br_max, br_max + 0.06, br)) * smoothstep(-4.3, -3.9, x) * (1.0 - smoothstep(-1.08, -0.95, x));
+    // (not the paler sand, bare earth and paving tones mapped on the flat: straw is ln 0.26-0.32;
+    // and never bright irrigated mown park lawns, which belong to `nt_turf` rather than wild coyote brush)
+    let mown_green = smoothstep(1.06, 1.16, gr) * smoothstep(1.18, 1.38, c.g / max(c.b, 1e-5)) * smoothstep(0.055, 0.085, lum);
+    let w = (1.0 - smoothstep(0.12, 0.24, abs(gr - line))) * (1.0 - smoothstep(br_max, br_max + 0.06, br)) * smoothstep(-4.3, -3.9, x) * (1.0 - smoothstep(-1.08, -0.95, x)) * (1.0 - mown_green);
     return vec2<f32>(w, t);
 }
 

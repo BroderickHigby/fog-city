@@ -11,6 +11,7 @@
 static ALLOC: eo_render::alloc::EoAlloc = eo_render::alloc::EoAlloc;
 
 mod agents; // agents
+mod dolores_visitors;
 mod test_characters;
 mod car_access;
 mod house;
@@ -1142,6 +1143,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
+            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`: the hill builder's 2 m relief over the city's hills)
             "--no-city-planting" => {} // read by props/vegetation.rs (the hill builder's planting map)
@@ -1681,6 +1683,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 // corridor's streetcar rails in the drawn paving, a paint step over the junction paint.
                 if bay_tones {
                     let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z));
+                    let _ = s.add_dolores_landmarks(&|x, z| sw.ground(x, z) + o.footway_lift);
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
                     if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
                         eprintln!("warning: streetcar rails not built ({e:#})");
@@ -2284,9 +2287,18 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             let ground = |x: f64, z: f64| elevation.ground(x, z);
             if args.landmarks2 {
                 set.add_ferry_building(&ground, &|_, _| None, &|_, _| f64::NEG_INFINITY);
+                set.add_dolores_landmarks(&ground);
             }
             set.add_promenades(&ground, &ground)
         };
+        if args.landmarks2 {
+            let drawn_ground = |x: f64, z: f64| {
+                eo_data::detail_ground::height(x, z)
+                    .unwrap_or_else(|| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |sw| sw.carpet_y(x, z)))
+            };
+            let _ = set.add_dolores_park(&drawn_ground);
+            let _ = set.add_dolores_life(&drawn_ground);
+        }
         let base = authored.groups.len() as u32 + kit_set.as_ref().map(|k| k.groups.len() as u32).unwrap_or(0) + street_parts.as_ref().map(|p| p.0.groups.len() as u32).unwrap_or(0);
         if keep_footways || args.agents {
             promenades = std::mem::take(&mut set.promenade_surfaces);

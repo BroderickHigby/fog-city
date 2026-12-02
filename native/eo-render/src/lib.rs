@@ -36,6 +36,7 @@ pub mod far_shadow; // the far sun shadow hook (lighting)
 pub mod far_city; // the far layer's fallback draw path and the built city's switches
 pub mod ground2; // the open ground from the measured ground-green table
 pub mod groundcover; // the ground vegetation and hill rock (hooks beside the props')
+pub mod lawn_blades; // GPU-driven near-field 3D manicured lawn grass blades
 pub mod hitch; // hitch
 pub mod hlod; // hlod
 pub mod hlod_bake; // hlod
@@ -1587,6 +1588,11 @@ impl Renderer {
             eprintln!("rt-reflect: on ({:?})", r.config);
             r
         });
+        let groundcover = groundcover::GroundCover::default();
+        groundcover.set_debug_ids(init.debug_ids);
+        if n == 1 {
+            groundcover.init_lawn(d, look_gpu.main_bind_group_layout(), init.sample_count, init.debug_ids, init.objects, init.vertices, init.indices);
+        }
         if devlog::channel_on(devlog::Channel::Gpu) {
             let vram_mb = (bytes.vertex + bytes.index + bytes.objects + bytes.draws + bytes.materials + bytes.groups + bytes.textures) as f64 / 1e6;
             devlog::info(
@@ -1683,7 +1689,7 @@ impl Renderer {
             street_radii: street::DEFAULT_STREET_RADII,
             agents: std::sync::OnceLock::new(), // agents
             props: std::sync::OnceLock::new(),  // props
-            groundcover: Default::default(),
+            groundcover,
             frame_upload_bytes: std::sync::atomic::AtomicU64::new(0),
             ocean_life: std::sync::OnceLock::new(),
             water: std::sync::OnceLock::new(),  // water

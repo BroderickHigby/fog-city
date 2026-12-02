@@ -2898,6 +2898,99 @@ fn shade(in: VOut) -> vec4<f32> {
             }
             s.ao = s.ao * deck_player_occlusion(in.world, n);
         }
+        if (SF_DOLORES_OPTICS && (lm_kind == 9u || lm_kind == 10u)) {
+            // (`--dolores-optics`) Curated PBR material micro-detail for Mission Dolores Park &
+            // landmark structures (tags packed into `cc0_mats[in.material * 4].y` < -1.5) plus
+            // warm California turf/sky bounce fill so shaded alcoves never crush to pitch black.
+            var dp_tag = -1;
+            if ((m.flags & F_VERTEX_COLOUR) != 0u && cc0_on(CC0_RUN_GROUND) && (in.material * 4u) < arrayLength(&cc0_mats)) {
+                dp_tag = i32(round(cc0_mats[in.material * 4u].y));
+            }
+            let dp_fw = max(length(dpx), length(dpy));
+            if (dp_tag == -2) {
+                // Architectural landmark & pavilion glazing: physical dielectric sky/cloud clearcoat
+                // preserving hand-tilted pane normals (`s.n`) and per-pane blind/tint vertex colors.
+                let wave = (st_noise(in.world.xz * 2.4 + vec2<f32>(in.world.y * 2.1, 1.7)) - 0.5) * 0.022;
+                let gn = normalize(s.n + vec3<f32>(wave, wave * 0.6, -wave));
+                s.n = select(s.n, gn, all(gn == gn));
+                n_light = s.n;
+                s.rough = 0.055;
+                s.metal = 0.0;
+                m.flags = m.flags | F_GLASS;
+                m.emissive.w = 1.0;
+            } else if (dp_tag == -3) {
+                // Glazed ceramic mosaic dome (Mission High): glossy clearcoat on tile faces, matte grout.
+                let glaze = smoothstep(0.60, 0.90, s.ao);
+                s.rough = mix(0.68, 0.16, glaze);
+                s.metal = 0.0;
+                m.flags = m.flags | F_GLASS;
+                m.emissive.w = 0.80 * glaze;
+                n_light = normalize(mix(n, s.n, 0.52));
+            } else if (dp_tag == -4) {
+                // Weathered shingled bronze-terracotta / patinated dome (651 Dolores St):
+                // fine soft horizontal shingle courses & smooth oxidized patina modulation.
+                let keep_d = 1.0 - smoothstep(0.05, 0.34, dp_fw);
+                let patina = st_noise(in.world.xz * 0.85 + vec2<f32>(in.world.y * 0.95, 4.7));
+                let course = fract(in.world.y / 0.34);
+                let seam = (1.0 - smoothstep(0.0, 0.14, course)) * keep_d;
+                s.albedo = s.albedo * (0.95 + 0.10 * patina) * (1.0 - 0.08 * seam);
+                s.ao = s.ao * (1.0 - 0.12 * seam);
+                s.rough = clamp(mix(0.42, 0.66, patina) + 0.10 * seam, 0.36, 0.76);
+                s.metal = clamp(mix(0.28, 0.12, patina) * (1.0 - 0.35 * seam), 0.08, 0.34);
+                s.env = ENV_PAINTED_METAL;
+                let sn_d = normalize(s.n + vec3<f32>(0.0, -0.10 * seam, 0.0));
+                s.n = select(s.n, sn_d, all(sn_d == sn_d));
+            } else if (dp_tag == -5 || dp_tag == -6 || dp_tag == -7) {
+                // Park metalwork: satin painted red structural steel (-5), powder-coated dark iron (-6),
+                // brushed stainless chrome (-7), protected against grazing aliasing by footprint fade.
+                let keep_m = 1.0 - smoothstep(0.015, 0.12, dp_fw);
+                let grain = st_noise(in.world.xz * 13.0 + vec2<f32>(in.world.y * 10.5, 2.3));
+                let wear = st_noise(in.world.xz * 2.4 + vec2<f32>(in.world.y * 1.9, 6.1));
+                s.albedo = s.albedo * mix(1.0, 0.94 + 0.12 * grain, keep_m);
+                s.env = ENV_PAINTED_METAL;
+                if (dp_tag == -5) {
+                    s.rough = clamp(0.34 + 0.10 * wear + 0.04 * (grain - 0.5) * keep_m, 0.28, 0.48);
+                    s.metal = 0.22;
+                } else if (dp_tag == -6) {
+                    s.rough = clamp(0.38 + 0.10 * wear + 0.04 * (grain - 0.5) * keep_m, 0.34, 0.52);
+                    s.metal = 0.28;
+                } else {
+                    s.rough = clamp(0.18 + 0.07 * grain, 0.16, 0.28);
+                    s.metal = 0.88;
+                }
+            } else if (dp_tag == -8) {
+                // Seamless light troweled broom-finish California park concrete walkways:
+                // multi-scale isotropic sand/aggregate grain with ZERO straight grid grooves or blobs.
+                let keep_fine = 1.0 - smoothstep(0.008, 0.065, dp_fw);
+                let keep_mid = 1.0 - smoothstep(0.04, 0.28, dp_fw);
+                let cloud = st_noise(in.world.xz * 0.42 + vec2<f32>(3.1, 7.9));
+                let agg = st_noise(in.world.xz * 5.8 + vec2<f32>(9.3, 2.1));
+                let broom = st_noise(in.world.xz * 28.0 + vec2<f32>(1.7, 4.3));
+                let gx_c = st_noise((in.world.xz + vec2<f32>(0.018, 0.0)) * 28.0 + vec2<f32>(1.7, 4.3)) - broom;
+                let gz_c = st_noise((in.world.xz + vec2<f32>(0.0, 0.018)) * 28.0 + vec2<f32>(1.7, 4.3)) - broom;
+                let tone_c = 1.0 + (cloud - 0.5) * 0.075 + (agg - 0.5) * 0.075 * keep_mid + (broom - 0.5) * 0.065 * keep_fine;
+                s.albedo = s.albedo * tone_c;
+                s.rough = clamp(0.84 + (agg - 0.5) * 0.08 * keep_mid + (cloud - 0.5) * 0.05, 0.78, 0.94);
+                let wn_c = normalize(s.n + vec3<f32>(gx_c, 0.0, gz_c) * (0.09 * keep_fine));
+                s.n = select(s.n, wn_c, all(wn_c == wn_c));
+            } else if (dp_tag == -9) {
+                // Frosted milk-glass acorn globes & translucent pavilion clerestories.
+                s.rough = 0.22;
+                s.metal = 0.0;
+                m.flags = m.flags | F_GLASS;
+                m.emissive.w = 0.45;
+            }
+            if (dp_tag != -2 && (m.flags & F_GLASS) == 0u) {
+                let day_f = smoothstep(0.10, 0.28, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.72);
+                if (day_f > 0.001) {
+                    let sky_up = lk_sh(vec3<f32>(0.0, 1.0, 0.0));
+                    let sun_ghi = look.key.rgb * max(look.sun.y, 0.0) * sky_cloud_transmittance(in.world);
+                    let grass_b = sun_ghi * vec3<f32>(0.052, 0.064, 0.042) * (0.45 + 0.55 * (1.0 - max(n.y, 0.0)));
+                    let sky_b = sky_up * vec3<f32>(0.042, 0.052, 0.068) * (0.35 + 0.65 * max(n.y, 0.0));
+                    rm_emit += s.albedo * (1.0 - s.metal) * ((grass_b + sky_b) / LK_PI) * (0.35 + 0.65 * s.ao) * day_f;
+                }
+            }
+        }
 
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
         if (sx_in_bore(in.object)) {
