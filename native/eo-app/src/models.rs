@@ -331,6 +331,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
     let features = eo_render::look::ShaderFeatures { supermarket: world.supermarket.is_some(), interior_pbr: world.supermarket.is_some() && args.look.interior_pbr, ..features };
+    // (`--subway-art`) the station's baked light, with the station's art in the scene.
+    let features = eo_render::look::ShaderFeatures { station: world.station_objects.is_some(), ..features };
     // (`--supermarket`) its opaque models in the traced scene (`--rt-gi`, `--rt-reflect`); none without it.
     eo_render::rt_scene::set_traced_models(world.supermarket_handles.map_or(0..0, |h| h.objects.0..h.objects.1));
     // other players' ground contact: in an online session that draws it (net.rs, `--no-player-contact`).
@@ -447,6 +449,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     if let Some(camera) = world.house.as_ref().and_then(|h| h.site_camera()) {
         r.look.sky.set_exterior_camera(camera);
+    }
+    if let Some(zone) = world.station_zone {
+        r.look.sky.set_station(zone); // (`--subway-art`) the station's camera under the street
     }
     if let Some(meter) = world.house.as_ref().and_then(|h| h.interior_meter()) {
         r.look.enclosure_frame = meter.world_to_local();
