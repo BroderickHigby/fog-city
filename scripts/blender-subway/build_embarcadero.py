@@ -47,7 +47,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 # Real-size fittings (m). Cited values come from the station's dimensions table (sf-subway-dimensions.json).
 DIMS = {k: v["value"] for k, v in json.load(open(Path(args.plan).with_name("sf-subway-dimensions.json")))["values"].items()}
 WARN_W = DIMS["platformEdgeWarningWidth"]  # ADA 705.2, 24 in
-NOSING_W = 0.30  # the dark band at the platform edge (INFERRED from refs 2, 3: about a foot of dark stone)
+NOSING_W = 0.15  # the pale concrete band at the platform edge, outside the warning strip (INFERRED from ref 2: about 6 in)
 HANDRAIL_H = DIMS["stairHandrailHeight"]
 ESC_W = DIMS["escalatorWidth"]
 GUARD_H = 1.07  # glass balustrades round the wells (42 in guard, the building code's guard height; INFERRED as built)
@@ -107,7 +107,7 @@ def mean_linear(path):
 
 def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=1.0, tint=None, joints=None, emission=None, glass=False, grime=None, domes=False, rough_remap=None, sat=None, spec=None, albedo=None):
     """A Principled material. `maps`: (colour, normal, roughness-or-arm, arm) image paths, box-projected in
-    object space at `scale` metres a tile; `joints`: (tile_u, tile_v, mortar, colour) a stone tile grid; `grime`: a mask image darkening;
+    object space at `scale` metres a tile; `joints`: (tile_u, tile_v, mortar, colour) a stone tile grid; `grime`: a mask image darkening (mask, scale m, strength, colour), or a list of them;
     `rough_remap`: (base, gain) roughness from the map as base + gain * map (else the map scaled to `rough`); `sat`: the colour map's saturation;
     `albedo`: the colour map scaled so its mean is this linear albedo (in place of `tint`)."""
     if albedo and maps and maps[0]:
@@ -196,13 +196,15 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
         links.new(colour_out, socket(mix, "A_Color"))
         socket(mix, "B_Color").default_value = (*jc, 1.0)
         colour_out = out_socket(mix, "Result_Color")
-    if grime and colour_out is not None:
+    for layer in ([grime] if grime and isinstance(grime[0], Path) else (grime or [])):
+        if colour_out is None:
+            break
         tc3 = nodes.new("ShaderNodeTexCoord")
         mp3 = nodes.new("ShaderNodeMapping")
-        mp3.inputs["Scale"].default_value = (1.0 / grime[1],) * 3
+        mp3.inputs["Scale"].default_value = (1.0 / layer[1],) * 3
         links.new(tc3.outputs["Object"], mp3.inputs["Vector"])
         g = nodes.new("ShaderNodeTexImage")
-        g.image = image(grime[0], False)
+        g.image = image(layer[0], False)
         g.projection = "BOX"
         g.projection_blend = 0.3
         links.new(mp3.outputs["Vector"], g.inputs["Vector"])
@@ -211,11 +213,11 @@ def material(name, base=(0.8, 0.8, 0.8), rough=0.5, metal=0.0, maps=None, scale=
         mix.blend_type = "MULTIPLY"
         mf = nodes.new("ShaderNodeMath")
         mf.operation = "MULTIPLY"
-        mf.inputs[1].default_value = grime[2]
+        mf.inputs[1].default_value = layer[2]
         links.new(g.outputs["Color"], mf.inputs[0])
         links.new(mf.outputs["Value"], socket(mix, "Factor_Float"))
         links.new(colour_out, socket(mix, "A_Color"))
-        socket(mix, "B_Color").default_value = (*grime[3], 1.0)
+        socket(mix, "B_Color").default_value = (*layer[3], 1.0)
         colour_out = out_socket(mix, "Result_Color")
     if colour_out is not None:
         links.new(colour_out, bsdf.inputs["Base Color"])
@@ -371,11 +373,11 @@ IMPERF = acg("SurfaceImperfections008", "Opacity")
 M = {
     # floors: pale grey-veined marble in 0.6 m squares, dulled where walked (refs 2, 5, 6, 7)
     # honed, not polished: the map's mirror-smooth 0.07 lifted to a scuffed 0.45-0.6 (refs 2, 6 show soft, broad sheens)
-    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), joints=(0.6, 0.6, 0.01, (0.55, 0.55, 0.54)), grime=(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), rough_remap=(0.40, 1.6)),
+    "marble": material("marble", maps=MARBLE, scale=1.2, tint=(1.0, 1.0, 0.99), joints=(0.6, 0.6, 0.01, (0.55, 0.55, 0.54)), grime=[(GUM, 7.0, 0.3, (0.45, 0.45, 0.44)), (IMPERF, 3.0, 0.35, (0.62, 0.61, 0.59))], rough_remap=(0.40, 1.6)),
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.95, 0.95, 0.94), rough_remap=(0.35, 1.5)),
     # a matte tactile tile: its sheen at grazing angles washed the yellow out (round 3: saturation 0.27 vs ref 2's 0.72)
     "warning": material("warning", base=(0.78, 0.48, 0.0), rough=0.75, domes=True, spec=0.15),
-    "nosing": material("nosing", rough=0.45, maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.8, tint=(0.22, 0.22, 0.23)),
+    "nosing": material("nosing", rough=0.45, maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.8, albedo=(0.42, 0.42, 0.41), sat=0.3),
     "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, albedo=(0.09, 0.09, 0.09), grime=(STAIN, 4.0, 0.6, (0.12, 0.11, 0.1)), sat=0.3),
     "concrete": material("concrete", rough=0.85, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.32, 0.31, 0.30), grime=(STAIN, 5.0, 0.5, (0.35, 0.33, 0.3)), sat=0.35),
     # the platforms' dark ceilings between lighter beams (refs 2, 5); the Muni level's board-formed beams (ref 7)
@@ -385,11 +387,17 @@ M = {
     "dark_panel": material("dark_panel", base=(0.035, 0.035, 0.04), rough=0.3, metal=0.4),
     # the concourse's room walls: jointed sea-green glass panels over a dark base (ref 7, left)
     "panel_wall": material("panel_wall", base=(0.30, 0.50, 0.47), rough=0.18, maps=(ph("plastered_wall_02", "diff"), None, None), scale=4.0, tint=(0.42, 0.66, 0.62), joints=(1.5, 1.1, 0.012, (0.05, 0.06, 0.06))),
+    "screen": material("screen", base=(0.02, 0.03, 0.05), rough=0.1, emission=((0.55, 0.7, 0.95), 1.5)),
     "led": material("led", base=(0.05, 0.0, 0.0), rough=0.5, emission=((1.0, 0.08, 0.02), 6.0)),
     "relief": material("relief", base=(0.74, 0.75, 0.76), rough=0.55),
     "bronze_tile": material("bronze_tile", rough=0.45, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, albedo=(0.10, 0.065, 0.045)),
-    "steel": material("steel", base=(0.78, 0.78, 0.78), rough=0.28, metal=1.0, maps=(ph("concrete_floor_worn_001", "diff"), None, None), scale=0.3, tint=(1.0, 1.0, 1.0)),
-    "rail": material("rail", base=(0.42, 0.40, 0.38), rough=0.35, metal=1.0),
+    # brushed stainless: rough enough to carry the room's diffuse light (round 5: at 0.28 the machines and booth
+    # mirrored the dark walls and read black)
+    "steel": material("steel", base=(0.62, 0.62, 0.63), rough=0.42, metal=1.0),
+    "rail": material("rail", base=(0.22, 0.17, 0.14), rough=0.65, metal=0.7),  # weathered web and foot
+    "railhead": material("railhead", base=(0.72, 0.72, 0.73), rough=0.18, metal=1.0),  # the wheel-polished running band
+    "fastener": material("fastener", base=(0.05, 0.05, 0.05), rough=0.55, metal=0.3),
+    "coverboard": material("coverboard", base=(0.55, 0.52, 0.42), rough=0.6),  # the third rail's fibreglass cover
     "rubber": material("rubber", base=(0.02, 0.02, 0.02), rough=0.6),
     "grate": material("grate", rough=0.4, metal=0.9, maps=(acg("Grate002", "Color"), acg("Grate002", "NormalGL"), acg("Grate002", "Roughness")), scale=0.4, tint=(0.7, 0.7, 0.7)),
     "glass": material("glass", base=(0.95, 0.97, 0.96), rough=0.02, glass=True),
@@ -664,17 +672,83 @@ for r in L["ramps"]:
             B.bar(M["rubber"] if r["kind"] == "escalator" else M["steel"], (sa[0], sa[1] + HANDRAIL_H + 0.03, sa[2]), (sb[0], sb[1] + HANDRAIL_H + 0.03, sb[2]), 0.09, 0.06)
 
 # --------------------------------------------------------------- rails
+# Direct-fixation track (ref 2): each rail a head, web and foot under the layout's top-of-rail line, on a
+# fastener plate with two clips every 0.76 m, straight on the concrete bed. Rail parts INFERRED from a
+# heavy rail (railTopAboveBed): head 70 x 45 mm, web 17 mm, foot 140 x 25 mm, a 30 mm plate under it.
+RAIL_H, FASTENER = 0.17, 0.76
 for rl in L["rails"]:
     a, b = rl["a"], rl["b"]
-    B.bar(M["rail"], a, b, 0.07, 0.15)
-    # direct fixation fasteners every 0.76 m (INFERRED: the usual 30 in spacing)
+    top = a[1]
+    at = lambda p, y: (p[0], y, p[2])
+    B.bar(M["rail"], at(a, top - 0.0225), at(b, top - 0.0225), 0.07, 0.045)
+    B.bar(M["rail"], at(a, top - 0.095), at(b, top - 0.095), 0.017, 0.10)
+    B.bar(M["rail"], at(a, top - 0.1575), at(b, top - 0.1575), 0.14, 0.025)
+    B.bar(M["railhead"], at(a, top + 0.001), at(b, top + 0.001), 0.045, 0.002)
     d = Vector((b[0] - a[0], b[2] - a[2]))
-    n_f = int(d.length / 0.76)
-    for s in range(n_f):
-        t = s / max(1, n_f)
+    dd = d.normalized()
+    for s in range(int(d.length / FASTENER)):
+        t = (s + 0.5) * FASTENER / d.length
         p = (a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t)
-        dd = d.normalized()
-        B.box(M["rubber"], p, (dd.x, dd.y), (-dd.y, dd.x), 0.12, 0.2, a[1] - 0.17, a[1] - 0.075)
+        B.box(M["fastener"], p, (dd.x, dd.y), (-dd.y, dd.x), 0.10, 0.19, top - RAIL_H - 0.03, top - RAIL_H)
+        for e in (-1, 1):
+            q = (p[0] - dd.y * e * 0.10, p[1] + dd.x * e * 0.10)
+            B.box(M["fastener"], q, (dd.x, dd.y), (-dd.y, dd.x), 0.035, 0.03, top - RAIL_H, top - RAIL_H + 0.045)
+
+# the tracks: the layout lists each track's two rails in turn
+tracks = []
+for ra, rb in zip(L["rails"][0::2], L["rails"][1::2]):
+    mid = lambda p, q: tuple((p[i] + q[i]) / 2 for i in range(3))
+    tracks.append((ra["level"], mid(ra["a"], rb["a"]), mid(ra["b"], rb["b"])))
+# BART: the third rail on each track's side away from the platform (ref 2: along the track wall), its
+# contact rail on insulator brackets every 3 m under a fibreglass cover board. Offsets INFERRED from ref 2:
+# the contact rail about 0.8 m outside the near running rail, its top 0.1 m over the running rails.
+THIRD_OUT, THIRD_UP = 0.80, 0.10
+bart = levels[min(levels)]
+bfr = bart["frame"]
+b_uv = uv_of(bfr)
+bfl = rects(bart["floor"], bfr)
+platform_v = (min(r[2] for r in bfl) + max(r[3] for r in bfl)) / 2
+gauge = DIMS["bartGauge"]
+for lvl, a, b in tracks:
+    if lvl != bart["level"]:
+        continue
+    d = Vector((b[0] - a[0], b[2] - a[2]))
+    if d.length < 0.5:
+        continue
+    dd = d.normalized()
+    n = Vector((-dd.y, dd.x))
+    cv = b_uv(((a[0] + b[0]) / 2, (a[2] + b[2]) / 2))[1]
+    vdir = Vector((bfr["v"][0], bfr["v"][1]))
+    away = 1.0 if (n.dot(vdir) > 0) == (cv > platform_v) else -1.0
+    off = (gauge / 2 + 0.035 + THIRD_OUT) * away
+    pa, pb = (a[0] + n.x * off, a[2] + n.y * off), (b[0] + n.x * off, b[2] + n.y * off)
+    top = a[1] + THIRD_UP
+    B.bar(M["rail"], (pa[0], top - 0.05, pa[1]), (pb[0], top - 0.05, pb[1]), 0.09, 0.10)
+    cov = (n.x * 0.04 * away, n.y * 0.04 * away)
+    B.bar(M["coverboard"], (pa[0] + cov[0], top + 0.10, pa[1] + cov[1]), (pb[0] + cov[0], top + 0.10, pb[1] + cov[1]), 0.30, 0.015)
+    for s in range(int(d.length / 3.0)):
+        t = (s + 0.5) * 3.0 / d.length
+        q = (pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t)
+        B.box(M["fastener"], q, (dd.x, dd.y), (n.x, n.y), 0.06, 0.08, a[1] - RAIL_H - 0.03, top - 0.10)
+        B.box(M["coverboard"], (q[0] + cov[0], q[1] + cov[1]), (dd.x, dd.y), (n.x, n.y), 0.03, 0.17, top, top + 0.095)
+# Muni: an overhead contact wire over each track's centre, hung from the slab every 6 m. Height INFERRED:
+# about 4.3 m over the rails, the usual light-rail wire height where a tunnel allows it.
+WIRE_H, HANGER = 4.3, 6.0
+muni = levels[-2]
+m_ceil_r = rects(muni["ceiling"], muni["frame"])
+m_uv = uv_of(muni["frame"])
+for lvl, a, b in tracks:
+    if lvl != muni["level"]:
+        continue
+    wy = a[1] + WIRE_H
+    B.bar(M["rail"], (a[0], wy, a[2]), (b[0], wy, b[2]), 0.014, 0.014)
+    d = Vector((b[0] - a[0], b[2] - a[2]))
+    for s in range(int(d.length / HANGER)):
+        t = (s + 0.5) * HANGER / d.length
+        q = (a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t)
+        quv = m_uv(q)
+        if covered(m_ceil_r, quv[0], quv[1]):
+            B.box(M["steel"], q, (1.0, 0.0), (0.0, 1.0), 0.012, 0.012, wy, muni["ceiling_y"])
 
 # --------------------------------------------------------------- fare gates
 # Stainless cabinets across the mapped fare line, a dark top with a lit indicator at each end, glass paddles
@@ -702,6 +776,19 @@ for fg in PLAN.get("faregates", []):
                     pa = (p[0] + dd.x * x0, p[1] + dd.y * x0)
                     pb = (p[0] + dd.x * x1, p[1] + dd.y * x1)
                     B.quad(M["glass"], G(pa[0], y + 0.45, pa[1]), G(pb[0], y + 0.45, pb[1]), G(pb[0], y + 1.15, pb[1]), G(pa[0], y + 1.15, pa[1]))
+    # a bank of three ticket machines before the line's first cabinet, 3 m off it, facing it (ref 6 shows
+    # the machines in the unpaid area near the gates; generic: no agency marks). Sizes INFERRED.
+    a0, a1 = pts[0], pts[1]
+    d0 = Vector((a1[0] - a0[0], a1[1] - a0[1])).normalized()
+    n0 = (-d0.y, d0.x)
+    for k in range(3):
+        c = (a0[0] - d0.x * (2.0 + 1.0 * k) - n0[0] * 3.0, a0[1] - d0.y * (2.0 + 1.0 * k) - n0[1] * 3.0)
+        B.box(M["steel"], c, (d0.x, d0.y), n0, 0.45, 0.28, y, y + 1.85)
+        face = (c[0] + n0[0] * 0.285, c[1] + n0[1] * 0.285)
+        B.box(M["screen"], (face[0] - d0.x * 0.1, face[1] - d0.y * 0.1), (d0.x, d0.y), n0, 0.19, 0.006, y + 1.22, y + 1.52)
+        B.box(M["sign_face"], face, (d0.x, d0.y), n0, 0.42, 0.006, y + 1.66, y + 1.82)
+        B.box(M["dark_panel"], (face[0] + d0.x * 0.25, face[1] + d0.y * 0.25), (d0.x, d0.y), n0, 0.08, 0.012, y + 1.10, y + 1.40)
+        B.box(M["dark_panel"], face, (d0.x, d0.y), n0, 0.22, 0.03, y + 0.55, y + 0.75)
     # the booth past the line's last cabinet
     a, b = pts[-2], pts[-1]
     d = Vector((b[0] - a[0], b[1] - a[1])).normalized()
