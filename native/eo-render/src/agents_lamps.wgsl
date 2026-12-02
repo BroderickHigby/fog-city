@@ -25,6 +25,9 @@
 /// corner, and a source there lit its own tailgate red from a few centimetres.
 fn lt_rear_lamp_at(m: LtModel) -> vec3<f32> {
     var p = vec3<f32>(abs(m.wheel[2].x) * 0.85, m.wheel[2].y + LT_REAR_STAND_IN.y, m.wheel[2].z - LT_REAR_STAND_IN.z);
+    if (abs(m.wheel[2].x) < 0.2) {
+        p = vec3<f32>(0.62, 0.78, m.center.z - m.radius * 0.85);
+    }
     let w = m.wheel[3].w;
     if (w > 0.0) {
         let xi = floor(w / LT_REAR_PACK);
@@ -88,11 +91,11 @@ fn lt_car_toward_eye(l: SkyLight, to_eye: vec3<f32>) -> f32 {
     return 1.0;
 }
 
-/// (`--car-signals`, compiled out when `LT_CAR_SIGNALS` is false) Dynamic ground-spill
+/// (`--car-signals`, or decoupled compute `SkyOptions::vehicle_signal_lights`) Dynamic ground-spill
 /// lights for emergency roof lightbars (police red/blue, ambulance red/white, tow amber,
 /// fire red/amber), flashing turn/hazard indicators, and reverse backup lamps.
 fn lt_signal_lights(a: LtAgent, m: LtModel, parked: bool) {
-    if (!LT_CAR_SIGNALS) {
+    if (!LT_CAR_SIGNALS && !lt_signal_lights_on()) {
         return;
     }
     let scale_cd = lt.scale.y / LT_LOW_BEAM_PEAK_CD;

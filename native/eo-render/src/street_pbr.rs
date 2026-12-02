@@ -639,11 +639,24 @@ pub fn wet_darken() -> f64 {
 pub const WET_FILL: f64 = 0.55;
 /// The gutter pan's concrete soaks as the wet layer has it (no extra).
 pub const GUTTER_WET_DARKEN: f64 = 1.0;
+/// Splash-zone darkening on damp/wet kerb faces near the gutter toe (vertical
+/// kerb faces take road spray and retain moisture longer than upper slabs).
+pub const KERB_WET_DARKEN: f64 = 0.72;
+/// Historic San Francisco downtown / cable-car granite kerb crystalline
+/// roughness bands: dry weathered/bush-hammered granite (`0.42–0.78`) and
+/// damp/wet crystalline stone (`0.28–0.46`).
+pub const KERB_GRANITE_DRY_MIN: f64 = 0.42;
+pub const KERB_GRANITE_DRY_MAX: f64 = 0.78;
+pub const KERB_GRANITE_WET_MIN: f64 = 0.28;
+pub const KERB_GRANITE_WET_MAX: f64 = 0.46;
 /// Thermoplastic and paint do not soak: the film darkens them only by its
 /// own interface (Lekner & Dorf: a few to ten percent for a bright,
-/// non-porous surface) and makes them glossy (a water film's roughness).
+/// non-porous surface) and makes intact thermoplastic crisp and glossy
+/// (`0.12–0.18`) while worn-through aggregate patches stay rougher (`0.32–0.42`).
 pub const PAINT_WET_DARKEN: f64 = 0.9;
 pub const PAINT_WET_ROUGH: f64 = 0.15;
+pub const PAINT_WET_GLOSS: f64 = 0.15;
+pub const PAINT_WET_WORN: f64 = 0.37;
 
 /// Crack sealant (hot-poured rubberised bitumen, ASTM D6690, laid as an
 /// overband over the routed crack): fresh, its reflectance is the binder's
@@ -768,8 +781,15 @@ pub fn wgsl() -> String {
         ("SP_WET_DARKEN", wet_darken()),
         ("SP_WET_FILL", WET_FILL),
         ("SP_CONCRETE_WET_DARKEN", GUTTER_WET_DARKEN),
+        ("SP_KERB_WET_DARKEN", KERB_WET_DARKEN),
+        ("SP_GRANITE_DRY_MIN", KERB_GRANITE_DRY_MIN),
+        ("SP_GRANITE_DRY_MAX", KERB_GRANITE_DRY_MAX),
+        ("SP_GRANITE_WET_MIN", KERB_GRANITE_WET_MIN),
+        ("SP_GRANITE_WET_MAX", KERB_GRANITE_WET_MAX),
         ("SP_PAINT_WET_DARKEN", PAINT_WET_DARKEN),
         ("SP_PAINT_WET_ROUGH", PAINT_WET_ROUGH),
+        ("SP_PAINT_WET_GLOSS", PAINT_WET_GLOSS),
+        ("SP_PAINT_WET_WORN", PAINT_WET_WORN),
         ("SP_SEAL_ALBEDO", SEAL_ALBEDO),
         ("SP_SEAL_ALBEDO_AGED", SEAL_ALBEDO_AGED),
         ("SP_SEAL_ROUGH", SEAL_ROUGH),
@@ -1094,5 +1114,14 @@ mod tests {
         assert!(RUT_M > POND_DRAIN_M * (1.0 - 0.6));
         // a mean rut stays under ASTM D6433's low-severity rutting (6 mm)
         assert!(RUT_M < 0.006);
+        // wet kerb splash darkening, historic SF granite kerb bands, and wet crosswalk paint bands
+        assert!((0.65..=0.78).contains(&KERB_WET_DARKEN), "{KERB_WET_DARKEN}");
+        assert!(KERB_GRANITE_DRY_MIN >= 0.40 && KERB_GRANITE_DRY_MAX <= 0.80 && KERB_GRANITE_DRY_MIN < KERB_GRANITE_DRY_MAX);
+        assert!(KERB_GRANITE_WET_MIN >= 0.25 && KERB_GRANITE_WET_MAX <= 0.48 && KERB_GRANITE_WET_MIN < KERB_GRANITE_WET_MAX);
+        assert!((0.12..=0.18).contains(&PAINT_WET_GLOSS) && (0.32..=0.42).contains(&PAINT_WET_WORN));
+        let w = wgsl();
+        for k in ["SP_KERB_WET_DARKEN", "SP_GRANITE_DRY_MIN", "SP_GRANITE_WET_MAX", "SP_PAINT_WET_GLOSS", "SP_PAINT_WET_WORN"] {
+            assert!(w.contains(&format!("const {k}: f32 = ")), "{k}");
+        }
     }
 }

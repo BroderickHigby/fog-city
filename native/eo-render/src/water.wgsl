@@ -42,11 +42,15 @@
 @group(0) @binding(14) var<storage, read> w_ppr: array<u32>;
 // (iteration 2, exposure) the sea's exposure (eo-water exposure.rs): R swell share, G wind ratio / 2, B fetch factor, A water
 @group(0) @binding(15) var w_expo: texture_2d<f32>;
-// (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome (64^2 RGBA16F, hemi-octahedral)
+// (`--volumetric-clouds`) hemispherical off-screen cloud reflection dome (128^2 RGBA16F, 5 mips, hemi-octahedral)
 @group(0) @binding(21) var w_cloud_refl: texture_2d<f32>;
 // (`FEAT_FOAM_LACE`, `--no-water-foam-lace`) mipmapped 512^2 fluid-advected ocean foam atlas:
 // R reticulated foam network & gossamer filaments, G 3D cauliflower height, B subsurface plume, A micro-fizz
 @group(0) @binding(22) var w_foam_atlas: texture_2d<f32>;
+// sf:UNIFIED_REFLECT_ALL+
+// (`--unified-reflect`) citywide 2.5D skyline heightfield (look-bgl binding 24) for off-screen Bay skyline reflections
+@group(1) @binding(24) var w_skyline_field: texture_2d<f32>;
+// sf:end
 // (dry hulls, `--no-dry-hulls`: water.rs FEAT_HULLS, `GpuHull`) the floating hulls near the
 // camera: the waterline's middle (world) and the deck line over it, the body's turn (body to
 // world), the waterline's ends and draft and a reach, its half-beam at 9 stations
@@ -102,10 +106,12 @@ fn w_hemi_oct_encode(d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(p.x + p.y, p.x - p.y) * 0.5 + 0.5;
 }
 
-/// Composites the hemispherical off-screen cloud reflection dome onto `base_dome` when
-/// `--volumetric-clouds` is active (`--no-volumetric-clouds` returns `base_dome` untouched).
+/// Composites the hemispherical off-screen cloud & marine-horizon reflection dome onto `base_dome`
+/// when `--volumetric-clouds` is active (`--no-volumetric-clouds` returns `base_dome` untouched).
 fn w_vc_cloud_dome(d: vec3<f32>, base_dome: vec3<f32>) -> vec3<f32> {
-    if (!sky_vol_clouds_on(skyu.cirrus) || !sky_on(skyu.flags.x, SKY_CLOUDS) || skyu.cloud0.z <= 0.0 || skyu.taa.y < 0.5) {
+    let has_clouds = sky_on(skyu.flags.x, SKY_CLOUDS) && (skyu.cloud0.z > 0.0 || skyu.cloud1.z > 0.0 || (skyu.cirrus.x > 0.0 && skyu.cirrus.y > 0.0));
+    let has_marine = sky_on(skyu.flags.x, SKY_FOG) && (skyu.cloud3.x > 0.0 || (skyu.cam_right.w >= 0.5 && skyu.cloud3.w > 0.0));
+    if (!sky_vol_clouds_on(skyu.cirrus) || (!has_clouds && !has_marine) || skyu.taa.y < 0.5) {
         return base_dome;
     }
     let cr = textureSampleLevel(w_cloud_refl, w_clamp, w_hemi_oct_encode(d), 0.0);
@@ -114,6 +120,77 @@ fn w_vc_cloud_dome(d: vec3<f32>, base_dome: vec3<f32>) -> vec3<f32> {
     comp = comp * min(1.0, (lk_luma(base_dome) * 3.0 + 1e-4) / max(lk_luma(comp), 1e-6));
     return comp;
 }
+// sf:UNIFIED_REFLECT_ALL+
+/// (`--unified-reflect`) 4-step heightfield skyline silhouette reflection for water surfaces,
+/// so off-screen San Francisco waterfront towers reflect in Bay water with the same lighting
+/// language as building glass (`aaa_building_env`).
+fn w_skyline_reflect(world: vec3<f32>, r: vec3<f32>, dome: vec3<f32>, rough: f32, dist: f32) -> vec3<f32> {
+    let inv_ext = look.lx[15].z;
+    if (inv_ext <= 0.0 || r.y > 0.65 || dist > 3500.0) {
+        return dome;
+    }
+    let rh = length(r.xz);
+    if (rh < 0.05) {
+        return dome;
+    }
+    let max_y = look.lx[15].w;
+    let dir = r.xz / rh;
+    let slope = max(r.y, 0.0) / rh;
+    var d = 35.0;
+    var mip = 0.5;
+    var hit = 0.0;
+    var hint = 0.0;
+    for (var i = 0; i < 4; i = i + 1) {
+        let ray_y = world.y + d * slope;
+        if (ray_y > max_y + 4.0) {
+            break;
+        }
+        let uv = (world.xz + dir * d - look.lx[15].xy) * inv_ext;
+        if (any(uv <= vec2<f32>(0.002)) || any(uv >= vec2<f32>(0.998))) {
+            break;
+        }
+        let s = textureSampleLevel(w_skyline_field, w_clamp, uv, mip);
+        let h = s.r;
+        let is_water = h <= 4.0 && s.g > 0.85;
+        if (!is_water) {
+            let pen = max(d * 0.06, 5.0);
+            let step_hit = clamp((h - ray_y) / pen + 0.35, 0.0, 1.0);
+            if (step_hit > 0.01) {
+                let dist_w = 1.0 - 0.35 * smoothstep(300.0, 1200.0, d);
+                let eff = step_hit * dist_w;
+                if (eff > hit) {
+                    hit = eff;
+                    let rel_h = clamp(1.0 - max(h - ray_y, 0.0) / max(h, 28.0), 0.0, 1.0);
+                    hint = clamp(0.55 * rel_h + 0.45 * s.g, 0.0, 1.0);
+                }
+            }
+            if (hit >= 0.95) {
+                break;
+            }
+        }
+        d = d * 2.9;
+        mip = min(mip + 1.0, 3.5);
+    }
+    if (hit <= 0.01) {
+        return dome;
+    }
+    let sun_hz = normalize(look.sun.xz + vec2<f32>(1e-5, 0.0));
+    let day_w = smoothstep(-0.02, 0.10, look.sun.y);
+    let night_w = clamp(look.rooms_env.x, 0.0, 1.0) * (1.0 - day_w);
+    let face_sun = smoothstep(-0.22, 0.72, dot(-dir, sun_hz)) * day_w * clamp(skyu.beam.x, 0.0, 1.0);
+    let sky_l = lk_luma(dome);
+    let dark_bldg = vec3<f32>(0.020, 0.036, 0.068) * sky_l + dome * (0.036 + 0.085 * hint);
+    let warm_bldg = look.key.xyz * vec3<f32>(0.185, 0.160, 0.132) * (0.28 + 0.72 * hint) * face_sun;
+    var bldg_refl = dark_bldg + warm_bldg;
+    if (night_w > 0.01) {
+        let win_h = fract(sin(dot(floor(r.xz * 28.0 + r.y * 20.0), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        let win_col = mix(vec3<f32>(1.05, 0.68, 0.30), vec3<f32>(0.68, 0.90, 1.22), step(0.48, fract(win_h * 7.3)));
+        bldg_refl = bldg_refl + win_col * (skyu.bloom_w2.z * 0.28 * (0.25 + 0.75 * win_h) * night_w);
+    }
+    let w = hit * (1.0 - smoothstep(0.10, 0.55, rough)) * (1.0 - smoothstep(1800.0, 3500.0, dist));
+    return mix(dome, bldg_refl, w);
+}
+// sf:end
 
 // (exposure) set this point's exposure (`wg_ex`, water_common.wgsl) from the
 // field, when there is one and --no-water-exposure is not given
@@ -2779,6 +2856,9 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             dome = mix(dome, mix(pr, dome, sky_like), ps.cover);
         }
     }
+// sf:UNIFIED_REFLECT_ALL+
+    dome = w_skyline_reflect(world, rup, dome, roughness, dist);
+// sf:end
     // the dark sea a below-horizon ray stands in for, from the sky this mirror shows.
     var sky0 = mix(dome * 0.35, dome, wg_smooth(-0.12, 0.08, r.y));
     if (brdf && wv_feat(1024u)) {

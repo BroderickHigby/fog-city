@@ -63,6 +63,38 @@ fn cn_probe_encode(radiance: vec3<f32>) -> vec3<f32> {
     return clamp((log2(max(radiance, vec3<f32>(1e-9))) + 14.0) / 18.0, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+/// (`--rcas`, `SF_RCAS`) standalone robust contrast-adaptive sharpen on range-compressed
+/// exposed luminance before bloom & tone-map (preserves chromaticity, zero ringing, gated off
+/// in flat gradients so clear skies stay clean).
+fn cn_rcas(p: vec2<i32>, c: vec3<f32>, e: f32) -> vec3<f32> {
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let dims = vec2<i32>(textureDimensions(hdr));
+    let lc0 = dot(c, lw) * e;
+    let ec = lc0 / (1.0 + lc0);
+    let o = array<vec2<i32>, 4>(vec2<i32>(0, -1), vec2<i32>(-1, 0), vec2<i32>(1, 0), vec2<i32>(0, 1));
+    var mn4 = 1.0;
+    var mx4 = 0.0;
+    var sum = 0.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        let v = max(textureLoad(hdr, clamp(p + o[k], vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
+        let l0 = dot(v, lw) * e;
+        let l = select(l0 / (1.0 + l0), ec, l0 != l0);
+        mn4 = min(mn4, l);
+        mx4 = max(mx4, l);
+        sum = sum + l;
+    }
+    let mn = min(mn4, ec);
+    let mx = max(mx4, ec);
+    let hit_min = mn / max(4.0 * mx4, 1e-6);
+    let hit_max = (1.0 - mx) / min(4.0 * mn4 - 4.0, -1e-6);
+    let nz = 1.0 - 0.5 * clamp(abs(0.25 * sum - ec) / max(mx - mn, 1e-6), 0.0, 1.0);
+    let gate = smoothstep(0.012, 0.05, (mx - mn) / max(mx, 1e-5));
+    let lobe = max(-0.1875, min(max(-hit_min, hit_max), 0.0)) * 0.70710678 * nz * gate;
+    let ls = clamp((lobe * sum + ec) / (4.0 * lobe + 1.0), 0.0, 0.999);
+    let ratio = (ls / (1.0 - ls)) / max(lc0, 1e-9);
+    return c * select(1.0, clamp(ratio, 0.5, 2.0), lc0 > 1e-9);
+}
+
 @fragment
 fn cine_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(textureDimensions(hdr));
@@ -88,6 +120,9 @@ fn cine_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         c = vec3<f32>(0.0);
     }
     c = clamp(c, vec3<f32>(0.0), vec3<f32>(65504.0));
+    if (SF_RCAS && (u32(look.fog_color.w + 0.5) & 4u) != 0u) {
+        c = cn_rcas(vec2<i32>(pos.xy), c, max(look.key.w, 1e-6));
+    }
     // the bloom, energy kept: the pixel gives up the share of its bright part
     // the pyramid spreads (the levels' weights sum to that share, sky.rs).
     // (`bloom.w` its share: under 1 where the playable house's source lens takes the view;
