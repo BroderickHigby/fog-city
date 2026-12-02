@@ -83,6 +83,7 @@ pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky
 pub mod station; // (`--subway-art`) the station's CC0 textures under its baked light (draw.wgsl `st_textured`)
+pub mod escalators; // (`--subway`) the running escalators' steps along their belts (draw.wgsl `esc_move`)
 pub mod skyline_field; // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal / distant sun shadows
 mod sky_reflect; // (`--screen-reflect`) the histories' mip chain (the reflect track)
 pub mod smooth_time; // the drawn hour following the clock (`--smooth-time`)
@@ -2296,6 +2297,12 @@ impl Renderer {
     /// the device (the upload stager makes its chunks with it).
     pub fn gpu_device(&self) -> &wgpu::Device {
         &self.look.device
+    }
+
+    /// Rewrite static vertices in place from `vertex_at` (a lift's car and doors, moved on a ride: eo-app
+    /// lifts.rs). Their objects' bounds stay as built; the ray-traced scene keeps the geometry it was built with.
+    pub fn write_vertices(&self, queue: &wgpu::Queue, vertex_at: u32, vertices: &[Vertex]) {
+        queue.write_buffer(&self.vertex_buf, vertex_at as u64 * std::mem::size_of::<Vertex>() as u64, bytemuck::cast_slice(vertices));
     }
 
     fn write_untimed(&self, queue: &wgpu::Queue, target: upload::Target, offset: u64, data: &[u8]) {

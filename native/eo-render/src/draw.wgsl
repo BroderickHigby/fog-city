@@ -181,6 +181,13 @@ fn vs(
         pos.x += color.a * (0.045 * sin(clock + phase) + 0.020 * sin(clock * 2.0 - phase));
         pos.z += color.a * 0.032 * cos(clock + phase * 0.7);
     }
+// sf:ESCALATORS+
+    // (`--subway`) a running escalator's step (a deck part tagged in its spare normal byte, escalators.rs) runs
+    // along its belt on the sky clock
+    if (((o.kind & 255u) == 9u || (o.kind & 255u) == 10u) && abs(normal.w - ESC_TAG) < 0.004) {
+        pos = esc_move(pos, skyu.wet.w);
+    }
+// sf:end
     out.clip = frame.view_proj * vec4<f32>(pos, 1.0);
     out.world = pos;
     // Vertex colours are authored as sRGB bytes; light in linear.

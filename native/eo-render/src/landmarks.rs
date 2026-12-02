@@ -159,6 +159,10 @@ pub struct LandmarkStatic {
     /// `--no-landmark-access`): eo-app compiles their shader terms in with it
     /// (look.rs `ShaderFeatures::landmark_access`).
     pub access: bool,
+    /// The lifts' cars, doors and landing doors (eo-landmarks `Lift::car_structures`: names with `:lift-`):
+    /// each one's name and its vertices' first index and count in the scene, which the host rewrites on a
+    /// ride (`Renderer::write_vertices`).
+    pub lift_parts: Vec<(String, u32, u32)>,
 }
 
 fn srgb_byte(c: f32) -> u32 {
@@ -437,7 +441,19 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             None => materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false)),
         };
         let kind = if s.cast { ObjectKind::Landmark } else { ObjectKind::LandmarkNoShadow };
+        let first = scene.objects.len();
         out.objects += push_chunks(scene, next_chunks(), kind, crate::scene::LOD_ALWAYS, crate::scene::NO_GROUP, mat);
+        if s.name.contains(":lift-") && first < scene.objects.len() {
+            let vfirst = scene.objects[first].base_vertex as u32;
+            out.lift_parts.push((s.name.clone(), vfirst, scene.vertices.len() as u32 - vfirst));
+        }
+        if s.name.contains(":esc-steps") && first < scene.objects.len() {
+            // (`--subway`) a running escalator's steps: tagged for the vertex shader's belt (escalators.rs)
+            let vfirst = scene.objects[first].base_vertex as usize;
+            for v in &mut scene.vertices[vfirst..] {
+                v.normal = (v.normal & 0x00ff_ffff) | ((crate::escalators::ESC_TAG_BYTE as u8 as u32) << 24);
+            }
+        }
         out.always_triangles += s.mesh.triangles();
     }
     out.append_ms[2] = t.elapsed().as_secs_f64() * 1e3;

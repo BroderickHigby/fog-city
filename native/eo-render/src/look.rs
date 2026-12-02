@@ -1842,6 +1842,10 @@ pub struct ShaderFeatures {
     /// in its colour and is lit by it alone. The world's, as `supermarket` (`of`, `ALL` and
     /// `NONE` leave it off: the shaders as before).
     pub station: bool,
+    /// (`--subway`) The running escalators' steps along their belts (escalators.rs; `// sf:ESCALATORS`,
+    /// draw.wgsl `esc_move`): on with a belt in the world (`--no-running-escalators`: none). The world's, as
+    /// `station` (`of`, `ALL` and `NONE` leave it off: the shaders as before).
+    pub escalators: bool,
 }
 
 impl ShaderFeatures {
@@ -1882,6 +1886,7 @@ impl ShaderFeatures {
         motion_blur: false,
         bloom_karis: false,
         station: false,
+        escalators: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1918,6 +1923,7 @@ impl ShaderFeatures {
         motion_blur: false,
         bloom_karis: false,
         station: false,
+        escalators: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2009,6 +2015,7 @@ impl ShaderFeatures {
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
             station: false,
+            escalators: false,
         }
     }
 
@@ -2401,6 +2408,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         // (`--subway-art`) the station's baked light: the city's near pipelines only (the far
         // layer, props and agents never draw the station: their shaders as before)
         "STATION" => f.station && weather_fx_floor,
+        // (`--subway`) the running escalators' steps: the city's near pipelines only, as the station's
+        "ESCALATORS" => f.escalators && weather_fx_floor,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -3518,6 +3527,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + &crate::landmarks::city_wgsl() // landmarks
         + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
         + &crate::station::wgsl() // (`--subway-art`) the station's textured materials (`// sf:STATION`: out without it)
+        + &crate::escalators::wgsl() // (`--subway`) the running escalators' belts (`// sf:ESCALATORS`: out without one)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
         + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
@@ -6257,6 +6267,52 @@ mod station_shader_tests {
         let o = LookOptions::default();
         assert!(!ShaderFeatures::of(&o, true, true, true).station, "`of` leaves it off: eo-app sets it with the station loaded");
         assert!(!ShaderFeatures::ALL.station && !ShaderFeatures::NONE.station);
+    }
+}
+
+#[cfg(test)]
+mod escalator_shader_tests {
+    //! (`--subway`) The running escalators' steps: out of every source without a belt, and in the city's
+    //! near pipelines only (validating there) with one.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn sources() -> Vec<(&'static str, String)> {
+        vec![
+            ("city", city_shader_source()),
+            ("city general", city_shader_source_class(CITY_GENERAL)),
+            ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("city blend", city_shader_source_blend()),
+            ("far", city_shader_source_far()),
+            ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+        ]
+    }
+
+    #[test]
+    fn off_the_sources_hold_none_of_it_and_on_the_city_validates() {
+        let _held = crate::escalators::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        with_shader_features(ShaderFeatures::ALL, || {
+            for (label, src) in sources() {
+                assert!(!src.contains("esc_move") && !src.contains("// sf:ESCALATORS"), "{label} holds the escalators without them");
+            }
+        });
+        let belt = eo_landmarks::access::Conveyor { p: [1.0, 2.0], u: [0.0, 1.0], x: -0.8, half: 0.6, s0: 1.6, s1: 16.0, s_top: 2.8, s_foot: 15.0, top_y: 3.0, floor_y: -4.0, tan: 0.57735, pitch: 0.4, speed: -0.5 };
+        crate::escalators::set_belts(vec![belt]);
+        with_shader_features(ShaderFeatures { escalators: true, ..ShaderFeatures::ALL }, || {
+            for (label, src) in sources() {
+                validate(label, &src);
+                let here = label.starts_with("city");
+                assert_eq!(src.contains("fn esc_move") && src.contains("case 0u: { return EscBelt("), here, "{label}: the belts");
+            }
+        });
+        crate::escalators::set_belts(vec![]);
     }
 }
 
