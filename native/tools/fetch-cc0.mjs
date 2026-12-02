@@ -108,6 +108,8 @@ const AMBIENTCG = [
   ['Grate002', '1K-JPG', 'decal: storm-drain inlet grate in the gutter'],
   ['RoadLines004', '1K-JPG', 'mask: worn-paint pattern inside the geometric lane markings (never marking geometry)'],
   ['RoadLines001', '1K-JPG', 'worn-paint candidate (fetched; not drawn: RoadLines004 laid along each marking serves every width)'],
+  // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls.
+  ['Marble012', '2K-JPG', "the stations' marble floors and wall cladding (--subway-art)"],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
