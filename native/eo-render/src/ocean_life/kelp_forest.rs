@@ -545,18 +545,8 @@ impl KelpForest {
                             if !camera::aabb_visible(&planes, lo, hi) {
                                 continue;
                             }
-                            let near_mid = smoothstep(LOD_M[0], LOD_M[1], d);
-                            let mid_far = smoothstep(LOD_M[2], LOD_M[3], d);
-                            let gone = smoothstep(LOD_M[4], LOD_M[5], d);
-                            if near_mid < 1. {
-                                lists[0].push((d, p.instance(KIND_NEAR, near_mid, 1.)));
-                            }
-                            if near_mid > 0. && mid_far < 1. {
-                                let (lo, hi) = if near_mid < 1. { (0., near_mid) } else { (mid_far, 1.) };
-                                lists[1].push((d, p.instance(KIND_MID, lo, hi)));
-                            }
-                            if mid_far > 0. && gone < 1. {
-                                lists[2].push((d, p.instance(KIND_FAR, 0., mid_far.min(1. - gone))));
+                            for (t, lo, hi) in templates(d).into_iter().flatten() {
+                                lists[t].push((d, p.instance(KIND_NEAR + t as u32, lo, hi)));
                             }
                         }
                     }
@@ -632,6 +622,33 @@ impl KelpForest {
             }
         }
     }
+}
+
+/// The templates (0 near, 1 mid, 2 far) a plant at column distance `d`
+/// draws with and the screen-dither band [lo, hi) each keeps: one template
+/// outside the hand-over bands, two inside one, their bands side by side, so
+/// a hand-over neither doubles nor drops a pixel; the far one thins out at
+/// the far end.
+pub fn templates(d: f32) -> [Option<(usize, f32, f32)>; 2] {
+    let near_mid = smoothstep(LOD_M[0], LOD_M[1], d);
+    let mid_far = smoothstep(LOD_M[2], LOD_M[3], d);
+    let gone = smoothstep(LOD_M[4], LOD_M[5], d);
+    let mut out = [None; 2];
+    let mut n = 0;
+    let mut push = |t: usize, lo: f32, hi: f32| {
+        if hi > lo {
+            out[n] = Some((t, lo, hi));
+            n += 1;
+        }
+    };
+    push(0, near_mid, 1.);
+    if near_mid < 1. {
+        push(1, 0., near_mid);
+    } else {
+        push(1, mid_far, 1.);
+    }
+    push(2, 0., mid_far.min(1. - gone));
+    out
 }
 
 /// A reef rock's far copy: the mesh it is drawn with (0: kind 14's, 1:
@@ -782,6 +799,29 @@ mod tests {
         for p in ps {
             assert!(p.root.y > SEA - 9. + 0.5, "{:?}", p.root);
             assert!(p.root.y < SEA - 9. + 1.5);
+        }
+    }
+
+    #[test]
+    fn template_hand_overs_neither_double_nor_drop_a_pixel() {
+        for i in 0..=4600 {
+            let d = i as f32 * 0.01;
+            let bands: Vec<_> = templates(d).into_iter().flatten().collect();
+            assert!(!bands.is_empty() || d >= LOD_M[5], "{d}");
+            // Side by side from 0: the kept share of the screen is one less the far end's fade.
+            let mut sorted = bands.clone();
+            sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut at = 0.;
+            for (_, lo, hi) in &sorted {
+                assert!((lo - at).abs() < 1e-6, "{d}: gap or overlap at {at} ({bands:?})");
+                at = *hi;
+            }
+            let kept = 1. - smoothstep(LOD_M[4], LOD_M[5], d);
+            assert!((at - kept).abs() < 1e-6 || bands.is_empty(), "{d}: {at} kept, {kept} expected");
+            // Only neighbouring templates meet.
+            if bands.len() == 2 {
+                assert_eq!(bands[0].0.abs_diff(bands[1].0), 1, "{d}");
+            }
         }
     }
 
