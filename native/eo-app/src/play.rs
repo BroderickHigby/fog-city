@@ -932,6 +932,7 @@ fn play_look_defaults_with(
                     a.house_furniture = true;
                     if query("--house-photo", "--no-house-photo", None) {
                         a.house_photo = true;
+                        a.house_photo_lod = query("--house-photo-lod", "--no-house-photo-lod", None);
                     }
                 }
             }
