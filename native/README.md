@@ -806,6 +806,7 @@ online, and crate-level kill switches.
 | Area | Switches |
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
+| The corridor's streetcar rails | `--no-rail-tunnel-filter` (the rail ways that run underground, the Central Subway and the Muni Metro under Market Street and The Embarcadero, drawn in the street with the surface tracks, as before) |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-water-foam-lace` (previous ocean foam & surf lace, subsurface scatter and foam relief lighting), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
@@ -1112,6 +1113,7 @@ It reads, all tracked in the repository:
 | `public/data/sf/sf-street-survey.json.gz` | Kerbside parking regulations and meters, mid-block signals (`--survey-parking`, `--midblock-crossings`) | DataSF / SFMTA (PDDL 1.0) |
 | `public/data/sf/sf-bikeways.json.gz` | Each street segment's bike facility: class, direction, buffer, barrier, green paint (`--bikeways`) | DataSF / SFMTA (PDDL 1.0) |
 | `public/data/sf/sf-pavement.json.gz` | Each street segment's pavement condition and last resurfacing (`--pavement-age`, `--road-wear`) | DataSF / SF Public Works (PDDL 1.0) |
+| `native/eo-landmarks/data/sf-rail-tunnels.json` | The city file's rail ways that run underground, which the corridor's street rails leave out (`--no-rail-tunnel-filter`; NOTICE beside it) | OpenStreetMap (ODbL 1.0), built by `scripts/world-data/build-sf-rail-tunnels.py` |
 | `public/data/sf/building-metadata/` | Ground-floor shop categories | DataSF (PDDL 1.0), OpenStreetMap (ODbL 1.0), SF Planning (CC0 1.0); inputs in each `index.json` |
 | `native/assets/roof-colours-v1.bin.gz`, `ground-green-v1.bin.gz` | Measured roof colours and vegetation shares | Derived from USDA NAIP aerial imagery (public domain) |
 | `native/assets/sf-decks-v1.json` | The roof decks the bare-earth survey keeps as ground (Moscone Center South's) and the 8 m grid's cells over them with their heights brought down to the streets' grade, applied as `ElevationGrid::load` reads the grid (eo-data `decks`; `--no-deck-ground`; part of the ground caches' key) | Cooked from the USGS 3DEP 1 m DEM (public domain; `external/dem/1m`, digests in its `PROVENANCE.json`) and the city's carriageways (OpenStreetMap, ODbL) by `cook -- decks`, the decks listed by hand in `eo-hills/examples/cook/decks.rs` `DECKS` |
