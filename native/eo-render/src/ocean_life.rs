@@ -6,6 +6,7 @@ pub(crate) mod canopy;
 pub mod blades;
 pub mod piles;
 pub mod ripples;
+pub mod fish;
 use crate::{GpuContext, camera::Camera, look};
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
@@ -24,8 +25,14 @@ pub const ENV_PIER_PILES: u32 = 1;
 pub const ENV_KELP_VARIETY: u32 = 2;
 pub const ENV_FISH_FLIGHT: u32 = 4;
 pub const ENV_BED_RIPPLES: u32 = 8;
+/// (`--fish-life`) Reef, kelp-bed and Bay fish species with their own swimming
+/// (`fish`): the habitat's fish kinds move to it.
+pub const ENV_FISH_LIFE: u32 = 16;
+/// (`--harbor-seals`, with `--fish-life`) now and then a harbor seal passes a
+/// diver at the Pacific sites (`fish::Pass`).
+pub const ENV_HARBOR_SEALS: u32 = 32;
 /// The parts' switches in bit order: `--<name>` turns one on, `--no-<name>` off (the last wins).
-pub const ENV_SWITCHES: [&str; 4] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples"];
+pub const ENV_SWITCHES: [&str; 6] = ["pier-piles", "kelp-variety", "fish-flight", "bed-ripples", "fish-life", "harbor-seals"];
 
 /// Whether `arg` is one of the parts' switches (either form).
 pub fn is_env_switch(arg: &str) -> bool {
@@ -178,6 +185,8 @@ pub struct OceanLife {
     /// `LookOptions::habitat_env`: the opt-in parts drawn.
     env: u32,
     piles: Option<piles::Piles>,
+    /// (`--fish-life`) the fish and their pipeline.
+    fish: Option<fish::FishLife>,
     sampler: Sampler,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
@@ -304,6 +313,25 @@ impl OceanLife {
         }
         // The unit pile (`--pier-piles`) after the Blender library.
         let piles = (env & ENV_PIER_PILES != 0).then(|| pier_piles.map(piles::Piles::new)).flatten();
+        // (`--fish-life`) the fish library after the habitat's meshes; the stones' triangles for resting fish.
+        let fish_meshes = if env & ENV_FISH_LIFE != 0 {
+            let meshes = fish::load_meshes(&load("fish-life")?, &ranges, &mut vertices, &mut indices)?;
+            let tris = (0..KINDS.len())
+                .map(|kind| {
+                    if !materials::STONE_KINDS.contains(&kind) {
+                        return vec![];
+                    }
+                    let corner = |i: u32| Vec3::from(vertices[i as usize].pos);
+                    indices[ranges[kind].start as usize..ranges[kind].end as usize]
+                        .chunks_exact(3)
+                        .map(|t| [corner(t[0]), corner(t[1]), corner(t[2])])
+                        .collect()
+                })
+                .collect();
+            Some((meshes, fish::StoneMeshes { tris }))
+        } else {
+            None
+        };
         let pile_range = if piles.is_some() {
             let (pos, nrm, idx) = piles::mesh();
             let base = vertices.len() as u32;
@@ -379,6 +407,7 @@ impl OceanLife {
             fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some("fs"),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState{format:look::HDR_FORMAT,blend:None,write_mask:wgpu::ColorWrites::ALL})]}),
             primitive:wgpu::PrimitiveState::default(),depth_stencil:Some(wgpu::DepthStencilState{format:crate::DEPTH_FORMAT,depth_write_enabled:Some(true),depth_compare:Some(wgpu::CompareFunction::GreaterEqual),stencil:Default::default(),bias:Default::default()}),
             multisample:wgpu::MultisampleState{count:samples,..Default::default()},multiview_mask:None,cache:None});
+        let fish = fish_meshes.map(|(meshes, stones)| fish::FishLife::new(ctx, look, samples, meshes, stones, env & ENV_HARBOR_SEALS != 0));
         let bed_inst = Instance {
             at: [0.; 4],
             shape: [1., 1., 1., 0.],
@@ -395,6 +424,7 @@ impl OceanLife {
             leaf_area,
             env,
             piles,
+            fish,
             sampler,
             pipeline,
             group,
@@ -448,6 +478,11 @@ impl OceanLife {
                 diver: None,
             }),
         })
+    }
+
+    /// (`--fish-life`) how many fish the window holds, and per species how many the last frame drew.
+    pub fn fish_census(&self) -> Option<fish::Census> {
+        self.fish.as_ref().map(fish::FishLife::census)
     }
 
     /// How many piles the corridor holds (`--pier-piles`; 0 without).
@@ -506,6 +541,11 @@ impl OceanLife {
         let cell = (p / TILE).floor().as_ivec2();
         if w.cell != Some((cell.x, cell.y)) {
             self.rebuild(&mut w, q, cell, canopy_map, look);
+        }
+        if let Some(f) = &self.fish {
+            let piles = |x, z| self.piles.as_ref().map_or_else(Vec::new, |p| p.instances(x, z, &self.sampler));
+            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles);
+            f.prepare(q, cam, clock, diver.map(|d| (d.at, d.velocity)), column);
         }
         let mut view = View {
             vp: cam.view_proj().to_cols_array_2d(),
@@ -636,10 +676,17 @@ impl OceanLife {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for g in w.groups.iter().chain([&w.piles]) {
+        for (kind, g) in w.groups.iter().enumerate().chain([(usize::MAX, &w.piles)]) {
+            // (`--fish-life`) the habitat's fish swim in the fish pipeline instead.
+            if self.fish.is_some() && fish::HABITAT_FISH.iter().any(|(k, _)| *k == kind) {
+                continue;
+            }
             if !g.instances.is_empty() {
                 pass.draw_indexed(g.indices.clone(), 0, g.instances.clone());
             }
+        }
+        if let Some(f) = &self.fish {
+            f.draw(pass, look, &self.vertices, &self.indices);
         }
         true
     }
@@ -783,7 +830,7 @@ mod tests {
     fn the_habitat_shader_validates_with_every_environment_part() {
         let scans = format!("const SCAN_METRES: vec3f=vec3f(2.,3.94,2.);\n{}", include_str!("ocean_life/materials.wgsl"));
         let main = crate::look::LookOptions::default();
-        for env in 0..16 {
+        for env in 0..64 {
             for full in [false, true] {
                 let o = look::LookOptions {
                     habitat_env: env,
