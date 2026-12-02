@@ -84,6 +84,23 @@ fn amb_level(xz: vec2<f32>, h: f32, slab: u32, cell: f32, reach: f32) -> vec4<f3
     return mix(s, AMB_OPEN, lk_smooth(AMB_TOP_C, max(reach, AMB_TOP_C + AMB_OPEN_RISE_M), h));
 }
 
+// Sample one height `h` from the plane and active volume slabs, skipping the far slab
+// whenever the near slab has full weight (`wn >= 1.0`).
+fn amb_sample_at(xz: vec2<f32>, h: f32, pl: vec4<f32>, wf: f32, wn: f32) -> vec4<f32> {
+    let reach = max(pl.w, 1.0);
+    if (AMB_SHADER_LEVELS > 1u && wn >= 1.0) {
+        return amb_level(xz, h, 1u, AMB_NEAR_CELL_M, reach);
+    }
+    var v = mix(vec4<f32>(pl.x, 0.0, pl.y, 0.0), AMB_OPEN, lk_smooth(0.0, reach, h));
+    if (AMB_SHADER_LEVELS > 0u && wf > 0.0) {
+        v = mix(v, amb_level(xz, h, 0u, AMB_FAR_CELL_M, reach), wf);
+    }
+    if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
+        v = mix(v, amb_level(xz, h, 1u, AMB_NEAR_CELL_M, reach), wn);
+    }
+    return v;
+}
+
 // The visibility at a shaded point (geometric normal ng, read AMB_NORMAL_OFFSET_M
 // along it): the plane's street level eased to the open sky by its reach,
 // then the far level and the near level inside their rectangles.
@@ -91,20 +108,15 @@ fn amb_sample(world: vec3<f32>, ng: vec3<f32>) -> vec4<f32> {
     let p = world + ng * AMB_NORMAL_OFFSET_M;
     let pl = amb_plane(p.xz);
     let h = p.y - pl.z;
-    let reach = max(pl.w, 1.0);
-    var v = mix(vec4<f32>(pl.x, 0.0, pl.y, 0.0), AMB_OPEN, lk_smooth(0.0, reach, h));
-    if (AMB_SHADER_LEVELS > 0u) {
-        let wf = amb_edge(amb_rect(look.lx[10].x, look.lx[10].y), p.xz);
-        if (wf > 0.0) {
-            v = mix(v, amb_level(p.xz, h, 0u, AMB_FAR_CELL_M, reach), wf);
-        }
-    }
+    var wn = 0.0;
     if (AMB_SHADER_LEVELS > 1u) {
-        let wn = amb_edge(amb_rect(look.lx[10].z, look.lx[10].w), p.xz);
-        if (wn > 0.0) {
-            v = mix(v, amb_level(p.xz, h, 1u, AMB_NEAR_CELL_M, reach), wn);
-        }
+        wn = amb_edge(amb_rect(look.lx[10].z, look.lx[10].w), p.xz);
     }
+    var wf = 0.0;
+    if (AMB_SHADER_LEVELS > 0u && wn < 1.0) {
+        wf = amb_edge(amb_rect(look.lx[10].x, look.lx[10].y), p.xz);
+    }
+    let v = amb_sample_at(p.xz, h, pl, wf, wn);
     // (`--occluder-light`) where the street's own sky (`amb_vg`) is not read
     // apart (AMB_OL_STREET off: the agents' module), the volume at the point
     // itself facing up: a car or a walker stands within a few metres of the
@@ -178,14 +190,20 @@ fn amb_ground(world: vec3<f32>, ng: vec3<f32>) -> AmbGround {
             let shift = min(max(world.y - pl.z, 0.0) * min(kh / max(k.y, 1e-3), AMB_SUN_SHIFT_COT_MAX), AMB_SUN_SHIFT_MAX_M) * (-ng.y);
             q = p.xz + k.xz * (shift / max(kh, 1e-4));
         }
-        let wf = amb_edge(r_far, q);
-        if (wf > 0.0) {
-            o.g = mix(o.g, amb_ground_level(q, h, 0u, AMB_FAR_CELL_M, reach), wf);
-            o.w = wf;
-        }
+        var wn = 0.0;
         if (AMB_SHADER_LEVELS > 1u) {
-            let wn = amb_edge(r_near, q);
-            if (wn > 0.0) {
+            wn = amb_edge(r_near, q);
+        }
+        if (AMB_SHADER_LEVELS > 1u && wn >= 1.0) {
+            o.g = amb_ground_level(q, h, 1u, AMB_NEAR_CELL_M, reach);
+            o.w = 1.0;
+        } else {
+            let wf = amb_edge(r_far, q);
+            if (wf > 0.0) {
+                o.g = mix(o.g, amb_ground_level(q, h, 0u, AMB_FAR_CELL_M, reach), wf);
+                o.w = wf;
+            }
+            if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
                 o.g = mix(o.g, amb_ground_level(q, h, 1u, AMB_NEAR_CELL_M, reach), wn);
                 o.w = mix(o.w, 1.0, wn);
             }
@@ -256,69 +274,51 @@ fn amb_sample_ground(world: vec3<f32>, ng: vec3<f32>, n: vec3<f32>) -> vec4<f32>
     let p = world + ng * AMB_NORMAL_OFFSET_M;
     let pl = amb_plane(p.xz);
     let h = p.y - pl.z;
-    let hg = OL_GROUND_SKY_H_M;
-    let reach = max(pl.w, 1.0);
-    let open_pl = vec4<f32>(pl.x, 0.0, pl.y, 0.0);
-    var v = mix(open_pl, AMB_OPEN, lk_smooth(0.0, reach, h));
-    var g = mix(open_pl, AMB_OPEN, lk_smooth(0.0, reach, hg));
-    let wf = amb_edge(amb_rect(look.lx[10].x, look.lx[10].y), p.xz);
-    let wn = amb_edge(amb_rect(look.lx[10].z, look.lx[10].w), p.xz);
-    if (AMB_SHADER_LEVELS > 0u && wf > 0.0) {
-        v = mix(v, amb_level(p.xz, h, 0u, AMB_FAR_CELL_M, reach), wf);
+    var wn = 0.0;
+    if (AMB_SHADER_LEVELS > 1u) {
+        wn = amb_edge(amb_rect(look.lx[10].z, look.lx[10].w), p.xz);
     }
-    if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
-        v = mix(v, amb_level(p.xz, h, 1u, AMB_NEAR_CELL_M, reach), wn);
+    var wf = 0.0;
+    if (AMB_SHADER_LEVELS > 0u && wn < 1.0) {
+        wf = amb_edge(amb_rect(look.lx[10].x, look.lx[10].y), p.xz);
     }
-    let t = n.y * 0.5 + 0.5;
-    if (1.0 - t <= OL_SKIP_SHARE && t - min(amb_vis(v, n), t) <= OL_SKIP_SHARE) {
-        amb_vg = 1.0;
-        return v;
+    // Single loop over height (pass 0: point height `h`; pass 1: street height `OL_GROUND_SKY_H_M`)
+    // keeps only one inlined `amb_sample_at` body in the fragment shader (halving AGX VGPR pressure)
+    // and skips pass 1 entirely on street/ground pixels whose height clamps to fine layer 0.
+    var v = AMB_OPEN;
+    var cur_h = h;
+    for (var pass_i = 0u; pass_i < 2u; pass_i = pass_i + 1u) {
+        let s = amb_sample_at(p.xz, cur_h, pl, wf, wn);
+        if (pass_i == 0u) {
+            v = s;
+            if (!amb_ol_on()) {
+                break;
+            }
+            if (!AMB_OL_STREET || (h <= 0.5 * AMB_FINE_M && OL_GROUND_SKY_H_M <= 0.5 * AMB_FINE_M && (wn >= 1.0 || wf >= 1.0))) {
+                amb_vg = clamp(v.x + v.z, 0.0, 1.0);
+                break;
+            }
+            let t = n.y * 0.5 + 0.5;
+            if (1.0 - t <= OL_SKIP_SHARE && t - min(amb_vis(v, n), t) <= OL_SKIP_SHARE) {
+                amb_vg = 1.0;
+                break;
+            }
+            cur_h = OL_GROUND_SKY_H_M;
+        } else {
+            amb_vg = clamp(s.x + s.z, 0.0, 1.0);
+        }
     }
-    if (AMB_SHADER_LEVELS > 0u && wf > 0.0) {
-        g = mix(g, amb_level(p.xz, hg, 0u, AMB_FAR_CELL_M, reach), wf);
-    }
-    if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
-        g = mix(g, amb_level(p.xz, hg, 1u, AMB_NEAR_CELL_M, reach), wn);
-    }
-    amb_vg = clamp(g.x + g.z, 0.0, 1.0);
     return v;
 }
 
-// Physical daylight's upward sky irradiance and downward sunlit-ground exitance
-// from look.sh (used when `--phys-sky` fades look.hemi_sky / look.hemi_ground to zero).
-fn amb_phys_sky() -> vec3<f32> {
-    return max(look.sh[0].xyz * 0.282095 + look.sh[1].xyz * 0.488603 - look.sh[6].xyz * 0.315392 - look.sh[8].xyz * 0.546274, vec3<f32>(0.0));
-}
-
-fn amb_phys_ground() -> vec3<f32> {
-    return max(look.sh[0].xyz * 0.282095 - look.sh[1].xyz * 0.488603 - look.sh[6].xyz * 0.315392 - look.sh[8].xyz * 0.546274, vec3<f32>(0.0));
-}
-
-// Effective street-level ground exitance (the rig's ground lobe plus physical
-// daylight's sunlit-ground bounce by `lk_phys()`).
+// Frame-constant ground lobe and sky-part terms precomputed once per frame on CPU
+// in `look.rs::populate_occluder_lx` (`Look.lx[16..24]`).
 fn amb_ground_lobe() -> vec3<f32> {
-    let w = lk_phys();
-    if (w <= 0.0) {
-        return look.hemi_ground.xyz;
-    }
-    return look.hemi_ground.xyz + amb_phys_ground() * w;
+    return look.lx[22].xyz;
 }
 
-// The rig ground lobe's sky part (the street's reflection of the sky's fill),
-// never more than look.hemi_ground.xyz (so subtracting it from look.hemi_ground
-// in `amb_irradiance` / `amb_bounce` stays non-negative under `--phys-sky`).
 fn amb_lobe_sky() -> vec3<f32> {
-    return min(AMB_LOBE_SKY_ALBEDO * (look.hemi_sky.xyz + look.ambient.xyz), look.hemi_ground.xyz);
-}
-
-// The effective ground exitance's sky part (including `--phys-sky` for
-// `amb_occluder_exitance` and `amb_soffit_exitance`).
-fn amb_lobe_sky_full() -> vec3<f32> {
-    let w = lk_phys();
-    if (w <= 0.0) {
-        return amb_lobe_sky();
-    }
-    return min(AMB_LOBE_SKY_ALBEDO * (look.hemi_sky.xyz + look.ambient.xyz + amb_phys_sky() * w), amb_ground_lobe());
+    return look.lx[21].xyz;
 }
 
 // The sky a canyon's wall sees, from the sky its street sees (eo-look
@@ -332,24 +332,11 @@ fn amb_wall_sky(vg: f32) -> f32 {
     return OL_SIDE_OPEN * (1.0 + x - sqrt(1.0 + x * x));
 }
 
-// The exitance of the canyon walls that hide the sky (eo-look
-// `occluder::shaded_exitance`): the canyon's walls round a point whose street
-// sees `vg` of the sky see `amb_wall_sky(vg)` of it, the street's lobe below
-// them with its sky part at `vg`, the ambient term and the environment's
-// diffuse on a horizontal normal (the SH's azimuth mean) at the sky and
-// street they see, and over the rest of their upper half walls like
-// themselves (M = rho E / (1 - rho (1/2 - v_w))). Under `--phys-sky` (`lk_phys()`),
-// sky and sunlit-street terms come from `look.sh` (which replaced the zeroed rig
-// lobes) plus warm sunlit-canyon facade bounce proportional to the canyon's sun
-// opening (`vg`) and solar elevation.
+// The exitance of the canyon walls that hide the sky (eo-look `occluder::shaded_exitance`),
+// using the frame-constant coefficients precomputed in `look.lx[16..19]`.
 fn amb_occluder_exitance(vg: f32) -> vec3<f32> {
     let vw = amb_wall_sky(vg);
-    let w = lk_phys();
-    let sky_e = look.hemi_sky.xyz + amb_phys_sky() * w;
-    let g = amb_ground_lobe() - amb_lobe_sky_full() * (1.0 - vg);
-    let env_side = max(look.sh[0].xyz * 0.282095 + look.sh[6].xyz * 0.157696 + look.sh[8].xyz * 0.273137, vec3<f32>(0.0)) * (look.ambient.w * look.env_class.x * (1.0 - w));
-    let sun_canyon = look.key.xyz * (w * 0.17 * vg * clamp(look.key_dir.y * 1.5, 0.0, 1.0));
-    let e = sky_e * vw + g * 0.5 + sun_canyon + (look.ambient.xyz + env_side) * (vw + 0.5 * vg);
+    let e = look.lx[16].xyz + look.lx[17].xyz * vw + look.lx[18].xyz * vg;
     return OL_WALL_ALBEDO * e / (vec3<f32>(1.0) - OL_WALL_ALBEDO * (OL_SIDE_OPEN - vw));
 }
 
@@ -364,25 +351,22 @@ fn amb_lid_share(c: vec4<f32>) -> f32 {
 }
 
 // (`--occluder-light`, eo-look `occluder::soffit_exitance`) a deck's
-// underside's exitance over a street that sees `vg` of the sky: beyond its
-// edges `vg` of its lower hemisphere is open ground (the street's lobe's sky
-// part whole, and the sunlit ground's exitance from the sun: look.lx[0].yzw
-// with the ground bounce, the rig's lobe's sun part without it), under it
-// covered ground lit by the street's own sky.
+// underside's exitance over a street that sees `vg` of the sky, using the
+// frame-constant coefficients precomputed in `look.lx[19..21]`.
 fn amb_soffit_exitance(vg: f32) -> vec3<f32> {
-    let ls = amb_lobe_sky_full();
-    var sun = max(amb_ground_lobe() - ls, vec3<f32>(0.0));
-    if (any(look.lx[0].yzw > vec3<f32>(0.0))) {
-        sun = look.lx[0].yzw;
-    }
-    return OL_DECK_ALBEDO * (vg * (ls + sun) + (1.0 - vg) * vg * ls);
+    return vg * (look.lx[19].xyz + (1.0 - vg) * look.lx[20].xyz);
 }
 
 // (`--occluder-light`) what hides the sky's exitance over a point whose volume
 // visibility is `c`: the shaded walls', or under a lid the deck's underside (by
 // the lid's share), at the street's own sky `amb_vg`.
 fn amb_occluder_mix(c: vec4<f32>) -> vec3<f32> {
-    return mix(amb_occluder_exitance(amb_vg), amb_soffit_exitance(amb_vg), amb_lid_share(c));
+    let wall = amb_occluder_exitance(amb_vg);
+    let lid = amb_lid_share(c);
+    if (lid <= 0.0) {
+        return wall;
+    }
+    return mix(wall, amb_soffit_exitance(amb_vg), lid);
 }
 
 // (`--occluder-light`, AMB_OL_PRE: the agents' module) what hides the sky is
@@ -417,11 +401,7 @@ fn amb_occluder_light() -> vec3<f32> {
     if (amb_ol_on()) {
         return amb_occ_m;
     }
-    let w = lk_phys();
-    if (w <= 0.0) {
-        return look.hemi_ground.xyz;
-    }
-    return look.hemi_ground.xyz + amb_phys_ground() * (0.60 * w);
+    return look.lx[23].xyz;
 }
 
 // look_light's indirect diffuse irradiance with the volume. The hemisphere's
@@ -452,13 +432,7 @@ fn amb_irradiance(c: vec4<f32>, n: vec3<f32>, env: vec3<f32>) -> vec3<f32> {
         let rim = look.rim.xyz * (max(dot(n, look.rim_dir.xyz), 0.0) * amb_rim_hidden(c, look.rim_dir.xyz));
         return lit + (look.ambient.xyz + env) * (vs + lower * amb_vg) - rim;
     }
-    let w = lk_phys();
-    if (w <= 0.0) {
-        let fill = look.hemi_sky.xyz * vs + look.hemi_ground.xyz * (1.0 - t + AMB_OCCLUDER * (t - vs));
-        return fill + look.ambient.xyz + env * (1.0 - t + vs);
-    }
-    let occ_g = look.hemi_ground.xyz + amb_phys_ground() * (0.60 * w);
-    let fill = look.hemi_sky.xyz * vs + look.hemi_ground.xyz * (1.0 - t) + occ_g * (AMB_OCCLUDER * (t - vs));
+    let fill = look.hemi_sky.xyz * vs + look.hemi_ground.xyz * (1.0 - t) + look.lx[23].xyz * (AMB_OCCLUDER * (t - vs));
     return fill + look.ambient.xyz + env * (1.0 - t + vs);
 }
 

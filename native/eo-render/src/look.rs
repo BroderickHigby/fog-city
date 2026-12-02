@@ -162,6 +162,39 @@ struct LookUniform {
 pub const LOOK_UNIFORM_BYTES: usize = std::mem::size_of::<LookUniform>();
 pub const LOOK_LX_OFFSET: usize = std::mem::offset_of!(LookUniform, lx);
 
+/// Precompute the frame-constant ambient occluder, soffit, and ground-lobe terms
+/// into `u.lx[16..24]` so `ambient.wgsl` avoids redundant per-pixel SH9 reads and
+/// physical-sky branches across every city fragment pipeline (reducing Apple AGX VGPR pressure).
+fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
+    let w = if phys_sky { u.hemi_sky[3].clamp(0.0, 1.0) } else { 0.0 };
+    let lobe_albedo = eo_look::bounce::LOBE_SKY_ALBEDO as f32;
+    let deck_albedo = eo_look::occluder::DECK_ALBEDO as f32;
+    let any_bounce_sun = u.lx[0][1] > 0.0 || u.lx[0][2] > 0.0 || u.lx[0][3] > 0.0;
+    let env_scale = u.ambient[3] * u.env_class[0] * (1.0 - w);
+    let sun_scale = w * 0.17 * (u.key_dir[1] * 1.5).clamp(0.0, 1.0);
+    for c in 0..3 {
+        let base_sh = u.sh[0][c] * 0.282095 - u.sh[6][c] * 0.315392 - u.sh[8][c] * 0.546274;
+        let y_sh = u.sh[1][c] * 0.488603;
+        let p_sky = (base_sh + y_sh).max(0.0);
+        let p_gnd = (base_sh - y_sh).max(0.0);
+        let sky_e = u.hemi_sky[c] + p_sky * w;
+        let g_lobe = u.hemi_ground[c] + p_gnd * w;
+        let ls = (lobe_albedo * (u.hemi_sky[c] + u.ambient[c])).min(u.hemi_ground[c]);
+        let ls_full = (lobe_albedo * (sky_e + u.ambient[c])).min(g_lobe);
+        let env_side = (u.sh[0][c] * 0.282095 + u.sh[6][c] * 0.157696 + u.sh[8][c] * 0.273137).max(0.0) * env_scale;
+        let sun_canyon_k = u.key[c] * sun_scale;
+        let soffit_sun = if any_bounce_sun { u.lx[0][1 + c] } else { (g_lobe - ls_full).max(0.0) };
+        u.lx[16][c] = 0.5 * (g_lobe - ls_full);
+        u.lx[17][c] = sky_e + u.ambient[c] + env_side;
+        u.lx[18][c] = 0.5 * (ls_full + u.ambient[c] + env_side) + sun_canyon_k;
+        u.lx[19][c] = deck_albedo * (ls_full + soffit_sun);
+        u.lx[20][c] = deck_albedo * ls_full;
+        u.lx[21][c] = ls;
+        u.lx[22][c] = g_lobe;
+        u.lx[23][c] = u.hemi_ground[c] + p_gnd * (0.60 * w);
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ShadowCullParams {
@@ -775,7 +808,9 @@ pub const LX_BIT_HEADLIGHT_SHADOWS: u32 = 1 << 5;
 pub const LX_BIT_LIT_FOG: u32 = 1 << 6;
 pub const LX_BIT_SMOOTH_TIME: u32 = 1 << 7;
 /// Rows of `Look.lx` (see `LookUniform::lx` for who owns which).
-pub const LX_LEN: usize = 16;
+/// Rows 16..24 carry frame-constant ambient occluder/soffit/lobe terms precomputed
+/// once per frame on CPU in `LookGpu::update` so `ambient.wgsl` avoids per-pixel SH loads.
+pub const LX_LEN: usize = 24;
 /// row 0: x the feature bits; y z w the ground bounce's sun exitance
 /// (`ambient::AmbientGpu::update`, eo-look `bounce::sun_exitance`; zero
 /// while the bounce is off or the sun is down).
@@ -4702,6 +4737,8 @@ impl LookGpu {
             deck_player: deck.2,
             lx: self.lighting_params(), // zeros while every lighting addition is off
         };
+        let mut u = u;
+        populate_occluder_lx(&mut u, self.sky.options().phys_sky);
         queue.write_buffer(&self.look_buf, 0, bytemuck::bytes_of(&u));
         // `--photo-finish`: the photo pass's frame (the camera's ISO from the scene's light, the noise's seed, the lens).
         if let (Some(p), true) = (&self.photo, self.options.photo_finish > 0) {

@@ -650,6 +650,13 @@ fn lk_sm_env_rad(r: vec3<f32>, sm_base: f32) -> vec3<f32> {
 }
 // sf:end
 
+fn lk_cloud_t(world: vec3<f32>, cached: ptr<function, f32>) -> f32 {
+    if (*cached < 0.0) {
+        *cached = sky_cloud_transmittance(world);
+    }
+    return *cached;
+}
+
 fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: vec3<f32>, object: u32) -> vec4<f32> {
     var s = s_in; // sky
 // sf:INTERIOR_PBR-
@@ -864,24 +871,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let amb = amb_on();
     var av = AMB_OPEN;
     if (amb) {
-        if (amb_ol_on() && AMB_OL_STREET) {
-            av = amb_sample_ground(world, ng, n); // (`--occluder-light`) and the street's own sky under the point
-        } else {
-            av = amb_sample(world, ng);
-        }
+        av = amb_sample_ground(world, ng, n);
         irr = amb_irradiance(av, n, env_e * env_i);
         // the ground bounce (`--ground-bounce`, ambient.wgsl): light from the
         // sunlit open ground below (look.lx[0].yzw, zero while off or at night).
-        // Skip when `n.y >= 0.9999` (`lower == 0`) or outside the volume rects (`ag.w == 0`).
         if (AMB_SHADER_LEVELS > 0u) {
             if (n.y < 0.9999 && any(look.lx[0].yzw > vec3<f32>(0.0))) {
                 let ag = amb_ground(world, ng);
-                if (ag.w > 0.0) {
-                    if (cloud_t < 0.0) {
-                        cloud_t = sky_cloud_transmittance(world);
-                    }
-                    irr = irr + amb_bounce(ag, n, cloud_t);
-                }
+                if (ag.w > 0.0) { irr += amb_bounce(ag, n, lk_cloud_t(world, &cloud_t)); }
             }
         }
     }
@@ -1198,10 +1195,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 let elev_fade = mix(1.0, 0.42, smoothstep(14.0, 210.0, world.y));
                 let f_dir = normalize(vec3<f32>(ng.x, 0.24, ng.z));
                 let face_sky = (lk_sh(f_dir) / LK_PI) * env_i;
-                if (cloud_t < 0.0) {
-                    cloud_t = sky_cloud_transmittance(world);
-                }
-                let ghi = look.key.xyz * max(look.sun.y, 0.045) * cloud_t;
+                let ghi = look.key.xyz * max(look.sun.y, 0.045) * lk_cloud_t(world, &cloud_t);
                 let bounce_alb = mix(vec3<f32>(0.15, 0.13, 0.11), vec3<f32>(0.10, 0.16, 0.22), bay_face * 0.78);
                 let open_boost = mix(0.45, 1.40, sf_open);
                 let dir_bounce = ghi * bounce_alb * (0.30 + 0.70 * opp_sun) * elev_fade * open_boost;
