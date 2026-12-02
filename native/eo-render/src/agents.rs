@@ -1294,19 +1294,23 @@ impl AgentsGpu {
         enc.clear_buffer(&self.counts, 0, None);
         enc.clear_buffer(&self.hist, 0, None);
         enc.clear_buffer(&self.stats, 0, None);
-        if list.is_empty() && cam_late {
-            if let Some((q, b)) = &ts {
-                enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("agents-cull (none this frame)"),
-                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*b), end_of_pass_write_index: Some(*b + 1) }),
-                });
-            }
-        } else {
+        // The histograms and their tier cutoffs (`classify`, `cutoffs`) run on
+        // every frame: the camera's `assign` reads the cutoffs, here or, with
+        // the camera late, in `cull_camera`, which has no stages of its own for
+        // them. With the camera late and no cascade refreshed this frame
+        // (`encoded_shadow_mask` 0: shadows off, or the sun at or under the
+        // horizon with no moon for the key) only those two run; the per-view
+        // stages would serve no view. (They were skipped too: the cutoffs read
+        // 0 and every agent but the player fell past the last tier, so no
+        // person, car or animal was drawn, while the player and the contact
+        // patches, which take no cutoff, were.)
+        let stages = if list.is_empty() && cam_late { &self.cull[..2] } else { &self.cull[..] };
+        {
             let tw = ts.as_ref().map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*b), end_of_pass_write_index: Some(*b + 1) });
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("agents-cull"), timestamp_writes: tw });
             pass.set_bind_group(0, &self.cull_bg, &[]);
             let groups = n.div_ceil(64);
-            for (k, p) in self.cull.iter().enumerate() {
+            for (k, p) in stages.iter().enumerate() {
                 pass.set_pipeline(p);
                 pass.dispatch_workgroups(if k == 1 || k == 3 { 1 } else { groups }, 1, 1);
             }

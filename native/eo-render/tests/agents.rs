@@ -237,6 +237,38 @@ fn a_car_casts_a_sun_shadow_and_people_draw() {
     assert!(changed > 600, "person changed {changed} pixels");
 }
 
+/// With the camera's view culled late (against the occlusion pyramid,
+/// `cull_camera`) and no sun cascade refreshed (the sun at the horizon: no
+/// shadows), the camera still draws every car and person in view, as at noon:
+/// the tier cutoffs its `assign` reads are made on every frame. (They were
+/// made only on a frame with a cascade to refresh, so at sunrise and sunset no
+/// agent but the player was drawn.)
+#[test]
+fn the_camera_draws_agents_on_a_frame_with_no_cascade() {
+    let ctx = ctx();
+    let lib = library();
+    let r = renderer(&ctx, &lib);
+    assert!(r.occlusion_on(), "the late camera cull needs the occlusion pass (the compacted lists)");
+    let a = r.agents.get().unwrap();
+    let cam = Camera::new(Vec3::new(0.0, 1.7, 0.0), 0.0, 0.0, W as f32 / H as f32);
+    // Three sedans 12 m ahead and three people 5 m ahead, all in view.
+    let mut list: Vec<GpuAgent> = (0..3).map(|k| car(&lib, "sedan", Vec3::new(-5.0 + k as f32 * 5.0, 0.0, -12.0), 0.0)).collect();
+    list.extend((0..3).map(|k| person(&lib, Vec3::new(k as f32 - 1.0, 0.0, -5.0), 1.2)));
+    a.upload(&ctx.queue, &list);
+    let drawn = |hour: f64| {
+        r.look.set_time_of_day(hour);
+        render(&ctx, &r, &cam, 3);
+        (r.look.encoded_shadow_mask(), a.stats_readback(&ctx).unwrap()[0])
+    };
+    let (mask, noon) = drawn(12.0);
+    assert_ne!(mask, 0, "at noon a cascade is refreshed on every frame");
+    assert_eq!(noon, 6, "at noon the camera draws the 3 cars and 3 people");
+    // 07:00 on the game's 22 September: the sun 0.1 degrees under the horizon.
+    let (mask, dawn) = drawn(7.0);
+    assert_eq!(mask, 0, "with the sun under the horizon no cascade is refreshed");
+    assert_eq!(dawn, 6, "at sunrise the camera draws the same 3 cars and 3 people");
+}
+
 /// A car in a tunnel's bore (eo_agents `AGENT_IN_BORE`, `--tunnels`) is lit by
 /// the bore (structures.wgsl `sx_bore_light_at`), not by the sun and sky: at
 /// noon its roof reads at the bore's interior level, far under the same car
