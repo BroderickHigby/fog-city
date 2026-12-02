@@ -74,6 +74,10 @@ const VOID_MIN_M2: f64 = 20.0;
 /// A lift lobby: concourse floor over a platform with the void on both sides along the box within this, m
 /// (the lobby's length; the mapped one is about 4.5 m).
 const LOBBY_REACH_M: f64 = 5.0;
+/// The station's lift: its rated speed, m/s, and acceleration, m/s² (INFERRED: a low-rise transit lift, a
+/// hydraulic or slow traction car, 150 ft/min and a gentle start).
+const STATION_LIFT_SPEED: f64 = 0.75;
+const STATION_LIFT_ACCEL: f64 = 0.6;
 /// A lift core stops this far short of the platform's warning strips, m (INFERRED: a walkway past it on
 /// each side; the station's photographs show the core standing well clear of the strips).
 const LIFT_EDGE_CLEAR_M: f64 = 1.0;
@@ -172,6 +176,8 @@ pub struct StationBuild {
     pub lamps: Vec<V3>,
     /// The lift cores: each one's plan ring and its bottom and top heights.
     pub lift_cores: Vec<(Vec<[f64; 2]>, f64, f64)>,
+    /// Each lift core's doors: the ring edge they are in (from corner k to k+1) and the floors they open on.
+    pub lift_doors: Vec<(usize, Vec<f64>)>,
 }
 
 impl StationBuild {
@@ -248,7 +254,7 @@ impl StationBuild {
             "openings": self.openings.iter().map(|o| serde_json::json!({ "entrance": o.entrance, "ring": o.ring, "top_y": o.top_y, "floor_y": o.floor_y })).collect::<Vec<_>>(),
             "rails": self.rails.iter().map(|(l, r)| serde_json::json!({ "level": l, "a": r[0], "b": r[1] })).collect::<Vec<_>>(),
             "lamps": self.lamps,
-            "lift_cores": self.lift_cores.iter().map(|(ring, y0, y1)| serde_json::json!({ "ring": ring, "y0": y0, "y1": y1 })).collect::<Vec<_>>(),
+            "lift_cores": self.lift_cores.iter().zip(&self.lift_doors).map(|((ring, y0, y1), (face, ys))| serde_json::json!({ "ring": ring, "y0": y0, "y1": y1, "door_face": face, "door_ys": ys, "door_w": crate::access::CAR_DOOR_M, "door_h": crate::access::CAR_DOOR_H_M })).collect::<Vec<_>>(),
         })
     }
 
@@ -770,6 +776,72 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         })
     };
 
+    // Lift cores: the concourse floor over the level below's platform with the void on both sides along
+    // the box is a lift lobby; the core stands under it, clear of the platform's warning strips, and
+    // rises to the concourse ceiling (walled and drawn).
+    let mut core: Option<(Vec<[f64; 2]>, usize)> = None;
+    let order: Vec<i32> = level_y.keys().rev().copied().collect(); // -1, -2, -3
+    if order.len() > 1 {
+        let (cg, cf, co) = (&grids[&-1], &floors[&-1], &opened[&-1]);
+        let below = order[1];
+        let (pg, pm) = (&grids[&below], &floors[&below]);
+        let open_at = |p: [f64; 2]| cg.cell_of(p).is_some_and(|(i, j)| co[j * cg.nu + i]);
+        let on_platform = |p: [f64; 2]| pg.cell_of(p).is_some_and(|(i, j)| pm[j * pg.nu + i]);
+        let mut rect: Option<[f64; 4]> = None;
+        for c in 0..cf.len() {
+            let p = cg.centre(c % cg.nu, c / cg.nu);
+            if !cf[c] || !on_platform(p) {
+                continue;
+            }
+            let q = cg.f.to_uv(p);
+            let side = |s: f64| (1..=(LOBBY_REACH_M / CELL_M) as usize).any(|k| open_at(cg.f.to_xz([q[0] + s * k as f64 * CELL_M, q[1]])));
+            if side(1.0) && side(-1.0) {
+                let h = CELL_M * 0.5;
+                rect = Some(match rect {
+                    None => [q[0] - h, q[0] + h, q[1] - h, q[1] + h],
+                    Some(r) => [r[0].min(q[0] - h), r[1].max(q[0] + h), r[2].min(q[1] - h), r[3].max(q[1] + h)],
+                });
+            }
+        }
+        if let Some(mut r) = rect {
+            // clear of the platform's warning strips
+            let pv: Vec<f64> = (0..pm.len()).filter(|c| pm[*c]).map(|c| cg.f.to_uv(pg.centre(c % pg.nu, c / pg.nu))[1]).collect();
+            let clear = dims.get("platformEdgeWarningWidth")? + LIFT_EDGE_CLEAR_M;
+            let (pv0, pv1) = (pv.iter().cloned().fold(f64::MAX, f64::min) - CELL_M * 0.5, pv.iter().cloned().fold(f64::MIN, f64::max) + CELL_M * 0.5);
+            r[2] = r[2].max(pv0 + clear);
+            r[3] = r[3].min(pv1 - clear);
+            if r[3] - r[2] > 1.0 && r[1] - r[0] > 1.0 {
+                let ring: Vec<[f64; 2]> = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]].iter().map(|q| cg.f.to_xz(*q)).collect();
+                // its doors on the face the lobby's floor is in front of (the station's reference: the doors face
+                // along the lobby), else its longest
+                let centre = ring.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] * 0.25, a[1] + q[1] * 0.25]);
+                let out_of = |k: usize| {
+                    let (a, c) = (ring[k], ring[(k + 1) % 4]);
+                    let m = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
+                    let d = [m[0] - centre[0], m[1] - centre[1]];
+                    let l = d[0].hypot(d[1]).max(1e-9);
+                    [m[0] + d[0] / l * 1.2, m[1] + d[1] / l * 1.2]
+                };
+                let on_concourse = |p: [f64; 2]| cg.cell_of(p).is_some_and(|(i, j)| cf[j * cg.nu + i]);
+                let longest = (0..4).max_by(|x, y| {
+                    let len = |k: usize| (ring[(k + 1) % 4][0] - ring[k][0]).hypot(ring[(k + 1) % 4][1] - ring[k][1]);
+                    len(*x).total_cmp(&len(*y))
+                });
+                let face = (0..4).find(|k| on_concourse(out_of(*k))).or(longest).unwrap_or(0);
+                core = Some((ring, face));
+            }
+        }
+    }
+    // The core is a shaft: no floor or ceiling inside it on any level (the car runs through).
+    if let Some((ring, _)) = &core {
+        for (l, f) in floors.iter_mut() {
+            let in_core = grids[l].mask(|p| inside(p, ring));
+            for (c, x) in f.iter_mut().enumerate() {
+                *x = *x && !in_core[c];
+            }
+        }
+    }
+
     let mut b = B::new("subway-embarcadero");
     // (`--subway-art`, eo-app station.rs) the station's drawing from its baked art: the deck keeps the
     // street entrances' curbs, railings and well walls (the art stops at the stair tops) and draws nothing else
@@ -903,6 +975,14 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 (0..in_box.len()).map(|c| in_box[c] && !ug.cell_of(g.centre(c % g.nu, c / g.nu)).is_some_and(|(i, j)| uo[j * ug.nu + i])).collect()
             }
         };
+        // (none in the lift's shaft)
+        let over: Vec<bool> = match &core {
+            Some((ring, _)) => {
+                let in_core = g.mask(|p| inside(p, ring));
+                (0..over.len()).map(|c| over[c] && !in_core[c]).collect()
+            }
+            None => over,
+        };
         surface(&mut b, "interior", g, &over, ceiling, CEILING, false);
         ceiling_y.insert(l, ceiling);
         let mut walls_here = vec![];
@@ -938,49 +1018,66 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         ceilings.insert(l, over);
     }
 
-    // Lift cores: the concourse floor over the level below's platform with the void on both sides along
-    // the box is a lift lobby; the core stands under it, clear of the platform's warning strips, and
-    // rises to the concourse ceiling (walled and drawn).
-    let mut lift_cores = vec![];
-    if levels.len() > 1 {
-        let (cg, cf, co) = (&grids[&-1], &floors[&-1], &opened[&-1]);
-        let below = levels[1];
-        let (pg, pm) = (&grids[&below], &floors[&below]);
-        let open_at = |p: [f64; 2]| cg.cell_of(p).is_some_and(|(i, j)| co[j * cg.nu + i]);
-        let on_platform = |p: [f64; 2]| pg.cell_of(p).is_some_and(|(i, j)| pm[j * pg.nu + i]);
-        let mut core: Option<[f64; 4]> = None;
-        for c in 0..cf.len() {
-            let p = cg.centre(c % cg.nu, c / cg.nu);
-            if !cf[c] || !on_platform(p) {
+    // The lift core's walls, from the lowest platform up to the roof, a doorway on its lobby face at each level
+    // (the car's and the landing doors': `Lift::car_structures`), its collision whole (the car carries a body in).
+    let (mut lift_cores, mut lift_doors) = (vec![], vec![]);
+    if let Some((ring, door_face)) = &core {
+        let (y0, y1) = (level_y[&deepest], roof);
+        for k in 0..4 {
+            let (a, c) = (ring[k], ring[(k + 1) % 4]);
+            b.wall(a, c, y0 - 0.2, y1);
+            if k != *door_face {
+                b.m("interior").quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], LIFT);
                 continue;
             }
-            let q = cg.f.to_uv(p);
-            let side = |s: f64| (1..=(LOBBY_REACH_M / CELL_M) as usize).any(|k| open_at(cg.f.to_xz([q[0] + s * k as f64 * CELL_M, q[1]])));
-            if side(1.0) && side(-1.0) {
-                let h = CELL_M * 0.5;
-                core = Some(match core {
-                    None => [q[0] - h, q[0] + h, q[1] - h, q[1] + h],
-                    Some(r) => [r[0].min(q[0] - h), r[1].max(q[0] + h), r[2].min(q[1] - h), r[3].max(q[1] + h)],
-                });
+            // the lobby face: piers either side of the doorways, the wall between one doorway's head and the next
+            let len = (c[0] - a[0]).hypot(c[1] - a[1]);
+            let at = |t: f64| [a[0] + (c[0] - a[0]) * t / len, a[1] + (c[1] - a[1]) * t / len];
+            let (d0, d1) = (len * 0.5 - crate::access::CAR_DOOR_M * 0.5, len * 0.5 + crate::access::CAR_DOOR_M * 0.5);
+            let face = |m: &mut crate::geometry::MeshArrays, t0: f64, t1: f64, ya: f64, yb: f64| {
+                let (p, q) = (at(t0), at(t1));
+                m.quad([p[0], ya, p[1]], [q[0], ya, q[1]], [q[0], yb, q[1]], [p[0], yb, p[1]], LIFT);
+            };
+            let m = b.m("interior");
+            face(m, 0.0, d0, y0, y1);
+            face(m, d1, len, y0, y1);
+            let mut y = y0;
+            for l in levels.iter().rev() {
+                face(m, d0, d1, y, level_y[l]);
+                y = level_y[l] + crate::access::CAR_DOOR_H_M;
             }
+            face(m, d0, d1, y, y1);
         }
-        if let Some(mut r) = core {
-            // clear of the platform's warning strips
-            let pv: Vec<f64> = (0..pm.len()).filter(|c| pm[*c]).map(|c| cg.f.to_uv(pg.centre(c % pg.nu, c / pg.nu))[1]).collect();
-            let clear = dims.get("platformEdgeWarningWidth")? + LIFT_EDGE_CLEAR_M;
-            let (pv0, pv1) = (pv.iter().cloned().fold(f64::MAX, f64::min) - CELL_M * 0.5, pv.iter().cloned().fold(f64::MIN, f64::max) + CELL_M * 0.5);
-            r[2] = r[2].max(pv0 + clear);
-            r[3] = r[3].min(pv1 - clear);
-            if r[3] - r[2] > 1.0 && r[1] - r[0] > 1.0 {
-                let ring: Vec<[f64; 2]> = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]].iter().map(|q| cg.f.to_xz(*q)).collect();
-                let (y0, y1) = (level_y[&below], roof);
-                for k in 0..4 {
-                    let (a, c) = (ring[k], ring[(k + 1) % 4]);
-                    b.m("interior").quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], LIFT);
-                    b.wall(a, c, y0 - 0.2, y1);
-                }
-                lift_cores.push((ring, y0, y1));
+        lift_cores.push((ring.clone(), y0, y1));
+        lift_doors.push((*door_face, levels.iter().rev().map(|l| level_y[l]).collect::<Vec<f64>>()));
+    }
+    // Its lift (OSM node 7234376968, levels -3;-2;-1): one car serving every level, as three lifts sharing the
+    // car's stops in front of the doorways (eo-player lift.rs `retarget` chooses among them at a stop).
+    let mut lifts = vec![];
+    if let Some((ring, face)) = &core {
+        let (a, c) = (ring[*face], ring[(*face + 1) % 4]);
+        let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
+        let centre = ring.iter().fold([0.0, 0.0], |s, q| [s[0] + q[0] * 0.25, s[1] + q[1] * 0.25]);
+        let d = [mid[0] - centre[0], mid[1] - centre[1]];
+        let l = d[0].hypot(d[1]).max(1e-9);
+        let n = [d[0] / l, d[1] / l];
+        let stop = |lv: i32| Stop { feet: [mid[0] + n[0] * crate::access::CAR_SILL_M, level_y[&lv], mid[1] + n[1] * crate::access::CAR_SILL_M], heading_deg: crate::access::heading_of(n[0], n[1]) };
+        // the levels by what they serve (no agency's name or mark in the build)
+        let name = |lv: i32| if lv == -1 { "concourse".to_string() } else if station.railway_of(lv) == "subway" { "regional rail platform".to_string() } else { "light rail platform".to_string() };
+        for (lo, hi) in [(order[1], order[0]), (order[order.len() - 1], order[1]), (order[order.len() - 1], order[0])] {
+            if lo == hi || lifts.iter().any(|x: &crate::access::Lift| x.id.ends_with(&format!("{lo}{hi}"))) {
+                continue;
             }
+            lifts.push(crate::access::Lift {
+                id: format!("subway-embarcadero-lift{lo}{hi}"),
+                name: name(hi),
+                bottom_name: name(lo),
+                bottom: stop(lo),
+                top: stop(hi),
+                speed: STATION_LIFT_SPEED,
+                accel: STATION_LIFT_ACCEL,
+                landing_doors: true,
+            });
         }
     }
 
@@ -1014,6 +1111,10 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         debug_assert_eq!(r.line[0], w.line()[0]);
         openings.push(Opening { entrance, ring: w.ring(), top_y: w.top_y, floor_y: concourse });
     }
+    // the street escalators run up (INFERRED: one escalator beside a stair at a street entrance carries the
+    // climb, the stair the way down; bfs-r3 has every escalator bi-directional) at escalatorSpeed
+    let esc_speed = dims.get("escalatorSpeed")?;
+    let conveyors: Vec<crate::access::Conveyor> = if crate::features::running_escalators() { wells.iter().map(|w| w.conveyor(-esc_speed)).collect() } else { vec![] };
     if crate::features::well_daylight() && !wells.is_empty() {
         let fill = wells.iter().map(|w| w.fill()).sum::<f64>() / wells.len() as f64;
         b.set_room(Room { portals: wells.iter().flat_map(|w| w.portals()).collect(), transmit: vec![], occluders: wells.iter().flat_map(|w| w.occluders()).collect(), fill, open: wells.iter().map(|w| (w.ring(), w.top_y)).collect() });
@@ -1030,17 +1131,18 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         // (`--subway-art`) the art draws the station; the deck draws the street entrances it leaves out
         b.draw_only(street);
     }
-    let mut deck = b.finish(&format!("{} station", station.name), "subway", vec![], vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
+    let mut deck = b.finish(&format!("{} station", station.name), "subway", lifts, vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
     // the stairwells open the ground over them; the box and the stairwells are under the ground
     let low = trackbed_y.values().cloned().fold(concourse, f64::min) - 1.0;
     deck.openings = openings.iter().map(|o| GroundOpening { ring: o.ring.clone(), floor_y: o.floor_y }).collect();
+    deck.conveyors = conveyors;
     // (a well's covered run is under the street: up to its soffit only, so the sidewalk over it stays the street)
     deck.underground = std::iter::once(Underground { ring: outline.clone(), y0: low, y1: datum_y + UNDERGROUND_ABOVE_M })
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
         .chain(wells.iter().map(|w| Underground { ring: w.covered_ring(), y0: w.floor_y - 1.0, y1: w.head_y }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores })
+    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores, lift_doors })
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.

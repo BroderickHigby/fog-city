@@ -35,7 +35,7 @@
 //!   cascades, which the walls and the covered part's soffit cast
 //!   (`--no-well-daylight`: no sky bake, the wells lit as open ground).
 
-use crate::access::B;
+use crate::access::{B, Conveyor};
 use crate::access_sky::{ELECTRIC_SHARE, Portal, Prism, irc};
 use crate::geometry::{MeshArrays, Rgb, V3};
 use crate::subway::Dimensions;
@@ -119,7 +119,6 @@ pub struct Well {
     /// `ceilingClearLocalMin`: under the portal head; `ceilingClearMin`: where the covered run meets the concourse.
     clear: f64,
     clear_min: f64,
-    flat: f64,
     handrail: f64,
 }
 
@@ -137,7 +136,7 @@ impl Well {
         let s_top = MOUTH_M + PLATE_M + flat;
         let s_foot = s_top + (top_y - floor_y) / tan;
         let s_end = s_foot + flat + PLATE_M;
-        Ok(Self { p, u, r: [-u[1], u[0]], top_y, floor_y, head_y: head_y.min(top_y - 1.0), half, open, s_top, s_foot, s_end, esc_w, tan, flat, handrail: dims.get("stairHandrailHeight")?, clear: dims.get("ceilingClearLocalMin")?, clear_min: dims.get("ceilingClearMin")? })
+        Ok(Self { p, u, r: [-u[1], u[0]], top_y, floor_y, head_y: head_y.min(top_y - 1.0), half, open, s_top, s_foot, s_end, esc_w, tan, handrail: dims.get("stairHandrailHeight")?, clear: dims.get("ceilingClearLocalMin")?, clear_min: dims.get("ceilingClearMin")? })
     }
 
     /// The plan point `s` along the run and `x` to the right.
@@ -270,6 +269,27 @@ impl Well {
         self.draw_escalator(b);
         self.draw_stair(b);
         self.draw_street(b, sy);
+    }
+
+    /// The escalator's belt (access.rs `Conveyor`): between its combs, at `speed` along the incline (negative:
+    /// up the run, toward the street).
+    pub fn conveyor(&self, speed: f64) -> Conveyor {
+        let (_, xs0, xs1, _) = self.esc_x();
+        Conveyor {
+            p: self.p,
+            u: self.u,
+            x: (xs0 + xs1) * 0.5,
+            half: self.esc_w * 0.5,
+            s0: MOUTH_M + PLATE_M,
+            s1: self.s_end - PLATE_M,
+            s_top: self.s_top,
+            s_foot: self.s_foot,
+            top_y: self.top_y,
+            floor_y: self.floor_y,
+            tan: self.tan,
+            pitch: ESC_STEP_M,
+            speed,
+        }
     }
 
     /// The collision the walk's side guards leave out: the divider between the escalator and the stair, and the
@@ -436,33 +456,25 @@ impl Well {
             self.floor_quad(m, MOUTH_M + PLATE_M - 0.06, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.007, YELLOW);
             self.floor_quad(m, self.s_end - PLATE_M, self.s_end - PLATE_M + 0.06, xs0, xs1, self.floor_y + 0.007, YELLOW);
         }
-        // the steps: flat at the top, the incline, flat at the bottom; each cast tread edged in yellow, a cleated riser
-        let n = ((self.s_foot - self.s_top) / ESC_STEP_M).round().max(1.0) as usize;
-        let d = (self.s_foot - self.s_top) / n as f64;
-        let rise = (self.top_y - self.floor_y) / n as f64;
-        let mut steps: Vec<(f64, f64, f64)> = vec![]; // s0, s1, y
-        let nf = (self.flat / ESC_STEP_M).round() as usize;
-        for k in 0..nf {
-            let s0 = MOUTH_M + PLATE_M + k as f64 * ESC_STEP_M;
-            steps.push((s0, s0 + ESC_STEP_M, self.top_y));
-        }
+        // the steps, one pitch apart along the run from under the top plate to under the bottom one (the
+        // flat steps, the incline and the flat steps again: each tread at its back's height on the noses' path,
+        // so a step moved one pitch on along the path is the next): each cast tread edged in yellow, a cleated
+        // riser under its nose. One part ("esc-steps"), which the city's vertex shader runs along the belt
+        // (`conveyor`; eo-render escalators.rs).
+        let c = self.conveyor(0.0);
+        let (a, z) = (c.s0 - c.pitch, c.s1 + c.pitch);
+        let n = ((z - a) / c.pitch).ceil() as usize;
+        let m = b.mi("esc-steps");
         for k in 0..n {
-            steps.push((self.s_top + k as f64 * d, self.s_top + (k + 1) as f64 * d, self.top_y - k as f64 * rise));
-        }
-        for k in 0..nf {
-            let s0 = self.s_foot + k as f64 * ESC_STEP_M;
-            steps.push((s0, s0 + ESC_STEP_M, self.floor_y));
-        }
-        for (i, &(s0, s1, y)) in steps.iter().enumerate() {
-            let next = steps.get(i + 1).map_or(self.floor_y, |n| n.2);
-            self.floor_quad(b.mi("aluminium"), s0, s1, xs0, xs1, y, ALU);
-            let pm = b.mi("paint");
-            self.floor_quad(pm, s1 - 0.035, s1, xs0, xs1, y + 0.003, YELLOW);
-            self.floor_quad(pm, s0, s1 - 0.035, xs0, xs0 + 0.035, y + 0.003, YELLOW);
-            self.floor_quad(pm, s0, s1 - 0.035, xs1 - 0.035, xs1, y + 0.003, YELLOW);
-            if next < y - 1e-6 {
-                Self::face(b.mi("aluminium"), self.at(s1, xs0, next), self.at(s1, xs1, next), self.at(s1, xs1, y), self.at(s1, xs0, y), ALU_DARK, self.dir(1.0, 0.0, 0.0));
-            }
+            let (s0, s1) = (a + k as f64 * c.pitch, a + (k + 1) as f64 * c.pitch);
+            let y = c.y_at(s0);
+            // under the nose down to the path, or a riser's height on the landings (hidden by the next tread there)
+            let low = c.y_at(s1).min(y - c.pitch * c.tan);
+            self.floor_quad(m, s0, s1, xs0 + 0.005, xs1 - 0.005, y, ALU);
+            self.floor_quad(m, s1 - 0.035, s1, xs0 + 0.005, xs1 - 0.005, y + 0.003, YELLOW);
+            self.floor_quad(m, s0, s1 - 0.035, xs0 + 0.005, xs0 + 0.04, y + 0.003, YELLOW);
+            self.floor_quad(m, s0, s1 - 0.035, xs1 - 0.04, xs1 - 0.005, y + 0.003, YELLOW);
+            Self::face(m, self.at(s1, xs0 + 0.005, low), self.at(s1, xs1 - 0.005, low), self.at(s1, xs1 - 0.005, y), self.at(s1, xs0 + 0.005, y), ALU_DARK, self.dir(1.0, 0.0, 0.0));
         }
         // the balustrades: brushed stainless from the truss up to the handrail line, newels rounded at both ends,
         // and the black handrail along the top and round each newel

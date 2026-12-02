@@ -232,24 +232,40 @@ fn the_concourse_rooms_are_walled_off() {
 }
 
 #[test]
-fn a_lift_core_holds_up_the_lobby_over_the_muni_platform() {
+fn the_lift_core_is_a_shaft_from_the_lowest_platform_with_a_car_to_every_level() {
     let (_, b) = build();
     assert_eq!(b.lift_cores.len(), 1, "one lift lobby juts into the void");
     let (ring, y0, y1) = &b.lift_cores[0];
-    assert!((y0 - b.level_y[&-2]).abs() < 1e-9 && *y1 > b.level_y[&-1]);
+    assert!((y0 - b.level_y[&-3]).abs() < 1e-9 && *y1 > b.level_y[&-1], "the shaft runs {y0:.2}..{y1:.2}");
     let c = ring.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] / 4.0, a[1] + q[1] / 4.0]);
-    assert!(b.component(-2, c[0], c[1]).is_some(), "the core stands on the Muni platform");
-    assert!(b.component(-1, c[0], c[1]).is_some(), "under the concourse's lobby");
-    // walking into it from the platform beside it is blocked, on each side
-    for k in 0..4 {
-        let (a, d) = (ring[k], ring[(k + 1) % 4]);
-        let m = [(a[0] + d[0]) / 2.0, (a[1] + d[1]) / 2.0];
-        let (dx, dz) = (m[0] - c[0], m[1] - c[1]);
-        let l = dx.hypot(dz);
-        let out = [m[0] + dx / l * 0.8, b.level_y[&-2] + 1.0, m[1] + dz / l * 0.8];
-        let inn = [m[0] - dx / l * 0.8, b.level_y[&-2] + 1.0, m[1] - dz / l * 0.8];
-        assert!(blocked(&b, out, inn), "side {k} of the core is open");
+    for l in [-1, -2, -3] {
+        assert!(b.component(l, c[0], c[1]).is_none(), "a floor in the shaft on level {l}");
     }
+    // walking into it from the platforms round it is blocked, on each side and level (the car carries a body in)
+    for l in [-2, -3] {
+        for k in 0..4 {
+            let (a, d) = (ring[k], ring[(k + 1) % 4]);
+            let m = [(a[0] + d[0]) / 2.0, (a[1] + d[1]) / 2.0];
+            let (dx, dz) = (m[0] - c[0], m[1] - c[1]);
+            let len = dx.hypot(dz);
+            let out = [m[0] + dx / len * 0.8, b.level_y[&l] + 1.0, m[1] + dz / len * 0.8];
+            let inn = [m[0] - dx / len * 0.8, b.level_y[&l] + 1.0, m[1] - dz / len * 0.8];
+            assert!(blocked(&b, out, inn), "side {k} of the core is open on level {l}");
+        }
+    }
+    // one car to every level: three lifts sharing its stops, each stop on its level's floor in front of the doors
+    let lifts = &b.deck.lifts;
+    assert_eq!(lifts.len(), 3, "{:?}", lifts.iter().map(|l| &l.id).collect::<Vec<_>>());
+    for l in lifts {
+        assert!(l.landing_doors && l.speed > 0.0 && l.accel > 0.0);
+        for s in [&l.bottom, &l.top] {
+            let lv = *b.level_y.iter().find(|(_, y)| (**y - s.feet[1]).abs() < 1e-9).expect("a stop off every level").0;
+            assert!(b.component(lv, s.feet[0], s.feet[2]).is_some(), "{}: its stop on level {lv} stands on no floor", l.id);
+        }
+    }
+    let stops: Vec<[f64; 3]> = lifts.iter().flat_map(|l| [l.bottom.feet, l.top.feet]).collect();
+    let distinct = stops.iter().filter(|p| stops.iter().filter(|q| (p[0] - q[0]).hypot(p[2] - q[2]) < 1e-6 && (p[1] - q[1]).abs() < 1e-6).count() == 2).count();
+    assert_eq!(distinct, 6, "the three lifts share three stops, two each");
 }
 
 #[test]

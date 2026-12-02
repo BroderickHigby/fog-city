@@ -29,13 +29,14 @@ fn the_art_leaves_the_deck_its_entrances_and_its_collision() {
     let (all, kept) = (triangles(&blockout), triangles(&art));
     assert!(kept > 0 && kept < all, "the entrances only: {kept} of {all} triangles drawn");
     // every part drawn a street well's (subway_well.rs finishes)
-    let wells = ["well-wall", "well-floor", "granite", "stainless", "aluminium", "bronze", "rubber", "paint"];
+    // (and the lift's car, its doors and its landing doors, which ride with the player in either drawing)
+    let wells = ["well-wall", "well-floor", "granite", "stainless", "aluminium", "bronze", "rubber", "paint", "esc-steps", "lift-car", "lift-door", "lift-landing"];
     for s in &art.deck.structures {
         assert!(wells.iter().any(|k| s.name.contains(&format!(":{k}"))), "{} drawn with the art", s.name);
     }
-    // every drawn vertex at the street's wells: within a stair's run of an opening, none on a platform level
+    // every drawn vertex at the street's wells (the lift's parts aside): none on a platform level
     let deepest = art.level_y[&-2];
-    for s in &art.deck.structures {
+    for s in art.deck.structures.iter().filter(|s| !s.name.contains(":lift-")) {
         for p in s.mesh.positions.chunks_exact(3) {
             assert!(f64::from(p[1]) > deepest, "{}: a vertex at y {} under the Muni level", s.name, p[1]);
         }

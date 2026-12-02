@@ -14,6 +14,7 @@
   "values": {
     "stairSlopeDeg": { "value": 30, "source": "bfs-r3", "quote": "For public use stairs (other than emergency exit only stairs), the slope shall be 30 degrees." },
     "escalatorSlopeDeg": { "value": 30, "source": "INFERRED", "why": "the station's escalators run beside its stairs at the stairs' slope (bfs-r3: 30 degrees; 30 degrees is also the escalator code's usual incline); with it the mapped escalator runs give a BART platform 16.4 m down, against the published 54 ft (16.46 m)" },
+    "escalatorSpeed": { "value": 0.5, "unit": "m/s", "source": "INFERRED", "why": "ASME A17.1's limit on an escalator's rated speed, 0.5 m/s (100 ft/min), the speed transit escalators run at" },
     "escalatorWidth": { "value": 1.2192, "source": "bfs-r3", "quote": "All escalators shall be 48 inches in nominal width and have 3 flat steps at top and bottom landings and shall be bi-directional." },
     "escalatorFlatSteps": { "value": 3, "unit": "steps", "source": "bfs-r3", "quote": "3 flat steps at top and bottom landings" },
     "publicStairMinWidth": { "value": 1.6764, "source": "bfs-r3", "quote": "Public use stairs intended to handle principal pedestrian flows shall have a minimum width of 5 feet 6 inches (3 lanes at 22 inch each)." },

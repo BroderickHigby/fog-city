@@ -55,6 +55,18 @@ pub fn set_well_daylight(on: bool) {
     WELL_DAYLIGHT.store(on, Ordering::Relaxed);
 }
 
+/// (`--subway`) The escalators run (subway_well.rs `Well::conveyor`): their belts carry a body standing on them and
+/// the city's vertex shader runs their steps; off (`--no-running-escalators`): still, as before.
+static RUNNING_ESCALATORS: AtomicBool = AtomicBool::new(true);
+
+pub fn running_escalators() -> bool {
+    RUNNING_ESCALATORS.load(Ordering::Relaxed)
+}
+
+pub fn set_running_escalators(on: bool) {
+    RUNNING_ESCALATORS.store(on, Ordering::Relaxed);
+}
+
 static SUBWAY_ART: AtomicBool = AtomicBool::new(false);
 
 /// The stations drawn as their baked art (eo-app `--subway-art`, with
