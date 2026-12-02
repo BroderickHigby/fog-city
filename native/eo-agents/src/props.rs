@@ -549,14 +549,16 @@ pub fn emit_handheld_prop(
         HeldPropKind::Phone => {
             // Seat the handset in portrait orientation against the palm with its
             // screen (+Z) facing out of the palm (toward the ear on a call, or
-            // toward the face when texting). Pick whichever in-palm axis
-            // (`fingers` vs `lateral`) is more upright so vertical ear-call
-            // grips align the handset along the palm/fingers while horizontal
-            // forearm grips align the handset along the index-finger edge.
+            // upward toward the eyes when texting). Ear-call and palm-up texting
+            // grips cradle the handset along `hand.fingers`; only a vertical
+            // horizontal-forearm grip (palm facing horizontally, thumb/index up)
+            // aligns the handset along `hand.lateral`.
             let z = hand.palm_normal.normalize_or(Vec3::Z);
-            let along_fingers = hand.fingers.y.abs() + 0.15 >= hand.lateral.y.abs();
+            let horizontal_edge_grip =
+                z.y.abs() < 0.35 && hand.lateral.y.abs() > 0.75 && hand.fingers.y.abs() < 0.25;
+            let along_fingers = !horizontal_edge_grip;
             let raw_y = if along_fingers { hand.fingers } else { hand.lateral };
-            let y_up = if raw_y.y < -0.15 { -raw_y } else { raw_y };
+            let y_up = if raw_y.y < -0.35 { -raw_y } else { raw_y };
             let y = (y_up - z * y_up.dot(z)).normalize_or(Vec3::Y);
             let x = y.cross(z).normalize_or(Vec3::X);
             let r = Quat::from_mat3(&Mat3::from_cols(x, y, z)).normalize();
@@ -686,5 +688,16 @@ mod tests {
         let p_text = emit_handheld_prop(&lib, &npc, HeldPropKind::Phone, Some(&hands_texting), 0.0).unwrap();
         let text_up = Quat::from_array(p_text.rot) * Vec3::Y;
         assert!(text_up.y > 0.9, "horizontal-grip texting phone must stand upright along lateral axis (up={text_up:?})");
+
+        // Real Rocketbox palm-up texting hand (fingers pointing forward +Z, palm facing up toward eyes).
+        let hands_palm_text = LiveHands {
+            left: HandSocketWorld { wrist: Vec3::new(0.20, 0.88, 0.02), fingers: Vec3::NEG_Y, palm_normal: Vec3::NEG_X, lateral: Vec3::Z },
+            right: HandSocketWorld { wrist: Vec3::new(-0.13, 1.27, 0.13), fingers: Vec3::new(0.27, 0.17, 0.95).normalize(), palm_normal: Vec3::new(0.32, 0.91, -0.25).normalize(), lateral: Vec3::new(-0.84, 0.39, 0.38).normalize() },
+        };
+        let p_palm = emit_handheld_prop(&lib, &npc, HeldPropKind::Phone, Some(&hands_palm_text), 0.0).unwrap();
+        let palm_long = Quat::from_array(p_palm.rot) * Vec3::Y;
+        let palm_screen = Quat::from_array(p_palm.rot) * Vec3::Z;
+        assert!(palm_long.z > 0.85, "palm-up texting phone must lie portrait along fingers (long={palm_long:?})");
+        assert!(palm_screen.y > 0.85, "palm-up texting screen must face upward toward eyes (screen={palm_screen:?})");
     }
 }
