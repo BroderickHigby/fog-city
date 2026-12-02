@@ -23,8 +23,8 @@ texture-coordinate sets that carry the part each vertex belongs to):
 
 Sizes (the shader scales them per plant within the cited ranges):
 - Holdfast: up to about 40 cm across (UNH PhycoKey, Nereocystis, after Abbott
-  and Hollenberg 1976, Marine Algae of California): 30 cm here. INFERRED
-  haptera count and shape.
+  and Hollenberg 1976, Marine Algae of California): a mound 20 cm across with
+  haptera to about 34 cm. INFERRED haptera count and shape.
 - Stipe: thin and solid at the base, hollow and wider toward the float.
   INFERRED radii: 6 mm at the holdfast, 2.5 cm under the float.
 - Float: largest bulb circumference recorded about 45 cm (Frye 1906, "The size
@@ -102,26 +102,26 @@ def lerp(a, b, t):
 
 
 def holdfast(part, haptera, sides, rings):
-    """Branched haptera from the stipe's foot, arching out and down to grip the rock."""
+    """A knobbly mound of haptera at the stipe's foot, root-like flanges
+    spreading from its lower flank and down to grip the rock."""
     first = len(part.pos)
     coords, faces = [], []
     golden = 2.39996
     for h in range(haptera):
         az = h * golden
-        tier = h % 3
-        reach = 0.06 + 0.04 * ((h * 7) % 5) / 4 + 0.015 * tier      # 6-13 cm out
-        top = 0.12 - 0.03 * tier                                     # leaves the stipe 6-12 cm up
-        r0, r1 = 0.015 - 0.003 * tier, 0.007
+        tier = h % 2
+        reach = 0.12 + 0.05 * ((h * 7) % 5) / 4                     # 12-17 cm from the centre
+        top = 0.055 - 0.02 * tier                                    # leaves the mound 3.5-5.5 cm up
+        r0, r1 = 0.018 - 0.003 * tier, 0.009
         d = (math.cos(az), math.sin(az))
         start = len(coords)
         for j in range(rings):
             t = j / (rings - 1)
-            out_r = 0.006 + reach * math.sin(0.5 * math.pi * t) ** 0.8
-            y = top * (1 - t) ** 1.6 - 0.025 * t                    # sinks into the substrate at the tip
-            wob = 0.012 * math.sin(3.1 * t + h)
+            out_r = 0.05 + (reach - 0.05) * math.sin(0.5 * math.pi * t) ** 0.9
+            y = top * (1 - t) ** 1.4 - 0.02 * t                     # sinks into the substrate at the tip
+            wob = 0.01 * math.sin(3.1 * t + h)
             c = (d[0] * out_r - d[1] * wob, y, d[1] * out_r + d[0] * wob)
-            # Frame across the hapteron: horizontal normal of its plane and up-ish.
-            tx, ty, tz = d[0], -1.6 * top * (1 - t) ** 0.6 - 0.025, d[1]
+            tx, ty, tz = d[0], -1.4 * top * (1 - t) ** 0.4 - 0.02, d[1]
             n1 = (-d[1], 0.0, d[0])
             tl = math.sqrt(tx * tx + ty * ty + tz * tz)
             tx, ty, tz = tx / tl, ty / tl, tz / tl
@@ -135,22 +135,24 @@ def holdfast(part, haptera, sides, rings):
                     a0 = start + (j - 1) * sides + k
                     b0 = start + (j - 1) * sides + (k + 1) % sides
                     faces.append((a0, b0, b0 + sides, a0 + sides))
-    # The holdfast's crown: a short cone where the haptera meet the stipe.
+    # The mound: a low dome of packed haptera (knobbed), narrowing into the stipe.
     start = len(coords)
-    for j, (y, r) in enumerate([(0.0, 0.035), (0.07, 0.025), (0.13, 0.009)]):
-        for k in range(sides + 2):
-            a = 2 * math.pi * k / (sides + 2)
-            coords.append((r * math.cos(a), y, r * math.sin(a)))
+    around = 10
+    profile = [(-0.02, 0.095), (0.015, 0.09), (0.045, 0.075), (0.075, 0.052), (0.1, 0.03), (0.125, 0.012)]
+    for j, (y, r) in enumerate(profile):
+        for k in range(around):
+            a = 2 * math.pi * k / around
+            knob = 1 + 0.16 * math.sin(5 * a + 7 * y + 1.3) * math.sin(3 * a - 11 * y) * (1 - j / len(profile))
+            coords.append((r * knob * math.cos(a), y, r * knob * math.sin(a)))
         if j:
-            n = sides + 2
-            for k in range(n):
-                a0 = start + (j - 1) * n + k
-                b0 = start + (j - 1) * n + (k + 1) % n
-                faces.append((a0, b0, b0 + n, a0 + n))
+            for k in range(around):
+                a0 = start + (j - 1) * around + k
+                b0 = start + (j - 1) * around + (k + 1) % around
+                faces.append((a0, b0, b0 + around, a0 + around))
     normals = blender_normals(coords, faces)
     for p, n in zip(coords, normals):
         shade = 0.85 + 0.3 * (0.5 + 0.5 * math.sin(41 * p[0] + 37 * p[2]))
-        part.add(p, n, (0.13 * shade, 0.1 * shade, 0.05 * shade), 0, 0, 0, 0)
+        part.add(p, n, (0.17 * shade, 0.13 * shade, 0.075 * shade), 0, 0, 0, 0)
     for f in faces:
         a, b, c, d = (first + i for i in f)
         part.tris += [(a, c, b), (a, d, c)]
@@ -215,9 +217,9 @@ def blades(part, count, rows, width_gain):
             w = 0.05 * width_gain * min(1.0, (a + 0.04) / 0.16) ** 0.8 * (1 - 0.3 * a)
             if a > 0.86:
                 w *= math.sqrt(max(0.0, 1 - ((a - 0.86) / 0.14) ** 2)) * 0.9 + 0.1
-            rgb = lerp((0.14, 0.1, 0.042), (0.23, 0.155, 0.055), min(1.0, a / 0.35))
+            rgb = lerp((0.13, 0.1, 0.045), (0.2, 0.15, 0.065), min(1.0, a / 0.35))
             if a > 0.7:
-                rgb = lerp(rgb, (0.27, 0.2, 0.09), (a - 0.7) / 0.3)    # eroded, paler tips
+                rgb = lerp(rgb, (0.24, 0.19, 0.1), (a - 0.7) / 0.3)    # eroded, paler tips
             for edge in (-1, 1):
                 part.add((length, azimuth, w), (0, 1, 0), rgb, 3, a, b, edge)
             if i:
@@ -243,7 +245,7 @@ def write(name, part):
 # Near: every part. Mid: no holdfast, fewer and wider blades (the canopy's
 # blade area kept). Far: a three-sided stipe, a small float and eight blades.
 near = Part()
-holdfast(near, 16, 4, 5)
+holdfast(near, 14, 5, 5)
 stipe(near, 6, 30)
 pneumatocyst(near, 8, range(len(FLOAT_PROFILE)))
 blades(near, 48, 16, 1.0)
