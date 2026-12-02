@@ -66,7 +66,7 @@ fn rl_cells(p:vec3f,cell:f32,fill:f32)->vec3f {
 // noise, so neighbouring clones meet along wandering edges, not squares.
 fn rl_patch_id(p:vec3f,cell:f32,salt:f32)->f32 {
     let w=vec3f(stone_noise(p*.9+salt),stone_noise(p*.9+salt+13.),stone_noise(p*.9+salt+29.))-.5;
-    return grain(floor(p/cell+1.3*w)+salt);
+    return grain(floor(p/cell+2.2*w)+salt);
 }
 // Desaturate by `k` toward the luminance: the reef's pigments stay matte.
 fn rl_matte(c:vec3f,k:f32)->vec3f { return mix(c,vec3f(dot(c,vec3f(.2126,.7152,.0722))),k); }
@@ -137,7 +137,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         // strawberry anemone carpets and sponges on walls and under ledges.
         let scoured=f32(region==1u);
         // The shares first; each layer's detail only where it shows.
-        let turf_w=smoothstep(.36,.56,n1+.3-.55*barren-.25*wall-.5*under)*(1.-foot*.7)*(top+.55*wall);
+        let turf_w=smoothstep(.40,.56,n1+.16-.55*barren-.25*wall-.5*under)*(1.-foot*.7)*(top+.55*wall);
         let fol_w=smoothstep(.62,.78,n2)*(1.-barren)*top;
         let carpet_w=smoothstep(.5,.62,n3+.12*(1.-ao))*(wall+under)*smoothstep(2.5,4.,depth)*(1.-scoured);
         let sponge_w=smoothstep(.68,.78,n2+.15*under)*(wall*.6+under)*(1.-scoured);
@@ -151,7 +151,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
             if fine>.02 { knob=stone_noise(p*48.)*fine; }
             var crust=mix(vec3f(.30,.15,.18),vec3f(.40,.24,.27),margin*.7)*(.86+.22*n2);
             if mid>.02 { crust*=1.+.22*mid*(stone_noise(p*11.+7.)-.5); }
-            crust=mix(crust,vec3f(.40,.30,.31),barren*.25);   // grazed crust bleaches
+            crust=mix(crust,vec3f(.36,.26,.28),barren*.2);   // grazed crust bleaches
             alb=mix(alb,crust,crust_w);
             h+=.0035*knob*crust_w*(1.-turf_w);
         }
@@ -175,7 +175,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
             var polyp=clone*.82;
             if fine>.02 {
                 let poly=rl_cells(p,.017,.6);
-                polyp=mix(polyp,mix(clone*.35,mix(clone,vec3f(.62,.55,.55),.55*poly.y),poly.x),fine);
+                polyp=mix(polyp,mix(clone*.45,mix(clone,vec3f(.50,.44,.44),.35*poly.y),poly.x),fine);
                 h+=.004*poly.x*fine*carpet_w;
             }
             alb=mix(alb,polyp,carpet_w);
@@ -216,7 +216,7 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
             var c=vec3f(.46,.09,.05);
             if h>.3 { c=vec3f(.50,.20,.05); }
             if h>.55 { c=vec3f(.22,.07,.19); }
-            if h>.75 { c=vec3f(.42,.30,.08); }
+            if h>.75 { c=vec3f(.36,.24,.08); }
             if h>.88 { c=mix(vec3f(.42,.12,.05),vec3f(.25,.07,.16),step(.5,stone_noise(p*60.))); }
             return c*(.8+.35*mix(.5,stone_noise(p*300.),fine));
         }
@@ -227,7 +227,7 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
             return mix(c,vec3f(.55,.50,.45),spines.x*.6*fine);
         }
         case RL_METRIDIUM: {
-            var c=vec3f(.50,.48,.44);
+            var c=vec3f(.44,.42,.39);
             if h>.55 { c=vec3f(.60,.38,.18); }
             if h>.85 { c=vec3f(.42,.32,.25); }
             // The crown's fine tentacles: a soft, brighter fringe.
@@ -236,7 +236,7 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
         }
         case RL_CORYNACTIS: {
             let c=rl_clone(h);
-            return mix(c*.45,mix(c,vec3f(.62,.55,.55),.6*a),smoothstep(.2,.6,a));
+            return mix(c*.45,mix(c,vec3f(.50,.44,.44),.4*a),smoothstep(.2,.6,a));
         }
         case RL_SPONGE: {
             let osc=rl_cells(p,.03,.22);
@@ -279,7 +279,7 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
         alb=c.alb; n=c.n; ao=c.ao;
     } else {
         if !front { n=-n; }
-        alb=rl_matte(rl_life_albedo(i,footprint),.15);
+        alb=rl_matte(rl_life_albedo(i,footprint),.3)*.72;
     }
     let v=normalize(-i.world);
     var sun=light.dir.xyz;

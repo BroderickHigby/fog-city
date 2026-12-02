@@ -213,7 +213,7 @@ pub fn stone_noise(p: Vec3) -> f32 {
 /// reef_life.wgsl's `rl_patch_id`: the clone (or sponge) patch around p.
 pub fn patch_id(p: Vec3, cell: f32, salt: f32) -> f32 {
     let w = Vec3::new(stone_noise(p * 0.9 + salt), stone_noise(p * 0.9 + (salt + 13.)), stone_noise(p * 0.9 + (salt + 29.))) - 0.5;
-    grain((p / cell + 1.3 * w).floor() + salt)
+    grain((p / cell + 2.2 * w).floor() + salt)
 }
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
@@ -351,11 +351,11 @@ pub fn outcrops(x: i32, z: i32, sample: &Sampler, anchors: &[Instance]) -> Vec<R
         .map(|d| sample(centre + *d).map_or(0., |s| (s.floor - site.floor).abs()))
         .fold(0., f32::max);
     let patch = reef_patch(centre);
-    let rocky = (patch > 0.42 && (site.shore < 400. || relief > 0.12)) || relief > 0.3;
+    let rocky = (patch > 0.34 && (site.shore < 400. || relief > 0.12)) || relief > 0.3;
     if !rocky {
         return out;
     }
-    let count = 1 + usize::from(patch > 0.55) + usize::from(rng.chance(0.5 * smoothstep(0.42, 0.7, patch)));
+    let count = 1 + usize::from(patch > 0.45) + usize::from(patch > 0.56) + usize::from(rng.chance(0.6 * smoothstep(0.4, 0.7, patch)));
     let mut previous = None;
     for _ in 0..count {
         let half = Vec2::new(rng.between(0.7, 1.9), rng.between(0.6, 1.6));
@@ -648,15 +648,16 @@ fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>)
     // Patches of shell lag about 7 m across: 1-4 valves per square metre
     // in them, a few between (INFERRED).
     let patchy = stone_noise(Vec3::new(centre.x / 7., 2.1, centre.y / 7.));
-    let count = rng.count(30. + 120. * smoothstep(0.35, 0.75, patchy));
+    let count = rng.count(40. + 180. * smoothstep(0.35, 0.75, patchy));
     for _ in 0..count {
         let q = centre + Vec2::new(rng.between(-3., 3.), rng.between(-3., 3.));
         let Some(bed) = sample(q).filter(|s| s.shore > 0.1 && s.floor < SEA - 0.3) else {
             continue;
         };
         let tilt = Vec3::new(rng.between(-0.3, 0.3), 1., rng.between(-0.3, 0.3)).normalize();
-        if rng.chance(0.12) {
-            let h = rng.between(0.03, 0.09);
+        if rng.chance(0.1) {
+            // Cobbles and broken riprap, barnacled and silted by the shader's Bay cover.
+            let h = rng.between(0.05, 0.16);
             let mesh = COBBLE + 1 + usize::from(rng.chance(0.5));
             out.push(Life {
                 at: [q.x, bed.floor - 0.3 * h, q.y, 0.],
@@ -666,7 +667,8 @@ fn bay_bed(x: i32, z: i32, sample: &Sampler, rng: &mut Rng, out: &mut Vec<Life>)
             });
         } else {
             let mesh = if rng.chance(0.6) { SHELL_MUSSEL } else { SHELL_CLAM };
-            attach(out, mesh, Vec3::new(q.x, bed.floor + BED_LIFT, q.y), tilt, 0., rng.between(0.5, 1.2), 2, 0., true, rng);
+            // Valves 3-8 cm: bay mussel, softshell and bent-nose clams, native oyster.
+            attach(out, mesh, Vec3::new(q.x, bed.floor + BED_LIFT, q.y), tilt, 0., rng.between(0.7, 1.6), 2, 0., true, rng);
         }
     }
     let _ = site;
