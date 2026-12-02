@@ -225,3 +225,24 @@ fn the_concourse_rooms_are_walled_off() {
     }
     assert!(walled > 0);
 }
+
+#[test]
+fn a_lift_core_holds_up_the_lobby_over_the_muni_platform() {
+    let (_, b) = build();
+    assert_eq!(b.lift_cores.len(), 1, "one lift lobby juts into the void");
+    let (ring, y0, y1) = &b.lift_cores[0];
+    assert!((y0 - b.level_y[&-2]).abs() < 1e-9 && *y1 > b.level_y[&-1]);
+    let c = ring.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] / 4.0, a[1] + q[1] / 4.0]);
+    assert!(b.component(-2, c[0], c[1]).is_some(), "the core stands on the Muni platform");
+    assert!(b.component(-1, c[0], c[1]).is_some(), "under the concourse's lobby");
+    // walking into it from the platform beside it is blocked, on each side
+    for k in 0..4 {
+        let (a, d) = (ring[k], ring[(k + 1) % 4]);
+        let m = [(a[0] + d[0]) / 2.0, (a[1] + d[1]) / 2.0];
+        let (dx, dz) = (m[0] - c[0], m[1] - c[1]);
+        let l = dx.hypot(dz);
+        let out = [m[0] + dx / l * 0.8, b.level_y[&-2] + 1.0, m[1] + dz / l * 0.8];
+        let inn = [m[0] - dx / l * 0.8, b.level_y[&-2] + 1.0, m[1] - dz / l * 0.8];
+        assert!(blocked(&b, out, inn), "side {k} of the core is open");
+    }
+}

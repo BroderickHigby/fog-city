@@ -22,7 +22,9 @@
 //!   a ramp's end would meet no floor. A floor's edge over a well or a void
 //!   is guarded, but for the ramp mouths that cross it, and the ceiling below
 //!   is left open under it. The concourse's mapped rooms (back-of-house) are
-//!   walled off from it, floor to ceiling.
+//!   walled off from it, floor to ceiling. Where the concourse's floor juts
+//!   into a void over a platform (a lift lobby), a walled lift core stands
+//!   under it on the platform and rises to the concourse ceiling.
 //! * **Street entrances.** A ramp whose top is the street (level 0) is an
 //!   entrance: its footprint is returned as an `Opening`, which the terrain
 //!   and the sidewalk are cut by (the player world's terrain cuts, the street
@@ -60,6 +62,12 @@ const UNDERGROUND_ABOVE_M: f64 = 2.0;
 /// the concourse round its escalator wells and the double-height void over the Muni platform and leaves
 /// those out; smaller holes are gaps between the mapped areas.
 const VOID_MIN_M2: f64 = 20.0;
+/// A lift lobby: concourse floor over a platform with the void on both sides along the box within this, m
+/// (the lobby's length; the mapped one is about 4.5 m).
+const LOBBY_REACH_M: f64 = 5.0;
+/// A lift core stops this far short of the platform's warning strips, m (INFERRED: a walkway past it on
+/// each side; the station's photographs show the core standing well clear of the strips).
+const LIFT_EDGE_CLEAR_M: f64 = 1.0;
 
 /// Every station's street openings (`opening_rings`), for `eo_street::set_ground_openings` at start-up (`--subway`).
 pub fn all_opening_rings() -> Result<Vec<Vec<[f64; 2]>>> {
@@ -85,6 +93,7 @@ const CEILING: Rgb = [0.62, 0.62, 0.6];
 const RAMP: Rgb = [0.45, 0.45, 0.46];
 const RAIL: Rgb = [0.5, 0.5, 0.52];
 const WARNING: Rgb = [0.85, 0.68, 0.08];
+const LIFT: Rgb = [0.08, 0.08, 0.09];
 
 /// A stair or escalator as built: its levels, ends and width.
 #[derive(Clone, Debug)]
@@ -140,6 +149,8 @@ pub struct StationBuild {
     pub outline: Vec<[f64; 2]>,
     /// The lamps' positions.
     pub lamps: Vec<V3>,
+    /// The lift cores: each one's plan ring and its bottom and top heights.
+    pub lift_cores: Vec<(Vec<[f64; 2]>, f64, f64)>,
 }
 
 impl StationBuild {
@@ -197,6 +208,7 @@ impl StationBuild {
             "openings": self.openings.iter().map(|o| serde_json::json!({ "entrance": o.entrance, "ring": o.ring, "top_y": o.top_y, "floor_y": o.floor_y })).collect::<Vec<_>>(),
             "rails": self.rails.iter().map(|(l, r)| serde_json::json!({ "level": l, "a": r[0], "b": r[1] })).collect::<Vec<_>>(),
             "lamps": self.lamps,
+            "lift_cores": self.lift_cores.iter().map(|(ring, y0, y1)| serde_json::json!({ "ring": ring, "y0": y0, "y1": y1 })).collect::<Vec<_>>(),
         })
     }
 
@@ -778,6 +790,52 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         ceilings.insert(l, over);
     }
 
+    // Lift cores: the concourse floor over the level below's platform with the void on both sides along
+    // the box is a lift lobby; the core stands under it, clear of the platform's warning strips, and
+    // rises to the concourse ceiling (walled and drawn).
+    let mut lift_cores = vec![];
+    if levels.len() > 1 {
+        let (cg, cf, co) = (&grids[&-1], &floors[&-1], &opened[&-1]);
+        let below = levels[1];
+        let (pg, pm) = (&grids[&below], &floors[&below]);
+        let open_at = |p: [f64; 2]| cg.cell_of(p).is_some_and(|(i, j)| co[j * cg.nu + i]);
+        let on_platform = |p: [f64; 2]| pg.cell_of(p).is_some_and(|(i, j)| pm[j * pg.nu + i]);
+        let mut core: Option<[f64; 4]> = None;
+        for c in 0..cf.len() {
+            let p = cg.centre(c % cg.nu, c / cg.nu);
+            if !cf[c] || !on_platform(p) {
+                continue;
+            }
+            let q = cg.f.to_uv(p);
+            let side = |s: f64| (1..=(LOBBY_REACH_M / CELL_M) as usize).any(|k| open_at(cg.f.to_xz([q[0] + s * k as f64 * CELL_M, q[1]])));
+            if side(1.0) && side(-1.0) {
+                let h = CELL_M * 0.5;
+                core = Some(match core {
+                    None => [q[0] - h, q[0] + h, q[1] - h, q[1] + h],
+                    Some(r) => [r[0].min(q[0] - h), r[1].max(q[0] + h), r[2].min(q[1] - h), r[3].max(q[1] + h)],
+                });
+            }
+        }
+        if let Some(mut r) = core {
+            // clear of the platform's warning strips
+            let pv: Vec<f64> = (0..pm.len()).filter(|c| pm[*c]).map(|c| cg.f.to_uv(pg.centre(c % pg.nu, c / pg.nu))[1]).collect();
+            let clear = dims.get("platformEdgeWarningWidth")? + LIFT_EDGE_CLEAR_M;
+            let (pv0, pv1) = (pv.iter().cloned().fold(f64::MAX, f64::min) - CELL_M * 0.5, pv.iter().cloned().fold(f64::MIN, f64::max) + CELL_M * 0.5);
+            r[2] = r[2].max(pv0 + clear);
+            r[3] = r[3].min(pv1 - clear);
+            if r[3] - r[2] > 1.0 && r[1] - r[0] > 1.0 {
+                let ring: Vec<[f64; 2]> = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]].iter().map(|q| cg.f.to_xz(*q)).collect();
+                let (y0, y1) = (level_y[&below], roof);
+                for k in 0..4 {
+                    let (a, c) = (ring[k], ring[(k + 1) % 4]);
+                    b.m("interior").quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], LIFT);
+                    b.wall(a, c, y0 - 0.2, y1);
+                }
+                lift_cores.push((ring, y0, y1));
+            }
+        }
+    }
+
     // Ramps: walkable strips, side guards, drawn as plain runs.
     let mut openings = vec![];
     for r in &ramps {
@@ -832,7 +890,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, ceiling_y, rails, outline, lamps })
+    Ok(StationBuild { deck, openings, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, ceiling_y, rails, outline, lamps, lift_cores })
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.
