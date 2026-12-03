@@ -176,7 +176,7 @@ impl Item {
     }
 }
 
-/// A person in the frame: feet, the compass the body faces (eo-agents yaw), and the people pool index.
+/// A person in the frame: feet and the people pool index (the body faces the camera).
 #[derive(Clone, Copy, Debug)]
 struct Person {
     feet: DVec3,
