@@ -222,9 +222,15 @@ pub fn build_polished(ways: &[Vec<[f64; 2]>], surface_at: &dyn Fn(f64, f64) -> f
     let bed_strips: Vec<(f64, f64, Rgb)> = if finish {
         let m = BED_MARGIN_M;
         let h = BED_HEADER_M;
+        // Split across the rail gauge offsets so a laterally sloped/crowned sidewalk chord
+        // never rises above either rail head between `-half - m` and `+half + m`.
         vec![
             (-half - m - h, -half - m, BED_HEADER_LINEAR),
-            (-half - m, half + m, BED_LINEAR),
+            (-half - m, -half - HEAD_M, BED_LINEAR),
+            (-half - HEAD_M, -half + GROOVE_M, BED_LINEAR),
+            (-half + GROOVE_M, half - GROOVE_M, BED_LINEAR),
+            (half - GROOVE_M, half + HEAD_M, BED_LINEAR),
+            (half + HEAD_M, half + m, BED_LINEAR),
             (half + m, half + m + h, BED_HEADER_LINEAR),
         ]
     } else {
