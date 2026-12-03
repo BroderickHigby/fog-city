@@ -173,7 +173,7 @@ fn uw_meter(ocean: f32, depth: f32, fwd_y: f32) -> vec3<f32> {
     let wb_min = mix(0.72, 0.88, ocean);
     let wb_max = mix(1.42, 1.12, ocean);
     let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(wb_power)), vec3f(wb_min), vec3f(wb_max))
-        * mix(vec3f(1.0), vec3f(1.00, 0.94, 1.16), ocean);
+        * mix(vec3f(1.0), vec3f(0.98, 0.96, 1.12), ocean);
     return balance * gain;
 }
 
@@ -832,18 +832,21 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
                 }
             }
         }
+        let cos_s = max(dot(ray, n), 0.0);
+        if UW_RADIANCE {
+            // Smooth Snell's-window transmission attenuation over a wide 25-deg cone around the
+            // critical angle so turbid Bay water never snaps color from slate-blue to olive across 3 deg.
+            let win = smoothstep(0.50, 0.84, cos_s);
+            boundary_ext = mix(path_ext, kd * mix(0.68, 0.82, ocean), win);
+        }
         if (f < 1.0) {
             w_atmo_g = i.atmo_gain;
             let air = refract(ray, -n, WO_IOR);
-            // Radiance / n² is invariant across a lossless interface; smooth the steep
-            // critical-angle cliff across pixel wave spread so grazing Bay waves never posterize.
-            let f_blend = select(f, mix(f, smoothstep(0.05, 0.95, f), 0.50), UW_RADIANCE);
+            // Radiance / n² is invariant across a lossless interface; smooth pixel-averaged grazing
+            // Fresnel rolloff in turbid Bay water so ferry-pier-up shows silky glossy wave transitions.
+            let f_bay = mix(smoothstep(0.0, 0.98, f), 1.0 - smoothstep(0.54, 0.78, cos_s), 0.48 * (1.0 - ocean));
+            let f_blend = select(f, f_bay, UW_RADIANCE);
             boundary = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), boundary, f_blend);
-            if UW_RADIANCE {
-                // Broad upward skylight inside Snell's window transmits with low diffuse loss,
-                // blending smoothly via pow(f, 0.55) into `path_ext` along wave ripples.
-                boundary_ext = mix(kd * mix(0.65, 0.82, ocean), path_ext, pow(f, 0.55));
-            }
         }
         // Whitecap bubbles diffuse incident light on the underside.
         var cover = smoothstep(0.08, 0.65, foam);
@@ -904,12 +907,12 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             let metres = down1 / max(sun_up.y, 0.1);
             var obj_kd = kd;
             if UW_RADIANCE {
-                // Broad-band amber/orange pigments (585-605 nm: bull kelp fucoxanthin,
-                // orange sponges, bat stars, pink coralline, rockfish gold) attenuate less
-                // rapidly than deep 650 nm red (Pope & Fry 1997), preserving backlit canopy
-                // warmth & close-range Monterey reef color while the water volume stays pure sapphire.
-                obj_kd = mix(kd, vec3<f32>(kd.r * 0.52, kd.g * 0.94, kd.b * 0.88), ocean);
-                boundary_ext = mix(path_ext, vec3<f32>(path_ext.r * 0.52, path_ext.g * 0.95, path_ext.b * 0.88), ocean);
+                // Broad-band amber/olive pigments (585-605 nm: bull kelp fucoxanthin,
+                // orange sponges, bat stars, rockfish gold) attenuate slightly less rapidly
+                // than deep 650 nm red (Pope & Fry 1997) without shifting kelp to salmon-peach
+                // or grey basalt to mauve.
+                obj_kd = mix(kd, vec3<f32>(kd.r * 0.72, kd.g * 0.96, kd.b * 0.91), ocean);
+                boundary_ext = mix(path_ext, vec3<f32>(path_ext.r * 0.74, path_ext.g * 0.97, path_ext.b * 0.91), ocean);
             }
             let flux = exp(-obj_kd * down1);
             var beam = min(flux, exp(-ext * metres));

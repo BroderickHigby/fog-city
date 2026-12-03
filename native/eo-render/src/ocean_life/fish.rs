@@ -251,7 +251,7 @@ pub const BLUE_PER_100M2: f32 = 15.0;
 /// Members per mid-water aggregation, INFERRED: blue rockfish gather in loose
 /// aggregations of a few to hundreds (Love et al. 2002); over a small reef
 /// patch, groups of a few to about twenty.
-pub const SCHOOL_SIZE: [usize; 2] = [5, 14];
+pub const SCHOOL_SIZE: [usize; 2] = [4, 11];
 /// A school's share of black rockfish, and the share of schools that hold
 /// any. INFERRED: Bodkin saw none on bull-kelp midwater transects in central
 /// California, but black rockfish grow commoner northward (Love et al. 2002);
@@ -264,14 +264,14 @@ pub const SCHOOL_SPACING_BL: f32 = 1.0;
 /// Bottom fish per 100 m^2 on high-relief rocky reef heads (Bodkin 1986, Table 3
 /// & Monterey reef-edge surveys: kelp rockfish and striped seaperch concentrate
 /// along prominent kelp-draped rocky outcrops).
-pub const KELP_ROCKFISH_PER_100M2: f32 = 2.40;
+pub const KELP_ROCKFISH_PER_100M2: f32 = 2.80;
 pub const GOPHER_PER_100M2: f32 = 1.04; // (0.43); commoner below 12-14 m (Larson 1980, after Bodkin)
-pub const STRIPED_PER_100M2: f32 = 2.60;
-pub const PILE_PER_100M2: f32 = 0.75;
+pub const STRIPED_PER_100M2: f32 = 5.50;
+pub const PILE_PER_100M2: f32 = 1.80;
 pub const GREENLING_PER_100M2: f32 = 0.40; // (0.40; 0.34 in giant kelp)
 pub const LINGCOD_PER_100M2: f32 = 0.13; // (0.09)
 pub const CABEZON_PER_100M2: f32 = 0.11; // (0.11; 0.107 in giant kelp)
-pub const BLACK_AND_YELLOW_PER_100M2: f32 = 2.40; // shallower than the gopher
+pub const BLACK_AND_YELLOW_PER_100M2: f32 = 2.60; // shallower than the gopher
 pub const PAINTED_PER_100M2: f32 = 1.2; // (0.56)
 /// Young-of-the-year rockfish in mid-water schools near the kelp, per 100 m^2:
 /// Bodkin's juvenile Sebastes were 0.59 in bull kelp and 5.1 in giant kelp
@@ -560,13 +560,22 @@ pub fn populate(x: i32, z: i32, site: &TileSite, out: &mut Vec<Fish>) {
     let area = TILE * TILE / 100.;
     let reef = here.pacific > 0.55 && here.beach < 0.45 && (2.5..30.).contains(&depth) && !rocks.is_empty();
     if reef {
-        // Mid-water aggregations of blue (and some black) rockfish.
-        let mean_size = (SCHOOL_SIZE[0] + SCHOOL_SIZE[1]) as f32 * 0.5;
+        let tile_rocks: Vec<&Stone> = rocks
+            .iter()
+            .copied()
+            .filter(|s| {
+                let c = Hull::of(s).centre;
+                c.x >= corner.x && c.x < corner.x + TILE && c.z >= corner.y && c.z < corner.y + TILE
+            })
+            .collect();
+        let reef_anchors = if tile_rocks.is_empty() { &rocks } else { &tile_rocks };
+        // Mid-water aggregations of blue (and some black) rockfish hovering over reef heads.
+        let mean_size = (SCHOOL_SIZE[0] + SCHOOL_SIZE[1] - 1) as f32 * 0.5;
         for _ in 0..rng.poisson(BLUE_PER_100M2 * area / mean_size) {
-            school(&mut rng, corner, site, BLUE, SCHOOL_SIZE, out);
+            school(&mut rng, corner, reef_anchors, site, BLUE, SCHOOL_SIZE, out);
         }
         for _ in 0..rng.poisson(JUVENILE_PER_100M2 * area / 37.5) {
-            school(&mut rng, corner, site, JUVENILE, [15, 60], out);
+            school(&mut rng, corner, reef_anchors, site, JUVENILE, [15, 60], out);
         }
         let rate = |per: f32| per * area;
         for _ in 0..rng.poisson(rate(KELP_ROCKFISH_PER_100M2)) {
@@ -594,14 +603,16 @@ pub fn populate(x: i32, z: i32, site: &TileSite, out: &mut Vec<Fish>) {
         for _ in 0..rng.poisson(rate(CABEZON_PER_100M2)) {
             by_rock(&mut rng, &rocks, site, CABEZON, Habit::Rest, out);
         }
-        // Striped seaperch in groups of 1-4, pile perch 1-3, kelp greenling alone.
-        for _ in 0..rng.poisson(rate(STRIPED_PER_100M2) / 2.5) {
-            let n = 1 + (rng.unit() * 4.) as usize;
-            foragers(&mut rng, corner, site, STRIPED, n, None, out);
+        // Striped seaperch (groups of 3-5) & pile perch (groups of 2-4) patrolling around reef heads.
+        for _ in 0..rng.poisson(rate(STRIPED_PER_100M2) / 3.8) {
+            let n = 3 + (rng.unit() * 3.) as usize;
+            let h = Hull::of(reef_anchors[(rng.unit() * reef_anchors.len() as f32) as usize % reef_anchors.len()]);
+            foragers(&mut rng, corner, site, STRIPED, n, Some((Vec2::new(h.centre.x, h.centre.z), h.half.x.max(h.half.z) * 0.65)), out);
         }
-        for _ in 0..rng.poisson(rate(PILE_PER_100M2) / 2.) {
-            let n = 1 + (rng.unit() * 3.) as usize;
-            foragers(&mut rng, corner, site, PILE, n, None, out);
+        for _ in 0..rng.poisson(rate(PILE_PER_100M2) / 2.8) {
+            let n = 2 + (rng.unit() * 3.) as usize;
+            let h = Hull::of(reef_anchors[(rng.unit() * reef_anchors.len() as f32) as usize % reef_anchors.len()]);
+            foragers(&mut rng, corner, site, PILE, n, Some((Vec2::new(h.centre.x, h.centre.z), h.half.x.max(h.half.z) * 0.65)), out);
         }
         for _ in 0..rng.poisson(rate(GREENLING_PER_100M2)) {
             let sp = if rng.unit() < 0.5 { GREENLING_M } else { GREENLING_F };
@@ -629,9 +640,16 @@ fn length(rng: &mut Rng, species: usize) -> f32 {
 }
 
 /// A mid-water school (`kind`: blue rockfish, some mixed with black; or the
-/// year's juveniles): hovering, or milling slowly round its place.
-fn school(rng: &mut Rng, corner: Vec2, site: &TileSite, kind: usize, size: [usize; 2], out: &mut Vec<Fish>) {
-    let p = corner + Vec2::new(rng.unit(), rng.unit()) * TILE;
+/// year's juveniles): hovering or milling cleanly over a prominent reef head.
+fn school(rng: &mut Rng, corner: Vec2, anchors: &[&Stone], site: &TileSite, kind: usize, size: [usize; 2], out: &mut Vec<Fish>) {
+    let p = if !anchors.is_empty() && rng.unit() < 0.78 {
+        let h = Hull::of(anchors[(rng.unit() * anchors.len() as f32) as usize % anchors.len()]);
+        let a = rng.between(0., std::f32::consts::TAU);
+        let off = h.half.x.max(h.half.z) * rng.between(0.45, 1.15) + rng.between(0.25, 0.85);
+        Vec2::new(h.centre.x + a.cos() * off, h.centre.z + a.sin() * off)
+    } else {
+        corner + Vec2::new(rng.unit(), rng.unit()) * TILE
+    };
     let n = size[0] + (rng.unit() * (size[1] - size[0]) as f32) as usize;
     let mixed = kind == BLUE && rng.unit() < MIXED_SCHOOLS;
     // Schools sort by size (INFERRED): members within 15 % of the school's mean.
@@ -640,13 +658,13 @@ fn school(rng: &mut Rng, corner: Vec2, site: &TileSite, kind: usize, size: [usiz
     let radius = mean_l * SCHOOL_SPACING_BL * (3. * n as f32 / (4. * std::f32::consts::PI)).cbrt() * 1.25;
     let cruising = rng.unit() < 0.45;
     let (w, loop_r) = if cruising {
-        // Milling at 0.2-0.5 lengths a second round a loop 1.5-3.5 m across.
-        let r = rng.between(1.5, 3.5);
+        // Tight reef-edge milling loop (0.7-1.6 m) so schools stay over the reef head.
+        let r = rng.between(0.7, 1.6);
         let u = rng.between(0.2, 0.5) * mean_l;
         let sense = if rng.unit() < 0.5 { -1. } else { 1. };
         (sense * u / r, r)
     } else {
-        (0., rng.between(0., 0.6))
+        (0., rng.between(0., 0.5))
     };
     let Some(floor) = site.ceiling(p, loop_r + radius + 0.6) else { return };
     let low = floor + 0.85 + radius * 0.58;
@@ -654,9 +672,9 @@ fn school(rng: &mut Rng, corner: Vec2, site: &TileSite, kind: usize, size: [usiz
     if high < low {
         return;
     }
-    // Hovering right through the kelp gallery at diver eye level (within 2.4 m above low).
+    // Hovering right over the reef ridge at diver eye level (within 1.8 m above low).
     let u = rng.unit();
-    let y = low + (high.min(low + 2.4) - low) * u * u;
+    let y = low + (high.min(low + 1.8) - low) * u * u;
     let heading = rng.between(0., std::f32::consts::TAU);
     let seed = rng.unit();
     let mut placed: Vec<Vec3> = Vec::with_capacity(n);
@@ -692,9 +710,10 @@ fn by_rock(rng: &mut Rng, rocks: &[&Stone], site: &TileSite, species: usize, hab
     let hull = Hull::of(rock);
     let l = length(rng, species);
     for _ in 0..6 {
-        // A point over the rock's footprint, or just past its edge onto the bed.
+        // Resting fish perch on rock ledges; hovering fish stay clear off the rock flank
+        // (0.85-1.35 radii) so they glide cleanly in open water beside kelp stalks.
         let a = rng.between(0., std::f32::consts::TAU);
-        let r = rng.between(0., if habit == Habit::Rest { 1.25 } else { 1.1 });
+        let r = if habit == Habit::Rest { rng.between(0., 1.25) } else { rng.between(0.85, 1.35) };
         let (sn, cs) = hull.yaw.sin_cos();
         let l2 = Vec2::new(a.cos() * hull.half.x, a.sin() * hull.half.z) * r;
         let p = Vec2::new(hull.centre.x, hull.centre.z) + Vec2::new(cs * l2.x - sn * l2.y, sn * l2.x + cs * l2.y);

@@ -348,9 +348,10 @@ pub fn plants_on_reef(
                     ((0.3 + 1.7 * u1).min(prelim_col * 0.9), 0.32 + 0.28 * u2, 0.1 + 0.2 * u3)
                 }
             };
-            // Ensure the full holdfast haptera skirt lands on rock (never overhanging a cliff edge).
+            // Seat gnarled haptera root knot proudly on the rock crown while its -8.5 cm
+            // downward root skirt clasps convex boulders cleanly with zero air gap.
             let Some(seat_y) = reef_rock_seat(p, rock_y, 0.16 * size, rocks, tris) else { continue };
-            let root_y = seat_y - 0.03 * size;
+            let root_y = rock_y.min(seat_y + 0.045 * size) - 0.015 * size;
             let column = SEA - CANOPY_DEPTH_M - root_y;
             out.push(Plant {
                 root: Vec3::new(p.x, root_y, p.y),

@@ -640,23 +640,24 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Bed, rng: &mut Rng, out: &mut Vec<
             }
         }
     }
-    // The apron at the foot: cobbles, broken shell, a star or urchin on the sand.
+    // The apron at the foot & adjacent sand channel: weathered cobble clusters,
+    // broken shell, sea stars, coralline rubble and rock-edge urchins breaking up bare sand.
     {
         let foot = half + 0.2;
-        let cobbles = rng.count((half * 2.2).clamp(0.5, 7.));
+        let cobbles = rng.count((half * 3.8).clamp(1.5, 11.));
         let shells = rng.count((half * 3.5).clamp(1., 9.));
         for k in 0..cobbles + shells {
             let a = rng.between(0., std::f32::consts::TAU);
-            let r = foot * rng.between(0.95, 1.6) + rng.between(0., 0.5);
+            let r = foot * rng.between(0.92, if k < cobbles { 2.35 } else { 1.85 }) + rng.between(0., 0.55);
             let q = centre + Vec2::new(a.cos(), a.sin()) * r;
             let Some(bed) = sample.get(q).filter(|s| s.shore > 0.05 && s.floor < SEA - 0.3) else {
                 continue;
             };
             let yaw = rng.between(0., std::f32::consts::TAU);
             if k < cobbles {
-                let h = rng.between(0.035, 0.16);
+                let h = rng.between(0.045, 0.19);
                 let mesh = COBBLE + (rng.unit() * 3.) as usize % 3;
-                let size = Vec3::new(h * rng.between(1.0, 1.6), h, h * rng.between(0.9, 1.4));
+                let size = Vec3::new(h * rng.between(1.0, 1.65), h, h * rng.between(0.9, 1.45));
                 let rot = heading(yaw);
                 out.push(Life {
                     at: [q.x, bed.floor - 0.25 * h, q.y, 0.],
@@ -664,6 +665,11 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Bed, rng: &mut Rng, out: &mut Vec<
                     size: [size.x, size.y, size.z, 0.],
                     traits: [mesh as f32, rng.unit(), code as f32, SMALL as f32],
                 });
+                // Dress larger Pacific sand-channel cobbles with occasional red algae or urchin
+                if code == 0 && h > 0.10 && rng.chance(0.38) {
+                    let life_m = if rng.chance(0.55) { RED_TUFT } else { URCHIN_PURPLE };
+                    attach(out, life_m, Vec3::new(q.x, bed.floor + 0.72 * h, q.y), Vec3::Y, 0.5, rng.between(0.65, 1.05), code, barren, true, rng);
+                }
             } else {
                 let mesh = if code == 2 || rng.chance(0.35) { SHELL_MUSSEL } else { SHELL_CLAM };
                 let tilt = Vec3::new(rng.between(-0.25, 0.25), 1., rng.between(-0.25, 0.25));
@@ -671,12 +677,12 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Bed, rng: &mut Rng, out: &mut Vec<
             }
         }
         if code == 0 {
-            for (mesh, mean) in [(BAT_STAR, 0.25), (URCHIN_PURPLE, 0.4 + 2.5 * barren)] {
-                for _ in 0..rng.count(mean * half.min(2.)) {
+            for (mesh, mean) in [(BAT_STAR, 0.45), (URCHIN_PURPLE, 0.5 + 2.5 * barren)] {
+                for _ in 0..rng.count(mean * half.min(2.2)) {
                     let a = rng.between(0., std::f32::consts::TAU);
-                    let q = centre + Vec2::new(a.cos(), a.sin()) * (foot * rng.between(0.9, 1.25));
+                    let q = centre + Vec2::new(a.cos(), a.sin()) * (foot * rng.between(0.9, 1.55));
                     if let Some(bed) = sample.get(q).filter(|s| s.floor < SEA - 1.) {
-                        attach(out, mesh, Vec3::new(q.x, bed.floor + BED_LIFT, q.y), Vec3::Y, 0., rng.between(0.7, 1.2), code, barren, true, rng);
+                        attach(out, mesh, Vec3::new(q.x, bed.floor + BED_LIFT, q.y), Vec3::Y, 0., rng.between(0.75, 1.25), code, barren, true, rng);
                     }
                 }
             }

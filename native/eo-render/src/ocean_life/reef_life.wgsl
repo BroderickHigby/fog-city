@@ -139,25 +139,26 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     let cobble=i.mesh>=RL_COBBLE;
     let p=i.local;
     let pm=select(p,p*2.4,cobble);
-    let scan_mul=select(1.0,3.8,cobble);
+    // Use 2.2x triplanar coastal rock scan scale on outcrops (3.8x on small cobbles)
+    // so upward-facing rock crowns show razor-crisp pores, cracks & mineral relief.
+    let scan_mul=select(2.2,3.8,cobble);
     let ao=i.color.a;
-    // Preserve full high-resolution triplanar coastal rock scan detail (albedo,
-    // normal relief, AO, and roughness) scaled up on small 6-15 cm surf cobbles
-    // so they never stretch a single blurry texel across the rock.
     var m=ReefSurface(i.color.rgb,n0,1.,0.72);
     m=reef_material(14u,world*scan_mul,i.local*scan_mul,dpdx(i.world)*scan_mul,dpdy(i.world)*scan_mul,m,1.);
     let scan_luma=clamp(dot(m.colour,vec3f(.3,.5,.2))*3.4,.35,1.85);
-    var bare=select(i.color.rgb*1.15,mix(m.colour*1.04,i.color.rgb*scan_luma*1.20,0.48),REEF_MATERIALS);
-    // Multi-scale Franciscan mineral speckle and micro-cleft grain so even tiny
-    // surf cobbles (smaller than the 2 m scan tile) keep crisp weathered stone texture.
-    let mineral_m=rl_fbm(pm*6.2+vec3f(3.7,1.9,8.3));
-    let mineral_f=mix(0.5,stone_noise(pm*24.0+mineral_m*2.4),exp(-45.*footprint));
-    let mineral_g=mix(0.5,stone_noise(pm*68.0),exp(-180.*footprint));
-    let vein=smoothstep(0.66,0.92,abs(rl_fbm(pm*9.5+vec3f(14.1,5.3,2.7))-0.5)*2.0);
-    bare=mix(bare,bare*vec3f(1.20,1.13,1.00),vein*0.30)*(0.74+0.34*mineral_m+0.22*(mineral_f-0.5)+0.14*(mineral_g-0.5));
+    var bare=select(i.color.rgb*1.08,mix(m.colour*0.98,i.color.rgb*scan_luma*1.12,0.46),REEF_MATERIALS);
+    // Multi-scale wet Franciscan basalt/greywacke pores, mineral speckles and hairline fissures.
+    let mineral_m=rl_fbm(pm*6.8+vec3f(3.7,1.9,8.3));
+    let mineral_f=mix(0.5,stone_noise(pm*26.0+mineral_m*2.4),exp(-16.*footprint));
+    let mineral_g=mix(0.5,stone_noise(pm*68.0),exp(-55.*footprint));
+    let fracture=1.0-smoothstep(0.0,0.11,abs(rl_fbm(pm*4.4+vec3f(2.3,7.1,4.9))-0.5));
+    let vein=smoothstep(0.68,0.92,abs(rl_fbm(pm*9.5+vec3f(14.1,5.3,2.7))-0.5)*2.0);
+    bare=mix(bare,bare*vec3f(1.18,1.16,1.08),vein*0.26)*(0.72+0.34*mineral_m+0.28*(mineral_f-0.5)+0.18*(mineral_g-0.5))*(1.0-0.42*fracture);
     var n=m.n;
-    let fine=exp(-180.*footprint);   // centimetre detail fades out before it can shimmer
-    let mid=exp(-45.*footprint);
+    // Relaxed screen-space filter so centimetre pores, coralline plates & barnacle rosettes
+    // stay crisp across 1-6 m instead of fading into smooth clay on rock crowns.
+    let fine=exp(-55.*footprint);
+    let mid=exp(-14.*footprint);
     let up=n0.y;
     let top=smoothstep(.3,.75,up);
     let under=smoothstep(-.1,-.55,up);
@@ -170,7 +171,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     let sand=vec3f(.27,.225,.145);
     var alb=bare;
     let bump_s=select(1.0,0.25,cobble);
-    var h=(0.0095*(mineral_m-0.5)*mid+0.0055*(mineral_f-0.5)*fine)*bump_s;
+    var h=(0.015*(mineral_m-0.5)*mid+0.0095*(mineral_f-0.5)*fine+0.005*(mineral_g-0.5)*fine-0.013*fracture*mid)*bump_s;
     var rough=m.rough;
     if region==2u {
         // The Bay: barnacles and mussels near the surface, silt over upper faces.
@@ -201,39 +202,51 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         h+=(0.006*(pit-0.5)*mid-0.0025*dark_speck*fine)*bump_s;
         rough=mix(rough,0.62,0.35);
     } else {
-        // Pacific rocky reef at 5-15 m: weathered Franciscan rock with rich Monterey-style
-        // organic patches of rose coralline, velvety burgundy turf, strawberry anemones & sponges,
-        // keeping crisp triplanar mineral detail and caustic sheen visible across all rock crowns.
-        let turf_w=smoothstep(.40,.64,n1+.12-.52*barren-.25*wall-.5*under)*(1.-foot*.75)*(top+.45*wall)*0.58;
-        let fol_w=smoothstep(.60,.80,n2)*(1.-barren)*top*0.65;
-        let carpet_w=smoothstep(.48,.66,n3+.12*(1.-ao))*(wall+under+top*.22)*smoothstep(2.5,4.,depth);
-        let sponge_w=smoothstep(.58,.78,n2+.14*under)*(wall*.65+under+top*.45);
-        let crust_w=smoothstep(.24,.55,rl_fbm(p*2.1+9.)+.22*barren);
-        // Preserve crisp mineral contrast and warm sunlit tone across non-barren boulders too.
-        alb=mix(bare*1.12,bare*vec3f(.86,.82,.64)+vec3f(.042,.034,.018),.22);
+        // Pacific rocky reef at 5-15 m: dark wet Franciscan basalt/greywacke with crisp
+        // bumpy calcified crustose coralline plates, barnacle rosettes, velvety crimson
+        // algal turf, strawberry anemones & porous sponges across ALL crowns and flanks.
+        let turf_w=smoothstep(.42,.66,n1+.10-.52*barren-.25*wall-.5*under)*(1.-foot*.75)*(top+.42*wall)*0.52;
+        let fol_w=smoothstep(.60,.80,n2)*(1.-barren)*top*0.60;
+        let carpet_w=smoothstep(.48,.66,n3+.12*(1.-ao))*(wall+under+top*.20)*smoothstep(2.5,4.,depth);
+        let sponge_w=smoothstep(.58,.78,n2+.14*under)*(wall*.62+under+top*.40);
+        let crust_w=smoothstep(.32,.62,rl_fbm(p*2.3+9.)+.20*barren);
+        // Authentic dark wet Franciscan grey-olive basalt (zero flat pastel mauve).
+        alb=bare*vec3f(0.84,0.88,0.82);
+        rough=mix(0.42,0.78,mineral_m);
         if crust_w>.01 {
-            // Crustose coralline: rich rose-coral / lilac calcified mottling with pitted micro-grain.
+            // Calcified crustose coralline: bumpy overlapping scalloped plates with raised rims
+            // and deep wine-rose/crimson tone (never smooth airbrushed pink clay).
+            let c_plates=rl_cells(p,.042,.78);
             var mottle=0.5; var knob=0.;
-            if mid>.02 { mottle=mix(0.5,rl_fbm(p*6.5+3.),mid); }
-            if fine>.02 { knob=stone_noise(p*48.)*fine; }
-            var crust=mix(vec3f(.38,.11,.13),vec3f(.56,.17,.19),smoothstep(0.30,0.74,mottle))*(.84+.32*scan_luma)*(.88+.24*n2);
-            crust=mix(crust,vec3f(.32,.13,.15),barren*.25)*(1.-.12*barren);
-            alb=mix(alb,crust,crust_w*0.76);
-            h+=.0055*(knob-0.5)*crust_w;
+            if mid>.02 { mottle=mix(0.5,rl_fbm(p*7.5+3.),mid); }
+            if fine>.02 { knob=stone_noise(p*52.)*fine; }
+            var crust=mix(vec3f(.28,.085,.095),vec3f(.42,.135,.145),smoothstep(0.28,0.76,mottle))*(.76+.40*c_plates.x+.24*c_plates.y)*(.82+.34*scan_luma);
+            crust=mix(crust,vec3f(.26,.12,.13),barren*.22)*(1.-.10*barren);
+            alb=mix(alb,crust,crust_w*0.58);
+            h+=(.0095*c_plates.x*mid+.0065*(knob-0.5)*fine)*crust_w;
+            rough=mix(rough,0.68,crust_w*0.55);
+        }
+        // Scattered rocky-reef barnacle rosettes & encrusting calcareous bumps on rock crowns.
+        let barn_patch=smoothstep(.56,.78,n3)*(top*0.75+wall*0.65)*(1.-foot);
+        if barn_patch>.01 && mid>.02 {
+            let b_cells=rl_cells(p,.024,.54);
+            let b_alb=mix(vec3f(.34,.32,.27),vec3f(.08,.075,.07),smoothstep(.72,1.,b_cells.x));
+            alb=mix(alb,b_alb,b_cells.x*barn_patch*0.72*mid);
+            h+=.008*b_cells.x*barn_patch*mid;
         }
         if turf_w>.01 {
-            // Red algal turf: warm maroon-rose velvety cover letting underlying rock relief read cleanly.
+            // Red algal turf: dark wet crimson-maroon velvety moss preserving crisp rock bump.
             var fuzz=.5;
-            if fine>.02 { fuzz=mix(.5,stone_noise(p*vec3f(120.,90.,120.)),fine); }
+            if fine>.02 { fuzz=mix(.5,stone_noise(p*vec3f(95.,75.,95.)),fine); }
             var mottle=.5;
-            if mid>.02 { mottle=mix(.5,stone_noise(p*9.+23.),mid); }
-            alb=mix(alb,vec3f(.34,.11,.085)*(.68+.52*scan_luma)*(.68+.64*fuzz)*(.78+.44*mottle)*(.85+.3*n3),turf_w);
-            h+=.0055*(fuzz-.5)*2.*fine*turf_w;
-            rough=mix(rough,0.72,turf_w*0.65);
+            if mid>.02 { mottle=mix(.5,stone_noise(p*11.+23.),mid); }
+            alb=mix(alb,vec3f(.22,.075,.055)*(.68+.58*scan_luma)*(.64+.72*fuzz)*(.76+.48*mottle)*(.85+.3*n3),turf_w);
+            h+=.0085*(fuzz-.5)*2.*fine*turf_w;
+            rough=mix(rough,0.78,turf_w*0.60);
         }
         if fol_w>.01 {
-            // Foliose reds: luminous wine-crimson blades.
-            alb=mix(alb,vec3f(.38,.085,.095)*(.8+.4*stone_noise(p*13.)),fol_w);
+            // Foliose reds: deep wet burgundy-crimson blades.
+            alb=mix(alb,vec3f(.28,.062,.068)*(.8+.4*stone_noise(p*13.)),fol_w);
         }
         if carpet_w>.01 {
             // Corynactis: smooth FBM-blended warm Pacific clones (zero polygonal/vertical seams).
@@ -317,18 +330,18 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
         }
         case RL_CORALLINE: { return mix(vec3f(.38,.17,.22),vec3f(.62,.40,.44),a*a); }
         case RL_RED_TUFT: {
-            // Translucent ruby-garnet / rose-magenta Irish moss & sea lettuce fronds
-            // with longitudinal corrugation (never opaque black paper triangles).
-            let c=select(vec3f(.62,.14,.18),vec3f(.52,.17,.26),h>.5);
-            let rib=0.78+0.36*sin(p.y*125.+p.x*75.+3.*stone_noise(p*24.));
-            return c*rib*(.78+.48*a);
+            // Rich wet burgundy-crimson Monterey foliose red algae on bushy 24-frond cluster
+            // (modulated by baked inner-base cushion AO, never bright lavender origami stars).
+            let c=select(vec3f(.28,.042,.052),vec3f(.36,.065,.082),h>.5);
+            let rib=0.80+0.34*sin(p.y*110.+p.x*65.+3.*stone_noise(p*24.));
+            return c*i.color.rgb*rib*(.75+.45*a);
         }
         case RL_PTERYGOPHORA, RL_LAMINARIA: {
-            // Earthy woody stipe and leathery mottled golden-chestnut corrugated kelp blades.
-            if i.height<.14 || i.color.b<.6 { return vec3f(.26,.13,.024)*(.82+.36*stone_noise(p*32.)); }
+            // Earthy woody stipe and leathery mottled golden-olive-chestnut corrugated kelp blades.
+            if i.height<.14 || i.color.b<.6 { return vec3f(.22,.13,.024)*(.82+.36*stone_noise(p*32.)); }
             let bull=0.78+0.34*sin((p.x+p.z)*145.+4.*stone_noise(p*22.));
             let mottle=0.78+0.44*stone_noise(p*28.+vec3f(3.1,1.7,5.3));
-            return mix(vec3f(.50,.21,.020),vec3f(.66,.32,.028),a)*bull*mottle*(.85+.3*h);
+            return mix(vec3f(.38,.24,.024),vec3f(.52,.35,.034),a)*bull*mottle*(.85+.3*h);
         }
         case RL_MUSSELS: { return vec3f(.032,.036,.048)*(.8+.6*stone_noise(p*70.)); }
         case RL_BARNACLES: { return mix(vec3f(.44,.42,.37),vec3f(.10,.09,.08),smoothstep(.75,1.,a)); }

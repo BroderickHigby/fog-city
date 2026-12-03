@@ -87,9 +87,9 @@ fn kf_stipe(p:KfPlant,s:f32)->vec3f {
     let a=kf_smin(v,1.,p.kfil);
     let lying=p.l1*(v-a);
     let mid=clamp(a,0.,1.);
-    // Rise cleanly out of the center of the closed holdfast collar (y=0.09*p.g)
+    // Rise cleanly out of the gnarled holdfast collar (y=0.14*p.g)
     // vertically before smoothly curving into the lean direction.
-    let collar=0.09*p.g;
+    let collar=0.14*p.g;
     let ease_h=smoothstep(0.0,0.14,mid);
     let h_scale=mix(mid*mid*3.0,1.0,ease_h);
     var c=vec3f(p.T.x*a*h_scale,collar+(p.T.y-collar)*a,p.T.z*a*h_scale)+vec3f(p.tail.x,0.,p.tail.y)*lying;
@@ -161,7 +161,7 @@ fn kf_vs(pos:vec3f,normal:vec3f,color:vec4f,at:vec4f,size:vec4f,traits:vec4f,bla
         } else {
             let id=blade.z;
             let a=blade.y;
-            let keep=(0.62+0.38*fract(p.seed*0.618))*mix(0.12,1.,smoothstep(0.35,0.85,p.g));
+            let keep=(0.62+0.38*fract(p.seed*0.618))*mix(0.32,1.,smoothstep(0.30,0.85,p.g));
             dropped=kind==KF_NEAR && hash1(id*0.618+p.seed*0.1)>keep;
             let len=KF_BLADE_MAX*share*pos.x*(0.8+0.4*hash1(id*1.3+p.seed*0.07));
             let az=pos.y+at.w;
@@ -210,6 +210,12 @@ fn kf_caustic(world:vec3f,sun:vec3f,depth:f32)->f32 {
     let web=pow(max(0.,0.5+0.25*(w1+w2)),3.0);
     return 1.0+0.65*web*exp(-0.10*depth);
 }
+// Screen-space micro-bump perturbation for leathery kelp floats and bullated blades.
+fn kf_bump(n:vec3f,h:f32,w:vec3f)->vec3f {
+    let px=dpdx(w); let py=dpdy(w);
+    let tx=cross(py,n); let ty=cross(n,px); let det=dot(px,tx);
+    return normalize(n-sign(det)*(dpdx(h)*tx+dpdy(h)*ty)/max(abs(det),1e-8));
+}
 fn kf_fs(i:Out)->vec4f {
     let dither=kf_dither(floor(i.clip.xy));
     if dither<i.fade.x || dither>=i.fade.y { discard; }
@@ -228,44 +234,61 @@ fn kf_fs(i:Out)->vec4f {
     var sun=light.dir.xyz;
     if CANOPY_LIGHT { sun=-refract(-sun,vec3f(0.,1.,0.),1./1.333); }
     let role=u32(i.local.z+.5);
-    // Warm copper-chestnut fucoxanthin pigment balance so bull kelp stays rich
-    // golden-amber/brown even after 8-10 m Pacific red-channel attenuation.
-    var alb=i.color*vec3f(1.28,0.72,0.34);
+    let fp=max(length(dpdx(i.world)),length(dpdy(i.world)));
+    let near_detail=exp(-60.*fp);
+    // Natural golden-olive-amber Monterey bull kelp chlorophyll-fucoxanthin balance
+    // (never pastel salmon-peach or flat cartoon orange).
+    var alb=i.color*vec3f(1.06,0.96,0.42);
     var thin=0.;
-    var sheen=0.03;
-    var spec_pow=22.;
+    var sheen=0.024;
+    var spec_pow=14.;
+    var bump_h=0.;
     if role==3u {
-        // Fine lengthwise bullations, warm golden-amber lamina and paler worn margins.
+        // Lengthwise bullations, rippled corrugation normal relief, organic olive-brown
+        // mottling and faint bryozoan/worn edge patina on close-up kelp straps.
         let a=i.local.x; let e=i.local.y;
-        let streak=0.5+0.5*sin(e*19.+5.*a+3.*sin(9.*a));
-        let resolved=1.-smoothstep(0.4,1.6,fwidth(e*19.));
-        alb*=(0.90+0.16*streak*resolved)*mix(1.,1.14,smoothstep(0.55,1.,abs(e)));
+        let streak=0.5+0.5*sin(e*22.+6.*a+3.5*sin(11.*a));
+        let bull=stone_noise(world*28.+vec3f(0.,a*8.,0.));
+        let resolved=1.-smoothstep(0.4,1.6,fwidth(e*22.));
+        let mottle=0.78+0.36*stone_noise(world*11.)+0.16*(bull-0.5);
+        alb*=mottle*(0.86+0.24*streak*resolved)*mix(vec3f(0.92,0.96,0.88),vec3f(1.12,1.06,0.86),smoothstep(0.55,1.,abs(e)));
+        bump_h=(0.0032*(streak-0.5)*resolved+0.0024*(bull-0.5))*near_detail;
         thin=1.0;
-        sheen=0.055;
+        sheen=0.036*(0.55+0.8*bull);
+        spec_pow=14.;
     } else if role==1u || role==2u {
-        // Organic mottled olive-copper patina & subtle bryozoan roughness on stipe and float
-        // so close-up pneumatocysts read as wet leathery kelp, never glossy plastic balloons.
+        // Leathery wet olive-brown mottling, organic dimple bump & subtle bryozoan patina
+        // on stipe and pneumatocyst float (zero smooth glossy plastic balloon look).
         let s=select(i.local.x,1.,role==2u);
-        let b_mottle=stone_noise(world*36.);
-        let b_fine=stone_noise(world*115.);
-        alb*=0.76+0.36*b_mottle+0.16*(b_fine-0.5);
-        thin=mix(0.22,0.58,smoothstep(0.15,0.95,s));
-        sheen=select(0.036,0.032*(0.42+0.95*b_mottle),role==2u);
-        spec_pow=select(18.,11.,role==2u);
+        let b_mottle=stone_noise(world*34.);
+        let b_fine=stone_noise(world*110.);
+        let rib=sin(world.x*55.+world.z*55.+4.*b_mottle);
+        let speck=smoothstep(0.72,0.92,stone_noise(world*85.+vec3f(5.1,2.3,7.9)));
+        alb*=0.72+0.40*b_mottle+0.18*(b_fine-0.5);
+        alb=mix(alb,vec3f(0.36,0.34,0.26),speck*0.32*near_detail);
+        bump_h=(0.0038*(b_mottle-0.5)+0.0018*(b_fine-0.5)+0.0014*rib)*near_detail;
+        thin=mix(0.20,0.52,smoothstep(0.15,0.95,s));
+        sheen=select(0.026,0.020*(0.35+0.90*b_mottle),role==2u);
+        spec_pow=select(14.,9.,role==2u);
+    } else {
+        // Gnarled holdfast root-knot bark texture
+        let hf_n=stone_noise(world*42.);
+        alb*=0.76+0.44*hf_n;
+        bump_h=0.0042*(hf_n-0.5)*near_detail;
     }
+    if abs(bump_h)>1e-5 { n=kf_bump(n,bump_h,i.world); }
     let caustic=kf_caustic(world,sun,depth);
     let lambert=max(dot(n,sun),0.);
     var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
     if CANOPY_LIGHT { ambient+=reef_sky(n)*light.ambient.w*light.environment.w; }
     var radiance=alb*(ambient+light.key.rgb*lambert*caustic)/3.14159;
-    // Translucent golden-amber subsurface scattering through bull kelp blades & upper stipes:
-    // fucoxanthin absorbs blue and transmits glowing honey-amber against cool Pacific water.
+    // Translucent golden-olive-amber subsurface scattering through bull kelp blades & upper stipes.
     let back=max(-dot(n,sun),0.);
-    let wrap_sun=0.28*max(0.35+0.65*dot(n,sun),0.);
-    let golden=vec3f(1.95,0.78,0.08);
-    radiance+=thin*alb*golden*((1.24*back+wrap_sun)*light.key.rgb*caustic+0.52*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
-    // Wet organic mucilage specular glint catching overhead refracted sun.
+    let wrap_sun=0.26*max(0.35+0.65*dot(n,sun),0.);
+    let golden=vec3f(1.48,1.04,0.14);
+    radiance+=thin*alb*golden*((1.22*back+wrap_sun)*light.key.rgb*caustic+0.50*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
+    // Subtle matte-wet organic mucilage glint catching overhead refracted sun.
     let hv=normalize(sun+v);
-    radiance+=light.key.rgb*vec3f(1.25,0.90,0.42)*sheen*pow(max(dot(n,hv),0.),spec_pow)*caustic;
+    radiance+=light.key.rgb*vec3f(1.12,0.98,0.52)*sheen*pow(max(dot(n,hv),0.),spec_pow)*caustic;
     return vec4f(max(radiance,vec3f(0.)),1.);
 }
