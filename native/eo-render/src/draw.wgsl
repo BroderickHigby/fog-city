@@ -1855,30 +1855,71 @@ fn st_baked_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, li
         let dir = cell / max(d, 1e-5);
         n = normalize(n + (ua * dir.x + wa * dir.y) * (0.45 * shoulder * keep));
     }
-    // Brushed stainless station hardware (fare gates, ticket machines, agent booth, elevator cladding, rails):
-    // enforce a true brushed roughness floor with subtle directional grain so SSR never smears mirror blotches.
+    // Brushed 304 stainless station hardware (fare gates, ticket kiosks, agent booth, elevator framing,
+    // balustrade stanchions, fluted trash bins, island benches): multi-scale #4 directional brushed grain +
+    // analytical anisotropic GGX specular from the station's periodic overhead fluorescent troughs (3.0 m bay pitch
+    // along ST_AXIS) + directional horizon-to-ceiling reflection contrast + floor contact AO. Zero SSR blotches!
+    let along_st = dot(world, ua);
+    let across_st = dot(world, wa);
+    let dy_lvl = min(abs(world.y - (-4.809)), min(abs(world.y - (-11.413)), abs(world.y - (-17.986))));
+    let floor_contact = select(1.0, 0.44 + 0.56 * smoothstep(0.0, 0.16, dy_lvl), abs(n.y) < 0.75);
+    s.ao = s.ao * floor_contact;
+    var st_spec = vec3<f32>(0.0);
     if (s.metal > 0.5 && s.alpha > 0.95) {
-        rough = max(rough, 0.35);
-        let h_coord = dot(world, ua) + dot(world, wa);
-        let g_keep = 1.0 - smoothstep(0.003, 0.018, fw);
-        let brush = (st_noise(vec2<f32>(h_coord / 0.012, world.y / 0.32)) - 0.5) * g_keep;
-        let panel_mottle = (st_noise(vec2<f32>(h_coord * 0.45, world.y * 0.45) + vec2<f32>(3.7, 8.1)) - 0.5);
-        s.albedo = s.albedo * (1.0 + 0.07 * brush + 0.05 * panel_mottle);
-        rough = clamp(rough + 0.06 * brush + 0.04 * panel_mottle, 0.34, 0.65);
+        rough = max(rough, 0.28);
+        let u_m = along_st + across_st;
+        let fine_g = (st_noise(vec2<f32>(u_m / 0.0025, world.y / 0.16)) - 0.5) * (1.0 - smoothstep(0.0012, 0.006, fw));
+        let mid_g  = (st_noise(vec2<f32>(u_m / 0.014,  world.y / 0.45)) - 0.5) * (1.0 - smoothstep(0.006, 0.028, fw));
+        let panel_mottle = st_noise(vec2<f32>(u_m * 0.55, world.y * 0.55) + vec2<f32>(3.7, 8.1)) - 0.5;
+        let grain_sum = 0.50 * fine_g + 0.35 * mid_g + 0.15 * panel_mottle;
+        s.albedo = s.albedo * (1.0 + 0.12 * grain_sum);
+        rough = clamp(rough + 0.07 * grain_sum, 0.24, 0.54);
+        // Analytical anisotropic overhead fluorescent trough specular (nearest 3.0 m ceiling luminaire bay):
+        // rolls genuine bright metallic sheen across curved trash bins, fare gates, kiosks, booth & balusters.
+        let bay_u = (floor(along_st / 3.0) + 0.5) * 3.0;
+        let ceil_dy = select(2.65, 2.25, world.y > -7.5);
+        let l_dir = normalize(ua * (bay_u - along_st) + vec3<f32>(0.0, ceil_dy, 0.0) + v * 0.55);
+        let h_dir = normalize(l_dir + v);
+        let ndotl = max(dot(n, l_dir), 0.0);
+        let ndoth = max(dot(n, h_dir), 0.0);
+        let t_up = normalize(select(vec3<f32>(0.0, 1.0, 0.0), ua, abs(n.y) > 0.85));
+        let b_ax = normalize(cross(n, t_up));
+        let t_ax = normalize(cross(b_ax, n));
+        let ax = 0.11;
+        let ay = clamp(rough * 0.90, 0.22, 0.46);
+        let hx = dot(h_dir, t_ax) / ax;
+        let hy = dot(h_dir, b_ax) / ay;
+        let denom = hx * hx + hy * hy + ndoth * ndoth;
+        let d_aniso = 1.0 / (3.14159265 * ax * ay * denom * denom + 1e-4);
+        let l_f0 = mix(vec3<f32>(0.04), s.albedo, s.metal);
+        let lh = max(dot(l_dir, h_dir), 0.0);
+        let fr_s = l_f0 + (vec3<f32>(1.0) - l_f0) * pow(1.0 - lh, 5.0);
+        let trough_light = max(light, vec3<f32>(0.42, 0.41, 0.39)) * vec3<f32>(1.04, 1.01, 0.96);
+        st_spec = trough_light * fr_s * (d_aniso * 0.24 * (0.25 + 0.75 * ndotl)) * s.ao;
+    }
+    // Subtle vertical precast weathering on lower track walls so precast panels read architectural, never drywall.
+    if (s.metal < 0.1 && s.alpha > 0.95 && abs(n.y) < 0.35 && world.y < -8.0 && s.albedo.r > 0.42) {
+        let streak = st_noise(vec2<f32>(along_st * 1.4 + 2.3, world.y * 0.28 + 5.1));
+        let low_w = 1.0 - smoothstep(0.0, 2.2, dy_lvl);
+        s.albedo = s.albedo * (0.94 + 0.10 * streak) * (1.0 - 0.14 * low_w * streak);
     }
     let diffuse = s.albedo * (1.0 - s.metal);
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metal);
     let nv = max(dot(n, v), 1e-4);
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
-    var lit = diffuse * light * (vec3<f32>(1.0) - fss) * s.ao;
-    // Smooth directional station environment bounce: dielectrics reflect the soft average room bounce
-    // (`ST_ENV_SHARE`), while brushed 304 stainless hardware reflects the overhead fluorescent troughs and
-    // bright marble floor across its broad brushed lobe so steel never crushes to charcoal.
+    var lit = diffuse * light * (vec3<f32>(1.0) - fss) * s.ao + st_spec;
+    // True metallic station room reflection: darker floor reflection below horizon, bright periodic overhead
+    // fluorescent tube reflections above horizon, and warm/cool lateral wall contrast so vertical brushed
+    // stainless panels exhibit genuine metallic sheen instead of flat matte grey.
     let refl = reflect(-v, n);
     let dielectric_env = light * mix(ST_ENV_SHARE * 0.62, ST_ENV_SHARE * 1.48, smoothstep(-0.55, 0.65, refl.y));
-    let metal_base = max(light, vec3<f32>(0.44, 0.43, 0.41));
-    let metal_env = metal_base * (mix(0.72, 1.56, smoothstep(-0.45, 0.58, refl.y)) + 0.30 * pow(max(refl.y, 0.0), 2.4));
+    let metal_base = max(light, vec3<f32>(0.34, 0.33, 0.32));
+    let tube_band = 0.5 + 0.5 * cos(dot(refl, ua) * 9.0 + along_st * 2.094);
+    let lateral_var = 0.62 + 0.64 * smoothstep(-0.62, 0.62, dot(refl, wa));
+    let floor_to_ceil = mix(0.24, 1.62, smoothstep(-0.46, 0.40, refl.y));
+    let overhead_tubes = (0.58 + 0.85 * tube_band) * pow(max(refl.y, 0.0), 1.7) * vec3<f32>(1.05, 1.02, 0.96);
+    let metal_env = metal_base * (floor_to_ceil * lateral_var + overhead_tubes);
     let env_grad = mix(dielectric_env, metal_env, smoothstep(0.30, 0.70, s.metal));
     // Gate screen-space reflections cleanly by roughness and metalness to eliminate jagged mirror-white SSR blotches
     // on brushed stainless fare gates, ticket machines, stair rails, and the agent booth.
@@ -3400,28 +3441,82 @@ fn shade(in: VOut) -> vec4<f32> {
                 s.ao = s.ao * (in.aux.x / 254.0);
             }
             s.ao = s.ao * deck_player_occlusion(in.world, n);
-            if ((m.flags & F_VERTEX_COLOUR) != 0u && cc0_on(CC0_RUN_GROUND) && (in.material * 4u) < arrayLength(&cc0_mats) && i32(round(cc0_mats[in.material * 4u].y)) == -10) {
-                // Street-well brushed 304 stainless balustrades, divider bollards, and anti-slip etched floor access plates
+            if ((m.flags & F_VERTEX_COLOUR) != 0u && cc0_on(CC0_RUN_GROUND) && (in.material * 4u) < arrayLength(&cc0_mats)) {
+                let acc_tag = i32(round(cc0_mats[in.material * 4u].y));
                 let acc_fw = max(length(dpx), length(dpy));
-                if (n.y > 0.72) {
-                    let keep_p = 1.0 - smoothstep(0.004, 0.022, acc_fw);
-                    let u_p = in.world.x * 0.7071068 + in.world.z * 0.7071068;
-                    let v_p = -in.world.x * 0.7071068 + in.world.z * 0.7071068;
-                    let d1 = abs(fract(u_p / 0.028) - 0.5);
-                    let d2 = abs(fract(v_p / 0.028) - 0.5);
-                    let lug = (1.0 - smoothstep(0.09, 0.24, min(d1, d2))) * keep_p;
-                    let scuff = st_noise(in.world.xz * 1.9 + vec2<f32>(3.1, 7.4));
-                    s.albedo = s.albedo * (0.85 + 0.14 * scuff + 0.18 * lug);
-                    s.rough = clamp(0.46 - 0.14 * lug + 0.12 * (scuff - 0.5), 0.24, 0.64);
-                    s.metal = clamp(0.44 + 0.24 * lug, 0.30, 0.74);
-                } else {
-                    let keep_b = 1.0 - smoothstep(0.003, 0.018, acc_fw);
-                    let along_b = in.world.x + in.world.z;
-                    let brush = (st_noise(vec2<f32>(along_b / 0.010, in.world.y / 0.26)) - 0.5) * keep_b;
-                    let mottle = st_noise(vec2<f32>(along_b * 1.1, in.world.y * 1.1) + vec2<f32>(5.2, 1.9)) - 0.5;
-                    s.albedo = s.albedo * (0.98 + 0.12 * brush + 0.08 * mottle);
-                    s.rough = clamp(0.36 + 0.08 * brush + 0.07 * mottle, 0.24, 0.54);
-                    s.metal = 0.56;
+                if (acc_tag == -10) {
+                    // Street-well cool-silver brushed 304 stainless balustrades, divider bollards, and flush etched comb plates
+                    let is_dark_trim = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722)) < 0.25;
+                    let silver_base = select(vec3<f32>(0.78, 0.80, 0.83), vec3<f32>(0.34, 0.36, 0.39), is_dark_trim);
+                    var on_comb_plate = false;
+// sf:ESCALATORS+
+                    if (n.y > 0.72) {
+                        for (var ei = 0u; ei < ESC_N; ei = ei + 1u) {
+                            let eb = esc_belt(ei);
+                            let ed = in.world.xz - eb.p;
+                            let es = dot(ed, eb.u);
+                            let ex = -ed.x * eb.u.y + ed.y * eb.u.x;
+                            if (es >= -0.2 && es <= eb.s1 + 1.5 && abs(ex - eb.x) <= eb.half + 0.15 && (abs(in.world.y - eb.top_y) < 0.08 || abs(in.world.y - eb.floor_y) < 0.08)) {
+                                on_comb_plate = true;
+                                break;
+                            }
+                        }
+                    }
+// sf:end
+                    if (on_comb_plate) {
+                        let keep_p = 1.0 - smoothstep(0.004, 0.022, acc_fw);
+                        let u_p = in.world.x * 0.7071068 + in.world.z * 0.7071068;
+                        let v_p = -in.world.x * 0.7071068 + in.world.z * 0.7071068;
+                        let d1 = abs(fract(u_p / 0.028) - 0.5);
+                        let d2 = abs(fract(v_p / 0.028) - 0.5);
+                        let lug = (1.0 - smoothstep(0.09, 0.24, min(d1, d2))) * keep_p;
+                        let scuff = st_noise(in.world.xz * 1.9 + vec2<f32>(3.1, 7.4));
+                        s.albedo = mix(s.albedo, silver_base, 0.78) * (0.82 + 0.14 * scuff + 0.22 * lug);
+                        s.rough = clamp(0.36 - 0.14 * lug + 0.10 * (scuff - 0.5), 0.18, 0.52);
+                        s.metal = clamp(0.76 + 0.16 * lug, 0.68, 0.92);
+                    } else {
+                        let keep_b = 1.0 - smoothstep(0.003, 0.018, acc_fw);
+                        let along_b = in.world.x * 0.7071068 + in.world.z * 0.7071068;
+                        let brush = (st_noise(vec2<f32>(along_b / 0.008, in.world.y / 0.22)) - 0.5) * keep_b;
+                        let mottle = st_noise(vec2<f32>(along_b * 1.2, in.world.y * 1.2) + vec2<f32>(5.2, 1.9)) - 0.5;
+                        s.albedo = mix(s.albedo, silver_base, 0.78) * (0.96 + 0.15 * brush + 0.08 * mottle);
+                        s.rough = clamp(0.25 + 0.09 * brush + 0.06 * mottle, 0.16, 0.42);
+                        s.metal = 0.86;
+                    }
+                } else if (acc_tag == -11 && n.y > 0.72) {
+                    // Street-well broom-finished concrete landing & steps with clean rectilinear expansion joints aligned
+                    // strictly to the well/escalator axis (zero 45-degree diagonal X-seams).
+                    var w_u = vec2<f32>(0.7071068, -0.7071068);
+                    var w_p = vec2<f32>(0.0, 0.0);
+// sf:ESCALATORS+
+                    var best_ed = 1.0e9;
+                    for (var ei = 0u; ei < ESC_N; ei = ei + 1u) {
+                        let eb = esc_belt(ei);
+                        let ed = in.world.xz - eb.p;
+                        let es = dot(ed, eb.u);
+                        let ex = -ed.x * eb.u.y + ed.y * eb.u.x;
+                        let dist2 = ed.x * ed.x + ed.y * ed.y;
+                        if (es >= -2.0 && es <= eb.s1 + 4.0 && abs(ex) <= 4.0 && dist2 < best_ed) {
+                            best_ed = dist2;
+                            w_u = eb.u;
+                            w_p = eb.p;
+                        }
+                    }
+// sf:end
+                    let w_r = vec2<f32>(-w_u.y, w_u.x);
+                    let rel_w = in.world.xz - w_p;
+                    let s_w = dot(rel_w, w_u);
+                    let x_w = dot(rel_w, w_r);
+                    let keep_j = 1.0 - smoothstep(0.004, 0.024, acc_fw);
+                    let js = abs(fract((s_w + 0.55) / 1.15) - 0.5) * 1.15;
+                    let jx = abs(fract((x_w + 0.55) / 1.15) - 0.5) * 1.15;
+                    let joint_d = min(js, jx);
+                    let joint = (1.0 - smoothstep(0.0025, 0.0065 + acc_fw * 0.5, joint_d)) * keep_j;
+                    let slab_id = floor((s_w + 0.55) / 1.15) * 13.7 + floor((x_w + 0.55) / 1.15) * 29.3;
+                    let slab_var = 0.96 + 0.07 * st_noise(vec2<f32>(slab_id, 4.1));
+                    let broom = (st_noise(vec2<f32>(s_w * 42.0, x_w * 6.0)) - 0.5) * (1.0 - smoothstep(0.003, 0.016, acc_fw));
+                    s.albedo = s.albedo * slab_var * (1.0 + 0.07 * broom) * (1.0 - 0.34 * joint);
+                    s.rough = clamp(s.rough + 0.08 * joint - 0.04 * broom, 0.65, 0.95);
                 }
             }
         }
