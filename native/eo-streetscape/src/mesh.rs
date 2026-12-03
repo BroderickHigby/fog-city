@@ -584,14 +584,13 @@ pub fn build_meshes_lod(
         }
 
         // Emit vertical kerb faces along left & right kerb edges on curbed ground corridors,
-        // skipping any segment whose midpoint crosses a junction, another ground carriageway,
-        // a crosswalk, or (when seam-clipped) sits interior to a clipped-away edge.
+        // skipping any segment overlapping a junction, another ground carriageway, a crosswalk,
+        // or (when seam-clipped) interior to a clipped-away edge.
         if sec.has_kerb && c.level_id == 0 {
             let kf_rgba = color_for_surface(SurfaceKind::CurbFace);
-            let seg_is_blocked = |a: P2, b: P2| -> bool {
-                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+            let pt_in_road = |p: P2| -> bool {
                 for j in &jlayout.junctions {
-                    if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(mid, &j.polygon) {
+                    if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(p, &j.polygon) {
                         return true;
                     }
                 }
@@ -599,14 +598,31 @@ pub fn build_meshes_lod(
                     if otc.corridor_id == tc.corridor_id || otc.level_id != 0 || otc.carriageway_polygon.len() < 3 {
                         continue;
                     }
-                    if point_in_polygon(mid, &otc.carriageway_polygon) {
+                    if point_in_polygon(p, &otc.carriageway_polygon) {
                         return true;
                     }
                 }
                 for cw in &contract.pedestrian_graph.crosswalks {
-                    if cw.level_id == 0 && cw.polygon_2d.len() >= 3 && point_in_polygon(mid, &cw.polygon_2d) {
+                    if cw.level_id == 0 && cw.polygon_2d.len() >= 3 && point_in_polygon(p, &cw.polygon_2d) {
                         return true;
                     }
+                }
+                false
+            };
+            let seg_is_blocked = |a: P2, b: P2, side_k: usize| -> bool {
+                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                let q1 = [a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25];
+                let q3 = [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75];
+                if pt_in_road(mid) || pt_in_road(q1) || pt_in_road(q3) {
+                    return true;
+                }
+                // Check just outside the kerb (0.35 m into the sidewalk side): if even the
+                // outward side sits on another road/junction, this is an internal overlap seam!
+                let dir = normalize(sub(b, a));
+                let out_n = if side_k == 1 { right_normal(dir) } else { crate::geom2d::left_normal(dir) };
+                let out_probe = add(mid, scale(out_n, 0.35));
+                if pt_in_road(out_probe) {
+                    return true;
                 }
                 if tc.seam_clipped && tc.carriageway_polygon.len() >= 3 {
                     let near_bnd = tc.carriageway_polygon.iter().enumerate().any(|(k, &p0)| {
@@ -623,7 +639,7 @@ pub fn build_meshes_lod(
                 for i in 0..kerb_pts.len().saturating_sub(1) {
                     let a = kerb_pts[i];
                     let b = kerb_pts[i + 1];
-                    if seg_is_blocked(a, b) {
+                    if seg_is_blocked(a, b, side_k) {
                         continue;
                     }
                     let da = prof.datum_at_s(cum[i]);
@@ -712,7 +728,7 @@ pub fn build_meshes_lod(
             for tri in tris {
                 let pts = tri.map(|vi| {
                     let p2 = verts[vi];
-                    let y = (heights.junction_surface_y(j, p2) * 1000.0).round() * 0.001;
+                    let y = (heights.junction_surface_y_with_terrain(j, p2, terrain) * 1000.0).round() * 0.001;
                     [p2[0], y, p2[1]]
                 });
                 let j_lvl_flag = if j.level_id > 0 {
@@ -748,7 +764,7 @@ pub fn build_meshes_lod(
         for r in &j.curb_ramps {
             let (rv, rt) = triangulate_polygon(&r.polygon, &[]);
             let r_seed = (r.id & 0xFFFF_FFFF) as u32;
-            let base_y = heights.junction_surface_y(j, r.kerb_point);
+            let base_y = heights.junction_surface_y_with_terrain(j, r.kerb_point, terrain);
             for tri in rt {
                 let pts = tri.map(|vi| {
                     let p2 = rv[vi];
@@ -825,17 +841,21 @@ pub fn build_meshes_lod(
                 let (sv, st) = triangulate_polygon(&po, &ph);
                 let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
                 for tri in st {
+                    let d_kerbs = tri.map(|vi| crate::geom2d::distance_to_ring_boundary(sv[vi], &b.kerb_loop).clamp(0.0, 6.0));
                     let pts = tri.map(|vi| [sv[vi][0], eval_walk_y(sv[vi], 1.5), sv[vi][1]]);
-                    let sems = tri.map(|vi| VertexSemantics {
-                        surface_kind: SurfaceKind::Sidewalk as u8,
-                        material_id: material_id_for(SurfaceKind::Sidewalk),
-                        lane_id: 0,
-                        uv: [sv[vi][0] as f32, sv[vi][1] as f32],
-                        wheel_path_coord: -2.0,
-                        stop_line_dist_m: -1.0,
-                        gutter_dist_m: 0.5,
-                        wear_seed: b_seed,
-                        flags: sem_flags::NO_PARK_ZONE,
+                    let sems = [0, 1, 2].map(|k| {
+                        let p = sv[tri[k]];
+                        VertexSemantics {
+                            surface_kind: SurfaceKind::Sidewalk as u8,
+                            material_id: material_id_for(SurfaceKind::Sidewalk),
+                            lane_id: 0,
+                            uv: [p[0] as f32, p[1] as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: d_kerbs[k] as f32,
+                            wear_seed: b_seed,
+                            flags: sem_flags::NO_PARK_ZONE,
+                        }
                     });
                     tb.push_tri(pts, walk_rgba, SurfaceKind::Sidewalk, sems);
                 }
@@ -846,17 +866,21 @@ pub fn build_meshes_lod(
                 let (sv, st) = triangulate_polygon(&po, &ph);
                 let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
                 for tri in st {
+                    let d_kerbs = tri.map(|vi| crate::geom2d::distance_to_ring_boundary(sv[vi], &b.kerb_loop).clamp(0.0, 6.0));
                     let pts = tri.map(|vi| [sv[vi][0], eval_walk_y(sv[vi], 1.5), sv[vi][1]]);
-                    let sems = tri.map(|vi| VertexSemantics {
-                        surface_kind: SurfaceKind::Sidewalk as u8,
-                        material_id: material_id_for(SurfaceKind::Sidewalk),
-                        lane_id: 0,
-                        uv: [sv[vi][0] as f32, sv[vi][1] as f32],
-                        wheel_path_coord: -2.0,
-                        stop_line_dist_m: -1.0,
-                        gutter_dist_m: 0.2,
-                        wear_seed: b_seed,
-                        flags: sem_flags::NO_PARK_ZONE,
+                    let sems = [0, 1, 2].map(|k| {
+                        let p = sv[tri[k]];
+                        VertexSemantics {
+                            surface_kind: SurfaceKind::Sidewalk as u8,
+                            material_id: material_id_for(SurfaceKind::Sidewalk),
+                            lane_id: 0,
+                            uv: [p[0] as f32, p[1] as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: d_kerbs[k] as f32,
+                            wear_seed: b_seed,
+                            flags: sem_flags::NO_PARK_ZONE,
+                        }
                     });
                     tb.push_tri(pts, walk_rgba, SurfaceKind::Sidewalk, sems);
                 }
@@ -870,11 +894,25 @@ pub fn build_meshes_lod(
         let rgba = color_for_surface(skind);
         let seed = (ext.id & 0xFFFF_FFFF) as u32;
         let tc = &jlayout.trimmed_corridors[ext.corridor_idx];
+        let sec_ext = &sections[ext.corridor_idx];
         let prof = &heights.profiles[ext.corridor_idx];
+        let kerb_dist_ext = |p: P2| -> f64 {
+            if let Some((s_proj, u_signed, _, _)) = project_point_to_polyline(p, &tc.centerline) {
+                let half_c = if u_signed >= 0.0 {
+                    sec_ext.carriageway_half_right_at(tc.trim_start_m + s_proj)
+                } else {
+                    sec_ext.carriageway_half_left_at(tc.trim_start_m + s_proj)
+                };
+                (u_signed.abs() - half_c).clamp(0.0, 6.0)
+            } else {
+                0.5
+            }
+        };
         for (tkey, po, ph) in clip_poly_per_tile(&ext.polygon, &[]) {
             let (verts, tris) = triangulate_polygon(&po, &ph);
             let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
             for tri in tris {
+                let d_kerbs = tri.map(|vi| if skind == SurfaceKind::Sidewalk { kerb_dist_ext(verts[vi]) } else { 0.0 });
                 let pts = tri.map(|vi| {
                     let p = verts[vi];
                     let raw_y = if skind == SurfaceKind::Sidewalk {
@@ -893,16 +931,19 @@ pub fn build_meshes_lod(
                     let y = (raw_y * 1000.0).round() * 0.001;
                     [p[0], y, p[1]]
                 });
-                let sems = tri.map(|vi| VertexSemantics {
-                    surface_kind: skind as u8,
-                    material_id: material_id_for(skind),
-                    lane_id: 0,
-                    uv: [verts[vi][0] as f32, verts[vi][1] as f32],
-                    wheel_path_coord: -2.0,
-                    stop_line_dist_m: -1.0,
-                    gutter_dist_m: 0.5,
-                    wear_seed: seed,
-                    flags: sem_flags::NO_PARK_ZONE,
+                let sems = [0, 1, 2].map(|k| {
+                    let p = verts[tri[k]];
+                    VertexSemantics {
+                        surface_kind: skind as u8,
+                        material_id: material_id_for(skind),
+                        lane_id: 0,
+                        uv: [p[0] as f32, p[1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: if skind == SurfaceKind::Sidewalk { d_kerbs[k] as f32 } else { -1.0 },
+                        wear_seed: seed,
+                        flags: sem_flags::NO_PARK_ZONE,
+                    }
                 });
                 tb.push_tri(pts, rgba, skind, sems);
             }
@@ -1006,7 +1047,7 @@ pub fn build_meshes_lod(
         }
         for j in &jlayout.junctions {
             if j.level_id == level_id && j.polygon.len() >= 3 && point_in_polygon(p, &j.polygon) {
-                return heights.junction_surface_y(j, p) + 0.012;
+                return heights.junction_surface_y_with_terrain(j, p, terrain) + 0.012;
             }
         }
         // Fallback within 0.6 m of a same-level corridor edge (handles quad corners offset by ±hw

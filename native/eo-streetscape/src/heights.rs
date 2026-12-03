@@ -163,8 +163,30 @@ impl HeightSolution {
     /// points so every corridor-junction mouth welds with 0.000 m vertical step even on steep hills!
     pub fn junction_surface_y(&self, j: &JunctionArea, xz: P2) -> f64 {
         let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
+        self.junction_surface_y_anchored(j, xz, center_y)
+    }
+
+    /// Terrain-aware variant of `junction_surface_y`: for ground-level junctions on steep hills,
+    /// anchors interior relief softly to `terrain.sample_ground(xz) + road_lift_m` rather than a
+    /// single constant `center_y` so wide intersections follow the real hillside without forming
+    /// flat shelves or tile-border steps, while still Dirichlet-pinning every leg mouth to 0.000 m!
+    pub fn junction_surface_y_with_terrain(
+        &self,
+        j: &JunctionArea,
+        xz: P2,
+        terrain: &dyn ElevationSampler,
+    ) -> f64 {
+        let anchor_y = if j.level_id == 0 {
+            terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m
+        } else {
+            self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0)
+        };
+        self.junction_surface_y_anchored(j, xz, anchor_y)
+    }
+
+    fn junction_surface_y_anchored(&self, j: &JunctionArea, xz: P2, anchor_y: f64) -> f64 {
         if j.leg_mouths.is_empty() {
-            return center_y;
+            return anchor_y;
         }
         // Exact boundary-pinning harmonic weights (`1 / d^2` with Dirichlet pin for `d < 1e-3`)
         // across every leg mouth's left gutter, crown center, and right gutter!
@@ -205,11 +227,11 @@ impl HeightSolution {
             w_sum += w;
             y_sum += w * py;
         }
-        // Soft center anchor keeps interior convex/smooth without overriding mouth boundaries.
+        // Soft interior anchor follows terrain on ground junctions without overriding mouth pins.
         let dc2 = (xz[0] - j.center[0]).powi(2) + (xz[1] - j.center[1]).powi(2);
-        let wc = 0.35 / (dc2 + 2.0);
+        let wc = if j.level_id == 0 { 0.45 / (dc2.min(16.0) + 2.0) } else { 0.35 / (dc2 + 2.0) };
         w_sum += wc;
-        y_sum += wc * center_y;
+        y_sum += wc * anchor_y;
 
         y_sum / w_sum.max(1e-9)
     }
@@ -276,7 +298,13 @@ pub fn solve_heights(
         };
         let cum = arc_lengths(&tc.centerline);
         let total = *cum.last().unwrap_or(&0.0);
-        let n_steps = ((total / 4.0).ceil() as usize).clamp(2, 64);
+        // Never clamp ground corridor station spacing to 64 coarse steps (keeps long arterials
+        // like Geneva Ave sampled at <= 4 m uniformly on both sides of every 128 m tile border!).
+        let n_steps = if c.level_kind == LevelKind::Ground {
+            ((total / 4.0).ceil() as usize).clamp(2, 512)
+        } else {
+            ((total / 4.0).ceil() as usize).clamp(2, 64)
+        };
         let mut stations_s = Vec::with_capacity(n_steps + 1);
         let mut raw_y = Vec::with_capacity(n_steps + 1);
 
@@ -386,11 +414,23 @@ pub fn solve_heights(
                 let d0 = prof.datum_at_s(cum[wi]);
                 let d1 = prof.datum_at_s(cum[wi + 1]);
                 let walk_d = if side_sgn > 0 { sec.walk_right_m } else { sec.walk_left_m };
-                let y0 = if sec.has_kerb { sol_tmp.sidewalk_y(d0, walk_d) } else { d0 };
-                let y1 = if sec.has_kerb { sol_tmp.sidewalk_y(d1, walk_d) } else { d1 };
                 let g0 = terrain.sample_ground(a2[0], a2[1]);
                 let g1 = terrain.sample_ground(b2[0], b2[1]);
-                // If height drop/rise over a 2 m run exceeds the rulebook bank slope limit -> vertical retaining wall!
+                // Ground sidewalks follow `terrain(p) + road_lift_m` (mesh.rs `eval_walk_y`) rather
+                // than projecting centerline datum `d0` horizontally across steep sidehills; use
+                // the actual outer sidewalk elevation so retaining walls NEVER protrude above the walk!
+                let walk0 = if sec.has_kerb {
+                    sol_tmp.sidewalk_y(g0 + road_lift_m, walk_d)
+                } else {
+                    g0 + road_lift_m
+                };
+                let walk1 = if sec.has_kerb {
+                    sol_tmp.sidewalk_y(g1 + road_lift_m, walk_d)
+                } else {
+                    g1 + road_lift_m
+                };
+                let y0 = if sec.has_kerb { sol_tmp.sidewalk_y(d0, walk_d).min(walk0) } else { d0.min(walk0) };
+                let y1 = if sec.has_kerb { sol_tmp.sidewalk_y(d1, walk_d).min(walk1) } else { d1.min(walk1) };
                 // Never emit a retaining wall whose midpoint cuts through a ground carriageway or junction!
                 let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
                 let cuts_road = jlayout.trimmed_corridors.iter().any(|otc| {
@@ -405,21 +445,28 @@ pub fn solve_heights(
                 if cuts_road {
                     continue;
                 }
+                // Only emit a vertical retaining wall when the actual outer surface departs from the
+                // local roadbed datum (`g + road_lift_m`) by more than the steep cut/fill threshold
+                // (never along ordinary terrain-following sidewalks on Holladay Ave or Geneva Ave!).
+                let ref0 = g0 + road_lift_m;
+                let ref1 = g1 + road_lift_m;
                 let bank_limit = bank_slope_max * 2.0 + curb_height_m;
-                if (y0 - g0).abs() > bank_limit * 1.45 || (y1 - g1).abs() > bank_limit * 1.45 {
-                    let top0 = y0.max(g0);
+                if (y0 - ref0).abs() > bank_limit * 2.5 || (y1 - ref1).abs() > bank_limit * 2.5 {
+                    let top0 = y0.min(walk0);
                     let bot0 = y0.min(g0) - curb_height_m;
-                    let top1 = y1.max(g1);
+                    let top1 = y1.min(walk1);
                     let bot1 = y1.min(g1) - curb_height_m;
-                    retaining_walls.push(RetainingWallSpan {
-                        id: stable_id("retwall", &format!("{}:{side_sgn}:{wi}", tc.corridor_id)),
-                        corridor_idx: ci,
-                        side: side_sgn,
-                        a_top: [a2[0], top0, a2[1]],
-                        b_top: [b2[0], top1, b2[1]],
-                        a_bot: [a2[0], bot0, a2[1]],
-                        b_bot: [b2[0], bot1, b2[1]],
-                    });
+                    if top0 > bot0 + 0.15 && top1 > bot1 + 0.15 {
+                        retaining_walls.push(RetainingWallSpan {
+                            id: stable_id("retwall", &format!("{}:{side_sgn}:{wi}", tc.corridor_id)),
+                            corridor_idx: ci,
+                            side: side_sgn,
+                            a_top: [a2[0], top0, a2[1]],
+                            b_top: [b2[0], top1, b2[1]],
+                            a_bot: [a2[0], bot0, a2[1]],
+                            b_bot: [b2[0], bot1, b2[1]],
+                        });
+                    }
                 }
             }
         }

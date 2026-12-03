@@ -655,7 +655,11 @@ pub fn build_street_contract(
                     level_id: c.level_id,
                 });
             }
-            if pair[0].kind == StripKind::BikeOnly || pair[1].kind == StripKind::BikeOnly {
+            if pair[0].kind == StripKind::BikeOnly
+                || pair[1].kind == StripKind::BikeOnly
+                || pair[0].kind == StripKind::BikeBuffer
+                || pair[1].kind == StripKind::BikeBuffer
+            {
                 let u_div = pair[0].u_hi;
                 markings.push(MarkingSpec {
                     id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),

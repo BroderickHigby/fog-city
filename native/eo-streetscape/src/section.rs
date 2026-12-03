@@ -378,17 +378,20 @@ impl CorridorSection {
         }
 
         // Priority shedding stages (whole strip removal only).
-        let stages: &[&[StripKind]] = &[
+        // Before dropping a surveyed `BikeOnly` facility, first narrow drivable motor lanes
+        // down to the rulebook urban minimum (`>= 3.05 m > bus_min`) or shed an excess motor
+        // lane when `>= 3` lanes exist so Embarcadero / Polk St protected bikeways survive intact!
+        let pre_bike_stages: &[&[StripKind]] = &[
             &[StripKind::Verge, StripKind::Ditch],
             &[StripKind::Parking],
             &[StripKind::BikeBuffer],
             &[StripKind::Median],
             &[StripKind::EmergencyShoulder],
             &[StripKind::TurnOnly],
-            &[StripKind::BikeOnly],
         ];
+        let urban_min_lane = rb.lane_width_urban()?.max(bus_min);
 
-        for stage in stages {
+        for stage in pre_bike_stages {
             (over_l, over_r) = exceeds(self);
             if !over_l && !over_r {
                 return Ok(changed);
@@ -428,6 +431,64 @@ impl CorridorSection {
                     }
                 }
             }
+        }
+
+        // Preserve surveyed bikeways: if narrowing motor lanes to `urban_min_lane` (still >= bus_min)
+        // or shedding an excess motor lane (when >= 3 motor lanes exist) fits the budget, do that
+        // before ever dropping `BikeOnly`!
+        (over_l, over_r) = exceeds(self);
+        if (over_l || over_r) && self.strips.iter().any(|s| s.kind == StripKind::BikeOnly) {
+            let mut trimmed_any = false;
+            for s in &mut self.strips {
+                if s.kind.is_drivable_motor_lane() && s.width() > urban_min_lane + 0.05 {
+                    let mid = s.center_u();
+                    s.u_lo = mid - 0.5 * urban_min_lane;
+                    s.u_hi = mid + 0.5 * urban_min_lane;
+                    trimmed_any = true;
+                }
+            }
+            if trimmed_any {
+                self.repack_strips();
+                changed = true;
+            }
+            loop {
+                (over_l, over_r) = exceeds(self);
+                if !over_l && !over_r {
+                    return Ok(changed);
+                }
+                let motor_indices: Vec<usize> = self
+                    .strips
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.kind.is_drivable_motor_lane())
+                    .map(|(i, _)| i)
+                    .collect();
+                if motor_indices.len() <= 2 {
+                    break;
+                }
+                let drop_idx = if over_r {
+                    *motor_indices.last().unwrap()
+                } else {
+                    motor_indices[0]
+                };
+                self.strips.remove(drop_idx);
+                self.repack_strips();
+                changed = true;
+            }
+        }
+
+        // Stage 7: Shed `BikeOnly` only if still over budget after conserving motor lanes.
+        loop {
+            (over_l, over_r) = exceeds(self);
+            if !over_l && !over_r {
+                return Ok(changed);
+            }
+            let Some(i) = self.strips.iter().position(|s| s.kind == StripKind::BikeOnly) else {
+                break;
+            };
+            self.strips.remove(i);
+            self.repack_strips();
+            changed = true;
         }
 
         // Stage 8: Shed excess motor lanes ONE WHOLE LANE at a time (keep at least 1!).

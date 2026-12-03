@@ -1172,6 +1172,40 @@ fn build_junction_areas(
         });
     }
 
+    // Filter out any curb ramp whose apron intrudes into a ground junction or another
+    // ground carriageway (e.g. tight acute 5-6 leg corners like Geary & Masonic).
+    let j_polys: Vec<(i8, Vec<P2>)> = junctions
+        .iter()
+        .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
+        .map(|j| (j.level_id, j.polygon.clone()))
+        .collect();
+    for j in &mut junctions {
+        if j.curb_ramps.is_empty() {
+            continue;
+        }
+        j.curb_ramps.retain(|r| {
+            let r_area = crate::geom2d::polygon_area(&r.polygon);
+            if r_area < 0.25 {
+                return false;
+            }
+            let c = crate::geom2d::polygon_centroid(&r.polygon);
+            let hits_j = j_polys.iter().any(|(_, jp)| {
+                crate::geom2d::point_in_polygon(c, jp)
+                    || crate::geom2d::poly_overlap_area(&r.polygon, jp) > r_area * 0.15
+            });
+            if hits_j {
+                return false;
+            }
+            let hits_tc = trimmed_corridors.iter().any(|tc| {
+                tc.level_id == 0
+                    && tc.carriageway_polygon.len() >= 3
+                    && (crate::geom2d::point_in_polygon(c, &tc.carriageway_polygon)
+                        || crate::geom2d::poly_overlap_area(&r.polygon, &tc.carriageway_polygon) > r_area * 0.15)
+            });
+            !hits_tc
+        });
+    }
+
     junctions
 }
 
