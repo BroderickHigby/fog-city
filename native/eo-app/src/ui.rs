@@ -749,6 +749,10 @@ impl Flags {
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
+                "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+                "--cc0-res" => {
+                    val()?;
+                }
                 other => anyhow::bail!("unknown argument {other} with --ui (see native/eo-app/src/ui.rs)"),
             }
         }

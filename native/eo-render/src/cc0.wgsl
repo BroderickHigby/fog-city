@@ -182,8 +182,9 @@ fn cc0_frame_normal(fr: FaFrame, tn: vec2<f32>, strength: f32) -> vec3<f32> {
 // material has none (it then draws as before). `vertex_colour`: the material's
 // colour is the vertex colour (open spaces), not the kit bake.
 fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, vcol: vec3<f32>, object: u32, vertex_colour: bool) -> bool {
+    let lm_surf = vertex_colour && ((m.flags & LM_F_LANDMARK) != 0u || lm_kind(m.flags) != 0u);
     // The switch first: until the sets are resident the table is a 16-byte placeholder.
-    if (!cc0_on(select(CC0_RUN_WALLS, CC0_RUN_GROUND, vertex_colour))) {
+    if (!cc0_on(select(CC0_RUN_WALLS, CC0_RUN_GROUND, vertex_colour && !lm_surf))) {
         return false;
     }
     let ob = objects[object];
@@ -265,6 +266,10 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     if (e0.x < 0.0) {
         return false;
     }
+    // Never overlay opaque masonry/metal scans onto procedurally glazed landmark pixels.
+    if (lm_surf && lm_glaze > 0.05) {
+        return false;
+    }
     let e1 = cc0_mats[mi * 4u + 1u];
     let e2 = cc0_mats[mi * 4u + 2u];
     let e3 = cc0_mats[mi * 4u + 3u];
@@ -338,8 +343,11 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         // (`--street-pbr`, street_pbr.wgsl) the paving at its material's albedo, at every distance
         (*s).albedo = (*s).albedo * sp_pave_cal(layer);
     }
+    let lm_long = (m.flags & LM_F_LANDMARK) != 0u || lm_kind(m.flags) == 1u;
     if (vertex_colour) {
-        vfade = 1.0 - smoothstep(150.0, 220.0, dist);
+        let f_near = select(150.0, 450.0, lm_long);
+        let f_far = select(220.0, 750.0, lm_long);
+        vfade = 1.0 - smoothstep(f_near, f_far, dist);
         if (vfade <= 0.0) {
             return false;
         }
@@ -670,7 +678,9 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     }
     if (vertex_colour) {
         (*s).albedo = mix((*s).albedo, alb, vfade);
-        (*s).rough = clamp((*s).rough * mix(1.0, t.rough / max(lx.x, 0.05), 0.7 * vfade), 0.04, 1.0);
+        let r_ratio = t.rough / max(lx.x, 0.05);
+        let r_mod = select(r_ratio, clamp(r_ratio, 0.65, 1.35), lm_surf);
+        (*s).rough = clamp((*s).rough * mix(1.0, r_mod, 0.7 * vfade), 0.04, 1.0);
     } else {
         (*s).albedo = alb * m.base.rgb * vcol;
         var out_rough = clamp(m.params.x * mix(1.0, micro_rough, 0.85), 0.04, 1.0);
@@ -692,8 +702,23 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         (*s).rough = out_rough;
         (*s).metal = out_metal;
     }
-    (*s).ao = mix((*s).ao, clamp(micro_ao, 0.16, 1.0), vfade);
-    (*s).n = cc0_frame_normal(fr, micro_tn, n_str * vfade);
+    if (lm_surf) {
+        // Preserve procedural bridge/landmark self-shadowing, under-deck sky occlusion,
+        // rivets, plate seams, and board-formed joints from `lm_surface` while layering
+        // 4K scanned micro-AO and micro-normal relief on top.
+        (*s).ao = (*s).ao * mix(1.0, clamp(micro_ao, 0.25, 1.0), vfade);
+        let sn = normalize((*s).n);
+        let t_raw = fr.t - sn * dot(fr.t, sn);
+        let t_len2 = dot(t_raw, t_raw);
+        let st = select(fa_frame(sn).t, t_raw * inverseSqrt(t_len2), t_len2 > 1e-8);
+        let sb = normalize(cross(sn, st));
+        let sb_aligned = select(-sb, sb, dot(sb, fr.b) >= 0.0);
+        let sfr = FaFrame(st, sb_aligned, sn);
+        (*s).n = cc0_frame_normal(sfr, micro_tn, n_str * vfade);
+    } else {
+        (*s).ao = mix((*s).ao, clamp(micro_ao, 0.16, 1.0), vfade);
+        (*s).n = cc0_frame_normal(fr, micro_tn, n_str * vfade);
+    }
     if (SF_AAA_DETAIL && vertex_colour && (kind == 9u || kind == 10u) && n.y > 0.85 && mode != CC0_MODE_PLAZA && mode != CC0_MODE_SAND
         && (layer == CC0_L_WOOD_TEXTURED_CONCRETE || layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_DIRTY_CONCRETE || layer == CC0_L_CONCRETE_FLOOR_WORN_001)) {
         cc0_promenade_scoring(s, world, n, dpx, dpy);
