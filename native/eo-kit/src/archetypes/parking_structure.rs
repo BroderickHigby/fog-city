@@ -18,7 +18,7 @@ use crate::elevation::{PartArgs, Plan};
 use crate::frame::{Basis, Frame, DEFAULT_PROJECTION_ALLOWANCE, P2};
 use crate::js::*;
 
-pub const PARKING_STRUCTURE_VERSION: u32 = 4;
+pub const PARKING_STRUCTURE_VERSION: u32 = 5;
 /// The deck's guard: the spandrel under each opening (the building code's 42 in guard).
 const GUARD_M: f64 = 1.07;
 /// The next deck's slab and beam edge over each opening.
@@ -1015,6 +1015,16 @@ pub fn add_aprons(plan: &mut Plan, frame: &Frame, levels: &[PortalLevel], fill_y
         meta["belowFloor"] = json!(true);
         meta["projection"] = json!(r + DEFAULT_PROJECTION_ALLOWANCE);
         plan.add_profile(&e.basis, PartArgs::profile("apron", "deck", lv.s0, lv.s1, profile).meta(meta));
+        // (`--garage-ceiling`) an upper deck's down-sloping apron hangs over the storey below:
+        // line its underside inside the garage with the soffit skin (as ramps in `detail` do)
+        // so the storey below never sees the deck's worn floor scan upside down.
+        if k > 0 && step < 0.0 && fill.is_none() && plan.material("soffit").is_some() {
+            let (lo, hi) = (SLAB_M + SOFFIT_SKIN_M, SLAB_M);
+            let under = vec![[0.0, out - lo], [-len, floor - lo], [-len, floor - hi], [0.0, out - hi]];
+            let mut sm = json!({ "archetype": "parking-structure", "part": "soffit", "storey": k - 1, "slab": k });
+            sm["belowFloor"] = json!(true);
+            plan.add_profile(&e.basis, PartArgs::profile("soffit", "soffit", lv.s0, lv.s1, under).meta(sm));
+        }
         // under a down apron's cut sides, from the fill to the slab's underside: the void under
         // the ground deck closed where the cut shows it
         if let (Some(f), true) = (fill, step < 0.0) {

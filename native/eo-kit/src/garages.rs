@@ -82,7 +82,7 @@ pub fn cache_tag() -> String {
 }
 
 /// The ceilings' version (`--garage-ceiling`): in the kit cache's key with them.
-pub const CEILING_VERSION: u32 = 2;
+pub const CEILING_VERSION: u32 = 3;
 static CEILING: AtomicBool = AtomicBool::new(true);
 static CEILING_PINNED: AtomicU8 = AtomicU8::new(0);
 
