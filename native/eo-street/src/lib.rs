@@ -796,6 +796,7 @@ impl StreetWorld {
             w.apply_seams();
             w.seam_walks();
         }
+        w.clamp_all_miters();
         let mut tiles: HashMap<(i32, i32), TileRefs> = HashMap::new();
         for (ei, g) in w.geoms.iter().enumerate() {
             for i in 0..g.stations.len().saturating_sub(1) {
@@ -857,6 +858,7 @@ impl StreetWorld {
                 self.apply_seams();
                 self.seam_walks();
             }
+            self.clamp_all_miters();
             self.divided_carriageways = self.index_divided_carriageways();
             self.fit_driveways();
             self.pavement_overlap = pavement_overlap::PavementOverlap::build(self);
@@ -1577,10 +1579,51 @@ impl StreetWorld {
             self.raise_stub(e, &stations, &mut datums);
         }
         driveway::insert_curb_stations(&e.driveway_cuts, &mut stations, &mut datums);
+        let u_pos = e.half + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
+        let u_neg = e.half + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 };
+        let ex: Vec<(f64, f64, f64, f64)> = stations
+            .iter()
+            .map(|st| {
+                let h = self.half_at(ei, st.s);
+                (-h, h, u_neg, u_pos)
+            })
+            .collect();
+        plan::clamp_station_miters_extents(&mut stations, &ex);
         let keep: Vec<bool> = (0..stations.len().saturating_sub(1)).map(|i| !e.in_yield_span((stations[i].s + stations[i + 1].s) / 2.0)).collect();
         let drawn = plan::segment_kerb_ramps(e, o);
         let dep = [0, 1].map(|k| stations.iter().map(|st| mesh::dep_at(&drawn[k], st.s)).collect::<Vec<f64>>());
         EntryGeom { stations, datums, keep, dep, ..Default::default() }
+    }
+
+    fn clamp_all_miters(&mut self) {
+        let min_walk = self.o.min_sidewalk_width;
+        let n_entries = self.geoms.len();
+        for ei in 0..n_entries {
+            if self.geoms[ei].stations.len() < 2 {
+                continue;
+            }
+            let e = &self.plan.entries[ei];
+            let g = &self.geoms[ei];
+            let ex: Vec<(f64, f64, f64, f64)> = (0..g.stations.len())
+                .map(|i| {
+                    let h = self.half_at(ei, g.stations[i].s);
+                    let (cl, ch) = g.clip(i, e.half);
+                    let (la, ua) = (cl.clamp(-h, h), ch.clamp(-h, h));
+                    let wp = if e.walks[0] >= min_walk {
+                        e.half + g.walk_at(0, i, e.walks[0])
+                    } else {
+                        h
+                    };
+                    let wn = if e.walks[1] >= min_walk {
+                        e.half + g.walk_at(1, i, e.walks[1])
+                    } else {
+                        h
+                    };
+                    (la, ua, wn, wp)
+                })
+                .collect();
+            plan::clamp_station_miters_extents(&mut self.geoms[ei].stations, &ex);
+        }
     }
 
     /// Which structure ends' rises are drawn: a ramp from the end at its

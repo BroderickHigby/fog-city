@@ -165,6 +165,11 @@ impl Frame {
     }
 }
 
+/// Minimum cosine of half-bend angle for a single-vertex miter.
+/// Keeping the original threshold preserves closed outer wedges; `clamp_station_miters`
+/// then relaxes only spans whose inner edge would fold backwards.
+pub(crate) const MITER_MIN_COS: f64 = 0.25;
+
 /// `frameAt`.
 pub fn frame_at(points: &[P2], cum: &[f64], s: f64, allow_miter: bool) -> Frame {
     let i = edge_index_at(cum, s);
@@ -185,7 +190,7 @@ pub fn frame_at(points: &[P2], cum: &[f64], s: f64, allow_miter: bool) -> Frame 
             ax /= al;
             az /= al;
             let c = ax * nx + az * nz;
-            if c > 0.25 {
+            if c > MITER_MIN_COS {
                 nx = ax;
                 nz = az;
                 miter = 1.0 / c;
@@ -193,6 +198,96 @@ pub fn frame_at(points: &[P2], cum: &[f64], s: f64, allow_miter: bool) -> Frame 
         }
     }
     Frame { s, x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, nx, nz, miter, tx: d[0], tz: d[1] }
+}
+
+/// Prevent backwards-folding ribbon quads across sharp bends and short spans.
+///
+/// For every span `(a, b)` of centerline length `L` and unit tangent `t`, a
+/// ribbon edge from lateral offset `ua` at `a` to `ub` at `b` advances by
+/// `L + ub * (v_b . t) - ua * (v_a . t)` where `v = (nx * miter, nz * miter)`.
+/// Whenever any carriageway or sidewalk edge `(ua, ub)` would reverse (`< 0`),
+/// alternating half-space projection adjusts `(v_a, v_b)` purely along `t`
+/// until every span advances monotonically forward.
+pub(crate) fn clamp_station_miters_extents(
+    stations: &mut [Frame],
+    extents: &[(f64, f64, f64, f64)], // per-station (carr_lo, carr_hi, walk_neg, walk_pos)
+) {
+    let n = stations.len();
+    if n < 2 || extents.len() != n {
+        return;
+    }
+    let mut v: Vec<[f64; 2]> = stations
+        .iter()
+        .map(|f| [f.nx * f.miter, f.nz * f.miter])
+        .collect();
+    let spans: Vec<(f64, f64, f64)> = (0..n - 1)
+        .map(|i| {
+            let dx = stations[i + 1].x - stations[i].x;
+            let dz = stations[i + 1].z - stations[i].z;
+            let len = dx.hypot(dz);
+            if len < 1e-5 {
+                (0.0, 1.0, 0.0)
+            } else {
+                (len, dx / len, dz / len)
+            }
+        })
+        .collect();
+
+    let mut modified = false;
+    for _iter in 0..256 {
+        let mut max_viol = 0.0f64;
+        for (i, &(len, tx, tz)) in spans.iter().enumerate() {
+            if len < 1e-5 {
+                continue;
+            }
+            let (cla, cha, wna, wpa) = extents[i];
+            let (clb, chb, wnb, wpb) = extents[i + 1];
+            let min_proj = 0.005 * len;
+            // Check both carriageway edges and both sidewalk outer edges (positive and negative).
+            let pairs = [
+                (cla, clb),
+                (cha, chb),
+                (-wna, -wnb),
+                (wpa, wpb),
+            ];
+            for (ua, ub) in pairs {
+                let denom = ua * ua + ub * ub;
+                if denom < 1e-8 {
+                    continue;
+                }
+                let a_t = v[i][0] * tx + v[i][1] * tz;
+                let b_t = v[i + 1][0] * tx + v[i + 1][1] * tz;
+                let proj = len + ub * b_t - ua * a_t;
+                if proj < min_proj {
+                    let deficit = min_proj - proj;
+                    let da = -deficit * ua / denom;
+                    let db = deficit * ub / denom;
+                    v[i][0] += da * tx;
+                    v[i][1] += da * tz;
+                    v[i + 1][0] += db * tx;
+                    v[i + 1][1] += db * tz;
+                    max_viol = max_viol.max(deficit);
+                    modified = true;
+                }
+            }
+        }
+        if max_viol <= 1e-6 {
+            break;
+        }
+    }
+    if !modified {
+        return;
+    }
+    for (f, [vx, vz]) in stations.iter_mut().zip(v) {
+        let m = vx.hypot(vz);
+        if m > 1e-6 {
+            f.nx = vx / m;
+            f.nz = vz / m;
+            f.miter = m;
+        } else {
+            f.miter = 0.0;
+        }
+    }
 }
 
 /// `buildStations`: one frame every `max_step` metres and at every vertex.
@@ -2520,4 +2615,32 @@ pub fn build_plan(city: &StreetCity, o: &StreetOptions) -> Plan {
     }
     lap("finalise");
     Plan { entries, nodes }
+}
+
+#[cfg(test)]
+mod miter_clamp_tests {
+    use super::*;
+
+    #[test]
+    fn sharp_bend_miters_clamp_without_backwards_folding_quads() {
+        // Sharp 90-degree bend with 3m segments on a 12m wide carriageway + 4m sidewalks (u = 10m)
+        let pts: Vec<P2> = vec![[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [3.0, 9.0]];
+        let cum = vec![0.0, 3.0, 6.0, 12.0];
+        let mut st = build_stations(&pts, &cum, 0.0, *cum.last().unwrap(), 3.0);
+        let ex = vec![(-6.0, 6.0, 10.0, 10.0); st.len()];
+        clamp_station_miters_extents(&mut st, &ex);
+        for w in st.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let dx = b.x - a.x;
+            let dz = b.z - a.z;
+            let len = dx.hypot(dz);
+            let (tx, tz) = (dx / len, dz / len);
+            for u in [-10.0, -6.0, 0.0, 6.0, 10.0] {
+                let pa = a.at(u);
+                let pb = b.at(u);
+                let proj = (pb[0] - pa[0]) * tx + (pb[1] - pa[1]) * tz;
+                assert!(proj >= -1e-4, "quad folded backwards at u={u}: proj={proj}");
+            }
+        }
+    }
 }

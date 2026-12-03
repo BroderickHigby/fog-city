@@ -223,7 +223,7 @@ impl StreetWorld {
                 ax /= al;
                 az /= al;
                 let c = ax * n1[0] + az * n1[1];
-                if (e.half - o.half).abs() < 0.5 && c > 0.25 && c < 1.0 - 1e-9 {
+                if (e.half - o.half).abs() < 0.5 && c > plan::MITER_MIN_COS && c < 1.0 - 1e-9 {
                     set.push((ei, k, [ax, az], 1.0 / c));
                 }
             }
