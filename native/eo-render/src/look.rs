@@ -5533,7 +5533,11 @@ impl LookGpu {
             lx: self.lighting_params(), // zeros while every lighting addition is off
         };
         let mut u = u;
+        let garage_indoor = *self.garage_indoor.lock().unwrap();
         populate_occluder_lx(&mut u, self.sky.options().phys_sky);
+        // (`--garage-enclosure`) covered-storey eye indoor share (`0..1`, `0` outdoors or off) for
+        // `sky_resolve.wgsl` so outdoor atmospheric haze never fills an enclosed garage deck.
+        u.lx[17][3] = garage_indoor;
         queue.write_buffer(&self.look_buf, 0, bytemuck::bytes_of(&u));
         // `--photo-finish`: the photo pass's frame (the camera's ISO from the scene's light, the noise's seed, the lens).
         if let (Some(p), true) = (&self.photo, self.options.photo_finish > 0) {
@@ -5547,7 +5551,6 @@ impl LookGpu {
             let photo = (self.options.photo_finish > 0).then(|| crate::photo::params(self.options.photo_finish, frame_index, out_size, cam, m.sun.altitude_deg, lamps, dome));
             let overcast = terms.map(|t| t.weather.profile.overcast).unwrap_or(0.0);
             let bore_depth_m = *self.bore_depth_m.lock().unwrap();
-            let garage_indoor = *self.garage_indoor.lock().unwrap();
             let sky_o = self.sky.options();
             static CLI_NO_DOF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             let cli_no_dof = *CLI_NO_DOF.get_or_init(|| std::env::args().any(|a| a == "--no-dof"));

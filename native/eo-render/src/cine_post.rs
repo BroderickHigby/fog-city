@@ -149,11 +149,14 @@ pub const CAM_ADAPT_DEADBAND_EV: f64 = 0.03;
 /// (`--auto-exposure-v2`) daytime stop-down headroom (EV) so glare and tunnel exits adapt smoothly.
 pub const CAM_MAX_CUT_EV_DAY_V2: f64 = 1.0;
 /// (`--garage-enclosure`) daytime auto-exposure lift headroom (EV) when the eye stands inside a
-/// covered parking garage storey (~100-400 lux vs ~80,000 lux noon street, ~7-8 EV darker). INFERRED.
-pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 7.5;
+/// covered parking garage storey (~250-350 lux vs ~85,000 lux noon street, ~8.4 EV darker). INFERRED.
+pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 9.0;
 /// (`--garage-enclosure`) daytime indoor key compensation (EV over middle grey) so pale aged
-/// concrete decks render naturally grounded (`floor_Y ~ 0.10-0.16`) rather than dark or washed out. INFERRED.
-pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = 0.25;
+/// concrete decks render naturally grounded (`floor_Y ~ 0.12-0.16`) rather than dark or washed out. INFERRED.
+pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = 0.35;
+/// (`--garage-enclosure`) daytime indoor histogram metering window so sunlit exterior facades and
+/// sky seen through open perimeter bays (top ~22% of frame) do not pull interior exposure down. INFERRED.
+pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.25, 0.78];
 
 /// (`--auto-exposure-v2`) tunnel-bore awareness factor (`0.0` outside a tunnel,
 /// smoothly rising to `1.0` over `structures::BORE_ADAPT_M` inside a bore) for `cine.cam9.x`.
@@ -227,6 +230,10 @@ impl CineUniform {
         }
         let comp = self.cam1[2] as f64;
         self.cam1[2] = (comp + (CAM_GARAGE_INDOOR_COMP_EV - comp) * t) as f32;
+        let w0 = self.cam1[0] as f64;
+        let w1 = self.cam1[1] as f64;
+        self.cam1[0] = (w0 + (CAM_GARAGE_INDOOR_WINDOW[0] - w0) * t) as f32;
+        self.cam1[1] = (w1 + (CAM_GARAGE_INDOOR_WINDOW[1] - w1) * t) as f32;
         self.cam8[2] *= 1.0 - w;
         self.cam8[3] *= 1.0 - w;
     }
@@ -3021,6 +3028,8 @@ mod tests {
         let mut inside_day = base_day;
         inside_day.apply_garage_indoor(1.0, 52.0);
         assert!((inside_day.cam0[2] as f64 - CAM_GARAGE_INDOOR_LIFT_EV).abs() < 1e-4, "day lift headroom: {}", inside_day.cam0[2]);
+        assert!((inside_day.cam1[0] as f64 - CAM_GARAGE_INDOOR_WINDOW[0]).abs() < 1e-4, "day indoor window lo: {}", inside_day.cam1[0]);
+        assert!((inside_day.cam1[1] as f64 - CAM_GARAGE_INDOOR_WINDOW[1]).abs() < 1e-4, "day indoor window hi: {}", inside_day.cam1[1]);
         assert!((inside_day.cam1[2] as f64 - CAM_GARAGE_INDOOR_COMP_EV).abs() < 1e-4, "day indoor comp: {}", inside_day.cam1[2]);
         assert_eq!(inside_day.cam8[2], 0.0, "sunlit-meter hold released indoors");
         assert_eq!(inside_day.cam8[3], 0.0, "shade-balance released indoors");
@@ -3029,6 +3038,8 @@ mod tests {
         let mut inside_night = base_night;
         inside_night.apply_garage_indoor(1.0, -20.0);
         assert!((inside_night.cam0[2] - base_night.cam0[2]).abs() < 1e-6, "night lift unchanged");
+        assert!((inside_night.cam1[0] - base_night.cam1[0]).abs() < 1e-6, "night window lo unchanged");
+        assert!((inside_night.cam1[1] - base_night.cam1[1]).abs() < 1e-6, "night window hi unchanged");
         assert!((inside_night.cam1[2] - base_night.cam1[2]).abs() < 1e-6, "night comp unchanged");
     }
 }

@@ -560,9 +560,17 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         dist = sea_t;
         rel = ray * sea_t;
     }
+    let gl_in = clamp(look.lx[17].w, 0.0, 1.0);
     var vol = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     if (skyu.flags.w == 1u) {
         vol = rs_aaa_vol(rs_volume(uv, dist, ray), uv, dist, ray, d, sea_t);
+        if (d > 0.0 && gl_in > 0.0) {
+            // (`--garage-enclosure`) outdoor atmospheric aerial/marine haze does not fill a covered
+            // parking deck (0..180 m); restore smoothly past the garage footprint (180..420 m) so
+            // distant skyline buildings seen through open perimeter bays keep full aerial perspective.
+            let gl_keep = mix(1.0, smoothstep(180.0, 420.0, dist), gl_in);
+            vol = vec4<f32>(vol.rgb * gl_keep, mix(1.0, vol.a, gl_keep));
+        }
     }
     var c = rs_scene(p, dims, vol);
 // sf:TAAU+
@@ -592,6 +600,10 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 let d_n = select(-1.0, dist, dn > 0.0);
                 let uv_n = (vec2<f32>(q) + 0.5) / vec2<f32>(dims);
                 vn = rs_aaa_vol(rs_volume(uv_n, d_n, ray), uv_n, d_n, ray, dn, sea_t);
+                if (dn > 0.0 && gl_in > 0.0) {
+                    let gl_keep_n = mix(1.0, smoothstep(180.0, 420.0, d_n), gl_in);
+                    vn = vec4<f32>(vn.rgb * gl_keep_n, mix(1.0, vn.a, gl_keep_n));
+                }
             }
             let sc = rs_scene(q, dims, vn);
             let w = kw * dw;
@@ -732,7 +744,7 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
     // (lighting, `--lit-fog`) the lit fog in front of the pixel (and of the sun's disc); the
     // neighbourhood below takes it too, so the history is clipped to a box that holds it.
-    let lit = rs_lit_fog(uv, dist, ray);
+    let lit = rs_lit_fog(uv, dist, ray) * select(1.0, mix(1.0, smoothstep(180.0, 420.0, dist), gl_in), d > 0.0 && gl_in > 0.0);
     c = c + lit;
     if (any(c != c)) {
         c = vec3<f32>(0.0);
