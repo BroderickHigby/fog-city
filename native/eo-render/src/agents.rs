@@ -190,10 +190,12 @@ pub fn car_rt() -> bool {
 
 /// (`--car-rt`) Where `car_rt_source` splices the traced reflections into the
 /// cars' module: before the one `look_light` (agents_draw.wgsl `ag_shade`), the
-/// base layer's indirect specular and the lacquer's environment (look_light.wgsl).
+/// base layer's indirect specular, the lacquer's environment and the base layer's
+/// environment before its scale and occlusion (look_light.wgsl).
 const CAR_RT_TRACE_AT: &str = "    // AG_CAR_RT_TRACE (`--car-rt`: agents.rs `car_rt_source` splices the cars' traced reflections in here, in their own pipelines only)\n";
 const CAR_RT_BASE_AT: &str = "    var indirect_s = sky_sr_spec(rad_e, ssr, fss, spec_occ); // (`--screen-reflect`) the occlusion on what the trace did not find\n";
 const CAR_RT_COAT_AT: &str = "        rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it\n";
+const CAR_RT_ENV_AT: &str = "    var rad_e = rad;\n";
 
 /// (`--car-rt`) The cars' colour module `cars` (the agents' module, `AG_PIPE` 1)
 /// with the traced reflections in: the ray-query extension, the three calls
@@ -201,11 +203,12 @@ const CAR_RT_COAT_AT: &str = "        rad_c = mix(rad_ce, ssr.rgb, ssr.a); // th
 /// `blend_trace_wgsl`) and agents_rt.wgsl. None when a splice point is not
 /// found (a shader changed under it): the cars then keep their pipelines.
 pub fn car_rt_source(cars: &str) -> Option<String> {
-    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT].iter().any(|at| cars.matches(at).count() != 1) {
+    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT, CAR_RT_ENV_AT].iter().any(|at| cars.matches(at).count() != 1) {
         return None;
     }
     let s = cars
         .replacen(CAR_RT_TRACE_AT, "    if (car_on && ag_is_car) {\n        ag_rt_prepare(in, g, car, (g.m.flags & AG_M_PAINT) != 0u || car.role == AG_ROLE_LIVERY); // (`--car-rt`)\n    }\n", 1)
+        .replacen(CAR_RT_ENV_AT, &format!("    rad = ag_rt_base_env(rad, r, rough); // (`--car-rt`)\n{CAR_RT_ENV_AT}"), 1)
         .replacen(CAR_RT_BASE_AT, &format!("{CAR_RT_BASE_AT}    indirect_s = ag_rt_base(indirect_s, rad * env_s, rad_e, fss, spec_occ); // (`--car-rt`)\n"), 1)
         .replacen(CAR_RT_COAT_AT, "        rad_c = ag_rt_coat(mix(rad_ce, ssr.rgb, ssr.a), rad_c * env_s); // (`--car-rt`) the street it stands on as the trace finds it\n", 1);
     Some(format!(
@@ -2704,7 +2707,7 @@ mod tests {
                 .replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1);
                 assert!(!cars.contains("ag_rt_") && !cars.contains("wgpu_ray_query"), "the agents' own module carries none of it");
                 let src = super::car_rt_source(&cars).expect("every splice point found");
-                for call in ["ag_rt_prepare(in, g, car,", "indirect_s = ag_rt_base(", "rad_c = ag_rt_coat("] {
+                for call in ["ag_rt_prepare(in, g, car,", "indirect_s = ag_rt_base(", "rad_c = ag_rt_coat(", "rad = ag_rt_base_env("] {
                     assert_eq!(src.matches(call).count(), 1, "{call}");
                 }
                 let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("car-rt (refine {refine}): {}", e.emit_to_string(&src)));

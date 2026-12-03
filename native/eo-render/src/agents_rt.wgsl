@@ -18,7 +18,8 @@
 //
 // What reads it (agents.rs splices the calls in): before `look_light`, `ag_rt_prepare`
 // traces for the fragment; inside it the lacquer's environment (`ag_rt_coat`) and the base
-// layer's (`ag_rt_base`) take the trace.
+// layer's (`ag_rt_base`) take the trace, and the paint's base coat reads its environment
+// across its own lobe (`ag_rt_base_env`).
 
 // Full weight to this distance from the eye, none past the second (m): the cars a shot
 // is about; past them the reflections as before.
@@ -169,6 +170,40 @@ fn ag_rt_prepare(in: AgOut, g: AgSurf, k: AgCar, paint: bool) {
     ag_rt_hit = h.hit;
     ag_rt_w = w;
     ag_rt_mode = mode;
+}
+
+// The base coat's environment read across its own lobe (paint, inside look_light before the
+// environment's scale and the ambient volume's occlusion): look_light reads the paint's base
+// (flake in a binder, roughness 0.3 or more: GGX alpha 0.09 or more) at its mirror direction
+// alone, the physical sky's horizon a few degrees wide over it (look_light.wgsl
+// `lk_phys_sky`), so the horizon lay across a car's flanks as a hard band, broken into
+// blotches wherever the body's normals ripple. Here the same environment is averaged over
+// the lobe's spread in elevation (five taps, binomial weights, at multiples of a sigma that
+// is this share of alpha: the reflected GGX lobe's half-width at half maximum is about 1.3
+// alpha radians, its tail longer), as a prefiltered environment map would give it; the
+// lobe, the Fresnel and the energy are the base's own.
+const AG_RT_BASE_SIGMA: f32 = 1.3;
+
+fn ag_rt_env(d: vec3<f32>, sharp: f32) -> vec3<f32> {
+    return mix(lk_sh(d) / LK_PI, lk_sky_spec(d, lk_sky_sample(d)), sharp);
+}
+
+fn ag_rt_base_env(rad: vec3<f32>, r: vec3<f32>, rough: f32) -> vec3<f32> {
+    if (ag_rt_mode != 1u) {
+        return rad;
+    }
+    let sharp = 1.0 - lk_smooth(0.15, 0.5, rough);
+    if (sharp <= 0.0) {
+        return rad;
+    }
+    let sigma = AG_RT_BASE_SIGMA * rough * rough;
+    var acc = ag_rt_env(r, sharp) * 0.375;
+    for (var k = 1; k <= 2; k = k + 1) {
+        let o = f32(k) * sigma;
+        let wk = select(0.25, 0.0625, k == 2);
+        acc = acc + (ag_rt_env(normalize(r + vec3<f32>(0.0, o, 0.0)), sharp) + ag_rt_env(normalize(r - vec3<f32>(0.0, o, 0.0)), sharp)) * wk;
+    }
+    return mix(rad, acc, ag_rt_w);
 }
 
 // Inside look_light: the lacquer's environment (`orig`, the sky or the ambient volume's
