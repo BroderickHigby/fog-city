@@ -1191,9 +1191,11 @@ impl StreetWorld {
     }
 
     /// The bike lane's green: the palette's, or with `--bikeways` the green
-    /// colored pavement of the standards (crate::bikeway).
+    /// colored pavement of the standards (crate::bikeway), encoded as the
+    /// street shader decodes it with `--bike-lane-green` (as before without).
     fn bike_green(&self) -> [u8; 3] {
         match &self.bike_dims {
+            Some(d) if self.o.bikeways && self.o.bike_lane_green => crate::bikeway::srgb_bytes(d.green),
             Some(d) if self.o.bikeways => crate::bikeway::albedo_bytes(d.green),
             _ => GREEN(),
         }
