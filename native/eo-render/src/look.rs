@@ -506,6 +506,11 @@ pub struct LookOptions {
     /// Physically based street surface pass (`street_pbr.wgsl`, `SF_STREET_PBR`) and its
     /// carriageway relief, wear, glare, aggregate, plaza setts, and walk/kerb relief features.
     pub street_pbr: bool,
+    /// (`--rt-contact` / `--no-rt-contact`; off by default in every tier and the play look)
+    /// Ray-traced contact grounding (rt_contact.rs): near-field traced occlusion folded into the
+    /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
+    /// Needs a traced scene (`--rt-shadows`, `--glass-rt`, `--rt-gi` or `--rt-reflect`).
+    pub rt_contact: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -790,6 +795,7 @@ impl Default for LookOptions {
             rt_shadows: false,
             rt_local_lights: true,
             street_pbr: false,
+            rt_contact: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1837,6 +1843,9 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// Ray-traced contact grounding (`--rt-contact`; `// sf:RT_CONTACT+` in rt_shadow.wgsl, the
+    /// near-field occlusion pass rt_contact.rs made only with it). Opt-in (`ALL` and `NONE` leave it false).
+    pub rt_contact: bool,
 }
 
 impl ShaderFeatures {
@@ -1876,6 +1885,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        rt_contact: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1911,6 +1921,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        rt_contact: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2001,6 +2012,7 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            rt_contact: o.rt_contact,
         }
     }
 
@@ -2125,6 +2137,7 @@ impl ShaderFeatures {
         l.sky.dof &= self.dof;
         l.sky.motion_blur &= self.motion_blur;
         l.sky.bloom_karis &= self.bloom_karis;
+        l.rt_contact &= self.rt_contact;
         l
     }
 
@@ -2390,6 +2403,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "DOF" => f.dof,
         "MOTION_BLUR" => f.motion_blur,
         "BLOOM_KARIS" => f.bloom_karis,
+        // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
+        "RT_CONTACT" => f.rt_contact,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -4440,7 +4455,9 @@ impl LookGpu {
         if ao.as_ref().map(|t| t.size) != Some(size) {
             // (`--screen-gi`) the view depth is copied into the history: its target can be a copy's source.
             let z_extra = if self.ao_gi.is_some() { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() };
-            let ao_view = ao_texture(&self.device, AO_FORMAT, size);
+            // (`--rt-contact`) rt_contact.rs copies the occlusion before it folds the traced term in.
+            let ao_extra = if self.options.rt_contact { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() };
+            let ao_view = ao_texture_with(&self.device, AO_FORMAT, size, ao_extra);
             let z_view = ao_texture_with(&self.device, AO_Z_FORMAT, size, z_extra);
             let gi = self.ao_gi.as_ref().map(|p| {
                 let tmp = ao_texture_with(&self.device, AO_FORMAT, size, wgpu::TextureUsages::COPY_SRC);
@@ -4545,6 +4562,16 @@ impl LookGpu {
     /// pyramid's Hi-Z is built from it (sky_reflect.rs).
     pub(crate) fn ao_z_view(&self) -> Option<wgpu::TextureView> {
         self.ao.lock().unwrap().as_ref().map(|t| t.z_view.clone())
+    }
+
+    /// (`--rt-contact`) the occlusion target (rgba16f: bounce rgb, sky visibility a) and its
+    /// half-resolution view depth, once made and written this frame (rt_contact.rs folds the
+    /// traced near-field occlusion into it after `encode_ao`).
+    pub fn ao_target_views(&self) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
+        if self.state.lock().unwrap().ao_made.is_none() {
+            return None;
+        }
+        self.ao.lock().unwrap().as_ref().map(|t| (t.ao_view.clone(), t.z_view.clone()))
     }
 
     /// Bytes of the occlusion targets, once they exist.
