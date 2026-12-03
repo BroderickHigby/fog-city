@@ -1948,17 +1948,21 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                         return None;
                     }
                     // Exclude street-carved hillside cuts (e.g. Twin Peaks Blvd) where
-                    // eo-street lowered the drawn terrain carpet below the un-carved DEM
-                    // or 2 m hill relief, preventing open rock shells from floating above roads.
-                    let carpet = sw.carpet_y(x, z);
-                    if grid_y.is_some_and(|gy| (gy - carpet) > 0.35) {
-                        return None;
-                    }
-                    let near_road = [(4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0), (7.5, 0.0), (-7.5, 0.0), (0.0, 7.5), (0.0, -7.5)]
-                        .into_iter()
-                        .any(|(dx, dz)| sw.paved_at(x + dx, z + dz).is_some());
-                    if near_road && (raw - carpet) > 0.40 {
-                        return None;
+                    // eo-street lowered the drawn terrain carpet beside a paved road below
+                    // the 2 m hill relief, preventing open rock shells from floating above
+                    // roadways while leaving natural hilltop summits (Corona Heights, etc.) intact.
+                    let near_road = [
+                        (4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0),
+                        (8.5, 0.0), (-8.5, 0.0), (0.0, 8.5), (0.0, -8.5),
+                        (6.0, 6.0), (-6.0, 6.0), (6.0, -6.0), (-6.0, -6.0),
+                    ]
+                    .into_iter()
+                    .any(|(dx, dz)| sw.paved_at(x + dx, z + dz).is_some());
+                    if near_road {
+                        let carpet = sw.carpet_y(x, z);
+                        if (raw - carpet) > 0.45 || grid_y.is_some_and(|gy| (gy - carpet) > 0.45) {
+                            return None;
+                        }
                     }
                 }
                 Some(raw)

@@ -337,17 +337,17 @@ pub fn outcrops(lib: &Library, w: &World, dem: &Dem, bedrock: &eo_data::litholog
                                 continue;
                             }
                             let convex_drop = (center_y - min_ring_y).max(0.0);
-                            if face_dir.is_some() && convex_drop > 1.45 * piece_h {
+                            if face_dir.is_some() && convex_drop > 1.8 * piece_h {
                                 continue;
                             }
                             let base_sink = if scan::is_face_scan(kind) {
                                 FACE_SINK * s[1]
                             } else if kind != BOULDER {
-                                0.14 * piece_h
+                                0.08 * piece_h
                             } else {
                                 0.0
                             };
-                            let sink = base_sink + (convex_drop * 0.72).min(0.45 * piece_h);
+                            let sink = base_sink + (convex_drop * 0.52).min(0.32 * piece_h);
                             // (half the bluffs' jitter: a face turned off its slope shows its edge)
                             let twist = if face_dir.is_some() { [(2.0 * u(11) - 1.0) * 0.5 * place::FACE_YAW_JITTER_DEG.to_radians(), (2.0 * u(12) - 1.0) * 0.5 * place::FACE_ROLL_JITTER_DEG.to_radians()] } else { [0.0, 0.0] };
                             let tone = rock_srgb(class).map(|c| eo_data::roof_colours::srgb_to_linear(c as f32 / 255.0) as f64);
