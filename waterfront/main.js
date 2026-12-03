@@ -2020,6 +2020,7 @@ async function start() {
     street.update(DT, contacts);
     southWaterfront.impact(DT,contacts);
     parked.update(contacts);
+    city.streetLife.step?.(contacts, world, DT); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
     traffic.update(contacts, car, simTick, movingPeople);
     crossings?.step(car, traffic.vehicles, simTick);

@@ -144,9 +144,24 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
   }
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  let showCount = 0;
+  // (a struck car's rock is in the taxi's frame; the nose here is +z, so it turns the other way: kerb-cars.mjs)
+  function compose(c, rec) {
+    const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
+    e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, -(c.rock?.roll ?? 0), 'YXZ');
+    m4.compose(v.set(c.x, c.y + 0.01, c.z), q.setFromEuler(e), s.set(k, k, k));
+  }
   return {
     group,
+    /** Redraw a car the last show() drew where it now is (a struck kerb car); nothing for a car it did not draw. */
+    place(c) {
+      const slot = c.realSlot;
+      if (!slot || slot.show !== showCount) return;
+      compose(c, slot.rec);
+      for (const mesh of slot.rec.meshes) { mesh.setMatrixAt(slot.i, m4); mesh.instanceMatrix.needsUpdate = true; }
+    },
     show(cars, limit = REAL_CAR_MAX) {
+      showCount++;
       const drawn = new Set();
       const by = new Map();
       for (const c of cars) {
@@ -165,9 +180,8 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
         triangles += rec.triangles * list.length;
         // Match the planned slot length (the kerb plan spaced the cars by it), within ±10 %.
         list.forEach((c, i) => {
-          const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
-          e.set(c.pitch ?? 0, c.angle, 0, 'YXZ');
-          m4.compose(v.set(c.x, c.y + 0.01, c.z), q.setFromEuler(e), s.set(k, k, k));
+          c.realSlot = { rec, i, show: showCount };
+          compose(c, rec);
           for (const mesh of rec.meshes) {
             mesh.setMatrixAt(i, m4);
             if (mesh.userData.painted) mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));

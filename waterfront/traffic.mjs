@@ -5,6 +5,8 @@ import {
   overlapsVehicleHeight,
   vehicleBody,
   receiveVehicleImpulse,
+  kickRock,
+  stepRock,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
 import { meshGroundHeight } from '../src/sim/world.ts';
@@ -341,8 +343,10 @@ export function createTraffic(world, route, roads, intersections) {
       const hit = contacts.find((h) => h.key === v.id);
       if (hit && v.body) {
         c = receiveVehicleImpulse(v, hit);
+        v.rock = kickRock(v.rock, v.state, c);
         v.hitTime = 2.2;
       }
+      v.rock = stepRock(v.rock, DT);
       const pos = v.path.nearest(c.x, c.z);
       v.s = pos.s;
       v.hitTime = Math.max(0, v.hitTime - DT);

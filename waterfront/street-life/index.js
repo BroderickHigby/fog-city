@@ -5,13 +5,15 @@
 //   onUnload(group) { ...; life.unload(group); }
 //   life.attach(streamer, { foliage });     // after the streamer: follows its hidden parcels
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
+//   life.step(contacts, world, dt);       // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
 //
 // Drawing: two BatchedMeshes hold every piece (kit.mjs) as one multi-draw each: the near set (bays,
 // cornices, doors, stairs, garages, awnings, tile roofs and near cars; it casts shadows) and the
 // far set (simple bays, cornices and cars, no shadows). Each refresh (the camera moved 10 m, or a
 // tile was planned) picks the pieces within their distance, the far form beyond the near radius.
 // The batched meshes cull per piece against the view and the sun's light box.
-// Parked cars are fixed obstacles for the player (nearby), as a stray car is.
+// Parked cars are bodies the player can shove (nearby, step: kerb-cars.mjs); a struck car is drawn where it
+// slid without a full refresh (its draw slots are moved in place).
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
 import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid } from './plan.mjs';
@@ -21,6 +23,7 @@ import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
+import { createKerbCars } from './kerb-cars.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
@@ -90,6 +93,8 @@ export function createStreetLife(parent, options = {}) {
   parent.add(near.mesh, far.mesh);
   // The nearest kerb cars draw from the fleet's real models (real-cars.js); the kit car beyond.
   const real = createRealCars(parent, { onReady: () => { dirty = true; } });
+  const kerb = createKerbCars();
+  let drawGen = 0; // (each refresh: a car's draw slot from an older refresh is stale)
 
   const roads = options.roads ?? { edges: [], nodes: [] };
   const index = roadIndex(roads);
@@ -172,21 +177,31 @@ export function createStreetLife(parent, options = {}) {
     t.trees = trees;
     t.planned = true;
     // Obstacles: a 20 m grid of the tile's cars.
-    for (const c of cars) {
-      const k = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);
-      if (!carIndex.has(k)) carIndex.set(k, []);
-      carIndex.get(k).push(c);
-    }
+    for (const c of cars) indexCar(c);
     planMs += performance.now() - start;
     dirty = true; treesDirty = true;
   }
+  function indexCar(c) {
+    c.cell = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);
+    if (!carIndex.has(c.cell)) carIndex.set(c.cell, []);
+    carIndex.get(c.cell).push(c);
+  }
+  function unindexCar(c) {
+    const l = carIndex.get(c.cell);
+    if (!l) return;
+    const i = l.indexOf(c); if (i >= 0) l.splice(i, 1);
+    if (!l.length) carIndex.delete(c.cell);
+  }
   function dropCars(t) {
-    for (const c of t.cars ?? []) {
-      const k = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20), l = carIndex.get(k);
-      if (!l) continue;
-      const i = l.indexOf(c); if (i >= 0) l.splice(i, 1);
-      if (!l.length) carIndex.delete(k);
-    }
+    for (const c of t.cars ?? []) { unindexCar(c); kerb.drop(c); }
+  }
+  /** The kerb cars within `reach` of (x, z) (box test), not kept out. */
+  function carsNear(x, z, reach) {
+    const out = [];
+    const i0 = Math.floor((x - reach) / 20), i1 = Math.floor((x + reach) / 20), j0 = Math.floor((z - reach) / 20), j1 = Math.floor((z + reach) / 20);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of carIndex.get(i + ',' + j) ?? [])
+      if (Math.abs(c.x - x) <= reach && Math.abs(c.z - z) <= reach && !kept(c)) out.push(c);
+    return out;
   }
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
@@ -196,11 +211,23 @@ export function createStreetLife(parent, options = {}) {
     if (gid === undefined) return;
     const i = set.used++;
     if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
-    e.set(p.pitch ?? 0, p.angle, 0, 'YXZ');
+    if (p.half) p.slot = { set, i, gen: drawGen }; // (a kerb car: moved in place when struck, moveDrawn)
+    carEuler(p);
     m4.compose(v.set(p.x, p.y, p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
     set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
     set.mesh.setVisibleAt(i, true);
+  }
+  // (the kit's frame has the nose at +z, so a struck car's rock, in the taxi's frame, turns the other way)
+  function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, -(p.rock?.roll ?? 0), 'YXZ'); }
+  /** Redraw a struck kerb car where it now is, in the slots the last refresh gave it. */
+  function moveDrawn(c) {
+    if (c.slot?.gen === drawGen) {
+      carEuler(c);
+      m4.compose(v.set(c.x, c.y, c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
+      c.slot.set.mesh.setMatrixAt(c.slot.i, m4);
+    }
+    real.place(c);
   }
   function finish(set, before) {
     for (let i = set.used; i < before; i++) set.mesh.setVisibleAt(i, false);
@@ -210,7 +237,7 @@ export function createStreetLife(parent, options = {}) {
   let view = null;
   function refresh(cx, cy, cz) {
     const beforeNear = near.used, beforeFar = far.used;
-    near.used = 0; far.used = 0;
+    near.used = 0; far.used = 0; drawGen++;
     let cars = 0, nearTris = 0, farTris = 0;
     const close = [];
     const count = (set, piece) => { if (set === near) nearTris += tris.get(piece) ?? 0; else farTris += tris.get(piece) ?? 0; };
@@ -333,17 +360,25 @@ export function createStreetLife(parent, options = {}) {
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
     keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
-    /** Parked cars near a point as fixed circles (three along each car), as a stray car gives. */
+    /** Parked cars near a point as circles (three along each car) carrying the car's body (kerb-cars.mjs). */
     nearby(point) {
       const out = [];
       if (!point) return out;
-      const i0 = Math.floor((point.x - 11) / 20), i1 = Math.floor((point.x + 11) / 20), j0 = Math.floor((point.z - 11) / 20), j1 = Math.floor((point.z + 11) / 20);
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of carIndex.get(i + ',' + j) ?? []) {
-        if (Math.abs(c.x - point.x) > 11 || Math.abs(c.z - point.z) > 11 || kept(c)) continue;
-        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
-        for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false });
+      for (const c of carsNear(point.x, point.z, 11)) {
+        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r, body = kerb.body(c);
+        for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body });
       }
       return out;
+    },
+    /** Each sim tick, after the cab's step: the kerb cars it struck (`contacts`) take the blow, and every struck car slides on. */
+    step(contacts, world, dt) {
+      kerb.hit(contacts);
+      if (!kerb.moving()) return;
+      for (const c of kerb.step(world, dt, (c) => carsNear(c.x, c.z, 7))) {
+        const cell = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);
+        if (cell !== c.cell) { unindexCar(c); indexCar(c); }
+        moveDrawn(c);
+      }
     },
     info() {
       let pieces = 0, cars = 0, trees = 0, planned = 0;

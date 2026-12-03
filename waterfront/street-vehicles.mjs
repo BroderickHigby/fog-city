@@ -84,3 +84,35 @@ export function receiveVehicleImpulse(vehicle, hit) {
     yawRate: c.yawRate + spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz),
   };
 }
+
+// A struck car's body rocks on its springs (owner, 2026-12-03: "the car should move too"): the change
+// in its velocity from a hit, across and along the car, kicks a roll and a pitch that ring down on a
+// damped spring (ROCK.hz, ROCK.damping). As the taxi's own crash (suspension.mjs hitTumble), the top
+// goes the way of the push: hit on its left, pushed right, it leans right; shunted forward, the nose
+// lifts. About 6 degrees of lean for a 10 m/s shove across, 3 of pitch along; up to ROCK.most rad. Drawn on top of the ground's pitch and roll (traffic-view.js, parked-view.js).
+export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.3, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
+
+/** The rock a hit gives a struck car: `before` and `after` are its states either side of the impulse. */
+export function kickRock(rock, before, after) {
+  const s = Math.sin(before.heading), co = Math.cos(before.heading);
+  const vx = (c) => s * c.speed + co * (c.lateral ?? 0), vz = (c) => -co * c.speed + s * (c.lateral ?? 0);
+  const dx = vx(after) - vx(before), dz = vz(after) - vz(before);
+  const forward = dx * s - dz * co, right = dx * co + dz * s;
+  const r = rock ?? { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0 };
+  const w = 2 * Math.PI * ROCK.hz;
+  return { ...r, rollRate: r.rollRate - w * ROCK.roll * right, pitchRate: r.pitchRate + w * ROCK.pitch * forward };
+}
+
+/** One tick of a struck car's rock; null once it has rung down. */
+export function stepRock(rock, dt) {
+  if (!rock) return null;
+  const w = 2 * Math.PI * ROCK.hz, z = ROCK.damping;
+  const axis = (a, v) => {
+    v += (-w * w * a - 2 * z * w * v) * dt;
+    a = Math.max(-ROCK.most, Math.min(ROCK.most, a + v * dt));
+    return [a, v];
+  };
+  const [roll, rollRate] = axis(rock.roll, rock.rollRate), [pitch, pitchRate] = axis(rock.pitch, rock.pitchRate);
+  if (Math.abs(roll) + Math.abs(pitch) < ROCK.rest && Math.abs(rollRate) + Math.abs(pitchRate) < ROCK.rest * w) return null;
+  return { roll, pitch, rollRate, pitchRate };
+}

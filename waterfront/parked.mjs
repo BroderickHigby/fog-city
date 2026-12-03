@@ -7,9 +7,11 @@ import {
   overlapsVehicleHeight,
   vehicleBody,
   receiveVehicleImpulse,
+  kickRock,
+  stepRock,
 } from './street-vehicles.mjs';
 import { makeCar, stepCar } from '../src/sim/car.ts';
-import { SIM_VERSION } from '../src/sim/contract.ts';
+import { SIM_VERSION, DT } from '../src/sim/contract.ts';
 import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
@@ -109,8 +111,10 @@ export function createParked(world, roads, route, parking) {
   function update(contacts) {
     for (const v of cars) {
       const hit = contacts.find((h) => h.key === v.id);
-      if (!v.awake && !hit) continue;
+      if (!v.awake && !hit && !v.rock) continue;
       const c = hit && v.body ? receiveVehicleImpulse(v, hit) : v.state;
+      if (c !== v.state) v.rock = kickRock(v.rock, v.state, c);
+      v.rock = stepRock(v.rock, DT);
       const fixed = propsNear(world, c.x, c.z, 9).map((p) => ({
         x: p.x,
         z: p.z,
@@ -118,7 +122,7 @@ export function createParked(world, roads, route, parking) {
         person: false,
       }));
       v.state = stepCar(world, c, brake, fixed, 1, [], v.model.dimensions, SIM_VERSION, undefined, v.rideSurface);
-      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025;
+      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025 || Boolean(v.rock);
     }
   }
   function open(x, z, clearance = 4.8) {
@@ -138,6 +142,7 @@ export function createParked(world, roads, route, parking) {
     reset() {
       for (const v of cars) {
         v.state = v.home;
+        v.rock = null;
         v.awake = false;
         v.body = null;
       }

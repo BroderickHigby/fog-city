@@ -69,13 +69,10 @@ export function createKnocks() {
       // (the body sweeps up to 0.8 m a tick at race speed: also check half a tick back)
       const back = { ...car, x: car.x - (Math.sin(car.heading) * car.speed + Math.cos(car.heading) * (car.lateral ?? 0)) * dt * .5,
         z: car.z - (-Math.cos(car.heading) * car.speed + Math.sin(car.heading) * (car.lateral ?? 0)) * dt * .5 };
-      for (const source of sources) for (const it of source.near(car, CAR.halfLength + 2)) {
-        if (loose.has(it.key)) continue;
-        const at = inBox(car, it) ?? inBox(back, it);
-        if (!at) continue;
+      // An object the car's body reaches is thrown off along its path and to the side it was struck on.
+      const strike = (key, it, at, base) => {
         const m = it.mass ?? knockMass(it.kind), share = (1 + KNOCK.restitution) * m / (CAR.mass + m);
         keep *= 1 - Math.min(KNOCK.most, share);
-        // Thrown along the car's velocity and out to the side it was struck on.
         const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
         const vx = fx * car.speed + rx * (car.lateral ?? 0), vz = fz * car.speed + rz * (car.lateral ?? 0);
         const off = Math.max(-1, Math.min(1, at.across / CAR.halfWidth));
@@ -83,12 +80,25 @@ export function createKnocks() {
         let dx = vx / v + rx * side, dz = vz / v + rz * side;
         const l = Math.hypot(dx, dz); dx /= l; dz /= l;
         const u = Math.max(KNOCK.least, Math.min(KNOCK.fastest, KNOCK.launch * v));
-        loose.set(it.key, {
-          x: it.x, z: it.z, base: it.y ?? 0, y: 0, yaw: it.yaw ?? 0, vx: dx * u, vz: dz * u,
-          vy: Math.min(KNOCK.hopMost, KNOCK.hopBase + KNOCK.hop * v), tilt: 0,
+        loose.set(key, {
+          ...base, vx: dx * u, vz: dz * u,
+          vy: Math.min(KNOCK.hopMost, KNOCK.hopBase + KNOCK.hop * v),
           spin: Math.min(KNOCK.spinMost, KNOCK.spinBase + KNOCK.spin * v), ax: dz, az: -dx, rest: false, kind: it.kind,
         });
         knocked++;
+      };
+      for (const source of sources) for (const it of source.near(car, CAR.halfLength + 2)) {
+        if (loose.has(it.key)) continue;
+        const at = inBox(car, it) ?? inBox(back, it);
+        if (at) strike(it.key, it, at, { x: it.x, z: it.z, base: it.y ?? 0, y: 0, yaw: it.yaw ?? 0, tilt: 0, mass: it.mass, r: it.r });
+      }
+      // A knocked object lying in the road is knocked on again (owner, 2026-12-03: "the physics on the
+      // other objects"): it tumbles on from where it lay, not from where it stood.
+      for (const [key, it] of loose) {
+        if (!it.rest || Math.abs(it.x - car.x) > CAR.halfLength + 2 || Math.abs(it.z - car.z) > CAR.halfLength + 2) continue;
+        const lying = { ...it, r: it.r ?? 0.35 };
+        const at = inBox(car, lying) ?? inBox(back, lying);
+        if (at) { strike(key, lying, at, { ...it, y: 0, tilt: it.tilt }); knocked--; }
       }
       return keep < 1 ? { ...car, speed: car.speed * keep, lateral: (car.lateral ?? 0) * keep } : car;
     },
