@@ -139,6 +139,18 @@ impl Bank {
     pub fn load(m: &Manifest, root: &Path) -> Bank {
         let t = std::time::Instant::now();
         let mut b = Bank { root: Some(root.to_path_buf()), ..Default::default() };
+        b.attach(m, root);
+        b.load_ms = t.elapsed().as_secs_f64() * 1e3;
+        b
+    }
+
+    /// Add another manifest's clips, read from `root` and checked the same way
+    /// (`--npc-life` dogs, `--pigeons`: the shipped animal sounds under
+    /// `public/assets/animals/sfx`). Clips already in the bank keep their ids;
+    /// a refused clip is named in `errors`.
+    pub fn attach(&mut self, m: &Manifest, root: &Path) {
+        let t = std::time::Instant::now();
+        let b = self;
         for c in &m.clips {
             match load_clip(c, root, m.stream_over_s) {
                 Ok(clip) => {
@@ -154,8 +166,7 @@ impl Bank {
                 Err(e) => b.errors.push(format!("{}: {e:#}", c.id)),
             }
         }
-        b.load_ms = t.elapsed().as_secs_f64() * 1e3;
-        b
+        b.load_ms += t.elapsed().as_secs_f64() * 1e3;
     }
 
     /// For tests and tools: a bank from clips made in memory.

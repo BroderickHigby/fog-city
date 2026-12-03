@@ -90,7 +90,7 @@ fn parse(v: Value) -> Result<Vec<Clip>> {
         let weather = match c.get("weather") {
             None | Some(Value::Null) => WeatherMode::Preset(Kind::Clear),
             Some(Value::String(w)) if w == "schedule" => WeatherMode::Schedule,
-            Some(Value::String(w)) => WeatherMode::Preset(Kind::parse(w).ok_or_else(|| anyhow!("clip {name}: weather \"{w}\" is not a preset (clear, overcast, fog, drizzle, rain, storm, ...) or \"schedule\""))?),
+            Some(Value::String(w)) => WeatherMode::Preset(Kind::parse(w).ok_or_else(|| anyhow!("clip {name}: weather \"{w}\" is not a preset (clear, marine, overcast, fog, drizzle, rain, storm, ...) or \"schedule\""))?),
             Some(_) => bail!("clip {name}: weather is not a string"),
         };
         let world_time = match c.get("world_time_s") {
@@ -290,10 +290,11 @@ mod tests {
         assert_eq!((c[1].day, c[1].sky), (None, None));
         // a clip is clear unless it names its weather
         assert!(matches!(c[1].weather, WeatherMode::Preset(Kind::Clear)) && c[1].world_time.is_none());
-        let v: Value = serde_json::from_str(&format!(r#"[{{"name": "a", "weather": "schedule", "world_time_s": 8100, {KEYS}}}, {{"name": "b", "weather": "storm", {KEYS}}}]"#)).unwrap();
+        let v: Value = serde_json::from_str(&format!(r#"[{{"name": "a", "weather": "schedule", "world_time_s": 8100, {KEYS}}}, {{"name": "b", "weather": "storm", {KEYS}}}, {{"name": "c", "weather": "marine", {KEYS}}}]"#)).unwrap();
         let c = parse(v).unwrap();
         assert!(matches!(c[0].weather, WeatherMode::Schedule) && c[0].world_time == Some(8100.0));
         assert!(matches!(c[1].weather, WeatherMode::Preset(Kind::Storm)));
+        assert!(matches!(c[2].weather, WeatherMode::Preset(Kind::Marine)));
         for bad in [r#""day_of_year": 0"#, r#""day_of_year": "may""#, r#""sky": "storm""#, r#""sky": 3"#, r#""weather": "hail""#, r#""weather": 2"#, r#""world_time_s": -1"#] {
             let v: Value = serde_json::from_str(&format!(r#"{{"name": "a", {bad}, {KEYS}}}"#)).unwrap();
             assert!(parse(v).is_err(), "{bad}");

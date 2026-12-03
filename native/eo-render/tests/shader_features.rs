@@ -130,3 +130,640 @@ fn a_feature_compiled_in_alone_draws_as_with_every_feature_in() {
         panic!("validation error: {e}");
     }
 }
+
+#[test]
+fn unified_reflect_and_window_sunlight_compile_and_render_cleanly_on_gpu() {
+    let ctx = ctx();
+    for (unified_reflect, window_sunlight, aaa) in [
+        (true, false, 0u32),
+        (false, true, 0u32),
+        (true, true, 0u32),
+        (true, true, look::AAA_ALL),
+    ] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let f = ShaderFeatures { unified_reflect, window_sunlight, aaa_buildings: aaa, ..ShaderFeatures::ALL };
+        let mut r = scene(&ctx, f, LightingOptions::OFF);
+        let opts = LookOptions { ao: false, unified_reflect, window_sunlight, aaa_buildings: aaa, ..r.look.options };
+        r.look.set_options(&ctx.device, opts);
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error (ur={unified_reflect}, ws={window_sunlight}, aaa={aaa}): {e}");
+        }
+        assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "frame drawn (ur={unified_reflect}, ws={window_sunlight}, aaa={aaa})");
+    }
+}
+
+#[test]
+fn glass_rt_compiles_and_renders_with_fragment_ray_query_on_gpu() {
+    eo_render::rt_scene::set_wanted(true);
+    let ctx = ctx();
+    for aaa in [0u32, look::AAA_ALL] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions {
+            ao: false,
+            glass_rt: true,
+            unified_reflect: true,
+            window_sunlight: true,
+            rt_refine: true,
+            aaa_buildings: aaa,
+            lighting: LightingOptions { rt_reflect: true, ..LightingOptions::OFF },
+            ..LookOptions::default()
+        };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        assert!(f.glass_rt && f.rt_reflect && f.unified_reflect && f.window_sunlight && !f.rt_gi);
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        if ctx.ray_query {
+            assert!(r.rt_scene_live(), "rt_scene must be live under --glass-rt on ray-query GPU (aaa={aaa})");
+            assert!(r.rt_reflect().is_some_and(|rr| rr.glass_rt()), "rt_reflect glass_rt pass must be active (aaa={aaa})");
+        }
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error under --glass-rt (aaa={aaa}): {e}");
+        }
+        assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "frame drawn under --glass-rt (aaa={aaa})");
+    }
+}
+
+#[test]
+fn hybrid_rooms_and_glass_rt_compile_and_render_cleanly_on_gpu() {
+    eo_render::rt_scene::set_wanted(true);
+    let ctx = ctx();
+    for (glass_rt, aaa) in [(false, 0u32), (false, look::AAA_ALL), (true, 0u32), (true, look::AAA_ALL)] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions {
+            ao: false,
+            hybrid_rooms: true,
+            glass_rt,
+            unified_reflect: glass_rt,
+            window_sunlight: true,
+            aaa_buildings: aaa,
+            lighting: LightingOptions { rt_reflect: glass_rt, ..LightingOptions::OFF },
+            ..LookOptions::default()
+        };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        assert!(f.hybrid_rooms && f.window_sunlight && f.glass_rt == glass_rt);
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error under --hybrid-rooms (glass_rt={glass_rt}, aaa={aaa}): {e}");
+        }
+        assert!(
+            raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)),
+            "frame drawn under --hybrid-rooms (glass_rt={glass_rt}, aaa={aaa})"
+        );
+    }
+}
+
+#[test]
+fn rt_shadows_and_high_altitude_glass_rt_render_cleanly_on_gpu() {
+    eo_render::rt_scene::set_wanted(true);
+    let ctx = ctx();
+    // Standalone --rt-shadows and full combined (--rt-gi + --rt-reflect + --glass-rt + --rt-shadows),
+    // verifying GSlot::K MRT layout (<= 52 B/px) and zero validation errors on GPU.
+    for (rt_gi, glass_rt, aaa) in [
+        (false, false, 0u32),
+        (false, false, look::AAA_ALL),
+        (true, true, look::AAA_ALL),
+    ] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions {
+            ao: false,
+            rt_shadows: true,
+            glass_rt,
+            unified_reflect: glass_rt,
+            window_sunlight: glass_rt,
+            rt_refine: glass_rt,
+            aaa_buildings: aaa,
+            lighting: LightingOptions { rt_gi, rt_reflect: glass_rt, ..LightingOptions::OFF },
+            ..LookOptions::default()
+        };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        assert!(f.rt_shadows && f.rt_gi == rt_gi && f.glass_rt == glass_rt);
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        if ctx.ray_query {
+            assert!(r.rt_scene_live(), "rt_scene must be live under --rt-shadows (gi={rt_gi}, glass={glass_rt})");
+            assert!(r.rt_shadow().is_some(), "rt_shadow pass must be active (gi={rt_gi}, glass={glass_rt})");
+        }
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error under --rt-shadows (gi={rt_gi}, glass={glass_rt}, aaa={aaa}): {e}");
+        }
+        assert!(
+            raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)),
+            "frame drawn under --rt-shadows (gi={rt_gi}, glass={glass_rt}, aaa={aaa})"
+        );
+        // High-altitude fallback (`eye.y > 420 m`) under `--glass-rt` must fall back to non-RT blend_pipeline
+        // cleanly without binding or tracing a stale/unbuilt TLAS.
+        if glass_rt {
+            let hi_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            look::with_shader_features(f, || {
+                let d = &ctx.device;
+                let out = d.create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                let ov = out.create_view(&Default::default());
+                let targets = Targets::new(d, W, H, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
+                let hi_cam = Camera::new(Vec3::new(0.0, 520.0, 25.0), 0.0, -1.2, W as f32 / H as f32);
+                r.update(&ctx.queue, &hi_cam);
+                let mut enc = d.create_command_encoder(&Default::default());
+                r.encode(&mut enc, &ov, None, &targets.depth, None);
+                ctx.queue.submit([enc.finish()]);
+            });
+            if let Some(e) = pollster::block_on(hi_scope.pop()) {
+                panic!("validation error at eye.y > 420 m under --glass-rt: {e}");
+            }
+        }
+    }
+}
+
+#[test]
+fn pillar_4b_high_hyper_night_wet_tunnels_and_glass_rt_compile_and_render_on_gpu() {
+    eo_render::rt_scene::set_wanted(true);
+    let ctx = ctx();
+    let street_all = look::STREET_WEAR
+        | look::STREET_GLARE
+        | look::STREET_AGGREGATE
+        | look::PLAZA_SETTS
+        | look::WALK_RELIEF
+        | look::MATTE_WHEEL_PATHS
+        | look::AGED_AGGREGATE
+        | look::ROAD_WEAR
+        | look::PAVEMENT_AGE;
+    let high_lit = LightingOptions {
+        cascade_blend: true,
+        far_shadows: 1,
+        ambient_volume: 1,
+        probe_grid: 0,
+        light_shadows: 1,
+        light_shadow_moving: false,
+        headlight_shadows: 2,
+        lit_fog: 1,
+        smooth_time: true,
+        ground_bounce: true,
+        rt_gi: false,
+        rt_reflect: false,
+    };
+    let hyper_lit = LightingOptions {
+        far_shadows: 2,
+        ambient_volume: 2,
+        probe_grid: 2,
+        light_shadows: 3,
+        light_shadow_moving: true,
+        headlight_shadows: 8,
+        lit_fog: 2,
+        ..high_lit
+    };
+    let agent_lib = eo_data::DataPaths::discover()
+        .ok()
+        .and_then(|p| eo_agents::library::Library::load(&p.repo_root, Some(&eo_assets::default_cache_dir())).ok());
+    for (label, base_lit, glass_rt, rt_local_lights) in [
+        ("high+tunnels+neon+wet", high_lit, false, true),
+        ("hyper+tunnels+neon+wet", hyper_lit, false, true),
+        ("high+tunnels+neon+wet+glass-rt", high_lit, true, true),
+        ("hyper+tunnels+neon+wet+glass-rt+no-rt-local", hyper_lit, true, false),
+    ] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let lighting = LightingOptions { rt_reflect: glass_rt, ..base_lit };
+        let opts = LookOptions {
+            ao: false,
+            lighting,
+            shadow_slope_bias: true,
+            grime: 2,
+            street_life: 2,
+            photo_finish: 2,
+            look: look::LookProfile::Cinematic,
+            aaa_buildings: look::AAA_ALL,
+            street_pbr: true,
+            glass_rt,
+            unified_reflect: glass_rt,
+            window_sunlight: glass_rt,
+            rt_refine: glass_rt,
+            rt_local_lights,
+            sky: eo_render::sky::SkyOptions {
+                shop_light: 2,
+                cinematic: true,
+                neon_lights: true,
+                wet_override: Some(0.8),
+                wet_surfaces: true,
+                wet_relief: true,
+                screen_reflect: true,
+                lamp_streaks: true,
+                rear_lamps: true,
+                signal_spill: true,
+                vehicle_signal_lights: true,
+                night_photometry: true,
+                lit_rooms: true,
+                room_depth: true,
+                office_floors: true,
+                lamp_bounce: true,
+                lamp_units: true,
+                luminaires: true,
+                ..Default::default()
+            },
+            ..LookOptions::default()
+        };
+        let mut f = ShaderFeatures::of(&opts, true, true, true);
+        f.street = street_all;
+        f.car_materials = true;
+        f.car_reflections = true;
+        f.car_finish = true;
+        assert!(f.structures && f.tunnels && f.street_pbr && f.wet_surfaces && f.wet_relief && f.lamp_streaks);
+        assert!(f.rear_lamps && f.signal_spill && f.night_photometry && f.lit_rooms && f.room_depth && f.office_floors);
+        assert!(!f.car_signals, "{label}: compute vehicle signals stay decoupled from fragment agents_draw");
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(21.5);
+        // Compile real Metal `agents_draw.wgsl` pipelines under `high`/`hyper` + `--structures --tunnels` + `--car-finish`.
+        if let Some(lib) = &agent_lib {
+            look::with_shader_features(f, || {
+                r.attach_agents(&ctx, lib).unwrap_or_else(|e| panic!("attach_agents ({label}): {e:#}"));
+            });
+        }
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error ({label}): {e}");
+        }
+        assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "night wet frame drawn ({label})");
+    }
+}
+
+#[test]
+fn pillar_4c_high_hyper_god_rays_marine_fog_and_weather_marine_on_gpu() {
+    let ctx = ctx();
+    let high_lit = LightingOptions {
+        cascade_blend: true,
+        far_shadows: 1,
+        ambient_volume: 1,
+        probe_grid: 0,
+        light_shadows: 1,
+        light_shadow_moving: false,
+        headlight_shadows: 2,
+        lit_fog: 1,
+        smooth_time: true,
+        ground_bounce: true,
+        rt_gi: false,
+        rt_reflect: false,
+    };
+    let hyper_lit = LightingOptions {
+        far_shadows: 2,
+        ambient_volume: 2,
+        probe_grid: 2,
+        light_shadows: 3,
+        light_shadow_moving: true,
+        headlight_shadows: 8,
+        lit_fog: 2,
+        ..high_lit
+    };
+
+    // 1. Medium default (god_rays=false, marine_fog=false, lit_fog=0) must allocate 0 lit_fog bytes and dispatch 0 frames.
+    {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions { ao: false, ..LookOptions::default() };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(17.5);
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error (medium default): {e}");
+        }
+        assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "medium default frame drawn");
+        assert_eq!(r.lit_fog.bytes(), 0, "medium must allocate 0 lit_fog bytes");
+        assert_eq!(r.lit_fog.stats().frames, 0, "medium must dispatch 0 lit_fog frames");
+    }
+
+    // 2. High + --no-god-rays during daytime must skip lit_fog froxel dispatch (0 daytime frames).
+    {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions {
+            ao: false,
+            lighting: high_lit,
+            look: look::LookProfile::Cinematic,
+            sky: eo_render::sky::SkyOptions {
+                cinematic: true,
+                god_rays: false,
+                marine_fog: true,
+                weather: eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine),
+                ..Default::default()
+            },
+            ..LookOptions::default()
+        };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(17.5);
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error (high --no-god-rays marine): {e}");
+        }
+        assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)));
+        assert!(!r.look.sky.god_rays_on());
+        assert!(r.look.sky.marine_fog_on());
+        assert_eq!(r.lit_fog.stats().frames, 0, "daytime lit_fog must skip when --no-god-rays");
+        assert!(r.lit_fog.stats().skipped > 0, "daytime lit_fog skip counter increments when --no-god-rays");
+    }
+
+    // 3. High & Hyper with --god-rays + --marine-fog across --weather marine (morning & golden hour)
+    //    and --weather fog (golden hour & night) compile and render with zero Metal validation errors.
+    for (label, lighting, weather, hour, expect_day_froxels) in [
+        ("high+marine+golden", high_lit, eo_sky::Kind::Marine, 17.5, true),
+        ("high+marine+morning", high_lit, eo_sky::Kind::Marine, 8.5, true),
+        ("hyper+marine+golden", hyper_lit, eo_sky::Kind::Marine, 17.5, true),
+        ("high+fog+golden", high_lit, eo_sky::Kind::Fog, 17.8, true),
+        ("hyper+fog+night", hyper_lit, eo_sky::Kind::Fog, 21.5, false),
+    ] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions {
+            ao: false,
+            lighting,
+            shadow_slope_bias: true,
+            grime: lighting.lit_fog,
+            street_life: lighting.lit_fog,
+            photo_finish: lighting.lit_fog,
+            look: look::LookProfile::Cinematic,
+            aaa_buildings: look::AAA_ALL,
+            sky: eo_render::sky::SkyOptions {
+                cinematic: true,
+                god_rays: true,
+                marine_fog: true,
+                shop_light: lighting.lit_fog,
+                neon_lights: true,
+                wet_surfaces: true,
+                wet_relief: true,
+                screen_reflect: true,
+                lamp_streaks: true,
+                rear_lamps: true,
+                signal_spill: true,
+                vehicle_signal_lights: true,
+                night_photometry: true,
+                lit_rooms: true,
+                room_depth: true,
+                office_floors: true,
+                lamp_bounce: true,
+                lamp_units: true,
+                luminaires: true,
+                weather: eo_render::sky::WeatherMode::Preset(weather),
+                ..Default::default()
+            },
+            ..LookOptions::default()
+        };
+        let f = ShaderFeatures::of(&opts, true, true, true);
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(hour);
+        let raw = render(&ctx, &r, f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error ({label}): {e}");
+        }
+        assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "frame drawn ({label})");
+        assert!(r.look.sky.marine_fog_on(), "{label}: marine_fog_on");
+        if expect_day_froxels {
+            assert!(r.look.sky.god_rays_on(), "{label}: god_rays_on during daylight");
+        }
+        assert!(r.lit_fog.stats().frames > 0, "{label}: lit_fog froxel pass must dispatch");
+    }
+}
+
+/// Render `frames` with slight camera motion and return final output (`Rgba8UnormSrgb`) bytes.
+fn render_out(ctx: &GpuContext, r: &Renderer, features: ShaderFeatures, frames: u32) -> Vec<u8> {
+    look::with_shader_features(features, || {
+        let d = &ctx.device;
+        let out = d.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let ov = out.create_view(&Default::default());
+        let targets = Targets::new(d, W, H, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
+        for k in 0..frames {
+            let cam = Camera::new(Vec3::new(k as f32 * 0.6, 40.0, 25.0), k as f32 * 0.03, -1.0, W as f32 / H as f32);
+            r.update(&ctx.queue, &cam);
+            let mut enc = d.create_command_encoder(&Default::default());
+            r.encode(&mut enc, &ov, None, &targets.depth, None);
+            ctx.queue.submit([enc.finish()]);
+        }
+        let row = (W * 4).div_ceil(256) * 256;
+        let buf = d.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (row * H) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = d.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            out.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(H) },
+            },
+            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+        );
+        ctx.queue.submit([enc.finish()]);
+        let raw = read_mapped(ctx, &buf).unwrap();
+        raw.chunks(row as usize).flat_map(|r| r[..(W * 4) as usize].to_vec()).collect()
+    })
+}
+
+#[test]
+fn pillar_5_camera_post_taau_dof_motion_blur_compile_and_render_on_gpu() {
+    let ctx = ctx();
+
+    // 1. Default `medium` allocates zero DoF/MotionBlur resources and keeps bit-identical output.
+    {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions { ao: false, ..LookOptions::default() };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        assert!(!f.taa_polish && !f.taau && !f.rcas && !f.auto_exposure_v2 && !f.dof && !f.motion_blur && !f.bloom_karis);
+        let full = scene(&ctx, ShaderFeatures::ALL, LightingOptions::OFF);
+        let lean = scene(&ctx, ShaderFeatures::NONE, LightingOptions::OFF);
+        let a = render(&ctx, &full, ShaderFeatures::ALL);
+        let b = render(&ctx, &lean, ShaderFeatures::NONE);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error (medium default): {e}");
+        }
+        assert_eq!(differ(&a, &b), 0, "medium default frame must stay 0-pixel unchanged");
+        assert_eq!(lean.dof_bytes(), 0);
+        assert_eq!(lean.motion_blur_bytes(), 0);
+        assert!((lean.look.effective_render_scale() - 1.0).abs() < 1e-6);
+    }
+
+    // 2. Pillar 5 individual & combined modes (TAA polish, TAAU 0.75, DoF, Motion Blur,
+    //    Karis Bloom, Auto-Exposure v2, RCAS, and `--cine-camera` double-metering elimination)
+    //    compile & render cleanly on Metal with zero validation errors.
+    for (label, render_scale, cine, cine_cam, dof, mb, rcas, karis, exp_v2, taa_polish) in [
+        ("taa-polish+rcas+karis+expv2", 1.0_f32, false, false, false, false, true, true, true, true),
+        ("taau-0.75-standalone", 0.75_f32, false, false, false, false, true, false, false, true),
+        ("dof+motion-blur-standalone", 1.0_f32, false, false, true, true, false, false, false, false),
+        ("full-high-cine-camera-taau-0.75", 0.75_f32, true, true, true, true, true, true, true, true),
+        ("full-high-cine-camera-native", 1.0_f32, true, true, true, true, true, true, true, true),
+    ] {
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let opts = LookOptions {
+            ao: false,
+            photo_finish: if cine { 1 } else { 0 },
+            look: if cine { look::LookProfile::Cinematic } else { look::LookProfile::Default },
+            sky: eo_render::sky::SkyOptions {
+                cinematic: cine,
+                cine_camera: cine_cam,
+                cam_bits: if cine_cam { eo_render::cine_post::CAM_BITS_ALL } else { 0 },
+                taa_polish,
+                render_scale,
+                rcas,
+                auto_exposure_v2: exp_v2,
+                dof,
+                motion_blur: mb,
+                bloom_karis: karis,
+                ..Default::default()
+            },
+            ..LookOptions::default()
+        };
+        let f = ShaderFeatures::of(&opts, false, false, false);
+        assert_eq!(f.taa_polish, taa_polish, "{label}");
+        assert_eq!(f.taau, render_scale < 0.999 || taa_polish, "{label}");
+        assert_eq!(f.rcas, rcas, "{label}");
+        assert_eq!(f.auto_exposure_v2, exp_v2, "{label}");
+        assert_eq!(f.dof, dof, "{label}");
+        assert_eq!(f.motion_blur, mb, "{label}");
+        assert_eq!(f.bloom_karis, karis, "{label}");
+
+        let mut r = scene(&ctx, f, opts.lighting);
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(15.0);
+        if cine && cine_cam {
+            assert!(!r.look.scene_meter_active(), "{label}: SceneMeter must be disabled when --cine-camera is active");
+        }
+        let rgba = render_out(&ctx, &r, f, 3);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error ({label}): {e}");
+        }
+        assert!(rgba.chunks(4).any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0), "{label}: frame must be non-black");
+        assert_eq!(r.look.out_size(), (W, H), "{label}: native output size preserved");
+        if render_scale < 0.999 {
+            let rs = r.look.render_size();
+            assert!(rs.0 < W && rs.1 < H, "{label}: TAAU internal render_size {rs:?} must be smaller than ({W}, {H})");
+        } else {
+            assert_eq!(r.look.render_size(), (W, H), "{label}: native render_size");
+        }
+        if dof {
+            assert!(r.dof_bytes() > 0, "{label}: DoF targets allocated after render");
+        } else {
+            assert_eq!(r.dof_bytes(), 0, "{label}: 0 DoF bytes when off");
+        }
+        if mb {
+            assert!(r.motion_blur_bytes() > 0, "{label}: Motion Blur targets allocated after render");
+        } else {
+            assert_eq!(r.motion_blur_bytes(), 0, "{label}: 0 Motion Blur bytes when off");
+        }
+    }
+
+    // 3. Regression guard for P0 Blocker #1 (`prop-opaque` AGX Metal compile under full `high`
+    //    Pillar 5 features) and P0 Blocker #2 (`high --no-taa-polish` with landmark wire overlay +
+    //    DoF + Motion Blur).
+    {
+        let high_p5_opts = LookOptions {
+            ao: false,
+            photo_finish: 1,
+            look: look::LookProfile::Cinematic,
+            sky: eo_render::sky::SkyOptions {
+                cinematic: true,
+                cine_camera: true,
+                cam_bits: eo_render::cine_post::CAM_BITS_ALL,
+                taa_polish: true,
+                render_scale: 1.0,
+                rcas: true,
+                auto_exposure_v2: true,
+                dof: true,
+                motion_blur: true,
+                bloom_karis: true,
+                ..Default::default()
+            },
+            ..LookOptions::default()
+        };
+        let high_f = ShaderFeatures {
+            taa_polish: true,
+            taau: true,
+            rcas: true,
+            auto_exposure_v2: true,
+            dof: true,
+            motion_blur: true,
+            bloom_karis: true,
+            ..ShaderFeatures::ALL
+        };
+        let prop_src = look::with_shader_features(high_f, look::props_city_base_source);
+        assert!(!prop_src.contains("lk_spec_aa_var"), "props_city_base_source must omit TAA_POLISH specular-AA private var");
+        assert!(!prop_src.contains("fn taau_grad_scale"), "props_city_base_source must omit TAAU grad helper");
+        for sf in ["SF_TAA_POLISH", "SF_TAAU", "SF_RCAS", "SF_AUTO_EXP_V2", "SF_DOF", "SF_MOTION_BLUR", "SF_BLOOM_KARIS"] {
+            assert!(!prop_src.contains(&format!("const {sf}: bool = true;")), "props_city_base_source must fold {sf} to false");
+        }
+        let paths = eo_data::DataPaths::discover().expect("repo data");
+        let js = eo_props::JsProps::load().unwrap();
+        let ca = eo_data::CaStandards::load(&paths).unwrap();
+        let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+        let lib = eo_render::props_lib::PropLibrary::cook(&paths.repo_root, &js, lens).unwrap();
+
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut r_high = scene(&ctx, high_f, high_p5_opts.lighting);
+        r_high.look.set_options(&ctx.device, high_p5_opts);
+        look::with_shader_features(high_f, || {
+            r_high.attach_props(&ctx, &lib).expect("prop-opaque/prop-cutout must compile cleanly under high Pillar 5 features");
+        });
+        let wire_v = [
+            eo_render::landmarks::WireVertex { pos: [-10.0, 20.0, 0.0], radius: 0.04, axis: [1.0, 0.0, 0.0], group: 0, dir: [0.0, 1.0, 0.0], color: 0xffc0_c0c0, material: 0 },
+            eo_render::landmarks::WireVertex { pos: [10.0, 20.0, 0.0], radius: 0.04, axis: [1.0, 0.0, 0.0], group: 0, dir: [0.0, 1.0, 0.0], color: 0xffc0_c0c0, material: 0 },
+            eo_render::landmarks::WireVertex { pos: [0.0, 22.0, 0.0], radius: 0.04, axis: [1.0, 0.0, 0.0], group: 0, dir: [0.0, 1.0, 0.0], color: 0xffc0_c0c0, material: 0 },
+        ];
+        r_high.attach_landmark_wires(&ctx, &wire_v, &[0, 1, 2]);
+        let rgba_high = render_out(&ctx, &r_high, high_f, 2);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error (high Pillar 5 + props + wires): {e}");
+        }
+        assert!(rgba_high.chunks(4).any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0), "high Pillar 5 + props + wires frame must be non-black");
+
+        // Blocker #2: `high --no-taa-polish` (DoF + Motion Blur ON, `post_resolve_wires == false`)
+        // with landmark wire overlay attached must render cleanly without RENDER_ATTACHMENT panic.
+        let no_taa_polish_opts = LookOptions {
+            ao: false,
+            photo_finish: 1,
+            look: look::LookProfile::Cinematic,
+            sky: eo_render::sky::SkyOptions {
+                cinematic: true,
+                cine_camera: true,
+                cam_bits: eo_render::cine_post::CAM_BITS_ALL,
+                taa_polish: false,
+                render_scale: 1.0,
+                rcas: true,
+                auto_exposure_v2: true,
+                dof: true,
+                motion_blur: true,
+                bloom_karis: true,
+                ..Default::default()
+            },
+            ..LookOptions::default()
+        };
+        let no_taa_polish_f = ShaderFeatures::of(&no_taa_polish_opts, false, false, false);
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut r_ntp = scene(&ctx, no_taa_polish_f, no_taa_polish_opts.lighting);
+        r_ntp.look.set_options(&ctx.device, no_taa_polish_opts);
+        r_ntp.attach_landmark_wires(&ctx, &wire_v, &[0, 1, 2]);
+        let rgba_ntp = render_out(&ctx, &r_ntp, no_taa_polish_f, 2);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("validation error (high --no-taa-polish + wires + dof + motion_blur): {e}");
+        }
+        assert!(rgba_ntp.chunks(4).any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0), "high --no-taa-polish frame must be non-black");
+    }
+}

@@ -1325,8 +1325,7 @@ fn cl_shadow_texel(ij: vec2<i32>, res: i32, k0: vec2<i32>, l: vec3<f32>, vc_on: 
 /// Dispatched at half-res (`SHADOW_RES / 2`, 2x2 blocks): fills all 4 texels on cuts, wrap-seam
 /// bands, the `ClSky` row `(0..4, 0)`, and non-marching regimes; on steady frames refines 1/4
 /// texels per frame (full 32 km world-anchored refresh every 4 frames, ~0.004 texel cloud drift).
-@compute @workgroup_size(8, 8)
-fn cl_shadow_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn cl_shadow_run(gid: vec3<u32>, force_all: bool) {
     let res = i32(SKY_CSHADOW_RES);
     let base_ij = vec2<i32>(gid.xy) * 2;
     if (base_ij.x >= res || base_ij.y >= res) {
@@ -1358,7 +1357,7 @@ fn cl_shadow_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let k0 = vec2<i32>(floor((look.cam_pos.xz - 0.5 * SKY_CSHADOW_RES * SKY_CSHADOW_TEXEL) / SKY_CSHADOW_TEXEL));
     let d0 = (((base_ij - k0) % res) + res) % res;
     let on_seam = d0.x < 2 || d0.x >= res - 2 || d0.y < 2 || d0.y >= res - 2;
-    let fill_all = skyu.taa.y < 0.5 || on_seam || is_sky_row;
+    let fill_all = force_all || skyu.taa.y < 0.5 || on_seam || is_sky_row;
     var parts = array<vec3<f32>, 5>(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
     if (is_sky_row) {
         // the sky's light on the clouds, once a frame: texels (0..4, 0) carry it in
@@ -1379,6 +1378,18 @@ fn cl_shadow_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
+@compute @workgroup_size(8, 8)
+fn cl_shadow_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    cl_shadow_run(gid, false);
+}
+
+/// Full 2x2 refresh entry point dispatched when the sun direction moves past threshold
+/// (`--smooth-time` / `[`/`]` scrubbing) so no texel lags behind the moved sun.
+@compute @workgroup_size(8, 8)
+fn cl_shadow_full_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    cl_shadow_run(gid, true);
+}
+
 /// Seamless hemi-octahedral decode (`uv` in `[0, 1]^2` -> unit upper-hemisphere direction, `d.y > 0`).
 /// Matches `water.wgsl::w_hemi_oct_encode` with zero azimuthal wrap seam.
 fn vc_hemi_oct_decode(uv: vec2<f32>) -> vec3<f32> {
@@ -1393,14 +1404,13 @@ fn vc_hemi_oct_decode(uv: vec2<f32>) -> vec3<f32> {
 /// reflection dome (dispatched at `32 x 32` = 1,024 threads): reads precomputed `ClSky` from
 /// `cl_shadow`, fills 4x4 blocks on cut frames and refines in 4x4 Bayer order (effective 64^2 in
 /// 4 frames, full 128^2 in 16 frames) at ~0.03 ms steady-state GPU cost.
-@compute @workgroup_size(8, 8)
-fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn cl_refl_run(gid: vec3<u32>, force_all: bool) {
     let dim = vec2<i32>(textureDimensions(cl_refl_out));
     let base_ij = vec2<i32>(gid.xy) * 4;
     if (base_ij.x >= dim.x || base_ij.y >= dim.y) {
         return;
     }
-    let fill_all = skyu.taa.y < 0.5;
+    let fill_all = force_all || skyu.taa.y < 0.5;
     // 4x4 Bayer traversal: every 4 frames visits all four 2x2 quadrants evenly.
     var offs = array<vec2<i32>, 16>(
         vec2<i32>(0, 0), vec2<i32>(2, 2), vec2<i32>(2, 0), vec2<i32>(0, 2),
@@ -1411,7 +1421,10 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let off = select(offs[skyu.flags.y % 16u], vec2<i32>(0, 0), fill_all);
     let ij = min(base_ij + off, dim - 1);
     let bits = skyu.flags.x;
-    if (!sky_vol_clouds_on(skyu.cirrus) || !sky_on(bits, SKY_CLOUDS) || skyu.cloud0.z <= 0.0) {
+    let has_low_cl = sky_on(bits, SKY_CLOUDS) && skyu.cloud0.z > 0.0;
+    let has_hi_cl = sky_on(bits, SKY_CLOUDS) && (skyu.cloud1.z > 0.0 || (vol_ci2_on() && skyu.cirrus.y > 0.0));
+    let has_mar_refl = sky_on(bits, SKY_FOG) && (skyu.cloud3.x > 0.0 || (skyu.cam_right.w >= 0.5 && skyu.cloud3.w > 0.0));
+    if (!sky_vol_clouds_on(skyu.cirrus) || (!has_low_cl && !has_hi_cl && !has_mar_refl)) {
         if (fill_all) {
             for (var y = 0; y < 4; y = y + 1) {
                 for (var x = 0; x < 4; x = x + 1) {
@@ -1492,6 +1505,35 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var L_out = vec3<f32>(0.0);
     var T_out = 1.0;
 
+    // (0) Marine-layer horizon contribution (cheap 2-sample analytical march using the shared 2D SF
+    // geographic advection field so Bay water and facade glass reflect coastal fog banks & Golden Gate wisps).
+    if (has_mar_refl && dir.y > 0.002 && dir.y < 0.35) {
+        let top_cap = skyu.cloud3.y + skyu.cloud3.z + select(0.0, 45.0, skyu.cam_right.w >= 0.5);
+        if (eye.y < top_cap) {
+            let tm1 = min((top_cap - eye.y) / max(dir.y, 0.006), 9000.0);
+            let dt_m = tm1 * 0.5;
+            let shade_m = mix(1.0, skyu.cloud1.w, strat);
+            for (var mi = 0; mi < 2; mi = mi + 1) {
+                let tm = tm1 * select(0.28, 0.72, mi == 1);
+                let pm = eye + dir * tm;
+                let mp = vol_sf_marine_params(pm.xz, 0.5);
+                if (mp.x > 0.0) {
+                    let sig_m = mp.x * smoothstep(mp.y, mp.y - mp.z, pm.y);
+                    if (sig_m > 1e-6) {
+                        let below = max(mp.y - pm.y, 0.0);
+                        let tau_m = sig_m * below / max(cl_l.y, 0.035);
+                        let sun_m = skyu.sun_rad.xyz * vol_ms(tau_m, cl_cs) * 2.5 * shade_m;
+                        let fr = clamp(1.0 - below / 250.0, 0.0, 1.0);
+                        let amb_m = (mix(skyu.amb_base.xyz, skyu.amb_top.xyz, fr) + vol_extra_amb(pm, dir)) * (0.45 + 0.55 * fr);
+                        let am = 1.0 - exp(-sig_m * dt_m);
+                        L_out = L_out + T_out * (sun_m + amb_m) * am;
+                        T_out = T_out * (1.0 - am);
+                    }
+                }
+            }
+        }
+    }
+
     // (1) Primary volumetric low cloud slab: 14-step `vc_shape` + 2-tap sun march with full
     // `vc_ms` physical multi-scattering so reflected clouds match main-sky cumulus luminance & sunset fire.
     var t0 = cl_hit(eye.y, dir, base, false);
@@ -1500,7 +1542,7 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         t0 = 0.0;
     }
     let refl_far = mix(92000.0, 38000.0, night_w);
-    if (t0 >= 0.0 && t0 < refl_far - 4000.0) {
+    if (has_low_cl && T_out > 0.04 && t0 >= 0.0 && t0 < refl_far - 4000.0) {
         if (t1 <= t0) {
             t1 = t0 + 22000.0;
         }
@@ -1604,14 +1646,14 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (atmo_on) {
                 behind = mix(behind, vol_atmo_sky(dir), skyu.atmo2.y);
             }
-            L_out = Lc_h * far_rgb + behind * alpha_h * (vec3<f32>(1.0) - far_rgb);
-            T_out = 1.0 - alpha_h;
+            L_out = L_out + T_out * (Lc_h * far_rgb + behind * alpha_h * (vec3<f32>(1.0) - far_rgb));
+            T_out = T_out * (1.0 - alpha_h);
         }
     }
 
     // (2) High-altitude altocumulus reflection layer (day/golden only; skipped at night).
-    if (T_out > 0.05 && dir.y > 0.04 && skyu.cloud1.z > 0.0 && night_w < 0.55) {
-        let low_sun_d = (1.0 - smoothstep(-0.02, 0.38, skyu.atmo.y)) * smoothstep(-0.14, -0.02, skyu.atmo.y);
+    let low_sun_d = (1.0 - smoothstep(-0.02, 0.38, skyu.atmo.y)) * smoothstep(-0.14, -0.02, skyu.atmo.y);
+    if (has_hi_cl && T_out > 0.05 && dir.y > 0.04 && skyu.cloud1.z > 0.001 && night_w < 0.55) {
         let fair_a = (1.0 - smoothstep(0.15, 0.62, strat)) * (1.0 - 0.82 * night_w);
         if (fair_a > 0.01) {
             let ta = cl_hit(eye.y, dir, 6750.0, false);
@@ -1634,7 +1676,8 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         let ph_a = 0.56 * (fwd_a / (1.0 + 0.46 * fwd_a)) + 0.44 * cl_hg(cl_cs, -0.22);
                         let tau_a = alto_d * mix(1.45, 2.15, low_sun_d);
                         let ms_a = exp(-tau_a) * ph_a + (0.34 * exp(-0.42 * tau_a) + 0.14 * exp(-0.14 * tau_a)) / 12.566371;
-                        let sunset_u = mix(vec3<f32>(1.0), vec3<f32>(1.20, 0.87, 0.82), low_sun_d * 0.72);
+                        // Match `sky_volume.wgsl:1901` warm golden altocumulus sunset tint.
+                        let sunset_u = mix(vec3<f32>(1.0), vec3<f32>(1.16, 0.96, 0.62), low_sun_d * 0.72);
                         let twi_a = skyu.twi.xyz * (0.65 + 0.48 * max(cl_cs, 0.0)) * mix(0.75, 1.35, low_sun_d);
                         let ca = e_sa * ms_a * sunset_u * (VC_SUN_GAIN * 0.92) + mix(a_top, a_side, 0.5) * 0.90 + twi_a;
                         let fa = exp(-ta * (1.0 - 0.82 * abs(dir.y)) / 80000.0) * (1.0 - smoothstep(105000.0, 155000.0, ta));
@@ -1642,6 +1685,40 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         L_out = L_out + T_out * a_vis * ca;
                         T_out = T_out * (1.0 - a_vis);
                     }
+                }
+            }
+        }
+    }
+
+    // (3) Cheap 1-tap high-altitude cirrus reflection layer (honors `vol_ci2_on()` okta scale).
+    if (has_hi_cl && T_out > 0.05 && dir.y > 0.05 && night_w < 0.65) {
+        let fair_c = (1.0 - smoothstep(0.22, 0.68, strat)) * (1.0 - 0.85 * night_w);
+        if (fair_c > 0.005) {
+            let ci2_active = vol_ci2_on() && skyu.cirrus.y > 0.0;
+            let ci_amt = clamp(skyu.cirrus.y, 0.0, 1.0);
+            let ci_alt = select(skyu.cloud1.y, max(skyu.cirrus.x, 8800.0), ci2_active);
+            let tc = cl_hit(eye.y, dir, ci_alt, false);
+            if (tc > 0.0 && tc < 220000.0) {
+                let pc_h = eye + dir * tc;
+                let qh = pc_h.xz + skyu.cloud2.zw;
+                let c_raw = textureSampleLevel(vc_weather, vol_rep, qh / VC_HIGH_TILE, 2.0).a;
+                let lo_c = select(0.18, mix(0.62, 0.08, ci_amt), ci2_active);
+                let hi_c = select(0.80, mix(0.90, 0.66, ci_amt), ci2_active);
+                let c_macro = smoothstep(lo_c, hi_c, c_raw);
+                let ci_op = select(skyu.cloud1.z, max(skyu.cloud1.z, 0.16) * mix(0.65, 1.85, ci_amt), ci2_active);
+                let ac = clamp(c_macro * ci_op * 0.85 * fair_c * smoothstep(0.05, 0.22, dir.y), 0.0, 0.30);
+                if (ac > 0.003) {
+                    let e_sc = cl_sun(ci_alt) * heavy;
+                    let fwd_ice = cl_hg(cl_cs, 0.76);
+                    let ice_phase = 0.52 * (fwd_ice / (1.0 + 0.48 * fwd_ice)) + 0.26 * cl_hg(cl_cs, 0.34) + 0.22 * cl_hg(cl_cs, -0.20);
+                    let cirrus_tint = mix(vec3<f32>(1.0), vec3<f32>(1.20, 0.96, 0.64), low_sun_d);
+                    let twi_h = skyu.twi.xyz * (0.48 + 0.82 * max(cl_cs, 0.0)) * mix(0.85, 1.48, low_sun_d);
+                    let cc = e_sc * (exp(-0.38 * ac) * ice_phase + 0.30 * exp(-0.16 * ac) / 12.566371) * cirrus_tint * (VC_SUN_GAIN * 0.72)
+                        + a_top * mix(0.84, 0.62, low_sun_d) + twi_h;
+                    let fc = exp(-tc * (1.0 - 0.84 * abs(dir.y)) / 86000.0) * (1.0 - smoothstep(140000.0, 220000.0, tc));
+                    let a_vis = ac * fc;
+                    L_out = L_out + T_out * a_vis * cc;
+                    T_out = T_out * (1.0 - 0.42 * a_vis);
                 }
             }
         }
@@ -1660,6 +1737,18 @@ fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         textureStore(cl_refl_out, ij, out_v);
     }
+}
+
+@compute @workgroup_size(8, 8)
+fn cl_refl_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    cl_refl_run(gid, false);
+}
+
+/// Full 4x4 block refresh entry point dispatched on sun-direction shifts or cuts so reflections
+/// never show 4x4 Bayer block stepping during rapid time/weather transitions.
+@compute @workgroup_size(8, 8)
+fn cl_refl_full_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    cl_refl_run(gid, true);
 }
 
 /// 2x2 box-filter mip downsample for the 128^2 RGBA16F hemispherical cloud reflection dome.

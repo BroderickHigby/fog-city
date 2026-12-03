@@ -246,6 +246,7 @@ fn base_args() -> Args {
         agent_density: 1,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
+        lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true,
         props2: Default::default(),
@@ -260,6 +261,8 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
+        pigeons: false,
+        animal_sounds: true,
         supermarket: false, // `--supermarket` (accepted, no effect online)
         audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
@@ -304,7 +307,9 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-player-contact" => o.presence.contact = false,
             "--traffic-contact" | "--no-traffic-contact" => {} // read when starting the embedded server
             // (`--npc-life`) accepted, no effect: the server runs the simulation, and it has no residents yet.
-            "--npc-life" | "--no-npc-life" => {}
+            "--npc-life" | "--no-npc-life" | "--npc-dogs" | "--no-npc-dogs" => {}
+            // (`--pigeons`) accepted, no effect online: the server runs the simulation, and it has no flocks yet.
+            "--pigeons" | "--no-pigeons" | "--animal-sounds" | "--no-animal-sounds" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
@@ -387,6 +392,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
+            "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge", // ground-lounging loops & controls (on by default)
             "--no-thread-priority" => a.perf.thread_priority = false,
             "--no-submit-pacing" => a.perf.submit_pacing = false,
             "--time-of-day" => a.time_of_day = val()?.parse()?,
@@ -616,6 +622,7 @@ const TAG_OVER_HEAD_M: f64 = 0.25;
 /// Without a body to read the head from: this far over the feet (a 1.75 m body plus a hand's breadth).
 const TAG_OVER_FEET_M: f64 = 2.02;
 const TAG_OVER_FEET_CROUCHED_M: f64 = 1.45;
+const TAG_OVER_FEET_LOUNGE_M: f64 = 0.85;
 /// The second line (what the player is doing) is shown nearer than this.
 const TAG_DETAIL_M: f64 = 12.0;
 /// The name's size at 1600 x 900: 18 px at 7 m, falling as the square root
@@ -681,8 +688,15 @@ impl NetSession {
     }
 
     /// Start an emote (Emote::None ends one); the server shows it to everyone.
-    pub fn emote(&self, e: Emote) {
+    pub fn emote(&mut self, e: Emote) {
+        self.visual.set_emote(e);
         self.client.command(vec![msg::EMOTE, e as u8]);
+    }
+
+    /// Cycle relaxed ground-lounging poses (LieBack -> LieSide -> LieStomach -> SitLounge -> stand).
+    pub fn cycle_lounge(&mut self) {
+        let next = self.visual.cycle_lounge();
+        self.client.command(vec![msg::EMOTE, next as u8]);
     }
 
     /// Ask the server for a fast trip to viewpoint `i` (it may refuse).
@@ -820,6 +834,16 @@ impl NetSession {
     /// The local player: one drawn frame of input, predicted at once, handed to the network thread.
     pub fn step(&mut self, input: &StepInput, dt: f64) {
         let Some(p) = self.pred.as_mut() else { return };
+        if self.visual.emote != Emote::None
+            && (input.move_x.abs() > 0.05
+                || input.move_y.abs() > 0.05
+                || input.jump
+                || input.crouch
+                || input.vehicle_toggle)
+        {
+            self.visual.clear_emote();
+            self.client.command(vec![msg::EMOTE, Emote::None as u8]);
+        }
         self.out.clear();
         let t0 = Instant::now();
         p.frame(input, dt, &mut self.out);
@@ -835,6 +859,9 @@ impl NetSession {
         let off = p.offset(dt);
         let mut v = p.player.camera(&p.cw, dt, aspect);
         v.eye += off;
+        if p.player.mode == Mode::OnFoot {
+            crate::play::apply_lounge_camera(&mut v, &p.cw, self.visual.camera_drop_m());
+        }
         Some((v, off))
     }
 
@@ -910,7 +937,29 @@ impl NetSession {
                         if s.flags & flag::DRIVING == 0 {
                             let body = self.bodies.entry(s.id).or_default();
                             let inp = RemoteInput { feet: s.pos, yaw: s.yaw, speed: s.speed, sprint: s.flags & flag::SPRINT != 0, airborne: s.flags & flag::AIRBORNE != 0, emote: emote_family(emote as u8), emote_count: count, key: local, look: s.kind as usize, time: v.sim_time, dt };
-                            if let Some(b) = body.step(lib, &inp) {
+                            if let Some(mut b) = body.step(lib, &inp) {
+                                // Align lounging remote players with sloped open ground (stay level on flat decks/floors).
+                                if emote.is_lounge() {
+                                    let gy = self.game.ground.ground_y(s.pos[0], s.pos[2]);
+                                    if (s.pos[1] - gy).abs() <= 0.35 {
+                                        let eps = 0.65;
+                                        let dx = (self.game.ground.ground_y(s.pos[0] + eps, s.pos[2]) - self.game.ground.ground_y(s.pos[0] - eps, s.pos[2])) / (2.0 * eps);
+                                        let dz = (self.game.ground.ground_y(s.pos[0], s.pos[2] + eps) - self.game.ground.ground_y(s.pos[0], s.pos[2] - eps)) / (2.0 * eps);
+                                        let raw_n = Vec3::new(-dx as f32, 1.0, -dz as f32).normalize_or(Vec3::Y);
+                                        let max_sin = 25.0_f32.to_radians().sin();
+                                        let horiz = raw_n.x.hypot(raw_n.z);
+                                        let n = if horiz > max_sin {
+                                            let sc = max_sin / horiz;
+                                            Vec3::new(raw_n.x * sc, (1.0 - max_sin * max_sin).sqrt(), raw_n.z * sc)
+                                        } else {
+                                            raw_n
+                                        };
+                                        let blend = if emote == Emote::SitLounge { 0.88 } else { 1.0 };
+                                        let up = Vec3::Y.lerp(n, blend).normalize_or(Vec3::Y);
+                                        b.rot = (glam::Quat::from_rotation_arc(Vec3::Y, up) * glam::Quat::from_rotation_y(s.yaw as f32)).normalize().to_array();
+                                        b.pos[1] += 0.016;
+                                    }
+                                }
                                 // The head the name tag hangs over, in this pose; the selfie's phone in the hand.
                                 if let Some(o) = self.others.last_mut().filter(|o| o.id == local) {
                                     o.head = eo_agents::rig::head(lib, &b);
@@ -1105,8 +1154,14 @@ impl NetSession {
             let (anchor, centre) = match o.head {
                 Some(h) => (DVec3::new(h.joint.x as f64, h.joint.y as f64 + TAG_OVER_HEAD_M * scale, h.joint.z as f64), h.centre.as_dvec3()),
                 None => {
-                    // Down on the heels the head is lower (the crouch loop's pelvis sits 0.3 m under standing).
-                    let over = if o.emote == Emote::Sit { TAG_OVER_FEET_CROUCHED_M } else { TAG_OVER_FEET_M };
+                    // Down on the heels or lounging the head is lower.
+                    let over = if o.emote.is_lounge() {
+                        TAG_OVER_FEET_LOUNGE_M
+                    } else if o.emote == Emote::Sit {
+                        TAG_OVER_FEET_CROUCHED_M
+                    } else {
+                        TAG_OVER_FEET_M
+                    };
                     let a = DVec3::new(o.feet[0], o.feet[1] + over * scale, o.feet[2]);
                     (a, a - DVec3::Y * 0.3 * scale)
                 }
@@ -1167,13 +1222,7 @@ impl NetSession {
                 continue;
             }
             let name = self.names.get(&o.id).cloned().unwrap_or_else(|| format!("player {}", o.id));
-            let detail = match o.emote {
-                Emote::Wave => Some("waving"),
-                Emote::Point => Some("pointing"),
-                Emote::Sit => Some("crouching"),
-                Emote::Selfie => Some("taking a selfie"),
-                Emote::None => None,
-            };
+            let detail = o.emote.label();
             // What they are doing only up close (past 12 m it is clutter: the pose says it).
             let detail = if d < TAG_DETAIL_M { detail.map(String::from) } else { None };
             let ds = (fs * 0.8).max(TAG_DETAIL_MIN_PX * px);
@@ -2096,7 +2145,7 @@ mod window {
                     Mode::OnFoot => None,
                 }).unwrap_or("");
                 g.window.set_title(&format!(
-                    "Earth Online native - online - {:.0} fps - {}{range} - ping {:.0} ms - net {:.3} ms max - F: car, P: photo mode, Esc: mouse",
+                    "Earth Online native - online - {:.0} fps - {}{range} - ping {:.0} ms - net {:.3} ms max - F: car, L: lounge, P: photo mode, Esc: mouse",
                     self.fps_frames as f64 / el,
                     st.phase.label(),
                     st.rtt_ms,
@@ -2205,13 +2254,18 @@ mod window {
                                     }
                                     return;
                                 }
-                                // Presence: emotes and fast travel (sent once per press).
-                                if !event.repeat {
+                                // Presence: emotes, lounging and fast travel (sent once per press).
+                                if !event.repeat && !photo_on {
                                     match code {
+                                        KeyCode::KeyL if self.args.lounge_motions => self.session.cycle_lounge(),
                                         KeyCode::Digit1 => self.session.emote(Emote::Wave),
                                         KeyCode::Digit2 => self.session.emote(Emote::Point),
                                         KeyCode::Digit3 => self.session.emote(Emote::Sit),
                                         KeyCode::Digit4 => self.session.emote(Emote::Selfie),
+                                        KeyCode::Digit5 if self.args.lounge_motions => self.session.emote(Emote::LieBack),
+                                        KeyCode::Digit6 if self.args.lounge_motions => self.session.emote(Emote::LieSide),
+                                        KeyCode::Digit7 if self.args.lounge_motions => self.session.emote(Emote::LieStomach),
+                                        KeyCode::Digit8 if self.args.lounge_motions => self.session.emote(Emote::SitLounge),
                                         KeyCode::Digit0 => self.session.emote(Emote::None),
                                         KeyCode::KeyT => self.session.travel_next(),
                                         _ => {}
@@ -2368,7 +2422,7 @@ mod net_shots {
             _ => fr.yaw,
         };
         let emote = match v["emote"].as_str() {
-            Some(e) => Emote::parse(e).ok_or_else(|| anyhow!("player {name}: emote {e:?} is not wave, point, sit or selfie"))?,
+            Some(e) => Emote::parse(e).ok_or_else(|| anyhow!("player {name}: emote {e:?} is not wave, point, sit, selfie, lie-back, lie-side, lie-stomach or sit-lounge"))?,
             None => Emote::None,
         };
         let start_s = v["start_s"].as_f64().unwrap_or(0.0);

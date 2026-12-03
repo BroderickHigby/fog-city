@@ -1289,6 +1289,18 @@ impl WaterGpu {
     pub fn on(&self) -> bool {
         self.on.load(Ordering::Relaxed)
     }
+    /// Citywide signed shore-distance texture view (`RG16Float`: R signed distance m `+` water / `-` land, G beach weight).
+    pub fn shore_field_view(&self) -> &wgpu::TextureView {
+        &self.field_view
+    }
+    /// World-space shore-field frame `[origin_x, origin_z, size_x, size_z]` (m).
+    pub fn field_frame(&self) -> [f32; 4] {
+        self.field_frame
+    }
+    /// Still sea surface elevation `y` (m).
+    pub fn sea_level_y(&self) -> f32 {
+        eo_water::shoreline::SEA_LEVEL_Y as f32
+    }
     /// the pass may draw without multi-draw-indirect-count (`FEAT_INSTANCED`).
     /// What the sea's shaders compile in (`common_source`), for the surf
     /// strip's, which shares them.

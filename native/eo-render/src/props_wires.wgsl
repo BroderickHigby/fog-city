@@ -160,4 +160,108 @@ fn pr_wire_lit(world: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
     let direct = look.key.xyz * pr_wire_cyl(look.key_dir.xyz, t, nv) + look.rim.xyz * pr_wire_cyl(look.rim_dir.xyz, t, nv);
     return PR_WIRE_COLOUR / 3.14159265 * (fill + direct);
 }
+
+// sf:TAA_POLISH+
+@group(1) @binding(6) var<uniform> skyu: Sky;
+
+/// Exact integral of a 1-pixel tent filter from -infinity to `u` with half-width `f`
+/// (matching `landmarks_wire.wgsl::lm_tent_cdf`).
+fn pr_tent_cdf(u: f32, f: f32) -> f32 {
+    let x = clamp(u / f, -1.0, 1.0);
+    if (x < 0.0) {
+        return 0.5 * (x + 1.0) * (x + 1.0);
+    }
+    return 1.0 - 0.5 * (1.0 - x) * (1.0 - x);
+}
+
+/// Metres per native output pixel at clip `w` (unjittered camera).
+fn pr_wire_mpp(w: f32) -> f32 {
+    let vp = skyu.vp;
+    let p11 = length(vec3<f32>(vp[0][1], vp[1][1], vp[2][1]));
+    return max(w, 0.05) * 2.0 / (max(skyu.res.y, 1.0) * max(p11, 1e-6));
+}
+
+struct PrWireOverlayOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) axis_pt: vec3<f32>,
+    @location(2) @interpolate(flat) dir: vec3<f32>,
+    @location(3) @interpolate(flat) radius: f32,
+    @location(4) @interpolate(flat) fade: f32,
+};
+
+@vertex
+fn wire_overlay_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrWireOverlayOut {
+    let w = pr_wires[ii];
+    if (pr_wire_vis[ii] == 0u) {
+        var none: PrWireOverlayOut;
+        none.clip = vec4<f32>(0.0, 0.0, -2.0, 1.0);
+        return none;
+    }
+    var ts = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    );
+    let q = ts[vi % 6u];
+    let p = mix(w.a, w.b, q.x);
+    let seg = w.b - w.a;
+    let seg_len = max(length(seg), 1e-4);
+    let dir = seg / seg_len;
+    let to_eye = skyu.eye.xyz - p;
+    let dist = max(length(to_eye), 0.05);
+    let view = to_eye / dist;
+    let side_raw = cross(dir, view);
+    let side = side_raw / max(length(side_raw), 1e-4);
+    let cw = (skyu.vp * vec4<f32>(p, 1.0)).w;
+    let mpp = pr_wire_mpp(cw);
+    let half_w = w.radius + 2.0 * mpp;
+    let world = p + side * q.y * half_w;
+    var out: PrWireOverlayOut;
+    out.clip = skyu.vp * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.axis_pt = p;
+    out.dir = dir;
+    out.radius = w.radius;
+    let mid = distance((w.a + w.b) * 0.5, skyu.eye.xyz);
+    out.fade = 1.0 - smoothstep(pr.wire.x, pr.wire.y, mid);
+    return out;
+}
+
+@fragment
+fn wire_overlay_fs(in: PrWireOverlayOut) -> @location(0) vec4<f32> {
+    let cam = skyu.eye.xyz;
+    let rel = in.world - cam;
+    let dist = max(length(rel), 0.05);
+    let ray = rel / dist;
+    let q0 = cross(in.dir, ray);
+    let q = q0 / max(length(q0), 1e-6);
+    let miss = dot(in.axis_pt - cam, q);
+    let cw = (skyu.vp * vec4<f32>(in.world, 1.0)).w;
+    let mpp = pr_wire_mpp(cw);
+    let r = in.radius;
+    // Analytic 1-px tent-CDF coverage without a 0.7 floor: sub-pixel cables conserve energy
+    // smoothly in motion and stay visible against bright daytime sky without shimmering.
+    let cov = (pr_tent_cdf(miss + r, mpp) - pr_tent_cdf(miss - r, mpp)) * in.fade;
+    if (!(r > 0.0) || cov < 1.0 / 1024.0) {
+        return vec4<f32>(0.0);
+    }
+    var base = PR_WIRE_COLOUR;
+    if (SF_WIRE_LIGHT) {
+        base = pr_wire_lit(in.world, in.dir);
+    }
+    var c = base;
+    if (skyu.flags.w == 1u && skyu.atmo2.x > 0.5) {
+        let ap_k = max(skyu.atmo3.y, 0.0) * sky_path_density(rel.y);
+        let fog_k = select(0.0, skyu.cloud3.x, sky_on(skyu.flags.x, SKY_FOG));
+        let ext = exp(-(ap_k + fog_k * 0.5) * dist);
+        let horizon = lk_sky_dome(normalize(vec3<f32>(ray.x, max(ray.y, 0.02), ray.z)));
+        c = mix(horizon, base, clamp(ext, 0.0, 1.0));
+    } else {
+        let vd = dot(in.world - look.cam_pos.xyz, look.cam_fwd.xyz);
+        let fog = lk_smooth(look.fog.x, look.fog.y, vd);
+        c = mix(base, look.fog_color.xyz, fog);
+    }
+    return vec4<f32>(c, clamp(cov, 0.0, 1.0));
+}
+// sf:end
 #endif_draw

@@ -21,11 +21,44 @@ fn post_vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(x, y, 0.0, 1.0);
 }
 
+/// (`--rcas`, `SF_RCAS`) standalone robust contrast-adaptive sharpen on range-compressed
+/// exposed luminance before bloom & tone-map (compiled out when `SF_RCAS == false`).
+fn post_rcas(p: vec2<i32>, c: vec3<f32>, e: f32) -> vec3<f32> {
+    let dims = vec2<i32>(textureDimensions(hdr));
+    let lc0 = lk_luma(c) * e;
+    let ec = lc0 / (1.0 + lc0);
+    let o = array<vec2<i32>, 4>(vec2<i32>(0, -1), vec2<i32>(-1, 0), vec2<i32>(1, 0), vec2<i32>(0, 1));
+    var mn4 = 1.0;
+    var mx4 = 0.0;
+    var sum = 0.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        let v = max(textureLoad(hdr, clamp(p + o[k], vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
+        let l0 = lk_luma(v) * e;
+        let l = select(l0 / (1.0 + l0), ec, l0 != l0);
+        mn4 = min(mn4, l);
+        mx4 = max(mx4, l);
+        sum = sum + l;
+    }
+    let mn = min(mn4, ec);
+    let mx = max(mx4, ec);
+    let hit_min = mn / max(4.0 * mx4, 1e-6);
+    let hit_max = (1.0 - mx) / min(4.0 * mn4 - 4.0, -1e-6);
+    let nz = 1.0 - 0.5 * clamp(abs(0.25 * sum - ec) / max(mx - mn, 1e-6), 0.0, 1.0);
+    let gate = smoothstep(0.012, 0.05, (mx - mn) / max(mx, 1e-5));
+    let lobe = max(-0.1875, min(max(-hit_min, hit_max), 0.0)) * 0.70710678 * nz * gate;
+    let ls = clamp((lobe * sum + ec) / (4.0 * lobe + 1.0), 0.0, 0.999);
+    let ratio = (ls / (1.0 - ls)) / max(lc0, 1e-9);
+    return c * select(1.0, clamp(ratio, 0.5, 2.0), lc0 > 1e-9);
+}
+
 @fragment
 fn post_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(textureDimensions(hdr));
     var c = textureLoad(hdr, vec2<i32>(pos.xy), 0).rgb;
     c = max(c, vec3<f32>(0.0));
+    if (SF_RCAS && look.ao_params.z <= 9.5 && (u32(look.fog_color.w + 0.5) & 4u) != 0u) {
+        c = post_rcas(vec2<i32>(pos.xy), c, max(look.key.w, 1e-6));
+    }
     if (skyu.bloom.w > 0.) {
         c = c + skyu.bloom.w * max(textureSampleLevel(bloom_tex, bloom_samp, pos.xy / dims, 0.0).rgb, vec3<f32>(0.0)); // sky
     }

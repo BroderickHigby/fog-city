@@ -356,8 +356,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
     // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
-    let street_pbr_on = opt_street_switch("street-pbr", PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
-    features.street_pbr |= street_pbr_on;
+    let street_pbr_on = opt_street_switch("street-pbr", args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
+    features.street_pbr = street_pbr_on;
     if street_pbr_on {
         features.street |= eo_render::look::STREET_WEAR
             | eo_render::look::STREET_GLARE
@@ -367,9 +367,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             | eo_render::look::MATTE_WHEEL_PATHS
             | eo_render::look::AGED_AGGREGATE;
     }
-    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play` or `--street-pbr` (`--no-*` overrides)
-    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || crate::street_pbr());
-    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || crate::street_pbr());
+    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play`, high/hyper, or `--street-pbr` (`--no-*` overrides)
+    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || street_pbr_on || crate::street_pbr());
+    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || street_pbr_on || crate::street_pbr());
     if road_wear {
         features.street |= eo_render::look::ROAD_WEAR;
     }
@@ -560,8 +560,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         let inputs = eo_render::ambient::AmbientInputs::city(world.city.clone(), lift, std::sync::Arc::new(world.elevation.clone()), world.structures.clone(), cache_dir(args), AMBIENT_THREADS);
         r.bytes.textures += r.ambient.attach(ctx, &r.look, inputs, [0.0, 0.0]);
     }
-    // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (`--skyline-field`, group 1 binding 24).
-    if (args.look.aaa_buildings & eo_render::look::AAA_SKYLINE_FIELD) != 0 {
+    // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (`--skyline-field` / `--unified-reflect`, group 1 binding 24).
+    if (args.look.aaa_buildings & eo_render::look::AAA_SKYLINE_FIELD) != 0 || args.look.unified_reflect {
         let t_sf = std::time::Instant::now();
         let baked = eo_render::skyline_field::load_or_bake(&world.city, &world.elevation, &[], cache_dir(args).as_deref(), AMBIENT_THREADS);
         let b = r.attach_skyline_field(ctx, &baked);
@@ -859,12 +859,12 @@ pub type KitCityRx = std::sync::mpsc::Receiver<Result<(std::sync::Arc<eo_kit::ci
 /// (`--shop-light`) The shop windows' lights and (stage N2) the rooms' fronts table.
 pub type ShopLights = (Vec<eo_render::shop_lights::GpuShopLight>, Vec<[u32; 4]>);
 
-/// (`--shop-light`) Place the shop windows' lights at `level` on a thread of
-/// their own as soon as the planner's city arrives on `city`, which is handed
+/// (`--shop-light`, `--neon-lights`) Place the shop windows' & neon signs' lights at `(level, neon)`
+/// on a thread of their own as soon as the planner's city arrives on `city`, which is handed
 /// on unchanged (the first receiver); the lights arrive on the second. The
 /// load starts it the moment the city is spawned (main.rs `load_world`), so
 /// the placement runs beside the rest of the load, not after the renderer.
-pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
+pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8, neon: bool) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
     let (city_tx, city_out) = std::sync::mpsc::channel();
     let (tx, out) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -873,10 +873,10 @@ pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::Ki
         let kc = r.as_ref().ok().map(|(kc, _)| kc.clone());
         let _ = city_tx.send(r);
         let Some(kc) = kc else { return };
-        let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts(&kc, &set, level, SHOP_LIGHT_THREADS);
+        let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts_and_neon(&kc, &set, level, neon, SHOP_LIGHT_THREADS);
         eprintln!(
-            "shop lights: level {level}, {} lights in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
-            st.lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
+            "shop lights: level {level} (neon={neon}), {} lights ({} neon signs) in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
+            st.lights, st.neon_lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
         );
         let table = eo_render::shop_lights::fronts_table(&fronts);
         let _ = tx.send((lights, table));
@@ -903,9 +903,10 @@ impl ModelRuntime {
         // (only when the renderer attached the far layer's GPU side).
         // (and, `--shop-light`, to the shop windows' lights' placement)
         let want_hlod = world.hlod.is_some() && bases.far_layer;
-        // (`--shop-light`) placed during the load (`World::shop_lights`) when its level is this run's, else from here.
-        let early_shops = world.shop_lights.take().filter(|(level, _)| *level == args.look.sky.shop_light).map(|(_, rx)| rx);
-        let want_shops = early_shops.is_none() && args.look.sky.shop_light > 0 && world.kit.is_some();
+        // (`--shop-light`, `--neon-lights`) placed during the load (`World::shop_lights`) when `(level, neon)` matches this run's, else from here.
+        let shop_key = (args.look.sky.shop_light, args.look.sky.neon_lights);
+        let early_shops = world.shop_lights.take().filter(|(k, _)| *k == shop_key).map(|(_, rx)| rx);
+        let want_shops = early_shops.is_none() && (shop_key.0 > 0 || shop_key.1) && world.kit.is_some();
         let (kit_city_rx, hlod_city_rx, shop_city_rx) = match world.kit_city_rx.take() {
             Some(rx) if want_hlod || want_shops => {
                 let (a, ar) = std::sync::mpsc::channel();
@@ -926,7 +927,7 @@ impl ModelRuntime {
             }
             rx => (rx, None, None),
         };
-        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, args.look.sky.shop_light).1));
+        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, shop_key.0, shop_key.1).1));
         let hlod = match (&world.hlod, &world.kit, hlod_city_rx) {
             (Some(set), Some(kit), Some(rx)) => {
                 let opts = eo_render::hlod::HlodOptions::from_env();

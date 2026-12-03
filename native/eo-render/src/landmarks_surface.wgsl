@@ -1231,6 +1231,9 @@ fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world:
             aaa_glass_f0 = clamp(max(raw_f0 * 1.68, vec3<f32>(0.31) * g_hue) * (1.0 + batch_v), vec3<f32>(0.18), vec3<f32>(0.46));
             aaa_glass_n = gn_fc;
             aaa_glass_room = room_fc;
+            if (SF_GLASS_RT) {
+                lm_glaze = max(lm_glaze, 1.0 - fin);
+            }
         } else {
             (*s).albedo = mix((*s).albedo, vec3<f32>(LM_FC_FIN_R, LM_FC_FIN_G, LM_FC_FIN_B), fin);
             (*s).rough = mix(LM_FC_GLASS_ROUGH, LM_FC_FIN_ROUGH, fin);
@@ -1467,14 +1470,28 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        if (r3.y > 0.0) {
-            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * r3.y;
+        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        if (tilt_eff > 0.0) {
+            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
             let tt = vec3<f32>(t.x, 0.0, t.y);
             let nj = normalize((*s).n + (tt * j.x + vec3<f32>(0.0, j.y, 0.0)) * (1.0 - far_k));
             (*s).n = normalize(mix((*s).n, nj, glass));
             let r = (*s).rough;
-            (*s).rough = mix(r, sqrt(r * r + 4.0 * r3.y * far_k), glass);
+            (*s).rough = mix(r, select(sqrt(r * r + 4.0 * r3.y * far_k), clamp(mix(0.024, 0.052, far_k), 0.018, 0.058), SF_GLASS_RT), glass);
+        }
+        if (SF_GLASS_RT && glass > 0.001) {
+            // Coated commercial architectural glazing (`101 California`, `150 California` in medium + `--glass-rt`):
+            // crisp coated Fresnel F0 (0.12-0.28) with subtle pane-to-pane batch variation so reflections never black out.
+            let cw = lm_ss(0.35, 0.68, r0.z * r0.w);
+            let gl_far = lm_ss(0.35, 1.15, max(fu, fv));
+            let gl_l = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
+            let gl_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / gl_l, vec3<f32>(0.70), vec3<f32>(1.26)), 0.55);
+            let gl_var = 1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.14 * (1.0 - gl_far);
+            let gl_f0 = clamp(max(mix(vec3<f32>(0.04), r1.xyz, r3.x) * mix(1.0, 1.2, cw), mix(0.18, 0.26, cw) * gl_hue) * gl_var, vec3<f32>(0.16), vec3<f32>(0.36));
+            (*s).albedo = mix((*s).albedo, gl_f0, glass);
+            (*s).metal = mix((*s).metal, 0.90, glass);
+            (*s).rough = mix((*s).rough, clamp(mix(0.022, 0.050, gl_far), 0.018, 0.055), glass);
         }
     }
 // sf:end
@@ -1500,19 +1517,26 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
         let g_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / g_lum, vec3<f32>(0.68), vec3<f32>(1.28)), 0.55);
         let raw_f0 = mix(vec3<f32>(0.04), r1.xyz, r3.x);
-        let min_f0 = mix(0.055, 0.14, curtain_w) * g_hue;
+        let min_f0 = select(mix(0.055, 0.14, curtain_w), mix(0.20, 0.28, curtain_w), SF_GLASS_RT) * g_hue;
         let mac_batch = (st_noise(wave_a * 1.35 + vec2<f32>(3.3, 1.9)) * 2.0 - 1.0) * 0.085;
-        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0) * (1.0 + mac_batch), vec3<f32>(0.055), vec3<f32>(0.24));
+        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0) * (1.0 + mac_batch), vec3<f32>(select(0.055, 0.18, SF_GLASS_RT)), vec3<f32>(select(0.24, 0.38, SF_GLASS_RT)));
         let vy_int = fract(v + clamp(view.y / vn * 0.22, -0.32, 0.32));
         let slab_d = 1.0 - 0.78 * (1.0 - lm_ss(0.09, 0.20, vy_int) * lm_ss(0.92, 0.80, vy_int)) * (1.0 - far_k);
         let blind_on = step(0.54, st_hash(floor(vec2<f32>(u * 0.35, v)) + seed + 2.1)) * step(0.48, vy_int) * (1.0 - far_k);
         let room_c3 = mix(r1.xyz * (1.0 - r3.x) * mix(0.28, 0.16, curtain_w) * slab_d, vec3<f32>(0.24, 0.24, 0.25), blind_on * 0.42);
         aaa_bldg_on = true;
         aaa_glass_cov = glass;
-        aaa_glass_rough = clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095);
+        aaa_glass_rough = select(
+            clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095),
+            clamp(mix(0.022, 0.052, far_k), 0.018, 0.060),
+            SF_GLASS_RT,
+        );
         aaa_glass_f0 = pane_f0;
         aaa_glass_n = gn;
         aaa_glass_room = room_c3;
+        if (SF_GLASS_RT) {
+            lm_glaze = max(glass, polish * vertical);
+        }
     } else {
         (*s).albedo = mix((*s).albedo, r1.xyz, glass);
         (*s).rough = mix((*s).rough, r1.w, glass);
@@ -1786,14 +1810,28 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        if (r3.y > 0.0) {
-            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * r3.y;
+        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        if (tilt_eff > 0.0) {
+            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
             let tt = vec3<f32>(t.x, 0.0, t.y);
             let nj = normalize((*s).n + (tt * j.x + vec3<f32>(0.0, j.y, 0.0)) * (1.0 - far_k));
             (*s).n = normalize(mix((*s).n, nj, glass));
             let r = (*s).rough;
-            (*s).rough = mix(r, sqrt(r * r + 4.0 * r3.y * far_k), glass);
+            (*s).rough = mix(r, select(sqrt(r * r + 4.0 * r3.y * far_k), clamp(mix(0.024, 0.052, far_k), 0.018, 0.058), SF_GLASS_RT), glass);
+        }
+        if (SF_GLASS_RT && glass > 0.001) {
+            // Coated commercial architectural glazing (`101 California`, `150 California` in medium + `--glass-rt`):
+            // crisp coated Fresnel F0 (0.12-0.28) with subtle pane-to-pane batch variation so reflections never black out.
+            let cw = lm_ss(0.35, 0.68, r0.z * r0.w);
+            let gl_far = lm_ss(0.35, 1.15, max(fu, fv));
+            let gl_l = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
+            let gl_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / gl_l, vec3<f32>(0.70), vec3<f32>(1.26)), 0.55);
+            let gl_var = 1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.14 * (1.0 - gl_far);
+            let gl_f0 = clamp(max(mix(vec3<f32>(0.04), r1.xyz, r3.x) * mix(1.0, 1.2, cw), mix(0.18, 0.26, cw) * gl_hue) * gl_var, vec3<f32>(0.16), vec3<f32>(0.36));
+            (*s).albedo = mix((*s).albedo, gl_f0, glass);
+            (*s).metal = mix((*s).metal, 0.90, glass);
+            (*s).rough = mix((*s).rough, clamp(mix(0.022, 0.050, gl_far), 0.018, 0.055), glass);
         }
     }
 // sf:end
@@ -1848,9 +1886,9 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
         let g_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / g_lum, vec3<f32>(0.68), vec3<f32>(1.28)), 0.55);
         let raw_f0 = mix(vec3<f32>(0.04), r1.xyz, r3.x);
-        let min_f0 = mix(0.055, 0.14, curtain_w) * g_hue;
+        let min_f0 = select(mix(0.055, 0.14, curtain_w), mix(0.20, 0.28, curtain_w), SF_GLASS_RT) * g_hue;
         let mac_batch = (st_noise(wave_a * 1.35 + vec2<f32>(3.3, 1.9)) * 2.0 - 1.0) * 0.085;
-        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0), vec3<f32>(0.055), vec3<f32>(0.24));
+        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0), vec3<f32>(select(0.055, 0.18, SF_GLASS_RT)), vec3<f32>(select(0.24, 0.38, SF_GLASS_RT)));
         let suite_i = floor(v / 3.0);
         let suite_v = st_hash(vec2<f32>(suite_i * 1.93, 4.7) + seed);
         // Close-range architectural glazing breakup: footprint-filtered internal transom bar,
@@ -1886,10 +1924,17 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let pane_room = mix(base_room, blind_col, blind_on * 0.48);
         aaa_bldg_on = true;
         aaa_glass_cov = eff_glass;
-        aaa_glass_rough = clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095);
-        aaa_glass_f0 = clamp(pane_f0 * (1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.16 * near_k + mac_batch + (suite_v - 0.5) * 0.10), vec3<f32>(0.050), vec3<f32>(0.26));
+        aaa_glass_rough = select(
+            clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095),
+            clamp(mix(0.020, 0.050, far_k), 0.018, 0.058),
+            SF_GLASS_RT,
+        );
+        aaa_glass_f0 = clamp(pane_f0 * (1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.16 * near_k + mac_batch + (suite_v - 0.5) * 0.10), vec3<f32>(select(0.050, 0.18, SF_GLASS_RT)), vec3<f32>(select(0.26, 0.40, SF_GLASS_RT)));
         aaa_glass_n = gn;
         aaa_glass_room = pane_room;
+        if (SF_GLASS_RT) {
+            lm_glaze = max(eff_glass, polish * vertical);
+        }
     } else {
         (*s).albedo = frame_c * rest + pier_c * pier + frame_c * r4.x * spandrel + r1.xyz * glass;
         (*s).rough = frame_r * (rest + spandrel) + pier_r * pier + r1.w * glass;

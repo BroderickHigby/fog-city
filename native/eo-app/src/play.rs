@@ -106,6 +106,7 @@ pub struct PlayGlobals {
     mown_grass: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
+    traffic_street_plan: Option<bool>,
     traffic_incidents: Option<bool>,
     traffic_emergencies: Option<bool>,
     injury_fx: Option<bool>,
@@ -153,6 +154,7 @@ impl PlayGlobals {
         if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
+        if let Some(v) = self.traffic_street_plan { crate::agents::set_traffic_street_plan(v); }
         if let Some(v) = self.traffic_incidents { crate::agents::set_traffic_incidents(v); }
         if let Some(v) = self.traffic_emergencies { crate::agents::set_traffic_emergencies(v); }
         if let Some(v) = self.injury_fx { crate::agents::set_injury_fx(v); }
@@ -190,6 +192,8 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         }
         crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
+        eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.glass_rt || args.look.rt_shadows);
+        eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
 }
@@ -306,6 +310,7 @@ fn base_args() -> Args {
         agent_density: 1,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
+        lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true, // props
         props2: Default::default(),
@@ -320,6 +325,8 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
         npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
+        pigeons: false, // `--pigeons` (off, also in the play look)
+        animal_sounds: true, // `--no-animal-sounds`
         supermarket: false, // `--supermarket` (off, also in the play look)
         audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
@@ -604,7 +611,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
                     "schedule" | "auto" => eo_render::sky::WeatherMode::Schedule,
-                    k => eo_render::sky::WeatherMode::Preset(eo_sky::Kind::parse(k).ok_or_else(|| anyhow!("--weather clear|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}"))?),
+                    k => eo_render::sky::WeatherMode::Preset(eo_sky::Kind::parse(k).ok_or_else(|| anyhow!("--weather clear|marine|overcast|fog|drizzle|light-rain|sun-rain|rain|heavy-rain|storm|damp|schedule, not {k}"))?),
                 };
             }
             "--weather-seed" => a.look.sky.seed = val()?.parse()?,
@@ -642,10 +649,11 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-osm-way-tags" => {} // main turns the OSM road table off before loading the world
             "--no-agents" => a.agents = false, // agents
             "--no-audio" | "--audio-null" => {} // read by audio::AudioRuntime::start
-            "--no-photo-mode" | "--no-dof" => {} // read by photo.rs
+            "--no-photo-mode" => {} // read by photo.rs (`--no-dof` is handled by quality::Switches + photo.rs)
             "--no-fly-mode" | "--no-map-teleport" => {} // read by fly.rs
             "--no-rocketbox" => a.rocketbox = false, // people
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
+            "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge", // ground-lounging loops & controls (on by default)
             "--no-rocketbox-motions" => g.rocketbox_motions = Some(false),
             "--no-props" => a.props = false, // props
             // canonical group 21: walkable landmark decks (`--landmark-access` / `--no-landmark-access`)
@@ -783,7 +791,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             // (`--npc-life`; off by default, not part of the play look) resident NPC life.
-            "--npc-life" | "--no-npc-life" => a.npc = crate::quality::NpcLifeOptions::life(s == "--npc-life"),
+            "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
+            "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
+            "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons", // (off by default, not in the play look)
+            "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds", // (on with the animals)
             // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.
@@ -824,8 +835,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
             "--streetscape-look" | "--no-streetscape-look" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints"
-            | "--no-traffic-recycle-spread" | "--no-traffic-lane-openings" | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
+            "--traffic-street-plan" | "--no-traffic-street-plan" => g.traffic_street_plan = Some(s == "--traffic-street-plan"),
+            "--no-traffic-passing" | "--no-traffic-model-footprints"
+            | "--no-traffic-recycle-spread" | "--no-traffic-lane-openings"
+            | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {}
             "--photo-meter" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_METER,
             "--no-photo-meter" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_METER,
             "--camera-chroma" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA,
@@ -864,7 +877,6 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
-            "--traffic-street-plan" | "--no-traffic-street-plan" | "--no-traffic-passing" | "--no-traffic-model-footprints" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
@@ -1064,6 +1076,8 @@ fn play_look_defaults_with(
     a.look.sky.fair_cumulus = query("--fair-cumulus", "--no-fair-cumulus", None);
     a.look.sky.haze_medium = query("--haze-medium", "--no-haze-medium", None);
     a.look.sky.sky_ground_light = query("--sky-ground-light", "--no-sky-ground-light", None);
+    a.look.sky.god_rays = query("--god-rays", "--no-god-rays", None);
+    a.look.sky.marine_fog = query("--marine-fog", "--no-marine-fog", None);
     // 4. Light track (`--soft-shadows`, `--screen-gi`)
     a.look.dome_env = query("--dome-env", "--no-dome-env", Some(("--screen-gi", "--no-screen-gi")));
     a.look.dome_yield = query("--dome-yield", "--no-dome-yield", Some(("--screen-gi", "--no-screen-gi")));
@@ -1088,6 +1102,7 @@ fn play_look_defaults_with(
     a.fleet_v4 = query("--fleet-v4", "--no-fleet-v4", None);
     g.car_panels = Some(query("--car-panels", "--no-car-panels", Some(("--car-finish", "--no-car-finish"))));
     g.car_density = Some(query("--car-density", "--no-car-density", Some(("--car-finish", "--no-car-finish"))));
+    g.traffic_street_plan = Some(query("--traffic-street-plan", "--no-traffic-street-plan", None));
     if a.look.car_lamps > 0 || a.look.car_wet > 0 {
         a.look.car_materials = 1;
     }
@@ -1119,6 +1134,8 @@ fn play_look_defaults_with(
     a.look.sky.luminaires = lum;
     a.props2.luminaires = lum;
     a.look.sky.rear_lamps = query("--rear-lamps", "--no-rear-lamps", Some(("--night-photometry", "--no-night-photometry")));
+    a.look.sky.neon_lights = query("--neon-lights", "--no-neon-lights", None);
+    a.look.sky.vehicle_signal_lights = query("--vehicle-signal-lights", "--no-vehicle-signal-lights", Some(("--car-signals", "--no-car-signals")));
     let sig = query("--signals", "--no-signals", None);
     a.look.sky.signal_spill = sig && query("--signal-spill", "--no-signal-spill", Some(("--night-photometry", "--no-night-photometry")));
     a.look.sky.lit_rooms = query("--lit-rooms", "--no-lit-rooms", Some(("--night-photometry", "--no-night-photometry")));
@@ -1196,6 +1213,30 @@ fn play_look_defaults_with(
         a.look.sky.cam_bits = cb | (a.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA);
     } else {
         a.look.sky.cam_bits = 0;
+    }
+    // 10b. Pillar 5 camera & post-processing polish (on in --play / --play-look; every switch individually toggleable)
+    a.look.sky.taa_polish = query("--taa-polish", "--no-taa-polish", None);
+    a.look.sky.rcas = query("--rcas", "--no-rcas", None);
+    a.look.sky.auto_exposure_v2 = query("--auto-exposure-v2", "--no-auto-exposure-v2", None);
+    a.look.sky.dof = query("--dof", "--no-dof", None);
+    a.look.sky.motion_blur = query("--motion-blur", "--no-motion-blur", None);
+    a.look.sky.bloom_karis = query("--bloom-karis", "--no-bloom-karis", None);
+    // 10c. Hardware RT glass reflections, hardware RT sun shadows, and Stage 2 Hybrid 3D rooms
+    // (on in --play / --play-look; off in plain/tier runs; every switch individually toggleable).
+    let glass_rt = query("--glass-rt", "--no-glass-rt", None);
+    a.look.glass_rt = glass_rt;
+    if glass_rt {
+        if query("--rt-reflect", "--no-rt-reflect", None) {
+            a.look.lighting.rt_reflect = true;
+        }
+        a.look.unified_reflect = true;
+        a.look.window_sunlight = true;
+    }
+    a.look.rt_shadows = query("--rt-shadows", "--no-rt-shadows", None);
+    let hybrid_rooms = query("--hybrid-rooms", "--no-hybrid-rooms", None);
+    a.look.hybrid_rooms = hybrid_rooms;
+    if hybrid_rooms {
+        a.look.window_sunlight = true;
     }
 }
 
@@ -1280,6 +1321,16 @@ fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_came
     } else {
         view
     }
+}
+
+/// Gently lower the third-person camera eye while the player is lounging on the ground,
+/// keeping at least `0.38 m` clearance above terrain underneath the lens so slopes never clip.
+pub(crate) fn apply_lounge_camera(view: &mut CameraView, cw: &CollisionWorld, drop_m: f64) {
+    if drop_m <= 1e-4 {
+        return;
+    }
+    let floor_y = cw.ground.ground_y(view.eye.x, view.eye.z) + 0.38;
+    view.eye.y = (view.eye.y - drop_m).max(floor_y).min(view.eye.y);
 }
 
 /// The player's view as the renderer's camera.
@@ -2091,7 +2142,7 @@ mod window {
             self.player.character.push_pedestrians = self.npc_interact;
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
-            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
+            let mut audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, &self.args); // audio
             if self.settings_apply {
                 if let Some(path) = eo_ui::settings::default_path() {
                     let s = eo_ui::settings::Settings::load(&path);
@@ -2286,6 +2337,7 @@ mod window {
                     self.swim_feed.feed(&mut self.player, &g.renderer, g.props.boat_sea());
                 }
                 if let Some(g) = &mut self.gfx {
+                    g.agents.fit_player_vehicles(&mut g.visual, &mut self.player, &mut self.cw);
                     g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
                     // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
                     if self.npc_interact
@@ -2295,6 +2347,19 @@ mod window {
                         && g.agents.try_steal_nearby_vehicle(&mut self.player, &mut self.cw, &mut g.visual)
                     {
                         input.vehicle_toggle = false;
+                    }
+                }
+                if let Some(g) = &mut self.gfx {
+                    if g.visual.emote != eo_net::presence::Emote::None
+                        && (input.move_x.abs() > 0.05
+                            || input.move_y.abs() > 0.05
+                            || input.jump
+                            || input.crouch
+                            || input.vehicle_toggle
+                            || self.car_access.is_active()
+                            || self.player.mode != Mode::OnFoot)
+                    {
+                        g.visual.clear_emote();
                     }
                 }
                 if self.car_door_animation {
@@ -2319,6 +2384,9 @@ mod window {
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
             let mut fg = g.perf.frame_begin(&g.ctx.device);
+            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot {
+                apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+            }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
             if let (Some(ph), true) = (self.photo.as_mut(), photo_on) {
                 let mouse = [std::mem::take(&mut self.raw.mouse_dx), std::mem::take(&mut self.raw.mouse_dy)];
@@ -2375,6 +2443,7 @@ mod window {
             eo_render::hitch::timed(eo_render::hitch::Phase::Agents, || {
                 g.agents.pump(&g.ctx, &g.renderer, focus, wdt);
             });
+            g.agents.fit_player_vehicles(&mut g.visual, &mut self.player, &mut self.cw);
             if let Some(ocean) = g.renderer.ocean_life.get() {
                 // (`--fish-flight`) the fish give way to the swimmer's body, not the camera behind it.
                 let feet = self.player.position(&self.cw);
@@ -2513,7 +2582,7 @@ mod window {
             let el_s = self.fps_t.elapsed().as_secs_f64();
             if el_s >= 1.0 {
                 let (mut mode, speed) = match self.player.mode {
-                    Mode::OnFoot => ("on foot", self.player.ground_speed),
+                    Mode::OnFoot => (g.visual.emote.label().unwrap_or("on foot"), self.player.ground_speed),
                     Mode::Driving(i) => {
                         let car = &self.player.vehicles[i];
                         (if car.reverse_selected() { "driving (R)" } else { "driving (D)" }, car.forward_speed(&self.cw).abs())
@@ -2540,9 +2609,9 @@ mod window {
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {
-                    "F: car, V: new car, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 } else {
-                    "F: car, V: new car, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
@@ -2695,7 +2764,12 @@ mod window {
             }
             let f = self.player.character.feet();
             let y = self.player.yaw;
-            self.player.spawn_vehicle(&mut self.cw, f.x + y.sin() * 6.0, f.z + y.cos() * 6.0, y);
+            let (x, z) = (f.x + y.sin() * 6.0, f.z + y.cos() * 6.0);
+            if let Some(g) = &mut self.gfx {
+                g.agents.spawn_player_vehicle(&mut self.player, &mut self.cw, &mut g.visual, x, z, y);
+            } else {
+                self.player.spawn_vehicle(&mut self.cw, x, z, y);
+            }
         }
     }
 
@@ -2707,8 +2781,9 @@ mod window {
         ((secs / 3600.0) + eo_look::sun::UTC_OFFSET_HOURS).rem_euclid(24.0)
     }
 
-    pub(super) const WEATHER_CYCLE: [eo_render::sky::WeatherMode; 11] = [
+    pub(super) const WEATHER_CYCLE: [eo_render::sky::WeatherMode; 12] = [
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Clear),
+        eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine),
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::SunRain),
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Fog),
         eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Overcast),
@@ -2730,6 +2805,7 @@ mod window {
         match m {
             eo_render::sky::WeatherMode::Schedule => "schedule",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Clear) => "clear",
+            eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine) => "marine",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::SunRain) => "sun-rain",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Fog) => "fog",
             eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Overcast) => "overcast",
@@ -2924,6 +3000,62 @@ mod window {
                                 }
                                 if code == KeyCode::KeyV && !event.repeat && !photo_on {
                                     self.spawn_car_ahead();
+                                }
+                                // Lounging & emotes on foot: L cycles relaxed ground lounging poses
+                                // (lie back -> side elbow -> stomach -> lean-back sit -> stand up);
+                                // Digit5..Digit8 pick each lounging pose directly; Digit1..Digit4 play
+                                // wave/point/crouch/selfie; Digit0 stands back up.
+                                if !photo_on
+                                    && !event.repeat
+                                    && self.player.mode == Mode::OnFoot
+                                    && !self.car_access.is_active()
+                                    && !self.player.is_swimming(&self.cw)
+                                    && let Some(g) = &mut self.gfx
+                                {
+                                    use eo_net::presence::Emote;
+                                    match code {
+                                        KeyCode::KeyL if self.args.lounge_motions => {
+                                            g.visual.cycle_lounge();
+                                            return;
+                                        }
+                                        KeyCode::Digit5 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::LieBack);
+                                            return;
+                                        }
+                                        KeyCode::Digit6 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::LieSide);
+                                            return;
+                                        }
+                                        KeyCode::Digit7 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::LieStomach);
+                                            return;
+                                        }
+                                        KeyCode::Digit8 if self.args.lounge_motions => {
+                                            g.visual.set_emote(Emote::SitLounge);
+                                            return;
+                                        }
+                                        KeyCode::Digit1 => {
+                                            g.visual.set_emote(Emote::Wave);
+                                            return;
+                                        }
+                                        KeyCode::Digit2 => {
+                                            g.visual.set_emote(Emote::Point);
+                                            return;
+                                        }
+                                        KeyCode::Digit3 => {
+                                            g.visual.set_emote(Emote::Sit);
+                                            return;
+                                        }
+                                        KeyCode::Digit4 => {
+                                            g.visual.set_emote(Emote::Selfie);
+                                            return;
+                                        }
+                                        KeyCode::Digit0 => {
+                                            g.visual.clear_emote();
+                                            return;
+                                        }
+                                        _ => {}
+                                    }
                                 }
                                 // Live realistic clock & weather controls in play mode:
                                 // `[` / `]` scrub time by 30 minutes, `\` syncs to current San Francisco time,
@@ -4420,6 +4552,7 @@ mod play_defaults_tests {
         assert_eq!(g.people_capsules, Some(true));
         assert_eq!(g.car_panels, Some(true));
         assert_eq!(g.car_density, Some(true));
+        assert_eq!(g.traffic_street_plan, Some(true));
     }
 
     #[test]
@@ -4541,6 +4674,25 @@ mod play_defaults_tests {
         assert!(names.iter().any(|n| n == "--mown-grass") && names.iter().any(|n| n == "--no-mown-grass"));
         // outside the play look it is left to the command line (eo_landmarks::ground_cover::mown_grass)
         assert_eq!(parse_full(&raw(&["--play", "--bench"])).unwrap().2.mown_grass, None);
+    }
+
+    #[test]
+    fn traffic_street_plan_is_a_play_default_with_its_kill_switch() {
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.traffic_street_plan, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-traffic-street-plan"])).unwrap().2.traffic_street_plan, Some(false));
+        assert_eq!(parse_full(&raw(&["--play", "--no-traffic-street-plan", "--traffic-street-plan"])).unwrap().2.traffic_street_plan, Some(true));
+        let mut a = base_args();
+        let mut g = PlayGlobals::default();
+        play_look_defaults(&raw(&[]), &mut a, &mut g);
+        assert_eq!(g.traffic_street_plan, Some(true));
+        let mut g_off = PlayGlobals::default();
+        play_look_defaults(&raw(&["--no-traffic-street-plan"]), &mut a, &mut g_off);
+        assert_eq!(g_off.traffic_street_plan, Some(false));
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--traffic-street-plan") && names.iter().any(|n| n == "--no-traffic-street-plan"));
+        // Non-play-look bench keeps default off (None) unless explicitly requested.
+        assert_eq!(parse_full(&raw(&["--play", "--bench"])).unwrap().2.traffic_street_plan, None);
+        assert_eq!(parse_full(&raw(&["--play", "--bench", "--traffic-street-plan"])).unwrap().2.traffic_street_plan, Some(true));
     }
 
     #[test]
@@ -4669,5 +4821,67 @@ mod play_defaults_tests {
             crate::bench::shots::look_digest(&cleared),
             crate::bench::shots::look_digest(&base_a)
         );
+    }
+
+    #[test]
+    fn play_accepts_volumetrics_switches_and_weather_marine() {
+        let raw = |args: &[&str]| args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let (on, _, _) = parse_full(&raw(&["--play", "--weather", "marine"])).unwrap();
+        assert_eq!(on.look.sky.weather, eo_render::sky::WeatherMode::Preset(eo_sky::Kind::Marine));
+        assert!(on.look.sky.fog && on.look.sky.shafts && on.look.sky.god_rays && on.look.sky.marine_fog);
+
+        let (off, _, _) = parse_full(&raw(&[
+            "--play", "--no-fog", "--no-shafts", "--no-god-rays", "--no-marine-fog",
+        ]))
+        .unwrap();
+        assert!(!off.look.sky.fog && !off.look.sky.shafts && !off.look.sky.god_rays && !off.look.sky.marine_fog);
+
+        let (re_on, _, _) = parse_full(&raw(&[
+            "--play", "--no-fog", "--fog", "--no-shafts", "--shafts",
+            "--no-god-rays", "--god-rays", "--no-marine-fog", "--marine-fog",
+        ]))
+        .unwrap();
+        assert!(re_on.look.sky.fog && re_on.look.sky.shafts && re_on.look.sky.god_rays && re_on.look.sky.marine_fog);
+    }
+
+    #[test]
+    fn lounge_camera_lowers_gently_without_clipping_slopes() {
+        struct Hill;
+        impl eo_player::GroundProvider for Hill {
+            fn ground_y(&self, _x: f64, z: f64) -> f64 {
+                z * 0.25
+            }
+        }
+        let cw = CollisionWorld::new(Arc::new(Hill), Arc::new(eo_player::BuildingSet::empty()), 1);
+        let base = CameraView {
+            eye: DVec3::new(0.0, 1.85, 0.0),
+            forward: DVec3::Z,
+            fov_deg: 55.0,
+            body_visible: true,
+            roll: 0.0,
+        };
+
+        // Zero drop leaves camera unchanged
+        let mut v0 = base;
+        apply_lounge_camera(&mut v0, &cw, 0.0);
+        assert!((v0.eye.y - base.eye.y).abs() < 1e-9);
+
+        // Flat ground lowers smoothly by full drop_m
+        let mut v1 = base;
+        apply_lounge_camera(&mut v1, &cw, 0.72);
+        assert!((v1.eye.y - (base.eye.y - 0.72)).abs() < 1e-9);
+
+        // Uphill lens clamps cleanly at ground_y + 0.38 m so camera never clips terrain
+        let mut v2 = CameraView { eye: DVec3::new(0.0, 2.20, 8.0), ..base }; // ground_y(0, 8) = 2.0
+        apply_lounge_camera(&mut v2, &cw, 0.72);
+        assert!(v2.eye.y >= 2.0 + 0.38 - 1e-9 || (v2.eye.y - 2.20).abs() < 1e-9);
+        assert!(v2.eye.y <= 2.20);
+
+        // `--no-lounge` / `--lounge` kill switch defaults on and obeys last-flag-wins across modes
+        assert!(parse_full(&raw(&["--play"])).unwrap().0.lounge_motions);
+        assert!(!parse_full(&raw(&["--play", "--no-lounge"])).unwrap().0.lounge_motions);
+        assert!(parse_full(&raw(&["--play", "--no-lounge", "--lounge"])).unwrap().0.lounge_motions);
+        assert!(crate::parse_args_from(&raw(&["--play-look"])).unwrap().lounge_motions);
+        assert!(!crate::parse_args_from(&raw(&["--play-look", "--no-lounge"])).unwrap().lounge_motions);
     }
 }

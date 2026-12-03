@@ -14,6 +14,9 @@ use std::time::Instant;
 pub const SPAWN_SURVEYED: [f32; 2] = [1539.0, -366.0];
 /// Eye height above ground for the street walk.
 pub(crate) const EYE_HEIGHT_M: f32 = 1.7;
+/// The bench's animals line: sampled every this many frames, "near" within this of the eye.
+const ANIMALS_EVERY: usize = 10;
+const ANIMALS_NEAR_M: f32 = 30.0;
 /// Walking speed, metres per frame at a nominal 60 frames per second.
 const WALK_M_PER_FRAME: f32 = 1.4 / 60.0;
 /// Length of the authored-street walk over one segment.
@@ -725,7 +728,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the simulation, feed and agent library, live while the paths run.
     let mut agents = crate::agents::AgentRuntime::start(&world, args, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()));
     let mut props = crate::props::PropsRuntime::start(&world, args); // props
-    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args.audio_cues); // the null output (a bench never sounds); `--no-audio` for A/B
+    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
     {
@@ -957,7 +960,13 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the lighting additions' passes, a query set beside each, only with one of them on
         // (all off, the frame records no lighting pass and the bench runs as before).
         let lq = eo_render::lighting::QUERIES_PER_FRAME;
-        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps && args.look.lighting.any() {
+        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps
+            && (args.look.lighting.any()
+                || args.look.rt_shadows
+                || args.look.sky.dof
+                || args.look.sky.motion_blur
+                || args.look.sky.cine_camera)
+        {
             (0..ring).map(|_| ctx.device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("lighting-timestamps"), ty: wgpu::QueryType::Timestamp, count: lq * TS_FRAMES as u32 })).collect()
         } else {
             vec![]
@@ -1017,6 +1026,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut traces: Vec<FrameRecord> = Vec::with_capacity(total);
         let mut warmup = args.warmup;
         let mut cam_last = 0;
+        let mut animals: Vec<[u32; 4]> = vec![]; // the dogs and pigeons drawn, every `ANIMALS_EVERY`th frame after the warm-up
         let mut idle_ms = 0.0; // the last frame's wait for the GPU (prepay included)
         let bounds_before = renderer.bound_stats(); // (`--bounded-draws`) the bounded lists over this path (warm-up included)
         let counted_before = renderer.counts.as_ref().map(|c| c.stats()); // (the count emulation) its lists over this path, the same way
@@ -1083,6 +1093,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             }
             hitch::timed(hitch::Phase::Agents, || agents.pump(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), sim_dt)); // agents (counted in the pump)
             audio.frame(crate::audio::FrameIn::camera(&cam, sim_dt, &mut agents, &renderer, &world.elevation)); // audio (counted in the pump)
+            if cam_i >= args.warmup && i % ANIMALS_EVERY == 0 {
+                animals.push(agents.animals_drawn(cam.eye, ANIMALS_NEAR_M));
+            }
             let tp = Instant::now();
             if let Some(w) = renderer.water.get() {
                 w.set_time(cam_i as f64 * FRAME_PERIOD_S); // the sea's clock follows the path's
@@ -1413,6 +1426,14 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(pump_b, 100.0),
         );
         audio.segment_report(seg.name, warmup); // audio
+        if animals.iter().any(|n| n[0] + n[2] > 0) {
+            let most = |k: usize| animals.iter().map(|n| n[k]).max().unwrap_or(0);
+            let share = |k: usize| 100.0 * animals.iter().filter(|n| n[k] > 0).count() as f64 / animals.len().max(1) as f64;
+            println!(
+                "    animals drawn (every {ANIMALS_EVERY}th frame): dogs at most {} ({} within {ANIMALS_NEAR_M} m, one or more near in {:.0} % of frames); pigeons at most {} ({} within {ANIMALS_NEAR_M} m, {:.0} %)",
+                most(0), most(1), share(1), most(2), most(3), share(3)
+            );
+        }
         println!(
             "    look (median / p95 ms): shadow cull {:.3} / {:.3}, shadow depth (3 cascades) {:.3} / {:.3}, ao {:.3} / {:.3}, probe {:.3} / {:.3} max {:.3}, post {:.3} / {:.3}; shadow casters {:.0}, shadow triangles {:.2} M",
             percentile(&sh_cull, 50.0),
@@ -1754,6 +1775,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         if let Some(r) = renderer.rt_reflect() {
             report["rt_reflect"] = r.stats().json();
         }
+        if let Some(r) = renderer.rt_shadow() {
+            report["rt_shadow"] = r.stats().json();
+        }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
         }
@@ -1988,6 +2012,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
+            "render_scale": renderer.look.effective_render_scale(),
+            "render_size": renderer.look.render_size(),
+            "dof_bytes": renderer.dof_bytes(),
+            "motion_blur_bytes": renderer.motion_blur_bytes(),
         },
         "loaded": {
             "static_objects": st.objects, "objects_in_gpu_table": renderer.object_count, "static_triangles": st.triangles, "static_vertices": st.vertices,
@@ -2101,16 +2129,37 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
     out["lighting"] = crate::quality::lighting_json(args);
-    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`) whether the passes ran, their settings and what they traced
+    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
+    out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
+    out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
+    out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
+    out["wet_override"] = serde_json::json!(args.look.sky.wet_override); // explicit damp/wet ground override (`--wet [0..1]` / `--no-wet`)
+    out["vehicle_signal_lights"] = serde_json::json!(args.look.sky.vehicle_signal_lights); // decoupled compute turn/hazard/strobe ground lights (`--vehicle-signal-lights`)
+    out["god_rays"] = serde_json::json!(args.look.sky.god_rays); // 3D shadow-occluded froxel + far sun shafts (`--god-rays`)
+    out["marine_fog"] = serde_json::json!(args.look.sky.marine_fog); // 2D SF geographic marine layer & 16-step march (`--marine-fog`)
+    out["hybrid_rooms"] = serde_json::json!({
+        "enabled": args.look.hybrid_rooms,
+        "live": renderer.hybrid_rooms_live(),
+        "atlas_hybrid": renderer.rooms.is_hybrid,
+        "stats": renderer.hybrid_rooms_stats().map(|s| serde_json::json!({
+            "resident_tiles": s.resident_tiles,
+            "resident_rooms": s.resident_rooms,
+            "resident_instances": s.resident_instances,
+            "kits_loaded": s.kits_loaded,
+            "gpu_bytes": s.gpu_bytes,
+        })),
+    });
     out["grime"] = crate::quality::grime_json(args); // surface weathering (`--grime`)
     out["street_life"] = crate::quality::street_life_json(args); // litter, graffiti, posters (`--street-life`)
     out["stand_ins"] = crate::quality::stand_ins_json(args); // procedural models for absent prop GLBs (`--stand-ins`)
     out["surveyed_furniture"] = crate::quality::surveyed_furniture_json(args); // the furniture walk's mode (`--surveyed-furniture`)
     out["tree_basins"] = crate::quality::tree_basins_json(args); // the street trees' basins (`--tree-basins`)
-    out["street_pbr"] = serde_json::json!(crate::street_pbr()); // the street's physically based surface (`--street-pbr`)
-    out["street_wear"] = serde_json::json!(crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
-    out["road_wear"] = serde_json::json!(crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
-    out["pavement_age"] = serde_json::json!(crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
+    let street_pbr_on = args.look.street_pbr || crate::street_pbr();
+    out["street_pbr"] = serde_json::json!(street_pbr_on); // the street's physically based surface (`--street-pbr`)
+    out["street_wear"] = serde_json::json!(street_pbr_on || crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
+    out["road_wear"] = serde_json::json!(street_pbr_on || crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
+    out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
@@ -2120,10 +2169,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
-    out["street_aggregate"] = serde_json::json!(crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
-    out["plaza_setts"] = serde_json::json!(crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
-    out["walk_relief"] = serde_json::json!(crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
-    out["street_glare"] = serde_json::json!(crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
+    out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
+    out["plaza_setts"] = serde_json::json!(street_pbr_on || crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
+    out["walk_relief"] = serde_json::json!(street_pbr_on || crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
+    out["street_glare"] = serde_json::json!(street_pbr_on || crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
     out["quay_fill"] = serde_json::json!(crate::quay_fill()); // the promenade paved on to the street's walk (`--quay-fill`)
     out["car_detail"] = crate::quality::car_detail_json(args); // far bodies and nearer full-detail cars (`--car-detail`)
     out["fleet_v4"] = serde_json::json!(args.fleet_v4); // the fleet-v4 car bodies (`--fleet-v4`)
@@ -2410,7 +2459,7 @@ fn capture_street(eye: Vec3) -> Option<&'static eo_street::StreetWorld> {
 }
 
 /// the footprint a street-level eye stands in, if any.
-fn eye_inside_building(eye: Vec3) -> Option<u32> {
+pub(crate) fn eye_inside_building(eye: Vec3) -> Option<u32> {
     capture_street(eye)?.buildings.at(eye.x as f64, eye.z as f64)
 }
 
@@ -2431,6 +2480,20 @@ fn wall_ahead(eye: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         d += 0.1;
     }
     None
+}
+
+/// whether the level line between two street-level points crosses no
+/// building footprint (every 0.1 m; true off the street or without the
+/// capture's buildings).
+pub(crate) fn ground_line_clear(a: Vec3, b: Vec3) -> bool {
+    let Some(w) = capture_street(a) else { return true };
+    let v = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+    let len = v.length();
+    let steps = (len / 0.1).ceil() as usize;
+    (0..=steps).all(|k| {
+        let p = a + v * (k as f32 / steps.max(1) as f32);
+        !w.buildings.contains(p.x as f64, p.z as f64)
+    })
 }
 
 /// why a camera would not show the street (inside a building, or a

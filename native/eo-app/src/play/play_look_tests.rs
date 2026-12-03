@@ -422,3 +422,43 @@ fn play_look_balances_the_shade() {
     assert_eq!(bits(&main_parse(&["--play-look", "--no-shade-balance"])), bits(&play(&[]).0) & !sb, "only its bit moves");
     assert_eq!(bits(&main_parse(&[])) & sb, 0, "opt-in outside the play look");
 }
+
+/// `--glass-rt`, `--rt-shadows`, and `--hybrid-rooms` are ON by default in `--play`
+/// and `--play-look` (with `--no-glass-rt`, `--no-rt-shadows`, `--no-hybrid-rooms`,
+/// and `--no-rt-reflect` kill switches), while plain runs and `--quality` tiers keep them OFF.
+#[test]
+fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
+    let (p, g) = play(&[]);
+    assert!(p.look.glass_rt && p.look.lighting.rt_reflect && p.look.unified_reflect && p.look.window_sunlight, "--play enables --glass-rt");
+    assert!(p.look.rt_shadows, "--play enables --rt-shadows");
+    assert!(p.look.hybrid_rooms, "--play enables --hybrid-rooms");
+    assert!(!p.look.rt_refine && !p.look.lighting.rt_gi, "--play does not force --rt-refine or --rt-gi");
+
+    let m = main_parse(&["--play-look"]);
+    assert_same_frame(&p, &g, &m, "--play-look RT and hybrid rooms");
+
+    let off = main_parse(&["--play-look", "--no-glass-rt", "--no-rt-shadows", "--no-hybrid-rooms"]);
+    assert!(!off.look.glass_rt && !off.look.lighting.rt_reflect && !off.look.unified_reflect && !off.look.window_sunlight);
+    assert!(!off.look.rt_shadows && !off.look.hybrid_rooms);
+    let (p_off, g_off) = play(&["--no-glass-rt", "--no-rt-shadows", "--no-hybrid-rooms"]);
+    assert_same_frame(&p_off, &g_off, &off, "--play all RT/hybrid off");
+
+    // Individual kill switches work cleanly without turning off the others.
+    let no_glass = play(&["--no-glass-rt"]).0;
+    assert!(!no_glass.look.glass_rt && !no_glass.look.lighting.rt_reflect && !no_glass.look.unified_reflect);
+    assert!(no_glass.look.rt_shadows && no_glass.look.hybrid_rooms && no_glass.look.window_sunlight);
+
+    let no_shadows = play(&["--no-rt-shadows"]).0;
+    assert!(no_shadows.look.glass_rt && !no_shadows.look.rt_shadows && no_shadows.look.hybrid_rooms);
+
+    let no_hybrid = play(&["--no-hybrid-rooms"]).0;
+    assert!(no_hybrid.look.glass_rt && no_hybrid.look.rt_shadows && !no_hybrid.look.hybrid_rooms && no_hybrid.look.window_sunlight);
+
+    // Plain runs and quality tiers keep all three opt-in.
+    for tier in [&[][..], &["--quality", "low"][..], &["--quality", "medium"][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        let a = main_parse(tier);
+        assert!(!a.look.glass_rt && !a.look.rt_shadows && !a.look.hybrid_rooms, "{tier:?} stays opt-in");
+    }
+    let (b, _, _) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert!(!b.look.glass_rt && !b.look.rt_shadows && !b.look.hybrid_rooms, "--play --bench without --play-look stays off");
+}

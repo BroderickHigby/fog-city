@@ -662,6 +662,12 @@ impl PropLibrary {
             h.update(s.lenses.file.sha256.as_bytes());
             h.update(s.ped_faces.file.sha256.as_bytes());
         }
+        // (`--wall-meter-model`) the Blender PG&E wall meter GLBs (surface + recessed) when enabled.
+        if let Some(wm) = eo_props::wall_meter::active() {
+            h.update(b"wall-meter-v2");
+            h.update(wm.prop.sha256.as_bytes());
+            h.update(wm.recessed.sha256.as_bytes());
+        }
         h.update(bytemuck::cast_slice(&dome));
         if let Some(ez) = x.ez {
             for ((sp, form), m) in &ez.street {
@@ -1496,6 +1502,515 @@ impl PropLibrary {
             leaf_pbr,
         })
     }
+
+    /// Build a compact dynamic RT model library (trees, palms, streetlamps, poles, shelters,
+    /// major street furniture) for `RtScene::set_prop_library`. Picks LOD1 where available for
+    /// fast BLAS builds and bakes each layer's opaque-texel mean color into vertex colors.
+    pub fn build_rt_library(&self) -> crate::rt_scene::RtDynLibrary {
+        use crate::rt_scene::{
+            RT_DYN_PART_FOLIAGE, RT_DYN_PART_OPAQUE, RT_DYN_VTAG_FOLIAGE, RT_DYN_VTAG_GLASS, RT_DYN_VTAG_LAMP_GLOW, RT_DYN_VTAG_OPAQUE, RtDynLibrary, RtDynModel,
+        };
+        use crate::scene::Vertex;
+        use std::collections::HashMap;
+
+        fn srgb_to_lin(v: u8) -> f32 {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        }
+        fn lin_to_srgb_u8(v: f32) -> u8 {
+            let c = v.clamp(0.0, 1.0);
+            let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+            (s.clamp(0.0, 1.0) * 255.0).round() as u8
+        }
+        fn mean_opaque_rgba(rgba: &[u8]) -> [f32; 3] {
+            let mut sum = [0.0f64; 3];
+            let mut n = 0u64;
+            for p in rgba.chunks_exact(4).step_by(4) {
+                if p[3] >= 96 {
+                    sum[0] += srgb_to_lin(p[0]) as f64;
+                    sum[1] += srgb_to_lin(p[1]) as f64;
+                    sum[2] += srgb_to_lin(p[2]) as f64;
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                return [0.45, 0.45, 0.45];
+            }
+            [(sum[0] / n as f64) as f32, (sum[1] / n as f64) as f32, (sum[2] / n as f64) as f32]
+        }
+
+        let layer_means: Vec<[f32; 3]> = self.layers.iter().map(|l| mean_opaque_rgba(&l[0])).collect();
+        let big_means: Vec<[f32; 3]> = self.big_layers.iter().map(|l| mean_opaque_rgba(l)).collect();
+
+        let mut models = Vec::new();
+        for (model_id, m) in self.models.iter().enumerate() {
+            let mid = model_id as u32;
+            if !is_rt_prop_model(mid) {
+                continue;
+            }
+            // Prefer LOD1 (balanced 3D silhouette & triangle count), falling back to LOD0 then LOD2.
+            let mut chosen: Option<&GpuPropMesh> = None;
+            for &slot in &[1usize, 0, 2] {
+                let mesh_i = m.meshes[slot];
+                if let Some(gm) = self.meshes.get(mesh_i as usize) {
+                    if gm.count >= 3 || gm.cut_count >= 3 {
+                        chosen = Some(gm);
+                        break;
+                    }
+                }
+            }
+            let Some(gm) = chosen else { continue };
+            let is_tree = is_rt_tree_model(mid);
+            let mut remap: HashMap<u32, u32> = HashMap::new();
+            let mut verts: Vec<Vertex> = Vec::new();
+            let mut push_range = |first: u32, count: u32, is_cut: bool| -> Vec<u32> {
+                let f = first as usize;
+                let c = (count / 3 * 3) as usize;
+                let Some(slice) = self.indices.get(f..f + c) else { return Vec::new() };
+                let mut out = Vec::with_capacity(c);
+                for &raw in slice {
+                    let abs_v = gm.base_vertex + raw as i32;
+                    if abs_v < 0 || (abs_v as usize) >= self.vertices.len() {
+                        return Vec::new();
+                    }
+                    let key = ((abs_v as u32) << 1) | u32::from(is_cut);
+                    let local = *remap.entry(key).or_insert_with(|| {
+                        let pv = self.vertices[abs_v as usize];
+                        let mat = self.materials.get(pv.material as usize);
+                        let mut lin = [srgb_to_lin(pv.color[0]), srgb_to_lin(pv.color[1]), srgb_to_lin(pv.color[2])];
+                        let mut vtag = RT_DYN_VTAG_OPAQUE;
+                        if let Some(mat) = mat {
+                            lin[0] *= mat.base[0];
+                            lin[1] *= mat.base[1];
+                            lin[2] *= mat.base[2];
+                            if mat.layer >= 0 {
+                                let li = mat.layer as usize;
+                                if (mat.flags & P_BIG) != 0 {
+                                    if let Some(bm) = big_means.get(li) {
+                                        lin[0] *= bm[0];
+                                        lin[1] *= bm[1];
+                                        lin[2] *= bm[2];
+                                    }
+                                } else if (mat.flags & (P_TEX | P_GLB_MAPS | P_LEAF)) != 0 {
+                                    if let Some(lm) = layer_means.get(li) {
+                                        lin[0] *= lm[0];
+                                        lin[1] *= lm[1];
+                                        lin[2] *= lm[2];
+                                    }
+                                }
+                            }
+                            if (mat.flags & P_LAMP_GLOW) != 0 {
+                                vtag = RT_DYN_VTAG_LAMP_GLOW;
+                            } else if (mat.flags & P_LEAF) != 0 || (is_cut && is_tree) {
+                                vtag = RT_DYN_VTAG_FOLIAGE;
+                            } else if (mat.flags & 8) != 0 {
+                                vtag = RT_DYN_VTAG_GLASS;
+                            }
+                        } else if is_cut && is_tree {
+                            vtag = RT_DYN_VTAG_FOLIAGE;
+                        }
+                        let idx = verts.len() as u32;
+                        verts.push(Vertex {
+                            pos: pv.pos,
+                            normal: u32::from_le_bytes(pv.normal.map(|b| b as u8)),
+                            color: u32::from_le_bytes([lin_to_srgb_u8(lin[0]), lin_to_srgb_u8(lin[1]), lin_to_srgb_u8(lin[2]), vtag]),
+                        });
+                        idx
+                    });
+                    out.push(local);
+                }
+                out
+            };
+            let is_palm = mid == eo_props::Model::Palm as u32;
+            let op_idx = push_range(gm.first, gm.count, false);
+            let cut_idx_opt = if gm.cut_count >= 3 && (is_palm || !is_tree) {
+                Some(push_range(gm.cut_first, gm.cut_count, true))
+            } else {
+                None
+            };
+            drop(push_range);
+            let mut parts = Vec::new();
+            if op_idx.len() >= 3 {
+                // Ensure tree trunks/branches have warm natural bark tones rather than muddy atlas grey.
+                // Palms carry both trunk and fronds in their opaque GLB mesh: keep upper fronds green
+                // (`RT_DYN_VTAG_FOLIAGE`) instead of painting the entire palm crown bark-brown.
+                if is_palm {
+                    let (mut y_min, mut y_max) = (f32::MAX, f32::MIN);
+                    for v in &verts {
+                        y_min = y_min.min(v.pos[1]);
+                        y_max = y_max.max(v.pos[1]);
+                    }
+                    let y_span = (y_max - y_min).max(0.5);
+                    let frond_y = y_min + y_span * 0.66;
+                    for v in &mut verts {
+                        let [r, g, b, tag] = v.color.to_le_bytes();
+                        if tag == RT_DYN_VTAG_OPAQUE {
+                            let l = (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.0;
+                            if v.pos[1] >= frond_y {
+                                let t = ((v.pos[1] - frond_y) / (y_span * 0.34)).clamp(0.0, 1.0);
+                                let s = 0.72 + 0.48 * l;
+                                v.color = u32::from_le_bytes([
+                                    ((70.0 + 48.0 * t) * s).clamp(28.0, 165.0) as u8,
+                                    ((104.0 + 58.0 * t) * s).clamp(48.0, 196.0) as u8,
+                                    ((44.0 + 26.0 * t) * s).clamp(20.0, 108.0) as u8,
+                                    RT_DYN_VTAG_FOLIAGE,
+                                ]);
+                            } else {
+                                let s = 0.65 + 0.50 * l;
+                                v.color = u32::from_le_bytes([
+                                    (96.0 * s).clamp(36.0, 152.0) as u8,
+                                    (76.0 * s).clamp(28.0, 126.0) as u8,
+                                    (58.0 * s).clamp(22.0, 98.0) as u8,
+                                    tag,
+                                ]);
+                            }
+                        }
+                    }
+                } else if is_tree {
+                    for v in &mut verts {
+                        let [r, g, b, tag] = v.color.to_le_bytes();
+                        if tag == RT_DYN_VTAG_OPAQUE {
+                            let l = (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.0;
+                            let s = 0.65 + 0.50 * l;
+                            v.color = u32::from_le_bytes([
+                                (88.0 * s).clamp(32.0, 145.0) as u8,
+                                (68.0 * s).clamp(24.0, 118.0) as u8,
+                                (52.0 * s).clamp(18.0, 92.0) as u8,
+                                tag,
+                            ]);
+                        }
+                    }
+                }
+                parts.push((op_idx, RT_DYN_PART_OPAQUE));
+            }
+            if gm.cut_count >= 3 {
+                if let Some(cut_idx) = cut_idx_opt {
+                    if cut_idx.len() >= 3 {
+                        // Keep palm frond cards verbatim tagged as foliage, and preserve cutout
+                        // details on non-tree props (shelters, signs, fences, grates).
+                        parts.push((cut_idx, if is_palm { RT_DYN_PART_FOLIAGE } else { RT_DYN_PART_OPAQUE }));
+                    }
+                } else if is_tree {
+                    // Replace raw alpha-cutout billboard leaf quads (which become solid faceted grey
+                    // origami shards in an opaque BLAS) with organic multi-lobe green canopy clusters
+                    // fitted directly to this species' real crown vertex distribution.
+                    let crown_idx = build_rt_tree_canopy(&self.vertices, &self.indices, gm, mid, &mut verts);
+                    if crown_idx.len() >= 3 {
+                        parts.push((crown_idx, RT_DYN_PART_FOLIAGE));
+                    }
+                }
+            }
+            if !parts.is_empty() && !verts.is_empty() {
+                models.push(RtDynModel { model_id: mid, vertices: verts, parts, radius: m.radius.max(0.5) });
+            }
+        }
+        RtDynLibrary { models }
+    }
+}
+
+/// Build an organic multi-lobe green canopy mesh fitted to a tree's real alpha-cutout crown
+/// vertices (`gm.cut_first..+cut_count`). Uses a connected central crown core plus overlapping
+/// octant bough domes (every lobe strictly pulled inside the solid crown envelope and guaranteed
+/// to overlap the central core so zero lobes ever detach or float) with smooth 1-subdivision
+/// icospheres and blended spherical crown normals.
+fn build_rt_tree_canopy(
+    src_verts: &[PropVertex],
+    src_indices: &[u32],
+    gm: &GpuPropMesh,
+    model_id: u32,
+    out_verts: &mut Vec<crate::scene::Vertex>,
+) -> Vec<u32> {
+    use crate::rt_scene::RT_DYN_VTAG_FOLIAGE;
+    use crate::scene::Vertex;
+
+    fn lin_to_srgb_u8(v: f32) -> u8 {
+        let c = v.clamp(0.0, 1.0);
+        let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        (s.clamp(0.0, 1.0) * 255.0).round() as u8
+    }
+
+    let f = gm.cut_first as usize;
+    let c = (gm.cut_count / 3 * 3) as usize;
+    let Some(slice) = src_indices.get(f..f + c) else { return Vec::new() };
+    let mut pts: Vec<[f32; 3]> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for &raw in slice {
+        let abs_v = gm.base_vertex + raw as i32;
+        if abs_v < 0 || (abs_v as usize) >= src_verts.len() {
+            continue;
+        }
+        if seen.insert(abs_v as u32) {
+            pts.push(src_verts[abs_v as usize].pos);
+        }
+    }
+    if pts.len() < 3 {
+        return Vec::new();
+    }
+
+    let mut cmin = [f32::MAX; 3];
+    let mut cmax = [f32::MIN; 3];
+    let mut sum = [0.0f64; 3];
+    for p in &pts {
+        for a in 0..3 {
+            cmin[a] = cmin[a].min(p[a]);
+            cmax[a] = cmax[a].max(p[a]);
+            sum[a] += p[a] as f64;
+        }
+    }
+    let cc = [(sum[0] / pts.len() as f64) as f32, (sum[1] / pts.len() as f64) as f32, (sum[2] / pts.len() as f64) as f32];
+    let mut var_all = [0.0f64; 3];
+    for p in &pts {
+        for a in 0..3 {
+            let d = (p[a] - cc[a]) as f64;
+            var_all[a] += d * d;
+        }
+    }
+    // Robust crown half-extents: guard against stray outer twig cards stretching the envelope.
+    let eff_half = [
+        (0.5 * (cmax[0] - cmin[0])).min(((var_all[0] / pts.len() as f64).sqrt() as f32) * 2.15).max(0.25),
+        (0.5 * (cmax[1] - cmin[1])).min(((var_all[1] / pts.len() as f64).sqrt() as f32) * 2.15).max(0.25),
+        (0.5 * (cmax[2] - cmin[2])).min(((var_all[2] / pts.len() as f64).sqrt() as f32) * 2.15).max(0.25),
+    ];
+    let span = [(eff_half[0] * 2.0).max(0.5), (eff_half[1] * 2.0).max(0.5), (eff_half[2] * 2.0).max(0.5)];
+    let y_bot = cc[1] - eff_half[1];
+
+    // Bucket real crown vertices into 8 octants around `cc` (skipping extreme outlier twigs)
+    // so each species keeps its true asymmetric branching profile without ever spawning isolated balls.
+    let mut buckets: [Vec<[f32; 3]>; 8] = Default::default();
+    for &p in &pts {
+        let rx = (p[0] - cc[0]).abs() / eff_half[0];
+        let ry = (p[1] - cc[1]).abs() / eff_half[1];
+        let rz = (p[2] - cc[2]).abs() / eff_half[2];
+        if rx > 1.35 || ry > 1.35 || rz > 1.35 {
+            continue;
+        }
+        let oct = (usize::from(p[0] >= cc[0])) | (usize::from(p[1] >= cc[1]) << 1) | (usize::from(p[2] >= cc[2]) << 2);
+        buckets[oct].push(p);
+    }
+
+    // Solid central crown core bridges upper and lower boughs smoothly (eliminating mid-crown waist gaps).
+    let core_r = [eff_half[0] * 0.66, eff_half[1] * 0.68, eff_half[2] * 0.66];
+    let mut lobes: Vec<([f32; 3], [f32; 3])> = Vec::with_capacity(9);
+    lobes.push((cc, core_r));
+    let min_bucket = (pts.len() / 40).max(2);
+    for (oi, b) in buckets.iter().enumerate() {
+        if b.len() < min_bucket {
+            continue;
+        }
+        let n = b.len() as f32;
+        let mut mu = [0.0f32; 3];
+        for p in b {
+            mu[0] += p[0];
+            mu[1] += p[1];
+            mu[2] += p[2];
+        }
+        mu = [mu[0] / n, mu[1] / n, mu[2] / n];
+        // Pull vertical octant centers gently toward crown equator to keep a cohesive full crown.
+        mu[1] = cc[1] + (mu[1] - cc[1]) * 0.84;
+        let mut var = [0.0f32; 3];
+        for p in b {
+            for a in 0..3 {
+                let d = p[a] - mu[a];
+                var[a] += d * d;
+            }
+        }
+        let h_var = 0.92 + 0.16 * (((oi as f32) * 2.71 + (model_id as f32) * 1.63).sin().abs());
+        let rad = [
+            ((var[0] / n).sqrt() * 1.15 * h_var).clamp(eff_half[0] * 0.40, eff_half[0] * 0.64),
+            ((var[1] / n).sqrt() * 1.05 * h_var).clamp(eff_half[1] * 0.36, eff_half[1] * 0.56),
+            ((var[2] / n).sqrt() * 1.15 * h_var).clamp(eff_half[2] * 0.40, eff_half[2] * 0.64),
+        ];
+        // 1. Keep every lobe strictly inside the solid crown envelope.
+        for a in 0..3 {
+            let max_off = (eff_half[a] * 1.04 - rad[a]).max(0.0);
+            mu[a] = cc[a] + (mu[a] - cc[a]).clamp(-max_off, max_off);
+        }
+        // 2. Guarantee >= 38% combined-radius overlap with the central core so ZERO lobes ever detach.
+        let comb = [core_r[0] + rad[0], core_r[1] + rad[1], core_r[2] + rad[2]];
+        let nx = (mu[0] - cc[0]) / comb[0].max(1e-4);
+        let ny = (mu[1] - cc[1]) / comb[1].max(1e-4);
+        let nz = (mu[2] - cc[2]) / comb[2].max(1e-4);
+        let nd = (nx * nx + ny * ny + nz * nz).sqrt();
+        const MAX_CORE_REL_DIST: f32 = 0.62;
+        if nd > MAX_CORE_REL_DIST {
+            let pull = MAX_CORE_REL_DIST / nd;
+            for a in 0..3 {
+                mu[a] = cc[a] + (mu[a] - cc[a]) * pull;
+            }
+        }
+        lobes.push((mu, rad));
+    }
+
+    // Smooth 1-subdivision icosphere (42 vertices, 80 triangles per lobe) so silhouettes stay
+    // rounded and organic without low-poly sharp facets.
+    let phi = 0.5 * (1.0 + 5.0f32.sqrt());
+    let norm3 = |v: [f32; 3]| -> [f32; 3] {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
+        [v[0] / l, v[1] / l, v[2] / l]
+    };
+    let mut ico_v: Vec<[f32; 3]> = vec![
+        [-1.0, phi, 0.0], [1.0, phi, 0.0], [-1.0, -phi, 0.0], [1.0, -phi, 0.0],
+        [0.0, -1.0, phi], [0.0, 1.0, phi], [0.0, -1.0, -phi], [0.0, 1.0, -phi],
+        [phi, 0.0, -1.0], [phi, 0.0, 1.0], [-phi, 0.0, -1.0], [-phi, 0.0, 1.0],
+    ]
+    .into_iter()
+    .map(norm3)
+    .collect();
+    let base_tris: [[u32; 3]; 20] = [
+        [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+        [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+        [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+        [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+    ];
+    let mut mid_cache: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+    let mut mid_of = |a: u32, b: u32, verts: &mut Vec<[f32; 3]>| -> u32 {
+        let key = if a < b { (a, b) } else { (b, a) };
+        *mid_cache.entry(key).or_insert_with(|| {
+            let va = verts[a as usize];
+            let vb = verts[b as usize];
+            let idx = verts.len() as u32;
+            verts.push(norm3([va[0] + vb[0], va[1] + vb[1], va[2] + vb[2]]));
+            idx
+        })
+    };
+    let mut ico_tris: Vec<[u32; 3]> = Vec::with_capacity(80);
+    for [a, b, c2] in base_tris {
+        let ab = mid_of(a, b, &mut ico_v);
+        let bc = mid_of(b, c2, &mut ico_v);
+        let ca = mid_of(c2, a, &mut ico_v);
+        ico_tris.push([a, ab, ca]);
+        ico_tris.push([b, bc, ab]);
+        ico_tris.push([c2, ca, bc]);
+        ico_tris.push([ab, bc, ca]);
+    }
+
+    // Species-varied natural San Francisco linear foliage palettes (shaded bottom -> sunlit top).
+    let (bot_lin, top_lin) = match model_id % 5 {
+        0 => ([0.052, 0.132, 0.030], [0.22, 0.39, 0.088]), // London plane / fresh street green
+        1 => ([0.040, 0.118, 0.036], [0.16, 0.33, 0.088]), // Ficus / deep emerald
+        2 => ([0.062, 0.135, 0.058], [0.20, 0.34, 0.138]), // Eucalyptus / Brisbane sage-green
+        3 => ([0.048, 0.122, 0.038], [0.18, 0.35, 0.095]), // Metrosideros / coastal oak green
+        _ => ([0.060, 0.132, 0.034], [0.24, 0.38, 0.085]), // Palm / warm olive-green
+    };
+
+    let mut out_idx = Vec::with_capacity(lobes.len() * ico_tris.len() * 3);
+    for (li, &(mu, rad)) in lobes.iter().enumerate() {
+        let base = out_verts.len() as u32;
+        let seed = (model_id as f32) * 1.73 + (li as f32) * 2.41;
+        let (sa, ca) = (seed * 0.83).sin_cos();
+        for &raw_dir in &ico_v {
+            let dir = [raw_dir[0] * ca + raw_dir[2] * sa, raw_dir[1], -raw_dir[0] * sa + raw_dir[2] * ca];
+            // Gentle organic surface undulation so overlapping lobes blend like billowing boughs.
+            let bump = (1.0 + 0.08 * (dir[0] * 5.3 + seed).sin() * (dir[1] * 4.7 - seed).cos() + 0.05 * (dir[2] * 6.1 + seed * 1.3).sin()).clamp(0.88, 1.12);
+            let pos = [mu[0] + dir[0] * rad[0] * bump, mu[1] + dir[1] * rad[1] * bump, mu[2] + dir[2] * rad[2] * bump];
+            let ty = ((pos[1] - y_bot) / span[1]).clamp(0.0, 1.0);
+            let dx = (pos[0] - cc[0]) / eff_half[0];
+            let dy = (pos[1] - cc[1]) / eff_half[1];
+            let dz = (pos[2] - cc[2]) / eff_half[2];
+            let outer = (dx * dx + dz * dz).sqrt().clamp(0.0, 1.15);
+            let ao = (0.68 + 0.34 * outer).clamp(0.65, 1.12) * (0.86 + 0.16 * dy.clamp(-1.0, 1.0));
+            let lin = [
+                (bot_lin[0] + (top_lin[0] - bot_lin[0]) * ty) * ao,
+                (bot_lin[1] + (top_lin[1] - bot_lin[1]) * ty) * ao,
+                (bot_lin[2] + (top_lin[2] - bot_lin[2]) * ty) * ao,
+            ];
+            // Spherical crown normal transfer: blend whole-crown outward normal with local bough
+            // normal so overlapping lobes light as one cohesive lush canopy rather than separate spheres.
+            let crown_dir = norm3([dx, dy, dz]);
+            let blended_n = norm3([
+                dir[0] * 0.45 + crown_dir[0] * 0.55,
+                dir[1] * 0.45 + crown_dir[1] * 0.55,
+                dir[2] * 0.45 + crown_dir[2] * 0.55,
+            ]);
+            let n_pack = pack_n(blended_n);
+            out_verts.push(Vertex {
+                pos,
+                normal: u32::from_le_bytes(n_pack.map(|b| b as u8)),
+                color: u32::from_le_bytes([lin_to_srgb_u8(lin[0]), lin_to_srgb_u8(lin[1]), lin_to_srgb_u8(lin[2]), RT_DYN_VTAG_FOLIAGE]),
+            });
+        }
+        for [a, b, c2] in &ico_tris {
+            out_idx.push(base + *a);
+            out_idx.push(base + *b);
+            out_idx.push(base + *c2);
+        }
+    }
+    out_idx
+}
+
+/// Whether a prop render model is a tree / palm / shrub / canopy model (foliage shading in RT).
+pub fn is_rt_tree_model(model: u32) -> bool {
+    use crate::props_lib2::{
+        MAX_TREE_SPECIES, TREE_BASE,
+        arbor_models::ARBOR_BASE,
+        vegetation_models::{V_GARDEN, V_GARDEN_SHRUBS, V_GARDEN_TREE, V_GARDEN_TREES, V_SHRUB, V_TREE, V_TREES},
+    };
+    model == eo_props::Model::Tree as u32
+        || model == eo_props::Model::Palm as u32
+        || (TREE_BASE..TREE_BASE + MAX_TREE_SPECIES).contains(&model)
+        || (V_TREE..V_TREE + V_TREES).contains(&model)
+        || (V_SHRUB..V_SHRUB + 2).contains(&model)
+        || (V_GARDEN..V_GARDEN + V_GARDEN_SHRUBS).contains(&model)
+        || (V_GARDEN_TREE..V_GARDEN_TREE + V_GARDEN_TREES).contains(&model)
+        || model >= ARBOR_BASE
+}
+
+/// Whether a prop render model should join the RT TLAS (trees, palms, shrubs, streetlamps,
+/// poles, signal arms, signs, transit shelters, hydrants, waste bins, bollards, parking meters,
+/// bike racks, news boxes, boats, yard fences/items/backs — skipping only flat ground pads/grass).
+pub fn is_rt_prop_model(model: u32) -> bool {
+    use crate::props_lib2::{
+        BOAT_BASE, MAX_SIGN_VARIANTS, OH_BASE, OH_SIGN_BASE, SIGN_MODEL_BASE, SIGNAL_LAMP_BASE, SIGNAL_LAMP_MODELS,
+        SIGNAL_POLE_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE, yard_backs,
+    };
+    use eo_props::Model as M;
+    if is_rt_tree_model(model) {
+        return true;
+    }
+    if (OH_BASE..OH_SIGN_BASE + MAX_SIGN_VARIANTS).contains(&model)
+        || (BOAT_BASE..SIGN_MODEL_BASE).contains(&model)
+        || (SIGN_MODEL_BASE..SIGNAL_POLE_BASE).contains(&model)
+        || (SIGNAL_POLE_BASE..SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS).contains(&model)
+        || model == YARD_FENCE
+        || (YARD_ITEM_BASE..YARD_BACK_BASE + yard_backs::COUNT).contains(&model)
+    {
+        return true;
+    }
+    matches!(
+        model,
+        m if m == M::SignalPole as u32
+            || m == M::MastArm as u32
+            || m == M::SignalHead as u32
+            || m == M::PedHead as u32
+            || m == M::SignPost as u32
+            || m == M::SignPlate as u32
+            || m == M::Hydrant as u32
+            || m == M::ParkingMeter as u32
+            || m == M::PayStation as u32
+            || m == M::SignPole as u32
+            || m == M::Bollard as u32
+            || m == M::WasteBin as u32
+            || m == M::BikeRack as u32
+            || m == M::NewsBox as u32
+            || m == M::Mailbox as u32
+            || m == M::LampHistoric as u32
+            || m == M::LampBanner as u32
+            || m == M::LampCobra as u32
+            || m == M::Planter as u32
+            || m == M::Bench as u32
+            || m == M::TransitShelter as u32
+            || m == M::BusStopFlag as u32
+            || m == M::Standpipe as u32
+            || m == M::WallMeter as u32
+            || m == M::CafeSet as u32
+            || m == M::SandwichBoard as u32
+            || m == M::UtilityBox as u32
+            || m == M::Scaffold as u32
+            || m == M::Barricade as u32
+            || m == M::PosterHoarding as u32
+            || m == M::PedSignalPost as u32
+            || m == M::SignalCabinet as u32
+    )
 }
 
 #[cfg(test)]
@@ -1514,5 +2029,83 @@ mod atlas_tests {
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(atlas_digest_note(&path, &bytes), None);
         assert!(atlas_digest_note(&path, b"not the atlas").is_some());
+    }
+
+    #[test]
+    fn rt_tree_canopy_builds_smooth_green_multilobe_crown() {
+        // Synthetic tree crown vertices (spread across 8 octants above a 2 m trunk,
+        // plus two far-away outlier twig vertices that must NOT spawn detached floating balls).
+        let mut src_verts = Vec::new();
+        let mut src_indices = Vec::new();
+        for &(x, y, z) in &[
+            (-2.0, 3.0, -2.0), (2.0, 3.0, -2.0), (-2.0, 3.0, 2.0), (2.0, 3.0, 2.0),
+            (-1.8, 6.5, -1.8), (1.8, 6.5, -1.8), (-1.8, 6.5, 1.8), (1.8, 6.5, 1.8),
+            (-1.4, 3.6, -1.4), (1.4, 3.6, -1.4), (-1.4, 3.6, 1.4), (1.4, 3.6, 1.4),
+            (-1.3, 6.0, -1.3), (1.3, 6.0, -1.3), (-1.3, 6.0, 1.3), (1.3, 6.0, 1.3),
+            (0.0, 7.2, 0.0), (6.5, 9.8, 6.5), // outlier stray twig
+        ] {
+            src_verts.push(PropVertex { pos: [x, y, z], normal: [0, 127, 0, 0], uv: [0, 0], color: [255; 4], material: 0, pad: 0 });
+        }
+        for i in 0..6u32 {
+            src_indices.extend_from_slice(&[i * 3, i * 3 + 1, i * 3 + 2]);
+        }
+        let gm = GpuPropMesh { first: 0, count: 0, cut_first: 0, cut_count: src_indices.len() as u32, base_vertex: 0, pad: [0; 3] };
+        let mut out_verts = Vec::new();
+        let out_idx = build_rt_tree_canopy(&src_verts, &src_indices, &gm, eo_props::Model::Tree as u32, &mut out_verts);
+        // 1-subdivision icosphere = 80 tris (240 indices) per lobe; central core + 8 octants = 9 lobes.
+        assert!(out_idx.len() >= 240 * 5, "expected smooth multi-lobe 1-subdiv icospheres, got {} indices", out_idx.len());
+        assert!(!out_verts.is_empty());
+        for v in &out_verts {
+            let [r, g, b, tag] = v.color.to_le_bytes();
+            assert_eq!(tag, crate::rt_scene::RT_DYN_VTAG_FOLIAGE);
+            assert!(g > r && g > b, "expected sunlit green foliage, got rgb=({r},{g},{b})");
+            // Outlier stray twig at (6.5, 9.8, 6.5) must stay clipped so zero lobes float detached.
+            assert!(v.pos[0].abs() <= 4.2 && v.pos[2].abs() <= 4.2, "detached canopy vertex xz=({},{})", v.pos[0], v.pos[2]);
+            assert!(v.pos[1] >= 1.2 && v.pos[1] <= 8.8, "crown vertex y={} out of cohesive tree bounds", v.pos[1]);
+        }
+    }
+
+    #[test]
+    fn rt_prop_and_tree_filters_cover_street_furniture_signs_boats_and_all_coastal_trees() {
+        use crate::props_lib2::{
+            BOAT_BASE, MAX_SIGN_VARIANTS, OH_SIGN_BASE, SIGN_MODEL_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE,
+            arbor_models::ARBOR_BASE,
+            vegetation_models::{V_GARDEN, V_GARDEN_TREE, V_GARDEN_TREES, V_GRASS, V_SHRUB, V_TREE, V_TREES},
+        };
+        use eo_props::Model as M;
+        // Street furniture requested in Pillar 4A must all be traced.
+        for m in [
+            M::Hydrant, M::WasteBin, M::Bollard, M::ParkingMeter, M::PayStation, M::BikeRack,
+            M::NewsBox, M::SandwichBoard, M::Barricade, M::Standpipe, M::WallMeter,
+            M::LampCobra, M::LampHistoric, M::LampBanner, M::Bench, M::TransitShelter, M::SignalPole,
+        ] {
+            assert!(is_rt_prop_model(m as u32), "missing prop model {m:?} in RT");
+        }
+        // Flat ground pads & tiny grass bunches stay out so they don't starve dynamic slots.
+        assert!(!is_rt_prop_model(M::TactilePad as u32));
+        assert!(!is_rt_prop_model(M::TreeBasin as u32));
+        assert!(!is_rt_prop_model(V_GRASS));
+        // Overhead sign stacks, Blender street signs, moored boats, yard fences/items/backs.
+        assert!(is_rt_prop_model(OH_SIGN_BASE));
+        assert!(is_rt_prop_model(OH_SIGN_BASE + MAX_SIGN_VARIANTS - 1));
+        assert!(is_rt_prop_model(SIGN_MODEL_BASE));
+        assert!(is_rt_prop_model(BOAT_BASE));
+        assert!(is_rt_prop_model(YARD_FENCE));
+        assert!(is_rt_prop_model(YARD_ITEM_BASE));
+        assert!(is_rt_prop_model(YARD_BACK_BASE));
+        // All 17 coastal trees (not just 0..8), both coastal shrubs, garden shrubs & all 3 garden trees, arbor trees.
+        assert_eq!(V_TREES, 17);
+        for k in 0..V_TREES {
+            assert!(is_rt_tree_model(V_TREE + k), "coastal tree {k} missing from is_rt_tree_model");
+            assert!(is_rt_prop_model(V_TREE + k), "coastal tree {k} missing from is_rt_prop_model");
+        }
+        assert!(is_rt_tree_model(V_SHRUB));
+        assert!(is_rt_tree_model(V_SHRUB + 1));
+        assert!(is_rt_tree_model(V_GARDEN));
+        for k in 0..V_GARDEN_TREES {
+            assert!(is_rt_tree_model(V_GARDEN_TREE + k), "garden tree {k} missing");
+        }
+        assert!(is_rt_tree_model(ARBOR_BASE));
+        assert!(is_rt_tree_model(M::Palm as u32));
     }
 }

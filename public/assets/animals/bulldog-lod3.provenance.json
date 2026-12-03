@@ -1,0 +1,101 @@
+{
+ "schemaVersion": 1,
+ "asset": "animals-v1",
+ "file": "public/assets/animals/bulldog-lod3.glb",
+ "bytes": 82732,
+ "sha256": "2ee5fff1a44602da54a0c2c62855db6daadb243e6f9b2ca9759fb5e26fa24d60",
+ "animal": "French bulldog (Canis familiaris)",
+ "lod": 3,
+ "triangles": 596,
+ "targetTriangles": 600,
+ "vertices": 916,
+ "boundsM": {
+  "min": [
+   -0.0916,
+   0.0006,
+   -0.2491
+  ],
+  "max": [
+   0.0926,
+   0.431,
+   0.2499
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "gameScale": 1.0,
+ "joints": 95,
+ "jointsSha256": "827a963a42f95754434d675f36c81e47b75e0d803d316556663e8994e88d789e",
+ "parts": {
+  "body": "the retopologised skin",
+  "teeth": "Tooth_LowerCanine_L, Tooth_LowerCanine_R, Tooth_UpperCanine_L, Tooth_UpperCanine_R, Tooth_LowerIncisor_0, Tooth_LowerIncisor_1, Tooth_LowerIncisor_2, Tooth_LowerIncisor_3, Tooth_LowerIncisor_4, Tooth_LowerIncisor_5, Tooth_UpperIncisor_0, Tooth_UpperIncisor_1, Tooth_UpperIncisor_2, Tooth_UpperIncisor_3, Tooth_UpperIncisor_4, Tooth_UpperIncisor_5 (LODs [0])",
+  "tongue": "Tongue (LODs [0, 1])"
+ },
+ "clips": "none; the clips are in bulldog-lod0.glb (the same joints)",
+ "atlas": "none embedded: drawn with the atlas of bulldog-lod0.glb, on the same UVs (the material here has no textures)",
+ "retopology": {
+  "method": "voxel remesh of the rigged scan at a mouth-open remesh pose, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and the mesh unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-3 decimated from LOD0 (the pigeon's LOD3 from a coarse voxel copy of it)",
+  "voxel": {
+   "islands": 7,
+   "islandsKept": 1,
+   "sizeM": 0.0018,
+   "triangles": 334788
+  },
+  "remeshPose": {
+   "action": "Bark",
+   "bones": [
+    "jaw"
+   ],
+   "frame": 19,
+   "widestDeg": 26.0
+  },
+  "sourceTriangles": 251550
+ },
+ "source": {
+  "file": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
+  "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+  "bytes": 48111640,
+  "role": "the bulldog: mesh Dog_Body with eyes, mouth, teeth and tongue on the rig DogRig (95 deform bones of 116), nine actions at 30 fps, the Pee and Poop props (bio_props); rigged, faced and animated with the owner's dog-rig Blender scripts from the Tripo scan below",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "sourceSha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+ "originalScan": {
+  "file": "artifacts/tripo/animals-v1/bulldog/french-bulldog-tripo.glb",
+  "sha256": "71cba0a9ae072bde8ab87412ff3886b06c3c3990fb56da9feec4a6fe553f7e92",
+  "bytes": 158217816,
+  "role": "the original Tripo scan of the bulldog (one 4.9M-triangle mesh, 8K colour); downloaded as \"french bulldog 3d model.glb\"",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "generator": "Tripo (paid plan, owner-held; task IDs not recorded)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  }
+ },
+ "aiLabel": {
+  "asset.generator": "Tripo (AI-generated scan); retopologised, rigged and exported with Khronos glTF Blender I/O v5.3.43",
+  "asset.extras": {
+   "aiGenerated": true,
+   "aiGenerator": "Tripo"
+  }
+ },
+ "buildScript": "scripts/assets/animals/build-animals-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-animals-v1.py": "5eb656fe4544317f627f7d18718e4ad3d3110bc4377e80018bb03f881e437080",
+  "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}

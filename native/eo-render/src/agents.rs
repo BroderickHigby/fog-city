@@ -38,8 +38,15 @@ pub const VIEWS: u64 = 4;
 /// Command lists: camera opaque, camera transparent, cascades 0..2.
 pub const LISTS: u64 = 5;
 const BINS: u64 = 512;
+/// Creature tiers (`Tiers::cre_radius`, at the reference body radius 0.2 m):
+/// the finest within 8 m, then 25 m, 60 m, culled past 90 m; a dog of about
+/// twice the radius keeps them twice as far.
+pub const CREATURE_RADIUS: [f32; 4] = [8.0, 25.0, 60.0, 90.0];
+/// Creature caps per tier (the nearest first): a flock or two of pigeons and
+/// the dogs around the camera.
+pub const CREATURE_CAP: [u32; 4] = [8, 32, 96, 160];
 /// Counter words of the stats buffer: per view (instances, triangles), then
-/// agents submitted per class (vehicles, people), pad.
+/// agents submitted per class (vehicles, people, creatures), pad.
 pub const STATS_WORDS: usize = 12;
 /// Timestamps this module writes per frame: cull begin/end, casters begin/end.
 pub const QUERIES_PER_FRAME: u32 = 4;
@@ -402,6 +409,8 @@ fn agents_city_source() -> String {
     // skyline, and HLOD keep full `AAA_ALL`.
     let mut ag_f = f;
     ag_f.aaa_buildings = 0;
+    ag_f.unified_reflect = false;
+    ag_f.window_sunlight = false;
     ag_f.street_pbr = false;
     ag_f.street = 0;
     ag_f.structure_weather = false;
@@ -449,6 +458,9 @@ fn agents_city_source() -> String {
     if f.aaa_buildings & crate::look::AAA_CLOUD_REFL != 0 {
         src = src.replacen("const SF_AAA_CLOUD_REFL: bool = false;", "const SF_AAA_CLOUD_REFL: bool = true;", 1);
     }
+    if f.unified_reflect {
+        src = src.replacen("const SF_UNIFIED_REFLECT: bool = false;", "const SF_UNIFIED_REFLECT: bool = true;", 1);
+    }
     if f.soft_shadows {
         src = src.replacen("const LK_SUN_PRE: bool = false;", "const LK_SUN_PRE: bool = true;", 1);
     }
@@ -465,6 +477,11 @@ pub struct Tiers {
     pub veh_cap: [u32; 4],
     pub ped_radius: [f32; 4],
     pub ped_cap: [u32; 4],
+    /// Creatures (eo-agents `CLASS_CREATURE`): the tiers' radii for a body of
+    /// the reference radius (agents_types.wgsl `AG_CRE_REF_R`, 0.2 m: a pigeon;
+    /// a larger body keeps each tier further out in proportion) and their caps.
+    pub cre_radius: [f32; 4],
+    pub cre_cap: [u32; 4],
 }
 
 impl Tiers {
@@ -483,6 +500,8 @@ impl Tiers {
             veh_cap: [h.near_max, h.max, u32::MAX / 2, u32::MAX / 2],
             ped_radius: [6.0, c.band_distances.skinned as f32, c.band_distances.instanced as f32, c.band_distances.far as f32],
             ped_cap: [c.budget.skinned, c.budget.skinned, c.budget.instanced, c.budget.far],
+            cre_radius: CREATURE_RADIUS,
+            cre_cap: CREATURE_CAP,
         }
     }
 
@@ -524,6 +543,8 @@ struct AgParams {
     misc: [u32; 4],
     /// the camera's view-projection (the pyramid test).
     view_proj: [[f32; 4]; 4],
+    cre_radius: [f32; 4],
+    cre_cap: [u32; 4],
 }
 
 /// draw.wgsl's `Frame`.
@@ -537,6 +558,142 @@ struct AgFrame {
     ambient_sky: [f32; 4],
     ambient_ground: [f32; 4],
     copy_step: [f32; 4],
+}
+
+/// Previous-frame per-agent pose uploaded for `sky_velocity.wgsl` (`--taa-polish` / `--motion-blur`).
+/// Matches `struct AgPrevAgent` in `sky_velocity.wgsl` (64 bytes, 16-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Default, Debug)]
+struct AgPrevAgent {
+    pos: [f32; 3],
+    valid: u32,
+    rot: [f32; 4],
+    anim: f32,
+    steer: f32,
+    clip_phase: f32,
+    clip: u32,
+    speed: f32,
+    scale: f32,
+    _pad: [u32; 2],
+}
+
+impl AgPrevAgent {
+    fn from_agent(a: &GpuAgent) -> Self {
+        Self {
+            pos: a.pos,
+            valid: 1,
+            rot: a.rot,
+            anim: a.anim,
+            steer: a.steer,
+            clip_phase: a.clip_phase,
+            clip: a.clip,
+            speed: a.speed,
+            scale: a.scale,
+            _pad: [0; 2],
+        }
+    }
+}
+
+/// Tracks previous-frame agent poses across reorders, spawns, and despawns using an O(1)
+/// same-index fast path plus an 8 m XZ spatial hash fallback keyed by `(model, cell_x, cell_z)`.
+#[derive(Default)]
+struct PrevAgentTracker {
+    prev: Vec<GpuAgent>,
+    out: Vec<AgPrevAgent>,
+    claimed: Vec<bool>,
+    grid: std::collections::HashMap<(u32, i32, i32), Vec<usize>>,
+}
+
+impl PrevAgentTracker {
+    const CELL_M: f32 = 8.0;
+
+    fn cell(p: [f32; 3]) -> (i32, i32) {
+        ((p[0] / Self::CELL_M).floor() as i32, (p[2] / Self::CELL_M).floor() as i32)
+    }
+
+    fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {
+        let dx = a[0] - b[0];
+        let dy = a[1] - b[1];
+        let dz = a[2] - b[2];
+        dx * dx + dy * dy + dz * dz
+    }
+
+    fn compatible(cur: &GpuAgent, prev: &GpuAgent) -> Option<f32> {
+        if cur.model != prev.model || cur.color != prev.color {
+            return None;
+        }
+        if (cur.scale - prev.scale).abs() > 0.15 * cur.scale.max(0.1) {
+            return None;
+        }
+        let max_step = (cur.speed.max(prev.speed) * 0.25 + 2.5).min(12.0);
+        let d2 = Self::dist_sq(cur.pos, prev.pos);
+        (d2 <= max_step * max_step).then_some(d2)
+    }
+
+    fn update(&mut self, cur: &[GpuAgent]) -> &[AgPrevAgent] {
+        let n = cur.len();
+        self.out.clear();
+        self.out.resize(n, AgPrevAgent::default());
+        if self.prev.is_empty() || n == 0 {
+            self.prev.clear();
+            self.prev.extend_from_slice(cur);
+            return &self.out;
+        }
+        self.claimed.clear();
+        self.claimed.resize(self.prev.len(), false);
+        let mut any_miss = false;
+        for (i, a) in cur.iter().enumerate() {
+            if let Some(p) = self.prev.get(i) {
+                if !self.claimed[i] && Self::compatible(a, p).is_some() {
+                    self.claimed[i] = true;
+                    self.out[i] = AgPrevAgent::from_agent(p);
+                    continue;
+                }
+            }
+            any_miss = true;
+        }
+        if any_miss {
+            for bucket in self.grid.values_mut() {
+                bucket.clear();
+            }
+            for (pi, p) in self.prev.iter().enumerate() {
+                if self.claimed[pi] {
+                    continue;
+                }
+                let (cx, cz) = Self::cell(p.pos);
+                self.grid.entry((p.model, cx, cz)).or_default().push(pi);
+            }
+            for (i, a) in cur.iter().enumerate() {
+                if self.out[i].valid != 0 {
+                    continue;
+                }
+                let (cx, cz) = Self::cell(a.pos);
+                let mut best: Option<(f32, usize)> = None;
+                for dz in -1..=1 {
+                    for dx in -1..=1 {
+                        let Some(bucket) = self.grid.get(&(a.model, cx + dx, cz + dz)) else { continue };
+                        for &pi in bucket {
+                            if self.claimed[pi] {
+                                continue;
+                            }
+                            if let Some(d2) = Self::compatible(a, &self.prev[pi]) {
+                                if best.is_none_or(|(bd, _)| d2 < bd) {
+                                    best = Some((d2, pi));
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some((_, pi)) = best {
+                    self.claimed[pi] = true;
+                    self.out[i] = AgPrevAgent::from_agent(&self.prev[pi]);
+                }
+            }
+        }
+        self.prev.clear();
+        self.prev.extend_from_slice(cur);
+        &self.out
+    }
 }
 
 pub struct AgentsGpu {
@@ -590,6 +747,11 @@ pub struct AgentsGpu {
     pipes: AgentPipes,
     /// the velocity pipeline (single-sample renderers) and the model table the light gather reads.
     velocity: Option<wgpu::RenderPipeline>,
+    /// (`--taa-polish`, `--motion-blur`) glass/lens velocity pipeline and previous-frame pose buffer.
+    velocity_glass: Option<wgpu::RenderPipeline>,
+    vel_prev_buf: Option<wgpu::Buffer>,
+    vel_prev_bg: Option<wgpu::BindGroup>,
+    prev_tracker: Mutex<PrevAgentTracker>,
     /// (`--car-contact`) the cars' occlusion of the street round them (agents_contact.rs); None without the switch.
     contact: Option<crate::agents_contact::Contact>,
     models_buf: wgpu::Buffer,
@@ -599,6 +761,16 @@ pub struct AgentsGpu {
     timing: Mutex<Option<(wgpu::QuerySet, u32)>>,
     /// (lighting) the buffers and group 2 the lamp and headlight shadow maps' agent casters read.
     pub(crate) casters: crate::light_shadow::Casters,
+    /// (`--rt-reflect`, `--rt-gi`, `--rt-shadows`, `--glass-rt`) cooked vehicle body models for `RtScene::set_agent_library` (None when RT off).
+    rt_lib: Option<crate::rt_scene::RtDynLibrary>,
+    rt_vehicle_models: Vec<bool>,
+    rt_vehicles: Mutex<Vec<crate::rt_scene::RtAgentInstance>>,
+    /// (`--rt-reflect`, `--rt-gi`, `--rt-shadows`, `--glass-rt`) pre-skinned pedestrian models for `RtScene::set_person_library` (None when RT off).
+    rt_person_lib: Option<crate::rt_scene::RtDynLibrary>,
+    rt_person_models: Vec<bool>,
+    rt_walk_styles: u32,
+    rt_sit_ranges: Vec<(u32, f32, f32)>,
+    rt_people: Mutex<Vec<crate::rt_scene::RtPersonInstance>>,
     /// GPU bytes allocated here.
     pub bytes: u64,
 }
@@ -661,21 +833,473 @@ impl AgentPipes {
     }
 }
 
-/// (`--car-finish`) The first person mesh, where every vehicle's meshes lie
-/// before it and every person's from it (the library cooks the bodies before
-/// the people): the people's pipelines draw the command list from there. None
-/// when the library has no people or does not hold them apart.
+/// (`--car-finish`) The first person (or creature) mesh, where every
+/// vehicle's meshes lie before it and every person's and creature's from it
+/// (the library cooks the bodies before the people and appends the creatures
+/// after them): the people's pipelines, which sample the atlases, draw the
+/// command list from there. None when the library has neither or does not
+/// hold them apart.
 pub fn person_mesh_split(lib: &Library) -> Option<u32> {
-    let meshes = |class: u32| {
+    let meshes = |vehicles: bool| {
         lib.models
             .iter()
             .enumerate()
-            .filter(move |(i, m)| m.class == class && Some(*i as u32) != lib.meta.phone_model && Some(*i as u32) != lib.meta.contact_model)
+            .filter(move |(i, m)| (m.class == eo_agents::CLASS_VEHICLE) == vehicles && Some(*i as u32) != lib.meta.phone_model && Some(*i as u32) != lib.meta.contact_model)
             .flat_map(|(_, m)| m.meshes.iter().copied().filter(|&k| k != eo_agents::NO_MESH))
     };
-    let first_person = meshes(eo_agents::CLASS_PERSON).min()?;
-    let last_body = meshes(eo_agents::CLASS_VEHICLE).max().unwrap_or(0);
+    let first_person = meshes(false).min()?;
+    let last_body = meshes(true).max().unwrap_or(0);
     (last_body < first_person && first_person < lib.meshes.len() as u32).then_some(first_person)
+}
+
+fn lin_to_srgb_u8(v: f32) -> u8 {
+    let c = v.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn pack_snorm8x4(n: glam::Vec3) -> u32 {
+    let n = if n.length_squared() > 1e-10 { n.normalize() } else { glam::Vec3::Y };
+    let b = |v: f32| (v * 127.0).round().clamp(-127.0, 127.0) as i8 as u8;
+    u32::from_le_bytes([b(n.x), b(n.y), b(n.z), 0])
+}
+
+/// Build a compact dynamic RT model library for every vehicle body (LOD1 preferred, fallback LOD2/LOD0)
+/// plus a fast `model_id -> is_vehicle` mask for `AgentsGpu::upload`.
+/// Excludes non-vehicle helper models (selfie phone, ground contact patch, `--npc-life` handheld props & companion dog).
+fn build_vehicle_rt_library(lib: &Library) -> (Option<crate::rt_scene::RtDynLibrary>, Vec<bool>) {
+    use crate::rt_scene::{
+        RT_DYN_PART_GLASS, RT_DYN_PART_OPAQUE, RT_DYN_VTAG_GLASS, RT_DYN_VTAG_HEADLIGHT, RT_DYN_VTAG_OPAQUE, RT_DYN_VTAG_TAILLIGHT, RT_DYN_VTAG_VEHICLE_PAINT, RtDynLibrary, RtDynModel,
+    };
+    use crate::scene::Vertex;
+    use std::collections::HashMap;
+
+    let mut is_vehicle = vec![false; lib.models.len()];
+    let mut models = Vec::new();
+    for (model_id, m) in lib.models.iter().enumerate() {
+        let mid = model_id as u32;
+        if m.class != eo_agents::CLASS_VEHICLE
+            || Some(mid) == lib.meta.phone_model
+            || Some(mid) == lib.meta.contact_model
+            || Some(mid) == lib.meta.dog_model
+            || lib.meta.handheld_prop_models.contains(&mid)
+        {
+            continue;
+        }
+        // Prefer LOD1 (clean silhouette + separate windshield glass), fallback LOD2 then LOD0.
+        let mut chosen = None;
+        for &slot in &[1usize, 2, 0] {
+            let mesh_i = m.meshes[slot];
+            if mesh_i == eo_agents::NO_MESH {
+                continue;
+            }
+            if let Some(gm) = lib.meshes.get(mesh_i as usize) {
+                if gm.index_count >= 3 || gm.glass_count >= 3 {
+                    chosen = Some(gm);
+                    break;
+                }
+            }
+        }
+        let Some(gm) = chosen else { continue };
+        let mut remap: HashMap<u32, u32> = HashMap::new();
+        let mut verts: Vec<Vertex> = Vec::new();
+        let mut push_range = |first: u32, count: u32, is_glass: bool| -> Vec<u32> {
+            let f = first as usize;
+            let c = (count / 3 * 3) as usize;
+            let Some(slice) = lib.indices.get(f..f + c) else { return Vec::new() };
+            let mut out = Vec::with_capacity(c);
+            for &raw in slice {
+                let abs_v = gm.base_vertex + raw as i32;
+                if abs_v < 0 || (abs_v as usize) >= lib.vertices.len() {
+                    return Vec::new();
+                }
+                let key = ((abs_v as u32) << 1) | u32::from(is_glass);
+                let local = *remap.entry(key).or_insert_with(|| {
+                    let av = lib.vertices[abs_v as usize];
+                    let mat_i = (av.tag & 0xffff) as usize;
+                    let mat = lib.materials.get(mat_i);
+                    let mut rgb = [180u8, 180, 180];
+                    let mut vtag = if is_glass { RT_DYN_VTAG_GLASS } else { RT_DYN_VTAG_OPAQUE };
+                    if let Some(mat) = mat {
+                        if (mat.flags & (eo_agents::M_HEAD | eo_agents::M_DRL)) != 0 {
+                            rgb = [240, 240, 232];
+                            vtag = RT_DYN_VTAG_HEADLIGHT;
+                        } else if (mat.flags & (eo_agents::M_TAIL | eo_agents::M_BRAKE)) != 0 {
+                            rgb = [190, 24, 18];
+                            vtag = RT_DYN_VTAG_TAILLIGHT;
+                        } else if is_glass || (mat.flags & eo_agents::F_GLASS) != 0 {
+                            rgb = [45, 58, 72];
+                            vtag = RT_DYN_VTAG_GLASS;
+                        } else if (mat.flags & eo_agents::M_PAINT) != 0 {
+                            rgb = [255, 255, 255];
+                            vtag = RT_DYN_VTAG_VEHICLE_PAINT;
+                        } else {
+                            rgb = [lin_to_srgb_u8(mat.base[0]), lin_to_srgb_u8(mat.base[1]), lin_to_srgb_u8(mat.base[2])];
+                        }
+                    }
+                    let idx = verts.len() as u32;
+                    verts.push(Vertex {
+                        pos: av.pos,
+                        normal: u32::from_le_bytes(av.normal.map(|b| b as u8)),
+                        color: u32::from_le_bytes([rgb[0], rgb[1], rgb[2], vtag]),
+                    });
+                    idx
+                });
+                out.push(local);
+            }
+            out
+        };
+        let op_idx = push_range(gm.first_index, gm.index_count, false);
+        let gl_idx = push_range(gm.glass_first, gm.glass_count, true);
+        let mut parts = Vec::new();
+        if op_idx.len() >= 3 {
+            parts.push((op_idx, RT_DYN_PART_OPAQUE));
+        }
+        if gl_idx.len() >= 3 {
+            parts.push((gl_idx, RT_DYN_PART_GLASS));
+        }
+        if !parts.is_empty() && !verts.is_empty() {
+            is_vehicle[model_id] = true;
+            models.push(RtDynModel { model_id: mid, vertices: verts, parts, radius: m.radius.max(1.5) });
+        }
+    }
+    if models.is_empty() { (None, is_vehicle) } else { (Some(RtDynLibrary { models }), is_vehicle) }
+}
+
+/// Pick one of the 5 quantized RT pedestrian poses (`RT_PERSON_POSE_*`) from a live agent's
+/// ground speed, walk phase, and standing clip.
+pub fn select_person_rt_pose(speed: f32, anim: f32, clip: u32) -> u32 {
+    select_person_rt_pose_with(speed, anim, clip, 0.0, 0, &[])
+}
+
+fn select_person_rt_pose_with(
+    speed: f32,
+    anim: f32,
+    clip: u32,
+    clip_phase: f32,
+    walk_styles: u32,
+    sit_ranges: &[(u32, f32, f32)],
+) -> u32 {
+    use crate::rt_scene::{
+        RT_PERSON_POSE_IDLE, RT_PERSON_POSE_SIT, RT_PERSON_POSE_TALK, RT_PERSON_POSE_WALK_L, RT_PERSON_POSE_WALK_R,
+    };
+    if speed >= 0.25 {
+        let frac = anim.rem_euclid(1.0);
+        // When `MotionMeta` packs `walk_styles` back-to-back in slot 0, recover the intra-cycle stride phase.
+        let u = if walk_styles > 1 { (frac * walk_styles as f32).rem_euclid(1.0) } else { frac };
+        return if u < 0.5 { RT_PERSON_POSE_WALK_L } else { RT_PERSON_POSE_WALK_R };
+    }
+    let cp = clip_phase.rem_euclid(1.0);
+    if sit_ranges.iter().any(|&(slot, a, b)| slot == clip && cp >= a && cp <= b) || clip >= 4 {
+        return RT_PERSON_POSE_SIT;
+    }
+    if clip == eo_agents::CLIP_TALK || clip == eo_agents::CLIP_PHONE {
+        return RT_PERSON_POSE_TALK;
+    }
+    RT_PERSON_POSE_IDLE
+}
+
+fn extract_sit_clip_ranges(lib: &Library) -> Vec<(u32, f32, f32)> {
+    use eo_agents::motion::Family;
+    let mo = &lib.meta.motion;
+    let mut out = Vec::new();
+    for slot in 1..eo_agents::CLIPS {
+        let total = mo.slot_frames[slot].max(1) as f32;
+        for lp in &mo.loops[slot] {
+            if matches!(lp.family, Family::Sit | Family::SitChair | Family::SitTable) {
+                let a = (lp.first as f32) / total;
+                let b = ((lp.first + lp.frames + 1) as f32) / total;
+                out.push((slot as u32, a, b));
+            }
+        }
+    }
+    out
+}
+
+/// Decode a compact (~128 px) sRGB RGBA8 mip of a person's albedo atlas for fast per-vertex RT color baking.
+fn decode_person_albedo_mip(lib: &Library, layer: usize) -> Option<(u32, Vec<u8>)> {
+    let a = lib.atlases.get(layer)?;
+    let res = lib.meta.atlas_res.max(a.res);
+    if res == 0 {
+        return None;
+    }
+    if !a.bc[0].is_empty() && a.bc_levels > 0 {
+        let mut at = 0usize;
+        for mip in 0..a.bc_levels {
+            let r = (res >> mip).max(4);
+            let n = eo_agents::rocketbox::bc_level_bytes(0, r);
+            let level = a.bc[0].get(at..at + n)?;
+            at += n;
+            if r <= 128 || mip + 1 == a.bc_levels {
+                return Some((r, eo_agents::rocketbox::bc_level_rgba(0, level, r)));
+            }
+        }
+    }
+    if a.maps[0].len() >= (a.res as usize) * (a.res as usize) * 4 && a.res > 0 {
+        return Some((a.res, a.maps[0].clone()));
+    }
+    None
+}
+
+fn sample_rgba_srgb(res: u32, rgba: &[u8], uv: [u16; 2]) -> [u8; 3] {
+    if res == 0 || rgba.len() < (res as usize) * (res as usize) * 4 {
+        return [168, 168, 168];
+    }
+    let u = (uv[0] as f32 / 65535.0).clamp(0.0, 1.0);
+    let v = (uv[1] as f32 / 65535.0).clamp(0.0, 1.0);
+    let max_i = (res - 1) as usize;
+    let x = ((u * max_i as f32).round() as usize).min(max_i);
+    let y = ((v * max_i as f32).round() as usize).min(max_i);
+    let px = (y * res as usize + x) * 4;
+    [rgba[px], rgba[px + 1], rgba[px + 2]]
+}
+
+/// Evaluate one pose's joint skinning palette (`[row0, row1, row2]` per joint) on the CPU,
+/// mirroring `agents_common.wgsl::ag_joint_rows` and `eo_agents::rig::joint_rows`.
+fn eval_person_palette(
+    lib: &Library,
+    base: usize,
+    joints: usize,
+    live_palette: bool,
+    walk_anim: f32,
+    clip: u32,
+    clip_phase: f32,
+    walk_weight: f32,
+) -> Option<Vec<[glam::Vec4; 3]>> {
+    if joints == 0 || lib.bones.is_empty() {
+        return None;
+    }
+    if live_palette {
+        let mut pal = Vec::with_capacity(joints);
+        for j in 0..joints {
+            let at = (base + j) * 3;
+            let r0 = glam::Vec4::from(*lib.bones.get(at)?);
+            let r1 = glam::Vec4::from(*lib.bones.get(at + 1)?);
+            let r2 = glam::Vec4::from(*lib.bones.get(at + 2)?);
+            pal.push([r0, r1, r2]);
+        }
+        return Some(pal);
+    }
+    let meta = &lib.meta;
+    let wn = meta.clip_frames[0].max(1) as usize;
+    let wb = meta.clip_base[0] as usize;
+    let wf = walk_anim.rem_euclid(1.0) * wn as f32;
+    let wf0 = (wf.floor() as usize) % wn;
+    let wf1 = (wf0 + 1) % wn;
+    let wt = wf - wf.floor();
+
+    let c = (clip as usize).min(eo_agents::CLIPS - 1);
+    let cn = meta.clip_frames[c].max(1) as usize;
+    let cb = meta.clip_base[c] as usize;
+    let cf = clip_phase.rem_euclid(1.0) * cn as f32;
+    let cf0 = cb + (cf.floor() as usize) % cn;
+    let cf1 = cb + (cf.floor() as usize + 1) % cn;
+    let ct = cf - cf.floor();
+
+    let row = |frame: usize, j: usize, k: usize| lib.bones.get((base + frame * joints + j) * 3 + k).map(|r| glam::Vec4::from(*r));
+    let mut pal = Vec::with_capacity(joints);
+    for j in 0..joints {
+        let mut rows = [glam::Vec4::ZERO; 3];
+        for (k, out) in rows.iter_mut().enumerate() {
+            let (w0, w1, c0, c1) = (row(wb + wf0, j, k)?, row(wb + wf1, j, k)?, row(cf0, j, k)?, row(cf1, j, k)?);
+            *out = c0.lerp(c1, ct).lerp(w0.lerp(w1, wt), walk_weight);
+        }
+        pal.push(rows);
+    }
+    Some(pal)
+}
+
+/// Build a compact dynamic RT model library for every pedestrian avatar (`CLASS_PERSON`):
+/// 5 quantized non-T-pose pre-skinned poses (`idle`, `walk-L`, `walk-R`, `sit`, `talk/phone`)
+/// using the avatar's compact LOD (prefer LOD3 >= 180 indices, else LOD2/1/0) with baked
+/// clothing/skin/hair vertex colors sampled from its albedo atlas.
+fn build_person_rt_library(lib: &Library) -> (Option<crate::rt_scene::RtDynLibrary>, Vec<bool>) {
+    use crate::rt_scene::{
+        RT_DYN_PART_OPAQUE, RT_DYN_VTAG_PERSON, RT_PERSON_POSE_IDLE, RT_PERSON_POSE_SIT, RT_PERSON_POSE_TALK, RT_PERSON_POSE_WALK_L, RT_PERSON_POSE_WALK_R, RtDynLibrary, RtDynModel,
+        person_rt_model_id,
+    };
+    use crate::scene::Vertex;
+    use eo_agents::motion::Family;
+    use std::collections::HashMap;
+
+    let mut is_person = vec![false; lib.models.len()];
+    let mut models = Vec::new();
+    let mut atlas_cache: HashMap<usize, Option<(u32, Vec<u8>)>> = HashMap::new();
+
+    // Resolve the 5 canonical pose specs from `MotionMeta` (when cooked with Rocketbox/100STYLE),
+    // falling back cleanly to simple clip indices for synthetic or minimal libraries.
+    let mo = &lib.meta.motion;
+    let neutral_style = mo.style_index("Neutral").unwrap_or(0);
+    let (idle_clip, idle_phase) = mo
+        .pick_loop(Family::Idle, "rt-idle")
+        .map(|(s, l)| (s as u32, mo.clip_phase(s, l, 0.25)))
+        .unwrap_or((eo_agents::CLIP_IDLE, 0.25));
+    let walk_l_anim = mo.walk_anim(neutral_style, 0.12);
+    let walk_r_anim = mo.walk_anim(neutral_style, 0.62);
+    let sit_baked = mo
+        .pick_loop(Family::SitChair, "rt-sit")
+        .or_else(|| mo.pick_loop(Family::SitTable, "rt-sit"))
+        .or_else(|| mo.pick_loop(Family::Sit, "rt-sit"))
+        .map(|(s, l)| (s as u32, mo.clip_phase(s, l, 0.35)));
+    let (talk_clip, talk_phase) = mo
+        .pick_loop(Family::Call, "rt-talk")
+        .or_else(|| mo.pick_loop(Family::Talk, "rt-talk"))
+        .map(|(s, l)| (s as u32, mo.clip_phase(s, l, 0.35)))
+        .unwrap_or_else(|| {
+            let c = if lib.meta.clip_frames[eo_agents::CLIP_PHONE as usize] > 0 { eo_agents::CLIP_PHONE } else { eo_agents::CLIP_TALK };
+            (c, 0.35)
+        });
+
+    let pose_specs: [(u32, f32, u32, f32, f32, bool); 5] = [
+        (RT_PERSON_POSE_IDLE, 0.0, idle_clip, idle_phase, 0.0, false),
+        (RT_PERSON_POSE_WALK_L, walk_l_anim, idle_clip, idle_phase, 1.0, false),
+        (RT_PERSON_POSE_WALK_R, walk_r_anim, idle_clip, idle_phase, 1.0, false),
+        match sit_baked {
+            Some((sc, sp)) => (RT_PERSON_POSE_SIT, 0.0, sc, sp, 0.0, false),
+            None => (RT_PERSON_POSE_SIT, 0.0, idle_clip, idle_phase, 0.0, true),
+        },
+        (RT_PERSON_POSE_TALK, 0.0, talk_clip, talk_phase, 0.0, false),
+    ];
+
+    for (model_id, m) in lib.models.iter().enumerate() {
+        let mid = model_id as u32;
+        if m.class != eo_agents::CLASS_PERSON
+            || Some(mid) == lib.meta.phone_model
+            || Some(mid) == lib.meta.contact_model
+            || Some(mid) == lib.meta.dog_model
+            || lib.meta.handheld_prop_models.contains(&mid)
+        {
+            continue;
+        }
+        // Prefer compact far tier (LOD3, ~900 tris) when present, falling back to LOD2, LOD1, LOD0.
+        let mut chosen = None;
+        for &slot in &[3usize, 2, 1, 0] {
+            let mesh_i = m.meshes[slot];
+            if mesh_i == eo_agents::NO_MESH {
+                continue;
+            }
+            if let Some(gm) = lib.meshes.get(mesh_i as usize) {
+                let min_idx = if slot == 3 { 180 } else { 3 };
+                if gm.index_count >= min_idx {
+                    chosen = Some(gm);
+                    break;
+                }
+            }
+        }
+        let Some(gm) = chosen else { continue };
+        let f = gm.first_index as usize;
+        let c = (gm.index_count / 3 * 3) as usize;
+        let Some(slice) = lib.indices.get(f..f + c) else { continue };
+
+        // Remap referenced vertices once and bake per-vertex clothing/skin sRGB color from the avatar's atlas.
+        let mut remap: HashMap<u32, u32> = HashMap::new();
+        let mut src_verts: Vec<AgentVertex> = Vec::new();
+        let mut vert_colors: Vec<u32> = Vec::new();
+        let mut local_indices: Vec<u32> = Vec::with_capacity(c);
+        let mut valid = true;
+        for &raw in slice {
+            let abs_v = gm.base_vertex + raw as i32;
+            if abs_v < 0 || (abs_v as usize) >= lib.vertices.len() {
+                valid = false;
+                break;
+            }
+            let local = *remap.entry(abs_v as u32).or_insert_with(|| {
+                let av = lib.vertices[abs_v as usize];
+                let mat_i = (av.tag & 0xffff) as usize;
+                let mut rgb = [168u8, 168, 168];
+                if let Some(mat) = lib.materials.get(mat_i) {
+                    if (mat.flags & eo_agents::M_ATLAS) != 0 && mat.layer >= 0 {
+                        let layer = mat.layer as usize;
+                        let decoded = atlas_cache.entry(layer).or_insert_with(|| decode_person_albedo_mip(lib, layer));
+                        if let Some((res, rgba)) = decoded.as_ref() {
+                            rgb = sample_rgba_srgb(*res, rgba, av.uv);
+                        } else {
+                            rgb = [lin_to_srgb_u8(mat.base[0]), lin_to_srgb_u8(mat.base[1]), lin_to_srgb_u8(mat.base[2])];
+                        }
+                    } else {
+                        rgb = [lin_to_srgb_u8(mat.base[0]), lin_to_srgb_u8(mat.base[1]), lin_to_srgb_u8(mat.base[2])];
+                    }
+                }
+                let idx = src_verts.len() as u32;
+                src_verts.push(av);
+                vert_colors.push(u32::from_le_bytes([rgb[0], rgb[1], rgb[2], RT_DYN_VTAG_PERSON]));
+                idx
+            });
+            local_indices.push(local);
+        }
+        if !valid || local_indices.len() < 3 || src_verts.is_empty() {
+            continue;
+        }
+
+        let skel_base = gm.pad[0] as usize;
+        let joints = if gm.pad[1] > 0 { gm.pad[1] as usize } else { m.joints as usize };
+        let live_palette = gm.pad[2] != 0;
+
+        let mut pushed_any = false;
+        for &(pose_id, walk_anim, clip, clip_phase, walk_weight, proc_sit) in &pose_specs {
+            let pal = eval_person_palette(lib, skel_base, joints, live_palette, walk_anim, clip, clip_phase, walk_weight);
+            let mut verts = Vec::with_capacity(src_verts.len());
+            for (vi, av) in src_verts.iter().enumerate() {
+                let mut p = glam::Vec3::from(av.pos);
+                let mut n = glam::Vec3::new(av.normal[0] as f32 / 127.0, av.normal[1] as f32 / 127.0, av.normal[2] as f32 / 127.0);
+                if let Some(ref pal) = pal {
+                    let p4 = glam::Vec4::new(p.x, p.y, p.z, 1.0);
+                    let n4 = glam::Vec4::new(n.x, n.y, n.z, 0.0);
+                    let mut sp = glam::Vec3::ZERO;
+                    let mut sn = glam::Vec3::ZERO;
+                    let mut wsum = 0.0f32;
+                    for i in 0..4 {
+                        let w = av.weights[i] as f32 / 255.0;
+                        if w > 0.0 {
+                            if let Some(r) = pal.get(av.joints[i] as usize) {
+                                sp += w * glam::Vec3::new(r[0].dot(p4), r[1].dot(p4), r[2].dot(p4));
+                                sn += w * glam::Vec3::new(r[0].dot(n4), r[1].dot(n4), r[2].dot(n4));
+                                wsum += w;
+                            }
+                        }
+                    }
+                    if wsum > 1e-4 {
+                        p = sp / wsum;
+                        n = sn;
+                    }
+                }
+                if proc_sit {
+                    // Fallback seated silhouette when no baked `Sit*` loop exists in the library.
+                    if p.y > 0.85 {
+                        p.y -= 0.36;
+                    } else if p.y > 0.42 {
+                        let t = ((p.y - 0.42) / 0.43).clamp(0.0, 1.0);
+                        p.y = 0.42 + t * 0.07;
+                        p.z += (1.0 - t) * 0.32;
+                    } else {
+                        p.z += 0.32;
+                    }
+                }
+                verts.push(Vertex {
+                    pos: p.to_array(),
+                    normal: pack_snorm8x4(n),
+                    color: vert_colors[vi],
+                });
+            }
+            models.push(RtDynModel {
+                model_id: person_rt_model_id(mid, pose_id),
+                vertices: verts,
+                parts: vec![(local_indices.clone(), RT_DYN_PART_OPAQUE)],
+                radius: m.radius.max(0.95),
+            });
+            pushed_any = true;
+        }
+        if pushed_any {
+            is_person[model_id] = true;
+        }
+    }
+    if models.is_empty() { (None, is_person) } else { (Some(RtDynLibrary { models }), is_person) }
+}
+
+/// Whether the library holds a model the people's pipelines must draw (a
+/// person or a creature: they sample the atlases).
+fn has_atlas_side(lib: &Library) -> bool {
+    !lib.meta.people_models.is_empty() || lib.models.iter().any(|m| m.class == eo_agents::CLASS_CREATURE)
 }
 
 impl AgentsGpu {
@@ -698,9 +1322,16 @@ impl AgentsGpu {
             d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16).next_multiple_of(16), usage, mapped_at_creation: false })
         };
         use wgpu::BufferUsages as U;
-        // (also read as storage by the lamp and headlight shadow maps' casters, light_shadow.rs)
-        let vbuf = init("agent-vertices", bytemuck::cast_slice(&lib.vertices), U::VERTEX | U::STORAGE);
-        let ibuf = init("agent-indices", bytemuck::cast_slice(&lib.indices), U::INDEX | U::STORAGE);
+        // (also read as storage by the lamp and headlight shadow maps' casters, light_shadow.rs,
+        // and as BLAS input when hardware RT is enabled)
+        let rt_on = crate::rt_scene::wanted() && d.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let blas_input = if rt_on { U::BLAS_INPUT } else { U::empty() };
+        let vbuf = init("agent-vertices", bytemuck::cast_slice(&lib.vertices), U::VERTEX | U::STORAGE | blas_input);
+        let ibuf = init("agent-indices", bytemuck::cast_slice(&lib.indices), U::INDEX | U::STORAGE | blas_input);
+        let (rt_lib, rt_vehicle_models) = if rt_on { build_vehicle_rt_library(lib) } else { (None, Vec::new()) };
+        let (rt_person_lib, rt_person_models) = if rt_on { build_person_rt_library(lib) } else { (None, Vec::new()) };
+        let rt_walk_styles = if lib.meta.motion.styled() { lib.meta.motion.styles.len() as u32 } else { 0 };
+        let rt_sit_ranges = if rt_on { extract_sit_clip_ranges(lib) } else { Vec::new() };
         let meshes = init("agent-meshes", bytemuck::cast_slice(&lib.meshes), U::STORAGE);
         // (`--car-lamps`) each body's rear lamps in its spare words, for the light gather (agents_lamps.wgsl)
         let models = if crate::look::shader_features().car_lamps {
@@ -721,7 +1352,7 @@ impl AgentsGpu {
         let records = empty("agent-records", n * VIEWS * 4, U::STORAGE);
         let visible = empty("agent-visible", n * VIEWS * 4, U::STORAGE);
         let counts = empty("agent-counts", m * VIEWS * 2 * 4, U::STORAGE | U::COPY_DST);
-        let hist = empty("agent-hist", (2 * BINS + 8) * 4, U::STORAGE | U::COPY_DST);
+        let hist = empty("agent-hist", (3 * BINS + 12) * 4, U::STORAGE | U::COPY_DST);
         let cmds = empty("agent-draws", m * LISTS * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
         let stats = empty("agent-stats", (STATS_WORDS * 4) as u64, U::STORAGE | U::COPY_DST | U::COPY_SRC);
 
@@ -946,7 +1577,7 @@ impl AgentsGpu {
             include_str!("agents_types.wgsl"),
             include_str!("agents_common.wgsl"),
             crate::look::sf_select(include_str!("agents_draw.wgsl")),
-            include_str!("sky_velocity.wgsl"), // sky
+            crate::look::sf_select(include_str!("sky_velocity.wgsl")), // sky
             if contact_on { concat!("\n", include_str!("agents_contact.wgsl")) } else { "" }, // (`--car-contact`) only with it
             people_contact_wgsl() // (`--people-contact`) only with it
         );
@@ -970,7 +1601,7 @@ impl AgentsGpu {
         let split_pipes = sf.car_finish || sf.car_signals;
         let split = if split_pipes { person_mesh_split(lib) } else { None };
         let fs = if debug_ids { "agent_fs_ids" } else { "agent_fs" };
-        let cars = if split_pipes && (split.is_some() || lib.meta.people_models.is_empty()) { 1u32 } else { 0u32 };
+        let cars = if split_pipes && (split.is_some() || !has_atlas_side(lib)) { 1u32 } else { 0u32 };
         let make_pipe_module = |pipe: u32| -> wgpu::ShaderModule {
             let src = draw_src.replacen("const AG_PIPE: u32 = 0u;", &format!("const AG_PIPE: u32 = {pipe}u;"), 1);
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.into()) })
@@ -986,35 +1617,94 @@ impl AgentsGpu {
             (k, pipes.make_with_module(&m, "agent-opaque-people", fs, false), pipes.make_with_module(&m, "agent-glass-people", fs, true))
         });
         // the agents' screen motion for the temporal resolve (single-sample, no ids).
-        let velocity = (sample_count == 1 && !debug_ids).then(|| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("agent-velocity"),
-                layout: Some(&draw_layout),
-                vertex: wgpu::VertexState {
-                    module: &draw_module,
-                    entry_point: Some("agent_vel_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
-                },
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: wgpu::DepthBiasState { constant: 4, slope_scale: 1.0, clamp: 0.0 },
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &draw_module,
-                    entry_point: Some("agent_vel_fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: crate::sky::VEL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        });
+        let prev_vel_on = sf.taa_polish || sf.motion_blur;
+        let (velocity, velocity_glass, vel_prev_buf, vel_prev_bg) = if sample_count == 1 && !debug_ids {
+            if prev_vel_on {
+                let prev_buf = d.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("agent-prev-poses"),
+                    size: AGENT_CAPACITY as u64 * std::mem::size_of::<AgPrevAgent>() as u64,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let prev_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("agent-vel-prev-bgl"),
+                    entries: &[entry(0, wgpu::ShaderStages::VERTEX, sbuf(true))],
+                });
+                let prev_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("agent-vel-prev-bg"),
+                    layout: &prev_bgl,
+                    entries: &[bge(0, &prev_buf)],
+                });
+                let vel_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("agent-vel-layout"),
+                    bind_group_layouts: &[Some(&draw_bgl), Some(look.main_bind_group_layout()), Some(&data_bgl), Some(&prev_bgl)],
+                    immediate_size: 0,
+                });
+                let make_vel = |label: &str, fs_entry: &str, bias: wgpu::DepthBiasState| {
+                    d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&vel_layout),
+                        vertex: wgpu::VertexState {
+                            module: &draw_module,
+                            entry_point: Some("agent_vel_vs"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
+                        },
+                        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: DEPTH_FORMAT,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                            stencil: Default::default(),
+                            bias,
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &draw_module,
+                            entry_point: Some(fs_entry),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState { format: crate::sky::VEL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let vo = make_vel("agent-velocity", "agent_vel_fs", wgpu::DepthBiasState { constant: 4, slope_scale: 1.0, clamp: 0.0 });
+                let vg = make_vel("agent-velocity-glass", "agent_vel_glass_fs", Default::default());
+                (Some(vo), Some(vg), Some(prev_buf), Some(prev_bg))
+            } else {
+                let vo = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("agent-velocity"),
+                    layout: Some(&draw_layout),
+                    vertex: wgpu::VertexState {
+                        module: &draw_module,
+                        entry_point: Some("agent_vel_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
+                    },
+                    primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                        stencil: Default::default(),
+                        bias: wgpu::DepthBiasState { constant: 4, slope_scale: 1.0, clamp: 0.0 },
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &draw_module,
+                        entry_point: Some("agent_vel_fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format: crate::sky::VEL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                (Some(vo), None, None, None)
+            }
+        } else {
+            (None, None, None, None)
+        };
 
         // (`--people-contact`) the people's ground occlusion: a quad on the
         // ground round each person within reach, multiplying the lit frame
@@ -1103,7 +1793,9 @@ impl AgentsGpu {
 
         let lamp = |k: &str| js.hero_lamp.get(k).map(|l| (l.day as f32, l.night as f32)).unwrap_or((0.0, 0.0));
         let (tail, brake, head, ind) = (lamp("tail"), lamp("brake"), lamp("head"), lamp("indicator"));
-        let bytes = [&vbuf, &ibuf, &meshes, &models, &bones, &materials, &objects, &agents, &params, &params_c, &frame, &records, &visible, &counts, &hist, &cmds, &stats].iter().map(|b| b.size()).sum::<u64>() + tex_bytes;
+        let bytes = [&vbuf, &ibuf, &meshes, &models, &bones, &materials, &objects, &agents, &params, &params_c, &frame, &records, &visible, &counts, &hist, &cmds, &stats].iter().map(|b| b.size()).sum::<u64>()
+            + vel_prev_buf.as_ref().map_or(0, |b| b.size())
+            + tex_bytes;
         // (lighting) what the lamp and headlight shadow maps draw the agents with.
         let casters = crate::light_shadow::Casters { vertices: vbuf.clone(), indices: ibuf.clone(), instances: agents.clone(), models: models.clone(), meshes: meshes.clone(), data_bgl: data_bgl.clone(), data_bg: data_bg.clone() };
         Ok(Self {
@@ -1143,14 +1835,84 @@ impl AgentsGpu {
             bore_live: AtomicBool::new(false),
             pipes,
             velocity,                // sky
+            velocity_glass,
+            vel_prev_buf,
+            vel_prev_bg,
+            prev_tracker: Mutex::new(PrevAgentTracker::default()),
             contact,
             models_buf: models.clone(), // sky
             shadow,
             people_contact: people_contact_pipe,
             timing: Mutex::new(None),
             casters,
+            rt_lib,
+            rt_vehicle_models,
+            rt_vehicles: Mutex::new(Vec::new()),
+            rt_person_lib,
+            rt_person_models,
+            rt_walk_styles,
+            rt_sit_ranges,
+            rt_people: Mutex::new(Vec::new()),
             bytes,
         })
+    }
+
+    /// Cooked dynamic RT vehicle models for `RtScene::set_agent_library` (`None` when RT is off).
+    pub fn rt_library(&self) -> Option<crate::rt_scene::RtDynLibrary> {
+        self.rt_lib.clone()
+    }
+
+    /// Cooked pre-skinned pedestrian models for `RtScene::set_person_library` (`None` when RT is off or no people loaded).
+    pub fn rt_person_library(&self) -> Option<crate::rt_scene::RtDynLibrary> {
+        self.rt_person_lib.clone()
+    }
+
+    /// Snapshot the nearest moving and parked vehicles within `radius_m` of `eye` for `RtScene`.
+    pub fn rt_vehicles_snapshot(&self, eye: glam::Vec3, radius_m: f32, max_count: usize, out: &mut Vec<crate::rt_scene::RtAgentInstance>) {
+        out.clear();
+        if self.rt_lib.is_none() || max_count == 0 {
+            return;
+        }
+        let r2 = radius_m * radius_m;
+        let guard = self.rt_vehicles.lock().unwrap();
+        let mut ranked: Vec<(f32, crate::rt_scene::RtAgentInstance)> = guard
+            .iter()
+            .filter_map(|v| {
+                let d2 = (glam::Vec3::from(v.pos) - eye).length_squared();
+                (d2 <= r2).then_some((d2, *v))
+            })
+            .collect();
+        drop(guard);
+        if ranked.len() > max_count {
+            ranked.select_nth_unstable_by(max_count, |a, b| a.0.total_cmp(&b.0));
+            ranked.truncate(max_count);
+        }
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.extend(ranked.into_iter().map(|(_, v)| v));
+    }
+
+    /// Snapshot the nearest pedestrians within `radius_m` of `eye` for `RtScene`.
+    pub fn rt_people_snapshot(&self, eye: glam::Vec3, radius_m: f32, max_count: usize, out: &mut Vec<crate::rt_scene::RtPersonInstance>) {
+        out.clear();
+        if self.rt_person_lib.is_none() || max_count == 0 {
+            return;
+        }
+        let r2 = radius_m * radius_m;
+        let guard = self.rt_people.lock().unwrap();
+        let mut ranked: Vec<(f32, crate::rt_scene::RtPersonInstance)> = guard
+            .iter()
+            .filter_map(|p| {
+                let d2 = (glam::Vec3::from(p.pos) - eye).length_squared();
+                (d2 <= r2).then_some((d2, *p))
+            })
+            .collect();
+        drop(guard);
+        if ranked.len() > max_count {
+            ranked.select_nth_unstable_by(max_count, |a, b| a.0.total_cmp(&b.0));
+            ranked.truncate(max_count);
+        }
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.extend(ranked.into_iter().map(|(_, p)| p));
     }
 
     /// The distance tiers and caps in use (`--car-detail` for the vehicles).
@@ -1193,6 +1955,62 @@ impl AgentsGpu {
         }
         self.count.store(n as u32, Ordering::Relaxed);
         self.bore_live.store(bored && self.bore.get().is_some(), Ordering::Relaxed);
+        if let Some(prev_buf) = &self.vel_prev_buf {
+            let mut tracker = self.prev_tracker.lock().unwrap();
+            let prev_poses = tracker.update(&agents[..n]);
+            if !prev_poses.is_empty() {
+                queue.write_buffer(prev_buf, 0, bytemuck::cast_slice(prev_poses));
+            }
+        }
+        if self.rt_lib.is_some() || self.rt_person_lib.is_some() {
+            let mut rt_v = self.rt_vehicles.lock().unwrap();
+            rt_v.clear();
+            let mut rt_p = self.rt_people.lock().unwrap();
+            rt_p.clear();
+            let has_v = self.rt_lib.is_some();
+            let has_p = self.rt_person_lib.is_some();
+            for a in &agents[..n] {
+                if a.scale <= 0.0 {
+                    continue;
+                }
+                if has_v && self.rt_vehicle_models.get(a.model as usize).copied().unwrap_or(false) {
+                    let mut rt_flags = a.flags;
+                    // Normalize kerb-parked cars (`flags == FLAG_STOPPED && speed == 0 && anim == 0`) to `FLAG_PARKED`
+                    // matching `agents_draw.wgsl::ag_sig_parked` so parked vehicles never glow lamps in RT.
+                    if (a.flags & FLAG_PARKED) != 0 || ((a.flags & !eo_agents::AGENT_IN_BORE) == FLAG_STOPPED && a.speed == 0.0 && a.anim == 0.0) {
+                        rt_flags |= FLAG_PARKED;
+                    }
+                    rt_v.push(crate::rt_scene::RtAgentInstance {
+                        pos: a.pos,
+                        rot: a.rot,
+                        scale: a.scale,
+                        model: a.model,
+                        color: a.color,
+                        flags: rt_flags,
+                    });
+                } else if has_p && self.rt_person_models.get(a.model as usize).copied().unwrap_or(false) {
+                    let pose = select_person_rt_pose_with(a.speed, a.anim, a.clip, a.clip_phase, self.rt_walk_styles, &self.rt_sit_ranges);
+                    let tint = if a.color == 0 || a.color == 0xffff_ffff {
+                        [1.0, 1.0, 1.0]
+                    } else {
+                        [
+                            eo_agents::srgb_to_linear((a.color & 255) as f32 / 255.0),
+                            eo_agents::srgb_to_linear(((a.color >> 8) & 255) as f32 / 255.0),
+                            eo_agents::srgb_to_linear(((a.color >> 16) & 255) as f32 / 255.0),
+                        ]
+                    };
+                    rt_p.push(crate::rt_scene::RtPersonInstance {
+                        pos: a.pos,
+                        rot: a.rot,
+                        scale: a.scale,
+                        model: a.model,
+                        pose,
+                        tint,
+                        flags: a.flags,
+                    });
+                }
+            }
+        }
         n
     }
 
@@ -1261,6 +2079,8 @@ impl AgentsGpu {
                 1,
             ],
             view_proj: vp.to_cols_array_2d(),
+            cre_radius: t.cre_radius,
+            cre_cap: t.cre_cap,
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         let pc = AgParams { misc: [0b0001, p.misc[1], p.misc[2], 1], ..p }; // after the pyramid, the camera (w: corridor boxes to the far plane)
@@ -1294,19 +2114,23 @@ impl AgentsGpu {
         enc.clear_buffer(&self.counts, 0, None);
         enc.clear_buffer(&self.hist, 0, None);
         enc.clear_buffer(&self.stats, 0, None);
-        if list.is_empty() && cam_late {
-            if let Some((q, b)) = &ts {
-                enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("agents-cull (none this frame)"),
-                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*b), end_of_pass_write_index: Some(*b + 1) }),
-                });
-            }
-        } else {
+        // The histograms and their tier cutoffs (`classify`, `cutoffs`) run on
+        // every frame: the camera's `assign` reads the cutoffs, here or, with
+        // the camera late, in `cull_camera`, which has no stages of its own for
+        // them. With the camera late and no cascade refreshed this frame
+        // (`encoded_shadow_mask` 0: shadows off, or the sun at or under the
+        // horizon with no moon for the key) only those two run; the per-view
+        // stages would serve no view. (They were skipped too: the cutoffs read
+        // 0 and every agent but the player fell past the last tier, so no
+        // person, car or animal was drawn, while the player and the contact
+        // patches, which take no cutoff, were.)
+        let stages = if list.is_empty() && cam_late { &self.cull[..2] } else { &self.cull[..] };
+        {
             let tw = ts.as_ref().map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*b), end_of_pass_write_index: Some(*b + 1) });
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("agents-cull"), timestamp_writes: tw });
             pass.set_bind_group(0, &self.cull_bg, &[]);
             let groups = n.div_ceil(64);
-            for (k, p) in self.cull.iter().enumerate() {
+            for (k, p) in stages.iter().enumerate() {
                 pass.set_pipeline(p);
                 pass.dispatch_workgroups(if k == 1 || k == 3 { 1 } else { groups }, 1, 1);
             }
@@ -1439,9 +2263,16 @@ impl AgentsGpu {
         pass.set_bind_group(0, &self.draw_bg, &[]);
         look.bind_main(pass);
         pass.set_bind_group(2, &self.data_bg, &[]);
+        if let Some(prev_bg) = &self.vel_prev_bg {
+            pass.set_bind_group(3, prev_bg, &[]);
+        }
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
+        if let Some(pg) = &self.velocity_glass {
+            pass.set_pipeline(pg);
+            pass.multi_draw_indexed_indirect(&self.cmds, self.mesh_count as u64 * DRAW_ARGS_BYTES, self.mesh_count);
+        }
     }
 
     /// Inside the city pass, after the city's transparent list: glass and lenses.
@@ -1497,6 +2328,57 @@ impl AgentsGpu {
 
 #[cfg(test)]
 mod tests {
+    /// The fields of `struct <name> { ... };` in `src`, comments dropped.
+    fn wgsl_fields(src: &str, name: &str) -> Vec<String> {
+        let start = src.find(&format!("struct {name} {{")).unwrap_or_else(|| panic!("no struct {name}"));
+        let body = &src[start..];
+        let body = &body[body.find('{').unwrap() + 1..body.find("};").unwrap()];
+        body.lines().map(|l| l.split("//").next().unwrap().trim()).filter(|l| !l.is_empty()).map(|l| l.replace(' ', "")).collect()
+    }
+
+    /// Every shader that binds the agent model buffer reads it with
+    /// agents_types.wgsl's `AgModel` layout (eo-agents `GpuModel`): a mirror
+    /// that misses a field reads every model past the first at the wrong stride.
+    #[test]
+    fn every_model_mirror_is_the_agent_model() {
+        let ag = wgsl_fields(include_str!("agents_types.wgsl"), "AgModel");
+        assert_eq!(ag.len(), 10, "AgModel fields: {ag:?}");
+        assert_eq!(wgsl_fields(include_str!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
+        assert_eq!(wgsl_fields(include_str!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
+        assert_eq!(std::mem::size_of::<eo_agents::GpuModel>(), 144);
+    }
+
+    /// The cull (with and without the pyramid) and the sun shadow pass
+    /// validate on the CPU, so the class tiers need no GPU to check; and the
+    /// shaders' class numbers and the creature tiers' uniform are eo-agents'
+    /// and `AgParams`'.
+    #[test]
+    fn the_cull_and_shadow_shaders_validate_with_three_classes() {
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        let types = include_str!("agents_types.wgsl");
+        let cull = include_str!("agents_cull.wgsl");
+        validate("cull", &format!("{types}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n"));
+        validate(
+            "cull (hzb)",
+            &format!(
+                "{types}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
+                crate::occlusion::OCCLUSION_WGSL
+            ),
+        );
+        validate("shadow", &format!("{types}\n{}\n{}", include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl")));
+        for (name, class) in [("AG_VEHICLE", eo_agents::CLASS_VEHICLE), ("AG_PERSON", eo_agents::CLASS_PERSON), ("AG_CREATURE", eo_agents::CLASS_CREATURE)] {
+            assert!(types.contains(&format!("const {name}: u32 = {class}u;")), "{name}");
+        }
+        assert!(types.contains(&format!("const AG_CREATURE_STRETCH: u32 = {}u;", eo_agents::CREATURE_STRETCH)), "AG_CREATURE_STRETCH");
+        // planes, twelve vec4 rows, the view-projection, the creature tiers' two rows.
+        assert_eq!(std::mem::size_of::<super::AgParams>(), 6 * 16 + 12 * 16 + 64 + 2 * 16, "AgParams = agents_types.wgsl's");
+    }
+
     /// agents_draw.wgsl's bore constants are eo-agents' (`AGENT_IN_BORE`, the depth's shift and steps).
     #[test]
     fn the_shaders_bore_flags_are_the_feeds() {
@@ -1910,6 +2792,181 @@ mod tests {
                 assert!(gather_src.contains(&format!("const LT_CAR_SIGNALS: bool = {};", f.car_signals)), "gather const for {label}");
                 validate(&format!("sky-lights-{label}"), &gather_src);
             });
+        }
+    }
+
+    #[test]
+    fn rt_vehicle_library_excludes_handheld_props_and_dog() {
+        use eo_agents::{AgentMaterial, AgentVertex, CLASS_VEHICLE, GpuMesh, GpuModel, NO_MESH};
+        let mut lib = eo_agents::library::Library::default();
+        lib.materials.push(AgentMaterial { base: [0.8, 0.2, 0.1, 1.0], flags: eo_agents::M_PAINT, ..Default::default() });
+        lib.vertices = vec![
+            AgentVertex { pos: [0.0, 0.0, 0.0], normal: [0, 127, 0, 0], tag: 0, ..Default::default() },
+            AgentVertex { pos: [1.0, 0.0, 0.0], normal: [0, 127, 0, 0], tag: 0, ..Default::default() },
+            AgentVertex { pos: [0.0, 1.0, 0.0], normal: [0, 127, 0, 0], tag: 0, ..Default::default() },
+        ];
+        lib.indices = vec![0, 1, 2];
+        lib.meshes.push(GpuMesh { first_index: 0, index_count: 3, glass_first: 3, glass_count: 0, base_vertex: 0, pad: [0; 3] });
+        let m = GpuModel { meshes: [0, 0, NO_MESH, NO_MESH], radius: 2.0, class: CLASS_VEHICLE, ..Default::default() };
+        lib.models = vec![m, m, m];
+        lib.meta.handheld_prop_models = vec![1];
+        lib.meta.dog_model = Some(2);
+
+        let (rt_lib, mask) = super::build_vehicle_rt_library(&lib);
+        assert_eq!(mask, vec![true, false, false]);
+        let rt_lib = rt_lib.expect("vehicle RT library");
+        assert_eq!(rt_lib.models.len(), 1);
+        assert_eq!(rt_lib.models[0].model_id, 0);
+    }
+
+    #[test]
+    fn rt_person_library_builds_five_distinct_skinned_poses_with_atlas_colors() {
+        use crate::rt_scene::{
+            RT_DYN_VTAG_PERSON, RT_PERSON_POSE_IDLE, RT_PERSON_POSE_SIT, RT_PERSON_POSE_TALK, RT_PERSON_POSE_WALK_L, RT_PERSON_POSE_WALK_R, person_rt_model_id,
+        };
+        use eo_agents::people::Atlas;
+        use eo_agents::{AgentMaterial, AgentVertex, CLASS_PERSON, GpuMesh, GpuModel, M_ATLAS, NO_MESH};
+
+        let mut lib = eo_agents::library::Library::default();
+        lib.meta.atlas_res = 2;
+        lib.meta.clip_frames = [2, 1, 1, 1];
+        lib.meta.clip_base = [0, 2, 3, 4];
+        // 2x2 sRGB atlas: top-left bright red shirt, bottom-right denim blue.
+        lib.atlases.push(Atlas {
+            res: 2,
+            maps: [
+                vec![220, 40, 30, 255, 220, 40, 30, 255, 30, 60, 190, 255, 30, 60, 190, 255],
+                vec![],
+                vec![],
+            ],
+            bc: [vec![], vec![], vec![]],
+            bc_levels: 0,
+        });
+        lib.materials.push(AgentMaterial { base: [1.0; 4], layer: 0, flags: M_ATLAS, ..Default::default() });
+        lib.vertices = vec![
+            AgentVertex { pos: [0.0, 1.2, 0.0], normal: [0, 0, 127, 0], uv: [0, 0], joints: [0, 0, 0, 0], weights: [255, 0, 0, 0], tag: 0 },
+            AgentVertex { pos: [0.3, 1.2, 0.0], normal: [0, 0, 127, 0], uv: [0, 0], joints: [0, 0, 0, 0], weights: [255, 0, 0, 0], tag: 0 },
+            AgentVertex { pos: [0.0, 0.2, 0.0], normal: [0, 0, 127, 0], uv: [65535, 65535], joints: [0, 0, 0, 0], weights: [255, 0, 0, 0], tag: 0 },
+        ];
+        lib.indices = vec![0, 1, 2];
+        // 5 single-joint frames (3 vec4 rows each): walk0, walk1, idle, talk, phone with distinct translations.
+        let frame_rows = |tx: f32, ty: f32, tz: f32| [[1.0, 0.0, 0.0, tx], [0.0, 1.0, 0.0, ty], [0.0, 0.0, 1.0, tz]];
+        for rows in [
+            frame_rows(0.0, 0.0, 0.25),  // walk frame 0
+            frame_rows(0.0, 0.0, -0.25), // walk frame 1
+            frame_rows(0.0, 0.0, 0.0),   // idle
+            frame_rows(0.15, 0.0, 0.0),  // talk
+            frame_rows(-0.15, 0.05, 0.0), // phone
+        ] {
+            lib.bones.extend_from_slice(&rows);
+        }
+        lib.meshes.push(GpuMesh { first_index: 0, index_count: 3, glass_first: 3, glass_count: 0, base_vertex: 0, pad: [0, 1, 0] });
+        lib.models.push(GpuModel { meshes: [0, NO_MESH, NO_MESH, NO_MESH], radius: 0.9, class: CLASS_PERSON, skeleton: 0, joints: 1, ..Default::default() });
+
+        let (rt_lib, mask) = super::build_person_rt_library(&lib);
+        assert_eq!(mask, vec![true]);
+        let rt_lib = rt_lib.expect("person RT library");
+        assert_eq!(rt_lib.models.len(), 5);
+        for pose in 0..5u32 {
+            let m = &rt_lib.models[pose as usize];
+            assert_eq!(m.model_id, person_rt_model_id(0, pose));
+            let c0 = m.vertices[0].color.to_le_bytes();
+            let c2 = m.vertices[2].color.to_le_bytes();
+            assert_eq!(c0, [220, 40, 30, RT_DYN_VTAG_PERSON], "shirt atlas color");
+            assert_eq!(c2, [30, 60, 190, RT_DYN_VTAG_PERSON], "pants atlas color");
+        }
+        let pos_of = |pose: u32| rt_lib.models[pose as usize].vertices[0].pos;
+        assert_ne!(pos_of(RT_PERSON_POSE_WALK_L), pos_of(RT_PERSON_POSE_WALK_R), "walk-L and walk-R must differ");
+        assert_ne!(pos_of(RT_PERSON_POSE_IDLE), pos_of(RT_PERSON_POSE_SIT), "sit must lower torso relative to idle");
+        assert_ne!(pos_of(RT_PERSON_POSE_IDLE), pos_of(RT_PERSON_POSE_TALK), "talk/phone pose must differ from idle");
+        assert!(pos_of(RT_PERSON_POSE_SIT)[1] < pos_of(RT_PERSON_POSE_IDLE)[1] - 0.25);
+
+        // Pose selector checks (default + multi-style walk + sit loop ranges).
+        assert_eq!(super::select_person_rt_pose(0.0, 0.0, eo_agents::CLIP_IDLE), RT_PERSON_POSE_IDLE);
+        assert_eq!(super::select_person_rt_pose(1.2, 0.15, eo_agents::CLIP_IDLE), RT_PERSON_POSE_WALK_L);
+        assert_eq!(super::select_person_rt_pose(1.2, 0.75, eo_agents::CLIP_IDLE), RT_PERSON_POSE_WALK_R);
+        assert_eq!(super::select_person_rt_pose(0.0, 0.0, eo_agents::CLIP_TALK), RT_PERSON_POSE_TALK);
+        assert_eq!(super::select_person_rt_pose(0.0, 0.0, eo_agents::CLIP_PHONE), RT_PERSON_POSE_TALK);
+        assert_eq!(super::select_person_rt_pose_with(0.0, 0.0, eo_agents::CLIP_PHONE, 0.85, 0, &[(3, 0.80, 0.95)]), RT_PERSON_POSE_SIT);
+        // Style 1 out of 4 styles (0.25..0.50): phase 0.30 is first quarter of style 1 -> WALK_L; phase 0.45 -> WALK_R.
+        assert_eq!(super::select_person_rt_pose_with(1.3, 0.30, eo_agents::CLIP_IDLE, 0.0, 4, &[]), RT_PERSON_POSE_WALK_L);
+        assert_eq!(super::select_person_rt_pose_with(1.3, 0.45, eo_agents::CLIP_IDLE, 0.0, 4, &[]), RT_PERSON_POSE_WALK_R);
+    }
+
+    #[test]
+    fn prev_agent_tracker_matches_turns_reorders_and_spawns() {
+        use eo_agents::GpuAgent;
+        let mk = |pos: [f32; 3], rot: [f32; 4], model: u32, color: u32, anim: f32, steer: f32, speed: f32| GpuAgent {
+            pos,
+            model,
+            rot,
+            color,
+            flags: 0,
+            anim,
+            steer,
+            speed,
+            scale: 1.0,
+            clip_phase: 0.25,
+            clip: 1,
+        };
+        let mut tracker = super::PrevAgentTracker::default();
+        let a0 = mk([10.0, 0.0, 20.0], [0.0, 0.0, 0.0, 1.0], 2, 0xff112233, 1.2, 0.1, 8.0);
+        let b0 = mk([50.0, 0.0, -10.0], [0.0, 0.3, 0.0, 0.9539], 5, 0xff445566, 0.4, 0.0, 1.4);
+        // First frame: no prior poses, every agent falls back (`valid == 0`).
+        let p0 = tracker.update(&[a0, b0]);
+        assert_eq!(p0.len(), 2);
+        assert_eq!(p0[0].valid, 0);
+        assert_eq!(p0[1].valid, 0);
+
+        // Second frame: agents reorder (b before a), a turns & advances, plus a newly spawned agent c.
+        let b1 = mk([50.3, 0.0, -9.8], [0.0, 0.35, 0.0, 0.9367], 5, 0xff445566, 0.55, 0.0, 1.4);
+        let a1 = mk([10.4, 0.0, 20.6], [0.0, 0.12, 0.0, 0.9928], 2, 0xff112233, 1.6, 0.22, 8.2);
+        let c1 = mk([200.0, 0.0, 300.0], [0.0, 0.0, 0.0, 1.0], 2, 0xff112233, 0.0, 0.0, 5.0);
+        let p1 = tracker.update(&[b1, a1, c1]);
+        assert_eq!(p1.len(), 3);
+        assert_eq!(p1[0].valid, 1);
+        assert_eq!(p1[0].pos, b0.pos);
+        assert_eq!(p1[0].anim, b0.anim);
+        assert_eq!(p1[1].valid, 1);
+        assert_eq!(p1[1].pos, a0.pos);
+        assert_eq!(p1[1].rot, a0.rot);
+        assert_eq!(p1[1].steer, a0.steer);
+        assert_eq!(p1[2].valid, 0, "newly spawned agent far away must fall back cleanly");
+    }
+
+    #[test]
+    fn sky_velocity_validates_with_and_without_prev_pose() {
+        use wgpu::naga;
+        assert_eq!(std::mem::size_of::<super::AgPrevAgent>(), 64);
+        for (label, f, expect_prev) in [
+            ("medium/default", crate::look::ShaderFeatures::NONE, false),
+            ("all/default", crate::look::ShaderFeatures::ALL, false),
+            ("taa_polish", crate::look::ShaderFeatures { taa_polish: true, ..crate::look::ShaderFeatures::ALL }, true),
+            ("motion_blur", crate::look::ShaderFeatures { motion_blur: true, ..crate::look::ShaderFeatures::ALL }, true),
+        ] {
+            let src = crate::look::with_shader_features(f, || {
+                format!(
+                    "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                    super::agents_city_source(),
+                    super::people_shading_wgsl(),
+                    super::car_wgsl(),
+                    include_str!("agents_types.wgsl"),
+                    include_str!("agents_common.wgsl"),
+                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
+                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                )
+            });
+            assert_eq!(src.contains("struct AgPrevAgent"), expect_prev, "{label}");
+            assert_eq!(src.contains("fn agent_vel_glass_fs"), expect_prev, "{label}");
+            let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            if expect_prev {
+                let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("AgPrevAgent")).expect("AgPrevAgent");
+                let naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
+                assert_eq!(span as usize, std::mem::size_of::<super::AgPrevAgent>(), "{label} struct span");
+            }
         }
     }
 }

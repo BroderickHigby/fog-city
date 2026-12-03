@@ -108,6 +108,10 @@ pub struct RegionConfig {
     pub supermarket: bool,
     /// Current precipitation intensity `[0, 1]` for umbrella deployment & indoor routine bias.
     pub rain_intensity: f32,
+    /// (`--npc-life` dogs; false by default, eo-app's `--no-npc-dogs` clears it) The residents'
+    /// leashed dogs act (`LifeSim::enable_dogs`): pee, poop, bark, crouch, flip, slide, and their
+    /// owners wait for them. Off, the dogs only heel as before.
+    pub npc_dogs: bool,
     /// (eo-app `--no-traffic-recycle-spread` turns it off; on in
     /// `game_default`) The car recycler puts each car down on the next lane
     /// round the focus in turn, alternating lanes heading toward and away
@@ -196,6 +200,7 @@ impl RegionConfig {
             npc_social: false,
             supermarket: false,
             rain_intensity: 0.0,
+            npc_dogs: false,
             recycle_spread: true,
         }
     }
@@ -224,6 +229,7 @@ impl RegionConfig {
             npc_social: false,
             supermarket: false,
             rain_intensity: 0.0,
+            npc_dogs: false,
             recycle_spread: false,
         }
     }
@@ -537,6 +543,7 @@ impl Region {
         life.enable_social = self.cfg.npc_social;
         life.enable_supermarket = self.cfg.supermarket;
         life.enable_district_streaming = self.cfg.npc_routines;
+        life.enable_dogs = self.cfg.npc_dogs;
         life.rain_intensity = self.cfg.rain_intensity;
         if resident_count > 0 {
             life.populate_near(net, [self.focus.x, self.focus.z], 400.0, resident_count, self.cfg.hour);
@@ -642,9 +649,28 @@ impl Region {
     fn spawn_fleet(&mut self, net: &Network) {
         let near = self.cfg.spawn_radius.map(|radius| ([self.focus.x, self.focus.z], radius));
         let lanes: Vec<LaneId> = match self.cfg.spawn_radius {
-            None => net.alive_lanes().collect(),
+            None => {
+                let open: Vec<LaneId> = net
+                    .alive_lanes()
+                    .filter(|&l| {
+                        let lane = &net.lanes[l as usize];
+                        !lane.terminus
+                            && lane.links.iter().any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+                    })
+                    .collect();
+                if !open.is_empty() {
+                    open
+                } else {
+                    let non_term: Vec<LaneId> = net
+                        .alive_lanes()
+                        .filter(|&l| !net.lanes[l as usize].terminus)
+                        .collect();
+                    if !non_term.is_empty() { non_term } else { net.alive_lanes().collect() }
+                }
+            }
             Some(radius) => {
-                net.alive_lanes()
+                let near_open: Vec<LaneId> = net
+                    .alive_lanes()
                     .filter(|&l| {
                         let lane = &net.lanes[l as usize];
                         lane.alive
@@ -652,7 +678,18 @@ impl Region {
                             && geom::dist_to_polyline(&lane.pts, self.focus.x, self.focus.z) <= radius
                             && lane.length > 8.0
                     })
-                    .collect()
+                    .collect();
+                let continuing: Vec<LaneId> = near_open
+                    .iter()
+                    .copied()
+                    .filter(|&l| {
+                        net.lanes[l as usize]
+                            .links
+                            .iter()
+                            .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+                    })
+                    .collect();
+                if !continuing.is_empty() { continuing } else { near_open }
             }
         };
         if let Some(t) = self.cfg.traffic {
@@ -931,6 +968,20 @@ impl Region {
         recycle_placements(net, focus, LOCAL_LIFE_RADIUS - 8.0, spread, &mut self.placements);
         if self.placements.is_empty() {
             return;
+        }
+        // Prefer lanes that do not dead-end at the very next junction whenever continuing exits exist.
+        if self.placements.iter().any(|&(_, l, _)| {
+            net.lanes[l as usize]
+                .links
+                .iter()
+                .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+        }) {
+            self.placements.retain(|&(_, l, _)| {
+                net.lanes[l as usize]
+                    .links
+                    .iter()
+                    .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+            });
         }
         self.donors.clear();
         for i in 0..n {
@@ -1355,6 +1406,19 @@ impl Region {
             if self.placements.is_empty() {
                 continue;
             }
+            if self.placements.iter().any(|&(_, l, _)| {
+                net.lanes[l as usize]
+                    .links
+                    .iter()
+                    .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+            }) {
+                self.placements.retain(|&(_, l, _)| {
+                    net.lanes[l as usize]
+                        .links
+                        .iter()
+                        .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+                });
+            }
             self.placements.dedup_by_key(|p| p.1);
             let mut placed = 0usize;
             let mut tries = 0usize;
@@ -1701,6 +1765,7 @@ impl Region {
                 self.cfg.npc_social,
                 self.cfg.supermarket,
             );
+            life.enable_dogs = self.cfg.npc_dogs;
             life.rain_intensity = self.cfg.rain_intensity;
             self.life = Some(life);
         }
@@ -1945,6 +2010,7 @@ impl Region {
                     vehicle_id: ID_NONE,
                     audio_events: dir.audio_events,
                     interior_y: f32::NAN,
+                    dog: None,
                     visibility: 1.0,
                 });
             }

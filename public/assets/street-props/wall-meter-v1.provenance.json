@@ -1,0 +1,105 @@
+{
+  "version": "wall-meter-v1",
+  "note": "San Francisco PG&E surface-mounted electric utility meter assembly modelled from parameters by scripts/assets/build-wall-meter-v1.py in Blender: no imported, generated or traced geometry and no downloaded imagery. Frame: glTF Y up, origin at sidewalk grade on the wall mounting plane (z = 0 flush on building wall), +X along the wall, -Z outward toward the sidewalk/street.",
+  "assets": {
+    "wallMeter": {
+      "path": "public/assets/street-props/wallMeter-v1.glb",
+      "url": "/assets/street-props/wallMeter-v1.glb",
+      "sha256": "982ac77ec39dc9a5cd52e8c998767517bf13e020ed02283838668cece26877e7",
+      "bytes": 363776,
+      "triangles": 4066,
+      "dimensionsM": [
+        0.3749,
+        2.1301,
+        0.2447
+      ],
+      "boundsM": {
+        "min": [
+          -0.1889,
+          -0.18,
+          -0.2377
+        ],
+        "max": [
+          0.186,
+          1.9501,
+          0.007
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "body"
+      ],
+      "atlasPx": 512,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 6027
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 84985
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 72594
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-wall-meter-v1.py",
+        "scriptSha256": "ba34d56be3ea6d1d69903846b07122981e946a37c593a126216335c8838b5803",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (sidewalk/street)",
+      "wallPlaneZ": 0.0,
+      "meterCenterM": [
+        0.0,
+        1.435,
+        -0.227
+      ],
+      "riserBottomY": -0.18
+    }
+  },
+  "dimensionSources": [
+    {
+      "id": "pge-greenbook-meter-height",
+      "value": "meter socket centerline 48 in to 75 in (1.22 m to 1.90 m) above finished grade; typical 56 in (1.42 m)",
+      "url": "https://www.pge.com/assets/pge/docs/account/service-requests/greenbook-manual-full.pdf",
+      "usedFor": "meter socket centerline at y = 1.435 m above sidewalk grade"
+    },
+    {
+      "id": "euserc-301-302a-enclosure",
+      "value": "surface-mounted ring-type NEMA 3R meter-main enclosure ~14 in wide x 21 in tall x 5 in deep, ANSI 61 utility grey powder-coated galvanized steel",
+      "url": "https://www.euserc.com/",
+      "usedFor": "enclosure 0.360 x 0.540 x 0.130 m, split utility/breaker covers, EUSERC sealing ring"
+    },
+    {
+      "id": "ansi-c12-10-form-2s",
+      "value": "ANSI Form 2S S-base circular watt-hour meter diameter 6.95 in (176.5 mm), depth ~4.5 in (114 mm)",
+      "url": "https://www.nema.org/standards/view/american-national-standard-for-physical-aspects-of-watt-hour-meters-safety-standard",
+      "usedFor": "meter base r = 0.088 m, dome r = 0.084 m, sealing ring r = 0.093 m"
+    },
+    {
+      "id": "asme-b36-10-rmc-conduit",
+      "value": "1-1/2 in RMC OD 1.900 in (48.3 mm); 1-1/4 in RMC OD 1.660 in (42.2 mm); 1 in RMC OD 1.315 in (33.4 mm)",
+      "url": "https://www.engineeringtoolbox.com/asme-steel-pipes-sizes-d_42.html",
+      "usedFor": "service riser r = 0.024 m, upper feeder r = 0.021 m, load conduit r = 0.017 m"
+    }
+  ]
+}
