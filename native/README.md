@@ -1443,14 +1443,19 @@ R311.2's egress door clears 78 in): an entrance asks for an opening tall
 enough for it (`entrance_height`), a low storey's head clearance gives way
 to it down to a 0.12 m lintel (a signband never does), the stucco stair
 porch's door is 2.13 m and its stoop door clears the leaf over its risers, and
-a stoop takes no more risers than leave a standard leaf under its head. An
+a stoop takes no more risers than leave a standard leaf under its head (to
+within 5 mm, `DOOR_LEAF_TOLERANCE_M`). An
 elevation's base plinth (the Edwardian 0.42 m base, the SoMa 0.65 m one)
 stops at the jambs of the ground doors, garage doors and shop fronts whose
 foot it would cover, as the Edwardian water table does, instead of running
-across them. Across the city's 170,072 kit buildings the leaves under 2.03 m
-go from 69,838 of 196,107 to 10 (civic buildings with 2.25 m ground storeys), the
+across them. Across the city's 170,072 kit buildings the leaves under 2.027 m
+go from 69,824 of 196,107 to 10 (civic buildings with 2.25 m ground storeys), the
 lowest from 1.52 to 2.00 m, and the ground openings with a plinth across them
-from 34,986 to 0. It adds a tag to the kit tile cache key
+from 34,986 to 0. 1,679 stucco entries whose head a shop's signband or a low
+storey caps lose one or both stoop risers (668 both; they had left a 1.70-1.98 m
+leaf), 115 cottages with a 2.3-2.4 m eave lose the porch roof the raised door
+leaves no room for, and 380 Edwardian flats near their triangle budget shed
+some roof vents or window trim for the extra plinth pieces. It adds a tag to the kit tile cache key
 (`eo-kit/tests/real_doors.rs`).
 
 **Far city.** Past the near bands, buildings are drawn from merged meshes
