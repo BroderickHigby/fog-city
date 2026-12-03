@@ -596,7 +596,13 @@ impl StreetWorld {
                     // Subdivide long segments to <= 8 m (matching terrain elevation grid resolution)
                     // so corridors hug steep San Francisco hill crests without chord sag!
                     let pts = subdivide_polyline_max_step(&e.points, 8.0);
-                    let base_id = seg.street_id.clone().unwrap_or_else(|| format!("entry-{ei}"));
+                    let base_id = seg
+                        .street_id
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| (!seg.id.is_empty()).then_some(seg.id.as_str()))
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("entry-{ei}"));
                     let id = format!("{base_id}:e{ei}");
                     let mut sw = SourceWay::simple(&id, &seg.street_name, &seg.highway, pts);
                     sw.oneway = match seg.oneway.as_str() {

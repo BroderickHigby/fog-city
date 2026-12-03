@@ -433,7 +433,9 @@ fn cracks(w: &PropsWorld, e: &Entry, basins: &[&Prop], o: &mut Out) {
                 let lat = match line {
                     0 => Some(e.half - 0.02),
                     1 => Some(inner_joint(e, curb)),
-                    _ => facade(w, e, k, s).map(|u| u - 0.04).or_else(|| (unit(r.rotate_left(3)) < 0.5).then_some(e.half + walk - 0.04)),
+                    // Wall-foot weeds only along actual building facades — never out in the
+                    // middle of open concrete waterfront promenades (e.g. Embarcadero).
+                    _ => facade(w, e, k, s).map(|u| u - 0.04),
                 };
                 let Some(lat) = lat else { continue };
                 // a cluster of one to four, a hand's breadth apart along the joint.
@@ -442,6 +444,9 @@ fn cracks(w: &PropsWorld, e: &Entry, basins: &[&Prop], o: &mut Out) {
                 for q in 0..m {
                     let rq = r.rotate_left(11 + q).wrapping_mul(0x2c1b_3c6d) ^ n;
                     let ss = s + (unit(rq) as f64 - 0.5) * 0.4;
+                    if e.in_yield_span(ss) || e.walk_yield_spans[k].iter().any(|sp| ss >= sp[0] && ss <= sp[1]) {
+                        continue;
+                    }
                     let id = if unit(rq.rotate_left(2)) < 0.6 { id0 } else { pick(mix, unit(rq.rotate_left(4)) as f64) };
                     let sp: &Species = &table()[id];
                     // the plant's foot in the joint, its body leaning out of it.
@@ -452,10 +457,28 @@ fn cracks(w: &PropsWorld, e: &Entry, basins: &[&Prop], o: &mut Out) {
                         _ => lat - off,
                     };
                     let (x, z, f) = at(e, ss, side * u);
-                    if basins.iter().any(|bs| in_basin(bs, x, z, 0.05)) || (line != 2 && w.street.buildings.contains(x, z)) {
+                    if basins.iter().any(|bs| in_basin(bs, x, z, 0.05)) || w.street.buildings.contains(x, z) {
                         continue;
                     }
-                    if line == 2 && w.street.buildings.contains(x, z) {
+                    // Verify against the solved street mesh so crack weeds NEVER sprout inside
+                    // a crossing road's drivable lane (e.g. double-yellow centerline on tapered
+                    // arterials) or inside a pedestrian curb ramp!
+                    let layers_here = w.street.paved_layers(x, z);
+                    if line == 0 {
+                        let (wx, wz, _) = at(e, ss, side * (lat + 0.35));
+                        let (rx, rz, _) = at(e, ss, side * (lat - 0.35));
+                        let walk_ok = w.street.paved_layers(wx, wz).iter().any(|(_, l)| {
+                            matches!(l, eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop)
+                        });
+                        let road_ok = w.street.paved_layers(rx, rz).iter().any(|(_, l)| {
+                            matches!(l, eo_street::Layer::Carriageway)
+                        });
+                        if !walk_ok || !road_ok {
+                            continue;
+                        }
+                    } else if layers_here.iter().any(|(_, l)| {
+                        matches!(l, eo_street::Layer::Carriageway | eo_street::Layer::Marking | eo_street::Layer::Ramp)
+                    }) {
                         continue;
                     }
                     // a moss along a joint is a strip of it, laid along the joint.
