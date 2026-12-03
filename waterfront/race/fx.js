@@ -122,7 +122,7 @@ function pool(scene, registry, geometry, material, count, name) {
 /**
  * createRaceFx(scene, camera, ground): ground(x, z) is the road's height (the marks lie on it).
  */
-export function createRaceFx(scene, camera = null, ground = null) {
+export function createRaceFx(scene, camera = null, ground = null, puddleAt) {
   const reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
   const registry = scene?.isScene ? passCullFor(scene) : null;
   const M = FX.marks, K = FX.sparks;
@@ -204,7 +204,7 @@ export function createRaceFx(scene, camera = null, ground = null) {
   /** A car's tyres this frame: smoke while it drifts (or spins), spray on a wet road. */
   function tyres(key, pose, drifting, loose, wet, dt) {
     if (!drifting && !loose && wet < .2) { stopTyres(smokeSim, key); return; }
-    emitTyres(smokeSim, key, pose, { smoking: drifting || loose, loose, wet, ground, dt });
+    emitTyres(smokeSim, key, pose, { smoking: drifting || loose, loose, wet, ground, puddleAt, dt });
   }
 
   let leanRoll = 0;

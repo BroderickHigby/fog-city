@@ -100,7 +100,7 @@ function marketStall(){
   return mergeGeometries(parts,false);
 }
 
-export async function createPromenadeView(scene,state,{assetRoot='/',low=false}={}){
+export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
   const nearCap=low?7:NEAR_CAP,nearM=low?30:NEAR_M,nearKeep=low?36:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
@@ -116,7 +116,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false}=
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
   ]);
   // ---- skinned near tier (loads in the background; VAT stands in until a body is ready)
-  const humans=new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
+  const humans=new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true});
   humans.group.name='promenade:humans';group.add(humans.group);
   // The fare's skinned pose across the walker/rider switch at the cab (waterfront/boarding).
   const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;
@@ -125,6 +125,11 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false}=
   // Joggers: their own skinned bodies in running clothes (runners/index.js), same support and budget.
   const runners=createRunnerBodies(bytes,!low,state.people);group.add(runners.group);
   runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));
+  const warmRange=nearKeep+40;
+  const warmBody=w=>(w.jog?runners:humans).preload(w.id);
+  if(initialFocus)for(const w of state.people){
+    if(Math.hypot(w.x-initialFocus.x,w.z-initialFocus.z)<warmRange)warmBody(w);
+  }
 
   // ---- soft contact shadows (the waterfront has no shadow map): one instanced draw for everyone near
   const shadows=new ContactShadows(LOD0_CAP+NEAR_CAP+16);shadows.mesh.name='promenade:shadows';group.add(shadows.mesh);
@@ -220,6 +225,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false}=
     const people=state.people,pas=state.passenger;
     const consider=(w)=>{
       const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;
+      if(d<warmRange)warmBody(w);
       const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0);
       let inView=true;
       if(camera){sphere.center.set(w.x,y+.9,w.z);inView=frustum.intersectsSphere(sphere);}

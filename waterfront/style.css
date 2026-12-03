@@ -732,6 +732,12 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 #intro .entry button { min-height: 45px; padding: 5px 4px; font-size: 14px; }
 #intro .entry .quiet { background: #27383c; border-color: #78898588; }
 #load-status { margin: 11px 0 0; color: var(--gold); font: 12px/1.4 Menlo, monospace; }
+#game-recovery {
+  max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
+  border-radius: 8px; background: #17282d; color: #fff8e5;
+}
+#game-recovery::backdrop { background: #0e1b22b8; }
+#recovery-message { margin: 0 0 1rem; }
 .quick-keys { display: flex; flex-wrap: wrap; gap: 7px 15px; border-top: 1px solid #9eae9b50; padding-top: 13px; margin-top: 16px; }
 .quick-keys > span { display: inline-flex; align-items: center; gap: 3px; color: #e5e7dc; font-size: 12px; }
 .quick-keys kbd:last-of-type { margin-right: 2px; }
@@ -752,7 +758,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 .sight-links { display: flex; gap: 12px; }
 .sight-links :is(a,button) { background: transparent; border: none; padding: 7px 0 0; font: inherit; font-size: 13px; color: var(--gold); text-decoration: underline; }
 .touch-guide { display: none; }
-@media (pointer:coarse) { .quick-keys { display: none; } .touch-guide { display: block; margin: 12px 0 0; font-size: 12px; color: #d5dddb; } }
+@media (pointer:coarse) { .mac-link, .quick-keys { display: none; } .touch-guide { display: block; margin: 12px 0 0; font-size: 12px; color: #d5dddb; } }
 @media (max-width: 545px) {
   #intro { left: max(10px,env(safe-area-inset-left)); bottom: max(10px,env(safe-area-inset-bottom)); width: calc(100% - 20px); padding: 16px; max-height: calc(100dvh - 22px); }
   #intro h1 { margin-top: 6px; } #intro .itinerary { margin-bottom: 10px; }

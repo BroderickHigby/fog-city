@@ -11,6 +11,10 @@
   <body>
     <img id="loading-view" src="./art/marina-menu.webp" alt="" fetchpriority="high" />
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
+    <dialog id="game-recovery" aria-labelledby="recovery-message">
+      <p id="recovery-message"></p>
+      <button id="retry-game" type="button">Reload game</button>
+    </dialog>
     <div id="vignette"></div>
     <section id="intro" aria-labelledby="title">
       <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
@@ -33,7 +37,7 @@
           <span><kbd>S</kbd> Brake / reverse</span><span><kbd>E</kbd> Fare</span>
         </div>
         <p class="touch-guide">Left stick to steer. Right stick up for gas, down to brake. Hold down to reverse.</p>
-        <a class="mac-link" href="./mac/" hidden>Play on Mac</a>
+        <a class="mac-link" href="./mac/">Play on Mac</a>
         <details id="help"><summary>Controls guide</summary><div id="intro-keys" class="control-groups"></div></details>
       </div>
     </section>

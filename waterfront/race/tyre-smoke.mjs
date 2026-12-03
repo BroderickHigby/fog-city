@@ -88,7 +88,8 @@ function push(sim, p) {
  * car: { x, y, z, heading, speed, lateral }; opts: { smoking, loose, wet (0..1), ground(x, z), dt }.
  * New particles are laid along the way each tyre came since the last frame, so a stream has no gaps.
  */
-export function emitTyres(sim, key, car, { smoking = false, loose = false, wet = 0, ground = null, dt = 1 / 60 } = {}) {
+export function emitTyres(sim, key, car, { smoking = false, loose = false, wet = 0, ground = null, puddleAt = null, dt = 1 / 60 } = {}) {
+  if (car.grounded === false) { stopTyres(sim, key); return; }
   const S = TYRE_SMOKE.smoke, W = TYRE_SMOKE.spray;
   const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
   const vx = fx * (car.speed ?? 0) + rx * (car.lateral ?? 0), vz = fz * (car.speed ?? 0) + rz * (car.lateral ?? 0), v = Math.hypot(vx, vz);
@@ -119,7 +120,9 @@ export function emitTyres(sim, key, car, { smoking = false, loose = false, wet =
     }
     // the spray: off every tyre at speed on a wet road, wider off the rears in a drift
     if (wet < W.wet || v < W.speed || share < 1 && !smoking) return;
-    const m = count(sim, key + ':w' + k, W.rate * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
+    const pool = puddleAt ? puddleAt(cx, cz, car.y) : 1;
+    if (pool <= 0) return;
+    const m = count(sim, key + ':w' + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
     for (let i = 0; i < m; i++) {
       const back = last ? (i + rand(sim)) / Math.max(1, m) : 0;
       const x = cx + (last ? (last.x - car.x) * back : 0) + dirx * .25, z = cz + (last ? (last.z - car.z) * back : 0) + dirz * .25;

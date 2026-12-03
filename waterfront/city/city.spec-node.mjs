@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createCityMaterials, ROAD_PAINT, weatherLook } from './surface.js';
-import { conformField, conformGeometry, CONFORM_ZERO_M } from './terrain.js';
+import { conformField, conformGeometry, CONFORM_ZERO_M, TerrainCache } from './terrain.js';
 import { heightOnField } from '../../src/sim/world.ts';
 
 const compile = (material) => {
@@ -54,4 +54,21 @@ test('route conform moves ground and road together, and leaves big mismatches al
   assert.ok(Math.abs(road.getAttribute('position').getY(0) - (groundUnder + 0.04)) < 1e-6, 'road keeps its lift above the moved ground');
   assert.equal(conformField(field, () => 2 + CONFORM_ZERO_M + 1), null);
   assert.equal(conformField(field, () => NaN), null);
+});
+
+test('a record-only tile waits to conform until its height is sampled, once per residency', async () => {
+  const ground = { x0: 0, z0: 0, nx: 2, nz: 2, cellSizeM: 10, heights: [2,2,2,2] };
+  const manifest = { tileSizeM: 10, tiles: [{ id: 't0_0', collider: 'cell.json' }] };
+  let samples = 0;
+  const cache = new TerrainCache({ manifest, load: async () => ({ ground }), routeHeight: () => { samples++; return 2.5; } });
+  await cache.ensure('t0_0');
+  assert.equal(samples, 0);
+  assert.equal(cache.height(4,5), 2.5);
+  assert.equal(cache.height(1,2), 2.5);
+  assert.equal(samples, 4);
+  cache.drop('t0_0');
+  assert.equal(cache.deltaAt(4,5), 0);
+  await cache.ensure('t0_0');
+  assert.equal(cache.height(4,5), 2.5);
+  assert.equal(samples, 8);
 });

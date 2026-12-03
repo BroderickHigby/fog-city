@@ -123,12 +123,13 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     model.visible=false;root.add(model);batch.hero[slot]=model;lastX=Infinity;
     if(slot==='model')heroes++;
   }
-  if(typeof document!=='undefined')for(const batch of batches){
-    if(!batch.hero)continue;
-    const {urls,lot}=batch.hero,loader=new GLTFLoader();
+  function requestHero(batch,slot){
+    const hero=batch.hero, flag=slot==='far'?'requestedFar':'requestedNear';
+    if(hero[flag]||disposed||typeof document==='undefined')return;
+    hero[flag]=true;
+    const {urls,lot}=hero,loader=new GLTFLoader();
     const fail=error=>console.warn('Marina hero house '+lot.address+' did not load; the procedural house stays.',error);
-    loader.load(urls[0],gltf=>{if(!disposed)placeHero(batch,gltf,'model');},undefined,fail);
-    loader.load(urls[1],gltf=>{if(!disposed)placeHero(batch,gltf,'far');},undefined,fail);
+    loader.load(urls[slot==='far'?1:0],gltf=>{if(!disposed)placeHero(batch,gltf,slot);},undefined,fail);
   }
   let lastX=Infinity,lastZ=Infinity,visibleDetails=0;
   function update(viewer){
@@ -136,6 +137,11 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     lastX=viewer.x;lastZ=viewer.z;visibleDetails=0;
     for(const b of batches){
       const d=Math.hypot(b.x-lastX,b.z-lastZ);
+      // Fetch each tier on approach, before its existing display distance.
+      if(b.hero){
+        if(d<HERO_NEAR+200)requestHero(b,'model');
+        if(d<heroRange+240)requestHero(b,'far');
+      }
       b.shell.visible=d<3200;
       b.detail.visible=d<(quality==='low'?325:465);
       if(b.hero?.model||b.hero?.far){

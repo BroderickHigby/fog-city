@@ -39,6 +39,8 @@ export function tireFeedback(car, suspension, brake, wetness, surfaces, drive) {
   // Centripetal and drive force share out across the tyres by their load.
   const cornering = car.speed * car.yawRate;
   return wheelOffsets.map(([right, rear], index) => {
+    const x = car.x + cos * right - sin * rear;
+    const z = car.z + sin * right + cos * rear;
     const forward = car.speed - car.yawRate * right;
     const lateral = car.lateral - car.yawRate * rear;
     const surface = surfaces?.[index] ?? 'pavement',
@@ -74,9 +76,12 @@ export function tireFeedback(car, suspension, brake, wetness, surfaces, drive) {
       pz = -cos * (forward * (index >= 2 && locked > scrub ? 1 : 0)) + sin * lateral;
     }
     const push = Math.hypot(px, pz);
+    const movingLoad = clamp01((speed - 5) / 13) * load;
+    const spray = paved && wetness > 0 && movingLoad > 0
+      ? wetness * movingLoad * (drive?.puddleAt ? drive.puddleAt(x, z, car.y) : 1)
+      : 0;
     return {
-      x: car.x + cos * right - sin * rear,
-      z: car.z + sin * right + cos * rear,
+      x, z,
       vx: sin * forward + cos * lateral,
       vz: -cos * forward + sin * lateral,
       surface,
@@ -87,7 +92,7 @@ export function tireFeedback(car, suspension, brake, wetness, surfaces, drive) {
         clamp01((speed - 3) / 4) *
         load *
         (1 - 0.66 * wetness),
-      spray: Number(paved) * wetness * clamp01((speed - 5) / 13) * load,
+      spray,
       sound: sound * (paved ? 1 : 0.26),
       load,
       work,

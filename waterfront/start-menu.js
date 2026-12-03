@@ -2,7 +2,6 @@
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
   const status = document.querySelector('#load-status');
-  document.querySelector('.mac-link').hidden = !navigator.platform.startsWith('Mac') || navigator.maxTouchPoints > 1;
   const group = (name, entries) => {
     const list = document.createElement('optgroup');
     list.label = name;

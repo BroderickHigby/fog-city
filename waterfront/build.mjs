@@ -60,6 +60,18 @@ await build({
       if (id === '\0empty-local-radio') return 'export default {}';
     },
   }, {
+    name: 'preload-driving-world',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        if (ctx.filename !== entries.game) return;
+        // The full simulation always reads this pack. The browser can fetch it
+        // while parsing the entry module, regardless of the chosen district.
+        return [{tag: 'link', attrs: {rel: 'preload', as: 'fetch', crossorigin: 'anonymous',
+          href: './city-assets/tiles/sf/world.colliders.bin'}, injectTo: 'head'}];
+      },
+    },
+  }, {
     name: 'local-photo-gallery-links',
     transformIndexHtml: html => html.replace('<!-- local-photo-galleries -->', links.join('\n        ')),
   }],

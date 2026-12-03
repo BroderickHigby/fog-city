@@ -305,7 +305,7 @@ function model(volumes, detail, materials) {
   return group;
 }
 
-export function addMuseumParc(parent,world) {
+export function addMuseumParc(parent,world,initialFocus) {
   const source=world.tiles.find(tile=>tile.museumSource)?.museumSource;
   if(!source)return [];
   const volumes=museumVolumes(source),center=streetXZ(36,-50);
@@ -314,7 +314,18 @@ export function addMuseumParc(parent,world) {
   const lod=new T.LOD();lod.name='Museum Parc · 300 Third';lod.position.set(center[0],30,center[1]);
   lod.addLevel(model(volumes,true,materials),0);lod.addLevel(model(volumes,false,materials),245,.12);
   parent.add(lod);
-  loadShell(lod);
+  // Nearby starts preload the textured shell. For distant starts, fetch it on
+  // first sight of the existing procedural LOD, including long skyline views.
+  if (!initialFocus || Math.hypot(initialFocus.x-center[0],initialFocus.z-center[1])<900) {
+    loadShell(lod);
+  } else {
+    const proxies=lod.levels.map(({object})=>object.children.find(child=>child.isMesh));
+    const onVisible=()=>{
+      for(const mesh of proxies)delete mesh.onBeforeRender;
+      loadShell(lod);
+    };
+    for(const mesh of proxies)mesh.onBeforeRender=onVisible;
+  }
   return [source];
 }
 
