@@ -1872,9 +1872,14 @@ fn st_baked_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, li
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     var lit = diffuse * light * (vec3<f32>(1.0) - fss) * s.ao;
-    // Smooth directional station environment bounce (darker toward the floor, brighter toward the overhead fixtures)
+    // Smooth directional station environment bounce: dielectrics reflect the soft average room bounce
+    // (`ST_ENV_SHARE`), while brushed 304 stainless hardware reflects the overhead fluorescent troughs and
+    // bright marble floor across its broad brushed lobe so steel never crushes to charcoal.
     let refl = reflect(-v, n);
-    let env_grad = light * mix(ST_ENV_SHARE * 0.62, ST_ENV_SHARE * 1.48, smoothstep(-0.55, 0.65, refl.y));
+    let dielectric_env = light * mix(ST_ENV_SHARE * 0.62, ST_ENV_SHARE * 1.48, smoothstep(-0.55, 0.65, refl.y));
+    let metal_base = max(light, vec3<f32>(0.44, 0.43, 0.41));
+    let metal_env = metal_base * (mix(0.72, 1.56, smoothstep(-0.45, 0.58, refl.y)) + 0.30 * pow(max(refl.y, 0.0), 2.4));
+    let env_grad = mix(dielectric_env, metal_env, smoothstep(0.30, 0.70, s.metal));
     // Gate screen-space reflections cleanly by roughness and metalness to eliminate jagged mirror-white SSR blotches
     // on brushed stainless fare gates, ticket machines, stair rails, and the agent booth.
     let ssr_w = (1.0 - smoothstep(0.10, 0.34, rough)) * select(1.0, 0.18, s.metal > 0.5) * select(1.0, 0.35, s.alpha < 0.95);
@@ -2307,11 +2312,6 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:LIFT_CAR+
             lift_surface(&s, m, in.world, in.color, in.aux, n, dpx, dpy); // a lift car's finishes, in its frame (lift_car.wgsl)
 // sf:end
-// sf:ESCALATORS+
-            if (((objects[in.object].kind & 255u) == 9u || (objects[in.object].kind & 255u) == 10u) && abs(in.aux.y - ESC_TAG) < 0.004) {
-                esc_step_finish(&s, in.world, n, dpx, dpy);
-            }
-// sf:end
             if (gate_deck && distance(in.color, LM_GG_MEDIAN) < 0.0001) {
                 // Pinned units remain physically continuous. Fade the recessed
                 // joint before its repeating pitch is narrower than two pixels.
@@ -2339,6 +2339,11 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_wet_ground(&s, in.world); // the wet margin at the waterline (beach-surface.js)
         }
     }
+// sf:ESCALATORS+
+    if (((objects[in.object].kind & 255u) == 9u || (objects[in.object].kind & 255u) == 10u) && abs(in.aux.y - ESC_TAG) < 0.004) {
+        esc_step_finish(&s, in.world, n, dpx, dpy);
+    }
+// sf:end
     if (SF_PARK_AERIAL_GROUND && (park_ground || surveyed_park_ground)) {
         let cover = select(in.aux.y, clamp((-127.0*in.aux.y-1.0)/126.0,0.0,1.0), surveyed_park_ground);
         park_aerial_soil(&s,in.world,n,dpx,dpy,cover);
@@ -3395,6 +3400,30 @@ fn shade(in: VOut) -> vec4<f32> {
                 s.ao = s.ao * (in.aux.x / 254.0);
             }
             s.ao = s.ao * deck_player_occlusion(in.world, n);
+            if ((m.flags & F_VERTEX_COLOUR) != 0u && cc0_on(CC0_RUN_GROUND) && (in.material * 4u) < arrayLength(&cc0_mats) && i32(round(cc0_mats[in.material * 4u].y)) == -10) {
+                // Street-well brushed 304 stainless balustrades, divider bollards, and anti-slip etched floor access plates
+                let acc_fw = max(length(dpx), length(dpy));
+                if (n.y > 0.72) {
+                    let keep_p = 1.0 - smoothstep(0.004, 0.022, acc_fw);
+                    let u_p = in.world.x * 0.7071068 + in.world.z * 0.7071068;
+                    let v_p = -in.world.x * 0.7071068 + in.world.z * 0.7071068;
+                    let d1 = abs(fract(u_p / 0.028) - 0.5);
+                    let d2 = abs(fract(v_p / 0.028) - 0.5);
+                    let lug = (1.0 - smoothstep(0.09, 0.24, min(d1, d2))) * keep_p;
+                    let scuff = st_noise(in.world.xz * 1.9 + vec2<f32>(3.1, 7.4));
+                    s.albedo = s.albedo * (0.85 + 0.14 * scuff + 0.18 * lug);
+                    s.rough = clamp(0.46 - 0.14 * lug + 0.12 * (scuff - 0.5), 0.24, 0.64);
+                    s.metal = clamp(0.44 + 0.24 * lug, 0.30, 0.74);
+                } else {
+                    let keep_b = 1.0 - smoothstep(0.003, 0.018, acc_fw);
+                    let along_b = in.world.x + in.world.z;
+                    let brush = (st_noise(vec2<f32>(along_b / 0.010, in.world.y / 0.26)) - 0.5) * keep_b;
+                    let mottle = st_noise(vec2<f32>(along_b * 1.1, in.world.y * 1.1) + vec2<f32>(5.2, 1.9)) - 0.5;
+                    s.albedo = s.albedo * (0.98 + 0.12 * brush + 0.08 * mottle);
+                    s.rough = clamp(0.36 + 0.08 * brush + 0.07 * mottle, 0.24, 0.54);
+                    s.metal = 0.56;
+                }
+            }
         }
         if (SF_DOLORES_OPTICS && (lm_kind == 9u || lm_kind == 10u)) {
             // (`--dolores-optics`) Curated PBR material micro-detail for Mission Dolores Park &

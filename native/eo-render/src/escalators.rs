@@ -108,12 +108,12 @@ fn esc_step_finish(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dp
     let ph = u * 6.2831853 / pitch;
     let rib = sin(ph);
     let slope = cos(ph);
-    let k = mix(0.86, 1.0 + 0.36 * rib, keep);
+    let k = mix(0.84, 1.0 + 0.44 * rib, keep);
     (*s).albedo = (*s).albedo * k;
-    (*s).metal = mix(0.55, clamp(0.45 + 0.32 * rib, 0.24, 0.84), keep);
-    (*s).rough = mix(0.46, clamp(0.48 - 0.18 * rib, 0.24, 0.72), keep);
+    (*s).metal = mix(0.55, clamp(0.44 + 0.38 * rib, 0.22, 0.86), keep);
+    (*s).rough = mix(0.46, clamp(0.50 - 0.22 * rib, 0.22, 0.78), keep);
     let tang = vec3<f32>(across_dir.x, 0.0, across_dir.y);
-    (*s).n = normalize(n + tang * (0.26 * slope * keep));
+    (*s).n = normalize(n + tang * (0.34 * slope * keep));
 }
 // sf:end
 "#;

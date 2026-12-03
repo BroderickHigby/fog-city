@@ -445,6 +445,51 @@ fn lift_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, vcol: 
     (*s).metal = metal;
     (*s).n = normalize(r * nb.x + up * nb.y + f * nb.z);
     if (!car.inside) {
+        // Underground station outer landing doors & hoistway car exteriors: light analytically from the station
+        // lobby's 4000 K fluorescent ceiling troughs & marble floor bounce (1 stop below the car interior) and shut
+        // out outdoor sun/sky/CSM/SSR so landing doors never pick up outdoor sky clouds, shadow stripes, or SSR dots.
+        if (world.y < -1.0) {
+            var lobby_scale = car.scale;
+            if (!car.found) {
+                var best_d2 = 1.0e9;
+                for (var i = 0u; i < LIFT_SLOTS; i = i + 1u) {
+                    let lc = look.lift_cars[i];
+                    if (lc.x > 1.0e8) {
+                        continue;
+                    }
+                    let d2 = dot(world.xz - lc.xz, world.xz - lc.xz);
+                    if (d2 < best_d2) {
+                        best_d2 = d2;
+                        lobby_scale = look.lift_light[i / 4u][i % 4u];
+                    }
+                }
+            }
+            let nv_l = max(dot(nb, vl), 0.0);
+            let fr_l = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - nv_l, 5.0);
+            let refl_l = reflect(-vl, nb);
+            // Station lobby illuminance (~140 lx, ~1 stop under the bright LED car interior)
+            let lobby_lux = LIFT_WALL_LUX * 0.52;
+            let lobby_grad = mix(0.68, 1.32, smoothstep(-0.45, 0.55, refl_l.y)) + 0.22 * pow(max(refl_l.y, 0.0), 2.4);
+            let lobby_env = LIFT_LAMP_COL * LIFT_STEEL_TINT * (LIFT_STEEL_RHO * lobby_lux / LK_PI) * lobby_grad;
+            var lobby_lit = vec3<f32>(0.0);
+            if (metal > 0.5) {
+                // Overhead station fluorescent trough highlight on brushed landing doors
+                let ov_dir = normalize(vec3<f32>(0.0, 0.62, 0.78));
+                let ov_spec = lift_spec(nb, vl, ov_dir, t, a.x, a.y, 0.18, f0) * (lobby_lux * 0.55);
+                lobby_lit = fr_l * lobby_env + LIFT_LAMP_COL * (ov_spec + f0 / LK_PI * lobby_lux * 0.10);
+            } else {
+                // Smoked vision glass & matte EPDM gasket on outer landing doors
+                let env_d = select(vec3<f32>(0.0), fr_l * lobby_env * env_k * 0.55, env_k > 0.0);
+                lobby_lit = LIFT_LAMP_COL * (albedo / LK_PI * lobby_lux * 0.65) + env_d;
+            }
+            rm_emit = rm_emit + lobby_lit * skyu.bloom_w2.z * lobby_scale;
+            (*s).albedo = vec3<f32>(0.0);
+            (*s).metal = 1.0;
+            (*s).rough = 1.0;
+            (*s).ao = LIFT_AMBIENT;
+            lm_key_vis = 0.0;
+            lm_rim_vis = 0.0;
+        }
         return;
     }
     // inside the car: its own light, the sun shut out, the sky's little

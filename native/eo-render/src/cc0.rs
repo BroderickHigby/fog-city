@@ -346,11 +346,11 @@ pub fn structure_class(key: &str) -> Option<ClassUse> {
     }
     if key.starts_with("structure:access:") {
         if key.ends_with(":well-floor:interior") {
-            // Fine mineral concrete grain for street-well landings & stair treads without promenade X-scoring.
-            return Some(cu("white_stucco", None, MODE_DETAIL, DRIVE_NONE, 0.72, 0.0, 0.18, 0.44));
+            // Architectural cast-concrete mineral grain for street-well landings & stair treads without promenade X-scoring.
+            return Some(cu("concrete_wall_008", None, MODE_DETAIL, DRIVE_NONE, 0.90, 0.0, 0.24, 0.66));
         }
         if key.ends_with(":well-wall:interior") {
-            return Some(cu("concrete_wall_008", None, MODE_DETAIL, DRIVE_NONE, 0.80, 0.0, 0.25, 0.55));
+            return Some(cu("concrete_wall_008", None, MODE_DETAIL, DRIVE_NONE, 0.82, 0.0, 0.26, 0.58));
         }
     }
     if key.ends_with(":planting") {
@@ -411,6 +411,9 @@ pub fn layer_table(mats: &[LayerInfo], decals: &[LayerInfo]) -> Vec<[f32; 4]> {
 /// reads `e0.y` when `>= 0.0`) so `draw.wgsl` can apply dedicated PBR finishes to Dolores Park
 /// & landmark vertex-colored materials under `--dolores-optics`.
 pub fn structure_optic_tag(name: &str) -> f32 {
+    if name.starts_with("structure:access:") && name.contains(":stainless") {
+        return -10.0;
+    }
     if !crate::look::dolores_optics_enabled() {
         return -1.0;
     }
