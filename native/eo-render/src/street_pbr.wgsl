@@ -2513,6 +2513,8 @@ fn ssl_road(
         }
         (*s).albedo = ba;
         (*s).rough = br;
+        (*s).ao = 1.0;
+        (*s).n = n_geom;
         return;
     }
 
