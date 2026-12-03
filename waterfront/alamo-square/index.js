@@ -8,10 +8,15 @@ import { REPLACED_IDS } from './site.mjs';
 import { createMaterials } from './materials.js';
 import { createRow } from './row.js';
 import { createPark } from './park.js';
-import { createNeighbours } from './neighbours.js';
+import { createNeighbours, neighbourIds } from './neighbours.js';
 import { passCullFor } from '../../src/render/pass-cull.ts';
 
 export { REPLACED_IDS };
+
+/** The city footprints the row and its neighbours replace, without building them (main.js hides them). */
+export function alamoReplacedIds() {
+  return [...REPLACED_IDS, ...neighbourIds()];
+}
 
 export function createAlamoSquare(scene, world, { quality = 'high', ground, terrain = ground } = {}) {
   const root = new T.Group();
@@ -36,7 +41,7 @@ export function createAlamoSquare(scene, world, { quality = 'high', ground, terr
   });
   if (typeof window !== 'undefined') window.__alamoSquare = { info };
   return {
-    replacedIds: [...REPLACED_IDS, ...neighbours.ids],
+    replacedIds: alamoReplacedIds(),
     object: root,
     info,
     dispose() {
