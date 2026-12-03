@@ -1837,6 +1837,11 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// (`--car-rt`) Traced reflections on the near cars' lacquer, glass and bare metal
+    /// (agents_rt.wgsl; agents.rs `car_rt_source`, `AgentsGpu::enable_car_rt`): the cars' own
+    /// traced pipelines are made only with it (and the traced scene), the agents' other
+    /// pipelines and every other shader as before. Opt-in (`ALL` and `NONE` leave it false).
+    pub car_rt: bool,
 }
 
 impl ShaderFeatures {
@@ -1876,6 +1881,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        car_rt: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1911,6 +1917,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        car_rt: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2001,6 +2008,7 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            car_rt: crate::agents::car_rt() && o.car_materials > 0,
         }
     }
 

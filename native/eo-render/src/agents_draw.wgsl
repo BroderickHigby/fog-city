@@ -1118,6 +1118,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
     }
 // sf:end
     let coat_atten_aaa = select(1.0, 1.0 - sky_coat * (0.04 + 0.96 * pow(1.0 - max(dot(g.n, g.v), 1e-4), 5.0)), SKY_CINE_FULL && sky_coat > 0.0);
+    // AG_CAR_RT_TRACE (`--car-rt`: agents.rs `car_rt_source` splices the cars' traced reflections in here, in their own pipelines only)
     var c = look_light(g.s, g.m, g.v, in.world, g.n, 0u);
     if (car_on) {
         c = ag_car_finish(c, car, in.world, g, in.local, cd.px); // (a person comes back as it went: `ag_car_prepare` leaves them out)

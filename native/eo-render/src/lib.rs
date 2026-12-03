@@ -2459,6 +2459,7 @@ impl Renderer {
                 if let Some(pl) = a.rt_person_library() {
                     s.set_person_library(pl);
                 }
+                a.enable_car_rt(s.bind_group_layout()); // (`--car-rt`) the cars' traced pipelines; nothing without it
             }
             let _ = self.agents.set(a);
         }
@@ -3268,6 +3269,8 @@ impl Renderer {
         // `scene.update()` ran for this view, and `scene.live()` is true); fall back to `blend_pipeline`
         // otherwise so high-altitude or frame-0 glass never traces an unbuilt or stale TLAS.
         let use_blend_rt = rt.is_some() && self.blend_rt_pipeline.is_some();
+        // (`--car-rt`) the traced scene's group for the cars' traced pipelines, when it was built for this view.
+        let car_rt_bg = rt.as_ref().map(|(s, _, _)| s.bind_group());
         let active_blend = if use_blend_rt { self.blend_rt_pipeline.as_ref().unwrap() } else { &self.blend_pipeline };
         // the bridges' wire members over the resolved frame (single-sample depth only), not in the glass pass.
         let wire_overlay = !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
@@ -3431,7 +3434,7 @@ impl Renderer {
                     }
                     if let Some(a) = self.agents.get() {
                         // moving things after the opaque city, then the city buffers again.
-                        a.draw_opaque(&mut pass, &self.look);
+                        a.draw_opaque_rt(&mut pass, &self.look, car_rt_bg);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
@@ -3487,7 +3490,7 @@ impl Renderer {
             }
             if last && !water_on {
                 if let Some(a) = self.agents.get() {
-                    a.draw_glass(&mut pass, &self.look); // glass and lenses after the city glass
+                    a.draw_glass_rt(&mut pass, &self.look, car_rt_bg); // glass and lenses after the city glass
                 }
                 if let Some(l) = self.landmarks.get().filter(|_| !wire_overlay) {
                     // the wire members where the glass is drawn.
@@ -3619,7 +3622,7 @@ impl Renderer {
                     pass.multi_draw_indexed_indirect(&self.draw_buf, self.object_count as u64 * DRAW_ARGS_BYTES, self.object_count - self.blend_first);
                 }
                 if let Some(a) = self.agents.get() {
-                    a.draw_glass(pass, &self.look);
+                    a.draw_glass_rt(pass, &self.look, car_rt_bg);
                 }
                 if let Some(l) = self.landmarks.get().filter(|_| !wire_overlay) {
                     // the wire members over the water, with the glass.
