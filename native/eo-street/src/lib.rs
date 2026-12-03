@@ -36,6 +36,7 @@ mod driveway;
 mod roadbed;
 mod continuous;
 pub mod seams;
+pub mod special_paving; // (`--market-brick`) Market Street's surveyed brick footways
 pub mod tile_cache;
 pub mod streetscape_adapter;
 
@@ -542,6 +543,9 @@ pub struct StreetWorld {
     /// (`--midblock-crossings`, `StreetOptions::midblock`) each run's crossings
     /// between junctions, by arc length.
     pub midblock: Vec<Vec<MidCrossing>>,
+    /// (`--market-brick`, `StreetOptions::market_brick`) each run's footway laid
+    /// in the surveyed brick (`special_paving`); empty when the switch is off.
+    pub(crate) brick_walks: Vec<bool>,
     /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
     /// solved world cache (empty when `--streetscape` is off).
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
@@ -773,6 +777,7 @@ impl StreetWorld {
             bikeways: vec![],
             bike_dims: None,
             midblock: vec![],
+            brick_walks: vec![],
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
         };
@@ -787,6 +792,15 @@ impl StreetWorld {
         }
         if w.o.midblock {
             w.plan_midblock();
+        }
+        if w.o.market_brick {
+            match w.plan_brick_walks() {
+                Ok(b) => {
+                    eprintln!("market brick: {} runs' footways laid in the surveyed brick ({})", b.iter().filter(|&&x| x).count(), special_paving::MARKET_BRICK_ID);
+                    w.brick_walks = b;
+                }
+                Err(e) => eprintln!("market brick: {e:#}; footways as before"),
+            }
         }
         w.rises_ok = w.check_rises();
         w.geoms = (0..w.plan.entries.len()).map(|ei| w.entry_geom(ei)).collect();
